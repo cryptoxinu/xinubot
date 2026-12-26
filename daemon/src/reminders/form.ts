@@ -46,6 +46,9 @@ export interface BareHour {
   why: 'table' | 'word' | 'habit' | 'replaced';
 }
 
+/** What code took a time from where the owner named no full one (rule 64): `part:morning`, `hour:2`, or a day alone. */
+export type ReadAs = `part:${DayPart}` | `hour:${number}` | 'day';
+
 /** `at`: its next time, as a day or as `T17:00`. A `?` behind it: the hour was bare, and either half fits. */
 export type ReminderRef = { card: string } | { last: true } | { words: string[] } | { at: string };
 /**
@@ -65,7 +68,7 @@ export type ReminderChange =
 
 /** What code makes of a sentence with every word of it accounted for. */
 export type Reading =
-  | { form: ReminderForm; bare?: BareHour }
+  | { form: ReminderForm; bare?: BareHour; readAs?: ReadAs }
   | { snooze: When; bare?: BareHour }
   | { held: true }
   | { change: ReminderChange; ref: ReminderRef; bare?: BareHour }

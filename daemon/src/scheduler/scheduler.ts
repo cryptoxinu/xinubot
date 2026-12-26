@@ -18,6 +18,7 @@ import { advance, begin, foldedIn, move, setNext, takeBack } from './occurrences
 import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
 import { isImmediate, isOnTime } from './registries.ts';
+import { isExtra } from './reminder-form.ts';
 import { REFUSED, type Refusal, isBotThere, judge } from './right.ts';
 import {
   type Occurrence,
@@ -353,7 +354,7 @@ export class Scheduler {
     const all = foldedIn(t, o);
     const skip = (reason: string): Verdict => (move(this.#p, t, o.id, 'skipped', { reason }), { go: false });
     if (s === null) return skip('removed');
-    const j = judge(this.#p, t, s);
+    const j = judge(this.#p, t, s, { isExtra: all.some((x) => isExtra(x.key)) });
     if (!j.ok) return this.#mayNot(t, s, o, j.why, j.digest);
     const { a } = j;
     // Its words may be some that the owner had removed, and that a restore brought back. It is told when the space opens.

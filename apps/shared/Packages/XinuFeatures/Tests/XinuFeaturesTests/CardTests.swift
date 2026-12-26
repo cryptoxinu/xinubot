@@ -209,6 +209,19 @@ import XinuSync
     #expect(actions.map(\.style) == [.main, .plain])
   }
 
+  /// The daemon has the words, as only it knows what else may have been meant.
+  @Test func whatWasMeantInsteadIsOnePlainTap() {
+    let made = NoticeCard(
+      code: "reminder_made", text: "Reminder set for Friday at 14:00.",
+      actions: [.other, .undo, .open], other: NoticeOther(label: "02:00 instead"))
+    let actions = catalog.actions(samples.card(.notice(made)), CardStatus())
+    #expect(actions.map(\.id) == ["other", "undo", "open"])
+    #expect(actions.first.map { String(localized: $0.title) } == "02:00 instead")
+    #expect(actions.first?.style == .plain)
+    let bare = NoticeCard(code: "x", text: "", actions: [.other, .ack])
+    #expect(ids(.notice(bare)) == ["ack"], "without its words it is no button")
+  }
+
   @Test func aLostFileSaysSoAndNothingMore() {
     let blob = String(repeating: "a", count: 64)
     let there = AttachmentBlock(blob: blob, name: "plan.pdf", mediaType: "application/pdf", size: 9)

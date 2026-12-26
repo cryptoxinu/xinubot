@@ -85,8 +85,12 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       const versions = new Versions(p, { proposals: () => h.port('proposals'), holds });
       const outcomes = new Outcomes(p, { holds, versions });
       scheduler = new Scheduler(p, { holds, versions, outcomes });
-      const reminders = new Reminders(p, { versions, holds, pulse });
-      registerReminderJob(() => h.optional('reminderChecks'));
+      const reminders = new Reminders(p, {
+        ...{ versions, holds, pulse },
+        rows: () => h.optional('reminderRows'),
+        seen: (t, s, text) => h.optional('reminderWords')?.tellDone(t, s, text),
+      });
+      registerReminderJob(reminders, () => h.optional('reminderChecks'));
       registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
 
       h.provide('automations', versions);
@@ -148,6 +152,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('inboxItems', waitingItems(p));
       mountScheduler({
         ...{ p, versions, reminders, holds, pulse },
+        ...{ rows: () => h.optional('reminderRows'), words: () => h.optional('reminderWords') },
         authority: () => h.port('ownerAuthority'),
       });
       wireSchedule(h, {
@@ -161,6 +166,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           tools: () => h.port('toolRegistry').all(),
         },
         ...{ addresses: () => h.optional('addressRecord'), firstCost: () => h.optional('firstCost') },
+        words: () => h.optional('reminderWords'),
       });
       h.extend('homeRepo', (home) => home.onChange((t, c, info) => versions.fileChanged(t, c, info)));
       h.extend('purger', (purger) => purger.onDone((t) => versions.purged(t)));

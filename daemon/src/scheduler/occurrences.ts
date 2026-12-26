@@ -139,8 +139,13 @@ export function advance(p: Parts, t: Tx, s: Stored, a: Automation, owner: string
   return m.run === undefined;
 }
 
-/** Writes when the clock starts it next. One that goes with its owner keeps the zone in which that was worked out. */
-export function setNext(t: Tx, id: AutomationId, a: Automation, next: DueTime | null): void {
+/**
+ * Writes when the clock starts it next. One that goes with its owner keeps the zone in which that was worked out. A
+ * reminder has no time after its last one: it stays until it is done, as it may have been put off beyond that.
+ */
+export function setNext(t: Tx, id: AutomationId, a: Automation, then: DueTime | null): void {
+  const isOver = then !== null && a.expiresAt !== undefined && then.at >= a.expiresAt;
+  const next = isOver && a.job?.runner === 'reminder' ? null : then;
   patchStored(t, id, {
     ...{ nextDueAt: next?.at ?? null, nextKey: next?.key ?? null },
     zone: next !== null && followsOwner(a.trigger) ? next.zone : null,

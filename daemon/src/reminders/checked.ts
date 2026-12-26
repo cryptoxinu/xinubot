@@ -1,5 +1,8 @@
-import { dayAloneTime, hour24, minutesOf, partFromNow, readBare, timeOf } from './dayparts.ts';
-import { type BareHour, type DayPart, type DayParts, PARTS } from './form.ts';
+import { XinuError } from '../errors.ts';
+import { parseCron } from '../scheduler/cron.ts';
+import type { TimeTrigger } from '../scheduler/automation.ts';
+import { dayAloneTime, hour24, minutesOf, partFromNow, readAsOf, readBare, timeOf } from './dayparts.ts';
+import { type BareHour, type DayPart, type DayParts, PARTS, type ReadAs } from './form.ts';
 import { HALVES, NAMES, type Token, holds, tokensOf } from './words.ts';
 
 /** What a model states of a sentence that code did not read: the time as it was said, and the words it took it from. */
@@ -13,8 +16,13 @@ export interface SaidTime {
   day?: string;
   words: string;
 }
+/** Whether the words of a text stand in a message as they are. */
+export const standsIn = (text: string, message: string): boolean => {
+  const words = tokensOf(text);
+  return words.length > 0 && stands(words, tokensOf(message));
+};
 export type Unsure = 'number' | 'weekday' | 'month' | 'past' | 'words' | 'time';
-export type Checked = { at: string; bare?: BareHour } | { unsure: Unsure; at?: string };
+export type Checked = { at: string; bare?: BareHour; readAs?: ReadAs } | { unsure: Unsure; at?: string };
 
 const DAY = 24 * 60;
 
@@ -38,8 +46,61 @@ export function checkSaid(
   const unsure = compare(words, date, found.minutes % DAY, said);
   if (unsure !== null) return { unsure, at };
   const due = Temporal.PlainDateTime.from(at).toZonedDateTime(o.zone).epochMilliseconds;
-  if (due <= o.now) return { unsure: 'past', at };
-  return { at, ...(found.bare === undefined ? {} : { bare: found.bare }) };
+  if (due <= o.now) return { unsure: 'past', at: ahead(at, words, o) };
+  const { bare } = found;
+  const readAs = readAsOf({ hasHour: said.hour !== undefined, part: said.part, bare });
+  return { at, ...(bare === undefined ? {} : { bare }), ...(readAs === undefined ? {} : { readAs }) };
+}
+/** The next such time after one that is over: of a weekday, of a date in the year, or of the day (rule 15). */
+function ahead(at: string, words: readonly Token[], { now, zone }: { now: number; zone: string }): string {
+  const names = (of: 'weekdays' | 'months'): boolean =>
+    words.some(({ word }) => Object.values(NAMES).some((n) => lookUp(n[of], word) !== undefined));
+  const step = names('months') ? { years: 1 } : names('weekdays') ? { weeks: 1 } : { days: 1 };
+  let next = Temporal.PlainDateTime.from(at);
+  // One that lies years back is no slip of a day, and what comes of it is asked like all of these.
+  for (let n = 0; n < 400 && next.toZonedDateTime(zone).epochMilliseconds <= now; n++) next = next.add(step);
+  return next.toString({ smallestUnit: 'minute' });
+}
+
+/**
+ * A distance or a rule of a model's form against the owner's words: they have to stand in the message, and each number in
+ * them is one of the form. An hour of a rule with no half of the day is the one of the table (rule 62).
+ */
+export function checkNumbers(
+  said: SaidTime,
+  o: { message: string; numbers: ReadonlySet<number>; trigger: TimeTrigger; parts: DayParts },
+): void {
+  const refuse = (what: string): never => {
+    throw new XinuError('invalid_argument', what, { field: 'said' });
+  };
+  const words = tokensOf(said.words);
+  if (words.length === 0 || !stands(words, tokensOf(o.message)))
+    refuse('said.words are not in the owner’s message: copy them as they stand there');
+  for (const { word } of words)
+    for (const n of word.match(/\d+/g) ?? [])
+      if (!o.numbers.has(Number(n))) refuse(`the owner said ${n}, and the time in this call has no ${n}`);
+  if (o.trigger.kind !== 'cron' || said.hour === undefined || !said.bare) return;
+  if (!Number.isInteger(said.hour) || said.hour < 1 || said.hour > 12) return;
+  const [am, pm] = [holds(words, HALVES.morning), holds(words, HALVES.evening)];
+  const found = readBare(
+    { hour: said.hour, minute: said.minute ?? 0, word: am === pm ? null : am ? 'am' : 'pm', day: 'other' },
+    ...[o.parts.otherHalf, 0],
+  );
+  const c = parseCron(o.trigger.expr);
+  if (found === null || c.kind !== 'fixed') return;
+  if (!c.hours.includes(Math.floor(found.minutes / 60)))
+    refuse(`${said.hour} with no half of the day means ${timeOf(found.minutes)} for the owner`);
+}
+/** Every number by which a rule can be said. */
+export function numbersOf(t: TimeTrigger): Set<number> {
+  if (t.kind !== 'cron') return new Set();
+  const c = parseCron(t.expr);
+  const [, , days = '', months = ''] = t.expr.trim().split(/\s+/);
+  const inFields = `${days} ${months}`.match(/\d+/g) ?? [];
+  const steps = [...(t.step === undefined ? [] : [t.step.n]), ...(t.nth ?? [])];
+  const clock = c.kind === 'fixed' ? [...c.hours, ...c.hours.map((h) => h % 12 || 12), ...c.minutes] : [];
+  const own = c.kind === 'fixed' ? [] : (t.expr.match(/\d+/g) ?? []);
+  return new Set([...inFields, ...own].map(Number).concat(steps, clock));
 }
 
 function plainDate(text: string): Temporal.PlainDate | null {

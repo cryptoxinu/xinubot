@@ -1,5 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
-import { type BareHour, type DayPart, type DayParts, PARTS } from './form.ts';
+import { type BareHour, type DayPart, type DayParts, PARTS, type ReadAs } from './form.ts';
 import { EN } from './words.ts';
 
 export const DAY_MINUTES = 24 * 60;
@@ -79,6 +79,17 @@ export const dayAloneTime = (parts: DayParts, space: string): string =>
   (space === 'work' ? parts.dayAlone.work : parts.dayAlone.personal) ?? parts.times.morning;
 
 export const hour24 = (hour: number, half: 'am' | 'pm'): number => (hour % 12) + (half === 'pm' ? 12 : 0);
+
+/** Undefined for a time that the owner named in full. */
+export function readAsOf(o: {
+  hasHour: boolean;
+  part: DayPart | undefined;
+  bare: BareHour | undefined;
+}): ReadAs | undefined {
+  if (!o.hasHour) return o.part === undefined ? 'day' : `part:${o.part}`;
+  const isGuess = o.bare !== undefined && (o.bare.why === 'table' || o.bare.why === 'habit');
+  return isGuess ? `hour:${o.bare?.hour ?? 0}` : undefined;
+}
 
 export interface BareAsked {
   hour: number;

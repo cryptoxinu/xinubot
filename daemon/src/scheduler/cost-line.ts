@@ -51,8 +51,8 @@ const DAY = 24 * 60 * MINUTE;
 export function oftenWords(t: Trigger): string {
   switch (t.kind) {
     case 'cron': {
-      const runs = perMonth(t.expr);
-      const gap = closest(t.expr) / MINUTE;
+      const runs = perMonth(t.expr, t);
+      const gap = closest(t.expr, t) / MINUTE;
       const evenly = Math.ceil(((365.25 / 12) * 24 * 60) / gap) === runs;
       if (evenly && gap < 60) return `every ${gap} minutes`;
       if (evenly && gap === 60) return 'every hour';

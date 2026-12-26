@@ -1,4 +1,4 @@
-import type { Labels, ReminderAnswer } from '@xinu/proto';
+import type { Labels, ReminderAnswer, ReminderChange } from '@xinu/proto';
 import { putNotice } from '../../engine/health.ts';
 import type { Clock } from '../../ports.ts';
 import type { AutomationId } from '../../scheduler/automation.ts';
@@ -31,6 +31,30 @@ export function behind(t: Tx, cardId: string): (AutomationId & { kept: string })
   return bot === '' ? null : { bot, slug, kept: String(row?.['position']) };
 }
 
+/** What the button `other` of a line does. `about`: the firing it is about; `undone`: only after the last act is taken back. */
+export interface OtherKept {
+  change: ReminderChange;
+  about?: string;
+  undone?: boolean;
+}
+const OTHER = 'other:';
+export function rememberOther(
+  t: Tx,
+  clock: Clock,
+  id: AutomationId,
+  cardId: string | null,
+  k: OtherKept,
+): void {
+  if (cardId === null) return;
+  t.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)').run([
+    ...[`aut:${id.bot}/${id.slug}`, `${OTHER}${cardId}`, JSON.stringify(k), clock.now()],
+  ]);
+}
+export function otherBehind(t: Tx, cardId: string): OtherKept | null {
+  const row = t.prepare('SELECT position FROM cursors WHERE stream = ?').get([`${OTHER}${cardId}`]);
+  return row === undefined ? null : (JSON.parse(String(row['position'])) as OtherKept);
+}
+
 type Where = { ctx: Pick<ToolContext, 'threadId' | 'runId'>; labels: Labels };
 
 /** The line of ours that says when it comes, with Undo (rule 48). From outside text it says what was being read. */
@@ -40,10 +64,14 @@ export function tellMade(t: Tx, clock: Clock, made: ReminderAnswer, o: Where & {
     ? `${made.line} Nobody asked for it: it was made while reading ${o.source}.`
     : made.line;
   const card = putNotice(t, {
-    ...{ code: isUnasked ? REMINDER_UNASKED : REMINDER_MADE, text, actions: ['undo', 'open'] },
+    ...{ code: isUnasked ? REMINDER_UNASKED : REMINDER_MADE, text },
+    ...(made.other === undefined
+      ? { actions: ['undo', 'open'] }
+      : { actions: ['other', 'undo', 'open'], other: { label: made.other.label } }),
     ...{ threadId: o.ctx.threadId, runId: o.ctx.runId, labels: o.labels },
   });
   remember(t, clock, made, card);
+  if (made.other !== undefined) rememberOther(t, clock, made, card, { change: made.other.change });
 }
 type About = Where & { s: AutomationId; name: string };
 const DONE = {

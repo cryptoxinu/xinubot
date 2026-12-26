@@ -3061,28 +3061,101 @@ public struct AutomationPutAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// at is a local date and time; every is day, weekday, week, month, a cron expression or a recurrence rule.
+/// A value in a row of a tracker of the same space. key: the id of the row, or what stands in the first field of its key.
+public struct RowCondition: Codable, Sendable, Equatable {
+  public var row: RowIs
+
+  public init(row: RowIs) {
+    self.row = row
+  }
+}
+
+public struct RowIs: Codable, Sendable, Equatable {
+  public var space: Slug
+  public var tracker: Slug
+  public var key: String
+  public var field: String
+  public var op: Op
+  public var value: JSONValue
+
+  public init(space: Slug, tracker: Slug, key: String, field: String, op: Op, value: JSONValue) {
+    self.space = space
+    self.tracker = tracker
+    self.key = key
+    self.field = field
+    self.op = op
+    self.value = value
+  }
+
+  public enum Op: OpenEnum {
+    case `is`
+    case above
+    case below
+    case unknown(String)
+
+    public static let known: [Self] = [.`is`, .above, .below]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "is": self = .`is`
+      case "above": self = .above
+      case "below": self = .below
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .`is`: "is"
+      case .above: "above"
+      case .below: "below"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Said again until it is done: at most 12 times in a day of the owner, and for at most 14 days.
+public struct NagWish: Codable, Sendable, Equatable {
+  public var everyMinutes: Int
+  public var mostADay: Int?
+  public var until: Millis?
+
+  public init(everyMinutes: Int, mostADay: Int? = nil, until: Millis? = nil) {
+    self.everyMinutes = everyMinutes
+    self.mostADay = mostADay
+    self.until = until
+  }
+}
+
+/// text with at or every, or words alone. at is a local date and time; every is day, weekday, week, month, year, a cron expression or a recurrence rule.
 public struct ReminderRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var bot: Slug
   public var space: Slug?
-  public var text: String
+  public var words: String?
+  public var said: Millis?
+  public var text: String?
   public var at: String?
   public var every: String?
+  public var except: [String]?
   public var tz: String?
   public var until: String?
-  public var unless: JSONValue?
-  public var nag: JSONValue?
-  public var doneWhen: JSONValue?
-  public var last: JSONValue?
+  public var unless: RowCondition?
+  public var nag: NagWish?
+  public var doneWhen: RowCondition?
+  public var last: Millis?
 
-  public init(clientOpId: ClientOpId, bot: Slug, space: Slug? = nil, text: String, at: String? = nil, every: String? = nil, tz: String? = nil, until: String? = nil, unless: JSONValue? = nil, nag: JSONValue? = nil, doneWhen: JSONValue? = nil, last: JSONValue? = nil) {
+  public init(clientOpId: ClientOpId, bot: Slug, space: Slug? = nil, words: String? = nil, said: Millis? = nil, text: String? = nil, at: String? = nil, every: String? = nil, except: [String]? = nil, tz: String? = nil, until: String? = nil, unless: RowCondition? = nil, nag: NagWish? = nil, doneWhen: RowCondition? = nil, last: Millis? = nil) {
     self.clientOpId = clientOpId
     self.bot = bot
     self.space = space
+    self.words = words
+    self.said = said
     self.text = text
     self.at = at
     self.every = every
+    self.except = except
     self.tz = tz
     self.until = until
     self.unless = unless
@@ -3097,35 +3170,147 @@ public struct ReminderAnswer: Codable, Sendable, Equatable {
   public var slug: Slug
   public var line: String
   public var nextAt: Millis?
+  public var other: ReminderOther?
 
-  public init(bot: Slug, slug: Slug, line: String, nextAt: Millis? = nil) {
+  public init(bot: Slug, slug: Slug, line: String, nextAt: Millis? = nil, other: ReminderOther? = nil) {
     self.bot = bot
     self.slug = slug
     self.line = line
     self.nextAt = nextAt
+    self.other = other
   }
 }
 
-/// until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders.
+/// The one tap to what may have been meant instead. change goes to the state route as it is.
+public struct ReminderOther: Codable, Sendable, Equatable {
+  public var label: String
+  public var change: ReminderChange
+
+  public init(label: String, change: ReminderChange) {
+    self.label = label
+    self.change = change
+  }
+}
+
+public struct ReminderWhen: Codable, Sendable, Equatable {
+  public var at: String?
+  public var every: String?
+  public var except: [String]?
+
+  public init(at: String? = nil, every: String? = nil, except: [String]? = nil) {
+    self.at = at
+    self.every = every
+    self.except = except
+  }
+}
+
+/// Both days count.
+public struct ReminderSpan: Codable, Sendable, Equatable {
+  public var from: String
+  public var to: String
+
+  public init(from: String, to: String) {
+    self.from = from
+    self.to = to
+  }
+}
+
+/// until: the day on which it goes on.
+public struct ReminderPause: Codable, Sendable, Equatable {
+  public var until: String?
+
+  public init(until: String? = nil) {
+    self.until = until
+  }
+}
+
+/// Exactly one of these; except goes with rule. An end of occurrence is the firing that firingId names.
+public struct ReminderChange: Codable, Sendable, Equatable {
+  public var when: ReminderWhen?
+  public var shiftMinutes: Int?
+  public var skip: ReminderSpan?
+  public var rule: String?
+  public var except: [String]?
+  public var pause: ReminderPause?
+  public var resume: Bool?
+  public var end: End?
+  public var done: Bool?
+
+  public init(when: ReminderWhen? = nil, shiftMinutes: Int? = nil, skip: ReminderSpan? = nil, rule: String? = nil, except: [String]? = nil, pause: ReminderPause? = nil, resume: Bool? = nil, end: End? = nil, done: Bool? = nil) {
+    self.when = when
+    self.shiftMinutes = shiftMinutes
+    self.skip = skip
+    self.rule = rule
+    self.except = except
+    self.pause = pause
+    self.resume = resume
+    self.end = end
+    self.done = done
+  }
+
+  public enum End: OpenEnum {
+    case occurrence
+    case all
+    case unknown(String)
+
+    public static let known: [Self] = [.occurrence, .all]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "occurrence": self = .occurrence
+      case "all": self = .all
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .occurrence: "occurrence"
+      case .all: "all"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders. change takes change or words, snooze takes until or words.
 public struct ReminderStateRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var state: State
   public var firingId: String?
   public var until: String?
+  public var words: String?
+  public var said: Millis?
+  public var change: ReminderChange?
   public var text: String?
   public var at: String?
   public var every: String?
+  public var except: [String]?
   public var tz: String?
+  public var unless: RowCondition?
+  public var nag: NagWish?
+  public var doneWhen: RowCondition?
+  public var last: Millis?
+  public var without: [Without]?
 
-  public init(clientOpId: ClientOpId, state: State, firingId: String? = nil, until: String? = nil, text: String? = nil, at: String? = nil, every: String? = nil, tz: String? = nil) {
+  public init(clientOpId: ClientOpId, state: State, firingId: String? = nil, until: String? = nil, words: String? = nil, said: Millis? = nil, change: ReminderChange? = nil, text: String? = nil, at: String? = nil, every: String? = nil, except: [String]? = nil, tz: String? = nil, unless: RowCondition? = nil, nag: NagWish? = nil, doneWhen: RowCondition? = nil, last: Millis? = nil, without: [Without]? = nil) {
     self.clientOpId = clientOpId
     self.state = state
     self.firingId = firingId
     self.until = until
+    self.words = words
+    self.said = said
+    self.change = change
     self.text = text
     self.at = at
     self.every = every
+    self.except = except
     self.tz = tz
+    self.unless = unless
+    self.nag = nag
+    self.doneWhen = doneWhen
+    self.last = last
+    self.without = without
   }
 
   public enum State: OpenEnum {
@@ -3134,9 +3319,10 @@ public struct ReminderStateRequest: Codable, Sendable, Equatable {
     case edit
     case remove
     case undo
+    case change
     case unknown(String)
 
-    public static let known: [Self] = [.done, .snooze, .edit, .remove, .undo]
+    public static let known: [Self] = [.done, .snooze, .edit, .remove, .undo, .change]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -3145,6 +3331,7 @@ public struct ReminderStateRequest: Codable, Sendable, Equatable {
       case "edit": self = .edit
       case "remove": self = .remove
       case "undo": self = .undo
+      case "change": self = .change
       default: self = .unknown(rawValue)
       }
     }
@@ -3156,6 +3343,37 @@ public struct ReminderStateRequest: Codable, Sendable, Equatable {
       case .edit: "edit"
       case .remove: "remove"
       case .undo: "undo"
+      case .change: "change"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Without: OpenEnum {
+    case unless
+    case nag
+    case doneWhen
+    case last
+    case unknown(String)
+
+    public static let known: [Self] = [.unless, .nag, .doneWhen, .last]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "unless": self = .unless
+      case "nag": self = .nag
+      case "doneWhen": self = .doneWhen
+      case "last": self = .last
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .unless: "unless"
+      case .nag: "nag"
+      case .doneWhen: "doneWhen"
+      case .last: "last"
       case .unknown(let value): value
       }
     }
@@ -3183,8 +3401,10 @@ public struct UpcomingFiring: Codable, Sendable, Equatable {
   public var zone: String
   public var text: String
   public var actions: [String]
+  public var nags: String?
+  public var unchecked: String?
 
-  public init(firingId: String, rev: String, bot: Slug, slug: Slug, at: Millis, `local`: String, zone: String, text: String, actions: [String]) {
+  public init(firingId: String, rev: String, bot: Slug, slug: Slug, at: Millis, `local`: String, zone: String, text: String, actions: [String], nags: String? = nil, unchecked: String? = nil) {
     self.firingId = firingId
     self.rev = rev
     self.bot = bot
@@ -3194,6 +3414,8 @@ public struct UpcomingFiring: Codable, Sendable, Equatable {
     self.zone = zone
     self.text = text
     self.actions = actions
+    self.nags = nags
+    self.unchecked = unchecked
   }
 }
 

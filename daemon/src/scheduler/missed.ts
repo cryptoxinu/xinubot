@@ -44,7 +44,7 @@ function* firingsAfter(
   }
   const named = t.tz === 'owner' && hasFixedHours(t.expr);
   let before = named ? wallOf(last) : null;
-  for (const due of cronAfter(t.expr, zone, after)) {
+  for (const due of cronAfter(t.expr, zone, after, t)) {
     if (before !== null && due.wall <= before) continue;
     if (named) before = due.wall;
     yield { at: due.at, key: named ? `l:${due.wall}` : `t:${due.at}`, zone };

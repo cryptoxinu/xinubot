@@ -1889,24 +1889,73 @@
         "proposalId": { "type": "string" }
       }
     },
-    "ReminderRequest": {
-      "description": "at is a local date and time; every is day, weekday, week, month, a cron expression or a recurrence rule.",
+    "RowCondition": {
+      "description": "A value in a row of a tracker of the same space. key: the id of the row, or what stands in the first field of its key.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "bot", "text"],
+      "required": ["row"],
+      "properties": { "row": { "$ref": "#/$defs/RowIs" } }
+    },
+    "RowIs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "tracker", "key", "field", "op", "value"],
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "tracker": { "$ref": "common.json#/$defs/Slug" },
+        "key": { "type": "string", "maxLength": 200 },
+        "field": { "type": "string", "maxLength": 64 },
+        "op": { "type": "string", "enum": ["is", "above", "below"] },
+        "value": { "description": "Text or a number.", "x-json": true, "x-maxSize": 400 }
+      }
+    },
+    "NagWish": {
+      "description": "Said again until it is done: at most 12 times in a day of the owner, and for at most 14 days.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["everyMinutes"],
+      "properties": {
+        "everyMinutes": { "type": "integer", "minimum": 5, "maximum": 1440 },
+        "mostADay": { "type": "integer", "minimum": 2, "maximum": 12 },
+        "until": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ReminderRequest": {
+      "description": "text with at or every, or words alone. at is a local date and time; every is day, weekday, week, month, year, a cron expression or a recurrence rule.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "bot"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "space": { "$ref": "common.json#/$defs/Slug" },
+        "words": {
+          "description": "The whole sentence of the owner. What code does not read is `unsupported` with the reason not_read.",
+          "type": "string",
+          "maxLength": 1000
+        },
+        "said": {
+          "description": "When it was said on this device, for \"in an hour\" that waited for the Mac.",
+          "$ref": "common.json#/$defs/Millis"
+        },
         "text": { "type": "string", "maxLength": 500 },
         "at": { "type": "string", "maxLength": 40 },
         "every": { "type": "string", "maxLength": 300 },
+        "except": {
+          "description": "Days on which it does not come: 2027-01-22, the first and the last of several with a / between them, or holidays.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 21 },
+          "maxItems": 100
+        },
         "tz": { "type": "string", "maxLength": 64 },
         "until": { "type": "string", "maxLength": 40 },
-        "unless": { "description": "Not built before L91a.", "x-json": true, "x-maxSize": 4000 },
-        "nag": { "description": "Not built before L91a.", "x-json": true, "x-maxSize": 4000 },
-        "doneWhen": { "description": "Not built before L91a.", "x-json": true, "x-maxSize": 4000 },
-        "last": { "description": "Not built before L91a.", "x-json": true, "x-maxSize": 4000 }
+        "unless": { "$ref": "#/$defs/RowCondition" },
+        "nag": { "$ref": "#/$defs/NagWish" },
+        "doneWhen": { "$ref": "#/$defs/RowCondition" },
+        "last": {
+          "description": "The last moment at which it may still come.",
+          "$ref": "common.json#/$defs/Millis"
+        }
       }
     },
     "ReminderAnswer": {
@@ -1917,23 +1966,96 @@
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "slug": { "$ref": "common.json#/$defs/Slug" },
         "line": { "description": "The day, the time and the zone in words.", "type": "string" },
-        "nextAt": { "$ref": "common.json#/$defs/Millis" }
+        "nextAt": { "$ref": "common.json#/$defs/Millis" },
+        "other": { "$ref": "#/$defs/ReminderOther" }
+      }
+    },
+    "ReminderOther": {
+      "description": "The one tap to what may have been meant instead. change goes to the state route as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "change"],
+      "properties": {
+        "label": { "type": "string", "maxLength": 80 },
+        "change": { "$ref": "#/$defs/ReminderChange" }
+      }
+    },
+    "ReminderWhen": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "A day, a time as T17:00, or both. What is not named stays.",
+          "type": "string",
+          "maxLength": 40
+        },
+        "every": { "type": "string", "maxLength": 300 },
+        "except": { "type": "array", "items": { "type": "string", "maxLength": 21 }, "maxItems": 100 }
+      }
+    },
+    "ReminderSpan": {
+      "description": "Both days count.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "type": "string", "maxLength": 10 },
+        "to": { "type": "string", "maxLength": 10 }
+      }
+    },
+    "ReminderPause": {
+      "description": "until: the day on which it goes on.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "until": { "type": "string", "maxLength": 10 } }
+    },
+    "ReminderChange": {
+      "description": "Exactly one of these; except goes with rule. An end of occurrence is the firing that firingId names.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "when": { "$ref": "#/$defs/ReminderWhen" },
+        "shiftMinutes": { "type": "integer", "minimum": -527040, "maximum": 527040 },
+        "skip": { "$ref": "#/$defs/ReminderSpan" },
+        "rule": { "type": "string", "maxLength": 300 },
+        "except": { "type": "array", "items": { "type": "string", "maxLength": 21 }, "maxItems": 100 },
+        "pause": { "$ref": "#/$defs/ReminderPause" },
+        "resume": { "type": "boolean" },
+        "end": { "type": "string", "enum": ["occurrence", "all"] },
+        "done": { "type": "boolean" }
       }
     },
     "ReminderStateRequest": {
-      "description": "until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders.",
+      "description": "until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders. change takes change or words, snooze takes until or words.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "state"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "state": { "type": "string", "enum": ["done", "snooze", "edit", "remove", "undo"] },
+        "state": { "type": "string", "enum": ["done", "snooze", "edit", "remove", "undo", "change"] },
         "firingId": { "type": "string", "maxLength": 300 },
         "until": { "type": "string", "maxLength": 40 },
+        "words": { "type": "string", "maxLength": 1000 },
+        "said": {
+          "description": "When it was said on this device, for \"in an hour\" that waited for the Mac.",
+          "$ref": "common.json#/$defs/Millis"
+        },
+        "change": { "$ref": "#/$defs/ReminderChange" },
         "text": { "type": "string", "maxLength": 500 },
         "at": { "type": "string", "maxLength": 40 },
         "every": { "type": "string", "maxLength": 300 },
-        "tz": { "type": "string", "maxLength": 64 }
+        "except": { "type": "array", "items": { "type": "string", "maxLength": 21 }, "maxItems": 100 },
+        "tz": { "type": "string", "maxLength": 64 },
+        "unless": { "$ref": "#/$defs/RowCondition" },
+        "nag": { "$ref": "#/$defs/NagWish" },
+        "doneWhen": { "$ref": "#/$defs/RowCondition" },
+        "last": { "$ref": "common.json#/$defs/Millis" },
+        "without": {
+          "description": "What an edit takes away.",
+          "type": "array",
+          "items": { "type": "string", "enum": ["unless", "nag", "doneWhen", "last"] },
+          "maxItems": 4
+        }
       }
     },
     "UpcomingQuery": {
@@ -1966,7 +2088,17 @@
           "maxLength": 64
         },
         "text": { "type": "string", "maxLength": 500 },
-        "actions": { "type": "array", "items": { "type": "string" }, "maxItems": 4 }
+        "actions": { "type": "array", "items": { "type": "string" }, "maxItems": 4 },
+        "nags": {
+          "description": "The firing that this one says again. Whoever answers that one ends this one too.",
+          "type": "string",
+          "maxLength": 300
+        },
+        "unchecked": {
+          "description": "Said beside the text when the device has to ring by itself: a condition that only the Mac can look at.",
+          "type": "string",
+          "maxLength": 700
+        }
       }
     },
     "UpcomingAnswer": {

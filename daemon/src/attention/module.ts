@@ -4,6 +4,7 @@ import { IN_HAND } from '../gateway/owner-act.ts';
 import type { DaemonModule } from '../host.ts';
 import { registerKnownLines } from '../memory/known-lines.ts';
 import { knownParts, mountDayParts } from '../reminders/known.ts';
+import { reminderRows } from '../reminders/rows.ts';
 import { PART_CHANGED, ReminderTalk } from '../reminders/talk.ts';
 import { REMINDER_CHANGED } from '../reminders/which.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
@@ -43,6 +44,7 @@ export function attentionModule(): DaemonModule {
       h.extend('attention', (at) => at.lower(ownersWord({ read, decisions })));
       registerKnownLines('attention', knownWords);
       registerKnownLines('dayparts', () => knownParts(h.store));
+      h.provide('reminderRows', reminderRows);
       mountDayParts({ clock: h.clock, store: () => h.store });
       mountAttention({
         ...{ clock: h.clock, talk: attention },

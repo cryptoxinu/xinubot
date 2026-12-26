@@ -90,7 +90,7 @@ export class ReminderTalk {
     const { clock, reminders } = this.#p;
     const made = { space: m.space, text: form.text, when };
     // What it refuses, such as a password in the text, is for the model to say.
-    if (!isAccepted(() => reminders().plan(r, made))) return null;
+    if (!isAccepted(() => reminders().plan(r, { ...made, bot: m.bot }))) return null;
     return (t) => {
       const answer: ReminderAnswer = reminders().make(t, made, this.#asked(m));
       const line =

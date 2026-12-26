@@ -494,7 +494,18 @@
     },
     "NoticeAction": {
       "type": "string",
-      "enum": ["ack", "undo", "undo_all", "keep", "raise", "open", "answer_now", "not_me", "run_now"]
+      "enum": [
+        "ack",
+        "undo",
+        "undo_all",
+        "keep",
+        "raise",
+        "open",
+        "answer_now",
+        "not_me",
+        "run_now",
+        "other"
+      ]
     },
     "NoticeCard": {
       "type": "object",
@@ -506,6 +517,7 @@
         "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } },
         "device": { "$ref": "#/$defs/NoticeDevice" },
         "opens": { "$ref": "#/$defs/NoticePlace" },
+        "other": { "$ref": "#/$defs/NoticeOther" },
         "chips": {
           "description": "What was moved into the vault. Undo is `POST /vault/items/{id}/put-back` with the id of this card.",
           "type": "array",
@@ -513,6 +525,13 @@
           "maxItems": 200
         }
       }
+    },
+    "NoticeOther": {
+      "description": "The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": { "label": { "type": "string", "maxLength": 80 } }
     },
     "NoticePlace": {
       "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58).",

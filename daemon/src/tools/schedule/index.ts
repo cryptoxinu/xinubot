@@ -20,13 +20,20 @@ import { digestFor } from '../../scheduler/right.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import { type FirstCost, offeredBudget } from '../../scheduler/offer.ts';
 import { fire } from '../../scheduler/occurrences.ts';
-import { isOwnWish, ownMessages } from '../../scheduler/own-words.ts';
+import { type OwnMessage, isOwnText, isOwnWish, ownMessages } from '../../scheduler/own-words.ts';
+import type { ReminderWords } from '../../scheduler/reminder-job.ts';
 import type { WorkParts } from '../../scheduler/works.ts';
-import type { Reminders } from '../../scheduler/reminders.ts';
+import { CONDITION, type Condition, NAG } from '../../scheduler/reminder-form.ts';
+import type { MoreAsked, Reminders } from '../../scheduler/reminders.ts';
 import { type Authority, type Given, type Stored, findAutomation } from '../../scheduler/rows.ts';
 import type { Asked, Versions } from '../../scheduler/versions.ts';
 import { viewOf, viewsOf, whyNotNow } from '../../scheduler/view.ts';
-import type { WhenAsked } from '../../scheduler/when.ts';
+import { type When, type WhenAsked, distance, instantOf } from '../../scheduler/when.ts';
+import { DAYPARTS, partsOf } from '../../reminders/dayparts.ts';
+import { type DayParts, PARTS } from '../../reminders/form.ts';
+import { type SaidTime, checkNumbers, checkSaid, numbersOf, standsIn } from '../../reminders/checked.ts';
+import { putQuestion } from '../../gateway/asked.ts';
+import { timeWords } from '../../scheduler/words.ts';
 import type { Tx } from '../../store/index.ts';
 import type { AddressRecord } from '../../web/address-record.ts';
 import { ownerZone } from '../../engine/zone.ts';
@@ -46,6 +53,7 @@ export interface ScheduleParts extends WorkParts {
   reminders: Reminders;
   labels: () => Pick<LabelStore, 'read'>;
   addresses: () => AddressRecord | null;
+  words: () => ReminderWords | null;
   policy: () => Pick<Policy, 'evaluate' | 'refusalText'>;
   firstCost: () => FirstCost | null;
   /** The scheduler looks at once. */
@@ -71,6 +79,22 @@ const WANTED = only(
 type Wanted = Partial<Automation> & Pick<Automation, 'name' | 'slug' | 'trigger'>;
 interface RemindArgs extends WhenAsked {
   text: string;
+  said?: SaidTime;
+  nag?: { everyMinutes: number; mostADay?: number };
+  doneWhen?: Condition;
+  unless?: Condition;
+  /** A local date and time, as `at`. */
+  last?: string;
+}
+/** The question about a form that does not match the owner's words (rule 68). */
+export const REMINDER_FORM = 'reminder_form';
+export const [YES, CHANGE] = ['Yes', 'Change'];
+/** What is kept beside it. */
+export interface FormKept {
+  a: Automation;
+  asked: Asked;
+  runId: string;
+  threadId: string;
 }
 interface TestArgs {
   slug?: string;
@@ -79,6 +103,21 @@ interface TestArgs {
   events?: JsonObject[];
 }
 
+const SAID: JsonObject = {
+  ...only(
+    {
+      hour: { type: 'integer', minimum: 0, maximum: 23 },
+      minute: { type: 'integer', minimum: 0, maximum: 59 },
+      bare: { type: 'boolean', description: 'Nothing said which half of the day' },
+      part: { enum: [...PARTS] },
+      day: text(10, 'The date that is meant, 2027-01-22'),
+      words: text(200, 'The words about the time, copied from the owner’s message'),
+    },
+    ...['bare', 'words'],
+  ),
+  description:
+    'Give it whenever the owner named the time. Code reads the time from it and compares it with their words. The hour is as they said it',
+};
 const refuse = (what: string, field: string): never => {
   throw new XinuError('invalid_argument', what, { field });
 };
@@ -93,6 +132,8 @@ interface Plan {
   /** Of a reminder whose first day lies further ahead. */
   from?: number;
   asked: Asked;
+  /** Of a reminder: when it would come, and that the owner has to say first whether this is what they meant. */
+  isUnsure?: true;
 }
 
 /** With what a bot makes work that begins by itself, looks at it, tests it and stops it. */
@@ -128,14 +169,71 @@ export function scheduleTool(p: ScheduleParts): Tool {
   /** The slug follows from the step, so that a call that is made again after a crash makes nothing twice. */
   const reminderSlug = (ctx: ToolContext): string =>
     `r-${(ctx.stepId.split('_').at(-1) ?? '').toLowerCase()}`;
-  function remindPlan(r: Reader, args: RemindArgs, ctx: ToolContext, source?: string): Plan {
-    const { text: words, ...asks } = args;
-    const m = { text: words, when: asks, space: ctx.space, slug: reminderSlug(ctx) };
-    const { a, when } = p.reminders.plan(r, { ...m, ...(source === undefined ? {} : { source }) });
-    const isOwn = ctx.attended && isOwnWish(ownMessages(r, ctx.runId), args.text, when, ownerZone(r));
-    const asked: Asked = { ...askedBy(ctx), provenance: isOwn ? 'user' : 'bot' };
-    return { a, asked, ...(when.from === undefined ? {} : { from: when.from }) };
+  /** The time as code reads what the model says the owner said (rule 68). */
+  function saidTime(
+    r: Reader,
+    args: RemindArgs & { said: SaidTime },
+    ctx: ToolContext,
+    messages: readonly OwnMessage[],
+  ): { asks: Partial<Pick<RemindArgs, 'at'>>; readAs?: string; isUnsure?: true } {
+    const { said } = args;
+    const message = messages.find((m) => standsIn(said.words, m.text));
+    if (message === undefined)
+      return refuse('said.words are not in the owner’s message: copy them as they stand there', 'said');
+    const away = args.at === undefined ? null : distance(args.at);
+    if (args.every !== undefined || away !== null) return { asks: {} };
+    const now = p.clock.now();
+    const about = { message: message.text, now, zone: ownerZone(r), parts: dayParts(), space: ctx.space };
+    const found = checkSaid(said, about);
+    if (!('unsure' in found))
+      return { asks: { at: found.at }, ...(found.readAs === undefined ? {} : { readAs: found.readAs }) };
+    if (found.at === undefined)
+      return refuse(
+        'said has no time that can be read: give the hour or the part of the day, and the day',
+        'said',
+      );
+    return { asks: { at: found.at }, isUnsure: true };
   }
+  function remindPlan(r: Reader, args: RemindArgs, ctx: ToolContext, source?: string): Plan {
+    const { text: words, said, last, nag, doneWhen, unless, ...asks } = args;
+    const zone = ownerZone(r);
+    const messages = ctx.attended ? ownMessages(r, ctx.runId) : [];
+    const read = said === undefined ? null : saidTime(r, { ...args, said }, ctx, messages);
+    const m = {
+      ...{ bot: ctx.bot, text: words, when: { ...asks, ...read?.asks }, space: ctx.space },
+      ...{ slug: reminderSlug(ctx), ...(nag === undefined ? {} : { nag }) },
+      ...(doneWhen === undefined ? {} : { doneWhen }),
+      ...(unless === undefined ? {} : { unless }),
+      ...(last === undefined ? {} : { last: instantOf(last, zone, 'last') }),
+      ...(read?.readAs === undefined ? {} : { readAs: read.readAs }),
+    };
+    const { a, when } = p.reminders.plan(r, { ...m, ...(source === undefined ? {} : { source }) });
+    if (said !== undefined && read !== null) sayNumbers(args.at, said, when, messages);
+    const isRead = said !== undefined && messages.some((x) => isOwnText(x, words));
+    const isOwn = isRead || isOwnWish(messages, words, when, zone);
+    const asked: Asked = { ...askedBy(ctx), provenance: isOwn ? 'user' : 'bot' };
+    return {
+      ...{ a, asked, ...(when.from === undefined ? {} : { from: when.from }) },
+      ...(read?.isUnsure === true ? { isUnsure: true } : {}),
+    };
+  }
+  /** A rule and a distance have no day to compare, so their numbers are. */
+  function sayNumbers(
+    at: string | undefined,
+    said: SaidTime,
+    { trigger }: When,
+    own: readonly OwnMessage[],
+  ): void {
+    const away = at === undefined ? null : distance(at);
+    if (trigger.kind === 'once' && away === null) return;
+    const minutes = (away ?? 0) / 60_000;
+    const numbers =
+      away === null ? numbersOf(trigger) : new Set([1, 60, 1440, 10_080].map((n) => minutes / n));
+    const message = own.find((m) => standsIn(said.words, m.text))?.text ?? '';
+    checkNumbers(said, { message, numbers, trigger, parts: dayParts() });
+  }
+  const dayParts = (): DayParts => partsOf(p.store().ownerState({ key: DAYPARTS })[0]?.value);
+
   /** The version that starting it again takes: the one that waits, else the one in force. */
   function again(r: Reader, args: { slug: string; version?: number }, ctx: ToolContext) {
     const s = own(r, args.slug, ctx);
@@ -161,8 +259,9 @@ export function scheduleTool(p: ScheduleParts): Tool {
   function effectOf(op: string, args: unknown, ctx: ToolContext): 'internal_write' | 'external_effect' {
     const isFree = read((r) => {
       if (op === 'remind') {
-        const { a, asked } = remindPlan(r, args as RemindArgs, ctx);
-        return p.versions.free(r, a, asked);
+        const { a, asked, isUnsure } = remindPlan(r, args as RemindArgs, ctx);
+        // Nothing is made of it yet: the owner is asked with a card.
+        return isUnsure === true || p.versions.free(r, a, asked);
       }
       if (op === 'enable') return startsFree(again(r, args as { slug: string; version?: number }, ctx));
       const w = wanted(op, args, ctx);
@@ -296,8 +395,9 @@ export function scheduleTool(p: ScheduleParts): Tool {
         return { status: 'on', ...shownOf(t, sheet.ref) };
       });
     }
-    const { a, asked, from } = await planOf(op, args, ctx);
-    if (op === 'remind') return remind(ctx, { a, asked, ...(from === undefined ? {} : { from }) });
+    const plan = await planOf(op, args, ctx);
+    const { a, asked } = plan;
+    if (op === 'remind') return plan.isUnsure === true ? ask(ctx, plan) : remind(ctx, plan);
     return p.store().tx((t) => {
       const id = { bot: ctx.bot, slug: a.slug };
       const now = inForce(p, t, id);
@@ -314,6 +414,31 @@ export function scheduleTool(p: ScheduleParts): Tool {
         tellReplaced(t, p.clock, { ...about, digest: ref.digest, before: automationText(now) });
       }
       return { status: 'on', ...shownOf(t, id) };
+    });
+  }
+  /** One card with what was understood, and nothing is made before its answer. */
+  function ask(ctx: ToolContext, { a, asked }: Plan): JsonObject {
+    return p.store().tx((t) => {
+      const isThere = t
+        .prepare("SELECT 1 AS n FROM cursors WHERE account_id = ? AND json_extract(position, '$.a.slug') = ?")
+        .get([`question:${REMINDER_FORM}`, a.slug]);
+      const zone = ownerZone(t);
+      const at = a.trigger.kind === 'once' ? timeWords(a.trigger.at, zone) : '';
+      const kept: FormKept = { a, asked, runId: ctx.runId, threadId: ctx.threadId };
+      if (isThere === undefined)
+        putQuestion(
+          t,
+          {
+            ...{ kind: REMINDER_FORM, threadId: ctx.threadId, runId: ctx.runId, labels: asked.labels },
+            prompt: `Is this right? “${String(a.job?.params['text'] ?? a.name)}”, on ${at}.`,
+            ...{ options: [YES, CHANGE], kept: kept as unknown as JsonObject },
+          },
+          p.clock.now(),
+        );
+      return {
+        status: 'asked',
+        note: 'Nothing is set yet: the time in this call is not the one in their words, so a card asks the owner. Do not ask again.',
+      };
     });
   }
   const lineOf = (made: ReminderAnswer): JsonObject => ({ status: 'set', slug: made.slug, line: made.line });
@@ -334,8 +459,10 @@ export function scheduleTool(p: ScheduleParts): Tool {
     from: number | undefined,
     ctx: ToolContext,
   ): ReminderAnswer {
-    const made = p.reminders.put(t, a, asked, why, from === undefined ? {} : { from });
-    const source = a.job?.params['source'];
+    const put = p.reminders.put(t, a, asked, why, from === undefined ? {} : { from });
+    const { source, readAs } = a.job?.params ?? {};
+    const other = typeof readAs === 'string' ? p.words()?.otherHalf(t, put, readAs) : undefined;
+    const made = { ...put, ...(other === undefined ? {} : { other }) };
     const where = { ctx, labels: asked.labels };
     tellMade(t, p.clock, made, typeof source === 'string' ? { ...where, source } : where);
     return made;
@@ -434,6 +561,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
       const reminders = p.reminders.list(r, ctx.bot, [ctx.space]).map((x) => ({
         ...{ slug: x.slug, text: x.text, next: x.nextAt === null ? null : localTime(x.nextAt, zone) },
         ...(x.every === undefined ? {} : { every: x.every }),
+        ...(x.more === undefined ? {} : { more: x.more }),
         ...(x.held === undefined ? {} : { held: x.held }),
       }));
       return { automations: all, reminders, zone, now: localTime(p.clock.now(), zone) };
@@ -505,9 +633,31 @@ export function scheduleTool(p: ScheduleParts): Tool {
               40,
               'A local date and time, 2027-01-19T09:00, or 20m from now. With every: the time, 09:00',
             ),
-            every: text(200, 'day, weekday, week, month, or a cron expression'),
+            every: text(
+              200,
+              'day, weekday, week, month, year, a cron expression, or a rule such as FREQ=MONTHLY;BYDAY=2TU;BYHOUR=9',
+            ),
             tz: text(64, 'Only when the owner names a place: an IANA zone'),
-            until: text(40, 'The last day'),
+            until: text(40, 'The last day of something that repeats'),
+            except: {
+              ...{ type: 'array', maxItems: 100, items: text(21) },
+              description:
+                'Days on which it does not come: 2027-01-22, or 2027-01-18/2027-01-24, or holidays',
+            },
+            said: SAID,
+            nag: {
+              ...only(
+                {
+                  everyMinutes: { type: 'integer', minimum: NAG.least, maximum: NAG.most },
+                  mostADay: { type: 'integer', minimum: 2, maximum: NAG.mostADay },
+                },
+                'everyMinutes',
+              ),
+              description: 'Only when the owner asks to be reminded again and again until it is done',
+            },
+            doneWhen: { ...(CONDITION as JsonObject), description: 'It is done by itself once this holds' },
+            unless: { ...(CONDITION as JsonObject), description: 'It does not come while this holds' },
+            last: text(40, 'The last moment at which it may come, as 2027-01-19T18:00'),
           },
           'text',
         ),

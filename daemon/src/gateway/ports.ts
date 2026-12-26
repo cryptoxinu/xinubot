@@ -387,9 +387,16 @@ export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
 export type NoticeAct = (
   t: Tx,
   card: CardRecord,
-  action: 'undo' | 'undo_all' | 'raise' | 'answer_now' | 'not_me' | 'run_now',
+  action: 'undo' | 'undo_all' | 'raise' | 'answer_now' | 'not_me' | 'run_now' | 'other',
   c: CallContext,
 ) => 'final' | 'stays' | undefined;
+/** What follows from the answer to a question that code asked, by its kind. `kept`: what was put beside the card. */
+export type QuestionAct = (
+  t: Tx,
+  card: CardRecord,
+  a: { answer: string; kept: JsonObject },
+  c: CallContext,
+) => void;
 /**
  * What follows when the owner has answered a notice for good, by its code. It runs in the transaction of the answer,
  * after the card is resolved: both hold, or neither.
@@ -407,6 +414,7 @@ export const sockets = new Registry<SocketRoute, SocketHandler>('socket');
 export const cardAnswers = new Registry<CardKind, CardAnswer>('answer to a card');
 export const answerRefs = new Registry<string, ExpandRef>('answer reference');
 export const noticeActs = new Registry<string, { act: NoticeAct; alsoSettled: boolean }>('notice');
+export const questionActs = new Registry<string, QuestionAct>('question of code');
 export const acknowledged = new Registry<string, Acknowledged>('acknowledged notice');
 export const requestChecks = new Registry<string, RequestCheck>('check before a request');
 

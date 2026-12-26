@@ -71,6 +71,8 @@ export function putNotice(
     labels?: Labels;
     /** What `open` leads to in the app. */
     opens?: NoticeCard['opens'];
+    /** With the action `other`: what the second button says. */
+    other?: NoticeCard['other'];
   },
 ): string | null {
   const threadId = n.threadId ?? noticeThread(t);
@@ -80,6 +82,7 @@ export function putNotice(
     body: {
       ...{ code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
       ...(n.opens === undefined ? {} : { opens: n.opens }),
+      ...(n.other === undefined ? {} : { other: n.other }),
     },
     ...(n.runId === undefined ? {} : { runId: n.runId }),
     ...(n.actionId === undefined ? {} : { actionId: n.actionId }),

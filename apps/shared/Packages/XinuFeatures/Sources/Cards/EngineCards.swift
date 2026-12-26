@@ -330,6 +330,7 @@ public enum NoticeModule: CardModule {
         case .open: "Open"
         case .answerNow: "Answer now"
         case .runNow: "Run it now"
+        case .other: model.other.map { "\($0.label)" }
         case .notMe, .unknown: nil
         }
       return title.map {

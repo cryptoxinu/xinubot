@@ -959,9 +959,10 @@ public enum NoticeAction: OpenEnum {
   case answerNow
   case notMe
   case runNow
+  case other
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .runNow]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .runNow, .other]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -974,6 +975,7 @@ public enum NoticeAction: OpenEnum {
     case "answer_now": self = .answerNow
     case "not_me": self = .notMe
     case "run_now": self = .runNow
+    case "other": self = .other
     default: self = .unknown(rawValue)
     }
   }
@@ -989,6 +991,7 @@ public enum NoticeAction: OpenEnum {
     case .answerNow: "answer_now"
     case .notMe: "not_me"
     case .runNow: "run_now"
+    case .other: "other"
     case .unknown(let value): value
     }
   }
@@ -1000,15 +1003,26 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var actions: [NoticeAction]
   public var device: NoticeDevice?
   public var opens: NoticePlace?
+  public var other: NoticeOther?
   public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, opens: NoticePlace? = nil, chips: [VaultChip]? = nil) {
+  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, opens: NoticePlace? = nil, other: NoticeOther? = nil, chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
     self.device = device
     self.opens = opens
+    self.other = other
     self.chips = chips
+  }
+}
+
+/// The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.
+public struct NoticeOther: Codable, Sendable, Equatable {
+  public var label: String
+
+  public init(label: String) {
+    self.label = label
   }
 }
 
