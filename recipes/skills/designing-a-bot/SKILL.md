@@ -2,8 +2,8 @@
 name: designing-a-bot
 description: Making a new bot for one job together with the owner, or finding that a bot they have can do it.
 metadata:
-  xinu-when: 'make a new bot; build a bot; set up an assistant that does one job'
-  xinu-not-for: 'are you a bot; what can you do; stop the bot'
+  xinu-when: 'make a new bot; build a bot; set up an assistant that does one job; I need a separate helper for one subject; an agent of its own for this'
+  xinu-not-for: 'are you a bot; what can you do; stop the bot; what a bot did or knows'
 ---
 
 # Designing a bot
