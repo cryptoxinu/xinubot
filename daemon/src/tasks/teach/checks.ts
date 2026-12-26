@@ -1,5 +1,5 @@
 import type { Act, RuleCheck, TaskRule, TaskSource } from '../schema/types.ts';
-import { COMMA } from './words.ts';
+import { COMMA, meant } from './words.ts';
 
 const ACTS: readonly [RegExp, Act][] = [
   [/(?<!\p{L})(?:book|reserve|buche|buchen|reservar?)(?:ing|s)?(?!\p{L})/iu, 'book'],
@@ -328,6 +328,25 @@ export function unclearIn(words: string, sources: readonly TaskSource[]): Unclea
   };
 }
 
+const isHeld = (b: Bound, check: RuleCheck | undefined): boolean =>
+  check?.kind === 'limit' && b.field === check.field && b.way === check.op;
+/** What a rule says beside its check: other limits as they were said, and clauses that refuse or ask for more. */
+export function besideCheck({ words, check }: Pick<TaskRule, 'words' | 'check'>): {
+  limits: string[];
+  clauses: string[];
+} {
+  return {
+    limits: boundsIn(words).flatMap((b) => (isHeld(b, check) ? [] : [b.said])),
+    clauses: words
+      .split(CLAUSE)
+      .filter(
+        (c) =>
+          (REFUSED.test(c) || /(?<!\p{L})(?:only|always|must|nur|immer)(?!\p{L})/iu.test(c)) &&
+          meant(c).size > 0 &&
+          boundsIn(c).length === 0,
+      ),
+  };
+}
 /** The limits that the words of a rule set and that its check does not hold, as they were said. */
 export function openLimits(
   rule: Pick<TaskRule, 'words' | 'check'>,
@@ -335,7 +354,7 @@ export function openLimits(
 ): { limits: string[]; isOfPlace: boolean } {
   const { words, check } = rule;
   const open = boundsIn(words).filter((b) => {
-    if (check?.kind === 'limit' && b.field === check.field && b.way === check.op) return false;
+    if (isHeld(b, check)) return false;
     // "Never book above 200 dollars without asking me": they are asked each time, whatever it costs.
     if (ASK.test(b.clause)) return check?.kind !== 'ask_before';
     // "Tell me when it is under 200 dollars" sets none.

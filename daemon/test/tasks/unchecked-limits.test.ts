@@ -51,7 +51,9 @@ test('unchecked: a limit that code does not check says so on its card, and one t
   ] as const) {
     await tell(`Change Rental car: ${rule}.`);
     const said = d.task('rental-car')?.rules.at(-1);
-    assert.deepEqual([said?.words, said?.check?.kind ?? null], [`${rule}.`, check], rule);
+    // A sentence that the model has to read is kept with its opening.
+    const words = said?.words.replace(/^Change Rental car: /u, '');
+    assert.deepEqual([words, said?.check?.kind ?? null], [`${rule}.`, check], rule);
     assert.deepEqual(
       d.said(thread).receipts.flatMap((r) => r.lines),
       line === null ? [] : [{ text: line(rule), action: 'say' }],
