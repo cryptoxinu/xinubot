@@ -177,6 +177,18 @@ private struct Spy: NamespaceHandling {
     #expect(memory.freeBytes > 0 && memory.freeBytes < Int(ProcessInfo.processInfo.physicalMemory))
     #expect([1, 2, 4].contains(memory.pressure))
   }
+
+  @Test func theDiskIsKnownBeforeTheDataFolderIsThere() {
+    let missing = URL.temporaryDirectory.appending(path: "\(UUID())/not/yet")
+    #expect(ThisMac(dataFolder: missing).freeDiskBytes() > 0)
+  }
+
+  /// A volume of its own can have a limit, and what it says of itself is then not what others have left.
+  @Test func aVolumeOfItsOwnOnTheStartDiskAlsoTellsWhatTheWholeDiskHasFree() throws {
+    let outside = { (path: String) in ThisMac(dataFolder: URL(filePath: path)).freeOutsideBytes() }
+    #expect(outside("/System/Volumes/Data") == nil)
+    #expect(try #require(outside("/System/Volumes/Preboot")) > 0)
+  }
 }
 
 @Suite("fake-parity") struct FakeParityTests {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { MACHINE_DISK_FLOOR } from '../../src/engine/big-pieces.ts';
+import { MACHINE_DISK_FLOOR, MACHINE_DISK_SPARE } from '../../src/engine/big-pieces.ts';
 import { MemorySigns } from '../../src/engine/memory-signs.ts';
 import type { HostMemory, MemoryLevel, Piece } from '../../src/engine/types.ts';
 import { type EngineTest, GB, engineStart, queueRun, rest } from '../support/engine-start.ts';
@@ -109,13 +109,43 @@ void test('memory.room: a large part starts only when the host has room for it a
   await refused('machine');
   x.host.memory = memory(40, { pressure: 2 });
   await refused('embedder', { ...machine, memoryBytes: 1 });
+});
 
-  // The whole disk of a machine is counted before it is there.
-  const y = await lab(t, 40);
-  y.host.freeDiskBytes = MACHINE_DISK_FLOOR + 40 * GB;
-  (await y.e.pieces.take('machine', machine))();
-  y.host.freeDiskBytes -= 1;
-  await assert.rejects(y.e.pieces.take('machine', machine), codeIs('disk_low'));
+void test('disk.machine: what a machine may still write is counted for others and for the volume of the data', async (t) => {
+  const x = await lab(t, 40);
+  const needed = MACHINE_DISK_FLOOR + MACHINE_DISK_SPARE + 40 * GB;
+  const cases: [name: string, inside: number, outside: number | null, fits: boolean][] = [
+    ['one disk with room', needed, null, true],
+    ['one disk, a byte short', needed - 1, null, false],
+    // The volume of the data has a limit of its own, so it never shows 100 GB.
+    ['a volume with a limit', 46 * GB, needed, true],
+    ['the volume is too small', 46 * GB - 1, needed, false],
+    ['others need the disk', 60 * GB, needed - 1, false],
+  ];
+  for (const [name, freeDiskBytes, freeOutsideBytes, fits] of cases) {
+    x.host = { loadPerCore: 0, memory: memory(40), freeDiskBytes };
+    if (freeOutsideBytes !== null) x.host.freeOutsideBytes = freeOutsideBytes;
+    const asked = x.e.pieces.take('machine', { memoryBytes: 6 * GB, diskBytes: 40 * GB });
+    if (fits) (await asked)();
+    else await assert.rejects(asked, codeIs('disk_low'), name);
+  }
+});
+
+void test('disk.machine: a machine that runs goes once when others need the disk, and nothing else does', async (t) => {
+  const x = await lab(t, 40);
+  x.host = { ...x.host, freeDiskBytes: 60 * GB, freeOutsideBytes: 130 * GB };
+  const release = await x.e.pieces.take('machine', { memoryBytes: 6 * GB });
+  (await x.e.pieces.take('browser', { memoryBytes: GB }))();
+  x.host.freeOutsideBytes = MACHINE_DISK_FLOOR;
+  await x.clock.advance(MINUTE);
+  assert.deepEqual(x.gone, []);
+  x.host.freeOutsideBytes = MACHINE_DISK_FLOOR - 1;
+  await x.clock.advance(MINUTE);
+  assert.deepEqual([x.gone, x.e.pieces.level], [['machine tight'], 'calm']);
+  release();
+  // With none up there is nobody to tell.
+  await x.clock.advance(5 * MINUTE);
+  assert.equal(x.gone.length, 1);
 });
 
 void test('memory.room: two that ask at once do not count on the same memory', async (t) => {

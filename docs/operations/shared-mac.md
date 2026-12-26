@@ -21,6 +21,8 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
 - **Disk.** The data has a volume of its own. macOS keeps 20 GB for it even when everything else is full, and lets it grow to
   70 GB at most. macOS sets no limit for the rest of its account. Only the settings of the app and what macOS itself writes for
   an account lie there; what Xinu Bot makes, loads and stores goes to the volume.
+  The bot's own computer starts only when 110 GB stay free after all it may still write, and goes when others have left less
+  than 100. Work that needs its screen waits then and goes on by itself; you have nothing to do.
 - **Accounts.** Xinu Bot runs in a standard account, outside of the group "staff" that macOS puts other users in. Its own home
   folder and its volume are closed to everybody but an administrator. The home folders of the others have to be closed to it:
   the setup looks, and before it installs the app it stops and names each one that Xinu Bot could enter, with the line that

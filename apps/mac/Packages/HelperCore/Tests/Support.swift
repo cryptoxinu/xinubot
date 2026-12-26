@@ -64,6 +64,7 @@ final class FakeMac: MacFacts {
   func macosBuild() -> String { "test" }
   func loadPerCore() -> Double { 0.25 }
   func freeDiskBytes() -> Int { 100_000_000_000 }
+  func freeOutsideBytes() -> Int? { nil }
   let free = Mutex<HostMemory?>(
     HostMemory(freeBytes: 20_000_000_000, pressure: 1, swappedOutBytes: 0))
   func memory() -> HostMemory? { free.withLock { $0 } }

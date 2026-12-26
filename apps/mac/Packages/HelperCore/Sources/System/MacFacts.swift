@@ -11,7 +11,10 @@ public protocol MacFacts: Sendable {
   func bootTime() -> Int
   func macosBuild() -> String
   func loadPerCore() -> Double
+  /// Where the data lies, within the limit of its volume.
   func freeDiskBytes() -> Int
+  /// What the whole start disk has free, when the data shares it from a volume of its own. Nil when it does not.
+  func freeOutsideBytes() -> Int?
   /// Nil when the Mac did not say.
   func memory() -> HostMemory?
 }
@@ -62,10 +65,38 @@ public struct ThisMac: MacFacts {
     return load[0] / Double(ProcessInfo.processInfo.activeProcessorCount)
   }
 
+  /// Before the first start the folder is not there yet; then the nearest one above it answers.
+  private var place: URL {
+    var place = dataFolder.standardizedFileURL
+    while place.pathComponents.count > 1, (try? place.checkResourceIsReachable()) != true {
+      place.deleteLastPathComponent()
+    }
+    return place
+  }
+
   public func freeDiskBytes() -> Int {
     let key = URLResourceKey.volumeAvailableCapacityForImportantUsageKey
-    let values = try? dataFolder.resourceValues(forKeys: [key])
+    let values = try? place.resourceValues(forKeys: [key])
     return Int(clamping: values?.volumeAvailableCapacityForImportantUsage ?? 0)
+  }
+
+  public func freeOutsideBytes() -> Int? {
+    guard let data = Self.volume(of: place.path(percentEncoded: false)),
+      let start = Self.volume(of: "/System/Volumes/Data"),
+      data.device != start.device, data.disk == start.disk
+    else { return nil }
+    return start.free
+  }
+
+  /// `disk` is the container that volumes share: `/dev/disk3` of `/dev/disk3s5`.
+  private static func volume(of path: String) -> (device: String, disk: Substring, free: Int)? {
+    var facts = statfs()
+    guard statfs(path, &facts) == 0 else { return nil }
+    let device = withUnsafeBytes(of: facts.f_mntfromname) {
+      String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+    }
+    guard let disk = device.prefixMatch(of: #/\/dev\/disk[0-9]+/#)?.output else { return nil }
+    return (device, disk, Int(clamping: facts.f_bavail) * Int(facts.f_bsize))
   }
 
   public func memory() -> HostMemory? {

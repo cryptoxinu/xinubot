@@ -3515,6 +3515,7 @@ export interface HealthResult {
   dates: DateRow[];
   loadPerCore: Json;
   freeDiskBytes: number;
+  freeOutsideBytes?: number;
   memory?: HostMemory;
 }
 

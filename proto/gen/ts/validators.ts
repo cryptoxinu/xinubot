@@ -68117,7 +68117,7 @@ return errors === 0;
 }
 
 const checkHealthResult = validate1780;
-const schema580 = {"type":"object","additionalProperties":false,"required":["schemaVersion","appVersion","macosBuild","bootTime","epoch","namespaces","posture","dates","loadPerCore","freeDiskBytes"],"properties":{"schemaVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"appVersion":{"type":"string"},"macosBuild":{"type":"string"},"bootTime":{"$ref":"#/$defs/Millis"},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"namespaces":{"type":"array","items":{"$ref":"#/$defs/HelperNamespace"}},"posture":{"type":"array","items":{"$ref":"#/$defs/PostureCheck"}},"dates":{"type":"array","items":{"$ref":"#/$defs/DateRow"}},"loadPerCore":{},"freeDiskBytes":{"type":"integer","minimum":0,"maximum":9007199254740991},"memory":{"$ref":"#/$defs/HostMemory"}}};
+const schema580 = {"type":"object","additionalProperties":false,"required":["schemaVersion","appVersion","macosBuild","bootTime","epoch","namespaces","posture","dates","loadPerCore","freeDiskBytes"],"properties":{"schemaVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"appVersion":{"type":"string"},"macosBuild":{"type":"string"},"bootTime":{"$ref":"#/$defs/Millis"},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"namespaces":{"type":"array","items":{"$ref":"#/$defs/HelperNamespace"}},"posture":{"type":"array","items":{"$ref":"#/$defs/PostureCheck"}},"dates":{"type":"array","items":{"$ref":"#/$defs/DateRow"}},"loadPerCore":{},"freeDiskBytes":{"type":"integer","minimum":0,"maximum":9007199254740991},"freeOutsideBytes":{"type":"integer","minimum":0,"maximum":9007199254740991},"memory":{"$ref":"#/$defs/HostMemory"}}};
 const schema581 = {"type":"object","additionalProperties":false,"required":["freeBytes","pressure","swappedOutBytes"],"properties":{"freeBytes":{"type":"integer","minimum":0,"maximum":9007199254740991},"pressure":{"type":"integer","minimum":0,"maximum":9007199254740991},"swappedOutBytes":{"type":"integer","minimum":0,"maximum":9007199254740991}}};
 
 function validate1785(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -68462,16 +68462,44 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.memory !== undefined){
+if(data.freeOutsideBytes !== undefined){
+let data12 = data.freeOutsideBytes;
 const _errs22 = errors;
-if(!(validate1785(data.memory, {instancePath:instancePath+"/memory",parentData:data,parentDataProperty:"memory",rootData}))){
-vErrors = vErrors === null ? validate1785.errors : vErrors.concat(validate1785.errors);
-errors = vErrors.length;
+if(!(((typeof data12 == "number") && (!(data12 % 1) && !isNaN(data12))) && (isFinite(data12)))){
+validate1780.errors = [{instancePath:instancePath+"/freeOutsideBytes",schemaPath:"#/properties/freeOutsideBytes/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(errors === _errs22){
+if((typeof data12 == "number") && (isFinite(data12))){
+if(data12 > 9007199254740991 || isNaN(data12)){
+validate1780.errors = [{instancePath:instancePath+"/freeOutsideBytes",schemaPath:"#/properties/freeOutsideBytes/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data12 < 0 || isNaN(data12)){
+validate1780.errors = [{instancePath:instancePath+"/freeOutsideBytes",schemaPath:"#/properties/freeOutsideBytes/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
+}
 }
 var valid0 = _errs22 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.memory !== undefined){
+const _errs24 = errors;
+if(!(validate1785(data.memory, {instancePath:instancePath+"/memory",parentData:data,parentDataProperty:"memory",rootData}))){
+vErrors = vErrors === null ? validate1785.errors : vErrors.concat(validate1785.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs24 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

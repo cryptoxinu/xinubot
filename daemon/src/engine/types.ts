@@ -484,7 +484,17 @@ export interface ResourceLeases {
 }
 
 export interface HostProbe {
-  sample(): Promise<{ loadPerCore: number; freeDiskBytes: number; memory?: HostMemory }>;
+  sample(): Promise<HostSample>;
+}
+/**
+ * `freeDiskBytes`: where the data lies, within the limit of its volume. `freeOutsideBytes`: what the whole start disk has
+ * free, when the data shares it from a volume of its own.
+ */
+export interface HostSample {
+  loadPerCore: number;
+  freeDiskBytes: number;
+  freeOutsideBytes?: number;
+  memory?: HostMemory;
 }
 /** `freeBytes`: free pages with the file cache. `pressure`: the system's own sign; 1 is normal. `swappedOutBytes`: since its start. */
 export interface HostMemory {
@@ -499,11 +509,14 @@ export type Piece = 'machine' | 'browser' | 'reader' | 'embedder';
 export interface BigPieces {
   readonly level: MemoryLevel;
   /**
-   * Before a large part starts, with the most it may hold. Throws `host_busy` or `disk_low`, and then nothing may be
-   * started. What it returns is called once, when the part has ended.
+   * Before a large part starts, with the most it may hold and what its files may still grow by. Throws `host_busy` or
+   * `disk_low`, and then nothing may be started. What it returns is called once, when the part has ended.
    */
   take(piece: Piece, need: { memoryBytes: number; diskBytes?: number }): Promise<() => void>;
-  /** In `wire`: how the part ends when memory is short. A machine is told at each level, the others at `short`. */
+  /**
+   * In `wire`: how the part ends when memory is short. A machine is told at each level, the others at `short`. A machine
+   * also hears `tight` when others need the disk.
+   */
   onShort(piece: Piece, giveUp: (level: MemoryLevel) => void | Promise<void>): void;
 }
 /** `engine`: step results and prefixes. `files`: other blobs. */

@@ -1,14 +1,17 @@
 import { XinuError } from '../errors.ts';
+import { DISK_KEEPS } from './disk.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
 import { MemorySigns } from './memory-signs.ts';
-import type { BigPieces, HostMemory, MemoryLevel, Piece } from './types.ts';
+import type { BigPieces, HostMemory, HostSample, MemoryLevel, Piece } from './types.ts';
 
 const GB = 1024 ** 3;
 /** What stays free beside a piece when it starts: more than the mark at which the first one has to go again. */
 const BESIDE = { machine: 8 * GB, reader: 8 * GB, browser: 7 * GB, embedder: 7 * GB } as const;
-/** What a machine leaves free on the disk, with its own disk at its full size: others on this host need it. */
+/** Under this a machine goes: others on this host need so much of the disk. */
 export const MACHINE_DISK_FLOOR = 100 * GB;
+/** What must be free beyond it at a start: others can take so much within minutes, and the machine would go again. */
+export const MACHINE_DISK_SPARE = 10 * GB;
 /** A piece that has just started does not hold yet what it will hold, so its whole limit counts for so long. */
 const SETTLES_MS = 2 * 60_000;
 /** The first to go stands first. The daemon is in no list: it is never given up. */
@@ -30,7 +33,12 @@ interface Held {
   piece: Piece;
   bytes: number;
   since: number;
+  /** It has heard that the disk is short. */
+  isToldOfDisk: boolean;
 }
+
+/** What others have left on the disk where the data lies. */
+const freeForAll = (s: HostSample): number => s.freeOutsideBytes ?? s.freeDiskBytes;
 
 /** Which of the large parts may run beside the other work of this host, and which has to go first (R-560). */
 export class HostPieces implements BigPieces {
@@ -58,15 +66,25 @@ export class HostPieces implements BigPieces {
   }
 
   async take(piece: Piece, need: { memoryBytes: number; diskBytes?: number }): Promise<() => void> {
-    const disk = await this.#e.host.look();
+    const sample = await this.#e.host.look();
     // From here on without a wait, so that two that ask at once cannot both count on the same memory.
     this.#refuseOver(piece, need.memoryBytes);
-    if (piece === 'machine' && (disk === null || disk - (need.diskBytes ?? 0) < MACHINE_DISK_FLOOR))
-      throw new XinuError('disk_low', "there is not enough free disk on this Mac for a bot's Mac");
-    const held: Held = { piece, bytes: need.memoryBytes, since: this.#e.clock.elapsed() };
+    if (piece === 'machine') this.#refuseFull(sample, need.diskBytes ?? 0);
+    const held: Held = {
+      ...{ piece, bytes: need.memoryBytes, since: this.#e.clock.elapsed(), isToldOfDisk: false },
+    };
     this.#held.add(held);
     this.#e.host.hurry();
     return () => void this.#held.delete(held);
+  }
+
+  #refuseFull(sample: HostSample | null, growth: number): void {
+    if (
+      sample === null ||
+      freeForAll(sample) - growth < MACHINE_DISK_FLOOR + MACHINE_DISK_SPARE ||
+      sample.freeDiskBytes - growth < DISK_KEEPS
+    )
+      throw new XinuError('disk_low', "there is not enough free disk on this Mac for a bot's Mac");
   }
 
   #refuseOver(piece: Piece, bytes: number): void {
@@ -102,17 +120,31 @@ export class HostPieces implements BigPieces {
     this.#tell();
   }
 
+  /** A machine that runs ends when others need the disk. Each one is told once. */
+  sawDisk(sample: HostSample): void {
+    if (freeForAll(sample) >= MACHINE_DISK_FLOOR) return;
+    const news = [...this.#held].filter((h) => h.piece === 'machine' && !h.isToldOfDisk);
+    if (news.length === 0) return;
+    for (const held of news) held.isToldOfDisk = true;
+    this.#e.log.info('engine.disk_for_others', { freeMb: Math.round(freeForAll(sample) / 1024 ** 2) });
+    this.#call('machine', 'tight');
+  }
+
   /** Each part is told once at each level that concerns it, the first to go first. One that fails holds up no other. */
   #giveUp(before: MemoryLevel): void {
     const level = this.#level;
     for (const piece of ORDER) {
       if (RANK[level] < RANK[GOES_AT[piece]] || (piece !== 'machine' && RANK[before] >= RANK[GOES_AT[piece]]))
         continue;
-      for (const giveUp of this.#givers.get(piece) ?? [])
-        void Promise.try(() => giveUp(level)).catch((error: unknown) =>
-          this.#e.log.error('engine.give_up', error, { piece }),
-        );
+      this.#call(piece, level);
     }
+  }
+
+  #call(piece: Piece, level: MemoryLevel): void {
+    for (const giveUp of this.#givers.get(piece) ?? [])
+      void Promise.try(() => giveUp(level)).catch((error: unknown) =>
+        this.#e.log.error('engine.give_up', error, { piece }),
+      );
   }
 
   #tell(): void {

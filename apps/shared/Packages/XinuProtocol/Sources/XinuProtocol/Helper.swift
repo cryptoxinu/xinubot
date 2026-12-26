@@ -113,9 +113,10 @@ public struct HealthResult: Codable, Sendable, Equatable {
   public var dates: [DateRow]
   public var loadPerCore: JSONValue
   public var freeDiskBytes: Int
+  public var freeOutsideBytes: Int?
   public var memory: HostMemory?
 
-  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, memory: HostMemory? = nil) {
+  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, freeOutsideBytes: Int? = nil, memory: HostMemory? = nil) {
     self.schemaVersion = schemaVersion
     self.appVersion = appVersion
     self.macosBuild = macosBuild
@@ -126,6 +127,7 @@ public struct HealthResult: Codable, Sendable, Equatable {
     self.dates = dates
     self.loadPerCore = loadPerCore
     self.freeDiskBytes = freeDiskBytes
+    self.freeOutsideBytes = freeOutsideBytes
     self.memory = memory
   }
 }

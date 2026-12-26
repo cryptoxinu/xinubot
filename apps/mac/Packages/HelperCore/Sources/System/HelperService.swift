@@ -214,6 +214,7 @@ final class HelperSession: Sendable {
         epoch: parts.state.now.epoch ?? 0, namespaces: service.switches.rows(),
         posture: parts.posture(), dates: parts.dates(),
         loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes(),
+        freeOutsideBytes: parts.mac.freeOutsideBytes(),
         memory: parts.mac.memory()))
   }
 

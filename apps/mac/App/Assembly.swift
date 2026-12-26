@@ -37,10 +37,10 @@ struct Assembly {
   init(config: HostConfig, bundle: Bundle = .main, outside: Outside) throws {
     self.config = config
     let state = try StateBox(storage: outside.storage)
-    let mac = ThisMac(dataFolder: .homeDirectory)
     let (clock, commands, code) = (SystemClock(), outside.commands, SystemCodeCheck())
     let (permissions, notices) = (SystemPermissions(), SystemNotices())
     let data = outside.data
+    let mac = ThisMac(dataFolder: data)
     let files = DaemonFiles(folder: bundle.resourceURL!.appending(path: "daemon"))
     let path = { @Sendable (url: URL) in url.path(percentEncoded: false) }
     let posture = Posture(

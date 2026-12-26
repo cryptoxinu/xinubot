@@ -2923,7 +2923,7 @@ socket to a client; the view (lane L54) calls `ComputerSource` and nothing else 
 3. **Its size follows the host:** under 24 GB of memory no guest is offered; from 24 GB, 4 GB and 2 cores; from 32 GB,
    8 GB and 4 cores. One guest may be awake at a time, two on a host of 64 GB or more. The disk is 60 GB at most and
    grows as it fills.
-4. (What must be free is now R-560.) **It starts only for work:** when a run takes a lease on it, or when the owner opens it. It starts only while the
+4. (What must be free, and what a run does meanwhile, is now R-560.) **It starts only for work:** when a run takes a lease on it, or when the owner opens it. It starts only while the
    host's memory pressure is normal and the memory the system reports as available is at least the guest's size plus
    6 GB, and 30 GB of disk are free. Otherwise the answer is `host_busy` or `disk_low`, the run waits as `needs_owner`,
    and nothing is started. There is no override. By the capacity measurement of 2026-12-23 a guest is also the one
@@ -7217,16 +7217,22 @@ plus 6 GB, and 30 GB of disk" in R-222, point 4, and the last sentence of its po
    `host_busy` or `disk_low`, or a function to call at the end.
 2. **"Free" is free memory with the file cache.** A part starts when the system calls its memory normal and the part's whole
    limit fits with 8 GB beside it (a bot's Mac, a reading model) or 7 GB (the browser, the embedder). What started less than 2
-   minutes ago counts with its whole limit. A bot's Mac and a reading model never run together. A bot's Mac also leaves
-   100 GB of the disk free, counted with its own disk at full size.
+   minutes ago counts with its whole limit. A bot's Mac and a reading model never run together.
 3. **The system's own sign comes too late to be the only one:** it said "normal" on a host where 8 GB were being pressed out
    of everybody. So the daemon looks each minute, and every 10 seconds while a large part is up, and knows three levels
    (contracts, section 11). `tight`: a bot's Mac goes, at once when idle, otherwise after the act in flight; nothing large and
    no background run starts. `short`: the browser goes after its step, then the reading model and the embedder.
 4. **The owner is answered at every level.** At `short` memory finds by words alone.
 5. Health says it, and a third short day in a week is one notice.
+6. **100 GB of the disk stay for others.** A bot's Mac starts only when 110 GB would stay free after all that its own disk may
+   still grow by, and when that growth also fits the volume of the data. Under 100 GB one that runs gets the word `tight` and
+   goes as in point 3. What counts is the free room of the whole start disk (`freeOutsideBytes`): a volume with a limit
+   (R-561) only knows its own.
+7. **A bot's Mac that cannot start is no fault of the task and no question to the owner.** This replaces "the run waits as
+   `needs_owner`" in R-222, point 4. The run does all that needs no screen, says in one line what waits and why, and goes on by
+   itself when there is room. It never fails for that, and the owner has nothing to press. The line names no time that nobody knows.
 
-Tests: `memory.*` (L03).
+Tests: `memory.*`, `disk.machine` (L03); point 7 `own_mac.waits` (L60a).
 
 **R-561. The data volume opens at the start of the Mac, until E14 has run.** R-260 wants its secret in the Keychain of Xinu
 Host alone. Whether a signed app can open the volume that way is what E14 has to show, and until then this holds:

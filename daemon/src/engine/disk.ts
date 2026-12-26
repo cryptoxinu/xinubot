@@ -2,7 +2,7 @@ import { withDeadline } from '../clock.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
-import type { HostProbe } from './types.ts';
+import type { HostSample } from './types.ts';
 
 const GB = 1024 ** 3;
 /** What a backup, a download and a run leave free. */
@@ -10,6 +10,8 @@ export const DISK_FLOOR = 5 * GB;
 /** Under this not even the owner's question is answered. */
 const LAST = 500 * 1024 ** 2;
 const SPARE = GB;
+/** What a large part leaves where the data lies, so that its files alone never make the disk low. */
+export const DISK_KEEPS = DISK_FLOOR + SPARE;
 const EVERY_MS = 60_000;
 /** While something large is up, others may need its memory at any moment. */
 const HURRY_MS = 10_000;
@@ -21,7 +23,6 @@ const MAX_LOAD = 1.5;
 export type Room = 'enough' | 'low' | 'none';
 
 class Late extends Error {}
-type HostSample = Awaited<ReturnType<HostProbe['sample']>>;
 
 /** What the host has free: read before each run and every minute, without a query. */
 export class HostRoom {
@@ -61,17 +62,16 @@ export class HostRoom {
   }
 
   /**
-   * Asks now, and again in a minute. Answers how much of the disk is free, or null when the host did not say; that changes
-   * nothing.
+   * Asks now, and again in a minute. Answers what the host said, or null when it did not; that changes nothing.
    */
-  async look(): Promise<number | null> {
+  async look(): Promise<HostSample | null> {
     const e = this.#e;
-    let free: number | null = null;
+    let said: HostSample | null = null;
     try {
       const asked = (async () => e.probe.sample())();
       const sample = await withDeadline(e.clock, ANSWER_MS, asked, () => new Late());
       this.#take(sample);
-      free = sample.freeDiskBytes;
+      said = sample;
       this.#late = false;
     } catch (error) {
       this.#late = error instanceof Late;
@@ -79,14 +79,16 @@ export class HostRoom {
       e.log.error('engine.host_probe', error);
     }
     this.#again(e.pieces.any ? HURRY_MS : EVERY_MS);
-    return free;
+    return said;
   }
 
-  #take({ loadPerCore, freeDiskBytes, memory }: HostSample): void {
+  #take(sample: HostSample): void {
+    const { loadPerCore, freeDiskBytes, memory } = sample;
     this.#load = loadPerCore;
     this.#e.pieces.saw(memory);
+    this.#e.pieces.sawDisk(sample);
     const before = this.#room;
-    const floor = before === 'enough' ? DISK_FLOOR : DISK_FLOOR + SPARE;
+    const floor = before === 'enough' ? DISK_FLOOR : DISK_KEEPS;
     this.#room = freeDiskBytes < LAST ? 'none' : freeDiskBytes < floor ? 'low' : 'enough';
     if (this.#room !== before) this.#tell(before);
   }
