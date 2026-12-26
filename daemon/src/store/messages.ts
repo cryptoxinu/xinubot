@@ -1,5 +1,6 @@
 import type { Json, MessageBlock, MessageRecord, Origin, VaultChip, ViewActionBlock } from '@xinu/proto';
 import { validateMessageBlock } from '@xinu/proto/validators';
+import type { Whose } from '../redact/withheld.ts';
 import { addRef } from './blob-rows.ts';
 import { append } from './events.ts';
 import { mirrorMessage } from './fts.ts';
@@ -59,12 +60,12 @@ function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void 
   }
 }
 
-export function cleanBlock(o: Open, b: MessageBlock): MessageBlock {
+export function cleanBlock(o: Open, b: MessageBlock, whose: Whose): MessageBlock {
   // The words are cleaned once, together with the ranges that point into them.
   const rest = b.type === 'text' ? { ...b, text: '' } : b;
-  let block = cleaned(o, rest as unknown as Json) as unknown as MessageBlock;
+  let block = cleaned(o, rest as unknown as Json, whose) as unknown as MessageBlock;
   if (b.type === 'text' && block.type === 'text') {
-    const { text: words, ranges } = cleanRanged(o, b.text, b.ranges ?? []);
+    const { text: words, ranges } = cleanRanged(o, b.text, b.ranges ?? [], whose);
     if (words.length > MAX_TEXT) {
       fail(
         'invalid_argument',
@@ -83,7 +84,7 @@ export function cleanBlock(o: Open, b: MessageBlock): MessageBlock {
 
 /** Words of the owner in which something still reads as a secret are not stored: a value would be lost (R-313). */
 export function refuseSecrets(o: Open, words: string): void {
-  if (o.redactor.redact(words, 'store').edits.length > 0)
+  if (o.redactor.redact(words, 'store', null).edits.length > 0)
     fail(
       'intake_missed',
       'Part of this belongs in the vault and could not be taken out. Send that part by itself.',
@@ -91,7 +92,7 @@ export function refuseSecrets(o: Open, words: string): void {
 }
 export function ownBlock(o: Open, b: MessageBlock): MessageBlock {
   if (b.type === 'text') refuseSecrets(o, b.text);
-  return cleanBlock(o, b);
+  return cleanBlock(o, b, null);
 }
 
 interface Row {
@@ -109,7 +110,9 @@ interface Row {
 
 /** Writes the row, its mirror, its hold on attached files and its event. */
 function insert(o: Open, m: Row): number {
-  const blocks = m.blocks.map((b) => (m.role === 'owner' ? ownBlock(o, b) : cleanBlock(o, b)));
+  const blocks = m.blocks.map((b) =>
+    m.role === 'owner' ? ownBlock(o, b) : cleanBlock(o, b, { thread: m.threadId }),
+  );
   const at = o.clock.now();
   o.db
     .prepare(

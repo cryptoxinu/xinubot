@@ -67,13 +67,13 @@ export function locksAfter(r: Reader, after = ''): VaultLocksAnswer {
     )
     .all([keyIdOf(now.pub), item, Number(version) || 0])
     .flatMap((x) => {
-      const { installation, item, version, space, kind, title, fields, owner } = JSON.parse(
-        String(x['envelope']),
-      ) as VaultEnvelope;
-      const name = title === undefined ? {} : { title };
+      const e = JSON.parse(String(x['envelope'])) as VaultEnvelope;
+      const { installation, item, version, space, kind, title, fields, held, owner } = e;
+      // All that is bound into the lock: without one of these the device could not open it.
+      const more = { ...(title === undefined ? {} : { title }), ...(held === undefined ? {} : { held }) };
       return owner === undefined
         ? []
-        : [{ installation, item, version, space, kind, ...name, fields, owner }];
+        : [{ installation, item, version, space, kind, fields, ...more, owner }];
     });
   const page = locks.slice(0, PAGE);
   const last = page.at(-1);

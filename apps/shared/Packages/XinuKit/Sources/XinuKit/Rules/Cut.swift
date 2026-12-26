@@ -168,6 +168,33 @@ extension Rules {
     return below(sorted(kept.map { judge($0.row) }, by: field).map { kept[$0] })
   }
 
+  /// "1 not shown: total not known": the rows that a filter leaves out though nobody can tell whether they fit. What
+  /// keeps a row out for sure, another part of a filter among it, is no such thing.
+  static func sayUnshown(_ view: KitView, _ block: Block, state given: KitState = [:]) -> String? {
+    let state = view.standing(given)
+    var (rows, own) = ([KitRow](), Filter?.none)
+    switch block {
+    case .list(let b): (rows, own) = (b.rows.filter { $0.isTotal != true }.map(\.row), b.where)
+    case .table(let b): (rows, own) = (b.rows.filter { $0.isTotal != true }.map(\.row), b.where)
+    default: return nil
+    }
+    let wheres = [own, filter(state[key(block.id, .where)])].compactMap(\.self)
+    guard wheres.contains(where: \.hasEnds) else { return nil }
+    let judge = judged(block)
+    let open = { (row: KitRow, filter: Filter) in isOpen(judge(row), filter, state) }
+    rows = rows.filter { row in
+      wheres.contains { open(row, $0) }
+        && wheres.allSatisfy { open(row, $0) || matches(judge(row), $0, state) }
+    }
+    if rows.isEmpty { return nil }
+    let gaps = wheres.compactMap { filter -> Gap? in
+      let own = rows.filter { open($0, filter) }
+      return own.isEmpty ? nil : gap(.count, nil, filter, block, own)
+    }
+    return KitWords.notShown(
+      rows.count, one(gaps.map(\.name)), isWord: gaps.contains(where: \.isWord))
+  }
+
   /// The first row that is not over: by its state, else by the clock where rows have a time.
   private static func firstOpen(
     _ rows: [Seen], _ block: Block, _ source: [Int: KitRow], _ now: String?

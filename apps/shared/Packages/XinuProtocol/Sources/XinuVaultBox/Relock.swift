@@ -9,7 +9,7 @@ extension OwnerKey {
   public func relock(_ lock: VaultLock, for next: OwnerKey) throws -> VaultNewLock {
     let header = VaultBox.header(
       installation: lock.installation, item: lock.item, version: lock.version, space: lock.space,
-      kind: lock.kind, title: lock.title, fields: lock.fields)
+      kind: lock.kind, title: lock.title, fields: lock.fields, held: lock.held == true)
     let key = try VaultBox.unwrap(lock.owner, with: self, header)
     let wrap = try VaultBox.wrap(key, to: next.publicKey, header)
     guard try VaultBox.unwrap(wrap, with: next, header) == key else { throw VaultBroken() }

@@ -218,6 +218,8 @@ export async function planDaemon(
     billing?: () => { planOnly: boolean; overageEnabled: boolean };
     /** More sign-ins than the plan's `fake`/`main` — e.g. a native model the plan lane falls to on a limit (LN-6). */
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
+    /** The signed day/month spending ceiling in micros. Default $100; set low to refuse a priced fallback (BR8-4). */
+    dayMicro?: number;
   } = {},
 ): Promise<PlanDaemon> {
   const probe = new PlanProbe(steps);
@@ -229,6 +231,7 @@ export async function planDaemon(
   const d = await wholeDaemon(t, o.native ?? [], {
     ...(o.tools === undefined ? {} : { tools: o.tools }),
     ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
+    ...(o.dayMicro === undefined ? {} : { real: { dayMicro: o.dayMicro } }),
     swap: (m) => {
       if (m.name === 'claude-plan')
         return claudePlanModule({

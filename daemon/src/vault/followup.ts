@@ -1,6 +1,8 @@
 import { LINK, cueOf } from './cues.ts';
 import type { Found, Kind } from './kinds.ts';
 import { asks } from './locks.ts';
+import { isOfAClock } from './moment.ts';
+import { namesNew, nextMessage } from './next-sentence.ts';
 import {
   isMadeUp,
   isNumbered,
@@ -11,6 +13,7 @@ import {
   isRound,
 } from './ordinary.ts';
 import { CHANGED } from './phrases.ts';
+import { namesSecret, withoutCustomers } from './suspect.ts';
 import {
   type Token,
   bare,
@@ -38,6 +41,8 @@ export interface Before {
   gave: boolean;
   /** It gave the beginning of one. */
   part?: true;
+  /** It says that there is a new one, and not which. */
+  isNew?: true;
   /** It says that the value comes next, so plain words can be one. After any other message only figures are. */
   open?: true;
 }
@@ -63,9 +68,12 @@ export function contextOf(text: string, gave: readonly { kind: Kind; field: stri
   if (part !== undefined) return part;
   const last = gave.at(-1);
   if (last !== undefined) return { ...last, gave: true };
+  // "My customer number is", and nothing that it opens.
+  const others = withoutCustomers(text);
+  if (others !== text && !namesSecret(others)) return undefined;
   const list = tokens(text);
   const end = list.at(-1);
-  if (end === undefined || list.length > MOST_BEFORE) return undefined;
+  if (end === undefined || list.length > MOST_BEFORE || isOfAClock(text)) return undefined;
   for (let i = list.length - 1; i >= 0; i--) {
     const word = bare(list[i]!.text);
     const cue =
@@ -82,7 +90,12 @@ export function contextOf(text: string, gave: readonly { kind: Kind; field: stri
       COMES.test(text) ||
       asks(list, i);
     const isName = list.length <= 6 && rest.length <= 4 && !rest.some((t) => LINK.test(bare(t.text)));
-    if (isOpen || isName) return { ...ofKind(list, i, cue.kind, cue.field), gave: false, ...open };
+    const isNew = namesNew(text, list);
+    if (isOpen || isName || isNew)
+      return {
+        ...ofKind(list, i, cue.kind, cue.field),
+        ...{ gave: false, ...open, ...(isNew ? { isNew } : {}) },
+      };
   }
   // "My Hilton Honors number is": a number that has a name.
   if (
@@ -108,7 +121,7 @@ function partOf(text: string): Before | undefined {
   }
   return undefined;
 }
-const MEMBER = /^(?:member|membership|loyalty|library|mitglieds\p{L}*|kunden\p{L}*|socio|tessera)$/u;
+const MEMBER = /^(?:member|membership|loyalty|library|mitglieds\p{L}*|socio|tessera)$/u;
 const MOST_BEFORE = 40;
 function ofKind(list: readonly Token[], i: number, kind: Kind, field: string): { kind: Kind; field: string } {
   const says = (form: RegExp): boolean => list.some((t) => form.test(bare(t.text)));
@@ -153,7 +166,7 @@ const LEADS = wordSet(
 
 const plainText = (t: Token): string => t.text.replace(/[.,;:!?]+$/, '');
 /** Digits in groups, with the signs of a keypad: "4471", "55 82", "2580#", "12-34-56". */
-function numberAt(list: readonly Token[], from: number): Token | undefined {
+function numberAt(list: readonly Token[], from: number, least = 3): Token | undefined {
   let last = from - 1;
   while (last + 1 < list.length && /^[#*]?\d[\d-]*[#*]?$/.test(plainText(list[last + 1]!))) {
     last++;
@@ -165,7 +178,7 @@ function numberAt(list: readonly Token[], from: number): Token | undefined {
     .map(plainText)
     .join('');
   const first = list[from]!;
-  return signs.replace(/\D/g, '').length >= 3
+  return signs.replace(/\D/g, '').length >= least
     ? { text: '', start: first.start, end: list[last]!.start + plainText(list[last]!).length }
     : undefined;
 }
@@ -204,6 +217,11 @@ export function follows(text: string, before: Before): Found[] {
   const rest = restIn(text, before);
   if (rest !== undefined) return [rest];
   const isWord = !NUMBERS.has(before.field) && before.kind !== 'card';
+  const given =
+    before.isNew === true
+      ? nextMessage(text, tokens(text), { kind: before.kind, field: before.field, isNumber: !isWord })
+      : [];
+  if (given.length > 0) return given;
   const about = DESCRIBES.exec(text);
   if (about === null) return following(text, before);
   // "The one ending in 88 is right, teapot88"
@@ -290,7 +308,9 @@ function following(text: string, before: Before, isMeantAnyway = false): Found[]
   const isLast = (t: Token): boolean => t.end >= list.at(-1)!.end - 2;
 
   if (NUMBERS.has(before.field)) {
-    const value = numberAt(list, from);
+    // "Door code coming", then "7": they send it sign by sign.
+    const isAlone = before.open === true && /^\d{1,2}$/.test(text.trim());
+    const value = numberAt(list, from, isAlone ? 1 : 3);
     if (value === undefined) {
       const isId =
         /^[A-Z\d-]{5,}$/.test(plainText(first)) &&

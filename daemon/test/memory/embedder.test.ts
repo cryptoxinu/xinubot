@@ -7,10 +7,10 @@ import { type Server, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { EmbedderChild, type PinnedModel, SLEEP_MS } from '../../src/memory/embed/child.ts';
+import { EmbedderChild, FLAGS, type PinnedModel, SLEEP_MS } from '../../src/memory/embed/child.ts';
 import { LOAD_MARK, VectorKeeper } from '../../src/memory/embed/keeper.ts';
 import { CachedVectors } from '../../src/memory/embed/text-vectors.ts';
-import { FLAGS, profileFor, tied } from '../../src/memory/embed/sandbox.ts';
+import { profileFor, tied } from '../../src/local-model/sandbox.ts';
 import { ShortVectors } from '../../src/memory/retrieve/vectors.ts';
 import type { Clock } from '../../src/ports.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
@@ -303,7 +303,7 @@ test('vectors.swap: while the vectors are of another model, a question is answer
 });
 
 test('embedder.orphan: the program ends with the daemon, also when that is killed at once', async (t) => {
-  const code = `const { tied } = await import(${JSON.stringify(new URL('../../src/memory/embed/sandbox.ts', import.meta.url).href)});
+  const code = `const { tied } = await import(${JSON.stringify(new URL('../../src/local-model/sandbox.ts', import.meta.url).href)});
     console.log(tied('/bin/sleep', ['60']).pid); setInterval(() => {}, 1000);`;
   const daemon = spawn(process.execPath, ['--input-type=module', '-e', code], {
     stdio: ['ignore', 'pipe', 'inherit'],

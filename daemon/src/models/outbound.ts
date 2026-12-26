@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { RedactHit, Redactor } from '../ports.ts';
+import { NOTES } from '../prompt/volatile.ts';
 import type { EndpointProfile } from './profiles.ts';
 import type { CanonicalMessage, ContentBlock, ModelRequest, SystemBlock, ToolSchema } from './types.ts';
 import type { WireBlock, WireMessage } from './wire.ts';
@@ -27,18 +28,19 @@ export function redactRequest(redactor: Redactor, req: ModelRequest): Clean {
     return found.length > 0;
   };
   let rewritten = false;
-  const text = (s: string): string => {
-    const r = redactor.redact(s, PLACE);
+  const thread = req.threadId;
+  const text = (s: string, isOwners = false): string => {
+    const r = redactor.redact(s, PLACE, { thread, isOwners });
     count(r.hits);
     return r.text;
   };
   const json = <T extends Json>(v: T): T => {
-    const r = redactor.redactJson(v, PLACE);
+    const r = redactor.redactJson(v, PLACE, { thread, inMemory: true });
     count(r.hits);
     return r.value as T;
   };
   /** Text blocks that stand side by side also read as one, so a secret split over two of them is found. */
-  const joined = (blocks: ContentBlock[]): ContentBlock[] => {
+  const joined = (blocks: ContentBlock[], isOwners: boolean): ContentBlock[] => {
     const out: ContentBlock[] = [];
     for (let i = 0; i < blocks.length;) {
       const end = blocks.findIndex((b, n) => n >= i && b.type !== 'text');
@@ -46,7 +48,7 @@ export function redactRequest(redactor: Redactor, req: ModelRequest): Clean {
         .slice(i, end < 0 ? undefined : end)
         .flatMap((b) => (b.type === 'text' ? [b.text] : []));
       if (run.length > 1) {
-        const whole = redactor.redact(run.join(''), PLACE);
+        const whole = redactor.redact(run.join(''), PLACE, { thread, isOwners });
         if (count(whole.hits)) out.push({ type: 'text', text: whole.text });
         else out.push(...run.map((t) => ({ type: 'text' as const, text: t })));
       } else out.push(...run.map((t) => ({ type: 'text' as const, text: t })));
@@ -59,20 +61,33 @@ export function redactRequest(redactor: Redactor, req: ModelRequest): Clean {
     }
     return out;
   };
-  const block = (b: ContentBlock): ContentBlock => {
-    if (b.type === 'text') return { ...b, text: text(b.text) };
+  const block = (b: ContentBlock, isOwners: boolean): ContentBlock => {
+    // What code writes beside the owner's words can repeat them, and there they are none of the owner's.
+    if (b.type === 'text') return { ...b, text: text(b.text, isOwners && !b.text.startsWith(NOTES)) };
     if (b.type === 'tool_call') return { ...b, args: json(b.args) };
-    if (b.type === 'tool_result') return { ...b, content: joined(b.content.map(block)) };
+    if (b.type === 'tool_result')
+      return {
+        ...b,
+        content: joined(
+          b.content.map((x) => block(x, false)),
+          false,
+        ),
+      };
     if (b.type === 'provider_state') {
       const said = openState(b)?.state['text'];
-      if (typeof said === 'string' && count(redactor.redact(said, PLACE).hits)) rewritten = true;
+      if (typeof said === 'string' && count(redactor.redact(said, PLACE, { thread }).hits)) rewritten = true;
     }
     return b;
   };
   const total = (): number => [...hits.values()].reduce((a, n) => a + n, 0);
   const messages = req.messages.map((m): CanonicalMessage => {
     const before = total();
-    const content = joined(m.content.map(block));
+    // On the user's side stand the owner's words, among a few of ours that read as they do.
+    const isOwners = m.role === 'user';
+    const content = joined(
+      m.content.map((b) => block(b, isOwners)),
+      isOwners,
+    );
     if (m.role === 'assistant' && total() > before) rewritten = true;
     return { ...m, content };
   });

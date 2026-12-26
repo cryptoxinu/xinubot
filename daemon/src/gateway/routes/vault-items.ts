@@ -270,13 +270,14 @@ export function mountVaultItems(p: Parts): void {
     if (card.state !== 'open') throw gone();
     return card;
   };
-  const take = (body: VaultAddRequest, c: CallContext, how: object = {}): Promise<Taken> => {
+  /** `last`: what the try before this one took. */
+  const take = (body: VaultAddRequest, c: CallContext, how: object = {}, last?: Taken): Promise<Taken> => {
     if (body.words !== undefined) {
       const { threadId, before, secret, after } = body.words;
       if (secret.trim() === '') throw new XinuError('invalid_argument', 'There is nothing to keep.');
       const hidden = { start: before.length, end: before.length + secret.length };
       const blocks = [{ type: 'text' as const, text: before + secret + after, inputKind: 'typed' as const }];
-      return words.take(c, { threadId, blocks, op: body.clientOpId }, { ...how, hidden });
+      return words.takeInOrder(c, { threadId, blocks, op: body.clientOpId }, { ...how, hidden }, last);
     }
     const given = body.item as VaultGivenItem;
     const { space, threadId } = h().store.readTx((r) => {
@@ -292,10 +293,11 @@ export function mountVaultItems(p: Parts): void {
   };
   mount<RouteInput<VaultAddRequest>, Added>('POST /secrets/vault', {
     prepare: async ({ body }, c) => take(body, c),
-    undo: (prepared) => words.undo(prepared as Taken | undefined),
+    undo: (prepared, _, again) => words.undo(prepared as Taken | undefined, again),
     again(e, { body }, c, prepared) {
-      const how = words.retry(e, prepared as Taken | undefined);
-      return how === null ? null : take(body, c, how);
+      const last = prepared as Taken | undefined;
+      const how = words.retry(e, last);
+      return how === null ? null : take(body, c, how, last);
     },
     handle(t, { body }, c, prepared) {
       const taken = prepared as Taken;

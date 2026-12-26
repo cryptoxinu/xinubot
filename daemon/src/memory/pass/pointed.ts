@@ -5,13 +5,34 @@ import { PREDICATES, amountsIn, nameOf, predicateOf, secondOf, spoken } from '..
 import { HIDDEN, holds, plain } from '../tombstones.ts';
 import type { Fact, Reader } from '../types.ts';
 
-/** The rows that the last blocks of a thread showed, the newest block first. */
+/** What a bot may be shown in a chat: in force, in a scope that it reads, known to it and not forgotten. */
+const MINE = `f.valid_to IS NULL AND f.scope IN ('owner', ?, ?, ?) AND f.id NOT IN (${HIDDEN})
+    AND (f.known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(f.known_to) WHERE value = ?))`;
+interface Where {
+  bot: string;
+  space: string;
+  threadId: string;
+}
+const whoIs = ({ bot, space, threadId }: Where): string[] => [
+  ...[`space:${space}`, `bot:${bot}@${space}`, `thread:${threadId}`, bot],
+];
+/** Those of these rows that a bot may be shown, once each and as they are now. All that a model reads goes through it. */
+export function shownTo(r: Reader, ctx: Where, rows: readonly Fact[]): Fact[] {
+  const ids = [...new Set(rows.map((f) => f.id))];
+  const mine = r
+    .prepare(`SELECT f.* FROM facts f WHERE f.id IN (SELECT value FROM json_each(?)) AND ${MINE}`)
+    .all([JSON.stringify(ids), ...whoIs(ctx)])
+    .map(factOf);
+  return ids.flatMap((id) => mine.find((f) => f.id === id) ?? []);
+}
+
+/** The rows that the last blocks of a thread showed and that nobody had forgotten, the newest block first. */
 export function recalled(r: Reader, ledger: Ledger, threadId: string, blocks: number): Fact[] {
   const rows = r
     .prepare(
       `SELECT DISTINCT i.value ->> 'ref' AS id FROM (SELECT l.items FROM recall_log l JOIN runs r ON r.id = l.run_id
          WHERE r.thread_id = ? AND l.gated = 0 ORDER BY l.created_at DESC, l.rowid DESC LIMIT ${blocks}) l,
-         json_each(l.items) i WHERE i.value ->> 'ref' GLOB 'fct_*'`,
+         json_each(l.items) i WHERE i.value ->> 'ref' GLOB 'fct_*' AND i.value ->> 'ref' NOT IN (${HIDDEN})`,
     )
     .all([threadId]);
   return rows.flatMap((x) => inForce(ledger.read(r, String(x['id']))));
@@ -70,37 +91,30 @@ export function pointedAt(
 
 const NEAR = 8;
 /** Rows that this bot may know and that the owner's words touch, by a word of theirs or by the kind of thing they name. */
-export function near(
-  r: Reader,
-  ctx: { bot: string; space: string; threadId: string },
-  text: string,
-  stems: Stems,
-): Fact[] {
+export function near(r: Reader, ctx: Where, text: string, stems: Stems): Fact[] {
   const words = (plain(text).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !FILLER.has(w) && !isStop(w));
   const terms = [...new Set(stems.of([words.join(' ')])[0])].slice(0, MOST_TERMS).map((w) => `"${w}"`);
-  const mine = `f.valid_to IS NULL AND f.scope IN ('owner', ?, ?, ?) AND f.id NOT IN (${HIDDEN})
-    AND (f.known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(f.known_to) WHERE value = ?))`;
-  const who = [...[`space:${ctx.space}`, `bot:${ctx.bot}@${ctx.space}`, `thread:${ctx.threadId}`, ctx.bot]];
+  const who = whoIs(ctx);
   const said =
     terms.length === 0
       ? []
       : r
           .prepare(
             `SELECT f.* FROM (SELECT rowid AS code, rank FROM recall_fts WHERE recall_fts MATCH ? AND rowid % 2 = 0
-               ORDER BY rank LIMIT 100) x JOIN facts f ON f.n * 2 = x.code WHERE ${mine} ORDER BY x.rank LIMIT ${NEAR}`,
+               ORDER BY rank LIMIT 100) x JOIN facts f ON f.n * 2 = x.code WHERE ${MINE} ORDER BY x.rank LIMIT ${NEAR}`,
           )
           .all([terms.join(' OR '), ...who]);
   const kinds = stems.predicates(text).flatMap((kind) =>
     r
       .prepare(
         `SELECT f.* FROM facts f WHERE f.space = ? AND f.predicate >= ? COLLATE NOCASE
-           AND f.predicate < ? COLLATE NOCASE AND ${mine} ORDER BY f.n DESC LIMIT ${NEAR}`,
+           AND f.predicate < ? COLLATE NOCASE AND ${MINE} ORDER BY f.n DESC LIMIT ${NEAR}`,
       )
       .all([ctx.space, kind, `${kind}0`, ...who]),
   );
   const own = r
     .prepare(
-      `SELECT f.* FROM facts f WHERE f.subject = 'owner' COLLATE NOCASE AND ${mine}
+      `SELECT f.* FROM facts f WHERE f.subject = 'owner' COLLATE NOCASE AND ${MINE}
          AND lower(f.predicate) IN (SELECT value FROM json_each(?)) ORDER BY f.n DESC LIMIT ${NEAR}`,
     )
     .all([...who, JSON.stringify(ONE_VALUE)]);

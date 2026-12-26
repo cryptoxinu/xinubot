@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Rule, Scalar, View, Worked } from '@xinu/proto';
-import { cardBlocks, standing } from '../../src/views/cut.ts';
+import { cardBlocks, sayUnshown, standing } from '../../src/views/cut.ts';
 import { derive, sayLack, sayMissing, sayValue } from '../../src/views/derive.ts';
 import { fallbackOf } from '../../src/views/fallback.ts';
 import { amountOf, sayAmount, saySpan } from '../../src/views/numbers.ts';
@@ -790,4 +790,29 @@ test('view.derive: left and per count no total row', () => {
     left_table: ['14,000 EUR', ''],
     per_table: ['500 EUR', ''],
   });
+});
+
+test('view.cut: a table says which rows its filter leaves out though they may fit', () => {
+  const shown = (more: object, fees: unknown = 'included', state: object = {}): string => {
+    const { view } = derive(INCLUDED(more, fees));
+    const table = view.blocks.find((b) => b.type === 'table');
+    assert.ok(table);
+    return sayUnshown(view, table, { ...state });
+  };
+  const where = { field: 'total', atMost: 60 };
+  assert.equal(shown({}), '');
+  // One has a word in place of its fees, and of one nobody knows them.
+  assert.equal(shown({ where }), '2 not shown: fees not counted');
+  assert.equal(shown({ where }, 5), '1 not shown: total not known');
+  assert.equal(shown({}, 5, { 't:where': where }), '1 not shown: total not known');
+  // What another part of the filter keeps out is not left open.
+  assert.equal(shown({ where }, 5, { 't:where': { field: 'name', is: 'a' } }), '');
+  const list = viewOf([
+    { type: 'list', where: { field: 'end', atMost: 5 }, rows: [{ title: 'a' }, { title: 'b', end: 9 }] },
+  ]);
+  const [rows] = list.blocks;
+  assert.ok(rows);
+  assert.equal(sayUnshown(list, rows), '1 not shown: not known whether it fits');
+  const { view } = derive(INCLUDED({ where }, null));
+  assert.match(fallbackOf({ ...view, lead: 't' }), /^2 not shown: total not known$/m);
 });

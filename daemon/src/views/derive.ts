@@ -608,12 +608,12 @@ export function sayLack(block: Block, row: Row, key: string): string {
 }
 
 /** What rows lack: the name of the one column it is, else none, and whether a word stands there in place of a number. */
-interface Gap {
+export interface Gap {
   name: string;
   isWord: boolean;
 }
 const NO_NAME: Gap = { name: '', isWord: false };
-const oneName = (names: readonly string[]): string =>
+export const oneName = (names: readonly string[]): string =>
   names.every((name) => name === names[0]) ? (names[0] ?? '') : '';
 
 function gapIn(w: Worked, view: View): Gap {
@@ -641,14 +641,18 @@ function lackedBy(side: Operand | undefined, view: View): Gap[] {
 /** The rules that need a number of each row. For the others a word or a date is a value like any. */
 const OF_NUMBERS: readonly (Rule | undefined)[] = ['sum', 'mean', 'share', 'change'];
 
-/** What the rows of a block lack for a rule over them: in its own field, and in the one that its filter judges by. */
-function gapOf(w: Pick<Worked, 'rule' | 'of' | 'where'>, view: View): Gap {
+function gapOf(w: Asks, view: View): Gap {
   const block = view.blocks.find((b) => b.id === w.of?.block);
+  return gapAmong(w, block, block === undefined ? [] : (countedRows(view, unfiltered(block)) ?? []));
+}
+type Asks = Pick<Worked, 'rule' | 'of' | 'where'>;
+
+/** What these rows of a block lack for a rule over them: in its own field, and in the one that its filter judges by. */
+export function gapAmong(w: Asks, block: Block | undefined, rows: readonly Row[]): Gap {
   const needsNumber = OF_NUMBERS.includes(w.rule);
   const own = w.rule === 'count' ? undefined : (w.of?.field ?? (needsNumber ? 'end' : undefined));
   const judgedBy = hasEnds(w.where) ? w.where.field : undefined;
   const asked = [...new Set([own, judgedBy])].filter((f) => f !== undefined);
-  const rows = block === undefined ? [] : (countedRows(view, unfiltered(block)) ?? []);
   const lacks = new Lacks(block);
   const gaps = asked.map((field) => {
     const isValue = (row: Row): boolean =>

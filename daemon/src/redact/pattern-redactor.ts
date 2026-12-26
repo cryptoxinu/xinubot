@@ -1,8 +1,9 @@
 import type { Json } from '@xinu/proto';
-import type { RedactEdit, RedactHit, RedactKind, Redactor } from '../ports.ts';
+import type { RedactEdit, RedactHit, RedactKind, RedactPlace, Redactor } from '../ports.ts';
 import { KeptList, type KeptWords, type Span } from './kept.ts';
 import { reading, remembered } from './remembered.ts';
 import { PATTERNS, PLACEHOLDERS, SECRET_NAMES, STAND_IN, placeholder } from './patterns.ts';
+import { type Held, type Whose, WithheldList } from './withheld.ts';
 
 export interface Found {
   start: number;
@@ -90,6 +91,7 @@ function borders(text: string): [start: number, end: number][] {
 /** Finds secrets by their form. The same input always gives the same output, and its output holds nothing to find. */
 export class PatternRedactor implements Redactor {
   readonly #kept = new KeptList();
+  readonly #withheld = new WithheldList();
 
   /** The owner has said that these words are no secret. What it gives back takes the word back (L80, rule 14). */
   keep(words: KeptWords): () => void {
@@ -99,29 +101,49 @@ export class PatternRedactor implements Redactor {
     return this.#kept.has(text, at, thread);
   }
 
-  redact(text: string): { text: string; hits: RedactHit[]; edits: RedactEdit[] } {
+  withhold(held: Held): () => void {
+    return this.#withheld.add(held);
+  }
+  withoutWithheld<T>(value: T, whose: Whose, whole?: 'args'): T {
+    return this.#withheld.without(value, whose, whole);
+  }
+
+  redact(
+    text: string,
+    place?: RedactPlace,
+    whose: Whose = {},
+  ): { text: string; hits: RedactHit[]; edits: RedactEdit[] } {
     const counts = new Map<RedactKind, number>();
     const edits: RedactEdit[] = [];
     let out = '';
     let at = 0;
-    for (const { start, end, kind } of secretsIn(text)) {
+    const held = place === 'log' ? this.#withheld.inLog(text) : this.#withheld.in(text, whose);
+    const inVault = held.map((w) => ({ ...w, kind: 'password' as const, vault: true }));
+    const found = secretsIn(text)
+      .filter((f) => !inVault.some((w) => w.start < f.end && f.start < w.end))
+      .map((f) => ({ ...f, text: placeholder(f.kind), vault: false }));
+    for (const { start, end, kind, text: put, vault } of [...found, ...inVault].sort(
+      (a, b) => a.start - b.start,
+    )) {
       if (this.isKept(text, { start, end })) continue;
-      const put = placeholder(kind);
       out += text.slice(at, start) + put;
       at = end;
-      edits.push({ start, end, length: put.length });
+      edits.push({ start, end, length: put.length, ...(vault ? { vault: true as const } : {}) });
       counts.set(kind, (counts.get(kind) ?? 0) + 1);
     }
     return { text: out + text.slice(at), hits: hitList(counts), edits };
   }
 
-  redactJson(v: Json): { value: Json; hits: RedactHit[] } {
+  redactJson(given: Json, place?: RedactPlace, whose: Whose = {}): { value: Json; hits: RedactHit[] } {
     const counts = new Map<RedactKind, number>();
+    // What is withheld knows which field says something, and a secret by its form is one in every field.
+    const v = place === 'log' ? given : this.withoutWithheld(given, whose);
+    if (v !== given && JSON.stringify(v) !== JSON.stringify(given)) counts.set('password', 1);
     const add = (kind: RedactKind, n = 1): void => {
       counts.set(kind, (counts.get(kind) ?? 0) + n);
     };
     const text = (s: string): string => {
-      const r = this.redact(s);
+      const r = this.redact(s, place, place === 'log' ? {} : null);
       for (const h of r.hits) add(h.kind, h.count);
       return r.text;
     };
@@ -163,14 +185,3 @@ export class PatternRedactor implements Redactor {
 
 const hitList = (counts: Map<RedactKind, number>): RedactHit[] =>
   [...counts].map(([kind, count]) => ({ kind, count }));
-
-/** Moves an offset of the old text into the new one. One inside a removed part goes to that end of the placeholder. */
-export function moveOffset(offset: number, edits: readonly RedactEdit[], side: 'start' | 'end'): number {
-  let shift = 0;
-  for (const e of edits) {
-    if (offset >= e.end && !(offset === e.end && e.start === e.end)) shift += e.length - (e.end - e.start);
-    else if (offset > e.start) return e.start + shift + (side === 'end' ? e.length : 0);
-    else break;
-  }
-  return offset + shift;
-}

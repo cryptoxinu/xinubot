@@ -16,8 +16,8 @@ export interface RouteInput<B = unknown, Q = unknown> {
 export interface RouteHandler<Q, R> {
   /** Slow work before the transaction. */
   prepare?(q: Q, c: CallContext): Promise<unknown>;
-  /** Takes back what `prepare` did when the transaction did not commit. */
-  undo?(prepared: unknown, c: CallContext): Promise<void> | void;
+  /** Takes back what `prepare` did when the transaction did not commit. `again`: with this error `again` is asked next. */
+  undo?(prepared: unknown, c: CallContext, again?: unknown): Promise<void> | void;
   /**
    * Prepares once more after a transaction that this error ended, for a handler that knows what to do better. Null: the
    * error stands. `prepared`: what the try that failed was made with.
@@ -91,7 +91,7 @@ export class Mutations {
         });
       } catch (e) {
         if (before !== null) throw e;
-        await h.undo?.(prepared, c);
+        await h.undo?.(prepared, c, tries < TRIES ? e : undefined);
         const next = tries < TRIES ? (h.again?.(e, q, c, prepared) ?? null) : null;
         if (next === null) throw e;
         prepared = await next;

@@ -2058,6 +2058,7 @@
         "kind": { "$ref": "entities.json#/$defs/VaultKind" },
         "title": { "type": "string", "maxLength": 200 },
         "fields": { "type": "array", "items": { "$ref": "helper.json#/$defs/VaultFieldName" }, "maxItems": 40 },
+        "held": { "type": "boolean" },
         "owner": { "$ref": "helper.json#/$defs/VaultWrap" }
       }
     },

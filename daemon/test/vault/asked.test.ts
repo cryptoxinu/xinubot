@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { endOfWords } from '../../src/vault/doubt.ts';
 import { recognise } from '../../src/vault/recognise.ts';
 
 const values = (text: string): string[] =>
@@ -31,4 +32,22 @@ test('vault.asked: a password that ends with the mark keeps it, whatever was ask
     ['Can you change my password for https://point.me to "kettledrum55?"', 'kettledrum55?'],
   ] as const)
     assert.deepEqual(values(text), [value], text);
+});
+
+test('vault.asked: the mark is none of a password that the second reader names either (TK-37)', () => {
+  for (const [text, named, value] of [
+    ['Can you change my password for https://point.me to teapot kettle?', 'teapot kettle?', 'teapot kettle'],
+    ['My password for https://point.me is teapot kettle?', 'teapot kettle?', 'teapot kettle?'],
+  ] as const) {
+    const start = text.indexOf(named);
+    const found = {
+      start,
+      end: start + named.length,
+      kind: 'login',
+      field: 'password',
+      by: 'reader',
+    } as const;
+    const { end } = endOfWords(text, found);
+    assert.equal(text.slice(start, end), value);
+  }
 });

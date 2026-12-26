@@ -301,7 +301,7 @@ describe('view.check: a word where a sum in the row needs a number', () => {
       [['blocks.t.rows[0].cells.fees', 'word_in_sum']],
     );
     assert.equal(first.ok, false);
-    assert.match(first.faults[0]?.says ?? '', /"included" is no number.*not ranked/);
+    assert.match(first.faults[0]?.says ?? '', /"included" in "fees" is no number.*no row with it is ranked/);
     const second = checkView(offers('included'), context({ last: true }));
     assert.equal(second.ok, true);
     const table = second.view?.blocks[0];
@@ -314,6 +314,38 @@ describe('view.check: a word where a sum in the row needs a number', () => {
         ['included', 130],
       ],
     );
+  });
+
+  it('is asked about for each word, and in a change only for a new one', () => {
+    const sent = (...fees: Json[]): Json =>
+      plainJson(
+        viewOf([
+          {
+            ...{ type: 'table', id: 't', title: 'Ferries' },
+            columns: [
+              { key: 'name', title: 'Name' },
+              { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+              { key: 'fees', title: 'Fees', kind: 'money', unit: 'EUR' },
+              { key: 'total', title: 'Total', kind: 'sum', unit: 'EUR', of: ['price', 'fees'] },
+            ],
+            rows: fees.map((fee, i) => ({
+              id: `r${i}`,
+              cells: { name: `Ferry ${i}`, price: 95 + i, fees: fee },
+            })),
+          },
+        ]),
+      );
+    const asked = (v: Json, more: Partial<CheckContext> = {}): string[] =>
+      checkView(v, context(more)).faults.map((f) => f.path);
+    assert.deepEqual(asked(sent('included', 5, 'Included ', 'on request')), [
+      'blocks.t.rows[0].cells.fees',
+      'blocks.t.rows[3].cells.fees',
+    ]);
+    const before = checkView(sent(5, 'included'), context()).faults.map((f) => f.says);
+    const change = { asked: (f: { says: string }): boolean => before.includes(f.says) };
+    // Rows that come, go or change their places ask nothing anew.
+    assert.deepEqual(asked(sent('included', 5, 'included'), change), []);
+    assert.deepEqual(asked(sent(5, 'included', 'on request'), change), ['blocks.t.rows[2].cells.fees']);
   });
 
   it('is no question where a number or nothing stands', () => {

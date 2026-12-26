@@ -114,7 +114,8 @@ struct FootLines: View {
   }
 }
 
-/// One line where rows would stand: a filter leaves none, or none are there yet.
+/// One line where rows would stand: a filter leaves none, or none are there yet. Under rows it says which are not shown
+/// though they may fit.
 struct NothingLine: View {
   let words: String
 

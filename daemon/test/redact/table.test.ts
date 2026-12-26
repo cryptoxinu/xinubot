@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { RedactKind } from '../../src/ports.ts';
-import { PatternRedactor, moveOffset } from '../../src/redact/pattern-redactor.ts';
+import { moveOffset } from '../../src/redact/edits.ts';
+import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { fake, randomFrom } from '../support/temp-store.ts';
 import { CODES, LETTERS, NO_CODES, PLACES, SECRETS, placed } from '../support/secrets.ts';
 

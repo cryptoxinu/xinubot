@@ -105,11 +105,13 @@ public struct VaultHint: Codable, Sendable, Equatable {
   public var user: String?
   public var brand: String?
   public var ending: String?
+  public var doubtful: Bool?
 
-  public init(user: String? = nil, brand: String? = nil, ending: String? = nil) {
+  public init(user: String? = nil, brand: String? = nil, ending: String? = nil, doubtful: Bool? = nil) {
     self.user = user
     self.brand = brand
     self.ending = ending
+    self.doubtful = doubtful
   }
 }
 

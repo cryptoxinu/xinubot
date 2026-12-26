@@ -785,6 +785,7 @@ export interface VaultHint {
   user?: string;
   brand?: string;
   ending?: string;
+  doubtful?: boolean;
 }
 
 /** What stands in a message or on a card in the place of a value. Never the value. */
@@ -3214,6 +3215,7 @@ export interface VaultLock {
   kind: VaultKind;
   title?: string;
   fields: VaultFieldName[];
+  held?: boolean;
   owner: VaultWrap;
 }
 
@@ -4209,6 +4211,7 @@ export interface VaultEnvelope {
   title?: string;
   fields: VaultFieldName[];
   sealed: string;
+  held?: boolean;
   owner?: VaultWrap;
   recovery?: VaultWrap;
 }
@@ -4221,13 +4224,15 @@ export interface VaultKnown {
   named: boolean;
 }
 
-/** `said`: the owner's own words that the item stands for, to put back to the character. */
+/** `said`: the owner's own words that the item stands for, to put back to the character. `elsewhere`: the same for each other message that says the value. `held`: words that nobody has read yet, which are an item of their own. */
 export interface VaultSealItem {
   item: ItemId;
   kind: VaultKind;
   title?: string;
   fields: VaultField[];
   said: string[];
+  elsewhere?: string[][];
+  held?: boolean;
   known: VaultKnown[];
 }
 
@@ -4248,16 +4253,29 @@ export interface VaultSealed {
   envelope?: VaultEnvelope;
   hostWrap?: VaultWrap;
   said: string;
+  elsewhere?: string[];
 }
 
 export interface VaultSealResult {
   items: VaultSealed[];
 }
 
-/** Works for 10 minutes after the seal, once, from a key the helper holds in memory. */
+/** The owner's words in further messages, for a version that was sealed just now: under the key that the helper still holds for it, so nothing is compared. */
+export interface VaultSealMoreParams {
+  item: ItemId;
+  version: number;
+  elsewhere: string[][];
+}
+
+export interface VaultSealMoreResult {
+  elsewhere: string[];
+}
+
+/** Works for 10 minutes after the seal, once, from a key the helper holds in memory; for `held` words at any time, with the wrap for this Mac. */
 export interface VaultPutBackParams {
   op: ClientOpId;
   envelope: VaultEnvelope;
+  hostWrap?: VaultWrap;
   said: string;
 }
 
@@ -4353,6 +4371,7 @@ export interface VaultSettled {
   item: ItemId;
   version: number;
   envelope?: VaultEnvelope;
+  hostWrap?: VaultWrap;
   said?: string[];
 }
 
@@ -5286,6 +5305,8 @@ export interface ReceivedTypes {
   "VaultSealParams": VaultSealParams;
   "VaultSealed": VaultSealed;
   "VaultSealResult": VaultSealResult;
+  "VaultSealMoreParams": VaultSealMoreParams;
+  "VaultSealMoreResult": VaultSealMoreResult;
   "VaultPutBackParams": VaultPutBackParams;
   "VaultPutBackResult": VaultPutBackResult;
   "VaultForgetParams": VaultForgetParams;

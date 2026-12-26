@@ -130,6 +130,11 @@ export const NUMBER_WORDS = wordSet(
   'zero oh one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen',
   'eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred double triple',
 );
+/** The same elsewhere: only two of them side by side are a value, as "un" and "sei" are words of every day. */
+export const NUMBERS_ELSEWHERE = wordSet(
+  'null eins zwei zwo drei vier fünf sechs sieben acht neun zehn cero uno dos tres cuatro cinco seis siete ocho nueve',
+  'zéro un deux trois quatre cinq six sept huit neuf due tre quattro cinque sei sette otto nove um dois três sete oito',
+);
 /** How people say the signs, and the letters between them. */
 export const SPOKEN_SIGNS = wordSet(
   'dash star pound hash dot at capital underscore exclamation point left right',

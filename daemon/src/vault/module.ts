@@ -12,9 +12,11 @@ import { onBotRemoved } from '../bots/ends.ts';
 import { HealthReports } from '../engine/health.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { AuditSink, Clock } from '../ports.ts';
+import { registerFacts } from '../policy/index.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
-import type { Tx } from '../store/index.ts';
+import type { SqlDriver, Tx } from '../store/index.ts';
 import { asksIn, checkPaper, noteAsk, noteHost } from './asks.ts';
+import { CATCH_TOOL, catchTool } from './catch.ts';
 import { type Wanted, withoutBot } from './choice.ts';
 import { type Chosen, Choices } from './choices.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
@@ -30,7 +32,9 @@ import {
   writeSettled,
 } from './items.ts';
 import { lostAnswer, openHere } from './lost.ts';
+import type { ReaderFault, VaultReader } from './reader/child.ts';
 import { dropRekey, finishRekey, noteRekey, opensNext, sealsFor, waitingRekey } from './rekey.ts';
+import { inParts } from './sealing.ts';
 import {
   dropDevice,
   dropSetup,
@@ -86,8 +90,26 @@ export interface VaultPort {
 declare module '../host.ts' {
   interface PortMap {
     vault: VaultPort;
+    /** Reads on this Mac what code could not decide (R-312, step 4). A build without it has no such port. */
+    vaultReader: VaultReader;
   }
 }
+export interface VaultOptions {
+  /** Of a daemon that waits for the owner's word (R-542): see `vaultModule`. */
+  isCopy?: boolean;
+  reader?: (h: Host) => VaultReader & { stop(): void };
+}
+
+/** What the owner reads of a reader that does not read. Its parts of a message stay in the vault meanwhile. */
+const NOT_READ: Readonly<Record<ReaderFault, string>> = {
+  missing: 'This build came without the reader of messages.',
+  changed:
+    'The file of the reader of messages is not the one that belongs to this build. Install Xinu Bot again.',
+  memory: 'This Mac is short of memory, so the reader of messages does not run.',
+  fails: 'The reader of messages does not run on this Mac.',
+};
+const WITHOUT =
+  'What could be a password in a message goes into the vault unread, with Undo, and a secret in unusual words may reach a model.';
 
 /** How long until Xinu Host is asked again, once it did not answer. */
 const WAITS = [2_000, 5_000, 15_000, 60_000] as const;
@@ -102,6 +124,17 @@ const away = (): XinuError =>
   new XinuError('vault_unavailable', 'The vault on your Mac does not answer. Check that the Mac is on.');
 const NOBODY_OPENS =
   'No device here can open the vault, as after a restore or when the last device was removed. Titles are there, values stay closed. What you save now waits on this Mac until a device opens the vault.';
+
+/** How often the run has used the tool before this step. What was refused has taken nothing. */
+const catchesOf = (r: Pick<SqlDriver, 'prepare'>, runId: string, stepId: string): number =>
+  Number(
+    r
+      .prepare(
+        `SELECT count(*) AS n FROM steps WHERE run_id = ?1 AND tool = ?2 AND status IN ('done', 'started')
+           AND n < (SELECT n FROM steps WHERE id = ?3)`,
+      )
+      .get([runId, CATCH_TOOL, stepId])?.['n'],
+  );
 
 const notOpened = (n: number): string =>
   `${n === 1 ? '1 item' : `${n} items`} of the vault cannot be opened on this Mac, so I left ${n === 1 ? 'it' : 'them'} as ${n === 1 ? 'it is' : 'they are'}. This happens after a backup of another Mac was read back.`;
@@ -126,8 +159,9 @@ const saidOf = ({ values, names }: ReturnType<typeof throwAway>): string[] => {
  * `isCopy`: of a daemon that waits for the owner's word (R-542). It works on older rows, and a choice or a change of the
  * key that still waits in them may have ended since. So it tells Xinu Host nothing and answers it nothing.
  */
-export function vaultModule({ isCopy = false }: { isCopy?: boolean } = {}): DaemonModule {
+export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): DaemonModule {
   let host: Host;
+  let child: (VaultReader & { stop(): void }) | null = null;
   let health = new HealthReports();
   let follows = false;
   let hasStopped = false;
@@ -168,6 +202,31 @@ export function vaultModule({ isCopy = false }: { isCopy?: boolean } = {}): Daem
   }
   const lookAtPaper = (): Promise<void> => checkPaper(host.store, host.optional('helper'), host.clock);
 
+  /** Said once for each change (rule 28), after the first message that nobody read. */
+  function told(why: ReaderFault | null): void {
+    if (health.is('vault_reader', why === null ? 'ok' : 'degraded')) return;
+    host.store.tx((t) => {
+      if (why === null) health.report(t, 'vault_reader', 'ok');
+      else health.report(t, 'vault_reader', 'degraded', `${NOT_READ[why]} ${WITHOUT}`);
+    });
+  }
+  const watched = (r: VaultReader): VaultReader => ({
+    wake: () => r.wake(),
+    get why() {
+      return r.why;
+    },
+    async read(work) {
+      try {
+        const answer = await r.read(work);
+        told(null);
+        return answer;
+      } catch (e) {
+        if (r.why !== null) told(r.why);
+        throw e;
+      }
+    },
+  });
+
   /** Each start tries all of them again, so what this Mac cannot open now is sealed once it can. */
   async function settleVersions(): Promise<void> {
     const helper = host.optional('helper');
@@ -177,7 +236,10 @@ export function vaultModule({ isCopy = false }: { isCopy?: boolean } = {}): Daem
     let last = { item: '', version: 0 };
     let closed = 0;
     for (;;) {
-      const open = host.store.readTx((r) => leftOpen(r, last, AT_ONCE));
+      const [open = []] = inParts(
+        host.store.readTx((r) => leftOpen(r, last, AT_ONCE)),
+        AT_ONCE,
+      );
       if (open.length === 0) {
         host.store.tx((t) => {
           if (closed === 0) health.report(t, 'vault', 'ok');
@@ -461,6 +523,18 @@ export function vaultModule({ isCopy = false }: { isCopy?: boolean } = {}): Daem
           );
         }),
       );
+      child = reader?.(h) ?? null;
+      if (child !== null) h.provide('vaultReader', watched(child));
+      h.extend('toolRegistry', (r) =>
+        r.register(
+          catchTool({
+            late: () => h.port('lateWords'),
+            isUntrusted: (threadId) => h.port('labels').read(threadId).labels.untrusted,
+            before: ({ runId, stepId }) => h.store.readTx((r) => catchesOf(r, runId, stepId)),
+          }),
+        ),
+      );
+      registerFacts(CATCH_TOOL, '*', []);
       h.extend('revocationLedger', (ledger) =>
         ledger.onPurged('itm_', {
           entries: forgottenIn,
@@ -493,6 +567,7 @@ export function vaultModule({ isCopy = false }: { isCopy?: boolean } = {}): Daem
     stop() {
       hasStopped = true;
       timer?.cancel();
+      child?.stop();
       return Promise.resolve();
     },
   };

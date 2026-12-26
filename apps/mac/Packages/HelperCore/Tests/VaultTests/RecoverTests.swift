@@ -80,6 +80,22 @@ private func pub(_ key: P256.KeyAgreement.PrivateKey) -> String {
     #expect(try await b.said().ownerPub == third.pub)
   }
 
+  /// Words that nobody has read say so in what is bound, and the lock says it too, or no new one could be made for them.
+  @Test(arguments: [false, true]) func eachVersionGetsANewLock(held: Bool) async throws {
+    let b = try OwnerBench()
+    try await b.setUp(b.sign(b.setupBody()))
+    var e = try #require(try await b.seal(held: held).envelope)
+    #expect((e.held == true) == held)
+    var lock = VaultLock(
+      installation: e.installation, item: e.item, version: e.version, space: e.space, kind: e.kind,
+      title: e.title, fields: e.fields, held: e.held, owner: try #require(e.owner))
+    let next = OwnerKey()
+    e.owner = try b.owner.relock(lock, for: next).owner
+    #expect(try next.open(e).first?.value.text() == "made-Up-9")
+    lock.held = held ? nil : true
+    #expect(throws: VaultBroken.self) { try b.owner.relock(lock, for: next) }
+  }
+
   @Test func aNewMacTakesTheKeyThoughItNeverHadTheFormerOne() async throws {
     let b = try OwnerBench()
     let next = OwnerKey()

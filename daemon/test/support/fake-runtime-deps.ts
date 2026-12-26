@@ -257,6 +257,12 @@ export class MarkingRedactor implements Redactor {
   isKept(): boolean {
     return false;
   }
+  withhold(): () => void {
+    return () => undefined;
+  }
+  withoutWithheld<T>(value: T): T {
+    return value;
+  }
 }
 
 /** A frozen prefix exposing the given Xinu tools; `sha256` is what session identity keys on. */

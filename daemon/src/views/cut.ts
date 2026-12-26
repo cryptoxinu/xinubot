@@ -1,6 +1,18 @@
-import type { Block, ListBlock, TableBlock, View } from '@xinu/proto';
+import type { Block, Filter, ListBlock, TableBlock, View } from '@xinu/proto';
+import { gapAmong, oneName } from './derive.ts';
 import { type Amount, amountOf, clockOf, instant, momentOf, sayAmount, sayNumber } from './numbers.ts';
-import { type Row, type State, blockRows, judged, matches, stateOf, textOf } from './rows.ts';
+import {
+  type Row,
+  type State,
+  blockRows,
+  flat,
+  hasEnds,
+  isOpen,
+  judged,
+  matches,
+  stateOf,
+  textOf,
+} from './rows.ts';
 import { aspect, sorted } from './local.ts';
 
 /** What a card shows of a view, and what it says of the rest (R-404, R-406). `Rules/Cut.swift` in XinuKit does the same. */
@@ -158,6 +170,38 @@ export function standing(
       by,
     ).flatMap((i) => kept[i] ?? []),
   );
+}
+
+/**
+ * "1 not shown: total not known": the rows that a filter leaves out though nobody can tell whether they fit. Empty where
+ * there is none. What keeps a row out for sure, another part of a filter among it, is no such thing.
+ */
+export function sayUnshown(view: View, block: Block, state: State = stateOf(view)): string {
+  if (block.type !== 'list' && block.type !== 'table') return '';
+  const wheres = [block.where, state[aspect(block.id, 'where')] as Filter | undefined].filter(
+    (w) => w !== undefined,
+  );
+  if (!wheres.some(hasEnds)) return '';
+  const judge = judged(block);
+  const open = (row: Row, w: Filter): boolean => isOpen(judge(row), w, state);
+  const rows = block.rows
+    .filter((r) => r.isTotal !== true)
+    .map(flat)
+    .filter(
+      (row) =>
+        wheres.some((w) => open(row, w)) &&
+        wheres.every((w) => open(row, w) || matches(judge(row), w, state)),
+    );
+  if (rows.length === 0) return '';
+  const gaps = wheres.flatMap((where) => {
+    const own = rows.filter((row) => open(row, where));
+    return own.length === 0 ? [] : [gapAmong({ rule: 'count', where }, block, own)];
+  });
+  const name = oneName(gaps.map((g) => g.name));
+  const how = gaps.some((g) => g.isWord) ? 'not counted' : 'not known';
+  const why =
+    name === '' ? `not known whether ${rows.length === 1 ? 'it fits' : 'they fit'}` : `${name} ${how}`;
+  return `${sayNumber(rows.length)} not shown: ${why}`;
 }
 
 /** The first row that is not over: by its state, else by the clock where rows have a time. */

@@ -1,6 +1,6 @@
 import type { Json, JsonObject, MessageBlock, VaultChip, VaultHint } from '@xinu/proto';
-import type { RedactEdit } from '../ports.ts';
-import { moveOffset, secretsIn } from '../redact/pattern-redactor.ts';
+import { put } from '../redact/edits.ts';
+import { secretsIn } from '../redact/pattern-redactor.ts';
 import type { SqlDriver } from '../store/index.ts';
 import { type Kind, KINDS } from './kinds.ts';
 import { atMost } from './text.ts';
@@ -23,39 +23,20 @@ export function nameFor(kind: Kind, words: string): string {
   return plain === '' || secretsIn(plain).length > 0 ? KINDS[kind].title : plain;
 }
 
+/** So the bot can ask where the password ends, before it tries it or after it failed: sooner, or behind it. */
+const DOUBTFUL = ', end in doubt';
+/** For the reader, to which the doubt says nothing: it has taken those words for the value. */
+export const withoutDoubt = (text: string): string => text.replaceAll(`${DOUBTFUL}]`, ']');
 /** What a model and a list may see in the place of a value: `[vault: Visa ending 1111]`. */
 export function standIn(kind: Kind, title: string, hint: VaultHint): string {
-  const { user, ending } = hint;
+  const { user, ending, doubtful } = hint;
   const name = nameFor(kind, title);
   const words = [
     `${name}${user === undefined ? '' : `, ${user.replace(/[\][\s]+/g, ' ')}`}`,
     ...(ending === undefined ? [] : [`ending ${ending.replace(/[\][\s]/g, '')}`]),
   ].join(' ');
-  return `[vault: ${secretsIn(words).length > 0 ? name : words}]`;
-}
-
-/** Text with other words in some places. What pointed into it points at the same things afterwards. */
-export function put<R extends { start: number; end: number }>(
-  text: string,
-  puts: readonly { start: number; end: number; text: string }[],
-  ranges: readonly R[],
-): { text: string; ranges: R[]; places: { start: number; end: number }[] } {
-  const edits: RedactEdit[] = [];
-  const places: { start: number; end: number }[] = [];
-  let out = '';
-  let at = 0;
-  for (const p of [...puts].sort((a, b) => a.start - b.start)) {
-    out += text.slice(at, p.start);
-    places.push({ start: out.length, end: out.length + p.text.length });
-    out += p.text;
-    at = p.end;
-    edits.push({ start: p.start, end: p.end, length: p.text.length });
-  }
-  const moved = ranges.map((r) => ({
-    ...r,
-    ...{ start: moveOffset(r.start, edits, 'start'), end: moveOffset(r.end, edits, 'end') },
-  }));
-  return { text: out + text.slice(at), ranges: moved, places };
+  const doubt = doubtful === true ? DOUBTFUL : '';
+  return `[vault: ${secretsIn(words).length > 0 ? name : words}${doubt}]`;
 }
 
 /** The stand-ins of an item in a text, in their order. */

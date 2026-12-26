@@ -5,6 +5,7 @@ import { forget, item, namedIn, row } from '../support/capture-lab.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { filesIn, finds, withTables } from '../support/spellings.ts';
 import { BACKGROUND, type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
@@ -26,6 +27,19 @@ const newBot = (slug: string, spaces: string[]): Turn => ({
     { stop: 'tool_calls' },
   ],
 });
+
+/** What a model does with a secret that it sees after all. */
+const CATCHES: Turn = {
+  events: [
+    {
+      tool_call: {
+        name: 'tool_call',
+        args: { op: 'call', name: 'vault_catch', operation: 'catch', args: { quote: 'grey herons at dawn' } },
+      },
+    },
+    { stop: 'tool_calls' },
+  ],
+};
 
 /** What the reading finds, by a word that the owner says. */
 const FINDS: Record<string, JsonObject> = {
@@ -68,6 +82,7 @@ const reading = (seen: Seen): Turn => {
 const answers = (seen: Seen): Turn => {
   if (seen.model === BACKGROUND) return reading(seen);
   const last = seen.blocks.at(-1)?.text ?? '';
+  if (last.includes('it is the word for the alarm')) return CATCHES;
   return last.includes('Make me a reader') ? newBot('ada', ['personal']) : says('Fine.');
 };
 
@@ -274,6 +289,28 @@ test('daemon.vault: what goes to the vault is in no memory, also when the owner 
   assert.doesNotMatch(d.lines.join(''), /purge\.waits/);
   const lines = d.host.port('purger').entries();
   assert.ok(lines.some((e) => e.kind === 'purge' && e.refs.join() === id));
+});
+
+test('daemon.caught: what the model that answers puts into the vault goes out of memory as well', async (t) => {
+  const d = await withReader(t);
+  const held = (): string[] =>
+    finds(
+      'grey herons at dawn',
+      new Map<string, Buffer | string>([...filesIn(d.root), ...withTables(d.root, ({ tables }) => tables)]),
+    );
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'We have a saying about the harbour, grey herons at dawn.'), 'succeeded');
+  await read(d);
+  assert.deepEqual(facts(d), ['grey herons at dawn']);
+  assert.ok(held().length > 0);
+
+  d.later(60_000);
+  assert.equal(await d.ask(thread, 'By the way, it is the word for the alarm.'), 'succeeded', latest(d));
+  assert.equal(d.rows("SELECT 1 FROM vault_items WHERE origin = 'caught'").length, 1, latest(d));
+  await until('memory lets go of it', () => facts(d).length === 0);
+  await d.host.port('purger').idle();
+  assert.deepEqual(held(), []);
+  assert.equal(await say(d, 'What is our saying about the harbour?'), '');
 });
 
 test('daemon.routes: the memory sheet over the real gateway, from the first look to the purge', async (t) => {

@@ -1,19 +1,24 @@
 import { ABOUT_A_VALUE } from '../redact/patterns.ts';
 import {
   type Cue,
+  BEFORE_A_YEAR,
   BY_MEANS_OF,
+  HAS_A_PIN,
   LINK,
   OTHER_AFTER,
   OTHER_BEFORE,
   OTHER_BETWEEN,
+  PURPOSE,
   SAID_OF_IT,
   STILL,
   cueOf,
   isPasswordWord,
   isTopic,
 } from './cues.ts';
+import { beforeJob, beginning, beginsOrder, isBeginning, thatWorks } from './doubt.ts';
 import type { Found, Kind } from './kinds.ts';
 import {
+  COSTS,
   asks,
   before,
   dialAt,
@@ -88,6 +93,14 @@ function digitsAt(list: readonly Token[], i: number, cue: Cue): Token | null | u
   return undefined;
 }
 
+/** So many words stand between the name of a secret and its value, and so many when they say what it is for. */
+const [MOST_BETWEEN, MOST_WITH_PURPOSE] = [9, 20];
+/** "From the 1948 games". "Changed from 1998 to 2004" gives two codes. */
+const isYear = (list: readonly Token[], i: number): boolean =>
+  /^(?:1[89]|20)\d\d\W*$/.test(list[i]!.text) &&
+  BEFORE_A_YEAR.has(bare(list[i - 1]?.text ?? '')) &&
+  !isNumber(list[i + 2]?.text ?? '');
+
 /** Reads the value that follows the word at `at`. */
 function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: boolean): Token | undefined {
   const [name, next] = [list[at]!, list[at + 1]];
@@ -101,17 +114,28 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
     !/^(?:senha|palavra)/.test(bare(name.text)) &&
     /^(?:a|an|ein|eine|una?|une|um|uma|een)$/.test(bare(list[at - 1]?.text ?? ''));
   let soft = isEmphasis;
-  for (let i = at + 1; i < list.length && i <= at + 9; i++) {
+  const hasPurpose = cue.want === 'number' && cue.place !== true && PURPOSE.test(bare(next?.text ?? ''));
+  const most = hasPurpose ? MOST_WITH_PURPOSE : MOST_BETWEEN;
+  for (let i = at + 1; i < list.length && i <= at + most; i++) {
     const t = list[i]!;
     const word = bare(t.text);
     if (/[:=]$/.test(list[i - 1]!.text)) [linked, soft] = [true, false];
+    // "The password pomegranate and off you go, two adults to Porto": what follows the comma is of something else.
+    const isPast = !linked && list.slice(at + 2, i).some((x) => /[,;]$/.test(x.text));
     // "… will ask for a password, it is Juniper", "… hasn't changed, still barnacle".
     if (
       /,$/.test(list[i - 1]!.text) &&
       /^(?:it|it's|it’s|its|still|now|es|c'est|c’est|è|é|sie|jetzt|noch|sigue)$/.test(word)
     ) {
+      // "…, now get me to Leeds"
+      if (beginsOrder(list, i + 1)) return undefined;
       [linked, soft, isEmphasis] = [true, false, false];
       continue;
+    }
+    if ((cue.want === 'word' || cue.want === 'phrase') && (linked || i === at + 1)) {
+      const last = quotedRun(list, i);
+      if (last > i && !list.slice(i, last + 1).some((x) => IS_RULE.test(bare(x.text))))
+        return span(list, i, last);
     }
     // After a colon stands the value, whatever its words are.
     if (cue.want === 'word' && /:$/.test(list[i - 1]!.text) && !SAYS_MORE.has(word) && !hasDigit(t.text)) {
@@ -129,6 +153,7 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
       continue;
     }
     if (linked && JUST.test(word) && i + 1 < list.length) continue;
+    if (isPast && /^(?:to|with|now|no)$/.test(word)) continue;
     if (LINK.test(t.text.toLowerCase()) || LINK.test(word)) {
       linked = true;
       // "The password to the laptop is": what stood before the "is" says which one.
@@ -151,7 +176,11 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
         linked = true;
         continue;
       }
-      if (OTHER_BETWEEN.has(word) || isClockOrSize(t.text)) return undefined;
+      const isOther = OTHER_BETWEEN.has(word) && !(hasPurpose && HAS_A_PIN.has(word));
+      if (isOther || isClockOrSize(t.text) || (hasPurpose && COSTS.test(word))) return undefined;
+      // So far from the name only an "is" leads on to its value.
+      if (i > at + MOST_BETWEEN && !linked) continue;
+      if (isYear(list, i)) continue;
       if (cue.place === true && linked && saysWhere(list, i)) return undefined;
       if (hasDigit(t.text) && isNumberOfAnother(list, i)) continue;
       const dial = linked && cue.kind === 'code' ? dialAt(list, i) : undefined;
@@ -170,8 +199,15 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
       (/^[a-z]$/.test(word) && isSpoken(bare(list[i + 1]?.text ?? '')));
     const last = spokenRun(list, i);
     // "The password at Kim's": the name of a sign alone is a word of the sentence.
-    if (startsSpoken && cue.want !== 'key' && !soft && (last > i || NUMBER_WORDS.has(word))) {
-      if (cue.want === 'word' || cue.want === 'phrase') return span(list, i, clauseRun(list, last));
+    if (
+      startsSpoken &&
+      cue.want !== 'key' &&
+      !soft &&
+      !(isPast && (cue.want === 'word' || cue.want === 'phrase')) &&
+      (last > i || NUMBER_WORDS.has(word))
+    ) {
+      if (cue.want === 'word' || cue.want === 'phrase')
+        return span(list, linked ? i : beginning(list, at, i), clauseRun(list, last));
       if (last - i >= 2) return span(list, i, last);
     }
     if (cue.want === 'word' && ((linked && !soft) || i === at + 1) && /^\d{1,4}$/.test(trim(t.text))) {
@@ -215,7 +251,13 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
         const spoken = list
           .slice(i, last + 1)
           .some((x) => NUMBER_WORDS.has(bare(x.text)) || SPOKEN_SIGNS.has(bare(x.text)));
-        if (linked || spoken) return withoutAsking(list, last, span(list, i, last));
+        const from = linked ? i : beginning(list, at, i);
+        if (linked || spoken) return withoutAsking(list, last, span(list, from, last));
+      }
+      if (!linked && i === at + 1 && (!taken || isBeginning(word)) && !OTHER_AFTER.has(word)) {
+        const last = beforeJob(list, at) ?? thatWorks(list, at);
+        if (last !== undefined && list.slice(i, last + 1).every((x) => cueOf(bare(x.text)) === undefined))
+          return span(list, i, last);
       }
       if (linked && taken) soft = true;
     }
@@ -268,6 +310,17 @@ const isCodeWord = (t: Token, name: string): boolean =>
 const IS = /^(?:is|are|ist|es|est|è|é|lautet|=)$/;
 const IS_RULE =
   /^(?:characters?|letters?|digits?|symbols?|zeichen|caracteres|caractères|caratteri|required|minimum|optional)$/;
+/** `password "open the door and run"`: somebody who sets marks around it says where it ends. */
+const MOST_QUOTED = 12;
+/** `password "is too short"` */
+const SAYS_WRONG = /^(?:is|was|must|has|have|does|should|cannot|can|not|too|incorrect|ist|muss|war|es|debe)$/;
+function quotedRun(list: readonly Token[], from: number): number {
+  const first = list[from]!.text;
+  if (!/^["“„«][\p{L}\d]/u.test(first) || /["”“»]\W*$/.test(first) || SAYS_WRONG.test(bare(first)))
+    return from;
+  const last = list.findIndex((t, i) => i > from && i <= from + MOST_QUOTED && /["”“»]\W*$/.test(t.text));
+  return last < 0 ? from : last;
+}
 /** To the end of the clause, small words included. */
 function wholeRun(list: readonly Token[], from: number): number {
   let last = from;

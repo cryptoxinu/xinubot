@@ -2085,10 +2085,11 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
   public var title: String?
   public var fields: [VaultFieldName]
   public var sealed: String
+  public var held: Bool?
   public var owner: VaultWrap?
   public var recovery: VaultWrap?
 
-  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, title: String? = nil, fields: [VaultFieldName], sealed: String, owner: VaultWrap? = nil, recovery: VaultWrap? = nil) {
+  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, title: String? = nil, fields: [VaultFieldName], sealed: String, held: Bool? = nil, owner: VaultWrap? = nil, recovery: VaultWrap? = nil) {
     self.v = 1
     self.installation = installation
     self.item = item
@@ -2098,12 +2099,13 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
     self.title = title
     self.fields = fields
     self.sealed = sealed
+    self.held = held
     self.owner = owner
     self.recovery = recovery
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, installation, item, version, space, kind, title, fields, sealed, owner, recovery
+    case v, installation, item, version, space, kind, title, fields, sealed, held, owner, recovery
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2118,6 +2120,7 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
     self.title = try values.decodeIfPresent(String.self, forKey: .title)
     self.fields = try values.decode([VaultFieldName].self, forKey: .fields)
     self.sealed = try values.decode(String.self, forKey: .sealed)
+    self.held = try values.decodeIfPresent(Bool.self, forKey: .held)
     self.owner = try values.decodeIfPresent(VaultWrap.self, forKey: .owner)
     self.recovery = try values.decodeIfPresent(VaultWrap.self, forKey: .recovery)
   }
@@ -2138,21 +2141,25 @@ public struct VaultKnown: Codable, Sendable, Equatable {
   }
 }
 
-/// `said`: the owner's own words that the item stands for, to put back to the character.
+/// `said`: the owner's own words that the item stands for, to put back to the character. `elsewhere`: the same for each other message that says the value. `held`: words that nobody has read yet, which are an item of their own.
 public struct VaultSealItem: Codable, Sendable, Equatable {
   public var item: ItemId
   public var kind: VaultKind
   public var title: String?
   public var fields: [VaultField]
   public var said: [String]
+  public var elsewhere: [[String]]?
+  public var held: Bool?
   public var known: [VaultKnown]
 
-  public init(item: ItemId, kind: VaultKind, title: String? = nil, fields: [VaultField], said: [String], known: [VaultKnown]) {
+  public init(item: ItemId, kind: VaultKind, title: String? = nil, fields: [VaultField], said: [String], elsewhere: [[String]]? = nil, held: Bool? = nil, known: [VaultKnown]) {
     self.item = item
     self.kind = kind
     self.title = title
     self.fields = fields
     self.said = said
+    self.elsewhere = elsewhere
+    self.held = held
     self.known = known
   }
 }
@@ -2181,8 +2188,9 @@ public struct VaultSealed: Codable, Sendable, Equatable {
   public var envelope: VaultEnvelope?
   public var hostWrap: VaultWrap?
   public var said: String
+  public var elsewhere: [String]?
 
-  public init(item: ItemId, version: Int, how: How, ending: String? = nil, envelope: VaultEnvelope? = nil, hostWrap: VaultWrap? = nil, said: String) {
+  public init(item: ItemId, version: Int, how: How, ending: String? = nil, envelope: VaultEnvelope? = nil, hostWrap: VaultWrap? = nil, said: String, elsewhere: [String]? = nil) {
     self.item = item
     self.version = version
     self.how = how
@@ -2190,6 +2198,7 @@ public struct VaultSealed: Codable, Sendable, Equatable {
     self.envelope = envelope
     self.hostWrap = hostWrap
     self.said = said
+    self.elsewhere = elsewhere
   }
 
   public enum How: OpenEnum {
@@ -2231,15 +2240,38 @@ public struct VaultSealResult: Codable, Sendable, Equatable {
   }
 }
 
-/// Works for 10 minutes after the seal, once, from a key the helper holds in memory.
+/// The owner's words in further messages, for a version that was sealed just now: under the key that the helper still holds for it, so nothing is compared.
+public struct VaultSealMoreParams: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var version: Int
+  public var elsewhere: [[String]]
+
+  public init(item: ItemId, version: Int, elsewhere: [[String]]) {
+    self.item = item
+    self.version = version
+    self.elsewhere = elsewhere
+  }
+}
+
+public struct VaultSealMoreResult: Codable, Sendable, Equatable {
+  public var elsewhere: [String]
+
+  public init(elsewhere: [String]) {
+    self.elsewhere = elsewhere
+  }
+}
+
+/// Works for 10 minutes after the seal, once, from a key the helper holds in memory; for `held` words at any time, with the wrap for this Mac.
 public struct VaultPutBackParams: Codable, Sendable, Equatable {
   public var op: ClientOpId
   public var envelope: VaultEnvelope
+  public var hostWrap: VaultWrap?
   public var said: String
 
-  public init(op: ClientOpId, envelope: VaultEnvelope, said: String) {
+  public init(op: ClientOpId, envelope: VaultEnvelope, hostWrap: VaultWrap? = nil, said: String) {
     self.op = op
     self.envelope = envelope
+    self.hostWrap = hostWrap
     self.said = said
   }
 }
@@ -2415,12 +2447,14 @@ public struct VaultSettled: Codable, Sendable, Equatable {
   public var item: ItemId
   public var version: Int
   public var envelope: VaultEnvelope?
+  public var hostWrap: VaultWrap?
   public var said: [String]?
 
-  public init(item: ItemId, version: Int, envelope: VaultEnvelope? = nil, said: [String]? = nil) {
+  public init(item: ItemId, version: Int, envelope: VaultEnvelope? = nil, hostWrap: VaultWrap? = nil, said: [String]? = nil) {
     self.item = item
     self.version = version
     self.envelope = envelope
+    self.hostWrap = hostWrap
     self.said = said
   }
 }
@@ -2687,6 +2721,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemPolicySeen = "system.policy_seen"
   case systemPolicyClosed = "system.policy_closed"
   case vaultSeal = "vault.seal"
+  case vaultSealMore = "vault.seal_more"
   case vaultPutBack = "vault.put_back"
   case vaultForget = "vault.forget"
   case vaultKeys = "vault.keys"

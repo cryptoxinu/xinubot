@@ -1,6 +1,7 @@
 import { type Predicate, amountsIn, predicateOf, secondOf, shownKey, spoken } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
+import { bareIn, isOneSum, sumsIn, type Sum } from './sums.ts';
 import { isAtTimes, isIn, namesIn, namesOf, wordsIn } from './names.ts';
 import { type Over, isLeftOver, isOfSpeaker, isSo, oversIn, whoOwes, whoPaid } from './over.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
@@ -116,11 +117,13 @@ function isRest(s: Said, row: Fact): boolean {
     clausesOf(x.text).map((c) => x.text.slice(c.start, c.end)),
   );
   const sums = near.filter((c) => sumsIn(c).length > 0);
-  if (!sums.every(isSo) || !sums.some((c) => isLeftOver(c) && sumsIn(c)[0] === rest)) return false;
-  const said = sums.flatMap(sumsIn).filter((sum) => sum !== rest);
-  return said.includes(debt) || said.reduce((a, b) => a + b, rest) === debt;
+  if (!sums.every(isSo) || !sums.some((c) => isLeftOver(c) && sumsIn(c)[0]?.n === rest.n)) return false;
+  const all = sums.flatMap(sumsIn);
+  // Sums of two currencies say nothing of each other.
+  if (new Set([rest, debt, ...all].flatMap((x) => x.currency ?? [])).size > 1) return false;
+  const said = all.map((x) => x.n).filter((n) => n !== rest.n);
+  return said.includes(debt.n) || said.reduce((a, b) => a + b, rest.n) === debt.n;
 }
-const sumsIn = (text: string): number[] => amountsIn(text).map((x) => Number(sumOf(x).replace(',', '.')));
 
 function replaces(s: Said, row: Fact): 'same' | 'other' | null {
   const kind = predicateOf(s.key);
@@ -295,13 +298,19 @@ function isPaid(o: Over, row: Fact, words: string): boolean {
   const near = [o.rest, o.sentence].find((x) => namesIn(x).length > 0);
   if (near === undefined ? !namesIt(words, row) : !namesIn(near).every((w) => isIn(own, w))) return false;
   if (saysPart(o.rest) || saysShare(o.rest)) return false;
-  const [paid, owed] = [o.clause, row.value].map((x) => amountsIn(x).map(sumOf));
-  if (owed?.length !== 0 && paid?.some((sum) => owed?.includes(sum) !== true) === true) return false;
+  const [paid, owed] = [paidIn(o), sumsIn(row.value).length > 0 ? sumsIn(row.value) : bareIn(row.value)];
+  if (owed.length > 0 && !paid.every((sum) => owed.some((x) => isOneSum(sum, x)))) return false;
   const payer = whoPaid(o.clause);
   if (payer === null) return isOfSpeaker(o.sentence);
   return payer === (isOneSubject(row.subject, 'owner') ? (whoOwes(row.value) ?? 'me') : 'them');
 }
-const sumOf = (amount: string): string => amount.replace(/[.,](?=\d{3}(?!\d))/g, '').replace(/[^\d.,]/g, '');
+/** All that the words about a payment count: the clause, and what follows it when that begins with a sum. */
+function paidIn({ clause, sentence }: Over): Sum[] {
+  const after = sentence.slice(Math.max(0, sentence.indexOf(clause)) + clause.length);
+  const said = GOES_ON.test(after) ? `${clause} ${after}` : clause;
+  return [...sumsIn(said), ...bareIn(said)];
+}
+const GOES_ON = /^\W*(?:(?:only|just|about|nur|erst)\s+)?(?:[$€£¥]\s?)?\d/iu;
 /** Whether the words say of a debt that it is settled, whichever it is. */
 export const saysPaid = (words: string, at: Place | null): boolean =>
   oversIn(words, at).some((o) => o.class === 'paid');

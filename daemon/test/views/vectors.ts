@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import type { Json, JsonObject, LocalOp, View } from '@xinu/proto';
-import { cardBlocks, cutRows, standing } from '../../src/views/cut.ts';
+import { cardBlocks, cutRows, sayUnshown, standing } from '../../src/views/cut.ts';
 import { derive, sayLack, sayMissing, sayValue } from '../../src/views/derive.ts';
 import {
   answered,
@@ -18,7 +18,7 @@ import {
 } from '../../src/views/local.ts';
 import { amountOf, clockOf, momentOf, sayAmount, saySpan } from '../../src/views/numbers.ts';
 import { placesIn } from '../../src/views/order.ts';
-import type { State } from '../../src/views/rows.ts';
+import { type State, stateOf } from '../../src/views/rows.ts';
 import { TWELVE_TIMES, allBefore, bareView, fixture, fixtures, pathOf, viewOf } from './support.ts';
 
 /**
@@ -502,6 +502,40 @@ const BESIDE_TOTALS = viewOf([
   },
 ]);
 
+/** Filters that leave out what they cannot judge: an empty cell, a word, a day, and a row that something else keeps out. */
+const UNSHOWN = viewOf([
+  {
+    ...{ type: 'table', id: 'table', where: { field: 'total', atMost: 60 }, total: ['price'] },
+    columns: OFFER,
+    rows: [
+      { cells: { name: 'a', price: 10, tax: 2 } },
+      { cells: { name: 'b', price: 40, fees: 5, tax: 1 } },
+      { cells: { name: 'c', price: 90, fees: 5, tax: 1 } },
+      { cells: { name: 'd', price: 20, fees: 9 } },
+      { isTotal: true, cells: { name: 'Total', price: 160 } },
+    ],
+  },
+  {
+    ...{ type: 'table', id: 'word', where: { field: 'total', atMost: 60 } },
+    columns: OFFER,
+    rows: [
+      { cells: { name: 'a', price: 30, fees: 'included', tax: 0 } },
+      { cells: { name: 'b', price: 40, fees: 'on request', tax: 1 } },
+    ],
+  },
+  {
+    ...{ type: 'list', id: 'days', where: { field: 'at', atLeast: '2027-03-10' } },
+    rows: [
+      { title: 'a', at: '2027-03-11', end: 3 },
+      { title: 'b', end: 4 },
+      { title: 'c', at: 'soon' },
+      { title: 'd', at: '2027-03-01' },
+    ],
+  },
+  { type: 'list', id: 'one', where: { field: 'end', atMost: 5, set: true }, rows: [{ title: 'a' }] },
+  { type: 'list', id: 'left', where: { field: 'end', atMost: 5 }, rows: [{ title: 'a' }] },
+]);
+
 const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
   { name: 'two values', view: TWO, today: '2027-03-11' },
   { name: 'two values on another day', view: TWO, state: { extra: 400, when: '' }, today: '2027-03-24' },
@@ -840,6 +874,16 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
   { name: 'rows that a filter cannot judge', view: OPEN },
   { name: 'what a table shows of sums that are not whole', view: SHOWN },
   { name: 'left and per beside total rows', view: BESIDE_TOTALS },
+  { name: 'rows that a table leaves out unjudged', view: UNSHOWN },
+  {
+    name: 'rows that a table and a finger leave out unjudged',
+    view: UNSHOWN,
+    state: {
+      'table:where': { field: 'fees', atMost: 3 },
+      'days:where': { field: 'end', atMost: 5 },
+      'word:where': { field: 'name', is: 'a' },
+    },
+  },
   {
     name: 'filters',
     view: viewOf([
@@ -1011,6 +1055,8 @@ const STANDING: State[] = [
   {},
   { 'bill:sort': '-end' },
   { 'bill:where': { field: 'end', atLeast: 100 } },
+  { 'bill:where': { field: 'end', atMost: 1 } },
+  { 'bill:where': { field: 'fees', atMost: 5, not: 5 } },
   { 'bill:order': ['all', 'r4', 'r0'] },
 ];
 
@@ -1085,6 +1131,12 @@ export function buildVectors(): JsonObject {
         said: Object.fromEntries(said) as JsonObject,
         missing: Object.fromEntries(missing) as JsonObject,
         lacks: Object.fromEntries(lacks) as JsonObject,
+        unshown: Object.fromEntries(
+          out.view.blocks.flatMap((b) => {
+            const said = sayUnshown(out.view, b, { ...stateOf(out.view), ...state });
+            return said === '' ? [] : [[b.id, said]];
+          }),
+        ),
       };
     }),
     sorts: SORTS.map(({ rows: list, by }) => ({ rows: list, by, is: sorted(list, by) })),
@@ -1147,7 +1199,8 @@ export function buildVectors(): JsonObject {
         const [block] = view.blocks;
         if (block === undefined) throw new Error('no block');
         const rowIndexes = standing(view, block, state).map((r) => r.index);
-        return { state, rows: rowIndexes, groups: json(cutRows(view, block, { state })) };
+        const unshown = sayUnshown(view, block, { ...stateOf(view), ...state });
+        return { state, rows: rowIndexes, groups: json(cutRows(view, block, { state })), unshown };
       }),
     })),
     cards: CARDS.map(({ view: start, state = {}, now }) => {

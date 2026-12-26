@@ -16,6 +16,7 @@ import type {
   VaultLetInResult,
   VaultPutBackParams,
   VaultSealItem,
+  VaultSealMoreParams,
   VaultSealParams,
   VaultSealed,
   VaultSettleParams,
@@ -114,7 +115,7 @@ export class FakeVault {
     if (equal !== undefined && g.fields.every((f) => has(equal.fields, f))) {
       const { item, version } = equal.k.envelope;
       this.#hold(item, version, equal.key);
-      return { item, version, how: 'same', ...ending, said: lock(equal.key, JSON.stringify(g.said)) };
+      return { item, version, how: 'same', ...ending, ...this.#words(g, equal.key) };
     }
     const next = equal ?? opened.find((o) => o.k.named);
     if (next !== undefined) {
@@ -152,16 +153,28 @@ export class FakeVault {
       ...titled(of?.envelope.title ?? g.title),
       fields: fields.map(({ name, secret }) => ({ name, secret })),
       sealed: lock(key, sealedText(this.installation, fields)),
+      ...(g.held === true ? { held: true } : {}),
       ...(owner === null ? {} : { owner: wrap(key, owner) }),
       ...(owner !== null || this.recoveryPub === null ? {} : { recovery: wrap(key, this.recoveryPub) }),
     };
     this.#hold(item, version, key);
+    const isOpen = owner === null || g.held === true || this.chosen.get(item)?.choice === 'always';
     return {
-      ...{ item, version, how, envelope, said: lock(key, JSON.stringify(g.said)) },
-      ...(owner === null || this.chosen.get(item)?.choice === 'always'
-        ? { hostWrap: wrap(key, this.#host.pub) }
-        : {}),
+      ...{ item, version, how, envelope, ...this.#words(g, key) },
+      ...(isOpen ? { hostWrap: wrap(key, this.#host.pub) } : {}),
     };
+  }
+
+  /** The owner's words for the value, here and in each other message that says it. */
+  #words({ said, elsewhere = [] }: VaultSealItem, key: Buffer): Pick<VaultSealed, 'said' | 'elsewhere'> {
+    const [own, ...others] = [said, ...elsewhere].map((words) => lock(key, JSON.stringify(words)));
+    return { said: own!, ...(others.length === 0 ? {} : { elsewhere: others }) };
+  }
+
+  sealMore({ item, version, elsewhere }: VaultSealMoreParams): { elsewhere: string[] } {
+    const held = this.#undo.get(`${item} ${version}`);
+    if (held === undefined) throw new VaultRefusal('it is too late');
+    return { elsewhere: elsewhere.map((words) => lock(held.key, JSON.stringify(words))) };
   }
 
   #hold(item: string, version: number, key: Buffer): void {
@@ -191,7 +204,12 @@ export class FakeVault {
     return Object.fromEntries(fields.map((f) => [f.name, f.value]));
   }
 
-  putBack({ op, envelope, said }: VaultPutBackParams): { said: string[] } {
+  putBack({ op, envelope, said, hostWrap }: VaultPutBackParams): { said: string[] } {
+    // What nobody has read is the owner's at any time.
+    if (envelope.held === true && hostWrap !== undefined) {
+      if (envelope.installation !== this.installation) throw new VaultRefusal('another Mac has sealed it');
+      return { said: JSON.parse(unlock(this.#open(envelope, hostWrap).key, said)) as string[] };
+    }
     const held = this.#undo.get(`${envelope.item} ${envelope.version}`);
     const by = held?.opened.get(said);
     if (held === undefined || (by !== undefined && by !== op)) throw new VaultRefusal('it is too late');
@@ -330,6 +348,10 @@ export class FakeVault {
             owner: wrap(key, ownerPub),
           },
           said: said.map((s) => lock(key, unlock(old.key, s))),
+          // What nobody has read stays open here, unless another Mac has sealed it.
+          ...(envelope.held === true && envelope.installation === this.installation
+            ? { hostWrap: wrap(key, this.#host.pub) }
+            : {}),
         };
       }),
     };

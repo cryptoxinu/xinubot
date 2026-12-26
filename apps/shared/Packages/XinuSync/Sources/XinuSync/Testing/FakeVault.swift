@@ -147,7 +147,7 @@
         e.owner.map {
           VaultLock(
             installation: e.installation, item: e.item, version: e.version, space: e.space,
-            kind: e.kind, title: e.title, fields: e.fields, owner: $0)
+            kind: e.kind, title: e.title, fields: e.fields, held: e.held, owner: $0)
         }
       }
     }

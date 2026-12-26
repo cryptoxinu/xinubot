@@ -55,14 +55,15 @@ struct OwnerBench {
   }
   /// For the owner's key as the daemon knows it, unless the test names another.
   func seal(
-    _ value: String = "made-Up-9", known: [VaultKnown] = [], for ownerPub: String? = nil
+    _ value: String = "made-Up-9", known: [VaultKnown] = [], for ownerPub: String? = nil,
+    held: Bool = false
   ) async throws -> VaultSealed {
     let field = JSONValue.object([
       "name": .string("password"), "secret": .bool(true), "value": .string(value),
     ])
     let one: JSONObject = [
       "item": .string(item), "kind": .string("wifi"), "fields": .array([field]),
-      "said": .array([.string(value)]), "known": try jsonValue(known),
+      "said": .array([.string(value)]), "known": try jsonValue(known), "held": .bool(held),
     ]
     let answer = try await sealer.handle(
       .vaultSeal,

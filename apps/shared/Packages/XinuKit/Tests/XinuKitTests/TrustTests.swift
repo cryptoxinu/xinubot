@@ -566,6 +566,31 @@ import XinuProtocol
     #expect(said.lack(plain.rows[0]) == "fees included")
   }
 
+  /// Nobody knows whether the row fits, so the table neither shows it nor is silent about it.
+  @Test(arguments: [KitForm.page, .card]) func aFilterSaysWhatItCannotJudge(form: KitForm) throws {
+    let up = { (most: Int) in
+      Self.ferries.replacing(Self.score, with: "").replacing(
+        #""sort":"total","#, with: #""sort":"total","where":{"field":"total","atMost":\#(most)},"#)
+    }
+    for (most, count) in [(150, 1), (100, 0)] {
+      let model = KitModel(try view(up(most)))
+      guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
+      let parts = model.parts(of: .table(table), in: form, clock)
+      #expect(parts.reduce(0) { $0 + $1.rows.count } == count)
+      #expect(model.unshown(.table(table)) == "1 not shown: total not known")
+      #if os(macOS)
+        let seen: [String] =
+          form == .card
+          ? Seen(KitCard(model, bot: .app) { _ in }.drawnStill(at: Self.now), width: 334)
+            .parts.map(\.words)
+          : Seen(KitPage(model, bot: .app) { _ in }.drawnStill(at: Self.now), width: 640)
+            .parts.map(\.words)
+        #expect(seen.contains { $0.contains("1 not shown: total not known") }, "\(seen)")
+        #expect(!seen.contains { $0.contains(KitWords.nothingFits) }, "\(seen)")
+      #endif
+    }
+  }
+
   /// A column of facts whose word is said with the sum is not said again beside the name.
   @Test func aWordIsSaidOnce() throws {
     let sent = Self.ferries.replacing(Self.unknown, with: Self.included)

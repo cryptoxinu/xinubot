@@ -4007,9 +4007,10 @@ public struct VaultLock: Codable, Sendable, Equatable {
   public var kind: VaultKind
   public var title: String?
   public var fields: [VaultFieldName]
+  public var held: Bool?
   public var owner: VaultWrap
 
-  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, title: String? = nil, fields: [VaultFieldName], owner: VaultWrap) {
+  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, title: String? = nil, fields: [VaultFieldName], held: Bool? = nil, owner: VaultWrap) {
     self.installation = installation
     self.item = item
     self.version = version
@@ -4017,6 +4018,7 @@ public struct VaultLock: Codable, Sendable, Equatable {
     self.kind = kind
     self.title = title
     self.fields = fields
+    self.held = held
     self.owner = owner
   }
 }

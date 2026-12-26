@@ -25,6 +25,15 @@ import { UNSPACED, holds, plain } from '../tombstones.ts';
 import type { Fact, SpaceContext } from '../types.ts';
 import type { PassItem } from './ask.ts';
 import {
+  type Evidence,
+  type Found as Stands,
+  type Part,
+  bears,
+  evidenceOf,
+  isBorneOut,
+  placeIn,
+} from './evidence.ts';
+import {
   type End,
   type Said,
   clauseAt,
@@ -66,7 +75,8 @@ export interface Statement extends Place {
   /** What it ends: the row that the reading names. */
   end?: End;
 }
-export type Decision =
+export type Decision = Decided & { from?: Evidence };
+type Decided =
   | Statement
   /** `kept`: a promise that was kept or is off. Otherwise: the owner says it is no longer so. */
   | { do: 'close'; end: End; kept: boolean; quote: string }
@@ -97,8 +107,8 @@ export interface Turn {
   /** Something in it is for this bot alone, and so is all of it: the owner's words say so, or the reading does. */
   isAside?: boolean;
   today: Day;
-  /** The day of the words at a place, when they were said on several days. */
-  dayAt?: (at: Spot) => Day;
+  /** The messages that the words are of, each with its day. None: they are of one, said today. */
+  parts?: readonly Part[];
   /** Whether `sharing.yaml` lets all bots know this kind of sensitive thing. */
   shared: (predicate: string) => boolean;
 }
@@ -106,17 +116,6 @@ export interface Turn {
 /** Text to look for words in: small letters, days as numbers. */
 const compared = (text: string, today: Day): string => plain(withIsoDays(text, today));
 const overlap = (a: Spot, b: Spot): boolean => a.start < b.end && b.start < a.end;
-
-/** Where in the owner's words an item stands, by the words that it quotes. */
-function spotOf(words: string, i: PassItem): Spot | null {
-  return placeIn(words, i.span) ?? placeIn(words, i.value);
-}
-function placeIn(words: string, part: string, from = 0): Spot | null {
-  const small = (text: string): string => text.toLowerCase().replace(/[’‘]/g, "'");
-  const said = small(part.trim());
-  const start = said === '' ? -1 : small(words).indexOf(said, from);
-  return start < 0 ? null : { start, end: start + said.length };
-}
 
 /**
  * What of an answer is kept (rule 6). A model proposes; only what stands word for word in the owner's own words is
@@ -129,12 +128,17 @@ export function decide(items: readonly PassItem[], given: Turn): { decisions: De
   const t = { ...given, isAside };
   const own = compared(t.dated ?? t.words, t.today);
   const said = compared(t.previous, t.today);
-  const spots = items.map((i) => (i.by === 'assistant' ? null : spotOf(t.words, i)));
+  const stands = items.map((i): Stands =>
+    i.by === 'assistant' ? { at: null, place: null } : evidenceOf(t.words, t.parts ?? [], i),
+  );
+  const spots = stands.map((s) => s.at);
   const found = items.map((i, n) => {
-    const at = spots[n] ?? null;
-    const today = at === null ? undefined : t.dayAt?.(at);
+    const where = stands[n] ?? { at: null, place: null };
+    const { at, part, place, message } = where;
     const others = spots.filter((o, m) => m !== n && o !== null && !isWithin(o, at) && !isWithin(at, o));
-    return one(i, today === undefined ? t : { ...t, today }, { own, said, at, others });
+    const from: Evidence = { place, ...(message === undefined ? {} : { message }) };
+    const today = part?.day ?? t.today;
+    return one(i, { ...t, today }, { own, said, where, at, others })?.map((d): Decision => ({ ...d, from }));
   });
   const gone = found.flatMap((d, n) => (d?.some((x) => x.do === 'forget') === true ? (spots[n] ?? []) : []));
   // What a request to forget repeats is no news.
@@ -159,7 +163,7 @@ function apart(found: readonly Decision[][], t: Turn): Decision[] {
     if (d.do !== 'keep' || d.past) return [d];
     const later = all.slice(n + 1).find((x) => x.do === 'keep' && !x.past && keyOf(x) === keyOf(d));
     if (later?.do !== 'keep' || plain(later.value) === plain(d.value)) return [d];
-    const at = placeIn(t.words, later.quote);
+    const at = later.from?.place ?? placeIn(t.words, later.quote);
     const isChange = (['correction', 'newer', 'instead'] as const).some((c) =>
       isSaidOf(t.phrases, c, at, false),
     );
@@ -170,6 +174,7 @@ function apart(found: readonly Decision[][], t: Turn): Decision[] {
 interface Seen {
   own: string;
   said: string;
+  where: Stands;
   at: Spot | null;
   /** Where the other things of the message stand. */
   others: readonly (Spot | null)[];
@@ -177,7 +182,7 @@ interface Seen {
 const isWithin = (a: Spot | null, b: Spot | null): boolean =>
   a !== null && b !== null && a.start >= b.start && a.end <= b.end;
 
-function one(i: PassItem, t: Turn, { own, said, at, others }: Seen): Decision[] | null {
+function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Decided[] | null {
   if (i.kind === 'rule' || i.kind === 'procedure') {
     const start = i.span === '' ? -1 : t.words.toLowerCase().indexOf(i.span.toLowerCase());
     return start < 0 ? null : [{ do: 'teach', kind: i.kind, start, end: start + i.span.length }];
@@ -198,18 +203,19 @@ function one(i: PassItem, t: Turn, { own, said, at, others }: Seen): Decision[] 
   const isEnd = i.stance === 'denied' || i.stance === 'done';
   if (isEnd && (byBot || !quotes(own, i, t))) return null;
   if (byBot && i.kind !== 'promise') return null;
-  const there = byBot ? said : own;
   const value = compared(i.value, t.today);
   // "On Friday" is a day of the calendar to code, and may be one of every week to the owner: then the word counts.
-  const asSaid = holds(plain(byBot ? t.previous : t.words), plain(i.value));
+  const isSaid = byBot
+    ? bears(t.previous, i.value) || bears(withIsoDays(t.previous, t.today), withIsoDays(i.value, t.today))
+    : isBorneOut(t.words, i.value, where, t.today);
   const isStored = row !== undefined && plain(row.value) === plain(i.value);
-  if (!isEnd && (value === '' || isStored || !(holds(there, value) || asSaid))) {
+  if (!isEnd && (value === '' || isStored || !isSaid)) {
     const word = byBot || (i.who === undefined && !isStored) ? undefined : wordOf(i, t, at);
     if (word !== undefined && t.told === undefined && (row === undefined || isMeant))
       return [{ do: 'audience', ref: row?.id ?? null, words: `${i.span} ${i.value}`, word }];
-    if (value === '' || !(holds(there, value) || asSaid)) return null;
+    if (value === '' || !isSaid) return null;
   }
-  const valueAt = isEnd ? at : (placeIn(t.words, i.value, at?.start) ?? at);
+  const valueAt = where.place;
   const { subject, key } = aboutOf(i, t, valueAt, row);
   const isNews = i.stance === 'affirmed' && !byBot;
   const isSettling =
@@ -231,8 +237,8 @@ function one(i: PassItem, t: Turn, { own, said, at, others }: Seen): Decision[] 
   const known = of(key);
   const quote = i.span === '' ? i.value : i.span;
   const { end, ask } = isEnd || isNews ? judge(now, row, of) : { end: null, ask: [] };
-  const over = (rows: readonly Fact[]): Decision => ({ do: 'over', refs: rows.map((f) => f.id), quote });
-  const closing: Decision[] =
+  const over = (rows: readonly Fact[]): Decided => ({ do: 'over', refs: rows.map((f) => f.id), quote });
+  const closing: Decided[] =
     end?.as === 'over'
       ? [{ do: 'close', end, kept: i.stance !== 'denied' && end.row.kind === 'promise', quote }]
       : [];
@@ -248,7 +254,7 @@ function one(i: PassItem, t: Turn, { own, said, at, others }: Seen): Decision[] 
     isPayment && paid !== '' && paid.length <= MOST_AROUND ? paid : isEnd && end === null ? quote : i.value;
   const as = isEnd ? ('affirmed' as const) : i.stance;
   return keeping({ ...i, kind: i.kind, value: kept, stance: as }, t, {
-    ...{ own, said, at, others, now: { ...now, value: kept }, end, known, isNews },
+    ...{ own, said, where, at, others, now: { ...now, value: kept }, end, known, isNews },
     ask,
     beside:
       ask.length > 0 && row !== undefined && isCared(row.predicate) && !isCared(key) ? [over(ask)] : closing,
@@ -262,11 +268,11 @@ interface Found extends Seen {
   known: Fact[];
   isNews: boolean;
   /** What else becomes of the row that was named. */
-  beside: Decision[];
+  beside: Decided[];
 }
 /** What is new, as a row of its own or in the place of the one that it ends. */
-function keeping(i: PassItem & Pick<Fact, 'kind'>, t: Turn, f: Found): Decision[] | null {
-  const { own, said, at, others, now, known, ask, beside, isNews } = f;
+function keeping(i: PassItem & Pick<Fact, 'kind'>, t: Turn, f: Found): Decided[] | null {
+  const { own, said, where, at, others, now, known, ask, beside, isNews } = f;
   const { subject, key, at: valueAt } = now;
   const byBot = i.by === 'assistant';
   const there = byBot ? said : own;
@@ -290,7 +296,7 @@ function keeping(i: PassItem & Pick<Fact, 'kind'>, t: Turn, f: Found): Decision[
     bothSpaces: !byBot && i.who === 'every_space' && isSaidOf(t.phrases, 'both_spaces', at, false),
   });
   const due = i.due === undefined ? undefined : dueIn(i.due, there);
-  const reason = i.reason === undefined ? undefined : compared(i.reason, t.today);
+  const isReason = i.reason !== undefined && isBorneOut(t.words, i.reason, { ...where, at: null }, t.today);
   const times = i.kind === 'fact' || i.kind === 'preference' ? statedTimes(around(t, valueAt), t.today) : {};
   const isNew = absolute(i.value, t.today);
   const isOpen = (spot: Spot): boolean => !others.some((o) => o !== null && overlap(o, spot));
@@ -299,7 +305,7 @@ function keeping(i: PassItem & Pick<Fact, 'kind'>, t: Turn, f: Found): Decision[
     ...{ do: 'keep', kind: i.kind, subject: end?.row.subject ?? subject, predicate, quote: i.value },
     value: target === undefined ? absolute(alone, t.today) : (withAmount(target.value, isNew) ?? isNew),
     ...(target === undefined ? place : staying(target, place, t.ctx.space)),
-    ...(reason === undefined || !holds(own, reason) ? {} : { reason: i.reason ?? '' }),
+    ...(isReason ? { reason: i.reason ?? '' } : {}),
     ...(due === undefined ? {} : { due }),
     ...(times.from === undefined ? {} : { since: times.from }),
     ...(times.to === undefined ? {} : { until: times.to }),
@@ -476,12 +482,13 @@ const QUESTION = /\?\s*$/;
  * With no model to ask (rule 7): sentences after "remember that" and its like, and statements that name something a
  * fact can say, as they stand. Nothing is shared more widely or forgotten this way.
  */
-export function byCode(t: Turn, named: (text: string) => string[]): Statement[] {
+export function byCode(t: Turn, named: (text: string) => string[]): Decision[] {
   const held = new Map<number, Phrase>();
   for (const p of t.phrases)
     if (p.class === 'fact' || p.class === 'correction') held.set(p.sentence.start, p);
-  return sentencesOf(t.words).flatMap((s: Sentence): Statement[] => {
+  return sentencesOf(t.words).flatMap((s: Sentence): Decision[] => {
     const phrase = held.get(s.start);
+    const message = t.parts?.find((p) => p.start <= s.start && s.start < p.end)?.id;
     if (QUESTION.test(s.text) || isSaidOf(t.phrases, 'forget', s, false)) return [];
     const text = (phrase?.rest ?? s.text)
       .replace(/^[\s,;:.–-]+/u, '')
@@ -505,7 +512,7 @@ export function byCode(t: Turn, named: (text: string) => string[]): Statement[] 
     const due = day !== null && day >= t.today ? day : null;
     return [
       {
-        ...{ do: 'keep', kind: due === null ? 'fact' : 'promise', subject: 'owner' },
+        ...{ do: 'keep' as const, kind: due === null ? 'fact' : 'promise', subject: 'owner' },
         ...{
           predicate: `${SAID}/${valueKey(text)}`,
           value: absolute(text, t.today).slice(0, 500),
@@ -513,9 +520,15 @@ export function byCode(t: Turn, named: (text: string) => string[]): Statement[] 
         },
         ...{ ...place, sensitive, ...(due === null ? {} : { due }) },
         ...{ unsure: false, past: false, byBot: false },
+        from: { place: within(t.words, s, text), ...(message === undefined ? {} : { message }) },
       },
     ];
   });
+}
+/** The place of some words of a sentence, or of all of it. */
+function within(words: string, s: Sentence, text: string): Spot {
+  const place = placeIn(words, text, s.start);
+  return place !== null && place.end <= s.end ? place : { start: s.start, end: s.end };
 }
 /** The predicate of a sentence that code kept as it stands. */
 export const SAID = 'said';

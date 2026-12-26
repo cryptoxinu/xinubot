@@ -1,4 +1,5 @@
 import type { Found, Kind } from './kinds.ts';
+import { wordLists } from './word-list.ts';
 
 const DIGIT: Readonly<Record<string, string>> = {
   ...{ zero: '0', oh: '0', one: '1', two: '2', three: '3', four: '4', five: '5' },
@@ -96,11 +97,7 @@ export function forms(text: string): Found[] {
     if (!luhn(spokenDigits(run))) continue;
     found.push({ start: m.index, end: m.index + run.length, kind: 'card', field: 'number', by: 'form' });
   }
-  for (const m of text.matchAll(
-    /\b(?:seed|recovery|mnemonic) phrase\W{1,3}((?:[a-z]{3,8} ){11,23}[a-z]{3,8})\b/g,
-  )) {
-    add(m, 'recovery', 'codes', 1);
-  }
+  found.push(...wordLists(text));
   return found;
 }
 

@@ -175,6 +175,7 @@ export function shellTool(p: ShellParts): Tool {
     const labels = joined([p.workspaces.labelsIn(ctx.runId), read]);
     const output = await takeOutput(result.output, {
       ...{ redactor: p.redactor(), workspaces: p.workspaces, runId: ctx.runId },
+      threadId: ctx.threadId,
       ...{ name: `output-${ctx.stepId.slice(-8)}.txt`, as: { origin: 'untrusted', labels } },
     });
     return told({ plan, result, output, changed, labels }, ctx);

@@ -17,6 +17,12 @@ const says =
   (): JsonObject[] =>
     items;
 const DAY = 86_400_000;
+const saidAt = (s: CaptureLab, messageId: string): number =>
+  Number(
+    s.store.readTx((r) => r.prepare('SELECT created_at AS at FROM messages WHERE id = ?').get([messageId]))?.[
+      'at'
+    ],
+  );
 
 // -- A phrase is a hint, and the act needs the reading
 
@@ -342,10 +348,10 @@ test('times.stated: since when and until when, as the owner says it', async (t) 
 test('days.own: what was said on two days is read by the day of each', async (t) => {
   const s = captureLab(t);
   const chat = s.chat();
-  await s.say(chat, 'The painters come tomorrow');
+  const painters = await s.say(chat, 'The painters come tomorrow');
   const first = s.clock.now();
   s.clock.set(DAY);
-  await s.say(chat, 'The plumber comes tomorrow');
+  const plumber = await s.say(chat, 'The plumber comes tomorrow');
   s.clock.set(15 * 60_000 + 1);
   s.writer = (said) => {
     assert.match(said, /\(said on \d{4}-\d{2}-\d{2}\)\nThe painters/);
@@ -362,6 +368,11 @@ test('days.own: what was said on two days is read by the day of each', async (t)
       ['painters', in24(1)],
       ['plumber', in24(2)],
     ],
+  );
+  // Each names the message that says it, and holds since then.
+  assert.deepEqual(
+    s.facts().map((f) => [f.source, f.validFrom]),
+    [painters, plumber].map(({ messageId }) => [messageId, saidAt(s, messageId)]),
   );
   // Two messages that a run finds together, of two days, are read apart.
   const n = s.requests.length;
@@ -381,6 +392,27 @@ test('days.own: what was said on two days is read by the day of each', async (t)
   assert.deepEqual(
     ['gardener', 'roofer'].map((w) => s.facts(`subject = '${w}'`)[0]?.value),
     [in24(2), in24(3)].map((d) => d),
+  );
+});
+
+test('source.own: of the same words in two messages, the one that names the thing is its source', async (t) => {
+  const s = captureLab(t);
+  const chat = s.chat();
+  const first = s.sent(chat, 'Send the boiler report by Friday');
+  const second = s.sent(chat, 'And the piano tuner comes by Friday');
+  s.store.tx((tx) =>
+    tx.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([second.runId, first.messageId]),
+  );
+  // Another part has the first one, and memory keeps nothing of it.
+  s.taken.set(first.messageId, [{ start: 0, end: 'Send the boiler report by Friday'.length }]);
+  s.writer = says(
+    item({ subject: 'boiler report', predicate: 'due', value: 'by Friday' }),
+    item({ subject: 'piano tuner', predicate: 'comes', value: 'by Friday' }),
+  );
+  await s.capture.run(second.runId);
+  assert.deepEqual(
+    s.facts().map((f) => [f.subject, f.source]),
+    [['piano tuner', second.messageId]],
   );
 });
 

@@ -158,6 +158,10 @@ export class Executor implements ToolExecutor {
       if (ready.effect !== 'read') await at.limits.outside(() => lane.quiet());
       const before = halted();
       if (before !== null) return this.#settle(at, null, before);
+      // The call before this one may have put a part of it into the vault.
+      at.args = this.#p
+        .redactor()
+        .withoutWithheld(at.args, { thread: ctx.run.threadId, inMemory: true }, 'args');
       const judged = await this.#judge(at, ready);
       if (!('decision' in judged)) return this.#settle(at, ready.op, judged);
 
@@ -196,17 +200,19 @@ export class Executor implements ToolExecutor {
     const { name, operation, args } = targetOf(c.name, c.args);
     // A copy, so that what is judged is what runs.
     const kept = structuredClone(args);
+    // A short value could be found from the digest.
+    const holdsValue = this.#p.tools.all().find((t) => t.name === name)?.operations[operation]?.holdsValue;
     const step = ctx.beginStep({
       kind: 'tool',
       // A model can write anything in place of a name.
       tool: SAFE_NAME.test(name) ? name : 'unknown',
       operation: SAFE_NAME.test(operation) ? operation : 'unknown',
       // The engine counts equal calls in a row by it, and one that never starts is none of them.
-      ...(starts ? { argsDigest: sha256Hex(argsText(kept)) } : {}),
+      ...(starts && !holdsValue ? { argsDigest: sha256Hex(argsText(kept)) } : {}),
     });
     return {
       ...{ ctx, callId: c.id, stepId: step.id, name, operation, args: kept },
-      ...{ blob: null, old: false, limits: new CallLimits(this.#p.clock, ctx.signal, TOOL_MS) },
+      ...{ old: false, limits: new CallLimits(this.#p.clock, ctx.signal, TOOL_MS) },
     };
   }
 
@@ -552,7 +558,7 @@ export class Executor implements ToolExecutor {
       const { name, operation, args } = stored.call;
       const at: At = {
         ...{ ctx, callId: stored.callId, stepId: String(row['id']), name, operation, args },
-        ...{ blob, old: true, limits: new CallLimits(this.#p.clock, ctx.signal, TOOL_MS) },
+        ...{ old: true, limits: new CallLimits(this.#p.clock, ctx.signal, TOOL_MS) },
       };
       const result = await this.#ended(at, stored, o.ending === true);
       if (result !== null) all.push(this.#resumed(at, stored, result));

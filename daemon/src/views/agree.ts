@@ -107,8 +107,9 @@ export function questionTotals(view: View, report: Report): void {
 }
 
 /**
- * Asks once about a word that stands where a sum in the row needs a number: "included" beside a total. Code cannot tell
- * whether it means 0. Sent again as it was, it stands: the owner reads the word, and no such row is ranked.
+ * Asks once about each word that stands where a sum in the row needs a number: "included" beside a total. Code cannot
+ * tell whether it means 0. Sent again as it was, it stands: the owner reads the word, and no such row is ranked. The
+ * question is the same however many rows have the word, so that a change of other rows does not ask it anew.
  */
 export function questionWords(view: View, report: Report): void {
   for (const b of view.blocks) {
@@ -121,13 +122,15 @@ export function questionWords(view: View, report: Report): void {
       const own = lacks.of(r.cells);
       for (const sum of sums)
         for (const key of own.isPart(sum.key) ? own.in(sum.key) : []) {
-          if (isEmpty(r.cells[key]) || asked.has(key)) continue;
-          asked.add(key);
+          const word = textOf(r.cells[key]).trim();
+          const both = JSON.stringify([key, fold(word)]);
+          if (isEmpty(r.cells[key]) || asked.has(both)) continue;
+          asked.add(both);
           report.ask(
             `blocks.${b.id}.rows[${i}].cells.${key}`,
             'word_in_sum',
-            `${JSON.stringify(shortened(textOf(r.cells[key]), 40))} is no number, so ${JSON.stringify(sum.key)} does not count it and the row is not ranked by it`,
-            'If it costs nothing more, write 0 there',
+            `${JSON.stringify(shortened(word, 40))} in ${JSON.stringify(key)} is no number, so ${JSON.stringify(sum.key)} does not count it and no row with it is ranked by it`,
+            'If it costs nothing more, write 0 there in every such row',
           );
         }
     }

@@ -39,6 +39,7 @@ export { onActionState, onArchive, registerDesktopTarget, registerEffect } from 
 export {
   type LinkHooks,
   registerResumeGuard,
+  registerSpaceGate,
   registerSystemJob,
   setAutomationGate,
   setLinkHooks,

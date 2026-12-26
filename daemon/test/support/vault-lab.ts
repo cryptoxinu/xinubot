@@ -15,6 +15,7 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { vaultModule } from '../../src/vault/module.ts';
 import type { GatewayOptions } from './fake-gateway.ts';
 import { FakeHelper } from './fake-helper.ts';
+import type { FakeReader } from './fake-reader.ts';
 import { fakeModule } from './fake-start.ts';
 import { type Paired, paired } from './paired.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
@@ -56,7 +57,15 @@ export interface VaultLab extends Paired, VaultOwner {
 /** A gateway with the vault behind it, a paired phone, and Xinu Host as the test plays it. */
 export async function vaultLab(
   t: TestContext,
-  { isCopy = false, ...o }: GatewayOptions & { isCopy?: boolean } = {},
+  {
+    isCopy = false,
+    reader,
+    ...o
+  }: GatewayOptions & {
+    isCopy?: boolean;
+    /** Who reads what code could not decide. Without it the build has nobody. */
+    reader?: FakeReader;
+  } = {},
 ): Promise<VaultLab> {
   const mac = new FakeHelper({ fixtures: {} });
   const lines: string[] = [];
@@ -83,7 +92,8 @@ export async function vaultLab(
       h.provide('hostAnswers', answers);
     },
   });
-  const p = await paired(t, { ...o, modules: [...(o.modules ?? []), helper, vaultModule({ isCopy })] });
+  const vault = vaultModule({ isCopy, ...(reader === undefined ? {} : { reader: () => reader }) });
+  const p = await paired(t, { ...o, modules: [...(o.modules ?? []), helper, vault] });
   client.serve();
   const { g } = p;
   const its = vaultOwner(p.phone, mac.vault);
