@@ -3,10 +3,11 @@ import { XinuError } from '../errors.ts';
 import { type Breakers, type Hold, profileKey } from './breakers.ts';
 import type { Catalogue } from './catalogue.ts';
 import type { Health } from './health.ts';
+import { modelName } from './names.ts';
 import { EXTRA_USE_OPEN, NOT_IN_PLAN, planDoors } from './plan-door.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { PriceBook } from './prices.ts';
-import type { EndpointProfile, Profile, Profiles } from './profiles.ts';
+import type { EndpointProfile, PlanProfile, Profile, Profiles } from './profiles.ts';
 import { isSubscriptionToken } from './secrets.ts';
 import { switchPolicy } from './switch-policy.ts';
 import {
@@ -77,7 +78,7 @@ interface ChainOptions {
   health: Health;
   secrets: () => SecretSource;
   /** The owner has signed that this plan costs nothing beside its price, and nothing since has shown otherwise. */
-  isPlanOnly: (profile: string) => boolean;
+  isPlanOnly: (p: Pick<PlanProfile, 'runtime' | 'profile'>) => boolean;
 }
 
 export class Chain {
@@ -116,7 +117,7 @@ export class Chain {
     }
     if (p.paused) return skip('paused', 'the owner has paused it');
     if (isSignedOut(p)) return skip('auth', 'it needs a new sign-in');
-    if (p.kind === 'plan_login' && !this.#o.isPlanOnly(p.profile)) return skip('policy', EXTRA_USE_OPEN);
+    if (p.kind === 'plan_login' && !this.#o.isPlanOnly(p)) return skip('policy', EXTRA_USE_OPEN);
     if (req !== undefined && p.kind === 'plan_login') {
       // A plan is run by the vendor's own program, not asked here — but when its limit has just held it at a breaker,
       // the owner's next model must say so (the limit and its reset), not the generic "its program runs it" line, which
@@ -241,6 +242,12 @@ export class Chain {
   ): { code: ErrorCode; detail: string; ref?: ModelRef; skipped: Skipped[] } {
     const skipped = this.explained(skips);
     const rest = skipped.filter((s) => s.why !== 'policy');
+    // It may see the talk. What is missing is a word of the owner on what it costs, which is no matter of privacy.
+    const unsaid = rest.length === 0 ? skipped.find((s) => s.detail === EXTRA_USE_OPEN) : undefined;
+    if (unsaid !== undefined) {
+      const detail = `${modelName(unsaid.ref.model)} ${EXTRA_USE_OPEN}. You give it with that sign-in, where your models are.`;
+      return { code: 'provider_not_allowed', detail, ref: unsaid.ref, skipped };
+    }
     if (rest.length === 0) {
       const { spaces, dataClass, private: secret } = req.policy;
       const what = `${dataClass} data${secret ? ', private,' : ''} of ${spaces.join(', ') || 'no known space'}`;

@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { DaemonModule } from '../../src/host.ts';
+import { NONE } from '../../src/tools/labels.ts';
+import { evidenceFor } from '../../src/trackers/evidence.ts';
+import { findCollection } from '../../src/trackers/rows.ts';
 import type { Values } from '../../src/trackers/types.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
-import { FROM_OUTSIDE, byHand, eur, trackerLab } from './support/lab.ts';
+import { FROM_OUTSIDE, MONEY, byHand, eur, trackerLab } from './support/lab.ts';
 
 const MAIL_ID = 'mail_77f3';
 /** A mailbox whose one mail says what the test gives it. */
@@ -65,6 +69,62 @@ test('origin.taint: a row from a mail is marked, and a chat that reads it later 
   assert.equal(x.row(id).labels.untrusted, true);
   await x.edit({ type: 'upsert', recordId: id, rev: 2, values: { firm: 'Birch Capital' } });
   assert.deepEqual([x.row(id).origin, x.row(id).labels.untrusted], ['owner', false]);
+});
+
+test('origin.picture: a protected value that was read in a photo of the owner waits for them, and one that is not on it stays out', async (t) => {
+  const reads: DaemonModule = {
+    ...{ name: 'reads-photos', core: false, requires: [] },
+    wire: (h) =>
+      h.extend('pictures', (p) => {
+        p.attachmentNote = (blob) => `[Picture, file ${blob}: Baker Street. Total: EUR 48.20]`;
+      }),
+  };
+  const x = await trackerLab(t, { templates: [MONEY], modules: [reads] });
+  const pixels = async function* (): AsyncGenerator<Uint8Array> {
+    yield await Promise.resolve(new TextEncoder().encode('the pixels'));
+  };
+  const about = { mediaType: 'image/jpeg', origin: 'owner', labels: NONE, maxBytes: 100 } as const;
+  const { sha256: photo } = await x.port('blobs').put(pixels(), about);
+  const thread = x.chat();
+  await x.tell(thread, 'Add this receipt.');
+  const put = (minor: number, source = photo) =>
+    ({
+      ...{ collection: 'money-transactions', source },
+      ...{ key: { day: '2027-01-04', payee: 'Baker Street' }, values: { amount: eur(minor) } },
+    }) as unknown as JsonObject;
+  // Only what the owner gave with this message is a photo of theirs.
+  assert.equal(await x.refused(thread, 'upsert', put(4820)), 'invalid_argument: source');
+  await x.tell(thread, [
+    { type: 'text', text: 'Add this receipt.', inputKind: 'typed' },
+    {
+      ...{ type: 'attachment', blob: photo, name: 'a.jpg', mediaType: 'image/jpeg', size: 10 },
+      inputKind: 'attached',
+    },
+  ]);
+  const odd = await x.use(thread, 'upsert', put(9900));
+  assert.deepEqual([odd.value.proposals, odd.value.empty], [[], ['amount']], 'nothing on the photo says so');
+  const { value } = await x.use(thread, 'upsert', put(4820));
+  assert.equal(value.proposals?.length, 1, 'the amount waits');
+  assert.match(x.proposals()[0]?.diff ?? '', /48\.20[\s\S]*From a picture/);
+  const id = value.records?.[0]?.id ?? assert.fail();
+  assert.equal(x.row(id).data['amount'] ?? null, null);
+  assert.deepEqual(
+    x.revisions(id)[0]?.evidence.map((e) => e.kind),
+    ['picture', 'owner'],
+    'with the message that brought it',
+  );
+  // It is nobody's word by itself, and not only as the talk is marked since the picture came.
+  const [run] = x.store.readTx((r) =>
+    r.prepare('SELECT id FROM runs WHERE thread_id = ? ORDER BY id DESC').all([thread]),
+  );
+  const found = x.store.readTx((r) => {
+    const collection = findCollection(r, 'work', 'money-transactions') ?? assert.fail();
+    return evidenceFor(r, x.port('blobs'), {
+      ...{ collection, values: { amount: eur(4820) }, source: photo, photo: 'Total: EUR 48.20' },
+      ...{ runId: String(run?.['id']), labels: NONE, now: x.clock.now() },
+    });
+  });
+  assert.deepEqual([found.origin, found.unsaid], ['untrusted', []]);
 });
 
 test('origin.owner_wins: nothing from outside replaces what the owner wrote, protected or not', async (t) => {

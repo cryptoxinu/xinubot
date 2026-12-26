@@ -76,6 +76,14 @@ async function doesMore(w: World): Promise<void> {
       phone.call('POST', '/blobs', new TextEncoder().encode('a list'), {
         headers: { 'content-type': 'text/plain' },
       }),
+    async parts() {
+      const [part, whole] = ['one ', 'one one '].map((text) => new TextEncoder().encode(text));
+      assert.ok(part !== undefined && whole !== undefined);
+      await phone.call('POST', '/blobs/parts', part);
+      const parts = [sha256Hex(part), sha256Hex(part)];
+      const file = { sha256: sha256Hex(whole), size: whole.length, mediaType: 'text/plain' };
+      await phone.call('POST', '/blobs/join', { ...file, parts });
+    },
     async files() {
       const { commit = '' } = await phone.call('GET', `/home/file?path=${encodeURIComponent(soul)}`);
       const edit = { path: soul, text: 'By night train.\n', baseCommit: commit };
