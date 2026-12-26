@@ -2544,14 +2544,14 @@ own. That account runs nothing else, is no administrator, is signed in to no iCl
 keeps every other program on the host, other assistants and CI jobs included, out of its files, keys and browser, which
 file modes inside one shared account cannot do. Everything the installation writes lives on one separate encrypted APFS
 volume that this account owns: the database, blobs, `home/`, workspaces, quarantine, browser profiles, runtimes, guest
-images, staging, the previous build, logs and the temporary files of content jobs. Xinu Host unlocks the volume after
-the account's sign-in with a secret held only in its own device-only Keychain item, never as an argument and never in a
-log, checks the volume's identity, encryption and owner before any writer starts, and stops the daemon when the volume
+images, staging, the previous build, logs and the temporary files of content jobs. A small job of root opens the volume
+when the Mac starts, by its identifier and with a secret that only root can read, never as an argument and never in a log
+(R-561). Xinu Host starts no writer while the volume is closed, and stops the daemon when the volume
 goes. A missing or locked volume shows "Locked" and waits; no folder is ever made on the start disk in its place. The
 volume is left out of Spotlight, Time Machine, file sharing and cloud sync, and only sealed backup sets leave it. After
 a restart the host needs two sign-ins: one unlocks the disk, one starts this account, which then stays signed in behind
-the lock. Spike E14 proves the signed unlock path first. If it fails, the installation keeps its own account and
-FileVault, the data folder stays in that account's home, and "Set up" and Health say so in one sentence. This replaces
+the lock. Where the setup made no volume, the installation has its own account and FileVault,
+the data folder stays in that account's home, and "Set up" and Health say so in one sentence. This replaces
 "the owner's account" in SEC-015 to SEC-018 (D90).
 
 The posture check follows from this. That the installation's own account is an administrator is a fault. The
@@ -8044,12 +8044,16 @@ plus 6 GB, and 30 GB of disk" in R-222, point 4, and the last sentence of its po
 
 Tests: `memory.*`, `disk.machine` (L03); point 7 `own_mac.waits` (L60b).
 
-**R-561. The data volume opens at the start of the Mac, until E14 has run.** R-260 wants its secret in the Keychain of Xinu
-Host alone. Whether a signed app can open the volume that way is what E14 has to show, and until then this holds:
+**R-561. A job of root opens the data volume at the start of the Mac.** The rule since spike E14 (`spike-results/E14.md`), and
+before it a stopgap. macOS lets only root, an administrator or a program of Apple open a volume on the internal disk. The
+installation's account is none of these, so Xinu Host cannot do it, wherever the secret lies.
 
 1. The secret is made by the machine and lies in one file of root (mode 0400) on the start disk, which FileVault encrypts. A
-   small job of root opens the volume at the start and ends. A stolen Mac gives away as little as with the Keychain, and an
-   administrator of the Mac could read the data either way.
+   small job of root opens the volume at the start and ends.
+   **It protects** against whoever carries away the Mac while it is off, its disk, or a copy of the volume without the secret,
+   and, with the rights of the folder, against the other accounts of that Mac. **It does not protect** against whoever is root
+   there: an administrator can read the secret, and the data while the volume is open. It is open from the start of the Mac,
+   also before the bot's account has signed in, and a Mac that is carried away while it runs has it open.
 2. The secret is in no argument, log, backup or repository, and no program of the bot can read it. Time Machine leaves out the
    file and the volume, and the setup checks that it does.
 3. **The data comes first, and a bot's Mac has a volume of its own.** macOS sets the limit of a volume when it is made and
@@ -8069,7 +8073,10 @@ Host alone. Whether a signed app can open the volume that way is what E14 has to
 6. The account is outside of the group `staff`. Before the app is installed the setup stops when the account could enter the home
    folder of another user or sign in by SSH. It changes neither by itself. The folder `Public` that macOS offers on the network
    for every new user is not offered for this one, and the group that macOS makes for it goes too.
-7. **The way back:** once E14 has passed, Xinu Host takes the secret into its Keychain, and the job and the file are deleted.
+7. **Tried and not built:** the secret in the Keychain of Xinu Host, which hands it to a job of root at a socket that only the
+   account can reach. The spike opened the volume that way. It needs the same job of root, and gains only that the volume stays
+   closed until the account signs in; a lost Keychain item would leave the data in the backup alone. It stays described in
+   `spike-results/E14.md`, for later.
 
 Tests: `home-setup*` (L08, on a Mac that is thrown away); `own_mac.volume` for the last two sentences of point 4 (L60a).
 
@@ -8381,3 +8388,15 @@ something up on a site goes without a card when the owner's yes for the task is 
 
 Tests: `errand.*`, `errands.asked` (ten everyday errands, and which presses ask), `lookup.*`, `account.*`, `dialog.*`,
 `act.unclear`, `site.session` (L17).
+
+**R-623. What the bot calls done is on the disk.** A commit that the store reports survives a power cut.
+
+1. The store opens with `synchronous = FULL` and `fullfsync = ON`, reads both back, and does not start when one did not take.
+   Without the second one a Mac hands a commit to the disk, which may still hold it in its own memory when the power goes. SQLite
+   then uses the strict way for the folding of its log too, so `checkpoint_fullfsync` changes nothing and is not set.
+2. Files that a row names were stored that way before: Node asks a Mac for the same at each `fsync`.
+3. It costs a wait for the disk at each commit, about half a millisecond where it was measured. So work that belongs together is
+   one commit, and nothing commits once per item of a long list while an answer waits for it.
+4. It does not help against a disk that says "stored" when it is not, nor against its loss. That is what the backup is for.
+
+Tests: `store.pragmas` (L03).
