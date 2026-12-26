@@ -367,10 +367,25 @@ extension Store {
     }
   }
 
-  /// After a restore nothing goes out by itself, and a decision never again.
+  /// A daemon under another key counts from another number. The one that came back from a backup has not heard yet what
+  /// this device knows was removed, and any other is not told.
+  func take(over move: Move, as pairing: PairingId, _ db: Database) throws {
+    try dropMirror(db)
+    try db.execute(sql: "DELETE FROM house")
+    if move.isProven { try endEpoch(db) } else { try keepOnlyWords(db) }
+    try db.execute(
+      sql: """
+        UPDATE link SET pairing = ?, device = ?, epoch = ?, last_seq = 0, state_seq = 0, ledger_n = 0,
+          next_expected_at = NULL, last_contact = NULL, paused = 0, needs_snapshot = 1, needs_ledger = ?, inbox = NULL
+        """, arguments: [pairing, move.device, move.epoch, move.isProven])
+  }
+
+  /// After a restore nothing goes out by itself, and a decision never again. A message that the earlier daemon had taken
+  /// may be missing from the backup, so it waits too, until a daemon says that it has it.
   private func endEpoch(_ db: Database) throws {
     try db.execute(
       sql: """
+        UPDATE outbox SET state = 'held' WHERE state = 'accepted' AND kind = 'message';
         UPDATE outbox SET state = 'expired'
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
         UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending');

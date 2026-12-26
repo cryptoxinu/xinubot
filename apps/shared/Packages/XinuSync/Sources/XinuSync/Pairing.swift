@@ -11,18 +11,23 @@ public enum PairingReason: Sendable, Equatable {
   /// The enrolled face changed. The daemon adds an approval key only together with a new device, so both keys are new
   /// and the old device is revoked afterwards. Outbox, ledger and audit head stay.
   case newKeys
-  /// The Mac came back from a backup, with a new key. It proves that with the secret that this device once gave it, and
-  /// the owner compares the digits. The device key stays, by which the daemon knows what it took before; the approval
-  /// key is new. Outbox, ledger and audit head stay, and nothing goes out by itself. A Mac that has no proof gets none
-  /// of it, and is told nothing of a pairing before (R-544).
+  /// The daemon came back from a backup with a new key, and proved with the secret of this device that it is the same
+  /// one. The device signs with the key it had and gets a new approval key. Outbox, ledger and audit head stay, the
+  /// mirror goes, and nothing goes out by itself. The code that was scanned decides between this and `newKeys`.
   case afterRestore
+  /// The Mac whose code was scanned proved nothing and was told nothing. The owner pairs with it all the same, as a new
+  /// device that brings nothing: only their unsent words stay here, to be copied (R-544).
+  case anotherMac
+
+  /// The Mac has another key than the one before.
+  var isMove: Bool { [.afterRestore, .anotherMac].contains(self) }
 }
 
 public enum PairingFailure: Error, Equatable {
   case notACode
   /// The host that answered is not the one whose code was scanned.
   case wrongKey
-  /// The code names another Mac than the one this device belongs to. Unpair first.
+  /// This device belongs to a Mac already. Unpair first.
   case alreadyPaired
   case unreachable
   /// Declined on one of the two screens, or the time ran out.
@@ -32,14 +37,31 @@ public enum PairingFailure: Error, Equatable {
   case refused
 }
 
+/// The Mac that this device belonged to, while a restored one takes its place (L34 rule 32). Two that work at once would
+/// do things twice, so the owner is told when the earlier one still answers with its key.
+public enum EarlierMac: Sendable, Equatable {
+  /// It did not answer, or was not asked.
+  case quiet
+  case answers, pausing, paused, notPaused
+}
+
+/// What the pairing asks of the device as it was before.
+struct FormerMac: Sendable {
+  /// How many messages stay here until the owner sends them.
+  let waiting: @Sendable () async -> Int
+  let answers: @Sendable () async -> Bool
+  /// The same id again pauses once.
+  let pause: @Sendable (UUID) async throws -> Void
+}
+
 /// Pairs this device with the daemon whose code was scanned. Until both screens have said yes no key counts, and any
 /// other end removes what was made here.
 @MainActor @Observable
 public final class Pairing {
   public enum Step: Equatable {
     case scan, claiming
-    /// After a restore: the Mac could not prove that it is the same. It was told nothing, and the owner decides whether
-    /// this device begins anew there.
+    /// The code names another Mac than the one this device belongs to, and that Mac could not prove that it is the same
+    /// one come back from a backup. It was told nothing, and the owner decides whether this device begins anew there.
     case unproven
     case match(digits: String)
     /// This side said yes; the Mac has not yet.
@@ -49,11 +71,17 @@ public final class Pairing {
   }
 
   public private(set) var step: Step = .scan
-  public let reason: PairingReason
+  public private(set) var reason: PairingReason
+  /// After a restore: the messages that wait here, and whether the earlier Mac still answers.
+  public private(set) var waiting = 0
+  public private(set) var earlier = EarlierMac.quiet
 
   @ObservationIgnored private let vault: any KeyVault
   /// The pairing that gets new keys. Nil for the first one.
   @ObservationIgnored private let current: Identity?
+  @ObservationIgnored private let former: FormerMac?
+  @ObservationIgnored private let pauseId = UUID()
+  @ObservationIgnored private var looking: Task<Void, Never>?
   @ObservationIgnored private let transport: Ways
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
@@ -81,7 +109,6 @@ public final class Pairing {
     let transport: any Transport
     let name: String
     let kind: DeviceKind
-    var isAnotherMac = false
   }
 
   private struct Claim {
@@ -92,10 +119,11 @@ public final class Pairing {
     let place: HostPlace
     let deviceId: DeviceId
     let keyHash: String
+    let hostSignPub: String?
   }
 
   init(
-    _ reason: PairingReason, current: Identity?, vault: any KeyVault,
+    _ reason: PairingReason, current: Identity?, former: FormerMac?, vault: any KeyVault,
     transport: @escaping Ways, clock: any Clock<Duration>,
     now: @escaping @Sendable () -> Date,
     onKeys: @escaping @MainActor (Pairing, KeyRef) throws -> Void,
@@ -104,6 +132,7 @@ public final class Pairing {
   ) {
     self.reason = reason
     self.current = current
+    self.former = former
     self.vault = vault
     self.transport = transport
     self.clock = clock
@@ -113,7 +142,15 @@ public final class Pairing {
     self.onDone = onDone
   }
 
-  public func again() { if case .failed = step { step = .scan } }
+  public func again() {
+    switch step {
+    case .failed: break
+    case .unproven: closeWays()
+    default: return
+    }
+    offer = nil
+    step = .scan
+  }
 
   /// Takes the text the camera read. No link, picture or clipboard leads here.
   public func scanned(_ text: String, deviceName: String, kind: DeviceKind = .phone) async {
@@ -125,23 +162,25 @@ public final class Pairing {
       step = .failed(.notACode)
       return
     }
-    // Nobody else gets a word, a greeting included.
-    guard
-      reason == .first
-        || current.map({ code.names($0.daemonPub) == (reason == .newKeys) }) == true
-    else {
-      step = .failed(.alreadyPaired)
+    // The code decides what this is. An earlier one may have been of another Mac.
+    if current != nil { reason = .newKeys }
+    // Nobody else gets a word, a greeting included, unless it could be the same Mac after a restore. That one is asked
+    // for its proof before it hears who this is.
+    listen(to: transport)
+    let offer = Offer(
+      code: code, place: place, transport: transport, name: deviceName, kind: kind)
+    guard current.map({ code.names($0.daemonPub) || $0.gaveSecret == true }) ?? true else {
+      self.offer = offer
+      step = .unproven
       return
     }
-    listen(to: transport)
-    await claim(
-      Offer(code: code, place: place, transport: transport, name: deviceName, kind: kind))
+    await claim(offer)
   }
 
   /// The Mac proved nothing, and the owner wants this device there all the same: as a new one, that brings nothing.
   public func goOnAsNewDevice() async {
-    guard step == .unproven, var offer else { return }
-    offer.isAnotherMac = true
+    guard step == .unproven, let offer else { return }
+    reason = .anotherMac
     await claim(offer)
   }
 
@@ -156,6 +195,7 @@ public final class Pairing {
     for task in listening { task.cancel() }
     for way in ways { way.close() }
     (listening, ways) = ([], [])
+    looking?.cancel()
   }
 
   /// The app is in front again. The connection from before may be dead without a word.
@@ -203,25 +243,29 @@ public final class Pairing {
     let daemonPub = hello.daemonPub
     guard code.names(daemonPub) else { throw PairingFailure.wrongKey }
     if let side = hello.tooOld { throw DaemonError.tooOld(side) }
-    let former = reason == .afterRestore ? current : nil
-    if let former, !offer.isAnotherMac {
-      guard try await proves(transport, daemonPub, that: former) else {
-        try checkOwnerIsHere()
+    var before: Identity?
+    if let current, reason != .anotherMac, current.daemonPub != daemonPub {
+      let isProven = try await proves(transport, daemonPub, that: current)
+      try checkOwnerIsHere()
+      guard isProven else {
         step = .unproven
         return
       }
+      (reason, before) = (.afterRestore, current)
     }
     try checkOwnerIsHere()
-    let restored = offer.isAnotherMac ? nil : former
     let keys =
-      reason == .newKeys
-      ? current.map { KeyRef(for: $0.pairing) } ?? KeyRef(with: daemonPub)
-      : KeyRef(with: daemonPub)
+      (reason == .newKeys ? current.map { KeyRef(for: $0.pairing) } : nil)
+      ?? KeyRef(with: daemonPub)
     try onKeys(self, keys)
     self.keys = keys
-    let signer =
-      try restored.map { try vault.keepDeviceKey(of: $0.keys, as: keys) }
-      ?? vault.makeDeviceKey(keys)
+    let signer: any DeviceSigner
+    if let before {
+      try vault.carry(from: before.keys, to: keys)
+      signer = try vault.signers(keys).device
+    } else {
+      signer = try vault.makeDeviceKey(keys)
+    }
     let approval = try vault.makeApprovalKey(keys)
     // A host with a name has no use for a link key, and one from before the link refuses what it does not know.
     var linkPub: String?
@@ -234,7 +278,7 @@ public final class Pairing {
       signPub: signer.publicKey, approvePub: approval.publicKey,
       linkPub: linkPub,
       approveKeyKind: PairingBody.ApproveKeyKind(rawValue: vault.approvalKeyKind),
-      rePair: restored.map { RePair(deviceId: $0.deviceId, epoch: $0.epoch) })
+      rePair: before.map { RePair(deviceId: $0.deviceId, epoch: $0.epoch) })
     let now = now
     let speaks = { (way: any Transport) in
       Daemon(
@@ -258,23 +302,54 @@ public final class Pairing {
       listen(to: own)
       paired = speaks(own)
     }
+    if before != nil, let former {
+      waiting = await former.waiting()
+      try checkOwnerIsHere()
+      look(at: former)
+    }
     claim = Claim(
-      daemon: daemon, paired: paired, place: place, deviceId: deviceId, keyHash: code.daemonKeyHash)
+      daemon: daemon, paired: paired, place: place, deviceId: deviceId, keyHash: code.daemonKeyHash,
+      hostSignPub: code.hostSignPub)
     step = .match(digits: digits)
   }
 
-  /// Whether the daemon there has the secret that this device gave to the one it knew. It is asked with a number that
-  /// means nothing, and without a word about who asks.
+  private func look(at former: FormerMac) {
+    looking = Task { [weak self] in
+      guard await former.answers(), !Task.isCancelled else { return }
+      self?.earlier = .answers
+    }
+  }
+
+  /// The one button beside "Your earlier Mac still answers".
+  public func pauseEarlier() async {
+    guard let former, [.answers, .notPaused].contains(earlier) else { return }
+    earlier = .pausing
+    do {
+      try await former.pause(pauseId)
+      earlier = .paused
+    } catch { earlier = .notPaused }
+  }
+
+  /// Whether the daemon holds the secret that this device gave to the one before it. Nothing in the question says who
+  /// asks.
   private func proves(
-    _ transport: any Transport, _ daemonPub: String, that former: Identity
+    _ transport: any Transport, _ daemonPub: String, that before: Identity
   ) async throws -> Bool {
-    let nonce = Wire.nonce()
-    guard let secret = former.continuity?.secret, let hash = Wire.keyHash(daemonPub),
-      let proof = try successorProof(secret: secret, nonce: nonce, daemonKeyHash: hash)
-    else { return false }
-    return try await ask(twice: true) {
-      try await Daemon.successorProofs(transport, nonce: nonce)
-    }.contains(proof)
+    let secret = try vault.continuitySecret(before.keys)
+    do {
+      return try await ask(twice: true) {
+        try await Daemon.isSuccessor(transport, daemonPub: daemonPub, secret: secret)
+      }
+    } catch let error as DaemonError where Self.neverHeardOf(error) { return false }
+  }
+
+  /// A daemon that does not know the question cannot have come from a backup that holds the answer.
+  private static func neverHeardOf(_ error: DaemonError) -> Bool {
+    switch error {
+    case .refused(let body), .unsigned(let body):
+      [.unsupported, .notFound, .unauthenticated].contains(body.code)
+    default: false
+    }
   }
 
   private func signed(_ body: some Encodable, by signer: any DeviceSigner) throws -> SignedPairing {
@@ -327,6 +402,8 @@ public final class Pairing {
         let asked = daemon
         let status: PairStatus = try await ask { try await asked.get("/pair/status") }
         guard status.daemonPub == claim.daemon.daemonPub else { throw PairingFailure.wrongKey }
+        // The same key may have been paired in an earlier try, with other keys beside it. This one came to nothing then.
+        guard status.deviceId == claim.deviceId else { throw PairingFailure.declined }
         return status
       } catch DaemonError.refused(let body) where body.code == .pairingPending {
       } catch DaemonError.unsigned(let body) where body.code == .pairingPending {
@@ -347,12 +424,8 @@ public final class Pairing {
     var identity = Identity(
       place: claim.place, daemonPub: status.daemonPub, deviceId: status.deviceId,
       epoch: status.epoch, keys: keys)
-    if let current, reason == .afterRestore {
-      identity.formerPairing = current.pairing
-      if offer?.isAnotherMac == true { identity.isAnotherMac = true }
-    }
     // What this device knows of the log and of the other devices holds for the Mac that it knew.
-    if let current, identity.isAnotherMac != true {
+    if let current, reason != .anotherMac {
       identity.previews = current.previews
       identity.auditN = current.auditN
       identity.auditHash = current.auditHash
@@ -360,6 +433,8 @@ public final class Pairing {
       identity.auditNote = current.auditNote
       identity.knownDevices = current.knownDevices
     }
+    identity.hostSignPub =
+      claim.hostSignPub ?? (reason == .newKeys ? current?.hostSignPub : nil)
     try await onDone(self, identity)
     step = .done
   }
@@ -371,6 +446,7 @@ public final class Pairing {
   private func fail(_ error: any Error) {
     if let keys { onFailed(keys) }
     (claim, keys, offer) = (nil, nil, nil)
+    (waiting, earlier) = (0, .quiet)
     step = .failed(Self.failure(error))
   }
 

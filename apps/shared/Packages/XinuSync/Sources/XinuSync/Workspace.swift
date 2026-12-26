@@ -73,6 +73,8 @@ public final class Workspace {
   var arrivals: [DeviceId: Millis]
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
+  /// Nil when the daemon has it.
+  @ObservationIgnored private let secret: Secret?
   @ObservationIgnored let clock: any Clock<Duration>
   /// When the last thing at home was asked for.
   @ObservationIgnored var lastTap = ContinuousClock.now
@@ -83,7 +85,8 @@ public final class Workspace {
     platform: Platform, store: Store, identity: Identity, identities: any IdentityStore,
     transport: any Transport, clock: any Clock<Duration>, now: @escaping @Sendable () -> Date,
     onEpoch: @escaping @Sendable (Int) async -> Void,
-    onRevoked: @escaping @Sendable () async -> Void
+    onRevoked: @escaping @Sendable () async -> Void,
+    onSecret: @escaping @Sendable () async -> Void
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
@@ -115,6 +118,9 @@ public final class Workspace {
       notifier: platform.notifier, live: live, news: news, house: house, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked)
+    secret =
+      identity.gaveSecret == true
+      ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
   }
@@ -132,7 +138,12 @@ public final class Workspace {
     news.onArrival = { [weak self] in self?.note($0, cameAt: $1) }
     if isInFront {
       await engine.whenLive { [weak self] in await self?.registerForPush() }
-      await engine.whenLive { [weak self] in await self?.giveContinuity() }
+      if let secret {
+        await engine.whenLive { [weak engine] in
+          guard let engine else { return }
+          await secret.give(to: engine)
+        }
+      }
       await engine.whenLive { [weak self] in await self?.checkAudit() }
       await engine.whenLive { [weak self] in await self?.checkDevices() }
       news.onDevices = { [weak self] in Task { await self?.checkDevices() } }
@@ -199,6 +210,29 @@ public final class Workspace {
     return await waiting.value
   }
 
+  /// This pairing, for the one that may take its place after a restore.
+  var former: FormerMac {
+    FormerMac(
+      waiting: { [store] in
+        let left = (try? await store.outbox()) ?? []
+        // What the earlier daemon took may be missing from the backup, so it waits too.
+        return left.count {
+          $0.mutation.kind == .message && [.queued, .sending, .accepted, .held].contains($0.state)
+        }
+      },
+      answers: { [engine] in
+        let daemon = await engine.daemon
+        do {
+          try await daemon.hello()
+          return true
+        } catch DaemonError.tooOld { return true } catch { return false }
+      },
+      pause: { [engine] id in
+        let order: JSONObject = ["clientOpId": .string(id.uuidString.lowercased())]
+        let _: JSONObject = try await engine.daemon.call("POST", "/pause", order)
+      })
+  }
+
   func close() async {
     for task in watching { task.cancel() }
     idling?.cancel()
@@ -241,24 +275,6 @@ public final class Workspace {
   public func browse(_ url: URL) async -> Bool { await links.browse(url) }
 
   // MARK: After a restore
-
-  /// The daemon gets the secret by which this device will know it when it comes back from a backup, once for each
-  /// pairing. It is written down before it goes out, so that a lost answer is followed by the same again.
-  func giveContinuity() async {
-    guard let identity = try? identities.identity(), identity.continuity?.isGiven != true else {
-      return
-    }
-    do {
-      try change { $0.continuity = $0.continuity ?? Continuity() }
-      guard let secret = try identities.identity()?.continuity?.secret else { return }
-      try await now(
-        Mutation(
-          kind: .other, route: "POST /devices/continuity", body: ["secret": .string(secret)]))
-    } catch DaemonError.refused(let body) where body.code == .conflict {
-      // It has another one of this device, and takes no second. After a restore this device then begins anew.
-    } catch { return }
-    try? change { $0.continuity?.isGiven = true }
-  }
 
   /// The words that the owner wrote for a Mac before this one.
   public private(set) var kept: [OutboxItem] = []
@@ -710,5 +726,28 @@ public final class Workspace {
 
   public func json(_ value: some Encodable) throws -> JSONValue {
     try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
+  }
+}
+
+/// The secret by which this device will know its daemon after a restore. The daemon takes one, once.
+private actor Secret {
+  private let vault: any KeyVault
+  private let keys: KeyRef
+  private let given: @Sendable () async -> Void
+  private var isGiven = false
+
+  init(vault: any KeyVault, keys: KeyRef, given: @escaping @Sendable () async -> Void) {
+    self.vault = vault
+    self.keys = keys
+    self.given = given
+  }
+
+  /// A daemon that does not take it yet is asked again at the next connection.
+  func give(to engine: SyncEngine) async {
+    guard !isGiven, let secret = try? vault.continuitySecret(keys),
+      await engine.give(secret: base64url(secret))
+    else { return }
+    isGiven = true
+    await given()
   }
 }

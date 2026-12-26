@@ -63,14 +63,18 @@ public protocol KeyVault: Sendable {
   /// New keys lie beside the present ones. They count from the moment the saved pairing names them, so a pairing that
   /// fails changes nothing.
   func makeDeviceKey(_ ref: KeyRef) throws -> any DeviceSigner
-  /// After a restore the Mac knows by this key what it was told before, so it goes on under the new name.
-  func keepDeviceKey(of old: KeyRef, as ref: KeyRef) throws -> any DeviceSigner
   func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner
   /// The key by which the link knows this device (R-351). It opens the way to the daemon and proves nothing there.
   /// Gives the public part.
   func makeLinkKey(_ ref: KeyRef) throws -> String
   /// Nil when there is none.
   func linkSecret(_ ref: KeyRef) throws -> Data?
+  /// The 32 bytes by which this device will know its daemon again after a restore. They are made when they are first
+  /// asked for, and only the daemon of this pairing is ever told.
+  func continuitySecret(_ ref: KeyRef) throws -> Data
+  /// Copies what stays with this device when its daemon comes back from a backup under a key of its own: the key that
+  /// signs requests. It comes before any new key of `to`, and what is named `from` is left alone.
+  func carry(from: KeyRef, to: KeyRef) throws
   /// `approval` is nil when there is none or when it is dead.
   func signers(_ ref: KeyRef) throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?)
   /// The key of the pushes, or nil before one was made. The notification extension reads this one and no other.

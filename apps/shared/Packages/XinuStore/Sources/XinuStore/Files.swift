@@ -150,12 +150,12 @@ final class Files: Sendable {
     try? FileManager.default.removeItem(at: isAlone ? viewer.deletingLastPathComponent() : viewer)
   }
 
-  /// What was fetched to be looked at.
-  func dropSeen() {
-    guard let seen else { return }
-    for name in (try? FileManager.default.contentsOfDirectory(atPath: seen.path)) ?? [] {
-      try? FileManager.default.removeItem(at: seen.appending(path: name))
+  func dropSeen() throws {
+    guard let seen, FileManager.default.fileExists(atPath: seen.path(percentEncoded: false)) else {
+      return
     }
+    try FileManager.default.removeItem(at: seen)
+    try FileManager.default.createDirectory(at: seen, withIntermediateDirectories: true)
   }
 
   func dropAll() {

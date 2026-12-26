@@ -81,10 +81,7 @@ const TAKE_MS = 120_000;
  * the daemon before it says who it is (R-544).
  */
 const PAIRING: ReadonlySet<string> = new Set([
-  'POST /hello',
-  'POST /pair/successor',
-  'POST /pair/complete',
-  'GET /pair/status',
+  ...['POST /hello', 'POST /pair/successor', 'POST /pair/complete', 'GET /pair/status'],
 ]);
 
 /** A request whose signature was checked. */
@@ -222,6 +219,11 @@ export class GatewayServer {
 
   /** What a device that is known may do. Its refusals are signed. */
   #admit({ device, match }: Caller): void {
+    try {
+      this.#p.devices.called(device);
+    } catch (e) {
+      this.#h.log.error('gateway.called', e);
+    }
     if (device.revoked) throw new XinuError('device_revoked', 'this device was revoked');
     if (!mayCall(device.kind, match.id)) {
       throw new XinuError('policy_blocked', `a device of the kind ${device.kind} may not do this`);

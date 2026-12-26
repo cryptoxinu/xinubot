@@ -146,17 +146,17 @@ import XinuVerify
     let client = client()
     try await pair(client, .first, code.text)
     try await eventually("the Mac knows how to prove itself") {
-      await daemon.continuity.count == 1
+      try identities.identity()?.gaveSecret == true
     }
     let former = try #require(door.told)
     let restored = FakeDaemon(host: "b.example.net")
-    let secrets = isProven ? await Array(daemon.continuity.values) : [Continuity().secret]
-    await restored.turn { ($0.epoch, $0.restoredSecrets, $0.macSaysYes) = (9, secrets, nil) }
+    if isProven { await restored.restore(from: daemon.backup) }
+    await restored.turn { $0.macSaysYes = nil }
     mac.daemon = restored
     let next = try await self.code(of: restored)
     door.forget()
     door.list([next.key])
-    client.beginPairing(.afterRestore)
+    client.beginPairing(.newKeys)
     let pairing = try #require(client.pairing)
     await pairing.scanned(next.text, deviceName: "Test phone")
     if !isProven {
@@ -172,7 +172,7 @@ import XinuVerify
     let own = try #require(door.told)
     #expect(own != former && own != next.key)
     #expect(door.callers == [next.key])
-    #expect(await (restored.rePair != nil) == isProven)
+    #expect(await restored.rePairs.isEmpty != isProven)
     let answer = Task { await pairing.answer(match: true) }
     // The key of the code stays on the list until the phone has given its answer.
     try await eventually("it asks") {
