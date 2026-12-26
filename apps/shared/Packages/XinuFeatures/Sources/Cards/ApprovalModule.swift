@@ -114,7 +114,7 @@ private struct ApprovalRow: View {
     Text(ActionWords.question(content)).exactly().font(Letters.question)
       .accessibilityAddTraits(.isHeader)
     if let place = ActionWords.place(content.target) {
-      Text(MarkedText.attributed(place.words)).font(Letters.message.medium).exactly()
+      Text(address: MarkedText.attributed(place.words)).font(Letters.message.medium)
         .lineLimit(textSize.isAccessibilitySize ? nil : 2)
     }
     if let words = ActionWords.excerpt(approval.payloadText) {

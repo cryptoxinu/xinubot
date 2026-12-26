@@ -135,8 +135,8 @@ struct Permissions: View {
   private func card(_ words: PermissionWords, _ id: GrantId) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
       TileRow(
-        words.symbol, title: Text(MarkedText.attributed(words.title)).exactly(),
-        line: Text(MarkedText.attributed(words.lines.joined(separator: "\n"))).exactly())
+        words.symbol, title: Text(address: MarkedText.attributed(words.title)),
+        line: Text(address: MarkedText.attributed(words.lines.joined(separator: "\n"))))
       if let after = words.after {
         Text(after).font(Letters.second).foregroundStyle(Tint.ink)
           .fixedSize(horizontal: false, vertical: true)

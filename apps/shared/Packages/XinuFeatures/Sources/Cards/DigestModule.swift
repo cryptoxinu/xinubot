@@ -254,13 +254,13 @@ private struct DigestRow: View {
     VStack(alignment: .leading, spacing: Space.hair) {
       if let sender {
         // An address is never cut: a long name must not push it out of sight.
-        Text(MarkedText.attributed(sender)).exactly().font(Letters.small)
+        Text(address: MarkedText.attributed(sender)).font(Letters.small)
           .foregroundStyle(Tint.text2)
       }
-      Text(MarkedText.attributed(title)).exactly().font(Letters.message.medium)
+      Text(address: MarkedText.attributed(title)).font(Letters.message.medium)
         .foregroundStyle(item.isDone ? Tint.text2 : Tint.ink)
       if !item.summary.isEmpty, isWhole || !item.isDone {
-        Text(MarkedText.attributed(item.summary)).exactly().font(Letters.second)
+        Text(address: MarkedText.attributed(item.summary)).font(Letters.second)
           .foregroundStyle(Tint.text2).lineLimit(isWhole ? nil : Self.linesInTalk)
       }
       if item.isDone {

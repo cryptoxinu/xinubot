@@ -231,7 +231,10 @@ import Testing
   }
 
   @Test func aMailAddressHasPlacesForANewLine() {
-    let marked = { AddressBreaks.marked($0).replacing("\u{200B}", with: "|") }
+    let marked = { (words: String) in
+      String(AddressBreaks.marked(AttributedString(words)).characters)
+        .replacing("\u{200B}", with: "|")
+    }
     #expect(marked("sam.smith@acc.example") == "sam|.smith@|acc|.example")
     #expect(
       marked("Google,  sam@acc.example. Look at 3.5 or @sam.smith")
@@ -240,10 +243,22 @@ import Testing
     #expect(marked("") == "")
   }
 
+  /// A letter that was marked as a false one stays marked, and none beside it is.
+  @Test func anAddressKeepsTheLookOfItsParts() throws {
+    var words = AttributedString("sam@") + AttributedString("àcc") + AttributedString(".example")
+    let odd = try #require(words.range(of: "àcc"))
+    words[odd].underlineStyle = .single
+    let marked = AddressBreaks.marked(words)
+    #expect(String(marked.characters) == "sam@\u{200B}àcc\u{200B}.example")
+    let lined = marked.runs.filter { $0.underlineStyle == .single }
+      .map { String(marked[$0.range].characters) }.joined()
+    #expect(lined.replacing("\u{200B}", with: "") == "àcc")
+  }
+
   /// Every part fits in a line here, so no line may begin inside one.
   @Test(arguments: sizes) func aMailAddressBreaksBetweenItsParts(size: DynamicTypeSize) {
     let address = "conversation.partner@reservations.example"
-    let letters = Array(AddressBreaks.marked(address))
+    let letters = Array(AddressBreaks.marked(AttributedString(address)).characters)
     let starts = AddedHyphens.starts(
       of: Text(address: address).font(Letters.message), width: size == .large ? 130 : 393,
       size: size)

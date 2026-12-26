@@ -156,7 +156,7 @@ public struct AddressRow: View {
       Abreast(alignment: .firstTextBaseline, spacing: Space.s) {
         Text(label).foregroundStyle(Tint.text2)
         // An address is never cut, however large its letters are.
-        Text(value).foregroundStyle(Tint.ink).exactly().fixedSize(horizontal: false, vertical: true)
+        Text(address: value).foregroundStyle(Tint.ink).fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       .font(Letters.second).padding(.vertical, Space.ten)
