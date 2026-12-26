@@ -44,7 +44,7 @@ const MAKING_IS_OPEN = false;
 /** How the card of a purge calls it. */
 const LEFT_OUT_AS = 'own_mac';
 const BROKEN =
-  "The bot's own Mac did not start three times in a row. Open Xinu Host at the Mac and choose Reset. It goes back to how it was after the setup.";
+  "The bot's own Mac did not start three times in a row. Open Xinu Host at the Mac and choose Set Back. It goes back to how it was after the setup.";
 
 /** The bot's own Mac (L60a): one macOS guest on this host. With no guest, or no Xinu Host that can run one, it does nothing. */
 export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}): DaemonModule {
@@ -171,6 +171,15 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
 
 /** The one place among the large parts of this host (R-560). */
 const roomFrom = (pieces: () => BigPieces): MacAdmission => ({
+  async recheck(need) {
+    try {
+      await pieces().recheckMachine(need);
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof XinuError) return { ok: false, code: error.code, why: error.message };
+      throw error;
+    }
+  },
   async take(need) {
     try {
       return { ok: true, giveBack: await pieces().take('machine', need) };

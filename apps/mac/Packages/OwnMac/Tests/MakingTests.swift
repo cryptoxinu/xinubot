@@ -41,6 +41,8 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     percent(50)
     // One that comes too late.
     percent(20)
+    percent(0)
+    percent(10)
     within["fetch"]?()
     try await hang(at: "fetch")
     if let error { throw error }
@@ -111,7 +113,8 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     await eventually { self.tools.machine.heard.contains { $0.now != nil } }
     try tools.machine.says(
       GuestWord(
-        helper: "1", os: "27.0.0", isSignedIn: true, hasDesktop: true, now: clock.millis()))
+        helper: HelperKit.version, os: "27.0.0", isSignedIn: true, hasDesktop: true,
+        now: clock.millis()))
   }
   /// It has left, and it was said once why. Its files are no guest, and Xinu Host takes them away.
   func isGone(_ fault: MakingFault) -> Bool {
@@ -142,6 +145,8 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
         .making(attempt: 3, step: .image, percent: nil),
         .making(attempt: 3, step: .download, percent: 0),
         .making(attempt: 3, step: .download, percent: 50),
+        .making(attempt: 3, step: .download, percent: 0),
+        .making(attempt: 3, step: .download, percent: 10),
         .making(attempt: 3, step: .install, percent: 0),
         .making(attempt: 3, step: .install, percent: 100),
         .making(attempt: 3, step: .setUp, percent: nil),
@@ -271,7 +276,9 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     #expect(other.isGone(.closed))
     let left = try FileManager.default.contentsOfDirectory(
       atPath: other.scratch.url.appending(path: "vm").path())
-    #expect(left.isEmpty, "nobody else is there to take it away")
+    #expect(left == [other.files.root.lastPathComponent])
+    #expect(try GuestFolder.sweep(other.files.root.deletingLastPathComponent()) == left)
+    #expect(!FileManager.default.fileExists(atPath: other.files.root.path()))
   }
 
   /// Only one that was asked to shut down after its helper had spoken, and did it in order, is a guest.
@@ -412,14 +419,17 @@ private final class PlayedServer: URLProtocol, @unchecked Sendable {
     return waits.withLock { $0 }
   }
   private func answer(
-    _ body: String, length: Int, code: Int = 200, tag: String = "\"a\"", breaks: Bool = false
+    _ body: String, length: Int, code: Int = 200, range: String? = nil, tag: String = "\"a\"",
+    breaks: Bool = false
   ) -> PlayedServer.Answer {
-    .init(
+    var answer = PlayedServer.Answer(
       code: code,
       // With a type that is known nobody holds the first bytes back to guess it.
       headers: [
         "ETag": tag, "Content-Length": "\(length)", "Content-Type": "application/x-apple-image",
       ], body: Data(body.utf8), breaks: breaks)
+    answer.headers["Content-Range"] = range
+    return answer
   }
   private var got: String { (try? String(contentsOf: place, encoding: .utf8)) ?? "nothing" }
 
@@ -427,7 +437,8 @@ private final class PlayedServer: URLProtocol, @unchecked Sendable {
     let waits: [Int]
     do {
       waits = try await fetch([
-        answer("Apple", length: 10, breaks: true), answer("s mac", length: 5, code: 206),
+        answer("Apple", length: 10, breaks: true),
+        answer("s mac", length: 5, code: 206, range: "bytes 5-9/10"),
       ])
     } catch {
       Issue.record("\(error) after \(PlayedServer.asked.withLock { $0 }), and the file has \(got)")
@@ -436,6 +447,24 @@ private final class PlayedServer: URLProtocol, @unchecked Sendable {
     #expect(got == "Apples mac" && waits == [1])
     let second = PlayedServer.asked.withLock { $0.last }
     #expect(second?["Range"] == "bytes=5-" && second?["If-Range"] == "\"a\"")
+  }
+
+  @Test func shorterRestartTruncatesThePartialFile() async throws {
+    _ = try await fetch([
+      answer("partial", length: 10, breaks: true), answer("new", length: 3),
+    ])
+    #expect(got == "new")
+  }
+
+  @Test(arguments: ["bytes 0-4/10", "bytes 5-8/10", "bytes 5-9/20", ""])
+  func wrongRange(_ range: String) async {
+    await #expect(throws: DownloadFault.answer(206)) {
+      try await fetch([
+        answer("Apple", length: 10, breaks: true),
+        answer("wrong", length: 5, code: 206, range: range),
+      ])
+    }
+    #expect(got == "Apple")
   }
 
   @Test func anotherFileIsNeverPutBehindTheFirstPart() async throws {

@@ -5,16 +5,19 @@ import type { MacSize } from './types.ts';
 /** What the life of a guest asks of the rest. The module joins them to the real ones, a test to simulated ones. */
 
 /** A place among the large parts of this host (R-560). `giveBack` is called once, when the process of the guest has ended. */
+export interface MacNeed {
+  memoryBytes: number;
+  diskBytes: number;
+  /** What it takes from the start disk beside its own volume. */
+  besideBytes: number;
+  volumeFreeBytes?: number;
+  /** The place stays taken for as long as the owner keeps the guest always ready. */
+  isKept?: boolean;
+}
+
 export interface MacAdmission {
-  take(need: {
-    memoryBytes: number;
-    diskBytes: number;
-    /** What it takes from the start disk beside its own volume. */
-    besideBytes: number;
-    volumeFreeBytes?: number;
-    /** The place stays taken for as long as the owner keeps the guest always ready. */
-    isKept?: boolean;
-  }): Promise<{ ok: true; giveBack(): void } | { ok: false; code: ErrorCode; why: string }>;
+  take(need: MacNeed): Promise<{ ok: true; giveBack(): void } | { ok: false; code: ErrorCode; why: string }>;
+  recheck(need: MacNeed): Promise<{ ok: true } | { ok: false; code: ErrorCode; why: string }>;
 }
 
 /** It opens the socket of the proxy for a guest and nothing else. Xinu Host knows where that lies. */

@@ -321,14 +321,17 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     #expect(keeper.health == .waiting && b.run.records().all.map(\.role) == ["host"])
   }
 
-  @Test("stop.ends_machine: the bot's Mac is there only while a daemon speaks, and goes with it")
-  func theMachineGoesWithTheDaemon() async throws {
+  @Test(
+    "stop.ends_machine: the bot's Mac is there only while a daemon speaks, and goes with it",
+    arguments: ["the daemon dies", "the app ends"])
+  func theMachineGoesWithTheDaemon(_ how: String) async throws {
     let (scratch, program) = (try Scratch(), StubLauncher())
     _ = try makeGuest("personal", in: scratch.url)
     let run = RunFolder(data: scratch.url)
     var parts = MachineKeeper.Parts(
       program: "/bin/x", data: scratch.url, isOurs: { true }, run: run, table: program.table,
       clock: TestClock(), kit: { _ in nil }, keepLogin: { _, _ in })
+    parts.hostOS = OperatingSystemVersion(majorVersion: 27, minorVersion: 1, patchVersion: 0)
     parts.launcher = { _ in program }
     parts.soften = { _, _ in true }
     let keeper = MachineKeeper(parts)
@@ -348,8 +351,16 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
       for await _ in program.last.far.lines {}
       program.last.end(DaemonExit(code: 0))
     }
-    await finish(b.clock) { await core.end() }
-    await leaving.value
+    if how == "the app ends" {
+      await finish(b.clock) { await core.end() }
+      await leaving.value
+    } else {
+      // Nobody asks the guest to end here. Red soon, and not after a minute.
+      b.kill()
+      for _ in 0..<500 where !run.records().all.isEmpty {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+    }
     #expect(run.records().all.isEmpty && program.last.signals.isEmpty)
   }
 

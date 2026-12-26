@@ -124,7 +124,7 @@ private final class Host: Sendable {
     #expect(asked.count.withLock { $0 } == 2, "it was answered")
   }
 
-  @Test("it takes another helper from the disk once, and none when the disk holds the same")
+  @Test("one bounded replacement sequence allows the disk to mount late")
   func replaces() async throws {
     let host = meets()
     for kit in [GuestHelper.version, "7", "7", "8"] {
@@ -134,6 +134,44 @@ private final class Host: Sendable {
       _ = try await host.hears()
       #expect(system.state.withLock { $0.replaced } == (kit == GuestHelper.version ? 0 : 1))
     }
+    for expected in 2...GuestHelper.replacementLimit {
+      await until { [clock] in clock.waits(GuestHelper.retryAfter) }
+      clock.advance(GuestHelper.retryAfter)
+      await until { [system] in system.state.withLock { $0.replaced } == expected }
+    }
+    try host.says(HostWord(kit: "7"))
+    try host.says(HostWord(now: 8))
+    _ = try await host.hears()
+    #expect(!clock.waits(GuestHelper.retryAfter))
+    #expect(system.state.withLock { $0.replaced } == GuestHelper.replacementLimit)
+  }
+
+  @Test("replacement resumes after a disconnect with only the remaining attempts")
+  func resumesReplacement() async throws {
+    let ends = pair()
+    let serving = Task { [helper] in await helper.serve(ends.guest) }
+    let first = Host(ends.host)
+    try first.says(HostWord(kit: "other"))
+    await until { [clock] in clock.waits(GuestHelper.retryAfter) }
+    #expect(shutdown(first.end, SHUT_RDWR) == 0)
+    await serving.value
+    #expect(clock.sleepers == 0)
+    clock.advance(GuestHelper.retryAfter)
+    #expect(system.state.withLock { $0.replaced } == 1)
+
+    let next = meets()
+    try next.says(HostWord(kit: "other"))
+    try next.says(HostWord(now: 7))
+    _ = try await next.hears()
+    #expect(system.state.withLock { $0.replaced } == 1)
+    for expected in 2...GuestHelper.replacementLimit {
+      await until { [clock] in clock.waits(GuestHelper.retryAfter) }
+      clock.advance(GuestHelper.retryAfter)
+      await until { [system] in system.state.withLock { $0.replaced } == expected }
+    }
+    try next.says(HostWord(now: 8))
+    _ = try await next.hears()
+    #expect(clock.sleepers == 0)
   }
 
   @Test("the newest connection counts, and a line that is too long ends one")

@@ -24,7 +24,12 @@ function lab(wish: AlwaysReady | null = FOUR) {
   const x = {
     ...{ clock, mac, room, proxy, kept, wish, isPaused: false, mayGoOut: true, broken: 0, short: 0 },
     isEnabled: true,
-    memory: { level: 'calm' as 'calm' | 'tight' | 'short', quietMs: Infinity, freeBytes: 30 * GIB },
+    memory: {
+      severeMs: 0,
+      level: 'calm' as 'calm' | 'tight' | 'short',
+      quietMs: Infinity,
+      freeBytes: 30 * GIB,
+    },
   };
   const log = { info: () => undefined, error: () => undefined };
   const life: MacLife = new MacLife({
@@ -90,6 +95,23 @@ test('ready.spare: without the setting nothing starts by itself and nothing wait
   await desktop(x);
   await x.clock.advance(IDLE_MS + SHUTS_DOWN_MS + SECOND);
   assert.deepEqual([orders(x), x.room.taken], [['start', 'stop'], 0]);
+});
+
+test('ready.comes_back: switching to always ready at the same size takes a new place', async () => {
+  const x = lab(null);
+  await begin(x);
+  assert.ok((await x.life.start('work')).ok);
+  await desktop(x);
+  x.wish = FOUR;
+  x.ready.look();
+  assert.deepEqual([x.mac.started, x.room.taken], [1, 1]);
+  x.mac.guest = null;
+  await x.clock.advance(10 * SECOND);
+  assert.equal(x.room.taken, 0);
+  await x.clock.advance(10 * SECOND);
+  assert.deepEqual([x.mac.started, x.room.taken], [2, 1]);
+  assert.deepEqual(x.room.needs.map((need) => need.isKept), [false, true]);
+  await desktop(x);
 });
 
 test('ready.rests: two minutes after the last lease it stands still with no way out, and a lease wakes it', async () => {
@@ -250,6 +272,29 @@ test('ready.signature: without it one that rests does not wake, and goes', async
   assert.deepEqual([orders(x), x.life.state, x.proxy.issued], [['start', 'rest', 'stop'], 'off', 1]);
 });
 
+test('ready.restart: a retained place waits for fresh capacity without giving up its reservation', async () => {
+  const x = lab();
+  await begin(x);
+  await desktop(x);
+  x.room.freeBytes = 12 * GIB;
+  x.mac.guest = null;
+  await x.clock.advance(MINUTE);
+  assert.deepEqual([x.mac.started, x.room.taken, x.ready.waitsFor?.code], [1, 1, 'host_busy']);
+  x.room.freeBytes = 16 * GIB;
+  await x.clock.advance(MINUTE);
+  assert.deepEqual([x.mac.started, x.room.taken], [2, 1]);
+});
+
+test('ready.short: the recovery delay alone never shuts a guest down', async () => {
+  const x = lab();
+  await resting(x);
+  x.memory = { ...x.memory, level: 'short', quietMs: 0 };
+  await x.ready.shortage('short');
+  x.memory.quietMs = MINUTE;
+  await x.clock.advance(6 * MINUTE);
+  assert.deepEqual(orders(x), ['start', 'rest']);
+});
+
 test('ready.short: five minutes of `short` shut it down and give its place back, and with calm it starts again', async () => {
   const x = lab();
   await resting(x);
@@ -257,6 +302,7 @@ test('ready.short: five minutes of `short` shut it down and give its place back,
   await x.ready.shortage('short');
   await x.clock.advance(4 * MINUTE);
   assert.deepEqual(orders(x), ['start', 'rest']);
+  x.memory.severeMs = 5 * MINUTE;
   await x.clock.advance(2 * MINUTE + SHUTS_DOWN_MS);
   assert.deepEqual([orders(x), x.life.state, x.room.taken], [['start', 'rest', 'stop'], 'off', 0]);
   await x.clock.advance(HOUR);

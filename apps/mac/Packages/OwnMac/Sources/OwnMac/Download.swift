@@ -76,7 +76,6 @@ final class Download: NSObject, URLSessionDataDelegate {
     var request = URLRequest(url: source)
     let (got, tag) = state.withLock { state in
       // Without a name for the file nobody knows whether the rest belongs to it.
-      if state.tag == nil { state.got = 0 }
       state.fault = nil
       return (state.got, state.tag)
     }
@@ -112,6 +111,7 @@ final class Download: NSObject, URLSessionDataDelegate {
     let code = answer?.statusCode ?? 0
     let tag = answer?.value(forHTTPHeaderField: "ETag")
     let length = Int(clamping: response.expectedContentLength)
+    var restarted = false
     let isGood = state.withLock { state -> Bool in
       if state.fault != nil { return false }
       guard length <= most else {
@@ -121,11 +121,29 @@ final class Download: NSObject, URLSessionDataDelegate {
       switch code {
       case 200:
         // From the beginning, also when only the rest was asked for.
+        guard ftruncate(file, 0) == 0 else {
+          state.fault = .write(errno)
+          return false
+        }
+        restarted = state.got > 0
         state.got = 0
         state.whole = length > 0 ? length : nil
         state.tag = tag
-      case 206 where tag == state.tag && state.whole.map { $0 == state.got + length } ?? true:
-        break
+      case 206:
+        guard state.got > 0, let tag, tag == state.tag, length > 0, length <= most - state.got
+        else {
+          state.fault = .answer(code)
+          return false
+        }
+        let total = state.got + length
+        guard state.whole == nil || state.whole == total,
+          answer?.value(forHTTPHeaderField: "Content-Range")
+            == "bytes \(state.got)-\(total - 1)/\(total)"
+        else {
+          state.fault = .answer(code)
+          return false
+        }
+        state.whole = total
       case 500...599:
         // The server's own trouble may pass.
         state.fault = .short
@@ -136,6 +154,7 @@ final class Download: NSObject, URLSessionDataDelegate {
       }
       return true
     }
+    if restarted { percent(0) }
     completionHandler(isGood ? .allow : .cancel)
   }
 
@@ -179,7 +198,11 @@ final class Download: NSObject, URLSessionDataDelegate {
       defer { state.done = nil }
       if let fault = state.fault { return (state.done, fault) }
       if let error { return (state.done, error) }
-      let isWhole = state.whole.map { $0 == state.got } ?? (state.got > 0)
+      var info = stat()
+      guard fstat(file, &info) == 0 else { return (state.done, DownloadFault.write(errno)) }
+      let isWhole =
+        state.got > 0 && info.st_size == off_t(state.got)
+        && (state.whole == nil || state.whole == state.got)
       return (state.done, isWhole ? nil : DownloadFault.short)
     }
     if let fault { done?.resume(throwing: fault) } else { done?.resume() }

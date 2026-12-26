@@ -11,6 +11,16 @@ signal(SIGPIPE, SIG_IGN)
 guard CommandLine.arguments.count == 1, fcntl(3, F_GETFD) >= 0 else { exit(2) }
 let host = LineChannel(descriptor: 3)
 let clock = SystemClock()
+// A stalled framework transition on the main actor must not postpone the parent's deadline.
+Task.detached {
+  do {
+    try await GuestRun.waitForParentLoss(clock: clock) { host.ended != nil }
+  } catch {
+    // Without the clock the guest could outlive its host indefinitely.
+    _exit(2)
+  }
+  _exit(1)
+}
 let report: @MainActor (Report) -> Void = { report in
   if let line = try? JSONEncoder().encode(report) { host.send(line) }
 }

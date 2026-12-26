@@ -34,6 +34,8 @@ final class OwnMacModel {
     var stopMaking: @MainActor () async -> Void
     var reset: @MainActor () async throws -> Void
     var delete: @MainActor () async throws -> Void
+    var details: @MainActor () async -> MachineDetails? = { nil }
+    var retry: @MainActor () async -> Void = {}
   }
 
   /// Making takes the smallest size, whatever is kept ready later. An image that needs more is not taken.
@@ -44,6 +46,7 @@ final class OwnMacModel {
   private var seenFor: Choice?
   /// Whose Mac stands here. Nil: there is none.
   private(set) var there: String?
+  private(set) var details: MachineDetails?
   private(set) var progress: MakingView?
   /// Something that was asked for is under way.
   private(set) var isBusy = false
@@ -71,12 +74,13 @@ final class OwnMacModel {
     return !seen.asked && seen.ready == memoryMb && isFine(.licence) && isFine(.enabled)
   }
   var mayMake: Bool {
-    there == nil && isCurrent && seen?.ok == true && !isBusy && progress == nil
+    details?.pending != true && there == nil && isCurrent && seen?.ok == true && !isBusy
+      && progress == nil
   }
   enum Act: Equatable { case start, wake, shutDown }
   /// What can be done with the Mac that stands here, as it is now.
   var acts: [Act] {
-    guard there != nil, let seen else { return [] }
+    guard details?.damaged != true, there != nil, let seen else { return [] }
     switch seen.state {
     case .resting: return [.wake, .shutDown]
     case .awake, .starting: return [.shutDown]
@@ -97,17 +101,22 @@ final class OwnMacModel {
 
   /// While the page is open.
   func follow() async {
-    var hasAsked = false
     while !Task.isCancelled {
       await look()
       // It starts a program that asks Apple, so only where one can be made.
-      if !hasAsked, there == nil, seen != nil, !isClosed {
-        hasAsked = true
-        await parts.image()
-        continue
-      }
+      if mayLookForImage { await parts.image() }
       try? await Task.sleep(for: .seconds(progress == nil ? 3 : 1))
     }
+  }
+
+  var mayLookForImage: Bool {
+    !isBusy && !isAway && progress == nil && there == nil && !isClosed
+      && seen?.checks.contains { $0.name == .version && $0.ok } == true
+  }
+
+  func retryImage() async {
+    guard mayLookForImage else { return }
+    await wish { await self.parts.retry() }
   }
 
   func look() async {
@@ -129,6 +138,7 @@ final class OwnMacModel {
         lookedAt.memoryMb = memoryMb
         if lookedAt != wanted { seen = try await parts.look(lookedAt, there != nil) }
       }
+      details = await parts.details()
       if self.there != there { self.there = there }
       if self.seen != seen { self.seen = seen }
       if seenFor != lookedAt { seenFor = lookedAt }
@@ -168,7 +178,14 @@ final class OwnMacModel {
         self.isMaking = false
         self.progress = nil
       }
-      let end = try await self.parts.make(wanted.space, kept)
+      let end: MakingEnd
+      do {
+        end = try await self.parts.make(wanted.space, kept)
+      } catch {
+        let preparation = error
+        try await self.parts.changed()
+        throw preparation
+      }
       if case .not(let fault) = end { self.trouble = Self.words(fault) }
       try await self.parts.changed()
     }
@@ -277,10 +294,16 @@ extension OwnMacModel.Parts {
       image: { await machine.lookForImage() },
       make: { space, kept in
         let size = OwnMacModel.making
-        return try await machine.make(
-          space: space, in: kept, memoryMb: size.memoryMb, cpus: size.cpus)
+        do {
+          return try await machine.make(
+            space: space, in: kept, memoryMb: size.memoryMb, cpus: size.cpus)
+        } catch {
+          await machine.releaseUnused(kept)
+          throw error
+        }
       },
       making: { await machine.making }, stopMaking: { await machine.stopMaking() },
-      reset: { try await machine.goBack() }, delete: { try await machine.delete() })
+      reset: { try await machine.goBack() }, delete: { try await machine.delete() },
+      details: { await machine.details }, retry: { await machine.lookForImage(retry: true) })
   }
 }

@@ -251,7 +251,7 @@ public final class HostCore: Sendable {
     // It comes back with the daemon, which says who may call.
     await parts.link?.stop()
     await supervisor.stop()
-    await parts.machine?.stop()
+    guard await machineEnded() else { return false }
     let isOver = await supervisor.condition == .stopped
     let isHeld = await supervisor.isHeld
     return isOver && !isHeld && mayStartAnew
@@ -300,6 +300,8 @@ public final class HostCore: Sendable {
     await supervisor.start()
     return true
   }
+
+  func machineEnded() async -> Bool { await parts.machine?.stop() ?? true }
 
   /// False from the first file of a restore to its last. An older version may not read what is being put in place, and how
   /// a restore goes says nothing about a version (L86).

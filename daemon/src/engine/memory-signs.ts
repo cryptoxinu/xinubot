@@ -24,6 +24,18 @@ export class MemorySigns {
   #under: { tight: number | null; short: number | null } = { tight: null, short: null };
   #level: MemoryLevel = 'calm';
   #lastSign = -Infinity;
+  #severeSince: number | null = null;
+  #severeMs = 0;
+
+  get severeMs(): number {
+    return this.#severeMs;
+  }
+
+  interrupted(): void {
+    this.#severeSince = null;
+    this.#severeMs = 0;
+    this.#under = { tight: null, short: null };
+  }
 
   /** For how long nothing has been wrong. */
   quietMs(at: number): number {
@@ -31,6 +43,7 @@ export class MemorySigns {
   }
 
   level(at: number, m: HostMemory): MemoryLevel {
+    const previous = this.#looks.at(-1)?.out;
     this.#looks = [...this.#looks.filter((l) => at - l.at <= WINDOW_MS), { at, out: m.swappedOutBytes }];
     const swapped = m.swappedOutBytes - Math.min(...this.#looks.map((l) => l.out));
     this.#under = {
@@ -44,6 +57,11 @@ export class MemorySigns {
         : forAMinute(this.#under.tight) || swapped >= TIGHT.swapped
           ? 'tight'
           : 'calm';
+    // A past burst stays in the ten-minute window even after swapping stops.
+    const swapping = swapped >= SHORT.swapped && previous !== undefined && m.swappedOutBytes > previous;
+    const severe = m.pressure !== 1 || forAMinute(this.#under.short) || swapping;
+    this.#severeSince = severe ? (this.#severeSince ?? at) : null;
+    this.#severeMs = at - (this.#severeSince ?? at);
     if (now === 'calm') {
       if (at - this.#lastSign >= WINDOW_MS) this.#level = 'calm';
       return this.#level;

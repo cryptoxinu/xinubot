@@ -667,6 +667,10 @@ export interface BigPieces {
   readonly level: MemoryLevel;
   /** For how long nothing has said that memory is short. */
   readonly quietMs: number;
+  /** Continuous severe pressure, excluding the recovery delay. */
+  readonly severeMs: number;
+  /** The previous process is gone. Its reservation stays held during the new look. */
+  recheckMachine(need: Need): Promise<void>;
   /** At the last look. Null: nobody could say. */
   readonly freeBytes: number | null;
   /**

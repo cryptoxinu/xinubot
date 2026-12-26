@@ -31,6 +31,7 @@ final class Around: Sendable {
   let looksInVain = Mutex(0)
   let kit = Mutex<URL?>(URL(filePath: "/kit.cdr"))
   /// The password of each space that is kept.
+  let locked = Mutex(false)
   let logins = Mutex<[String: String]>([:])
   /// In which sandbox each program was started.
   let boxes = Mutex<[MachineSandbox]>([])
@@ -67,7 +68,11 @@ struct MachineBench {
         await around.whileKit.withLock { $0 }?()
         return around.kit.withLock { $0 }
       },
-      keepLogin: { space, password in around.logins.withLock { $0[space] = password } })
+      keepLogin: { space, password in
+        if around.locked.withLock({ $0 }) { throw CancellationError() }
+        around.logins.withLock { $0[space] = password }
+      })
+    parts.hostOS = OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)
     parts.launcher = { [launcher] box in
       around.boxes.withLock { $0.append(box) }
       around.beforeLaunch.withLock { $0 }?()
@@ -112,9 +117,12 @@ struct MachineBench {
     throws
   {
     let report = Report.stage(
-      attempt: attempt, stage: stage, os: "27.1", helper: "1", isResting: isResting,
+      attempt: attempt, stage: stage, os: "27.1", helper: HelperKit.version, isResting: isResting,
       inside: inside)
     launcher.last.far.send(try JSONEncoder().encode(report))
+  }
+  func acknowledge(_ number: Int) throws {
+    launcher.last.far.send(try JSONEncoder().encode(Report.completed(attempt: 1, number: number)))
   }
   /// The next orders that the program got.
   func orders(_ count: Int = 1) async throws -> [Order] {
@@ -183,6 +191,24 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     #expect(try await b.status().attempt == 1 && b.roles.isEmpty)
   }
 
+  @Test("the running OS follows the live set and an unsupported update stops the guest")
+  func runningOS() async throws {
+    let b = try MachineBench()
+    try b.guest.take(.setup)
+    try await b.start()
+    let report = Report.stage(
+      attempt: 1, stage: .hello, os: "28.0", helper: HelperKit.version, isResting: false,
+      inside: nil)
+    b.launcher.last.far.send(try JSONEncoder().encode(report))
+    #expect(try await b.orders(2).last == .stop(attempt: 1))
+    await b.leaves()
+    try await b.reaches(.failed)
+    #expect(try await b.facts().guestOs == "28.0")
+    #expect(await code { try await b.start(2) } == .unsupported)
+    try await b.keeper.goBack()
+    #expect(try await b.facts().guestOs == "27.1")
+  }
+
   @Test("the process of the guest is looked for each second until it is found, and then no more")
   func isSoftenedOnce() async throws {
     let b = try MachineBench()
@@ -239,6 +265,12 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
         pid: 77, startedAt: 1, role: "machine", group: true, startedMicros: 0, boot: "boot 1"))
     #expect(try await b.facts().attempt == 0, "for the daemon one is awake")
     #expect(await code { try await b.start() } == .conflict)
+    await until { b.clock.waits(MachineKeeper.shutdown) }
+    b.clock.advance(MachineKeeper.shutdown)
+    try await eventually {
+      b.launcher.table.signals.withLock { $0.contains { $0.pid == 77 && $0.signal == SIGKILL } }
+    }
+    #expect(await code { try await b.start() } == .conflict)
     b.launcher.table.rows.withLock { $0[77] = nil }
     #expect(try await b.facts().attempt == nil)
     try await b.start()
@@ -279,6 +311,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     #expect(try await b.orders(2).last == .rest(attempt: 1))
     #expect(try await b.status().resting == false)
     try b.say(.ready, isResting: true)
+    try b.acknowledge(1)
     try await rest.value
     #expect(try await b.status().resting == true)
     let proxy = VmProxy(username: "machine", password: "of-this-wake")
@@ -286,6 +319,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     let credential = ProxyCredential(username: "machine", password: "of-this-wake")
     #expect(try await b.orders() == [.wake(attempt: 1, proxy: credential)])
     try b.say(.started)
+    try b.acknowledge(2)
     try await wake.value
     #expect(try await b.status().stage == .started)
     // One that is gone cannot rest, and whoever waits for it is told.
@@ -322,6 +356,28 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     try await b.reaches(.off)
   }
 
+  @Test("Pause during resume needs its own halt, not the old resting state")
+  func pauseDuringWake() async throws {
+    let b = try MachineBench()
+    try await b.start()
+    try b.say(.ready, isResting: true)
+    try await b.reaches(.ready)
+    let wake = Task { await code { try await b.call(.vmWake, VmWakeParams(attempt: 1)) } }
+    _ = try await b.orders(2)
+    let pause = Task {
+      try await b.call(.vmPause, VmAttempt(attempt: 1))
+      return try await b.status().stage
+    }
+    #expect(try await b.orders() == [.pause(attempt: 1)])
+    #expect(await b.keeper.pendingTransitions == 2)
+    try b.acknowledge(1)
+    _ = await wake.value
+    try b.say(.started, isResting: true)
+    try b.acknowledge(2)
+    #expect(try await pause.value == .started)
+    b.launcher.last.end(DaemonExit(code: 0))
+  }
+
   @Test("a Pause is answered when the guest stands still, or is gone")
   func pause() async throws {
     let b = try MachineBench()
@@ -339,6 +395,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
         b.launcher.last.end(DaemonExit(code: 0))
       } else {
         try b.say(.started, isResting: true)
+        try b.acknowledge(1)
       }
       #expect(try await pause.value == (isGone ? nil : true))
       // It goes on only to shut down, and nothing wakes it any more.
@@ -367,7 +424,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     let ending = Task { await b.keeper.stop() }
     await until { b.clock.waits(MachineKeeper.patience) }
     b.clock.advance(MachineKeeper.patience)
-    await ending.value
+    #expect(await ending.value == false)
     #expect(b.roles == ["machine"])
     b.launcher.last.end(DaemonExit(code: 0))
     try await b.reaches(.off)
@@ -557,14 +614,14 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     #expect(volume.used > 0 && volume.free > 0)
   }
 
-  @Test("a making that was cut short is no guest")
+  @Test("a damaged guest keeps its space")
   func notWhole() throws {
     let scratch = try Scratch()
     let guest = try makeGuest("personal", in: scratch.url)
     let place = MachinePlace(kind: .data, disk: scratch.url)
     #expect(place.guest?.space == "personal")
     try FileManager.default.removeItem(at: guest.live.appending(path: GuestFolder.machine))
-    #expect(place.guest == nil)
+    #expect(place.guest?.space == "personal" && guest.state == .damaged)
     #expect(MachinePlace(kind: .closed, disk: nil).guest == nil)
   }
 

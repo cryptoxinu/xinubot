@@ -31,6 +31,7 @@ public actor MachineKeeper: NamespaceHandling {
     var run: RunFolder
     var table: any ProcessTable
     var clock: any HostClock
+    var hostOS = ProcessInfo.processInfo.operatingSystemVersion
     var place: @Sendable () -> MachinePlace
     var soften: @Sendable (_ disk: URL, _ own: Int32) -> Bool = GuestProcess.soften
     /// The processes of the system in which a guest runs on this disk.
@@ -68,6 +69,11 @@ public actor MachineKeeper: NamespaceHandling {
     let process: any RunningDaemon
     var stage = VmStatus.Stage.started
     var isResting = false
+    var files: GuestFolder?
+    var size: GuestSize?
+    var observed: String?
+    var issued = 0
+    var completed = 0
     var inside: VmInside?
     /// It said itself that it failed.
     var hasFailed = false
@@ -101,14 +107,20 @@ public actor MachineKeeper: NamespaceHandling {
   /// What Apple offers, and when it said so.
   var image: (os: String, at: Date)?
   /// The one that ran last, or was stopped before it began.
-  private(set) var last: (attempt: Int, hasFailed: Bool)?
+  var last: (attempt: Int, hasFailed: Bool)?
   /// Where the leftovers of an earlier making have been looked for.
   var cleared: URL?
+  var warning: String?
+  var cleanupPending = false
+  var imageBusy = false
+  var imageRetry: Date?
+  var retryDelay: Double = 30
   var following: Task<Void, Never>?
   /// What its last configuration would have shared. It is not started again as long as that is so.
   private var shares: [VmHost.Shares] = []
   /// Those who wait for its next word, or its end.
   private var waiting: [Once<Bool>] = []
+  var pendingTransitions: Int { waiting.count }
 
   public init(_ parts: Parts) { self.parts = parts }
 
@@ -132,15 +144,14 @@ public actor MachineKeeper: NamespaceHandling {
     case .vmStop:
       let p = try fromJSON(VmStopParams.self, params)
       stop(p.attempt, byForce: p.force)
-    case .vmPause: await pause(try fromJSON(VmAttempt.self, params).attempt)
+    case .vmPause: try await pause(try fromJSON(VmAttempt.self, params).attempt)
     case .vmRest:
       let attempt = try fromJSON(VmAttempt.self, params).attempt
-      try await order(.rest(attempt: attempt), attempt, isResting: true)
+      try await order(.rest(attempt: attempt), attempt)
     case .vmWake:
       let p = try fromJSON(VmWakeParams.self, params)
       try await order(
-        .wake(attempt: p.attempt, proxy: p.proxy.map { ProxyCredential($0) }), p.attempt,
-        isResting: false)
+        .wake(attempt: p.attempt, proxy: p.proxy.map { ProxyCredential($0) }), p.attempt)
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
     return .object(["ok": .bool(true)])
@@ -159,9 +170,10 @@ public actor MachineKeeper: NamespaceHandling {
   }
 
   /// Before Xinu Host ends.
-  public func stop() async {
+  @discardableResult public func stop() async -> Bool {
     await left()
-    _ = await following?.isOver(within: Self.patience, parts.clock)
+    if let following, !(await following.isOver(within: Self.patience, parts.clock)) { return false }
+    return run == nil && parts.run.records().isWhole && !isAnyLeft()
   }
 
   /// `xinu-vm` shuts its guest down by itself once nobody speaks with it.
@@ -193,13 +205,17 @@ public actor MachineKeeper: NamespaceHandling {
     let kit = await parts.kit(first.files.root.deletingLastPathComponent())
     // Meanwhile a Stop, a Pause or the end of the daemon may have come.
     let guest = try Self.guest(of: p.space, in: placeForStart(of: ask))
+    guard let os = guest.files.runningOS, GuestFolder.supports(os, on: parts.hostOS) else {
+      throw HelperFailure(.unsupported, "check the guest’s macOS version or use Set Back")
+    }
     let (process, record) = try launch(
       as: .machine,
       in: MachineSandbox(
         // What it can go back to is out of its reach.
         work: .run(way: parts.way), folder: Disk.path(guest.files.live), kit: kit.map(Disk.path)))
     asked = nil
-    run = Run(attempt: p.attempt, process: process)
+    warning = nil
+    run = Run(attempt: p.attempt, process: process, files: guest.files, size: size)
     send(
       .start(
         attempt: p.attempt, folder: Disk.path(guest.files.root),
@@ -216,6 +232,9 @@ public actor MachineKeeper: NamespaceHandling {
     guard let guest = place.guest else { throw HelperFailure(.notFound, "there is no Mac here") }
     guard guest.space == space else {
       throw HelperFailure(.policyBlocked, "this Mac was made for another space")
+    }
+    guard guest.files.isMade else {
+      throw HelperFailure(.toolFailed, "this Mac is damaged. Use Set Back or Delete")
     }
     return guest
   }
@@ -241,28 +260,42 @@ public actor MachineKeeper: NamespaceHandling {
 
   /// Its program has not started, and does not any more. From now on the status answers for it: whoever waits for its end
   /// would wait for ever while it speaks of the one before.
+  public func releaseUnused(_ kept: KeptPlace) {
+    guard daemon == kept.daemon, run == nil, asked == nil, last?.attempt != kept.attempt else {
+      return
+    }
+    neverStarts(kept.attempt)
+  }
+
   private func neverStarts(_ attempt: Int) {
     if asked?.attempt == attempt { asked = nil }
     if last?.attempt != attempt { last = (attempt, false) }
   }
 
   /// It answers once the guest stands still, or is gone.
-  private func pause(_ attempt: Int) async {
+  private func pause(_ attempt: Int) async throws {
     guard let run else { return neverStarts(attempt) }
     guard run.attempt == attempt else { return }
     self.run?.mayEnd = true
+    let number = run.issued + 1
+    self.run?.issued = number
     send(.pause(attempt: attempt))
     endLater()
-    await waits(attempt, until: true)
+    await waits(attempt, through: number)
+    try Task.checkCancellation()
   }
 
-  private func order(_ order: Order, _ attempt: Int, isResting: Bool) async throws {
+  private func order(_ order: Order, _ attempt: Int) async throws {
     guard let run, run.attempt == attempt, !run.mayEnd else {
       throw HelperFailure(.notFound, "this Mac does not run")
     }
+    let number = run.issued + 1
+    self.run?.issued = number
     send(order)
-    await waits(attempt, until: isResting)
-    guard self.run?.attempt == attempt else {
+    await waits(attempt, through: number)
+    guard let current = self.run, current.attempt == attempt, current.completed >= number,
+      !current.mayEnd
+    else {
       throw HelperFailure(.toolFailed, "this Mac has ended")
     }
   }
@@ -313,13 +346,37 @@ public actor MachineKeeper: NamespaceHandling {
     return (process, record)
   }
 
+  private var reaping: [Int32: ProcessRecord] = [:]
+
+  private func reapLater(_ record: ProcessRecord) {
+    guard reaping[record.pid] != record else { return }
+    reaping[record.pid] = record
+    Task { [parts] in
+      guard (try? await parts.clock.sleep(seconds: Self.shutdown)) != nil,
+        reaping[record.pid] == record, run?.process.pid != record.pid,
+        parts.run.records().all.contains(record)
+      else { return }
+      reaping[record.pid] = nil
+      for pid in parts.table.remains(of: record).ours { parts.table.signal(pid, SIGKILL) }
+      parts.run.settle(record, parts.table)
+    }
+  }
+
   /// One of an earlier Xinu Host may still shut its guest down. Two on one disk would destroy it.
   func isAnyLeft() -> Bool {
     let records = parts.run.records().all.filter {
       $0.role == HostChild.machine.rawValue && $0.pid != run?.process.pid
     }
-    for record in records { parts.run.settle(record, parts.table) }
-    if records.contains(where: { parts.table.remains(of: $0).state != .gone }) { return true }
+    var busy = false
+    for record in records {
+      if parts.table.remains(of: record).state == .gone {
+        parts.run.settle(record, parts.table)
+      } else {
+        busy = true
+        reapLater(record)
+      }
+    }
+    if busy { return true }
     guard run == nil else { return false }
     // Nobody can speak with a guest whose `xinu-vm` has gone. All that it still does is to hold the disk and the memory.
     let left = parts.place().disks.flatMap(parts.machines)
@@ -352,6 +409,8 @@ public actor MachineKeeper: NamespaceHandling {
       if let report = try? JSONDecoder().decode(Report.self, from: line) { take(report) }
     }
     await process.end(within: run?.patience ?? LinkKeeper.orderly, parts.clock)
+    // The last signal may still be pending in the kernel.
+    _ = await process.ended()
     await endMachine(on: disks)
     atEnd()
     if let run {
@@ -368,9 +427,33 @@ public actor MachineKeeper: NamespaceHandling {
     guard let attempt = run?.attempt else { return }
     if run?.making != nil { return takeMaking(report, attempt) }
     switch report {
+    case .completed(attempt, let number):
+      guard let current = run, number > current.completed, number <= current.issued else { return }
+      run?.completed = number
     case .refused(attempt, let shares, _):
       self.shares = shares.map { VmHost.Shares(rawValue: $0.rawValue) }
-    case .stage(attempt, let stage, _, _, let isResting, let inside):
+    case .stage(attempt, let stage, let os, let helper, let isResting, let inside):
+      if let os, let files = run?.files, run?.observed != os {
+        run?.observed = os
+        do { try files.observe(os) } catch {
+          warning = "The guest’s macOS version could not be saved."
+          run?.hasFailed = true
+          stop(attempt, byForce: false)
+          return
+        }
+        if !GuestFolder.supports(os, on: parts.hostOS) {
+          warning = "The guest needs a newer macOS on this Mac. Update this Mac or use Set Back."
+          run?.hasFailed = true
+          if run?.mayEnd == false { stop(attempt, byForce: false) }
+          return
+        }
+      }
+      if let helper, run?.hasFailed == false {
+        warning =
+          helper == HelperKit.version
+          ? nil
+          : "The guest helper needs this build’s disk. If it cannot update, shut down and try again."
+      }
       switch stage {
       case .failed: run?.hasFailed = true
       case .off: run?.mayEnd = true
@@ -384,9 +467,9 @@ public actor MachineKeeper: NamespaceHandling {
     tellWaiting()
   }
 
-  /// Until it stands still, or does not any more, or has ended.
-  private func waits(_ attempt: Int, until isResting: Bool) async {
-    while let run, run.attempt == attempt, run.isResting != isResting {
+  /// A stage report can predate the order even when it arrives afterwards.
+  private func waits(_ attempt: Int, through number: Int) async {
+    while let run, run.attempt == attempt, run.completed < number {
       let next = Once<Bool>()
       waiting.append(next)
       guard await next.wait() != nil else { return }
@@ -450,7 +533,7 @@ public actor MachineKeeper: NamespaceHandling {
       throw HelperFailure(.toolFailed, "the start disk does not say how full it is")
     }
     let (guest, info) = (place.guest, ProcessInfo.processInfo)
-    let os = info.operatingSystemVersion
+    let os = parts.hostOS
     let image = image.flatMap { isFresh($0.at) ? $0.os : nil }
     return VmHost(
       // Nothing sets Xinu Bot up for another person than the owner of the Mac yet.
@@ -460,7 +543,7 @@ public actor MachineKeeper: NamespaceHandling {
       startDiskFree: startFree, volume: volume, liveHeld: guest?.files.held ?? 0,
       copies: (guest?.files.kept ?? []).map { VmHost.Copies(rawValue: $0.rawValue) },
       hostOs: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", imageOs: image,
-      guestOs: guest?.files.os,
+      guestOs: guest?.files.runningOS,
       shares: shares)
   }
 }

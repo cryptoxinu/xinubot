@@ -18,7 +18,14 @@ struct MachinePlace: Equatable {
   static func vm(in disk: URL) -> URL { disk.appending(path: "vm", directoryHint: .isDirectory) }
 
   /// The one that was made here. What a making has left that was cut short is none.
-  var guest: Guest? { spaces.first { $0.files.isMade } }
+  var guest: Guest? {
+    spaces.first {
+      switch $0.files.state {
+      case .complete, .damaged: true
+      case .absent, .unfinished: false
+      }
+    }
+  }
 
   /// Where a guest may run: the one that stands, and one that is being made.
   var disks: [URL] {

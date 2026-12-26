@@ -29,7 +29,7 @@ const STATES: Readonly<Record<Exclude<MacState, 'not_configured'>, string>> = {
   awake: 'It is on.',
   resting: 'It rests, and is there within seconds.',
   stopping: 'It is shutting down.',
-  failed: 'It did not start three times in a row. Choose Reset in Xinu Host, at the Mac.',
+  failed: 'It did not start three times in a row. Choose Set Back in Xinu Host, at the Mac.',
 };
 
 /** What is the matter with its way to the internet. */
@@ -114,7 +114,11 @@ const OLD =
 
 /** Its size, what it holds, its copies and its macOS, as they were seen last. */
 function aboutIt(f: MacFacts, memoryMb: number | null, days: number | null): string[] {
-  const held = `It holds ${(f.disk.liveHeld / GB).toFixed(1)} GB of the disk`;
+  const live = (f.disk.liveHeld / GB).toFixed(1);
+  const held =
+    f.disk.volume === null
+      ? `Its live files use ${live} GB of the disk`
+      : `Its volume uses ${(f.disk.volume.used / GB).toFixed(1)} GB, including ${live} GB of live files`;
   const copies = f.disk.copies.map((c) => COPIES[c]).join(' and ');
   return [
     ...(memoryMb === null ? [] : [`It has ${memoryMb / 1024} GB of memory.`]),

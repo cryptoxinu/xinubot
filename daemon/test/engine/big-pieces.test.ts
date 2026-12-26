@@ -209,6 +209,31 @@ void test('memory.room: two that ask at once do not count on the same memory', a
   assert.deepEqual(asked.map((a) => a.status).sort(), ['fulfilled', 'rejected']);
 });
 
+void test('memory.kept: a reservation survives settling and a restart samples capacity again', async (t) => {
+  const x = await lab(t, 16);
+  const { pieces } = x.e;
+  const need = { memoryBytes: MOST_MEMORY_BYTES, isKept: true };
+  const release = await pieces.take('machine', need);
+  await x.clock.advance(3 * MINUTE);
+  await assert.rejects(pieces.take('reader', { memoryBytes: 4 * GB }), codeIs('host_busy'));
+  await pieces.recheckMachine(need);
+  x.host.memory = memory(12);
+  await assert.rejects(pieces.recheckMachine(need), codeIs('host_busy'));
+  release();
+  (await pieces.take('reader', { memoryBytes: 4 * GB }))();
+});
+
+void test('memory.short: recovery delay is not continuous severe pressure', () => {
+  const signs = new MemorySigns();
+  signs.level(0, memory(12, { pressure: 2 }));
+  signs.level(MINUTE, memory(12, { pressure: 2 }));
+  assert.equal(signs.severeMs, MINUTE);
+  assert.equal(signs.level(2 * MINUTE, memory(12)), 'short');
+  assert.equal(signs.severeMs, 0);
+  signs.level(3 * MINUTE, memory(12, { pressure: 2 }));
+  assert.equal(signs.severeMs, 0);
+});
+
 void test('memory.kept: a machine that is there for good and a reader stand beside each other, each with room of its own', async (t) => {
   const x = await lab(t, 30);
   const { pieces } = x.e;
