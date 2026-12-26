@@ -264,6 +264,7 @@ struct DraftNotes: View {
     case .permissionMissing: "Your Mac needs a permission to send this"
     case .replyWindow: "The time for an answer here has passed"
     case .outOfScope, .noRight: "This account may not write here"
+    case .switchedOff: "Sending is switched off for this account"
     case .copyOnly, .unsupported: "This can only be copied and sent by hand"
     default: "This cannot be sent from here"
     }

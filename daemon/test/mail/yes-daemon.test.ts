@@ -7,7 +7,7 @@ import { lineIn } from '../support/fake-mail/arrived.ts';
 import { MailBox } from '../support/fake-mail/box.ts';
 import { startImap } from '../support/fake-mail/imap.ts';
 import { startSmtp } from '../support/fake-mail/smtp.ts';
-import { allowMail, mailDaemon, tapSend } from '../support/mail-daemon.ts';
+import { allowMail, mailDaemon, switchMail, tapSend } from '../support/mail-daemon.ts';
 import { DANA, UNDO_MS, WROTE, desk, writesToDana } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 
@@ -180,6 +180,7 @@ test('mail.other_account: somebody else signs in after the yes, and nothing goes
   };
 
   assert.equal((await signIn(first))['status'], 'connected');
+  await switchMail(d, id, 'sends');
   assert.equal(await d.ask(await d.thread(), 'Tell Dana where the key is.'), 'succeeded');
   const { actionId } = await tapSend(d, card());
   // Nobody had said whose the account is, so it cannot be told whether this is somebody else.

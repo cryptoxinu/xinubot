@@ -173,6 +173,7 @@ export const mail: Part = {
     const { accounts } = await phone.change('POST', '/accounts', { service: 'imap_mail', space: 'personal' });
     const { id } = (accounts as unknown as { id: string }[])[0] ?? assert.fail('nothing was made');
     await enters(w, id);
+    await w.sign({ kind: 'thing_setting', key: `mail:${id}:sends`, value: true });
 
     // Whom the owner writes to most, and one tap that says who that is.
     await phone.change('POST', '/imports', { kind: 'people', input: { space: 'personal' } });

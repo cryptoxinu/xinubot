@@ -45,6 +45,7 @@ import { GmailPoster, GraphPoster } from './post/web.ts';
 import { mailFacts, mailFromDesktop, mailRepliedTo, mailSubjects } from './send-facts.ts';
 import { MailSender } from './send.ts';
 import { MailSource } from './source.ts';
+import { registerMailSwitches } from './switches.ts';
 import { mailSamples, mailTargets, mailThreads, peopleWrittenTo } from './voices.ts';
 import { WAITING_GATE, WaitingMail, threadOfRef } from './waiting.ts';
 
@@ -142,7 +143,8 @@ export function mailModule(o: {
       registerLinks(MAIL_TOOL, linksIn, { opens: false, answersOf: answersIn });
       registerAccountTool('mail', MAIL_TOOL);
 
-      // What starts work: a new mail, and what waits in the morning.
+      registerMailSwitches();
+      // What starts work: a new mail, once the owner has switched that on, and what waits in the morning.
       const news = new MailSource({ clock, store, mail: connector });
       registerTriggerSource('message:mail', news);
       registerTriggerSource('message:suite', news);

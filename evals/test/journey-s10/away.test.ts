@@ -17,6 +17,7 @@ import {
   draftOnPhone,
   mailDaemon,
   sameInternet,
+  switchMail,
 } from '../../../daemon/test/support/mail-daemon.ts';
 import { until } from '../../../daemon/test/support/model-lab.ts';
 import { Refused, type ScriptedDevice } from '../../../daemon/test/support/scripted-client.ts';
@@ -82,6 +83,7 @@ async function away(
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
   const { mail: account } = await x.connect('google', sam);
   await allowMail(x, 'google', sam, account);
+  await switchMail(d, account, 'starts_work');
   if (o.push !== false)
     await d.phone.change('POST', '/push/register', {
       ...{ kind: 'alert', token: 'the-phone', environment: 'production', topic: 'bot.xinu.test' },
