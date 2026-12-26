@@ -29,6 +29,8 @@ packages:
     path: Packages/Backup
   LinkProgram:
     path: Tools/xinu-link
+  OwnMac:
+    path: Packages/OwnMac
 targets:
   XinuHost:
     type: application
@@ -60,6 +62,11 @@ targets:
         copy:
           destination: executables
       - target: LinkTool
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: XinuVM
         embed: true
         codeSign: true
         copy:
@@ -124,6 +131,21 @@ targets:
         PRODUCT_NAME: xinu-link
         PRODUCT_MODULE_NAME: XinuLinkTool
         ENABLE_HARDENED_RUNTIME: YES
+  # Runs the bot's own Mac, one process for each guest. The one part that may use the virtualization of macOS.
+  XinuVM:
+    type: tool
+    platform: macOS
+    sources: [XinuVM]
+    dependencies:
+      - package: HelperCore
+      - package: OwnMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).vm
+        PRODUCT_NAME: xinu-vm
+        PRODUCT_MODULE_NAME: XinuVMTool
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: Config/VM.entitlements
   XinuHostTests:
     type: bundle.unit-test
     platform: macOS

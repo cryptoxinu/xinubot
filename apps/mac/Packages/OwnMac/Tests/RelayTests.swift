@@ -46,6 +46,19 @@ import Testing
     close(end)
   }
 
+  @Test func aRefusalForTheCredentialIsNoAnswer() throws {
+    let guest = call()
+    say("GET http://prime.test/ HTTP/1.1\r\nHost: prime.test\r\n\r\n", to: guest)
+    let end = try #require(proxy.next())
+    _ = proxy.head(of: end)
+    say("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n", to: end)
+    shutdown(end, SHUT_WR)
+    #expect(everything(from: guest).hasPrefix("HTTP/1.1 407"))
+    #expect(relay.answered == 0)
+    close(end)
+    close(guest)
+  }
+
   @Test func whatIsNoRequestReachesNobody() throws {
     for text in [
       "\0\0\0\u{1}garbage\r\n\r\n", "GET\r\n\r\n", "GET / HTTP/1.1\r\n folded: x\r\n\r\n",

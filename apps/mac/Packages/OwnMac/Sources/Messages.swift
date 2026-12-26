@@ -51,7 +51,23 @@ public struct Inside: Codable, Equatable, Sendable {
   var isPossible: Bool { [swap, diskFree].allSatisfy { (0...(1 << 50)).contains($0) } }
 }
 
-/// A line of the guest's helper. Whatever owns the guest can write it, so it is only ever read as these five things.
+/// A line to the guest's helper: one of the three.
+public struct HostWord: Codable, Equatable, Sendable {
+  /// The right time in UTC milliseconds. The helper sets the clock of the guest and answers with its word.
+  public var now: Int?
+  /// The way out is open. The helper asks for a page of the proxy itself, once, through its own port.
+  public var way: Bool?
+  /// Shut down in order.
+  public var stop: Bool?
+
+  public init(now: Int? = nil, way: Bool? = nil, stop: Bool? = nil) {
+    self.now = now
+    self.way = way
+    self.stop = stop
+  }
+}
+
+/// A line of the guest's helper. Whatever owns the guest can write it, so it is only ever read as these six things.
 public struct GuestWord: Codable, Equatable, Sendable {
   static let longest = 1024
 
@@ -59,11 +75,13 @@ public struct GuestWord: Codable, Equatable, Sendable {
   public var os: String
   public var isSignedIn: Bool
   public var hasDesktop: Bool
+  /// Its clock as it wrote this, in UTC milliseconds.
+  public var now: Int
   /// A helper that does not say it yet leaves it out.
   public var inside: Inside?
 
   enum CodingKeys: String, CodingKey {
-    case helper, os, inside
+    case helper, os, now, inside
     case isSignedIn = "signed_in"
     case hasDesktop = "desktop"
   }
@@ -77,13 +95,15 @@ public struct GuestWord: Codable, Equatable, Sendable {
     self = word
   }
 
-  init(
-    helper: String, os: String, isSignedIn: Bool, hasDesktop: Bool, inside: Inside? = nil
+  public init(
+    helper: String, os: String, isSignedIn: Bool, hasDesktop: Bool, now: Int,
+    inside: Inside? = nil
   ) {
     self.helper = helper
     self.os = os
     self.isSignedIn = isSignedIn
     self.hasDesktop = hasDesktop
+    self.now = now
     self.inside = inside
   }
 

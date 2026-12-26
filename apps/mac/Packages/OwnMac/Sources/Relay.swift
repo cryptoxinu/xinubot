@@ -16,6 +16,7 @@ public final class Relay: Sendable {
   static let mostOpen = 256
   /// For the first lines of a request.
   static let patience: Double = 10
+  private static let nobody = Data("HTTP/1.1 407".utf8)
 
   private struct State {
     var isClosed = false
@@ -27,14 +28,19 @@ public final class Relay: Sendable {
   private let credential: ProxyCredential
   /// The Unix socket of the proxy, in a folder that only this account can enter.
   private let way: String
+  private let heard: @Sendable () -> Void
   private let state = Mutex(State())
 
-  public init(way: String, credential: ProxyCredential) {
+  /// `heard` is called each time the proxy has answered.
+  public init(
+    way: String, credential: ProxyCredential, heard: @escaping @Sendable () -> Void = {}
+  ) {
     self.way = way
     self.credential = credential
+    self.heard = heard
   }
 
-  /// How many connections the proxy has answered.
+  /// How many connections the proxy has answered. One that it does not know the credential of is none.
   public var answered: Int { state.withLock { $0.answered } }
 
   @MainActor public func attach(to ports: some GuestPorts) {
@@ -85,10 +91,14 @@ public final class Relay: Sendable {
     let back = DispatchGroup()
     back.enter()
     Thread.detachNewThread { [self] in
-      pump(from: proxy, to: guest) { self.state.withLock { $0.answered += 1 } }
+      pump(from: proxy, to: guest) { start in
+        guard !start.starts(with: Self.nobody) else { return }
+        state.withLock { $0.answered += 1 }
+        heard()
+      }
       back.leave()
     }
-    pump(from: guest, to: proxy) {}
+    pump(from: guest, to: proxy) { _ in }
     back.wait()
     return proxy
   }
@@ -135,14 +145,14 @@ public final class Relay: Sendable {
     return made
   }
 
-  private func pump(from: Int32, to: Int32, first: () -> Void) {
+  private func pump(from: Int32, to: Int32, first: (Data) -> Void) {
     var chunk = [UInt8](repeating: 0, count: 64 * 1024)
     var isFirst = true
     while true {
       let count = read(from, &chunk, chunk.count)
       if count < 0 && errno == EINTR { continue }
       guard count > 0 else { break }
-      if isFirst { first() }
+      if isFirst { first(Data(chunk[..<count])) }
       isFirst = false
       guard send(Data(chunk[..<count]), to: to) else { break }
     }

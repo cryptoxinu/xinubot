@@ -9,7 +9,7 @@ import Testing
   @Test func aHelloIsNoDesktopAndADesktopIsNotReady() {
     var progress = Progress(attempt: 7)
     #expect(progress.stage == .started)
-    progress.word = GuestWord(helper: "1", os: "27.0", isSignedIn: false, hasDesktop: false)
+    progress.word = GuestWord(helper: "1", os: "27.0", isSignedIn: false, hasDesktop: false, now: 1)
     #expect(progress.stage == .hello)
     progress.hasRelayAnswered = true
     #expect(progress.stage == .hello, "the relay alone is no desktop")
@@ -27,7 +27,7 @@ import Testing
 
   @Test func afterARestItIsReadyOnlyWhenItHasSpokenAndTheNewRelayHasAnswered() {
     var progress = Progress(attempt: 7)
-    let word = GuestWord(helper: "1", os: "27.0", isSignedIn: true, hasDesktop: true)
+    let word = GuestWord(helper: "1", os: "27.0", isSignedIn: true, hasDesktop: true, now: 1)
     progress.word = word
     progress.hasRelayAnswered = true
     progress.rested()
@@ -43,7 +43,7 @@ import Testing
   @Test func howItIsInsideIsReadWithItsLimits() {
     let inside = #"{"level":"warn","swap":5,"disk_free":7}"#
     func line(_ inside: String) -> String {
-      #"{"helper":"1","os":"27.0","signed_in":true,"desktop":true,"inside":\#(inside)}"#
+      #"{"helper":"1","os":"27.0","signed_in":true,"desktop":true,"now":1,"inside":\#(inside)}"#
     }
     #expect(word(line(inside))?.inside == Inside(level: .warn, swap: 5, diskFree: 7))
     for bad in [
@@ -52,10 +52,12 @@ import Testing
     ] { #expect(word(line(bad)) == nil, "\(bad)") }
   }
 
-  @Test func aLineOfTheGuestIsReadAsFiveThingsOrNotAtAll() {
-    let good = #"{"helper":"1.2","os":"27.0.1","signed_in":true,"desktop":false,"more":"x"}"#
+  @Test func aLineOfTheGuestIsReadAsSixThingsOrNotAtAll() {
+    let good =
+      #"{"helper":"1.2","os":"27.0.1","signed_in":true,"desktop":false,"now":7,"more":"x"}"#
     #expect(
-      word(good) == GuestWord(helper: "1.2", os: "27.0.1", isSignedIn: true, hasDesktop: false))
+      word(good)
+        == GuestWord(helper: "1.2", os: "27.0.1", isSignedIn: true, hasDesktop: false, now: 7))
     for bad in [
       "", "{}", good.replacing("27.0.1", with: "27; say hello"), good.replacing("1.2", with: ""),
       good.replacing("true", with: "1"), good.replacing("1.2", with: "1.2.3.4"),
