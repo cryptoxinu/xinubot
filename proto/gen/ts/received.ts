@@ -1202,6 +1202,7 @@ export interface HousePart {
   link?: HouseLinkId;
   runs?: string;
   asked?: HouseSetting;
+  untried?: boolean;
 }
 
 export interface HouseRoom {
@@ -1798,14 +1799,18 @@ export interface DigestSource {
   ref: string;
 }
 
+/** sender, link (https, where the service itself opens it) and done are said by code alone, never by a model. */
 export interface DigestItem {
   id: string;
   title: string;
   summary: string;
   source: DigestSource;
   section?: string;
+  sender?: string;
+  link?: string;
   asksOwner: boolean;
   actions: DigestAction[];
+  done?: boolean;
 }
 
 export type DigestAction = "draft_reply" | "open" | "dismiss" | "unknown";
@@ -3238,6 +3243,20 @@ export interface AutomationView {
   last?: AutomationLast;
   waiting?: AutomationSheet;
   again?: AutomationSheet;
+  hooks?: HookView[];
+}
+
+export interface HookView {
+  hook: Slug;
+  hasKey: boolean;
+}
+
+/** Told once. The key is the text itself, and signs `timestamp.delivery.body`. */
+export interface HookKey {
+  hook: Slug;
+  key: string;
+  address: string;
+  headers: string[];
 }
 
 export interface AutomationsAnswer {
@@ -6032,6 +6051,8 @@ export interface ReceivedTypes {
   "AutomationSheet": AutomationSheet;
   "AutomationLast": AutomationLast;
   "AutomationView": AutomationView;
+  "HookView": HookView;
+  "HookKey": HookKey;
   "AutomationsAnswer": AutomationsAnswer;
   "AutomationPutAnswer": AutomationPutAnswer;
   "ReminderRequest": ReminderRequest;
