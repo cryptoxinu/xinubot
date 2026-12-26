@@ -28,7 +28,7 @@ cannot serve and E2 proves it for Claude. Antigravity is unchanged here; for Cod
 the tool-list check, the run token, the one tool executor, provider policy and "nothing private to a vendor that may
 train" applies equally to L39; L39's brief restates them for the SDK path.
 
-**Opened for Codex (2026-12-25, R-565).** The owner asked to use OpenAI's models on their own ChatGPT plan. This part is
+**Opened for Codex (2026-12-25, R-565).** A bot can use OpenAI's models on the owner's own ChatGPT plan. This part is
 built now and does not wait for Phase 6. It differs from the ACP design below, and where the two differ the section
 "Codex, as built" wins. Antigravity and Claude Code over ACP stay on demand.
 
@@ -217,7 +217,7 @@ was seen of the real program.
 | C8 | **Network.** The proxy lets the program reach OpenAI's named hosts and nothing else; the loopback port of the stand-in is open for the look alone. |
 | C9 | **The sign-in** is the program's own, with a one-time code on OpenAI's page. The daemon passes on the page and the code, and learns only "signed in", the plan and a masked address. A sign-in with a key is refused, since that would bill per use. Signing out ends what runs with it, tells the vendor, and takes away the folder, the notes and the holds; it works also for an account that is on its way out, and as often as it is asked. An account that stays needs the plan-only statement signed anew, since the next login can have another bill. |
 | C10 | **Limits.** At the plan's limit the profile cools until the time that the program names. Paid credits are never used: a turn that would draw on them is refused before it starts. The program's own call that spends a reset is never made. A limit ends the turn in one way however it shows: before the turn, in the refusal, ahead of the refusal, or by a program that dies or falls silent after "too many"; then the owner's next model is asked. |
-| C11 | **Training.** Until the owner has confirmed that the switch "Improve the model for everyone" in ChatGPT's settings is off, nothing labelled `private` goes to this plan. It is asked once, while signing in. That is the owner's word: the program cannot tell us. |
+| C11 | **Training.** Until the owner has confirmed that the switch "Improve the model for everyone" in ChatGPT's settings is off, nothing but public data goes to this plan: no conversation of a space, and nothing labelled `private`. It is asked once, while signing in. That is the owner's word: the program cannot tell us. |
 | C12 | **Models** come from the program's own list for the signed-in plan. One that fails the look is not offered. The size of its window is the program's own statement; the longest answer is not told, and so not given. |
 
 ## Files

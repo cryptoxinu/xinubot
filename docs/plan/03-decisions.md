@@ -215,7 +215,7 @@ not a general permission: for two of the three vendors the wording on driving it
 unclear and steers automation to API keys. Adapters that speak ACP exist for two vendors and the third speaks it
 natively. One subscription tier includes a monthly API credit, which the native lane can use.
 
-**Opened for Codex (2026-12-25, R-565).** The owner asked to use OpenAI's models on their own ChatGPT plan. OpenAI's
+**Opened for Codex (2026-12-25, R-565).** A bot can use OpenAI's models on the owner's own ChatGPT plan. OpenAI's
 terms were read the same day (`spike-results/E2.md`), and OpenAI's own program is driven through its documented
 `app-server`, not over ACP, on the parts that L39 built. Attended turns only. Other vendors stay on demand.
 

@@ -7228,10 +7228,10 @@ Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), 
 
 ## 32. OpenAI's models on the owner's own plan
 
-**R-565. Codex is opened now, on the parts of L39.** On 2026-12-25 the owner asked to use OpenAI's models on their own
-ChatGPT plan. That replaces, for Codex alone, the condition of R-126 that a real task must have failed first. OpenAI's
-pages were read the same day (`spike-results/E2.md`): the documented way for another program is Codex's `app-server` with
-its own sign-in; commercial and hosted use is barred, and automation is pointed to a key.
+**R-565. Codex is opened now, on the parts of L39.** A bot is to use OpenAI's models on the owner's own ChatGPT
+plan, at the owner's request. That replaces, for Codex alone, the condition of R-126 that a real task must have failed
+first. OpenAI's pages were read on 2026-12-25 (`spike-results/E2.md`): the documented way for another program is Codex's
+`app-server` with its own sign-in; commercial and hosted use is barred, and automation is pointed to a key.
 
 1. **One engine, two plans.** `ClaudePlanRuntime` drives any `SubscriptionSession`; Codex supplies one. Policy, labels, run
    token, tool executor, limits and audit are the same code. Nothing changes for the Claude plan.
@@ -7242,8 +7242,9 @@ its own sign-in; commercial and hosted use is barred, and automation is pointed 
    doubt ends the program.
 4. **Never credits, never a second plan.** A turn that would draw on paid credits is refused, and no move from one ChatGPT
    sign-in to another happens by itself.
-5. **Private content waits for the owner's word** that "Improve the model for everyone" is off (R-114). It is asked once,
-   while signing in. The program cannot confirm it.
+5. **A conversation waits for the owner's word** that "Improve the model for everyone" is off (R-114). Until it is signed,
+   the plan gets public data alone, so in a space of the owner the next model answers. It is asked once, while signing
+   in. The program cannot confirm it.
 6. **The version is pinned and raised by a change of this repository,** checked on a runner and shipped with an update that
    the owner signs (`dependencies.md`, L86).
 7. **Not in a hosted installation (L70):** OpenAI's terms bar it.

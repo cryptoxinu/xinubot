@@ -223,8 +223,8 @@ lanes of Phase 1 are merged and changes none of them while they are being built.
 2, so that every lane of Phase 3 is judged through them from its first test. Money is lane L43, from Phase 4.
 
 **On demand.** L31 (the container) and E2 with L32 for a vendor other than Codex stay `todo` until the owner names
-a real task that failed without them. The Codex part of both was opened on 2026-12-25, because the owner asked to use
-OpenAI's models on their own ChatGPT plan (R-565). The designer records the task in the row and opens it. At the Phase 6 gate a row
+a real task that failed without them. The Codex part of both was opened on 2026-12-25, so that a bot can use
+OpenAI's models on the owner's own ChatGPT plan (R-565). The designer records the task in the row and opens it. At the Phase 6 gate a row
 still without such a task becomes `dropped`, and the soak does not wait for it.
 
 **The bot's own computer** is not on demand: the owner asked for it (R-226). Its first form is the browser, which lane
