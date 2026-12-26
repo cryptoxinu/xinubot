@@ -61,6 +61,8 @@ import {
   nothingSaidOf,
   numbered,
   receiptOf,
+  ruleAs,
+  ruleIds,
   same,
   stepIds,
   tasksLike,
@@ -318,8 +320,8 @@ export class Keep {
     const { tasks, rules } = this.around(r, w);
     if (wish.task !== undefined) {
       const task = tasks.find((x) => x.id === wish.task);
-      const rule = task?.rules.find((x) => x.id === wish.rule);
-      return task === undefined || rule === undefined ? null : { task, rule: rule.id, words: rule.words };
+      const rule = task === undefined ? undefined : ruleAs(task, wish.rule);
+      return task === undefined || rule === undefined ? null : { task, rule: wish.rule, words: rule.words };
     }
     const line = rules.find((x) => x.line === wish.rule);
     return line === undefined ? null : { line, rule: line.line, words: line.words };
@@ -650,7 +652,10 @@ export class Keep {
     const inTasks = tasks
       .filter((x) => task === undefined || x.name === task)
       .flatMap((x) =>
-        rulesMeant(x, about).map((rule): Found => ({ task: x, rule: rule.id, words: rule.words })),
+        rulesMeant(x, about).map((rule): Found => ({
+          ...{ task: x, words: rule.words },
+          rule: ruleIds(x.rules)[x.rules.indexOf(rule)] ?? '',
+        })),
       );
     if (task !== undefined) return inTasks;
     const own = rules
@@ -661,10 +666,8 @@ export class Keep {
   #drop(t: Tx, w: Where, f: Found): Reply {
     if (f.line !== undefined) return this.#dropLine(t, w, f.line);
     const task = f.task as TaskJson;
-    const to = withoutRules(
-      task,
-      task.rules.filter((r) => r.id === f.rule),
-    );
+    const rule = ruleAs(task, f.rule);
+    const to = withoutRules(task, rule === undefined ? [] : [rule]);
     const info = this.#write(t, w, to.task, 'edit');
     return {
       ...{ text: `Done. ${to.line}`, home: 'task_rule' as const, task: task.id },
@@ -814,7 +817,7 @@ export class Keep {
         steps: numbered(task.steps.filter((s) => s.source !== id)),
       }),
       step: () => ({ steps: numbered(task.steps.filter((_, i) => ids[i] !== id)) }),
-      rule: () => ({ rules: task.rules.filter((r) => r.id !== id) }),
+      rule: () => ({ rules: task.rules.filter((r) => r !== ruleAs(task, id)) }),
       asks: () => ({ inputs: task.inputs.filter((i) => i.name !== id) }),
     };
     const make = Object.hasOwn(lists, part ?? '') ? lists[part as keyof typeof lists] : null;
