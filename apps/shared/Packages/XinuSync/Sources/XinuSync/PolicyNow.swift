@@ -33,14 +33,18 @@ public struct PolicyNow: Codable, Sendable, Equatable {
     public var policyVersion: Int?
     public var items: [Item]?
     public var automations: [AutomationRef]?
+    /// The same in plain sentences. They are shown and never signed.
+    public var words: [String]?
     public var id: ProposalId { pendingId }
 
     public init(
       pendingId: ProposalId, diff: String, diffDigest: Sha256, policyVersion: Int? = nil,
-      items: [Item]? = nil, automations: [AutomationRef]? = nil
+      items: [Item]? = nil, automations: [AutomationRef]? = nil,
+      words: [String]? = nil
     ) {
       (self.pendingId, self.diff, self.diffDigest) = (pendingId, diff, diffDigest)
       (self.policyVersion, self.items, self.automations) = (policyVersion, items, automations)
+      self.words = words
     }
 
     /// Whether its text is the one that this digest stands for.

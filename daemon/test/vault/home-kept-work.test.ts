@@ -27,7 +27,7 @@ import { tempStore } from '../support/temp-store.ts';
 const NOTE = 'bots/primary/notes/plan.md';
 const SECOND = 'Fjord#Lamp31q';
 const TELLS_AGAIN = `Brief.\nThe wifi password is ${SECOND}\nKind.\n`;
-const MOVED = 'I moved a password from SOUL.md to the vault.';
+const MOVED = 'I moved a password from Chief of staff’s notes to the vault.';
 const STAYS = ' An older commit in the history of home/ still holds it.';
 
 /** The text of a file in the one commit with this subject that some name leads to, and the subject before it. */

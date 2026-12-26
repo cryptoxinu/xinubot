@@ -206,6 +206,12 @@ export function gatewayModule(o: {
       devices.dropLate();
       return Promise.resolve();
     },
+    /** The first part to begin after the door is open: what waits for the owner is told at once and not in its turn. */
+    work(h) {
+      const push = h.moduleOf('port', 'push');
+      if (push !== null) void h.need(push);
+      return Promise.resolve();
+    },
     stop() {
       calls.close();
       feed.close();
