@@ -97,7 +97,7 @@ struct OwnRelayPage: View {
       Hero(
         .app, state: isOn && leads == true ? .done : .waiting,
         title: Text(isOn && leads == true ? "Both ends have used it" : "Being tried"),
-        line: Text(verbatim: relay.url))
+        line: Text(verbatim: relay.url).exactly())
       Facts {
         FactRow(Text("Your Mac")) {
           Text(verbatim: isOn ? "It is there" : connection.view?.ownLine ?? "")

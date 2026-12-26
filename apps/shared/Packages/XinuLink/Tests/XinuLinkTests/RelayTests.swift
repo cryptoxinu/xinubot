@@ -129,12 +129,15 @@ struct RelayTests {
     #expect(way.way == .own)
   }
 
-  @Test("link.back: to the free relay at opening, without a cut in the file that is under way")
-  func back() async throws {
+  /// Several times: at an opening the present way is asked whether it lives, and either answer may be the first.
+  @Test(
+    "link.back: to the free relay at opening, without a cut in the file that is under way",
+    arguments: 0..<10)
+  func back(_: Int) async throws {
     let host = try await host()
     defer { host.end() }
     net.change { $0.deadRelays = ["free"] }
-    let way = way(to: host)
+    let way = way(to: host, factor: 5)
     try await ask(way)
     #expect(way.way == .own)
     net.change {

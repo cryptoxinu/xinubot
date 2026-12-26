@@ -398,7 +398,7 @@ final class LinkLine: Sendable {
   /// Takes the relay that comes first in the plan, once it has answered beside the present one (R-354, and R-355 point
   /// 3). What is under way on the present one ends there, so that no file is cut.
   private func better() async {
-    let from: (way: Way, to: [LinkRelay])? = now.withLock { now in
+    let relays: [LinkRelay]? = now.withLock { now in
       guard let way = now.way, !now.isMoving, !now.isClosed, let first = now.plan.ways.first
       else { return nil }
       let isAllowed = now.plan.ways.contains(way.relay)
@@ -407,17 +407,30 @@ final class LinkLine: Sendable {
         return nil
       }
       now.isMoving = true
-      return (way, isAllowed ? [first] : now.plan.ways)
+      return isAllowed ? [first] : now.plan.ways
     }
-    guard let (old, relays) = from else { return }
-    let new = try? await dial(over: relays, atOnce: true, isProven: true)
-    let isTaken = now.withLock { now in
-      now.isMoving = false
-      return new != nil && now.way === old && now.dialling == nil && !now.isClosed
-        && now.plan.ways.contains { $0 == new?.relay }
+    guard let relays else { return }
+    guard let new = try? await dial(over: relays, atOnce: true, isProven: true) else {
+      return now.withLock { $0.isMoving = false }
     }
-    guard let new else { return }
-    if !isTaken || !take(new, insteadOf: old) { new.close() }
+    var old: Way?
+    var isWanted = false
+    // Whoever asks whether the present one lives, as at each opening, hears that first. Then this one takes its place:
+    // given up here, it would be missed until the next look in five minutes.
+    while true {
+      let question = now.withLock { now -> Dial? in
+        if let question = now.dialling, !now.isClosed, !Task.isCancelled { return question }
+        now.isMoving = false
+        old = now.way
+        isWanted =
+          now.dialling == nil && !now.isClosed && now.plan.ways.contains(new.relay)
+          && old?.relay != new.relay
+        return nil
+      }
+      guard let question else { break }
+      _ = await question.wait()
+    }
+    if !isWanted || !take(new, insteadOf: old) { new.close() }
   }
 
   /// False when it came too late: the line was closed, or has another connection by now.
