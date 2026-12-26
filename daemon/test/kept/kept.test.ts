@@ -151,7 +151,9 @@ test('kept: every release is opened by the build of today, and works there as it
       .map(({ path, content }) => ({ path, packed: gzipSync(content).length, open: content.length }))
       .sort((a, b) => b.packed - a.packed)
       .slice(0, 12);
-    const size = `${today.length} bytes: ${JSON.stringify(largest)}`;
+    const why =
+      'When the program has grown, raise MAX_KEPT_BYTES and say why there. Leave no part out for it';
+    const size = `${today.length} bytes. ${why}. ${JSON.stringify(largest)}`;
     assert.ok(today.length <= MAX_KEPT_BYTES, size);
   });
 
