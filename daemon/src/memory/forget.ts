@@ -1,15 +1,18 @@
 import type { Actor, HomeRepo, HomeView } from '../bots/home-repo.ts';
-import { botOf } from '../bots/home-paths.ts';
+import { spaceOfLine } from '../bots/file-spaces.ts';
+import { botOf, kindOf } from '../bots/home-paths.ts';
 import { putNotice } from '../engine/health.ts';
 import { XinuError } from '../errors.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, ForgetEntry, PurgePlace, RevocationLedger } from '../ports.ts';
+import type { Row } from '../store/driver.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { type Ledger, noted } from './ledger.ts';
+import { spaceOfNote } from './notes.ts';
 import { LEAST } from './purge/texts.ts';
 import { type Match, holds, matchOf, plain, putTombstone } from './tombstones.ts';
-import type { Reader } from './types.ts';
+import type { Fact, Reader } from './types.ts';
 
 export const FORGOTTEN = 'memory_forgotten';
 
@@ -137,6 +140,8 @@ export class Forgetter {
       if (there !== undefined) await this.unforget(id);
       return id;
     }
+    // Taken back in this very copy: each forget has an id of its own, so nothing under this one is to be hidden.
+    if (there === undefined && store().readTx((r) => noted(r, 'forget_undone_done', id))) return id;
     if (there === undefined)
       store().tx((t) => {
         // The same words may have been said by the owner too, as `takeBackMemory` has it.
@@ -153,7 +158,7 @@ export class Forgetter {
 
   /** What a stop left half done. */
   async redo(): Promise<void> {
-    const of = (op: string, unless: string): string[] =>
+    const of = (op: string, unless = ''): string[] =>
       this.#p.store().readTx((r) =>
         r
           .prepare(
@@ -164,7 +169,8 @@ export class Forgetter {
           .map((x) => String(x['id'])),
       );
     for (const id of of('forget', 'forget_done')) await this.#finish(id);
-    for (const id of of('forget_undone', 'forget_undone_done')) await this.#finishUndo(id);
+    // The tombstone goes last, so one that still stands says that there is something left to do.
+    for (const id of of('forget_undone')) await this.#finishUndo(id);
   }
 
   async #finish(tombstoneId: string): Promise<void> {
@@ -191,7 +197,7 @@ export class Forgetter {
     const { store, ledger, log, places } = this.#p;
     await this.#p.revocations()?.append(this.#entry(tombstoneId, 'forget_undone'));
     store().tx((t) => {
-      if (noted(t, 'forget_undone_done', tombstoneId)) return;
+      if (t.prepare('SELECT 1 AS n FROM tombstones WHERE id = ?').get([tombstoneId]) === undefined) return;
       const { refs } = matchIn(t, tombstoneId);
       const change = t
         .prepare("SELECT after FROM memory_audit WHERE op = 'forget_done' AND target = ?")
@@ -199,6 +205,8 @@ export class Forgetter {
       t.prepare('DELETE FROM tombstones WHERE id = ?').run([tombstoneId]);
       const free = refs.filter((ref) => !this.#p.ledger.isHidden(t, ref));
       if (free.length > 0) for (const p of places()) p.hide?.(t, free, tombstoneId, true);
+      // The lines are back already, when only the tombstone was left.
+      if (noted(t, 'forget_undone_done', tombstoneId)) return;
       ledger.audit(t, { op: 'forget_undone_done', target: tombstoneId, origin: 'owner' });
       if (typeof change !== 'string') return;
       try {
@@ -231,12 +239,20 @@ const ACTOR: Actor = { kind: 'system', job: 'forget' };
 /** The reason of a forget that "This was not me" begins. */
 export const NOT_ME = 'not_me';
 
-/** Each line goes that holds one of the values word for word. */
-export function withoutLines(text: string, values: readonly string[]): string {
-  const old = values.map(plain).filter((v) => v.length >= LEAST);
+/** Where a row belongs. */
+type Place = Pick<Fact, 'scope' | 'space'>;
+/** Each line goes that holds one of the values word for word, and can be of the space where that value was said. */
+export function withoutLines(
+  path: string,
+  text: string,
+  values: readonly { text: string; space: string | null }[],
+): string {
+  const old = values
+    .map((v) => ({ words: plain(v.text), isOf: ofSpace(path, text, v.space) }))
+    .filter((v) => v.words.length >= LEAST);
   return text
     .split('\n')
-    .filter((line) => !old.some((v) => holds(plain(line), v)))
+    .filter((line) => !old.some((v) => v.isOf(line) && holds(plain(line), v.words)))
     .join('\n');
 }
 
@@ -249,44 +265,60 @@ export function linesGone(
   const said = textsOf(r, refs);
   if (said.length === 0) return [];
   return view.list('').flatMap((path) => {
-    const values = said.filter((s) => reaches(path, s.scope)).map((s) => s.text);
+    const values = said.filter((s) => reaches(path, s.scope));
     const text = values.length === 0 ? null : view.read(path);
     if (text === null) return [];
-    const left = withoutLines(text, values);
+    const left = withoutLines(path, text, values);
     return left === text ? [] : [{ path, text: left }];
   });
 }
 
-/** The words of the named rows, each with the scope where files may repeat them. */
-function textsOf(r: Reader, refs: readonly string[]): { scope: string; text: string }[] {
+/** The words of the named rows, each with the place where files may repeat them. */
+function textsOf(r: Reader, refs: readonly string[]): (Place & { text: string })[] {
   const ids = JSON.stringify(refs);
+  const placeOf = (x: Row): Place => ({
+    scope: String(x['scope']),
+    space: typeof x['space'] === 'string' ? x['space'] : null,
+  });
   const facts = r
-    .prepare('SELECT scope, value FROM facts WHERE id IN (SELECT value FROM json_each(?))')
+    .prepare('SELECT scope, space, value FROM facts WHERE id IN (SELECT value FROM json_each(?))')
     .all([ids])
-    .map((f) => ({ scope: String(f['scope']), text: String(f['value']) }));
+    .map((f) => ({ ...placeOf(f), text: String(f['value']) }));
   const chunks = r
     .prepare(
-      `SELECT scope, text FROM chunks WHERE kind IN ('note', 'journal') AND id IN (SELECT value FROM json_each(?))`,
+      `SELECT scope, space, text FROM chunks WHERE kind IN ('note', 'journal') AND id IN (SELECT value FROM json_each(?))`,
     )
     .all([ids])
     .flatMap((c) =>
       String(c['text'])
         .split('\n')
-        .map((text) => ({ scope: String(c['scope']), text })),
+        .map((text) => ({ ...placeOf(c), text })),
     );
   return [...facts, ...chunks].filter((s) => plain(s.text).length >= LEAST);
 }
 
 const KEPT =
   /^(?:owner\/(?:PROFILE|STANDING)\.md|bots\/[^/]+\/(?:corrections\.md|notes\/.*|journal\/.*|memory\/.*)|spaces\/[^/]+\/notes\/.*)$/;
-/** Whether a file of `home/` can hold in words what a scope holds in rows. */
+/** Whether a file of `home/` can hold in words what a scope holds in rows. Of which space its lines are: `ofSpace`. */
 export function reaches(path: string, scope: string): boolean {
   if (!KEPT.test(path)) return false;
   if (scope === 'owner') return true;
-  const [, bot, space] = /^(?:bot:([^@]+)@|space:)(.+)$/.exec(scope) ?? [];
-  const inSpace = /^bots\/[^/]+\/memory\/([^/]+)\//.exec(path)?.[1] ?? /^spaces\/([^/]+)\//.exec(path)?.[1];
-  if (inSpace !== undefined && space !== undefined && inSpace !== space) return false;
+  const bot = /^bot:([^@]+)@/.exec(scope)?.[1];
   return bot === undefined || botOf(path) === bot;
+}
+/**
+ * Which lines of a file can be of a space: a folder names it, or the first lines of a note do, or each line of a journal
+ * and of the corrections. What names none can be of any. What is said of one space changes nothing of another.
+ */
+function ofSpace(path: string, text: string, space: string | null): (line: string) => boolean {
+  if (space === null) return () => true;
+  const kind = kindOf(path);
+  if (kind === 'journal' || kind === 'corrections') return (line) => (spaceOfLine(line) ?? space) === space;
+  const named =
+    /^(?:bots\/[^/]+\/memory|spaces)\/([^/]+)\//.exec(path)?.[1] ??
+    (kind === 'note' ? spaceOfNote(text) : null);
+  const isOf = (named ?? space) === space;
+  return () => isOf;
 }
 
 const reasonIn = (r: Reader, id: string): string =>
