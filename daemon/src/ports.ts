@@ -130,7 +130,10 @@ export interface PlaceItem {
   ref: string;
   kind: string;
   at: number;
+  /** What it says, in the words of whoever wrote it. Empty when it holds none. */
   preview: string;
+  /** What it is, in words for the owner: "Draft to Kim". Without it the purge card names its kind. */
+  title?: string;
 }
 /** One place that holds content. The part that adds one registers it, in `wire`, through `Host.extend('purger', …)`. */
 export interface PurgePlace {
@@ -139,8 +142,11 @@ export interface PurgePlace {
   /** How the ids of its own items begin, as `wln_`. */
   ids?: readonly string[];
   find(text: string): Promise<PlaceItem[]>;
-  /** What stands under its own ids, for the card and to look for the same words elsewhere. */
-  read?(refs: string[]): Promise<{ item: PlaceItem; text: string }[]>;
+  /**
+   * What stands under its own ids, for the card and to look for the same words elsewhere, one entry for each text.
+   * `isShort`: the text could be anybody's, so what else holds it is shown to the owner and stays.
+   */
+  read?(refs: string[]): Promise<{ item: PlaceItem; text: string; isShort?: boolean }[]>;
   /** `digests` are those of the entry. Doing it again changes nothing, and it needs no network. */
   remove(refs: string[], tombstoneId: string, digests: string[]): Promise<void>;
   /** It goes only as a whole. */

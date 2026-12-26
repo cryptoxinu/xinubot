@@ -107,6 +107,11 @@ public struct HelperState: Codable, Sendable, Equatable {
   /// The free relay on which this Mac is. Paired phones know it.
   public var freeRelay: String?
 
+  /// The phones that Xinu Host itself tells when the daemon stays down, as the daemon named them last.
+  public var alarmDevices: [AlarmDevice]?
+  /// They were told that it is down, and not yet that it works again.
+  public var alarmRung: Bool?
+
   public init() {}
 
   func activeKey(of deviceId: String) -> String? {

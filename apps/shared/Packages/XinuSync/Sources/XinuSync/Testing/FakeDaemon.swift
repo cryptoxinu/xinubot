@@ -78,8 +78,10 @@
     public var countsLater = false
     /// A request whose path begins like this waits for `letGo`, as a large file on a slow line does.
     public var holds: String?
-    /// Its answers to these are made at once, and leave only with `letGo`.
-    public var holdsAnswers: String?
+    /// The same, but the answer is made before it waits.
+    public var holdsAnswer: String?
+    /// How many wait.
+    public var waiting: Int { held.count }
     private var held: [CheckedContinuation<Void, Never>] = []
     /// No stream hears of a change of the owner's state.
     public var keepsStateQuiet = false
@@ -97,6 +99,8 @@
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
+    /// It came back from a backup. While nobody has read this, no resume is taken.
+    public internal(set) var restored: RestoreView?
     /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
     public var beside:
       (@Sendable (_ method: String, _ path: String, _ body: JSONObject) throws -> Data?)?
@@ -153,6 +157,8 @@
     }
     private var needsLedger: Set<String> = []
     public private(set) var ledgers: [[ClientEntry]] = []
+    /// It has no key that fits the proof of these.
+    public var cannotCheck: Set<String> = []
     private var nonces: Set<String> = []
     private var answers: [String: (digest: String, data: Data)] = [:]
     private var sockets: [UUID: FakeSocket] = [:]
@@ -172,9 +178,12 @@
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
+    private var memoryPages: [String: Data] = [:]
     private var views: [ViewId: ViewAnswer] = [:]
     /// The bot is still at an earlier tap, so the next ones start nothing.
     public var holdsTaps: ViewHeld?
+    /// So many are taken before that.
+    public var tapsBeforeHold = 0
     /// The taps on views that were taken.
     public private(set) var taps: [ViewActRequest] = []
     private var tasks = FakeTasks()
@@ -229,6 +238,11 @@
       cut()
     }
 
+    /// What a restore left for the owner. A device that pairs later hears of the pause from its first snapshot too.
+    public func cameBack(_ view: RestoreView) {
+      (restored, settings.isPaused) = (view, view.paused)
+    }
+
     /// What a backup holds.
     public struct Backup: Sendable {
       fileprivate let devices: [String: String]
@@ -271,7 +285,7 @@
     public private(set) var cuts = 0
 
     public func letGo() {
-      (holds, holdsAnswers) = (nil, nil)
+      (holds, holdsAnswer) = (nil, nil)
       for waiting in held { waiting.resume() }
       held = []
     }
@@ -369,6 +383,8 @@
     public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
     /// Other bytes than their name says.
     public func keep(_ data: Data, as sha: Sha256) { blobs[sha] = data }
+    /// What a screen gets that reads this path under `/memory`.
+    public func keep(_ data: Data, for path: String) { memoryPages[path] = data }
 
     /// A view that a card in the talk names. A second one with the same id is its next revision.
     public func show(
@@ -479,7 +495,9 @@
       do {
         try check(request, path, nonce, device)
         let body = try await answer(request.method, path, request.body.whole(), device)
-        if holdsAnswers == path { await withCheckedContinuation { held.append($0) } }
+        if let holdsAnswer, path.hasPrefix(holdsAnswer) {
+          await withCheckedContinuation { held.append($0) }
+        }
         if loseAnswers > 0 {
           loseAnswers -= 1
           throw TransportError.hostSilent
@@ -621,7 +639,11 @@
       case ("POST", "sync", 2):
         ledgers.append(try read(LedgerRequest.self, body).entries)
         needsLedger.remove(device)
-        return try json(LedgerAnswer(applied: ledgers.last?.map(\.id) ?? [], open: []))
+        let ids = ledgers.last?.map(\.id) ?? []
+        return try json(
+          LedgerAnswer(
+            applied: ids.filter { !cannotCheck.contains($0) },
+            open: ids.filter(cannotCheck.contains)))
       case ("GET", "state", _):
         let entries = state.values.filter { $0.stateSeq > number("after") ?? 0 }
           .sorted { $0.stateSeq < $1.stateSeq }
@@ -636,6 +658,7 @@
         return try json(link)
       case ("GET", "update", _): return try json(update)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
+      case ("GET", "restore", 1): return try json(RestoreAnswer(restore: restored))
       case ("GET", "tasks", 2):
         let line = { (note: TaskNote) in
           note.lines.filter { $0.part == .where }.map(\.text).joined(separator: ", ") + "."
@@ -653,6 +676,9 @@
           ThreadEventsPage(events: all.suffix(limit), more: all.count > limit))
       case ("GET", "blobs", _):
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
+        return data
+      case ("GET", "memory", _):
+        guard let data = memoryPages[path] else { throw refusal(.notFound) }
         return data
       case ("GET", "views", 2):
         guard let answer = views[words[1]] else { throw refusal(.notFound) }
@@ -699,7 +725,8 @@
       }
       switch (words[0], words.last ?? "") {
       case ("pause", _):
-        pauses += 1
+        if !settings.isPaused { pauses += 1 }
+        _ = try change(words, fields, by: device)
         return try json(["paused": JSONValue.bool(true)])
       case ("devices", "continuity"):
         let secret = try read(ContinuityRequest.self, body).secret
@@ -752,7 +779,9 @@
         guard request.rev == shown.rev else {
           throw refusal(.conflict, ["rev": .integer(Int64(shown.rev))])
         }
-        if let holdsTaps { return try json(ViewActAnswer(held: holdsTaps)) }
+        if let holdsTaps, taps.count >= tapsBeforeHold {
+          return try json(ViewActAnswer(held: holdsTaps))
+        }
         taps.append(request)
         return try json(ViewActAnswer(messageId: id("msg"), runId: id("run"), seq: log.last?.seq))
       case ("runs", "cancel"):
@@ -810,6 +839,11 @@
         for grant in grants { try renew(grant, device) }
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("automations", "enable"): _ = try owner(fields, [.automation], device)
+      case ("restore", "seen"):
+        let request = try read(RestoreSeenRequest.self, body)
+        guard let restored else { throw refusal(.notFound) }
+        guard restored.id == request.restore else { throw refusal(.conflict) }
+        self.restored?.seen = true
       case ("memory", "purge"):
         guard case .purge(let signed) = try owner(fields, [.purge], device),
           fields["refs"] == .array(signed.refs.map(JSONValue.string))

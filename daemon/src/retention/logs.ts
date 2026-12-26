@@ -4,7 +4,7 @@ import type { Logger } from '../log.ts';
 import { type DataDir, filesBelow, isAway } from '../store/datadir.ts';
 
 /** Files that are written all the time. Their writers take the old lines away, so only the last line counts. */
-const WRITTEN = new Set(['daemon.log', 'egress.jsonl']);
+const WRITTEN = new Set(['daemon.log', 'egress.jsonl', 'up.jsonl']);
 
 /**
  * Deletes every file in `logs/` that was begun before that. A link goes as it is, and nothing that it leads to. What

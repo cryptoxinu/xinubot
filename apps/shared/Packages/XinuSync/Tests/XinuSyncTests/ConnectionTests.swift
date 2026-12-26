@@ -314,7 +314,7 @@ extension Workspace {
   @Test("what the daemon says while an answer is on its way counts, also before the first answer")
   func eventBeforeTheAnswer() async throws {
     await daemon.quietly(link: link())
-    await daemon.turn { $0.holdsAnswers = "/link" }
+    await daemon.turn { $0.holdsAnswer = "/link" }
     let workspace = try await device().open()
     try await eventually("asked") { await daemon.seen.contains { $0.path == "/link" } }
     #expect(workspace.connection.view == nil)

@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -373,6 +374,74 @@ test('profile.closed_in_a_root: no folder around a closed one gets another name'
     '(deny file-write-unlink (path-ancestors "/me/papers/a/theirs") (path-ancestors "/me/data"))',
   );
   assert.ok(denied > lines.findLastIndex((line) => line.startsWith('(allow file-write* ')));
+});
+
+test('profile.fixed_in_a_root: a folder for reading only is not written in a root, and one that the job was given in it is', () => {
+  const folderAt = (path: string, access: 'read' | 'write') => ({
+    ...{ path, label: path },
+    folder: { id: path, space: 'work', label: path, path, access },
+  });
+  const [fixed, deeper] = ['/me/papers/fixed', '/me/papers/fixed/mine'];
+  const layers = [folderAt('/me/papers', 'write'), folderAt(fixed, 'read'), folderAt('/other', 'read')];
+  const linesOf = (writeRoots: string[], readRoots: string[] = []): string[] =>
+    profile(
+      {
+        ...{ readFiles: [], readRoots, writeRoots, noStart: [], noRead: [] },
+        owner: { layers, data: '/data' },
+      },
+      { developer: null },
+    ).split('\n');
+  const lines = linesOf(['/me/papers', deeper]);
+  const last = (says: string, of = lines): number => of.lastIndexOf(says);
+  const denied = last(`(deny file-write* file-link (subpath "${fixed}"))`);
+  assert.ok(denied > last(`(allow file-write* (subpath "/me/papers") (subpath "${deeper}"))`));
+  assert.ok(last(`(allow file-write* (subpath "${deeper}"))`) > denied);
+  assert.ok(
+    last(`(deny file-write-unlink (path-ancestors "${fixed}") (literal "${deeper}"))`) >
+      last(`(allow file-write* (subpath "${deeper}"))`),
+  );
+  assert.ok(!lines.some((l) => l.startsWith('(deny') && l.includes('/other')));
+  // Where a job only reads, nothing is taken from it. The folder itself is no root to write in either.
+  assert.ok(!linesOf([], ['/me/papers']).some((l) => l.startsWith('(deny') && l.includes(fixed)));
+  const itself = linesOf([fixed]);
+  assert.ok(
+    last(`(deny file-write* file-link (subpath "${fixed}"))`, itself) >
+      last(`(allow file-write* (subpath "${fixed}"))`, itself),
+  );
+});
+
+test('sandbox.fixed_in_a_root', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const around = join(lab.mount, 'around');
+  const [fixed, mine] = [join(around, 'fixed'), join(around, 'fixed/mine')];
+  mkdirSync(mine, { recursive: true });
+  const [kept, own] = [join(fixed, 'a.txt'), join(mine, 'b.txt')];
+  for (const file of [kept, own]) writeFileSync(file, 'as it was\n');
+  const layer = (path: string) => ({
+    ...{ path, label: path },
+    folder: { id: path, space: 'work', label: path, path, access: 'read' as const },
+  });
+  const r = await lab.run(
+    `cat '${kept}'; echo x >> '${kept}'; echo x > '${fixed}/new'; chmod 777 '${kept}'; touch -t 200001010000 '${kept}'
+     ln '${kept}' '${around}/link' && echo x >> '${around}/link'; mv '${kept}' '${around}/a.txt'; rm -f '${kept}'
+     mv '${mine}' '${around}/mine'; mv '${fixed}' '${around}/other'; mv '${around}' '${lab.mount}/other'
+     echo more >> '${own}'; echo x > '${around}/beside'; echo end`,
+    {
+      reach: {
+        writeRoots: [lab.files, lab.tmp, lab.mount, mine],
+        owner: { layers: [layer(fixed)], data: join(lab.root, 'data') },
+      },
+    },
+  );
+  assert.ok(r.text.includes('as it was\n') && r.text.includes('end'), r.text);
+  assert.equal(readFileSync(kept, 'utf8'), 'as it was\n');
+  assert.equal(readFileSync(own, 'utf8'), 'as it was\nmore\n');
+  const { mode, mtimeMs } = statSync(kept);
+  assert.ok((mode & 0o111) === 0 && mtimeMs > Date.UTC(2020, 0));
+  assert.deepEqual(
+    [lab.mount, around, fixed].map((at) => readdirSync(at).sort()),
+    [['around'], ['beside', 'fixed'], ['a.txt', 'mine']],
+  );
 });
 
 test('sandbox.closed_renamed', ON_MAC, async (t) => {

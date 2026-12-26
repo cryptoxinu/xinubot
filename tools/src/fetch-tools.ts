@@ -21,6 +21,7 @@ const PROGRAMS: Readonly<Record<string, string>> = {
   // The runtime inside Xinu Host. No install fetches it, because no machine is the platform 'host-app'.
   node: 'node-v26.15.0-darwin-arm64/bin/node',
   'llama-server': 'llama-b10090/llama-server',
+  gh: 'gh_2.108.0_macOS_arm64/bin/gh',
 };
 
 export function pinnedTools(): PinnedTool[] {

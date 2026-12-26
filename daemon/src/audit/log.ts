@@ -13,6 +13,7 @@ const HEAD = 'audit_head';
 export const AUDIT_KINDS = new Set([
   ...['decision', 'approval', 'grant', 'revoke', 'dispatch', 'receipt', 'resolve', 'undo', 'policy', 'limit'],
   ...['pairing', 'sign_in', 'extension', 'pause', 'resume', 'update', 'purge', 'restore', 'send.reported'],
+  'restore.seen',
   ...['search', 'redaction', 'price.set', 'access', 'backup', 'ledger', 'vault', 'secret'],
 ]);
 

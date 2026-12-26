@@ -80,6 +80,8 @@ struct OpenMac: MacFacts {
   func macosBuild() -> String { "test" }
   func loadPerCore() -> Double { 0 }
   func freeDiskBytes() -> Int { 1 << 40 }
+  func freeOutsideBytes() -> Int? { nil }
+  func memory() -> HostMemory? { nil }
 }
 struct NoSleepBlock: SleepBlocking {
   func block(_ name: String, seconds: Int) -> UInt32? { nil }
@@ -253,6 +255,13 @@ struct Bench {
     parts = BackupParts(
       service: service, memory: place, control: control, clock: clock, data: data,
       vault: opening)
+  }
+
+  /// The same, with a disk that does its work here.
+  func parts(diskOn queue: DispatchQueue) -> BackupParts {
+    BackupParts(
+      service: service, memory: place, control: control, clock: clock, data: data, vault: opening,
+      disk: DiskLook(clock, on: queue))
   }
 
   /// Backups of these moments under this key.

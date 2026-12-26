@@ -18,12 +18,21 @@ struct LinkWords {
     self.symbol = symbol
   }
 
+  /// What the banner over the talks says. A pause is no trouble with the link, so the pages that show one keep their own
+  /// way of saying it.
+  static func banner(_ link: LinkState, only: LinkRelay.Kind? = nil) -> LinkWords? {
+    guard link == .paused else { return LinkWords(link, only: only) }
+    return Self(
+      title: "Xinu Bot is paused", words: "Your bots do nothing until you let them work again.",
+      symbol: "pause")
+  }
+
   /// With the owner's choice of one relay alone.
   @MainActor init?(_ workspace: Workspace) {
     self.init(workspace.link, only: workspace.connection.view?.only)
   }
 
-  /// Nil when all is well. `only`: the one relay that the owner lets carry, while there is another.
+  /// Nil when the link is well. `only`: the one relay that the owner lets carry, while there is another.
   init?(_ link: LinkState, only: LinkRelay.Kind? = nil) {
     if link.isLive || link == .revoked { return nil }
     if link == .unreachable, let only {
@@ -36,7 +45,7 @@ struct LinkWords {
       return
     }
     switch link {
-    case .live, .revoked: return nil
+    case .live, .paused, .revoked: return nil
     case .connecting:
       self = Self(
         title: "Connecting to your Mac",
@@ -78,10 +87,6 @@ struct LinkWords {
         words:
           "Nothing was sent, and what is here stays locked to your Mac. If you restored it from a backup, scan its code and go on where you were.",
         symbol: "exclamationmark.triangle")
-    case .paused:
-      self = Self(
-        title: "Xinu Bot is paused", words: "Your bots do not work until you resume.",
-        symbol: "pause")
     // Only a host that proved who it is still takes a Stop and a No.
     case .tooOld(.app, let isProven):
       self = Self(

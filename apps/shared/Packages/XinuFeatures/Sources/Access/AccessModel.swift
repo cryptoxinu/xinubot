@@ -143,12 +143,14 @@ public final class AccessModel {
     ).request
   }
 
-  func change(_ grant: GrantBody, tainted: Bool? = nil, disclosure: Bool? = nil) async throws
-    -> SigningRequest?
-  {
+  /// `folder`: the one that has taken the place of its own.
+  func change(
+    _ grant: GrantBody, tainted: Bool? = nil, disclosure: Bool? = nil, folder: FolderId? = nil
+  ) async throws -> SigningRequest? {
+    let subject = folder.map { Subject.folder(FolderSubject(folderId: $0)) } ?? grant.subject
     var item: JSONObject = [
       "kind": .string("grant"), "tool": .string(grant.tool), "operation": .string(grant.operation),
-      "subject": try workspace.json(grant.subject), "bot": .string(grant.bot),
+      "subject": try workspace.json(subject), "bot": .string(grant.bot),
       "space": .string(grant.space), "coversTainted": .bool(tainted ?? grant.coversTainted),
       "coversDisclosure": .bool(disclosure ?? grant.coversDisclosure),
     ]

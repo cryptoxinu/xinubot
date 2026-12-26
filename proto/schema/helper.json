@@ -61,7 +61,20 @@
         "posture": { "type": "array", "items": { "$ref": "#/$defs/PostureCheck" } },
         "dates": { "type": "array", "items": { "$ref": "common.json#/$defs/DateRow" } },
         "loadPerCore": { "x-json": true },
-        "freeDiskBytes": { "type": "integer", "minimum": 0 }
+        "freeDiskBytes": { "type": "integer", "minimum": 0 },
+        "freeOutsideBytes": { "type": "integer", "minimum": 0 },
+        "memory": { "$ref": "#/$defs/HostMemory" }
+      }
+    },
+    "HostMemory": {
+      "description": "freeBytes: free pages with the file cache. pressure: the sign of macOS, 1 is normal. swappedOutBytes: since the Mac started.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["freeBytes", "pressure", "swappedOutBytes"],
+      "properties": {
+        "freeBytes": { "type": "integer", "minimum": 0 },
+        "pressure": { "type": "integer", "minimum": 0 },
+        "swappedOutBytes": { "type": "integer", "minimum": 0 }
       }
     },
     "SessionState": {
@@ -1118,6 +1131,25 @@
         "choice": { "$ref": "common.json#/$defs/LinkChoice" }
       }
     },
+    "AlarmDevice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token", "environment", "topic"],
+      "properties": {
+        "token": { "type": "string", "maxLength": 1024 },
+        "environment": { "type": "string", "maxLength": 32 },
+        "topic": { "type": "string", "maxLength": 255 }
+      }
+    },
+    "AlarmDevicesParams": {
+      "description": "The whole list of the phones that Xinu Host itself tells when the daemon stays down.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["devices"],
+      "properties": {
+        "devices": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/AlarmDevice" } }
+      }
+    },
     "LinkAdmitParams": {
       "description": "The whole list of who may call over the link. `code` is the key of the open pairing code.",
       "type": "object",
@@ -1526,6 +1558,11 @@
         "paused": { "type": "boolean" },
         "epoch": { "type": "integer", "minimum": 0 },
         "counts": { "$ref": "common.json#/$defs/JsonObject" },
+        "atWork": {
+          "description": "How many runs a stop would interrupt now.",
+          "type": "integer",
+          "minimum": 0
+        },
         "components": { "type": "array", "items": { "$ref": "routes.json#/$defs/HealthComponent" } }
       }
     },
@@ -1534,6 +1571,13 @@
       "additionalProperties": false,
       "required": ["deviceId"],
       "properties": { "deviceId": { "$ref": "common.json#/$defs/DeviceId" } }
+    },
+    "RestoreSeenParams": {
+      "description": "epoch: that of the report that the owner has read at this Mac.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch"],
+      "properties": { "epoch": { "type": "integer", "minimum": 1 } }
     },
     "LossItem": {
       "description": "A name and where to end it, never a value.",
@@ -2055,6 +2099,12 @@
       "params": { "$ref": "#/$defs/LinkAdmitParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "system.alarm_devices": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/AlarmDevicesParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "system.link_dial": {
       "from": "daemon",
       "changes": true,
@@ -2192,6 +2242,12 @@
       "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "x-json": true }
+    },
+    "daemon.restore_seen": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/RestoreSeenParams" },
+      "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.shutdown": {
       "from": "helper",
