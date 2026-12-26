@@ -380,3 +380,20 @@ both('mail.canary_code: a code in any part of a mail is written down nowhere', a
     for (const code of codes) assert.ok(!text.includes(code), `${code} in ${text.slice(0, 2000)}`);
   assert.match(said[1] ?? '', /removed: one_time_code/);
 });
+
+test('mail.idle: with four accounts and nobody who watches, an hour goes by without a question to any of them', async (t) => {
+  const x = await mailStart(t);
+  for (const [p, person] of [
+    ['google', sam],
+    ['google', samAtWork],
+    ['microsoft', alex],
+    ['microsoft', sam],
+  ] as const)
+    await x.link(p, person);
+  const [asked, met] = [x.mails.asked.length, x.web.asked.length];
+  for (let n = 0; n < 60; n += 1) {
+    x.box(sam).put({ subject: `Number ${n}` });
+    await x.clock.advance(60_000);
+  }
+  assert.deepEqual([x.mails.asked.length, x.web.asked.length], [asked, met]);
+});
