@@ -154,7 +154,9 @@ test('origin.fixed: it is written once, before the run begins, and never wider t
   };
   const write = (id: string, cause?: RunCause): void => s.store.tx((tx) => writeOrigin(tx, id, cause));
   const set = (id: string, origin: string): unknown =>
-    s.store.tx((tx) => tx.prepare('UPDATE runs SET origin = ? WHERE id = ?').run([origin, id]));
+    s.store.tx((tx) =>
+      tx.prepare('UPDATE runs SET origin = ?, is_origin_said = 1 WHERE id = ?').run([origin, id]),
+    );
   const origin = (id: string): unknown =>
     s.store.readTx((r) => r.prepare('SELECT origin FROM runs WHERE id = ?').get([id])?.['origin']);
 
@@ -162,7 +164,15 @@ test('origin.fixed: it is written once, before the run begins, and never wider t
   const [below, again] = [put({ parent: nobodys }), put({ root: nobodys })];
   for (const id of [below, again]) write(id, 'owner_message');
   assert.deepEqual([nobodys, below, again].map(origin), ['other', 'other', 'other']);
-  assert.throws(() => set(below, 'owner'), /comes from where that one does/);
+  // Nobody's is a last word too.
+  for (const id of [below, again]) assert.throws(() => set(id, 'owner'), /is fixed/);
+  const guests = put();
+  write(guests, 'guest');
+  assert.throws(() => set(guests, 'owner'), /is fixed/);
+  assert.throws(() => write(guests, 'owner_message'), /is fixed/);
+  // What asks nobody about the one above is refused by the table.
+  for (const above of [{ parent: nobodys }, { root: nobodys }])
+    assert.throws(() => set(put(above), 'owner'), /comes from where that one does/);
 
   const fired = put();
   write(fired, 'others_event');

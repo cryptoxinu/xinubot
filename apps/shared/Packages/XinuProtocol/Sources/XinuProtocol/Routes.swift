@@ -6319,7 +6319,7 @@ public struct StageRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time.
+/// Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. fields: those that the page has, a password alone where it asks for that alone.
 public struct StageAnswer: Codable, Sendable, Equatable {
   public var stageId: String
   public var attempt: String
@@ -6360,7 +6360,7 @@ public struct StageFieldAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes.
+/// What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner.
 public struct FillAnswer: Codable, Sendable, Equatable {
   public var ok: Bool
   public var why: String?
@@ -7255,7 +7255,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/vault/items/{id}/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/save", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
-    Route(method: "POST", path: "/accounts/{id}/stage", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/accounts/{id}/stage", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "POST", path: "/secrets/stage/{stageId}/{field}", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "DELETE", path: "/secrets/stage/{stageId}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/accounts/{id}/fill", auth: .device, approvalKey: ["site_fill"], mutation: true, transient: false),

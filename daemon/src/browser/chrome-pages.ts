@@ -7,7 +7,7 @@ import type { SiteRule } from './classify.ts';
 import type { Guard } from './page/guard.ts';
 import { Tab } from './page/tab.ts';
 import type { Running } from './running.ts';
-import { type OpenTab, type PageView, type Pages, isByHand } from './tabs.ts';
+import type { OpenTab, PageView, Pages } from './tabs.ts';
 
 export interface PageRules {
   /** Why this tab may not go to this address; null when it may. */
@@ -157,14 +157,33 @@ export class ChromePages implements Pages {
     });
   }
   /**
-   * Null for one that we opened. A window that names no opener belongs to the tab where the owner signs in, so that
-   * what opens there is seen by nobody else, or else to the one that was used last.
+   * Null for one that we opened. Chrome says who opened a window, also where the page may not know it. When it does not
+   * say so either, the window belongs to the tab that was used last, but never beside one where the owner is at work: then
+   * nobody can tell whose it is, and it is closed.
    */
   async #openerOf(context: BrowserContext, page: Page): Promise<Page | null> {
     await this.#making.get(context);
     if (this.#tabs.has(page)) return null;
     const opener = await page.opener().catch(() => null);
-    return opener !== null && this.#tabs.has(opener) ? opener : this.#lastIn(context);
+    if (opener !== null && this.#tabs.has(opener)) return opener;
+    const from = await this.#openerIn(context, page);
+    if (from !== null) return from;
+    const all = [...this.#tabs].filter(([p]) => p.context() === context);
+    if (all.some(([, o]) => o.hold !== null)) return null;
+    return all.toSorted(([, a], [, b]) => b.usedAt - a.usedAt)[0]?.[0] ?? null;
+  }
+  async #openerIn(context: BrowserContext, page: Page): Promise<Page | null> {
+    try {
+      const cdp = await context.newCDPSession(page);
+      const { targetInfo } = await cdp.send('Target.getTargetInfo');
+      void cdp.detach().catch(() => undefined);
+      const o = this.#ruled.get(targetInfo.openerId ?? '')?.o;
+      return (
+        [...this.#tabs].find(([p, of]) => of === o && o !== undefined && p === o.page?.page)?.[0] ?? null
+      );
+    } catch {
+      return null;
+    }
   }
   async #met(page: Page, opened: Promise<Page | null>): Promise<void> {
     const opener = await opened;
@@ -193,12 +212,6 @@ export class ChromePages implements Pages {
     const view = chrome === null ? null : await this.#dress(from, page, chrome).catch(() => null);
     // Its first document was judged by the same rules before it was loaded.
     if (view === null || !this.#p.putAbove(from, view)) await page.close().catch(() => undefined);
-  }
-  #lastIn(context: BrowserContext): Page | null {
-    const [last] = [...this.#tabs]
-      .filter(([page]) => page.context() === context)
-      .toSorted(([, a], [, b]) => Number(isByHand(b)) - Number(isByHand(a)) || b.usedAt - a.usedAt);
-    return last?.[0] ?? null;
   }
 
   async close(v: PageView): Promise<void> {

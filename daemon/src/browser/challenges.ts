@@ -51,11 +51,16 @@ export class Challenges {
   readonly #ends = new Map<string, ChallengeEnd>();
   readonly #givenUp = new Set<string>();
   readonly #met = new Map<string, number>();
+  readonly #listeners = new Set<(tab: string, end: ChallengeEnd) => void>();
 
   constructor(p: ChallengesParts) {
     this.#p = p;
   }
 
+  /** Hears of every end, before the run does. */
+  onEnd(fn: (tab: string, end: ChallengeEnd) => void): void {
+    this.#listeners.add(fn);
+  }
   isWaiting(tab: string): boolean {
     return this.#open.has(tab);
   }
@@ -209,6 +214,7 @@ export class Challenges {
     w.timer?.cancel();
     this.#open.delete(w.tab.id);
     this.#ends.set(w.cardId, end);
+    for (const fn of this.#listeners) fn(w.tab.id, end);
     // Before the card, because the run goes on with it and may use the page at once.
     this.#p.unpin(w.tab.id);
     if (settlesCard)
