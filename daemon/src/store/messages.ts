@@ -1,5 +1,6 @@
 import type { Json, MessageBlock, MessageRecord, Origin, VaultChip, ViewActionBlock } from '@xinu/proto';
 import { validateMessageBlock } from '@xinu/proto/validators';
+import { writeOrigin } from '../engine/origin.ts';
 import type { Whose } from '../redact/withheld.ts';
 import { addRef } from './blob-rows.ts';
 import { append } from './events.ts';
@@ -284,6 +285,7 @@ export function runFor(o: Open, threadId: string): string {
       space: text(thread, 'space'),
       at: o.clock.now(),
     });
+  writeOrigin(o.db, runId, 'owner_message');
   append(o, { type: 'run.state', threadId, payload: { runId, state: 'queued' } });
   return runId;
 }

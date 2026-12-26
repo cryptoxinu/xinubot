@@ -162,6 +162,7 @@ const NEVER: Readonly<Record<string, string>> = {
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',
   media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
+  cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
   connect: 'Installing something new, or connecting an account',
   'mcp:*.*':
     'Using a tool of an outside service that you added. It asks until you choose "Always" on its card',
