@@ -15,7 +15,7 @@ built on a Mac. Nothing is installed.
 
 Put the folder into `~/xinu-lab`, with nobody else in the lab. Node 26 comes from the `env.sh` there.
 
-    ./start.sh --short     # first: does the kit run here? About a minute, the figures say nothing
+    ./start.sh --short     # first: does the kit run here? The figures say nothing
     ./start.sh             # then: 40 devices with the standard times
 
 It writes to its output alone, so keep that on the side that calls it, for example with `| tee`. The figure that counts is
@@ -26,14 +26,19 @@ If the house does not start in the profile, `--open` runs it without. Say so wit
 ## Does it need anything besides ports on 127.0.0.1?
 
 From the network, no. It uses UDP ports on this computer that the system picks, and nothing listens for others. Each simulated
-device also takes a port on `::1`, the same computer in IPv6. No TCP, no multicast, no Bonjour, no question of macOS.
+device also takes a port on `::1`, the same computer in IPv6. No TCP, no multicast, no Bonjour. It ran
+on GitHub's Linux in a network that had nothing but the loopback interface. A question of macOS is not to be expected, since
+nothing leaves the computer.
 
 From the computer: Node 26, `/usr/bin/sandbox-exec`, `/usr/bin/footprint`, `ps`, `sysctl`, `pgrep`, `pkill`, `shasum`. No `sudo`.
 It writes into `work/` in this folder and takes that away at the end.
 
 ## How long does it take?
 
-About 7 minutes with the standard times.
+About 7 minutes with the standard times: 407 seconds on GitHub's Linux, nearly all of it fixed waiting, so a Mac takes about as
+long. `--short` takes one to two minutes.
+
+Memory meanwhile: the house about 140 MB and the simulated devices about 235 MB, both measured on Linux.
 
 ## How it ends
 
