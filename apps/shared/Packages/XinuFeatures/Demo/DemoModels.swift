@@ -257,7 +257,7 @@
         id: id, diff: asked.spaces.map { "+ \($0) may use \(what)" }.joined(separator: "\n"),
         words: asked.spaces.map { "\($0.capitalized) may use \(what)." },
         spaces: Set(asked.trainsNot == true ? asked.spaces : []))
-      daemon.assumeIsolated { $0.settings.waiting.append(change) }
+      daemon.assumeIsolated { $0.set { $0.waiting.append(change) } }
       state.asked[id] = asked
       return ModelAllowAnswer(pendingId: id)
     }
@@ -363,7 +363,11 @@
       case "start":
         (signIn.state, signIn.text) = (.waiting, "Waits for you to sign in")
         signIn.verificationUrl = "https://signin.example.com/device"
-        if signIn.vendor == "openai" { signIn.userCode = "WXYZ-1234" } else { signIn.takesCode = true }
+        if signIn.vendor == "openai" {
+          signIn.userCode = "WXYZ-1234"
+        } else {
+          signIn.takesCode = true
+        }
       case "code":
         if text("code") == state.code {
           (signIn.state, signIn.text) = (.gettingReady, "Looks at the code")
@@ -398,7 +402,8 @@
         state: .works, text: "Works. $3.10 this month", models: 7, monthMicro: 3_100_000,
         spaces: ["personal"], usedBy: ["Mara"], keyName: "provider.anthropic.acc_claude"),
       ModelSignIn(
-        id: "acc_openai", label: "ChatGPT plan", vendor: "openai", vendorName: "OpenAI", paid: .plan,
+        id: "acc_openai", label: "ChatGPT plan", vendor: "openai", vendorName: "OpenAI",
+        paid: .plan,
         state: .works, text: "Signed in. 62 % left, full again at 18:00, shared with ChatGPT",
         models: 4, usedPct: 38, plan: "Plus", email: "s•••@example.com",
         trainingAsk: "Is training on your content switched off in that account?",

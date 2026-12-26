@@ -21,7 +21,8 @@ import XinuSync
     #expect(flow.key.isEmpty && flow.problem == nil)
     let signIn = try #require(flow.signIn)
     #expect(signIn.state == .works && flow.page == .allow)
-    let sent = try #require(await scene.asked("/secrets/\(try #require(signIn.keyName))").first)
+    let place = try #require(signIn.keyName)
+    let sent = try #require(await scene.asked("/secrets/\(place)").first)
     let body = try JSONDecoder().decode(JSONObject.self, from: sent.body)
     #expect(body["value"] == .string("good-key"))
     // The door hears nothing of the key.
