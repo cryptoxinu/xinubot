@@ -109,6 +109,7 @@ const rowOf = (r: Record<string, unknown>): Row => ({
   ...{ oldBlob: r['old_blob'] as string | null, newDigest: String(r['new_digest']) },
   ...{ cardId: r['card_id'] as string | null, state: r['state'] as State, why: r['why'] as Why | null },
   ...{ askedAt: r['asked_at'] as number | null, backCard: r['back_card'] as string | null },
+  askedAfter: r['asked_after'] as number | null,
   madeFolders: JSON.parse(String(r['made_folders'])) as MadeFolder[],
   thingId: r['thing_id'] as string | null,
   putAside: r['put_aside'] as string | null,
@@ -487,7 +488,10 @@ export class KeptFiles {
     const isTaken = t.prepare('SELECT 1 FROM kept_files WHERE asked_at = ? LIMIT 1');
     while (isTaken.get([at]) !== undefined) at += 1;
     for (const { id } of asked)
-      t.prepare("UPDATE kept_files SET state = 'undo', asked_at = ? WHERE id = ?").run([at, id]);
+      t.prepare(
+        `UPDATE kept_files SET state = 'undo', asked_at = ?, asked_after = (SELECT max(id) FROM kept_files)
+         WHERE id = ?`,
+      ).run([at, id]);
     openOf(t).afterCommit.push(() => void this.resume());
     return asked.length < ready.length ? 'stays' : 'final';
   }
@@ -677,7 +681,7 @@ export class KeptFiles {
   #isBackSince(row: Row): boolean {
     const at = row.movedTo ?? row.path;
     return this.#where("kind IN ('move', 'trash') AND state = 'undone'").some(
-      (r) => r.id < row.id && (r.askedAt ?? 0) >= row.createdAt && isIn(at, r.path),
+      (r) => r.id < row.id && row.id <= (r.askedAfter ?? 0) && isIn(at, r.path),
     );
   }
 

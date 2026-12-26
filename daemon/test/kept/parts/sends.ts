@@ -26,7 +26,7 @@ const stateOf = ({ d }: World, thread: string): unknown =>
     thread,
   )[0]?.['state'];
 
-/** What was sent, what waits for the owner, and what was on its way when the Mac went off. It is put last. */
+/** What was sent, what waits for the owner, and what was on its way when the Mac went off. */
 export const sends: Part = {
   ...{ name: 'sends', letter: 'e' },
   talk: Object.fromEntries(

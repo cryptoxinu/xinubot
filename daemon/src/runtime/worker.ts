@@ -1,6 +1,6 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
 import { askToGoOn, lastAtWork } from '../engine/after-break.ts';
-import { takesUp } from '../engine/again.ts';
+import { BROKE, BROKE_TEXT, offerAgain, takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
 import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type Legs, type LimitName, PROVIDER } from '../engine/types.ts';
@@ -498,10 +498,11 @@ export class Worker implements RunWorker {
 
   /** How a run ends that could not do its work. The owner of an attended one reads why. */
   #ended(
-    { run }: RunContext,
+    ctx: RunContext,
     screen: Screen | null,
     { code, message, details, retryable }: ErrorBody,
   ): RunOutcome {
+    const { run } = ctx;
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
     // Long work does not end with a lost line or a plan that is used up: it waits, and tries again by itself.
@@ -511,6 +512,14 @@ export class Worker implements RunWorker {
       return { state: 'needs_owner', needs: 'limit', ref: PROVIDER, until };
     }
     const reason = details?.['reason'];
+    if (reason === BROKE) {
+      let isOffered = false;
+      ctx.commit((t) => {
+        isOffered = offerAgain(t, run);
+      });
+      if (!isOffered) screen?.say(BROKE_TEXT);
+      return { state: 'failed', reason };
+    }
     // `ownText`: the runtime wrote an owner-facing sentence truer than the generic one for this code — the plan lane's
     // "the plan limit is reached" / "needs bought credits" instead of the native "credit used up" (audit LN-20).
     const own =
@@ -595,9 +604,8 @@ export class Worker implements RunWorker {
     }
     if (current === null) return this.#open(ctx, 'new', null);
     // Its steps hold what a stranger wrote as the owner's words, so it begins again from the messages.
-    const { startedAt } = current;
-    if (this.#p.store().readTx((r) => heardStranger(r, ctx.run, startedAt)))
-      return this.#open(ctx, 'purge', null);
+    const { id } = current;
+    if (this.#p.store().readTx((r) => heardStranger(r, ctx.run, id))) return this.#open(ctx, 'purge', null);
     return this.#isOfBefore(current) || this.#wasQuiet(ctx.run, current)
       ? this.#open(ctx, 'idle', current)
       : current;

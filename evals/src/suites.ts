@@ -17,7 +17,7 @@ export const JOURNEYS: readonly Journey[] = [
   // The draft passes the voice checks, its figure comes from an approved row with its date, and one signature sends it.
   {
     ...{ id: 'S1', title: 'Investor follow-up in the corporate voice', owner: 'L24', phase: 3 },
-    needsTools: ['draft_message', 'mail.archive', 'tracker'],
+    needsTools: ['draft_message', 'mail.archive', 'tracker', 'calendar'],
   },
   // The draft differs from the profile of S1, the text asks, and words handed over from a Work thread add no prompt.
   {

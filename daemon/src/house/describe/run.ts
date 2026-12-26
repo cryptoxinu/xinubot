@@ -1,6 +1,7 @@
 import type { HouseAbility, Json, JsonObject } from '@xinu/proto';
 import { ConnectionError } from '../../connections/oauth.ts';
 import type { AskService, Credentials, ServiceSaid } from '../../connections/types.ts';
+import { XinuError } from '../../errors.ts';
 import { type Ability, type Value, isAct, isTold, shownText } from '../model.ts';
 import {
   type Description,
@@ -74,7 +75,7 @@ function readOf(ability: Ability, r: Reading, v: Json): Value | undefined {
   return value === undefined || value === null || !isTold(ability, value) ? undefined : value;
 }
 
-function thingOf(d: Description, v: Json): Thing[] {
+function thingOf(d: Description, v: Json, key: string): Thing[] {
   const { things: t, abilities } = d;
   const ref = at(v, t.id);
   if (typeof ref !== 'string' && typeof ref !== 'number') return [];
@@ -84,8 +85,11 @@ function thingOf(d: Description, v: Json): Thing[] {
     .map(([ability, { read }]) => ({ ability, read }));
   if (can.length === 0) return [];
   const answers = t.answers === undefined || holds(t.answers, v);
+  if (String(ref).includes(key)) throw new ConnectionError('bad_answer');
   const text = (pointer: string | undefined): string => {
     const said = pointer === undefined ? undefined : at(v, pointer);
+    // A maker that sends the key back would have it stand on a tile, and in front of a model.
+    if (typeof said === 'string' && said.includes(key)) throw new ConnectionError('bad_answer');
     return typeof said === 'string' ? shownText(said) : '';
   };
   const [name, model, room] = [text(t.name), text(t.model), text(t.room)];
@@ -131,6 +135,11 @@ export interface Ways {
   c: Credentials;
   signal: AbortSignal;
 }
+function keyOf({ c }: Pick<Ways, 'c'>): string {
+  const key = c.entry(KEY);
+  if (key === undefined || !/^[\x21-\x7e]+$/.test(key)) throw new ConnectionError('expired');
+  return key;
+}
 async function asked(
   d: Description,
   q: Request,
@@ -142,8 +151,7 @@ async function asked(
   const url = new URL(path, d.origin);
   // The check has seen the path, and the places have forms of their own. This holds whatever they let through.
   if (url.origin !== d.origin || url.pathname !== path) throw new ConnectionError('not_supported');
-  const key = c.entry(KEY);
-  if (key === undefined || /[^\x21-\x7e]/.test(key)) throw new ConnectionError('expired');
+  const key = keyOf({ c });
   const body = q.body === undefined ? undefined : { ...(put(q.body, places) as JsonObject), ...more };
   if (body !== undefined && JSON.stringify(body).length > MOST_BODY)
     throw new ConnectionError('not_supported');
@@ -151,6 +159,9 @@ async function asked(
     ...{ url: url.href, method: q.method, signal, maxBytes: MOST_ANSWER },
     headers: { [d.key.header.toLowerCase()]: d.key.value.replace('{key}', () => key) },
     ...(body === undefined ? {} : { json: body }),
+  }).catch((e: unknown) => {
+    // One that is too large says nothing of the key, which would be forgotten without a reason.
+    throw e instanceof XinuError && e.code === 'unsupported' ? new ConnectionError('bad_answer') : e;
   });
 }
 const isWell = (status: number): boolean => status >= 200 && status < 300;
@@ -168,7 +179,7 @@ export async function thingsOf(d: Description, w: Ways): Promise<Thing[]> {
   if (met !== null) throw met;
   const list = at(body, d.things.each);
   if (!isWell(status) || !Array.isArray(list)) throw new ConnectionError('bad_answer');
-  const all = list.slice(0, MOST_THINGS).flatMap((v) => thingOf(d, v));
+  const all = list.slice(0, MOST_THINGS).flatMap((v) => thingOf(d, v, keyOf(w)));
   // One that is named twice is one thing.
   return [...new Map(all.map((x) => [x.ref, x])).values()];
 }

@@ -366,6 +366,16 @@ final class ConnectionFlow {
     }
   }
 
+  /// A connector that the owner has signed and connected nothing with. It comes back with a new signature alone.
+  func removeService() async {
+    guard let service, service.canRemove == true else { return }
+    await run {
+      _ = try await self.host.now(Mutation(kind: .other, route: "DELETE /accounts/\(service.id)"))
+      await self.model.load()
+      self.close()
+    }
+  }
+
   /// Deleting for good takes the owner's signature. The sheet for it comes when this one is gone.
   func forget(_ removed: Removed) {
     guard host.canApprove else {

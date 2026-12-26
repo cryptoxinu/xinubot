@@ -4,7 +4,7 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { whyStopped } from './accounts.ts';
+import { wayOf, whyStopped } from './accounts.ts';
 import { noteTried, setReach } from './adopting.ts';
 import { classOf, isSafer } from './classes.ts';
 import {
@@ -93,6 +93,8 @@ interface Pending extends Target, Wish {
   before: HouseState | undefined;
   cause: Cause;
   timer: { cancel(): void };
+  /** The way that it went. What comes back says nothing of another one that the owner has signed since. */
+  way: string;
   /** The device has said yes. Then its silence is no sign that it is gone. */
   isHeard?: true;
   over?: number;
@@ -199,7 +201,7 @@ export class Acts {
       started.steps.push({ target, outcome: null, row });
       sends.push({
         ...{ ...target, id: row, to, before, name: part.name, kind: part.kind, cause: o.cause },
-        isSafer: isGuarding,
+        ...{ isSafer: isGuarding, way: wayOf(t, part) },
         timer: { cancel: () => undefined },
       });
     }
@@ -343,7 +345,8 @@ export class Acts {
     const state = part === null ? undefined : stateOf(part.state, p.ability);
     if (part !== null) {
       const { ability, to } = p;
-      if (result === 'confirmed' && part.untried === true && part.via !== undefined && isHis(p.cause))
+      const isTried = result === 'confirmed' && isHis(p.cause) && wayOf(t, part) === p.way;
+      if (isTried && part.untried === true && part.via !== undefined)
         for (const id of noteTried(t, part.via.account, now)) this.#changed(t, id);
       if (p.isSafer || state?.source === 'assumed') {
         if (result === 'confirmed') this.#write(t, p.part, { ability, value: to, at: now, source: 'set' });

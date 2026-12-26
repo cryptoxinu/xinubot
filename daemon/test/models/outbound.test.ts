@@ -6,6 +6,7 @@ import type { JsonObject } from '@xinu/proto';
 import { loadedAdapters } from '../../src/models/adapters/index.ts';
 import { isSubscriptionToken } from '../../src/models/secrets.ts';
 import type { CanonicalMessage, ModelRequest } from '../../src/models/types.ts';
+import { breakingVendor } from '../support/breaking-vendor.ts';
 import { WIRES, dayPrice, errorOf, modelLab, textOf, until, user } from '../support/model-lab.ts';
 import { SECRETS } from '../support/secrets.ts';
 import { fake } from '../support/temp-store.ts';
@@ -138,37 +139,30 @@ function everywhere(text: string): Partial<ModelRequest> {
 test('attempts.broken: a connection that breaks before any answer is asked once more where the caller wants it, and is paid for', async (t) => {
   const lab = await twoProviders(t, []);
   const { gate, script } = lab;
-  // The first model is one of a vendor, so `fetch` asks it, and the server of the test answers for that vendor.
-  const here = lab.server.baseUrl('anthropic');
-  const away = here.replace(new URL(here).origin, 'https://one.example');
-  lab.f.store?.tx((tx) =>
-    tx
-      .prepare("UPDATE accounts SET config = json_set(config, '$.provider.baseUrl', ?) WHERE id = ?")
-      .run([away, lab.first]),
-  );
-  const real = globalThis.fetch;
-  let breaks = { code: '', left: 0 };
-  t.mock.method(globalThis, 'fetch', (...[to, init]: Parameters<typeof fetch>) => {
-    const { code } = breaks;
-    if (breaks.left-- > 0)
-      return Promise.reject(
-        new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) }),
-      );
-    return real((to instanceof Request ? to.url : String(to)).replace(away, here), init);
-  });
+  const breaks = breakingVendor(t, lab);
   await lab.ready();
   /** Asks one model, and lets the connection break so often. */
   const asked = async (code: string, times: number, repeats: number) => {
-    breaks = { code, left: times };
+    breaks(code, times);
     let may = repeats;
     const from = gate.before_.length;
-    const events = await lab.ask({ chain: [ONE], repeatsBroken: () => may-- > 0 });
-    breaks.left = 0;
+    // A model that nobody reached is waited for a moment. This test is about what was asked before that.
+    const waits = (): number => lab.f.lines.filter((l) => l.includes('models.wait')).length;
+    const [before, stop] = [waits(), new AbortController()];
+    let isOver = false;
+    const answer = lab
+      .ask({ chain: [ONE], repeatsBroken: () => may-- > 0 }, stop.signal)
+      .finally(() => void (isOver = true));
+    await until('an answer or the wait', () => isOver || waits() > before);
+    const waited = waits() > before;
+    if (waited) stop.abort();
+    const events = await answer;
+    breaks('', 0);
     const bills = gate.after_.slice(from).map((x) => x.r);
     const held = gate.before_.slice(from).map((x) => x.worstCaseMicro);
     // What was learned of the provider does not reach into the next case.
     await lab.clock.advance(60 * 60_000);
-    return { events, bills, held };
+    return { events, bills, held, waited };
   };
   const cooling = (): boolean =>
     lab.host
@@ -186,7 +180,9 @@ test('attempts.broken: a connection that breaks before any answer is asked once 
     if (['ECONNREFUSED', 'ENOTFOUND'].includes(code)) assert.equal(bill, null, code);
     else assert.deepEqual([bill?.costMicro, bill?.estimated], [once.held[0], true], code);
     const twice = await asked(code, 2, 1);
-    assert.deepEqual([errorOf(twice.events)?.hadOutput, twice.held.length], [false, 2], code);
+    const isAway = ['ECONNREFUSED', 'ENOTFOUND'].includes(code);
+    assert.deepEqual([twice.waited, twice.held.length], [isAway, 2], code);
+    assert.equal(errorOf(twice.events)?.hadOutput, isAway ? undefined : false, code);
     assert.equal((await asked(code, 1, 0)).held.length, 1, code);
   }
   for (const code of ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'CERT_HAS_EXPIRED'])

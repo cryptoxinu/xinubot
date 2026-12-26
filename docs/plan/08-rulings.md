@@ -4956,47 +4956,57 @@ page can reach nothing, it cannot stand where a decision is made, and the app ma
 R-270 stays as it is for files. R-335's sentence, SEC-199 and L09's rule 29 ("The app has no web view") get this
 one exception, in one file of one lane, and a test over the sources refuses a web view anywhere else.
 
-**R-422. What the free page is closed against.** The page is one bundle of at most 512 KB: HTML, a style sheet and
-script, with no reference that leaves it. The app shows it in the system's web view, set so that all of these hold,
-each proved by E23 with a capture of the network and of the screen:
+**R-422. What the free page is closed against** (as R-625 settled it after E23). The page on the screen is the app's own,
+in the system's web view: one canvas and the app's few lines around it. The bot writes a script of at most 512 KB, and it
+runs in a worker of that page, where there is no document. It draws on the canvas, and the app's page hands it touches,
+keys and the size. All of these hold:
 
-1. **No network.** Every load is refused but the bundle itself, served by the app from a scheme of its own.
-   Fetches, sockets, pictures, styles, fonts, frames, forms, beacons, prefetches, workers and peer connections
-   reach nothing. Where one of them cannot be shown to be off, scripts are off for the free page in that release.
-2. **Nowhere to go.** Every navigation is cancelled, among them links, schemes of other apps, universal links,
-   new windows and downloads.
+1. **No network.** Every load is refused but the app's own page, served from a scheme of the app's own. Nothing the
+   script tries reaches anything, look-ups of names included.
+2. **Nowhere to go.** Every navigation, new window and download is cancelled, and the script has no document with a link.
 3. **Nothing kept by the page.** Its data store is not written to disk and is thrown away when the page closes.
    The only thing that lasts is the state it hands over the bridge (R-424).
 4. **None of the device.** No camera, microphone, place, motion, clipboard, files, printing, sharing, dialogs,
-   full screen or pointer lock, and no auto-fill.
-5. **Its own process, with nothing of the app in it:** no key, no token, no address of the host. Its script runs
-   in a world that sees only the bridge.
-6. **A leash.** It is stopped when it is not on screen, when a sheet is up, and when it holds the processor for
-   more than 5 seconds or takes more than 150 MB; then the frame says so and offers "Start again".
+   full screen, pointer lock, passkeys, payment or auto-fill.
+5. **Its own process, with nothing of the app in it:** no key, no token, no address of the host.
+6. **A worker that the app can end.** The app ends it when the page leaves the screen, when it gave no answer for 5
+   seconds, and when the system warns of short memory. One plain line then says that the page was stopped, with "Start
+   again", which begins from the last state handed over. No limit of memory of our own is promised: the system tells no
+   app how much a page takes, so the system's own limit stands, and when the system takes the page away the same line
+   says so.
 
 **R-423. The frame, the sheet and the keys.** A free page is always a whole page: never in a card, a tile, a
 widget, a notice or on the lock screen; a card can only open it. Above it the app writes "A free page made by
 [bot]. It cannot reach the internet, your files or your vault.", and the header carries the bot's face. The page
-gets the design's colours, roles and corners as a style sheet, the soft pill and the field. It does not get the
-black pill, the mark, the mark's colour, an avatar or the shape of a sheet, and a pixel of the mark's colour in a
-bundle fails the check of R-425. When the app shows any sheet or the system any prompt, the page is dimmed and
-held still and receives no touch and no key; the sheet names it ("from its page"). While he types into it a bar of
-the app above the keys says "Typing into a page made by [bot]". It has no field that hides what is typed.
+gets the design's colours, roles and corners as values when it starts. It does not get the
+black pill, the mark, the mark's colour, an avatar or the shape of a sheet, and the mark's colour written in a
+bundle fails the check of R-425. When the app shows any sheet or the system any prompt, a dimmed picture
+of the page stands in its place: nothing of it moves, it receives no touch and no key, and its calls are dropped; the
+sheet names it ("from its page"). Text fields and links are the app's own, never drawn by the script: it asks for one by
+its name, and the app draws it. While he types a bar of the app above the keys says "Typing into a page made by [bot]".
+No field hides what is typed. A link shows its whole address and asks before it opens in his browser.
 
-**R-424. One bridge, four calls.** `get()` returns the page's state; `set(state)` keeps at most 64 KB of it;
+**R-424. One bridge, six calls.** `get()` returns the page's state; `set(state)` keeps at most 64 KB of it;
 `act(id, values)` asks for one of the actions the page's view declared (classes `record`, `step`, `ask` of R-412,
-with every limit of R-413 and R-414); `size(height)` asks the frame for room. Arguments are checked by the
-generated validators. More than 10 calls a second are dropped. No call returns anything but the page's own state,
-so a page learns nothing of him that the bot did not put into it.
+with every limit of R-413 and R-414); `size(height)` asks the frame for room; `field(name)` asks the app to show one of
+the declared text fields, and what he types there and confirms becomes a part of the page's state under that name;
+`link(name)` asks the app to offer one of the declared links. Arguments are checked by the generated validators, in the
+app and not in the page. More than 10 calls a second are dropped. No call returns anything but the page's own state,
+so a page learns nothing of him that the bot did not put into it or that he did not type into its field.
 
-**R-425. How a bot makes one.** `send_card.page` with `free: { files }`. Code refuses a bundle with any address,
-scheme, import, worker or frame in it, builds its digest, and stores it as a version of a kept view; its rows and
-actions are an ordinary view beside it, so that R-406, R-412 and the sources hold for what it shows and does. A
-free page made in an `untrusted` run is not shown until he opens its card, which says where the run read from, and
-its `act` is off until then. It is purged with its bot and by source. The model's look (R-408) is used for every
-free page. At most 5 free pages a bot.
+**R-425. How a bot makes one.** `send_card.page` with `free: { files, fields, links }`. The files are script and nothing
+else, no page and no style sheet. The fields and links stand beside them with their names and labels, and an address stands
+only there: the script never sees it. Code refuses a script with any address, scheme, import or worker in it, and by name
+each way out that E23 could not see even an open page take (rule 46 of L90); it builds the digest, and stores the bundle as
+a version of a kept view; its rows and actions are an ordinary view beside it, so that R-406, R-412 and the sources hold
+for what it shows and does, and VoiceOver reads that view. The check is a help for the bot and a second lock. What holds
+the page is R-422. A free page made in an `untrusted` run is not shown until he opens its card, which says where the run
+read from, and its `act` is off until then. It is purged with its bot and by source. The model's look (R-408) is used for
+every free page. At most 5 free pages a bot.
 
-**R-426. If the frame cannot be proved closed.** Then L90c is not built, R-335 stands without exception, and the
+**R-426. If the frame cannot be proved closed.** E23 proved it on a Mac and in the simulator for the form of R-422, so L90c
+is built. It is shown on the iPhone only after ST-270 passed on a real one. Where ST-270 fails, on a new system too,
+the free page is off in that release, R-335 stands without exception, and the
 bot says so when a wish needs a free page: it offers the nearest thing from the kit, a picture from a step, or a
 file he opens himself outside the app (a file card, with R-270). Nothing of L90a and L90b depends on L90c.
 
@@ -6439,8 +6449,8 @@ two programming languages, for sentences a model reads well.
    lists of names that ship for German and Spanish, is the form's; the time lies in the future. When all of it
    holds, the reminder exists and is read back like any other. When one does not, nothing is made silently: one
    card shows what was understood, with "Yes" and "Change".
-3. **The line is written by code** from the typed form, in the language of his device, so what he reads is what
-   will happen, in whatever language he asked.
+3. **The line is written by code** from the typed form, in the language that the apps ship in, so what he reads is what
+   will happen, in whatever language he asked. The first app that ships in a second language brings that of his device.
 4. **The gate is one mixed set of 300,** written by the auditor: at least 250 in English, the rest in German and
    Spanish, and in it at least 30 bare hours, 30 parts of the day, 40 changes of R-496 and 30 sentences that are
    no reminder. Code alone reads at least 150 of the English ones and reads none of any language wrongly: a
@@ -8598,9 +8608,17 @@ another device would still ring there at the old time.
    it comes next. After an hour nothing is said any more.
 5. **What rang without a network** is looked at when the device reports what it holds: it names what it still shows, and the
    answer names what of that is over.
+6. **What a device holds may be lost there**, with the app or with the word that notices are allowed, and an app that is
+   closed cannot say that it rang. Two minutes after the time the daemon pushes the reminder all the same, unless it was
+   answered or the app has said that it stands there. A push of a reminder carries `once`: the device makes no sound for it
+   where a notice with its id stands already. When Apple knows the app no more, or it comes with another address, nothing
+   that it said before counts, and the daemon rings at the time.
+7. **A push of a reminder whose end nobody knows goes out once more**, as the same notice and with `once`. For everything
+   else such a push counts as sent, as before (CHANGES 664).
 
 *Tests:* `push.held` (moved, done and removed while the app is closed; no word from the phone; a Mac that is deaf, asleep and
-awake; what is held and shown), and in the apps `whatIsWrongByNowGoesHoweverItIsHeard`,
+awake; what is held and shown; what is made up for; an app that is gone or new), `PushUnclear` (a reminder), and in the apps
+`whatIsWrongByNowGoesHoweverItIsHeard`, `aReminderThatStandsThereDoesNotRingAgain`,
 `theMacSaysWhatIsWrongOfWhatIsHeldAndShown`, `whatTheMacHoldsAndIsWrongGoesAndItSaysSo`.
 
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
@@ -8775,3 +8793,89 @@ keeps on a web server of its own.
 
 *Tests:* `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
 connection opened; of a flood of names no more than the limit are held), `house.dialer`, `house.pair` (80 devices).
+
+**R-625. The free page is a worker, and its memory has no number of ours.** Settled by the desk after spike E23. In a page
+that the bot wrote whole, a script that never ends could not be stopped: the app took the page away, and its process went on
+at a full processor. A page also took 500 MB without the app seeing it. So:
+
+1. The bot's script runs in a worker inside a page of the app's own, which draws on a canvas. The app's page hands it
+   touches, keys and the size. At its start it gets the canvas, the design's values and its own state, and after a field of
+   the app's the state again. Nothing else reaches it.
+2. Text fields and links are the app's own, asked for by name and drawn by the app.
+3. An endless loop or a page off the screen: the app ends the worker and says in one plain line that the page was stopped,
+   with "Start again".
+4. No number is promised for memory, as nobody can hold it. When the system takes the page away or warns of short memory the
+   app ends the worker, keeps what he had there as far as it was handed over, and says so.
+5. The ways that even the open page of E23 did not show are refused by the check of the bundle, by name, with a test for
+   each. Passkeys, payment, notices, full screen and opening another app are proved weakly and stay named so in the result
+   of E23.
+
+This changes R-422 to R-426. Tests: `free.leash`, `free.memory`, `free.fields`, `free.check.*` (L90c), ST-270 to ST-275.
+
+**R-627. From whom a mail goes is a part of what the owner approves.** The card showed the number of an account, two accounts
+of one service looked alike, and nothing that was signed named the address. So a yes could stand for a mail that then went
+under another one. Adds to R-105 and R-601.
+
+1. **The address and the name that readers see** stand in the target of a mail (`MailTarget.from`), as the service of the account
+   says them. The card shows them in place of the number, and they are signed with everything else.
+2. **They are looked up with the sign-in that sends.** What was noted beside an earlier sign-in is not used. When they have
+   changed since the card, prepare answers `conflict` and the card says it anew. When they have changed since the yes, nothing goes
+   (`approval_mismatch`). A mail whose target names no sender is not sent.
+3. **Prepare keeps its first look.** The account whose Send the owner tapped is the one of the moment they tapped it. Another
+   sign-in, or a restore, while prepare is at work ends it with `superseded`.
+4. **What was shown is not changed after the yes.** The subject and the names of files are brought into the form that a mail can
+   carry before the card is drawn. Later one that does not fit is refused, and never cut or cleaned. What a file is, is told
+   by its approved name.
+5. **What may have gone is never told as "not sent".** After a restore, a mail that had its yes in the backup may have gone after
+   that backup was made. The owner reads so, and a second one with the same purpose or the same text is held as an earlier copy,
+   without a limit of time. A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
+6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
+   and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
+   the owner named it, has it on the card, or knows somebody with it.
+
+*Tests:* `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
+`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`.
+
+## 37. Signing in without the bot seeing it
+
+**R-618. While the owner signs in by hand, the page is theirs alone, wherever the site leads them.** L17 kept a tab with
+a login at the addresses of its site, also under the hold of a sign-in by hand. Many sites sign in at another address or
+in a window of their own, and there the owner could not go on. Settled:
+
+1. **Where they may go.** Under the hold `owner_sign_in` the tab may go to any encrypted address of the open internet.
+   What controls Xinu Bot or this Mac, and what lies in a private network, stays shut as in every tab. Without that hold
+   the tab stays at its site, as before.
+2. **A window that the page opens** is a part of that tab: it has no lease and no name, so no tool can name it and no
+   answer mentions it. The view shows the one that came last. At most three stand at once, and they end with the hold. A
+   window that names no opener counts to the tab where the owner signs in.
+3. **Where they are is told to nobody.** While the hold lasts, neither the row of the lease nor an answer has the address
+   or the title of the page: such an address can hold a code. Both say the site's own page to sign in at.
+4. **It stands still under their hands.** A run that asks whether they are done looks at the page as it is. While that
+   page asks for a password or a code, while a window stands above it and while the owner has the browser, nothing is
+   opened or loaded anew. Only the owner's own "Done" has the site opened for a look.
+5. **What the bot gets** is a page of the site that was loaded after the sign-in: the page that shows the name, or else
+   its start. If that does not open, or leads to another site, the tab is empty. What the last page of the sign-in
+   showed, its address too, is gone before the hold ends.
+6. A hold begins only when nothing that was under way in the tab goes on.
+
+Tests: `byhand.elsewhere`, `byhand.window`, `byhand.still`, `byhand.fresh`, `byhand.view`.
+
+**R-619. A login that the owner gives at the sheet is the owner's own act.** The brief of L18 made each fill an action of
+the bot, with its digests and a judgement of the policy engine, and gave the helper that action beside a signature that
+does not name it. The owner has the sheet in front of them, reads the address and signs for this one page. Settled:
+
+1. **Its authority is the signature `site_fill` alone.** The daemon checks it, the helper checks it again with its own
+   keys, and both compare account, address, attempt and token. No action, no approval card and no grant is written. The
+   audit log has a line before anything is typed. A kept login that a bot uses is an action, as L82a has it.
+2. **It is good once** because its token belongs to one stage and a stage is given out once. The code of the same sign-in
+   goes with it, three times at most, within five minutes.
+3. **The page is the one that the owner has before them,** if it is of the site's own origin and is safe to type into. What
+   they sign for is its address without the query, which can hold a secret of its own. Where it is another page than the
+   last time, the sheet says so. A site that moves its page to sign in at shuts nobody out.
+4. **From the tap to the end the tab is dark,** also while the owner still types on their device. When nothing comes of it
+   they have the page back, to sign in by hand.
+5. A pause, an account that became another one, a second sheet, a cancel and two minutes each end it, and nothing was
+   typed.
+
+Tests: `sheet.stage_first`, `stage.fields`, `stage.ends`, `fill.other_signature`, `fill.superseded`, `fill.code_typed`,
+`signins.whole`, `daemon.credentials`.

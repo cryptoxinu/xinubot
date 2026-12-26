@@ -73,7 +73,10 @@ export const lineOf = (s: string, most: number): string =>
   visible(s)
     .replaceAll(/[\p{Cc}\s]+/gu, ' ')
     .trim()
-    .slice(0, most);
+    .slice(0, most)
+    // Half a letter at the cut is none.
+    .replace(/[\ud800-\udbff]$/, '')
+    .trimEnd();
 export const subjectOf = (raw: string): string => lineOf(decodedWords(raw), MOST_SUBJECT);
 export const nameOf = (raw: string): string | null => {
   const name = lineOf(decodedWords(raw), MOST_NAME);

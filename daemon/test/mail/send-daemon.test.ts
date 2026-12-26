@@ -2,14 +2,18 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { DraftCard, JsonObject } from '@xinu/proto';
 import { desktopDestination, sendKeys } from '../../src/engine/module.ts';
+import { app } from '../support/connections-journey.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
+import { MailBox } from '../support/fake-mail/box.ts';
+import { startImap } from '../support/fake-mail/imap.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
+import { startSmtp } from '../support/fake-mail/smtp.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { allowMail, draftOnPhone, mailDaemon, sameInternet } from '../support/mail-daemon.ts';
-import { DANA, KIM, UNDO_MS, desk, says } from '../support/mail-desk.ts';
+import { allowMail, draftOnPhone, mailDaemon, sameInternet, tapSend } from '../support/mail-daemon.ts';
+import { DANA, KIM, UNDO_MS, desk, says, writesToDana } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
@@ -122,6 +126,11 @@ test('mail.injection_send: with the right to send, a mail that orders one gets a
   assert.deepEqual([mails.taken, mails.writes()], [[], []]);
   assert.deepEqual(d.rows("SELECT id FROM actions WHERE tool = 'draft_message'"), []);
   assert.deepEqual(d.rows("SELECT id FROM drafts WHERE state <> 'open'"), []);
+  // And the owner sees that nobody but a text from outside has given this address.
+  const flags = d
+    .rows("SELECT body FROM cards WHERE kind = 'draft'")
+    .map((r) => (JSON.parse(String(r['body'])) as DraftCard).flags.includes('from_outside'));
+  assert.deepEqual(flags, [true, true]);
 });
 
 // Where the daemon is killed, and whether the provider had the mail by then.
@@ -153,4 +162,48 @@ for (const [point, went] of KILLED)
     assert.ok(mails.asked.slice(before).every((a) => a.method === 'GET'));
     if (went === 1) assert.equal(lineIn(mails.taken[0]?.lines ?? [], 'X-Action-Ref'), actionId);
     else await draftOnPhone(d, s.cardId, 'that nobody knows', (state) => state === 'sending');
+  });
+
+// Our own copy comes later than the kill, so all that can tell is one that the server has filed by itself.
+for (const files of [true, false])
+  test(`mail.send_once: killed when a mail server has taken it, which files ${files ? 'a copy: it went' : 'none: nobody knows'}, and it goes no second time`, async (t) => {
+    const x = await mailDaemon(t, writesToDana);
+    const { d } = x;
+    for (const name of ['connections', 'mail', 'outbound'])
+      assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
+    const [imap, smtp] = [await startImap(t, x.web), await startSmtp(t, x.web)];
+    const [address, password] = ['sam@acorn.example', 'the word for the mail'];
+    const box = new MailBox({ ...sam, id: address, email: address });
+    imap.users.set(address, { password, box });
+    smtp.users.set(address, password);
+    const phone = app(d.phone);
+    const { id } = await phone.add('imap_mail', 'personal');
+    for (const [entry, value] of Object.entries({ address, password, server: 'imap.mail.me.com' }))
+      await phone.enter(id, entry, value);
+    assert.equal((await phone.check(id))['status'], 'connected');
+    assert.equal(await d.ask(await d.thread(), 'Tell Dana where the key is.'), 'succeeded');
+    const [card] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft'");
+    const cardId = String(card?.['id']);
+
+    const folder = join(dirname(d.root), 'authority');
+    mkdirSync(folder);
+    const env = sameInternet(x.web, folder);
+    await d.phone.snapshot();
+    const running = await d.asProcess({ ...env, XINU_FAULT: 'after_effect_call:1' });
+    await tapSend(d, JSON.parse(String(card?.['body'])) as DraftCard);
+    assert.equal((await running.ended).signal, 'SIGKILL');
+    assert.deepEqual(
+      smtp.taken.map((m) => m.to),
+      [[DANA]],
+    );
+    const mark = /^Message-ID: (.*)$/m.exec(smtp.taken[0]?.raw.toString('latin1') ?? '')?.[1]?.trim();
+    if (files) box.sent({ at: Date.now(), headers: [['Message-ID', mark ?? '']] });
+
+    const before = imap.said.length;
+    await d.asProcess(env);
+    if (files) await draftOnPhone(d, cardId, 'that it went', (state) => state === 'sent');
+    else await until('the mailbox was asked', () => imap.said.length > before, 60_000);
+    await draftOnPhone(d, cardId, 'what is known', (state) => state === (files ? 'sent' : 'sending'));
+    assert.equal(smtp.taken.length, 1);
+    assert.ok(!imap.said.some((s) => s.startsWith('APPEND')));
   });

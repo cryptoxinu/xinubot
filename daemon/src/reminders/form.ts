@@ -64,7 +64,9 @@ export type ReminderChange =
   | { pause: { until?: string } }
   | { resume: true }
   | { end: 'occurrence' | 'all' }
-  | { done: true };
+  | { done: true }
+  /** One that its condition kept away comes all the same. */
+  | { anyway: true };
 
 /** What code makes of a sentence with every word of it accounted for. */
 export type Reading =

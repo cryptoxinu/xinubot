@@ -26,6 +26,16 @@ export interface Desk extends MailDaemon {
   send(s: Shown, text?: string): Promise<PrepareAnswer>;
   action(id: string): Record<string, unknown>;
 }
+/** A bot that writes Dana a new mail, whatever it is asked. */
+export const writesToDana = (seen: Seen): Turn => {
+  if (/^BRIEF /m.test(textOf(seen))) return says(JSON.stringify({ text: WROTE, missing: [] }));
+  if (seen.blocks.at(-1)?.type === 'tool_result') return says('It is on the card.');
+  const args = {
+    ...{ op: 'draft', channel: 'mail', brief: 'the key is at the front desk', subject: 'The key' },
+    recipients: [{ handle: DANA }],
+  };
+  return { events: [{ tool_call: { name: 'draft_message', args } }, { stop: 'tool_calls' }] };
+};
 /** The owner has a mail of Dana, with Kim among its readers, and a bot that drafts the answer. */
 export async function desk(t: TestContext, p: MailProvider): Promise<Desk> {
   let account = '';

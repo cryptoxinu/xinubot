@@ -11,7 +11,7 @@ import type { Reader } from '../engine/rows.ts';
 import { isSafer } from './classes.ts';
 import type { Ability, Value } from './model.ts';
 import { stateOf } from './model.ts';
-import { type PartRow, readParts, readRooms } from './rows.ts';
+import { OWNER, type PartRow, type RoomRow, readParts, readRoomRows } from './rows.ts';
 import { areAsked, done, noAnswer, sent, together } from './words.ts';
 
 /** As many tiles as a card shows (R-474, point 6). */
@@ -20,17 +20,24 @@ const LONGEST = 1_000;
 /** For so long an act can be taken back on its card (rule 28). */
 export const UNDO_MS = 10 * 60_000;
 
-/** The house is in the space that is his own, and a name that a device gave itself is a text from outside (rule 8). */
+/**
+ * The house is in the space that is his own, and a name that a device, a bridge or a maker gave is a text from outside
+ * (rule 8). `rooms`: those whose names stand in it.
+ */
 export const labelsOf = (
   parts: readonly Pick<PartRow, 'nameBy' | 'via'>[],
   others = false,
-  space = 'personal',
-): Labels => ({
-  ...{ spaces: [space], private: true },
-  // What came through the account of a maker is found by it, when he takes that away with all that was read there.
-  privateSources: ['house', ...new Set(parts.flatMap((p) => p.via?.account ?? []))],
-  untrusted: others || parts.some((p) => p.nameBy === 'device'),
-});
+  o: { space?: string | undefined; rooms?: readonly Pick<RoomRow, 'by'>[] } = {},
+): Labels => {
+  const { space = 'personal', rooms = [] } = o;
+  const named = rooms.flatMap(({ by }) => (by?.startsWith('acc_') === true ? [by] : []));
+  return {
+    ...{ spaces: [space], private: true },
+    // What came through the account of a maker is found by it, when he takes that away with all that was read there.
+    privateSources: ['house', ...new Set([...parts.flatMap((p) => p.via?.account ?? []), ...named])],
+    untrusted: others || parts.some((p) => p.nameBy === 'device') || rooms.some((r) => r.by !== OWNER),
+  };
+};
 
 /** What a part is, in one word or two. */
 const SHOWN: readonly Ability[] = [
@@ -73,13 +80,16 @@ export interface CardParts {
 export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: Labels; fallback: string } {
   const all = readParts(r);
   const parts = c.parts.flatMap((id) => all.find((p) => p.id === id) ?? []);
-  const rooms = readRooms(r);
+  const rooms = readRoomRows(r);
   const undo = c.undo === undefined || c.undo.before.length === 0 ? undefined : c.undo;
   const line = c.line.slice(0, LONGEST);
   return {
     // For an app that does not know the kind yet.
     fallback: line,
-    labels: labelsOf(parts, c.taintSource !== undefined, c.space),
+    labels: labelsOf(parts, c.taintSource !== undefined, {
+      space: c.space,
+      rooms: rooms.filter((x) => line.includes(x.name) || parts.some((p) => p.room === x.id)),
+    }),
     body: {
       line,
       parts: parts.slice(0, MOST).map((p) => cardPart(p, rooms, c.ability)),

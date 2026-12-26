@@ -59,9 +59,12 @@ export class MailCodes implements CodeReader {
   readonly #p: CodeParts;
   /** The mails whose code was given, by their ids, and when. */
   readonly #given = new Map<string, number>();
+  /** What came before this start may have been given before it, and nobody wrote that down: its owner types it. */
+  readonly #startedAt: number;
 
   constructor(p: CodeParts) {
     this.#p = p;
+    this.#startedAt = p.clock.now();
   }
 
   async latestCode(m: CodeMatch, authority: SignedAuthority): Promise<string | null> {
@@ -73,13 +76,14 @@ export class MailCodes implements CodeReader {
     const may = allowed();
     if (may === null) return null;
     const isTheirs = (h: Head): boolean => isThere(h) && h.from?.handle.value === m.sender;
+    const after = Math.max(may.after, this.#startedAt);
     const held = await this.#read(may, async (b, c) => {
       const heads = await b.search(c, { from: m.sender }, MOST_OF_SENDER);
       return withCodes(
         b,
         c,
         may,
-        heads.filter((h) => isTheirs(h) && h.date > may.after).map((h) => h.id),
+        heads.filter((h) => isTheirs(h) && h.date > after).map((h) => h.id),
       );
     });
     const [only, ...more] = held.filter((h) => h.sender === m.sender && !this.#given.has(keyOf(may, h)));

@@ -1,0 +1,33 @@
+# The investors that the owner talks to, one row for each person at each firm (R-054).
+when:
+  - investor
+  - investors
+  - fundraising
+  - term sheet
+  - investoren
+  - finanzierungsrunde
+about: >-
+  Whom the owner raises money from. contact is the name of the person, as the owner's people have it, or their address.
+  Leave out last_contact always: code writes it when a message to them has really gone out.
+fields:
+  - { name: firm, type: text, also: [company, fund, firma, fonds] }
+  - { name: contact, type: text, also: [person, name, partner, kontakt] }
+  - { name: stage, type: select, options: [lead, contacted, meeting, diligence, committed, passed] }
+  - { name: next_step, type: text }
+  - { name: next_step_due, type: date }
+  - { name: last_contact, type: date }
+  - { name: notes, type: text, also: [note, comments, notizen] }
+key: [firm, contact]
+protected: [stage, notes]
+views:
+  - name: overdue
+    columns: [firm, contact, stage, next_step, next_step_due]
+    where: [{ field: next_step_due, op: not_empty }]
+    sort: [{ field: next_step_due }]
+  - name: quiet
+    columns: [firm, contact, stage, last_contact]
+    where: []
+    sort: [{ field: last_contact }]
+writers: [primary]
+# A hand of the owner may put it right. Beside that only code writes it.
+owner_only: [last_contact]

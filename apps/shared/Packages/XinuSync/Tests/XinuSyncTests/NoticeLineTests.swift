@@ -113,6 +113,22 @@ private final class ClosedForGood: Transport {
     await device.client.quit()
   }
 
+  /// The daemon makes up for a reminder that this Mac may not have rung for. Where it stands, it does not ring again.
+  @Test func aReminderThatStandsThereDoesNotRingAgain() async throws {
+    let device = try await mac()
+    _ = try await device.open()
+    await device.notifier.show(Notice(id: "rem_1", title: "By itself", body: "", rings: true))
+    for id in ["rem_1", "rem_2"] {
+      var show = show(id, notice: id)
+      show.body.once = true
+      _ = try await tell(show, on: device)
+    }
+    let shown = device.notifier.state.withLock { $0.notes }
+    #expect(shown.filter { $0.id == "rem_1" }.map(\.title) == ["By itself"])
+    #expect(shown.contains { $0.id == "rem_2" && $0.rings }, "that one was lost here")
+    await device.client.quit()
+  }
+
   /// The lock closes the store and the keys of the words, and the notices come all the same.
   @Test func aLockedAppIsToldTooAndASleepingMacIsNot() async throws {
     let device = try await mac()

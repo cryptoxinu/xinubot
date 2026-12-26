@@ -163,6 +163,7 @@ test('push.macs: a reminder that a Mac holds rings there by itself, and goes whe
     wire: (h) =>
       h.provide('heldFirings', {
         speaks: (deviceId) => held.has(deviceId),
+        distrust: (_, deviceId) => void held.delete(deviceId),
         ...{ outdated: () => [], waits: () => null, knows: () => undefined, instead: () => null },
       }),
   });
@@ -173,10 +174,11 @@ test('push.macs: a reminder that a Mac holds rings there by itself, and goes whe
     ...{ bot: 'atlas', slug: 'r-water', firingId: 'rem:atlas/r-water:t:1', text: 'Water the plants' },
     dueAt: x.g.clock.now(),
   };
-  const card = putCard(x.g, x.g.thread(), { kind: 'reminder', body });
+  const thread = x.g.thread();
+  const card = putCard(x.g, thread, { kind: 'reminder', body });
   // The new Mac, and the reminder on the phone, which holds none.
   await x.told(2);
-  assert.deepEqual([shown(mac), states(x, mac)], [[], []]);
+  assert.deepEqual([shown(mac), states(x, mac)], [[], ['waiting']]);
   await x.phone.change('POST', `/cards/${card}/seen`);
   await x.g.clock.advance(1000);
   await until(() => gone(mac).length === 1);
@@ -184,6 +186,16 @@ test('push.macs: a reminder that a Mac holds rings there by itself, and goes whe
     noticeOf(cardRecord(r.prepare('SELECT * FROM cards WHERE id = ?').get([card]) ?? assert.fail(card))),
   );
   assert.deepEqual(gone(mac), [id]);
+  assert.deepEqual(states(x, mac), ['ended'], 'nothing is made up for once it is seen');
+
+  // Whether it rang there nobody knows, so it is told after a while, and makes no sound where it stands.
+  const cat = { ...body, slug: 'r-cat', firingId: 'rem:atlas/r-cat:t:1', dueAt: x.g.clock.now() };
+  putCard(x.g, thread, { kind: 'reminder', body: cat });
+  await x.told(3);
+  assert.deepEqual(shown(mac), []);
+  await x.g.clock.advance(2 * 60_000);
+  await until(() => shown(mac).length === 1);
+  assert.equal(shown(mac)[0]?.body.once, true);
 });
 
 test('push.macs: only a Mac listens, one that never did gets no rows, and none hears of a private talk', async (t) => {

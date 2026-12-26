@@ -178,6 +178,7 @@ private func check(_ grant: GrantBody?, against content: ActionContent, epoch: I
 
 /// What the daemon froze differently from what the editor held.
 public enum DraftDifference: Sendable, Equatable, Hashable {
+  /// `account` is also the address that a mail goes from.
   case account, recipients, copies, subject, attachments, conversation
   case other(String)
 }
@@ -212,7 +213,7 @@ private func differences(_ held: JSONObject, _ frozen: JSONObject) -> [DraftDiff
   return changed.sorted().compactMap { key in
     let difference: DraftDifference =
       switch key {
-      case "account": .account
+      case "account", "from": .account
       case "to", "participants": .recipients
       case "cc", "bcc": .copies
       case "subject": .subject

@@ -1,5 +1,5 @@
 import type { Clock } from '../../ports.ts';
-import type { Reader } from '../../engine/rows.ts';
+import { HEAD, type Reader } from '../../engine/rows.ts';
 import type { EventRow, Store, Tx } from '../../store/index.ts';
 import { type Named, heldBack } from './order-words.ts';
 import { wordsOfOwner } from './ordered.ts';
@@ -10,6 +10,8 @@ interface Kept {
   bot: string;
   threadId: string;
   at: number;
+  /** The number of the event with which it came. */
+  seq: number;
 }
 /** How far their messages were read, as a number of an event. */
 const CURSOR = "account_id = 'kept_back' AND stream = 'owner_words'";
@@ -58,31 +60,25 @@ export class KeptBack {
 
   /** The owner has taken back what that bot was told, which is a "don't tell" with a tap. */
   takenBack(t: Tx, { bot, space }: { bot: string; space: string }): void {
-    // A tap has no number, so it is as late as all that was said and allowed before it: behind a clock that was put back,
-    // the order would else read as newer and let it through once more.
-    const last = t
-      .prepare(
-        `SELECT max(?, ifnull((SELECT max(created_at) FROM messages), 0),
-           ifnull((SELECT max(created_at) FROM approvals), 0)) AS at`,
-      )
-      .get([this.#clock.now()]);
-    this.#put(t, [{ space, bot, threadId: '', at: Number(last?.['at']) }]);
+    // The card has just changed in this transaction, and that event is the tap: all that came before it has a lower number.
+    const seq = Number(t.prepare(`SELECT ${HEAD} AS seq`).get()?.['seq']);
+    this.#put(t, [{ space, bot, threadId: '', at: this.#clock.now(), seq }]);
   }
 
   /**
-   * The newest such word that holds for this bot in this chat, or 0. With what has only just come in. One that names the bot
-   * holds for it in every space; one for all bots in the space of the chat and in that of the bot.
+   * The number of the newest such word that holds for this bot in this chat, or 0. With what has only just come in. One
+   * that names the bot holds for it in every space; one for all bots in the space of the chat and in that of the bot.
    */
   since(r: Reader, threadId: string, to: { bot: string; space: string }): number {
     const row = r
       .prepare(
-        `SELECT max(created_at) AS at, (SELECT space FROM threads WHERE id = ?1) AS here FROM kept_back
+        `SELECT max(seq) AS seq, (SELECT space FROM threads WHERE id = ?1) AS here FROM kept_back
          WHERE thread_id IN ('', ?1)
            AND (bot = ?2 OR bot = '' AND space IN (?3, (SELECT space FROM threads WHERE id = ?1)))`,
       )
       .get([threadId, to.bot, to.space]);
     const spaces = [to.space, String(row?.['here'])];
-    let at = Number(row?.['at'] ?? 0);
+    let since = Number(row?.['seq'] ?? 0);
     for (let from = this.#from(r), isMore = true; isMore;) {
       const found = this.#read(r, from);
       for (const k of found.kept)
@@ -90,10 +86,10 @@ export class KeptBack {
           ['', threadId].includes(k.threadId) &&
           (k.bot === to.bot || (k.bot === '' && spaces.includes(k.space)))
         )
-          at = Math.max(at, k.at);
+          since = Math.max(since, k.seq);
       ({ to: from, isMore } = found);
     }
-    return at;
+    return since;
   }
 
   #from(r: Reader): number {
@@ -114,7 +110,7 @@ export class KeptBack {
     const bots = rows.length === 0 ? [] : this.#bots(r);
     const kept = rows.flatMap((m) =>
       heldBack(wordsOfOwner(m['blocks']), bots).map(({ bot, everywhere }): Kept => ({
-        ...{ space: String(m['space']), bot: bot ?? '', at: Number(m['created_at']) },
+        ...{ space: String(m['space']), bot: bot ?? '', at: Number(m['created_at']), seq: Number(m['seq']) },
         threadId: everywhere ? '' : String(m['thread_id']),
       })),
     );
@@ -122,10 +118,11 @@ export class KeptBack {
   }
   #put(t: Tx, kept: readonly Kept[]): void {
     const put = t.prepare(
-      `INSERT INTO kept_back (space, bot, thread_id, created_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT (space, bot, thread_id) DO UPDATE SET created_at = max(created_at, excluded.created_at)`,
+      `INSERT INTO kept_back (space, bot, thread_id, created_at, seq) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (space, bot, thread_id) DO UPDATE SET created_at = excluded.created_at, seq = excluded.seq
+         WHERE seq < excluded.seq`,
     );
-    for (const k of kept) put.run([k.space, k.bot, k.threadId, k.at]);
+    for (const k of kept) put.run([k.space, k.bot, k.threadId, k.at, k.seq]);
   }
   #write(t: Tx, kept: readonly Kept[], to: number): void {
     this.#put(t, kept);

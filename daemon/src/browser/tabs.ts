@@ -13,6 +13,8 @@ const IN_LINE_MS = 20 * 60_000;
 const MOST_PINNED = 2;
 const COUNTED: ReadonlySet<PinReason> = new Set<PinReason>(['challenge', 'errand']);
 const KEPT_ENDS = 300;
+/** Of windows that stand above one page while the owner signs in there. */
+const MOST_ABOVE = 3;
 
 export type PageView = Pick<Tab, keyof Tab>;
 /** Where pages come from: the one Chrome, or what a test puts in its place. */
@@ -42,6 +44,10 @@ export interface OpenTab {
   title: string;
   pin: { why: PinReason; until: number } | null;
   hold: HoldReason | null;
+  /** Windows that its page opened while it was held: a part of it for the owner, with no name that a bot could give. */
+  above: PageView[];
+  /** What was typed to sign in, for as long as that lasts: an address that carries it is not opened. */
+  keepsOut: ((url: URL) => boolean) | null;
   /** Its page was opened anew, and whoever reads it next is told so. */
   reopened: boolean;
   /** What became of the windows that its page opened. `Tabs.windows` tells it, each time what is new. */
@@ -114,7 +120,14 @@ export class Tabs {
     });
     const mine: OpenTab = {
       ...{ ...w, id, page: null, address: '', title: '', pin: null, hold: null, reopened: false },
-      ...{ opened: [], closed: 0, usedAt: this.#p.clock.now(), queue: Promise.resolve() },
+      ...{
+        above: [],
+        keepsOut: null,
+        opened: [],
+        closed: 0,
+        usedAt: this.#p.clock.now(),
+        queue: Promise.resolve(),
+      },
     };
     this.#all.set(id, mine);
     try {
@@ -148,10 +161,13 @@ export class Tabs {
     );
   }
   view(o: OpenTab): TabLease {
-    const { id, runId, space, as, title, pin } = o;
+    const { id, runId, space, as, pin } = o;
+    // Where the owner is while they sign in is theirs: such an address can hold a code.
+    const at =
+      o.hold === null ? { url: o.page?.url ?? o.address, title: o.title } : { url: o.address, title: '' };
     const expiresAt = pin?.until ?? o.usedAt + IDLE_MS;
     return {
-      ...{ id, runId, space, as, url: o.page?.url ?? o.address, title },
+      ...{ id, runId, space, as, ...at },
       ...{ pinned: pin !== null, expiresAt },
     };
   }
@@ -165,11 +181,15 @@ export class Tabs {
     act: (page: PageView) => Promise<T>,
     { opens = false, holder = false, signal = new AbortController().signal } = {},
   ): Promise<T> {
+    const isHeld = (): boolean => o.hold !== null && !holder;
+    const held = (): XinuError =>
+      new XinuError('lease_limit', 'something else works in this tab now', { reason: o.hold });
+    // Whoever holds it is not waited for: that could last for as long as the owner looks for a code.
+    if (isHeld()) return Promise.reject(held());
     const work = o.queue.then(async () => {
       signal.throwIfAborted();
       if (this.#all.get(o.id) !== o) this.get(o.id);
-      if (o.hold !== null && !holder)
-        throw new XinuError('lease_limit', 'something else works in this tab now', { reason: o.hold });
+      if (isHeld()) throw held();
       const done = this.#keepAlive(o);
       try {
         if (!this.line.holds(o.id)) await this.line.enter(wantOf(o), { wait: true, signal });
@@ -249,6 +269,7 @@ export class Tabs {
     if (this.#all.get(o.id) === o && o.pin === null) this.#p.leases().touch(o.id);
   }
   #note(o: OpenTab): void {
+    if (o.hold !== null) return;
     const url = o.page?.url;
     if (url === undefined || url === 'about:blank' || url === o.address || url.startsWith('chrome-error:'))
       return;
@@ -282,6 +303,20 @@ export class Tabs {
       if (mine !== null) await this.release(mine.id);
       return false;
     }
+  }
+
+  /** A window that the page of a held tab has opened. False: it may not stay. */
+  putAbove(from: OpenTab, view: PageView): boolean {
+    if (this.#all.get(from.id) !== from || !isByHand(from) || from.above.length >= MOST_ABOVE) return false;
+    from.above.push(view);
+    view.page.once('close', () => (from.above = from.above.filter((v) => v !== view)));
+    return true;
+  }
+  /** The owner is done there, or the tab closes. */
+  async clearAbove(o: OpenTab): Promise<void> {
+    const all = o.above;
+    o.above = [];
+    await Promise.all(all.map((v) => this.#p.pages.close(v)));
   }
 
   /** The windows that its page has opened and how many were closed at once: each is told one time. */
@@ -330,8 +365,11 @@ export class Tabs {
   }
   async #close(o: OpenTab): Promise<void> {
     this.#p.ended(o);
+    // Taken before anything is waited for: a page that comes meanwhile is no longer listed, and would stay open.
+    const making = this.#making.get(o);
     try {
-      const page = o.page ?? (await this.#making.get(o)?.catch(() => null)) ?? null;
+      await this.clearAbove(o);
+      const page = o.page ?? (await making?.catch(() => null)) ?? null;
       if (page !== null) await this.#p.pages.close(page);
       const rest = this.all.some((x) => x.as === 'public' && x.runId === o.runId);
       if (o.as === 'public' && !rest) await this.#p.pages.endPublic(o.runId);
@@ -356,7 +394,7 @@ export class Tabs {
     for (const id of ids) {
       const o = this.#all.get(id);
       if (o === undefined) continue;
-      o.page = null;
+      [o.page, o.above] = [null, []];
       if (o.pin !== null || o.hold !== null) this.#p.lost(o);
     }
   }
@@ -370,6 +408,12 @@ export class Tabs {
     await Promise.all(this.#closing.values());
   }
 }
+
+/** The owner works in it by hand, and nobody else sees it. */
+export const isByHand = (o: Pick<OpenTab, 'hold'>): boolean =>
+  o.hold === 'owner_sign_in' || o.hold === 'owner';
+/** What the owner has in front of them: the window that came last, or the page itself. */
+export const frontOf = (o: OpenTab): PageView | null => o.above.at(-1) ?? o.page;
 
 const wantOf = ({ id, runId, chrome, as }: OpenTab): Want => ({
   ...{ id, runId, chrome, account: as === 'public' ? null : as.account },

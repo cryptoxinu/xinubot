@@ -1,3 +1,4 @@
+import type { MailFrom } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { ConnectionError } from '../../connections/oauth.ts';
 import { findRow, rootOf, stateOf } from '../../connections/rows.ts';
@@ -63,6 +64,21 @@ export function ownIn({ address, own, name = '' }: Profile): {
     name: lineOf(name, 200),
   };
 }
+/**
+ * From whom a mail of this account goes, as its row says it. What the row holds was read under one sign-in, and beside it.
+ * When there has been another one since, or nobody wrote down under which, it may be the address of somebody else: null.
+ */
+export function notedFrom(a: Pick<Account, 'config' | 'binding'>): MailFrom | null {
+  const { address = '', name = '', readUnder } = configOf(a);
+  return address === '' || readUnder !== a.binding ? null : named(address, name);
+}
+/** The same as the service says it now. */
+export function fromIn(profile: Profile): MailFrom {
+  const { address, name } = ownIn(profile);
+  if (address === '') throw new XinuError('needs_sign_in', 'nobody knows the address of this account');
+  return named(address, name);
+}
+const named = (address: string, name: string): MailFrom => ({ address, ...(name === '' ? {} : { name }) });
 const BACKENDS: readonly string[] = ['gmail', 'graph', 'imap'] satisfies MailBackend['id'][];
 /** A row of mail that somebody here can read. */
 export const isMail = (a: Account): boolean => a.kind === 'mail' && BACKENDS.includes(configOf(a).backend);
@@ -117,6 +133,11 @@ export class MailConnector {
         .flatMap((x) => findRow(r, String(x['id'])) ?? [])
         .filter(isMail),
     );
+  }
+
+  /** From whom a mail of this account goes. */
+  async from(a: Account): Promise<MailFrom> {
+    return notedFrom(a) ?? fromIn(await this.at(a, (b, c) => b.profile(c)));
   }
 
   /**

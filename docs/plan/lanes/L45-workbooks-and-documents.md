@@ -328,6 +328,7 @@ evals/test/journey-s13/
 | `online.rows`, `online.structure`, `online.arrange`, `online.outward` | integration, fakes | 30 rows in one batch while somebody else writes; a row between others with its balance; rows put in, taken out and sorted, each with its undo, or a word before that there is none; formulas that hand values on ask |
 | `online.trusted` | unit | Steps of the parser that were not asked for are refused by the daemon |
 | `online.copy` | integration, fakes | A copy beside the file; none is replaced, also not one that takes the name in the last moment; one upload after a lost answer |
+| `online.killed` | integration, a real daemon with fake services | Killed at each point of an edit and of a copy: what has not gone out is told as not done and not made again by itself; what is at the service is found there and not sent a second time |
 | `online.graph_batch`, `online.excel` | integration, fakes | In place only after the proof with a workbook of our own; where the service does otherwise it stays with copies; the cells that others change stop it |
 | `tasks.k17` | the whole daemon | 30 rows into a shared sheet, once, after one yes, with the changes of somebody else still there |
 | `journey.S13`; `daemon.documents` | journey; integration, macOS | S13. The built daemon answers `sheet.describe`; a parser fault leaves health green |

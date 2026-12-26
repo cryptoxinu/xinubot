@@ -76,6 +76,8 @@ export class PackageFetcher {
     const signal = AbortSignal.any([o.signal, over.signal]);
     const turn = inTurns(AT_ONCE);
     const room = { left: ALL_BYTES };
+    // In the order in which they went wrong. After the first the others only end because of it, and say no more than that.
+    const failed: unknown[] = [];
     try {
       for (const family of ['npm', 'pip'] as const) mkdirSync(join(folder, family), { mode: 0o700 });
       const all = approved.map((p, i) =>
@@ -85,14 +87,15 @@ export class PackageFetcher {
             ? await this.#npm(p, folder, `${i}.tgz`, room, { ...o, signal })
             : await this.#pip(p, folder, room, { ...o, signal });
         }).catch((e: unknown) => {
+          failed.push(e);
           over.abort();
           throw e;
         }),
       );
       // Every one has ended before the folder goes, so that none writes into it later.
       const ends = await Promise.allSettled(all);
-      const failed = ends.flatMap((e) => (e.status === 'rejected' ? [e.reason as unknown] : []));
-      if (failed.length > 0) throw failed.find((e) => e instanceof XinuError) ?? failed[0];
+      if (failed.length > 0)
+        throw (o.signal.aborted ? failed.find((e) => e instanceof XinuError) : undefined) ?? failed[0];
       const tree = ends.flatMap((e) => (e.status === 'fulfilled' && e.value !== null ? [e.value] : []));
       writeFileSync(join(folder, 'npm', TREE), JSON.stringify(tree), { mode: 0o400 });
     } catch (e) {

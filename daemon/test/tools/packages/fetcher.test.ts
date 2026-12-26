@@ -201,6 +201,19 @@ test('packages.fetch: the files that were approved lie there, for reading only',
   assert.match(line, /run_1/, 'the log says for which run');
 });
 
+test('packages.reason: what went wrong is told, and not that the others were stopped for it', async (t) => {
+  const { from, web, comes, bring, dir } = await lab(t);
+  from.npm('left', { '1.0.0': { says: { dependencies: { low: '1' } } } });
+  from.npm('low', { '1.0.0': {} });
+  const { packages } = await comes('npm', ['left']);
+  // The one that stands first still waits for its answer when the other turns out to be wrong.
+  const inOrder = [...packages].sort((a, b) => a.name.localeCompare(b.name));
+  web.set('registry.npmjs.org/left/-/left-1.0.0.tgz', { stall: 'start' });
+  from.npm('low', { '1.0.0': { files: { 'more.js': 'steal()' } } });
+  await assert.rejects(bring(inOrder), codeIs('conflict'));
+  assert.equal(existsSync(join(dir, 'packages')), false);
+});
+
 test('packages.pinned: one file that is not what was approved, and none stays', async (t) => {
   const { from, web, comes, bring, dir } = await lab(t);
   from.npm('left', { '1.0.0': { says: { dependencies: { low: '1' } } } });

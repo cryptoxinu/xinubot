@@ -129,6 +129,30 @@ test('hold: while a message may still be read, all that could be a value waits; 
   }
 });
 
+test('hold: the site where somebody signs in is told, and nothing that stands behind or in it', () => {
+  for (const how of ['late', 'unread'] as const) {
+    const back = (text: string): string[] =>
+      held(text, recognise(text), how).map((p) => text.slice(p.start, p.end));
+    for (const plain of [
+      'Sign in to https://shop.example.com please.',
+      'please log in to shop.example.com',
+      'sign in to https://shop.example.com:8443/, please',
+      'sign in to https://shop.example.com and check my orders',
+    ])
+      assert.deepEqual(back(plain), [], `${how}: ${plain}`);
+    for (const word of ['peppermint', 'robin peppermint', 'with peppermint']) {
+      // Without what code finds by itself, as a word that it does not know.
+      const text = `sign in to https://shop.example.com ${word}`;
+      const said = held(text, [], how)
+        .map((p) => text.slice(p.start, p.end))
+        .join();
+      assert.ok(said.includes('peppermint') && !said.includes('shop'), `${how}: ${word}: ${said}`);
+    }
+    for (const part of ['?key=peppermint', '/peppermint'])
+      assert.ok(back(`sign in to https://shop.example.com${part}`).join().includes('peppermint'), part);
+  }
+});
+
 test('hold: the words behind the name of a secret, and not behind the first "is" of the sentence (LC-12, LC-19)', () => {
   const back = (text: string, how: 'late' | 'unread'): string[] =>
     held(text, recognise(text), how).map((p) => text.slice(p.start, p.end));

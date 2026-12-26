@@ -9,8 +9,9 @@ final class NoticeService: UNNotificationServiceExtension {
     withContentHandler deliver: @escaping (UNNotificationContent) -> Void
   ) {
     // This phone may have set the same one by itself, for the case that nothing comes. It has come.
-    UNUserNotificationCenter.current().removePendingNotificationRequests(
-      withIdentifiers: [request.identifier])
+    let center = UNUserNotificationCenter.current()
+    let id = request.identifier
+    center.removePendingNotificationRequests(withIdentifiers: [id])
     let reader = PushReader(
       identities: KeychainIdentityStore(
         service: PhoneKeychain.service, group: PhoneKeychain.shared),
@@ -22,6 +23,16 @@ final class NoticeService: UNNotificationServiceExtension {
     if let badge = notice.badge { content.badge = NSNumber(value: badge) }
     content.categoryIdentifier = notice.category ?? ""
     content.threadIdentifier = notice.group ?? ""
-    deliver(content)
+    guard notice.once else { return deliver(content) }
+    // Both are handed on once, and nothing here touches them after that.
+    nonisolated(unsafe) let said = content
+    nonisolated(unsafe) let hand = deliver
+    center.getDeliveredNotifications { shown in
+      if shown.contains(where: { $0.request.identifier == id }) {
+        said.sound = nil
+        said.interruptionLevel = .passive
+      }
+      hand(said)
+    }
   }
 }

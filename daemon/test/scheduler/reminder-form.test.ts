@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ReminderAnswer, ReminderCard, RowCondition } from '@xinu/proto';
+import { firingIdOf } from '../../src/scheduler/reminder-job.ts';
 import type { NewReminder, Reminders } from '../../src/scheduler/reminders.ts';
 import type { Asked } from '../../src/scheduler/versions.ts';
 import { DAY, HOUR, MINUTE, NINE, schedulerLab } from '../support/scheduler-lab.ts';
@@ -105,6 +106,23 @@ test('reminders.conditions: it does not come while one holds, and comes when nob
     cards().map((c) => c.slug),
     [daily.slug],
   );
+});
+
+test('reminders.conditions: wanted anyway, one that was kept away comes, and is said again', async (t) => {
+  const { lab, make, act, cards, open, row } = await start(t);
+  const made = make({ unless: PAID, nag: { everyMinutes: 60 } });
+  row.is = true;
+  await lab.pass(DAY + MINUTE, HOUR);
+  assert.deepEqual([cards(), lab.stored(made.slug).enabled], [[], false]);
+  const [kept] = lab.all(made.slug);
+  assert.deepEqual([kept?.state, kept?.reason], ['skipped', 'not_now']);
+  const firingId = firingIdOf(made, kept?.key ?? '');
+  const anyway = (): ReminderAnswer => act((x, p) => p.anyway(x, made, firingId));
+  anyway();
+  assert.throws(anyway, /has come since/);
+  await lab.pass(2 * HOUR + MINUTE, 15 * MINUTE);
+  assert.equal(cards().length, 3, 'now, and twice more, though the row says still what it said');
+  assert.equal(open().length, 1);
 });
 
 test('reminders.conditions: seen to be done, it ends, and Undo holds against the same row', async (t) => {

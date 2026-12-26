@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Json, JsonObject, SendTarget } from '@xinu/proto';
 import { validateSendTarget } from '@xinu/proto/validators';
 import { XinuError } from '../errors.ts';
@@ -23,17 +24,19 @@ export function retarget(now: JsonObject, wanted: Json | undefined, subject: str
   const next = wanted === undefined ? now : (wanted as JsonObject);
   const line = subject ?? next['subject'];
   const target = line === undefined ? next : { ...next, subject: line };
-  if (JSON.stringify(target) === JSON.stringify(now)) return now;
+  // An app writes the fields in an order of its own.
+  if (isDeepStrictEqual(target, now)) return now;
   if (!validateSendTarget(target)) return refuse('that is nowhere to send to');
   if (peopleIn(now) === null) return refuse('ask for a new draft to write to somebody else');
   const free = new Set<string>([...PEOPLE, ...(isReply ? [] : ['subject']), 'attachments']);
   const keys = new Set([...Object.keys(now), ...Object.keys(target)]);
   for (const key of keys)
-    if (!free.has(key) && JSON.stringify(now[key]) !== JSON.stringify((target as unknown as JsonObject)[key]))
+    if (!free.has(key) && !isDeepStrictEqual(now[key], (target as unknown as JsonObject)[key]))
       return refuse(`${key} of a draft stays as it is`);
-  const files = new Set((now['attachments'] as Json[]).map((a) => JSON.stringify(a)));
+  const files = now['attachments'] as Json[];
   const left = (target as SendTarget).attachments;
-  if (left.some((a) => !files.has(JSON.stringify(a)))) return refuse('a file is added by asking for it');
+  if (left.some((a) => !files.some((f) => isDeepStrictEqual(f, a))))
+    return refuse('a file is added by asking for it');
   if (peopleIn(target)?.length === 0) return refuse('somebody has to get it');
   return target;
 }

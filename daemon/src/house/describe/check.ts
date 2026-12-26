@@ -256,8 +256,9 @@ export function checkDescription(given: unknown): Checked {
   r.get('v', (v) => v === 1, 'version that is known');
   if (!/^[a-z][a-z0-9_]{0,31}$/.test(r.text('slug'))) r.say('is no plain name', 'slug');
   r.text('name');
-  const origin = URL.parse(r.text('origin'));
-  if (origin?.protocol !== 'https:' || origin.href !== `${origin.origin}/`)
+  // As it is compared with each address that is asked: small letters, and no port that goes without saying.
+  const origin = r.text('origin');
+  if (!origin.startsWith('https://') || URL.parse(origin)?.origin !== origin)
     r.say('is no https address of a host alone', 'origin');
   const key = r.into('key');
   key?.text('label');

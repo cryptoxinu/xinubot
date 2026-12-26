@@ -1,6 +1,8 @@
 import type { Json } from '@xinu/proto';
 import { wordsOf, plain } from './normalise.ts';
 
+/** The tracker that holds the figures of the owner's company. */
+export const FIGURES = 'company-metrics';
 /** An approved figure, as a tracker holds it (L24). */
 export interface Claim {
   recordId: string;
@@ -12,13 +14,17 @@ export interface Claim {
   asOf: string;
 }
 export interface MetricClaims {
-  /** What a draft may state. */
+  /** What a draft may state. What cannot be read is not approved. */
   approved(space: string, metrics?: string[]): Claim[];
   check(
     space: string,
     text: string,
     claims: Claim[],
-  ): { open: { text: string; why: 'differs' | 'no_row' | 'changed' }[] };
+  ): {
+    open: { text: string; why: 'differs' | 'no_row' | 'changed' }[];
+    /** The approved figures that the text gives, for whoever knows them better than by their digits. */
+    stated?: Claim[];
+  };
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -59,12 +65,13 @@ const sizeOf = (figure: string): string => {
   const [one = ''] = size === 'percent' || size === 'per cent' ? '%' : size;
   return `${/\d[\d.,]*\d|\d/.exec(f)?.[0] ?? ''}${one}`;
 };
-const figuresIn = (text: string): string[] => [...text.matchAll(FIGURE)].map((m) => m[0].trim());
+/** The amounts, shares and counts with a word of size in a text, each as it stands there. */
+export const moneyIn = (text: string): string[] => [...text.matchAll(FIGURE)].map((m) => m[0].trim());
 
 /** The figures of a text that another one has not. */
 export function newFigures(text: string, before: string): string[] {
-  const had = new Set(figuresIn(before).map(sizeOf));
-  return figuresIn(text).filter((f) => !had.has(sizeOf(f)));
+  const had = new Set(moneyIn(before).map(sizeOf));
+  return moneyIn(text).filter((f) => !had.has(sizeOf(f)));
 }
 /** What the owner gave for one draft: they need nobody's yes for a figure of their own in Personal. */
 export const givenBy = (q: {
@@ -90,32 +97,34 @@ export function claimsOf(
     given: readonly string[];
   },
 ): ClaimState {
-  const given = new Set(q.given.flatMap(figuresIn).map(sizeOf));
+  const given = new Set(q.given.flatMap(moneyIn).map(sizeOf));
   const isGiven = (text: string): boolean => {
-    const all = figuresIn(text);
+    const all = moneyIn(text);
     return all.length > 0 && all.every((f) => given.has(sizeOf(f)));
   };
   const missing = q.missing.map((m) => ({ missing: m }));
   const left = q.missing.map((m) => `Not known: ${m}`);
   if (port === null) {
-    const found = [...new Set(figuresIn(q.text))].filter((f) => !isGiven(f));
+    const found = [...new Set(moneyIn(q.text))].filter((f) => !isGiven(f));
     return { claims: missing, open: [...left, ...found.map((f) => `Nobody has approved the figure ${f}`)] };
   }
   const said = plain(q.text);
   const kept = q.figures.filter((c) => said.includes(plain(String(c.value))));
-  const { open } = port.check(q.space, q.text, kept);
+  const approved = port.approved(q.space).toSorted((a, b) => (a.asOf < b.asOf ? 1 : -1));
+  const { open, stated = kept } = port.check(q.space, q.text, kept);
   return {
-    claims: [...kept.map((c) => ({ ...c })), ...missing],
+    claims: [...stated.map((c) => ({ ...c })), ...missing],
     open: [
       ...left,
       ...open.flatMap((o) => {
         if (o.why === 'no_row' && isGiven(o.text)) return [];
+        // What is approved now, and not what was when the text was written.
+        const only = q.figures.length === 1 ? q.figures[0]?.recordId : undefined;
         const row =
-          q.figures.find((c) => o.text.includes(c.metric)) ??
-          (q.figures.length === 1 ? q.figures[0] : undefined);
-        const approved =
+          approved.find((c) => o.text.includes(c.metric)) ?? approved.find((c) => c.recordId === only);
+        const instead =
           row === undefined ? '' : `. Approved: ${row.metric} ${row.value} ${row.unit}, as of ${row.asOf}`;
-        return [`${o.text} ${WHY[o.why]}${approved}`];
+        return [`${o.text} ${WHY[o.why]}${instead}`];
       }),
     ],
   };

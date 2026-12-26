@@ -1,0 +1,36 @@
+# The figures of the owner's company. Only one that they have approved is ever told to somebody (R-054, R-125).
+when:
+  - company metrics
+  - company figures
+  - our revenue
+  - recurring revenue
+  - arr
+  - mrr
+  - burn rate
+  - runway
+  - kpis
+  - unternehmenszahlen
+about: >-
+  The figures of the owner's company, one row for each metric and period. A new one is a draft until the owner approves it
+  by hand. A message gives only what stands in quote, word for word and with its date.
+fields:
+  - { name: metric, type: text }
+  - { name: period, type: text }
+  - { name: value, type: number }
+  - { name: unit, type: text }
+  - { name: source, type: text }
+  - { name: as_of, type: date }
+  - { name: status, type: select, options: [draft, approved] }
+key: [metric, period]
+protected: [value, unit]
+views:
+  - name: approved
+    columns: [metric, period, value, unit, as_of]
+    where: [{ field: status, op: eq, value: approved }]
+    sort: [{ field: metric }, { field: as_of, dir: desc }]
+  - name: drafts
+    columns: [metric, period, value, unit, source]
+    where: [{ field: status, op: ne, value: approved }]
+    sort: [{ field: metric }]
+writers: [primary]
+owner_only: [status, as_of]

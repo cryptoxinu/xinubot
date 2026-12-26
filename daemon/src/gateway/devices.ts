@@ -332,10 +332,12 @@ export class Devices implements DeviceService {
   disownIn(t: Tx, devices: readonly string[], by: string, deeds: readonly Deed[]): Gone {
     for (const id of devices) this.revokeIn(t, id, by, devices);
     const all = JSON.stringify(devices);
-    t.prepare('UPDATE devices SET disowned_at = ? WHERE id IN (SELECT value FROM json_each(?))').run([
-      this.#h().clock.now(),
-      all,
-    ]);
+    // What begins after this is no more in question: that is asked by the numbers, as the clock can be put back.
+    t.prepare(
+      `UPDATE devices SET disowned_at = ?, out_run = (SELECT ifnull(max(rowid), 0) FROM runs),
+         out_session = (SELECT ifnull(max(rowid), 0) FROM sessions)
+       WHERE id IN (SELECT value FROM json_each(?))`,
+    ).run([this.#h().clock.now(), all]);
     for (const id of devices) {
       forgetUploadsOf(t, id);
       const d = this.find(t, id);

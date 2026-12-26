@@ -26,8 +26,8 @@ function released(
 ): { root: string; file: (name: string) => string } {
   const root = scratchDir(t);
   for (const path of [
-    ...['proto/schema', 'proto/breaks.json', 'recipes', 'daemon/src/store/migrations'],
-    'daemon/src/features/list.ts',
+    ...['proto/schema', 'proto/src/wire.ts', 'proto/breaks.json', 'recipes'],
+    ...['daemon/src/store/migrations', 'daemon/src/features/list.ts'],
   ])
     cpSync(join(ROOT, path), join(root, path), { recursive: true });
   before?.(root);

@@ -80,12 +80,6 @@ extension PermissionRow {
     without: "Without a copy, what is on this Mac is all there is.",
     symbol: "externaldrive", order: 110, namespace: "backup", settings: nil)
 
-  public static let passwords = PermissionRow(
-    id: "passwords", title: "Passwords for websites",
-    why: "Fills in a password you saved, on the site it belongs to. No bot sees it.",
-    without: "You sign in yourself where a site asks.",
-    symbol: "key", order: 120, namespace: "cred", settings: nil)
-
   public static let otherMacs = PermissionRow(
     id: "node", title: "Other Macs",
     why: "Lets bots work on another Mac that you join to this one.",
@@ -100,6 +94,6 @@ extension PermissionRow {
 
   public static let all = [
     notifications, login, accessibility, screen, folders, calendars, reminders, contacts, notes,
-    backup, passwords, otherMacs, textGrants, fullDisk,
+    backup, otherMacs, textGrants, fullDisk,
   ]
 }

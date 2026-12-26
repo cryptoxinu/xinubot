@@ -1,6 +1,7 @@
 import type { Browser } from '../../browser/service.ts';
 import type { Site } from '../../browser/sites.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
+import type { SignInResult } from '../../browser/types.ts';
 import { XinuError } from '../../errors.ts';
 import { NEEDS_CHROME, NO_SITES } from '../browser/not-yet.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
@@ -9,9 +10,7 @@ import { NONE } from '../labels.ts';
 export const SIGN_IN_TOOL = 'sign_in';
 const TIMEOUT_MS = 17 * 60_000;
 
-export type SignInFailure = 'denied' | 'expired' | 'needs_owner' | 'challenge_lost';
-export type SignInResult =
-  { ok: true; how: 'already_signed_in' | 'owner' | 'broker' } | { ok: false; reason: SignInFailure };
+export type { SignInFailure, SignInResult } from '../../browser/types.ts';
 /** A way to sign in without the owner's hands: the stored password (L18a), or a broker (L18b). */
 export interface SignInTier {
   tier: 1 | 2;
@@ -59,9 +58,10 @@ export function signInTool(p: SignInParts): Tool {
     // The owner said something else while the card was open, and the bot asks once more: it is the same card.
     const [open] = browser.tabs
       .ofRun(runId)
-      .filter((o) => o.hold === 'owner_sign_in' && o.as !== 'public' && o.as.account === account);
+      .filter((o) => ['owner_sign_in', 'fill'].includes(o.hold ?? ''))
+      .filter((o) => o.as !== 'public' && o.as.account === account);
     if (open !== undefined && browser.challenges.isWaiting(open.id)) {
-      if (!(await browser.challenges.look(open.id, { asked: true })))
+      if (!(await browser.challenges.look(open.id, { asked: 'run' })))
         return waits(open, site, browser.challenges.signIn(open, account), ctx);
       await browser.signedIn(open);
       return answer({ ok: true, how: 'owner' }, open);
@@ -140,7 +140,7 @@ export function signInTool(p: SignInParts): Tool {
       const { tab, cardId, site } = h;
       const { challenges } = browser;
       if (challenges.isWaiting(tab.id) && end.by !== 'expired') {
-        if (end.by !== 'owner_message') await challenges.look(tab.id, { asked: true });
+        if (end.by !== 'owner_message') await challenges.look(tab.id, { asked: 'owner' });
         if (challenges.isWaiting(tab.id)) {
           const note = `the owner has not signed in to ${site.label} yet; ask again with sign_in when they say so`;
           return answer({ ok: false, reason: 'needs_owner' }, null, note);

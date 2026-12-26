@@ -219,14 +219,16 @@
       Could you tell me until when we can cancel?
       """
     public static let mail = MailTarget(
-      account: "me@example.com", to: ["mara@pension-alder.example"], cc: [],
-      bcc: [], subject: "Room for the 14th", attachments: [])
+      account: "acc_01JZ0000000000000000000001", from: MailFrom(address: "me@example.com"),
+      to: ["mara@pension-alder.example"], cc: [], bcc: [], subject: "Room for the 14th",
+      attachments: [])
 
     public static func draft(
       _ text: String = draftText, target: SendTarget = .mail(mail), rev: Int = 3,
       state: DraftState = .open, flags: [DraftFlag] = [.firstContact], canSend: CanSend? = nil,
       earlier: [EarlierCopy] = [], action: ActionId? = nil, undoUntil: Millis? = nil,
-      held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, byHand: ByHand? = nil
+      held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, byHand: ByHand? = nil,
+      notSent: String? = nil, warnings: [String]? = nil
     ) -> CardRecord.Body {
       .draft(
         DraftCard(
@@ -237,7 +239,7 @@
           voiceReason: "as you write to places you book", language: "en", flags: flags,
           claims: [], lint: .object(["failures": .array([])]), grantMaySend: false,
           undoUntil: undoUntil, held: held, handoff: handoff, settles: settles, canSend: canSend,
-          byHand: byHand, earlier: earlier))
+          notSent: notSent, warnings: warnings, byHand: byHand, earlier: earlier))
     }
 
     /// A text to one person, which can also be opened in the owner's own Messages.

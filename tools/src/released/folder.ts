@@ -3,7 +3,7 @@ import { globSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { shippedMigrations } from '../../../daemon/src/store/migrate.ts';
 import { readRaw } from '../../../proto/src/schema.ts';
-import { PROTOCOL } from '../../../proto/src/wire.ts';
+import type { ProtocolRange } from '../../../proto/gen/ts/index.ts';
 import type { KeptMigration } from './migrations.ts';
 import type { KeptProtocol } from './proto-diff.ts';
 
@@ -37,8 +37,15 @@ export function filesOf(root: string, folder: string): Record<string, string> {
   return Object.fromEntries(paths.map((p) => [p, digestOf(readFileSync(join(root, folder, p)))]));
 }
 
+/** Read and not imported: the act runs in one checkout and asks about the commit of another. */
+export function protocolIn(root: string): ProtocolRange {
+  const wire = readFileSync(join(root, 'proto/src/wire.ts'), 'utf8');
+  const [, min, max] = /^export const PROTOCOL: .+ = \{ min: (\d+), max: (\d+) \};$/m.exec(wire) ?? [];
+  if (min === undefined || max === undefined) throw new Error('proto/src/wire.ts does not say PROTOCOL');
+  return { min: Number(min), max: Number(max) };
+}
 export const protocolNow = (root: string): KeptProtocol => ({
-  protocol: { ...PROTOCOL },
+  protocol: protocolIn(root),
   files: readRaw(root),
 });
 export const migrationsNow = (root: string): KeptMigration[] =>
