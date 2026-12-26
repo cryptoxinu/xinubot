@@ -28,6 +28,7 @@ test('mail.approval_binding: what is not exactly what the owner said yes to does
     })(),
     { mediaType: 'text/plain', origin: 'owner', maxBytes: 1000, labels },
   );
+  const s = await x.draft();
   const run =
     (sql: string, ...values: (string | number)[]) =>
     (id: string): void =>
@@ -50,13 +51,14 @@ test('mail.approval_binding: what is not exactly what the owner said yes to does
       `UPDATE approvals SET body = replace(body, '"once"', '"task"') WHERE action_id = ?`,
     ),
     'a yes that was used': run('UPDATE approvals SET consumed_at = 1 WHERE action_id = ?'),
-    'a card with other words': run(
-      `UPDATE cards SET body = json_set(body, '$.text', ?)
-       WHERE id = (SELECT card_id FROM drafts WHERE action_id = ?)`,
-      other,
-    ),
+    'a card with other words': () => {
+      const [row] = d.rows('SELECT body FROM cards WHERE id = ?', s.cardId);
+      const body = { ...(JSON.parse(String(row?.['body'])) as DraftCard), text: other };
+      d.store.tx((tx) => {
+        tx.updateCard(s.cardId, { body });
+      });
+    },
   };
-  const s = await x.draft();
   for (const [what, change] of Object.entries(changes)) {
     const { actionId } = await x.send(x.now(s));
     change(actionId);
@@ -155,7 +157,8 @@ test('mail.other_account: somebody else signs in after the yes, and nothing goes
   d.store.tx((tx) => tx.prepare('UPDATE accounts SET identity_key = NULL WHERE id = ?').run([id]));
   assert.equal((await signIn(second))['status'], 'connected');
   // It is over with the sign-in itself, before its time comes.
-  assert.deepEqual(d.rows('SELECT state FROM actions WHERE id = ?', actionId), [{ state: 'superseded' }]);
+  const [action] = d.rows('SELECT state FROM actions WHERE id = ?', actionId);
+  assert.equal(action?.['state'], 'superseded');
   await d.waited(UNDO_MS + 500);
   assert.deepEqual([card().state, smtp.taken], ['open', []]);
   assert.match(card().notSent ?? '', /connected again/);
