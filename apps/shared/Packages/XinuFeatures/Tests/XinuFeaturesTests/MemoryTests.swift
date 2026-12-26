@@ -213,7 +213,7 @@ import XinuSync
     }
     let problems = LookPicture.check(
       page.padding(.vertical, Space.l), "memory-\(size == .large ? "usual" : "largest")",
-      size: size)
+      size: size, hasMenu: true)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 

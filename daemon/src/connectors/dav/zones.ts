@@ -202,28 +202,43 @@ function zoneLike(made: Component, owners: string, day: string): string | null {
   return Intl.supportedValuesOf('timeZone').find((zone) => doesSo(zone, range, said)) ?? null;
 }
 
+/** For so long a zone that a file writes out has to do what the one does whose name it borrows. */
+const BORROWED_YEARS = 5;
+/**
+ * Whether a zone that is written out in a file is the one that it is said to be: a program may call one of its own after a
+ * place, and change the clocks on another day than they do there.
+ */
+function isAsNamed(made: Component | undefined, zone: string, day: string): boolean {
+  if (made === undefined || made.parts.length === 0) return true;
+  const year = Number(day.slice(0, 4));
+  const range = { start: Date.UTC(year, 0, 1), end: Date.UTC(year + BORROWED_YEARS, 0, 1) };
+  const said = turnsOf(made, range);
+  return said !== null && doesSo(zone, range, said);
+}
+
 /** The zone that a file calls by this name. Null: nobody can say which it is, and no time is made up for it. */
 export function zoneIn(name: string, file: Component, owners: string, day: string): string | null {
+  // A name that everybody knows is that zone, whatever the file writes beside it: many carry an old copy of its rules, and
+  // every calendar goes by the name (RFC 7809).
   const plain = zoneNamed(name);
   if (plain !== null) return plain;
-  // Some write their own address in front of it.
-  const last = /([A-Za-z_]+\/[A-Za-z_+-]+(?:\/[A-Za-z_+-]+)?)$/.exec(name)?.[1];
-  const inside =
-    last === undefined ? null : (zoneNamed(last) ?? zoneNamed(last.split('/').slice(1).join('/')));
-  if (inside !== null) return inside;
   const made = file.parts.find((p) => p.name === 'VTIMEZONE' && lineOf(p, 'TZID')?.value === name);
-  if (made === undefined) return null;
-  const said = linesOf(made, 'X-LIC-LOCATION')[0]?.value.trim();
-  const named = said === undefined ? null : zoneNamed(said);
-  if (named !== null) return named;
   // Every event of a calendar brings the same one, and to compare it with all zones takes a while.
-  const key = JSON.stringify([owners, day.slice(0, 4), made]);
+  const key = JSON.stringify([name, owners, day.slice(0, 4), made]);
   const known = found.get(key);
   if (known !== undefined) return known;
-  const like = zoneLike(made, owners, day);
+  const zone = borrowed(name, made).find((z) => isAsNamed(made, z, day));
+  const like = zone ?? (made === undefined ? null : zoneLike(made, owners, day));
   if (found.size >= MOST_FOUND) found.clear();
   found.set(key, like);
   return like;
+}
+/** Which zones it is said to be: some write their own address in front of the name, and some the name beside it. */
+function borrowed(name: string, made: Component | undefined): string[] {
+  const last = /([A-Za-z_]+\/[A-Za-z_+-]+(?:\/[A-Za-z_+-]+)?)$/.exec(name)?.[1];
+  const inside = last === undefined ? [] : [last, last.split('/').slice(1).join('/')];
+  const beside = made === undefined ? undefined : linesOf(made, 'X-LIC-LOCATION')[0]?.value.trim();
+  return [...inside, ...(beside === undefined ? [] : [beside])].flatMap((x) => zoneNamed(x) ?? []);
 }
 const MOST_FOUND = 200;
 const found = new Map<string, string | null>();

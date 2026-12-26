@@ -27,9 +27,9 @@ struct SheetQuestion: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.xs) {
-      Text(MarkedText.attributed(question)).exactly().titleLetters()
+      Text(address: MarkedText.attributed(question)).titleLetters()
         .accessibilityAddTraits(.isHeader)
-      if let place { Text(MarkedText.attributed(place)).font(Letters.lead).exactly() }
+      if let place { Text(address: MarkedText.attributed(place)).font(Letters.lead) }
     }
     .fixedSize(horizontal: false, vertical: true)
     .padding(.top, Space.card)
@@ -57,7 +57,7 @@ struct SignedFact: View {
           Avatar(bot, size: Size.Avatar.inline)
             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - Space.xs }
         }
-        Text(MarkedText.attributed(value)).exactly().fixedSize(horizontal: false, vertical: true)
+        Text(address: MarkedText.attributed(value)).fixedSize(horizontal: false, vertical: true)
       }
     }
   }
@@ -82,7 +82,7 @@ struct SheetWarning: View {
 
   init(_ words: LocalizedStringResource) { self.words = Text(exactly: words) }
   /// Words with names in them that somebody else chose. Marks and letters that hide are shown.
-  init(marked words: String) { self.words = Text(MarkedText.attributed(words)).exactly() }
+  init(marked words: String) { self.words = Text(address: MarkedText.attributed(words)) }
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: Space.s) {

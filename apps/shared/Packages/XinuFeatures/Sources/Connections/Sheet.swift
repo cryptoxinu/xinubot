@@ -171,7 +171,7 @@ private struct ConnectedPage: View {
     AskSheet {
       VaultFace(service: flow.name)
       VStack(spacing: Space.m) {
-        HeroWords(title: Text("Connected"), line: Text(verbatim: account).exactly())
+        HeroWords(title: Text("Connected"), line: Text(address: account))
         if !item.isEmpty { Say("Latest: \(item)", colour: Tint.ink) }
       }
       .accessibilityElement(children: .ignore)

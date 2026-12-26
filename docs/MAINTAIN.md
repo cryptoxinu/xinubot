@@ -169,7 +169,8 @@ You can now ask a bot how many days there are between two dates.
 
 `for` is `owner`, the name of a starter bot, `skill/<name of the skill>`, or `none` with the reason when nobody would notice.
 At most three sentences of at most 20 words, for somebody who has never seen our code. For a branch that is merged already,
-a second line says `branch: ` and its name. `pnpm check:released` reads them all.
+a second line says `branch: ` and its name. When it repairs a fault in safety, one more line says `safety: yes`: the
+owner then gets one push about the release, while any other waits quietly on the page. `pnpm check:released` reads them all.
 
 ## Release
 
@@ -212,7 +213,8 @@ data: repair the build. `pnpm kept try <version>` does the same at your desk.
 
 ## After a year away
 
-Do these before anything new, and each as a change of its own.
+Do these before anything new, and each as a change of its own. The issue "Upkeep" at GitHub has most of the list, written anew
+each month by `.github/workflows/upkeep.yml`. GitHub stops monthly runs after 60 days without a change: start it by hand under "Actions" then.
 
 1. `pnpm release state` says what is out, and whether something is half done.
 2. Set up again with `CONTRIBUTING.md` and run `pnpm check`. What is red now has aged by itself.
@@ -221,5 +223,6 @@ Do these before anything new, and each as a change of its own.
 4. Bring up to date, with their own pages open: Node in `.node-version`, the packages in `docs/plan/dependencies.md`, the programs
    in `tools/pinned-tools.json` and `daemon/src/runtime/claude-plan/sdk-pins.json`, the trusted roots in
    `daemon/src/update/trusted-root.json`, and Xcode in `.github/workflows/`. Take no version that is younger than a week.
-5. `daemon/data/vendor-models.json`: which models have an end, which prices have changed?
+5. `daemon/data/vendor-models.json`: which prices have changed? `daemon/data/ages.json`: which models have an end now, and
+   when does this Node end? Read the page of each `source` and set its `read` to today.
 6. Make a release of this alone, and let the owner install it. Only then is it known that the whole way still works.

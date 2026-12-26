@@ -100,7 +100,7 @@ public struct LookAlikeSheet: View {
   private func address(_ label: LocalizedStringKey, _ address: AttributedString) -> some View {
     VStack(alignment: .leading, spacing: Space.hair) {
       Text(label).font(Letters.small).foregroundStyle(Tint.text2)
-      Text(address).font(Letters.address).exactly()
+      Text(address: address).font(Letters.address)
     }
     .accessibilityElement(children: .combine)
   }

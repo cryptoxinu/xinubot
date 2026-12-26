@@ -228,6 +228,15 @@ for (const [what, change] of [
     (_, x) =>
       x.calendars.refuse({ status: 403, body: '{}' }, { times: 50, when: /contactGroups|connections/ }),
   ],
+  [
+    'a card of the book cannot be read',
+    (_, x) => {
+      x.calendars.spoils = (one, body) =>
+        /connections$/.test(one.path)
+          ? { ...body, connections: [...(body['connections'] as JsonObject[]), null] }
+          : body;
+    },
+  ],
   ['the group has another name now', (b) => void (group(b).name = 'Old team')],
   [
     'a new group has its name',
@@ -255,6 +264,28 @@ for (const [what, change] of [
     assert.equal(await says(w, DANA), 'ask');
     await w.end();
   });
+
+test('group.closed: a card that the server left out is asked for again, also when it says that nothing was changed', async (t) => {
+  const { x, dav, connect } = await davStart(t);
+  const account = await connect('dav');
+  const cards = dav.book();
+  dav.card(cards, 'dana.vcf', 'UID:u-dana', 'FN:Dana Reed', `EMAIL:${DANA}`, 'CATEGORIES:Club');
+  dav.card(cards, 'kim.vcf', 'UID:u-kim', 'FN:Kim Vale', `EMAIL:${KIM}`);
+  await connect('dav_contacts');
+  const { allowed, says } = lab(x, account);
+  const w = await allowed('Club');
+  assert.equal(await says(w, DANA), 'allow');
+  // It could be the second card with this address.
+  const kim = cards.files.get('kim.vcf') ?? assert.fail();
+  kim.odd = 'silent';
+  cards.version += 1;
+  await x.clock.advance(LATER);
+  assert.equal(await says(w, DANA), 'ask');
+  delete kim.odd;
+  await x.clock.advance(MINUTE);
+  assert.equal(await says(w, DANA), 'allow');
+  await w.end();
+});
 
 test('group.closed: a sheet about a group that nobody can speak for is not drawn, and says why', async (t) => {
   const { x, account, book, stage } = await team(t);

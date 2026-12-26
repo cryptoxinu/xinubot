@@ -34,6 +34,9 @@ final class UpdateModel {
   private var isAtWork: Bool { stage.host.link.isLive && !look.isBusy }
   var bots: [GrowthWords.Bot] { isAtWork ? GrowthWords.bots(status) : [] }
   var trials: [GrowthWords.Trial] { isAtWork ? GrowthWords.trials(features) : [] }
+  var endings: [GrowthWords.Ending] {
+    isAtWork ? GrowthWords.endings(status, now: .now) : []
+  }
   /// What waits has the notes of all that it would bring, so what came before is told only without it.
   var news: [UpdateNews] {
     isAtWork && status?.available == nil ? (status?.news ?? []).filter { !$0.notes.isEmpty } : []
@@ -63,12 +66,9 @@ final class UpdateModel {
 
   func take(_ step: UpdateLook.Step) async {
     switch step {
-    case .install(let offer):
-      await sign(
-        .release(
-          OwnerRelease(
-            expiresAt: 0, epoch: 0, deviceId: "", nonce: "", version: offer.version,
-            commit: offer.commit, digest: offer.digest)))
+    case .install(let offer): await sign(Self.release(offer))
+    case .tonight(let offer): await sign(Self.release(offer, tonight: true))
+    case .notTonight: await ask("DELETE /update/tonight")
     case .back(let previous):
       await sign(
         .rollback(
@@ -78,6 +78,13 @@ final class UpdateModel {
     case .again: await ask("POST /update/again")
     case .release(let url): _ = await stage.host.browse(url)
     }
+  }
+
+  private static func release(_ offer: UpdateOffer, tonight: Bool? = nil) -> OwnerBody {
+    .release(
+      OwnerRelease(
+        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", version: offer.version,
+        commit: offer.commit, digest: offer.digest, tonight: tonight))
   }
 
   /// The owner has said yes to it. What went wrong is said on the page.
@@ -146,6 +153,7 @@ struct UpdateScreen: View {
             Task { await model.turn(trial.id, on: on, for: bot) }
           }
         }
+        if !model.endings.isEmpty { EndingsPart(endings: model.endings) }
         ForEach(look.asides) { aside in
           UpdateCard(title: aside.title, id: "update.aside") {
             Text(verbatim: aside.text)
@@ -169,6 +177,13 @@ struct UpdateScreen: View {
           Task { await model.take(step) }
         } words: {
           Text(Self.words(step))
+        }
+      }
+      if let later = look.later {
+        Pill(.pale, size: .large, id: "update.later") {
+          Task { await model.take(later) }
+        } words: {
+          Text(Self.words(later))
         }
       }
       if let other = look.other {
@@ -209,6 +224,8 @@ struct UpdateScreen: View {
   private static func words(_ step: UpdateLook.Step) -> LocalizedStringKey {
     switch step {
     case .install(let offer): "Update to \(offer.version)"
+    case .tonight: "Tonight"
+    case .notTonight: "Not tonight"
     case .back(let previous): "Go back to \(previous.version)"
     case .again(let version): "Try \(version) again"
     case .release: "Open the download"

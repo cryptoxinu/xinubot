@@ -191,6 +191,14 @@ test('time.recurrence: there are 24 fixtures, and an event lasts as long as the 
   // Two hours are two hours, also in the night in which the clock shows three.
   const night = { start: timed('2027-03-26T23:00', VIENNA), end: timed('2027-03-27T04:00', VIENNA) };
   assert.deepEqual(lasting(night, timed('2027-03-27T23:00', VIENNA)), timed('2027-03-28T05:00', VIENNA));
+  // In another zone the whole of it is there, but for a flight, whose end has a zone of its own.
+  const [begins, ends] = [timed('2027-01-19T08:00', 'UTC'), timed('2027-01-19T13:00', 'UTC')];
+  assert.deepEqual(lasting(night, begins), ends);
+  const flight = {
+    start: timed('2027-01-19T08:00', VIENNA),
+    end: timed('2027-01-19T10:00', 'Europe/London'),
+  };
+  assert.deepEqual(lasting(flight, begins), timed('2027-01-19T11:00', 'Europe/London'));
   const trip = { start: day('2027-03-01'), end: day('2027-03-04') };
   assert.deepEqual(lasting(trip, day('2027-03-27')), day('2027-03-30'));
 });
@@ -260,6 +268,17 @@ test('time.recurrence: Microsoft gets the last day by the clock of the series, h
   assert.equal(last('20270401T233000'), '2027-04-01');
   assert.equal(last('20270402T013000Z'), '2027-04-01');
   assert.equal(last('20270401'), '2027-04-01');
+  // On the night in which half past two comes twice, the first one is meant, and it is over by one o'clock in UTC.
+  const night = (until: string): unknown =>
+    (
+      graphRule(parseRule(`FREQ=DAILY;UNTIL=${until}`), timed('2027-10-25T02:30', VIENNA))['range'] as {
+        endDate: string;
+      }
+    ).endDate;
+  assert.deepEqual(
+    ['20271031T010000Z', '20271031T003000Z', '20271031T002959Z', '20271030T003000Z'].map(night),
+    ['2027-10-31', '2027-10-31', '2027-10-30', '2027-10-30'],
+  );
   // And what Microsoft says is read only where it makes sense.
   const range = { type: 'noEnd', startDate: '2027-03-01' };
   assert.equal(
