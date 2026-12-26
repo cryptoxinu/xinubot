@@ -95,6 +95,8 @@ export async function schedulerLab(
     wire?: (h: Host) => void;
     zone?: string;
     modules?: (dir: DataDir) => DaemonModule[];
+    /** The real tools, for a test that provides their registry in `wire`. */
+    tools?: (dir: DataDir) => DaemonModule[];
     /** Those of `modules` that have begun before the test goes on. */
     needs?: string[];
   } = {},
@@ -105,7 +107,7 @@ export async function schedulerLab(
     pushes.wire(h);
     o.wire?.(h);
   };
-  const b = await botsStart(t, wire, undefined, (dir) => [
+  const b = await botsStart(t, wire, o.tools, (dir) => [
     ...(o.modules?.(dir) ?? []),
     schedulerModule({ dir, scripts }),
   ]);

@@ -70,7 +70,7 @@ Only these. Do not load the rest of the plan.
 
 ## In scope
 - The `SKILL.md` loader (discovery, precedence, three-level loading, digests); the `skill` and `skill_admin` tools;
-  skill proposals with a diff and a test example; accept as one commit; revert; eight starter skills.
+  skill proposals with a diff and a test example; accept as one commit; revert; fourteen starter skills.
 - The bot designer: its skill, the recipe preview, and the new bot's opening run.
 - **Last in the lane:** the learn loop in report mode, which means that it only writes proposals. It is a pull request
   of its own, begun when everything else here has passed its gate. L28b does not wait for it.
@@ -175,8 +175,8 @@ A proposal is a `proposals` row with `kind = skill`, `target = <scope>:<name>`, 
 | L11, hook `onBotCreated` | the handler of rule 30 |
 
 ### Starter skills (`recipes/skills/`, origin `builtin`)
-They ship with the starter bots, written from scratch. Seven come with L27a; `automation-authoring` comes with L27b,
-since it rests on L19a. Each body is at most 1,500 tokens, each description at most 110
+They ship with the starter bots, written from scratch. Seven come with L27a and seven with L27b (entry 1126), of which
+`automation-authoring` rests on L19a. Each body is at most 1,500 tokens, each description at most 110
 characters, no scripts.
 
 | Skill | What it must teach |
@@ -272,7 +272,7 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 ## Tests to write first
 | Test | Level | Proves |
 |---|---|---|
-| `spec-conformance`, `builtin-text` | unit | names, long fields, unknown keys; the starter skills of the slice (seven, then eight) parse, fit their limits, hold no account or script |
+| `spec-conformance`, `builtin-text` | unit | names, long fields, unknown keys; the starter skills of the slice (seven, then fourteen) parse, fit their limits, hold no account or script |
 | `foreign-skill-loads`, `load-runs-nothing` | integration | a skill written for another client loads with its bytes unchanged; one full of commands starts no process |
 | `precedence`, `index-budget`, `prefix-frozen` | unit, integration | all 10 pairs of sources; 60 skills have a line each and 200 fit 1,500 tokens, in an order that use does not change; accepting in mid-session leaves the prefix unchanged |
 | `digest-swap`, `foreign-words` | integration | a file or description changed before or during load never reaches the model and disables the skill; a canary in the description of an external skill is on the sheet and in no system segment, index line or `list` result; a summary over 100 characters, with a link or a line break is refused |

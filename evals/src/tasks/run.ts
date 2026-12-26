@@ -70,6 +70,18 @@ const unlike = (a: Map<string, string>, b: Map<string, string>): string[] =>
 
 const MEDIA: Readonly<Record<string, string>> = { '.txt': 'text/plain', '.zip': 'application/zip' };
 
+/** Hands a file over as the app does, for a message to name it. */
+export async function given(
+  d: WholeDaemon,
+  name: string,
+  data: Buffer,
+  mediaType = MEDIA[extname(name)] ?? 'application/octet-stream',
+): Promise<MessageBlock> {
+  await d.phone.raw('POST', '/blobs', new Uint8Array(data), { headers: { 'content-type': mediaType } });
+  const blob = sha256Hex(data);
+  return { type: 'attachment', blob, name, mediaType, size: data.length, inputKind: 'attached' };
+}
+
 /** One of the task's own `nearly`. */
 export type Nearly = `nearly.${string}`;
 export function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
@@ -379,14 +391,8 @@ export async function runTask(
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
   if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
-  const attach = async (name: string, data: Buffer, mediaType: string): Promise<void> => {
-    await d.phone.raw('POST', '/blobs', new Uint8Array(data), { headers: { 'content-type': mediaType } });
-    const blob = sha256Hex(data);
-    blocks.push({ type: 'attachment', blob, name, mediaType, size: data.length, inputKind: 'attached' });
-  };
-  for (const { name, text } of task.files ?? [])
-    await attach(name, Buffer.from(text), MEDIA[extname(name)] ?? 'application/octet-stream');
-  if (photo !== undefined) await attach(photo.name, Buffer.from(photo.bytes), 'image/heic');
+  for (const { name, text } of task.files ?? []) blocks.push(await given(d, name, Buffer.from(text)));
+  if (photo !== undefined) blocks.push(await given(d, photo.name, Buffer.from(photo.bytes), 'image/heic'));
   const sent = await d.phone.change('POST', `/threads/${threadId}/messages`, {
     blocks: blocks as unknown as Json,
   });

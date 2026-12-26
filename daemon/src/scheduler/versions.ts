@@ -5,6 +5,7 @@ import { diffOf } from '../bots/git/lines.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
+import { accessCovers } from '../policy/access.ts';
 import { modeOf, names, primaryOf, spacesOf, toolsOf } from '../policy/settings.ts';
 import type { AutomationDigests } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
@@ -35,6 +36,7 @@ import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { digestFor, isFree } from './right.ts';
 import { findJob, gateOf, jobOf, triggerOf } from './registries.ts';
+import { LEARNING, LEARN_LOOP } from './offer.ts';
 import { REMINDER } from './reminder-job.ts';
 import {
   type Authority,
@@ -61,6 +63,16 @@ export interface Asked {
   threadId?: string;
   deviceId?: string;
   provenance?: Provenance;
+  /**
+   * Code offers it, in words of ours that go before the sheet and stand in the place of its cost line. One without a chat
+   * waits in the list alone, and nothing rings.
+   */
+  offer?: Offered;
+}
+export interface Offered {
+  title: string;
+  why: string;
+  line: string;
 }
 export interface Proposed {
   version: number;
@@ -74,12 +86,22 @@ export interface Automations {
   propose(t: Tx, a: Automation, from: Asked): Proposed;
   install(t: Tx, id: AutomationId, version: number, why: Authority): void;
   costLine(a: Automation, bot: string): CostLine;
+  /** What code has offered and nobody has answered yet, of every bot. */
+  offers(r: Reader): { id: AutomationId; space: string; proposalId: string; offer: Offered }[];
+  /** Such an offer has no reason any more. */
+  withdraw(t: Tx, proposalId: string): void;
 }
 declare module '../host.ts' {
   interface PortMap {
     automations: Automations;
     /** What the owner takes on the card of a proposal. Null: it holds no version with a sheet. */
-    automationApplier: { accept(t: Tx, p: Proposal, o: Accepted): Taken | null };
+    automationApplier: {
+      accept(t: Tx, p: Proposal, o: Accepted): Taken | null;
+      refused(t: Tx, p: Proposal): void;
+      isCovered(r: Reader, p: Proposal): boolean;
+    };
+    /** The owner said no to what code had offered of this bot. */
+    offerRefused: (t: Tx, id: AutomationId) => void;
   }
 }
 
@@ -91,6 +113,8 @@ interface Waiting {
   given: Given[];
   labels: Labels;
   threadId?: string;
+  /** Set by code alone: with full access the owner takes it without a signature. */
+  offer?: Offered;
 }
 const waitingOf = (p: Pick<Proposal, 'change'>): Waiting | null =>
   (p.change as { automation?: Waiting } | null)?.automation ?? null;
@@ -200,14 +224,19 @@ export class Versions implements Automations, AutomationDigests {
     const waiting: Waiting = {
       ...{ slug: a.slug, version, digest, given: [...from.given], labels: from.labels },
       ...(from.threadId === undefined ? {} : { threadId: from.threadId }),
+      ...(from.offer === undefined ? {} : { offer: from.offer }),
     };
     const base = this.#p.home().lastChange(t, path)?.changeId ?? null;
     // One sheet waits for each automation, the newest.
     for (const old of this.#waiting(t, id)) this.#proposals().lapse(t, old.id);
     const sheet = this.#withText(t, this.sheetOf(t, a, id.bot, version), a).text;
+    const { offer } = from;
+    const isQuiet = offer !== undefined && from.threadId === undefined;
+    const shown = offer === undefined ? sheet : `${offer.line}\n\n${sheet}`;
     const proposalId = this.#proposals().queue(t, {
-      ...{ kind: 'automation', target: path, spaces: [a.delivery.space], origin: this.#origin(from) },
-      diff: before === null ? sheet : `${sheet}\n${diffOf(path, before, text)}`,
+      ...{ kind: 'automation', target: path, origin: this.#origin(from) },
+      spaces: isQuiet ? [] : [a.delivery.space],
+      diff: before === null ? shown : `${shown}\n${diffOf(path, before, text)}`,
       source: {
         ...{ bot: from.bot },
         ...(from.threadId === undefined ? {} : { threadId: from.threadId }),
@@ -215,7 +244,11 @@ export class Versions implements Automations, AutomationDigests {
       },
       change: { files: [{ path, text, base }], automation: waiting } as unknown as Json,
       same: { path, text, version },
-      ...{ tainted: from.labels.untrusted, labels: from.labels, oneLine: this.costLine(a, id.bot).words },
+      ...{
+        tainted: from.labels.untrusted,
+        labels: from.labels,
+        oneLine: offer?.line ?? this.costLine(a, id.bot).words,
+      },
     });
     patchStored(t, id, { version });
     announce(t, id);
@@ -363,6 +396,20 @@ export class Versions implements Automations, AutomationDigests {
     const a = textIn(p);
     return { sheet: this.#withText(r, this.sheetOf(r, a, id.bot, w.version), a), proposalId: p.id };
   }
+  withdraw(t: Tx, proposalId: string): void {
+    this.#proposals().lapse(t, proposalId);
+  }
+  offers(r: Reader): { id: AutomationId; space: string; proposalId: string; offer: Offered }[] {
+    return this.#proposals()
+      .open(r, 'automation')
+      .flatMap((p) => {
+        const w = waitingOf(p);
+        const bot = PATH.exec(p.target)?.[1];
+        if (w?.offer === undefined || bot === undefined) return [];
+        const { space } = textIn(p).delivery;
+        return [{ id: { bot, slug: w.slug }, space, proposalId: p.id, offer: w.offer }];
+      });
+  }
   /** All of a version in words, as the owner reads it before it is signed. */
   sheetText(r: Reader, a: Automation, bot: string, version: number): string {
     return this.#withText(r, this.sheetOf(r, a, bot, version), a).text;
@@ -460,6 +507,24 @@ export class Versions implements Automations, AutomationDigests {
     this.put(t, a, from, why, { version: s.approvedVersion ?? s.version });
   }
 
+  /** Whether full access lets the owner take it without a signature: an offer of ours of the weekly look back alone. */
+  isCovered(r: Reader, p: Pick<Proposal, 'change' | 'target'>): boolean {
+    const w = waitingOf(p);
+    const bot = PATH.exec(p.target)?.[1];
+    return (
+      w?.offer !== undefined &&
+      w.slug === LEARN_LOOP &&
+      bot !== undefined &&
+      accessCovers(r, bot, ...LEARNING)
+    );
+  }
+  /** The bot whose offer this was, or null for any other proposal. */
+  offerOf(p: Pick<Proposal, 'change' | 'target'>): AutomationId | null {
+    const w = waitingOf(p);
+    const bot = PATH.exec(p.target)?.[1];
+    return w?.offer === undefined || bot === undefined ? null : { bot, slug: w.slug };
+  }
+
   /** The owner took one on its card. The signature is on the text that the card shows, and that is all of the sheet. */
   accept(t: Tx, p: Proposal, o: Accepted): Taken | null {
     const w = waitingOf(p);
@@ -476,7 +541,10 @@ export class Versions implements Automations, AutomationDigests {
         reason: 'changed_since',
       });
     const keyId = o.authority?.keyId;
-    const why: Authority = { by: 'signed', ...(keyId === undefined ? {} : { keyId }) };
+    const why: Authority =
+      o.authority === undefined && w.offer !== undefined
+        ? { by: 'full_access' }
+        : { by: 'signed', ...(keyId === undefined ? {} : { keyId }) };
     this.put(t, a, from, why, { version: w.version, proposalId: p.id });
     return { commit: readStored(t, { bot, slug: w.slug }).fileSha };
   }

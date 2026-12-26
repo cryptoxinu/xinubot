@@ -29,7 +29,7 @@ const secrets = secretsOver(inherited(4));
 const dialer = homeDialer(placeHere(), families.split(',').map(Number) as (4 | 6)[]);
 const things = new Things({ dir, clock });
 const program = new HouseProgram({
-  ...{ stream, dialer, clock, log, signs: dialedSigns({ dialer, clock, log }) },
+  ...{ stream, clock, log, signs: dialedSigns({ dialer, clock, log }) },
   drivers: [new MatterDriver({ dir, dialer, secrets, clock, log, things })],
 });
 const end = (): void => {

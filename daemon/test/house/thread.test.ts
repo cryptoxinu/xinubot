@@ -163,15 +163,11 @@ test('house.thread: a device behind a border router is added and acts, for the M
     refused,
   );
 
-  // Another driver has the same dialer and no word of a device: by datagram or by stream it gets no farther than the home.
+  // Another driver has the same dialer and no word of a device: it gets no farther than the home.
   const other = await seen.plain?.udp('home', { family: 6 });
   t.after(() => other?.close());
   const [to, one] = [{ address: THREAD, port }, new Uint8Array([1])];
   await assert.rejects(async () => other?.send(one, to), refused);
-  await assert.rejects(
-    async () => seen.plain?.connect(THREAD, port, { signal: AbortSignal.timeout(1_000) }),
-    refused,
-  );
 
   // The word of the router is over, or it is another router: the open socket of the Matter driver sends no more.
   for (const now of [[], [{ ...ROUTE, until: 0 }], [{ ...ROUTE, router: 'fe80::1%en1' }]]) {

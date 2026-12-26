@@ -72,7 +72,8 @@ offline.
 ## Try it
 
 `node --test relay/test/door/*.test.ts` needs nothing else. `sh relay/test/image.sh` needs Docker: it builds the image and tries it
-with the real program. A relay that runs somewhere is tried with a host key made for that, never with the real one:
+with the real program. `sh relay/test/family.sh` needs Linux and `sudo`: it shows with the real library that a relay is reached
+over IPv4 at once where the system refuses IPv6. A relay that runs somewhere is tried with a host key made for that, never with the real one:
 
 ```sh
 HOST_SEED=<64 digits> node relay/test/support/try.ts --key                          # for HOST_KEYS

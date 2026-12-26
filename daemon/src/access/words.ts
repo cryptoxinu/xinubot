@@ -60,6 +60,10 @@ const ROWS: Readonly<Record<string, string>> = {
     'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
   'skills.list': TOOLS,
   'skills.show': TOOLS,
+  'skills.propose':
+    'Show you a better way to do something it does for you, which it keeps only when you say so',
+  'skills.learn':
+    'Offer to look back once a week at what it could do better. Your yes turns that on, for the sum shown there',
   'files.read': FILES,
   'files.list': FILES,
   'files.search': FILES,

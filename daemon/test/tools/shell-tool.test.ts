@@ -413,7 +413,12 @@ test('shell: a stop before the command starts keeps it from starting', async (t)
   };
   const tool = shellTool({
     ...{ ...(parts[0] ?? assert.fail()), sandbox, parser: () => parser, developer: null, atWork: new Set() },
-    ...{ redactor: () => x.p.port('redactor'), data: x.p.f.dir.root, onAlive: () => undefined },
+    ...{
+      redactor: () => x.p.port('redactor'),
+      data: x.p.f.dir.root,
+      onAlive: () => undefined,
+      packages: () => null,
+    },
   });
   const { signal } = new AbortController();
   const ctx = (stopping: AbortSignal): ToolContext => ({

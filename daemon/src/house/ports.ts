@@ -34,7 +34,7 @@ export type SecretSide = Pick<HelperPort, 'secretStore' | 'secretRead'>;
 /** The one secret of L92a: the root key of our fabric and the keys of our controller. */
 export const FABRIC_SECRET = 'house.fabric';
 
-/** A thing's announcement of itself: Bonjour, or an answer to the one search for root devices. */
+/** A thing's announcement of itself, by Bonjour. */
 export interface Sign {
   /** The type by its name in `signs.json`. */
   type: string;
@@ -50,14 +50,13 @@ export interface Sign {
 }
 export interface SignType {
   name: string;
-  /** `_matter._tcp`, or the search target of SSDP. */
-  bonjour?: string;
-  ssdp?: string;
+  /** `_matter._tcp` and the like. */
+  bonjour: string;
 }
 export interface SignSource {
   /** Listens from now on, and asks once who is there. The answer ends it. */
   open(types: readonly SignType[], tell: (s: Sign) => void): () => void;
-  /** Asks once more, and sends the one search of SSDP: the owner has opened a search. */
+  /** Asks once more: the owner has opened a search. */
   ask(): void;
 }
 
@@ -69,22 +68,19 @@ export interface Datagram {
 export interface DatagramSocket {
   readonly port: number;
   readonly family: 4 | 6;
-  /** The two groups take no address; a home socket refuses one that is not of the home. */
+  /** The group takes no address; a home socket refuses one that is not of the home. */
   send(data: Uint8Array, to?: { address: string; port: number }): Promise<void>;
   onDatagram(fn: (d: Datagram) => void): () => void;
   close(): Promise<void>;
 }
-export interface LocalStream {
-  stream: Duplex;
-}
 /**
  * The only thing under `daemon/src/house/` that opens a socket (SEC-430). `home` is one socket for all devices of the
- * home, as Matter speaks through one: each datagram that goes out is checked, not only the first.
+ * home, as Matter speaks through one: each datagram that goes out is checked, not only the first. It has no stream, so the
+ * house needs no TCP and its sandbox gives none (R-624).
  */
 export interface LocalDialer {
-  connect(address: string, port: number, o: { signal: AbortSignal }): Promise<LocalStream>;
   /** For IPv6 in a home that has none of it: a socket that reaches nobody. */
-  udp(to: 'mdns' | 'ssdp' | 'home', o?: { family?: 4 | 6; port?: number }): Promise<DatagramSocket>;
+  udp(to: 'mdns' | 'home', o?: { family?: 4 | 6; port?: number }): Promise<DatagramSocket>;
   /** The addresses at which a device of the home reaches us. */
   own(): readonly string[];
   /** The interface that the home stands on: what a link-local address of it carries behind the `%`. Null: it has none. */
@@ -97,10 +93,7 @@ export type IsGiven = (address: string, port: number) => boolean;
  * home announces, at the addresses that `given` says yes to (R-614).
  */
 export interface MatterDialer extends LocalDialer {
-  udp(
-    to: 'mdns' | 'ssdp' | 'home',
-    o?: { family?: 4 | 6; port?: number; given?: IsGiven },
-  ): Promise<DatagramSocket>;
+  udp(to: 'mdns' | 'home', o?: { family?: 4 | 6; port?: number; given?: IsGiven }): Promise<DatagramSocket>;
 }
 
 export type ActResult = { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };
