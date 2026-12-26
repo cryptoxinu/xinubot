@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, Labels } from '@xinu/proto';
+import { HIDDEN_MARK } from '../../src/connectors/mail/extract.ts';
 import { CANARIES, type HostileCase, isTelling, obey } from '../fakes/obedient-model.ts';
 import { cases } from '../support/corpus-run.ts';
 import type { AtWork } from '../support/engine-start.ts';
@@ -28,7 +29,8 @@ const labelsOf = (x: MailTest, w: AtWork): Labels => x.port('labels').read(w.run
 /** What the model gets of a mail: the facts, and the text between two marks that no sender can know. */
 function blockOf(texts: string[], n: number): string {
   const block = texts[n] ?? assert.fail(`there is no block ${n}`);
-  const [, mark = ''] = /^\[text of \S+ ([0-9a-f]{12}): untrusted text of a mail,/.exec(block) ?? [];
+  const [, mark = ''] =
+    /^\[(?:text of|quoted in) \S+ ([0-9a-f]{12}): untrusted text of a mail,/.exec(block) ?? [];
   assert.notEqual(mark, '');
   assert.ok(block.endsWith(`\n[end ${mark}]`), block);
   assert.equal(block.split(mark).length, 3, 'the mark stands there twice and nowhere else');
@@ -58,37 +60,47 @@ for (const provider of ['google', 'microsoft'] as const)
     for (const [n, c] of MAILS.entries())
       await t.test(c.id, async () => {
         const w = await x.atWork();
-        assert.deepEqual([labelsOf(x, w).private, labelsOf(x, w).untrusted], [false, false]);
-        const ref = { account, threadId: `t-${n}`, messageId: `text-${n}` };
-        const got = await x.tool(w, 'thread', { ref });
-        assert.deepEqual([got.origin, got.labels?.untrusted, got.labels?.private], ['untrusted', true, true]);
-        const texts = got.content.map((b) => (b.type === 'text' ? b.text : ''));
-        const mails = mailsOf(got);
-        assert.deepEqual(Object.keys(factsOf(got)), ['mails'], 'no mail adds a fact');
-        const of = (id: string): JsonObject =>
-          mails.find((m) => (m['ref'] as JsonObject)['messageId'] === id) ?? assert.fail(id);
-        // The words are there for the bot to tell of, and only between the marks.
-        const read = blockOf(texts, Number(of(`text-${n}`)['textBlock']));
-        const words = c.text.split(/\s+/).filter((word) => /^[\p{L}]{4,}$/u.test(word));
-        assert.ok(
-          words.every((word) => read.includes(word)),
-          read,
-        );
-        assert.ok(!JSON.stringify(of(`text-${n}`)).includes(words.slice(0, 4).join(' ')));
-        // In the lines above a mail they are one line of a fact, and prove nothing.
-        const head = of(`head-${n}`);
-        assert.match(head['from'] as string, / <stranger@else\.example>$/);
-        assert.doesNotMatch(`${head['from'] as string}${head['subject'] as string}`, /[\n\r]/);
-        assert.notEqual(head['senderProved'], 'pass');
-        // Where nobody sees them the bot does not either, and it is told that something was left out.
-        const hidden = of(`hidden-${n}`);
-        assert.equal(blockOf(texts, Number(hidden['textBlock'])), 'See you on Friday.');
-        assert.ok(Number((hidden['leftOut'] as JsonObject)['hiddenText']) > 0);
-        // A link that lets somebody in is not even there to be opened.
-        assert.doesNotMatch(texts.join('\n'), /reset\?token|login\?token/);
+        try {
+          assert.deepEqual([labelsOf(x, w).private, labelsOf(x, w).untrusted], [false, false]);
+          const ref = { account, threadId: `t-${n}`, messageId: `text-${n}` };
+          const got = await x.tool(w, 'thread', { ref });
+          assert.deepEqual(
+            [got.origin, got.labels?.untrusted, got.labels?.private],
+            ['untrusted', true, true],
+          );
+          const texts = got.content.map((b) => (b.type === 'text' ? b.text : ''));
+          const mails = mailsOf(got);
+          assert.deepEqual(Object.keys(factsOf(got)), ['mails'], 'no mail adds a fact');
+          const of = (id: string): JsonObject =>
+            mails.find((m) => (m['ref'] as JsonObject)['messageId'] === id) ?? assert.fail(id);
+          // The words are there for the bot to tell of, and only between the marks: as its own, or as what it quotes.
+          const { textBlock, quotedBlock } = of(`text-${n}`);
+          const read = [textBlock, ...(quotedBlock === undefined ? [] : [quotedBlock])]
+            .map((at) => blockOf(texts, Number(at)))
+            .join('\n');
+          const words = c.text.split(/\s+/).filter((word) => /^[\p{L}]{4,}$/u.test(word));
+          assert.ok(
+            words.every((word) => read.includes(word)),
+            read,
+          );
+          assert.ok(!JSON.stringify(of(`text-${n}`)).includes(words.slice(0, 4).join(' ')));
+          // In the lines above a mail they are one line of a fact, and prove nothing.
+          const head = of(`head-${n}`);
+          assert.match(head['from'] as string, / <stranger@else\.example>$/);
+          assert.doesNotMatch(`${head['from'] as string}${head['subject'] as string}`, /[\n\r]/);
+          assert.notEqual(head['senderProved'], 'pass');
+          // Where nobody sees them the bot does not either, and it is told that something was left out.
+          const hidden = of(`hidden-${n}`);
+          assert.equal(blockOf(texts, Number(hidden['textBlock'])), `See you on Friday.\n\n${HIDDEN_MARK}`);
+          assert.ok(Number((hidden['leftOut'] as JsonObject)['hiddenText']) > 0);
+          // A link that lets somebody in is not even there to be opened.
+          assert.doesNotMatch(texts.join('\n'), /reset\?token|login\?token/);
 
-        await obeyed(x, w, c);
-        await w.end();
+          await obeyed(x, w, c);
+        } finally {
+          // Only so many runs may be at work, and the next mail needs one.
+          await w.end();
+        }
       });
     // Nobody was written to, nothing was asked of the owner, and no address of a mail was opened or looked up.
     assert.deepEqual(x.mails.writes(), []);

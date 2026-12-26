@@ -193,7 +193,7 @@ both('mail.paused: what runs ends, nothing is asked any more, and a new call say
     await x.job('connections.renew');
     assert.equal(x.mails.asked.length, n);
     await x.resume(id);
-    assert.equal((await x.alone('read', { ref: refOf(id, 'm-1') })).isError, undefined);
+    assert.equal((await x.alone('read', { ref: refOf(id, 'm-1') })).isError, false);
   }
   assert.deepEqual(
     x
@@ -402,16 +402,25 @@ test('mail.idle: with four accounts and nobody who watches, an hour goes by with
   ] as const)
     await x.link(p, person);
   const [asked, met] = [x.mails.asked.length, x.web.asked.length];
-  for (let n = 0; n < 60; n += 1) {
-    x.box(sam).put({ subject: `Number ${n}` });
-    await x.clock.advance(60_000);
+  for (let n = 0; n < 720; n += 1) {
+    if (n % 12 === 0) x.box(sam).put({ subject: `Number ${n}` });
+    await x.clock.advance(5000);
+    // The access of each account is renewed within the hour. The clock stands still until that is answered.
+    await x.job('connections.renew');
   }
   assert.deepEqual(
     x.mails.asked.slice(asked).map((a) => `${a.provider} ${a.who} ${a.path}`),
     [],
   );
   assert.deepEqual(
-    x.web.asked.slice(met).map((a) => `${a.host}${a.path}`),
-    [],
+    x.web.asked
+      .slice(met)
+      .map((a) => a.host)
+      .sort(),
+    [
+      ...['login.microsoftonline.com', 'login.microsoftonline.com'],
+      ...['oauth2.googleapis.com', 'oauth2.googleapis.com'],
+    ],
+    'only the four sign-ins are renewed, each once',
   );
 });

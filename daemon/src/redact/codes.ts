@@ -51,6 +51,18 @@ const AROUND = 200;
 const SAYS_CODE = new RegExp(WORD, 'iu');
 const IS_BOOKED =
   /(?<!\p{L})(?:hotel|hostel|flight|airline|booking|booked|reservation|restaurant|check-in|itinerary|rental|train|cruise|boarding)(?!\p{L})/iu;
+/** What one does with a code that comes for a sign-in, and with no number of a booking. In doubt it is a secret. */
+const IS_USED =
+  /(?<!\p{L})(?:enter|expires?|valid (?:for|until)|minutes|(?:do not|don['’]t|never) (?:share|give)|code below|to (?:continue|finish|complete))(?!\p{L})/iu;
+/** `Hotel booking confirmed. Confirmation code: 77120934`: its paragraph speaks of a stay, a flight or a table alone. */
+function isOfBooking(m: RegExpExecArray): boolean {
+  if (!/^confirmation[ -]codes?(?!\p{L})/iu.test(m[0])) return false;
+  const end = m.index + m[0].length;
+  const before = m.input.slice(Math.max(0, m.index - AROUND), m.index).split(/\n\s*\n/);
+  const after = m.input.slice(end, end + AROUND).split(/\n\s*\n/);
+  const paragraph = `${before.at(-1) ?? ''}${m[0]}${after[0] ?? ''}`;
+  return IS_BOOKED.test(paragraph) && !SIGNING_IN.test(paragraph) && !IS_USED.test(paragraph);
+}
 /** `Use the code below to sign in.`, and the number stands alone two lines further down. */
 function saidAround(m: RegExpExecArray): boolean {
   const end = m.index + m[0].length;
@@ -76,7 +88,7 @@ export const CODE_PATTERNS: readonly Pattern[] = [
       // The number comes right after the word and "is" or a colon.
       const said = new RegExp(`^\\s{0,3}(?:${IS}(?!\\p{L})|[:=])[^\\p{L}]*$`, 'iu').test(gap);
       if (YEAR.test(s) && !said) return false;
-      if (BOOKED.test(m[0])) return false;
+      if (BOOKED.test(m[0]) || isOfBooking(m)) return false;
       if (m.groups?.['order'] !== undefined) return said && m.groups['own'] !== undefined;
       if (m.groups?.['own'] !== undefined || signsIn(m)) return true;
       return said && OPENS.test(m.input.slice(Math.max(0, m.index - NEAR), m.index));
