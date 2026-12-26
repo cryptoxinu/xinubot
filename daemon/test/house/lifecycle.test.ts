@@ -163,9 +163,14 @@ test('house.lifecycle: pairing is refused while forgetting waits for its last wr
   await writing.promise;
   await assert.rejects(pair(), /no_answer/);
   const stopped = driver.stop();
+  const pending = await Promise.race([
+    stopped.then(() => false),
+    new Promise<boolean>((resolve) => setImmediate(() => resolve(true))),
+  ]);
   release.resolve();
   assert.equal(await removing, 0);
   await stopped;
+  assert.ok(pending, 'shutdown must wait for the final removal write');
 });
 
 test('house.lifecycle: signed removal clears both retained keys with no devices or files', async (t) => {
