@@ -41,7 +41,7 @@ export function keepLoops(
           text: `${who}: ${l.text}${l.due === undefined ? '' : ` (by ${l.due})`}`,
         },
       };
-      writeTask(t, task);
+      writeTask(t, task, of.threadId);
     }
   });
 }

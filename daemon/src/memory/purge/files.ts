@@ -127,7 +127,7 @@ async function* asItIs(blobs: Pick<BlobStore, 'readNow'>, sha256: string): Async
 }
 
 /** For a step that nobody can name: no number is as high. */
-const NO_STEP = Number.MAX_SAFE_INTEGER;
+const NO_NUMBER = Number.MAX_SAFE_INTEGER;
 /** What came once a model had read an item: by its time (?2), and by the number of the step (?3), as a clock can be put back. */
 const SINCE = '(started_at >= ?2 OR rowid >= ?3)';
 /** The sessions of a conversation (?1) that go back to a moment (?2) or beyond. */
@@ -200,12 +200,13 @@ const firstOf = (run: string, more = ''): string =>
  * Where a model has read the items, or was the one who wrote them, and since when: also in a talk that goes on from there,
  * when it left after that, and with a guest who was called into it after that and shown what was said. `step`: the number of
  * the first step after it, since no time says that once the clock was put back. What a run was given counts from its first
- * step on when nothing else says where in the run it came.
+ * step on when nothing else says where in the run it came. `message` and `run`, for what is written there with no step of
+ * its own: the number of the item when it is a message, and the number of the run that had it when it is none.
  */
 export function conversations(
   r: Reader,
   refs: readonly string[],
-): { threadId: string; since: number; step: number }[] {
+): { threadId: string; since: number; step: number; message: number; run: number }[] {
   return r
     .prepare(
       `WITH RECURSIVE named (thread_id, at, run, said, step, was_given) AS (
@@ -221,40 +222,49 @@ export function conversations(
            WHERE d.id IN ${REFS}
          UNION ALL SELECT r.thread_id, s.started_at, r.id, NULL, s.rowid, 0 FROM steps s JOIN runs r ON r.id = s.run_id
            WHERE s.id IN ${REFS}),
-       first (thread_id, since, step, said) AS (SELECT thread_id, min(at),
+       first (thread_id, since, step, said, message, run) AS (SELECT thread_id, min(at),
            min(coalesce(step, ${firstOf('named.run', 'AND x.started_at >= named.at')},
              iif(was_given, ${firstOf('named.run')}, NULL),
              (SELECT min(x.rowid) FROM runs later JOIN steps x ON x.run_id = later.id
                WHERE later.thread_id = named.thread_id AND later.rowid > (SELECT rowid FROM runs WHERE id = named.run)),
-             ${NO_STEP})),
+             ${NO_NUMBER})),
            -- The last word of a run comes after all of its steps.
-           min(coalesce(said, (SELECT max(y.n) FROM messages y WHERE y.run_id = named.run), ${NO_STEP}))
+           min(coalesce(said, (SELECT max(y.n) FROM messages y WHERE y.run_id = named.run), ${NO_NUMBER})),
+           min(coalesce(said, ${NO_NUMBER})),
+           min(iif(said IS NULL, (SELECT rowid FROM runs WHERE id = named.run), ${NO_NUMBER}))
          FROM named GROUP BY thread_id),
-       had (thread_id, since, step, said) AS (SELECT * FROM first
-       UNION SELECT t.id, t.created_at, 0, 0 FROM had JOIN threads t ON t.forked_from = had.thread_id
+       had (thread_id, since, step, said, message, run) AS (SELECT * FROM first
+       UNION SELECT t.id, t.created_at, 0, 0, 0, 0 FROM had JOIN threads t ON t.forked_from = had.thread_id
          JOIN events e ON e.seq = t.forked_seq LEFT JOIN messages m ON m.id = t.forked_message
          WHERE e.at >= had.since OR m.n >= had.said
-       UNION SELECT g.thread_id, g.created_at, 0, 0 FROM had JOIN runs h ON h.thread_id = had.thread_id
+       UNION SELECT g.thread_id, g.created_at, 0, 0, 0, 0 FROM had JOIN runs h ON h.thread_id = had.thread_id
          JOIN runs g ON g.parent_id = h.id AND ${IS_GUEST}
          WHERE g.created_at >= had.since
            OR (SELECT max(y.n) FROM messages y WHERE y.run_id = h.id AND y.role = 'owner') >= had.said)
-       SELECT thread_id, min(since) AS since, min(step) AS step FROM had GROUP BY thread_id`,
+       SELECT thread_id, min(since) AS since, min(step) AS step, min(message) AS message, min(run) AS run
+         FROM had GROUP BY thread_id`,
     )
     .all([JSON.stringify(refs)])
     .map((x) => ({
       ...{ threadId: String(x['thread_id']), since: Number(x['since']), step: Number(x['step']) },
+      ...{ message: Number(x['message']), run: Number(x['run']) },
     }));
 }
 
-/** What was written down there between two legs of long work since then, as it can say the same in other words. */
+/**
+ * What was written down there between two legs of long work since then, as it can say the same in other words. After a
+ * message by its number. What a run was given on its way, or did itself, has none among the messages, so all that this run
+ * and later ones wrote down counts.
+ */
 export const checkpointsWith = (r: Reader, refs: readonly string[]): string[] =>
-  conversations(r, refs).flatMap(({ threadId, since }) =>
+  conversations(r, refs).flatMap(({ threadId, message, run }) =>
     r
       .prepare(
-        `SELECT id FROM messages WHERE thread_id = ? AND created_at >= ? AND role = 'system' AND ${IS_CHECKPOINT}
-           AND blocks ->> '$[#-1].text' <> ?`,
+        `SELECT id FROM messages WHERE thread_id = ?1 AND role = 'system' AND ${IS_CHECKPOINT}
+           AND (n >= ?2 OR run_id IN (SELECT id FROM runs WHERE thread_id = ?1 AND rowid >= ?3))
+           AND blocks ->> '$[#-1].text' <> ?4`,
       )
-      .all([threadId, since, REMOVED])
+      .all([threadId, message, run, REMOVED])
       .map((x) => String(x['id'])),
   );
 

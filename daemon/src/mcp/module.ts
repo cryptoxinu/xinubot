@@ -65,7 +65,10 @@ export function mcpModule(o: McpOptions): DaemonModule {
       const { clock } = h;
       const store = (): Store => h.store;
       const audit = () => h.port('audit');
-      const clean = (text: string): string => h.port('redactor').redact(text, 'store', { thread: null }).text;
+      const clean = (text: string, thread: string | null): string =>
+        h.port('redactor').redact(text, 'store', { thread }).text;
+      // What a server says of itself and what its set-up holds is of no conversation.
+      const cleanOfNone = (text: string): string => clean(text, null);
       const http = new Http({
         ...{ dialer: () => h.port('guardedDialer'), clock },
         ...(o.ca === undefined ? {} : { ca: o.ca }),
@@ -90,7 +93,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
         onSpoiled: (s) => made.spoiled(s),
       });
       const lists = new Lists({
-        ...{ store, clock, clean },
+        ...{ store, clock, clean: cleanOfNone },
         onRestless: (t, s) => made.restless(t, s),
       });
       const changes = () => h.port('policyChanges');
@@ -106,7 +109,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
         ...{ log: () => h.log, grants: () => h.optional('grants'), folders: () => h.port('folders') },
         states: () => h.port('actionStates'),
         ids: new ServerIds(store),
-        isSecret: (value) => clean(value) !== value,
+        isSecret: (value) => cleanOfNone(value) !== value,
       });
       hub = made;
       h.provide('mcpHub', made);
