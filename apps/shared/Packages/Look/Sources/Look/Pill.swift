@@ -69,8 +69,7 @@ public struct Pill<Words: View>: View {
 
   public var body: some View {
     Button(action: action) { words }
-      .buttonStyle(PillStyle(kind: kind, size: size))
-      .accessibilityIdentifier(id)
+      .buttonStyle(PillStyle(kind: kind, size: size)).accessibilityIdentifier(id).asDrawn()
   }
 }
 
@@ -117,7 +116,7 @@ struct PillStyle: ButtonStyle {
       .background(kind.ground, in: .rect(cornerRadius: size.height / 2))
       .opacity(isEnabled ? (configuration.isPressed ? Fade.pressed : 1) : Fade.disabled)
       .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
-      .target(drawn: size.height)
+      .room()
   }
 }
 
@@ -154,7 +153,7 @@ public struct WordButton<Words: View>: View {
 
   public var body: some View {
     Button(action: action) { words }
-      .buttonStyle(WordStyle(kind: kind)).accessibilityIdentifier(id)
+      .buttonStyle(WordStyle(kind: kind)).accessibilityIdentifier(id).asDrawn()
   }
 }
 
@@ -167,13 +166,6 @@ extension WordButton where Words == Text {
   }
 }
 
-/// A plain word is as easy to hit as a pill. Its line grows with the text size, and what is missing gets less.
-private struct WordTarget: ViewModifier {
-  @ScaledMetric(relativeTo: .subheadline) private var line = Size.wordLine
-
-  func body(content: Content) -> some View { content.target(drawn: line) }
-}
-
 struct WordStyle: ButtonStyle {
   var kind = WordKind.quiet
   var font = Letters.act.medium
@@ -184,18 +176,19 @@ struct WordStyle: ButtonStyle {
     configuration.label.font(font).foregroundStyle(kind.colour)
       .opacity(isEnabled ? (configuration.isPressed ? Fade.pressed : 1) : Fade.disabled)
       .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
-      .modifier(WordTarget())
+      .room()
   }
 }
 
 /// A row or a card that can be tapped: it only fades a little under the finger.
 public struct RowStyle: ButtonStyle {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.targetSide) private var target
 
   public init() {}
 
   public func makeBody(configuration: Configuration) -> some View {
-    configuration.label.contentShape(.rect)
+    configuration.label.roomIfAsked(target)
       .opacity(configuration.isPressed ? Fade.pressed : 1)
       .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
   }
@@ -217,9 +210,9 @@ public struct WordMenu<Words: View, Items: View>: View {
     Menu {
       items
     } label: {
-      words.font(Letters.act.medium).foregroundStyle(Tint.text2).modifier(WordTarget())
+      words.font(Letters.act.medium).foregroundStyle(Tint.text2).room()
     }
-    .menuIndicator(.hidden).buttonStyle(.plain).accessibilityIdentifier(id)
+    .menuIndicator(.hidden).buttonStyle(.plain).accessibilityIdentifier(id).asDrawn()
   }
 }
 

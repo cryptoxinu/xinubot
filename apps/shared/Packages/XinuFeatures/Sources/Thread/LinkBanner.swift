@@ -13,8 +13,9 @@ struct LinkBanner: View {
   private static let patience: Duration = .seconds(3)
 
   @State private var explains = false
-  /// Two sheets cannot change places at once, so the page comes when this one is gone.
-  @State private var opensUpdate = false
+  /// Two sheets cannot change places at once, so what the owner chose comes when this one is gone.
+  @State private var next: Next?
+  private enum Next { case update, resume }
 
   var body: some View {
     Group {
@@ -28,7 +29,7 @@ struct LinkBanner: View {
         .accessibilityHint("Says what helps")
         .accessibilityIdentifier("link.banner")
         .transition(.opacity)
-        .sheet(isPresented: $explains, onDismiss: update) { sheet(look).sheetLook() }
+        .sheet(isPresented: $explains, onDismiss: goOn) { sheet(look).sheetLook() }
       }
     }
     .animation(Motion.calm(Motion.settle), value: workspace.link)
@@ -40,10 +41,15 @@ struct LinkBanner: View {
     }
   }
 
-  private func update() {
-    guard opensUpdate else { return }
-    opensUpdate = false
-    Task { await stage.perform(.open(surface: UpdateSurface.id, [:]), card: nil) }
+  private func goOn() {
+    guard let next else { return }
+    self.next = nil
+    let effect: ActionEffect =
+      switch next {
+      case .update: .open(surface: UpdateSurface.id, [:])
+      case .resume: .sign(.owner(OwnerAsk.resume))
+      }
+    Task { await stage.perform(effect, card: nil) }
   }
 
   private func sheet(_ look: LinkWords) -> some View {
@@ -56,10 +62,16 @@ struct LinkBanner: View {
         Text(verbatim: lastSeen).font(Letters.small).foregroundStyle(Tint.text2)
       }
     } buttons: {
+      if workspace.link == .paused {
+        Pill("Let them work again", size: .large, id: "link.resume") {
+          next = .resume
+          explains = false
+        }
+      }
       LinkHelp(workspace: workspace) {
         explains = false
       } update: {
-        opensUpdate = true
+        next = .update
       }
     }
     .accessibilityElement(children: .contain)
@@ -68,7 +80,7 @@ struct LinkBanner: View {
 
   private var look: LinkWords? {
     if workspace.link == .connecting, !isSlow { return nil }
-    return LinkWords(workspace.link)
+    return LinkWords.banner(workspace.link)
   }
 
   private var short: String {
@@ -126,5 +138,75 @@ struct KeyBanner: View {
         .sheetLook()
       }
     }
+  }
+}
+
+/// Why the earlier Mac is not paused, after the owner has tried.
+struct EarlierMacRefusal: View {
+  let state: EarlierMac
+
+  var body: some View {
+    switch state {
+    case .notPaused: Text("It did not take the pause.").foregroundStyle(Tint.danger)
+    case .unsure:
+      Text("It is not known whether it took the pause. Try again.").foregroundStyle(Tint.danger)
+    case .down:
+      Text(
+        "Xinu Bot did not come up on it, so your bots do nothing there for now. Try again later."
+      )
+      .foregroundStyle(Tint.ink)
+    case .quiet, .answers, .pausing, .paused: EmptyView()
+    }
+  }
+}
+
+/// After a restore the earlier Mac may wake up and work beside the new one (L34 rule 32). It can be paused from here for
+/// as long as it answers.
+struct EarlierMacBanner: View {
+  let earlier: EarlierMacWatch
+  @State private var explains = false
+
+  var body: some View {
+    Group {
+      if earlier.state.isUnpaused {
+        Button {
+          explains = true
+        } label: {
+          Banner(Text("Your earlier Mac still answers"), symbol: "exclamationmark.triangle")
+        }
+        .buttonStyle(RowStyle())
+        .accessibilityHint("Says what helps")
+        .accessibilityIdentifier("earlier.banner")
+        .transition(.opacity)
+        .sheet(isPresented: $explains) { sheet.sheetLook() }
+      }
+    }
+    .animation(Motion.calm(Motion.settle), value: earlier.state)
+  }
+
+  private var sheet: some View {
+    AskSheet {
+      Avatar(.app, state: .waiting, size: Size.Avatar.sheet)
+      HeroWords(title: Text("Your earlier Mac still answers"), line: nil)
+      Text(
+        "Your bots went on with the Mac that came back from a backup. With both at work, things can happen twice."
+      )
+      .font(Letters.message).foregroundStyle(Tint.text2).multilineTextAlignment(.center)
+      EarlierMacRefusal(state: earlier.state).font(Letters.second).multilineTextAlignment(.center)
+    } buttons: {
+      Pill("Pause the earlier Mac", size: .large, id: "earlier.pause") {
+        Task {
+          await earlier.pause()
+          if earlier.state == .paused { explains = false }
+        }
+      }
+      .disabled(earlier.state == .pausing)
+      WordButton("Leave it on", id: "earlier.leave") {
+        explains = false
+        earlier.leaveOn()
+      }
+      .frame(minHeight: Size.touch).disabled(earlier.state == .pausing)
+    }
+    .accessibilityElement(children: .contain).accessibilityIdentifier("earlier.sheet")
   }
 }

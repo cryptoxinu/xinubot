@@ -1,29 +1,43 @@
 import type {
   ContinuityRequest,
+  DeviceStopAnswer,
+  DeviceWorkAnswer,
   DropApprovalRequest,
   EnrolAnswer,
   EnrolRequest,
+  Operation,
   PushRequest,
   RevokeRequest,
   SecretRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
+import type { Tx } from '../../store/index.ts';
 import { keepSecret } from '../continuity.ts';
+import { workOf } from '../device-work.ts';
+import { type Device, runsOf } from '../devices.ts';
 import { isHeld, requireTheirs, sayFirst } from '../held.ts';
 import { type CheckedOffer, Offers } from '../offers.ts';
 import { linkKeyIn } from '../pairing.ts';
 import type { Parts } from '../parts.ts';
+import { isPushKey } from '../push/seal.ts';
 import { ASIDE, connectionOf } from '../under-question.ts';
 
 /** Devices and their keys, push addresses, and secrets on their way to the helper. */
 export function mountDevices(p: Parts): void {
   const h = p.host;
-  const { devices, offers, ownerSigned } = p;
+  const { devices, offered, offers, ownerSigned } = p;
 
-  const settle = (deviceId: string): void => {
-    offers.settle(deviceId);
+  const undo = (c: CheckedOffer): void => {
+    offered.undo(c);
+    offers.undo(c);
     devices.sendHostCalls();
+  };
+
+  const known = (t: Tx, deviceId: string): Device => {
+    const d = devices.find(t, deviceId);
+    if (d === null) throw new XinuError('not_found', 'no such device');
+    return d;
   };
 
   // Rule 28. The signature itself is spent in the transaction of the operation.
@@ -37,41 +51,44 @@ export function mountDevices(p: Parts): void {
           throw new XinuError('unsupported', 'nothing can pair until Xinu Host is there');
         }
         offers.spend(t, found.offer);
-        const { deviceId, approveKeyId: keyId = null, existed } = found;
-        offers.note(t, { deviceId, keyId, existed });
         return found;
       });
       try {
-        await offers.atHost(checked, body.owner);
+        // First: Xinu Host remembers what it stored and had to undo as revoked, and the same Mac shows a new code.
+        if (!checked.knowsTheWay) await offered.reach(checked, body.owner);
+        await offers.atHost(checked, body.owner, offered.leftFor(checked));
       } catch (e) {
-        settle(checked.deviceId);
+        undo(checked);
         throw e;
       }
       return checked;
     },
     undo(prepared) {
-      settle((prepared as CheckedOffer).deviceId);
+      undo(prepared as CheckedOffer);
     },
     handle(t, { body }, c, prepared) {
-      const { offer, deviceId, signKeyId, approveKeyId: keyId, existed } = prepared as CheckedOffer;
+      const checked = prepared as CheckedOffer;
+      const { offer, deviceId, signKeyId, approveKeyId: keyId, existed } = checked;
       const there = devices.bySignKey(t, signKeyId);
       // The helper took its time: the device can have been revoked, or enrolled by another offer.
       if (existed ? there?.id !== deviceId || there.revoked : there !== null && !there.revoked) {
         throw new XinuError('conflict', 'the device changed meanwhile. Show a new offer');
       }
-      devices.enrol(t, {
+      const now = h().clock.now();
+      const device = {
         ...{ id: deviceId, name: offer.name, kind: offer.kind, signPub: offer.signPub, signKeyId },
         ...{ hostInstalled: offer.hostInstalled, hostTag: body.hostTag, letInBy: c.deviceId },
         ...linkKeyIn(offer),
-      });
+      };
+      devices.enrol(t, device, now);
       if (keyId !== undefined && offer.approvePub !== undefined) {
-        devices.addApprovalKey(t, {
-          ...{ deviceId, keyId, pub: offer.approvePub, state: 'pending' },
-          ...{ owner: JSON.stringify(body.owner), offer: JSON.stringify(offer) },
-        });
+        const key = { deviceId, keyId, pub: offer.approvePub, state: 'pending' as const };
+        const signed = { owner: JSON.stringify(body.owner), offer: JSON.stringify(offer) };
+        devices.addApprovalKey(t, { ...key, ...signed }, now);
       }
       devices.tellEnrolled(t, deviceId, { by: c.deviceId, signedBy: body.owner.keyId, isNew: !existed });
-      offers.clearNote(t, deviceId);
+      offers.done(t, checked);
+      offered.letIn(checked);
       return { status: 201, response: { deviceId } };
     },
     after: () => devices.watchLate(),
@@ -86,6 +103,27 @@ export function mountDevices(p: Parts): void {
       devices.revokeIn(t, deviceId, c.deviceId);
       const unanswered = p.newcomers.unanswered(t);
       return { status: 200, response: { deviceId, ...(unanswered.length === 0 ? {} : { unanswered }) } };
+    },
+  });
+
+  mount<RouteInput, DeviceWorkAnswer>('GET /devices/{id}/work', {
+    handle(t, { params }, c) {
+      const { id } = known(t, params['id'] ?? '');
+      return { status: 200, response: { work: workOf(t, id, c.deviceId) } };
+    },
+  });
+
+  // Of one that is there still, the owner stops what they want in the talk itself.
+  mount<RouteInput<Operation>, DeviceStopAnswer>('POST /devices/{id}/stop', {
+    handle(t, { params }, c) {
+      const { id, revoked } = known(t, params['id'] ?? '');
+      p.newcomers.mayEnd(t, c, id);
+      if (!revoked) throw new XinuError('conflict', 'remove the device first');
+      const runs = runsOf(t, [id]);
+      const stopped = h()
+        .port('engine')
+        .stopRunsOf(t, { devices: [id], runs, by: c.deviceId });
+      return { status: 200, response: { stopped } };
     },
   });
 
@@ -112,6 +150,8 @@ export function mountDevices(p: Parts): void {
   mount<RouteInput<PushRequest>, object>('POST /push/register', {
     handle(t, { body }, c) {
       const { kind, token, environment, topic, pushKey, runId = null, buildExpiresAt } = body;
+      if (!isPushKey(pushKey))
+        throw new XinuError('invalid_argument', 'the push key of the app is no P-256 point');
       // The new address of an app takes the place of its old one.
       t.prepare('DELETE FROM push_tokens WHERE device_id = ? AND kind = ? AND topic = ? AND run_id IS ?').run(
         [...[c.deviceId, kind, topic, runId]],
@@ -127,17 +167,24 @@ export function mountDevices(p: Parts): void {
       }
       return { status: 200, response: {} };
     },
+    after: () => h().optional('pushStatus')?.look(),
   });
 
   mount<RouteInput<SecretRequest>, object>('POST /secrets/{name}', {
     async prepare({ params, body }, c) {
       const { entry, value } = body;
       const name = params['name'] ?? '';
+      // The key of a provider is one text. As a bundle it would take the place of one that works, and work for nobody.
+      if (entry !== undefined && name.startsWith('provider.'))
+        throw new XinuError('invalid_argument', 'the key of a provider has no entries');
       const account = connectionOf(name);
       const connections = account === null ? null : await p.owners.port('connections');
       const carrier = await p.owners.port('secretCarrier');
       if (connections === null && carrier === null)
         throw new XinuError('unsupported', 'nothing keeps secrets until Xinu Host is there');
+      // One that waits aside takes the place of none.
+      const isAside = h().store.readTx((r) => isHeld(r, c.deviceId));
+      if (entry === undefined && !isAside) await h().optional('keptSecret')?.tried(name, value);
       // Before the value goes: whoever put it in stands in the log also when nobody hears what became of it (SEC-005).
       const waits = h().store.tx((t) => {
         // Xinu Host lets in by itself what waited aside. A connection has one writer, so nothing of one waits there.
@@ -163,6 +210,7 @@ export function mountDevices(p: Parts): void {
           throw new XinuError(
             'policy_blocked',
             h().store.readTx((r) => sayFirst(r, { id: c.deviceId, kind: c.kind })),
+            { reason: 'not_yours_yet' },
           );
         // Whatever was said could quote the value.
         const code = e instanceof XinuError ? e.code : 'tool_failed';
@@ -170,10 +218,12 @@ export function mountDevices(p: Parts): void {
       }
     },
     handle(t, { params }, c, waits) {
-      if (waits !== true) return { status: 200, response: {} };
-      p.newcomers.did(t, c.deviceId, {
-        ...{ route: 'POST /secrets/{name}', what: `${ASIDE}${params['name'] ?? ''}` },
-      });
+      const name = params['name'] ?? '';
+      if (waits !== true) {
+        h().optional('keptSecret')?.kept(t, name);
+        return { status: 200, response: {} };
+      }
+      p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: `${ASIDE}${name}` });
       return { status: 200, response: { waits: true } };
     },
   });

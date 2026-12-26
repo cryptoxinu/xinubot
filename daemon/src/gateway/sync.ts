@@ -1,9 +1,8 @@
 import type {
   EventFrame,
-  Json,
-  JsonObject,
   MissedEntry,
   OwnerStateEntry,
+  PurgeApplied,
   Snapshot,
   StatePage,
   SyncPage,
@@ -14,6 +13,7 @@ import { ACTIVE } from '../engine/rows.ts';
 import type { Host } from '../host.ts';
 import { type OwnerStateRow, type Row, type Tx, cardRecord } from '../store/index.ts';
 import { type Cut, Cuts, type Entry, LISTS, type Place, START, fittingBots, partOf } from './cuts.ts';
+import { isPaused } from './meta.ts';
 import type { Owners } from './owners.ts';
 import { Visibility, frameFor } from './private.ts';
 import { messageRecord, snapshotRun, threadRecord } from './records.ts';
@@ -113,7 +113,7 @@ export class Sync {
           stateSeq: store.stateHead(),
           ledgerN: this.#h().optional('ledgerPort')?.head() ?? 0,
         },
-        ...{ nextExpectedAt: this.#next(t), inbox: store.inbox(deviceId) },
+        ...{ nextExpectedAt: this.#next(t), paused: isPaused(t), inbox: store.inbox(deviceId) },
       },
       ...{ bots, ledger },
       newest: {
@@ -235,7 +235,7 @@ function* rows(t: Tx, select: string, after: number, upTo: number): Generator<[n
   }
 }
 
-/** The events that a purge emptied, from its stored event; left out when a restore lost that one. */
+/** The events that a purge emptied and what it reworded, from its stored event; left out when a restore lost that one. */
 function withSeqs(t: Tx, m: MissedEntry): MissedEntry {
   if (m.kind !== 'purge') return m;
   const row = t
@@ -246,6 +246,6 @@ function withSeqs(t: Tx, m: MissedEntry): MissedEntry {
     delete rest.seqs;
     return rest;
   }
-  const { seqs } = JSON.parse(String(row['payload'])) as JsonObject & { seqs: Json };
-  return { ...m, seqs: seqs as number[] };
+  const { seqs, reworded } = JSON.parse(String(row['payload'])) as PurgeApplied;
+  return { ...m, seqs, ...(reworded === undefined ? {} : { reworded }) };
 }

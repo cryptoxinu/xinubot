@@ -13,6 +13,9 @@ struct MacShell: View {
   let roster: RosterModel
   let rooms: RoomsModel
   let desk: Desk
+  /// Where a link or a notice leads.
+  @Binding var jump: Place?
+  @State private var hasOffered = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
@@ -61,7 +64,21 @@ struct MacShell: View {
       desk.isSigning = id != nil
       if id == nil, desk.isInTalk { desk.write() }
     }
+    .onChange(of: stage.page) { _, card in
+      guard let card else { return }
+      stage.page = nil
+      desk.go(to: .card(card))
+    }
+    .onChange(of: jump, initial: true) {
+      guard let place = jump else { return }
+      jump = nil
+      // Whoever follows a link has put the signature away.
+      desk.isSigning = stage.signing != nil
+      desk.stage = stage
+      desk.go(to: place)
+    }
     .onChange(of: firstWithTalk?.id, initial: true) { openFirst() }
+    .onChange(of: roster.setUp.isUnfinished, initial: true) { openSetUp() }
     .onEscape { leave() }
   }
 
@@ -74,7 +91,14 @@ struct MacShell: View {
     guard desk.spot == nil, let first = firstWithTalk else { return }
     desk.stage = stage
     desk.roster = roster
-    desk.open(first)
+    desk.openByItself(first)
+  }
+
+  /// After the pairing, and at each opening until a bot answered once. It never takes the place of what the owner opened.
+  private func openSetUp() {
+    guard roster.setUp.isUnfinished, !hasOffered, desk.isAsOpened else { return }
+    hasOffered = true
+    desk.go(to: .setUp)
   }
 
   /// Escape: one thing at a time, the topmost first.
@@ -114,7 +138,8 @@ struct MacShell: View {
         ThreadScreen(
           id, bot: roster.face(of: id), state: roster.state(of: id),
           threads: roster.siblings(of: id), stage: stage, workspace: workspace,
-          openThread: { desk.go(.thread($0)) }
+          isBlocked: roster.setUp.isBlocked, openThread: { desk.go(.thread($0)) },
+          go: { desk.go(to: $0) }
         ) {
           if let bot = roster.threads[id]?.thread.bot { desk.go(to: .bot(bot)) }
         }
@@ -135,6 +160,8 @@ struct MacShell: View {
       desk.go(to: $0)
     } replace: {
       desk.go(to: $0)
+    } back: {
+      desk.back()
     }
     .id(place)
   }

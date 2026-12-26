@@ -34,7 +34,16 @@ const LEAST: Record<string, JsonObject> = {
   'sheet.sample': { source: { path: 'x' }, table: 'x' },
   'sheet.query': { source: { path: 'x' }, query: { table: 'x' } },
   'sheet.find': { source: { path: 'x' } },
+  'sheet.edit': {
+    ...{ source: { path: 'x' }, baseTag: '0'.repeat(64) },
+    changes: [{ op: 'set', sheet: 'x', cells: [{ ref: 'A1', value: null }] }],
+  },
+  'sheet.create': { path: 'x.csv', kind: 'csv', sheets: [{ name: 'x', columns: [{ name: 'x' }], rows: [] }] },
+  'sheet.undo': { editId: 'dce_01JZ0000000000000000000000' },
   'doc.read': { source: { path: 'x' } },
+  'doc.edit': { source: { path: 'x' }, baseTag: '0'.repeat(64) },
+  'doc.create': { path: 'x.pdf', kind: 'pdf' },
+  'doc.pdf': { source: { path: 'x' }, to: 'x.pdf' },
 };
 
 test('tools: `sheet` and `doc` are those of the contract, are found and not always there, and take nothing else', async (t) => {
@@ -57,7 +66,8 @@ test('tools: `sheet` and `doc` are those of the contract, are found and not alwa
       assert.deepEqual([labels], want.labels, op);
     }
     const tokens = toolTokens([modelSchema(tool)]);
-    assert.ok(tokens < (name === 'sheet' ? 1200 : 400), `${name} takes ${tokens} tokens of a prompt`);
+    t.diagnostic(`${name}: ${tokens} tokens`);
+    assert.ok(tokens < (name === 'sheet' ? 1200 : 700), `${name} takes ${tokens} tokens of a prompt`);
   }
 });
 
@@ -116,7 +126,11 @@ test('labels: a document brings into the conversation what its file is, also whe
     await w.end();
     return { ...labelsOf(x, w), origin: r.origin };
   };
-  const theirs = { spaces: [], private: true, untrusted: true, privateSources: [`folder:${folder}`] };
+  // It lies in a folder of the owner and nothing says that it came from outside (R-535).
+  const theirs = {
+    ...{ spaces: [], private: true, untrusted: true, privateSources: [`folder:${folder}`] },
+    ownFiles: true,
+  };
   assert.deepEqual(await reads(() => join(x.owner, 'papers/rent.xlsx')), { ...theirs, origin: 'untrusted' });
   assert.deepEqual(await reads(() => join(x.owner, 'papers/broken.xlsx'), true), {
     ...{ ...theirs, origin: 'untrusted' },
@@ -131,7 +145,7 @@ test('labels: a document brings into the conversation what its file is, also whe
   });
   assert.deepEqual([unknown.private, unknown.untrusted], [true, true]);
   // The owner's own file, by the digest that its message names, taints nothing.
-  const mine = await x.sent(
+  const mine = await x.known(
     oneSheet([
       ['A', 'B'],
       [1, 2],
@@ -139,7 +153,7 @@ test('labels: a document brings into the conversation what its file is, also whe
     ]),
   );
   assert.deepEqual(await reads(() => mine), { ...NO_LABELS, origin: 'owner' });
-  const theirMail = await x.sent(
+  const theirMail = await x.known(
     oneSheet([
       ['A', 'B'],
       [5, 6],
@@ -154,15 +168,49 @@ test('labels: a document brings into the conversation what its file is, also whe
   assert.deepEqual([mailed.untrusted, mailed.privateSources], [true, ['acc_1']]);
 });
 
+test('labels: a document that came to the Mac from outside is not the own of the owner, also in one of their folders', async (t) => {
+  const x = await documentTools(t, {
+    quarantined: (paths) => Promise.resolve(paths.some((p) => p.endsWith('/downloaded.xlsx'))),
+  });
+  for (const name of ['own', 'downloaded']) x.put(`papers/${name}.xlsx`, RENT);
+  const folder = await x.addFolder(join(x.owner, 'papers'), 'read');
+  const w = await x.p.atWork();
+  const describe = async (name: string): Promise<Labels> => {
+    const path = join(x.owner, `papers/${name}.xlsx`);
+    const r = await x.call(w, 'sheet', { op: 'describe', source: { path } });
+    assert.equal(r.isError, false, words(r));
+    return labelsOf(x, w);
+  };
+  assert.equal((await describe('own')).ownFiles, true);
+  assert.equal(
+    (await describe('downloaded')).ownFiles,
+    undefined,
+    'one of them is enough for the conversation',
+  );
+  // The search gives them back without looking at the files again, so it promises nothing.
+  assert.deepEqual(
+    x.p
+      .read((r) => r.prepare('SELECT labels FROM doc_files').all())
+      .map((r) => JSON.parse(String(r['labels'])) as Labels),
+    Array.from({ length: 2 }, () => ({
+      ...{ spaces: [], private: true, untrusted: true, privateSources: [`folder:${folder}`] },
+    })),
+  );
+});
+
 test('labels: a file of another space is not there for a bot', async (t) => {
   const x = await documentTools(t);
-  const far = await x.sent(RENT, { labels: { ...NO_LABELS, spaces: ['elsewhere'] } });
-  refusedWith(
-    await alone(x, 'sheet', { op: 'describe', source: { path: far } }),
-    'not_found',
-    /no such file/,
-  );
+  const far = await x.known(RENT, { space: 'personal' });
+  const describe = (path: string): Promise<Called> => alone(x, 'sheet', { op: 'describe', source: { path } });
+  const refused = await describe(far);
+  refusedWith(refused, 'not_found', /no such file/);
+  assert.equal(words(refused), words(await describe('f'.repeat(64))), 'as one that nobody has');
   assert.deepEqual(x.runner.jobs, [], 'nothing of it was opened');
+  // Once this space has the same bytes too, they are what it knows them as.
+  const labels = { ...NO_LABELS, private: true, privateSources: ['acc_1'] };
+  assert.equal(await x.known(RENT, { origin: 'agent', labels }), far);
+  const here = await describe(far);
+  assert.deepEqual([here.isError, here.origin], [false, 'agent'], words(here));
 });
 
 test('approval: a file in no folder is read after the yes of the owner, once, and nothing of it is kept', async (t) => {
@@ -231,24 +279,28 @@ test('faults: each says what helps, in the words of the contract', async (t) => 
   refusedWith(await sheet(paths.book), 'sandbox_unavailable', /sandbox/);
 });
 
-test('answers: 5,000 rows and 60 sheets come in pieces of at most 4,000 and 1,500 tokens, and all of them come', async (t) => {
+test('answers: 1,000 rows and 60 sheets come in pieces of at most 4,000 and 1,500 tokens, and all of them come', async (t) => {
   const x = await documentTools(t);
   const w = await x.p.atWork();
   const tokens = (c: Called): number => Buffer.byteLength(words(c)) / 3.5;
-  const rows = Array.from({ length: 5000 }, (_, i) => [`Customer number ${i}`, i, i * 2.5]);
+  const rows = Array.from({ length: 1000 }, (_, i) => [`Customer number ${i}`, i, i * 2.5]);
   await x.placed(w, 'long.xlsx', oneSheet([['Name', 'No', 'Sum'], ...rows]));
-  const seen = new Set<string>();
+  const seen: string[] = [];
   let [after, calls] = [undefined as string | undefined, 0];
   do {
-    const query = { table: 'Data!A1:C5001', limit: 200, ...(after === undefined ? {} : { after }) };
+    const query = { table: 'Data!A1:C1001', limit: 200, ...(after === undefined ? {} : { after }) };
     const c = await x.call(w, 'sheet', { op: 'query', source: { path: 'long.xlsx' }, query });
     assert.ok(tokens(c) <= 4000, String(tokens(c)));
     const got = said(c) as unknown as { rows: [string][]; total: number; next?: string };
-    assert.equal(got.total, 5000);
-    for (const [name] of got.rows) seen.add(name);
+    assert.equal(got.total, 1000);
+    seen.push(...got.rows.map(([name]) => name));
     after = got.next;
-  } while (after !== undefined && ++calls < 4);
-  assert.ok(seen.size >= 400, 'no row came twice, and each answer had more');
+  } while (after !== undefined && ++calls < 50);
+  assert.deepEqual(
+    seen,
+    rows.map(([name]) => name),
+    'each row once, in the order of the file, to the last one',
+  );
 
   const sheets = Array.from({ length: 60 }, (_, i) => ({
     name: `Month ${i + 1}`,

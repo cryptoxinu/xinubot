@@ -59,7 +59,7 @@ struct Phone {
     await pairing.scanned(mac.qr, deviceName: "Test phone")
     await pairing.answer(match: true)
     try #require(pairing.step == .done)
-    guard case .open(let workspace) = client.phase else { throw CancellationError() }
+    let workspace = try opened(client)
     try await eventually("live") { workspace.link.isLive }
     return workspace
   }
@@ -127,6 +127,8 @@ struct EndingKeys: KeyVault {
     try end.step("device key")
     return inner.makeDeviceKey(ref)
   }
+  func pushKey(_ ref: KeyRef) -> (any PushKey)? { inner.pushKey(ref) }
+  func makePushKey(_ ref: KeyRef) -> any PushKey { inner.makePushKey(ref) }
   func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner {
     try end.step("approval key")
     return try inner.makeApprovalKey(ref)
@@ -148,9 +150,9 @@ struct EndingKeys: KeyVault {
     try end.step("these keys go")
     inner.destroy(ref)
   }
-  func destroy(allBut ref: KeyRef?) throws {
+  func destroy(allBut kept: [KeyRef]) throws {
     try end.step("other keys go")
-    inner.destroy(allBut: ref)
+    inner.destroy(allBut: kept)
   }
 }
 

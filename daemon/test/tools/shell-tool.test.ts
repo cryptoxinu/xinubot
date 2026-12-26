@@ -168,7 +168,9 @@ test('untrusted-code: a program of others does not run, however it is started', 
   await t.test('a name that nobody knows before finds nothing to start', async () => {
     const w = await x.p.atWork();
     await x.placed(w, 'tool.sh', evil);
-    await run(x, w, 'for f in *.sh; do bash "$f"; done; eval "bash tool.sh"');
+    refusedWith(await run(x, w, 'eval "bash tool.sh"'), 'unsupported', /came from outside/);
+    const r = await run(x, w, 'for f in *.sh; do bash "$f"; done; echo end');
+    assert.match(below(r), /end\n$/, words(r));
     assert.equal(existsSync(x.ws(w, 'ran.txt')), false);
     await w.end();
   });
@@ -343,7 +345,8 @@ test(
     await t.test('a link in the place of the folder for attachments', async () => {
       const w = await x.p.atWork();
       await write(x, w, 'in/a.txt', 'a');
-      await run(x, w, `rm -r in && ln -s '${outside}' in`);
+      const r = await run(x, w, `rm -r in && ln -s '${outside}' in`);
+      assert.equal(said(r)['exitCode'], 0, words(r));
       await x.placed(w, 'b.txt', 'b');
       mkdirSync(join(x.p.f.dir.root, 'quarantine'), { recursive: true });
       writeFileSync(join(x.p.f.dir.root, 'quarantine/got'), 'from the net');

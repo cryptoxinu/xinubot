@@ -80,10 +80,13 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
     'models',
     'prefix',
     'skills',
+    'style',
     'task-picks',
     'task-routes',
     'tasks',
+    'vault',
   ]);
+  const vault = estimate((await LIVE['vault']?.()) ?? assert.fail());
+  assert.ok(vault.reduce((n, e) => n + (e.dollars ?? 0), 0) < 5, 'inside the highest cap');
   for (const no of ['0', '6', '1.5', 'x', '']) assert.throws(() => capOf(no), no);
-  await Promise.resolve();
 });

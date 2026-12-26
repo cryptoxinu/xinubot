@@ -64,14 +64,14 @@ private struct MacSigningFoot: View {
     VStack(spacing: Space.tight) {
       SigningNotes(model: model, toEnd: nil)
       HStack(alignment: .bottom, spacing: Space.page) {
-        if case .refused = model.content {
-          Spacer(minLength: 0)
-          Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }.fixedSize()
-        } else if let note = model.note {
-          Text(note).font(Letters.act).foregroundStyle(Tint.ink)
+        if let note = model.note {
+          Text(verbatim: note).font(Letters.act).foregroundStyle(Tint.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("signing.note")
           Pill("Done", size: .large, id: "signing.done") { model.dismiss() }.fixedSize()
+        } else if case .refused = model.content {
+          Spacer(minLength: 0)
+          Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }.fixedSize()
         } else {
           // Very large letters in a small window have no room for all of it on one line.
           ViewThatFits(in: .horizontal) {
@@ -121,17 +121,17 @@ private struct MacSigningFoot: View {
     }
   }
 
-  /// To say no nobody has to read to the end.
+  /// "Never" is a rule for the time to come, and is there once all was read. To put a change away nobody has to read it.
   @ViewBuilder private var refusals: some View {
     if let approval = model.approval {
-      if model.choice == .once, approval.choices.contains(.never) {
+      if model.wasReadToTheEnd, model.choice == .once, approval.choices.contains(.never) {
         WordButton("Never allow this", .danger, id: "signing.never") {
           Task { await model.never() }
         }
         .frame(minHeight: Size.target).disabled(!isLive || model.isSigning)
       }
     } else if model.change != nil {
-      word("Drop", .danger, id: "signing.drop") { Task { await model.decline() } }
+      word("Decline", .danger, id: "signing.drop") { Task { await model.decline() } }
         .disabled(model.isSigning)
     }
   }

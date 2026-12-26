@@ -10,6 +10,7 @@ import { mountTransient } from '../../src/gateway/mount.ts';
 import { routes } from '../../src/routes.ts';
 import { putAction, putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
+import { PhoneBox } from '../support/fake-push.ts';
 import { paired } from '../support/paired.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
 import { vaultLab } from '../support/vault-lab.ts';
@@ -61,9 +62,14 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
   const thread = g.thread();
   const text = (s: string): JsonObject => ({ blocks: [{ type: 'text', text: s, inputKind: 'typed' }] });
   const run = async (): Promise<string> => (await phone.send(g.thread(), 'go'))['runId'] as string;
-  const own = (d: ScriptedDevice, body: JsonObject & { kind: 'resume' }): JsonObject => ({
+  const own = (d: ScriptedDevice, body: JsonObject & { kind: 'resume' | 'link_relay' }): JsonObject => ({
     authority: d.own(body) as unknown as JsonObject,
   });
+  /** The page "Connection" as it stands, with this Mac on both relays. */
+  const rev = async (): Promise<number> => {
+    g.host.port('linkSwitch').seen({ free: 'https://free.example/', freeOn: true, ownOn: true });
+    return Number((await phone.call('GET', '/link'))['rev']);
+  };
   const cases: Partial<Record<RouteId, () => Promise<[string, JsonObject, ScriptedDevice?]>>> = {
     'POST /threads': () => Promise.resolve(['/threads', { bot: 'primary', space: 'work', title: 'New' }]),
     'POST /threads/{id}/messages': () => Promise.resolve([`/threads/${thread}/messages`, text('hello')]),
@@ -85,11 +91,24 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
     },
     'POST /pause': () => Promise.resolve(['/pause', {}]),
     'POST /resume': () => Promise.resolve(['/resume', own(phone, { kind: 'resume' })]),
+    'PUT /link/relay': () =>
+      Promise.resolve(['/link/relay', own(phone, { kind: 'link_relay', url: 'https://relay.example/' })]),
+    'PUT /link/choice': async () => ['/link/choice', { choice: 'free', rev: await rev() }],
+    'POST /link/more': async () => {
+      const month = new Date(g.clock.now()).toISOString().slice(0, 7);
+      return ['/link/more', { month, rev: await rev() }];
+    },
     'POST /devices/continuity': () => Promise.resolve(['/devices/continuity', { secret: 'A'.repeat(43) }]),
     'POST /push/register': () =>
       Promise.resolve([
         '/push/register',
-        { kind: 'alert', token: 'abc', environment: 'sandbox', topic: 'app', pushKey: 'key' },
+        {
+          kind: 'alert',
+          token: 'abc',
+          environment: 'sandbox',
+          topic: 'app',
+          pushKey: new PhoneBox().pushKey,
+        },
       ]),
     'POST /secrets/{name}': () => Promise.resolve(['/secrets/a-key', { value: 'a value' }]),
     'POST /devices/enrol': () => {
@@ -102,6 +121,11 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       return [`/devices/${other.id}/drop-approval`, { keyId: other.approve?.keyId ?? '' }, other];
     },
     'POST /devices/{id}/revoke': async () => [`/devices/${(await add('cli')).id}/revoke`, {}],
+    'POST /devices/{id}/stop': async () => {
+      const gone = await add('cli');
+      await phone.change('POST', `/devices/${gone.id}/revoke`);
+      return [`/devices/${gone.id}/stop`, {}];
+    },
     'POST /vault/save': () =>
       Promise.resolve(['/vault/save', { message: { threadId: g.thread(), ...text('under the blue pot') } }]),
     'POST /vault/items/{id}/put-back': async () => {
@@ -127,17 +151,18 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
   for (const [id, make] of Object.entries(cases)) {
     const [path, body, by = phone] = await make();
     const op = { clientOpId: randomUUID(), ...body };
-    const [a, b] = await Promise.all([by.call('POST', path, op), by.call('POST', path, op)]);
+    const method = id.split(' ')[0] ?? '';
+    const [a, b] = await Promise.all([by.call(method, path, op), by.call(method, path, op)]);
     assert.deepEqual(a, b, id);
     const after = effects(g);
-    assert.deepEqual(await by.call('POST', path, op), a, id);
+    assert.deepEqual(await by.call(method, path, op), a, id);
     assert.deepEqual(effects(g), after, id);
     await g.restart();
     // A Mac shows that it has its new key, and the helper hears again of a key it retired. That is not this request.
     const kept = effects(g);
-    assert.deepEqual(await by.call('POST', path, op), a, id);
+    assert.deepEqual(await by.call(method, path, op), a, id);
     assert.deepEqual(effects(g), kept, id);
-    const other = by.call('POST', path, {
+    const other = by.call(method, path, {
       ...op,
       ...(id === 'POST /threads' ? { title: 'Other' } : { x: 1 }),
     });

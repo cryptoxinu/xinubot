@@ -60,6 +60,8 @@ private struct QuestionView: View {
         } else {
           FieldLine("Your answer", answer)
         }
+      } else if let words = context.status.heldWords, context.status.state == .open {
+        FieldLine("Your answer", words)
       }
       if hasField, question.allowFreeText, context.isOpen {
         HStack(alignment: .bottom, spacing: Space.s) {

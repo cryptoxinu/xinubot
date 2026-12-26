@@ -32,6 +32,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   // One that is still open would be looked up at the start, and be gone.
   kept_files: { state: 'undone', not_after: 8e15 },
   model_changes: { state: 'undone' },
+  doc_edits: { state: 'undone', not_after: 8e15 },
   // The ledger is made from them at the start, so they name something as every real one does.
   tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}' },
   // One row for an installation; a name belongs to a part or to a group; and without a home nothing is within reach.
@@ -115,7 +116,8 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
         if (c.values !== undefined) return [[name, c.values[0] ?? null]];
         if (name === 'id' && c.type === 'text') {
           const kind = /id GLOB '(\w+)_\*'/.exec(sql)?.[1] ?? table;
-          return [[name, `${kind}_${String(n).padStart(26, '0')}`]];
+          // Each owner has things of their own, so that one is never found under the name of the other's.
+          return [[name, `${kind}_${String(n).padStart(25, '0')}${mark.id}`]];
         }
         if (name === 'labels')
           return [[name, '{"spaces":[],"private":false,"untrusted":false,"privateSources":[]}']];

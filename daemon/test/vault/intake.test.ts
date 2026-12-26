@@ -5,7 +5,7 @@ import type { MessageBlock } from '@xinu/proto';
 import { CASES } from '../../../evals/vault-intake/corpus.ts';
 import { CHECK_CASES } from '../../../evals/vault-intake/corpus-check.ts';
 import { secretsIn } from '../../src/redact/pattern-redactor.ts';
-import { put } from '../../src/vault/chip.ts';
+import { put } from '../../src/redact/edits.ts';
 import { gather } from '../../src/vault/gather.ts';
 import { recognise, signInCodes } from '../../src/vault/recognise.ts';
 import { Refused } from '../support/scripted-client.ts';
@@ -406,8 +406,12 @@ test('intake.second_message: after five minutes, or once its value was put back,
   assert.equal(x.text((await x.say(thread, 'marmaladejar')).messageId), 'marmaladejar');
 
   const next = x.g.thread();
+  await x.say(next, 'the garage code is 8830');
   const first = await x.say(next, 'the shed code is 4471');
   const item = chipsOf(x, first.messageId)[0]?.item ?? '';
   await x.phone.change('POST', `/vault/items/${item}/put-back`, { messageId: first.messageId });
   assert.equal(x.text((await x.say(next, 'no, 4417')).messageId), 'no, 4417');
+  // It puts nothing right that was said before that one (GA-31).
+  const garage = x.items().find((i) => i.title.includes('arage'));
+  assert.deepEqual([garage?.versions.length, garage?.fields()['code']], [1, '8830']);
 });

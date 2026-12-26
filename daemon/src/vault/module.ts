@@ -3,8 +3,12 @@ import { XinuError } from '../errors.ts';
 import { HealthReports } from '../engine/health.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
+import { registerFacts } from '../policy/index.ts';
+import { CATCH_TOOL, catchTool } from './catch.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
 import { type Rename, forgetAgain, forgottenIn, inForce, keptWords, rename } from './items.ts';
+import type { ReaderFault, VaultReader } from './reader/child.ts';
+import { inParts } from './sealing.ts';
 
 export interface VaultPort {
   /**
@@ -18,8 +22,24 @@ export interface VaultPort {
 declare module '../host.ts' {
   interface PortMap {
     vault: VaultPort;
+    /** Reads on this Mac what code could not decide (R-312, step 4). A build without it has no such port. */
+    vaultReader: VaultReader;
   }
 }
+export interface VaultOptions {
+  reader?: (h: Host) => VaultReader & { stop(): void };
+}
+
+/** What the owner reads of a reader that does not read. Its parts of a message stay in the vault meanwhile. */
+const NOT_READ: Readonly<Record<ReaderFault, string>> = {
+  missing: 'This build came without the reader of messages.',
+  changed:
+    'The file of the reader of messages is not the one that belongs to this build. Install Xinu Bot again.',
+  memory: 'This Mac is short of memory, so the reader of messages does not run.',
+  fails: 'The reader of messages does not run on this Mac.',
+};
+const WITHOUT =
+  'What could be a password in a message goes into the vault unread, with Undo, and a secret in unusual words may reach a model.';
 
 /** Items in one call. Each brings its versions, and what the owner said of each. */
 const AT_ONCE = 10;
@@ -31,12 +51,13 @@ interface Open {
   sources: string[];
   call: VaultSettleItem;
 }
-/** The next versions after this one that only the host opens and nobody chose "Always" for. */
+/** The next versions after this one that only the host opens and nobody chose "Always" for. What is held back stays so. */
 function provisional(r: Pick<SqlDriver, 'prepare'>, after: Pick<Open, 'item' | 'version'>): Open[] {
   return r
     .prepare(
       `SELECT item_id, version, envelope, host_wrap FROM vault_versions
        WHERE host_wrap IS NOT NULL AND json_extract(envelope, '$.owner') IS NULL
+         AND json_extract(envelope, '$.held') IS NULL
          AND (item_id, version) > (?, ?) ORDER BY item_id, version LIMIT ?`,
     )
     .all([after.item, after.version, AT_ONCE])
@@ -57,14 +78,51 @@ function provisional(r: Pick<SqlDriver, 'prepare'>, after: Pick<Open, 'item' | '
     });
 }
 
+/** How often the run has used the tool before this step. What was refused has taken nothing. */
+const catchesOf = (r: Pick<SqlDriver, 'prepare'>, runId: string, stepId: string): number =>
+  Number(
+    r
+      .prepare(
+        `SELECT count(*) AS n FROM steps WHERE run_id = ?1 AND tool = ?2 AND status IN ('done', 'started')
+           AND n < (SELECT n FROM steps WHERE id = ?3)`,
+      )
+      .get([runId, CATCH_TOOL, stepId])?.['n'],
+  );
+
 const notOpened = (n: number): string =>
   `${n === 1 ? '1 item' : `${n} items`} of the vault cannot be opened on this Mac, so I left ${n === 1 ? 'it' : 'them'} as ${n === 1 ? 'it is' : 'they are'}. This happens after a backup of another Mac was read back.`;
 
 /** The part of the daemon that keeps the vault between messages. What takes a value in is the gateway's `Intake`. */
-export function vaultModule(): DaemonModule {
+export function vaultModule(o: VaultOptions = {}): DaemonModule {
   let host: Host;
+  let child: (VaultReader & { stop(): void }) | null = null;
   const health = new HealthReports();
   let follows = false;
+
+  /** Said once for each change (rule 28), after the first message that nobody read. */
+  function told(why: ReaderFault | null): void {
+    if (health.is('vault_reader', why === null ? 'ok' : 'degraded')) return;
+    host.store.tx((t) => {
+      if (why === null) health.report(t, 'vault_reader', 'ok');
+      else health.report(t, 'vault_reader', 'degraded', `${NOT_READ[why]} ${WITHOUT}`);
+    });
+  }
+  const watched = (r: VaultReader): VaultReader => ({
+    wake: () => r.wake(),
+    get why() {
+      return r.why;
+    },
+    async read(work) {
+      try {
+        const answer = await r.read(work);
+        told(null);
+        return answer;
+      } catch (e) {
+        if (r.why !== null) told(r.why);
+        throw e;
+      }
+    },
+  });
 
   /** Each start tries all of them again, so what this Mac cannot open now is sealed once it can. */
   async function settle(): Promise<void> {
@@ -72,7 +130,10 @@ export function vaultModule(): DaemonModule {
     let last = { item: '', version: 0 };
     let closed = 0;
     for (;;) {
-      const open = host.store.readTx((r) => provisional(r, last));
+      const [open = []] = inParts(
+        host.store.readTx((r) => provisional(r, last)),
+        AT_ONCE,
+      );
       if (open.length === 0) {
         host.store.tx((t) => {
           if (closed === 0) health.report(t, 'vault', 'ok');
@@ -145,6 +206,18 @@ export function vaultModule(): DaemonModule {
           );
         }),
       );
+      child = o.reader?.(h) ?? null;
+      if (child !== null) h.provide('vaultReader', watched(child));
+      h.extend('toolRegistry', (r) =>
+        r.register(
+          catchTool({
+            late: () => h.port('lateWords'),
+            isUntrusted: (threadId) => h.port('labels').read(threadId).labels.untrusted,
+            before: ({ runId, stepId }) => h.store.readTx((r) => catchesOf(r, runId, stepId)),
+          }),
+        ),
+      );
+      registerFacts(CATCH_TOOL, '*', []);
       h.extend('revocationLedger', (ledger) =>
         ledger.onPurged('itm_', {
           entries: forgottenIn,
@@ -168,6 +241,10 @@ export function vaultModule(): DaemonModule {
       if (!follows) h.store.onCommit((events) => health.saw(events));
       follows = true;
       await settle().catch((e: unknown) => h.log.error('vault.settle_failed', e));
+    },
+    stop() {
+      child?.stop();
+      return Promise.resolve();
     },
   };
 }

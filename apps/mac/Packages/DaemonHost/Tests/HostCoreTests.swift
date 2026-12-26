@@ -28,6 +28,8 @@ struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, Ow
   func macosBuild() -> String { "test" }
   func loadPerCore() -> Double { 0 }
   func freeDiskBytes() -> Int { 1 }
+  func freeOutsideBytes() -> Int? { nil }
+  func memory() -> HostMemory? { nil }
   func block(_ name: String, seconds: Int) -> UInt32? { 1 }
   func release(_ id: UInt32) {}
   func show(title: String, text: String) async -> Bool { true }
@@ -113,6 +115,7 @@ struct HostBench {
   let scratch: Scratch
   let run: RunFolder
   let memory = HostMemory()
+  let state: StateBox
   let keeper: LinkKeeper?
 
   init(
@@ -124,7 +127,7 @@ struct HostBench {
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
     let quiet = Quiet(yes: yes)
-    let state = try StateBox(storage: memory)
+    state = try StateBox(storage: memory)
     let posture = Posture(
       commands: quiet, home: scratch.url.path, privateFolders: [], programs: [], browsers: [],
       administrators: { nil })
@@ -136,7 +139,7 @@ struct HostBench {
         state: state, secrets: Secrets(vault: memory), mac: quiet, sleep: quiet, notices: quiet,
         prompts: quiet, permissions: quiet, clock: clock, appVersion: "1",
         posture: { monitor.postureRows() }, dates: { monitor.dateRows() }, wantsEnclave: true))
-    keeper = link.map { [memory, run, clock, scratch] link in
+    keeper = link.map { [memory, run, clock, scratch, state] link in
       var parts = LinkKeeper.Parts(
         program: "/bin/x", data: scratch.url, isOurs: { true }, state: state,
         secrets: Secrets(vault: memory), commands: WithLibrary(), run: run, table: link.table,
@@ -423,7 +426,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
 
   @Test func whatToEndIsKnownOnlyWhileTheDaemonSaysIt() async throws {
     let item = #"{"step":4,"kind":"suite","name":"Mail","where":"its security page"}"#
-    let b = try Bench(daemon([answer(1, #"{"items":[\#(item)]}"#)]))
+    let b = try HostBench(daemon([answer(1, #"{"items":[\#(item)]}"#)]))
     await #expect(throws: (any Error).self) { try await b.core.losses() }
     await b.core.begin()
     await b.running()
@@ -448,6 +451,29 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
       case .failure(let failure):
         #expect((failure as? HelperFailure)?.code == .outcomeUnknown && paused)
       }
+      b.kill()
+    }
+  }
+
+  /// What the owner read after a restore while the daemon was away is said before it is asked to go on (R-564).
+  @Test func aResumeSaysFirstWhichRestoreTheOwnerHasRead() async throws {
+    for read in [nil, 9] {
+      let log = Lines()
+      let results = [
+        "daemon.restore_seen": #"{"ok":true}"#, "daemon.resume": #"{"ok":true}"#,
+        "daemon.status": status(),
+      ]
+      let b = try HostBench(daemon(missing: "nothing.at.all", results, log))
+      try b.state.change { $0.acceptedRestore = read }
+      await b.core.begin()
+      await b.running()
+      #expect(try await b.core.resume())
+      await until { log.text.contains("daemon.resume") }
+      let lines = log.text.split(separator: "\n")
+      let seen = lines.firstIndex { $0.contains("daemon.restore_seen") && $0.contains("9") }
+      let resumed = lines.firstIndex { $0.contains("daemon.resume") }
+      #expect((seen == nil) == (read == nil))
+      if let seen, let resumed { #expect(seen < resumed) }
       b.kill()
     }
   }
@@ -559,6 +585,74 @@ private final class ToolInside: StopTool {
     await finish(b.clock) { await host.stopEverything { throw CancellationError() } }
     #expect(b.core.stopMark == .incomplete)
     #expect(launcher.table.rows.withLock { $0.isEmpty })
+  }
+
+  /// guide.restart: the app ends in good order and comes back.
+  @Test func aNewStartOfTheAppEndsTheDaemonFirst() async throws {
+    let launcher = StubLauncher()
+    let b = try HostBench(launcher, table: launcher.table)
+    await b.core.begin()
+    await until { launcher.count == 1 }
+    let host = b.core
+    #expect(await finish(b.clock) { await host.endForNewStart() })
+    #expect(launcher.count == 1 && launcher.table.rows.withLock { $0.isEmpty })
+    // Until the very end Stop finds the app.
+    #expect(b.run.records().all.map(\.role) == ["host"] && b.run.mark == .none)
+  }
+
+  /// An app that ends like a fall while its build changes would be started in the middle of that.
+  @Test func noNewStartWhileTheBuildChanges() async throws {
+    let launcher = StubLauncher()
+    let b = try HostBench(launcher, table: launcher.table)
+    await b.core.begin()
+    await until { launcher.count == 1 }
+    let host = b.core
+    let wasHeld = await finish(b.clock) {
+      try? await host.supervisor.whileHeld { #expect(await host.endForNewStart() == false) }
+    }
+    #expect(wasHeld == true)
+    #expect(await host.endForNewStart(), "and afterwards it may")
+  }
+
+  /// The app goes without the usual end, so nothing else would end this one.
+  @Test func theLinkEndsBeforeTheNewStart() async throws {
+    let (launcher, link) = (StubLauncher(), StubLauncher())
+    let b = try HostBench(launcher, table: launcher.table, link: link)
+    await b.core.begin()
+    await b.keeper?.admit(LinkAdmitParams(devices: []))
+    await until { launcher.count == 1 && link.count == 1 }
+    let host = b.core
+    #expect(await finish(b.clock) { await host.endForNewStart() })
+    #expect(link.table.rows.withLock { $0.isEmpty })
+    #expect(b.run.records().all.map(\.role) == ["host"])
+  }
+
+  /// guide.stop_in_restart: a Stop during the offered new start leaves everything stopped, a job of a node included.
+  @Test func aStopDuringTheNewStartWins() async throws {
+    let launcher = StubLauncher(obeys: [SIGKILL])
+    let b = try HostBench(launcher, table: launcher.table)
+    await b.core.begin()
+    await until { launcher.count == 1 && !b.run.records().all.isEmpty }
+    launcher.table.rows.withLock { $0[9] = .init(start: 3, group: 9, obeys: [SIGTERM, SIGKILL]) }
+    try b.run.add(
+      ProcessRecord(
+        pid: 9, .init(seconds: 3, micros: 0, account: getuid()), role: "node", group: true,
+        boot: launcher.table.boot()))
+    let host = b.core
+    let anew = Task { await host.endForNewStart() }
+    // It waits for the daemon, which does not end when it is asked.
+    await until { b.clock.sleepers > 0 }
+    let core = StopCore(
+      run: b.run, labels: ["our.job"], app: "/A.app", launchd: b.launchd, table: launcher.table,
+      clock: b.clock)
+    await finish(b.clock) { await host.stopEverything { ToolInside(core) } }
+    #expect(await finish(b.clock) { await anew.value } == false)
+    #expect(!b.core.mayStartAnew && b.run.mark == .stopped)
+    #expect(launcher.table.rows.withLock { $0.isEmpty })
+    await b.core.supervisor.start()
+    #expect(launcher.count == 1)
+    #expect(await b.core.supervisor.condition == .stopped)
+    #expect(await host.endForNewStart() == false)
   }
 
   @Test func theToolIsFollowedToItsEnd() async throws {

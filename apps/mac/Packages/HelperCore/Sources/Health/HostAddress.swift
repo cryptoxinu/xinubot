@@ -14,10 +14,10 @@ public struct HostAddress: Sendable, Equatable {
   }
   public var port: Int
   public var route: Route
-  /// The port of the private network that is still free, or nil. One Mac has one such client, whoever uses it.
-  var webPort: Int? = 443
-  /// The only ones the client publishes to the web with a certificate.
-  static let webPorts = [443, 8443, 10000]
+  /// The private network opens this address to the whole internet.
+  var isPublic = false
+  /// Another program has our port number there. One Mac has one such client, whoever uses it.
+  var isTaken = false
 
   public init(port: Int = usualPort, route: Route = .notKnown) {
     self.port = port
@@ -32,11 +32,10 @@ public struct HostAddress: Sendable, Equatable {
   }
 
   /// What the owner runs once. The app shows it and never runs it. Nil when it would replace what another program has.
+  /// The port has the number of the daemon's own, and not the client's usual one: 443, 8443 and 10000 are the three that
+  /// it can open to the whole internet, for whichever program of this Mac.
   public var command: String? {
-    guard let webPort else { return nil }
-    // Without the port named, the client would replace what another program or account published there.
-    let own = webPort == 443 ? "" : "--https=\(webPort) "
-    return "\(Posture.network) serve --bg \(own)\(port)"
+    isTaken ? nil : "\(Posture.network) serve --bg --https=\(port) \(port)"
   }
 
   /// A full name, with a port when it is not the usual one of the web.
@@ -67,10 +66,12 @@ public struct HostAddress: Sendable, Equatable {
         (Array(sites.keys) + Array(fields.object("TCP").keys)).compactMap {
           $0.split(separator: ":").last.flatMap { Int($0) }
         })
-      address.webPort = webPorts.first { !used.contains($0) }
+      address.isTaken = used.contains(port)
       return address
     }
     let isUsual = name.hasSuffix(":443")
-    return Self(port: port, route: .published(isUsual ? String(name.dropLast(4)) : name))
+    var address = Self(port: port, route: .published(isUsual ? String(name.dropLast(4)) : name))
+    address.isPublic = fields.object("AllowFunnel")[name] == .bool(true)
+    return address
   }
 }

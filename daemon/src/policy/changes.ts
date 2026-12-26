@@ -15,17 +15,30 @@ import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
 import type { Bots } from './bots.ts';
 import { sameJson } from './case.ts';
+import { noticeThread } from '../engine/health.ts';
+import { itemWords } from './item-words.ts';
 import { settleCards } from './proposal-cards.ts';
+import {
+  ASK_FIRST,
+  FULL_ACCESS,
+  SEND_KEY,
+  botOfAccess,
+  isAccessKey,
+  isOfAccess,
+  ownKey,
+} from './access-items.ts';
+import { botsWithOwn, olderChoices } from './access.ts';
 import { type RulesFile, settleEntries } from './file-state.ts';
 import type { Disowned, LedgerPort } from '../gateway/ports.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import { closeRule } from './closed.ts';
+import { foldersAt } from './host-view.ts';
 import { policyVersion } from './earlier.ts';
 import { checkSigned, requireHost } from './keys.ts';
-import { toolDigestOf } from './grants.ts';
+import { standingLike, toolDigestOf } from './grants.ts';
 import { loosenedBy } from './loosens.ts';
 import { checkMinted, putGrant } from './minting.ts';
-import { type ChangeRule, type RuleItem, applierOf, changeRulesOf } from './registries.ts';
+import { type ChangeRule, type RuleItem, accessManifest, applierOf, changeRulesOf } from './registries.ts';
 import { noteRule } from './rule-log.ts';
 import {
   HOST_APPROVAL,
@@ -62,6 +75,9 @@ import {
   targetOf,
 } from './waiting.ts';
 
+/** The code of the contract for this card is `access_new`; "Turn on" is the signature, "Not now" the refusal. */
+const NEWER = 'This version can do more with full access. Turn it on, or leave it off.';
+const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 /** A change with more items than this stands once, in its proposal. */
 const KEPT_WITH_EACH = 20;
 const KEEP_MS = 7 * 24 * 60 * 60_000;
@@ -89,6 +105,11 @@ export class PolicyChanges {
     this.#o = o;
   }
 
+  /** The bots that a choice can be about. */
+  bots(t: Tx): string[] {
+    return this.#o.bots.active(t);
+  }
+
   /** What a device asks for. */
   stage(t: Tx, given: readonly Json[], deviceId: string, found?: FoundPlace): PolicyPendingAnswer {
     const [first] = given;
@@ -105,10 +126,14 @@ export class PolicyChanges {
     }
     if (kind === 'folder') {
       const item = folderItem(given, () => this.#o.newId('fld'), found);
-      return this.#keep(t, { of: 'folder', item, device: deviceId }, folderDiff(item));
+      const [before] = foldersAt(t, item.path, item.space);
+      return this.#keep(t, { of: 'folder', item, device: deviceId }, folderDiff(item, before?.access));
     }
-    const items = settingItems(given).map((i) => wholeEntry(t, i));
-    checkItems(t, items);
+    const items = withOwn(
+      t,
+      settingItems(given).map((i) => wholeEntry(t, i)),
+    );
+    this.#check(t, items);
     const waiting = { of: 'items' as const, items, policyVersion: policyVersion(t), device: deviceId };
     if (items.every(keepsHere)) return this.#keepHere(t, waiting, items, deviceId);
     const automations = this.#affected(t, items);
@@ -124,7 +149,7 @@ export class PolicyChanges {
    */
   stageFor(t: Tx, given: readonly Json[], asked: Asked, labels: Labels): string {
     const items = settingItems(given).map((i) => wholeEntry(t, i));
-    checkItems(t, items);
+    this.#check(t, items);
     const isSame = (w: Waiting): boolean =>
       w.of === 'items' && w.threadId === asked.threadId && sameJson(w.items, items);
     const open = this.#waitingRows(t).find(({ w }) => isSame(w));
@@ -145,7 +170,17 @@ export class PolicyChanges {
     return pendingId;
   }
 
-  /** A space that is kept on this Mac gives nobody more, so it holds at once (R-266). Off again is signed. */
+  /** Refuses what cannot be signed as it is now, before the owner is asked and again before it holds. */
+  #check(t: Tx, items: readonly SettingItem[]): void {
+    for (const i of items) {
+      const bot = i.kind === 'thing_setting' && i.value !== null ? botOfAccess(i.key) : null;
+      if (bot !== null && !this.#o.bots.isThere(t, bot))
+        throw new XinuError('not_found', 'there is no such bot', { bot });
+      for (const rule of changeRulesOf(i.kind, i.key)) rule.check?.(t, i, items);
+    }
+  }
+
+  /** What gives nobody more holds at once (R-163, R-266). Taking it back is signed. */
   #keepHere(
     t: Tx,
     waiting: Extract<Waiting, { of: 'items' }>,
@@ -159,7 +194,7 @@ export class PolicyChanges {
     this.#settle(t, pendingId, 'accepted', deviceId);
     this.#lapseShown(t);
     this.#o.audit.append(t, {
-      kind: 'policy',
+      kind: logKind(items),
       body: { pendingId, diffDigest, policyVersion: version, deviceId, unsigned: items.map((i) => i.key) },
     });
     return { pendingId, diff, diffDigest, policyVersion: version, inForce: true };
@@ -196,9 +231,10 @@ export class PolicyChanges {
     const [epoch, version] = [epochOf(t), policyVersion(t)];
     const ended = endedRights(t);
     const items = ended.flatMap((i) => stillFit(t, i, ended));
+    this.#offerNewer(t, version);
     let isAsked = false;
     for (const { id, w } of this.#waitingRows(t)) {
-      if (w.of !== 'items' || w.again === undefined) continue;
+      if (w.of !== 'items' || w.again === undefined || w.again.manifest !== undefined) continue;
       const stands = w.policyVersion === version && w.again.epoch === epoch && sameJson(w.items, items);
       if (stands) isAsked = true;
       else this.#settle(t, id, 'lapsed', null);
@@ -206,6 +242,35 @@ export class PolicyChanges {
     if (isAsked || items.length === 0 || this.#wasDeclined(t, items, epoch)) return;
     const waiting = { of: 'items' as const, items, policyVersion: version, again: { epoch } };
     this.#keep(t, waiting, itemsText(t, waiting));
+  }
+  /**
+   * This version can do more than the owner signed for (R-196). One change with only what is new, and one card for it: until
+   * it is signed the new things ask as before. "Not now" is kept until there is a newer list.
+   */
+  #offerNewer(t: Tx, version: number): void {
+    const older = olderChoices(t);
+    const manifest = accessManifest()?.current().digest ?? '';
+    const items = older.map(({ key }): SettingItem => ({
+      kind: 'thing_setting',
+      key,
+      value: { choice: 'on', manifest },
+    }));
+    let isAsked = false;
+    for (const { id, w } of this.#waitingRows(t)) {
+      if (w.of !== 'items' || w.again?.manifest === undefined) continue;
+      if (w.policyVersion === version && sameJson(w.items, items)) isAsked = true;
+      else this.#settle(t, id, 'lapsed', null);
+    }
+    const epoch = epochOf(t);
+    if (isAsked || items.length === 0 || this.#wasDeclined(t, items, epoch)) return;
+    const waiting = { of: 'items' as const, items, policyVersion: version, again: { epoch, manifest } };
+    const { pendingId, diff } = this.#keep(t, waiting, itemsText(t, waiting));
+    const threadId = noticeThread(t);
+    if (threadId === null) return;
+    t.putCard({
+      ...{ kind: 'proposal', threadId, createdBy: 'engine', labels: NO_LABELS },
+      body: { proposalId: pendingId, diff, oneLine: NEWER, fullAccess: true },
+    });
   }
   #wasDeclined(t: Tx, items: readonly SettingItem[], epoch: number): boolean {
     const declined = t
@@ -231,7 +296,7 @@ export class PolicyChanges {
     for (const { id, w, diff } of this.#waitingRows(t)) {
       if (w.of !== 'items' || w.about !== about) continue;
       // Its text may tell of more than its items, and is signed as it was shown.
-      const stands = w.policyVersion === version && sameJson(w.items, items) && itemsText(t, w) === diff;
+      const stands = w.policyVersion === version && sameJson(w.items, items) && textNow(t, w) === diff;
       if (open === null && stands) open = id;
       else this.#settle(t, id, 'lapsed', null);
     }
@@ -245,7 +310,7 @@ export class PolicyChanges {
       .all([this.#o.clock.now() - DECLINED_MS, about]);
     if (declined.some((x) => sameJson(itemsOf(JSON.parse(String(x['source'])) as Waiting), items)))
       return null;
-    checkItems(t, items);
+    this.#check(t, items);
     const whose = account === undefined ? {} : { account };
     const waiting = { of: 'items' as const, items, policyVersion: version, about, ...whose };
     return this.#keep(t, waiting, itemsText(t, waiting)).pendingId;
@@ -340,11 +405,11 @@ export class PolicyChanges {
       });
     if (version >= TOP_VERSION) throw new XinuError('conflict', 'the version of the rules is out of range');
     const diff = String(row['diff']);
-    const text = waiting.of === 'file' ? fileText(t, waiting) : itemsText(t, waiting);
+    const text = waiting.of === 'file' ? fileText(t, waiting) : textNow(t, waiting);
     if (body.diffDigest !== sha256Hex(diff) || diff !== text)
       throw new XinuError('approval_mismatch', 'the change is not the one that was shown');
     const items = itemsOf(waiting);
-    checkItems(t, items);
+    this.#check(t, items);
     const automations = this.#named(t, items, body.automations ?? []);
     const lines = waiting.of === 'file' ? waiting.lines : [];
     // What only takes away holds at once and is told later. A row that waits to be told keeps it over a kill.
@@ -374,7 +439,7 @@ export class PolicyChanges {
     this.#settle(t, body.pendingId, 'accepted', body.deviceId);
     this.#lapseShown(t);
     this.#o.audit.append(t, {
-      kind: 'policy',
+      kind: logKind(items),
       body: {
         ...{ pendingId: body.pendingId, diffDigest: body.diffDigest, policyVersion: version + 1 },
         ...{ deviceId: body.deviceId, keyId: signed.keyId },
@@ -466,13 +531,16 @@ export class PolicyChanges {
       throw new XinuError('invalid_argument', 'this choice is for a folder that a service copies');
     const applier = applierOf('folder', '');
     if (applier === undefined) throw new XinuError('unsupported', 'no part of this version reads folders');
+    const before = foldersAt(t, body.path, body.space).map((f) => f.id);
     applier.fn(t, { ...waiting.item, authority: { ...signed } });
     this.#bump(t, policyVersion(t) + 1);
     this.#settle(t, String(row?.['id']), 'accepted', body.deviceId);
+    this.#lapseShown(t);
     this.#o.audit.append(t, {
       kind: 'policy',
       body: {
         ...{ folderId: body.folderId, access: body.access, space: body.space },
+        ...(before.length === 0 ? {} : { inPlaceOf: before }),
         ...(body.copiedBy === undefined
           ? {}
           : { copiedBy: body.copiedBy, editsCopied: body.editsCopied === true }),
@@ -496,6 +564,8 @@ export class PolicyChanges {
     const body = checkMinted(t, signed, {
       ...{ minted: waiting.body, switches: waiting.switches, deviceId, now },
     });
+    // The owner said it anew for the same thing, so what was signed before, wider or narrower, is over.
+    for (const id of standingLike(t, body)) this.#o.grants().revoke(t, id, 'replaced');
     putGrant(t, this.#o.audit, signed, body, now);
     this.#settle(t, String(row['id']), 'accepted', deviceId);
     return true;
@@ -508,7 +578,12 @@ export class PolicyChanges {
       const automations = this.#affected(r, itemsOf(w));
       return {
         ...{ pendingId: id, diff, diffDigest: sha256Hex(diff), createdAt, fromDisk: w.of === 'file' },
-        ...(w.of === 'items' ? { items: w.items, policyVersion: w.policyVersion } : {}),
+        ...(w.of === 'items'
+          ? {
+              ...{ items: w.items, policyVersion: w.policyVersion },
+              words: w.items.map((i) => itemWords(i.kind, i.key, i.value)),
+            }
+          : {}),
         ...(w.of === 'folder' ? { folder: { ...w.item } } : {}),
         ...(w.of === 'grant' ? { grant: w.body, switches: w.switches } : {}),
         ...(w.of === 'file' ? { file: w.file, policyVersion: w.policyVersion, lines: shownLines(r, w) } : {}),
@@ -669,9 +744,38 @@ const ofItself = (w: Waiting): boolean => 'again' in w || 'takenBack' in w || 'a
 const asSetting = ({ kind, key, value }: RuleItem): SettingItem[] =>
   kind === 'limit' || kind === 'denial' ? [] : [{ kind, key, value } as SettingItem];
 
+/** What only takes away from what bots may do holds from the device alone: "This Mac only", and "Ask first" (R-163). */
 const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
-  kind === 'thing_setting' && isLocalOnlyKey(key) && value === true;
+  kind === 'thing_setting' &&
+  ((isLocalOnlyKey(key) && value === true) ||
+    (isAccessKey(key) && value === ASK_FIRST) ||
+    (SEND_KEY.test(key) && value === 'show'));
 
+/** The choice of full access has a kind of its own in the log. */
+const logKind = (items: readonly SettingItem[]): 'access' | 'policy' =>
+  items.length > 0 && items.every(isOfAccess) ? 'access' : 'policy';
+
+/** "Ask first" for every bot means every bot: also each that has full access by a choice of its own (R-536). */
+function withOwn(t: Tx, items: readonly SettingItem[]): SettingItem[] {
+  if (!items.some((i) => i.key === FULL_ACCESS && i.value === ASK_FIRST)) return [...items];
+  const said = new Set(items.map((i) => i.key));
+  const own = botsWithOwn(t).map(ownKey);
+  return [
+    ...items,
+    ...own
+      .filter((key) => !said.has(key))
+      .map((key): SettingItem => ({ kind: 'thing_setting', key, value: ASK_FIRST })),
+  ];
+}
+/** The text over what is there now. Null when something of it is gone, so that nobody can put it into words. */
+function textNow(t: Tx, w: Extract<Waiting, { of: 'items' }>): string | null {
+  try {
+    return itemsText(t, w);
+  } catch (e) {
+    if (e instanceof XinuError && e.code === 'unsupported') return null;
+    throw e;
+  }
+}
 /** Each part that has a rule for some of these hears of them once, together. */
 function tellRules(
   t: Tx,
@@ -683,10 +787,6 @@ function tellRules(
   for (const i of items)
     for (const rule of changeRulesOf(i.kind, i.key)) under.set(rule, [...(under.get(rule) ?? []), i]);
   for (const [rule, its] of under) rule.after?.(t, its, deviceId, before);
-}
-
-function checkItems(t: Tx, items: readonly SettingItem[]): void {
-  for (const i of items) for (const rule of changeRulesOf(i.kind, i.key)) rule.check?.(t, i, items);
 }
 /** The item as it can be asked for now: a list without what is gone meanwhile, and nothing when nothing is left. */
 function stillFit(t: Tx, item: SettingItem, all: readonly SettingItem[]): SettingItem[] {

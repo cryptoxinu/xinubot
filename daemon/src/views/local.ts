@@ -1,4 +1,4 @@
-import type { ChartBlock, ChoiceBlock, Json, LocalOp, SliderBlock, View } from '@xinu/proto';
+import type { ChoiceBlock, Json, LocalOp, SliderBlock, View } from '@xinu/proto';
 import { amountOf, instant, momentOf } from './numbers.ts';
 import { type Row, type State, compare, fold, isEmpty, same, textOf } from './rows.ts';
 
@@ -70,12 +70,6 @@ export function firstOf(x: readonly string[], span: string): number {
     return m !== null && instant(m) >= from;
   });
   return Math.max(0, first);
-}
-
-export function chartFrom(chart: ChartBlock, state: State): number {
-  const chosen = chart.range === undefined ? undefined : state[chart.range];
-  const span = Array.isArray(chosen) ? chosen[0] : chosen;
-  return typeof span === 'string' ? firstOf(chart.x ?? [], span) : 0;
 }
 
 export const DRAWN_POINTS = 400;
@@ -204,9 +198,11 @@ export function tapped(view: View, state: State, op: LocalOp, seed = 0): State {
   }
 }
 
-/** A value inside what the control can hold. */
+/** A value as the control holds it: a number inside its ends, and of a choice the list of what is chosen. */
 export function held(view: View, id: string, value: Json): Json {
   const block = view.blocks.find((b) => b.id === id);
+  if (block?.type === 'choice' && block.kind !== 'quiz' && !Array.isArray(value))
+    return isEmpty(value) ? [] : [value];
   if (block?.type !== 'slider' && block?.type !== 'stepper') return value;
   const n = amountOf(value)?.n ?? block.value;
   const [min, max] = [block.min ?? -Infinity, block.max ?? Infinity];

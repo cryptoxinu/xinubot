@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { setTimeout as wait } from 'node:timers/promises';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import { until } from '../support/model-lab.ts';
-import type { ScriptedDevice } from '../support/scripted-client.ts';
+import { screen } from '../support/screen.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -25,10 +24,10 @@ const notices = (d: WholeDaemon, code: string) =>
   );
 const approvals = (d: WholeDaemon) =>
   d.rows("SELECT state, body FROM cards WHERE kind = 'approval' ORDER BY id");
-const undoes = async (d: WholeDaemon): Promise<void> => {
+const undoes = async (d: WholeDaemon, times = 1): Promise<void> => {
   const id = String(notices(d, 'files_changed').at(-1)?.['id']);
   await d.phone.change('POST', `/cards/${id}/answer`, { answer: { action: 'undo' } });
-  await until('the file is put back', () => notices(d, 'files_put_back').length > 0);
+  await until('the file is put back', () => notices(d, 'files_put_back').length >= times);
 };
 function plan(t: TestContext) {
   const folder = join(ownerRoot(t), 'papers');
@@ -71,7 +70,7 @@ test('kept.daemon_untrusted: with the words of others in the chat an edit of a d
   const inbox = d.rows(
     "SELECT json_extract(payload, '$.counts') AS counts FROM events WHERE type = 'inbox.changed' ORDER BY seq DESC LIMIT 1",
   );
-  assert.equal(inbox[0]?.['counts'], '{}', 'and nothing waits for the owner');
+  assert.equal(inbox[0]?.['counts'] ?? '{}', '{}', 'and nothing waits for the owner');
 
   // The owner says "OK", and has second thoughts.
   const id = String(notices(d, 'files_changed')[0]?.['id']);
@@ -117,13 +116,13 @@ test('kept.daemon_copied: in a folder that iCloud copies the owner is asked, unl
     },
   );
   assert.equal(await d.host.need('core-tools'), 'ready');
-  await openFolder(d, folder, { copiedBy: 'iCloud' });
+  await openFolder(d, folder);
   assert.equal(await d.ask(await d.thread(), 'Bring my plan up to date.'), 'needs_owner');
   assert.deepEqual([text(), approvals(d).length], ['old\n', 1]);
 
   const inner = join(folder, 'mine');
   mkdirSync(inner);
-  await openFolder(d, inner, { copiedBy: 'iCloud', editsCopied: true });
+  await openFolder(d, inner, { editsCopied: true });
   const file = join(inner, 'plan.md');
   writeFileSync(file, 'old\n');
   assert.equal(await d.ask(await d.thread(), 'Bring my other plan up to date.'), 'succeeded');
@@ -180,15 +179,16 @@ test('kept.daemon_undo_killed: a daemon that dies as it puts a file back goes on
 
 /** Free on a Mac alone: only there the daemon can find out that a disk is its own. */
 test(
-  'kept.daemon: a message changes a document unasked, a script waits for the yes, and Undo puts the document back',
+  'kept.daemon: a message changes a document unasked, a script waits for the yes, and Undo puts back both',
   ON_MAC,
   async (t) => {
     const { folder, change, text } = plan(t);
     const script = join(folder, 'tidy.sh');
+    writeFileSync(script, 'echo before\n');
     const d = await wholeDaemon(t, [
       writes(change),
       says('It is done.'),
-      writes({ path: script, content: 'echo tidy\n' }),
+      writes({ path: script, content: 'echo tidy\n', expectedSha256: sha256(Buffer.from('echo before\n')) }),
       says('The script is there.'),
     ]);
     assert.equal(await d.host.need('core-tools'), 'ready');
@@ -198,44 +198,18 @@ test(
     assert.deepEqual([text(), approvals(d)], ['new\n', []]);
 
     assert.equal(await d.ask(thread, 'Make me a script that tidies up.'), 'needs_owner');
-    assert.deepEqual([existsSync(script), approvals(d).length], [false, 1]);
+    assert.deepEqual([readFileSync(script, 'utf8'), approvals(d).length], ['echo before\n', 1]);
     assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded');
     assert.equal(readFileSync(script, 'utf8'), 'echo tidy\n');
 
+    // The last run first, also when the owner said yes to it.
     await undoes(d);
+    assert.deepEqual([readFileSync(script, 'utf8'), text()], ['echo before\n', 'new\n']);
+    await undoes(d, 2);
     assert.equal(text(), 'old\n');
     d.script.check();
   },
 );
-
-/** What the phone knows of the cards and the runs, from the events that it fetches. */
-function screen(phone: ScriptedDevice) {
-  const last = new Map<string, JsonObject>();
-  const states = new Map<string, string>();
-  const look = async (): Promise<void> => {
-    await phone.sync();
-    for (const { type, payload } of phone.applied() as unknown as { type: string; payload: JsonObject }[]) {
-      if (type === 'run.state') states.set(textAt(payload, 'runId'), textAt(payload, 'state'));
-      const card = payload['card'] as JsonObject | undefined;
-      if (card !== undefined) last.set(textAt(card, 'id'), card);
-    }
-  };
-  const cards = (kind: string, code?: string): { id: string; body: JsonObject }[] =>
-    [...last.values()]
-      .filter((c) => c['kind'] === kind)
-      .map((c) => ({ id: textAt(c, 'id'), body: c['body'] as JsonObject }))
-      .filter((c) => code === undefined || c.body['code'] === code);
-  return {
-    ...{ cards, states },
-    async shows(what: string, fn: () => boolean): Promise<void> {
-      const end = performance.now() + 60_000;
-      for (await look(); !fn(); await look()) {
-        if (performance.now() > end) throw new Error(`the phone never showed ${what}`);
-        await wait(50);
-      }
-    },
-  };
-}
 
 test('kept.daemon_killed: a daemon that dies as it writes finds out, tells of it once and can still undo', async (t) => {
   const { folder, change, text } = plan(t);

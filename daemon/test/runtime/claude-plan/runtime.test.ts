@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import type { ErrorBody, JsonObject, Labels } from '@xinu/proto';
+import type { ErrorBody, Json, JsonObject, Labels } from '@xinu/proto';
 import { localWhen } from '../../../src/engine/zone.ts';
 import type { Logger } from '../../../src/log.ts';
 import type { ModelRef } from '../../../src/models/types.ts';
@@ -25,7 +25,7 @@ import type {
   SdkMessage,
   SdkResultMessage,
 } from '../../../src/runtime/claude-plan/transport.ts';
-import { type Entry, part, textPart, userEntry } from '../../../src/runtime/history.ts';
+import { type Entry, part, resultPart, textPart, userEntry } from '../../../src/runtime/history.ts';
 import type { StoredStep } from '../../../src/runtime/context.ts';
 import type { RuntimeEvent, SessionSpec } from '../../../src/runtime/types.ts';
 import { FakeClock, settle } from '../../support/fake-clock.ts';
@@ -99,6 +99,10 @@ function makeRuntime(o: {
   startupMs?: number;
   programVersion?: string;
   initHangs?: boolean;
+  initFails?: boolean;
+  endsAfterTurn?: boolean;
+  throwsAfterTurn?: boolean;
+  throwsBeforeInit?: boolean;
   accounts?: (SdkAccount | null)[];
   zone?: () => string;
 }): Made {
@@ -106,6 +110,10 @@ function makeRuntime(o: {
     init: o.init === undefined ? defaultInit(EXPECTED) : o.init,
     ...(o.preInit === undefined ? {} : { preInit: o.preInit }),
     ...(o.initHangs === undefined ? {} : { initHangs: o.initHangs }),
+    ...(o.initFails === undefined ? {} : { initFails: o.initFails }),
+    ...(o.endsAfterTurn === undefined ? {} : { endsAfterTurn: o.endsAfterTurn }),
+    ...(o.throwsAfterTurn === undefined ? {} : { throwsAfterTurn: o.throwsAfterTurn }),
+    ...(o.throwsBeforeInit === undefined ? {} : { throwsBeforeInit: o.throwsBeforeInit }),
     ...(o.accounts === undefined ? {} : { accounts: o.accounts }),
     onTurn: o.onTurn,
   });
@@ -196,7 +204,8 @@ test('a plain turn persists one model step and books one owner-zero plan turn', 
   assert.equal(step.reason, 'end');
   assert.deepEqual(step.ref, { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'anthropic' });
   const text = step.output?.parts.flatMap((p) => (p.block.type === 'text' ? [p.block.text] : [])).join('');
-  assert.equal(text, 'Hi there');
+  // BR8-3: the stored answer passes through the 'store' redactor (here the MarkingRedactor, which marks it).
+  assert.equal(text, '[store]Hi there');
 });
 
 test('usage carries a zero cost even though the SDK reports a vendor total', async () => {
@@ -297,6 +306,37 @@ test('admission refuses a turn whose provider this lane does not serve', async (
   assert.equal(done(events).error?.code, 'provider_not_allowed');
   assert.equal(m.transport.sessions.length, 0);
 });
+
+// EN-17 (security): the child always runs the chosen model, chain[0]. A context a contributing space allows only to
+// ANOTHER sign-in or model of the same provider must not admit the turn — the plan's single login would otherwise see
+// data meant for a different account. RED before the repair: admission filtered the WHOLE chain and admitted whenever
+// any same-provider entry survived, so a chain whose chain[0] is forbidden but whose chain[1] is allowed ran chain[0]
+// anyway and the owner's message reached it.
+for (const kind of ['another model', 'another profile'] as const) {
+  test(`EN-17: a context allowed only to ${kind} of this provider does not admit chain[0]`, async () => {
+    const self: ModelRef = { provider: 'anthropic', model: 'claude-sonnet-5-6' };
+    const other: ModelRef =
+      kind === 'another model'
+        ? { provider: 'anthropic', model: 'claude-opus-5-6' }
+        : { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'other' };
+    const m = makeRuntime({
+      onTurn: () => [resultOk()],
+      // The space policy drops the chosen model (chain[0]) but keeps the OTHER same-provider entry.
+      admit: fakeAdmit({
+        allowed: (chain) =>
+          chain.filter((r) => r.model !== self.model || (r.profile ?? null) !== (self.profile ?? null)),
+      }),
+    });
+    const { events, taken } = await turn(m, { chain: [self, other] });
+    assert.equal(
+      done(events).error?.code,
+      'provider_not_allowed',
+      'chain[0] is forbidden, so the turn is refused',
+    );
+    assert.equal(m.transport.sessions.length, 0, 'nothing of the owner message reached a child');
+    assert.ok(taken, 'the input is marked read so the next model picks it up, not shown twice');
+  });
+}
 
 // -- Init checks (A5, A6, R-147)
 
@@ -463,6 +503,156 @@ test('LN-33: a "rejected" frame with no result ends as a limit after the short w
   assert.equal(limits.length, 1, 'the sign-in is held at the breaker');
 });
 
+// EN-31: on the way back to a wait (an approved call resumes but asks for a sign-in, or a crash is recovered), nothing
+// reached the model and no step holds the owner's follow-up. Consuming the input here would mark that follow-up read and
+// clear stored inputs, and `told` would mark a still-waiting call as delivered -- together losing the follow-up
+// silently. The turn must end as a wait having taken neither, so the engine sees the unread message and goes on at once.
+// RED before the repair: the stillWaiting branch committed `input.take` and `told`.
+test('EN-31: a resumed call that still waits takes neither the owner follow-up nor the call', async () => {
+  let toldCalled = false;
+  const stillWaiting: Resumed = {
+    callId: 'call_1',
+    late: false,
+    told: () => {
+      toldCalled = true;
+    },
+    result: {
+      content: [],
+      origin: 'owner',
+      stepId: 'tool-1',
+      wait: { needs: 'sign_in', expiresAt: 1_800_000_100_000 },
+    },
+  };
+  const m = makeRuntime({
+    onTurn: () => [say('this must never reach the model'), resultOk()],
+    executor: new FakeExecutor(undefined, () => [stillWaiting]),
+  });
+  const { events, taken } = await turn(m, {
+    input: [userEntry(part('owner', { type: 'text', text: 'a follow-up while it still waits' }, HOME))],
+  });
+
+  assert.ok(
+    events.some((e) => e.type === 'waiting'),
+    `the turn ends as a wait; got ${types(events).join(',')}`,
+  );
+  assert.equal(m.transport.sessions.length, 0, 'no child session opened: nothing was pushed to the model');
+  assert.equal(taken, false, 'the owner follow-up stays unread, so the engine picks it up at once');
+  assert.equal(toldCalled, false, 'a call that still waits is not marked told');
+});
+
+// EN-18: a restart re-drives the run with nothing new and no resumed call. When this run's OWN last step ENDED cleanly
+// (`reason === 'end'`), the answer is already stored and `screen.repair` re-delivers it on a crash, so the turn must
+// finish without opening a child or asking again -- the owner must not be answered twice. The test is the step's
+// `reason`, not its `output`: an ended step is the one to finish on. RED before the resume handling: the plan lane
+// re-asked the model, opening a child and producing a second answer.
+test('EN-18: a last step of this run that ended cleanly finishes without asking again', async () => {
+  const m = makeRuntime({ onTurn: () => [say('this must never reach the model'), resultOk()] });
+  m.contexts.tailResult = {
+    runId: 'run-1',
+    stopped: false,
+    step: {
+      v: 2,
+      sessionId: 'sess-1',
+      ref: { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'anthropic' },
+      input: [],
+      through: 0,
+      output: {
+        role: 'assistant',
+        parts: [part('bot', { type: 'text', text: 'Answered before the restart.' }, HOME)],
+        at: 0,
+        run: 'run-1',
+      },
+      reason: 'end',
+    },
+    tools: [],
+  };
+  const { events } = await turn(m, { input: [] });
+  assert.equal(done(events).reason, 'end', 'the run finishes cleanly, no error');
+  assert.equal(m.transport.sessions.length, 0, 'no child opened: the stored answer is not asked for again');
+});
+
+// EN-18: when this run's own last step never ended (a crash after the owner's message was stored, before any answer),
+// the owner's message would otherwise sit in the handover record marked "do not act on it". The turn must carry the
+// owner's words OUT of the record and into the live prompt once, so the model answers the real question. The
+// continuation step stores NO re-copied owner input, so a crash before the answer promotes the same step again, never a
+// second copy (promote once). RED before the resume handling: the owner words stayed a dead record and nothing answered.
+test('EN-18: an unfinished last step is re-asked with the owner words as the live question, stored once', async () => {
+  const ask = {
+    ...userEntry(part('owner', { type: 'text', text: 'Please finish the report' }, HOME)),
+    run: 'run-1',
+  };
+  const m = makeRuntime({ onTurn: () => [say('On it.'), resultOk()] });
+  m.contexts.tailResult = {
+    runId: 'run-1',
+    stopped: false,
+    step: { v: 2, sessionId: 'sess-1', ref: null, input: [], through: 0, output: null },
+    tools: [],
+  };
+  const { events } = await turn(m, { input: [], history: [ask] });
+  assert.equal(done(events).reason, 'end', 'the model answers the promoted question');
+  assert.equal(m.transport.sessions.length, 1, 'one child opened to answer the owner');
+  assert.match(pushedText(m), /Please finish the report/, 'the owner words are pushed as the live question');
+  assert.deepEqual(
+    m.contexts.last()?.input,
+    [],
+    'the continuation step stores no re-copied owner input, so a crash re-promotes the same step, never a second copy',
+  );
+});
+
+// EN-18 (the fault OWN-1 fixes): `#persistProgress` writes the tool calls of an UNFINISHED turn into the step's `output`
+// with `ref: null` and no reason. So a crash after the first tool call leaves a non-null `output` on a step that never
+// answered. Ending the run on `output !== null` would wrongly finish it and leave the owner with no answer; the check
+// must be whether the step ENDED (`reason === 'end'`), which this step did not. On resume the tool stays in the handover
+// record while the owner's words move to the live question, appearing exactly once. RED before the fix: the step's
+// non-null `output` made the lane finish the run as done, so NO child opened and the owner was never answered.
+test('EN-18: a crash with a tool call in the step output (no reason) resumes, it does not finish as done', async () => {
+  const ask = { ...userEntry(part('owner', { type: 'text', text: 'Build it please' }, HOME)), run: 'run-1' };
+  const toolRan = {
+    ...userEntry(
+      resultPart('call_1', { content: [{ type: 'text', text: 'BUILD-OUTPUT-XYZ' }], isError: false }),
+    ),
+    run: 'run-1',
+  };
+  const m = makeRuntime({ onTurn: () => [say('Done.'), resultOk()] });
+  m.contexts.tailResult = {
+    runId: 'run-1',
+    stopped: false,
+    // What `#persistProgress` leaves after a tool runs but before the turn answers: the tool call and its result in
+    // `output`, `ref` still null, and NO reason -- the real code never writes `output: null` for a tool that ran.
+    step: {
+      v: 2,
+      sessionId: 'sess-1',
+      ref: null,
+      input: [],
+      through: 0,
+      output: {
+        role: 'assistant',
+        parts: [
+          part('bot', { type: 'tool_call', id: 'call_1', name: 'lookup', args: {} }, HOME),
+          resultPart('call_1', { content: [{ type: 'text', text: 'BUILD-OUTPUT-XYZ' }], isError: false }),
+        ],
+        at: 0,
+        run: 'run-1',
+      },
+    },
+    tools: [],
+  };
+  const { events } = await turn(m, { input: [], history: [ask, toolRan] });
+  assert.equal(done(events).reason, 'end', 'the model answers the promoted question, not a wrong "done"');
+  assert.equal(
+    m.transport.sessions.length,
+    1,
+    'a child opened: a non-null output on an unfinished step still resumes',
+  );
+  const pushed = pushedText(m);
+  assert.match(pushed, /BUILD-OUTPUT-XYZ/, 'the tool result stays in the record');
+  assert.equal(
+    [...pushed.matchAll(/Build it please/g)].length,
+    1,
+    'the owner words are the live question only, not duplicated in the record',
+  );
+});
+
 // LN-33: a reached-limit frame that arrives BEFORE the first `init` frame must be kept, not dropped by readInit; it
 // ends the turn as a held limit so the next model answers.
 test('LN-33: a limit frame before init is kept, not dropped', async () => {
@@ -478,6 +668,27 @@ test('LN-33: a limit frame before init is kept, not dropped', async () => {
   assert.equal(d.error?.details?.['ownText'], true);
   assert.equal(d.error?.details?.['resetsAt'], resetsAt, 'the reset time from the pre-init frame is kept');
   assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+// BR8-5: a raw error thrown reading the stream BEFORE the first `init` frame (the child dies at start-up, the transport
+// breaks) is a failed start, not a bare provider_error: like a hung start it ends as a held plan limit, so the sign-in
+// is held briefly and the owner's next model answers, rather than dead-ending the message on a start failure.
+test('BR8-5: a raw throw before init is a failed start, held and handed on', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    throwsBeforeInit: true,
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.reason, 'error');
+  assert.equal(
+    d.error?.code,
+    'provider_quota',
+    'a start failure before init is a held limit, not provider_error',
+  );
+  assert.equal(d.error?.details?.['ownText'], true, 'the held-plan sentence is the runtime’s own');
+  assert.equal(limits.length, 1, 'the sign-in is held so the next model answers');
 });
 
 // LN-21: a `credits_required` frame carries status `allowed`, not `rejected`, so only the dedicated branch ends the
@@ -506,6 +717,135 @@ test('a credits_required frame ends the turn as a plan limit, told as bought cre
   );
   assert.match(String(d.error?.message), /bought credits/);
   assert.equal(limits.length, 1, 'the sign-in is held at the breaker, not sent to a fresh child');
+});
+
+// LN-33 (fifth look): a limit sign followed by the child exiting or the stream breaking must still end the turn as a
+// limit — not as an incomplete answer or a generic "the stream failed" — so the sign-in is held and the next model
+// answers rather than the message going unanswered and repeating.
+test('LN-33: a rejected frame then the child exits ends as a held limit', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const resetsAt = 1_800_000_100_000;
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    endsAfterTurn: true,
+    onTurn: () => [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } }],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'the exit after a limit is read as the limit');
+  assert.equal(d.error?.details?.['resetsAt'], resetsAt, 'the reset from the frame is kept');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+test('LN-33: a rate_limit error then the stream breaks ends as a held limit, not "the stream failed"', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    throwsAfterTurn: true,
+    onTurn: () => [{ type: 'assistant', message: { content: [] }, error: 'rate_limit' }],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'a broken stream after a limit is the limit');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+// LN-33 (fifth look): `credits_required` and a `rate_limit` error must arm the short wait like a "rejected" frame, so
+// that if the stream then goes silent the turn ends promptly as a limit, not after the 90-second idle deadline.
+test('LN-33: a credits_required frame with no result ends as a limit after the short wait', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    onTurn: () => [
+      { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', errorCode: 'credits_required' } },
+    ],
+  });
+  const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
+  const started = m.rt.start(spec);
+  const { ctx } = fakeRunContext({});
+  const w = fakeTurnInput({ ctx });
+  const ran = drain(m.rt.send(w.input));
+  await m.clock.advance(5_000);
+  const events = (await ran) as RuntimeEvent[];
+  await started.catch(() => undefined);
+  const d = done(events);
+  assert.equal(d.error?.code, 'provider_quota', 'the turn ends as a limit, not after the 90s idle');
+  assert.match(String(d.error?.message), /bought credits/);
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+test('LN-33: a rate_limit error with no result ends as a limit after the short wait', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    onTurn: () => [{ type: 'assistant', message: { content: [] }, error: 'rate_limit' }],
+  });
+  const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
+  const started = m.rt.start(spec);
+  const { ctx } = fakeRunContext({});
+  const w = fakeTurnInput({ ctx });
+  const ran = drain(m.rt.send(w.input));
+  await m.clock.advance(5_000);
+  const events = (await ran) as RuntimeEvent[];
+  await started.catch(() => undefined);
+  const d = done(events);
+  assert.equal(d.error?.code, 'provider_quota', 'the turn ends as a limit, not after the 90s idle');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+// LN-33 (fifth look): before the first `init` frame, a 429 result and a `rate_limit` assistant frame are reached
+// limits too; they must hold the sign-in and hand on, not give a plain error that repeats the same child every message.
+test('LN-33: a 429 result before init is a held limit, not a plain error', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    preInit: [resultOk({ is_error: true, api_error_status: 429 })],
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'a 429 before init holds the plan and hands on');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+test('LN-33: a rate_limit assistant frame before init is a held limit', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    preInit: [{ type: 'assistant', message: { content: [] }, error: 'rate_limit' }],
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'a rate_limit before init holds the plan');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+// LN-33 (fifth look): a start that fails outright — the child exits before `init`, or the login will not even
+// initialise — is held briefly and handed to the next model, like a hung start, not dead-ended with no next model.
+test('LN-33: the child exiting before init holds the start briefly and hands on', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    init: null,
+    endsAfterTurn: true,
+    onTurn: () => [],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(
+    d.error?.code,
+    'provider_quota',
+    'a bare start failure falls to the next model, not a dead end',
+  );
+  assert.equal(limits.length, 1, 'the sign-in is held briefly');
+});
+
+test('LN-33: a login that will not initialise holds the start briefly and hands on', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    initFails: true,
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'initializationResult refusing is treated like a hung start');
+  assert.equal(limits.length, 1, 'the sign-in is held briefly');
 });
 
 // LN-23: the lane reacted only to `allowed_warning` + `overageEnabled`; the published types also carry `isUsingOverage`
@@ -629,6 +969,38 @@ test('LN-4: a login swap across runs, each a fresh runtime, still lapses the pla
     [{ provider: 'anthropic', profile: 'anthropic' }],
     'a different account on a later run lapsed the plan billing, though the runtime was fresh',
   );
+});
+
+// BR8-2: the lapse and the remember are two separate store transactions. On a login swap the lapse must be recorded
+// FIRST, so a power cut between the two cannot leave the new login stored as the plan-only one the owner signed while
+// the billing yes still stands. RED before the repair: the new identity was remembered before the lapse.
+test('BR8-2: a changed login lapses the billing before it remembers the new identity', async () => {
+  const order: string[] = [];
+  const kept = new Map<string, SdkAccount>();
+  const remember = (profile: string, account: SdkAccount): void => {
+    order.push('remember');
+    kept.set(profile, account);
+  };
+  const last = (profile: string): SdkAccount | null => kept.get(profile) ?? null;
+
+  const runA = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    rememberAccount: remember,
+    lastAccount: last,
+    accounts: [{ email: 'owner@example.test', organization: 'Acme' }],
+  });
+  await turn(runA, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  order.length = 0; // only the swap run's order matters
+
+  const runB = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    reportBillingLapsed: () => order.push('lapse'),
+    rememberAccount: remember,
+    lastAccount: last,
+    accounts: [{ email: 'intruder@example.test', organization: 'Acme' }],
+  });
+  await turn(runB, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  assert.deepEqual(order, ['lapse', 'remember'], 'the lapse is recorded before the new identity');
 });
 
 test('LN-4: the same login across runs, each a fresh runtime, does not lapse billing', async () => {
@@ -961,6 +1333,49 @@ test('a tool call runs through the executor and its result is redacted at the pr
     tool.map((e) => (e as { phase: string }).phase),
     ['started', 'finished'],
   );
+});
+
+// BR8-3: the model's own output on the plan lane -- its answer text and the arguments of a tool it calls -- is stored
+// through the 'store' redactor, so a secret it writes never reaches a saved step (what goes to the program is redacted
+// on the way out, and tool results are cleaned where they are recorded). RED before the repair: the answer and args
+// were stored as given. The marker is split across two deltas to prove the whole answer is redacted, not each delta.
+test('BR8-3: the plan lane stores the answer and tool arguments with a secret removed', async () => {
+  const MARK = 'ZZSECRETZZ';
+  const strip = (s: string): string => s.split(MARK).join('');
+  const places: RedactPlace[] = [];
+  // Shaped as a MarkingRedactor (the type makeRuntime takes), but strips the marker at the 'store' place instead of
+  // marking, so the test proves a secret in the model's output never reaches a stored step.
+  const redactor: MarkingRedactor = {
+    places,
+    redact(text, place) {
+      places.push(place);
+      return { text: place === 'store' ? strip(text) : text, hits: [], edits: [] };
+    },
+    redactJson(v, place) {
+      places.push(place);
+      return { value: place === 'store' ? (JSON.parse(strip(JSON.stringify(v))) as Json) : v, hits: [] };
+    },
+    keep: () => () => undefined,
+    isKept: () => false,
+    withhold: () => () => undefined,
+    withoutWithheld: (value) => value,
+  };
+  const m = makeRuntime({
+    redactor,
+    onTurn: async () => {
+      await toolHandler(m, 'files')({ operation: 'read', args: { path: `p-${MARK}` } });
+      return [say('the token is ZZSEC'), say('RETZZ now'), resultOk()];
+    },
+  });
+  const { events } = await turn(m);
+  assert.equal(done(events).reason, 'end');
+  assert.ok(places.includes('store'), 'the store redactor was applied to the plan output');
+  for (const w of m.contexts.written) {
+    assert.ok(
+      !JSON.stringify(w.step.output).includes(MARK),
+      `no secret marker in a stored step: ${JSON.stringify(w.step.output)}`,
+    );
+  }
 });
 
 test('LN-8: a finished tool call is written into the open step before the turn ends', async () => {

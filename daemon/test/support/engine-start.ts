@@ -12,7 +12,7 @@ import {
   registerEffect,
 } from '../../src/engine/module.ts';
 import { epochOf, findRun, readAction, runsWhere } from '../../src/engine/rows.ts';
-import type { HostProbe } from '../../src/engine/types.ts';
+import type { HostProbe, HostSample } from '../../src/engine/types.ts';
 import type { DaemonModule, Host, ModuleEntry, Running } from '../../src/host.ts';
 import { noteSigned } from '../../src/policy/signed-items.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
@@ -60,7 +60,7 @@ export interface EngineTest {
   audit: DevAuditSink;
   worker: ScriptedWorker;
   service: Counting;
-  host: { loadPerCore: number; freeDiskBytes: number };
+  host: HostSample;
   /** Answers what the host has free: `host`, unless the test says otherwise. */
   sample: HostProbe['sample'];
   cost: number;
@@ -439,7 +439,7 @@ export function ownerOf(t: Tx): Signer {
 }
 
 /** The owner's phone, whose time zone days and months follow. The device that signed the limits stays. */
-export function phone(x: EngineTest, zone: string): void {
+export function phone(x: { tx(work: (t: Tx) => void): void }, zone: string): void {
   x.tx((t) => {
     t.prepare("DELETE FROM devices WHERE kind = 'phone'").run();
     t.prepare(

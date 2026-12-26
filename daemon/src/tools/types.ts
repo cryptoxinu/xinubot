@@ -28,6 +28,11 @@ export type ActionFacts = Omit<
 export interface Operation {
   schema: JSONSchema;
   effect: EffectOf;
+  /**
+   * The widest that a call of it reaches, for the manifest of full access (R-196). Without it: `own` for what only reads
+   * or writes in here, else `others`. What a single call reaches is stated by `Tool.facts`.
+   */
+  reach?: 'own' | 'others';
   /** `per_result`: each result states its labels. One that does not gets both flags. */
   labels: DataFlags | 'per_result';
   /** May run in the turn before a compaction. */
@@ -42,6 +47,8 @@ export interface Operation {
   waits?: true;
   /** Refused to the model. */
   engineOnly?: true;
+  /** Its arguments hold a value for the vault: no digest of them is kept. */
+  holdsValue?: true;
   /** Only these are tried again by a transport; never a send (R-102). */
   idempotent?: true;
   /** It cannot be done in this build at all: the row of `Tool.notYet` that says why. It is never judged and never run. */
@@ -62,6 +69,8 @@ export interface Tool {
   name: string;
   description: string;
   load: 'always' | 'deferred';
+  /** False: in this build it can do nothing yet, so no bot is told of it. Settled once every module is wired. */
+  isOffered?(): boolean;
   /** At most 100 characters, written here: the only text of an outside tool in the prefix (R-115). */
   localSummary?: string;
   /** The vendor's own form of this tool, for the providers that have one. */
@@ -106,7 +115,7 @@ export interface ToolContext {
   signal: AbortSignal;
   /**
    * Fires as soon as the owner stops the run, pauses, or the daemon ends. A tool looks at it right before each step
-   * outside, the first one too, so that nothing new begins in those two seconds (`requireGoing`).
+   * outside, the first one too, so that nothing new begins in those two seconds (`requireGoing`, which looks at `signal` too).
    */
   stopping: AbortSignal;
   clock: Clock;
@@ -155,11 +164,14 @@ export interface ToolResult {
    * in the place of `content`, so neither the model nor an argument has a part in them.
    */
   notYet?: string;
+  /** The digests of stored files that `content` names in words. The step keeps them, as it does each picture in it. */
+  files?: string[];
 }
 
 /** The cards that a tool may make, in its own thread. A kind of the engine is refused (`bot-cards.ts`). */
 export interface BotCards {
-  create(kind: CardKind, body: CardBody): string;
+  /** `also`: what the content of the card brings with it, beside what the conversation has read. */
+  create(kind: CardKind, body: CardBody, also?: Labels): string;
   update(id: string, body: CardBody): void;
 }
 /** A body, or what makes one inside the transaction of the card, together with rows of its own. */

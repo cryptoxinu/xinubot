@@ -52,27 +52,43 @@ import Testing
     #expect(await daemon.ended().code == 0)
   }
 
-  @Test func theArgumentsAreFixed() throws {
-    let files = DaemonFiles(folder: URL(filePath: "/a"))
-    let data = URL(filePath: "/v/a b/", directoryHint: .isDirectory)
-    let plain = LaunchPlan(files: files, data: data, address: HostAddress())
-    #expect(plain.arguments.suffix(4) == ["--port", "47615", "--data", "/v/a b"])
-    let address = HostAddress(port: 1025, route: .published("mac.example.net"))
-    let release = LaunchPlan(files: files, data: data, address: address)
-    #expect(release.program == "/a/xinud")
-    #expect(
-      release.arguments == [
-        "--disable-sigusr1", "/a/xinud.mjs", "--port", "1025", "--name", "mac.example.net",
-        "--data", "/v/a b",
-      ])
-    let rescue = LaunchPlan(files: files, data: data, address: address, rescues: true)
-    #expect(rescue.arguments == release.arguments + ["--rescue"])
-    // The daemon refuses any other option, so both sides must agree.
+  /// Both sides read one list: what this gives, a release of the daemon takes (`process.test.ts`).
+  @Test func theArgumentsAreThoseTheDaemonTakes() throws {
+    struct Shared: Decodable {
+      struct Case: Decodable {
+        let name: String
+        let port: Int?
+        let host: String?
+        let rescues: Bool
+        let arguments: [String]
+      }
+      let folder: String
+      let data: String
+      let program: String
+      let runtime: [String]
+      let environment: [String]
+      let cases: [Case]
+    }
     var root = URL(filePath: #filePath)
     for _ in 0..<6 { root.deleteLastPathComponent() }
-    let text = try String(
-      contentsOf: root.appending(path: "daemon/src/runtime-check.ts"), encoding: .utf8)
-    #expect(text.contains("= ['\(LaunchPlan.runtimeOptions.joined(separator: "', '"))']"))
+    let shared = try JSONDecoder().decode(
+      Shared.self,
+      from: Data(contentsOf: root.appending(path: "daemon/test/helper/start-arguments.json")))
+    #expect(LaunchPlan.runtimeOptions == shared.runtime)
+    #expect(shared.cases.count == 6)
+    for one in shared.cases {
+      let address = one.port.map { port in
+        one.host.map { HostAddress(port: port, route: .published($0)) } ?? HostAddress(port: port)
+      }
+      let plan = LaunchPlan(
+        files: DaemonFiles(folder: URL(filePath: shared.folder)),
+        data: URL(filePath: shared.data, directoryHint: .isDirectory), address: address,
+        rescues: one.rescues)
+      #expect(plan.program == shared.program, "\(one.name)")
+      #expect(plan.arguments == one.arguments, "\(one.name)")
+      #expect(plan.environment.keys.sorted() == shared.environment, "\(one.name)")
+    }
+    #expect(HostAddress().port == 47615)
   }
 
   @Test func everythingTheDaemonIsGivenLiesUnderTheDataFolder() async throws {
@@ -100,11 +116,30 @@ import Testing
     var root = URL(filePath: #filePath)
     for _ in 0..<6 { root.deleteLastPathComponent() }
     let daemon = try String(contentsOf: root.appending(path: "daemon/src/main.ts"), encoding: .utf8)
-    #expect(
-      daemon.contains("join(userInfo().homedir, '\(DataRoot.path.joined(separator: "', '"))')"))
+    #expect(daemon.contains("join(homedir, '\(DataRoot.path.joined(separator: "', '"))')"))
+    #expect(daemon.contains("join('\(DataRoot.volumes)', username, 'data')"))
     let tool = try String(
       contentsOf: root.appending(path: "apps/mac/StopTool/main.swift"), encoding: .utf8)
     #expect(tool.contains("RunFolder(data: DataRoot.folder)"))
+  }
+
+  @Test func theDataLiesInItsVolumeWhereThereIsOne() throws {
+    let volumes = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: volumes) }
+    #expect(DataRoot.folder(volumes: volumes).path().hasSuffix("/XinuBot/"))
+    let own = volumes.appending(path: NSUserName()).appending(path: "data")
+    try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+    let found = DataRoot.folder(volumes: volumes).path(percentEncoded: false)
+    #expect(found == own.path(percentEncoded: false) + "/")
+  }
+
+  @Test func aFolderOfRootMeansThatTheVolumeIsNotOpen() throws {
+    let mine = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    #expect(!DataRoot.isClosed(mine))
+    try FileManager.default.createDirectory(at: mine, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: mine) }
+    #expect(!DataRoot.isClosed(mine))
+    #expect(DataRoot.isClosed(URL(filePath: "/usr")))
   }
 
   @Test func aSignalEndsTheWholeGroup() async throws {

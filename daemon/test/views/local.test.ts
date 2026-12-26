@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { ChoiceBlock, Json, View } from '@xinu/proto';
 import { cardBlocks, cutRows } from '../../src/views/cut.ts';
 import { answered, quizOf, sayAge, shuffled, tapped, thinned } from '../../src/views/local.ts';
-import type { State } from '../../src/views/rows.ts';
+import { type State, countedRows, stateOf } from '../../src/views/rows.ts';
 import { fixture, read, viewOf } from './support.ts';
 import { FILE, buildVectors } from './vectors.ts';
 
@@ -43,6 +43,20 @@ test('view.check: a cut says how many it hides, and what they are', () => {
   assert.deepEqual(line(fixture('02').view, 'day', { now: '2027-03-11T09:41' }), [
     '2 more: Lunch with Noor at 13:00, Pick up the print at 18:00',
   ]);
+});
+
+test('view.check: a total that a card hides above the last one is named, and is none of the rows', () => {
+  const lines = (n: number, ...totals: string[]): (string | null)[] =>
+    line(
+      viewOf([
+        { type: 'list', rows: [...rows(n), ...totals.map((title) => ({ title, end: 1, isTotal: true }))] },
+      ]),
+      'list',
+    );
+  assert.deepEqual(lines(5, 'Total'), ['2 more: Row 3, Row 4']);
+  assert.deepEqual(lines(5, 'Net', 'VAT', 'Total'), ['2 more: Row 3, Row 4; also Net, VAT']);
+  assert.deepEqual(lines(2, 'Net', 'VAT', 'Total'), ['Also Net, VAT']);
+  assert.deepEqual(lines(2, 'Net', 'VAT', 'Tip', 'Total'), ['Also Net, VAT and 1 other']);
 });
 
 test('view.check: what was not checked and what is picked is never cut', () => {
@@ -139,4 +153,34 @@ test('view.owner_words: the age is the clock minus the stamp that the head shows
   assert.equal(sayAge(Date.UTC(2027, 2, 11, 10, 41), at), '1 hour old');
   // Read at 9:12:50 and shown as 9:12, so at 9:13:10 it is a minute old.
   assert.equal(sayAge(at + 70_000, at + 50_000), '1 minute old');
+});
+
+test('view.choice: a button sets a choice as a finger does, and the list beside it follows', () => {
+  const view = viewOf([
+    {
+      type: 'choice',
+      id: 'way',
+      options: [
+        { id: 'train', title: 'Train' },
+        { id: 'car', title: 'Car' },
+      ],
+      value: ['train'],
+    },
+    {
+      ...{ type: 'list', id: 'trips', where: { field: 'way', control: 'way' } },
+      rows: [
+        { title: 'Slow line', cells: { way: 'train' } },
+        { title: 'Ring road', cells: { way: 'car' } },
+      ],
+    },
+  ]);
+  const set = (to: string): State => tapped(view, {}, { op: 'set', block: 'way', to });
+  assert.deepEqual(set('car'), { way: ['car'] });
+  assert.deepEqual(set(''), { way: [] });
+  const [, trips] = view.blocks;
+  assert.ok(trips);
+  assert.deepEqual(
+    countedRows(view, trips, { ...stateOf(view), ...set('car') })?.map((r) => r['title']),
+    ['Ring road'],
+  );
 });

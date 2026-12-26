@@ -132,6 +132,45 @@ import XinuSync
     #expect(desk.spot == .page(.update))
   }
 
+  /// The pages behind "Your bots’ Mac" lie three deep, and each leads to the one before it.
+  @Test func everyPageLeadsBackToTheOneBeforeIt() async throws {
+    let desk = try await desk()
+    let talk = desk.spot
+    let way: [Place] = [.you, .mac, .connection, .ownRelay]
+    for place in way { desk.go(to: place) }
+    #expect(desk.isInSettings)
+    for place in way.reversed() {
+      #expect(desk.spot == .page(place) && desk.canGoBack)
+      desk.back()
+    }
+    #expect(desk.spot == talk && !desk.canGoBack)
+    // Whoever goes to a page again that is on the way back does not make the way longer.
+    for place in way + [.you] { desk.go(to: place) }
+    desk.back()
+    #expect(desk.spot == talk)
+  }
+
+  /// What a bot may do belongs to the bot when it was opened there, and to the settings when it is about all.
+  @Test func aPageOfABotIsNoPartOfTheSettings() async throws {
+    let desk = try await desk()
+    desk.go(to: .access("poppy"))
+    #expect(!desk.isInSettings && desk.bot == "poppy")
+    desk.go(to: .access(nil))
+    #expect(desk.isInSettings && desk.bot == nil)
+    desk.go(to: .card("crd_1"))
+    #expect(!desk.isInSettings && desk.canGoBack)
+  }
+
+  /// "Set up" may open by itself only as long as the owner has not gone anywhere.
+  @Test func theWindowKnowsWhetherTheOwnerWentSomewhere() async throws {
+    let desk = try await desk()
+    #expect(!desk.isAsOpened)
+    desk.openByItself(try #require(desk.roster?.entry("mara")))
+    #expect(desk.isAsOpened && desk.bot == "mara")
+    desk.go(.inbox)
+    #expect(!desk.isAsOpened)
+  }
+
   /// The sidebar leads to the rooms and away from them, and does so only where the server has a part for the house.
   @Test func theRoomsStandBesideTheTalks() async throws {
     let desk = try await desk()

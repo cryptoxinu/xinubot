@@ -50,6 +50,7 @@ public enum Corner {
   public static var key: CGFloat { Compat.grown(7) }
   public static var siteIcon: CGFloat { Compat.grown(5) }
   public static var fileKind: CGFloat { Compat.grown(8) }
+  public static var saved: CGFloat { Compat.grown(8) }
   public static var shapeCell: CGFloat { Compat.grown(20) }
   public static var pinned: CGFloat { Compat.grown(22) }
   public static var held: CGFloat { Compat.grown(24) }
@@ -60,8 +61,6 @@ public enum Size {
   public static let touch: CGFloat = 44
   public static var pointer: CGFloat { Compat.grown(24) }
   public static var target: CGFloat { Compat.isPhone ? touch : pointer }
-  /// The lowest line that a word to tap has.
-  static var wordLine: CGFloat { Compat.grown(15) }
 
   public enum Avatar {
     public static var inline: CGFloat { Compat.grown(20) }
@@ -162,6 +161,7 @@ public enum Size {
   public static var tileSmall: CGFloat { Compat.grown(32) }
   public static var key: CGFloat { Compat.grown(26) }
   public static var mark: CGFloat { Compat.grown(22) }
+  public static var saved: CGFloat { Compat.grown(24) }
   public static var emptyRing: CGFloat { Compat.grown(9) }
   public static var factLabel: CGFloat { Compat.grown(74) }
   public static var voicePlay: CGFloat { Compat.grown(30) }

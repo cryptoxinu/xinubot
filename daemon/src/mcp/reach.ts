@@ -112,20 +112,36 @@ export class Reach {
         reason: 'files_changed',
       });
     }
-    const open = folders().list(s.space);
+    const [open, layers] = [folders().list(s.space), folders().layers(s.space)];
     const at = ({ folderId, relPath }: Place, access: 'read' | 'write'): string => {
       const folder = open.find((f) => f.id === folderId && (access === 'read' || f.access === 'write'));
       const path = folder === undefined ? null : realPath(join(folder.path, relPath));
-      if (folder === undefined || path === null || !isIn(path, folder.path))
+      // Writing goes by the innermost folder that holds the path, as it does for the file tools.
+      const isFixed =
+        access === 'write' && layers.findLast((l) => isIn(path ?? '', l.path))?.folder?.access !== 'write';
+      if (folder === undefined || path === null || !isIn(path, folder.path) || isFixed)
         throw new NotSent('not_found', 'a folder that this server needs is not open to it');
       return path;
     };
+    const idsOf = (places: readonly Place[]): string[] => [...new Set(places.map((p) => p.folderId))];
+    const its = idsOf([...definition.readPaths, ...definition.writePaths]);
+    const writeRoots = definition.writePaths.map((p) => at(p, 'write'));
     return {
       ...{ copy: copies.pathOf(s.server, s.digest), space: s.space, definition },
+      hold: () => folders().hold(s.space, its, idsOf(definition.writePaths)),
       secrets: secretsOf(definition, c),
       readRoots: definition.readPaths.map((p) => at(p, 'read')),
-      writeRoots: definition.writePaths.map((p) => at(p, 'write')),
-      owner: { layers: folders().layers(s.space), data },
+      writeRoots,
+      // It gets the paths that were signed for it and no other folder, however many are open to the bots. One for
+      // reading only stays that where it lies in one that the server may write.
+      owner: {
+        layers: layers.filter(
+          (l) =>
+            l.folder === null ||
+            (l.folder.access === 'read' && writeRoots.some((root) => isIn(l.path, root))),
+        ),
+        data,
+      },
     };
   }
 }

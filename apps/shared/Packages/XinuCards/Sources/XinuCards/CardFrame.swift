@@ -1,5 +1,6 @@
 import Look
 import SwiftUI
+import XinuCompat
 import XinuProtocol
 import XinuSync
 import XinuVerify
@@ -8,7 +9,7 @@ import XinuVerify
 public struct CardFrame: View {
   private let card: CardRecord
   private let status: CardStatus
-  private let bot: BotFace
+  fileprivate let bot: BotFace
   private let stage: Stage
   private let labels: Labels?
   private let thisDevice: DeviceId?
@@ -357,20 +358,65 @@ extension CardAction {
   fileprivate var answers: Bool { if case .answer = effect { true } else { false } }
 }
 
-/// A card on its own screen.
+/// What a page that a bot made is called, and when it was read.
+struct PageTitle: PreferenceKey, Equatable {
+  let title: String
+  let note: String?
+
+  static let defaultValue: PageTitle? = nil
+
+  static func reduce(value: inout PageTitle?, nextValue: () -> PageTitle?) {
+    value = value ?? nextValue()
+  }
+}
+
+extension View {
+  /// The header over this page shows the face of the bot with this title.
+  public func pageTitle(_ title: String, note: String? = nil) -> some View {
+    preference(key: PageTitle.self, value: PageTitle(title: title, note: note))
+  }
+}
+
+/// A card on its own screen: a sheet with the name of its kind, or a page with the header that every page has.
 public struct CardScreen: View {
   private let frame: CardFrame
-  private let title: String
+  private let kind: String
+  private let isPage: Bool
+  private let close: () -> Void
+  @State private var title: PageTitle?
 
-  public init(_ frame: CardFrame, title: String) {
+  public init(_ frame: CardFrame, kind: String, isPage: Bool, close: @escaping () -> Void) {
     self.frame = frame
-    self.title = title
+    self.kind = kind
+    self.isPage = isPage
+    self.close = close
   }
 
   public var body: some View {
-    ScrollView {
-      frame.padding(Space.page).frame(maxWidth: Size.column).frame(maxWidth: .infinity)
+    if isPage {
+      ScrollView {
+        frame.padding(.horizontal, Compat.isPhone ? Space.page : Space.xxl)
+          .padding(.vertical, Compat.isPhone ? Space.m : Space.xl)
+          .frame(maxWidth: KitSize.pageWidest).frame(maxWidth: .infinity)
+      }
+      .onPreferenceChange(PageTitle.self) { title = $0 }
+      .safeAreaBar(edge: .top, spacing: 0) {
+        HeaderBar {
+          // The window of the Mac has its own way back.
+          if Compat.isPhone {
+            RoundButton("Back", "chevron.left", id: "card.back", action: close)
+          }
+        } middle: {
+          TitlePill(frame.bot, title: title?.title ?? kind, note: title?.note)
+        }
+        .padding(.bottom, Space.s)
+      }
+      .background(Tint.canvas)
+    } else {
+      ScrollView {
+        frame.padding(Space.page).frame(maxWidth: Size.column).frame(maxWidth: .infinity)
+      }
+      .background(Tint.canvas).navigationTitle(kind)
     }
-    .background(Tint.canvas).navigationTitle(title)
   }
 }

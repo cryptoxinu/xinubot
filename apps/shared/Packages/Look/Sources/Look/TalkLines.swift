@@ -66,7 +66,7 @@ public struct FootButton: View {
   public var body: some View {
     Button(title, action: action)
       .buttonStyle(WordStyle(kind: .ink, font: Letters.small.medium))
-      .accessibilityIdentifier(id)
+      .accessibilityIdentifier(id).asDrawn()
   }
 }
 

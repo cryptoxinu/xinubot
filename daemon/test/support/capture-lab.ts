@@ -55,6 +55,8 @@ export interface CaptureLab extends RecallLab {
   heard: OwnerWords[];
   forgotten: string[][];
   sharedKinds: Set<string>;
+  /** The places of messages that another part has taken. */
+  taken: Map<string, { start: number; end: number }[]>;
   chat(o?: { bot?: string; space?: string; labels?: Partial<Labels>; privateTo?: string }): string;
   /** The owner sends it, the run ends, and what is behind the answer has been done. */
   say(threadId: string, text: string | MessageBlock[]): Promise<{ messageId: string; runId: string }>;
@@ -75,7 +77,7 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
   let sent = 0;
   Object.assign(s, {
     ...{ requests: [], writer: () => [], chain: [{ provider: 'fake', model: 'background' }], why: [] },
-    ...{ taught: [], heard: [], forgotten: [], sharedKinds: new Set() },
+    ...{ taught: [], heard: [], forgotten: [], sharedKinds: new Set(), taken: new Map() },
   });
   const client = {
     catalogue: () => Promise.resolve([]),
@@ -115,7 +117,8 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
       sinks: {
         teaching: (_, m) => void s.taught.push(m),
         ownerWords: (_, m) => void s.heard.push(m),
-        ...{ promises: null, elsewhere: null },
+        elsewhere: (_, messageId) => s.taken.get(messageId) ?? [],
+        promises: null,
       },
       shared: (space, predicate) => s.sharedKinds.has(`${space}/${predicate}`),
       forget: (refs) => {

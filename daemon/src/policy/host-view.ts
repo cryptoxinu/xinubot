@@ -1,6 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Row } from '../store/index.ts';
+import { ASK_FIRST, SEND_KEY, isAccessKey } from './access-items.ts';
 
 /** `<bot>/<space>/<tool>.<operation>`, where bot and space may be `*`. */
 export const SETTING_KEY = /^(\*|[\w-]{1,64})\/(\*|[\w-]{1,64})\/([\w:.-]{1,256}\.[\w-]{1,128})$/;
@@ -74,6 +75,16 @@ export const isUntold = (r: Reader): boolean =>
 export const isFolderClosed = (r: Reader, folderId: string): boolean =>
   r.prepare("SELECT 1 AS n FROM host_closed WHERE kind = 'folder' AND key = ?").get([folderId]) !== undefined;
 
+/** The folders that are open at this path to this space. */
+export const foldersAt = (r: Reader, path: string, space: string): { id: string; access: string }[] =>
+  r
+    .prepare(
+      `SELECT id, access FROM folders
+       WHERE path = ? AND space = ? AND revoked_at IS NULL AND opened_by = 'daemon' ORDER BY id`,
+    )
+    .all([path, space])
+    .map((row) => ({ id: String(row['id']), access: String(row['access']) }));
+
 /**
  * What stands in the place of a rule that the owner signed and that is not in the database as it was signed: the value
  * that lets the least happen. Undefined where a rule that is not there gives nothing anyway.
@@ -84,6 +95,8 @@ export function closedValue(kind: string, key: string): Json | undefined {
       if (SETTING_KEY.test(key)) return 'block';
       if (isLocalOnlyKey(key)) return true;
       if (key === 'undo_seconds') return MAX_UNDO_SECONDS;
+      if (isAccessKey(key)) return ASK_FIRST;
+      if (SEND_KEY.test(key)) return 'show';
       // No setting of a skill, which counts as switched off.
       return key.startsWith('skill:') ? false : undefined;
     case 'bot_permission':

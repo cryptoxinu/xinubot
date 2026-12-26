@@ -7,6 +7,8 @@ import type { Day } from '../dates.ts';
 import type { Ledger } from '../ledger.ts';
 import type { Fact, Reader } from '../types.ts';
 import type { Group, Said } from './apply.ts';
+import { MOST_WORDS, asSent } from './ask.ts';
+import { SAID } from './decide.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 
 export const IDLE_MS = 15 * 60_000;
@@ -25,18 +27,56 @@ const DUE = `SELECT m.id, m.thread_id, m.run_id, m.blocks, m.created_at, t.bot, 
   CROSS JOIN messages m ON m.id = d.message_id JOIN threads t ON t.id = m.thread_id
   WHERE t.private_to IS NULL AND m.id NOT IN (${HIDDEN})
     AND NOT ${WAITS}`;
+const hasRow = (message: string, which: string): string =>
+  `EXISTS (SELECT 1 FROM facts f WHERE f.source_msg = ${message} AND ${which})`;
+/** A row that a reading has made, or one that is over. */
+const NAMED = `(f.valid_to IS NOT NULL OR f.predicate NOT GLOB '${SAID}/*')`;
 /** Neither read nor taken back by the owner before it was. */
 export const UNREAD = `${DUE} AND d.read = 0`;
-/** Read once, named by no row, and in no second reading. */
-const AGAIN = `${DUE} AND d.read = 1 AND NOT EXISTS (SELECT 1 FROM facts f WHERE f.source_msg = m.id)`;
-export const isUnread = (r: Reader, id: string): boolean =>
-  r
+/**
+ * Read once, in no second reading, and named by no row but by sentences that code kept as they stood while no model
+ * answered. One of these that the owner has changed since is their word on it, and nothing reads it anew.
+ */
+const AGAIN = `${DUE} AND d.read = 1 AND NOT ${hasRow('m.id', NAMED)}`;
+
+/**
+ * Whether all that a reading was made of stands as it was sent: each message still due in the same words, and what the
+ * bot had said. An answer takes a while, and what was purged, forgotten or read by another meanwhile is not written.
+ */
+export function standsAsRead(
+  r: Reader,
+  which: 'first' | 'second',
+  g: Pick<Group, 'messages' | 'previousId'>,
+  previous: string,
+): boolean {
+  const ids = JSON.stringify(g.messages.map((m) => m.id));
+  const due = r
     .prepare(
-      `SELECT 1 AS n FROM memory_due d JOIN messages m ON m.id = d.message_id
-       WHERE d.message_id = ? AND d.read = 0 AND m.id NOT IN (${HIDDEN})
-         AND NOT ${WAITS}`,
+      `${which === 'first' ? UNREAD : AGAIN} AND d.message_id IN (SELECT value FROM json_each(?)) ORDER BY m.n`,
     )
-    .get([id]) !== undefined;
+    .all([ids]);
+  const words = new Map(due.map((m) => [String(m['id']), wordsOf(blocksOf(m))]));
+  if (!g.messages.every((m) => words.get(m.id) === m.words)) return false;
+  if (g.previousId === null) return true;
+  const bot = r
+    .prepare(`SELECT blocks FROM messages WHERE id = ? AND id NOT IN (${HIDDEN})`)
+    .get([g.previousId]);
+  return bot !== undefined && masked(textOf(blocksOf(bot))) === previous;
+}
+/**
+ * Marks from before a time go: nothing more is made of such messages. Those stay of which code has kept a sentence as it
+ * stood, until a model has read them, however long none answers.
+ */
+export function dropMarks(t: Tx, before: number): void {
+  const isKept = hasRow(
+    'memory_due.message_id',
+    `f.valid_to IS NULL AND f.predicate GLOB '${SAID}/*' AND f.id NOT IN (${HIDDEN})`,
+  );
+  t.prepare(
+    `DELETE FROM memory_due WHERE read = 1 AND created_at < ?
+       AND (NOT ${isKept} OR ${hasRow('memory_due.message_id', NAMED)})`,
+  ).run([before]);
+}
 /** What was read once is read again only when no row names it and it says something. */
 export function markRead(t: Tx, m: Message, named: boolean): void {
   const over = named || m.words.trim() === '' || isAcknowledgement(m.words);
@@ -48,6 +88,9 @@ export function markRead(t: Tx, m: Message, named: boolean): void {
 }
 
 type Row = Record<string, unknown>;
+const blocksOf = (m: Row): MessageBlock[] => JSON.parse(String(m['blocks'])) as MessageBlock[];
+/** Nothing of memory reads a password or a code, and no place in the words moves. */
+const wordsOf = (blocks: readonly MessageBlock[]): string => masked(ownWords(blocks));
 export function groupOf(
   r: Reader,
   rows: readonly Row[],
@@ -56,7 +99,7 @@ export function groupOf(
   const [first] = rows;
   if (first === undefined) return null;
   const messages = rows.map((m): Message => {
-    const blocks = JSON.parse(String(m['blocks'])) as MessageBlock[];
+    const blocks = blocksOf(m);
     return {
       ...{
         id: String(m['id']),
@@ -64,8 +107,7 @@ export function groupOf(
         at: Number(m['created_at']),
         blocks,
       },
-      // Nothing of memory reads a password or a code, and no place in the words moves.
-      words: masked(ownWords(blocks)),
+      words: wordsOf(blocks),
     };
   });
   const threadId = String(first['thread_id']);
@@ -85,8 +127,7 @@ export function saidOf(r: Reader, ledger: Ledger, f: Fact): { words: string; day
     )
     .get([f.source ?? '']);
   if (m === undefined) return null;
-  const words = masked(ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]));
-  return { words, day: ledger.dayOf(r, Number(m['created_at'])) };
+  return { words: wordsOf(blocksOf(m)), day: ledger.dayOf(r, Number(m['created_at'])) };
 }
 
 export const textOf = (blocks: readonly MessageBlock[]): string =>
@@ -101,20 +142,19 @@ export const isAside = (r: Reader, threadId: string, runId: string): boolean =>
     )
     .get([threadId, runId]) !== undefined;
 
-/** What the bot said last before that, or null where it may have said it to a device in question. */
+/** What the bot said last before that and nobody had forgotten, or null where it may have said it to a device in question. */
 export function lastOfBot(r: Reader, threadId: string, before: number): { id: string; text: string } | null {
-  const rows = r
+  const m = r
     .prepare(
-      `SELECT id, run_id, blocks, created_at FROM messages WHERE thread_id = ? AND role = 'bot' AND created_at <= ?
-       ORDER BY created_at DESC, id DESC LIMIT 5`,
+      `SELECT x.* FROM (SELECT id, run_id, blocks, created_at FROM messages WHERE thread_id = ? AND role = 'bot'
+           AND created_at <= ? AND id NOT IN (${HIDDEN}) ORDER BY created_at DESC, id DESC LIMIT 5) x
+         WHERE EXISTS (SELECT 1 FROM json_each(x.blocks) p WHERE p.value ->> 'type' = 'text'
+           AND trim(p.value ->> 'text', char(9, 10, 13, 32)) <> '')
+         ORDER BY x.created_at DESC, x.id DESC LIMIT 1`,
     )
-    .all([threadId, before]);
-  for (const m of rows) {
-    const text = textOf(JSON.parse(String(m['blocks'])) as MessageBlock[]);
-    if (text === '') continue;
-    return isTheirs(new Strangers(r), m) ? null : { id: String(m['id']), text: masked(text) };
-  }
-  return null;
+    .get([threadId, before]);
+  if (m === undefined || isTheirs(new Strangers(r), m)) return null;
+  return { id: String(m['id']), text: masked(textOf(blocksOf(m))) };
 }
 
 /** Whether a bot said this where a device in question had a word before. */
@@ -128,12 +168,16 @@ export const promisesOf = (said: string): string =>
     .map((s) => s.text)
     .join('\n');
 
-/** What of a thread is due for its second reading, with what the bot said meanwhile. */
+/** So many messages are read together at most, and as many as one request holds. */
+const MOST_AT_ONCE = 40;
+/** The line before each message that says its day. */
+const DAY_LINE = 30;
+/** What of a thread is due for its second reading: the oldest first, with what the bot said meanwhile. */
 export function sessionDue(
   r: Reader,
   threadId: string,
   now: number,
-): { group: Group; key: string; to: string; said: string } | null {
+): { group: Group; key: string; ids: string[]; to: string; said: string } | null {
   const session = r
     .prepare('SELECT id, started_at FROM sessions WHERE thread_id = ? ORDER BY session_no DESC LIMIT 1')
     .get([threadId]);
@@ -143,32 +187,37 @@ export function sessionDue(
   // A session that goes on is left alone; one that is over is not.
   const until = now - newest >= IDLE_MS ? now + 1 : Number(session?.['started_at'] ?? 0);
   const rows = r
-    .prepare(`${AGAIN} AND d.thread_id = ? AND d.created_at < ? ORDER BY m.n DESC LIMIT 40`)
-    .all([threadId, until])
-    .toReversed();
+    .prepare(`${AGAIN} AND d.thread_id = ? AND d.created_at < ? ORDER BY m.n`)
+    .all([threadId, until]);
   const found = groupOf(r, rows);
-  const messages = (found?.messages ?? []).filter(
-    (m) => m.words.trim() !== '' && !isAcknowledgement(m.words),
-  );
+  const all = (found?.messages ?? []).filter((m) => m.words.trim() !== '' && !isAcknowledgement(m.words));
+  let size = 0;
+  const over = all.findIndex((m, i) => {
+    size += asSent(m.words).length + DAY_LINE;
+    return i === MOST_AT_ONCE || (i > 0 && size > MOST_WORDS);
+  });
+  const messages = over < 0 ? all : all.slice(0, over);
+  const next = over < 0 ? undefined : all[over];
   const [first] = messages;
   const last = messages.at(-1);
   if (found === null || first === undefined || last === undefined) return null;
   const bot = r
     .prepare(
       `SELECT id, run_id, blocks, created_at FROM messages WHERE thread_id = ? AND role = 'bot' AND created_at >= ?
-         AND created_at < ? ORDER BY n DESC LIMIT 100`,
+         AND created_at < ? AND id NOT IN (${HIDDEN}) ORDER BY n DESC LIMIT 100`,
     )
-    .all([threadId, first.at, until])
+    .all([threadId, first.at, next?.at ?? until])
     .map((m) => ({
       ...{ m, id: String(m['id']) },
-      text: masked(textOf(JSON.parse(String(m['blocks'])) as MessageBlock[])),
+      text: masked(textOf(blocksOf(m))),
     }));
   const strangers = new Strangers(r);
   const promised = bot.find(({ m, text }) => PROMISES.test(text) && !isTheirs(strangers, m));
   return {
     group: { ...found.group, messages, previousId: promised?.id ?? null },
     key: `${threadId}:${String(session?.['id'] ?? '')}:${first.id}-${last.id}`,
-    to: rows.at(-1)?.['id'] as string,
+    ids: [...messages, ...found.messages.filter((m) => !all.includes(m))].map((m) => m.id),
+    to: last.id,
     said: promised?.text ?? '',
   };
 }

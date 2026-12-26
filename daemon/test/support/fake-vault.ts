@@ -5,6 +5,7 @@ import type {
   VaultKnown,
   VaultPutBackParams,
   VaultSealItem,
+  VaultSealMoreParams,
   VaultSealParams,
   VaultSealed,
   VaultSettleParams,
@@ -37,8 +38,8 @@ export class VaultRefusal extends Error {
 
 /** The vault of Xinu Host as `Seal.swift` has it, with keys that live in the test: nothing it gives holds a value. */
 export class FakeVault {
-  readonly #host = randomBytes(32);
-  installation = randomBytes(16).toString('base64url');
+  readonly #host: Buffer;
+  installation: string;
   /** Comparisons with each item. The real one forgets them after an hour. */
   readonly #guesses = new Map<string, number>();
   /** Set once the vault is set up. */
@@ -46,6 +47,12 @@ export class FakeVault {
   readonly #undo = new Map<string, { key: Buffer; opened: Map<string, string> }>();
   seals = 0;
   forgets: string[] = [];
+
+  /** With the key and the name of one that was there before, it opens what that one sealed. */
+  constructor(before: { host?: Buffer; installation?: string } = {}) {
+    this.#host = before.host ?? randomBytes(32);
+    this.installation = before.installation ?? randomBytes(16).toString('base64url');
+  }
 
   /** Xinu Host was started again: what it held in memory is gone. */
   restart(): void {
@@ -73,7 +80,7 @@ export class FakeVault {
     if (equal !== undefined && g.fields.every((f) => has(equal.fields, f))) {
       const { item, version } = equal.k.envelope;
       this.#hold(item, version, equal.key);
-      return { item, version, how: 'same', ...ending, said: lock(equal.key, JSON.stringify(g.said)) };
+      return { item, version, how: 'same', ...ending, ...this.#words(g, equal.key) };
     }
     const next = equal ?? opened.find((o) => o.k.named);
     if (next !== undefined) {
@@ -107,13 +114,26 @@ export class FakeVault {
       ...{ v: 1, installation: this.installation, item, version, space, kind: g.kind },
       fields: fields.map(({ name, secret }) => ({ name, secret })),
       sealed: lock(key, JSON.stringify(fields)),
+      ...(g.held === true ? { held: true } : {}),
       ...(this.owner === null ? {} : { owner: wrap(key, this.owner, 'owner') }),
     };
     this.#hold(item, version, key);
     return {
-      ...{ item, version, how, envelope, said: lock(key, JSON.stringify(g.said)) },
-      ...(this.owner === null ? { hostWrap: wrap(key, this.#host, 'host') } : {}),
+      ...{ item, version, how, envelope, ...this.#words(g, key) },
+      ...(this.owner === null || g.held === true ? { hostWrap: wrap(key, this.#host, 'host') } : {}),
     };
+  }
+
+  /** The owner's words for the value, here and in each other message that says it. */
+  #words({ said, elsewhere = [] }: VaultSealItem, key: Buffer): Pick<VaultSealed, 'said' | 'elsewhere'> {
+    const [own, ...others] = [said, ...elsewhere].map((words) => lock(key, JSON.stringify(words)));
+    return { said: own!, ...(others.length === 0 ? {} : { elsewhere: others }) };
+  }
+
+  sealMore({ item, version, elsewhere }: VaultSealMoreParams): { elsewhere: string[] } {
+    const held = this.#undo.get(`${item} ${version}`);
+    if (held === undefined) throw new VaultRefusal('it is too late');
+    return { elsewhere: elsewhere.map((words) => lock(held.key, JSON.stringify(words))) };
   }
 
   #hold(item: string, version: number, key: Buffer): void {
@@ -136,7 +156,12 @@ export class FakeVault {
     return Object.fromEntries(fields.map((f) => [f.name, f.value]));
   }
 
-  putBack({ op, envelope, said }: VaultPutBackParams): { said: string[] } {
+  putBack({ op, envelope, said, hostWrap }: VaultPutBackParams): { said: string[] } {
+    // What nobody has read is the owner's at any time.
+    if (envelope.held === true && hostWrap !== undefined) {
+      if (envelope.installation !== this.installation) throw new VaultRefusal('another Mac has sealed it');
+      return { said: JSON.parse(unlock(this.#open(envelope, hostWrap).key, said)) as string[] };
+    }
     const held = this.#undo.get(`${envelope.item} ${envelope.version}`);
     const by = held?.opened.get(said);
     if (held === undefined || (by !== undefined && by !== op)) throw new VaultRefusal('it is too late');

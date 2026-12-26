@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { FileParts, Known } from '../tools/files/parts.ts';
@@ -39,6 +40,12 @@ const NOTHING: Known = {
   labels: { ...NONE, private: true, untrusted: true, privateSources: ['unknown-file'] },
 };
 
+/** What two files bring along together. */
+const both = (a: Known, b: Known | undefined): Known =>
+  b === undefined
+    ? a
+    : { origin: a.origin === 'untrusted' ? a.origin : b.origin, labels: unionLabels(a.labels, b.labels) };
+
 export class DocumentReader implements Workbooks, DocText {
   readonly #p: ReaderParts;
 
@@ -55,35 +62,59 @@ export class DocumentReader implements Workbooks, DocText {
 
   async #answer(path: string, ask: Ask, ctx: ToolContext): Promise<Answer> {
     const file = await docFile(this.#p.files(), path, ctx);
+    const second = await this.#second(ask, ctx);
     const { signal } = ctx;
     // The whole workbook is worked out for a map anyway. The text of a document is read after the answer.
     const withEntries = ask.op === 'describe';
     const reading = this.#p.references.begin();
     try {
-      const got = await this.#p.parser.ask(file, { ask, withEntries, isUrgent: true, signal });
-      const known = file.knownOf(got.tag);
-      const made = this.#note(file, got, ctx.space, reading);
+      const got = await this.#p.parser.ask(file, {
+        ...{ ask, withEntries, isUrgent: true, signal },
+        ...(second === null ? {} : { other: second }),
+      });
+      const own = await file.knownOf(got.tag);
+      const known = both(own, await second?.knownOf(got.otherTag ?? ''));
+      // What is kept of this file has the labels of it alone.
+      const made = this.#note(file, { ...got, known: own }, ctx.space, reading);
       if (ask.op === 'read' && made?.wantsEntries === true)
-        this.#p.later((s) => this.#index(file, ctx.space, s, made.id));
+        this.#p.later((s) => this.#index(file, ctx.space, s, { id: made.id }));
       return { known, path: file.name, answer: got.answer };
     } catch (e) {
       if (!(e instanceof Unread)) throw e;
-      return { known: e.tag === '' ? NOTHING : file.knownOf(e.tag), fault: e.fault };
+      const known = e.tag === '' ? NOTHING : await file.knownOf(e.tag);
+      return { known: both(known, second === null ? undefined : NOTHING), fault: e.fault };
     } finally {
       this.#p.references.end(reading);
     }
   }
 
-  /** Reads a file once for the search alone. `id`: the reference that it is for, which may be gone by now. */
-  async #index(file: DocFile, space: string, signal: AbortSignal, id?: string): Promise<void> {
+  /** The other file that a lookup reads its table from. */
+  async #second(ask: Ask, ctx: ToolContext): Promise<DocFile | null> {
+    const source = ask.op === 'query' ? ask.query.lookup?.source : undefined;
+    if (source === undefined) return null;
+    if (source.path === undefined || source.account !== undefined || source.fileId !== undefined)
+      throw new XinuError(
+        'unsupported',
+        'Files of Google Drive or OneDrive cannot be opened yet. A copy in an opened folder or as an attachment can be read',
+      );
+    return docFile(this.#p.files(), source.path, ctx);
+  }
+
+  /** Reads a file once for the search alone. `of`: the reference or the message that it is for, gone by now perhaps. */
+  async #index(
+    file: DocFile,
+    space: string,
+    signal: AbortSignal,
+    of: { id: string } | { message: string },
+  ): Promise<void> {
     const { parser, references } = this.#p;
-    if (id !== undefined && !references.isKept(id)) return;
-    const reading = references.begin();
+    if ('id' in of && !references.isKept(of.id)) return;
+    const reading = references.begin('message' in of ? of.message : undefined);
     try {
       const got = await parser.ask(file, {
         ...{ ask: { op: 'index' }, withEntries: true, isUrgent: false, signal },
       });
-      this.#note(file, got, space, reading);
+      this.#note(file, { ...got, known: await file.knownOf(got.tag) }, space, reading);
     } catch (e) {
       // A file that cannot be read has nothing to find. Whoever asks for it is told why.
       if (!(e instanceof Unread)) throw e;
@@ -94,14 +125,15 @@ export class DocumentReader implements Workbooks, DocText {
 
   #note(
     file: DocFile,
-    got: Answered,
+    got: Answered & { known: Known },
     space: string,
     reading: Reading,
   ): { id: string; wantsEntries: boolean } | null {
     const { references } = this.#p;
     const reference = file.reference(got.tag);
     if (reference === null) return null;
-    const known = file.knownOf(got.tag);
+    const { known } = got;
+    // What is kept of it no longer says that it is the owner's own: nobody looks at the file again before it is found.
     const labels = unionLabels(known.labels, { ...NONE, untrusted: known.origin === 'untrusted' });
     const { tag, kind } = got;
     const read: Read = { reference, space, name: file.name, kind, tag, labels };
@@ -112,12 +144,17 @@ export class DocumentReader implements Workbooks, DocText {
   }
 
   /** A file has come with a message of the owner: its entries are made without a word of a model (rule 13). */
-  arrived(o: Pick<ToolContext, 'space' | 'threadId' | 'blobs'> & { digest: string; name: string }): void {
+  arrived(
+    o: Pick<ToolContext, 'space' | 'threadId' | 'blobs'> & { digest: string; name: string; message: string },
+  ): void {
+    const { message } = o;
     const file = keptFile(this.#p, o.digest, o, o.name);
     const reference = file.reference(o.digest);
     const isMissing = (): boolean =>
-      reference !== null && this.#p.references.lacks(o.space, reference, o.digest);
+      reference !== null && this.#p.references.lacks(o.space, reference, o.digest, message);
     if (isMissing())
-      this.#p.later((signal) => (isMissing() ? this.#index(file, o.space, signal) : Promise.resolve()));
+      this.#p.later((signal) =>
+        isMissing() ? this.#index(file, o.space, signal, { message }) : Promise.resolve(),
+      );
   }
 }

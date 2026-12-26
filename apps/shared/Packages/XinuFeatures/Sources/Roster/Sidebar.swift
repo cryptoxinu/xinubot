@@ -41,7 +41,7 @@ struct Sidebar: View {
         .frame(height: Space.l).allowsHitTesting(false)
       }
       .accessibilityIdentifier("roster")
-      KeyBanner(workspace: model.workspace).padding(.horizontal, Space.s)
+      notes.padding(.horizontal, Space.s)
       foot
     }
     .background(Tint.side)
@@ -182,6 +182,16 @@ struct Sidebar: View {
   }
 
   // MARK: The foot
+
+  /// What concerns the whole app and no single bot.
+  private var notes: some View {
+    VStack(spacing: Space.tight) {
+      KeyBanner(workspace: model.workspace)
+      if let earlier = model.workspace.earlier { EarlierMacBanner(earlier: earlier) }
+      LeftOverBanner(workspace: model.workspace) { desk.go(to: .leftOver) }
+      AlarmBanner(workspace: model.workspace) { desk.go(to: $0) }
+    }
+  }
 
   /// The words give way to the marks. The number stays.
   private var foot: some View {

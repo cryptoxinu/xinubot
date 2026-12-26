@@ -18,6 +18,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ],
   ...['threads', 'events', 'messages', 'cards', 'drafts', 'handoffs', 'sessions', 'blobs'],
   ...['runs', 'steps', 'leases', 'actions', 'approvals', 'outward_text', 'usage', 'reservations', 'prices'],
+  // The totals of what expired, and which message has which file.
+  ...['usage_months', 'file_refs'],
   ...[
     'grants',
     'denials',
@@ -28,9 +30,11 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
     'credits',
     'breakers',
   ],
-  // The totals of what expired, and which message has which file.
-  ...['usage_months', 'file_refs'],
+  // The totals of what expired, which message has which file, and what is known of the others.
+  ...['usage_months', 'file_refs', 'file_records'],
   ...['entities', 'facts', 'chunks', 'wiki_pages', 'wiki_sources', 'wiki_links', 'wiki_lines', 'wiki_nights'],
+  // Without it no bot could get a new version of the starter that it came from.
+  'shipped_parts',
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
   // Which messages are still to be read: nothing works that out again after a restore.
   'memory_due',
@@ -41,7 +45,11 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
+  // Without it what a bot saved out of the web would pass for the owner's own after a restore.
+  'outside_files',
   ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
+  // The entries of the search that belong to them are in `chunks`.
+  'doc_files',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
@@ -55,6 +63,12 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
   kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },
+  // The same for the documents that a bot has changed, with the lines of each change.
+  doc_edits: {
+    why: 'changes of files that are not ours, with their earlier versions, for a short time',
+    blob: 'earlier',
+  },
+  pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };
 
@@ -71,8 +85,14 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'ledger/revocations.jsonl': 'alone',
   'workspaces/<run>/': { out: 'scratch of a run' },
   'quarantine/': { out: 'downloads nobody trusts' },
+  // The owner was promised them for 30 days. A restore ends the offer of Undo.
+  'kept/<row>/': { out: 'copies of what went to the Trash, for a short time' },
   'extensions/<id>/<digest>/': { out: 'installed again' },
   'profiles/<space>/': { out: 'live sessions; the owner signs in again' },
+  // A plan sign-in's own folder (the vendor's login state). Never copied: a login is not ours to carry. A restore or a
+  // way-back signs the account out (its row's generation is bumped and it needs signing in again), and a purge takes it
+  // with the account. So after any of the three the owner signs in again, as with `profiles/` (LN-39, L86).
+  'claude/logins/<account>/': { out: 'plan sign-ins; the owner signs in again' },
   'runtimes/': { out: 'installed again' },
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },

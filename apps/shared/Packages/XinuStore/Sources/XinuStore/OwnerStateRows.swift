@@ -104,11 +104,14 @@ extension Store {
     }
   }
 
-  /// The daemon took `text` as revision `rev`. Text typed since stays dirty.
-  public func typed(_ text: UnsentText, took rev: Int, in thread: ThreadId) async throws {
+  /// The daemon answered to `text` with revision `rev`. Text typed since stays dirty, and so does one that the daemon
+  /// did not keep, as when there is a password in it: the words of another device then stand beside it.
+  public func typed(
+    _ text: UnsentText, took rev: Int, isKept: Bool = true, in thread: ThreadId
+  ) async throws {
     try await change(thread) {
       $0.baseRev = max(rev, $0.baseRev)
-      $0.dirty = $0.text != text
+      $0.dirty = !isKept || $0.text != text
     }
   }
 
@@ -137,9 +140,23 @@ extension Store {
     try putComposer(composer, thread, db)
   }
 
+  /// How many talks have words that were never sent.
+  public func unsentTexts() async throws -> Int {
+    try await db.read { db in
+      try String.fetchAll(db, sql: "SELECT thread_id FROM composer")
+        .count { try !XinuStore.composer($0, db).text.isEmpty }
+    }
+  }
+
+  /// Where the daemon does not have the text yet. Those of a talk that it does not know are left out: it can take none,
+  /// and each try would bring it their files again.
   public func threadsWithUnsentText() async throws -> [ThreadId] {
     try await db.read {
-      try String.fetchAll($0, sql: "SELECT thread_id FROM composer WHERE dirty")
+      try String.fetchAll(
+        $0,
+        sql: """
+          SELECT thread_id FROM composer WHERE dirty AND thread_id IN (SELECT id FROM threads)
+          """)
     }
   }
 

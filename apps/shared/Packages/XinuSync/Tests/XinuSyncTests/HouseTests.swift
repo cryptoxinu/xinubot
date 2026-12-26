@@ -60,7 +60,8 @@ private struct Story: Decodable {
 }
 
 /// The house over the same link as everything else: what the stream says of it, and what a tap does.
-@MainActor @Suite struct HouseTests {
+/// A word of the house that never comes ends the test at its limit, and a stream that is over ends it at once.
+@MainActor @Suite(.timeLimit(.minutes(5))) struct HouseTests {
   private let daemon = FakeDaemon()
 
   private func open() async throws -> Workspace {
@@ -75,7 +76,8 @@ private struct Story: Decodable {
     #expect(answer.outcomes.map(\.result) == [.confirmed])
     var states: [HouseState] = []
     while states.last?.source != .set {
-      guard case .now(let now, let at)? = await news.next() else { continue }
+      guard let next = await news.next() else { throw CancellationError() }
+      guard case .now(let now, let at) = next else { continue }
       #expect(at != nil)
       states += now.parts.flatMap(\.state)
     }
@@ -157,7 +159,8 @@ private struct Story: Decodable {
     #expect(answer == told)
     let isRead = story.words.contains { $0.read != nil }
     while heard.count < wanted.count - (isRead ? 1 : 0) {
-      guard case .now(let now, _)? = await news.next() else { continue }
+      guard let next = await news.next() else { throw CancellationError() }
+      guard case .now(let now, _) = next else { continue }
       heard += now.parts.map(Heard.init)
     }
     if isRead {
@@ -233,5 +236,39 @@ private struct Story: Decodable {
     let workspace = try await open()
     await daemon.turn { $0.house?.silent = [lamp] }
     await #expect(throws: HouseError.refused(.houseNoAnswer)) { try await workspace.check(lamp) }
+  }
+
+  /// The adding was under way when the link went. The next question does not leave, but the adding did: nobody may call
+  /// that "not sent". The same question tells later how it ended, and nothing is added twice.
+  @Test func anAddingThatIsUnderWayIsNeverNotSent() async throws {
+    let (code, op, clock) = ("34970112332", UUID(), HoldingClock())
+    var plug = home().parts[0]
+    (plug.id, plug.name) = ("prt_01JZ0000000000000000000002", "Plug")
+    await daemon.turn { [plug] in
+      $0.house = FakeHouse(home())
+      $0.house?.codes = [code: plug]
+      $0.house?.stillPairing = 1
+    }
+    let device = try await Device(daemon, id: "dev_01JZ0000000000000000000001", clock: clock)
+    let workspace = try await device.open()
+    clock.holdsNext(.seconds(2))
+    let adding = Task { try await workspace.pair(candidate: nil, code: code, as: op) }
+    try await eventually("it is under way") { clock.isHolding }
+    await daemon.turn {
+      $0.unreachable = .hostSilent
+      $0.cut()
+    }
+    try await eventually("the link is gone") {
+      !workspace.link.isLive && workspace.link != .connecting
+    }
+    clock.letGo()
+    await #expect(throws: HouseError.noWord) { try await adding.value }
+
+    await daemon.turn { $0.unreachable = nil }
+    await workspace.retry()
+    try await eventually("live") { workspace.link.isLive }
+    #expect(try await workspace.pair(candidate: nil, code: code, as: op).state == .added)
+    #expect(await daemon.house?.pairs.count == 1)
+    #expect(try await workspace.readHouse().parts.map(\.name) == ["Big lamp", "Plug"])
   }
 }

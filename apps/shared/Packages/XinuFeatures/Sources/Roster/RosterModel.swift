@@ -37,6 +37,8 @@ public final class RosterModel {
   }
 
   public let workspace: Workspace
+  /// What is still to be done before the bots can work.
+  let setUp = SetUpModel()
   /// The first three that the owner pinned stand large on top.
   public private(set) var pinned: [Entry] = []
   /// All others: the rest of the pinned ones, then the latest talk first.
@@ -54,7 +56,13 @@ public final class RosterModel {
   static let large = 3
   private static let smile: Duration = .milliseconds(3400)
 
-  public init(workspace: Workspace) { self.workspace = workspace }
+  /// What the bots may do without asking.
+  let access: AccessModel
+
+  public init(workspace: Workspace) {
+    self.workspace = workspace
+    access = AccessModel(workspace: workspace)
+  }
 
   public func follow() async {
     await withTaskGroup { group in
@@ -111,9 +119,17 @@ public final class RosterModel {
 
   /// The number of things in "Needs you". Every place that shows a number shows this one.
   public var needsCount: Int { content.waiting.count }
-  /// What runs out first is on top, then the rest in the order it came.
+  /// What a bot cannot go on without stands first, then what only waits. Of one kind the first to run out is on top.
   public var needs: [CardRecord] {
-    content.waiting.sorted { ($0.endsAt ?? .max, $0.id) < ($1.endsAt ?? .max, $1.id) }
+    content.waiting.sorted {
+      (Self.rank($0), $0.endsAt ?? .max, $0.id) < (Self.rank($1), $1.endsAt ?? .max, $1.id)
+    }
+  }
+  private static let order: [CardKind] = [
+    .approval, .challenge, .signIn, .question, .draft, .proposal, .grantRenewal, .notice,
+  ]
+  private static func rank(_ card: CardRecord) -> Int {
+    order.firstIndex { $0.rawValue == card.kind } ?? order.count
   }
   public var earlier: [CardRecord] { content.earlier }
 
@@ -231,5 +247,21 @@ public final class RosterModel {
 
   func newThread(with bot: BotRecord, in space: Slug) async throws -> ThreadId {
     try await workspace.newThread(bot: bot.slug, space: space).id
+  }
+
+  /// The talk with a bot that opens for a tap: the one that is there, or a new one. Nil for a bot that is in no space.
+  func talk(with entry: Entry) async throws -> ThreadId? {
+    if let thread = entry.toOpen { return thread.id }
+    guard let space = entry.bot.spaces.first else { return nil }
+    return try await newThread(with: entry.bot, in: space)
+  }
+
+  /// Puts the words about a rule that asks too often into the field of its bot. The owner sends them.
+  func offer(toChange asked: Usage.Asked) async throws -> ThreadId? {
+    guard let entry = entry(asked.bot), let thread = try await talk(with: entry) else { return nil }
+    await workspace.offer(
+      "You asked me \(SpendingWords.times(asked.count)) this week because of the rule “\(asked.words)”. I want to change it: ",
+      in: thread)
+    return thread
   }
 }

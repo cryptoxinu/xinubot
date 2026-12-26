@@ -3,7 +3,9 @@ name: ci
 on:
   push:
     branches: [main]
+  # A draft was tried as a lane, on the same commit: the two long jobs wait until it is marked ready, and `ci` is red till then.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
 permissions:
   contents: read
@@ -14,20 +16,30 @@ concurrency:
 
 jobs:
   static:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm codegen:check
-      - run: pnpm build
+      # Once this has succeeded every check runs, also after a red one, so that one run says all that is wrong.
+      - id: ready
+        uses: ./.github/actions/setup
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm lint
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm typecheck
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm codegen:check
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:released
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm build
 
   # The whole suite needs more than 20 minutes on one machine, so four take a part each. `ci` waits for all of them.
   test:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -50,10 +62,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: ready
+        uses: ./.github/actions/setup
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:licences
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm check:vulns
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:workflows
+
+  # Our relay, built and tried as its platform runs it. Nothing is published.
+  relay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: pnpm check:licences
-      - run: pnpm check:vulns
-      - run: pnpm check:workflows
+      - run: sh relay/test/image.sh
 
   history:
     runs-on: ubuntu-24.04
@@ -84,7 +113,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [static, test, supply, history, guard]
+    needs: [static, test, supply, relay, history, guard]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

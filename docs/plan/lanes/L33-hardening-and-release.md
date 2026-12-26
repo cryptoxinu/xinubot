@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 6 |
 | Size | M |
-| Needs | every lane that is not `dropped` or waiting on demand |
+| Needs | every lane that is not `dropped`, `blocked`, waiting on demand or on the owner's word; L70c comes after it |
 | Unblocks | the Phase 6 gate and the owner's final sign-off |
 | Branch | `lane/L33-hardening-and-release` |
 
@@ -94,7 +94,7 @@ aggregates only.
 | Job | Secrets | Does |
 |---|---|---|
 | `host_app_build`, `mac_client_build` | none | Clean checkout of the tag, locked dependencies, no cache, tests, unsigned app |
-| `host_app_questions` | none | The questions of L12's own bars, asked of the app that was just built, signed by a certificate that is thrown away. Nothing is signed for the owner before it passes |
+| `host_app_questions` | none | The starts of an update, the rescue too (L86), and the questions of L12's own bars, asked of the app that was just built, signed by a certificate that is thrown away. Nothing is signed for the owner before it passes |
 | `host_app`, `mac_client`, now for signing only | environment `release`, after the owner's approval | Sign from the inside out, notarise, staple, verify |
 | `publish`, also when only one app succeeded | write access to releases and attestations only | `release.json`, digest, dependency list, build provenance, draft release |
 
@@ -144,7 +144,7 @@ there, or, as `xinu-place` outside of the app, from its own signature. The job l
 10. **Release workflows.** The two signing jobs run only on the protected tag, after manual approval in the `release`
     environment. `testflight.yml` runs only by manual dispatch on `main` in the `testflight` environment. Neither has a
     schedule. No job names a self-hosted runner. Actions are pinned to a commit. Logs hold no team id, account or path.
-    The release stays a draft until the owner publishes it. The registered-device phone build is made on the owner's Mac
+    The release stays a draft until its last job `offer`, after rule 19 and the owner's approval, publishes it (R-566). The registered-device phone build is made on the owner's Mac
     and never in a workflow.
 11. **Loss walk-through.** The app's "Print" window shows the page `docs/operations/loss-export-retirement.md` with
     `daemon.loss_list` filled in, in the order of L34's checklist, Mac clients included: loss of a phone, a Mac client,

@@ -141,6 +141,37 @@ describe('view.schema', () => {
     const sum = { type: 'stat', id: 'sum', label: 'Spent', value: { rule: 'sum', of: 'parts.end' } };
     assert.deepEqual(codes({ title: 'A view', blocks: [long, sum] }), [['blocks.parts.rows', 'too_many']]);
   });
+
+  it('cuts the parts over the limit, and never a row that is not checked or a warning', () => {
+    const parts = (n: number, more: JsonObject = {}): JsonObject[] =>
+      Array.from({ length: n }, (_, i) => ({ type: 'text', id: `t${i}`, text: `Part ${i}.`, ...more }));
+    const open: JsonObject = {
+      ...{ type: 'list', id: 'open', title: 'Open' },
+      rows: [{ title: 'Boiler price', keep: true, state: 'not_checked' }],
+    };
+    const warning = { type: 'text', id: 'late', kind: 'warning', text: 'The offer ends today.' };
+    for (const last of [open, warning]) {
+      const found = checkView({ title: 'Long', lead: 't0', blocks: [...parts(40), last] }, context());
+      assert.deepEqual(found.faults, []);
+      const { blocks = [], fixed = [] } = found.view ?? {};
+      assert.equal(blocks.length, 40);
+      const [held, line] = blocks.slice(-2);
+      assert.equal(held?.id, last['id']);
+      assert.ok(line?.type === 'text' && /^2 more parts did not fit/.test(line.text));
+      assert.equal(
+        fixed.some((f) => f.text === 'Not checked: Boiler price.'),
+        last === open,
+      );
+    }
+    // A figure stands on another by its name: that one is not cut from under it.
+    const left = { type: 'stat', id: 'left', label: 'Left', value: { rule: 'left', a: 100, b: 'spent' } };
+    const spent = { type: 'stat', id: 'spent', label: 'Spent', value: 30 };
+    assert.deepEqual(codes({ title: 'Long', lead: 'left', blocks: [left, ...parts(38), spent, warning] }), [
+      ['blocks', 'too_many'],
+    ]);
+    const all = parts(41, { kind: 'warning' });
+    assert.deepEqual(codes({ title: 'Long', blocks: all }), [['blocks', 'too_many']]);
+  });
 });
 
 /** ST-260 at the host: whatever comes, nothing is thrown, and what is stored is a view. */

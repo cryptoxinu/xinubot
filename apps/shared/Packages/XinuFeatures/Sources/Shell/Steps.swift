@@ -15,6 +15,8 @@ struct Steps<Content: View, Buttons: View>: View {
           content
           if textSize.isAccessibilitySize { StepButtons { buttons }.padding(.top, Space.l) }
         }
+        // It scrolls, so no title has to be cut to one line.
+        .fixedSize(horizontal: false, vertical: true)
         .font(Letters.message).multilineTextAlignment(.center).foregroundStyle(Tint.ink)
         .padding(.horizontal, Space.xl).padding(.vertical, Space.page)
         .frame(maxWidth: Size.column)

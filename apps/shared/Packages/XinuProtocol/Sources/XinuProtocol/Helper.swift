@@ -113,8 +113,10 @@ public struct HealthResult: Codable, Sendable, Equatable {
   public var dates: [DateRow]
   public var loadPerCore: JSONValue
   public var freeDiskBytes: Int
+  public var freeOutsideBytes: Int?
+  public var memory: HostMemory?
 
-  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int) {
+  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, freeOutsideBytes: Int? = nil, memory: HostMemory? = nil) {
     self.schemaVersion = schemaVersion
     self.appVersion = appVersion
     self.macosBuild = macosBuild
@@ -125,6 +127,21 @@ public struct HealthResult: Codable, Sendable, Equatable {
     self.dates = dates
     self.loadPerCore = loadPerCore
     self.freeDiskBytes = freeDiskBytes
+    self.freeOutsideBytes = freeOutsideBytes
+    self.memory = memory
+  }
+}
+
+/// freeBytes: free pages with the file cache. pressure: the sign of macOS, 1 is normal. swappedOutBytes: since the Mac started.
+public struct HostMemory: Codable, Sendable, Equatable {
+  public var freeBytes: Int
+  public var pressure: Int
+  public var swappedOutBytes: Int
+
+  public init(freeBytes: Int, pressure: Int, swappedOutBytes: Int) {
+    self.freeBytes = freeBytes
+    self.pressure = pressure
+    self.swappedOutBytes = swappedOutBytes
   }
 }
 
@@ -735,17 +752,19 @@ public struct PolicyVerdict: Codable, Sendable, Equatable {
   }
 }
 
-/// What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value.
+/// What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed, with its path. denial: the id of a "Never", with what it refuses in value.
 public struct PolicyClosed: Codable, Sendable, Equatable {
   public var kind: Kind
   public var key: String
   public var value: RefusedForGood?
+  public var path: String?
   public var earlier: SignedEarlier?
 
-  public init(kind: Kind, key: String, value: RefusedForGood? = nil, earlier: SignedEarlier? = nil) {
+  public init(kind: Kind, key: String, value: RefusedForGood? = nil, path: String? = nil, earlier: SignedEarlier? = nil) {
     self.kind = kind
     self.key = key
     self.value = value
+    self.path = path
     self.earlier = earlier
   }
 
@@ -789,6 +808,35 @@ public struct PolicyClosed: Codable, Sendable, Equatable {
   }
 }
 
+/// One of the two: a rule with its signature, or what was taken away without one.
+public struct ToldRule: Codable, Sendable, Equatable {
+  public var seen: PolicyRule?
+  public var closed: PolicyClosed?
+
+  public init(seen: PolicyRule? = nil, closed: PolicyClosed? = nil) {
+    self.seen = seen
+    self.closed = closed
+  }
+}
+
+/// Many at once, in the order in which it happened. Xinu Host keeps all of it in one step or nothing.
+public struct PolicyTold: Codable, Sendable, Equatable {
+  public var told: [ToldRule]
+
+  public init(told: [ToldRule]) {
+    self.told = told
+  }
+}
+
+/// One for each that was told, in the same order.
+public struct PolicyVerdicts: Codable, Sendable, Equatable {
+  public var verdicts: [PolicyVerdict]
+
+  public init(verdicts: [PolicyVerdict]) {
+    self.verdicts = verdicts
+  }
+}
+
 /// All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version.
 public struct SignedEarlier: Codable, Sendable, Equatable {
   public var epoch: Int
@@ -821,11 +869,13 @@ public struct ClosedThing: Codable, Sendable, Equatable {
   public var kind: Kind
   public var key: String
   public var value: RefusedForGood?
+  public var path: String?
 
-  public init(kind: Kind, key: String, value: RefusedForGood? = nil) {
+  public init(kind: Kind, key: String, value: RefusedForGood? = nil, path: String? = nil) {
     self.kind = kind
     self.key = key
     self.value = value
+    self.path = path
   }
 
   public enum Kind: OpenEnum {
@@ -1932,40 +1982,6 @@ public struct NodeCapabilities: Codable, Sendable, Equatable {
 /// A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352).
 public typealias LinkKey = String
 
-public struct LinkRelay: Codable, Sendable, Equatable {
-  public var kind: Kind
-  public var url: String
-
-  public init(kind: Kind, url: String) {
-    self.kind = kind
-    self.url = url
-  }
-
-  public enum Kind: OpenEnum {
-    case own
-    case free
-    case unknown(String)
-
-    public static let known: [Self] = [.own, .free]
-
-    public init(rawValue: String) {
-      switch rawValue {
-      case "own": self = .own
-      case "free": self = .free
-      default: self = .unknown(rawValue)
-      }
-    }
-
-    public var rawValue: String {
-      switch self {
-      case .own: "own"
-      case .free: "free"
-      case .unknown(let value): value
-      }
-    }
-  }
-}
-
 /// Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).
 public struct LinkPlace: Codable, Sendable, Equatable {
   public var id: LinkKey
@@ -1977,18 +1993,109 @@ public struct LinkPlace: Codable, Sendable, Equatable {
   }
 }
 
+public struct AlarmDevice: Codable, Sendable, Equatable {
+  public var token: String
+  public var environment: String
+  public var topic: String
+
+  public init(token: String, environment: String, topic: String) {
+    self.token = token
+    self.environment = environment
+    self.topic = topic
+  }
+}
+
+/// The whole list of the phones that Xinu Host itself tells when the daemon stays down.
+public struct AlarmDevicesParams: Codable, Sendable, Equatable {
+  public var devices: [AlarmDevice]
+
+  public init(devices: [AlarmDevice]) {
+    self.devices = devices
+  }
+}
+
 /// The whole list of who may call over the link. `code` is the key of the open pairing code.
 public struct LinkAdmitParams: Codable, Sendable, Equatable {
   public var devices: [LinkKey]
   public var code: LinkKey?
+  public var offered: [LinkKey]?
   public var gone: [LinkGone]?
   public var off: String?
+  public var own: LinkOwn?
 
-  public init(devices: [LinkKey], code: LinkKey? = nil, gone: [LinkGone]? = nil, off: String? = nil) {
+  public init(devices: [LinkKey], code: LinkKey? = nil, offered: [LinkKey]? = nil, gone: [LinkGone]? = nil, off: String? = nil, own: LinkOwn? = nil) {
     self.devices = devices
     self.code = code
+    self.offered = offered
     self.gone = gone
     self.off = off
+    self.own = own
+  }
+}
+
+/// The relay of the owner's own, and how many bytes it may send this month before the way over it ends (R-363). bytes is what the daemon knows of this month. only: the owner has chosen that nothing goes over a free relay, so no new Mac is dialled over one (R-519).
+public struct LinkOwn: Codable, Sendable, Equatable {
+  public var url: String
+  public var month: Month
+  public var bytes: Int
+  public var limit: Int
+  public var only: Bool?
+
+  public init(url: String, month: Month, bytes: Int, limit: Int, only: Bool? = nil) {
+    self.url = url
+    self.month = month
+    self.bytes = bytes
+    self.limit = limit
+    self.only = only
+  }
+}
+
+/// What our relay counted. limit is its own, which nobody but its setting can raise.
+public struct LinkMonth: Codable, Sendable, Equatable {
+  public var month: Month
+  public var bytes: Int
+  public var limit: Int
+
+  public init(month: Month, bytes: Int, limit: Int) {
+    self.month = month
+    self.bytes = bytes
+    self.limit = limit
+  }
+}
+
+/// How it stands with the link at Xinu Host, told at each change. free is the address of the free relay on which this Mac is.
+public struct LinkSeen: Codable, Sendable, Equatable {
+  public var free: String?
+  public var freeOn: Bool
+  public var ownOn: Bool
+  public var ownRefused: Bool?
+  public var month: LinkMonth?
+
+  public init(free: String? = nil, freeOn: Bool, ownOn: Bool, ownRefused: Bool? = nil, month: LinkMonth? = nil) {
+    self.free = free
+    self.freeOn = freeOn
+    self.ownOn = ownOn
+    self.ownRefused = ownRefused
+    self.month = month
+  }
+}
+
+public struct LinkChooseParams: Codable, Sendable, Equatable {
+  public var choice: LinkChoice
+  public var rev: Int
+
+  public init(choice: LinkChoice, rev: Int) {
+    self.choice = choice
+    self.rev = rev
+  }
+}
+
+/// `link`: where the new device finds this Mac from then on. Left out when it could not be reached. The new device is not enrolled by it.
+public struct LinkDialed: Codable, Sendable, Equatable {
+  public var link: LinkPlace?
+
+  public init(link: LinkPlace? = nil) {
+    self.link = link
   }
 }
 
@@ -2073,9 +2180,10 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
   public var kind: VaultKind
   public var fields: [VaultFieldName]
   public var sealed: String
+  public var held: Bool?
   public var owner: VaultWrap?
 
-  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], sealed: String, owner: VaultWrap? = nil) {
+  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], sealed: String, held: Bool? = nil, owner: VaultWrap? = nil) {
     self.v = 1
     self.installation = installation
     self.item = item
@@ -2084,11 +2192,12 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
     self.kind = kind
     self.fields = fields
     self.sealed = sealed
+    self.held = held
     self.owner = owner
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, installation, item, version, space, kind, fields, sealed, owner
+    case v, installation, item, version, space, kind, fields, sealed, held, owner
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2102,6 +2211,7 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
     self.kind = try values.decode(VaultKind.self, forKey: .kind)
     self.fields = try values.decode([VaultFieldName].self, forKey: .fields)
     self.sealed = try values.decode(String.self, forKey: .sealed)
+    self.held = try values.decodeIfPresent(Bool.self, forKey: .held)
     self.owner = try values.decodeIfPresent(VaultWrap.self, forKey: .owner)
   }
 }
@@ -2121,19 +2231,23 @@ public struct VaultKnown: Codable, Sendable, Equatable {
   }
 }
 
-/// `said`: the owner's own words that the item stands for, to put back to the character.
+/// `said`: the owner's own words that the item stands for, to put back to the character. `elsewhere`: the same for each other message that says the value. `held`: words that nobody has read yet, which are an item of their own.
 public struct VaultSealItem: Codable, Sendable, Equatable {
   public var item: ItemId
   public var kind: VaultKind
   public var fields: [VaultField]
   public var said: [String]
+  public var elsewhere: [[String]]?
+  public var held: Bool?
   public var known: [VaultKnown]
 
-  public init(item: ItemId, kind: VaultKind, fields: [VaultField], said: [String], known: [VaultKnown]) {
+  public init(item: ItemId, kind: VaultKind, fields: [VaultField], said: [String], elsewhere: [[String]]? = nil, held: Bool? = nil, known: [VaultKnown]) {
     self.item = item
     self.kind = kind
     self.fields = fields
     self.said = said
+    self.elsewhere = elsewhere
+    self.held = held
     self.known = known
   }
 }
@@ -2159,8 +2273,9 @@ public struct VaultSealed: Codable, Sendable, Equatable {
   public var envelope: VaultEnvelope?
   public var hostWrap: VaultWrap?
   public var said: String
+  public var elsewhere: [String]?
 
-  public init(item: ItemId, version: Int, how: How, ending: String? = nil, envelope: VaultEnvelope? = nil, hostWrap: VaultWrap? = nil, said: String) {
+  public init(item: ItemId, version: Int, how: How, ending: String? = nil, envelope: VaultEnvelope? = nil, hostWrap: VaultWrap? = nil, said: String, elsewhere: [String]? = nil) {
     self.item = item
     self.version = version
     self.how = how
@@ -2168,6 +2283,7 @@ public struct VaultSealed: Codable, Sendable, Equatable {
     self.envelope = envelope
     self.hostWrap = hostWrap
     self.said = said
+    self.elsewhere = elsewhere
   }
 
   public enum How: OpenEnum {
@@ -2209,15 +2325,38 @@ public struct VaultSealResult: Codable, Sendable, Equatable {
   }
 }
 
-/// Works for 10 minutes after the seal, once, from a key the helper holds in memory.
+/// The owner's words in further messages, for a version that was sealed just now: under the key that the helper still holds for it, so nothing is compared.
+public struct VaultSealMoreParams: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var version: Int
+  public var elsewhere: [[String]]
+
+  public init(item: ItemId, version: Int, elsewhere: [[String]]) {
+    self.item = item
+    self.version = version
+    self.elsewhere = elsewhere
+  }
+}
+
+public struct VaultSealMoreResult: Codable, Sendable, Equatable {
+  public var elsewhere: [String]
+
+  public init(elsewhere: [String]) {
+    self.elsewhere = elsewhere
+  }
+}
+
+/// Works for 10 minutes after the seal, once, from a key the helper holds in memory; for `held` words at any time, with the wrap for this Mac.
 public struct VaultPutBackParams: Codable, Sendable, Equatable {
   public var op: ClientOpId
   public var envelope: VaultEnvelope
+  public var hostWrap: VaultWrap?
   public var said: String
 
-  public init(op: ClientOpId, envelope: VaultEnvelope, said: String) {
+  public init(op: ClientOpId, envelope: VaultEnvelope, hostWrap: VaultWrap? = nil, said: String) {
     self.op = op
     self.envelope = envelope
+    self.hostWrap = hostWrap
     self.said = said
   }
 }
@@ -2429,14 +2568,16 @@ public struct DaemonStatus: Codable, Sendable, Equatable {
   public var paused: Bool
   public var epoch: Int
   public var counts: JSONObject
+  public var atWork: Int?
   public var components: [HealthComponent]?
 
-  public init(serving: Bool, port: Int, paused: Bool, epoch: Int, counts: JSONObject, components: [HealthComponent]? = nil) {
+  public init(serving: Bool, port: Int, paused: Bool, epoch: Int, counts: JSONObject, atWork: Int? = nil, components: [HealthComponent]? = nil) {
     self.serving = serving
     self.port = port
     self.paused = paused
     self.epoch = epoch
     self.counts = counts
+    self.atWork = atWork
     self.components = components
   }
 }
@@ -2446,6 +2587,15 @@ public struct DeviceParams: Codable, Sendable, Equatable {
 
   public init(deviceId: DeviceId) {
     self.deviceId = deviceId
+  }
+}
+
+/// epoch: that of the report that the owner has read at this Mac.
+public struct RestoreSeenParams: Codable, Sendable, Equatable {
+  public var epoch: Int
+
+  public init(epoch: Int) {
+    self.epoch = epoch
   }
 }
 
@@ -2535,7 +2685,9 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemPolicyKnown = "system.policy_known"
   case systemPolicySeen = "system.policy_seen"
   case systemPolicyClosed = "system.policy_closed"
+  case systemPolicyTold = "system.policy_told"
   case vaultSeal = "vault.seal"
+  case vaultSealMore = "vault.seal_more"
   case vaultPutBack = "vault.put_back"
   case vaultForget = "vault.forget"
   case vaultSettle = "vault.settle"
@@ -2585,6 +2737,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case nodeHello = "node.hello"
   case nodeCapabilities = "node.capabilities"
   case systemLinkAdmit = "system.link_admit"
+  case systemAlarmDevices = "system.alarm_devices"
+  case systemLinkDial = "system.link_dial"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"
   case daemonPairingCancel = "daemon.pairing_cancel"
@@ -2594,6 +2748,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonOauthFinish = "daemon.oauth_finish"
   case daemonPause = "daemon.pause"
   case daemonResume = "daemon.resume"
+  case daemonLinkSeen = "daemon.link_seen"
+  case daemonLinkChoose = "daemon.link_choose"
   case daemonDeviceList = "daemon.device_list"
   case daemonDeviceRevoke = "daemon.device_revoke"
   case daemonLossList = "daemon.loss_list"
@@ -2605,5 +2761,6 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonBackupLetGo = "daemon.backup_let_go"
   case daemonRestoreDrill = "daemon.restore_drill"
   case daemonRestoreStatus = "daemon.restore_status"
+  case daemonRestoreSeen = "daemon.restore_seen"
   case daemonShutdown = "daemon.shutdown"
 }

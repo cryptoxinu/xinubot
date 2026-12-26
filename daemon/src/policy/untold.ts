@@ -97,12 +97,21 @@ function proposalOf(body: string): string {
   return signed.kind === 'policy' ? signed.pendingId : '';
 }
 
-const NOT_TOLD = 'NOT IN (SELECT key FROM host_closed WHERE taken = 1 AND kind =';
+/** So long is a path that macOS opens. */
+const MOST_PATH = 1024;
+/** Also one of which an earlier version has told without its path. */
 const folders = (r: Reader): Untold[] =>
   r
-    .prepare(`SELECT id FROM folders WHERE revoked_at IS NOT NULL AND id ${NOT_TOLD} 'folder') ORDER BY id`)
+    .prepare(
+      `SELECT id, path FROM folders f WHERE revoked_at IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM host_closed h WHERE h.kind = 'folder' AND h.key = f.id AND h.taken = 1
+           AND (h.value IS NOT NULL OR length(f.path) > ${MOST_PATH})) ORDER BY id`,
+    )
     .all()
-    .map((x) => ({ id: text(x, 'id'), say: { closed: { kind: 'folder', key: text(x, 'id') } } }));
+    .map((x) => {
+      const [id, path] = [text(x, 'id'), text(x, 'path')];
+      return { id, say: { closed: { kind: 'folder', key: id, ...(path.length <= MOST_PATH && { path }) } } };
+    });
 
 const NEVER = 'never';
 
@@ -184,7 +193,8 @@ export const refusedIn = (row: Row): RefusedForGood => ({
 function denials(r: Reader): Untold[] {
   const rows = r
     .prepare(
-      `SELECT id, tool, operation, subject, bot, reason, id ${NOT_TOLD} 'denial') AS is_new FROM denials
+      `SELECT id, tool, operation, subject, bot, reason,
+         id NOT IN (SELECT key FROM host_closed WHERE taken = 1 AND kind = 'denial') AS is_new FROM denials
        WHERE is_new OR reason <> '${NEVER}' ORDER BY rowid`,
     )
     .all();

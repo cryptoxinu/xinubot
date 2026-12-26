@@ -56,6 +56,43 @@ import XinuProtocol
     #expect(blocks == [.text(TextBlock(text: "")), .text(TextBlock(text: "second"))])
   }
 
+  /// A chip follows its item: it comes with "Save this", gets another name, and goes with the item. Older pages of the
+  /// talk tell the same story backwards.
+  @Test(arguments: [false, true]) func aChipFollowsItsItem(isHistory: Bool) async throws {
+    let id = ulid("msg", 1)
+    func text(_ text: String) -> MessageBlockDone {
+      MessageBlockDone(messageId: id, blockIndex: 0, block: .text(TextBlock(text: text)))
+    }
+    let note = VaultChip(item: "itm_1", kind: .note, title: "Note", hint: VaultHint())
+    let saved = VaultSaved(chip: note, version: 1, how: .new, messageId: id)
+    let events = [
+      said(1, "the blue pot"), event(2, .messageBlock(text("[vault: Note]"))),
+      event(3, .vaultSaved(saved)),
+    ]
+    if isHistory {
+      try await store.replace(with: snapshot(seq: 9))
+      try await store.backfill(Array(events[1...]), of: thread)
+      try await store.backfill([events[0]], of: thread)
+    } else {
+      try await store.apply(events)
+    }
+    let first = try #require(try await store.thread(thread).messages.first)
+    #expect(first.blocks == [.text(TextBlock(text: "[vault: Note]"))])
+    #expect(first.chips == [note])
+
+    let next = isHistory ? 10 : 4
+    let named = VaultChip(item: "itm_1", kind: .note, title: "Garden", hint: VaultHint())
+    try await store.apply([
+      event(next, .vaultChanged(VaultChanged(chip: named, version: 1)), in: nil)
+    ])
+    #expect(try await store.thread(thread).messages.first?.chips == [named])
+    try await store.apply([
+      event(next + 1, .messageBlock(text("[vault: removed]"))),
+      event(next + 2, .vaultRemoved(VaultRemoved(item: "itm_1", why: .forgotten)), in: nil),
+    ])
+    #expect(try await store.thread(thread).messages.first?.chips == [])
+  }
+
   @Test func aRunThatGoesOnSurvivesASnapshot() async throws {
     try await store.apply([
       event(1, .runState(RunStateChanged(runId: "run_1", state: .running)))
@@ -75,6 +112,15 @@ import XinuProtocol
     ])
     #expect(try await store.thread(thread).run?.isActive == false)
     #expect(try await store.thread(otherThread).run?.id == "run_2")
+  }
+
+  @Test func aSnapshotSaysWhetherAllIsPaused() async throws {
+    try await store.replace(with: snapshot(seq: 5, paused: true))
+    #expect(try await store.link().paused)
+    try await store.replace(with: snapshot(seq: 6))
+    #expect(try await store.link().paused, "a daemon that does not say it changes nothing")
+    try await store.replace(with: snapshot(seq: 7, paused: false))
+    #expect(try await store.link().paused == false)
   }
 
   @Test func eachPageOfHistoryMovesOn() async throws {
@@ -195,6 +241,13 @@ import XinuProtocol
     #expect(page.cards.map(\.id) == [ulid("crd", 5), ulid("crd", 6)])
     #expect(page.drafts.map(\.draftId).sorted() == ["drf_5", "drf_6"])
     #expect(page.actions == ["act_5": .confirmed, "act_6": .confirmed])
+    // One that is opened comes along with all that belongs to it, however old it is.
+    var opened = store.observeThread(thread, limit: 2, card: ulid("crd", 1)).makeAsyncIterator()
+    let old = try #require(await opened.next())
+    #expect(old.messages == page.messages)
+    #expect(old.cards.map(\.id) == [ulid("crd", 1), ulid("crd", 5), ulid("crd", 6)])
+    #expect(old.drafts.map(\.draftId).sorted() == ["drf_1", "drf_5", "drf_6"])
+    #expect(old.actions["act_1"] == .confirmed)
   }
 
   /// Ten thousand messages. A page, a new message and the list of the bots cost what they cost with a short thread. That
@@ -230,6 +283,19 @@ import XinuProtocol
     // The whole thread is read once more, and beside it a page and a message.
     #expect(steps.take() < whole + 10_000)
     #expect(cache.decodes.withLock { $0 } == known + 1)
+  }
+
+  /// A ping comes every fifteen seconds and changes nothing that the list of the bots shows.
+  @Test func aPingDoesNotMakeTheListAnew() async throws {
+    let threads = (100..<600).map { threadRecord(ulid("thr", $0)) }
+    try await store.replace(with: snapshot(threads: threads))
+    let steps = try await store.countSteps()
+    var roster = store.observeRoster().makeAsyncIterator()
+    #expect(await roster.next()?.threads.count == 500)
+    let once = steps.take()
+    #expect(once > 1000)
+    for time in 1...20 { try await store.noteContact(at: time) }
+    #expect(steps.take() < once)
   }
 
   @Test func storeOnDiskIsLeftOutOfBackups() async throws {

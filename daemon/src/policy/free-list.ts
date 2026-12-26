@@ -3,6 +3,10 @@ import type { Case } from './case.ts';
 import { mcpServer } from './settings.ts';
 import type { ProposedAction } from './types.ts';
 
+/** The tools that change files in the folders which the owner opened, all by the same rules (R-535). */
+const FILE_TOOLS: ReadonlySet<string> = new Set(['files_write', 'sheet', 'doc']);
+export const changesFiles = ({ tool }: { tool: string }): boolean => FILE_TOOLS.has(tool);
+
 type Call = Pick<ProposedAction, 'tool' | 'operation' | 'effect' | 'reach'>;
 interface Item {
   /** The rule id is `free.<item>`. */
@@ -17,7 +21,8 @@ const isEmpty = (v: unknown): boolean =>
 const namesNobody = ({ target }: { target: JsonObject }): boolean =>
   isEmpty(target['attendees']) && isEmpty(target['invitees']);
 /** The folder is one that the owner signed for writing: the tool names it only then, and refuses any other place. */
-const keepsInFolder = (a: ProposedAction): boolean => a.keepsEarlier === true && a.subject?.kind === 'folder';
+const keepsInFolder = (a: ProposedAction): boolean =>
+  a.keepsEarlier === true && a.plain === true && a.subject?.kind === 'folder';
 
 /**
  * What needs no approval on day one (R-155), of the effects that go to a store: adding to the owner's own, where it can be
@@ -33,7 +38,16 @@ const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['notes.append', { item: 'note' }],
   ['files_write.write', { item: 'file', holds: keepsInFolder }],
   ['files_write.edit', { item: 'file', holds: keepsInFolder }],
+  ...['sheet.edit', 'sheet.create', 'sheet.undo', 'doc.edit', 'doc.create', 'doc.pdf'].map(
+    (operation): [string, Item] => [operation, { item: 'file', holds: keepsInFolder }],
+  ),
 ]);
+
+/**
+ * They change the owner's own things too, but only full access lets them go unasked (R-163), and the changes of a file
+ * that are not free for want of a kept version. What goes to the Trash states with `trashes` how much it is.
+ */
+const WITH_ACCESS: ReadonlySet<string> = new Set(['mail.trash', 'files_write.move', 'files_write.trash']);
 
 /** For the test that holds the rows against what is registered. */
 export const FREE_OPERATIONS: readonly string[] = [...ROWS.keys()];
@@ -43,7 +57,10 @@ const rowOf = (a: Pick<Call, 'tool' | 'operation'>): Item | undefined =>
 
 /** Whether it says that it changes only the owner's own, and is one that may say so. Then its store is read. */
 export const claimsOwn = (a: Call): boolean =>
-  a.reach === 'own' && a.effect !== 'read' && a.effect !== 'internal_write' && rowOf(a) !== undefined;
+  a.reach === 'own' &&
+  a.effect !== 'read' &&
+  a.effect !== 'internal_write' &&
+  (rowOf(a) !== undefined || WITH_ACCESS.has(`${a.tool}.${a.operation}`));
 
 /** The rule that lets this effect go unasked at step 5, or null. Steps 1 to 4 come first and win. */
 export function freeRule(c: Case): string | null {
@@ -56,6 +73,8 @@ export function freeRule(c: Case): string | null {
 
 /** Of an effect that would be free, were it known that nobody else reads the place. Its ask says so. */
 export function sharedRule({ a }: Case): 'store.shared' | 'store.unknown' | null {
-  if (!claimsOwn(a) || a.store?.access === 'only_owner') return null;
+  const row = rowOf(a);
+  if (row === undefined || !claimsOwn(a) || row.holds?.(a) === false) return null;
+  if (a.store?.access === 'only_owner') return null;
   return a.store?.access === 'shared' ? 'store.shared' : 'store.unknown';
 }

@@ -153,10 +153,7 @@ export async function readWhole(book: Book): Promise<Whole> {
       },
     });
   }
-  if (!check.isWhole)
-    doubts.cells.push(
-      '1 check was not finished: there are more sums than one call works out again. The rest is as the app stored it.',
-    );
+  doubts.cells.push(...check.doubts);
   for (const claim of OF_MAPS) telling.settle(claim, doubts[claim]);
   return { sheets, keeps: [...keeps].sort(), telling };
 }

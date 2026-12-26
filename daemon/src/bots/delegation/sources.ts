@@ -6,6 +6,7 @@ import { fromOwner } from '../../runtime/history.ts';
 import type { Opening } from '../../runtime/session.ts';
 import type { StoredCall } from '../../tools/stored.ts';
 import { holds, plain } from '../../memory/tombstones.ts';
+import type { Row } from '../../store/index.ts';
 import { wordsOfOwner } from './ordered.ts';
 import { MAX_SOURCES, type PeerAnswer } from './peer-block.ts';
 
@@ -138,18 +139,23 @@ function standing(
     (opening?.entries ?? []).flatMap((e) => (e.run !== undefined && fromOwner(e) ? [e.run] : [])),
   );
   const words = (opening?.words ?? []).map((w) => plain(w.text)).filter((w) => w !== '');
-  const find = r.prepare(
-    `SELECT m.run_id, m.created_at, m.blocks, e.seq FROM messages m
-       JOIN events e ON e.thread_id = m.thread_id AND e.type = 'message.created'
-         AND json_extract(e.payload, '$.message.id') = m.id
-     WHERE m.id = ? AND m.thread_id = ?`,
+  const find = r.prepare('SELECT run_id, created_at, blocks FROM messages WHERE id = ? AND thread_id = ?');
+  // Nothing else of the daemon runs meanwhile, and a chat may be years old. What stands is among its last ones, so this goes
+  // from the newest back.
+  const isSinceReset = r.prepare(
+    `SELECT 1 FROM events WHERE thread_id = ? AND type = 'message.created' AND seq > ?
+       AND json_extract(payload, '$.message.id') = ?
+     ORDER BY seq DESC LIMIT 1`,
   );
-  return (messageId) => {
-    const m = find.get([messageId, threadId]);
-    if (m === undefined || Number(m['seq']) <= fromSeq) return false;
+  const isKept = (m: Row): boolean => {
     if (shortened === null || Number(m['created_at']) >= Number(session?.['started_at'])) return true;
     const text = plain(wordsOfOwner(m['blocks']));
     return runs.has(String(m['run_id'])) || (text !== '' && words.some((w) => w.includes(text)));
+  };
+  // Of most messages their own row says that they do not stand. Only for the others the events are looked through.
+  return (messageId) => {
+    const m = find.get([messageId, threadId]);
+    return m !== undefined && isKept(m) && isSinceReset.get([threadId, fromSeq, messageId]) !== undefined;
   };
 }
 

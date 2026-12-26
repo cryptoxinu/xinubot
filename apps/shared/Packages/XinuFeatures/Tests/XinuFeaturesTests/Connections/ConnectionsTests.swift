@@ -167,7 +167,7 @@ private final class HeldClock: Clock {
     ),
     (
       "folder_closed",
-      "Google needs a folder that Xinu Bot may not open any more. Allow the folder, then try again."
+      "Google needs a folder that is not open to it. If you took it back or shared it again, remove Google and add it again. If not, try again."
     ),
     (
       "files_changed",
@@ -420,7 +420,7 @@ private final class HeldClock: Clock {
     #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
   }
 
-  /// It looks for ten seconds, and then says that it cannot tell.
+  /// It looks for twenty seconds, and then says that it cannot tell.
   @Test(.timeLimit(.minutes(5))) func anAnswerThatNeverComesIsNotCalledARefusal() async throws {
     let scene = try await ConnectionsScene()
     await scene.demo.daemon.turn { $0.lostRoutes = ["/oauth/finish": 100] }
@@ -436,7 +436,7 @@ private final class HeldClock: Clock {
     }
     await connecting
     #expect(flow.page == .trouble(.init(sentence: Words.notHeard, act: .tryAgain)))
-    #expect(clock.waits == Array(repeating: .milliseconds(500), count: 20))
+    #expect(clock.waits == Array(repeating: .milliseconds(500), count: 40))
   }
 
   // MARK: Set-up
@@ -523,6 +523,37 @@ private final class HeldClock: Clock {
     let card = Samples().card(.signIn(SignInCard(accountId: "someone", reason: "expired")))
     let actions = Catalog(registrations).actions(card, CardStatus())
     #expect(actions.map(\.id) == ["done", "give_up"])
+  }
+
+  // MARK: Offered in a talk
+
+  /// The owner taps the card, then the space. Until that second tap nothing is asked of the daemon.
+  @Test func anOfferedServiceIsConnectedForTheSpaceThatWasAsked() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = ConnectionFlow(
+      .service("google"), for: "work", model: scene.model, stage: scene.stage, ports: [0])
+    flow.missed()
+    #expect(flow.page == .service("google"))
+    #expect(flow.spaces == ["work", "personal"])
+    #expect(await scene.asked("/accounts").isEmpty)
+    await flow.connect(to: flow.spaces[0])
+    #expect(flow.row?.space == "work")
+    guard case .connected = flow.page else {
+      Issue.record("the page is \(flow.page)")
+      return
+    }
+  }
+
+  @Test func withoutACardPersonalStandsFirst() async throws {
+    let scene = try await ConnectionsScene()
+    #expect(scene.flow(.service("google")).spaces == ["personal", "work"])
+  }
+
+  @Test func anOfferOfAServiceThatIsGoneSaysSo() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = scene.flow(.service("not_there"))
+    flow.missed()
+    #expect(flow.page == .said(Words.notOffered))
   }
 
   @Test func pauseIsAtOnceAndResumeIsSigned() async throws {
@@ -619,10 +650,12 @@ private final class HeldClock: Clock {
     try await scene.workspace.submit(body, reason: OwnerWords.title(body))
     #expect(await scene.asked("/memory/purge").count == 1)
 
-    // Any other purge still names what goes.
+    // With anything else in it, it is a purge like any other: it says how much goes, and shows no id.
     let other = OwnerBody.purge(
       OwnerPurge(expiresAt: 0, epoch: 0, deviceId: "", nonce: "", refs: refs + ["msg:1"]))
-    #expect(OwnerWords.fields(other).map(\.value) == [(refs + ["msg:1"]).joined(separator: "\n")])
+    #expect(OwnerWords.title(other) == "Delete for good")
+    #expect(
+      OwnerWords.fields(other).map(\.value) == ["The 4 things you picked on the list before this"])
   }
 
   @Test func aTryThatNeverWorkedLeavesWithoutAQuestion() async throws {

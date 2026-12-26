@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Effect, Json, JsonObject, Labels, Subject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
@@ -6,6 +6,8 @@ import type { Redactor } from '../../ports.ts';
 import { placeAttachments } from '../files/attachments.ts';
 import { type FileParts, bytes, facts, joined, labelsOutside, provably } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
+import type { Folder } from '../paths/folders.ts';
+import { isIn } from '../paths/guard.ts';
 import { requireGoing } from '../limits.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
@@ -34,6 +36,9 @@ export interface ShellParts extends FileParts {
   /** The steps whose job is at work here, from before its folder is there until it is gone. */
   atWork: Set<string>;
 }
+
+/** What a command prints is no word of the owner's. Without a network it is no text from outside either (R-535). */
+const OWN_OUTPUT: Labels = { ...NONE, untrusted: true, ownFiles: true };
 
 const LIMIT_WORDS: Readonly<Record<StoppedBy, string>> = {
   time: 'it took longer than its time; give more timeoutSeconds, or make it a smaller step',
@@ -67,6 +72,14 @@ export function shellTool(p: ShellParts): Tool {
     }
   };
 
+  /** A command can read anything in a folder that it was given, so one file from outside in there is enough. */
+  async function labelsOfMount(f: Folder, ctx: ToolContext): Promise<Labels> {
+    const labels = labelsOutside({ folderId: f.id });
+    const inside = p.folders.list(ctx.space).filter((x) => isIn(x.path, f.path));
+    const isOutside = await p.outside.anyIn({ path: f.path, ids: [f.id, ...inside.map((x) => x.id)] });
+    return isOutside ? labels : { ...labels, ownFiles: true };
+  }
+
   async function stated(args: RunArgs, ctx: ToolContext): Promise<ActionFacts> {
     const common = { risks: [], account: null, machine: 'host', payload: bytes(args.command) };
     if (args.environment === 'container') return { ...common, subject: null, target: {} };
@@ -94,10 +107,16 @@ export function shellTool(p: ShellParts): Tool {
 
     const root = await p.workspaces.open(ctx.runId);
     const folder = join(root, 'jobs', ctx.stepId);
+    const held = p.folders.hold(
+      ctx.space,
+      plan.mounts.map((f) => f.id),
+      [],
+    );
     p.atWork.add(ctx.stepId);
     try {
-      return await inFolder({ plan, args, root, folder, reads }, ctx);
+      return await inFolder({ plan, args, root, folder, reads, closed: held.signal }, ctx);
     } finally {
+      held.release();
       p.atWork.delete(ctx.stepId);
       // The command and its output can hold secrets, so nothing of them stays, however it ended.
       if (p.sandbox.isAlive(folder)) p.onAlive(ctx.runId, folder);
@@ -106,10 +125,10 @@ export function shellTool(p: ShellParts): Tool {
   }
 
   async function inFolder(
-    o: { plan: JobPlan; args: RunArgs; root: string; folder: string; reads: boolean },
+    o: { plan: JobPlan; args: RunArgs; root: string; folder: string; reads: boolean; closed: AbortSignal },
     ctx: ToolContext,
   ): Promise<ToolResult> {
-    const { plan, args, root, folder, reads } = o;
+    const { plan, args, root, folder, reads, closed } = o;
     // What only reads has a folder of its own for what programs drop, so that several can run at once.
     const own = join(folder, 'tmp');
     mkdirSync(own, { recursive: true, mode: 0o700 });
@@ -130,12 +149,12 @@ export function shellTool(p: ShellParts): Tool {
         data: realpathSync.native(p.data),
       },
     };
-    const mounted = plan.mounts.map((f) => labelsOutside({ folderId: f.id }));
+    const mounted = await Promise.all(plan.mounts.map((f) => labelsOfMount(f, ctx)));
     // A folder of the owner, or a file from outside that it could read, may be in all that it has written.
     const strange = mounted.length > 0 || (!opaque && plan.strange.length > 0);
     const before = reads ? null : p.workspaces.look(ctx.runId);
     // What it could read, it could write into any file, and print.
-    const read = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, { ...NONE, untrusted: true }]);
+    const read = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, OWN_OUTPUT]);
     let result: JobResult;
     let changed: string[] = [];
     requireGoing(ctx);
@@ -149,7 +168,7 @@ export function shellTool(p: ShellParts): Tool {
             ...(args.timeoutSeconds === undefined ? {} : { timeoutMs: args.timeoutSeconds * 1000 }),
           },
         },
-        ctx.signal,
+        AbortSignal.any([ctx.signal, closed]),
       );
     } finally {
       if (before !== null)
@@ -160,11 +179,15 @@ export function shellTool(p: ShellParts): Tool {
       rmSync(own, { recursive: true, force: true });
     }
     const labels = joined([p.workspaces.labelsIn(ctx.runId), read]);
+    const isClosed = closed.aborted && result.status === 'cancelled';
+    // The sandbox may not have been up yet, and then there is no output.
+    if (isClosed && !existsSync(result.output)) throw folderClosed();
     const output = await takeOutput(result.output, {
       ...{ redactor: p.redactor(), workspaces: p.workspaces, runId: ctx.runId },
+      threadId: ctx.threadId,
       ...{ name: `output-${ctx.stepId.slice(-8)}.txt`, as: { origin: 'untrusted', labels } },
     });
-    return told({ plan, result, output, changed, labels }, ctx);
+    return told({ plan, result, output, changed, labels, isClosed }, ctx);
   }
 
   return {
@@ -177,6 +200,7 @@ export function shellTool(p: ShellParts): Tool {
     operations: {
       run: {
         effect,
+        reach: 'own',
         labels: { readsPrivate: false, returnsUntrusted: true },
         timeoutMs: MAX_SECONDS * 1000 + AROUND_MS,
         schema: {
@@ -244,6 +268,9 @@ const skillsOf = (plan: JobPlan): string[] => [
   ...new Set(plan.runs.flatMap(({ path }) => /^files\/skills\/([^/]+)\//.exec(path)?.[1] ?? [])),
 ];
 
+const folderClosed = (): XinuError =>
+  new XinuError('not_found', 'a folder that the command needs is not open to you any more. Nothing was run');
+
 /** What runs is what was allowed: the same text at the same place with the same files. */
 function requireAllowed(plan: JobPlan, ctx: ToolContext): void {
   if (ctx.approved === undefined) throw new XinuError('policy_blocked', 'this install was not allowed');
@@ -266,15 +293,18 @@ function told(
     output: Awaited<ReturnType<typeof takeOutput>>;
     changed: string[];
     labels: Labels;
+    /** The owner took a folder back while it ran. */
+    isClosed: boolean;
   },
   ctx: ToolContext,
 ): ToolResult {
-  const { result, output, changed, plan } = o;
+  const { result, output, changed, plan, isClosed } = o;
   const { status, exitCode, limit, durationMs } = result;
   const finished = status === 'exited';
   const refused = finished && exitCode !== 0 && /operation not permitted/i.test(output.text);
   const hints = [
     ...(limit === undefined ? [] : [`Stopped: ${LIMIT_WORDS[limit]}.`]),
+    ...(isClosed ? ['Stopped: a folder that it could read is not open to you any more.'] : []),
     ...(refused
       ? [
           'The sandbox lets a command write in the workspace only, and gives it no network and no other files.',

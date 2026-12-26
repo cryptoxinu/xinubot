@@ -42,6 +42,10 @@
       switch scene {
       case "quiet": await quiet()
       case "one": await one()
+      // The Mac came back from a backup, and nobody has read what that changed.
+      case "back":
+        await quiet()
+        await daemon.cameBack(Samples(now: now).restored())
       case "names": await names()
       // The window of the Mac shows more bots at once.
       case _ where scene.hasPrefix("mac."):
@@ -315,6 +319,19 @@
         await talk.show(
           "8:01", samples,
           .signIn(SignInCard(accountId: "acc_firm", reason: "expired", name: "Microsoft 365")))
+      case "connections_offer":
+        let talk = await talk("poppy", "Work mail", "8:00")
+        await talk.say("8:00", .owner, "Connect my Google mail for work, please.")
+        await talk.say(
+          "8:01", .bot, "Tap the card. I can read it once you have signed in.")
+        await talk.show(
+          "8:01", samples,
+          .notice(
+            NoticeCard(
+              code: "connect_offer", text: "Google can be connected to Work.", actions: [.open],
+              opens: NoticePlace(
+                place: .connectionSheet,
+                values: ["service": .string("google"), "space": .string("work")]))))
       case "heard":
         let talk = await dinner()
         await talk.answered("9:37", samples, Self.tables("Friday at 19:00"))
@@ -326,12 +343,38 @@
         await talk.say("9:38", .owner, "A. Friday at 19:00.")
         await talk.say(
           "9:40", .bot, "Booked. Friday at 19:00, four people. Kim has the invitation.")
+      case "saved": await saved(samples)
       default:
         let talk = await dinner()
         await talk.answered("9:37", samples, Self.tables("Friday at 19:00"))
         await talk.say("9:38", .owner, "A. Friday at 19:00.")
         await talk.work("9:39", "Choosing 19:00 for four")
       }
+    }
+
+    /// What the owner wrote down for the vault, in a message and in a file.
+    private func saved(_ samples: Samples) async {
+      let visa = VaultChip(
+        item: "itm_demo_1", kind: .card, title: "Visa", hint: VaultHint(ending: "1111"))
+      let wifi = VaultChip(item: "itm_demo_2", kind: .wifi, title: "Home Wi-Fi", hint: VaultHint())
+      let gym = VaultChip(item: "itm_demo_3", kind: .membership, title: "Gym", hint: VaultHint())
+      let talk = await talk("poppy", "The theatre", "9:20")
+      let card = "4111 1111 1111 1111"
+      await daemon.say(
+        "Two tickets for Saturday, please. Use \(card), and sit us near the front.",
+        hiding: card, as: visa, in: talk.id, at: Self.moment("9:20", now))
+      // Undo works for ten minutes, whatever the clock of the scene says.
+      await daemon.keep(card, as: visa)
+      await talk.say(
+        "9:21", .bot, "Row 4, seats 11 and 12. I’ll pay with the Visa when you say so.")
+      await daemon.keep("not-a-real-password", as: wifi)
+      await daemon.keep("not-a-real-number", as: gym)
+      await talk.show(
+        "9:24", samples,
+        .notice(
+          NoticeCard(
+            code: "vault_moved", text: "I moved 2 things from Poppy’s notes to the vault.",
+            actions: [.ack], chips: [wifi, gym])))
     }
 
     private func dinner() async -> Talk {

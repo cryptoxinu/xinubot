@@ -39,7 +39,10 @@ public final class Desk {
   public internal(set) var isSigning = false
   /// Each step asks the composer for the keyboard.
   private(set) var writes = 0
-  private var before: Spot?
+  /// The way back: every place since the last talk.
+  private var trail: [Spot] = []
+  /// Nobody has gone anywhere yet, so the window may choose what it shows.
+  private(set) var isAsOpened = true
   @ObservationIgnored weak var stage: Stage?
   var roster: RosterModel?
   var rooms: RoomsModel?
@@ -53,8 +56,21 @@ public final class Desk {
 
   public func go(_ spot: Spot) {
     guard !isSigning else { return }
+    isAsOpened = false
     if spot != self.spot {
-      before = self.spot
+      if case .thread = spot {
+        trail = []
+      } else if let known = trail.firstIndex(of: spot) {
+        trail.removeSubrange(known...)
+      } else if let now = self.spot {
+        trail.append(now)
+      }
+    }
+    show(spot)
+  }
+
+  private func show(_ spot: Spot) {
+    if spot != self.spot {
       // A panel belongs to the talk that it was opened from.
       panel = nil
       isFull = false
@@ -65,6 +81,12 @@ public final class Desk {
     if case .thread = spot { write() }
   }
 
+  /// The talk that the window begins with.
+  func openByItself(_ entry: RosterModel.Entry) {
+    open(entry)
+    isAsOpened = true
+  }
+
   public var isInTalk: Bool { if case .thread? = spot { true } else { false } }
 
   /// A page under a talk, or an item that took the place of its list. The list itself has its own way out, and so have
@@ -72,14 +94,15 @@ public final class Desk {
   var canGoBack: Bool {
     switch spot {
     case .page(.rooms): false
-    case .page: before != nil
+    case .page: !trail.isEmpty
     default: itemIsAlone
     }
   }
 
   /// Leaves a page for the one before it, and an item for its list.
   public func back() {
-    if itemIsAlone { showsItem = false } else if let before { go(before) }
+    guard !isSigning else { return }
+    if itemIsAlone { showsItem = false } else if let before = trail.popLast() { show(before) }
   }
 
   /// The window is too narrow for a list with its item beside it, as with very large letters.
@@ -95,9 +118,9 @@ public final class Desk {
     switch place {
     case .thread(let id): go(.thread(id))
     case .inbox: go(.inbox)
-    case .bot, .rooms, .you, .mac, .device, .update: go(.page(place))
     // A page that has a place of its own in the window goes there.
     case .surface(let route): if !take(route) { go(.page(place)) }
+    default: go(.page(place))
     }
   }
 
@@ -106,9 +129,10 @@ public final class Desk {
   }
 
   var isInSettings: Bool {
-    switch spot {
-    case .page(.you), .page(.mac), .page(.device), .page(.update), .page(.surface): true
-    default: false
+    guard case .page(let place)? = spot else { return false }
+    return switch place {
+    case .thread, .inbox, .bot, .card, .rooms, .access(.some): false
+    default: true
     }
   }
 
@@ -239,7 +263,7 @@ public final class Desk {
     switch spot {
     case .thread(let id): roster?.threads[id]?.thread.bot
     case .screen(let route): route.parameters["bot"]
-    case .page(.bot(let bot)): bot
+    case .page(.bot(let bot)), .page(.access(let bot?)): bot
     default: nil
     }
   }

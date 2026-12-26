@@ -2,13 +2,21 @@ import SwiftUI
 import XinuCompat
 
 /// Side by side, and one below the other at the largest text sizes, where two columns would break every word.
-struct Abreast<Content: View>: View {
-  let alignment: VerticalAlignment
-  let spacing: CGFloat
-  @ViewBuilder let content: Content
+public struct Abreast<Content: View>: View {
+  private let alignment: VerticalAlignment
+  private let spacing: CGFloat
+  private let content: Content
   @Environment(\.dynamicTypeSize) private var textSize
 
-  var body: some View {
+  public init(
+    alignment: VerticalAlignment = .center, spacing: CGFloat, @ViewBuilder content: () -> Content
+  ) {
+    self.alignment = alignment
+    self.spacing = spacing
+    self.content = content()
+  }
+
+  public var body: some View {
     let layout =
       textSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs))

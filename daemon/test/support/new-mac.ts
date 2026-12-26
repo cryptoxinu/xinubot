@@ -24,7 +24,15 @@ export interface NewMac {
 
 export function newMac(
   t: TestContext,
-  o: { disk: string; key: KeyBundle; set: string; minEpoch?: number; startedAt?: number },
+  o: {
+    disk: string;
+    key: KeyBundle;
+    set: string;
+    minEpoch?: number;
+    startedAt?: number;
+    /** Files that the owner has let go in Xinu Host. */
+    without?: string[];
+  },
 ): NewMac {
   const root = join(tempRoot(t), 'new');
   mkdirSync(join(root, 'restore'), { recursive: true, mode: 0o700 });
@@ -32,6 +40,7 @@ export function newMac(
   files.write({
     ...{ v: 1, kind: 'restore', set: o.set, minEpoch: o.minEpoch ?? 1, step: 'begun' },
     startedAt: o.startedAt ?? Date.now(),
+    ...(o.without === undefined ? {} : { without: o.without }),
   });
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   return {
@@ -44,14 +53,15 @@ export function newMac(
 }
 
 /** Step 3 of a start on a new Mac, as the daemon does it. */
-export async function step3(mac: NewMac, o: { free?: number } = {}): Promise<void> {
+export async function step3(mac: NewMac, o: { free?: number | (() => number) } = {}): Promise<void> {
   const helper = new FakeHelper({ fixtures: {}, secrets: mac.secrets, backup: mac.backup });
   const log = createLogger({ write: () => undefined, clock: systemClock, redactor: new PatternRedactor() });
   const { client } = await connectHelper({ transport: helper.transport, clock: systemClock, log });
   openDataDir(mac.root);
   try {
     const { free } = o;
-    await placeRestore(client, mac.root, free === undefined ? {} : { free: () => Promise.resolve(free) });
+    const now = typeof free === 'number' ? () => free : free;
+    await placeRestore(client, mac.root, now === undefined ? {} : { free: () => Promise.resolve(now()) });
   } finally {
     client.close();
   }

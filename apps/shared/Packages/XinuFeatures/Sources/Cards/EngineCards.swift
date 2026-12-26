@@ -82,7 +82,7 @@ public enum SignInModule: CardModule {
     row(model, context)
   }
 
-  static func words(_ reason: String) -> LocalizedStringKey {
+  static func words(_ reason: String) -> String {
     switch reason {
     case "expired": "The sign-in expired."
     case "revoked": "The access was taken back at the service."
@@ -136,7 +136,14 @@ public enum ProposalModule: CardModule {
                 diffDigest: sha256Hex(model.diff), confirmReplace: model.contradicts != nil)))
           : nil)
     }
-    let drop = CardAction(id: "drop", title: "Drop", effect: decide("reject"))
+    // The daemon says so, and no text that a bot wrote.
+    if model.fullAccess == true {
+      return [
+        CardAction(id: "keep", title: "Turn on", style: .main, effect: decide("accept")),
+        CardAction(id: "drop", title: "Not now", effect: decide("reject")),
+      ]
+    }
+    let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
       return [CardAction(id: "keep", title: "Keep", style: .main, effect: decide("accept")), drop]
     }
@@ -172,7 +179,7 @@ public enum ProposalModule: CardModule {
   }
 
   @MainActor
-  private static func content(_ model: ProposalCard) -> some View { DiffView(diff: model.diff) }
+  private static func content(_ model: ProposalCard) -> some View { WholeChange(text: model.diff) }
 }
 
 public enum NoticeModule: CardModule {
@@ -197,6 +204,11 @@ public enum NoticeModule: CardModule {
         return CardAction(
           id: "not_me", title: "This was not me", style: .destructive,
           effect: .answer(CardAnswerBody(action: notMe)))
+      }
+      if action == .open, let place = model.opens {
+        return Self.way(to: place).map {
+          CardAction(id: action.rawValue, title: "Open", style: .main, effect: $0)
+        }
       }
       if action == .open, ofConnections.contains(model.code) {
         return CardAction(
@@ -225,12 +237,36 @@ public enum NoticeModule: CardModule {
     }
   }
 
+  /// What the button of a notice opens. Nil for a place that this version does not know: then there is no button.
+  static func way(to place: NoticePlace) -> ActionEffect? {
+    switch place.place {
+    case .connectionSheet:
+      guard case .string(let service)? = place.values?["service"] else { return nil }
+      var parameters = ["service": service]
+      if case .string(let space)? = place.values?["space"] { parameters["space"] = space }
+      return .open(surface: ConnectionsSurface.id, parameters)
+    case .unknown: return nil
+    }
+  }
+  /// It says so where the button would stand.
+  static func isUnknown(_ model: NoticeCard) -> Bool {
+    model.opens.map { way(to: $0) == nil } ?? false
+  }
+
   public static func row(_ model: NoticeCard, _ context: CardContext) -> some View {
     let look = look(model.code)
-    return HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
-      Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
-        .accessibilityHidden(true)
-      Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+    return VStack(alignment: .leading, spacing: Space.ten) {
+      HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
+        Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
+          .accessibilityHidden(true)
+        Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+      }
+      if let chips = model.chips, !chips.isEmpty { SavedFromFile(chips: chips, context: context) }
+      if isUnknown(model), context.isOpen {
+        Text("This version of the app cannot open it. Update Xinu Bot on this device.")
+          .font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
+      }
     }
   }
 
@@ -242,6 +278,7 @@ public enum NoticeModule: CardModule {
     if code.contains("audit") || code.contains("security") || code.contains("signature") {
       return ("exclamationmark.triangle", true)
     }
+    if code.hasPrefix("vault_") { return ("lock", false) }
     if code.contains("device") { return ("key", true) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {
       return ("gauge.with.dots.needle.67percent", true)

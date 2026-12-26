@@ -66,7 +66,7 @@ final class HouseUITests: DemoCase {
     XCTAssertEqual(see("part.name").label, "Front door")
     says("part.line", "Locked since")
     let words = NSPredicate(format: "label CONTAINS[c] 'unlock'")
-    XCTAssertFalse(app.buttons.containing(words).firstMatch.exists)
+    XCTAssertFalse(app.buttons.matching(words).firstMatch.exists)
   }
 
   func testAHoldOpensTheLampAndItsBarSetsTheLevel() {
@@ -86,6 +86,29 @@ final class HouseUITests: DemoCase {
     tap("light.Candle white")
     let candle = element("light.Candle white")
     XCTAssertTrue(candle.wait(for: \.isSelected, toEqual: true, timeout: Self.patience))
+  }
+
+  /// The app is at work for a second as each of the two touches begins, so it hears of the whole press late. A tap still
+  /// switches the lamp, and a hold still never does.
+  func testAHoldNeverActsHoweverBusyTheAppIs() {
+    rooms("house", ["XINU_BUSY": "2"])
+    tap("tile.Hall light")
+    says("tile.Hall light", "Off")
+    says("rooms.sentence", "4 things are on.")
+    see("tile.Hall light").press(forDuration: 0.8)
+    XCTAssertEqual(see("part.name").label, "Hall light")
+    says("part.line", "Off")
+  }
+
+  func testAPressThatMovesAwayDoesNothing() {
+    rooms()
+    let light = see("tile.Hall light").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    light.press(forDuration: 0.05, thenDragTo: light.withOffset(CGVector(dx: 60, dy: 0)))
+    light.press(forDuration: 0.05, thenDragTo: light.withOffset(CGVector(dx: 0, dy: 120)))
+    // What an act changes is there within two seconds.
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+    XCTAssertTrue(see("rooms.sentence").label.hasPrefix("5 things are on."))
+    XCTAssertFalse(element("part.name").exists)
   }
 
   func testAPlugIsAddedWithTheDigitsOnIt() {

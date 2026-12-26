@@ -19,6 +19,28 @@
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
       }
     },
+    "LinkChoiceRequest": {
+      "description": "rev is the one that the owner saw.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "choice", "rev"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "choice": { "$ref": "common.json#/$defs/LinkChoice" },
+        "rev": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "LinkMoreRequest": {
+      "description": "10 GB more over our relay, for this month alone (R-363).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "month", "rev"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "month": { "$ref": "common.json#/$defs/Month" },
+        "rev": { "type": "integer", "minimum": 0 }
+      }
+    },
     "SignedPairing": {
       "description": "body is the canonical JSON of lane L02's PairingBody or PairingAnswer, signed by the claimed key.",
       "type": "object",
@@ -47,7 +69,8 @@
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
         "epoch": { "type": "integer", "minimum": 0 },
         "daemonPub": { "type": "string" },
-        "hostTag": { "type": "string" }
+        "hostTag": { "type": "string" },
+        "link": { "$ref": "helper.json#/$defs/LinkPlace" }
       }
     },
     "HelloRequest": {
@@ -169,7 +192,7 @@
       }
     },
     "MissedEntry": {
-      "description": "A ClientEntry with its ledger line n; seqs as in purge.applied.",
+      "description": "A ClientEntry with its ledger line n; seqs and reworded as in purge.applied.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "id", "refs", "proof", "n"],
@@ -179,7 +202,8 @@
         "refs": { "type": "array", "items": { "type": "string" } },
         "proof": { "$ref": "signing.json#/$defs/Proof" },
         "n": { "type": "integer", "minimum": 0 },
-        "seqs": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+        "seqs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "reworded": { "type": "array", "items": { "type": "string" } }
       }
     },
     "SnapshotQuery": {
@@ -202,6 +226,7 @@
       }
     },
     "Snapshot": {
+      "description": "paused: whether everything stands still at seq, since the event that said so may lie before it. A daemon that does not know the field leaves it out, and a client then keeps what it knew.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -227,6 +252,7 @@
         "ledgerN": { "type": "integer", "minimum": 0 },
         "missed": { "type": "array", "items": { "$ref": "#/$defs/MissedEntry" } },
         "nextExpectedAt": { "$ref": "common.json#/$defs/Millis", "x-nullable": true },
+        "paused": { "type": "boolean" },
         "threads": { "type": "array", "items": { "$ref": "entities.json#/$defs/ThreadRecord" } },
         "messages": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageRecord" } },
         "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } },
@@ -241,7 +267,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["after", "epoch"],
-      "properties": { "after": { "type": "integer", "minimum": 0 }, "epoch": { "type": "integer", "minimum": 0 } }
+      "properties": {
+        "after": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 }
+      }
     },
     "SyncPage": {
       "type": "object",
@@ -260,7 +289,11 @@
       "additionalProperties": false,
       "required": ["entries"],
       "properties": {
-        "entries": { "type": "array", "items": { "$ref": "signing.json#/$defs/ClientEntry" }, "maxItems": 10000 }
+        "entries": {
+          "type": "array",
+          "items": { "$ref": "signing.json#/$defs/ClientEntry" },
+          "maxItems": 10000
+        }
       }
     },
     "LedgerAnswer": {
@@ -292,7 +325,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["baseRev", "value"],
-      "properties": { "baseRev": { "type": "integer", "minimum": 0 }, "value": { "x-json": true, "x-maxSize": 500000 } }
+      "properties": {
+        "baseRev": { "type": "integer", "minimum": 0 },
+        "value": { "x-json": true, "x-maxSize": 500000 }
+      }
     },
     "StatePutAnswer": {
       "type": "object",
@@ -314,7 +350,11 @@
         "at": { "$ref": "common.json#/$defs/Millis" },
         "kept": { "type": "boolean" },
         "stale": { "type": "boolean" },
-        "damaged": { "type": "integer", "minimum": 1, "description": "So many of its files cannot be opened." }
+        "damaged": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "So many of its files cannot be opened."
+        }
       }
     },
     "BackupStatus": {
@@ -328,8 +368,16 @@
         "lastDrillAt": { "$ref": "common.json#/$defs/Millis" },
         "drillDueAt": { "$ref": "common.json#/$defs/Millis" },
         "sets": { "type": "array", "items": { "$ref": "#/$defs/BackupSet" } },
-        "filesLost": { "type": "integer", "minimum": 1, "description": "Damaged on the Mac, in no backup, and not let go by the owner." },
-        "filesToPutBack": { "type": "integer", "minimum": 1, "description": "Damaged on the Mac, good in the backup, and two attempts to put them back did not work, or there is no key for one." },
+        "filesLost": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Damaged on the Mac, in no backup, and not let go by the owner."
+        },
+        "filesToPutBack": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Damaged on the Mac, good in the backup, and two attempts to put them back did not work, or there is no key for one."
+        },
         "destination": { "type": "string" },
         "reason": { "type": "string", "maxLength": 400, "description": "Why the last backup did not work and what to do, for the owner." },
         "testReason": { "type": "string", "maxLength": 400, "description": "Why the last test of a backup did not pass, for the owner." },
@@ -370,7 +418,12 @@
       "required": ["presence", "timeZone"],
       "properties": {
         "presence": { "type": "string", "enum": ["active", "idle"] },
-        "timeZone": { "type": "string", "maxLength": 64 }
+        "timeZone": { "type": "string", "maxLength": 64 },
+        "kit": {
+          "description": "The number of the kit with which this app draws the views of bots. Without it, 1.",
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "StreamPing": {
@@ -429,7 +482,11 @@
       "required": ["clientOpId", "blocks"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 },
+        "blocks": {
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/MessageBlock" },
+          "maxItems": 100
+        },
         "composerRev": { "type": "integer", "minimum": 0 }
       }
     },
@@ -526,7 +583,11 @@
       "required": ["clientOpId", "blocks"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 }
+        "blocks": {
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/MessageBlock" },
+          "maxItems": 100
+        }
       }
     },
     "CardAnswerRequest": {
@@ -620,7 +681,10 @@
     "AuditQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "after": { "type": "integer", "minimum": 0 }, "q": { "type": "string", "maxLength": 300 } }
+      "properties": {
+        "after": { "type": "integer", "minimum": 0 },
+        "q": { "type": "string", "maxLength": 300 }
+      }
     },
     "AuditEntry": {
       "type": "object",
@@ -651,6 +715,92 @@
       "required": ["n", "hash"],
       "properties": { "n": { "type": "integer", "minimum": 0 }, "hash": { "type": "string" } }
     },
+    "WaitingSignIn": {
+      "description": "kind: that of the account; provider is a model, whose key is entered.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name", "line"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/AccountId" },
+        "kind": { "type": "string" },
+        "name": { "type": "string" },
+        "line": { "type": "string" }
+      }
+    },
+    "WaitingAutomation": {
+      "description": "Held by the restore. alsoStopped: it was switched off, or something else holds it too.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "alsoStopped"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "alsoStopped": { "type": "boolean" }
+      }
+    },
+    "WaitingSetting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "key", "value"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "type": "string" },
+        "key": { "type": "string" },
+        "value": { "x-json": true }
+      }
+    },
+    "RestoreView": {
+      "description": "The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. setAt and auditN are those of the first restore in a row that nobody had read. unconfirmed: actions that may have gone out though nobody can say so. lost: files that did not come back. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "setAt",
+        "restoredAt",
+        "auditN",
+        "seen",
+        "paused",
+        "unconfirmed",
+        "lost",
+        "signIn",
+        "grants",
+        "automations",
+        "settings"
+      ],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "kind": { "type": "string", "enum": ["restore", "rollback"] },
+        "setAt": { "$ref": "common.json#/$defs/Millis" },
+        "restoredAt": { "$ref": "common.json#/$defs/Millis" },
+        "auditN": { "type": "integer", "minimum": 0 },
+        "seen": { "type": "boolean" },
+        "paused": { "type": "boolean" },
+        "unconfirmed": { "type": "integer", "minimum": 0 },
+        "lost": { "type": "integer", "minimum": 0 },
+        "signIn": { "type": "array", "items": { "$ref": "#/$defs/WaitingSignIn" } },
+        "grants": { "type": "array", "items": { "$ref": "signing.json#/$defs/GrantBody" } },
+        "automations": { "type": "array", "items": { "$ref": "#/$defs/WaitingAutomation" } },
+        "settings": { "type": "array", "items": { "$ref": "#/$defs/WaitingSetting" } }
+      }
+    },
+    "RestoreAnswer": {
+      "description": "Without restore: this Mac never came back from a backup.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": { "restore": { "$ref": "#/$defs/RestoreView" } }
+    },
+    "RestoreSeenRequest": {
+      "description": "restore: the id of the one that was read. Another one that came after it stays unread.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "restore"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "restore": { "type": "integer", "minimum": 1 }
+      }
+    },
     "Inbox": {
       "description": "items holds what waits and is no card.",
       "type": "object",
@@ -670,7 +820,18 @@
       "properties": {
         "name": {
           "type": "string",
-          "enum": ["host", "pair", "limits", "model_key", "ask", "backup", "accounts", "voices"]
+          "enum": [
+            "host",
+            "pair",
+            "limits",
+            "model_key",
+            "ask",
+            "access",
+            "permissions",
+            "backup",
+            "accounts",
+            "voices"
+          ]
         },
         "state": { "type": "string", "enum": ["done", "next", "later"] },
         "reason": { "type": "string" }
@@ -737,7 +898,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "archived"],
-      "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" }, "archived": { "type": "boolean" } }
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "archived": { "type": "boolean" }
+      }
     },
     "ArchiveAnswer": {
       "type": "object",
@@ -775,7 +939,11 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["path", "text", "commit"],
-      "properties": { "path": { "type": "string" }, "text": { "type": "string" }, "commit": { "type": "string" } }
+      "properties": {
+        "path": { "type": "string" },
+        "text": { "type": "string" },
+        "commit": { "type": "string" }
+      }
     },
     "HomeHistoryQuery": {
       "type": "object",
@@ -930,7 +1098,11 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" },
-        "grants": { "type": "array", "items": { "$ref": "signing.json#/$defs/SignedAuthority" }, "maxItems": 50 }
+        "grants": {
+          "type": "array",
+          "items": { "$ref": "signing.json#/$defs/SignedAuthority" },
+          "maxItems": 50
+        }
       }
     },
     "MemorySearchQuery": {
@@ -1134,7 +1306,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["space"],
-      "properties": { "space": { "$ref": "common.json#/$defs/Slug" }, "q": { "type": "string", "maxLength": 300 } }
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "q": { "type": "string", "maxLength": 300 }
+      }
     },
     "EntityMergeRequest": {
       "type": "object",
@@ -1166,7 +1341,10 @@
     "TrackerQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "view": { "type": "string", "maxLength": 64 }, "after": { "type": "string", "maxLength": 128 } }
+      "properties": {
+        "view": { "type": "string", "maxLength": 64 },
+        "after": { "type": "string", "maxLength": 128 }
+      }
     },
     "RecordUpsert": {
       "type": "object",
@@ -1207,7 +1385,10 @@
     "WikiQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "kind": { "type": "string", "maxLength": 32 }, "q": { "type": "string", "maxLength": 300 } }
+      "properties": {
+        "kind": { "type": "string", "maxLength": 32 },
+        "q": { "type": "string", "maxLength": 300 }
+      }
     },
     "WikiPageRequest": {
       "oneOf": [
@@ -1529,7 +1710,11 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "title", "kind"],
-      "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "kind": { "type": "string" } }
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "kind": { "type": "string" }
+      }
     },
     "AccountsAnswer": {
       "type": "object",
@@ -1571,9 +1756,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "port"],
-      "properties": { "kind": { "const": "loopback" }, "port": { "type": "integer", "minimum": 1, "maximum": 65535 } }
+      "properties": {
+        "kind": { "const": "loopback" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
     },
-    "Redirect": { "oneOf": [{ "$ref": "#/$defs/AppSchemeRedirect" }, { "$ref": "#/$defs/LoopbackRedirect" }] },
+    "Redirect": {
+      "oneOf": [{ "$ref": "#/$defs/AppSchemeRedirect" }, { "$ref": "#/$defs/LoopbackRedirect" }]
+    },
     "OAuthStartRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -1780,7 +1970,10 @@
       "required": ["component", "state"],
       "properties": {
         "component": { "type": "string" },
-        "title": { "type": "string", "description": "Its name for the owner, for a component that the app may not know." },
+        "title": {
+          "type": "string",
+          "description": "Its name for the owner, for a component that the app may not know."
+        },
         "state": { "type": "string" },
         "detail": { "type": "string", "description": "One sentence for the owner." }
       }
@@ -1798,7 +1991,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["sha256", "size"],
-      "properties": { "sha256": { "$ref": "common.json#/$defs/Sha256" }, "size": { "type": "integer", "minimum": 0 } }
+      "properties": {
+        "sha256": { "$ref": "common.json#/$defs/Sha256" },
+        "size": { "type": "integer", "minimum": 0 }
+      }
     },
     "PushRequest": {
       "type": "object",
@@ -1813,6 +2009,55 @@
         "pushKey": { "type": "string", "maxLength": 128 },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "buildExpiresAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "PushSealed": {
+      "description": "What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "id", "epk", "nonce", "box"],
+      "properties": {
+        "v": { "const": 1 },
+        "id": { "type": "string", "maxLength": 64 },
+        "epk": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 32 },
+        "box": { "type": "string" }
+      }
+    },
+    "PushBody": {
+      "description": "What the box holds. kind is withdraw for one that takes the notices in ids away and shows nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "title", "body", "url"],
+      "properties": {
+        "kind": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "url": { "type": "string" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "actionId": { "$ref": "common.json#/$defs/ActionId" },
+        "badge": { "type": "integer", "minimum": 0 },
+        "ids": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "CancelRequest": {
+      "description": "knownSeq is the newest event the device held at the tap. A run that a message from another device joined after it is left alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "knownSeq": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CancelAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "stopped"],
+      "properties": {
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "stopped": { "type": "boolean" },
+        "reason": { "type": "string", "enum": ["newer_message"] }
       }
     },
     "VaultPutBackRequest": {
@@ -1869,7 +2114,11 @@
       "required": ["threadId", "blocks"],
       "properties": {
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
-        "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 }
+        "blocks": {
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/MessageBlock" },
+          "maxItems": 100
+        }
       }
     },
     "VaultSaveAnswer": {
@@ -1897,7 +2146,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["devices"],
-      "properties": { "devices": { "type": "array", "items": { "$ref": "entities.json#/$defs/DeviceRecord" } } }
+      "properties": {
+        "devices": { "type": "array", "items": { "$ref": "entities.json#/$defs/DeviceRecord" } }
+      }
     },
     "EnrolRequest": {
       "type": "object",
@@ -1936,6 +2187,29 @@
         "about": { "type": "array", "items": { "$ref": "#/$defs/WhoseDevice" }, "maxItems": 64 }
       }
     },
+    "DeviceWorkAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["work"],
+      "properties": { "work": { "type": "array", "items": { "$ref": "#/$defs/DeviceWork" } } }
+    },
+    "DeviceWork": {
+      "description": "A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "title": { "type": "string" }
+      }
+    },
+    "DeviceStopAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stopped"],
+      "properties": { "stopped": { "type": "integer", "minimum": 0 } }
+    },
     "WhoseDevice": {
       "type": "object",
       "additionalProperties": false,
@@ -1968,7 +2242,10 @@
       "required": ["part", "result", "at"],
       "properties": {
         "part": { "$ref": "common.json#/$defs/PartId" },
-        "result": { "type": "string", "enum": ["confirmed", "sent", "no_answer", "refused", "away", "replaced", "failed"] },
+        "result": {
+          "type": "string",
+          "enum": ["confirmed", "sent", "no_answer", "refused", "away", "replaced", "failed"]
+        },
         "at": { "$ref": "common.json#/$defs/Millis" },
         "words": { "type": "string", "maxLength": 300 }
       }
@@ -2086,7 +2363,11 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "name": { "type": "string", "maxLength": 64 },
-        "members": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseMember" }, "maxItems": 500 }
+        "members": {
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/HouseMember" },
+          "maxItems": 500
+        }
       }
     },
     "HouseSceneRequest": {
@@ -2255,8 +2536,8 @@
     "POST /runs/{id}/cancel": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
-      "response": { "x-json": true }
+      "request": { "$ref": "#/$defs/CancelRequest" },
+      "response": { "$ref": "#/$defs/CancelAnswer" }
     },
     "POST /cards/{id}/answer": {
       "auth": "device",
@@ -2310,6 +2591,12 @@
       "response": { "x-json": true }
     },
     "POST /grants/{id}/revoke": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /folders/{id}/close": {
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
@@ -2393,8 +2680,16 @@
       "request": { "$ref": "#/$defs/ImportRequest" },
       "response": { "$ref": "#/$defs/ImportStarted" }
     },
-    "GET /imports/{id}": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/ImportAnswer" } },
-    "GET /extensions": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/ExtensionsAnswer" } },
+    "GET /imports/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/ImportAnswer" }
+    },
+    "GET /extensions": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/ExtensionsAnswer" }
+    },
     "DELETE /extensions/{id}": {
       "auth": "device",
       "mutation": true,
@@ -2712,11 +3007,42 @@
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
+    "GET /link": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "common.json#/$defs/LinkView" }
+    },
+    "PUT /link/choice": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/LinkChoiceRequest" },
+      "response": { "$ref": "common.json#/$defs/LinkView" }
+    },
+    "PUT /link/relay": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["link_relay"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "common.json#/$defs/LinkView" }
+    },
+    "POST /link/more": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/LinkMoreRequest" },
+      "response": { "$ref": "common.json#/$defs/LinkView" }
+    },
     "POST /resume": {
       "auth": "device",
       "mutation": true,
       "approvalKey": ["resume"],
       "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "GET /restore": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/RestoreAnswer" } },
+    "POST /restore/seen": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/RestoreSeenRequest" },
       "response": { "x-json": true }
     },
     "GET /update": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/UpdateStatus" } },
@@ -2809,6 +3135,17 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/RevokeRequest" },
       "response": { "x-json": true }
+    },
+    "GET /devices/{id}/work": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/DeviceWorkAnswer" }
+    },
+    "POST /devices/{id}/stop": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/DeviceStopAnswer" }
     },
     "POST /devices/{id}/drop-approval": {
       "auth": "device",

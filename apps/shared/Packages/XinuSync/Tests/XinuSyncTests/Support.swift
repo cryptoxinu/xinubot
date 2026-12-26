@@ -32,6 +32,29 @@ struct QuickClock: Clock {
   }
 }
 
+/// As quick as that, but for one wait of a given length: that lasts until a test lets it go.
+final class HoldingClock: Clock {
+  private let quick = QuickClock()
+  private let next = Mutex<Duration?>(nil)
+  private let held = Mutex(false)
+  var now: ContinuousClock.Instant { quick.now }
+  var minimumResolution: Duration { quick.minimumResolution }
+  var isHolding: Bool { held.withLock { $0 } }
+  func holdsNext(_ time: Duration) { next.withLock { $0 = time } }
+  func letGo() { held.withLock { $0 = false } }
+  func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+    let time = now.duration(to: deadline)
+    let isHeld = next.withLock { next in
+      guard let length = next, time <= length, time > length / 2 else { return false }
+      next = nil
+      return true
+    }
+    guard isHeld else { return try await quick.sleep(until: deadline, tolerance: tolerance) }
+    held.withLock { $0 = true }
+    while isHolding { try await Task.sleep(for: .milliseconds(5)) }
+  }
+}
+
 /// Notes how long each wait would be, and waits as little as the quick one. Its time stands still.
 final class NotingClock: Clock {
   struct Instant: InstantProtocol {
@@ -90,10 +113,12 @@ struct Device {
   private let daemon: FakeDaemon
   private let clock: any Clock<Duration>
   private let now: @Sendable () -> Date
+  private let way: (any Transport)?
 
   init(
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
-    clock: any Clock<Duration> = QuickClock(), now: @escaping @Sendable () -> Date = { Date() }
+    clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
+    way: (any Transport)? = nil, now: @escaping @Sendable () -> Date = { Date() }
   ) async throws {
     vault = SoftwareVault()
     keys = KeyRef(with: daemon.publicKey)
@@ -102,43 +127,53 @@ struct Device {
     await daemon.enrol(id, signPub: signer.publicKey, approvePub: approval.publicKey)
     identities = MemoryIdentityStore(
       Identity(
-        place: .name("mac.example.net"), daemonPub: daemon.publicKey, deviceId: id, epoch: 1,
-        keys: keys))
+        place: place, daemonPub: daemon.publicKey, deviceId: id, epoch: 1, keys: keys))
+    self.way = way
     self.daemon = daemon
     self.mirror = mirror
     self.clock = clock
     self.now = now
-    client = Self.app(daemon, vault, mirror, notifier, session, identities, clock, now)
+    client = Self.app(
+      way ?? daemon.transport, vault, mirror, notifier, session, identities, clock, now)
   }
 
-  private init(_ before: Device) {
+  private init(_ before: Device, _ way: (any Transport)?) {
+    self.way = way
     (vault, keys, identities) = (before.vault, before.keys, before.identities)
     (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
-    client = Self.app(daemon, vault, mirror, notifier, session, identities, clock, now)
+    client = Self.app(
+      way ?? daemon.transport, vault, mirror, notifier, session, identities, clock, now)
   }
 
   /// The app was ended and starts again.
-  func relaunched() -> Device { Device(self) }
+  func relaunched(way: (any Transport)? = nil) -> Device { Device(self, way ?? self.way) }
 
   private static func app(
-    _ daemon: FakeDaemon, _ vault: SoftwareVault, _ mirror: any MirrorVault,
+    _ way: any Transport, _ vault: SoftwareVault, _ mirror: any MirrorVault,
     _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
     _ clock: any Clock<Duration>, _ now: @escaping @Sendable () -> Date
   ) -> Client {
     Client(
       platform: Platform(
         keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
-      identities: identities, transport: { _, _ in daemon.transport }, clock: clock, now: now)
+      identities: identities, transport: { _, _ in way }, clock: clock, now: now)
   }
 
   /// Starts the app and waits until its link is live.
   func open() async throws -> Workspace {
     await client.start()
-    guard case .open(let workspace) = client.phase else { throw CancellationError() }
+    let workspace = try opened(client)
     try await eventually("live") { workspace.link.isLive }
     return workspace
   }
 }
+
+/// The open workspace of this app. A test that needs one is red without it, and never just ends.
+@MainActor func opened(_ client: Client) throws -> Workspace {
+  guard case .open(let workspace) = client.phase else { throw NotOpen(phase: "\(client.phase)") }
+  return workspace
+}
+struct NotOpen: Error { let phase: String }
 
 extension Workspace {
   func texts(
