@@ -11,10 +11,11 @@ export const CONTENT: ReadonlySet<string> = new Set([
   ...['a', 'about', 'account', 'alt', 'answer', 'aside', 'ask', 'atLeast', 'atMost', 'audience', 'b'],
   ...['bcc', 'caption', 'cc', 'change', 'chat', 'columns', 'contradicts', 'conversation', 'detail', 'diff'],
   ...['digestInput', 'disclosure', 'end', 'endNote', 'endPlace', 'fallback', 'goal', 'group', 'handle'],
-  ...['hours', 'is', 'label', 'leg', 'letters', 'limit', 'line', 'markdown', 'means', 'more', 'name'],
+  ...['hours', 'is', 'label', 'leg', 'letters', 'limit', 'line', 'link', 'markdown', 'means', 'more', 'name'],
   ...['not', 'note', 'notes', 'oneLine', 'oneOf', 'options', 'participants', 'path', 'payload', 'place'],
   ...['placeholder', 'prefix', 'preview', 'problem', 'prompt', 'reason', 'recipients', 'reference'],
-  ...['result', 'right', 'room', 'round', 'rows', 'rowTitle', 'rule', 'say', 'score', 'service', 'show'],
+  ...['result', 'right', 'room', 'round', 'rows', 'rowTitle', 'rule', 'say', 'score', 'sender'],
+  ...['service', 'show'],
   ...['start', 'startPlace', 'step', 'strong', 'accountName', 'known'],
   ...['device', 'every', 'forms', 'handles', 'pathPrefix', 'purpose', 'reads', 'warnings', 'writes'],
   ...['subject', 'summary', 'tag', 'taintSource', 'text', 'title', 'to'],
@@ -35,6 +36,8 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['refs', 'resource', 'runId', 'scope', 'section', 'sha256', 'sig', 'signedBy', 'site', 'sort'],
   ...['source', 'space', 'state', 'threadId', 'threadTs', 'tool', 'toolDigest', 'user', 'version'],
   ...['choices', 'entity', 'reworded', 'taken'],
+  // The id of one, or the name of long work: that one is taken anew from its message when the message changes (`reworded`).
+  'task',
   // Of what the owner signs: digests, ids, the names of tools and of a slot in the Keychain, and a site.
   ...['digest', 'domain', 'firingId', 'grants', 'mandateId', 'packages', 'pendingId', 'replaces', 'secret'],
   'tools',

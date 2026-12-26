@@ -21,7 +21,7 @@ import { TabFiles } from './files.ts';
 import { endForbidden, ensureSite } from './new-site.ts';
 import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
-import { Running } from './running.ts';
+import { NO_CHROME, Running } from './running.ts';
 import { type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
 import { type OpenTab, type PageView, Tabs } from './tabs.ts';
 import type {
@@ -250,6 +250,8 @@ export class Browser implements BrowserService {
     // Whoever needs the first tab does not wait for the turn of this module, and what is left over goes before it.
     await this.begin().catch(() => undefined);
     const why = await this.running.whyNow();
+    // The owner can help with this one. Any other is over by itself.
+    if (why === NO_CHROME) throw new XinuError('unsupported', why, { notYet: 'chrome' });
     if (why !== null) throw new XinuError('tool_failed', why);
     this.#p.quotas().assertRoom('browser');
     if (!this.#isReady) {
@@ -640,7 +642,7 @@ export class Browser implements BrowserService {
       const last = t
         .prepare(
           `SELECT m.thread_id FROM messages m JOIN threads t ON t.id = m.thread_id
-           WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' ORDER BY m.id DESC LIMIT 1`,
+           WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' ORDER BY m.n DESC LIMIT 1`,
         )
         .get([space]);
       for (const { label } of all.filter((e) => e.wasSignedIn && last !== undefined))

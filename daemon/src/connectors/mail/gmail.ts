@@ -15,17 +15,33 @@ import {
 import {
   HEAD_LINES,
   type HeaderLine,
+  LINK_LINES,
+  MARK_LINE,
   decodedAs,
   decodedWords,
   isAutomatic,
+  isMarked,
   lineOf,
+  linkedBy,
   peopleIn,
   provedBy,
   saidByGoogle,
   subjectOf,
   valuesOf,
 } from './headers.ts';
-import type { Body, Changes, Head, MailAttachment, MailBackend, MailQuery, Profile, Whole } from './types.ts';
+import type {
+  Body,
+  Changes,
+  Filed,
+  Head,
+  Linked,
+  MailAttachment,
+  MailBackend,
+  MailQuery,
+  Profile,
+  Standing,
+  Whole,
+} from './types.ts';
 
 // The Gmail API as Google publishes it. Its reading scope takes in the messages, the history and the addresses to send as.
 
@@ -35,9 +51,16 @@ const PAGE = 100;
 const AT_ONCE = 8;
 const MOST_PAGES = 50;
 const MOST_CHANGES = 2000;
+/** Looked through for one that was sent by a send of ours. */
+const MOST_SENT = 500;
 /** Of the text of one mail. */
 const MOST_TEXT = 3 * 1024 * 1024;
 const SNIPPET = 300;
+/** All of a part but its bytes, so that no text comes along. Deeper than so many parts inside of parts lies no file. */
+const DEPTH = 6;
+const PART = 'partId,mimeType,filename,headers,body(attachmentId,size)';
+const PARTS = Array.from({ length: DEPTH }).reduce<string>((inner) => `${PART},parts(${inner})`, PART);
+const FACTS = `id,threadId,labelIds,internalDate,snippet,payload(${PARTS})`;
 
 export const GMAIL: Provider = {
   origin: 'https://gmail.googleapis.com',
@@ -76,20 +99,42 @@ export class Gmail implements MailBackend {
       this.#client.json(c, `${ME}/settings/sendAs`),
     ]);
     const address = textIn(me, 'emailAddress');
-    const own = listIn(as, 'sendAs').map((s) => textIn(s, 'sendAsEmail'));
-    return { address, own: [...new Set([address, ...own])].filter(Boolean) };
+    const all = listIn(as, 'sendAs');
+    const own = all.map((s) => textIn(s, 'sendAsEmail'));
+    const name = textIn(
+      all.find((s) => textIn(s, 'sendAsEmail').toLowerCase() === address.toLowerCase()),
+      'displayName',
+    );
+    return {
+      ...{ address, own: [...new Set([address, ...own])].filter(Boolean) },
+      ...(name === '' ? {} : { name }),
+    };
   }
 
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
     return this.#found(c, { q: queryOf(q) }, limit);
   }
   async #found(c: Credentials, query: Record<string, string>, limit: number): Promise<Head[]> {
+    return this.#heads(c, await this.#ids(c, query, limit));
+  }
+  async files(c: Credentials, q: MailQuery, limit: number): Promise<Filed[]> {
+    const ids = await this.#ids(c, { q: queryOf({ ...q, hasAttachment: true }, orNamed) }, limit);
+    const all = await eachOf(ids, AT_ONCE, (id) => orGone(this.filed(c, id)));
+    return all.filter((m) => m !== null);
+  }
+  async filed(c: Credentials, id: string): Promise<Filed> {
+    const query = { format: 'full', fields: FACTS };
+    const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, query);
+    const parts = partsOf(objectIn(m, 'payload'));
+    return { ...headOf(m), attachments: parts.filter((p) => !isText(p)).flatMap(listed) };
+  }
+  async #ids(c: Credentials, query: Record<string, string>, limit: number): Promise<string[]> {
     const ids: string[] = [];
     for await (const page of this.#pages(c, query, limit)) {
       ids.push(...page);
       if (ids.length >= limit) break;
     }
-    return this.#heads(c, ids.slice(0, limit));
+    return ids.slice(0, limit);
   }
   /** The ids of what a question finds, newest first. A page may be short, or empty, and still have one behind it. */
   async *#pages(c: Credentials, query: Record<string, string>, limit: number): AsyncGenerator<string[]> {
@@ -117,7 +162,35 @@ export class Gmail implements MailBackend {
   }
 
   async message(c: Credentials, id: string): Promise<Whole> {
+    const w = await this.#read(c, id);
+    // Google writes the owner's own labels as ids, and whoever asks for one knows its name.
+    if (!w.labels.some((l) => OWN_LABEL.test(l))) return w;
+    const names = await this.labels(c);
+    return { ...w, labels: w.labels.map((l) => names.get(l) ?? l) };
+  }
+  async #read(c: Credentials, id: string): Promise<Whole> {
     return this.#whole(c, await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { format: 'full' }));
+  }
+  async standing(c: Credentials, id: string): Promise<Standing> {
+    const [m, names] = await Promise.all([
+      this.#client.json(c, `${ME}/messages/${idIn(id)}`, {
+        ...{ format: 'metadata', metadataHeaders: HEAD_LINES },
+      }),
+      this.labels(c),
+    ]);
+    const { from, subject, threadId, draft, away, labels } = headOf(m);
+    return {
+      ...{ from, subject, threadId, draft },
+      place: away ? 'elsewhere' : labels.includes('INBOX') ? 'inbox' : 'archive',
+      labels: labels.flatMap((l) => names.get(l) ?? []),
+    };
+  }
+  /** The labels that the owner has made, by their ids. Those of Google itself, such as that of the bin, are not among them. */
+  async labels(c: Credentials): Promise<Map<string, string>> {
+    const all = listIn(await this.#client.json(c, `${ME}/labels`), 'labels');
+    return new Map(
+      all.filter((l) => textIn(l, 'type') === 'user').map((l) => [textIn(l, 'id'), textIn(l, 'name')]),
+    );
   }
   async thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
     // First who stands in it, so that the texts of a thread of hundreds are not read for the last twenty.
@@ -129,15 +202,13 @@ export class Gmail implements MailBackend {
       .map((m) => ({ id: textIn(m, 'id'), at: Number(textIn(m, 'internalDate')) }))
       .sort((a, b) => a.at - b.at)
       .slice(-limit);
-    const read = await eachOf(all, AT_ONCE, (m) => orGone(this.message(c, m.id)));
+    const read = await eachOf(all, AT_ONCE, (m) => orGone(this.#read(c, m.id)));
     return read.filter((m) => m !== null);
   }
   async #whole(c: Credentials, m: JsonObject): Promise<Whole> {
     const id = textIn(m, 'id');
     const parts = partsOf(objectIn(m, 'payload'));
-    const texts = parts.filter(
-      (p) => p.name === '' && !p.isAttached && /^text\/(?:plain|html)$/.test(p.type),
-    );
+    const texts = parts.filter(isText);
     let cut = false;
     const textOf = async (type: string): Promise<string | null> => {
       const found = texts.filter((p) => p.type === type);
@@ -198,6 +269,29 @@ export class Gmail implements MailBackend {
     const query = { labelIds: 'SENT', q: `after:${Math.floor(since / 1000)}` };
     for await (const page of this.#pages(c, query, most)) if ((n += page.length) >= most) return most;
     return n;
+  }
+  async linked(c: Credentials, id: string): Promise<Linked> {
+    const query = { format: 'metadata', metadataHeaders: LINK_LINES };
+    return linkedBy(
+      linesIn(objectIn(await this.#client.json(c, `${ME}/messages/${idIn(id)}`, query), 'payload')),
+    );
+  }
+  async sentBy(c: Credentials, mark: string, since: number): Promise<Pick<Head, 'id' | 'threadId'> | null> {
+    const query = { labelIds: 'SENT', q: `after:${Math.floor(since / 1000)}` };
+    const lines = { format: 'metadata', metadataHeaders: ['Message-ID', MARK_LINE] };
+    let left = MOST_SENT;
+    // Google may write a `Message-ID` of its own, by which nothing is found. So the lines of each are looked at.
+    for await (const ids of this.#pages(c, query, PAGE))
+      for (let at = 0; at < ids.length; at += AT_ONCE) {
+        if ((left -= AT_ONCE) < 0) return null;
+        const some = ids.slice(at, at + AT_ONCE);
+        const read = await eachOf(some, AT_ONCE, (id) =>
+          orGone(this.#client.json(c, `${ME}/messages/${idIn(id)}`, lines)),
+        );
+        const m = read.find((x) => x !== null && isMarked(linesIn(objectIn(x, 'payload')), mark));
+        if (m !== undefined && m !== null) return { id: textIn(m, 'id'), threadId: textIn(m, 'threadId') };
+      }
+    return null;
   }
   async newestFrom(c: Credentials, address: string, since: number): Promise<Head | null> {
     const q = `from:${quoted(address)} -in:sent after:${Math.floor(since / 1000)}`;
@@ -279,10 +373,13 @@ const quoted = (s: string): string =>
     .replaceAll(/["\\{}()]/g, ' ')
     .replaceAll(/\s+/g, ' ')
     .trim()}"`;
-export function queryOf(q: MailQuery): string {
+/** In the mail, or in the name of a file of it. */
+const orNamed = (word: string): string => `{${quoted(word)} filename:${quoted(word)}}`;
+/** `wordOf`: how one word of the text is asked for. */
+export function queryOf(q: MailQuery, wordOf = quoted): string {
   const day = (s: string): string => s.replaceAll('-', '/');
   return [
-    ...(q.text === undefined ? [] : wordsOf(q.text).map(quoted)),
+    ...(q.text === undefined ? [] : wordsOf(q.text).map((w) => wordOf(w))),
     ...(q.from === undefined ? [] : [`from:${quoted(q.from)}`]),
     ...(q.to === undefined ? [] : [`to:${quoted(q.to)}`]),
     ...(q.subject === undefined ? [] : [`subject:${quoted(q.subject)}`]),
@@ -299,6 +396,7 @@ export const wordsOf = (text: string): string[] =>
     .map((m) => m[1] ?? m[2] ?? '')
     .filter((w) => /[\p{L}\p{N}]/u.test(w));
 
+const OWN_LABEL = /^Label_/;
 const labelsIn = (m: JsonObject): string[] => {
   const all = m['labelIds'];
   return Array.isArray(all) ? all.filter((l) => typeof l === 'string') : [];
@@ -345,6 +443,7 @@ interface Part {
   size: number;
   isAttached: boolean;
 }
+const isText = (p: Part): boolean => p.name === '' && !p.isAttached && /^text\/(?:plain|html)$/.test(p.type);
 const MOST_PARTS = 500;
 /** All parts that hold something, from the first to the last, however they are nested. */
 function partsOf(payload: JsonObject | undefined): Part[] {

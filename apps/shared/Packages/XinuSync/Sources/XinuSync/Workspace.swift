@@ -832,6 +832,9 @@ public final class Workspace {
     try await read("/tasks/\(bot)/\(name)")
   }
 
+  /// What the bots were asked for and no tool can do yet.
+  public func wishes() async throws -> WishesAnswer { try await read("/wishes") }
+
   /// What was changed in a row of a tracker.
   public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
     try await read("/records/\(record)/history" + (after.map { "?after=\($0)" } ?? ""))

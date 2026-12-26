@@ -9,7 +9,7 @@ import { inventory } from '../support/canary.ts';
  * stands in one of these three lists, so a new table cannot be forgotten: whoever adds one says here what becomes of it.
  */
 
-/** Looked through and written anew by `vault/withdraw.ts`, `withdraw-rows.ts` and `space-scan.ts`, or purged with its row. */
+/** Looked through and written anew by `vault/withdraw*.ts` and `space-scan.ts`, or purged with its row. */
 const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   threads: ['title'],
   events: ['payload'],
@@ -32,6 +32,14 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   proposals: ['target', 'diff', 'source', 'change'],
   memory_audit: ['target', 'before', 'after'],
   recall_log: ['query', 'items'],
+  drafts: ['target', 'text_blob', 'claims', 'lint', 'context'],
+  style_events: ['draft_blob', 'final_blob', 'diff', 'recipients', 'lint'],
+  blob_notes: ['text'],
+  picture_refs: ['name', 'description'],
+  wiki_pages: ['title', 'aliases'],
+  wiki_sources: ['ref', 'title', 'text'],
+  wiki_lines: ['text'],
+  watches: ['state'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';
@@ -46,7 +54,12 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   client_ops: { response: 'only names what was written, wherever that has content' },
   doc_edits: { earlier: 'the bytes of a file of the owner, which stays as it is too' },
   blob_notes: { taken_at: 'the time at which a picture was taken' },
-  chunks: { path: 'follows the files of `home/`', heading: 'the same', text: 'the same' },
+  chunks: {
+    path: 'names a file of `home/`, a document or a picture',
+    heading: 'follows the files, which stay; of a picture it goes with its words',
+    text: 'the same',
+  },
+  wiki_sources: { blob: 'the bytes of a file that the owner added, which stays as it is' },
   vectors: { v: 'worked out from chunks and facts, and made anew with them' },
   cursors: { position: 'a place in what a service sends' },
   house: { lat_tenths: DEVICE, lon_tenths: DEVICE, tz: DEVICE },
@@ -62,15 +75,11 @@ const NOT_YET: Readonly<Record<string, readonly string[]>> = {
   sessions: ['prefix_blob'],
   denials: ['reason'],
   proposals: ['diff_blob'],
-  drafts: ['target', 'text_blob', 'claims', 'lint', 'context'],
-  style_events: ['draft_blob', 'final_blob', 'diff', 'recipients', 'lint'],
   leases: ['resource'],
   grants: ['subject', 'body', 'errand'],
   mandates: ['purpose', 'source', 'reach', 'body'],
   mandate_drafts: ['draft', 'source'],
   automations: ['addresses'],
-  blob_notes: ['text'],
-  picture_refs: ['name', 'description'],
   collections: ['schema', 'views'],
   rule_changes: ['before', 'after'],
   policy_items: ['value', 'signature'],
@@ -78,9 +87,6 @@ const NOT_YET: Readonly<Record<string, readonly string[]>> = {
   audit_log: ['body', 'salt'],
   entities: ['name', 'handles'],
   contacts_sent: ['handle'],
-  wiki_pages: ['title', 'aliases'],
-  wiki_sources: ['ref', 'title', 'blob', 'text'],
-  wiki_lines: ['text'],
   home_paths: ['path'],
   kept_files: ['path', 'moved_to', 'temporary', 'old_blob', 'made_folders', 'put_aside'],
   imports: ['source_blob', 'report'],
@@ -88,6 +94,7 @@ const NOT_YET: Readonly<Record<string, readonly string[]>> = {
   occurrences: ['event_blob'],
   records: ['data'],
   record_history: ['before', 'after', 'evidence'],
+  watches: ['state'],
   sheet_links: ['rel_path', 'place', 'columns'],
   sheet_base: ['key', 'data', 'was'],
   accounts: ['label', 'config'],
@@ -101,6 +108,7 @@ const NOT_YET: Readonly<Record<string, readonly string[]>> = {
   house_parts: ['name', 'runs', 'choice_body'],
   house_groups: ['name', 'members'],
   house_names: ['alias'],
+  wishes: ['tool', 'operation'],
 };
 
 const namesIn = (
@@ -132,7 +140,7 @@ test('late.places: every column with content is in one list of what becomes of a
 });
 
 test('late.places: the code of the late catch names each table of the first list', () => {
-  const code = ['withdraw.ts', 'withdraw-rows.ts', 'space-scan.ts']
+  const code = ['withdraw.ts', 'withdraw-rows.ts', 'withdraw-drafts.ts', 'withdraw-space.ts', 'space-scan.ts']
     .map((name) => readFileSync(join(import.meta.dirname, '../../src/vault', name), 'utf8'))
     .join('\n');
   // The unsent words of the owner have a door of their own in the store, and so have the tasks.
