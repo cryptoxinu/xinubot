@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git } from '../git.ts';
-import { byVersion, MADE_FROM, type MadeFrom, SOURCES, releasesIn } from '../released/folder.ts';
+import { byVersion, MADE_FROM, type MadeFrom, SHIPPED, SOURCES, releasesIn } from '../released/folder.ts';
 import { checkHistory } from '../released/history.ts';
 import type { KeptProtocol } from '../released/proto-diff.ts';
 import type { Checks, Facts, Run, UnderWay } from './facts.ts';
@@ -108,7 +108,8 @@ function beginning(p: Place): UnderWay | undefined {
     !has(repo, [
       ...['diff', '--quiet'],
       (JSON.parse(git(repo, ['show', `${head}:${madeFrom}`])) as MadeFrom).commit,
-      ...[pull?.merged ?? main, '--', ...SOURCES],
+      // The release itself writes down which manifests it ships.
+      ...[pull?.merged ?? main, '--', ...SOURCES, `:(exclude)${SHIPPED}`],
     ]);
   const proved = remote.run(WORKFLOWS.prove, { title: titleOf.prove(branch, head) });
   const checks = {

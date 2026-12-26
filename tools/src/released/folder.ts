@@ -24,6 +24,8 @@ export interface MadeFrom {
 }
 
 export const SOURCES = ['daemon/src', 'proto/schema', 'recipes'] as const;
+/** The digests of the manifests that a release shipped. The act writes it among the sources, and no installation has it. */
+export const SHIPPED = 'daemon/src/access/manifests/shipped.json';
 
 export const digestOf = (bytes: Buffer | string): string => createHash('sha256').update(bytes).digest('hex');
 
