@@ -1,6 +1,7 @@
 #if DEBUG
   import Foundation
   import XinuProtocol
+  import XinuSigning
 
   /// Suggestions that wait in the list alone, as `daemon/src/bots/proposals.ts` keeps them.
   extension FakeDaemon {

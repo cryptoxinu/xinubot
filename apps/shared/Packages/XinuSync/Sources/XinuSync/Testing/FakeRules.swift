@@ -1,6 +1,7 @@
 #if DEBUG
   import Foundation
   import XinuProtocol
+  import XinuSigning
 
   /// The rules for single acts, the rights of bots and what the owner refused, as `daemon/src/policy/staging.ts` takes a
   /// change of them.
