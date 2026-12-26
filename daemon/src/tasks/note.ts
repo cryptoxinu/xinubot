@@ -5,9 +5,8 @@ import { sessionOf } from '../skills/hints.ts';
 import { type TaskRun, taskRunsOf } from './pick/runs.ts';
 import { type From, type InputValue, shownValue } from './inputs/resolve.ts';
 import type { TaskJson, TaskRule } from './schema/types.ts';
-import { type RuleRow, type StepRow, WHY_NOT } from './plan-types.ts';
-import type { Reached } from './rules/progress.ts';
-import { stepIds } from './teach/keep-parts.ts';
+import type { RuleRow } from './plan-types.ts';
+import { soFar } from './rules/so-far.ts';
 import { type RuleHome, rulesOf } from './teach/rules.ts';
 import type { Doubted } from './teach/teacher.ts';
 import { taskOf, tasksOf } from './teach/files.ts';
@@ -114,22 +113,6 @@ export function blockOf(
   const kept: TaskRule[] = [];
   for (const rule of rules) if (isRoom({ ...base, rules: [...kept, rule] })) kept.push(rule);
   return text({ ...base, rules: kept });
-}
-/** Where the steps are when a later stretch of the work begins, by the record and not by what a model wrote down. */
-function soFar({ steps }: TaskJson, { steps: over }: Reached): string | null {
-  const ids = stepIds(steps);
-  const at = (state: StepRow['state']): string[] =>
-    steps.flatMap(({ n }, i) => {
-      const row = over.find((x) => x.id === ids[i] && x.state === state);
-      return row === undefined ? [] : [row.why === undefined ? String(n) : `${n} (${WHY_NOT[row.why]})`];
-    });
-  const parts = [
-    ['done', at('done')],
-    ['tried and not possible', at('closed')],
-    ['perhaps done, nobody knows', at('unknown')],
-  ] as const;
-  const said = parts.flatMap(([what, ns]) => (ns.length === 0 ? [] : [`${what}: ${ns.join(', ')}`]));
-  return said.length === 0 ? null : `Steps so far, by the record: ${said.join('; ')}.`;
 }
 /** How a step that cannot be done is closed, so that the end says why. */
 const GIVE_UP = 'A step that cannot be done: close it with skill.close (step, why).';

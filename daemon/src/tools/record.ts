@@ -4,7 +4,7 @@ import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { LeaseLost, type RunContext } from '../engine/types.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
-import { cameBack } from '../policy/onward.ts';
+import { cameBack, workStands } from '../policy/onward.ts';
 import type { ProposedAction } from '../policy/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { noteFiles } from '../store/file-records.ts';
@@ -198,13 +198,12 @@ export class StepRecords {
     const holds = [...(full === undefined ? [] : [full]), ...this.#files(out)];
     const whole = resultOf(out, flags);
     const { origin } = whole;
-    const result: StoredResult = {
+    let result: StoredResult = {
       ...whole,
       ...(full === undefined ? {} : { content: cutResult(out.content, full), full }),
       ...(holds.length === 0 ? {} : { holds }),
     };
-    const value: StoredCall = { ...this.over(at), result, ...lateOf(at) };
-    const blob = jsonBlob(blobs(), value, { origin, labels: flags });
+    const over = { ...this.over(at), ...lateOf(at) };
     const keep = (t: Tx): void => {
       if (long !== null) blobs().putIn(t, long, { mediaType: 'text/plain', origin, labels: flags });
       for (const sha256 of holds) blobs().addRef(t, sha256);
@@ -213,10 +212,13 @@ export class StepRecords {
         ...{ holder: at.stepId, threadId: at.ctx.run.threadId, files: holds },
         ...{ origin, labels: flags },
       });
-      this.#swap(t, at, blob);
+      if (at.judged !== undefined) this.#came(t, at, at.judged, out);
+      const stands = this.#stands(t, at);
+      if (stands !== null) result = { ...result, stands };
+      const value: StoredCall = { ...over, result };
+      this.#swap(t, at, jsonBlob(blobs(), value, { origin, labels: flags }));
       this.#mark(t, at, flags);
       if (out.unsupported !== undefined) this.#wish(t, at, out.unsupported);
-      if (at.judged !== undefined) this.#came(t, at, at.judged, out);
     };
     // No place for it now is no failure: five parts asked for at once must not end the run (rule 6 of the engine).
     const status = out.code === undefined || out.code === 'lease_limit' ? 'done' : 'failed';
@@ -252,6 +254,16 @@ export class StepRecords {
       });
     } catch (e) {
       log().error('tools.came', e, { step: at.stepId });
+    }
+  }
+
+  #stands(t: Tx, at: At): string | null {
+    const { clock, log } = this.#p;
+    try {
+      return t.savepoint(() => workStands(t, at.ctx.run.id, clock.now()));
+    } catch (e) {
+      log().error('tools.stands', e, { step: at.stepId });
+      return null;
     }
   }
 

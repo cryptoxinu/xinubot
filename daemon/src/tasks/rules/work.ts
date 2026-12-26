@@ -7,7 +7,7 @@ import { XinuError } from '../../errors.ts';
 import { FIRST, WORK } from '../../policy/asks.ts';
 import type { WorkCame, WorkRules, WorkSays } from '../../policy/registries.ts';
 import { wordsThatBegan } from '../pick/not-this.ts';
-import { type TaskRun, isNotFor, taskRunAt, taskRunsOf, writeReached } from '../pick/runs.ts';
+import { type TaskRun, isNotFor, taskRunAt, taskRunsOf, writeNote, writeReached } from '../pick/runs.ts';
 import type { SaidWhy } from '../plan-types.ts';
 import type { Tx } from '../../store/index.ts';
 import { taskOf } from '../teach/files.ts';
@@ -15,6 +15,7 @@ import type { Proposed } from './acts.ts';
 import { type HeldTask, verdictOf } from './before.ts';
 import { isInOrder } from './order.ts';
 import { type NotClosed, closedByWord, reachedAfter } from './progress.ts';
+import { standing } from './so-far.ts';
 
 /** So long after a task the messages of its chat may still be about what it found. */
 const LATER_MS = 24 * 60 * 60_000;
@@ -158,6 +159,25 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
     came,
     holds: (r, runId, now) =>
       tasksAt(r, runId, now).some(({ json }) => json.rules.length > 0 || isInOrder(json)),
+    stands(t, runId, now) {
+      const own = new Set(taskRunsOf(t, runId).map((x) => x.id));
+      const lines = tasksAt(t, runId, now).flatMap(({ row, json, reached, isLater }) => {
+        if (isLater === true || reached === undefined) return [];
+        const at = standing(json, reached);
+        // Whoever works on the whole hears it: a part has the rules that hold now from the one that gave it.
+        const isNews = own.has(row.id) && row.rev > row.told;
+        if (isNews) writeNote(t, row, { told: row.rev });
+        return [
+          ...(at === null ? [] : [`Where the task ${json.name} stands, by the record: ${at}`]),
+          ...(isNews
+            ? [
+                `The owner has changed the task ${json.name} meanwhile: load it again, and go by what it says now.`,
+              ]
+            : []),
+        ];
+      });
+      return lines.length === 0 ? null : lines.join('\n');
+    },
     close(t, runId, { step: n, why, task }, now) {
       const of = tasksAt(t, runId, now).flatMap(({ row, json, reached, isLater }) => {
         const step = json.steps.find((s) => s.n === n);

@@ -213,7 +213,8 @@ export const refOf = (stepId: string, w: ToolWait): string =>
   w.needs === 'draft_review' ? w.draftId : ((w.needs === 'sign_in' ? w.accountId : undefined) ?? stepId);
 
 export const called = (stepId: string, r: StoredResult): Called => ({
-  ...{ stepId, content: r.content, isError: r.isError, origin: r.origin, labels: r.labels },
+  ...{ stepId, isError: r.isError, origin: r.origin, labels: r.labels },
+  content: r.stands === undefined ? r.content : [...r.content, { type: 'text', text: r.stands }],
   ...(r.code === undefined ? {} : { code: r.code }),
   ...(r.unsupported === undefined ? {} : { unsupported: r.unsupported }),
   ...(r.ends === undefined ? {} : { ends: r.ends }),

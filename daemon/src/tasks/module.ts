@@ -91,7 +91,7 @@ export function tasksModule(): DaemonModule {
       const home = () => h.port('homeRepo');
       const writer = callParts(h, 'talk');
       const keep = new Keep({
-        ...{ clock, newId, home },
+        ...{ clock, newId, home, blobs: () => h.port('blobs') },
         takeValueBack: (t, item, source) => takeValueBack(t, item, source, { audit: h.port('audit'), clock }),
         bots: (r) =>
           h
