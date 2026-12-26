@@ -189,9 +189,10 @@ test('address_record.answers: what is lost or broken is not the same as none, an
 
   // A purge takes the row as well, and leaves a mark in the step when that itself is purged.
   store.tx((tx) => openOf(tx).db.prepare('DELETE FROM blobs WHERE sha256 = ?').run([sha256]));
-  assert.deepEqual(await answers(), []);
+  // The step itself still has its two ends, which the model reads.
+  assert.deepEqual(await answers(), ['dana@post.example']);
   read(w, 'letters', 'ann@post.example');
-  assert.deepEqual(await answers(), ['ann@post.example']);
+  assert.deepEqual(await answers(), ['ann@post.example', 'dana@post.example']);
   store.tx((tx) => tx.prepare("UPDATE steps SET result_blob = 'purged:x' WHERE tool = 'letters'").run());
   assert.deepEqual(await answers(), []);
 });

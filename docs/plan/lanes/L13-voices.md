@@ -128,7 +128,7 @@ interface StyleEvents { record(t: Tx, d: Draft, kind: StyleKind, finalBlob?: str
 // L13b. The registry is keyed by accounts.kind of the target's account: Messages and Telegram are both `text`.
 interface Sender { send(a: Action, key: string, authority: SignedAuthority | null, signal: AbortSignal): Promise<Receipt>;  // bytes from bytesOf(a) alone
   readBack?(a: Action): Promise<Receipt | null>;       // only on evidence that names this action's key; else null
-  canSend?(target: SendTarget): Promise<CanSend>;      // for this account, chat and moment; none: 'ok'
+  canSend?(target: SendTarget, text?: Uint8Array): Promise<CanSend>;       // for this account, chat and moment; none: 'ok'
   liveTarget?(target: SendTarget): Promise<SendTarget> }                   // read again; another digest refuses
 function registerSender(kind: AccountKind, s: Sender): void;               // L20b, L22, L23, L37a
 function registerSendFacts(kind: AccountKind, fn: (target: SendTarget, text: string) => Promise<SendFacts>): void;  // the same lanes; without it a reply counts as going to others than its thread has
@@ -290,7 +290,8 @@ Starting values in `recipes/voices/`, with `end_stop: mixed` and `capitals: stan
 3. **After a `conflict`** the app takes over `rev`, target, signature block and warnings of the answer, keeps the owner's words,
    and waits for another tap on "Send". It never repeats a prepare by itself, and never signs what came in its place.
 4. **All warnings on the sheet:** `flags` with their `notes`, `warnings`, `mayHaveGone`, and each of `earlier`, whose ids go into
-   `despite` of the approval. An earlier copy can be the draft itself, when older data have brought it back.
+   `despite` of the approval. An earlier copy can be the draft itself, when older data have brought it back. One with
+   `count` stands for so many older ones; it goes into `despite` by its `id` like any other, and the sheet says the number.
 5. **Why no permission covers it** is shown: `noGrant` in the words of `words(draft.noGrant)`. Today no screen calls that.
 6. **After a switch was signed** the app asks again for the settings and the rows of the automations. The daemon takes
    `canSend: switched_off` off the open drafts of that account by itself, so "Send" is there without an edit.

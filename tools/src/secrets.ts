@@ -15,6 +15,8 @@ interface GitleaksFinding {
   RuleID: string;
   File: string;
   StartLine: number;
+  StartColumn: number;
+  EndColumn: number;
 }
 
 /** A text to scan and what to say about a find in it. */
@@ -23,6 +25,8 @@ export interface Piece {
   at: Omit<Finding, 'rule' | 'line'>;
   /** Findings name the line. Not wanted where `content` was put together here. */
   lines?: boolean;
+  /** For made-up data alone: findings say what stands there, with each long word as its shape and not as it is. */
+  isMadeUp?: boolean;
   /** Under this a memory knows it. Pieces of one content share it. */
   key?: string;
 }
@@ -41,6 +45,15 @@ const KEPT = new Set([
   '.sh',
   '.toml',
 ]);
+
+/** The place of a find and the 40 signs before it. Whatever could be a value has `a` for each letter and `0` for each digit. */
+function shapeOf(content: Buffer | string, f: GitleaksFinding): string {
+  const line = Buffer.from(content).toString('latin1').split('\n')[f.StartLine - 1] ?? '';
+  return line
+    .slice(Math.max(0, f.StartColumn - 40), f.EndColumn + 1)
+    .replaceAll(/[\w+/.-]{8,}/g, (word) => word.replaceAll(/[A-Za-z]/g, 'a').replaceAll(/\d/g, '0'))
+    .replaceAll(/[^ -~]/g, '?');
+}
 
 /**
  * Scans copies under names of our own. So nothing in a repository can weaken the scan: no attribute, setting, ignore
@@ -77,7 +90,8 @@ export function scanPieces(all: readonly Piece[], clean?: Clean): Finding[] {
       const piece = pieces[Number(basename(f.File).split('.')[0])];
       if (piece === undefined) throw new Error('the secret scanner named an unknown file');
       const line = piece.lines === false ? {} : { line: f.StartLine };
-      const finding: Finding = { rule: f.RuleID, ...piece.at, ...line };
+      const note = piece.isMadeUp === true ? { note: shapeOf(piece.content, f) } : {};
+      const finding: Finding = { rule: f.RuleID, ...piece.at, ...line, ...note };
       said.set(JSON.stringify(finding), finding);
       hit.add(piece.key);
     }

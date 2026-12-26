@@ -189,6 +189,26 @@ cloudTest('imap.news: a new mail is told once, also when the server has numbered
   assert.equal(dana.got.length, 0);
 });
 
+cloudTest(
+  'imap.news: a mail from the time while it was off starts nothing when it is moved later',
+  async (c, id) => {
+    const { x, box } = c;
+    // It came in and was put away before the owner switched it on. A server gives it a new number each time it is moved.
+    const old = box.put({ subject: 'While it was off', at: x.clock.now() });
+    box.move(old, 'archive');
+    await x.clock.advance(60_000);
+    const w = new MailWatch(x, id);
+    await w.look();
+    box.move(old, 'inbox');
+    await w.look();
+    await w.look();
+    assert.deepEqual(w.ids(), []);
+    box.put({ subject: 'While it is on', at: x.clock.now() });
+    await w.look();
+    assert.equal(w.got.length, 1);
+  },
+);
+
 cloudTest('imap.drafting: to whom and how the owner writes', async ({ x, box }, id) => {
   const now = x.clock.now();
   const account = { id, kind: 'mail', label: ADDRESS };

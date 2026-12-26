@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MailTarget } from '@xinu/proto';
+import { signInOf } from '../../src/connections/rows.ts';
 import { type Action, EffectNotApplied } from '../../src/engine/types.ts';
 import { holdBytes } from '../../src/outbound/senders.ts';
 import { mailKey } from '../../src/policy/mail-items.ts';
@@ -174,9 +175,10 @@ both('mail.send: after another sign-in nothing goes from the address of the one 
   await caughtUp(x, id);
   const old = { address: 'old@acorn.example', name: 'Old' };
   const { binding } = x.account(id);
+  const before = x.read((r) => signInOf(r, x.account(id)));
   const { sender } = x.mailPort;
   // Nobody wrote down under which sign-in it was read, or it was the one before this.
-  for (const [n, readUnder] of [null, binding].entries()) {
+  for (const [n, readUnder] of [null, before].entries()) {
     const config = JSON.stringify({ ...old, ownAddresses: [], readUnder });
     x.tx((tx) =>
       tx
@@ -186,6 +188,10 @@ both('mail.send: after another sign-in nothing goes from the address of the one 
     const key = `act_01JZ000000000000000000000${n}`;
     await assert.rejects(send(x, actionOf(x, target(id, { from: old }), key)), notSent);
     assert.equal(x.mails.taken.length, n);
+    // What was switched on was for the address of before, and the sending has found out that it is another one.
+    assert.equal(await sender.canSend(target(id)), 'switched_off');
+    assert.equal(x.account(id).config['address'], sam.email);
+    x.may(id, 'sends');
     const live = (await inTime(x, sender.liveTarget(target(id)))) as MailTarget;
     assert.deepEqual(live.from, { address: sam.email, name: 'Sam Döe' });
     await send(x, actionOf(x, live, key));
@@ -259,6 +265,29 @@ both(
     }
   },
 );
+
+both('mail.too_large: what the service will not take is said before the owner says yes', async (x, p, id) => {
+  await allow(x, p, id);
+  const { sender } = x.mailPort;
+  const MB = 1024 * 1024;
+  const of = (...sizes: number[]) =>
+    sender.canSend(
+      target(id, { attachments: sizes.map((size) => ({ name: 'a.pdf', sha256: 'a'.repeat(64), size })) }),
+      bytes(TEXT),
+    );
+  // Microsoft takes four megabytes of a mail that is coded twice, and Google 35 of one that is coded once.
+  const [fits, not] = p === 'microsoft' ? [2.15 * MB, 2.25 * MB] : [25.5 * MB, 26 * MB];
+  assert.deepEqual(
+    [await of(), await of(Math.floor(fits)), await of(Math.floor(not))],
+    ['ok', 'ok', 'too_large'],
+  );
+  assert.equal(
+    await of(Math.floor(not / 2), Math.ceil(not / 2)),
+    'too_large',
+    'two that are too large together',
+  );
+  assert.deepEqual([x.mails.writes(), x.mails.taken], [[], []]);
+});
 
 both('mail.send: a file that is not the one that was approved stays here', async (x, p, id) => {
   await allow(x, p, id);

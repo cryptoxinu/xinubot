@@ -18,15 +18,15 @@ import {
 import { nameless, wordsOf } from './gmail.ts';
 import {
   type HeaderLine,
+  fileNameOf,
+  givenName,
+  givenSubject,
   isAutomatic,
   isMarked,
   lineOf,
   linkedBy,
-  nameOf,
   provedBy,
   saidByMicrosoft,
-  subjectOf,
-  typedLine,
 } from './headers.ts';
 import type {
   Changes,
@@ -269,7 +269,7 @@ export class Graph implements MailBackend {
       const kind = textIn(a, '@odata.type');
       const mediaType =
         type || (/itemAttachment/i.test(kind) ? 'message/rfc822' : 'application/octet-stream');
-      const name = typedLine(textIn(a, 'name'), 255);
+      const name = fileNameOf(textIn(a, 'name'));
       out.push({
         ...{ id: textIn(a, 'id'), name: name === '' ? nameless(mediaType) : name, mediaType },
         size: Number(a['size'] ?? 0),
@@ -441,7 +441,7 @@ const addressIn = (o: JsonObject | undefined): JsonObject | undefined => objectI
 function personIn(o: JsonObject | undefined): Named[] {
   const at = addressIn(o);
   const handle = parseHandle('email', textIn(at, 'address'));
-  return handle === null ? [] : [{ handle, name: nameOf(textIn(at, 'name')) }];
+  return handle === null ? [] : [{ handle, name: givenName(textIn(at, 'name')) }];
 }
 const linesIn = (m: JsonObject): HeaderLine[] =>
   listIn(m, 'internetMessageHeaders').map((h) => ({ name: textIn(h, 'name'), value: textIn(h, 'value') }));
@@ -471,7 +471,7 @@ function headOf(m: JsonObject, folders: Folders): Head {
       fromText: lineOf(textIn(addressIn(from), 'name') || textIn(addressIn(from), 'address'), 300),
     },
     ...{ to: people('toRecipients'), cc: people('ccRecipients'), replyTo: people('replyTo') },
-    ...{ subject: subjectOf(textIn(m, 'subject')), snippet: lineOf(textIn(m, 'bodyPreview'), SNIPPET) },
+    ...{ subject: givenSubject(textIn(m, 'subject')), snippet: lineOf(textIn(m, 'bodyPreview'), SNIPPET) },
     ...{ hasAttachment: m['hasAttachments'] === true, sent },
     ...{ draft: m['isDraft'] === true || isIn('drafts'), away: isIn('deleteditems') || isIn('junkemail') },
     labels: Array.isArray(categories) ? categories.filter((x) => typeof x === 'string') : [],

@@ -9039,7 +9039,12 @@ under another one. Adds to R-105 and R-601.
    without a limit of time. That holds after a way back to the copy from before an update as well, and for a draft that had no
    yes in the older data: it names itself, or the new one with the same words to the same people, as an earlier copy
    (`earlier`, by the id of the draft, `dup.unresolved`), the owner's signature has to name it (`despite`), and no permission
-   covers it. What the card said of a try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
+   covers it. What such a draft was (its two keys, the time and to whom) is written down for good in that moment
+   (`drafts.context.was`), once for each restore that found it as another message, and only a purge of the draft ends it. So the
+   first message still asks when the draft has other words, another signature block or another reader by now, or was sent as
+   something else. A yes counts for the very message that had it: one to Dana says nothing of the same words to Kim
+   (`dup.other_target`). A draft that had expired in the older data says all this on its card at once. What the card said of a
+   try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
 6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
    and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
    the owner named it, has it on the card, or knows somebody with it. The owner's word counts from a device that is theirs, and
@@ -9047,7 +9052,9 @@ under another one. Adds to R-105 and R-601.
    a long one is searched whole. When that cannot be looked up, nobody writes a new mail: not when a result or its whole text is
    lost or broken, and not when more was read than is looked through. Only what was purged on purpose counts as nothing. A sign
    at the beginning of an address, as in `~sam@`, is a part of it unless the same sign closes it behind. Two addresses are the same by one
-   rule everywhere (`voices/addresses.ts`).
+   rule everywhere (`connectors/shared/mail-address.ts`), also in the key by which an earlier copy is found; keys that are
+   stored in the older form go on to count. When the whole text of a long result was purged, the two ends that are still in the
+   talk are looked through, and an address in facts that were cut counts.
 7. **Mail leaves, and starts work, only once the owner has switched that on.** Both are off for each account until the owner signs
    the setting for it (`mail:<account id>:sends`, `mail:<account id>:starts_work`), whatever the service allows and whatever
    the app shows. Sending is asked for in prepare, right before the dispatch, in the very transaction that dispatches, and once
@@ -9055,19 +9062,30 @@ under another one. Adds to R-105 and R-601.
    does not go either. From that byte on the rules for a receipt and for "not known" hold, whatever is switched. Work by new mail is asked for when an automation is saved, at each look and right
    before the work begins; mail that comes while it is off never starts any. The place in the mailbox and all that was found
    belong to one switching on, so this holds as well when it goes off and on again between two looks, over a restart, and while
-   the service is still being asked. A restore ends both. What was dispatched can
+   the service is still being asked. Mail that came in while it was off is no news later either, when somebody moves it: what
+   counts is when it came in. A restore ends both. What was dispatched can
    still be looked up, and reading, drafting and the morning card ask for neither. An automation that is there already says
    in its own row that it waits, and nobody is told of it in another way.
 8. **Another person or another address ends both settings.** The owner signed them for one mailbox, and the text they sign names
    its address. When after a sign-in nobody can tell that it is the same person, or the same person has another address there,
    both end without a signature as in a restore, and a card says so (`mail_switched_off`). Neither can be switched on before the
    address was read under the present sign-in (`conflict`; asking for it has it read again), and no sheet names an address from
-   an earlier one. Switching off always works.
+   an earlier one. An address belongs to one sign-in, not to a person: what a service says to the sign-in before counts for
+   nothing, however late it comes, and after each sign-in new mail starts nothing before the address was read again. Whoever
+   finds the other address out ends both settings, also prepare and the send itself. A new name alone ends nothing. Switching off always works.
 9. **Only signs that a mail can carry become bytes.** A check on letters and a conversion that then changes them made a line of
    a mail out of the id of a stranger's mail. An id with anything but printable ASCII is left out, and a finished mail or a line
    for a mail server with anything else in it goes nowhere.
+10. **What cannot go is said before the yes.** Microsoft takes 4 MB of a mail that is coded twice, so a little over 2 MB of files,
+   and Google 35 MB. Prepare reckons the size from the target and the text, never too small, and answers `too_large`; the card
+   says so (`canSend`). Taking out a file, or any other edit, has it asked again.
+11. **More earlier copies than one yes can name.** `despite` holds 100 names at most. The 99 newest stand by themselves, and all
+   older ones behind one name made of all their ids, with how many they are (`EarlierCopy.count`). One more or one less is another
+   name, so a yes is for just those that were counted. The signed body is as it was.
+12. **The name of a file shows what the file is.** Four or more blanks in a row become one, whatever sign makes them, and a name that
+   is too long loses its middle and never its ending. Subjects and names that a service has read already are not read a second time.
 
-*Tests:* `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
+*Tests:* `outbound.was`, `duplicate.address_forms`, `duplicate.many`, `mail.whose_answer`, `mail.too_large`, `mail.size`, `headers.file_name`, `headers.given`, `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
 `outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
 `outbound.nameless_missed`, `source.positions`, `kept.older_mail`.
 
