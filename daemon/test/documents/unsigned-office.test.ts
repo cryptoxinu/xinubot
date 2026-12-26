@@ -482,7 +482,8 @@ test('signs.new: a new file is signed by nobody, and one with lines to sign on a
     ]),
     deck('Ana Example has signed the lease'),
   ];
-  for (const file of free) await t.test(JSON.stringify(file).slice(0, 80), () => make(file));
+  for (const file of free)
+    await t.test(JSON.stringify(file).slice(0, 80), async () => void (await make(file)));
 });
 
 test('unsign.word.look: `/s/` in a paragraph of any look is one, and goes by an order', async (t) => {

@@ -224,14 +224,14 @@ test('docx.replace: a writer that does more than it says is caught', async () =>
       }
       return writeZip(parts);
     };
-  const edit: TextChange = { edits: [{ find: 'The offer', replace: 'An offer' }] };
-  for (const [part, from, to, words] of [
-    ['word/document.xml', 'Chair', 'Choir', /document\.xml differs/],
-    ['word/comments.xml', 'still', 'stall', /comments\.xml differs/],
-    ['word/document.xml', 'An offer', 'No offer', /does not read back/],
-    ['word/document.xml', 'An offer', '<a/>ffer', /that is no text/],
+  const edit = (replace: string): TextChange => ({ edits: [{ find: 'The offer', replace }] });
+  for (const [part, from, to, words, replace] of [
+    ['word/document.xml', 'Chair', 'Choir', /document\.xml differs/, 'An offer'],
+    ['word/comments.xml', 'still', 'stall', /comments\.xml differs/, 'An offer'],
+    ['word/document.xml', 'An offer', 'No offer', /does not read back/, 'An offer'],
+    ['word/document.xml', 'Some price', '<a/>price!', /that is no text/, 'Some price'],
   ] as const)
-    await refused(change(LETTER, edit, { spoil: spoil(part, from, to) }), words, 'tool_failed');
+    await refused(change(LETTER, edit(replace), { spoil: spoil(part, from, to) }), words, 'tool_failed');
 });
 
 test('docx.edge: a text over the edge of a recorded change or of hidden text is refused in words that help', async () => {

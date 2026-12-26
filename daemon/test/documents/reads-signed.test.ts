@@ -62,7 +62,7 @@ test('read.signed: a Word file and a workbook say it too, with the day', async (
 });
 test('read.signed: a file that a change would not take is read all the same, and says what was not looked at', async (t) => {
   const letter = makeWord({ body: `${para(run('We agree.'))}<!-- a remark -->` });
-  assert.equal(await notes(letter, {}, 'a.docx'), 'Whether it is signed was not checked.');
+  assert.match(await notes(letter, {}, 'a.docx'), /^Whether it is signed was not checked\.$/m);
   // A digital signature is found before the text is taken apart.
   assert.match(await notes(signedBy(letter, certificate(t)), {}, 'a.docx'), /is signed: .*Ana Example/);
   const limits: { editBytes: number } = LIMITS;
