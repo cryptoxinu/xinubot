@@ -47,7 +47,8 @@ enum PlainViews {
   /// How many rows stand on a card. More of them are behind "All 12 rows".
   private static let rowsOnCard = 3
 
-  static func table(_ body: TableCard, of card: CardId) -> KitView {
+  /// `changes` names the way to what was changed in the rows, where there is one.
+  static func table(_ body: TableCard, of card: CardId, changes: String? = nil) -> KitView {
     let numbers = body.columns.indices.filter { column in
       let cells = body.rows.compactMap { $0.indices.contains(column) ? $0[column] : nil }
         .filter { !$0.isEmpty }
@@ -67,7 +68,10 @@ enum PlainViews {
     let table = Block.table(TableBlock(id: first, columns: columns, rows: rows))
     return view(
       card, body.title, kind: "table", columns.isEmpty ? [] : [table],
-      rows.count > rowsOnCard ? [open("All \(rows.count) rows")] : [])
+      (rows.count > rowsOnCard ? [open("All \(rows.count) rows")] : [])
+        + (changes.map {
+          [Action(id: "changes", label: $0, role: .quiet, does: Does(step: "changes"))]
+        } ?? []))
   }
 
   /// "€94", "6 min" or "12.5 %": what is read down a column.

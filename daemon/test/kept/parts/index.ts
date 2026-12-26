@@ -15,6 +15,7 @@ import { sheets } from './sheets.ts';
 import { skills } from './skills.ts';
 import { tasks } from './tasks.ts';
 import { told } from './told.ts';
+import { trackers } from './trackers.ts';
 import { vault } from './vault.ts';
 import { views } from './views.ts';
 
@@ -28,6 +29,7 @@ export const PARTS: readonly Part[] = [
     memory,
     told,
     tasks,
+    trackers,
     files,
     sheets,
     views,

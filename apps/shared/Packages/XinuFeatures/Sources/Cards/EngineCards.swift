@@ -47,14 +47,16 @@ public enum SignInModule: CardModule {
     return body
   }
 
-  /// A connection is signed in from here (`SignInPart`). Any other account is at the Mac.
+  /// A connection is signed in from here (`SignInPart`). One without a name is the plan of a company of models, whose
+  /// sheet does all of it.
   public static func actions(_ model: SignInCard, _ status: CardStatus) -> [CardAction] {
-    let done = CardAction(
-      id: "done", title: "Done at the Mac", style: .main,
-      effect: .answer(CardAnswerBody(action: "done_at_mac")))
+    let sheet = SignInsSurface.route(to: model.accountId)
+    let again = CardAction(
+      id: "sign_in", title: "Sign in again", style: .main,
+      effect: .open(surface: sheet.surface, sheet.parameters))
     let later = CardAction(
       id: "give_up", title: "Not now", effect: .answer(CardAnswerBody(action: "give_up")))
-    return model.name == nil ? [done, later] : [later]
+    return model.name == nil ? [again, later] : [later]
   }
 
   @ViewBuilder public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
@@ -72,10 +74,7 @@ public enum SignInModule: CardModule {
       }
       .accessibilityElement(children: .combine)
     } else {
-      AtTheMac(
-        symbol: "person.badge.key",
-        what: Text("Sign in to \(Text(MarkedText.attributed(model.accountId)).exactly())"),
-        why: Text(words(model.reason)))
+      ModelSignInRow(id: model.accountId, why: words(model.reason), stage: context.stage)
     }
   }
 
@@ -97,6 +96,27 @@ public enum SignInModule: CardModule {
     case "setup_incomplete": "The set-up of this account is not finished."
     case "host_permission": "Your Mac has to give a permission first."
     default: "This account needs a new sign-in."
+    }
+  }
+}
+
+/// The card has nothing but the id of this sign-in, which says nothing to the owner, so the Mac is asked for its name.
+private struct ModelSignInRow: View {
+  let id: AccountId
+  let why: String
+  let stage: Stage
+  @State private var name: String?
+
+  var body: some View {
+    TileRow(
+      "person.badge.key",
+      title: name.map { Text(verbatim: $0).exactly() } ?? Text("The sign-in of a model"),
+      line: Text(why)
+    )
+    .task {
+      // Without an answer the words above stay, which are true of each of them.
+      let doors = try? await (stage.host as? any PickerHost)?.modelDoors()
+      name = doors?.signIns.first { $0.id == id }?.label
     }
   }
 }
@@ -124,6 +144,18 @@ public enum ProposalModule: CardModule {
   }
 
   public static func actions(_ model: ProposalCard, _ status: CardStatus) -> [CardAction] {
+    // Values of the owner's own tables, each of which stays as it is unless it is taken. No signature is asked for.
+    if model.items != nil {
+      return [
+        CardAction(id: "take_all", title: "Take all", style: .main, effect: take(model, but: [])),
+        CardAction(
+          id: "take_none", title: "Take none",
+          effect: .now(
+            Mutation(
+              kind: .other, route: "POST /proposals/\(model.proposalId)/resolve",
+              body: ["decision": .string("reject")]))),
+      ]
+    }
     func decide(_ decision: String, _ more: JSONObject = [:]) -> ActionEffect {
       .now(
         Mutation(
@@ -159,6 +191,16 @@ public enum ProposalModule: CardModule {
     ]
   }
 
+  /// Takes what is offered without the lines of these ids.
+  static func take(_ model: ProposalCard, but left: Set<String>) -> ActionEffect {
+    let drop = (model.items ?? []).map(\.id).filter(left.contains)
+    var body: JSONObject = ["decision": .string("accept")]
+    if !drop.isEmpty { body["drop"] = .array(drop.map { .string($0) }) }
+    return .now(
+      Mutation(
+        kind: .other, route: "POST /proposals/\(model.proposalId)/resolve", body: body))
+  }
+
   public static func row(_ model: ProposalCard, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
       if let line = model.oneLine, !line.isEmpty {
@@ -166,6 +208,10 @@ public enum ProposalModule: CardModule {
       } else {
         content(model)
       }
+      if let items = model.items {
+        ProposalTicks(model: model, items: items, limit: ticksInThread, context: context)
+      }
+      changes(model, context)
       if let old = model.contradicts {
         NoteLine(symbol: "arrow.triangle.swap", text: Text("Now believed: \(old)"))
       }
@@ -175,13 +221,69 @@ public enum ProposalModule: CardModule {
   public static func detail(_ model: ProposalCard, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
       if let line = model.oneLine, !line.isEmpty { Text(MarkedText.attributed(line)) }
-      content(model)
+      if let items = model.items {
+        ProposalTicks(model: model, items: items, limit: nil, context: context)
+      } else {
+        content(model)
+      }
+      changes(model, context)
       if let old = model.contradicts { FieldLine("Now believed", old) }
     }
   }
 
   @MainActor
   private static func content(_ model: ProposalCard) -> some View { ProposalText(model.diff) }
+
+  private static let ticksInThread = 5
+
+  /// The way to what was changed in the row that it is about.
+  @MainActor @ViewBuilder
+  private static func changes(_ model: ProposalCard, _ context: CardContext) -> some View {
+    if let record = model.recordId, context.stage.catalog.hasSurface(RecordChangesSurface.id) {
+      QuietAction(to: Text(RecordWords.title), id: "proposal.changes") {
+        context.perform(RecordChangesSurface.open([(record, "")]))
+      }
+    }
+  }
+}
+
+/// The lines that the owner may leave out. Once one is, a button takes the others.
+private struct ProposalTicks: View {
+  let model: ProposalCard
+  let items: [ProposalItem]
+  /// More than this are chosen on the full screen, where all of them stand.
+  let limit: Int?
+  let context: CardContext
+  @State private var left: Set<String> = []
+
+  private var isWhole: Bool { items.count <= limit ?? items.count }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(items.prefix(limit ?? items.count), id: \.id) { item in
+        if isWhole, context.isOpen {
+          AnswerRow(
+            Text(MarkedText.attributed(item.text)).exactly(), isPicked: !left.contains(item.id),
+            id: "tick.\(item.id)"
+          ) {
+            if left.remove(item.id) == nil { left.insert(item.id) }
+          }
+        } else {
+          Text(MarkedText.attributed(item.text)).exactly().font(Letters.second)
+            .padding(.vertical, Space.tight)
+        }
+      }
+      if !isWhole {
+        QuietAction(
+          to: Text("All \(items.count) changes"), id: "proposal.all", action: context.open)
+      } else if context.isOpen, !left.isEmpty, left.count < items.count {
+        Pill("Take \(items.count - left.count) of \(items.count)", .pale, id: "proposal.take") {
+          context.perform(ProposalModule.take(model, but: left))
+        }
+        .padding(.top, Space.s)
+      }
+    }
+  }
 }
 
 public enum NoticeModule: CardModule {

@@ -27,6 +27,8 @@
       case tasks
       /// Under an answer: a newer password, one in other people's words, and a rule that one bot has of its own.
       case receipts
+      /// Rows of a tracker behind a table, with what was changed in them, and values to tick.
+      case tracker
       /// A screen of the design with its own talk.
       case scene(String)
       /// One thread with the first sample of a kind, or with all of them, the hostile ones included.
@@ -43,6 +45,7 @@
         case "new": self = .new
         case "tasks": self = .tasks
         case "receipts": self = .receipts
+        case "tracker": self = .tracker
         case _ where name.hasPrefix("scene."): self = .scene(String(name.dropFirst(6)))
         case _ where name.hasPrefix("card."):
           self = .card(CardKind(rawValue: String(name.dropFirst(5))))
@@ -94,6 +97,10 @@
       public static let earlierDown = Trouble(rawValue: 131072)
       /// The app stands on the Mac that Xinu Host runs on.
       public static let hostHere = Trouble(rawValue: 262144)
+      /// The disk of this Mac is not encrypted.
+      public static let openDisk = Trouble(rawValue: 524288)
+      /// The owner chose that nothing goes over the free relay.
+      public static let ownOnly = Trouble(rawValue: 1_048_576)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -104,6 +111,8 @@
         "another-mac": .anotherMac, "whose": .whose,
         "replaced-mac": .replacedMac, "two-macs": .twoMacs,
         "old-backup": .oldBackup, "earlier-down": .earlierDown, "host-here": .hostHere,
+        "open-disk": .openDisk,
+        "own-only": .ownOnly,
       ]
 
       public init(_ text: String) {
@@ -124,7 +133,9 @@
     public let desk: NoticeDesk
     public let connections: DemoConnections
     let scenario: Scenario
+    public let models: DemoModels
     private static let device = "dev_01JZ0000000000000000000001"
+    nonisolated public static let otherPhone = "dev_garden"
 
     private static let relays = LinkView(
       choice: .auto, rev: 1,
@@ -141,13 +152,14 @@
     public init(
       _ scenario: Scenario = .talks, trouble: Trouble = [],
       session: any SessionGuard = TestSession(),
-      mirror: any MirrorVault = MemoryVault(), biometry: Biometry = .faceID,
+      mirror: any MirrorVault = MemoryVault(persistent: true), biometry: Biometry = .faceID,
       pace: Duration = .milliseconds(60), clock: any Clock<Duration> = ContinuousClock()
     ) async throws {
       let daemon = FakeDaemon()
       self.daemon = daemon
       self.scenario = scenario
       connections = DemoConnections(daemon)
+      models = DemoModels(daemon)
       vault = SoftwareVault(biometry: biometry)
       let pinned = trouble.contains(.anotherMac) ? otherMac.publicKey : daemon.publicKey
       var mirror = mirror
@@ -162,6 +174,10 @@
           place: .name("mac.example.net"), daemonPub: pinned, deviceId: Self.device, epoch: 1,
           keys: keys)
         identity.gaveSecret = true
+        if trouble.contains(.ownOnly) {
+          identity.link = Self.relays
+          identity.link?.choice = .own
+        }
         if scenario == .scene("back") || !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
           identity.auditN = Samples.auditBefore
         }
@@ -173,6 +189,7 @@
       }
       // What was written here is there after the move only when it lies on the disk.
       if trouble.contains(.oldBackup) { mirror = Self.onDisk() }
+      if trouble.contains(.openDisk) { mirror = MemoryVault() }
       client = Client(
         platform: Platform(
           keys: vault,
@@ -200,6 +217,7 @@
       case .fresh, .new: await DemoTalks(daemon).begin()
       case .tasks: await DemoTalks(daemon).teach()
       case .receipts: await DemoTalks(daemon).receipts()
+      case .tracker: await DemoTalks(daemon).tracker()
       case .scene(let name): await DemoScenes(daemon).fill(name)
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
@@ -214,9 +232,20 @@
       await daemon.set { $0 = isNew ? .fresh : Self.settings }
       if !isNew, scenario != .empty { await DemoTalks(daemon).know() }
       await daemon.quietly(link: Self.relays)
-      if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
+      if trouble.contains(.otherFace) {
+        vault.state.withLock { $0.changeFaces() }
+        // One that can sign in its place.
+        if trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
+          await daemon.enrol(other: Self.otherPhone, name: "Garden iPhone")
+        }
+      }
       await connections.install(links: links)
-      if case .scene(let name) = scenario { connections.fill(name) }
+      await models.install()
+      if isNew { models.fill("models_none") }
+      if case .scene(let name) = scenario {
+        connections.fill(name)
+        models.fill(name)
+      }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in
         daemon.script = { await answers.answer($0, $1, $2) }

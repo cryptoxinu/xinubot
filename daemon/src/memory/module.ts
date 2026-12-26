@@ -24,6 +24,8 @@ import { TOLD, toldBy, underAnswer } from './after-run.ts';
 import { takeBackMemory } from './disowned.ts';
 import { EmbedderChild } from './embed/child.ts';
 import { VectorKeeper } from './embed/keeper.ts';
+import { Meanings } from './embed/meanings.ts';
+import { OneQuestion } from './embed/one-question.ts';
 import { CachedVectors, type TextVectors } from './embed/text-vectors.ts';
 import { pinnedModel } from './embed/pinned.ts';
 import { applierOfFacts, upToDate } from './fact-proposals.ts';
@@ -170,7 +172,16 @@ function build(h: Host, o: MemoryOptions) {
 
   const vectors = new ShortVectors({ store, clock });
   const embedder: () => Embedder & { rest?(): void; stop?(): void } = once(() => {
-    const told = { woken: () => void keeper.woken().catch(failed('vectors')), slept: () => keeper.slept() };
+    const told = {
+      woken: () => {
+        void keeper.woken().catch(failed('vectors'));
+        meanings.woken();
+      },
+      slept: () => {
+        keeper.slept();
+        meanings.slept();
+      },
+    };
     return (
       o.embedder?.(told) ??
       new EmbedderChild({
@@ -184,10 +195,13 @@ function build(h: Host, o: MemoryOptions) {
     ...{ clock, log, store, embedder, vectors },
     host: () => h.optional('hostProbe'),
   });
+  const question = new OneQuestion({ clock, embedder });
+  const meanings = new Meanings({ clock, log, embedder, question });
   const wake = (): void => {
     // While memory is very short the words alone have to do.
     if (h.optional('bigPieces')?.level === 'short') return;
     keeper.asked();
+    meanings.asked();
     embedder().wake();
   };
   h.extend('bigPieces', (p) => p.onShort('embedder', () => embedder().rest?.()));
@@ -205,7 +219,7 @@ function build(h: Host, o: MemoryOptions) {
   });
   const inTime = new InTime({ clock, report: (why) => report('in_time', why) });
   const retriever = new HybridRetriever({
-    ...{ store, clock, embedder, vectors, nameOf },
+    ...{ store, clock, embedder: () => question, vectors, nameOf },
     timed(cameInTime) {
       try {
         inTime.saw(cameInTime);
@@ -317,6 +331,7 @@ function build(h: Host, o: MemoryOptions) {
   h.provide('retriever', retriever);
   h.provide('embedder', awake);
   h.provide('textVectors', new CachedVectors({ clock, embedder: () => awake }));
+  h.provide('similar', meanings);
   h.provide('indexer', documents);
   h.extend('healthParts', (parts) =>
     parts.also(() => health.faults('memory').map((row) => ({ ...row, title: 'Memory' }))),

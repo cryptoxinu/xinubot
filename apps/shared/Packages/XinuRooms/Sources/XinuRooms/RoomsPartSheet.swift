@@ -15,16 +15,26 @@ public struct RoomsPartSheet: View {
 
   public var body: some View {
     FittedSheet(id: "part") {
-      if let part = model.part(id) {
-        PartView(model: model, part: part)
-      } else {
-        // A card names it still.
-        Text(model.isKnown ? "It is no longer in Rooms." : "Rooms was not read yet.")
-          .font(Letters.message).foregroundStyle(Tint.text2)
-          .accessibilityIdentifier("part.gone")
-      }
+      HeldPart(model: model, id: id)
     } foot: { _ in
       Color.clear.frame(height: Space.l)
+    }
+  }
+}
+
+/// The opened thing, or why there is nothing to set.
+struct HeldPart: View {
+  let model: RoomsModel
+  let id: PartId
+
+  var body: some View {
+    if let part = model.part(id) {
+      PartView(model: model, part: part)
+    } else {
+      // A card names it still.
+      Text(model.isKnown ? "It is no longer in Rooms." : "Rooms was not read yet.")
+        .font(Letters.message).foregroundStyle(Tint.text2)
+        .accessibilityIdentifier("part.gone")
     }
   }
 }

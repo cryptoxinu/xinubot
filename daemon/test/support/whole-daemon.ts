@@ -240,7 +240,7 @@ export async function wholeDaemon(
   const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
   const more = o.signIns ?? [];
   const known = more.flatMap((s) =>
-    [s.model, ...(s.background === undefined ? [] : [s.background])].map((model) => ({
+    [s.model, ...(s.others ?? []), ...(s.background === undefined ? [] : [s.background])].map((model) => ({
       ...{ ...main, provider: s.slug, model, capabilities: s.capabilities ?? ['cache' as const] },
     })),
   );
