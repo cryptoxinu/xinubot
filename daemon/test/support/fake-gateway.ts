@@ -83,6 +83,10 @@ export class FakeEngine implements EngineControl {
     this.#h().store.tx((t) => {
       const row = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId]);
       t.prepare("UPDATE runs SET state = 'cancelled' WHERE id = ?").run([runId]);
+      // What the run was to read is its own, as the real engine has it.
+      t.prepare(
+        "UPDATE messages SET run_id = ? WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL",
+      ).run([runId, String(row?.['thread_id'])]);
       const payload = { runId, state: 'cancelled' } as const;
       t.append({ type: 'run.state', threadId: String(row?.['thread_id']), payload });
     });
@@ -187,8 +191,12 @@ export class FakePairingHost implements PairingHost {
     owner: OwnerSigned;
     offer: PairingOffer;
   }): Promise<boolean> {
+    const isKnown = this.enrolled.some(
+      (e) => e.deviceId === p.deviceId && this.keys.get(e.keyId ?? '') === 'active',
+    );
     this.enrolled.push(p);
-    if (p.keyId !== undefined && this.helper !== 'no') this.keys.set(p.keyId, 'pending');
+    // The first key of a device counts at once, as at Xinu Host.
+    if (p.keyId !== undefined && this.helper !== 'no') this.keys.set(p.keyId, isKnown ? 'pending' : 'active');
     await this.meanwhile();
     if (this.helper === 'fails') throw new Error('the helper broke');
     return this.helper === 'yes';

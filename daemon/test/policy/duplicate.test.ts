@@ -338,17 +338,21 @@ test('approval.check_again', async (t) => {
     const { p, id, lost } = await second(t);
     p.service.canLook = true;
     const looks = p.service.looks;
-    assert.throws(() =>
-      p.tx((t) => {
-        const card = { id: p.cards('approval').at(-1)?.id, kind: 'approval', state: 'open' };
-        cardAnswers.get('approval')?.(
-          t,
-          card as unknown as CardRecord,
-          { action: 'check_again' },
-          p.context(),
-        );
-        throw new Error('the route failed');
-      }),
+    const failed = new Error('the route failed');
+    assert.throws(
+      () =>
+        p.tx((t) => {
+          const card = { id: p.cards('approval').at(-1)?.id, kind: 'approval', state: 'open' };
+          const answer = cardAnswers.get('approval')?.(
+            t,
+            card as unknown as CardRecord,
+            { action: 'check_again' },
+            p.context(),
+          );
+          assert.equal(answer, 'stays', 'it was taken, and then the route failed');
+          throw failed;
+        }),
+      (e) => e === failed,
     );
     await rest();
     assert.deepEqual([p.service.looks, p.action(lost).state], [looks, 'unconfirmed']);

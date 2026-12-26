@@ -11,7 +11,7 @@ export class Purges implements ActionPurge {
     this.#e = e;
   }
 
-  blank(t: Tx, actionId: string, tombstoneId: string): { unresolved: boolean } {
+  blank(t: Tx, actionId: string, tombstoneId: string, o?: { digest: true }): { unresolved: boolean } {
     const a = readAction(t, actionId);
     const unresolved = a.state === 'dispatched' || a.state === 'unconfirmed';
     if (isBlanked(a)) return { unresolved };
@@ -21,6 +21,8 @@ export class Purges implements ActionPurge {
       `UPDATE actions SET target = ?, facts = ?, payload_blob = ?, receipt = CASE WHEN receipt IS NULL THEN NULL ELSE ? END
        WHERE id = ?`,
     ).run([marker, marker, `purged:${tombstoneId}`, marker, actionId]);
+    if (o?.digest === true)
+      t.prepare('UPDATE actions SET digest = ? WHERE id = ?').run([`purged:${tombstoneId}`, actionId]);
     this.#e.blobs.dropRef(t, a.payloadBlob);
     return { unresolved };
   }

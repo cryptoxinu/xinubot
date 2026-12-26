@@ -63,3 +63,24 @@ test('one-question: code reads what is said plainly, and gives nothing where it 
   ] as const)
     assert.equal(read(input('dates', 'days'), words), value, words);
 });
+
+test('one-question: a number of people is no budget, a day is neither, and each is read beside the others', () => {
+  const today = '2026-12-24' as Parameters<typeof valueIn>[2];
+  const [people, budget] = [input('passengers', 'number'), input('budget', 'money')];
+  for (const [words, count, money] of [
+    ['2 passengers under $900', '2', '900 USD'],
+    ['12 to 19 March under 900 euros', null, '900 EUR'],
+    ['12 to 19 March, 2 passengers, up to 1,200', '2', '1200'],
+    ['2 passengers', '2', null],
+    ['two passengers, 3 nights, 900 in total', '2', '900'],
+    ['3 nights for 4 people', '4', null],
+    ['under 900, 2 passengers', '2', '900'],
+    ['$1,200.50 at most for 2', '2', '1200.50 USD'],
+    ['900', '900', '900'],
+    ['900.', '900', '900'],
+    ['at 7 with 2 friends or 3 colleagues', null, null],
+    ['the best one', null, null],
+    ['One.', '1', null],
+  ] as const)
+    assert.deepEqual([valueIn(people, words, today), valueIn(budget, words, today)], [count, money], words);
+});

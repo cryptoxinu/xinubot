@@ -1,7 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
-import { isFirstContact } from '../policy/contacts-sent.ts';
+import { isFirstContact } from '../policy/correspondents.ts';
 import type { VoiceBook } from './book.ts';
 import { flagged } from './drafts.ts';
 import { ownOf } from './exemplars.ts';

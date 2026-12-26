@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
+import { accountId } from '../fakes/fixture-channel.ts';
 import type { VoicesTest } from '../support/voices-start.ts';
 import { voicesStart } from '../support/voices-start.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -110,6 +111,42 @@ test('voice.unknown_audience: a colleague by the address, and a name that two pe
   const [card] = x.openCards('question');
   assert.deepEqual(card?.body['options'], ['Tom Reed (tom@reed.example)', 'Tom Hale (tom@hale.example)']);
   assert.equal(x.drafts().length, before);
+});
+
+const IDA = ['ida@first.example', 'ida@second.example', 'ida@third.example', 'ida@fourth.example'] as const;
+const toIda = { ...mail([]), recipients: [{ entity: 'Ida Brandt', kind: 'to' }] };
+/** Somebody with four addresses. The owner wrote to the last one from an earlier mailbox, and a bot to the third. */
+async function withIda(t: TestContext) {
+  const x = await voicesStart(t);
+  const account = accountId('mail', 'work');
+  const at = x.clock.now();
+  const sent = (handle: string, after: number, by: 'owner' | 'bot') =>
+    x.tx((tx) => x.port('contactsSent').record(tx, account, handle, at + after, by));
+  x.person({ name: 'Ida Brandt', handles: [...IDA], audience: 'customer' });
+  sent(IDA[3], 9, 'owner');
+  x.tx((tx) => tx.prepare('UPDATE accounts SET binding = 2 WHERE id = ?').run([account]));
+  sent(IDA[2], 8, 'bot');
+  x.writes(PLAN);
+  return { x, sent };
+}
+
+test('voice.last_address: of several addresses the one that the owner wrote to last', async (t) => {
+  const { x, sent } = await withIda(t);
+  sent(IDA[0], 1, 'owner');
+  sent(IDA[1], 2, 'owner');
+  const d = await x.draft(toIda);
+  assert.deepEqual(
+    d.context.recipients.map((p) => p.handle),
+    [IDA[1]],
+  );
+  assert.ok(!x.card(d).body.flags.includes('first_contact'));
+});
+
+test('voice.last_address: what a bot sent and an earlier mailbox do not choose, so the owner is asked', async (t) => {
+  const { x } = await withIda(t);
+  await assert.rejects(x.call(toIda));
+  assert.deepEqual(x.openCards('question')[0]?.body['options'], [...IDA]);
+  assert.equal(x.drafts().length, 0);
 });
 
 test('voice.same_person: a known name on a new address asks, and nothing is joined without the tap', async (t) => {

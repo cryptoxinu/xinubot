@@ -5,6 +5,7 @@ import { reasonOf } from '../backup/destination.ts';
 import { Said } from '../backup/health.ts';
 import { RUNS_AFTER_REBUILD, noteRemovesNothing, placeOf } from '../backup/known.ts';
 import type { SealedPlace } from '../backup/place.ts';
+import type { PurgeLine } from '../backup/retention.ts';
 import type { LedgerSide } from '../backup/service.ts';
 import { defineFaultPoints, fault, faultAt } from '../engine/fault.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -31,6 +32,7 @@ import {
 } from './entries.ts';
 import { type FileState, LedgerFile, type NewLine } from './file.ts';
 import type { LedgerState, PurgeOf, Replayed, Revocations } from './port.ts';
+import { spacesOf, tellDone, tellOpen } from './open-lines.ts';
 import { type StopAgain, trustIn } from './trust.ts';
 
 FAULT: defineFaultPoints('ledger', [
@@ -39,6 +41,8 @@ FAULT: defineFaultPoints('ledger', [
 
 const NOTED = 'ledger_n';
 const SYNCED = 'ledger_synced';
+/** The switches above `ledger_n` whose line this database has done, by name. */
+const SWITCHED = 'ledger_switches';
 /** The kinds that a client keeps too, each with the daemon's word. */
 const PROVEN = new Set(['purge', 'device', 'key'] as const);
 const AGAIN_MS = 30_000;
@@ -63,6 +67,8 @@ export interface LedgerParts {
   /** The copy of the data that is kept for the way back from an update (L86). */
   updates: () => { purged(tombstoneId: string): void } | null;
   pause: () => Promise<void>;
+  /** A space that was closed may go on. */
+  opened: () => void;
 }
 
 /**
@@ -78,6 +84,8 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   readonly #clients: Clients;
   /** Lines whose change is not in the database yet. `ledger_n` stays below the first of them. */
   readonly #owed = new Set<number>();
+  /** Of those, the ones that could not be done, each with the spaces that it may be about. Nothing runs there meanwhile. */
+  readonly #shut = new Map<number, ReadonlySet<string> | 'all'>();
   /** What is being done again now, by name: whoever does it may ask for its line once more. */
   readonly #doing = new Set<string>();
   readonly stops = new Map<string, StopAgain>();
@@ -196,6 +204,9 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     if (!this.#reconciled) return;
     const n = this.#owed.size === 0 ? this.#file.head() : Math.min(...this.#owed) - 1;
     if (n !== notedIn(t)) putMeta(t, NOTED, n, this.#p.clock.now());
+    const done = [...this.#file.lines(n)].filter((l) => isSwitch(l) && !this.#owed.has(l.n)).map(nameOf);
+    const text = done.length === 0 ? null : JSON.stringify(done);
+    if (text !== metaOf(t, SWITCHED)) putMeta(t, SWITCHED, text, this.#p.clock.now());
   }
 
   // -- Reading
@@ -206,7 +217,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   lines(): LedgerLine[] {
     return [...this.#file.lines()];
   }
-  purges(): { n: number; id: string; at: number }[] {
+  purges(): PurgeLine[] {
     return this.#file.purges();
   }
   revoked(deviceId: string, keyId: string): boolean {
@@ -243,8 +254,8 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   /** Before anything listens: the file made whole, and everything done again that this database lacks (rule 20). */
   async reconcile(told?: (done: Replayed) => Promise<void>): Promise<Replayed> {
     const { store, log, clock } = this.#p;
-    const { noted, all, own } = store().readTx((r) => ({
-      ...{ noted: notedIn(r), all: mustReplayAll(r) },
+    const { noted, switched, all, own } = store().readTx((r) => ({
+      ...{ noted: notedIn(r), switched: switchedIn(r), all: mustReplayAll(r) },
       own: [...trustIn(r), ...[...this.#purges.values()].flatMap((by) => by.entries(r))],
     }));
     const known: NewLine[] = [...(this.#p.purger()?.entries() ?? []), ...own]
@@ -281,8 +292,10 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     const done: Replayed = { applied: 0, remaining: [], unresolved: [] };
     for (const line of this.#file.lines(from)) {
       // A switch that the owner signed on again after its line stands.
-      if (isSwitch(line) && line.n <= noted) continue;
-      const { remaining, unresolved } = await this.#do(line);
+      if (isSwitch(line) && (line.n <= noted || switched.has(nameOf(line)))) continue;
+      const did = await this.#doOrClose(line);
+      if (did === null) continue;
+      const { remaining, unresolved } = did;
       done.applied += 1;
       done.remaining.push(...remaining);
       done.unresolved.push(...unresolved);
@@ -292,6 +305,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     await told?.(done);
     store().tx((t) => {
       this.#note(t);
+      if (this.#shut.size === 0) tellDone(t);
       replayedAll(t, clock.now());
     });
     if (done.applied > 0) log.info('ledger.replayed', { applied: done.applied });
@@ -312,6 +326,41 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     if (body === null) return true;
     const keys = [this.#p.identity().publicKey(), ...this.#p.store().readTx(formerKeys)];
     return proof !== undefined && proofHolds(body, proof, keys);
+  }
+
+  /**
+   * A line of the purger that cannot be done must not keep the daemon down: the owner needs it most on the day of a
+   * restore. It stays owed, what it is about stays closed, and it is tried again. Null: it is still to be done. Trust is
+   * another matter: nothing listens before every line of that kind is done.
+   */
+  async #doOrClose(line: LedgerLine): Promise<{ remaining: string[]; unresolved: string[] } | null> {
+    const { entry } = entryOf(line);
+    // "Forget" and the undo of it: the second one is done after the first, or not at all.
+    const waits = [...this.#shut.keys()].some((n) => {
+      const before = n < line.n ? this.#file.line(n) : null;
+      return before !== null && idOf(entryOf(before).entry) === idOf(entry);
+    });
+    const isMemory = !['device', 'key', 'host_approval', 'stopped'].includes(entry.kind);
+    try {
+      if (waits) throw new XinuError('conflict', 'an earlier line about the same is still to be done');
+      const did = await this.#do(line);
+      if (this.#shut.delete(line.n)) this.#p.opened();
+      return did;
+    } catch (e) {
+      if (!isMemory) throw e;
+      const spaces = this.#p.store().readTx((r) => spacesOf(r, entry));
+      if (!this.#shut.has(line.n)) {
+        this.#p.log.error('ledger.line_open', e, { line: line.n, kind: line.kind, id: idOf(entry) });
+        this.#p.store().tx((t) => tellOpen(t, spaces));
+      }
+      this.#owed.add(line.n);
+      this.#shut.set(line.n, spaces);
+      return null;
+    }
+  }
+  /** Something that the owner had removed may still stand in this space. */
+  isClosed(space: string): boolean {
+    return [...this.#shut.values()].some((s) => s === 'all' || s.has(space));
   }
 
   /** Does what a line says. A repeat changes nothing. */
@@ -356,26 +405,41 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
       for (const n of [...this.#owed].sort((a, b) => a - b)) {
         const line = this.#file.line(n);
         if (line === null) continue;
-        const { remaining } = await this.#do(line);
+        const did = await this.#doOrClose(line);
+        if (did === null) continue;
+        const { remaining } = did;
         this.#owed.delete(n);
         this.#p.store().tx((t) => {
           this.#note(t);
+          if (this.#shut.size === 0) tellDone(t);
           this.#clients.settled(t, n, remaining);
         });
       }
     });
-    const quiet = work.catch((e: unknown) => {
-      this.#p.log.error('ledger.settle', e);
-      this.#again?.cancel();
-      this.#again = this.#p.clock.setTimer(AGAIN_MS, () => void this.settle());
-    });
+    const quiet = work.then(
+      () => {
+        if (this.#shut.size > 0) this.#later();
+      },
+      (e: unknown) => {
+        this.#p.log.error('ledger.settle', e);
+        this.#later();
+      },
+    );
     this.#settling = quiet;
     return quiet;
+  }
+
+  #later(): void {
+    this.#again?.cancel();
+    this.#again = this.#p.clock.setTimer(AGAIN_MS, () => void this.settle());
   }
 
   /** Of a restore without the ledger: who may still know of a purge (S2). */
   awaited(r: Reader): string[] {
     return this.#clients.awaited(r, (id) => this.#file.names(id));
+  }
+  lacks(): boolean {
+    return this.#p.store().readTx((r) => this.awaited(r)).length > 0;
   }
   pending(deviceId: string): boolean {
     return this.#p.store().readTx((r) => this.#clients.pending(r, deviceId));
@@ -491,6 +555,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   /** Once the network may be used. */
   begin(): void {
     this.#say();
+    if (this.#shut.size > 0) this.#later();
     if (this.state() !== 'ok') void this.copyOut();
   }
   async close(): Promise<void> {
@@ -501,3 +566,5 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
 }
 
 const notedIn = (r: Reader): number => Number(metaOf(r, NOTED) ?? 0);
+const switchedIn = (r: Reader): ReadonlySet<string> =>
+  new Set(JSON.parse(metaOf(r, SWITCHED) ?? '[]') as string[]);

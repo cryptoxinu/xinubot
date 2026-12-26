@@ -168,6 +168,7 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
       const { text } = host.redactor.redact(
         plainText(called.content) || (called.code ?? 'tool_failed'),
         'provider',
+        { thread: host.run().run.threadId },
       );
       return errorResult(text);
     }
@@ -179,7 +180,9 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
       args: call.args,
       result: resultOf(called),
     });
-    const { text } = host.redactor.redact(plainText(called.content), 'provider');
+    const { text } = host.redactor.redact(plainText(called.content), 'provider', {
+      thread: host.run().run.threadId,
+    });
     return okResult(text);
   };
 }

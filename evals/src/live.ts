@@ -10,6 +10,7 @@ import { SENTENCES, tokensOf } from '../live/skills/find.ts';
 import { runsFor } from '../live/skills/share.ts';
 import { REQUESTS, taskSkills } from '../live/tasks/pick.ts';
 import { type Routed, ownSentences } from '../live/tasks/route.ts';
+import { loadOf } from '../live/vault/catch.ts';
 import { drawFrom } from './tasks/draw.ts';
 import { TASKS } from './tasks/manifest.ts';
 
@@ -81,6 +82,7 @@ export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> =
   'task-routes': () => routesLoad(),
   // What it sends depends on what each model can do, or on what it says.
   tasks: tasksLoad,
+  vault: () => loadOf(),
   models: () => null,
   memory: () => null,
   style: () => null,

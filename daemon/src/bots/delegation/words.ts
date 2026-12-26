@@ -13,7 +13,7 @@ import { aboutAnswer, answerOf, blockOfAnswer, labelsOfRun } from './answer.ts';
 import { nameOfBot } from './links.ts';
 import type { DelegationParts } from './parts.ts';
 import { ANSWER_TOKENS, peerBlock } from './peer-block.ts';
-import { type Task, findTask, tasksWhere } from './tasks.ts';
+import { type Task, findTask, forwardedTo, tasksWhere, writtenIn } from './tasks.ts';
 
 /** With so many tool steps a talk has been kept waiting long enough (rule 41). */
 export const LONG_WORK = 6;
@@ -67,17 +67,17 @@ export class Words implements LinkedInput {
     const lead = `: ${by} has handed this task on to you (${task.id}). Do it with what you may do here. Your last message is the report on it, short.${again}`;
     return [noted('told', lead, NONE), ...this.#owners(r, task, by), ...this.#text(task)];
   }
-  #text({ body, labels }: Task): Part[] {
-    return body.text === '' ? [] : [textPart('task', body.text, labels)];
+  /** All that stood on the card, when the owner was asked about it. */
+  #text(task: Task): Part[] {
+    const text = writtenIn(task);
+    return text === '' ? [] : [textPart('task', text, task.labels)];
   }
-  /** As the owner wrote it, while it is there: a purge takes it from here too. */
-  #owners(r: Reader, { body }: Task, by: string): Part[] {
-    const id = body.forwardedMessageId;
-    const row =
-      id === undefined ? undefined : r.prepare('SELECT blocks FROM messages WHERE id = ?').get([id]);
-    if (id === undefined || row === undefined) return [];
-    const lead = `: the owner wrote what follows to ${by} (${id}), and it was passed on as it is.`;
-    return [noted('told', lead, NONE), ...messageParts(JSON.parse(String(row['blocks'])) as MessageBlock[])];
+  /** As the owner wrote it, while it is there and theirs. */
+  #owners(r: Reader, task: Task, by: string): Part[] {
+    const message = forwardedTo(r, task);
+    if (message === null) return [];
+    const lead = `: the owner wrote what follows to ${by} (${message.id}), and it was passed on as it is.`;
+    return [noted('told', lead, NONE), ...messageParts(message.blocks)];
   }
 
   news(r: Reader, i: StoredInput): Part[] | null {

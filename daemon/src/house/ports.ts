@@ -88,10 +88,6 @@ export interface LocalDialer {
   own(): readonly string[];
 }
 
-export interface PartOfDriver {
-  id: string;
-  abilities: Ability[];
-}
 export type ActResult = { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };
 /** One way to speak to devices (R-461). What a device offers outside `abilities` it drops itself. */
 export interface HouseDriver {

@@ -128,7 +128,7 @@ private func newClient(
     await pairing.scanned(daemon.qr, deviceName: "Test phone")
     await pairing.answer(match: true)
     #expect(pairing.step == .done)
-    guard case .open(let second) = device.client.phase else { return }
+    let second = try opened(device.client)
     #expect(second.canApprove && second.deviceId != "dev_1")
     let keys = try #require(try device.identities.identity()).keys
     #expect(keys.pairing == device.keys.pairing && keys != device.keys)
@@ -144,6 +144,24 @@ private func newClient(
 }
 
 @MainActor @Suite struct LockTests {
+  /// Without a network that lets Apple through, or before its first answer, nobody says where this phone is found.
+  @Test func nothingWaitsForThePushService() async throws {
+    let device = try await Device(FakeDaemon(), id: "dev_1")
+    device.notifier.state.withLock { ($0.permission, $0.isSilent) = (.allowed, true) }
+    _ = try await device.open()
+    let waiting = { device.notifier.state.withLock { $0.waiting } }
+    try await eventually("it is asked") { waiting() == 1 }
+    device.session.send(.inactive)
+    device.session.send(.sleep)
+    try await eventually("covered") { device.client.isCovered }
+    device.session.send(.active)
+    try await eventually("the owner sees the app") { !device.client.isCovered }
+    #expect(waiting() == 1)
+    device.session.send(.locked)
+    try await eventually("locked") { device.client.isLocked }
+    try await eventually("nobody waits any more") { waiting() == 0 }
+  }
+
   @Test func aFewMinutesAwayAskForFaceID() async throws {
     let time = Mutex(Date(millis: 1_800_000_000_000))
     let clock: @Sendable () -> Date = { time.withLock { $0 } }
@@ -420,6 +438,7 @@ private func newClient(
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
     try await eventually("away") { await daemon.presence.last?.presence == .idle }
+    #expect(await daemon.presence.allSatisfy { $0.kit == 1 })
     await device.client.take(.input)
     try await eventually("there, and away again") {
       await daemon.presence.map(\.presence).suffix(3) == [.idle, .active, .idle]

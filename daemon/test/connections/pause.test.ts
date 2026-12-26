@@ -82,7 +82,12 @@ test('pause.resume_signed: only the signature of an approving device ends a paus
   await assert.rejects(stage(x, setting(true, key)));
   await assert.rejects(stage(x, setting(false, 'connection.acc_00000000000000000000000000.paused')));
   const asked = await stage(x, setting(false, key));
-  assert.ok(asked.diff.startsWith(`thing_setting ${key}: `) && asked.diff.endsWith('-> false (loosens)'));
+  const [line = '', ...words] = asked.diff.split('\n');
+  assert.ok(line.startsWith(`thing_setting ${key}: `) && line.endsWith('-> false (loosens)'), asked.diff);
+  assert.match(
+    words.join(' '),
+    /The account ".+" in Personal is no longer paused\. Your bots may use it again/,
+  );
   const stranger = { ...newSigner(x.phone.deviceId) };
   await assert.rejects(confirm(x, asked, {}, stranger));
   assert.equal((await x.view(v.id)).words, 'paused');

@@ -391,12 +391,14 @@ export class McpCalls {
   }
 
   async #answer(s: Server, result: JsonObject, ctx: ToolContext, isPrivate = true): Promise<ToolResult> {
+    const files: string[] = [];
     const content = await contentOf(result, {
-      ...{ blobs: ctx.blobs, clean: this.#p.clean, labels: labelsOf(s, isPrivate) },
+      ...{ files, blobs: ctx.blobs, clean: this.#p.clean, labels: labelsOf(s, isPrivate) },
       keep: (name, data) => this.#keep(s, ctx, name, data, isPrivate),
     });
     return {
       ...this.#theirs(s, content, isPrivate),
+      ...(files.length === 0 ? {} : { files }),
       ...(result['isError'] === true ? { isError: true } : {}),
     };
   }

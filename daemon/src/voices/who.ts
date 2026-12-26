@@ -1,5 +1,6 @@
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
+import { writtenLast } from '../policy/correspondents.ts';
 import { plain } from './normalise.ts';
 import {
   type Person,
@@ -185,13 +186,8 @@ function oneHandle(r: Reader, q: { account: Account; fits: (h: string) => boolea
   if (first === undefined)
     throw new XinuError('not_found', `no address is known for "${person.name}" there`, { name: person.name });
   if (fit.length === 1) return first;
-  const last = r
-    .prepare(
-      `SELECT handle FROM contacts_sent WHERE account_id = ? AND handle IN (SELECT value FROM json_each(?))
-       ORDER BY last_confirmed_at DESC LIMIT 1`,
-    )
-    .get([q.account.id, JSON.stringify(fit)]);
-  if (typeof last?.['handle'] === 'string') return last['handle'];
+  const last = writtenLast(r, q.account.id, fit);
+  if (last !== null) return last;
   throw new Ambiguous(
     person.name,
     fit.map((handle) => ({ label: handle, handle })),

@@ -52,6 +52,10 @@ const LEAST: Record<string, JsonObject> = {
 };
 /** What another module adds to one of these tools. */
 const OF_OTHERS = new Set(['send_card.model']);
+/** Longer than any field may be, and under what all arguments together may be, so that the field itself refuses it. */
+const LONG = 'x'.repeat(200_000);
+/** The whole text of a file: the limit of all arguments together is the smaller one. */
+const WIDE = new Set(['files_write.write content']);
 const toolsOf = async (x: CoreTools) =>
   Promise.all(NAMES.map(async (n) => (await x.tools.find(n, {} as never)) ?? assert.fail(n)));
 
@@ -88,8 +92,14 @@ test('schemas: the tools are those of the contract, and take nothing that is not
       for (const name of Object.keys(least)) {
         const without = Object.fromEntries(Object.entries(least).filter(([k]) => k !== name));
         assert.match(argsFault(schema, without) ?? '', new RegExp(name), `${id} without ${name}`);
-        const huge = typeof least[name] === 'string' ? 'x'.repeat(1_100_000) : 'x';
-        assert.notEqual(argsFault(schema, { ...least, [name]: huge }), null, `${id} with a wrong ${name}`);
+        const isText = typeof least[name] === 'string';
+        const wrong: Json[] = [isText ? 7 : 'x', ...(isText && !WIDE.has(`${id} ${name}`) ? [LONG] : [])];
+        for (const value of wrong)
+          assert.match(
+            argsFault(schema, { ...least, [name]: value }) ?? '',
+            new RegExp(`(?:^|; )${name} must `),
+            `${id} with a wrong ${name}, ${typeof value}`,
+          );
       }
     }
   }

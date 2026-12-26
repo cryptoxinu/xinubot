@@ -444,7 +444,11 @@
         "diff": { "type": "string" },
         "diffBlob": { "$ref": "common.json#/$defs/Sha256" },
         "contradicts": { "type": "string" },
-        "oneLine": { "type": "string" }
+        "oneLine": { "type": "string" },
+        "fullAccess": {
+          "description": "Set by the daemon alone, on the card that asks for what is new in full access. No text makes a card one of these.",
+          "type": "boolean"
+        }
       }
     },
     "GrantRenewal": {

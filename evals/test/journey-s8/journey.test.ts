@@ -114,7 +114,8 @@ async function world(
       `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
        VALUES (?, 'work', 'mail', 'Work mail', 'ok', 0, 1, 1, 1, '{}', ?)`,
     ).run([account, at]);
-    d.host.port('contactsSent').record(tx, account, INVESTOR, at);
+    // The owner approved it. What a bot sent by itself would make nobody known (R-163).
+    d.host.port('contactsSent').record(tx, account, INVESTOR, at, 'owner');
     tx.prepare(
       `INSERT INTO entities (id, space, kind, name, handles, audience, audience_confirmed, origin, labels, created_at)
        VALUES ('ent_00000000000000000000000001', 'work', 'person', 'Ines Varga', ?, 'investor', 1, 'owner', '{}', ?)`,

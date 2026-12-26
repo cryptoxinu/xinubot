@@ -41,6 +41,8 @@ public final class Workspace {
   public let news: News
   /// What the stream says of the house.
   public let house: HouseFeed
+  /// Nil when no restored Mac took over, or when nothing is to be asked about the one before it any more.
+  public let earlier: EarlierMacWatch?
   public let deviceId: DeviceId
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
@@ -58,6 +60,8 @@ public final class Workspace {
   @ObservationIgnored private let buildEnds: Date?
   /// What the daemon has as the address of this device since the app was opened.
   @ObservationIgnored private var registered: PushRegistration?
+  @ObservationIgnored private var registering: Task<Void, Never>?
+  @ObservationIgnored private var registersAgain = false
   /// Whether the system lets the app show notices.
   public private(set) var noticePermission: NoticePermission = .notAsked
   /// Whether notices on this device have the bot's name and words. Off at the start (S2).
@@ -83,13 +87,15 @@ public final class Workspace {
 
   init(
     platform: Platform, store: Store, identity: Identity, identities: any IdentityStore,
-    transport: any Transport, clock: any Clock<Duration>, now: @escaping @Sendable () -> Date,
+    transport: any Transport, earlier: EarlierMacWatch?, clock: any Clock<Duration>,
+    now: @escaping @Sendable () -> Date,
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
     onSecret: @escaping @Sendable () async -> Void
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
+    self.earlier = earlier
     self.now = now
     vault = platform.keys
     keys = identity.keys
@@ -149,6 +155,12 @@ public final class Workspace {
       news.onDevices = { [weak self] in Task { await self?.checkDevices() } }
       await ownNotices.build(ends: buildEnds, now: now())
       noticePermission = await notices.permission()
+    }
+    if let earlier {
+      // Apart from the connection, which must not wait for a Mac that is gone.
+      await engine.whenLive { [weak earlier] in
+        Task { [earlier] in await earlier?.look() }
+      }
     }
     let states = await engine.state
     watching = [
@@ -220,22 +232,23 @@ public final class Workspace {
           $0.mutation.kind == .message && [.queued, .sending, .accepted, .held].contains($0.state)
         }
       },
-      answers: { [engine] in
-        let daemon = await engine.daemon
-        do {
-          try await daemon.hello()
-          return true
-        } catch DaemonError.tooOld { return true } catch { return false }
+      unsent: { [store] in
+        // Refused or too late, the words are still here for the owner to take, and nowhere else.
+        let left = (try? await store.outbox())?.count {
+          $0.state == .kept
+            || $0.mutation.kind == .message && [.refused, .expired].contains($0.state)
+        }
+        return (left ?? 0) + ((try? await store.unsentTexts()) ?? 0)
       },
-      pause: { [engine] id in
-        let order: JSONObject = ["clientOpId": .string(id.uuidString.lowercased())]
-        let _: JSONObject = try await engine.daemon.call("POST", "/pause", order)
-      })
+      answers: { [engine] in await engine.daemon.isThere() },
+      pause: { [engine] in try await engine.daemon.pauseEverything($0) })
   }
 
   func close() async {
     for task in watching { task.cancel() }
     idling?.cancel()
+    earlier?.close()
+    registering?.cancel()
     await engine.stop()
     await engine.daemon.transport.close()
     try? store.close()
@@ -285,7 +298,22 @@ public final class Workspace {
 
   /// The daemon learns where the push service finds this device, once for each opening and again when it changed. The
   /// pushes are sealed for a key that only this pairing has.
-  func registerForPush() async {
+  ///
+  /// The push service can take its time or never answer, so nothing waits for it. One attempt at a time; what is asked
+  /// meanwhile, as when the way to the Mac is back, is one more after it.
+  func registerForPush() {
+    registersAgain = true
+    guard registering == nil else { return }
+    registering = Task { [weak self] in
+      while !Task.isCancelled, self?.registersAgain == true {
+        self?.registersAgain = false
+        await self?.register()
+      }
+      self?.registering = nil
+    }
+  }
+
+  private func register() async {
     guard let address = try? await notices.register(), address != registered else { return }
     do {
       let key = try vault.pushKey(keys) ?? vault.makePushKey(keys)
@@ -305,13 +333,13 @@ public final class Workspace {
   /// The tap on "Turn them on". The system asks once; after a no only its own settings help.
   public func allowNotices() async {
     noticePermission = await notices.askPermission() ? .allowed : .refused
-    if noticePermission == .allowed { await registerForPush() }
+    if noticePermission == .allowed { registerForPush() }
   }
 
   /// Again when the app comes back, as from the settings of the system.
   func lookAtPermission() async {
     noticePermission = await notices.permission()
-    if noticePermission == .allowed { await registerForPush() }
+    if noticePermission == .allowed { registerForPush() }
   }
 
   /// Whether notices on this device say who asks and what for. The extension reads the same record.
@@ -437,6 +465,12 @@ public final class Workspace {
     if typed != nil { Task { await ownerState.putUnsent(composer) } }
   }
 
+  /// Into the field of another talk, in front of what is there. Only a tap on Send sends it.
+  public func move(_ left: LeftOver, into thread: ThreadId) async throws {
+    guard try await store.move(left, into: thread) else { return }
+    Task { await ownerState.putUnsent(thread) }
+  }
+
   /// Keeps a copy of the file, which the outbox uploads before the message that names it. Hashing and writing a large
   /// one takes a while, so it happens beside the main actor.
   @concurrent nonisolated public func attach(
@@ -543,6 +577,16 @@ public final class Workspace {
     let data = try Data(contentsOf: file.url, options: .mappedIfSafe)
     try? store.keepSeenFile(movedFrom: file.url, as: sha)
     return data
+  }
+
+  /// One revision of a view, or the newest where none is named, checked and as the daemon stored it. It is kept for the
+  /// times without a connection.
+  public func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer {
+    let answer: ViewAnswer = try await engine.daemon.get(
+      "/views/\(id)\(rev.map { "?rev=\($0)" } ?? "")")
+    guard answer.view.id == id else { throw DaemonError.unreadable }
+    try? await store.keepView(answer.view, of: thread)
+    return answer
   }
 
   /// Which build runs at the Mac, what is there, and how an update goes.
