@@ -13,9 +13,10 @@ import { partBehind } from '../shared/account-work.ts';
 import { confirmedAudience, isKnown, sourceRef } from '../shared/handles.ts';
 import { type MessageFacts, type NewItem, eventOf, filterOf, matches } from '../shared/message-source.ts';
 import { noteGap } from './gaps.ts';
-import { type MailConnector, ownOf, reasonIn } from './index.ts';
+import { type MailConnector, notedFrom, ownOf, reasonIn } from './index.ts';
 import { activationOf } from './switches.ts';
 import type { Changes, MailBackend, Whole } from './types.ts';
+import { readAddress } from './whose.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -38,7 +39,7 @@ interface State {
   position: string;
   /** When the last look that came to its end began. */
   at: number;
-  /** When the first one began: what is older was there already, and is no news either once the position is lost. */
+  /** When the first one began. What is older was there already or came while it was off, and never is news. */
   began: number;
   /** Whose sign-in it was. The place in the mailbox of somebody else says nothing of this one. */
   binding: number;
@@ -114,6 +115,8 @@ export class MailSource implements TriggerSource<ByMessage> {
   async poll(w: Watch<ByMessage>, given: Json | null): Promise<Look> {
     // While it is off nothing is asked, and the place is forgotten: what comes meanwhile is no news once it is on again.
     // The place belongs to one switching on, as it can go off and on again between two looks.
+    if (!this.#isOn(w)) return { firings: [], state: null };
+    await this.#knowsWhose(w);
     const activation = this.#p.store().readTx((r) => activationIn(r, w));
     if (activation === null) return { firings: [], state: null };
     const { a, binding } = this.#p.store().readTx((r) => {
@@ -136,6 +139,29 @@ export class MailSource implements TriggerSource<ByMessage> {
       throw reasonIn(e) === 'server_unreachable' ? unreachable() : e;
     }
   }
+  #isOn(w: Watch<ByMessage>): boolean {
+    return this.#p.store().readTx((r) => activationIn(r, w)) !== null;
+  }
+  /**
+   * After another sign-in the service has to say first whose mailbox it is, as the owner has switched it on for one address.
+   * With another one it is off from here on.
+   */
+  async #knowsWhose({ trigger }: Watch<ByMessage>): Promise<void> {
+    const unread = (): Account | null =>
+      this.#p.store().readTx((r) => {
+        const a = mailBehind(r, trigger.account);
+        return a === null || !works(a) || notedFrom(r, a) !== null ? null : a;
+      });
+    const a = unread();
+    if (a === null) return;
+    try {
+      await readAddress(this.#p, a);
+    } catch (e) {
+      throw reasonIn(e) === 'server_unreachable' ? unreachable() : e;
+    }
+    // Its place stays, and it is looked at a little later.
+    if (unread() !== null) throw unreachable();
+  }
   async #look(w: Watch<ByMessage>, a: Account, known: State, at: number): Promise<Look> {
     const { binding, activation } = known;
     const news = await this.#newsOf(a, known, at);
@@ -148,6 +174,10 @@ export class MailSource implements TriggerSource<ByMessage> {
       if (whole !== null) wholes.push(whole);
     }
     const filter = filterOf(w.trigger.filter, 'trigger.filter');
+    // What came before it was switched on is no news, also when it is moved now: a server then gives it a new number, and its
+    // old time. Some keep whole seconds alone, so the second in which it began counts whole.
+    const began = Math.floor(known.began / 1000) * 1000;
+    const from = Math.max(known.at - SEEN_MS, news.since ?? 0, began);
     const firings = this.#p.store().readTx((r) => {
       // It was switched off while the service was asked, and maybe on again.
       if (activationIn(r, w) !== activation) return null;
@@ -158,7 +188,7 @@ export class MailSource implements TriggerSource<ByMessage> {
           // Moved here by the owner, or put back by an Undo: a server may give it a new id, and it is no new mail. Its line,
           // its time and its size have to be the same together, as a sender chooses the first of them (rule 10).
           .filter((m) => m.sameAs === undefined || !seen.has(short(m.sameAs)))
-          .filter((m) => m.date >= Math.max(known.at - SEEN_MS, news.since ?? 0))
+          .filter((m) => m.date >= from)
           .map((m) => ({ item: this.#itemOf(r, a, activation, m), isOwn: isFromSelf(a, m) }))
           .filter(({ item, isOwn }) => matches(filter, item.facts, isOwn))
           .map(({ item }) => firingOf(a, item))

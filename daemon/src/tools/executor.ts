@@ -647,7 +647,12 @@ export class Executor implements ToolExecutor {
       .readTx((r) => actionsWhere(r, 'step_id = ?', [at.stepId]))
       .at(-1);
     // A crash cut it off. The first look mostly finds out, so the model need not be told that it is not known yet.
-    if (action?.state === 'unconfirmed' && stored.late !== 'over') action = await this.#lookedUp(at, action);
+    if (action?.state === 'unconfirmed' && stored.late !== 'over') {
+      await this.#lookedUp(at, action.id);
+      // It may have ended in the very moment in which this stopped waiting for it.
+      const { id } = action;
+      action = this.#p.store().readTx((r) => readAction(r, id));
+    }
     // The wait of an effect is noted before its receipt. Without one the row says what became of it.
     if (stored.wait !== undefined && (action === undefined || action.state === 'confirmed')) {
       if (late) at.late = 'over';
@@ -678,13 +683,12 @@ export class Executor implements ToolExecutor {
     return this.#settle(at, ready.op, await this.#dispatch(at, ready, action.id));
   }
 
-  async #lookedUp(at: At, a: Action): Promise<Action> {
+  async #lookedUp(at: At, id: string): Promise<void> {
     try {
-      return await at.limits.run(() => at.ctx.effects.reconcile(a.id));
+      await at.limits.run(() => at.ctx.effects.reconcile(id));
     } catch (e) {
       if (e instanceof LeaseLost) throw e;
-      // Its row says that it is looked up, and the engine goes on with that by itself.
-      return a;
+      // Its row says that it is looked up. The engine goes on with that by itself and tells the run how it ended.
     }
   }
 

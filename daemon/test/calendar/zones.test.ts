@@ -7,11 +7,15 @@ import {
   freeIn,
   instantIn,
   instantOf,
+  isSameClock,
+  isSameTime,
   joined,
+  offsetIfTwice,
   utcOf,
   zoneNamed,
 } from '../../src/connectors/calendar/time.ts';
 import { XinuError } from '../../src/errors.ts';
+import { spanText, whenText } from '../../src/tools/calendar/words.ts';
 
 const at = (iso: string): number => Date.parse(iso);
 const timed = (at: string, timeZone: string): EventTime => ({ kind: 'timed', at, timeZone });
@@ -45,6 +49,38 @@ test('time.zones: of a time that comes twice the first is taken, and it is said'
     assert.equal(utcOf(time, 'UTC'), at(first), local);
   }
   assert.equal(checkedTime(timed('2027-10-31T03:30', 'Europe/Vienna'), 'start').twice, false);
+});
+
+test('time.zones: two that begin at one moment are the same for something that repeats only where all of it is', () => {
+  const nine = timed('2027-01-19T09:00', 'Europe/Vienna');
+  for (const [other, isOne, isAll] of [
+    [timed('2027-01-19T09:00', 'Europe/Berlin'), true, true],
+    [timed('2027-01-19T08:00', 'UTC'), true, false],
+    [timed('2027-01-19T09:00', 'Africa/Lagos'), true, false],
+    [timed('2027-01-19T10:00', 'Europe/Vienna'), false, false],
+    [{ kind: 'all_day', date: '2027-01-19' }, false, false],
+  ] as [EventTime, boolean, boolean][]) {
+    assert.equal(isSameTime(nine, other), isOne, JSON.stringify(other));
+    assert.equal(isSameClock(nine, other), isAll, JSON.stringify(other));
+  }
+});
+
+test('time.zones: of a time that comes twice it is said which one, on each clock where it does', () => {
+  const [first, second] = [at('2027-10-31T00:15Z'), at('2027-10-31T01:15Z')];
+  const vienna = 'Europe/Vienna';
+  assert.equal(spanText(first, second, vienna), 'Sun 2027-10-31 02:15 (+02:00)–02:15 (+01:00)');
+  assert.equal(spanText(second, at('2027-10-31T03:00Z'), vienna), 'Sun 2027-10-31 02:15 (+01:00)–04:00');
+  assert.equal(offsetIfTwice(at('2027-10-31T02:00Z'), vienna), '');
+  // Nobody in India turns a clock, and there it is one time like any other.
+  assert.equal(
+    whenText(timed('2027-10-31T05:45', 'Asia/Kolkata'), timed('2027-10-31T06:45', 'Asia/Kolkata'), vienna),
+    'Sun 2027-10-31 02:15 (+02:00)–02:15 (+01:00) (Europe/Vienna), there Sun 2027-10-31 05:45–06:45 (Asia/Kolkata)',
+  );
+  // It begins on the clock of the owner, and goes on by another one later in the year.
+  assert.match(
+    whenText(timed('2027-01-19T09:00', 'Africa/Lagos'), timed('2027-01-19T10:00', 'Africa/Lagos'), vienna),
+    /09:00–10:00 \(Europe\/Vienna\), there Tue 2027-01-19 09:00–10:00 \(Africa\/Lagos\)/,
+  );
 });
 
 test('time.zones: half hours, the date line and the names of Outlook', () => {

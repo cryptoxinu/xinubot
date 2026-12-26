@@ -1,4 +1,4 @@
-import { XinuError } from '../errors.ts';
+import { Quoted, XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
 import { listedIn } from '../web/registry.ts';
 import {
@@ -98,6 +98,13 @@ interface Place {
   provider: string;
 }
 
+/** For the list of tries, and for the owner: what a page has said stands in neither. */
+export function ownWords(e: XinuError): string {
+  if (!(e instanceof Quoted)) return e.message;
+  return e.code === 'policy_blocked'
+    ? 'it led to an address that may not be opened'
+    : 'its page could not be read';
+}
 /** Asks one search page. The address is made by code from the question that the ladder has checked and cut (rule 28). */
 async function ask(p: RungParts, q: Question, at: Place, leaving: () => void): Promise<Found> {
   const { browser } = p;
@@ -128,9 +135,11 @@ async function ask(p: RungParts, q: Question, at: Place, leaving: () => void): P
     if (hits.length === 0) throw new SourceFailure(null, none);
     return foundIn(q.kind, hits, at.provider, q.opts.maxResults);
   } catch (e) {
-    if (e instanceof XinuError && at.as !== 'public' && ['needs_sign_in', 'policy_blocked'].includes(e.code))
-      p.refuse(q.runId, at.as.account, q.query, e.message);
-    throw e instanceof XinuError ? new SourceFailure(null, e.message) : e;
+    if (!(e instanceof XinuError)) throw e;
+    const why = ownWords(e);
+    if (at.as !== 'public' && ['needs_sign_in', 'policy_blocked'].includes(e.code))
+      p.refuse(q.runId, at.as.account, q.query, why);
+    throw new SourceFailure(null, why);
   } finally {
     await browser.drop(tab);
   }

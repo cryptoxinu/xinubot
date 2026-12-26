@@ -269,6 +269,7 @@ struct DraftNotes: View {
     case .replyWindow: "The time for an answer here has passed"
     case .outOfScope, .noRight: "This account may not write here"
     case .switchedOff: "Sending is switched off for this account"
+    case .tooLarge: "This is too large for the mail service. Take out a file, or send it by hand"
     case .copyOnly, .unsupported: "This can only be copied and sent by hand"
     default: "This cannot be sent from here"
     }

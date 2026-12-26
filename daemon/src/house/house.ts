@@ -102,6 +102,8 @@ export class House {
   readonly #nears: Nears | null;
   readonly #near: ByNear | null;
   readonly #heard: HeardThings;
+  /** Devices that sleep and have said nothing since the program started. */
+  readonly #awaited = new Set<string>();
   readonly #use = new Use();
   /** Parts that are being read, so that two open screens ask a device once. */
   readonly #reading = new Set<string>();
@@ -222,7 +224,11 @@ export class House {
   #described(t: Tx, all: Described): void {
     for (const p of all.paired) this.#adopted(t, p);
     const known = new Set(all.reach.map((r) => String(r.device)));
-    for (const r of all.reach) setReach(t, r.device, r.state, r.since);
+    this.#awaited.clear();
+    for (const r of all.reach) {
+      setReach(t, r.device, r.state, r.since);
+      if (r.isAwaited) this.#awaited.add(r.device);
+    }
     // What the program does not hold cannot be reached: its part of the keys is gone.
     const now = this.#o.clock.now();
     for (const p of readParts(t).filter(isHome))
@@ -277,7 +283,8 @@ export class House {
     if (e.event === 'state') this.acts.told(t, e.state, e.by);
     else if (e.event === 'reach') {
       const { device, state, since } = e.reach;
-      if (setReach(t, device, state, since)) this.#say(...partsOf(t, device));
+      const wasAwaited = this.#awaited.delete(device);
+      if (setReach(t, device, state, since) || wasAwaited) this.#say(...partsOf(t, device));
     } else if (e.event === 'paired') this.#adopted(t, e.paired);
     else if (e.event === 'candidate') {
       if (this.#heard.took(t, e.candidate, e.gone === true)) {
@@ -440,6 +447,9 @@ export class House {
       return whyStopped(row) === null
         ? undefined
         : { reach: 'lost', since: row.state.length === 0 ? row.since : last };
+    // A window that was shut before the start may be open now, and its sensor has not said a word since.
+    if (row.reach === 'sleeping' && this.#awaited.has(row.device) && isWatched(row))
+      return { reach: 'lost', since: row.state.length === 0 ? row.since : last };
     const { reach, isReconnecting } = this.keeper;
     if ((reach !== 'lost' && reach !== 'unsure') || !isOfNow(row.reach)) return undefined;
     if (reach === 'lost' && !isWatched(row) && !isReconnecting) return undefined;
@@ -591,7 +601,7 @@ export class House {
       if (!(e instanceof XinuError)) throw e;
       const state =
         why === undefined && e.code === 'house_no_answer' ? ('no_answer' as const) : words.pairingOf(why);
-      return { state, words: words.PAIRING[state] };
+      return { state, words: why === 'full' ? words.FULL : words.PAIRING[state] };
     }
   }
 

@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
 import { cleanEnv, scratchDir, scratchRepo } from '../helpers.ts';
+import { onMac } from '../../src/skips.ts';
 
 const SCRIPT = join(ROOT, 'scripts', 'owner-setup.sh');
 
@@ -71,7 +72,7 @@ test('owner-setup.entrance: it finds the Node of the repository, and never takes
 
 test(
   'owner-setup.entrance: a second window is told of the first, and a crash leaves no lock',
-  { skip: process.platform !== 'darwin' },
+  { skip: process.platform !== 'darwin' && onMac('needs macOS') },
   async (t) => {
     const repo = scratchRepo(t);
     repo.write('.node-version', '99.4.0\n');

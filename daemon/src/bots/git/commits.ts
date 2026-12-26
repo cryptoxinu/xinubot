@@ -32,6 +32,12 @@ export function readCommit(objects: Objects, oid: string): Commit {
   };
 }
 
+/** Whether it was written here. One of ours that somebody amended has our words still, and their name. */
+export const isWrittenHere = (objects: Objects, oid: string): boolean => {
+  const [head = ''] = objects.body(oid, 'commit').toString('latin1').split('\n\n', 1);
+  return head.includes(`\ncommitter ${WHO} `);
+};
+
 /** Every parent: a merge has two, and a stash three. */
 export const parentsOf = (objects: Objects, oid: string): string[] => {
   const [head = ''] = objects.body(oid, 'commit').toString('latin1').split('\n\n', 1);

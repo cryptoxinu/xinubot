@@ -99,6 +99,15 @@ export function commitAt(root: string): string {
     return 'uncommitted';
   }
 }
+/** When a commit was made. Null: what is built belongs to none. */
+function madeAt(commit: string): number | null {
+  if (commit === 'uncommitted') return null;
+  const seconds = execFileSync('git', ['show', '-s', '--format=%ct', commit], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  });
+  return Number(seconds) * 1000;
+}
 
 export async function buildBundles(o: {
   kind: BuildKind;
@@ -106,6 +115,7 @@ export async function buildBundles(o: {
   programs?: readonly Program[];
 }): Promise<void> {
   const commit = commitAt(ROOT);
+  const at = madeAt(commit);
   const built = await Promise.all(
     (o.programs ?? PROGRAMS).map(({ entry, out }) =>
       build({
@@ -122,7 +132,11 @@ export async function buildBundles(o: {
         external: ['@napi-rs/canvas', PLAYWRIGHT],
         // What the owner runs has no named places where a test stops the process, and no simulated house.
         dropLabels: o.kind === 'release' ? ['FAULT', 'SIMULATED'] : [],
-        define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
+        define: {
+          __XINU_BUILD_KIND__: JSON.stringify(o.kind),
+          __XINU_COMMIT__: JSON.stringify(commit),
+          __XINU_BUILT_AT__: JSON.stringify(at),
+        },
       }),
     ),
   );

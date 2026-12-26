@@ -228,8 +228,7 @@ private struct ActPage: View {
     SheetWarning("An earlier copy may have gone. Signing sends it anyway.")
     HStack(spacing: Space.l) {
       Text(
-        approval.earlier.map { Words.moment(Date(millis: $0.at), now: now()) }
-          .joined(separator: ", ")
+        approval.earlier.map(moment).joined(separator: ", ")
       )
       .font(Letters.small).foregroundStyle(Tint.text2)
       Spacer(minLength: 0)
@@ -243,6 +242,13 @@ private struct ActPage: View {
       }
     }
     .padding(.top, Space.m)
+  }
+
+  /// One name can stand for many, as a yes names no more than a hundred.
+  private func moment(_ copy: EarlierCopy) -> String {
+    let at = Words.moment(Date(millis: copy.at), now: now())
+    guard let count = copy.count else { return at }
+    return String(localized: "\(count) more up to \(at)")
   }
 
   private static func words(_ difference: DraftDifference) -> LocalizedStringResource {
@@ -429,7 +435,7 @@ struct OwnerPage: View {
     } else {
       VStack(alignment: .leading, spacing: Space.s) {
         ForEach(words, id: \.self) { line in
-          Text(MarkedText.attributed(line)).exactly().font(Letters.message)
+          Text(address: MarkedText.attributed(line)).font(Letters.message)
             .foregroundStyle(Tint.ink)
         }
       }
@@ -588,7 +594,7 @@ struct SignPill: View {
           Task { await model.sign() }
         } words: {
           PillWords(
-            title: Text(MarkedText.attributed(title)).exactly(),
+            title: Text(address: MarkedText.attributed(title)),
             symbol: Compat.isPhone ? "faceid" : "touchid")
         }
       }

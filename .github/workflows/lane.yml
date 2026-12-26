@@ -105,7 +105,7 @@ jobs:
       - id: passed
         run: echo 'passed=yes' >> "$GITHUB_OUTPUT"
 
-  # What several finished lanes are joined in is waited for by all of them, so it takes twice as many machines.
+  # What several finished lanes are joined in is waited for by all of them, so it takes more machines.
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -115,8 +115,8 @@ jobs:
       matrix:
         part: >-
           ${{ fromJSON(startsWith(github.ref, 'refs/heads/lane/desk-')
-          && '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]'
-          || '["1/4", "2/4", "3/4", "4/4"]') }}
+          && '["1/10", "2/10", "3/10", "4/10", "5/10", "6/10", "7/10", "8/10", "9/10", "10/10"]'
+          || '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]') }}
     # Each part says so when its tests have passed; `linux` counts them.
     outputs:
       part_1: ${{ steps.passed.outputs.part_1 }}
@@ -127,6 +127,8 @@ jobs:
       part_6: ${{ steps.passed.outputs.part_6 }}
       part_7: ${{ steps.passed.outputs.part_7 }}
       part_8: ${{ steps.passed.outputs.part_8 }}
+      part_9: ${{ steps.passed.outputs.part_9 }}
+      part_10: ${{ steps.passed.outputs.part_10 }}
     env:
       PART: ${{ matrix.part }}
     steps:
@@ -160,13 +162,15 @@ jobs:
             ${{ needs.test.outputs.part_6 }}
             ${{ needs.test.outputs.part_7 }}
             ${{ needs.test.outputs.part_8 }}
+            ${{ needs.test.outputs.part_9 }}
+            ${{ needs.test.outputs.part_10 }}
         run: |
           # shellcheck disable=SC2086
           tests="$(echo $TESTS)"
           echo "static: $STATIC; test: $tests"
           [ "$STATIC" = yes ] || { echo '::error::static has not passed; no Mac is asked'; exit 1; }
           case "$tests" in
-            '1/4 2/4 3/4 4/4' | '1/8 2/8 3/8 4/8 5/8 6/8 7/8 8/8') echo 'passed=yes' >> "$GITHUB_OUTPUT" ;;
+            '1/8 2/8 3/8 4/8 5/8 6/8 7/8 8/8' | '1/10 2/10 3/10 4/10 5/10 6/10 7/10 8/10 9/10 10/10') echo 'passed=yes' >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::not every part of the tests has passed: $tests; no Mac is asked"; exit 1 ;;
           esac
 

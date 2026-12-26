@@ -44,6 +44,10 @@ test(
     assert.match(words(straight), /the owner's rule for this work forbids it: "Never open it"/);
     const moved = await x.b(w, 'open', { url: x.web.url(SHOP, '/moved') });
     assert.match(words(moved), /"Never open it"/);
+    assert.deepEqual(
+      [moved.origin, moved.labels?.untrusted, moved.labels?.private],
+      ['untrusted', true, false],
+    );
     const asks = await x.b(w, 'open', { url: x.web.url(SHOP, '/asks') });
     assert.match(words(asks), /the owner has to be asked for https:\/\/docs\.example\.com/);
 

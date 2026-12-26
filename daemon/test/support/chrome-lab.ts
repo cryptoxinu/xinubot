@@ -12,6 +12,7 @@ import { EgressLog } from '../../src/web/egress/log.ts';
 import { Proxy } from '../../src/web/egress/proxy.ts';
 import { NONE_HELD } from './fake-network.ts';
 import { type FixtureWeb, startFixtureWeb } from './fixture-web.ts';
+import { type Skip, onMac } from '../../../tools/src/skips.ts';
 
 /** The Chrome of this Mac, if there is one. A test uses it in a folder and a process of its own, and closes it. */
 export const CHROME_APP = [
@@ -20,7 +21,7 @@ export const CHROME_APP = [
 ].find((p) => existsSync(p));
 /** On the machines of GitHub a window is in nobody's way; here none may appear. */
 export const HEADLESS = process.env['CI'] === undefined;
-export const noChrome = CHROME_APP === undefined ? 'no Chrome on this machine' : false;
+export const noChrome: Skip = CHROME_APP === undefined && onMac('no Chrome on this machine');
 
 export interface ChromeLab {
   web: FixtureWeb;

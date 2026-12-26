@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { WAITING, type Waiting } from './support/waiting.ts';
+import { notYet } from '../../../tools/src/skips.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
 
@@ -33,5 +34,5 @@ test('isolation.waiting: a row is due as soon as its lane has built it, and a ca
 for (const w of WAITING) {
   const why =
     w.lane === 'host' ? 'waits for the host part, with a second real account' : `waits for ${w.lane}`;
-  test(`isolation.waiting: ${w.test}, ${w.case}`, { skip: why });
+  test(`isolation.waiting: ${w.test}, ${w.case}`, { skip: notYet(why) });
 }

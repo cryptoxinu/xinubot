@@ -368,6 +368,7 @@ export class Pipeline {
           context: {
             ...{ ...kept, step: by.stepId, wroteBefore: allWritten(old) },
             ...(old.context.mayHaveGone === true ? { mayHaveGone: true as const } : {}),
+            ...(old.context.was === undefined ? {} : { was: old.context.was }),
           },
           rev: old.rev + 1,
         },

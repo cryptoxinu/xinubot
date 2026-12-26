@@ -3,6 +3,7 @@ import type { Effect } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { Resolved } from '../paths/guard.ts';
 import { pathError } from '../paths/open.ts';
+import { bearing } from '../outcome.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { placeAttachments } from './attachments.ts';
 import { type FileParts, bytes, isFree, readable, textAt } from './parts.ts';
@@ -51,7 +52,8 @@ export async function readOnce(ctx: ToolContext, read: () => Promise<ToolResult>
   if (ctx.key === undefined) return read();
   const done = await read().catch((e: unknown): ToolResult => {
     const text = e instanceof XinuError ? `${e.code}: ${e.message}` : 'tool_failed: it could not be read';
-    return { content: [{ type: 'text', text }], origin: 'system', isError: true, applied: false };
+    const whose = e instanceof XinuError ? bearing(e) : ({ origin: 'system' } as const);
+    return { content: [{ type: 'text', text }], ...whose, isError: true, applied: false };
   });
   if (done.isError === true || done.notYet !== undefined) return { ...done, applied: false };
   const ref = { path: textAt(ctx.approved?.target ?? {}, 'path') };

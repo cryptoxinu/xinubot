@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
 import { MemoryStorageDriver, type SupportedStorageTypes, fromJson, toJson } from '@matter/general';
 import type { Clock } from '../../../ports.ts';
+import { HouseError } from '../fault.ts';
 import { type Found, KeptFile } from '../kept.ts';
 import { FABRIC_SECRET, type SecretSide } from '../../ports.ts';
 
@@ -13,6 +15,16 @@ type Spaces = Record<string, Contexts>;
 const isPlain = (context: string): boolean =>
   /^(nodes(\.|$)|events$)/.test(context) ||
   /^root(\.(basicInformation|network|controller|descriptor|parts)(\.|$)|$)/.test(context);
+
+/**
+ * What was agreed on with a device for the next conversation. It would be 735 bytes for each, so that 81 devices filled the
+ * one item of the Keychain. Without it a device makes one whole handshake after a start (CHANGES 1216).
+ */
+const isOfOneRun = (context: string, key: string): boolean =>
+  /^sessions\.resumption(\.|$)/.test(context) || (context === 'sessions' && key === 'resumptionRecords');
+/** The most that one item of the Keychain takes (`Secrets.largest`), and what adding a device may need of it at most. */
+export const KEYS_MOST = 65_536;
+const KEYS_ROOM = 4_096;
 
 /**
  * What devices report is written together, once a minute at most: after a crash each of them is asked anyway. What may
@@ -73,10 +85,13 @@ export class MatterStorage {
     }
     s.#found = found;
     s.#isKept = true;
-    for (const spaces of [value.spaces, spacesIn(keys)])
+    const [kept, secrets] = [spacesIn(keys), withoutRuns(spacesIn(keys))];
+    for (const spaces of [value.spaces, secrets])
       for (const [name, contexts] of Object.entries(spaces)) Object.assign(s.space(name).data, contexts);
     s.#written = { plain: found === 'whole' ? value.text : '', secret: keys };
     if (found === 'copy') await s.flush();
+    // An older build kept more of each device there. What cannot be written now is written later.
+    else if (!isDeepStrictEqual(kept, secrets)) await s.flush().catch(() => s.#later());
     return s;
   }
 
@@ -89,6 +104,12 @@ export class MatterStorage {
   #later(): void {
     this.#timer ??= this.#o.clock.setTimer(WRITE_MS, () => void this.flush().catch(() => undefined));
   }
+
+  /** Throws while there is no room for the keys of one more device. Asked before anything is said to it. */
+  needRoom(): void {
+    if (Buffer.byteLength(this.#secret()) > KEYS_MOST - KEYS_ROOM) throw new HouseError('full');
+  }
+  #secret = (): string => this.#part((context) => !isPlain(context));
 
   /** A device is ours from now on, so all of it is written. */
   async keep(): Promise<void> {
@@ -108,8 +129,10 @@ export class MatterStorage {
   }
 
   async #write(): Promise<void> {
-    const secret = this.#part((context) => !isPlain(context));
+    const secret = this.#secret();
     if (secret !== this.#written.secret) {
+      // Refused here, so that what lies there stays as it is.
+      if (Buffer.byteLength(secret) > KEYS_MOST) throw new HouseError('full');
       await this.#o.secrets.secretStore(FABRIC_SECRET, Buffer.from(secret));
       this.#written.secret = secret;
     }
@@ -121,7 +144,7 @@ export class MatterStorage {
   #part(wanted: (context: string) => boolean): string {
     const spaces = [...this.#spaces].map(([name, space]) => [
       name,
-      Object.fromEntries(Object.entries(space.data).filter(([context]) => wanted(context))),
+      withoutRun(Object.fromEntries(Object.entries(space.data).filter(([context]) => wanted(context)))),
     ]);
     return toJson(Object.fromEntries(spaces) as SupportedStorageTypes);
   }
@@ -182,6 +205,17 @@ class Space extends MemoryStorageDriver {
     return Promise.resolve();
   }
 }
+
+/** All but what holds for one run of the program. */
+const withoutRun = (contexts: Contexts): Contexts =>
+  Object.fromEntries(
+    Object.entries(contexts).flatMap(([context, held]) => {
+      const kept = Object.entries(held).filter(([key]) => !isOfOneRun(context, key));
+      return kept.length === 0 && Object.keys(held).length > 0 ? [] : [[context, Object.fromEntries(kept)]];
+    }),
+  );
+const withoutRuns = (spaces: Spaces): Spaces =>
+  Object.fromEntries(Object.entries(spaces).map(([name, contexts]) => [name, withoutRun(contexts)]));
 
 function spacesIn(text: string): Spaces {
   const spaces = fromJson(text) as unknown;

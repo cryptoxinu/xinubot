@@ -3,11 +3,13 @@ import { existsSync, readFileSync, readdirSync, truncateSync, writeFileSync } fr
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Paired } from '@xinu/proto/house';
+import { systemClock } from '../../src/clock.ts';
 import { KeptFile } from '../../src/house/local/kept.ts';
+import { KEYS_MOST, MatterStorage } from '../../src/house/local/matter/storage.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { fakeHouse, prt } from './support/fake-house.ts';
 import { FABRIC_SECRET } from '../../src/house/ports.ts';
-import { runningHouse } from './support/program.ts';
+import { runningHouse, secrets } from './support/program.ts';
 
 const partOf = (p: Paired | undefined) => p?.devices[0]?.parts[0]?.id ?? prt(0);
 
@@ -165,25 +167,102 @@ test('house.files: the owner is told of a damaged file in words, once, and not o
   assert.equal(lines().length, 1);
 });
 
-test('house.files: the keys of eighty devices fit into one item of the Keychain', async (t) => {
+/** What the helper holds of our keys, by its places: `<namespace> <context>`. */
+function keysIn(held: Uint8Array | undefined): Map<string, number> {
+  const all = JSON.parse(Buffer.from(held ?? []).toString()) as Record<string, Record<string, object>>;
+  return new Map(
+    Object.entries(all).flatMap(([space, contexts]) =>
+      Object.entries(contexts).map(([context, x]) => [`${space} ${context}`, JSON.stringify(x).length]),
+    ),
+  );
+}
+
+test('house.files: the keys of 80 and of 200 devices fit into one item of the Keychain', async (t) => {
   const r = await runningHouse(t);
   const sizes: number[] = [];
   for (const name of ['One', 'Two', 'Three']) {
     const lamp = await r.house.lamp(name);
     await r.ask('pair', { proof: { code: lamp.code } });
-    // What was agreed on with a device for the next time is written with the rest at the end.
+    await r.restart();
+    // It has spoken again after the start, so all that a conversation leaves behind is there.
+    await r.event('reach', (e) => e.reach.state === 'ok');
     await r.restart();
     sizes.push(r.secrets.held.get(FABRIC_SECRET)?.byteLength ?? 0);
   }
   const [one = 0, , three = 0] = sizes;
-  const each = (three - one) / 2;
+  const each = Math.max(0, (three - one) / 2);
+  const [eighty, many] = [one + 79 * each, one + 199 * each];
   t.diagnostic(`the secret with 1, 2 and 3 devices: ${sizes.join(', ')} bytes, so ${each} for each`);
-  const secret = JSON.parse(Buffer.from(r.secrets.held.get(FABRIC_SECRET) ?? []).toString()) as Record<
-    string,
-    object
-  >;
-  for (const [space, contexts] of Object.entries(secret))
-    for (const [context, held] of Object.entries(contexts))
-      t.diagnostic(`${space} ${context}: ${JSON.stringify(held).length}`);
-  assert.ok(each > 0 && one + 79 * each < 65_536, `${one + 79 * each} bytes`);
+  t.diagnostic(`with 80 devices: ${eighty} bytes, with 200: ${many} of ${KEYS_MOST}`);
+  const places = keysIn(r.secrets.held.get(FABRIC_SECRET));
+  for (const [place, size] of places) t.diagnostic(`${place}: ${size}`);
+  assert.ok(one > 0 && many < KEYS_MOST / 2, `${many} bytes for 200`);
+  assert.deepEqual(
+    [...places.keys()].filter((p) => p.includes('resumption')),
+    [],
+  );
+});
+
+test('house.files: what an older build kept of each conversation goes at the first start, and trips nothing', async (t) => {
+  const r = await runningHouse(t);
+  const lamp = await r.house.lamp('Lamp');
+  const part = partOf(await r.ask('pair', { proof: { code: lamp.code } }));
+  let before: Map<string, number> = new Map();
+  await r.restart(() => {
+    const held = r.secrets.held.get(FABRIC_SECRET);
+    before = keysIn(held);
+    const all = JSON.parse(Buffer.from(held ?? []).toString()) as Record<string, Record<string, object>>;
+    const name = Object.keys(all).find((space) => 'sessions' in (all[space] ?? {})) ?? 'controller';
+    const old = all[name] ?? {};
+    // One place for each device, as it was last, and the one list of the builds before that. Neither can be read.
+    old['sessions.resumption'] = { '1:1': { version: 1, sharedSecret: 'cut' }, '1:2': 'nothing' };
+    old['sessions'] = { ...old['sessions'], resumptionRecords: ['nothing'] };
+    all[name] = old;
+    r.secrets.held.set(FABRIC_SECRET, Buffer.from(JSON.stringify(all)));
+  });
+  assert.doesNotMatch(r.log.said.join('\n'), /house\.driver_failed/);
+  const after = keysIn(r.secrets.held.get(FABRIC_SECRET));
+  assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort(), 'gone when it has started');
+  assert.doesNotMatch(Buffer.from(r.secrets.held.get(FABRIC_SECRET) ?? []).toString(), /resumption/);
+  await r.event('reach', (e) => e.reach.state === 'ok');
+  const act = { part, ability: 'power', value: 'on', deadlineMs: 5_000 } as const;
+  assert.equal((await r.ask('act', act)).result, 'confirmed');
+});
+
+test('house.files: with no room left for more keys an adding is refused before the device hears of it', async (t) => {
+  const r = await runningHouse(t);
+  const lamp = await r.house.lamp('Lamp');
+  const part = partOf(await r.ask('pair', { proof: { code: lamp.code } }));
+  await r.restart(() => {
+    const all = JSON.parse(Buffer.from(r.secrets.held.get(FABRIC_SECRET) ?? []).toString()) as Record<
+      string,
+      object
+    >;
+    all['later'] = { 'a.context': { of: 'x'.repeat(KEYS_MOST - 8_000) } };
+    r.secrets.held.set(FABRIC_SECRET, Buffer.from(JSON.stringify(all)));
+  });
+  const kept = r.secrets.held.get(FABRIC_SECRET);
+  const other = await r.house.lamp('Other');
+  await assert.rejects(
+    r.ask('pair', { proof: { code: other.code } }),
+    (e) => (e as { why?: string }).why === 'full',
+  );
+  assert.equal(other.controllers, 0);
+  assert.deepEqual(r.secrets.held.get(FABRIC_SECRET), kept);
+  await r.event('reach', (e) => e.reach.state === 'ok');
+  const act = { part, ability: 'power', value: 'on', deadlineMs: 5_000 } as const;
+  assert.equal((await r.ask('act', act)).result, 'confirmed');
+});
+
+test('house.files: a value too large for the Keychain is not sent there, and what lies there stays', async (t) => {
+  const held = secrets();
+  const o = { dir: tempRoot(t), secrets: held, clock: systemClock };
+  const storage = await MatterStorage.open(o);
+  storage.space('controller').set(['fabrics'], 'one', 'a key');
+  await storage.keep();
+  const kept = held.held.get(FABRIC_SECRET);
+  storage.space('controller').set(['fabrics'], 'two', 'x'.repeat(KEYS_MOST));
+  await assert.rejects(storage.flush(), (e) => (e as { fault?: { why?: string } }).fault?.why === 'full');
+  assert.deepEqual(held.held.get(FABRIC_SECRET), kept);
+  await storage.drop();
 });

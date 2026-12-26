@@ -24,6 +24,8 @@ export interface Mail {
 }
 export interface MailFile {
   name: string;
+  /** The name as it stands in the lines of the part, where that is another form of it. */
+  line?: string;
   type: string;
   data: Uint8Array;
   /** A picture inside of the text. */

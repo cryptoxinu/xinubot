@@ -932,7 +932,7 @@ export interface Receipt {
   at: Millis;
 }
 
-export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only" | "switched_off" | "unknown";
+export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only" | "switched_off" | "too_large" | "unknown";
 
 /** The talk that this one goes on from, up to and with that message. `seq`: the event of the message. */
 export interface ThreadFork {
@@ -1487,12 +1487,13 @@ export interface FeaturesChanged {
   bot?: Slug;
 }
 
-/** Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it. */
+/** Where an update of Xinu Bot stands. tonight: the owner has signed, and it waits for a quiet hour from the time in from on. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it. */
 export interface UpdateState {
-  state: "checking" | "verified" | "installing" | "trial" | "good" | "went_back" | "waits_for_owner" | "refused" | "rescue" | "unknown";
+  state: "tonight" | "checking" | "verified" | "installing" | "trial" | "good" | "went_back" | "waits_for_owner" | "refused" | "rescue" | "unknown";
   at: Millis;
   version?: string;
   reason?: string;
+  from?: Millis;
 }
 
 export interface HealthChanged {
@@ -1663,6 +1664,7 @@ export interface EarlierCopy {
   state: string;
   at: Millis;
   to?: string;
+  count?: number;
 }
 
 /** One of the two: what this card settles (R-144). */
@@ -2329,7 +2331,7 @@ export interface FeatureChange {
   bot?: Slug;
 }
 
-/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
+/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. upkeep: the dates of what Xinu Bot stands on, once they are near or over. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
@@ -2342,6 +2344,7 @@ export interface UpdateStatus {
   aside?: UpdateAside[];
   news?: UpdateNews[];
   bots?: UpdateOfBot[];
+  upkeep?: DateRow[];
 }
 
 /** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */
@@ -4838,7 +4841,7 @@ export interface DeviceEnrolParams {
   offer: PairingOffer;
 }
 
-/** Xinu Host in release.json. sha256 is that of the disk image. */
+/** Xinu Host in release.json. sha256 is that of the disk image. safety: the newest version up to this one that repairs a fault in safety. */
 export interface ReleaseEntry {
   bundleId: string;
   version: string;
@@ -4849,6 +4852,7 @@ export interface ReleaseEntry {
   minMacos: string;
   schemaVersion?: number;
   notes?: string;
+  safety?: string;
 }
 
 /** The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. */
@@ -4866,7 +4870,7 @@ export interface UpdateBackParams {
   authority: OwnerSigned;
 }
 
-/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. */
+/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. ordered: the digest that the owner's word counts for now. */
 export interface UpdateSeen {
   state: "none" | "staged" | "placing" | "watching" | "good" | "returned" | "rescue" | "back" | "unknown";
   updater: boolean;
@@ -4877,6 +4881,7 @@ export interface UpdateSeen {
   reason?: string;
   previous?: string;
   again?: string;
+  ordered?: string;
 }
 
 /** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told. */
@@ -5664,6 +5669,16 @@ export interface LossItem {
 
 export interface LossList {
   items: LossItem[];
+}
+
+/** name: of a stored key, or `site.<account id>` for every field of that sign-in. label: what the owner calls the sign-in or the connection that it belongs to. Never a value. */
+export interface SecretLabel {
+  name: string;
+  label: string;
+}
+
+export interface SecretLabels {
+  items: SecretLabel[];
 }
 
 export interface BackupConfigureParams {
@@ -6804,6 +6819,8 @@ export interface ReceivedTypes {
   "RestoreSeenParams": RestoreSeenParams;
   "LossItem": LossItem;
   "LossList": LossList;
+  "SecretLabel": SecretLabel;
+  "SecretLabels": SecretLabels;
   "BackupConfigureParams": BackupConfigureParams;
   "BackupLetGoParams": BackupLetGoParams;
   "RestoreDrillParams": RestoreDrillParams;

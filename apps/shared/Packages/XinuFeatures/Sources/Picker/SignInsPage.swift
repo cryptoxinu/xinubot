@@ -111,7 +111,7 @@ private struct SignInRow: View {
       ListRow(
         Text(verbatim: signIn.label).exactly(), line: Text(verbatim: signIn.text).exactly()
       ) {
-        VaultFace(service: signIn.vendorName)
+        VaultFace(of: signIn)
       } end: {
         if let act { Text(act).font(Letters.second.semibold).foregroundStyle(Tint.ink) }
       }
@@ -147,7 +147,7 @@ struct DoorRow: View {
   var body: some View {
     Button(action: open) {
       ListRow(door.title.exactly(), line: Text(line)) {
-        VaultFace(service: door.name)
+        VaultFace(of: door)
       } end: {
         Image(systemName: "plus").font(Letters.tileSymbol).foregroundStyle(Tint.ink)
           .accessibilityHidden(true)
