@@ -107,13 +107,14 @@ describe('the tool browser', { skip: noChrome }, () => {
     });
     x.web.set('/ordered', { body: page('Thanks', 'It is on its way') });
     const w = await x.p.atWork();
+    const asked = x.p.cards('approval').length;
     const { facts, outline } = await x.open(w, at('/shop'));
     for (const name of ['Place order', 'Send']) {
       const c = await x.act(w, facts, { kind: 'type', ref: refIn(outline, 'button', name), text: ' ' });
       refusedWith(c, 'invalid_argument', /no field for text/);
     }
     await x.b(w, 'snapshot', { tab: facts.tab });
-    assert.deepEqual([x.web.hits('/ordered'), x.p.cards('approval').length], [0, 0]);
+    assert.deepEqual([x.web.hits('/ordered'), x.p.cards('approval').length], [0, asked]);
     await w.end();
   });
 
@@ -162,7 +163,7 @@ describe('the tool browser', { skip: noChrome }, () => {
     ['/slow-after', 'Send'],
     ['/no-chooser', 'Upload a file'],
     // It sends each letter as it is typed.
-    ['/slow-field', 'Search'],
+    ['/slow-field', 'Note'],
   ] as const)
     test(`act.unknown: ${path}`, async () => {
       const busy = `const e=performance.now()+17000;while(performance.now()<e);`;
@@ -175,8 +176,8 @@ describe('the tool browser', { skip: noChrome }, () => {
       }[path];
       x.web.set(path, {
         body:
-          name === 'Search'
-            ? `<title>Slow</title><input aria-label="Search" onkeydown="if(!window.t){t=1;${sends}${does}}">`
+          name === 'Note'
+            ? `<title>Slow</title><input aria-label="Note" onkeydown="if(!window.t){t=1;${sends}${does}}">`
             : `<title>Slow</title><form onsubmit="return false"><button onclick="${sends}${does}">${name}</button></form>`,
       });
       x.web.set('/got', { body: 'ok' });
@@ -185,11 +186,11 @@ describe('the tool browser', { skip: noChrome }, () => {
       const w = await x.p.atWork();
       const before = x.web.hits('/got');
       const { facts, outline } = await x.open(w, at(path));
-      const ref = refIn(outline, name === 'Search' ? 'textbox' : 'button', name);
-      if (name === 'Search') x.taint(w, { private: true });
+      const ref = refIn(outline, name === 'Note' ? 'textbox' : 'button', name);
+      if (name === 'Note') x.taint(w, { private: true });
       const acts = {
         Send: { kind: 'click', ref },
-        Search: { kind: 'type', ref, text: 'dry coats' },
+        Note: { kind: 'type', ref, text: 'dry coats' },
         'Upload a file': { kind: 'upload', ref, files: [sha256] },
       };
       const c = await x.act(w, facts, acts[name]);
@@ -471,8 +472,12 @@ describe('the tool browser', { skip: noChrome }, () => {
       name: 'offer.txt',
       mediaType: 'text/plain',
       size: 8,
+      inputKind: 'attached',
     };
-    x.p.say(thread, [{ type: 'text', text: `Send this to ${HOST}` }, file as MessageBlock]);
+    x.p.say(thread, [
+      { type: 'text', text: `Send this to ${HOST}`, inputKind: 'typed' },
+      file as MessageBlock,
+    ]);
     const w = await x.p.atWork({ thread });
     const { facts, outline } = await x.open(w, at('/paper'));
     const send = (sha256: string) =>
