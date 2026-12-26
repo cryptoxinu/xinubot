@@ -62,10 +62,10 @@
     /// How many of "message 1", "message 2" and so on have come, wherever they stand. With fewer messages than these, two
     /// went out as one; with fewer of these too, words were lost.
     private static func numbered(_ messages: [MessageRecord]) -> Int {
-      let said = messages.flatMap(\.blocks).compactMap {
-        if case .text(let block) = $0 { block.text } else { nil }
+      let said = messages.flatMap(\.blocks).compactMap { block -> String? in
+        if case .text(let text) = block { text.text } else { nil }
       }
-      return Set(said.flatMap { $0.matches(of: /message (\d+)/).map(\.1) }).count
+      return Set(said.flatMap { $0.matches(of: /message (\d+)/).map { $0.output.1 } }).count
     }
 
     /// What this device has not handed over yet.
