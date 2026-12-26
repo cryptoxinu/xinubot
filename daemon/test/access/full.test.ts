@@ -152,6 +152,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     house_guarded: ({ answer }) => answer(other({ operation: 'unlock', target: { path: '/door' } })),
     'house.act': async ({ answer }) => (assert.equal(turnedOn('act'), false), answer(atHome('act'))),
     'house.scene': async ({ answer }) => (assert.equal(turnedOn('scene'), false), answer(atHome('scene'))),
+    // The owner's own hand signs in, and what is stored for it goes out only on a yes.
+    async 'sign_in.sign_in'({ answer, call }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'sign_in'));
+      return answer(call(risk('credential_release')));
+    },
     outside_text: ({ answer, call }) => answer(call(), { ...NO_LABELS, untrusted: true }),
     async earlier_copy({ p, w }) {
       const to = send(mail(p.mail), 'Hello', { draftHolds: true });
@@ -178,8 +183,9 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       return await answer(call());
     },
   };
-  // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, and `manifest.never_real`.
-  const elsewhere = ['starts_itself', 'mcp:*.*'];
+  // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, and `manifest.never_real`. As the browser
+  // states it: `errand.full_access` in `test/policy/errand.test.ts`.
+  const elsewhere = ['starts_itself', 'mcp:*.*', 'browser.act'];
   assert.deepEqual(
     [...Object.keys(cases), ...elsewhere].sort(),
     PRESENT.never.map((n) => n.what).sort(),
