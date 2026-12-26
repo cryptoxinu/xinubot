@@ -24,25 +24,49 @@ private final class FakeIndex: Sendable {
 
 /// An index that lets nobody go until it is told to, or after a time that is too long for any answer.
 private final class HangingIndex: Sendable {
-  let begun = Mutex(0)
+  private struct State {
+    var begun = 0
+    var ends: [@Sendable () -> Void] = []
+  }
+  private let state = Mutex(State())
   private let first: [FileSearch.Row]
+  private let whenOver: (questions: Int, searches: Int)
   private let gate = DispatchSemaphore(value: 0)
-  /// `first`: what it says to its first question, without a wait.
-  init(first: [FileSearch.Row] = []) { self.first = first }
+  /// `first`: what it says to its first question, without a wait. The time of all searches is over when it has been asked
+  /// so many questions by so many of them.
+  init(first: [FileSearch.Row] = [], whenOver: (questions: Int, searches: Int) = (1, 1)) {
+    (self.first, self.whenOver) = (first, whenOver)
+  }
 
+  var begun: Int { state.withLock { $0.begun } }
   /// Each one has threads of its own.
-  func search() -> FileSearch {
-    FileSearch { _, _, _, _ in
-      let n = self.begun.withLock { begun in
-        begun += 1
-        return begun
-      }
-      if n == 1, !self.first.isEmpty { return .init(rows: self.first) }
-      _ = self.gate.wait(timeout: .now() + 20)
-      return .init(rows: [])
-    }
+  func search(onTime: Bool = false) -> FileSearch {
+    let ask: FileSearch.Index = { _, _, _, _ in self.asked() }
+    return onTime
+      ? FileSearch(ask: ask)
+      : FileSearch(ask: ask, later: { _, end in self.note { $0.ends.append(end) } })
   }
   func letGo() { for _ in 0..<100 { gate.signal() } }
+
+  private func asked() -> FileSearch.Gathered {
+    let n = note { $0.begun += 1 }
+    if n == 1, !first.isEmpty { return .init(rows: first) }
+    _ = gate.wait(timeout: .now() + 30)
+    return .init(rows: [])
+  }
+  @discardableResult
+  private func note(_ change: (inout State) -> Void) -> Int {
+    let (begun, over) = state.withLock { now in
+      change(&now)
+      guard now.begun >= whenOver.questions, now.ends.count >= whenOver.searches else {
+        return (now.begun, [@Sendable () -> Void]())
+      }
+      defer { now.ends = [] }
+      return (now.begun, now.ends)
+    }
+    for end in over { end() }
+    return begun
+  }
 }
 
 private let folder = URL.temporaryDirectory.resolvingSymlinksInPath().path(percentEncoded: false)
@@ -114,38 +138,45 @@ private let isAnything = FileSearch.Questions.anything
     #expect(try some.search.find(params(["lease"])).truncated)
   }
 
-  @Test("an index that hangs holds up no answer, and what was found before is told as a part")
-  func hangs() async throws {
-    let hanging = HangingIndex()
-    defer { hanging.letGo() }
+  @Test("an index that hangs holds up no answer")
+  func hangs() async {
+    let index = HangingIndex()
+    defer { index.letGo() }
     let began = ContinuousClock.now
     let late = await lateCode {
-      try await hanging.search().answer(params(["lease"], ms: 200))
+      try await index.search(onTime: true).answer(params(["lease"], ms: 200))
     }
     #expect(late == .timeout)
-    let half = HangingIndex(first: [row("Lease.pdf")])
-    defer { half.letGo() }
-    let found = try await half.search().answer(params(["lease"], ms: 200))
+    #expect(ContinuousClock.now - began < .seconds(20))
+  }
+
+  @Test("what was found before the time was over is told as a part")
+  func part() async throws {
+    let index = HangingIndex(first: [row("Lease.pdf")], whenOver: (questions: 2, searches: 1))
+    defer { index.letGo() }
+    let found = try await index.search().answer(params(["lease"], ms: 600_000))
     #expect(found.hits.map(\.path) == ["\(folder)/Lease.pdf"])
     #expect(found.covered && found.truncated)
-    #expect(ContinuousClock.now - began < .seconds(5))
   }
 
   @Test("questions to an index that hangs do not pile up, and it is asked again when it answers")
   func places() async throws {
-    let index = HangingIndex()
+    let many = 3 * FileSearch.most
+    let index = HangingIndex(whenOver: (questions: FileSearch.most, searches: many))
     defer { index.letGo() }
     let search = index.search()
     let codes = await withTaskGroup { group in
-      for _ in 0..<(3 * FileSearch.most) {
-        group.addTask { await lateCode { try await search.answer(params(["lease"], ms: 200)) } }
+      for _ in 0..<many {
+        group.addTask {
+          await lateCode { try await search.answer(params(["lease"], ms: 600_000)) }
+        }
       }
       return await group.reduce(into: [ErrorCode?]()) { $0.append($1) }
     }
-    #expect(codes == Array(repeating: .timeout, count: 3 * FileSearch.most))
-    #expect((1...FileSearch.most).contains(index.begun.withLock { $0 }))
+    #expect(codes == Array(repeating: .timeout, count: many))
+    #expect(index.begun == FileSearch.most)
     index.letGo()
-    let found = try await search.answer(params(["lease"]))
+    let found = try await search.answer(params(["lease"], ms: 600_000))
     #expect(found == FileFindResult(hits: [], covered: false, truncated: false))
   }
 

@@ -36,9 +36,19 @@ public struct FileSearch: Sendable {
       _ question: String, _ folder: String, _ most: Int, _ until: ContinuousClock.Instant
     ) throws -> Gathered
 
+  /// Does something after so many milliseconds.
+  typealias Later = @Sendable (_ millis: Int, _ work: @escaping @Sendable () -> Void) -> Void
+
   let ask: Index
+  private let later: Later
   private let places = Places(free: FileSearch.most)
-  public init(ask: @escaping Index = Self.askSpotlight) { self.ask = ask }
+  public init(ask: @escaping Index = Self.askSpotlight) {
+    self.init(ask: ask) { millis, work in
+      Self.clock.asyncAfter(deadline: .now() + .milliseconds(millis), execute: work)
+    }
+  }
+  /// A test says itself when the time is over.
+  init(ask: @escaping Index, later: @escaping Later) { (self.ask, self.later) = (ask, later) }
 
   /// So many searches are with the index at once.
   static let most = 4
@@ -58,7 +68,7 @@ public struct FileSearch: Sendable {
         let result = Result { try find(p, until: last) { asking.note($0) } }
         asking.end { _ in result }
       }
-      Self.clock.asyncAfter(deadline: .now() + .milliseconds(p.timeoutMs)) {
+      later(p.timeoutMs) {
         places.leave(place)
         asking.end { rows in Result { try Self.cut(rows, p.limit) } }
       }
@@ -190,7 +200,8 @@ public struct FileSearch: Sendable {
         return (now.last, mayBegin)
       }
       if mayBegin {
-        DispatchQueue.global().async { while let work = self.next() { work() } }
+        // A thread of the common pool would wait for whatever else is there.
+        Thread.detachNewThread { while let work = self.next() { work() } }
       }
       return number
     }
