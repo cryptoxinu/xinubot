@@ -3,13 +3,15 @@ import { test } from 'node:test';
 import { ACCOUNT, accountRow } from '../support/seed-rows.ts';
 import { Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
 
-/** The parts that reach the sign-ins of the owner or work with them, in the order they start. */
+/** The parts that reach the sign-ins of the owner or the owner themselves, in the order they start. */
 const REACH = [
   'module.model-control',
   'module.claude-plan',
   'module.connections',
   'module.mcp',
   'module.delegation',
+  // It would tell the owner again what the newer build has told them.
+  'module.push',
 ];
 const PAUSED = "SELECT value FROM meta WHERE key = 'paused'";
 
@@ -82,7 +84,7 @@ test('update.back_signed, journey.OJ17: after a schema change nothing switches b
   assert.deepEqual(mac.left(), ['previous/aside']);
 });
 
-test('update.back_signed: a build that waits has no part that reaches the sign-ins, and the way back goes on with the renewed one', async (t) => {
+test('update.back_signed: a build that waits has no part that reaches the sign-ins or sends notices, and the way back goes on with the renewed one', async (t) => {
   const shelf = await Shelf.open(t);
   const mac = new UpdateMac(t, shelf);
   mac.builds.set('2.0.0', await newerSchema(t, '2.0.0', true));
