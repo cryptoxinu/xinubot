@@ -23,6 +23,7 @@ FAULT: defineFaultPoints('L45c', POINTS);
 /** A changed copy of a file at a service, worked out and checked. Nothing has gone out. */
 export interface PlannedCopy {
   file: OnlineFile;
+  /** Of the old file and of the folder that the new one comes into, the wider of both. */
   who: WhoCanOpen;
   guard: string;
   isPlain: boolean;

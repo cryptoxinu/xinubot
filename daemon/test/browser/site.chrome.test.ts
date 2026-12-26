@@ -146,11 +146,11 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     const [row, ...more] = rows();
     assert.ok(row !== undefined && more.length === 0);
     const account = String(row['id']);
-    const { state, tier, label, origin_url } = row;
+    const { state, label, origin_url } = row;
     assert.deepEqual(
-      { state, tier, label, origin_url },
+      { state, label, origin_url },
       {
-        ...{ state: 'needs_sign_in', tier: 0, label: HOST, origin_url: site },
+        ...{ state: 'needs_sign_in', label: HOST, origin_url: site },
       },
     );
     const told = x.p.read((r) =>

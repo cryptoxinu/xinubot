@@ -661,7 +661,10 @@
           "maxItems": 100
         },
         "composerRev": { "type": "integer", "minimum": 0 },
-        "beside": { "description": "A question beside the work: when a run is at work in this talk, another one answers this message, and the first neither reads it nor stops for it. runId in the answer is that other run. When nothing is at work the message is like any other.", "type": "boolean" }
+        "beside": {
+          "description": "A question beside the work: when a run is at work in this talk, another one answers this message, and the first neither reads it nor stops for it. runId in the answer is that other run. When nothing is at work the message is like any other.",
+          "type": "boolean"
+        }
       }
     },
     "ViewQuery": {
@@ -848,6 +851,11 @@
         "covers": { "type": "array", "items": { "$ref": "cards.json#/$defs/GrantSwitch" } },
         "earlier": { "type": "array", "items": { "$ref": "cards.json#/$defs/EarlierCopy" } },
         "flags": { "type": "array", "items": { "$ref": "cards.json#/$defs/DraftFlag" } },
+        "notes": {
+          "description": "As on the card: what each flag means for this draft, in words.",
+          "type": "array",
+          "items": { "$ref": "cards.json#/$defs/DraftNote" }
+        },
         "mayHaveGone": { "description": "As on the card.", "type": "string" },
         "warnings": { "type": "array", "items": { "type": "string" } },
         "grant": { "$ref": "signing.json#/$defs/GrantBody" }
@@ -3474,7 +3482,7 @@
       }
     },
     "StageAnswer": {
-      "description": "Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time.",
+      "description": "Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. fields: those that the page has, a password alone where it asks for that alone.",
       "type": "object",
       "additionalProperties": false,
       "required": ["stageId", "attempt", "address", "isNew", "fields", "until"],
@@ -3507,7 +3515,7 @@
       }
     },
     "FillAnswer": {
-      "description": "What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes.",
+      "description": "What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner.",
       "type": "object",
       "additionalProperties": false,
       "required": ["ok", "words"],
@@ -4892,6 +4900,7 @@
     "POST /accounts/{id}/stage": {
       "auth": "device",
       "mutation": true,
+      "transient": true,
       "request": { "$ref": "#/$defs/StageRequest" },
       "response": { "$ref": "#/$defs/StageAnswer" }
     },

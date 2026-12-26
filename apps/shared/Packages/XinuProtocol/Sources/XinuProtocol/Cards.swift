@@ -307,7 +307,7 @@ public struct RecipientName: Codable, Sendable, Equatable {
   }
 }
 
-/// An action or a hand-off that may have gone or was sent.
+/// An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since.
 public struct EarlierCopy: Codable, Sendable, Equatable {
   public var id: String
   public var state: String

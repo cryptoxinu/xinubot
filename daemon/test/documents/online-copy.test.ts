@@ -49,6 +49,8 @@ const sum = async (x: Lab, fileId: string): Promise<unknown> =>
 for (const suite of ['google', 'microsoft'] as const)
   test(`online.copy: an Excel file at ${suite} gets a changed copy beside it, and stays as it is`, async (t) => {
     const x = await lab(t, suite, { folder: 'folder-of-rent' });
+    // Nobody waits here for the next minute, in which the account may ask its service again.
+    x.waits = () => undefined;
     const answer = done(await x.edit(x.w, x.source, DEARER));
     const copy = filesOf(x, suite).find((f) => f !== x.f) ?? assert.fail('no copy');
     assert.deepEqual([answer['state'], answer['name'], answer['fileId']], ['copy', copy.name, copy.id]);
@@ -157,7 +159,7 @@ test('online.copy: the card says that it is a copy, how it is called and who can
     /Put a changed copy beside this file: Rent\.xlsx/,
     /Rent \(edited \d{4}-\d\d-\d\d\)\.xlsx/,
     /The old one stays as it is/,
-    /Whoever can open its folder/,
+    /Whoever can open the folder can open the new one, too/,
     /A3 .*Bread → see/,
     /example\.org\/x/,
   ])
@@ -168,6 +170,27 @@ test('online.copy: the card says that it is a copy, how it is called and who can
   const late: Called = await x.answer(x.w, c);
   assert.equal(late.isError, true);
   assert.equal(x.drive.files.length, 1);
+});
+
+test('online.copy: a copy in a folder that others can open asks first, also when the old file is private', async (t) => {
+  for (const suite of ['google', 'microsoft'] as const) {
+    const x = await lab(t, suite, { folder: 'team-folder' });
+    const type = suite === 'google' ? 'application/vnd.google-apps.folder' : 'folder';
+    const folder = (suite === 'google' ? x.drive : x.one).add({
+      ...{ id: 'team-folder', name: 'Team', type, others: [ANA] },
+    });
+    const c = await x.edit(x.w, x.source, DEARER);
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    assert.match(
+      JSON.stringify(x.p.card(x.actionOf(c).id).body),
+      /or its folder\. Whoever can open the folder/,
+    );
+    assert.equal(uploads(x), 0);
+    assert.equal(done(await x.answer(x.w, c))['state'], 'copy');
+    // One that nobody else can open asks nobody.
+    folder.others = [];
+    assert.equal(done(await x.edit(x.w, x.source, DEARER))['state'], 'copy');
+  }
 });
 
 test('online.copy: what no copy can do, and an account that may only read, are refused', async (t) => {

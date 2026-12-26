@@ -59,9 +59,9 @@ export function ensureSite(
   const spellings = [`https://${host}`, `https://www.${host}`];
   const config = { origins: spellings.filter((s) => s !== origin), namedTo: [run.bot] };
   t.prepare(
-    `INSERT INTO accounts (id, space, kind, label, origin_url, tier, state, paused, binding, generation, rev, config,
+    `INSERT INTO accounts (id, space, kind, label, origin_url, state, paused, binding, generation, rev, config,
        created_at)
-     VALUES (?, ?, 'site', ?, ?, 0, 'needs_sign_in', 0, 1, 1, 1, ?, ?)`,
+     VALUES (?, ?, 'site', ?, ?, 'needs_sign_in', 0, 1, 1, 1, ?, ?)`,
   ).run([id, space, host, origin, JSON.stringify(config), o.at]);
   t.append({ type: 'connection.changed', payload: { accountId: id, rev: 1 } });
   return id;

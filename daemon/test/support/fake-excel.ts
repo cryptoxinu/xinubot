@@ -66,6 +66,8 @@ export class FakeWorkbook {
   readonly sessions = new Set<string>();
   /** The file gets what was changed only when `catchUp` is called, as the real one does after some seconds. */
   isLate = false;
+  /** The names that it defines, as its file has them. */
+  names?: string;
   #n = 0;
 
   private constructor(file: Stored) {
@@ -126,6 +128,12 @@ export class FakeWorkbook {
   type(ref: string, value: Cell['v']): void {
     const { top, left } = areaOf(ref);
     this.#set(this.#page(), top, left, { v: value });
+    this.#saved();
+  }
+  /** Somebody types a formula into a cell, without its `=`. */
+  writes(ref: string, f: string): void {
+    const { top, left } = areaOf(ref);
+    this.#set(this.#page(), top, left, { v: null, f });
     this.#saved();
   }
   insert(row: number, count: number): void {
@@ -197,6 +205,7 @@ export class FakeWorkbook {
   /** What stands in the workbook goes into its file. */
   catchUp(): void {
     this.file.body = makeBook({
+      ...(this.names === undefined ? {} : { names: this.names }),
       sheets: this.pages.map((p) => ({
         name: p.name,
         rows: p.rows.slice(1).map((cells, i) =>
@@ -264,7 +273,8 @@ export class FakeWorkbook {
     if (values.some((row) => row.length !== t.right - t.left + 1)) return no(400, 'InvalidArgument');
     const at = t.bottom + 1 - t.totals;
     // Whatever stands below moves down, as when somebody types a row in.
-    const isFree = (page.rows[at] ?? []).every((c) => c.v === null && c.f === undefined);
+    const own = (page.rows[at] ?? []).slice(t.left, t.right + 1);
+    const isFree = own.every((c) => c.v === null && c.f === undefined);
     if (!isFree) this.#insert(page, at, values.length);
     values.forEach((row, i) =>
       row.forEach((value, k) => {
@@ -343,6 +353,10 @@ export class FakeExcel {
   before: (w: FakeWorkbook) => void = () => undefined;
   /** An answer in the place of the one to a batch that was carried out. */
   after: () => Answer | null = () => null;
+  /** So often rows were read inside of a workbook. */
+  reads = 0;
+  /** Sorts the other way round than it is told. */
+  isUpsideDown = false;
   /** Takes a text for what it looks like, whatever stands in front of it. */
   isWrong = false;
 
@@ -386,7 +400,22 @@ export class FakeExcel {
       return w.one(r.method, path, r.body === '' ? {} : (JSON.parse(r.body) as JsonObject));
     });
   }
+  /** Questions in one batch change nothing, so they are none of the batches that the tests count. */
+  #read(w: FakeWorkbook, body: JsonObject): Answer {
+    const requests = body['requests'] as { id: string; url: string; headers?: Record<string, string> }[];
+    this.reads += 1;
+    return json({
+      responses: requests.map(({ id, url, headers }): JsonObject => {
+        const path = /\/workbook\/([^?]+)/.exec(decodeURIComponent(url))?.[1] ?? '';
+        const isOpen = w.sessions.has(headers?.['workbook-session-id'] ?? '');
+        const { status = 200, body: said } = isOpen ? w.one('GET', path, {}) : no(400, 'InvalidSession');
+        return { id, status, body: JSON.parse(String(said)) as JsonObject };
+      }),
+    });
+  }
   #batch(w: FakeWorkbook, body: JsonObject): Answer {
+    if ((body['requests'] as { method: string }[]).every((q) => q.method === 'GET'))
+      return this.#read(w, body);
     this.before(w);
     const requests = body['requests'] as {
       id: string;
@@ -402,7 +431,10 @@ export class FakeExcel {
       const path = /\/workbook\/(.+)$/.exec(decodeURIComponent(q.url))?.[1] ?? '';
       const isHeld = q.dependsOn?.some((id) => (said.get(id) ?? 500) >= 300) === true;
       const refused = this.refuses(i + 1, path);
-      const own = JSON.stringify(q.body ?? {});
+      const told = JSON.stringify(q.body ?? {});
+      const own = this.isUpsideDown
+        ? told.replace(/"ascending":(true|false)/g, (_, is) => `"ascending":${String(is === 'false')}`)
+        : told;
       const sent = (this.isWrong ? JSON.parse(own.replaceAll('"\'', '"')) : JSON.parse(own)) as JsonObject;
       const status = isHeld
         ? 424

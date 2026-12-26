@@ -44,11 +44,14 @@ async function lab(t: TestContext) {
   const send = (
     p: Poster,
     l = letter(),
-    o: { threadId?: string; c?: Credentials; signal?: AbortSignal } = {},
+    o: { threadId?: string; c?: Credentials; signal?: AbortSignal; mayGo?: () => void } = {},
   ) =>
     p.post(
       o.c ?? c(),
-      { letter: l, ...(o.threadId === undefined ? {} : { threadId: o.threadId }) },
+      {
+        ...{ letter: l, mayGo: o.mayGo ?? (() => undefined) },
+        ...(o.threadId === undefined ? {} : { threadId: o.threadId }),
+      },
       o.signal ?? t.signal,
     );
   return { web, c, send, smtp, gmail: new GmailPoster(http), graph: new GraphPoster(http) };
@@ -225,7 +228,16 @@ test('mail.post: SMTP that breaks before the end of the text has sent nothing, a
   assert.equal(server.taken.length, 1, 'and it was taken, once');
   // "Later" is no "never", and an answer that fits to nothing says nothing: a number that no server has, one that is too
   // long, words alone, and two answers in one.
-  const unclear = ['451 later', '354 what', '199 hm', '600 what', '999 what', '5500 what', 'no', '550-no\r\n250 yes'];
+  const unclear = [
+    '451 later',
+    '354 what',
+    '199 hm',
+    '600 what',
+    '999 what',
+    '5500 what',
+    'no',
+    '550-no\r\n250 yes',
+  ];
   for (const say of unclear) {
     server.instead.push({ when: /^the mail$/, say });
     await assert.rejects(send(smtp), nobodyKnows, say);
@@ -237,6 +249,30 @@ test('mail.post: SMTP that breaks before the end of the text has sent nothing, a
 
   server.users.set(ICLOUD, 'another password');
   await assert.rejects(send(smtp), (e: Error) => notSent(e) && e.cause instanceof ConnectionError);
+});
+
+test('mail.last_look: whoever is asked last can keep the mail here, and is asked right before its first byte', async (t) => {
+  const { web, send, gmail, graph, smtp } = await lab(t);
+  const server = await startSmtp(t, web);
+  server.users.set(ICLOUD, PASSWORD);
+  web.set('gmail.googleapis.com', { type: 'application/json', body: '{"id":"m-9"}' });
+  web.set('graph.microsoft.com', { status: 202, body: '' });
+  const gone = (): number => server.taken.length + web.asked.length;
+  for (const [n, poster] of [gmail, graph, smtp].entries()) {
+    let asked = 0;
+    const mayGo = (): void => {
+      asked += 1;
+      throw new Error('it is switched off');
+    };
+    await assert.rejects(send(poster, letter(), { mayGo }), notSent);
+    assert.deepEqual([asked, gone()], [1, n], 'it went all the same');
+    await send(poster, letter(), { mayGo: () => void (asked += 1) });
+    assert.deepEqual([asked, gone()], [2, n + 1]);
+  }
+  // At a server of mail that is after its readers were named, which can take long.
+  let heard: string[] = [];
+  await send(smtp, letter(), { mayGo: () => void (heard = [...server.said]) });
+  assert.equal(heard.at(-1), 'DATA');
 });
 
 test('mail.post: without a secret line no password goes, whoever stands in between', async (t) => {

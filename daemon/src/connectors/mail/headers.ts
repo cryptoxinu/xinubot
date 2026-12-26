@@ -1,5 +1,6 @@
 import { visible } from '../../web/fetch/visible.ts';
 import { domainOf, parseHandle } from '../shared/handles.ts';
+import { oneLine } from './as-sent.ts';
 import type { Linked, Named, Proof } from './types.ts';
 
 // What stands above a mail. A stranger writes most of it, so each part is read by its own rules and nothing is guessed.
@@ -9,7 +10,8 @@ export interface HeaderLine {
   value: string;
 }
 const MOST_NAME = 200;
-const MOST_SUBJECT = 1000;
+/** As much as goes out from here. */
+const MOST_SUBJECT = 2000;
 const MOST_PEOPLE = 500;
 /** So much of one line is read. A list of people of this length is no letter. */
 const MOST_LINE = 200_000;
@@ -38,6 +40,18 @@ export function decodedAs(bytes: Uint8Array, charset: string | undefined): strin
   }
   return new TextDecoder().decode(bytes);
 }
+
+/** Whether these bytes are text in this encoding or in UTF-8, each of them. */
+export const isText = (bytes: Uint8Array, charset: string | undefined): boolean =>
+  ['utf-8', charset].some((label) => {
+    if (label === undefined) return false;
+    try {
+      new TextDecoder(label, { fatal: true }).decode(bytes);
+      return true;
+    } catch {
+      return false;
+    }
+  });
 
 const WORD = /=\?([\w.:-]{1,60})(?:\*[\w-]{1,20})?\?([bq])\?([^?\s]{0,2000})\?=/gi;
 /** `=?utf-8?B?…?=` and its like (RFC 2047). Two in a row are one text, and a letter may be cut between them. */
@@ -76,7 +90,15 @@ export const lineOf = (s: string, most: number): string => {
   // Counted in whole letters, as the contract does and as the name of a file goes out. Some need two places.
   return [...line.slice(0, 2 * most)].slice(0, most).join('').trimEnd();
 };
-export const subjectOf = (raw: string): string => lineOf(decodedWords(raw), MOST_SUBJECT);
+/**
+ * What a person has typed into one line, as a subject or the name of a file, with each of its spaces: read back it is the
+ * very one that was sent (`as-sent.ts`).
+ */
+export const typedLine = (s: string, most: number): string => {
+  const line = oneLine(s.replaceAll(/\r?\n(?=[ \t])/g, ''));
+  return [...line.slice(0, 2 * most)].slice(0, most).join('').trimEnd();
+};
+export const subjectOf = (raw: string): string => typedLine(decodedWords(raw), MOST_SUBJECT);
 export const nameOf = (raw: string): string | null => {
   const name = lineOf(decodedWords(raw), MOST_NAME);
   return name === '' ? null : name;
