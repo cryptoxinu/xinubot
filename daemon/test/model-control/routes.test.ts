@@ -68,6 +68,18 @@ test('everyone: a change for everyone has one way, by its preview, and so has ta
   assert.deepEqual((await read(d.phone, 'role=talk&scope=everyone'))['current'], fixed(second));
 });
 
+test('stronger: a bot is offered the model for writing with what a day of it costs more, until it talks with it', async (t) => {
+  const d = await twoModels(t, [], [{ ...SECOND, role: 'writing' }]);
+  const bot = 'role=talk&scope=bot&id=primary&space=personal';
+  const { stronger } = (await read(d.phone, bot)) as { stronger?: JsonObject };
+  assert.deepEqual([stronger?.['provider'], stronger?.['model']], [second.provider, second.model]);
+  assert.equal(typeof stronger?.['extraDayMicro'], 'number');
+  assert.equal((await read(d.phone, 'role=talk&scope=everyone'))['stronger'], undefined);
+  await choose(d.phone, { scope: 'bot', id: 'primary', choice: fixed(second) });
+  const after = await read(d.phone, bot);
+  assert.deepEqual([after['current'], after['stronger']], [fixed(second), undefined]);
+});
+
 test('choice: a talk, a bot and everyone, the narrow before the wide, and each is taken away again', async (t) => {
   const d = await twoModels(t, [says('other'), says('fake'), says('other'), says('fake')]);
   const { phone } = d;

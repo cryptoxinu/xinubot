@@ -9,9 +9,11 @@ import type {
 import type { Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import type { ModelControl } from '../models/types.ts';
+import type { ModelControl, ModelRef, Prices } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
+import { sameModel } from '../runtime/context.ts';
+import { extraDay } from '../runtime/extra-day.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Changes } from './changes.ts';
@@ -29,6 +31,7 @@ export interface RouteParts {
   places: Places;
   resolver: Resolver;
   changes: Changes;
+  prices: () => Prices | null;
 }
 
 const ok = (response: object): { status: number; response: Json } => ({
@@ -56,6 +59,28 @@ export function mountRoutes(p: RouteParts): void {
   const scopes = (): readonly Scope[] =>
     p.roster() === null ? SCOPES.filter((s) => s !== 'bot' && s !== 'space') : SCOPES;
 
+  /** The model for writing, for a bot that talks with a lesser one, and what a day of its talks would cost more. */
+  function strongerFor(
+    r: Reader,
+    { scope, id }: Place,
+    where: Where,
+  ): (ModelRef & { extraDayMicro: number }) | null {
+    const prices = p.prices();
+    if (scope !== 'bot' || prices === null) return null;
+    const [primary, writing] = (['talk', 'write_out'] as const).map(
+      (role) => p.resolver.resolve(r, role, where).chain[0],
+    );
+    if (primary === undefined || writing === undefined || sameModel(primary, writing)) return null;
+    try {
+      const extraDayMicro = extraDay(r, { clock: p.clock, prices }, { bot: id }, { primary, writing });
+      return { ...writing, extraDayMicro };
+    } catch (e) {
+      // Nothing may ask a model without a price, so it is not offered either.
+      if (e instanceof XinuError) return null;
+      throw e;
+    }
+  }
+
   mount<RouteInput<unknown, ModelChoiceQuery>, Json>('GET /models/choice', {
     handle(t, { query: q }, c) {
       const place = placeOf(t, checks, q, c.deviceId);
@@ -65,7 +90,9 @@ export function mountRoutes(p: RouteParts): void {
       const policy = contextPolicy(NONE, where.space);
       const models = optionsFor(t, { clock: p.clock, control: p.control() }, q.role, policy);
       const resolved = p.resolver.resolve(t, q.role, where, { policy });
-      return ok({ current, resolved, can: { scopes: scopes(), roles: ROLES, models } });
+      const stronger = q.role === 'talk' ? strongerFor(t, place, where) : null;
+      const can = { scopes: scopes(), roles: ROLES, models };
+      return ok({ current, resolved, can, ...(stronger === null ? {} : { stronger }) });
     },
   });
 

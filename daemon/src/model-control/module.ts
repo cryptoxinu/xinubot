@@ -66,7 +66,10 @@ export function modelControlModule(): DaemonModule {
         askForWriting: (t, a) => talk.askForWriting(t, a),
       });
 
-      mountRoutes({ clock, control, roster, places, resolver, changes });
+      mountRoutes({
+        ...{ clock, control, roster, places, resolver, changes },
+        prices: () => h.optional('prices'),
+      });
       registerTurnHandler('model-control', 10, talk.answer);
       onCardAnswer('model_picker', talk.onCard);
       registerModelCard({ store: () => h.store, talk });
