@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { AutomationView, ReminderCard } from '@xinu/proto';
+import type { AutomationView, JsonObject, ReminderCard } from '@xinu/proto';
 import { automationApp } from '../../support/automation-app.ts';
 import { WHY, automation } from '../../support/automations.ts';
 import { until } from '../../support/model-lab.ts';
@@ -14,6 +14,8 @@ const partOf = ({ enabled, approvedVersion, holds, next, last, unread }: Automat
   ...{ enabled, approved: approvedVersion ?? null, holds: holds.map((h) => h.cause) },
   ...{ next, last: last?.state ?? null, unread },
 });
+/** When it comes next is counted anew after a rest. */
+const lasting = ({ next: _, ...rest }: JsonObject): JsonObject => rest;
 const reminded = ({ d }: World): ReminderCard[] =>
   d
     .rows("SELECT body FROM cards WHERE kind = 'reminder'")
@@ -65,5 +67,17 @@ export const automations: Part = {
       [SIGNED],
     );
     assert.equal(d.rows('SELECT 1 FROM deliveries').length, 2, 'the result and the reminder, once each');
+  },
+  /** All of it rests until one signature of the owner. Then it is as they left it, and nothing is made up for. */
+  async returns(w, { signed, paused }) {
+    const { d } = w;
+    const app = automationApp(d.phone);
+    const { resting = [] } = await app.list();
+    assert.equal(resting.length, 3, 'what rests is not offered to be signed');
+    assert.deepEqual(reminded(w), [], 'a reminder came before the owner let it');
+    await app.restore(...resting.map((sheet) => sheet.ref));
+    assert.deepEqual(lasting(partOf(await app.one(SIGNED))), lasting(signed as JsonObject));
+    assert.deepEqual(lasting(partOf(await app.one(PAUSED))), lasting(paused as JsonObject));
+    assert.equal(d.rows('SELECT 1 FROM runs WHERE automation IS NOT NULL').length, 1, 'it ran by itself');
   },
 };

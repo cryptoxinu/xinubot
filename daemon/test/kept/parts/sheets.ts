@@ -6,7 +6,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { ownerRoot } from '../../support/folders.ts';
 import { openFolder } from '../../support/open-folder.ts';
 import type { Turn } from '../../support/scripted-provider/script.ts';
-import type { Part } from '../part.ts';
+import type { Part, World } from '../part.ts';
 import { says, uses } from '../talk.ts';
 
 const [OLD, NEW] = ['Item,Price\nTea,4\nBread,6\n', 'Item,Price\nTea,5\nBread,6\n'];
@@ -19,6 +19,9 @@ const does = (op: string, more: JsonObject = {}): Turn => ({
     return uses('sheet', { op, source: { path: table }, ...more }).events;
   },
 });
+
+const editsIn = ({ d }: World): Record<string, unknown>[] =>
+  d.rows('SELECT kind, before_tag, after_tag, is_altered, state FROM doc_edits');
 
 /** A table that a bot has changed: it is known what it was before and after, and that a bot did it. */
 export const sheets: Part = {
@@ -43,14 +46,19 @@ export const sheets: Part = {
     assert.equal(readFileSync(table, 'utf8'), NEW, w.shown().slice(-600));
     return {};
   },
-  tries({ d }) {
+  tries(w) {
     // The table itself lay outside and is gone, so only what is known of it can be looked at.
-    const known = d.rows('SELECT kind, before_tag, after_tag, is_altered, state FROM doc_edits');
+    const known = editsIn(w);
     assert.deepEqual(
       known.map((e) => Object.values(e)),
       [['in_place', tagOf(OLD), tagOf(NEW), 1, 'settled']],
       'nobody knows any more what a bot has changed in a table',
     );
+    return Promise.resolve();
+  },
+  returns(w, found, way) {
+    if (way === 'back') return sheets.tries(w, found);
+    assert.deepEqual(editsIn(w), [], 'a set holds what bots have changed in the files of the owner');
     return Promise.resolve();
   },
 };

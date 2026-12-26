@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, UpdateSeen, UpdateStatus } from '@xinu/proto';
 import { openKeep } from '../../../tools/src/released/xkeep.ts';
+import { FOR_UNDO, TABLES_OUT } from '../../src/backup/set.ts';
 import { snapshotOf } from '../../src/restore/fetch.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
@@ -16,7 +18,7 @@ import { provesWith } from '../support/update-proof.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { OFF_MS, type Opened, openFolder, readBeside, secretsOf } from './beside.ts';
 import { type Fault, triesParts } from './tries.ts';
-import { ready } from './world.ts';
+import { ready, signsAgain } from './world.ts';
 
 /**
  * Rule 11 (h) in three acts on one folder. The first and the last are done by the build of the release, from its own tag,
@@ -34,7 +36,7 @@ const LONG_MS = 120_000;
 interface Was {
   v: 1;
   version: string;
-  /** Each file of the copy, by its name, with its digest. */
+  /** Each table and each file of the copy, by its name, with its digest. */
   copy: Record<string, string>;
 }
 const wasIn = (folder: string): string => join(folder, 'was.json');
@@ -52,6 +54,28 @@ function digestsIn(folder: string): Record<string, string> {
         createHash('sha256').update(readFileSync(path)).digest('hex'),
       ]),
   );
+}
+/** What the copy leaves out on its way back, and the counts that change with that. */
+const LEFT_OUT = [...Object.keys(TABLES_OUT).filter((name) => !FOR_UNDO.includes(name)), 'blobs'];
+/** The rows of each table. The file itself is written anew on its way. */
+function tablesIn(database: string): Record<string, string> {
+  const db = new DatabaseSync(database, { readOnly: true, readBigInts: true });
+  try {
+    const names = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all();
+    const text = (_: string, value: unknown): unknown => (typeof value === 'bigint' ? String(value) : value);
+    return Object.fromEntries(
+      names
+        .map((row) => String(row['name']))
+        .filter((name) => !LEFT_OUT.includes(name))
+        .map((name) => {
+          const rows = db.prepare(`SELECT * FROM "${name}"`).all();
+          const lines = rows.map((row) => JSON.stringify(row, text)).sort();
+          return [`xinu.db/${name}`, createHash('sha256').update(lines.join('\n')).digest('hex')];
+        }),
+    );
+  } finally {
+    db.close();
+  }
 }
 const under = (name: string, all: Record<string, string>): Record<string, string> =>
   Object.fromEntries(Object.entries(all).map(([path, digest]) => [join(name, path), digest]));
@@ -110,8 +134,7 @@ export async function leaves(
   await until('install', () => asked.includes('install'), LONG_MS);
   await leave();
   const { database, folders } = snapshotOf(d.root);
-  const file = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex');
-  const was: Was = { v: 1, version, copy: { 'xinu.db': file(database), ...digestsIn(folders) } };
+  const was: Was = { v: 1, version, copy: { ...tablesIn(database), ...digestsIn(folders) } };
   writeFileSync(wasIn(folder), JSON.stringify(was));
 }
 
@@ -145,7 +168,7 @@ export async function uses(t: TestContext, folder: string): Promise<Fault[]> {
   return faults;
 }
 
-/** The older build is there again, and its data. Gives what is not as it was, by the file, and lets the owner go on. */
+/** The older build is there again, and its data. Gives what is not as it was, by the table or file, and lets the owner go on. */
 export async function returns(t: TestContext, folder: string): Promise<Opened & { differs: string[] }> {
   const { version, copy } = readWas(folder);
   const { seed, mac } = readBeside(folder);
@@ -158,9 +181,7 @@ export async function returns(t: TestContext, folder: string): Promise<Opened & 
     secrets: { ...mac.secrets, 'backup.key': backup, 'daemon.identity': identity },
   });
   const now: Record<string, string> = {
-    'xinu.db': createHash('sha256')
-      .update(readFileSync(dataDir(root).database))
-      .digest('hex'),
+    ...tablesIn(dataDir(root).database),
     ...Object.fromEntries(
       Object.keys(HELD).flatMap((name) => Object.entries(under(name, digestsIn(join(root, name))))),
     ),
@@ -175,5 +196,6 @@ export async function returns(t: TestContext, folder: string): Promise<Opened & 
     authority: d.phone.own({ kind: 'resume' }) as unknown as JsonObject,
   });
   await ready(d);
+  await signsAgain(d);
   return { ...{ w, found, differs } };
 }

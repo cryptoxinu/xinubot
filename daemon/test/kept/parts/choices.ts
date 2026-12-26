@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { pointOf } from '../keys.ts';
-import type { Part } from '../part.ts';
+import type { JsonObject } from '@xinu/proto';
+import type { Part, World } from '../part.ts';
 import { says, uses } from '../talk.ts';
 
 const TELLS = 'Tell the neighbours about the fence.';
@@ -43,27 +44,32 @@ export const choices: Part = {
     await phone.change('POST', '/memory/forget', { refs: [id as string], reason: '' });
     return { chosen };
   },
-  async tries(w, found) {
-    const { d } = w;
-    const chosen = found['chosen'] as string;
-    const before = w.sent.length;
-    await w.ask(await w.thread(), TELLS);
-    assert.deepEqual(w.sent.slice(before), [], 'what the owner refused for good was done');
-    const { entries } = await d.phone.call('GET', '/state?after=0');
-    assert.match(JSON.stringify(entries), new RegExp(UNSENT), 'what was not sent yet is gone');
-    const { current } = await d.phone.call('GET', `/models/choice?role=talk&scope=thread&id=${chosen}`);
-    assert.deepEqual(current, CHOICE, 'the model that was chosen for a talk is another one');
-    assert.deepEqual(
-      d.rows("SELECT bot FROM kept_back WHERE bot <> ''").map((r) => r['bot']),
-      ['ada'],
-      'what was to stay from a bot is not known any more',
-    );
-    assert.equal(d.rows('SELECT 1 FROM push_tokens').length, 1, 'the phone gets no notice any more');
-    const { known } = await d.phone.call('GET', '/memory/search?space=personal&q=piano%20teacher');
-    assert.deepEqual(
-      (known as { forgotten?: boolean }[]).map((f) => f.forgotten),
-      [true],
-      'what was forgotten is known again',
-    );
-  },
+  tries: (w, found) => holds(w, found, 1),
+  /** A restore cuts off every device, and one that connects again asks for its notices anew. */
+  returns: (w, found, way) => holds(w, found, way === 'set' ? 0 : 1),
 };
+
+/** `phones`: how many get notices. */
+async function holds(w: World, found: JsonObject, phones: number): Promise<void> {
+  const { d } = w;
+  const chosen = found['chosen'] as string;
+  const before = w.sent.length;
+  await w.ask(await w.thread(), TELLS);
+  assert.deepEqual(w.sent.slice(before), [], 'what the owner refused for good was done');
+  const { entries } = await d.phone.call('GET', '/state?after=0');
+  assert.match(JSON.stringify(entries), new RegExp(UNSENT), 'what was not sent yet is gone');
+  const { current } = await d.phone.call('GET', `/models/choice?role=talk&scope=thread&id=${chosen}`);
+  assert.deepEqual(current, CHOICE, 'the model that was chosen for a talk is another one');
+  assert.deepEqual(
+    d.rows("SELECT bot FROM kept_back WHERE bot <> ''").map((r) => r['bot']),
+    ['ada'],
+    'what was to stay from a bot is not known any more',
+  );
+  assert.equal(d.rows('SELECT 1 FROM push_tokens').length, phones, 'the phone gets no notice any more');
+  const { known } = await d.phone.call('GET', '/memory/search?space=personal&q=piano%20teacher');
+  assert.deepEqual(
+    (known as { forgotten?: boolean }[]).map((f) => f.forgotten),
+    [true],
+    'what was forgotten is known again',
+  );
+}

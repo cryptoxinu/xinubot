@@ -117,6 +117,12 @@ export async function ready(d: WholeDaemon): Promise<void> {
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
 }
 
+/** A signature counts for one epoch, so after a restore and after a way back the owner signs what they had set up once more. */
+export async function signsAgain(d: WholeDaemon): Promise<void> {
+  d.signIn();
+  await d.host.port('hostRules').ask();
+}
+
 const latest = (d: WholeDaemon): string => d.lines.slice(-8).join('');
 
 /** What the owner does with the phone. */

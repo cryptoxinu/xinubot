@@ -41,4 +41,16 @@ export const connection: Part = {
     const said = await w.d.phone.change('POST', `/accounts/${id as string}/reauth`, { mode: 'check' });
     assert.equal(said['status'], 'connected', 'the service does not know the key any more');
   },
+  /** The key was in the Keychain of the Mac that is gone, so the owner enters it again. */
+  async returns(w, found, way) {
+    if (way === 'set') {
+      new FakeKeyService(w.web).keys.set(WORD, sam);
+      const id = found['id'] as string;
+      assert.equal((await listed(w)).find((a) => a.id === id)?.words, 'needs_you');
+      await w.d.phone.change('POST', `/secrets/connector.${id}`, { entry: 'key', value: WORD });
+      const said = await w.d.phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' });
+      assert.equal(said['status'], 'connected', 'the account does not come back with its key');
+    }
+    await connection.tries(w, found);
+  },
 };
