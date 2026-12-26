@@ -40,6 +40,7 @@ enum ConnectionsSurface: Surface {
 struct ConnectionsPage: View {
   @State private var model: ConnectionsModel
   @State private var shown: Shown?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private let stage: Stage
 
   init(model: ConnectionsModel, stage: Stage) {
@@ -48,13 +49,23 @@ struct ConnectionsPage: View {
   }
 
   var body: some View {
-    SidePage("Connections", id: "connections", isList: true) {
-      ConnectionsList(model: model) { open($0, id: $1, repairs: $2) }
+    ScrollViewReader { scroll in
+      SidePage("Connections", id: "connections", isList: true) {
+        ConnectionsList(
+          model: model, open: { open($0, id: $1, repairs: $2) },
+          onSearch: {
+            // What was found stands below the field, where the keyboard would cover it.
+            withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
+              scroll.scrollTo(AddServices.field, anchor: .top)
+            }
+          }
+        )
         .padding(.top, Space.m)
-    } tools: {
-      if !Compat.isPhone {
-        RoundButton("Refresh", "arrow.clockwise", id: "connections.refresh") {
-          Task { await model.refresh() }
+      } tools: {
+        if !Compat.isPhone {
+          RoundButton("Refresh", "arrow.clockwise", id: "connections.refresh") {
+            Task { await model.refresh() }
+          }
         }
       }
     }
@@ -97,6 +108,7 @@ private struct OpenedConnection: View {
 struct ConnectionsList: View {
   let model: ConnectionsModel
   let open: (ConnectionFlow.Page, AccountId?, _ repairs: Bool) -> Void
+  var onSearch: () -> Void = {}
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -136,30 +148,8 @@ struct ConnectionsList: View {
       ForEach(model.unfinished, id: \.id) { ConnectedRow(row: $0, model: model, open: open) }
     }
     if !model.services.isEmpty {
-      GroupLabel("Add")
-      ForEach(model.services, id: \.id) { service in
-        Button {
-          open(.service(service.id), nil, false)
-        } label: {
-          ListRow(Text(verbatim: service.name).exactly(), line: line(service)) {
-            VaultFace(service: service.name)
-          } end: {
-            Image(systemName: "plus").font(Letters.tileSymbol).foregroundStyle(Tint.ink)
-              .accessibilityHidden(true)
-          }
-        }
-        .buttonStyle(RowStyle())
-        .accessibilityHint("Says what it may read")
-        .accessibilityIdentifier("service.\(service.id)")
-      }
+      AddServices(model: model, open: { open($0, nil, false) }, onSearch: onSearch)
     }
-  }
-
-  private func line(_ service: ServiceView) -> Text? {
-    let words =
-      service.parts.map { ConnectionWords.list($0.map(\.name)) } ?? service.note
-      ?? service.can.map { ConnectionWords.things($0.reads) }
-    return words.map { Text(verbatim: $0.prefix(1).uppercased() + $0.dropFirst()) }
   }
 }
 

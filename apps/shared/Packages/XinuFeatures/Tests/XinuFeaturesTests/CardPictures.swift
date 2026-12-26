@@ -77,6 +77,16 @@ import XinuProtocol
       ])
   }
 
+  @Test(arguments: Self.sizes) func whatABotMayDoAlone(size: DynamicTypeSize) {
+    expectAlike(
+      "alone", size,
+      [
+        // Without a sum or a time, which each region writes its own way.
+        Shown(body: samples.mandate([samples.sheet([samples.mailTerm], everyday: true)])),
+        Shown(body: samples.mandates[8]), Shown(body: samples.mandates[5]),
+      ])
+  }
+
   @Test(arguments: Self.sizes) func whatWasDoneAtHome(size: DynamicTypeSize) {
     let until = Self.now.millis + 600_000
     expectAlike(

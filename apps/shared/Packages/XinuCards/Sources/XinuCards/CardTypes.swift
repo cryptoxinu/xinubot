@@ -41,7 +41,7 @@ extension CardModule {
   public static var opensAsPage: Bool { false }
 }
 
-/// More actions for a kind that another lane built. Never for `approval` or `grant_renewal`.
+/// More actions for a kind that another lane built. Never for a kind that is signed.
 public protocol CardPart {
   static var id: String { get }
   static var kind: CardKind { get }
@@ -192,10 +192,10 @@ public enum SigningRequest: Sendable {
   case owner(OwnerBody)
   /// The Mac whose code was scanned.
   case device(OfferCode)
+  /// Sheets of what a bot may do alone.
+  case mandate([VerifiedOffer])
   /// Several amounts of money, each a request of its own, with one look at the face for all.
   case limits([OwnerLimit])
-  /// A permission that the owner asked for on a page, and the change with which it waits.
-  case grant(GrantBody, change: ProposalId)
   /// Prepare, verify, sign and decide.
   case draft(draftId: DraftId, rev: Int, target: SendTarget, text: String)
 }

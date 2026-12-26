@@ -385,7 +385,24 @@ private func newClient(
           digestInput: try canonicalJson(content), expiresAt: Date().millis + seconds * 1000,
           epoch: 1, policyVersion: 1, rule: "", floor: false, earlier: [],
           choices: run == nil ? [.once, .never, .deny] : [.once, .task, .always, .never, .deny],
-          grant: run == nil ? nil : grant(content), covers: run == nil ? [] : [.tainted])))
+          grant: run == nil ? nil : grant(content), covers: run == nil ? [] : [.tainted],
+          selection: run == nil ? nil : sheet(grant(content)))))
+  }
+
+  /// What "always" signs: the everyday sheet with the one term that answers the question.
+  private func sheet(_ term: GrantBody) -> MandateOffer {
+    var term = term
+    term.mandateId = "man_1"
+    return MandateOffer(
+      pendingId: "prp_1", why: .fromNowOn, baseRevision: 0,
+      sheet: MandateBody(
+        expiresAt: Date().millis + 600_000, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
+        mandateId: "man_1", version: 1, baseRevision: 0, bot: "sage", space: "personal",
+        everyday: true, purpose: "What Sage may do", purposeBy: .owner, grants: [""],
+        reach: MandateReach(uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0),
+        balance: MandateBalance(modelDayMicro: 1, modelMonthMicro: 2), report: .brief, awayDays: 3,
+        notAfter: term.notAfter),
+      terms: [MandateTerm(grant: term, switches: [.tainted])], changes: [], bounds: [])
   }
 
   private func grant(_ content: ActionContent) -> GrantBody {

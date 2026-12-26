@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { JsonObject } from '@xinu/proto';
-import { canonicalJson } from '@xinu/proto/signing';
+import { mandateApp } from '../../support/mandate-app.ts';
 import type { Part } from '../part.ts';
 import { says, uses } from '../talk.ts';
 
@@ -9,6 +9,7 @@ export const SITE = 'https://board.example.com';
 const setting = (operation: string, value: string, bot = '*'): JsonObject => ({
   ...{ kind: 'thing_setting', key: `${bot}/*/post.${operation}`, value },
 });
+const PURPOSE = 'Keeps our board in order.';
 const SAYS = {
   excepted: 'Put the shopping on the board.',
   granted: 'Pin the shopping on our own board.',
@@ -16,7 +17,7 @@ const SAYS = {
   never: 'Shout the news to everybody.',
 };
 
-/** "Always" for one place, "Ask me" and "Never", and a bot that is an exception from a rule for all. */
+/** "Always" for one place, "Ask me" and "Never", a sheet for one piece of work, and a bot that is an exception from a rule for all. */
 export const rules: Part = {
   ...{ name: 'rules', letter: 'd' },
   talk: {
@@ -26,27 +27,17 @@ export const rules: Part = {
     [SAYS.never]: [uses('post', { op: 'shout', text: 'never: news' }), says('I may not.')],
   },
   async put(w) {
-    const { phone } = w.d;
     // No bot may, but for one: only a signature that still counts makes such an exception.
     await w.sign(setting('note', 'block'));
     await w.sign(setting('note', 'allow', 'primary'));
     await w.sign(setting('send', 'always_ask'));
     await w.sign(setting('shout', 'block'));
-    // A permission for one place is signed as itself, with the number that the daemon gave it.
-    const what = { tool: 'post', operation: 'pin', subject: { kind: 'site', origin: SITE } };
-    const { pendingId } = await phone.change('POST', '/policy/pending', {
-      items: [{ kind: 'grant', ...what, bot: 'primary', space: 'personal' }],
-    });
-    const [row] = w.d.rows(
-      "SELECT json_extract(source, '$.body') AS body FROM proposals WHERE id = ?",
-      pendingId as string,
-    );
-    const minted = JSON.parse(String(row?.['body'])) as JsonObject;
-    const key = phone.approve ?? assert.fail('this phone cannot approve');
-    const signs = { deviceId: phone.id, nonce: phone.nonce(), issuedAt: w.d.host.clock.now() };
-    const body = canonicalJson({ ...minted, ...signs });
-    const grant = { kind: 'grant', body, keyId: key.keyId, signature: key.sign(body) };
-    await phone.change('POST', '/policy/confirm', { grants: [grant] });
+    // A permission for one place is a term of the sheet "from now on".
+    const app = mandateApp(w.d, w.d.phone);
+    const pin = { tool: 'post', operation: 'pin', subject: { kind: 'site', origin: SITE } };
+    await app.confirm(app.sign(await app.stage({ everyday: true, add: [pin] })));
+    const balance = { modelDayMicro: 1_000_000, modelMonthMicro: 5_000_000 };
+    await app.confirm(app.sign(await app.stage({ purpose: PURPOSE, balance, add: [pin] })));
     return {};
   },
   async tries(w) {
@@ -67,6 +58,12 @@ export const rules: Part = {
       news(),
       ['ask me: news', 'excepted: bread', 'granted: milk'],
       'what may be done was not',
+    );
+    const { mandates } = await mandateApp(d, d.phone).all();
+    assert.deepEqual(
+      mandates.map((m) => JSON.stringify([m.everyday, m.state, m.terms.length])).sort(),
+      ['[false,"in_force",1]', '[true,"in_force",1]'],
+      'a sheet that the owner signed does not count any more',
     );
     const { items } = await d.phone.call('GET', '/policy');
     const idle = (items as { key: string; counts: boolean }[]).filter((i) => !i.counts).map((i) => i.key);

@@ -52,6 +52,9 @@ struct YouPage: View {
             go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
           }
           PageCard(
+            "hand.raised", "Without asking", line: "What your bots may do alone", id: "you.mandates"
+          ) { go(.mandates) }
+          PageCard(
             Compat.isPhone ? "display" : "network", MacPage.title, line: mac, id: "you.mac"
           ) { go(.mac) }
           PageCard(

@@ -367,14 +367,16 @@ private func content(
   return content
 }
 
-/// The kinds of cards that wait for the owner. Everything that counts them counts these.
 /// What the owner is asked. A list of what was asked before has these.
 private let asked =
-  "kind IN ('approval', 'question', 'draft', 'challenge', 'sign_in', 'proposal', 'grant_renewal')"
+  """
+  kind IN ('approval', 'question', 'draft', 'challenge', 'sign_in', 'proposal', 'grant_renewal', 'mandate',
+    'reminder')
+  """
 /// Open cards of these wait for the owner. The daemon counts the same ones (`daemon/src/store/inbox.ts`): no notice of
 /// what was done and can be taken back, and a digest only when something in it asks.
 private let waits = """
-  (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' != 'files_changed')
+  (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' NOT IN ('files_changed', 'reminder_made'))
     OR (kind = 'digest' AND EXISTS (
       SELECT 1 FROM json_each(opened(cards.json), '$.body.items') WHERE value ->> '$.asksOwner')))
   """

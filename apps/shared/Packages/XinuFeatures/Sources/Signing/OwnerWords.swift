@@ -30,6 +30,7 @@ enum OwnerWords {
     case .device(let device): "Let “\(device.name)” use Xinu Bot"
     case .release(let release): "Install version \(release.version) on your Mac"
     case .rollback(let rollback): "Go back to version \(rollback.version)"
+    case .mandate(let sheet): "Let \(sheet.bot) work without asking"
     }
   }
 
@@ -52,6 +53,7 @@ enum OwnerWords {
     case .device: "Let it in"
     case .release: "Install"
     case .rollback: "Go back"
+    case .mandate: "Let it do this"
     }
   }
 
@@ -111,6 +113,7 @@ enum OwnerWords {
         ]
       case .release(let release):
         [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
+      case .mandate(let sheet): [("What it is for", sheet.purpose)]
       case .rollback(let rollback): [("Version", rollback.version)]
       }
     return pairs.compactMap { name, value in
