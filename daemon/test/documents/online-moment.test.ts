@@ -176,7 +176,7 @@ test('online.moment: a row that comes in as the edit goes out is seen, and the a
   refusedWith(await one.x.undo(one.x.w, answer), 'unsupported', /cannot be taken back here/);
 
   const { x, c } = await hit(gone('3'));
-  assert.match(asked(x, c), /in that very second, the change comes into the row beside/);
+  assert.match(asked(x, c), /in that very second, and the change comes into the row beside/);
   const told = done(await x.answer(x.w, c));
   assert.deepEqual([told['state'], orders(x)], ['partial', ['Order', null, 'A-2', 'A-3']]);
   assert.match(JSON.stringify(told['hit']), /2:2 .*A-1.* is gone, though it was to stay/);
@@ -295,6 +295,20 @@ test('online.undo: what no undo could put back is named before, and undo is not 
     const answer = isKept ? done(edit) : await allowed(y, edit);
     assert.equal(answer['undo'] === undefined, isKept, words(edit));
   }
+});
+
+test('online.card: on a long card the cells are cut, and what is to be known and the line on Undo stay', async (t) => {
+  const long = (n: number, of: string): string => `${of} ${n} ${of.repeat(180)}`;
+  const count = 199;
+  const rows = Array.from({ length: count }, (_, i): Typed[] => [`A-${i}`, long(i, 'a')]);
+  const x = await lab(t, { rows: [['Order', 'Text'], ...rows] });
+  x.s.gives('B3', { textFormatRuns: [{ startIndex: 1 }] });
+  const cells = rows.map((_, i): [string, string] => [`B${i + 2}`, long(i, 'b')]);
+  const card = asked(x, await x.edit(x.w, x.source, set(...cells)));
+  assert.match(card, /and more, which does not fit here/);
+  assert.match(card, /Note:.*Data!B3 \(words with a look of their own\)/);
+  assert.match(card, /Undo cannot take this back/);
+  assert.match(card, /Orders 2026/);
 });
 
 test('online.arrange: rows among which the formula of another cell fills cells are not sorted', async (t) => {

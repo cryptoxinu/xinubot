@@ -49,20 +49,27 @@ const WHO: Record<PlannedInPlace['who'], string> = {
 function wordsOf({ file, plan, who, undoes }: PlannedInPlace): string {
   const isInFile = isInExcel(file.file);
   const what = isInFile ? 'workbook' : 'sheet';
-  return onCard([
-    `${undoes === undefined ? `Change this ${what}` : `Take back an edit of this ${what}`}: ${file.name} (${file.account.label})`,
-    ...[WHO[who], ''],
-    ...inLines(plan.diff, plan.counts.cells),
-    ...addressesIn(writtenBy(plan.steps).map((h) => h.slice(2))),
-    ...listed(plan.sends, 'These formulas of the sheet hand values to the outside:'),
-    ...listed(plan.stale, 'Typed numbers that may not fit any more:'),
-    ...listed(plan.notes, 'Note:'),
-    '',
-    `Right before the change the ${what} is read again, and where somebody has changed one of these places nothing is done. What somebody types there in the second in which it goes out is replaced. Where somebody puts a row in or takes one out in that very second, the change comes into the row beside; the answer names such a row and what it held, and undo cannot bring that back.`,
-    plan.canUndo
-      ? 'Undo puts back what stood there. The history of versions at the service has it, too.'
-      : `Undo cannot take this back. The history of versions at the service has the ${what} as it was.`,
-  ]);
+  const beside = `somebody puts a row in or takes one out in that very second, and the change comes into the row beside. The answer then names that row and what it held`;
+  return onCard({
+    head: [
+      `${undoes === undefined ? `Change this ${what}` : `Take back an edit of this ${what}`}: ${file.name} (${file.account.label})`,
+      ...[WHO[who], ''],
+    ],
+    what: inLines(plan.diff, plan.counts.cells),
+    warnings: [
+      ...addressesIn(writtenBy(plan.steps).map((h) => h.slice(2))),
+      ...listed(plan.sends, 'These formulas of the sheet hand values to the outside:'),
+      ...listed(plan.stale, 'Typed numbers that may not fit any more:'),
+      ...listed(plan.notes, 'Note:'),
+    ],
+    end: [
+      '',
+      `Right before the change the ${what} is read again, and where somebody has changed one of these places nothing is done. What somebody types there in the second in which it goes out is replaced.`,
+      plan.canUndo
+        ? `Undo puts back what stood there, but for one case: ${beside}. Then only the history of versions at the service has it.`
+        : `Undo cannot take this back. The history of versions at the service has the ${what} as it was. Watch for one case: ${beside}.`,
+    ],
+  });
 }
 
 const WHO_OF_COPY: Record<PlannedCopy['who'], string> = {
@@ -76,19 +83,23 @@ function wordsOfCopy({ file, copy, who, why }: PlannedCopy, ask: OnlineEditAsk):
   const { counts } = told as { counts?: Record<string, number> };
   const count = counts === undefined ? lines.length : Object.values(counts).reduce((a, b) => a + b, 0);
   const list = (key: string, says: string): string[] => listed(told[key], says);
-  return onCard([
-    `Put a changed copy beside this file: ${file.name} (${file.account.label})`,
-    `The new file is called ${copy.name}. The old one stays as it is, and no other file is replaced.`,
-    `Why it is a copy: ${why}.`,
-    ...[WHO_OF_COPY[who], ''],
-    ...inLines(lines, count),
-    ...addressesIn(textsOf(ask)),
-    ...list('notUpdated', 'These show old numbers until the app refreshes them:'),
-    ...list('sends', 'When the file is opened, these formulas hand the new values to the outside:'),
-    ...list('leadsOut', 'When the file is opened, this in it leads outside by itself:'),
-    ...list('stale', 'Typed numbers that may not fit any more:'),
-    ...list('notes', 'Note:'),
-  ]);
+  return onCard({
+    head: [
+      `Put a changed copy beside this file: ${file.name} (${file.account.label})`,
+      `The new file is called ${copy.name}. The old one stays as it is, and no other file is replaced.`,
+      `Why it is a copy: ${why}.`,
+      ...[WHO_OF_COPY[who], ''],
+    ],
+    what: inLines(lines, count),
+    warnings: [
+      ...addressesIn(textsOf(ask)),
+      ...list('notUpdated', 'These show old numbers until the app refreshes them:'),
+      ...list('sends', 'When the file is opened, these formulas hand the new values to the outside:'),
+      ...list('leadsOut', 'When the file is opened, this in it leads outside by itself:'),
+      ...list('stale', 'Typed numbers that may not fit any more:'),
+      ...list('notes', 'Note:'),
+    ],
+  });
 }
 
 export const onlineOnce = (editor: OnlineEditor, ask: OnlineEditAsk, ctx: ToolContext): Promise<ToolResult> =>
