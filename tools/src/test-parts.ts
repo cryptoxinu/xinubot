@@ -74,7 +74,7 @@ const SLOW: Readonly<Record<string, number>> = {
   'daemon/test/isolation/planted.test.ts': 90,
   'daemon/test/kept/kept.test.ts': 90,
   'daemon/test/kept/today.test.ts': 60,
-  'daemon/test/kept/ways.test.ts': 125,
+  'daemon/test/kept/ways.test.ts': 150,
   'daemon/test/ledger/kill.test.ts': 25,
   'daemon/test/legs/kills.test.ts': 173,
   'daemon/test/legs/stops.test.ts': 27,
