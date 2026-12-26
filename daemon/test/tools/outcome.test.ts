@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { DraftCard } from '@xinu/proto';
 import { EffectNotApplied, epochChanged } from '../../src/engine/module.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
-import { Quoted, XinuError, errorFields } from '../../src/errors.ts';
+import { Quoted, XinuError, errorFields, withMore } from '../../src/errors.ts';
 import { resultsFor } from '../../src/runtime/results.ts';
 import type { StoredStep } from '../../src/runtime/context.ts';
 import { provably } from '../../src/tools/files/parts.ts';
@@ -94,6 +94,11 @@ test('executor.outcome: an error that quotes a file is told as text of that file
     await w.end();
   }
   assert.deepEqual(errorFields(quotes('not_found')), { error: 'not_found' });
+  // Whoever adds to such an error hands on whose words they are.
+  const more = withMore(quotes('not_found'), { applied: false });
+  assert.ok(more instanceof Quoted && more.labels?.private === true);
+  assert.deepEqual(more.details, { applied: false });
+  assert.ok(!(withMore(new XinuError('not_found', 'nothing there'), {}) instanceof Quoted));
 });
 
 test('executor.outcome: the reason why nobody knows stands in the row, for whoever reads that later', async (t) => {

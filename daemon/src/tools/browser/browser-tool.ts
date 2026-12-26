@@ -12,7 +12,7 @@ import { mayDoByOpening } from '../../browser/write-words.ts';
 import type { QuarantinedFile, Snapshot } from '../../browser/types.ts';
 import { siteOfLookup } from '../../policy/errand.ts';
 import type { Workspace } from '../../engine/workspace.ts';
-import { XinuError } from '../../errors.ts';
+import { Quoted, XinuError, withMore } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
 import type { AddressRecord, Link, ReadStep } from '../../web/address-record.ts';
 import type { Citations } from '../../web/citations.ts';
@@ -22,6 +22,7 @@ import { readWhole, sha256 } from '../files/hash.ts';
 import { nameInWorkspace } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
 import { NeverBegun, requireGoing } from '../limits.ts';
+import { bearing } from '../outcome.ts';
 import type { PathGuard } from '../paths/guard.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 import { ACTION, REF, actIn } from './act-args.ts';
@@ -228,10 +229,13 @@ export function browserTool(p: BrowserToolParts): Tool {
     } catch (e) {
       if (e instanceof NeverBegun) throw e;
       const known = e instanceof XinuError ? e : new XinuError('tool_failed', 'the browser failed');
-      const said = { ...plain(`${known.code}: ${known.message}`), isError: true };
+      const { labels, ...text } = plain(`${known.code}: ${known.message}`);
+      // Of words whose labels nobody has given nothing is known, which is not the same as none.
+      const own = known instanceof Quoted ? {} : { labels };
+      const said = { ...text, ...own, ...bearing(known), isError: true };
       if (!o.touched || known.details?.['applied'] === false) return { ...said, applied: false };
       if (!mayEndUnclear(op, ctx.approved) || ctx.signal.aborted)
-        throw new XinuError(known.code, known.message, { ...known.details, applied: 'unknown' });
+        throw withMore(known, { applied: 'unknown' });
       const ref = { origin: o.origin, outcome: 'unverified' };
       return { ...said, receipt: { level: 'submitted', ref, at: ctx.clock.now() } };
     }

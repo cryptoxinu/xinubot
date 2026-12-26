@@ -1,6 +1,8 @@
-import { XinuError } from '../errors.ts';
+import type { Labels } from '@xinu/proto';
+import { Quoted, XinuError } from '../errors.ts';
 import type { ResourceLeases } from '../engine/types.ts';
 import type { Clock } from '../ports.ts';
+import { NONE } from '../tools/labels.ts';
 import { type Keeps, Line, type Want } from './line.ts';
 import type { Tab } from './page/tab.ts';
 import type { HoldReason, PinReason, TabAs, TabLease } from './types.ts';
@@ -58,6 +60,12 @@ export interface OpenTab {
   queue: Promise<unknown>;
 }
 
+/** Of whatever comes from this tab: strangers wrote it, and a signed-in site shows what is the owner's. */
+export function labelsOfTab({ as, space }: Pick<OpenTab, 'as' | 'space'>): Labels {
+  const mine = as === 'public' ? {} : { private: true, privateSources: [`account:${as.account}`] };
+  return { ...NONE, spaces: [space], untrusted: true, ...mine };
+}
+
 export interface TabsParts {
   clock: Clock;
   leases(): ResourceLeases;
@@ -79,7 +87,7 @@ export class Tabs {
   readonly line: Line;
   readonly #all = new Map<string, OpenTab>();
   /** Where the tabs were that are closed, for the answer to whoever still names one. */
-  readonly #ends = new Map<string, { runId: string | null; address: string }>();
+  readonly #ends = new Map<string, { runId: string | null; address: string; labels: Labels }>();
   readonly #closing = new Map<string, Promise<void>>();
   /** Pages under way, by the tab: a place is given on only when its page is there and closed again. */
   readonly #making = new Map<OpenTab, Promise<PageView>>();
@@ -136,8 +144,9 @@ export class Tabs {
       this.#all.delete(id);
       this.#p.leases().release(id);
       if (e instanceof XinuError && e.code === 'lease_limit' && e.details === undefined) {
-        const open = this.ofRun(runId).map((x) => ({ tab: x.id, url: x.address }));
-        const which = open.length === 0 ? '' : `: ${open.map((x) => x.tab).join(', ')}`;
+        // By their names alone: where a page has led is told by a look at it, as text of that page.
+        const open = this.ofRun(runId).map((x) => x.id);
+        const which = open.length === 0 ? '' : `: ${open.join(', ')}`;
         throw new XinuError(e.code, `${e.message}${which}`, { open });
       }
       throw e;
@@ -152,12 +161,13 @@ export class Tabs {
     if (o !== undefined && (runId === undefined || o.runId === runId)) return o;
     const end = this.#ends.get(id);
     const mine = end !== undefined && (runId === undefined || end.runId === runId) ? end : undefined;
-    throw new XinuError(
-      'not_found',
-      mine === undefined
-        ? 'there is no such tab: open the address again'
-        : `this tab is closed; it was at ${mine.address === '' ? 'no page' : mine.address}`,
-      mine === undefined ? undefined : { address: mine.address },
+    if (mine === undefined) throw new XinuError('not_found', 'there is no such tab: open the address again');
+    if (mine.address === '') throw new XinuError('not_found', 'this tab is closed; it was at no page');
+    const { address, labels } = mine;
+    // The site chose it: it may have sent on from the address that was asked for.
+    throw new Quoted(
+      new XinuError('not_found', `this tab is closed; it was at ${address}`, { address }),
+      labels,
     );
   }
   view(o: OpenTab): TabLease {
@@ -358,7 +368,7 @@ export class Tabs {
     if (o === undefined) return this.#closing.get(id) ?? Promise.resolve();
     this.#all.delete(id);
     if (this.#ends.size >= KEPT_ENDS) this.#ends.delete([...this.#ends.keys()][0] ?? '');
-    this.#ends.set(id, { runId: o.runId, address: o.address });
+    this.#ends.set(id, { runId: o.runId, address: o.address, labels: labelsOfTab(o) });
     const work = this.#close(o).finally(() => this.#closing.delete(id));
     this.#closing.set(id, work);
     return work;

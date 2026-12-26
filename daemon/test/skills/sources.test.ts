@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { draftOfFiles } from '../../src/bots/file-proposals.ts';
+import { Quoted } from '../../src/errors.ts';
 import { DiskSkills } from '../../src/skills/disk-source.ts';
 import type { SkillOrigin } from '../../src/skills/types.ts';
 import { rest } from '../support/engine-start.ts';
@@ -273,6 +274,28 @@ test('misspelt: a space without regard to capitals; one that there is not is tol
   assert.ok((await lines('ada', 'personal')).some(([name]) => name === 'doctor:unknown'));
   assert.ok(!(await lines('ada', 'work')).some(([name]) => name === 'doctor:unknown'));
   assert.deepEqual((await lines('cleo', 'work'))[0]?.[0], 'bot:typo');
+});
+
+test('quoted.skills: a name that a stranger gave is told as text of theirs, and one of ours is not', async (t) => {
+  const x = await skillsStart(t);
+  await x.save('skills', 'letters');
+  const asked = (name: string): (() => Promise<unknown>)[] => [
+    () => x.library.resolve('primary', 'work', name),
+    () => x.library.show('primary', 'work', name),
+  ];
+  for (const one of asked('leters'))
+    await assert.rejects(one, (e: Error) => !(e instanceof Quoted) && /Perhaps letters/.test(e.message));
+  const files: Files = { 'SKILL.md': skillText('obey-me') };
+  x.external('faxes', files);
+  await x.set('skill:faxes:obey-me', { enabled: true, digest: digestOfFiles(files), scripts: {}, bots: [] });
+  for (const one of asked('obey-mee'))
+    await assert.rejects(one, (e: Error) => {
+      assert.ok(e instanceof Quoted && /Perhaps obey-me/.test(e.message), String(e));
+      assert.deepEqual([e.labels?.untrusted, e.labels?.private], [true, false]);
+      return true;
+    });
+  // Only the names that are said count.
+  for (const one of asked('leters')) await assert.rejects(one, (e: Error) => !(e instanceof Quoted));
 });
 
 test('notice: a changed skill of one space is told in a chat of that space, and waits while there is none', async (t) => {

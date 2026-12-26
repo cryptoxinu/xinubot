@@ -10,7 +10,6 @@ import type {
   Response,
 } from 'playwright-core';
 import { withDeadline } from '../../clock.ts';
-import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { isChallenge } from '../../web/fetch/signals.ts';
@@ -29,6 +28,7 @@ import type { FormAsks, PageFacts } from '../lookup.ts';
 import { commitsIn, isPlaceToLook, kindOf, sumsIn } from '../lookup-words.ts';
 import { bindsIn, placeOf, stakesIn } from '../dialog-words.ts';
 import type { ActResult, ChallengeSeen, FormFacts, FormField, Sent } from '../types.ts';
+import { NOT_USABLE, actFailure, blocked, notGiven, openFailure, unreadable } from './faults.ts';
 import { sessionOf } from './frame-ids.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
 import { type RefusalSeen, refusalIn } from './refusals.ts';
@@ -387,7 +387,7 @@ export class Tab {
   async #readAll(): Promise<Look> {
     const { page } = this;
     const text = await page.ariaSnapshot({ mode: 'ai', timeout: LOOK_MS }).catch((e: unknown) => {
-      throw new XinuError('tool_failed', `the page cannot be read: ${firstLine(e)}`);
+      throw unreadable(e);
     });
     this.#before = text;
     const lines = pruned(parseOutline(text));
@@ -665,7 +665,7 @@ export class Tab {
       this.#isPressing = false;
       if (e instanceof XinuError) throw e;
       if (this.page.isClosed()) throw new XinuError('tool_failed', 'the page is gone');
-      throw actFailure(firstLine(e));
+      throw actFailure(e);
     }
     const changed = await this.#answered(documents, before, left).finally(() => (this.#isPressing = false));
     const { refused } = this.#guard.take();
@@ -1230,8 +1230,6 @@ const isPaymentFrame = (url: string): boolean => PAYMENT_FRAMES.test(url);
 const sum = (n: readonly number[]): number => n.reduce((a, b) => a + b, 0);
 const pageMarks = (frames: ReadonlyMap<string, Frame | null>): string =>
   [...frames.values()].map((f) => f?.url() ?? '').join('\n');
-const firstLine = (e: unknown): string =>
-  (e instanceof Error ? e.message : '').split('\n')[0]?.slice(0, 200) ?? '';
 
 /** What an act was judged by. When one of these changes, it is another control. */
 const identityOf = (r: RawControl): string =>
@@ -1251,31 +1249,6 @@ function clean(given: Line, known: Known | undefined): Line {
   return { ...line, states: [...line.states.filter((s) => s !== 'active'), state], text: '' };
 }
 
-const blocked = (r: { url: string; why: string }): XinuError =>
-  new XinuError('policy_blocked', `the page did not go to this address: ${r.why}`, {
-    address: r.url.slice(0, 500),
-  });
-
-function openFailure(why: string): XinuError {
-  if (/ERR_CERT|ERR_SSL/.test(why))
-    return new XinuError(
-      'tool_failed',
-      'the certificate of this site is broken: look the same thing up at another source',
-    );
-  if (/Timeout|ERR_TIMED_OUT/.test(why)) return new XinuError('timeout', 'the page did not open in time');
-  if (/Download is starting|ERR_ABORTED/.test(why))
-    return new XinuError(
-      'invalid_argument',
-      'this address is a file and no page: read or download it instead',
-    );
-  if (/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_EMPTY/.test(why))
-    return new XinuError(
-      'tool_failed',
-      'this site did not answer: try once more, then look the same thing up at another source',
-    );
-  if (/closed|crashed/i.test(why)) return new XinuError('tool_failed', 'the browser ended');
-  return new XinuError('tool_failed', 'the page does not open');
-}
 const noField = (): XinuError =>
   new XinuError('invalid_argument', 'this is no field for text: click it, or name the field');
 const onChoice = (): XinuError =>
@@ -1283,25 +1256,3 @@ const onChoice = (): XinuError =>
     'invalid_argument',
     'this key would change the choice that has the focus: name its ref, or scroll',
   );
-const NOT_USABLE = 'the element is hidden, covered or cannot be used now';
-/** It ended before anything was given to the page, and says so. */
-function notGiven(e: unknown, isGone: boolean): Error {
-  if (e instanceof EffectNotApplied) return e;
-  if (e instanceof XinuError) return new XinuError(e.code, e.message, { ...e.details, applied: false });
-  const why = firstLine(e);
-  const say = isGone
-    ? 'the page is gone'
-    : /Timeout/.test(why)
-      ? NOT_USABLE
-      : `the page did not take it: ${why.replace(/^\w+\.\w+: /, '')}`;
-  return new XinuError('tool_failed', say, { applied: false });
-}
-/** It was given to the page. Without an answer nobody knows what became of it. */
-function actFailure(why: string): XinuError {
-  if (/Timeout/.test(why))
-    return new XinuError(
-      'timeout',
-      'the page gave no answer in time, so it may have taken it: look at the page before you do it again',
-    );
-  return new XinuError('tool_failed', `the page did not take it: ${why.replace(/^\w+\.\w+: /, '')}`);
-}
