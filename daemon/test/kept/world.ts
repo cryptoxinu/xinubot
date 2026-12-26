@@ -17,6 +17,7 @@ import { answersOf } from '../support/teach-day.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import type { Talk, World } from './part.ts';
+import { withTexts, writes } from './parts/drafts.ts';
 import { BOARD, LETTER } from './parts/files.ts';
 import { PARTS } from './parts/index.ts';
 import { SITE } from './parts/rules.ts';
@@ -72,7 +73,7 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
   const port = (): Connections => made.port ?? assert.fail('the daemon is not wired yet');
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
-  const d = await wholeDaemon(t, (seen) => remembers(seen) ?? answers(seen), {
+  const d = await wholeDaemon(t, (seen) => writes(seen) ?? remembers(seen) ?? answers(seen), {
     // The made-up services bring both suites, and a mail of their own.
     without: ['cloud-files', 'mail'],
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], appVersion: version, ...o, web },
@@ -84,16 +85,22 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
       });
       registerConnectGuard('test', () => null);
     },
-    swap: (m, folder) =>
-      m.name === 'documents'
-        ? documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) })
-        : m.name === 'core-tools'
-          ? coreToolsModule({
-              ...{ folder, volumes: oneDisk(), toTrash: trashIn(folder) },
-              // Only a Mac can tell what was downloaded, and without an answer every file would count as brought from outside.
-              quarantined: () => Promise.resolve(false),
-            })
-          : m,
+    swap(m, folder) {
+      switch (m.name) {
+        case 'voices':
+          return withTexts(m);
+        case 'documents':
+          return documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) });
+        case 'core-tools':
+          return coreToolsModule({
+            ...{ folder, volumes: oneDisk(), toTrash: trashIn(folder) },
+            // Only a Mac can tell what was downloaded, and without an answer every file would count as brought from outside.
+            quarantined: () => Promise.resolve(false),
+          });
+        default:
+          return m;
+      }
+    },
   });
   made.port = d.host.port('connections');
   return { t, d, version, web, heard: listens(d.phone), sent, letGo: () => over.resolve(), ...hands(d) };
@@ -114,6 +121,8 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'backup',
     'push',
     'scheduler',
+    'attention',
+    'voices',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
 }

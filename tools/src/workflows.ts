@@ -21,14 +21,18 @@ const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref: stri
   'testflight.yml': { environment: 'testflight', ref: "github.ref == 'refs/heads/main'" },
   'release-mac.yml': { environment: 'release', ref: "startsWith(github.ref, 'refs/tags/mac-v')" },
 };
+/** An environment that holds no secret and only waits for the owner's word, beside the one with secrets. */
+const WORD_ONLY: Readonly<Record<string, string>> = { 'release-mac.yml': 'offer' };
 
 /**
  * The jobs that may ask for a write permission, as `<file>/<job>`; a lane that needs one adds it here. `host_app` and
- * `upload` write the build provenance of what they signed, and `publish` lays the image at a draft of the release.
+ * `upload` write the build provenance of what they signed, `publish` lays the image at a draft of the release, and `offer`
+ * makes that draft the release which every Mac is offered.
  */
 const MAY_WRITE: readonly string[] = [
   'release-mac.yml/host_app',
   'release-mac.yml/publish',
+  'release-mac.yml/offer',
   'testflight.yml/upload',
 ];
 /** The jobs that keep secrets and private data out of the public repository. They must stay whole. */
@@ -252,10 +256,11 @@ export function checkWorkflow(file: string, source: string): Finding[] {
       if (secrets.some((s) => s !== 'XINU_SENTINEL') || environment !== undefined)
         add('secret-not-allowed', id);
     } else if (secrets.length > 0 || environment !== undefined) {
+      const isWordOnly = secrets.length === 0 && environment === WORD_ONLY[name];
       const right =
         secretRule !== undefined &&
         manualOnly &&
-        environment === secretRule.environment &&
+        (environment === secretRule.environment || isWordOnly) &&
         (job['if'] === secretRule.ref || waitsForOne(job, jobs, secretRule.ref));
       if (!right) add('secret-not-allowed', id);
     }

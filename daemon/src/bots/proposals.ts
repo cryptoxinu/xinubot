@@ -85,8 +85,11 @@ export interface Proposals {
   lapse(t: Tx, id: string): void;
   /** What it asked for is in force: the owner signed it with others, on a sheet. */
   accepted(t: Tx, id: string, deviceId: string): void;
-  /** The same wish against another fact, under an id of its own: the old one lapses, and its cards with it. */
-  renew(t: Tx, id: string, contradicts: string): string;
+  /**
+   * The same wish against another fact, under an id of its own: the old one lapses, and its cards with it. `change`: with
+   * the place that the owner chose for it since.
+   */
+  renew(t: Tx, id: string, contradicts: string, change: JsonObject): string;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -275,15 +278,15 @@ export class ProposalQueue implements Proposals {
    * A yes is for the pair that the owner was shown. When another fact holds now, the wish goes on as a new proposal, so
    * that no tap on the old card can mean the new pair. It keeps its day, its digest and how often it was wanted.
    */
-  renew(t: Tx, id: string, contradicts: string): string {
+  renew(t: Tx, id: string, contradicts: string, change: JsonObject): string {
     const next = this.#o.newId('prp');
     this.lapse(t, id);
     t.prepare(
       `INSERT INTO proposals (id, kind, target, diff, diff_blob, origin, source, tainted, contradicts, wanted_count,
          last_wanted_at, state, change, digest, created_at)
-       SELECT ?, kind, target, diff, diff_blob, origin, source, tainted, ?, wanted_count, last_wanted_at, 'open', change,
-         digest, created_at FROM proposals WHERE id = ?`,
-    ).run([next, contradicts, id]);
+       SELECT ?, kind, target, diff, diff_blob, origin, source, tainted, ?, wanted_count, last_wanted_at, 'open',
+         ?, digest, created_at FROM proposals WHERE id = ?`,
+    ).run([next, contradicts, JSON.stringify(change), id]);
     const { diffBlob } = this.#record(t, next);
     if (diffBlob !== undefined) this.#o.blobs().addRef(t, diffBlob);
     tell(t, 'proposal.created', next);
