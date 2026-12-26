@@ -198,7 +198,10 @@ test('renew.retry: a thing at home that is without power for hours needs nobody,
   }
   await until('the try after that is planned', () => x.clock.due.includes(15 * 60_000));
   assert.deepEqual([(await x.view(v.id)).words, openCards(x)], ['working', []]);
-  assert.deepEqual(x.tx((tx) => connectionFaults(tx)), []);
+  assert.deepEqual(
+    x.tx((tx) => connectionFaults(tx)),
+    [],
+  );
   // That its key is refused is another matter.
   x.keys.down = false;
   x.keys.keys.clear();
