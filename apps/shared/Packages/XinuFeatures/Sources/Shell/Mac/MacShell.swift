@@ -159,9 +159,9 @@ struct MacShell: View {
     ) {
       desk.go(to: $0)
     } replace: {
-      desk.go(to: $0)
+      desk.replace(place, with: $0)
     } back: {
-      desk.back()
+      desk.leave(place)
     }
     .id(place)
   }

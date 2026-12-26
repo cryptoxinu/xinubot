@@ -467,7 +467,7 @@ export class Teacher {
         );
         return later(() => this.redo());
       }
-      const reply = isChosen ? this.#chosen(t, w, wish) : null;
+      const reply = isChosen ? this.#chosen(t, w, { wish, option: answer ?? '' }) : null;
       markTaught(
         t,
         { ...row, state: reply === null ? 'left' : 'done', task: reply?.task ?? row.task },
@@ -478,9 +478,9 @@ export class Teacher {
       this.#tell(t, w, [reply], row.messageId);
     });
   }
-  #chosen(t: Tx, w: Where, wish: Wish): Reply | null {
+  #chosen(t: Tx, w: Where, on: { wish: Wish; option: string }): Reply | null {
     try {
-      return t.savepoint(() => this.#p.keep.chosen(t, w, wish, (id) => saidBy(t, w.threadId, [id])));
+      return t.savepoint(() => this.#p.keep.chosen(t, w, on, (id) => saidBy(t, w.threadId, [id])));
     } catch (e) {
       if (!(e instanceof XinuError) || e.retryable) throw e;
       return { text: notKept(e), home: 'task' };

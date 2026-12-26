@@ -279,6 +279,8 @@
       case ("connection", _): go(to: .connection)
       case ("relay", _): go(to: .ownRelay)
       case ("access", let bot): go(to: .access(bot))
+      case ("new_bot", _): go(to: .newBot)
+      case ("memory", let bot): go(to: .memory(bot))
       case ("connections", _): go(to: .surface(SurfaceRoute(surface: "connections")))
       case (let surface?, let bot):
         go(.screen(SurfaceRoute(surface: surface, parameters: bot.map { ["bot": $0] } ?? [:])))

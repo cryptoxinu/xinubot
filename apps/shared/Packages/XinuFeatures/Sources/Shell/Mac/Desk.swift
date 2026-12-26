@@ -87,6 +87,9 @@ public final class Desk {
     isAsOpened = true
   }
 
+  /// The window of a pairing stands, and nothing is being signed.
+  public var isReady: Bool { roster != nil && !isSigning }
+
   public var isInTalk: Bool { if case .thread? = spot { true } else { false } }
 
   /// A page under a talk, or an item that took the place of its list. The list itself has its own way out, and so have
@@ -124,6 +127,22 @@ public final class Desk {
     }
   }
 
+  /// What a page asked for takes its place. The host may answer late: when the owner has left that page by then, they
+  /// stay where they are.
+  func replace(_ asking: Place, with new: Place) {
+    guard isAt(asking), !isSigning else { return }
+    let before = trail
+    go(to: new)
+    if !isInTalk { trail = before }
+  }
+
+  /// A page closes itself, once, and never another one.
+  func leave(_ page: Place) { if isAt(page) { back() } }
+
+  private func isAt(_ place: Place) -> Bool {
+    spot == (place == .inbox ? .inbox : .page(place))
+  }
+
   func showAbilities(of bot: Slug) {
     go(.screen(SurfaceRoute(surface: Self.canDo, parameters: ["bot": bot])))
   }
@@ -131,7 +150,7 @@ public final class Desk {
   var isInSettings: Bool {
     guard case .page(let place)? = spot else { return false }
     return switch place {
-    case .thread, .inbox, .bot, .card, .rooms, .access(.some): false
+    case .thread, .inbox, .bot, .card, .rooms, .newBot, .access(.some), .memory(.some): false
     default: true
     }
   }
@@ -263,7 +282,7 @@ public final class Desk {
     switch spot {
     case .thread(let id): roster?.threads[id]?.thread.bot
     case .screen(let route): route.parameters["bot"]
-    case .page(.bot(let bot)), .page(.access(let bot?)): bot
+    case .page(.bot(let bot)), .page(.access(let bot?)), .page(.memory(let bot?)): bot
     default: nil
     }
   }

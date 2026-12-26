@@ -297,7 +297,7 @@ struct NeedText: View {
       }
       // Nobody says yes to a change that they did not see.
       if case .proposal(let proposal) = card.body {
-        DiffView(diff: proposal.diff).padding(.top, Space.m)
+        ProposalText(proposal.diff).padding(.top, Space.m)
       }
     }
     .multilineTextAlignment(.leading)

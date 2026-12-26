@@ -12,6 +12,9 @@ struct MacCommands: Commands {
     }
     CommandGroup(replacing: .newItem) {
       Button("New Talk") { desk.newTalk() }.keyboardShortcut("n").disabled(!isInTalk)
+      // It is there without any bot too.
+      Button("New Bot…") { desk.go(to: .newBot) }
+        .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!desk.isReady)
       Button("Find a Bot") { desk.search() }.keyboardShortcut("k").disabled(isBusy)
     }
     CommandGroup(replacing: .sidebar) {

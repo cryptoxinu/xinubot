@@ -325,28 +325,4 @@ enum ActionWords {
   }
 
   static func machine(_ name: String) -> String { name == "host" ? "your Mac" : name }
-
-  /// None for a server that runs on this Mac.
-  private static func connectorHost(_ target: JSONObject) -> [String] {
-    guard isOfConnector(target), case .string(let host)? = target["host"], host.contains(".")
-    else { return [] }
-    return [host]
-  }
-
-  /// Hosts in the target, to warn about look-alike letters.
-  static func hosts(_ target: JSONObject) -> [String] {
-    ["url", "origin"].compactMap { key in
-      guard case .string(let text)? = target[key] else { return nil }
-      return URL(string: text)?.host()
-    }
-      + connectorHost(target)
-      + ["to", "cc", "bcc"].flatMap { key -> [String] in
-        guard case .array(let list)? = target[key] else { return [] }
-        return list.compactMap { item in
-          guard case .string(let address) = item, let at = address.lastIndex(of: "@")
-          else { return nil }
-          return String(address[address.index(after: at)...])
-        }
-      }
-  }
 }

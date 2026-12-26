@@ -81,19 +81,23 @@ struct Sidebar: View {
         if desk.isSearching { desk.isSearching = false } else { desk.search() }
       }
       Menu {
+        Button("New bot…", systemImage: "plus") { desk.go(to: .newBot) }
+          .accessibilityIdentifier("roster.new_bot")
+        Divider()
         ForEach(model.pinned + model.others) { entry in
           ForEach(entry.bot.spaces, id: \.self) { space in
             Button(
               entry.bot.spaces.count > 1
-                ? "\(entry.face.name), \(Words.space(space))" : entry.face.name
+                ? "Talk with \(entry.face.name), \(Words.space(space))"
+                : "Talk with \(entry.face.name)"
             ) { desk.start(entry.bot, in: space) }
+            .disabled(!model.workspace.link.isLive)
           }
         }
       } label: {
-        RoundLabel("New talk", "plus")
+        RoundLabel("New talk or bot", "plus")
       }
-      .menuIndicator(.hidden).buttonStyle(.plain).help("New talk")
-      .disabled(!model.workspace.link.isLive)
+      .menuIndicator(.hidden).buttonStyle(.plain).help("New talk or bot")
       .accessibilityIdentifier("roster.new")
     }
     .padding(.horizontal, Space.m)

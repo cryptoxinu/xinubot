@@ -6,7 +6,7 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-/// Who a bot is, what it does now, and everything it was talked with about. A lane that brings Memory, Routines or
+/// Who a bot is, what it does now, and everything it was talked with about. A lane that brings Routines or
 /// another part of a bot adds its card here.
 struct BotPage: View {
   let bot: Slug
@@ -61,6 +61,9 @@ struct BotPage: View {
           Avatar(entry.face, state: model.state(entry), size: Size.Avatar.sentence)
         }
       }
+      PageCard(
+        "book", "Memory", line: "What \(entry.face.name) knows about you", id: "bot.memory"
+      ) { go(.memory(bot)) }
       PageCard("hand.raised", "May do", line: mayDo, id: "bot.access") { go(.access(bot)) }
     }
   }

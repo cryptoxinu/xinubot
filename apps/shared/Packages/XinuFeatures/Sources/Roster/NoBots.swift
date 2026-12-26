@@ -13,7 +13,7 @@ struct NoBots: View {
         title: Text("No bots yet"),
         line: Text(
           link.isLive
-            ? "Bots that you make on your Mac show up here."
+            ? "Make the first one with the plus at the top."
             : "They show up when your Mac can be reached."))
     }
     .padding(.horizontal, Space.xl)

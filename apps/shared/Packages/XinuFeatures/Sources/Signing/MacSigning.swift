@@ -53,6 +53,41 @@ struct MacSigning<Page: View>: View {
   }
 }
 
+/// The warning that stands in the place of the sheet, in the same frame. Escape puts it away without an answer.
+struct MacStopped: View {
+  let warning: LookAlikeSheet
+  let close: () -> Void
+  @State private var height: CGFloat = 0
+
+  init(_ warning: LookAlikeSheet, close: @escaping () -> Void) {
+    self.warning = warning
+    self.close = close
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) { warning.warning }
+          .foregroundStyle(Tint.ink)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(maxHeight: height)
+      .accessibilityIdentifier("lookalike")
+      warning.foot
+    }
+    .padding(.horizontal, Space.xl).padding(.vertical, Space.page)
+    .background {
+      Button("Close", action: close).keyboardShortcut(.cancelAction)
+        .opacity(0).accessibilityHidden(true)
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Xinu Bot stopped this")
+    .accessibilityAction(.escape, close)
+  }
+}
+
 /// One line when it has the room: at the left what goes further than this act, at the right "Not now" and the black pill.
 private struct MacSigningFoot: View {
   let model: SigningModel

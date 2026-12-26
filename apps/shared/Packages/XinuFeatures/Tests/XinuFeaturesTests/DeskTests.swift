@@ -150,6 +150,31 @@ import XinuSync
     #expect(desk.spot == talk)
   }
 
+  /// The host may answer late. Only the page that asked gives its place away, and it closes itself once.
+  @Test func aLatePageMovesNobody() async throws {
+    let desk = try await desk()
+    let talk = desk.spot
+    desk.goToSettings()
+    desk.go(to: .newBot)
+    #expect(!desk.isInSettings)
+    desk.go(to: .mac)
+    desk.replace(.newBot, with: .bot("poppy"))
+    desk.leave(.newBot)
+    #expect(desk.spot == .page(.mac))
+    desk.back()
+    #expect(desk.spot == .page(.newBot))
+    desk.replace(.newBot, with: .bot("poppy"))
+    #expect(desk.spot == .page(.bot("poppy")))
+    // Not to the page whose place it took.
+    desk.back()
+    #expect(desk.spot == .page(.you))
+    desk.go(to: .memory("poppy"))
+    #expect(!desk.isInSettings && desk.bot == "poppy")
+    desk.leave(.memory("poppy"))
+    desk.leave(.you)
+    #expect(desk.spot == talk)
+  }
+
   /// What a bot may do belongs to the bot when it was opened there, and to the settings when it is about all.
   @Test func aPageOfABotIsNoPartOfTheSettings() async throws {
     let desk = try await desk()

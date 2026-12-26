@@ -160,7 +160,6 @@ struct WorkspaceView: View {
     }
     .task { await roster.follow() }
     .task { await rooms.follow() }
-    .task { await stage.listen(to: workspace.notices) }
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
@@ -252,7 +251,7 @@ struct StageLayer: ViewModifier {
         stage.catalog.screen(route, stage).sheetLook()
       }
       .sheet(item: $stage.link) { prompt in
-        LinkSheet(prompt.url) {
+        LinkQuestion(url: prompt.url) {
           stage.link = nil
           Task { _ = await workspace.browse(prompt.url) }
         } close: {
@@ -302,6 +301,22 @@ struct StageLayer: ViewModifier {
 
   private var hasProblem: Binding<Bool> {
     Binding(get: { stage.problem != nil }, set: { if !$0 { stage.problem = nil } })
+  }
+}
+
+/// The question before a link opens, and before that the warning when its address can pass for another one.
+struct LinkQuestion: View {
+  let url: URL
+  let open: () -> Void
+  let close: () -> Void
+  @State private var hasInsisted = false
+
+  var body: some View {
+    if !hasInsisted, let site = StrangeAddress(url.host() ?? "") {
+      LookAlikeSheet([site], close: close) { hasInsisted = true }
+    } else {
+      LinkSheet(url, open: open, close: close)
+    }
   }
 }
 

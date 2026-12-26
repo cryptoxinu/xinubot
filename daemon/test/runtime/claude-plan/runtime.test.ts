@@ -36,6 +36,7 @@ import {
   FakeLabels,
   FakeStepStore,
   HOME,
+  LENIENT,
   MarkingRedactor,
   PRIVATE,
   drain,
@@ -129,6 +130,7 @@ function makeRuntime(o: {
     log: o.log ?? silentLog,
     contexts,
     labels,
+    judging: LENIENT,
     baseEnv: { PATH: '/usr/bin', HOME: '/home/x' },
     maxTurns: 10,
     admit: o.admit ?? fakeAdmit(),
@@ -545,31 +547,33 @@ test('EN-31: a resumed call that still waits takes neither the owner follow-up n
 // finish without opening a child or asking again -- the owner must not be answered twice. The test is the step's
 // `reason`, not its `output`: an ended step is the one to finish on. RED before the resume handling: the plan lane
 // re-asked the model, opening a child and producing a second answer.
-test('EN-18: a last step of this run that ended cleanly finishes without asking again', async () => {
-  const m = makeRuntime({ onTurn: () => [say('this must never reach the model'), resultOk()] });
-  m.contexts.tailResult = {
-    runId: 'run-1',
-    stopped: false,
-    step: {
-      v: 2,
-      sessionId: 'sess-1',
-      ref: { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'anthropic' },
-      input: [],
-      through: 0,
-      output: {
-        role: 'assistant',
-        parts: [part('bot', { type: 'text', text: 'Answered before the restart.' }, HOME)],
-        at: 0,
-        run: 'run-1',
+// A refusal that was judged and kept is an answer too (L42e): the model is not asked a second time for it.
+for (const reason of ['end', 'refused'] as const)
+  test(`EN-18: a last step of this run that ended cleanly (${reason}) finishes without asking again`, async () => {
+    const m = makeRuntime({ onTurn: () => [say('this must never reach the model'), resultOk()] });
+    m.contexts.tailResult = {
+      runId: 'run-1',
+      stopped: false,
+      step: {
+        v: 2,
+        sessionId: 'sess-1',
+        ref: { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'anthropic' },
+        input: [],
+        through: 0,
+        output: {
+          role: 'assistant',
+          parts: [part('bot', { type: 'text', text: 'Answered before the restart.' }, HOME)],
+          at: 0,
+          run: 'run-1',
+        },
+        reason,
       },
-      reason: 'end',
-    },
-    tools: [],
-  };
-  const { events } = await turn(m, { input: [] });
-  assert.equal(done(events).reason, 'end', 'the run finishes cleanly, no error');
-  assert.equal(m.transport.sessions.length, 0, 'no child opened: the stored answer is not asked for again');
-});
+      tools: [],
+    };
+    const { events } = await turn(m, { input: [] });
+    assert.equal(done(events).reason, 'end', 'the run finishes cleanly, no error');
+    assert.equal(m.transport.sessions.length, 0, 'no child opened: the stored answer is not asked for again');
+  });
 
 // EN-18: when this run's own last step never ended (a crash after the owner's message was stored, before any answer),
 // the owner's message would otherwise sit in the handover record marked "do not act on it". The turn must carry the

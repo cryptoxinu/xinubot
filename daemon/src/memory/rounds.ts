@@ -1,4 +1,5 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
+import { orderRun, runsOfOrder } from '../engine/again.ts';
 import { Strangers } from '../engine/in-question.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Tx } from '../store/index.ts';
@@ -58,7 +59,8 @@ export function keepRound(
   if (labels.untrusted || staysInside(t, threadId) || strangers.heardBy(o.runId, until)) return null;
   const messages = t
     .prepare(
-      `SELECT id, role, blocks, created_at FROM messages WHERE run_id = ? AND id NOT IN (${HIDDEN}) ORDER BY n`,
+      `SELECT id, role, blocks, created_at FROM messages
+       WHERE (run_id = ?1 OR (role = 'owner' AND run_id = ${orderRun('?1')})) AND id NOT IN (${HIDDEN}) ORDER BY n`,
     )
     .all([o.runId])
     .map((m) => ({
@@ -83,6 +85,10 @@ export function keepRound(
   if (first === undefined || asked === '' || said === '') return null;
   const own = cut(asked, said.length > MOST - OWNERS ? OWNERS : Math.max(OWNERS, MOST - said.length));
   const text = masked(`${own}\n${cut(said, MOST - own.length)}`);
+  // An order that was turned down and then done has one round, and that holds the answer.
+  t.prepare(
+    `DELETE FROM chunks WHERE kind = 'round' AND path = ?1 AND file_sha < ?2 AND file_sha IN ${runsOfOrder(orderRun('?2'))}`,
+  ).run([first.id, o.runId]);
   const there = t.prepare("SELECT 1 AS n FROM chunks WHERE kind = 'round' AND path = ?").get([first.id]);
   if (there !== undefined) return null;
   const id = o.newId('chk');

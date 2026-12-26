@@ -89,6 +89,7 @@ public struct RosterScreen: View {
         if hasBots {
           RoundButton("Search", "magnifyingglass", id: "roster.search") { look(true) }
         }
+        RoundButton("New bot", "plus", id: "roster.new_bot") { go(.newBot) }
       }
     }
   }

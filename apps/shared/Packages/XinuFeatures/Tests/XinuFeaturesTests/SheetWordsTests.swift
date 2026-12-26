@@ -121,7 +121,7 @@ import XinuProtocol
     let place = try #require(ActionWords.place(target))
     #expect(place.words == "wiki.example.com" && place.key == "host")
     #expect(ActionWords.account(target) == nil)
-    #expect(ActionWords.hosts(target) == ["wiki.example.com"])
+    #expect(StrangeAddress.all(in: content, payload: nil).isEmpty)
     let shown = ActionWords.fields(target)
     #expect(shown.prefix(3).map(\.name) == ["Service", "Address", "Signed in as"])
     #expect(Set(shown.map(\.id)) == Set(target.keys), "nothing that is signed is left out")

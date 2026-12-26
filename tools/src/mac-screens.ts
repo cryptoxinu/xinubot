@@ -48,6 +48,8 @@ export const LOOKS: readonly Look[] = [
   { page: 'inbox', scene: work, place: 'inbox', sizes },
   { page: 'rooms', scene: 'scene.house', place: 'rooms', sizes },
   { page: 'bot', scene: work, place: 'page.poppy', sizes },
+  { page: 'new-bot', scene: work, place: 'new_bot', sizes },
+  { page: 'memory', scene: work, place: 'memory', sizes },
   { page: 'bot-access', scene: work, place: 'access.poppy' },
   { page: 'settings', scene: work, place: 'you', sizes },
   { page: 'bots-mac', scene: work, place: 'mac', sizes },
