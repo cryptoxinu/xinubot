@@ -96,7 +96,7 @@ async function live(t: TestContext, seed: Buffer, more: string[]): Promise<{ tol
   const tries = lines
     .map((line) => line.split(' ').map(Number))
     .filter(([, port]) => port === PORT)
-    .map(([family, , at = 0]) => ({ family: family === 6 ? 6 : 4, at: at / 1e6 }) as Try);
+    .map(([family, , at = 0]): Try => ({ family: family === 6 ? 6 : 4, at: at / 1e6 }));
   const told = JSON.parse(said) as Told;
   t.diagnostic(`${JSON.stringify(told)}, tried: ${tries.map((one) => one.family).join(' ')}`);
   return { told, tries };
