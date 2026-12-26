@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import type { ApprovalBody, Json, PrepareAnswer } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { isKnown } from '../../src/policy/correspondents.ts';
+import { outboundModule } from '../../src/outbound/module.ts';
+import { Mutations, routes } from '../../src/routes.ts';
+import type { DaemonModule } from '../../src/host.ts';
+import type { Draft } from '../../src/voices/types.ts';
+import { accountId } from '../fakes/fixture-channel.ts';
+import { Counting } from './counting.ts';
+import { type Signer, enrol, newNonce, newSigner } from './signer.ts';
+import { DEVICE } from './temp-store.ts';
+import { type VoicesTest, voicesStart } from './voices-start.ts';
+
+const ROUTE = 'POST /drafts/{id}/prepare';
+/** The owner's undo time (contracts, section 11). */
+export const UNDO_MS = 10_000;
+export const OTHER = 'dev_01JZ0000000000000000000009';
+
+export interface OutboundTest extends Omit<VoicesTest, 'send'> {
+  service: Counting;
+  signer: Signer;
+  /** "Send" on a device: what is in its editor, unless the test says otherwise. A second call with one `op` repeats it. */
+  prepare(
+    d: Draft,
+    o?: { rev?: number; text?: string; target?: object; subject?: string; op?: string; device?: string },
+  ): Promise<PrepareAnswer>;
+  /** The owner's signature on exactly what came back. */
+  sign(p: PrepareAnswer, o?: { despite?: string[]; by?: Signer }): void;
+  /** Both, and the undo time passes. */
+  send(d: Draft, o?: Parameters<OutboundTest['prepare']>[1]): Promise<PrepareAnswer>;
+  now(d: Draft): Draft;
+  /** Of a draft, its send, and its card. */
+  states(d: Draft, actionId?: string): [draft: string, action: string | null, card: string];
+  known(d: Draft, handle: string): boolean;
+  /** What the card said when `mail` or `text` had made it. */
+  shown(d: Draft): string;
+  /** A draft of a mail to one known person, or of what `args` say. */
+  mail(args?: object, o?: Parameters<VoicesTest['draft']>[1]): Promise<Draft>;
+  text(args?: object, o?: Parameters<VoicesTest['draft']>[1]): Promise<Draft>;
+}
+export const MIRA = 'mira@holt.example';
+export const NORA = '+12125550101';
+/** What the writer answers. The voice puts its greeting and its end around it. */
+export const WORDS = 'The plan comes tomorrow, and I will send it to you then.';
+
+/** The daemon with the voices, the way out and a made-up service that counts what it gets. */
+export async function outboundStart(
+  t: TestContext,
+  o: { modules?: DaemonModule[] } = {},
+): Promise<OutboundTest> {
+  const x = (await voicesStart(t, {
+    modules: [outboundModule(), ...(o.modules ?? [])],
+  })) as unknown as OutboundTest;
+  const isReady = async (): Promise<void> => {
+    if ((await x.h.need('outbound')) !== 'ready') throw new Error(x.f.lines.join('\n'));
+  };
+  await isReady();
+  const crash = x.crash.bind(x);
+  x.crash = async () => {
+    await crash();
+    await isReady();
+  };
+  x.service = new Counting();
+  x.channel.service = x.service;
+  x.signer = newSigner(DEVICE);
+  x.tx((tx) => {
+    enrol(tx, x.signer, { at: x.clock.now() });
+    enrol(tx, newSigner(OTHER), { at: x.clock.now() });
+  });
+  x.writes(WORDS);
+  let ops = 0;
+  x.prepare = async (d, { op = `prepare-${++ops}`, device = DEVICE, ...given } = {}) => {
+    const { rev, text, target } = x.card(d).body;
+    const body = { clientOpId: op, rev, text, target, ...given };
+    const c = { deviceId: device, kind: 'phone', epoch: 1 } as const;
+    const mutations = new Mutations({ store: x.store, clock: x.clock, need: (m) => x.h.need(m) });
+    const { response } = await mutations.answer(
+      { deviceId: device, clientOpId: op, route: ROUTE, bodyDigest: sha256Hex(JSON.stringify(body)) },
+      { params: { id: d.id }, query: {}, body },
+      c,
+    );
+    return x.tx((tx) => routes.get(ROUTE)?.present?.(tx, response, c)) as unknown as PrepareAnswer;
+  };
+  x.sign = (p, { despite, by = x.signer } = {}) => {
+    const body: ApprovalBody = {
+      ...{ v: 1, kind: 'approval', actionId: p.actionId, digest: p.digest, decision: 'once' },
+      ...{ expiresAt: p.expiresAt, epoch: p.epoch, policyVersion: p.policyVersion },
+      ...{ deviceId: by.deviceId, nonce: newNonce() },
+      ...(despite === undefined ? {} : { despite }),
+    };
+    const { actionId } = p;
+    x.tx((tx) =>
+      x.port('decision').decide(tx, {
+        ...{ deviceId: by.deviceId, actionId, decision: 'once', authority: by.authority('approval', body) },
+      }),
+    );
+    x.port('signals').decided(actionId);
+  };
+  x.send = async (d, given) => {
+    const p = await x.prepare(d, given);
+    x.sign(p, p.earlier.length === 0 ? {} : { despite: p.earlier.map((e) => e.id) });
+    await x.wait(UNDO_MS);
+    return p;
+  };
+  x.now = (d) => x.port('drafts').get(d.id);
+  x.states = (d, actionId) => {
+    const one = (sql: string, id: string): string | null =>
+      (x.store.readTx((r) => r.prepare(sql).get([id]))?.['state'] as string | undefined) ?? null;
+    const { state, cardId, actionId: linked } = x.now(d);
+    const id = actionId ?? linked;
+    return [
+      state,
+      id === null ? null : one('SELECT state FROM actions WHERE id = ?', id),
+      one('SELECT state FROM cards WHERE id = ?', cardId) ?? 'none',
+    ];
+  };
+  x.known = (d, handle) => x.store.readTx((r) => isKnown(r, d.accountId, handle));
+  const first = new Map<string, string>();
+  const made = async (...a: Parameters<VoicesTest['draft']>): Promise<Draft> => {
+    const d = await x.draft(...a);
+    first.set(d.id, x.card(d).body.text);
+    return d;
+  };
+  x.shown = (d) => {
+    const text = first.get(d.id) ?? '';
+    if (!text.includes(WORDS)) throw new Error(`it is not what was written: ${text}`);
+    return text;
+  };
+  x.mail = (args = {}, how) =>
+    made(
+      {
+        ...{ channel: 'mail', brief: 'the plan comes tomorrow', subject: 'plan' },
+        ...{ recipients: [{ handle: MIRA, kind: 'to' }], ...args },
+      },
+      how,
+    );
+  x.text = (args = {}, how) =>
+    made(
+      {
+        // The engine's own tests have texts in this space too.
+        ...{ channel: 'text', account: accountId('apple_messages', 'work'), brief: 'late tonight' },
+        ...{ recipients: [{ handle: NORA }], ...args },
+      },
+      how,
+    );
+  return x;
+}
+export const codeOf = async (work: Promise<unknown>): Promise<string | null> => {
+  try {
+    await work;
+    return null;
+  } catch (e) {
+    const { code, message } = e as Error & { code?: string };
+    return code ?? message;
+  }
+};
+/** The error itself, for what it says beside its code. */
+export const errorOf = async (work: Promise<unknown>): Promise<{ code: string; details: Json }> => {
+  try {
+    await work;
+  } catch (e) {
+    return e as { code: string; details: Json };
+  }
+  assert.fail('it was not refused');
+};
+export { accountId };
