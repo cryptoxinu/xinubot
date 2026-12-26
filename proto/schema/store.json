@@ -1263,7 +1263,7 @@
       "columns": {
         "feature": { "type": "text", "mark": "metadata" },
         "bot": { "type": "text", "mark": "metadata" },
-        "is_on": { "type": "integer", "mark": "metadata" },
+        "is_on": { "type": "flag", "mark": "metadata" },
         "device_id": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
