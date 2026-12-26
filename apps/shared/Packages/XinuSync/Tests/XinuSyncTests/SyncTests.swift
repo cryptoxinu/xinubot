@@ -9,7 +9,8 @@ import XinuVerify
 @testable import XinuSync
 
 @MainActor @Suite(.serialized) struct SyncProperty {
-  /// Random cuts, lost answers and old frames. The mirror ends as the daemon's log, once each and in order.
+  /// Random cuts, lost answers and old frames. The mirror ends as the daemon's log, once each and in order, and what
+  /// the owner said is all in it: a word that was lost on the way is missing on both sides, and they would agree.
   @Test(arguments: [1, 2, 3] as [UInt64])
   func cutsLoseAndDoubleNothing(seed: UInt64) async throws {
     var random = Seeded(state: seed)
@@ -18,9 +19,12 @@ import XinuVerify
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
     let cuts = 200
+    var said: [String] = []
     for n in 0..<cuts {
       switch Int.random(in: 0..<3, using: &random) {
-      case 0: try await workspace.say("mine \(n)")
+      case 0:
+        said.append("mine \(n)")
+        try await workspace.say("mine \(n)")
       case 1: await daemon.turn { $0.loseAnswers = 1 }
       default: break
       }
@@ -48,8 +52,13 @@ import XinuVerify
     let expected = await daemon.messages.map(\.id)
     let got = try await workspace.store.thread(thread, limit: 10_000).messages.map(\.id)
     #expect(got == expected.sorted())
-    let mine = try await workspace.texts().filter { $0.hasPrefix("mine") }
-    #expect(Set(mine).count == mine.count)
+    #expect(!said.isEmpty)
+    #expect(try await workspace.texts(of: .owner) == said)
+    let taken = await daemon.messages.filter { $0.role == .owner }.flatMap(\.blocks).compactMap {
+      if case .text(let block) = $0 { block.text } else { nil }
+    }
+    #expect(taken == said)
+    #expect(await daemon.cuts > 0)
     await workspace.close()
   }
 
