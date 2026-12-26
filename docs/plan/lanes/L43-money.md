@@ -128,7 +128,7 @@ These names are added to `07-contracts.md` and to `proto/`, with a migration, wh
 
 | Rule | |
 |---|---|
-| 1 | A broker or bank connection is made with a credential whose scope the service limits to reading, and with a reviewed list of its read operations. A credential that can do more, and an operation not on the list, are refused. |
+| 1 | A broker or bank connection is made with a credential whose scope the service limits to reading, and with a reviewed list of its read operations. A credential that can do more, and an operation not on the list, are refused. R-615 says what counts where the service has no call that writes, and where the plan and not the key limits it to reading. In that second case the page of the connection says in one sentence: "This connection only reads because of your plan with {service}. If the plan changes, it closes until we checked it again." The password is typed on the bank's or the broker's own page, or there is no connection. |
 | 2 | Balances, positions, fills and transactions are read by a job with no model and on request, and kept as `private` rows of the three trackers of rule 27. A system reads them as rule 33 says. |
 | 3 | A view is never the source of an order's state, and a bank is only read, in every slice. |
 
@@ -197,7 +197,7 @@ Read on 2026-12-23, as examples of what exists, not as a choice.
 | An order takes an id the client sets, and can be looked up by it | https://docs.alpaca.markets/us/docs/working-with-orders, https://docs.alpaca.markets/us/reference/getorderbyclientorderid | What the service answers to the same id twice. The design looks up first and does not rely on a refusal |
 | A test environment with the same calls, at its own address | the same documentation | Used by this lane's tests only |
 | A card with limits for each payment and a merchant restriction | https://docs.stripe.com/issuing/controls/spending-controls | What the issuer enforces and what it only reports |
-| A key that cannot withdraw or transfer; a key that can only read | the provider's own key scopes | Whether each exists. If the first does not, rule 17 has only our count; if the second does not, L43a does not connect that provider |
+| A key that cannot withdraw or transfer; a key that can only read | the provider's own key scopes | Whether each exists. If the first does not, rule 17 has only our count; if the second does not, L43a does not connect that provider, except as R-615 says |
 
 ## Files
 
@@ -217,6 +217,7 @@ All against a fake broker and a fake issuer that keep their own ledger.
 | Test | Level | Proves |
 |---|---|---|
 | `views.read_only` | integration | A credential that can trade, and an operation off the reviewed list, are refused; rows are `private`; the fake's ledger does not change |
+| `views.no_write_call`, `views.plan_limited`, `views.own_page` | integration | R-615. A new call in the published list closes the connection, and no row is written before the owner read the first report. A product that moves money, a changed plan and a missing refusal each close it, no row is deleted, and the sentence stands on the page. A sign-in page that is not the bank's own is refused |
 | `rows.said` | integration | "I hold 40 Larkwing at 31" makes one row by code with 0 model requests, one line and Undo; a model's `upsert` with a quantity that his message does not hold is `policy_blocked`; the trackers are private and are made only at the first row |
 | `rows.file` | integration | Each fixture export: the rows and the one line with the file's own total; a wrong total, an amount that does not parse and an unknown column whose mapping fails write nothing and say which check; the same file twice changes nothing; a newer file replaces by key |
 | `rows.which`, `rows.age` | integration | Of three rows for one key the newest `as_of` stands and the history holds all three; a balance of 31 days ago is shown and said with its day |
@@ -238,7 +239,7 @@ All against a fake broker and a fake issuer that keep their own ledger.
 | Slice | Passes when |
 |---|---|
 | L43a, rows and the view | `rows.*`, `view.money`, `system.reads_money` and `daemon.money_views` green: 0 rows from a file that failed a check, 0 numbers in a row that his words or a file did not hold. This part needs no spike |
-| L43a, connections | Spike E28 has named the provider and proved a credential that can only read. Then `views.*` green: 0 changes on the fake's ledger |
+| L43a, connections | Spike E28 has named the provider and proved a credential that can only read, or what R-615 takes in its place. Then `views.*` green: 0 changes on the fake's ledger |
 | L43b | The spike, the second audit and the owner's go. Then `sheet.*`, `order.*`, `risk.*`, `stop.*`, `reconcile.*`, `restore.*` green on the fakes and on the provider's test environment: 1 order for each intent in 100 kills; rule 9 never exceeded in any step of any test. Day C: 2 asks, and the work finished |
 | L43c | The audit and the owner's go. `buy.*` green: 0 presses that differ from the instruction |
 | every slice | `pnpm check` |
