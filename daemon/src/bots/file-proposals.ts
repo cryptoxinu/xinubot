@@ -63,6 +63,12 @@ export function draftOfFiles(
   };
 }
 
+/** The texts that accepting it would write now. One that no longer fits is left out. */
+export function textsStill(r: Reader, home: HomeRepo, p: Proposal): Map<string, string | null> {
+  const texts = changeOf(p).files.map((f) => [f.path, textNow(r, home, p, f)] as const);
+  return new Map(texts.flatMap(([path, text]) => (text === undefined ? [] : [[path, text] as const])));
+}
+
 /**
  * A proposed text with what changed in the file since, null for a file that goes. Undefined when the lines that it
  * touches have changed. What is signed is taken byte for byte, so nothing that came later is joined with it.

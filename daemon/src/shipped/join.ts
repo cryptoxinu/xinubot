@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
-import { merged } from '../bots/git/lines.ts';
+import { merged, mergedTaking } from '../bots/git/lines.ts';
 import { type Value, isRecord, same } from '../memory/purge/undo-merge.ts';
+import { jobText } from '../bots/recipe.ts';
 import { plainDocument } from '../plain-yaml.ts';
 
 /** One file of a bot three times. Null: it is not there. */
@@ -16,7 +17,10 @@ export interface Sides {
 export interface Joined {
   /** To be written. Null: the file goes. */
   text?: string | null;
-  /** Both sides changed the same place, so the owner chooses: this is what stands there if they take the new one. */
+  /**
+   * Both sides changed the same place, so the owner chooses: this is the whole file if they take the new one. It has
+   * everything of `text`, and what they changed in other places.
+   */
   offer?: string;
 }
 
@@ -33,27 +37,25 @@ export function join(path: string, sides: Sides): Joined {
   if (now === null) return given === null ? { text: ships } : {};
   if (given === null) return { offer: ships };
   if (path === 'BOT.yaml') return joinFields(given, now, ships);
+  if (path.endsWith('/automation.json')) return joinJob(given, now, ships);
   const text = merged(given, now, ships);
-  if (text === null) return { offer: ships };
+  if (text === null) return { offer: mergedTaking(given, now, ships) };
   return text === now ? {} : { text };
 }
 
 function joinFields(given: string, now: string, ships: string): Joined {
   const [was, mine, ours] = [fieldsOf(given), fieldsOf(now), fieldsOf(ships)];
-  const comes: JsonObject = {};
-  const both: JsonObject = {};
-  const goes: string[] = [];
+  const stays: Fields = new Map();
+  const taken: Fields = new Map();
   for (const key of OURS) {
-    const v = valueOf(was[key], mine[key], ours[key]);
-    if (v === BOTH) both[key] = ours[key] ?? null;
-    else if (same(v, mine[key])) continue;
-    else if (v === undefined) goes.push(key);
-    else comes[key] = v;
+    const v = both(was[key], mine[key], ours[key]);
+    if (!same(v.stays, mine[key])) stays.set(key, v.stays);
+    if (!same(v.taken, v.stays)) taken.set(key, v.taken);
   }
-  const text = withFields(now, comes, goes);
+  const text = withFields(now, stays);
   return {
     ...(text === now ? {} : { text }),
-    ...(Object.keys(both).length === 0 ? {} : { offer: withFields(text, both, []) }),
+    ...(taken.size === 0 ? {} : { offer: withFields(text, taken) }),
   };
 }
 
@@ -62,28 +64,48 @@ const fieldsOf = (text: string): JsonObject => {
   return isRecord(all) ? all : {};
 };
 
-const BOTH = Symbol('changed by both');
-function valueOf(was: Value, mine: Value, ours: Value): Value | typeof BOTH {
-  if (same(was, ours) || same(mine, ours)) return mine;
-  if (same(was, mine)) return ours;
-  if (!isRecord(mine) || !isRecord(ours)) return BOTH;
-  const from = isRecord(was) ? was : {};
-  const all: JsonObject = {};
-  for (const key of new Set([...Object.keys(mine), ...Object.keys(ours)])) {
-    const v = valueOf(from[key], mine[key], ours[key]);
-    if (v === BOTH) return BOTH;
-    if (v !== undefined) all[key] = v;
+function joinJob(given: string, now: string, ships: string): Joined {
+  const [was, mine, ours] = [given, now, ships].map(jobIn);
+  // Nobody can say what of a file that cannot be read is whose.
+  if (!was || !mine || !ours) return { offer: ships };
+  const { stays, taken } = both(was, mine, ours);
+  return {
+    ...(same(stays, mine) ? {} : { text: jobText(stays ?? null) }),
+    ...(same(taken, stays) ? {} : { offer: jobText(taken ?? null) }),
+  };
+}
+function jobIn(text: string): JsonObject | null {
+  try {
+    const job: unknown = JSON.parse(text);
+    return isRecord(job) ? job : null;
+  } catch {
+    return null;
   }
-  return all;
 }
 
+/** One value where what both changed stays theirs, and where it is taken as we have it. Objects go key by key. */
+function both(was: Value, mine: Value, ours: Value): { stays: Value; taken: Value } {
+  if (same(was, ours) || same(mine, ours)) return { stays: mine, taken: mine };
+  if (same(was, mine)) return { stays: ours, taken: ours };
+  if (!isRecord(mine) || !isRecord(ours)) return { stays: mine, taken: ours };
+  const from = isRecord(was) ? was : {};
+  const [stays, taken]: [JsonObject, JsonObject] = [{}, {}];
+  for (const key of new Set([...Object.keys(mine), ...Object.keys(ours)])) {
+    const v = both(from[key], mine[key], ours[key]);
+    if (v.stays !== undefined) stays[key] = v.stays;
+    if (v.taken !== undefined) taken[key] = v.taken;
+  }
+  return { stays, taken };
+}
+
+/** Undefined: the field goes. */
+type Fields = Map<string, Value>;
 /** The same text, with the remarks of the owner, and these fields as they are given here. */
-function withFields(text: string, fields: JsonObject, goes: readonly string[]): string {
-  if (Object.keys(fields).length + goes.length === 0) return text;
+function withFields(text: string, fields: Fields): string {
+  if (fields.size === 0) return text;
   const { doc } = plainDocument(text);
-  for (const key of goes) doc.delete(key);
-  for (const [key, value] of Object.entries(fields))
-    if (value === null) doc.delete(key);
+  for (const [key, value] of fields)
+    if (value === undefined) doc.delete(key);
     else doc.set(key, doc.createNode(value));
   return doc.toString({ lineWidth: 0 });
 }

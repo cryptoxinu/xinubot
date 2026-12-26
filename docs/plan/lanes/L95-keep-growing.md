@@ -89,17 +89,19 @@ releases/<version>/made-from.json      commit, and the digests of daemon/src, pr
 
 **Protocol.** `x-since: <n>` on a field, a member of a union or a route of `proto/schema`, `x-valuesSince: { value: n }` for
 the values of a list (L95a). `GET /update` gains
-`news[]`, `waits[]`, `bots[]` and `upkeep` (L95b, L95c). `POST /bots/{id}/shipped/{version}/undo`, `GET /features`,
+`news[]`, `bots[]` and `upkeep` (L95b, L95c); what waits is in `available.notes`. `POST /bots/{slug}/shipped/{version}/undo`, `GET /features`,
 `POST /features/{id}` and the event `features.changed` (L95b). `POST /update/start` gains `when: 'now' | 'tonight'` (L95c).
 `07-contracts.md` takes these names with the slice that builds them.
 
 **Migration 0040** (L95a-1) has `shipped_parts`: what a bot was given cannot be found out later, so the first release
-writes it down already. L95b brings `state` and `feature_switches` with a number of its own. Both tables are `metadata`,
-since every word in them is ours or a switch:
+writes it down already. L95b brings `shipped_updates` and `feature_switches` with a number of its own. All three are
+`metadata`, since every word in them is ours or a switch. What became of an update is of a bot and a version, and not of
+one file, so it has rows of its own and is no column of `shipped_parts`:
 
 | Table | Columns |
 |---|---|
-| `shipped_parts` | `bot`, `part` (the path below its folder), `recipe`, `version`, `given` (the text as it shipped), `change_id?`, `created_at`. With L95b: `state` (`same`, `merged`, `offered`, `kept_own`, `taken_back`) |
+| `shipped_parts` | `bot`, `part` (the path below its folder), `recipe`, `version`, `given` (the text as it shipped), `change_id?`, `created_at`. Written anew with each version that is given |
+| `shipped_updates` | `bot`, `version`, `state` (`given`, `skipped`, `taken_back`), `change_id?`, `created_at` |
 | `feature_switches` | `feature`, `bot` (empty: all), `on`, `device_id`, `at` |
 
 ## Behaviour
@@ -146,12 +148,12 @@ since every word in them is ours or a switch:
 | # | Rule |
 |---|---|
 | 22 | **When.** After an update has been called good (L86: ten minutes of work), never during its trial. One commit in `home/` for each bot and version, by the actor `system:update`. A version older than the one a bot was given changes nothing, so a way back does not undo a bot's text and the next update does not do it twice. |
-| 23 | **What was given is known.** `shipped_parts` holds each text as it shipped. It does so for every way to a starter: the first bot, one that a bot makes, and one that the owner makes in an app, where it holds the words of the starter without those that the owner wrote below them. For a bot from before this lane it is the text of the commit that made it, when its digest is in a `recipes.json`; otherwise the bot is the owner's own and gets offers only. |
+| 23 | **What was given is known.** `shipped_parts` holds each text as it shipped. It does so for every way to a starter: the first bot, one that a bot makes, and one that the owner makes in an app, where it holds the words of the starter without those that the owner wrote below them. There is no installation from before it but those of the builders, so a bot without a row is the owner's own and gets nothing. |
 | 24 | **Built-in skills** are in the app and new at once. A switch that the owner has set for one, on or off, for some bots or with a line of their own, holds for its next text too: these words came with a release that the owner signed. This is for the origin `builtin` alone; an import still goes off when a byte changes. A copy of a built-in skill in `home/` hides it as before; when both changed the owner gets an offer. |
-| 25 | **Texts** (`SOUL.md`, skills of a bot, voice cards) join by lines with `merged`: base is what was given, one side is what stands now, the other is what ships. **Values** (`BOT.yaml`, automations) join by key with `rebased`. What only we changed comes in. What the owner or the bot changed stays. |
-| 26 | **Both changed the same:** nothing is written. The owner gets one offer for each bot, "New for Travel", with both texts side by side: "Keep mine", which is what happens when nobody answers, and "Take the new one". It never comes up again for that version, sends no push, and shows on the page and in the list of proposals. |
+| 25 | **Texts** (`SOUL.md`, skills of a bot) join by lines with `merged`: base is what was given, one side is what stands now, the other is what ships. **Values** (`BOT.yaml`, automations) join by key. What only we changed comes in. What the owner or the bot changed stays. A skill and an automation are one thing: each comes in as a whole or is offered as a whole, since half of a new one beside half of an old one is a third that nobody wrote. |
+| 26 | **Both changed the same:** nothing is written. The owner gets one offer for the words of a bot, "New for Travel", and one for each automation, which needs the approval key. It shows both sides and has everything that they changed elsewhere: "Keep mine", which is what happens when nobody answers, and "Take the new one". It never comes up again for that version, sends no push and no card, and shows on the page and in the list of proposals. When a later version changes the same thing, its offer has the one that still waits in it. |
 | 27 | **Rights never grow.** Everything goes through `Edits`, which splits off what gives more. A new tool, a wider reach, another account, a higher budget, a new or wider trigger or delivery is a proposal that needs the approval key, as if a bot had asked. Until then the bot has the new words without the right, so the words must be true without it, and a test of each starter proves that. |
-| 28 | **Never touched:** memory, conversations, the owner's files, `allow`, mode, models that the owner chose, the name and the look. A new automation comes as an idea that is off. An automation that runs keeps running as it was signed: a new wording is an offer, since the signature names its digest. A bot that was removed stays removed, and one that is put away gets the new texts when it is back. |
+| 28 | **Never touched:** memory, conversations, the owner's files, `allow`, mode, models that the owner chose, the name and the look. A new automation comes as an idea that is off. An automation that runs keeps running as it was signed: a new wording is an offer, since the signature names its digest. A bot that was removed stays removed, and one that is put away gets the new texts too, so that it has them when it is back. A skill that the owner has a setting for is like an automation that runs: its new text is an offer. |
 | 29 | **Back.** "Undo" for a bot takes back that one commit with `Home.inverse`: later edits stay, and where they touch the same lines the owner sees both. What was undone counts as given, so it does not come back with the next update. |
 | 30 | A broken recipe, or one bot that cannot be read, skips that bot, says so on the page and stops nothing. |
 
@@ -198,7 +200,7 @@ tools/src/guide.ts  tools/src/upkeep/  releases/  proto/breaks.json  .github/wor
 daemon/test/kept/{installation,beside,tries,said,more,killed,restored,way-back,main,try,empty,parts/}.ts  daemon/test/guide/  tools/test/{release,released,guide,upkeep}/
 docs/MAINTAIN.md
 apps/shared/Packages/XinuProtocol (the made code)  apps/shared/Packages/XinuProtocol/Tests/ReadsWhatIsSaid
-daemon/src/shipped/{given,join,offers,module}.ts  daemon/src/features/{list,switches,module}.ts  daemon/src/ages/
+daemon/src/shipped/{given,join,turn,bots,news,module}.ts  daemon/src/features/{list,switches,module}.ts  daemon/src/ages/
 daemon/src/try/  apps/shared/Packages/XinuFeatures/Sources/Update/
 ```
 

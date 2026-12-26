@@ -63,6 +63,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'DELETE /bots/{slug}': 'refused',
   'POST /home/file': 'kept',
   'POST /home/revert': 'refused',
+  'POST /bots/{slug}/shipped/{version}/undo': 'refused',
   'POST /imports': 'refused',
   'DELETE /extensions/{id}': 'refused',
   // A "no". It accepts none.

@@ -72,6 +72,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /bots/{slug}/files': 'write',
   'POST /bots/{slug}/archive': 'write',
   'DELETE /bots/{slug}': 'write',
+  'POST /bots/{slug}/shipped/{version}/undo': 'write',
   'GET /home/file': 'read',
   'POST /home/file': 'write',
   'GET /home/history': 'read',

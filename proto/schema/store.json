@@ -1249,6 +1249,16 @@
       },
       "primaryKey": ["bot", "part"]
     },
+    "shipped_updates": {
+      "columns": {
+        "bot": { "type": "text", "mark": "metadata" },
+        "version": { "type": "text", "mark": "metadata" },
+        "state": { "type": "text", "mark": "metadata" },
+        "change_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["bot", "version"]
+    },
     "commit_map": {
       "columns": {
         "old_commit": { "type": "text", "mark": "metadata" },

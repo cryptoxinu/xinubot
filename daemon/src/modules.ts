@@ -34,6 +34,7 @@ import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
+import { shippedModule } from './shipped/module.ts';
 import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
@@ -193,6 +194,8 @@ export const modules = (o: {
       }),
       whenPaused: true,
     },
+    // What a new version brings to the bots that are there (L95b), once the update says that the version stays.
+    ...(o.waits === undefined ? [{ module: shippedModule(), whenPaused: true as const }] : []),
     {
       module: gatewayModule({
         // The link looks for its socket in the data folder itself, also while the rest works on a copy of it.

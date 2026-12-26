@@ -44,3 +44,31 @@ test('shipped.join: of BOT.yaml only what we say of the bot, field by field, and
   assert.match(text ?? '', /role: Books boats\n[^]*quiet: high/, 'the field that nobody touched is new');
   assert.match(offer ?? '', /role: Plans journeys\n[^]*quiet: high/);
 });
+
+test('shipped.join: an offer has what the owner changed in other places', () => {
+  const now = `Mine.\n${SOUL.replace('Trains', 'Boats').replace('one offer', 'no offer')}`;
+  assert.deepEqual(join('SOUL.md', { given: SOUL, now, ships: NEWER }), {
+    offer: `Mine.\n${NEWER.replace('Trains', 'Boats')}`,
+  });
+});
+
+test('shipped.join: an automation goes key by key, whatever the order of its keys', () => {
+  const text = (v: object): string => `${JSON.stringify(v, null, 2)}\n`;
+  const given = { budget: { perDayMicro: 3, perRunMicro: 1 }, prompt: 'Look.', trigger: { at: '07:00' } };
+  const of = (now: object, ships: object) =>
+    join('automations/morning/automation.json', { given: text(given), now: text(now), ships: text(ships) });
+  const { trigger, prompt, budget } = given;
+  const later = { trigger: { at: '08:30' }, prompt, budget };
+  assert.deepEqual(of(later, given), {}, 'nothing of ours is new');
+  assert.deepEqual(of(later, { ...given, prompt: 'Look twice.' }), {
+    text: text({ ...later, prompt: 'Look twice.' }),
+  });
+  assert.deepEqual(of(later, { ...given, prompt: 'Look twice.', trigger: { at: '06:00' } }), {
+    text: text({ ...later, prompt: 'Look twice.' }),
+    offer: text({ trigger: { at: '06:00' }, prompt: 'Look twice.', budget }),
+  });
+  assert.deepEqual(
+    join('automations/morning/automation.json', { given: text(given), now: '{', ships: text(later) }),
+    { offer: text(later) },
+  );
+});

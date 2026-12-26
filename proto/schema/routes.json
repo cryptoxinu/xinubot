@@ -151,8 +151,45 @@
         "added": { "$ref": "#/$defs/UpdateAdded" }
       }
     },
+    "UpdateNote": {
+      "description": "One thing that a release brought, in words for the owner. name: the bot or the skill that it is about. Absent: it is about all of Xinu Bot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": { "name": { "type": "string" }, "text": { "type": "string" } }
+    },
+    "UpdateNews": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "notes"],
+      "properties": {
+        "version": { "type": "string" },
+        "notes": { "type": "array", "items": { "$ref": "#/$defs/UpdateNote" } }
+      }
+    },
+    "UpdateOfBot": {
+      "description": "What one bot got with a version. given: what is new was written, and what the owner had changed too is offered. skipped: something is wrong with the bot or its starter, and it is tried again. offers: the proposals that wait. commit: what was written at once.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "name", "version", "state", "at", "offers"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "state": { "type": "string", "enum": ["given", "skipped", "taken_back"] },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "commit": { "type": "string" },
+        "offers": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "UpdateUndoAnswer": {
+      "description": "commit: absent when there was nothing to write.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "commit": { "type": "string" } }
+    },
     "UpdateStatus": {
-      "description": "ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.",
+      "description": "news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.",
       "type": "object",
       "additionalProperties": false,
       "required": ["current", "ways"],
@@ -165,7 +202,9 @@
         "ways": { "type": "string", "enum": ["ready", "no_updater", "no_source"] },
         "updater": { "type": "string" },
         "again": { "type": "string", "maxLength": 40 },
-        "aside": { "type": "array", "items": { "$ref": "#/$defs/UpdateAside" } }
+        "aside": { "type": "array", "items": { "$ref": "#/$defs/UpdateAside" } },
+        "news": { "type": "array", "items": { "$ref": "#/$defs/UpdateNews" } },
+        "bots": { "type": "array", "items": { "$ref": "#/$defs/UpdateOfBot" } }
       }
     },
     "SuccessorRequest": {
@@ -4059,6 +4098,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
+    },
+    "POST /bots/{slug}/shipped/{version}/undo": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/UpdateUndoAnswer" }
     },
     "POST /blobs": {
       "auth": "device",

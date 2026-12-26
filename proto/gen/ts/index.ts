@@ -2686,7 +2686,34 @@ export interface UpdatePrevious {
   added?: UpdateAdded;
 }
 
-/** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
+/** One thing that a release brought, in words for the owner. name: the bot or the skill that it is about. Absent: it is about all of Xinu Bot. */
+export interface UpdateNote {
+  name?: string;
+  text: string;
+}
+
+export interface UpdateNews {
+  version: string;
+  notes: UpdateNote[];
+}
+
+/** What one bot got with a version. given: what is new was written, and what the owner had changed too is offered. skipped: something is wrong with the bot or its starter, and it is tried again. offers: the proposals that wait. commit: what was written at once. */
+export interface UpdateOfBot {
+  bot: Slug;
+  name: string;
+  version: string;
+  state: "given" | "skipped" | "taken_back";
+  at: Millis;
+  commit?: string;
+  offers: string[];
+}
+
+/** commit: absent when there was nothing to write. */
+export interface UpdateUndoAnswer {
+  commit?: string;
+}
+
+/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
@@ -2697,6 +2724,8 @@ export interface UpdateStatus {
   updater?: string;
   again?: string;
   aside?: UpdateAside[];
+  news?: UpdateNews[];
+  bots?: UpdateOfBot[];
 }
 
 /** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */
@@ -6039,6 +6068,7 @@ export const ROUTES = {
   "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/again": {"method":"POST","path":"/update/again","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /update/aside/{id}": {"method":"DELETE","path":"/update/aside/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /bots/{slug}/shipped/{version}/undo": {"method":"POST","path":"/bots/{slug}/shipped/{version}/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

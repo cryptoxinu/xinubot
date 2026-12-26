@@ -15,6 +15,7 @@ import type { DaemonModule, Host, Try } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { EventRow, Store, Tx } from '../store/index.ts';
+import { BotUpdates, type StarterOf, shippedStarter } from '../shipped/bots.ts';
 import { requireNoValue } from '../vault/file-text.ts';
 import { botAdmin, registerBotAdminFacts } from '../tools/bot-admin/index.ts';
 import { readBot } from './bot-file.ts';
@@ -68,6 +69,8 @@ export interface BotsOptions {
   free?: (folder: string) => number;
   /** The version of this program, as Xinu Host says it. */
   version: () => string;
+  /** The starters of this build. A test says others, as if it were a later one. */
+  starterOf?: StarterOf;
 }
 
 /** The bots, the spaces they work in, and `home/`, where the owner reads and changes both. */
@@ -92,7 +95,7 @@ export function botsModule(o: BotsOptions): DaemonModule {
   };
 }
 
-function build(h: Host, { dir, free = freeAt, version }: BotsOptions) {
+function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarter }: BotsOptions) {
   const { clock } = h;
   const store = (): Store => h.store;
   const newId = idMaker(clock);
@@ -140,6 +143,13 @@ function build(h: Host, { dir, free = freeAt, version }: BotsOptions) {
   h.provide('spaceContext', new SpaceContexts(store, roster));
   h.provide('proposals', queue);
   h.provide('importers', imports);
+  h.provide(
+    'botUpdates',
+    new BotUpdates({
+      ...{ store, home, roster, edits, proposals: queue, clock, log, version },
+      recipe: starterOf,
+    }),
+  );
 
   h.provide(
     'homeWords',
