@@ -4,6 +4,8 @@ import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { LeaseLost, type RunContext } from '../engine/types.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
+import { cameBack, workStands } from '../policy/onward.ts';
+import type { ProposedAction } from '../policy/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { noteFiles } from '../store/file-records.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
@@ -36,6 +38,8 @@ export interface At {
   late?: StoredCall['late'];
   /** The files that the step keeps with its result. */
   holds?: string[];
+  /** What was judged. Not of an effect that has a row of its own, which says itself how it ended. */
+  judged?: ProposedAction;
 }
 
 export interface RecordParts {
@@ -194,13 +198,12 @@ export class StepRecords {
     const holds = [...(full === undefined ? [] : [full]), ...this.#files(out)];
     const whole = resultOf(out, flags);
     const { origin } = whole;
-    const result: StoredResult = {
+    let result: StoredResult = {
       ...whole,
       ...(full === undefined ? {} : { content: cutResult(out.content, full), full }),
       ...(holds.length === 0 ? {} : { holds }),
     };
-    const value: StoredCall = { ...this.over(at), result, ...lateOf(at) };
-    const blob = jsonBlob(blobs(), value, { origin, labels: flags });
+    const over = { ...this.over(at), ...lateOf(at) };
     const keep = (t: Tx): void => {
       if (long !== null) blobs().putIn(t, long, { mediaType: 'text/plain', origin, labels: flags });
       for (const sha256 of holds) blobs().addRef(t, sha256);
@@ -209,7 +212,11 @@ export class StepRecords {
         ...{ holder: at.stepId, threadId: at.ctx.run.threadId, files: holds },
         ...{ origin, labels: flags },
       });
-      this.#swap(t, at, blob);
+      if (at.judged !== undefined) this.#came(t, at, at.judged, out);
+      const stands = this.#stands(t, at);
+      if (stands !== null) result = { ...result, stands };
+      const value: StoredCall = { ...over, result };
+      this.#swap(t, at, jsonBlob(blobs(), value, { origin, labels: flags }));
       this.#mark(t, at, flags);
       if (out.unsupported !== undefined) this.#wish(t, at, out.unsupported);
     };
@@ -232,6 +239,32 @@ export class StepRecords {
     const { clock, tools, newId } = this.#p;
     const asked = askedOf(tools.all(), at.name, at.operation);
     noteWish(t, { threadId: at.ctx.run.threadId, asked, why, now: clock.now(), newId });
+  }
+
+  /** The step ends all the same when that cannot be written down. */
+  #came(t: Tx, at: At, judged: ProposedAction, out: Outcome): void {
+    const { clock, log } = this.#p;
+    // It was stopped, or never began.
+    if (out.isError === true && out.code === undefined && out.ours === true) return;
+    const code = out.code === undefined ? {} : { code: out.code };
+    const came = out.isError === true ? ({ is: 'failed', ...code } as const) : ({ is: 'done' } as const);
+    try {
+      t.savepoint(() => {
+        cameBack(t, judged, came, out.reached, clock.now());
+      });
+    } catch (e) {
+      log().error('tools.came', e, { step: at.stepId });
+    }
+  }
+
+  #stands(t: Tx, at: At): string | null {
+    const { clock, log } = this.#p;
+    try {
+      return t.savepoint(() => workStands(t, at.ctx.run.id, clock.now()));
+    } catch (e) {
+      log().error('tools.stands', e, { step: at.stepId });
+      return null;
+    }
   }
 
   /** The pictures and files that a result names and that are here, each once: nothing else keeps what a tool has just made. */

@@ -9,7 +9,7 @@ import { ownerRoot } from '../../support/folders.ts';
 import { until } from '../../support/model-lab.ts';
 import { openFolder } from '../../support/open-folder.ts';
 import type { Turn } from '../../support/scripted-provider/script.ts';
-import type { Part } from '../part.ts';
+import type { Part, World } from '../part.ts';
 import { says, uses } from '../talk.ts';
 
 const ORDERS = oneSheet([
@@ -77,25 +77,30 @@ export const files: Part = {
     await w.ask(board, LOOKS);
     return { blob: sha256Hex(ORDERS), board };
   },
-  async tries(w, { blob, board }) {
-    const { d } = w;
-    const answer = await d.phone.raw('GET', `/blobs/${blob as string}`);
-    assert.ok(answer.bytes.equals(ORDERS), 'a file of the owner is another one');
-    const [file] = d.rows("SELECT id FROM doc_files WHERE kind = 'xlsx'");
-    assert.ok(d.host.port('indexer').has(String(file?.['id'])), 'nobody finds what is in it');
-    const [kept] = d.rows("SELECT count(*) AS n FROM kept_files WHERE path LIKE '%/plan.md'");
-    assert.equal(kept?.['n'], 1, 'the earlier version of a document is gone');
-    assert.deepEqual(
-      d.rows('SELECT sha256 FROM outside_files').map((r) => r['sha256']),
-      [sha256Hex(Buffer.from(LETTER))],
-      'what somebody else wrote passes for the words of the owner',
-    );
-    const { folders } = await d.phone.call('GET', '/policy');
-    assert.match(JSON.stringify(folders), /papers/, 'the folder is not listed');
-    await w.ask(board as string, MORE);
-    assert.ok(
-      w.shown().includes(NOTES[MIDDLE] ?? ''),
-      'a talk does not find the whole of a long text any more',
-    );
-  },
+  tries: (w, found) => finds(w, found, 1),
+  /** A set holds no version before (`TABLES_OUT`). */
+  returns: (w, found, way) => finds(w, found, way === 'set' ? 0 : 1),
 };
+
+/** `versions`: how many of the document that a bot has changed are kept. */
+async function finds(w: World, { blob, board }: JsonObject, versions: number): Promise<void> {
+  const { d } = w;
+  const answer = await d.phone.raw('GET', `/blobs/${blob as string}`);
+  assert.ok(answer.bytes.equals(ORDERS), 'a file of the owner is another one');
+  const [file] = d.rows("SELECT id FROM doc_files WHERE kind = 'xlsx'");
+  assert.ok(d.host.port('indexer').has(String(file?.['id'])), 'nobody finds what is in it');
+  const [kept] = d.rows("SELECT count(*) AS n FROM kept_files WHERE path LIKE '%/plan.md'");
+  assert.equal(kept?.['n'], versions, 'the earlier version of a document is gone');
+  assert.deepEqual(
+    d.rows('SELECT sha256 FROM outside_files').map((r) => r['sha256']),
+    [sha256Hex(Buffer.from(LETTER))],
+    'what somebody else wrote passes for the words of the owner',
+  );
+  const { folders } = await d.phone.call('GET', '/policy');
+  assert.match(JSON.stringify(folders), /papers/, 'the folder is not listed');
+  await w.ask(board as string, MORE);
+  assert.ok(
+    w.shown().includes(NOTES[MIDDLE] ?? ''),
+    'a talk does not find the whole of a long text any more',
+  );
+}

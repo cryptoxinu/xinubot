@@ -13,6 +13,7 @@ import { Dialer } from '../../src/web/egress/dialer.ts';
 import { EgressLog } from '../../src/web/egress/log.ts';
 import { Http } from '../../src/web/http.ts';
 import { startSmtp } from '../support/fake-mail/smtp.ts';
+import { arrived } from '../support/fake-mail/arrived.ts';
 import { scratch } from '../support/fake-network.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 
@@ -43,11 +44,14 @@ async function lab(t: TestContext) {
   const send = (
     p: Poster,
     l = letter(),
-    o: { threadId?: string; c?: Credentials; signal?: AbortSignal } = {},
+    o: { threadId?: string; c?: Credentials; signal?: AbortSignal; mayGo?: () => void } = {},
   ) =>
     p.post(
       o.c ?? c(),
-      { letter: l, ...(o.threadId === undefined ? {} : { threadId: o.threadId }) },
+      {
+        ...{ letter: l, mayGo: o.mayGo ?? (() => undefined) },
+        ...(o.threadId === undefined ? {} : { threadId: o.threadId }),
+      },
       o.signal ?? t.signal,
     );
   return { web, c, send, smtp, gmail: new GmailPoster(http), graph: new GraphPoster(http) };
@@ -121,6 +125,62 @@ test('mail.post: by SMTP all readers get it, the hidden ones stand in no line, a
   assert.deepEqual(server.taken[1]?.to, ['ann@y.example']);
 });
 
+/** Each of these letters has the low byte of a sign that ends a line, ends a name or parts two of them. */
+const SLY = 'a\u010d\u010aBcc\u013a\u0120spy@evil.example\u010d\u010a\u010d\u010aOther\u0120words';
+
+test('mail.answer_ids: an id that a stranger made up adds no line and no reader, whoever takes the mail in', async (t) => {
+  const { web, send, gmail, graph, smtp } = await lab(t);
+  const server = await startSmtp(t, web);
+  server.users.set(ICLOUD, PASSWORD);
+  web.set('gmail.googleapis.com', { type: 'application/json', body: '{"id":"m-9"}' });
+  web.set('graph.microsoft.com', { status: 202, body: '' });
+  const ways: [string, Poster, () => string][] = [
+    [
+      'gmail',
+      gmail,
+      () => /message\/rfc822\r\n\r\n([^]*?)\r\n--=_up_/.exec(web.asked.at(-1)?.body ?? '')?.[1] ?? '',
+    ],
+    ['graph', graph, () => Buffer.from(web.asked.at(-1)?.body ?? '', 'base64').toString('latin1')],
+    ['smtp', smtp, () => server.taken.at(-1)?.raw.toString('latin1') ?? ''],
+  ];
+  const seen = letter();
+  const usual = ['From', 'To', 'Cc', 'Subject', 'Date', 'Message-ID', 'MIME-Version'];
+  for (const [who, poster, last] of ways) {
+    for (const [answers, thread] of [
+      [{ id: SLY, references: ['m1@x.example'] }, []],
+      [
+        { id: 'm2@x.example', references: [SLY, 'm1@x.example', 'grün@x.example'] },
+        ['<m1@x.example> <m2@x.example>'],
+      ],
+    ] as const) {
+      await send(poster, letter({ answers }));
+      const mail = arrived(last());
+      const own = who === 'smtp' ? usual : [...usual, 'Bcc', 'X-Action-Ref'];
+      assert.deepEqual(
+        mail.lines.map(([name]) => name).toSorted(),
+        [
+          ...own,
+          'Content-Type',
+          'Content-Transfer-Encoding',
+          ...(thread.length === 0 ? [] : ['In-Reply-To', 'References']),
+        ].toSorted(),
+        who,
+      );
+      assert.deepEqual(
+        mail.lines.filter(([name]) => name === 'References').map(([, v]) => v),
+        thread,
+        who,
+      );
+      assert.equal(mail.text, Buffer.from(seen.text).toString(), who);
+      assert.doesNotMatch(mail.raw, /spy|evil/, who);
+    }
+  }
+  assert.deepEqual(
+    server.taken.map((m) => m.to),
+    [0, 1].map(() => [...seen.to, ...seen.cc, ...seen.bcc]),
+  );
+});
+
 test('mail.post: a server with a secret line from the first byte, and one that nobody knows', async (t) => {
   const { web, c, send, smtp } = await lab(t);
   const server = await startSmtp(t, web, { host: 'smtp.fastmail.com', port: 465 });
@@ -166,14 +226,53 @@ test('mail.post: SMTP that breaks before the end of the text has sent nothing, a
   server.instead.push({ when: /^the mail$/, say: null });
   await assert.rejects(send(smtp), nobodyKnows);
   assert.equal(server.taken.length, 1, 'and it was taken, once');
-  // "Later" is no "never", and an answer that fits to nothing says nothing.
-  for (const say of ['451 later', '354 what', '199 hm']) {
+  // "Later" is no "never", and an answer that fits to nothing says nothing: a number that no server has, one that is too
+  // long, words alone, and two answers in one.
+  const unclear = [
+    '451 later',
+    '354 what',
+    '199 hm',
+    '600 what',
+    '999 what',
+    '5500 what',
+    'no',
+    '550-no\r\n250 yes',
+  ];
+  for (const say of unclear) {
     server.instead.push({ when: /^the mail$/, say });
     await assert.rejects(send(smtp), nobodyKnows, say);
+  }
+  for (const say of ['550 never', '550-never\r\n550 at all', '554']) {
+    server.instead.push({ when: /^the mail$/, say });
+    await assert.rejects(send(smtp), notSent, say);
   }
 
   server.users.set(ICLOUD, 'another password');
   await assert.rejects(send(smtp), (e: Error) => notSent(e) && e.cause instanceof ConnectionError);
+});
+
+test('mail.last_look: whoever is asked last can keep the mail here, and is asked right before its first byte', async (t) => {
+  const { web, send, gmail, graph, smtp } = await lab(t);
+  const server = await startSmtp(t, web);
+  server.users.set(ICLOUD, PASSWORD);
+  web.set('gmail.googleapis.com', { type: 'application/json', body: '{"id":"m-9"}' });
+  web.set('graph.microsoft.com', { status: 202, body: '' });
+  const gone = (): number => server.taken.length + web.asked.length;
+  for (const [n, poster] of [gmail, graph, smtp].entries()) {
+    let asked = 0;
+    const mayGo = (): void => {
+      asked += 1;
+      throw new Error('it is switched off');
+    };
+    await assert.rejects(send(poster, letter(), { mayGo }), notSent);
+    assert.deepEqual([asked, gone()], [1, n], 'it went all the same');
+    await send(poster, letter(), { mayGo: () => void (asked += 1) });
+    assert.deepEqual([asked, gone()], [2, n + 1]);
+  }
+  // At a server of mail that is after its readers were named, which can take long.
+  let heard: string[] = [];
+  await send(smtp, letter(), { mayGo: () => void (heard = [...server.said]) });
+  assert.equal(heard.at(-1), 'DATA');
 });
 
 test('mail.post: without a secret line no password goes, whoever stands in between', async (t) => {

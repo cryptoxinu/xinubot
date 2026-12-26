@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DraftCard, PrepareAnswer } from '@xinu/proto';
 import { epochChanged } from '../../src/engine/module.ts';
+import { ownerZone } from '../../src/engine/zone.ts';
+import { grantMaySend } from '../../src/voices/grant-may-send.ts';
+import { MAY_HAVE_GONE, endDrafts } from '../../src/voices/restored.ts';
 import { rest } from '../support/engine-start.ts';
 import {
   type OutboundTest,
@@ -338,35 +341,167 @@ test('outbound.nameless: a deleted message that may have gone gets one card with
   }
 });
 
-test('outbound.restored: of a message that waited in the backup nobody is told that it did not go', async (t) => {
+test('outbound.nameless_missed: an answer of the owner that could not be written down is on the card after a start', async (t) => {
+  const x = await outboundStart(t);
+  x.service.mode = 'lose';
+  x.service.canLook = false;
+  for (const [to, draft, says] of [
+    ['failed', 'discarded', /did not go out/],
+    ['confirmed', 'sent', /has gone out/],
+  ] as const) {
+    const { d, p } = await signed(x);
+    await x.wait(UNDO_MS);
+    for (const ms of [5_000, 30_000]) await x.wait(ms);
+    const old = x.now(d).cardId;
+    x.tx((tx) => {
+      x.port('drafts').purge(tx, d.id, 'tmb_1');
+      tx.updateCard(old, { state: 'superseded' });
+      // It was made ready the day before it went.
+      tx.prepare('UPDATE actions SET created_at = created_at - 86400000 WHERE id = ?').run([p.actionId]);
+    });
+    await x.crash();
+    const row = (): Record<string, unknown> =>
+      x.store.readTx((r) =>
+        r
+          .prepare(
+            `SELECT d.state, a.state AS action, c.id, c.state AS card, c.body, a.dispatched_at AS went
+             FROM drafts d JOIN cards c ON c.id = d.card_id JOIN actions a ON a.id = d.action_id WHERE d.id = ?`,
+          )
+          .get([d.id]),
+      ) ?? {};
+    const body = (): DraftCard => JSON.parse(String(row()['body'])) as DraftCard;
+    const timeZone = x.store.readTx(ownerZone);
+    const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone }).format(
+      Number(row()['went']),
+    );
+    assert.ok(
+      body().text.startsWith(`A message you have since deleted may have gone, on ${day}.`),
+      body().text,
+    );
+
+    x.port('signals').reviewEnded = () => {
+      throw new Error('it cannot be written');
+    };
+    settle(x, p.actionId, to);
+    const missed = row();
+    assert.deepEqual([missed['state'], missed['action'], missed['card']], ['sending', to, 'open']);
+    await x.crash();
+    const first = row();
+    assert.deepEqual([first['id'], first['state'], first['card']], [missed['id'], draft, 'resolved']);
+    assert.deepEqual([body().state, body().settles], [draft, undefined]);
+    assert.match(body().text, says);
+    await x.crash();
+    assert.deepEqual(row(), first, 'and there is nothing left to do at the next start');
+  }
+});
+
+test('outbound.restored: every draft that waited in the backup says that it may have gone, until it goes', async (t) => {
   const x = await outboundStart(t);
   const { d, p } = await signed(x);
   const idle = await x.text({ brief: 'another thing' });
   const q = await x.prepare(idle, { text: 'Another thing entirely.' });
+  const thread = x.chat();
+  const plain = await x.text({ brief: 'nobody has touched it' }, { thread });
+  const late = await x.text({ brief: 'it had expired' });
+  // How a try from before went, on each of them.
+  const tried = { notSent: 'It was not sent. An old word.', canSend: 'switched_off' };
+  const context = `json_set(context, '$.notSent', '${tried.notSent}', '$.canSend', '${tried.canSend}')`;
+  const shows = [idle, plain].map((one) => x.card(one));
+  x.tx((tx) => {
+    tx.prepare(`UPDATE drafts SET context = ${context}`).run();
+    for (const { id, body } of shows)
+      tx.updateCard(id, { body: { ...body, ...tried, grantMaySend: true } as DraftCard });
+    tx.prepare("UPDATE drafts SET state = 'expired' WHERE id = ?").run([late.id]);
+    tx.updateCard(x.now(late).cardId, { state: 'expired' });
+  });
+  const all = [d, idle, plain, late];
+  // As the transaction of a restore does it (L34).
   x.tx((tx) => {
     epochChanged(tx);
-    // As the transaction of a restore goes on (L34).
-    tx.prepare("UPDATE drafts SET state = 'expired'").run();
-    for (const { cardId } of [d, idle]) tx.updateCard(cardId, { state: 'expired' });
+    endDrafts(tx);
+    for (const { cardId } of [d, idle, plain]) tx.updateCard(cardId, { state: 'expired' });
   });
   assert.deepEqual(
     [d, idle].map((one, n) => x.states(one, [p, q][n]?.actionId ?? '')[1]),
     ['expired', 'expired'],
   );
-  assert.match(x.card(d).body.notSent ?? '', /^It may have gone after the backup was made/);
-  assert.doesNotMatch(x.card(d).body.notSent ?? '', /not sent/);
-  assert.equal(x.card(idle).body.notSent, undefined, 'nobody had said yes to it');
+  const says = (one: Draft): string | undefined => x.card(one).body.mayHaveGone;
+  for (const one of [d, idle, plain]) {
+    const { body } = x.card(one);
+    assert.deepEqual([body.state, body.rev], ['expired', x.now(one).rev]);
+    assert.deepEqual([body.notSent, body.canSend], [undefined, undefined]);
+    assert.deepEqual([body.held, body.undoUntil], [undefined, undefined]);
+    assert.deepEqual([body.grantMaySend, body.noGrant], [false, 'may_have_gone']);
+    assert.equal(body.mayHaveGone, MAY_HAVE_GONE);
+  }
 
-  // It counts as an earlier copy of the same message, and the other one, which nobody had approved, does not.
-  const again = await x.tap(d, { action: 'reopen', rev: x.now(d).rev });
-  const next = await x.prepare(again);
+  // The owner opens each again and changes it, the bot writes one anew, and each says it still, also beside the next yes.
+  for (const one of all) {
+    const { notSent, canSend } = x.now(one).context;
+    assert.deepEqual([notSent, canSend], [undefined, undefined]);
+    const open = await x.tap(one, { action: 'reopen', rev: x.now(one).rev });
+    assert.deepEqual([x.card(open).body.state, says(open)], ['open', MAY_HAVE_GONE]);
+    assert.equal(grantMaySend({ ...open, lint: { ...open.lint, firstPass: true } }), 'may_have_gone');
+  }
+  const replaces = { draftId: plain.id, rev: x.now(plain).rev };
+  const anew = await x.text({ brief: 'nobody has touched it yet', replaces }, { thread });
+  assert.deepEqual([anew.id, says(anew)], [plain.id, MAY_HAVE_GONE]);
+  const edited = await x.tap(late, { action: 'edit', rev: x.now(late).rev, text: 'Changed by hand.' });
+  assert.equal(says(edited), MAY_HAVE_GONE);
+  assert.equal((await x.prepare(edited)).mayHaveGone, MAY_HAVE_GONE);
+
+  // It counts as an earlier copy of the same message, by the send that had a yes.
+  const next = await x.prepare(x.now(d));
   assert.deepEqual(
-    next.earlier.map((e) => [e.id, e.state]),
-    [[p.actionId, 'expired']],
+    [next.mayHaveGone, next.earlier.map((e) => [e.id, e.state])],
+    [MAY_HAVE_GONE, [[p.actionId, 'expired']]],
   );
   assert.throws(() => x.sign(next), 'it has to be named');
-  const other = await x.tap(idle, { action: 'reopen', rev: x.now(idle).rev });
-  assert.deepEqual((await x.prepare(other)).earlier, []);
+  // The other one had none in the older data. The owner can have given it since, so it counts by itself.
+  const again = await x.prepare(x.now(idle));
+  const ofIt = again.earlier.map((e) => [e.id, e.state]);
+  assert.deepEqual(ofIt, [[idle.id, 'expired']]);
+  const rules = again.rules as { ruleId: string }[];
+  assert.ok(again.floor && rules.some((r) => r.ruleId === 'dup.unresolved'), JSON.stringify(rules));
+  assert.ok(again.choices.every((c) => c === 'once' || c === 'deny') && again.grant === undefined);
+  assert.throws(() => x.sign(again), 'it has to be named too');
+  x.sign(next, { despite: [p.actionId] });
+  // The service does not take it, and the card tells that try from the one that may have gone.
+  x.service.mode = 'refuse';
+  await x.wait(UNDO_MS);
+  await rest();
+  assert.equal(x.states(d)[0], 'open');
+  assert.match(x.card(d).body.notSent ?? '', /^This time it was not sent\./);
+  assert.equal(says(d), MAY_HAVE_GONE);
+  x.service.mode = 'ok';
+  await x.send(x.now(d));
+  assert.deepEqual([x.states(d)[0], says(d)], ['sent', undefined], 'now it is known');
+  await x.send(x.now(idle));
+  assert.deepEqual([x.states(idle)[0], says(idle)], ['sent', undefined]);
+});
+
+test('outbound.restored: the same words to the same person in a new draft ask as well', async (t) => {
+  const x = await outboundStart(t);
+  const old = await x.text();
+  x.tx((tx) => {
+    epochChanged(tx);
+    endDrafts(tx);
+    tx.updateCard(old.cardId, { state: 'expired' });
+  });
+  const same = await x.text({ brief: 'the same once more' });
+  const p = await x.prepare(same, { text: x.shown(old) });
+  assert.deepEqual(
+    p.earlier.map((e) => [e.id, e.state]),
+    [[old.id, 'expired']],
+  );
+  assert.throws(() => x.sign(p), 'it has to be named');
+  // Other words are another message.
+  const other = await x.text({ brief: 'something else' });
+  assert.deepEqual((await x.prepare(other, { text: 'Something else entirely.' })).earlier, []);
+  const q = await x.prepare(x.now(same), { text: x.shown(old) });
+  x.sign(q, { despite: [old.id] });
+  await x.wait(UNDO_MS);
+  assert.equal(x.states(same)[0], 'sent');
 });
 
 test('outbound.lost_card: a send whose card a restore has closed gets one on which it can be settled', async (t) => {

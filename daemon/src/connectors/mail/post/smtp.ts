@@ -6,7 +6,7 @@ import { EffectNotApplied } from '../../../engine/types.ts';
 import { XinuError } from '../../../errors.ts';
 import type { SessionParts } from '../imap/session.ts';
 import { type Entered, enteredIn, namesFor } from '../imap/index.ts';
-import { mustBeAddress, writtenOut } from '../letter.ts';
+import { mustBeAddress, onTheLine, writtenOut } from '../letter.ts';
 import { type Poster, type Submission, type Taken, beforeIt } from './types.ts';
 
 /** Where a mail is handed in, by the server at which it is read. */
@@ -96,6 +96,7 @@ class Talk {
   }
   async #read(): Promise<Said> {
     const lines: string[] = [];
+    let first: string | null = null;
     for (;;) {
       const end = this.#have.indexOf('\n');
       if (end < 0) {
@@ -106,16 +107,19 @@ class Talk {
       }
       const line = this.#have.slice(0, end).replace(/\r$/, '');
       this.#have = this.#have.slice(end + 1);
-      const [, code, more, text = ''] = /^(\d{3})([ -]?)(.*)$/.exec(line) ?? [];
-      if (code === undefined || lines.length >= MOST_LINES) throw broke();
+      const [, code, more, text = ''] = /^(\d{3})(?:([ -])(.*))?$/.exec(line) ?? [];
+      // Every line of one answer has the same number. What does not is no answer at all.
+      if (code === undefined || (first !== null && first !== code) || lines.length >= MOST_LINES)
+        throw broke();
+      first = code;
       lines.push(text);
       if (more !== '-') return { code: Number(code), lines };
     }
   }
   /** `line`: made here, with nothing of anybody else in it that could end it. */
   say(line: string): Promise<Said> {
-    if (/[\r\n\0]/.test(line)) throw new Error('no line of a command');
-    this.write(Buffer.from(`${line}\r\n`, 'latin1'));
+    if (/[\r\n]/.test(line)) throw new Error('no line of a command');
+    this.write(onTheLine(`${line}\r\n`));
     return this.read();
   }
   write(bytes: Buffer): void {
@@ -140,7 +144,7 @@ export class SmtpPoster implements Poster {
     this.#p = p;
   }
 
-  async post(c: Credentials, { letter }: Submission, signal: AbortSignal): Promise<Taken> {
+  async post(c: Credentials, { letter, mayGo }: Submission, signal: AbortSignal): Promise<Taken> {
     const { entered, way, readers, raw } = await beforeIt(() => {
       const from = enteredIn(c);
       const to = wayOut(from.host);
@@ -168,13 +172,16 @@ export class SmtpPoster implements Poster {
       await this.#envelope(talk, letter.from.address, readers);
       if ((await talk.say('DATA')).code !== 354)
         throw new EffectNotApplied('the mail service takes no mail now');
+      mayGo();
       talk.write(raw);
       isSaid = true;
       talk.write(Buffer.from('.\r\n'));
       const said = await talk.read();
       if (isFine(said)) return {};
-      // Only "never" is a refusal of what it holds by now. "Later", or anything else, leaves open what it does with it.
-      if (said.code >= 500) throw new EffectNotApplied(`the mail service refused it with ${said.code}`);
+      // Only "never" is a refusal of what it holds by now. "Later", or a number that means nothing, leaves open what it does
+      // with it.
+      if (said.code >= 500 && said.code < 600)
+        throw new EffectNotApplied(`the mail service refused it with ${said.code}`);
       throw new Error(`the mail service said ${said.code} to the whole mail`);
     } catch (e) {
       if (isSaid || e instanceof EffectNotApplied) throw e;

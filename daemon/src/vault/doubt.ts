@@ -1,4 +1,5 @@
 import { withoutMark } from './asked.ts';
+import { cueOf } from './cues.ts';
 import type { Found } from './kinds.ts';
 import { isOrdinary } from './ordinary.ts';
 import { type Token, bare, hasDigit, isPlain, isSpoken, tokens, wordSet } from './text.ts';
@@ -96,6 +97,46 @@ export function goesOn(list: readonly Token[], at: number): 'job' | 'maybe' | nu
   if (THEN.test(word) || ASKS.test(wordsAt(list, next))) return 'job';
   if (FOR_ME.test(word) && isDoneTo(list, next)) return 'job';
   return beginsOrder(list, next) ? 'job' : 'maybe';
+}
+
+/** What else a value is given with: "and put marigold in". */
+const PUTS = /^(?:as|put|fill|key|punch|pop|paste|submit|supply|provide)$/;
+/** A word for a secret that can be a plain word. The balance of an account is none, and a number is seen by itself. */
+const namesWord = (word: string): boolean => {
+  const cue = cueOf(word);
+  return (
+    cue !== undefined && cue.place !== true && (cue.kind === 'code' || !/^(?:number|id)$/.test(cue.want))
+  );
+};
+/**
+ * Where a value may begin in the words that follow a site to sign in to; null: nowhere. They are free only when they are
+ * an order from end to end, "and check my orders". "Then" alone is none, and in an order that gives something, "and use
+ * the password marigold", everything from there on may be it.
+ */
+export function givenBehind(list: readonly Token[], from: number, to: number): number | null {
+  let i = from;
+  const wordAt = (n: number): string => (n <= to ? bare(list[n]!.text) : '');
+  const gives = (word: string): boolean => GIVES.test(word) || PUTS.test(word);
+  let joins = /,$/.test(list[from - 1]?.text ?? '');
+  for (; i <= to; i++) {
+    const isJoin = isAnd(list[i]) || THEN.test(wordAt(i)) || wordAt(i) === DUTCH_AND;
+    if (!isJoin && !POLITE.test(wordAt(i))) break;
+    joins ||= isJoin;
+  }
+  if (i > to || (i === to && /^thanks$/.test(wordAt(i)))) return null;
+  if (!gives(wordAt(i))) {
+    if (!joins) return from;
+    if (ASKS.test(wordAt(i))) i += 1;
+    else if (ASKS.test(wordsAt(list, i))) i += 2;
+    const isOrder = [JOBS, DUTCH_JOBS].some((jobs) => jobs.has(wordAt(i))) || FOR_ME.test(wordAt(i));
+    if (!isOrder || !isDoneTo(list, i)) return from;
+  }
+  while (i <= to && !gives(wordAt(i)) && !namesWord(wordAt(i))) i++;
+  if (gives(wordAt(i))) i++;
+  while (i <= to && ARTICLE.test(wordAt(i))) i++;
+  // One word says what is given. A second one can be the value itself.
+  if (namesWord(wordAt(i))) i++;
+  return i <= to ? i : null;
 }
 
 /**

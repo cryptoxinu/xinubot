@@ -162,7 +162,7 @@ test('ends: code leaves out, orders and adds what the rules say, and says so', (
   assert.deepEqual(result.fields, ['price', 'duration']);
   assert.deepEqual(said, [
     { rule: 'r1', did: 'left_out', words: 'left out 1 row by your rule' },
-    { rule: 'r3', did: 'added', words: 'added the duration by your rule' },
+    { rule: 'r3', did: 'added', words: 'added a column for duration by your rule' },
     { rule: 'r2', did: 'ordered', words: 'put in order by your rule' },
   ]);
   // Done once more, nothing changes and nothing is said.
@@ -269,4 +269,24 @@ test('ends: the lines on the rules name what was broken and what nobody checked,
   assert.deepEqual(lines.at(-1)?.rules, ['r1', 'r4']);
   assert.deepEqual(ruleLines(rules.slice(0, 1), [{ id: 'r1', state: 'kept' }])[0]?.text, 'Your rule kept');
   assert.deepEqual(ruleLines([], []), []);
+});
+
+test('ends: a number that the check itself leaves out is looked at, and any other in the rule is not', () => {
+  const stops = (op: 'eq' | 'gt' | 'has', value: string): RuleCheck => ({
+    ...{ kind: 'leave_out', field: 'stops', op, value },
+  });
+  const stateOf = (words: string, check: RuleCheck): string | undefined =>
+    at(taskOf([[words, check]]), resultOf(row({ price: '200 EUR', stops: '1 stop' })))[0];
+  for (const check of [stops('eq', '2'), stops('has', '2 stops'), stops('gt', '1')])
+    assert.equal(stateOf('Leave out anything with 2 stops.', check), 'kept', JSON.stringify(check));
+  assert.equal(stateOf('Leave out anything with two stops.', stops('eq', '2')), 'kept');
+  assert.equal(
+    stateOf('Leave out anything with 2 stops.', stops('gt', '2')),
+    'not_checked: all but 2',
+    'what it leaves out begins above it',
+  );
+  assert.equal(
+    stateOf('Leave out anything with 2 stops or with 3 stars.', stops('eq', '2')),
+    'not_checked: all but 3',
+  );
 });

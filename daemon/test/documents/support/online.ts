@@ -64,6 +64,8 @@ export interface OnlineLab extends CoreTools {
   edits(): Record<string, unknown>[];
   /** Set while an answer is waited for: a wait of the documents passes at once, and what is done in it is done first. */
   waits: ((ms: number) => void) | null;
+  /** Runs before each request, when its turn has come and nothing of it is out. */
+  turns: () => void | Promise<void>;
 }
 /** Real time, only for what hangs. */
 const LONG = 60_000;
@@ -95,11 +97,15 @@ export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void 
             use: (_id, _space, fn, signal) =>
               fn(
                 {
-                  ...{ token: () => Promise.resolve('a-token'), entry: () => undefined, claims: () => null },
+                  ...{ entry: () => undefined, claims: () => null },
+                  async token() {
+                    await lab.turns();
+                    return 'a-token';
+                  },
                 },
                 signal ?? new AbortController().signal,
               ),
-            turn: (id, signal) => turns.next(id, signal),
+            turn: (id, signal, tells) => turns.next(id, signal, tells),
             quiet: (id, ms) => turns.quiet(id, ms),
             reportFailure: () => undefined,
             noteSync: () => undefined,
@@ -136,7 +142,7 @@ export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void 
   const looked: Record<Suite, number> = { google: 0, microsoft: 0 };
   let n = 0;
   const lab: OnlineLab = Object.assign(x, {
-    ...{ web, runner, drive, scopes, waits: null },
+    ...{ web, runner, drive, scopes, waits: null, turns: () => undefined },
     sheets: new FakeGoogleSheets(web, auth('google'), sam, drive),
     one: new FakeOneDrive(web, auth('microsoft'), sam),
     get cloud() {

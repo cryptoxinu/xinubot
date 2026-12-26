@@ -95,7 +95,12 @@ export const bots: Part = {
       }
     }
     // What we gave is known for each bot from a starter of then, and for no other (R-567). There may be more starters now.
-    assert.deepEqual(givenTo(w), were);
+    // A later release gives them what is new, once it has been called good.
+    const now = givenTo(w);
+    const then = were as { bot: string; version: string }[];
+    const isKnown = (g: (typeof now)[number]): boolean =>
+      g.version === w.version || g.version === then.find((x) => x.bot === g.bot)?.version;
+    assert.deepEqual([now.map((g) => g.bot), now.filter((g) => !isKnown(g))], [then.map((g) => g.bot), []]);
     await make(w, LEFT);
     assert.deepEqual(
       givenTo(w).filter((g) => g.bot === LEFT),

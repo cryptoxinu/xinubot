@@ -55,6 +55,8 @@ function inTracker(text: string): Found[] {
  * no text of the file has a line in it that begins like that.
  */
 const CONNECTOR = /^house\/connectors\/own_[a-z0-9_]{1,28}\.json$/;
+/** What a maker wants before a key: nothing, or one word and a space. Anything more could be a key itself. */
+export const SENT_AS = /^(?:[A-Za-z]{1,20} )?\{key\}$/;
 const KEY_PART =
   /(?<=\n) {2}"key": \{\n {4}"label": "(?:[^"\\\n]|\\.)*",\n {4}"removeBy": "(?:[^"\\\n]|\\.)*",\n {4}"header": "(?:[^"\\\n]|\\.)*",\n {4}"value": "(?:[^"\\\n]|\\.)*"\n {2}\}/;
 function inConnector(text: string): Found[] {
@@ -63,8 +65,15 @@ function inConnector(text: string): Found[] {
   const [key] = part;
   const end = part.index + key.length;
   const rest = `${text.slice(0, part.index)}${key.replace(/[^\n]/g, ' ')}${text.slice(end)}`;
-  const lines = [...key.matchAll(/^ {4}.*$/gm)].flatMap((line) => {
+  const lines = [...key.matchAll(/^ {4}.*$/gm)].flatMap((line): Found[] => {
     const from = part.index + line.index;
+    const [, value] = /^ {4}"value": "(.*)"$/.exec(line[0]) ?? [];
+    if (value !== undefined && !SENT_AS.test(value)) {
+      const start = from + line[0].length - 1 - value.length;
+      return value === ''
+        ? []
+        : [{ start, end: start + value.length, kind: 'key', field: 'key', by: 'form' }];
+    }
     return recognise(line[0]).map((f) => ({ ...f, start: from + f.start, end: from + f.end }));
   });
   return [...recognise(rest), ...lines].sort((a, b) => a.start - b.start);

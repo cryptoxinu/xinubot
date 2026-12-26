@@ -115,6 +115,7 @@ interface ConnectionDescriptor {
   stop?(a: Account, reason: string): Promise<void>;  forget?(a: Account): Promise<void>;     // before a pause answers;
                                                        // when the row goes. choices: chats the owner may list
   choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
+  otherPerson?(t: Tx, a: Account): void;               // it may be another person's now: what was allowed for it alone ends
   removeBy?: string }                                  // words: where the owner ends the access by hand
 // What is being tried, or what is in force. A descriptor never picks a bundle itself.
 interface Credentials { token(): Promise<string>; entry(name: string): string | undefined;

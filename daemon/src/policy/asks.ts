@@ -32,9 +32,15 @@ const OLDER_IDS: ReadonlyMap<string, Ask> = new Map([
 const PREFIX = 'floor.';
 /** Of a rule that the owner gave for a kind of work. Behind it stand ids and digests. */
 export const WORK = 'work.';
+/** In the place of the rule in such an id: the owner's order has another step first. Nothing forbids the call as such. */
+export const FIRST = 'first';
+export const isTooEarly = (ruleId: string): boolean =>
+  ruleId.startsWith(WORK) && ruleId.split('.')[2] === FIRST;
 
 /** Nothing lifts it, so the model is told not to look for another way. */
-export const workRefusal = (rule?: string): string =>
+export const workRefusal = (said?: { rule: string } | { sentence: string } | null): string =>
+  said != null && 'sentence' in said ? said.sentence : refusedBy(said?.rule);
+const refusedBy = (rule?: string): string =>
   `${rule === undefined ? 'a rule of the owner for this work forbids it' : `the owner's rule for this work forbids it: "${rule}"`}. Do not try it another way. Go on without it and say in the result what was left out`;
 
 const isCondition = (v: unknown): v is Condition => (CONDITIONS as readonly unknown[]).includes(v);

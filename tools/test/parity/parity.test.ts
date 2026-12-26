@@ -46,6 +46,19 @@ test('parity.seams: a platform is named only in Compat and in tests', (t) => {
   }
 });
 
+test('parity.seams: what takes the pictures of the tests names a platform while it is in no release', (t) => {
+  const picture = 'apps/shared/Packages/Look/Sources/Look/Testing/WindowPicture.swift';
+  const inside = '  import AppKit\n  #if os(macOS)\n  #endif\n';
+  const status = (file: string, text: string) =>
+    runTool('check-seams.ts', [tree(t, { [file]: text })]).status;
+  assert.equal(status(picture, `#if DEBUG && os(macOS)\n${inside}#endif\n`), 0);
+  assert.equal(status(picture, inside), 1, 'it would ship');
+  assert.equal(status(picture, `#if DEBUG || os(macOS)\n${inside}#endif\n`), 1, 'it ships on a Mac');
+  assert.equal(status(picture, `#if DEBUG\n#endif\n${inside}`), 1, 'behind what is left out');
+  assert.equal(status(picture, `#if DEBUG\n#else\n${inside}#endif\n`), 1, 'in the release alone');
+  assert.equal(status(VIEW, `#if DEBUG\n${inside}#endif\n`), 1, 'another file');
+});
+
 const ROWS = 'apps/shared/Packages/XinuStore/Sources/XinuStore/Rows.swift';
 
 test('parity.seams: no text of the store of the apps is read or written as it lies there', (t) => {

@@ -1480,6 +1480,13 @@ export interface LeaseChanged {
   lease: LeaseRecord;
 }
 
+/** A part on trial was switched. bot: absent when it holds for all. */
+export interface FeaturesChanged {
+  id: string;
+  on: boolean;
+  bot?: Slug;
+}
+
 /** Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it. */
 export interface UpdateState {
   state: "checking" | "verified" | "installing" | "trial" | "good" | "went_back" | "waits_for_owner" | "refused" | "rescue" | "unknown";
@@ -1650,7 +1657,7 @@ export interface RecipientName {
   name?: string;
 }
 
-/** An action or a hand-off that may have gone or was sent. */
+/** An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since. */
 export interface EarlierCopy {
   id: string;
   state: string;
@@ -1665,7 +1672,7 @@ export interface Settles {
 }
 
 /** Why nothing but the owner's own Send may send it (R-119). */
-export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere" | "unknown";
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere" | "from_outside" | "may_have_gone" | "unknown";
 
 /** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
 export type ByHand = "messages" | "copy" | "unknown";
@@ -1716,6 +1723,7 @@ export interface DraftCard {
   settles?: Settles;
   canSend?: CanSend;
   notSent?: string;
+  mayHaveGone?: string;
   warnings?: string[];
   accountName?: string;
   byHand?: ByHand;
@@ -2260,7 +2268,61 @@ export interface UpdatePrevious {
   added?: UpdateAdded;
 }
 
-/** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
+/** One thing that a release brought, in words for the owner. name: the bot or the skill that it is about. Absent: it is about all of Xinu Bot. */
+export interface UpdateNote {
+  name?: string;
+  text: string;
+}
+
+export interface UpdateNews {
+  version: string;
+  notes: UpdateNote[];
+}
+
+/** What one bot got with a version. given: what is new was written, and what the owner had changed too is offered. skipped: something is wrong with the bot or its starter, and it is tried again. offers: the proposals that wait. commit: what was written at once. */
+export interface UpdateOfBot {
+  bot: Slug;
+  name: string;
+  version: string;
+  state: "given" | "skipped" | "taken_back" | "unknown";
+  at: Millis;
+  commit?: string;
+  offers: string[];
+}
+
+/** commit: absent when there was nothing to write. */
+export interface UpdateUndoAnswer {
+  commit?: string;
+}
+
+/** A part that is on trial. on: for every bot that bots does not say otherwise of. until: the day by which its switch goes. */
+export interface FeatureState {
+  id: string;
+  name: string;
+  line: string;
+  until: string;
+  on: boolean;
+  bots: FeatureOfBot[];
+}
+
+export interface FeatureOfBot {
+  bot: Slug;
+  name: string;
+  on: boolean;
+}
+
+export interface FeaturesAnswer {
+  features: FeatureState[];
+}
+
+/** bot: absent for all of them, which ends what was said of single ones. */
+export interface FeatureChange {
+  clientOpId: ClientOpId;
+  on: boolean;
+  bot?: Slug;
+}
+
+/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
@@ -2271,6 +2333,8 @@ export interface UpdateStatus {
   updater?: string;
   again?: string;
   aside?: UpdateAside[];
+  news?: UpdateNews[];
+  bots?: UpdateOfBot[];
 }
 
 /** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */
@@ -2594,6 +2658,7 @@ export interface PrepareRequest {
 export interface PrepareAnswer {
   actionId: ActionId;
   content: ActionContent;
+  text: string;
   digest: string;
   expiresAt: Millis;
   epoch: number;
@@ -2604,6 +2669,8 @@ export interface PrepareAnswer {
   covers: GrantSwitch[];
   earlier: EarlierCopy[];
   flags: DraftFlag[];
+  notes?: DraftNote[];
+  mayHaveGone?: string;
   warnings?: string[];
   grant?: GrantBody;
 }
@@ -3340,6 +3407,7 @@ export interface AutomationView {
   unread: number;
   why?: string;
   waitsFor?: string;
+  waits?: string;
   threadId?: ThreadId;
   last?: AutomationLast;
   waiting?: AutomationSheet;
@@ -4180,7 +4248,7 @@ export interface StageRequest {
   from: "sheet" | "view" | "code" | "unknown";
 }
 
-/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. */
+/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. fields: those that the page has, a password alone where it asks for that alone. */
 export interface StageAnswer {
   stageId: string;
   attempt: string;
@@ -4202,7 +4270,7 @@ export interface StageFieldAnswer {
   result?: FillAnswer;
 }
 
-/** What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes. */
+/** What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner. */
 export interface FillAnswer {
   ok: boolean;
   why?: string;
@@ -4504,6 +4572,7 @@ export interface HealthResult {
   loadPerCore: Json;
   freeDiskBytes: number;
   freeOutsideBytes?: number;
+  volume?: "open" | "locked" | "missing" | "wrong" | "unknown";
   memory?: HostMemory;
 }
 
@@ -5837,6 +5906,7 @@ export type EventFrame =
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
   | (EventFields & { type: "update.state"; payload: UpdateState })
+  | (EventFields & { type: "features.changed"; payload: FeaturesChanged })
   | (EventFields & { type: "withheld"; payload: Withheld })
   | (EventFields & { type: "house.changed"; payload: HouseChanged })
   | (EventFields & { type: "vault.saved"; payload: VaultSaved })
@@ -6154,6 +6224,7 @@ export interface ReceivedTypes {
   "MemoryKept": MemoryKept;
   "TaskSaved": TaskSaved;
   "LeaseChanged": LeaseChanged;
+  "FeaturesChanged": FeaturesChanged;
   "UpdateState": UpdateState;
   "HealthChanged": HealthChanged;
   "LinkChanged": LinkChanged;
@@ -6259,6 +6330,14 @@ export interface ReceivedTypes {
   "UpdateAdded": UpdateAdded;
   "UpdateAside": UpdateAside;
   "UpdatePrevious": UpdatePrevious;
+  "UpdateNote": UpdateNote;
+  "UpdateNews": UpdateNews;
+  "UpdateOfBot": UpdateOfBot;
+  "UpdateUndoAnswer": UpdateUndoAnswer;
+  "FeatureState": FeatureState;
+  "FeatureOfBot": FeatureOfBot;
+  "FeaturesAnswer": FeaturesAnswer;
+  "FeatureChange": FeatureChange;
   "UpdateStatus": UpdateStatus;
   "SuccessorRequest": SuccessorRequest;
   "SuccessorAnswer": SuccessorAnswer;

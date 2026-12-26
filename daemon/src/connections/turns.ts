@@ -6,10 +6,19 @@ const MINUTE = 60_000;
 export const PER_MINUTE = 60;
 /** Nobody waits longer than this for a service that wants to be left alone. */
 const MOST_WAIT = MINUTE;
+/** A shorter wait is over before anybody has read of it. */
+const LEAST_TOLD = 1_000;
 
 export const tooBusy = (): XinuError =>
   new XinuError('timeout', 'the service takes no more requests of this account for now');
 const stopped = (): XinuError => new XinuError('paused', 'what used this account was ended');
+
+/** Hears that a request waits, and until when by the clock on the wall. Null: that wait is over. */
+export type Tells = (until: number | null) => void;
+interface Hearer {
+  tells: Tells;
+  heard: boolean;
+}
 
 /** The queue of the requests of each account, by the id of the row that holds its sign-in. First come, first served. */
 export class Turns {
@@ -18,13 +27,32 @@ export class Turns {
   readonly #gone = new Map<string, number[]>();
   readonly #last = new Map<string, Promise<void>>();
   readonly #quietUntil = new Map<string, number>();
+  /** Who is in the queue and wants to hear of a wait, and until when the first of the queue waits now. */
+  readonly #hearers = new Map<string, Set<Hearer>>();
+  readonly #waits = new Map<string, number>();
 
   constructor(clock: Clock) {
     this.#clock = clock;
   }
 
-  /** Ends when the next request may go out, which counts from then on. */
-  next(id: string, signal: AbortSignal): Promise<void> {
+  /** Ends when the next request may go out, which counts from then on. Whoever waits behind another one hears of it too. */
+  async next(id: string, signal: AbortSignal, tells?: Tells): Promise<void> {
+    if (tells === undefined) return this.#next(id, signal);
+    const hearer: Hearer = { tells, heard: false };
+    const all = this.#hearers.get(id) ?? new Set();
+    this.#hearers.set(id, all.add(hearer));
+    const until = this.#waits.get(id);
+    if (until !== undefined) tell(hearer, until);
+    try {
+      await this.#next(id, signal);
+    } finally {
+      all.delete(hearer);
+      if (all.size === 0 && this.#hearers.get(id) === all) this.#hearers.delete(id);
+      if (hearer.heard) tells(null);
+    }
+  }
+
+  #next(id: string, signal: AbortSignal): Promise<void> {
     const before = this.#last.get(id) ?? Promise.resolve();
     const mine = before.then(() => this.#turn(id, signal));
     const settled = mine.catch(() => undefined);
@@ -56,7 +84,13 @@ export class Turns {
         this.#gone.set(id, [...gone, now]);
         return;
       }
+      const until = this.#clock.now() + wait;
+      if (wait >= LEAST_TOLD) {
+        this.#waits.set(id, until);
+        for (const hearer of this.#hearers.get(id) ?? []) tell(hearer, until);
+      }
       await this.#pass(wait, signal);
+      this.#waits.delete(id);
     }
   }
 
@@ -73,6 +107,10 @@ export class Turns {
   }
 }
 
+function tell(hearer: Hearer, until: number): void {
+  hearer.heard = true;
+  hearer.tells(until);
+}
 function ended(signal: AbortSignal): Promise<never> {
   return new Promise((_, reject) => {
     if (signal.aborted) reject(stopped());
