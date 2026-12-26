@@ -2544,21 +2544,20 @@ own. That account runs nothing else, is no administrator, is signed in to no iCl
 keeps every other program on the host, other assistants and CI jobs included, out of its files, keys and browser, which
 file modes inside one shared account cannot do. Everything the installation writes lives on one separate encrypted APFS
 volume that this account owns: the database, blobs, `home/`, workspaces, quarantine, browser profiles, runtimes, guest
-images, staging, the previous build, logs and the temporary files of content jobs. Xinu Host unlocks the volume after
-the account's sign-in with a secret held only in its own device-only Keychain item, never as an argument and never in a
-log, checks the volume's identity, encryption and owner before any writer starts, and stops the daemon when the volume
+images, staging, the previous build, logs and the temporary files of content jobs. A small job of root opens the volume
+when the Mac starts, by its identifier and with a secret that only root can read, never as an argument and never in a log
+(R-561). Xinu Host starts no writer while the volume is closed, and stops the daemon when the volume
 goes. A missing or locked volume shows "Locked" and waits; no folder is ever made on the start disk in its place. The
 volume is left out of Spotlight, Time Machine, file sharing and cloud sync, and only sealed backup sets leave it. After
 a restart the host needs two sign-ins: one unlocks the disk, one starts this account, which then stays signed in behind
-the lock. Spike E14 proves the signed unlock path first. If it fails, the installation keeps its own account and
-FileVault, the data folder stays in that account's home, and "Set up" and Health say so in one sentence. This replaces
+the lock. Where the setup made no volume, the installation has its own account and FileVault,
+the data folder stays in that account's home, and "Set up" and Health say so in one sentence. This replaces
 "the owner's account" in SEC-015 to SEC-018 (D90).
 
 The posture check follows from this. That the installation's own account is an administrator is a fault. The
-administrators of the host are a list that Xinu Host shows at the Mac before pairing and that the owner signs once,
-right after pairing, as the policy item `host_admins`; system accounts whose names begin with `_` are left out. From
-then on a new administrator is the fault, and the list itself is not. Chrome, and every program the installation starts,
-belongs to root or to this account.
+administrators of the host are a list that Xinu Host shows at the Mac and that the owner confirms there once (R-622);
+system accounts whose names begin with `_` are left out. From then on a new administrator is the fault, and the list
+itself is not. Chrome, and every program the installation starts, belongs to root or to this account.
 
 **R-261. Composed addresses and typed text have limits in code and raise no question nobody can judge.** An address
 taken unchanged from the owner, a search result, or a page, mail, message or file already read is opened as before. For
@@ -2608,9 +2607,9 @@ device with the run and the policy engine caps it. The CLI is paired only in the
 of the owner's own, never in an account that other programs share.
 
 **R-265. A setting that widens authority is checked against its signature at every use.** A bot's mode, the spaces a bot
-has joined, approving on the host's Mac, the list of administrators and every other setting that only a signature may
-widen are stored with their signed body and checked as grants are. A row without a valid signature counts as the
-narrowest value, so a write to the database switches nothing on.
+has joined, approving on the host's Mac and every other setting that only a signature may widen are stored with their
+signed body and checked as grants are. A row without a valid signature counts as the narrowest value, so a write to the
+database switches nothing on.
 
 **R-266. "This Mac only".** Each space has one choice, "This Mac only". With it on, text of that space goes to a local
 model alone (R-273) and to no search provider and no page-reading provider; where no local model is allowed the run
@@ -2686,7 +2685,8 @@ lane is named. Decisions D09, D39 and D95 to D97 give the reasons.
 journal lines and the rounds of chats. A search runs the full-text query of L12 rule 14 and a scan of the vectors of
 one small local model, and joins the two lists by rank. The scopes a bot may read and "not named by a tombstone" are
 conditions of both searches, never a filter after them. Vectors get 120 of the 150 ms a recall may take; when they are
-late, missing or of another model, the words answer alone, and `<recall unavailable/>` stands only when both fail. No
+late, missing or of another model, the words answer alone, and `<recall unavailable/>` stands only when both fail. A
+search that the bot makes by itself waits up to a second for its vector. No
 vector database, no reranker and no cloud embedding: every text is embedded on the host, for every space, "This Mac
 only" included. This replaces "no vectors at launch" (D09). Tests: `recall.hybrid`, `recall.fallback`,
 `recall.scope_before_rank`.
@@ -2849,7 +2849,7 @@ holds at all; any other row found by words is left to the vectors. The test: L12
 word, in its store filled to 50,000 rows by seed, with the measure and without it. It stays only if it finds at least
 two more of the 15 and loses at most one of the other questions; otherwise it is taken out, the bar for that part is 6
 of 15, and the brief says so. Keeping two places for the nearest vectors, which E8 proposed, gained nothing on its
-tuning part and is not built. The 24 questions carry an interval of 24 to 61 percent, so no promise is made beyond the
+tuning part and is not built; two places for the nearest facts among facts are (CHANGES 1120). The 24 questions carry an interval of 24 to 61 percent, so no promise is made beyond the
 test.
 
 **R-304. A secret is never a fact; memory may hold that it exists.** A password, a card number, an identity number
@@ -6158,6 +6158,7 @@ nothing pretends.
 | A pairing code that every device asked refuses | "That code did not work. Open pairing mode again; a code lasts 15 minutes." |
 | No device answers in time, also because the code is old | "The device did not answer in time. Open pairing mode again; a code lasts 15 minutes." |
 | No free place on the device | "This device has no room for one more controller. Remove one in its own settings." |
+| What fits the code gives only addresses that are none of the home (R-614) | "This device only gives an address outside your home network, so I did not speak with it. Connect it to the same network as the server, or add the hub it belongs to." |
 | A device on Thread with no border router | "[Name] speaks Thread, and nothing in your home passes Thread on. An Apple TV, a HomePod or a hub of its maker would." |
 | A Bluetooth-only device before L92f | "Add [name] to Apple Home or its maker's app first. I take it from there." |
 | A bridge's button was not pressed in time | "I did not see the button. Press it, then tap Try again." |
@@ -8006,6 +8007,33 @@ link (L94, parts 1 and 2) had to settle:
 *Tests:* `daemon/test/sheet-links/`, with `step.three_way` over every case of a cell and 1,000 random histories, and
 `daemon.sheet_link` through the whole daemon.
 
+**R-614. A device on Thread counts as home, behind a router that the home itself has.** Adds to R-462 (3). A Thread device
+has no address in the prefixes of the home: a border router (an Apple TV, a HomePod, a Nest hub) announces a private
+network of its own and passes on what is sent there. Without a rule for it no Thread device could be reached.
+
+1. An announced network counts when all of this holds: its prefix is private (`fc00::/7`) and of 64 bits, no more and no
+   less; a router with a link-local address announced it on the interface of the home; and that word still holds. It goes
+   with the time that the router gave it, when the router takes it back, and with every change of the network.
+2. It counts for the driver `matter` alone, and there only for an address that a device gave: one that is a node of the
+   owner's own fabric, by what it announces or by where its last session was. No other driver, no search, no description of a
+   device and no made-up address reaches it, so what a stranger announces opens nothing else.
+3. While the owner adds a device it has no place in the fabric yet. So for that time the addresses count too that a
+   device which waits to be added (`_matterc._udp`) announces under the number that the owner's code holds, with the
+   port it announces. At most 8 such addresses are tried in one adding. With the eleven digits, which hold four bits of
+   the number, several devices can fit: each is begun one second after the one before, and all of them share the 15
+   seconds of the search. They get nothing but the opening of the pairing. What does not know the code ends there and
+   leaves no thing and no key; in a house without a device our own key goes too. The addresses end with the adding,
+   after 95 seconds at the latest.
+4. A global prefix on Thread stays refused, as every address that is none of the home. When all that fits the code lies
+   outside, the adding ends with the words of R-488 for it, not with "did not answer".
+5. What this does not hold off: names in the home network carry no signature, so a program in the home can say that one of
+   our devices is at an address of a network that it announces itself. It gets the opening of a session, which only the
+   device can answer, and it could have read as much in the home network before.
+
+*Tests:* `house.thread` (the rule in each part, the few addresses of an adding, a device added and used behind a router,
+another driver refused, the word of the router ended, a global address, a device without the code). Whether macOS takes the
+announced route is seen on the host (E25, Q9).
+
 ## 32. Keeping it growing
 
 The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one
@@ -8103,12 +8131,16 @@ plus 6 GB, and 30 GB of disk" in R-222, point 4, and the last sentence of its po
 
 Tests: `memory.*`, `disk.machine` (L03); point 7 `own_mac.waits` (L60b).
 
-**R-561. The data volume opens at the start of the Mac, until E14 has run.** R-260 wants its secret in the Keychain of Xinu
-Host alone. Whether a signed app can open the volume that way is what E14 has to show, and until then this holds:
+**R-561. A job of root opens the data volume at the start of the Mac.** The rule since spike E14 (`spike-results/E14.md`), and
+before it a stopgap. macOS lets only root, an administrator or a program of Apple open a volume on the internal disk. The
+installation's account is none of these, so Xinu Host cannot do it, wherever the secret lies.
 
 1. The secret is made by the machine and lies in one file of root (mode 0400) on the start disk, which FileVault encrypts. A
-   small job of root opens the volume at the start and ends. A stolen Mac gives away as little as with the Keychain, and an
-   administrator of the Mac could read the data either way.
+   small job of root opens the volume at the start and ends.
+   **It protects** against whoever carries away the Mac while it is off, its disk, or a copy of the volume without the secret,
+   and, with the rights of the folder, against the other accounts of that Mac. **It does not protect** against whoever is root
+   there: an administrator can read the secret, and the data while the volume is open. It is open from the start of the Mac,
+   also before the bot's account has signed in, and a Mac that is carried away while it runs has it open.
 2. The secret is in no argument, log, backup or repository, and no program of the bot can read it. Time Machine leaves out the
    file and the volume, and the setup checks that it does.
 3. **The data comes first, and a bot's Mac has a volume of its own.** macOS sets the limit of a volume when it is made and
@@ -8128,7 +8160,10 @@ Host alone. Whether a signed app can open the volume that way is what E14 has to
 6. The account is outside of the group `staff`. Before the app is installed the setup stops when the account could enter the home
    folder of another user or sign in by SSH. It changes neither by itself. The folder `Public` that macOS offers on the network
    for every new user is not offered for this one, and the group that macOS makes for it goes too.
-7. **The way back:** once E14 has passed, Xinu Host takes the secret into its Keychain, and the job and the file are deleted.
+7. **Tried and not built:** the secret in the Keychain of Xinu Host, which hands it to a job of root at a socket that only the
+   account can reach. The spike opened the volume that way. It needs the same job of root, and gains only that the volume stays
+   closed until the account signs in; a lost Keychain item would leave the data in the backup alone. It stays described in
+   `spike-results/E14.md`, for later.
 
 Tests: `home-setup*` (L08, on a Mac that is thrown away); `own_mac.volume` for the last two sentences of point 4 (L60a).
 
@@ -8441,8 +8476,6 @@ something up on a site goes without a card when the owner's yes for the task is 
 Tests: `errand.*`, `errands.asked` (ten everyday errands, and which presses ask), `lookup.*`, `account.*`, `dialog.*`,
 `act.unclear`, `site.session` (L17).
 
-## 36. OpenAI's models on the owner's own plan
-
 **R-565. Codex is opened now, on the parts of L39.** A bot is to use OpenAI's models on the owner's own ChatGPT
 plan, at the owner's request. That replaces, for Codex alone, the condition of R-126 that a real task must have failed
 first. OpenAI's pages were read on 2026-12-25 (`spike-results/E2.md`): the documented way for another program is Codex's
@@ -8483,3 +8516,29 @@ Only what a device of the owner's said counts. A run that has gone over to anoth
 limit that was raised, or a sign-in that works again, leaves no sign of who did it, so these go by the time alone.
 
 *Tests:* `daemon/test/engine/after-break.test.ts`, and `codex.whole` with a yes, a card that ran out and a plan alone.
+
+**R-622. The administrators of the Mac are confirmed at the Mac.** The plan asked for this list twice: Xinu Host has it
+confirmed at the Mac with local authentication, and a signed policy item was to hold it as well, signed on the phone.
+Only the first was built, and it is the one that counts. Settled:
+
+1. Xinu Host reads who may administer the Mac, shows the list in Setup, and keeps what the owner confirmed there in its
+   own state. Neither xinud nor a bot holds a copy, so neither can change it.
+2. From then on a new name is the critical fault of the posture check, and Xinu Host names it. A list that cannot be read
+   whole is unknown and shown as such. The owner takes the rights away, or confirms the list anew at the Mac.
+3. There is no signature on the phone for it, and no policy item.
+
+Tests: `HealthTests` of `HelperCore` (L08).
+
+## 36. OpenAI's models on the owner's own plan
+
+**R-623. What the bot calls done is on the disk.** A commit that the store reports survives a power cut.
+
+1. The store opens with `synchronous = FULL` and `fullfsync = ON`, reads both back, and does not start when one did not take.
+   Without the second one a Mac hands a commit to the disk, which may still hold it in its own memory when the power goes. SQLite
+   then uses the strict way for the folding of its log too, so `checkpoint_fullfsync` changes nothing and is not set.
+2. Files that a row names were stored that way before: Node asks a Mac for the same at each `fsync`.
+3. It costs a wait for the disk at each commit, about half a millisecond where it was measured. So work that belongs together is
+   one commit, and nothing commits once per item of a long list while an answer waits for it.
+4. It does not help against a disk that says "stored" when it is not, nor against its loss. That is what the backup is for.
+
+Tests: `store.pragmas` (L03).
