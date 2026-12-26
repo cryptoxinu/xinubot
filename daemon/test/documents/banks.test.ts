@@ -217,7 +217,7 @@ for (const [name, b] of Object.entries(BANKS))
     const count = await answer(b.bytes, { measures: [{ fn: 'count', as: 'n' }] });
     const february = await answer(
       b.bytes,
-      sum(b.amount, { where: [{ field: `${b.day}.month`, op: 'eq', value: 2 }] }),
+      sum(b.amount, { where: [{ field: `${b.day}.month`, op: 'eq', value: '2024-02' }] }),
     );
     assert.deepEqual(
       [all, count, february].map((r) => [r.rows[0]?.[0], r.exact]),
