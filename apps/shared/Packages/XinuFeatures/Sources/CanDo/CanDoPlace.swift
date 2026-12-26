@@ -114,7 +114,7 @@ public struct CanDoPlace: View {
       }
     } item: {
       if let task = (abilities.taught + abilities.pickedUp).first(where: { $0.id == picked }) {
-        TaskNote(bot: bot, task: task, act: act).id(task.id)
+        TaskNotePage(bot: bot, task: task, act: act).id(task.id)
       }
     }
     .accessibilityIdentifier("can_do")
@@ -136,7 +136,7 @@ public struct CanDoPlace: View {
 }
 
 /// One task as a note. It changes by telling the bot, so there is no field to edit and nothing to save.
-struct TaskNote: View {
+struct TaskNotePage: View {
   let bot: BotFace
   let task: Abilities.Task
   let act: ((CanDoPlace.Act) -> Void)?
