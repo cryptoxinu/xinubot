@@ -408,7 +408,7 @@ export class OutsideEdits {
     const all = t
       .prepare(
         `SELECT id, thread_id, state, json_extract(body, '$.text') AS text FROM cards
-         WHERE kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY created_at DESC, id DESC`,
+         WHERE kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY +rowid DESC`,
       )
       .all([CODE]);
     for (const [threadId, { text }] of texts) {

@@ -45,7 +45,7 @@ function openNotice(r: Reader): { id: string; text: string } | null {
   const row = r
     .prepare(
       `SELECT id, json_extract(body, '$.text') AS text FROM cards
-       WHERE state = 'open' AND kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY id DESC LIMIT 1`,
+       WHERE state = 'open' AND kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY +rowid DESC LIMIT 1`,
     )
     .get([CLOCK_WRONG]);
   return row === undefined ? null : { id: String(row['id']), text: String(row['text']) };

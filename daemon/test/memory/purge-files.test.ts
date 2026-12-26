@@ -26,7 +26,7 @@ test('purge.files: a file that its program deletes during the search does not en
     ]);
     assert.deepEqual(
       found.map((f) => f.ref),
-      ['file:workspaces/stays'],
+      [`file:at:${Buffer.from('workspaces/stays').toString('hex')}`],
     );
   }
 });

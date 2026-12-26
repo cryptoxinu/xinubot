@@ -3,6 +3,7 @@ import type { JsonObject, NewBotAnswer } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { PROTOCOL } from '@xinu/proto/wire';
 import { automationApp } from '../support/automation-app.ts';
+import { automation } from '../support/automations.ts';
 import { mandateApp } from '../support/mandate-app.ts';
 import { until } from '../support/model-lab.ts';
 import type { World } from './part.ts';
@@ -143,6 +144,16 @@ async function doesMore(w: World): Promise<void> {
       const { slug } = await app.remind({ text: 'Water the fern', at: '30m' });
       await app.reminder(slug, { state: 'remove' });
       await phone.change('POST', '/reminders/dayparts', { part: 'morning', time: '07:30' });
+    },
+    async hook() {
+      await d.host.need('triggers');
+      const app = automationApp(phone);
+      const trigger = { kind: 'webhook' as const, hook: 'parcel' };
+      const { ref } = await app.put(
+        automation({ slug: 'parcel', prompt: 'Tell me of the parcel.', trigger }),
+      );
+      await app.enable(ref);
+      await phone.change('POST', '/automations/primary/parcel/hooks/parcel/key');
     },
     async models() {
       const profile = only("SELECT id FROM accounts WHERE kind = 'provider'");
