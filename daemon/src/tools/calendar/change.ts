@@ -25,8 +25,9 @@ import { RESET_HIDDEN, SIGN_IN_HIDDEN } from '../../connectors/shared/mask.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { handleOf } from '../../policy/case.ts';
-import { writtenLately } from '../../memory/people.ts';
+import { retiredAmong, writtenLately } from '../../memory/people.ts';
 import { isKnown } from '../../policy/correspondents.ts';
+import { ownerWords } from '../../voices/relations.ts';
 import type { StoreAccess } from '../../policy/facts.ts';
 import type { ActionFacts, ToolContext } from '../types.ts';
 import type { CalendarToolParts } from './read.ts';
@@ -187,12 +188,15 @@ const usualEnd = (start: EventTime): EventTime =>
     ? { kind: 'all_day', date: dayAfter(start.date) }
     : timedAt(utcOf(start, start.timeZone) + HOUR_MS, start.timeZone);
 
-/** Addresses, in the one form in which they are compared. A person of this space stands for the address they have. */
+/**
+ * Addresses, in the one form in which they are compared. A person of this space stands for the address they have. `there`:
+ * who is in the event already, and stays in it with whatever address they were invited by.
+ */
 function peopleOf(
   p: CalendarToolParts,
-  { space, clock }: Pick<ToolContext, 'space' | 'clock'>,
+  { space, clock, runId }: Pick<ToolContext, 'space' | 'clock' | 'runId'>,
   given: readonly string[],
-  own: string,
+  { own, there = [] }: { own: string; there?: readonly string[] },
 ): string[] {
   const all = given.map((x) => {
     if (x.includes('@')) {
@@ -218,6 +222,17 @@ function peopleOf(
       );
     return handleOf(picked);
   });
+  const invited = new Set(there.map(handleOf));
+  const fresh = all.filter((h) => !invited.has(h));
+  const [left] = p.store().readTx((r) => retiredAmong(r, space, fresh, ownerWords(r, runId)));
+  // The id alone, as with a name: the address comes with the labels that it has.
+  if (left !== undefined)
+    throw new XinuError(
+      'invalid_argument',
+      `one of these addresses is no longer in the address book. Look at ${left.entityId} with contacts.get and ask the ` +
+        'owner which address to use. The old one is used only when the owner writes it themself',
+      { field: 'attendees' },
+    );
   return [...new Set(all)].filter((h) => h !== handleOf(own));
 }
 /** Whom the owner has written to before is known by the account from which they were written to. */
@@ -320,7 +335,7 @@ export class Planner {
       },
       { signal: ctx.signal },
     );
-    const attendees = peopleOf(this.#p, ctx, args.attendees ?? [], own);
+    const attendees = peopleOf(this.#p, ctx, args.attendees ?? [], { own });
     const after: EventDraft = {
       ...{ title: args.title.trim(), start, end, attendees },
       ...(args.location === undefined ? {} : { location: args.location }),
@@ -354,7 +369,9 @@ export class Planner {
       ...(c.title === undefined ? {} : { title: c.title.trim() }),
       ...(c.location === undefined ? {} : { location: c.location }),
       ...(c.notes === undefined ? {} : { notes: c.notes }),
-      ...(c.attendees === undefined ? {} : { attendees: peopleOf(this.#p, ctx, c.attendees, own) }),
+      ...(c.attendees === undefined
+        ? {}
+        : { attendees: peopleOf(this.#p, ctx, c.attendees, { own, there: othersIn(aimed) }) }),
       ...this.#times(c, event, aimed, owners),
       ...(c.recurrence === undefined
         ? {}

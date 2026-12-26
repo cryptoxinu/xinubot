@@ -131,4 +131,10 @@ test('handles.known: an entry that somebody wrote with capitals is found, and an
   assert.ok(dana !== null);
   const ctx = { space: 'work' };
   assert.equal(p.tx((x) => peopleAt(p).ensure(x, ctx, dana, null, 'untrusted'))?.entityId, id);
+  // The row is kept for a split alone once it was joined to somebody, and speaks for nobody.
+  const other = parseHandle('email', 'dana@post.example');
+  assert.ok(other !== null);
+  const stands = p.tx((x) => peopleAt(p).ensure(x, ctx, other, 'Dana', 'untrusted'))?.entityId ?? '';
+  p.tx((x) => x.prepare('UPDATE entities SET merged_into = ? WHERE id = ?').run([stands, id]));
+  assert.deepEqual(seen('dana.reed@firm.example'), [false, null]);
 });

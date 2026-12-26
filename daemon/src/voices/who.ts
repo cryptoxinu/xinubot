@@ -1,6 +1,6 @@
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
-import { areTwo, narrowed, writtenLately } from '../memory/people.ts';
+import { areTwo, narrowed, retiredAmong, writtenLately } from '../memory/people.ts';
 import { isKnown, writtenLast } from '../policy/correspondents.ts';
 import { isAmong } from './addresses.ts';
 import { plain } from './normalise.ts';
@@ -21,16 +21,24 @@ export interface Named {
   handle?: string;
   kind: Recipient['kind'];
 }
-/** A name that more than one person, or more than one address of one, answers to. */
+/** `isOld`: no card has it any more, so only a tap of the owner on a device of theirs chooses it. */
+export interface Option {
+  label: string;
+  handle: string;
+  isOld?: true;
+}
+/** A name that more than one person, or more than one address of one, answers to. `of`: the recipient as they were given. */
 export class Ambiguous extends XinuError {
   readonly asked: string;
-  readonly options: { label: string; handle: string }[];
-  constructor(asked: string, options: { label: string; handle: string }[]) {
+  readonly of: Pick<Named, 'entity' | 'handle'>;
+  readonly options: Option[];
+  constructor(asked: string, of: Pick<Named, 'entity' | 'handle'>, options: Option[]) {
     super('ambiguous_target', `"${asked}" can mean more than one`, {
       name: asked,
       options: options.map((o) => ({ ...o })),
     });
     this.asked = asked;
+    this.of = of;
     this.options = options;
   }
 }
@@ -54,6 +62,8 @@ export function whoGets(
     fits: (handle: string) => boolean;
     /** Who takes part in the conversation that is answered. */
     thread: readonly string[];
+    /** Addresses that the owner has chosen on a card, so that it does not matter how old they are. */
+    tapped: readonly string[];
     now: number;
   },
 ): { recipients: Recipient[]; same: SamePerson | null } {
@@ -81,13 +91,27 @@ export function whoGets(
         ? n.entity === p.id || (n.entity !== undefined && namedLike([p], n.entity).length > 0)
         : isAmong(p.handles, h);
     });
+  /** An address that a bot read somewhere and that is no longer right: the owner says which is meant. */
+  const mustBeCurrent = (n: Named, handle: string): void => {
+    if (isAmong(q.tapped, handle)) return;
+    const [left] = retiredAmong(r, q.space, [handle], q.said);
+    const person = people.find((p) => p.id === left?.entityId);
+    if (person === undefined) return;
+    const now = current(person).filter(q.fits);
+    throw new Ambiguous(person.name, n, [
+      ...now.map((h) => ({ label: `${person.name} (${h})`, handle: h })),
+      leftOf(person, handle),
+    ]);
+  };
   const found = q.to.map((n): Found => {
     const given = n.handle === undefined ? null : parted(n.handle);
     const byHandle = (h: string): Person | undefined => people.find((p) => isAmong(p.handles, h));
+    if (given !== null) mustBeCurrent(n, given.handle);
     if (n.entity?.startsWith('ent_') === true) {
       const person = people.find((p) => p.id === n.entity);
       if (person === undefined) throw new XinuError('not_found', 'there is no such person in this space');
-      if (given === null) return { kind: n.kind, name: person.name, person, handle: oneHandle(r, q, person) };
+      if (given === null)
+        return { kind: n.kind, name: person.name, person, handle: oneHandle(r, q, person, n) };
       const theirs = byHandle(given.handle);
       return theirs === undefined
         ? stranger(n.kind, given.handle, person, person.name)
@@ -131,7 +155,7 @@ export function whoGets(
           });
     const [person] = meant;
     const left = namedLike(people, name).flatMap((p) => p.old.filter(q.fits).map((h) => leftOf(p, h)));
-    if (person === undefined && left.length > 0) throw new Ambiguous(name, left);
+    if (person === undefined && left.length > 0) throw new Ambiguous(name, n, left);
     if (person === undefined)
       throw new XinuError(
         'not_found',
@@ -143,12 +167,13 @@ export function whoGets(
     if (meant.length > 1)
       throw new Ambiguous(
         name,
+        n,
         meant.map((p) => {
           const handle = current(p).find(q.fits) ?? '';
           return { label: `${p.name} (${handle})`, handle };
         }),
       );
-    return { kind: n.kind, name: person.name, person, handle: oneHandle(r, q, person) };
+    return { kind: n.kind, name: person.name, person, handle: oneHandle(r, q, person, n) };
   });
   const isOnly = found.filter((f) => f.kind === 'to').length === 1;
   const recipients = found.map(({ kind, handle, name, person, isStranger = false }): Recipient => {
@@ -195,18 +220,25 @@ const canBe = (known: string, name: string): boolean => {
 
 const current = (p: Person): string[] => p.handles.filter((h) => !p.old.includes(h));
 /** An address that their card has no more is offered to the owner, and never taken for them. */
-const leftOf = (p: Person, handle: string): { label: string; handle: string } => ({
+const leftOf = (p: Person, handle: string): Option => ({
   ...{ label: `${p.name} (${handle}, no longer in your address book)`, handle },
+  isOld: true,
 });
 
 /** The one address of a person in this channel; of several the one that was written to last. */
-function oneHandle(r: Reader, q: { account: Account; fits: (h: string) => boolean }, person: Person): string {
+function oneHandle(
+  r: Reader,
+  q: { account: Account; fits: (h: string) => boolean },
+  person: Person,
+  of: Named,
+): string {
   const fit = current(person).filter(q.fits);
   const [first] = fit;
   const left = person.old.filter(q.fits);
   if (first === undefined && left.length > 0)
     throw new Ambiguous(
       person.name,
+      of,
       left.map((h) => leftOf(person, h)),
     );
   if (first === undefined)
@@ -216,6 +248,7 @@ function oneHandle(r: Reader, q: { account: Account; fits: (h: string) => boolea
   if (last !== null) return last;
   throw new Ambiguous(
     person.name,
+    of,
     fit.map((handle) => ({ label: handle, handle })),
   );
 }

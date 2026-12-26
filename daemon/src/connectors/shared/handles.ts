@@ -3,6 +3,7 @@ import type { JsonObject } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { handleOf } from '../../policy/case.ts';
 import { isKnown as isKnownAt } from '../../policy/correspondents.ts';
+import type { Row } from '../../store/index.ts';
 
 export { sourceRef } from '../../connections/registry.ts';
 
@@ -68,15 +69,23 @@ const valueIn = (h: unknown): string | null => {
   return typeof value === 'string' ? value : null;
 };
 
-/** The person of this space with exactly this address, or null. */
-export function personWith(r: Reader, space: string, handle: string): string | null {
-  const row = r
+/**
+ * The people of this space who have exactly this address now. A row that was joined to another one is not among them: it
+ * stays as it was for a split alone, and what it says of somebody holds no more.
+ */
+const holdersOf = (r: Reader, space: string, handle: string): Row[] =>
+  r
     .prepare(
-      `SELECT e.id, h.value AS handle FROM entities e, json_each(e.handles) h
-       WHERE e.space = ? AND e.kind = 'person' AND e.merged_into IS NULL AND instr(lower(h.value), lower(?)) > 0 ORDER BY e.id`,
+      `SELECT e.id, e.origin, e.audience, e.audience_confirmed, h.value AS handle FROM entities e, json_each(e.handles) h
+       WHERE e.space = ? AND e.kind = 'person' AND e.merged_into IS NULL AND instr(lower(h.value), lower(?)) > 0
+       ORDER BY e.id`,
     )
     .all([space, handleOf(handle)])
-    .find((x) => isIn(x['handle'], handle));
+    .filter((x) => isIn(x['handle'], handle));
+
+/** The person of this space with exactly this address, or null. */
+export function personWith(r: Reader, space: string, handle: string): string | null {
+  const [row] = holdersOf(r, space, handle);
   return row === undefined ? null : String(row['id']);
 }
 /** Whether this space knows an address from its owner or from what the owner sent, and not only from a mail. */
@@ -84,24 +93,13 @@ export function isKnown(r: Reader, space: string, handle: string): boolean {
   // What counts as a proof is the policy's to say: a mail that a bot sent makes nobody known.
   const accounts = r.prepare('SELECT id FROM accounts WHERE space = ?').all([space]);
   if (accounts.some((a) => isKnownAt(r, String(a['id']), handle))) return true;
-  return r
-    .prepare(
-      `SELECT h.value AS handle FROM entities e, json_each(e.handles) h
-       WHERE e.space = ? AND e.kind = 'person' AND e.origin <> 'untrusted' AND instr(lower(h.value), lower(?)) > 0`,
-    )
-    .all([space, handleOf(handle)])
-    .some((x) => isIn(x['handle'], handle));
+  return holdersOf(r, space, handle).some((x) => x['origin'] !== 'untrusted');
 }
 /** The audience of a person of this space, once the owner has confirmed it. */
 export function confirmedAudience(r: Reader, space: string, handle: string): string | null {
-  const row = r
-    .prepare(
-      `SELECT h.value AS handle, e.audience FROM entities e, json_each(e.handles) h
-       WHERE e.space = ? AND e.kind = 'person' AND e.audience_confirmed = 1 AND e.audience IS NOT NULL
-         AND instr(lower(h.value), lower(?)) > 0`,
-    )
-    .all([space, handleOf(handle)])
-    .find((x) => isIn(x['handle'], handle));
+  const row = holdersOf(r, space, handle).find(
+    (x) => x['audience_confirmed'] === 1 && x['audience'] !== null,
+  );
   return row === undefined ? null : String(row['audience']);
 }
 /** Whether this entry of a person is the address, however either of them is written. */

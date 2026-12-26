@@ -7777,7 +7777,7 @@ to 10.
 
 1. The owner's own calendar is one of which the service says that nobody else sees it. A change there goes without a
    question when nobody else is in the event, it is of one event and not of a whole series, and it can be taken back. A
-   new event is such a change.
+   new event is such a change, as long as it does not repeat.
 2. How many go so depends on the mode, and new events, changes and deletions count together:
 
    | Mode | Without a question |
@@ -7794,9 +7794,9 @@ to 10.
    that others see, and one of which the service cannot say. "Full access" alone never covers it. A standing permission
    does: for exactly these people, or for one named calendar. That one names who sees the calendar, and holds only as
    long as nobody more does. With it an automation may put things into a calendar.
-5. In every mode, and whatever stands, a signature is needed for a whole series, for more than 20 events in one act, for
-   what cannot be brought back, for a room that is booked with it, and when somebody is added to an event that has a text
-   which is hidden from bots.
+5. In every mode, and whatever stands, a signature is needed for a whole series, also for making one or for turning an
+   event into one, for more than 20 events in one act, for what cannot be brought back, for a room that is booked with it,
+   and when somebody is added to an event that has a text which is hidden from bots.
 6. An answer to an invitation is never covered. It takes a fresh signature each time, and is refused while the owner is
    away. Where a service takes no condition with the answer, the event is read once more right before it, and the
    receipt says for which time it was given.
@@ -7816,13 +7816,19 @@ the telephone of a household, and joining by it would give one person the messag
 2. A card with two addresses joins their rows only when it has a real name, and when the names of all these rows agree
    with it and with one another. An address, a number or signs without a letter are no name. Else the address stays with
    whoever has it, and the bot is told who shares it.
-3. Two rows that the owner has called two people are not joined by code, whatever a card says.
+3. Two rows that the owner has called two people are not joined by code, whatever a card says. "Same person?" is about the
+   two as the card shows them, with their names and addresses. When one of them has changed before the answer, or was
+   joined to a third, a Yes joins nobody and the question is asked anew.
 4. Somebody of whom the owner has said who they are, or for whom they chose a voice, gains no address by code. The bot is
    told that they may be one (`maybeOne`), and one tap of the owner settles it.
-5. Two answers that do not agree, of who somebody is or of their voice, leave neither, and the owner is asked once.
+5. Two answers that do not agree, of who somebody is or of their voice, leave neither, and the owner is asked once. Until
+   they answer, nobody goes by either: of two rows that were joined only the one that stands is asked, for mail, for
+   voices and for whom the owner knows. The other is kept for a split alone.
 6. An address that the card has no more is kept as retired: whoever writes from it is known, and no message and no
-   invitation goes there unless the owner says that address. A book that was not read whole retires nothing but what a
-   card that was read no longer has.
+   invitation goes there unless the owner says that address. This holds wherever the address came from, so also for one
+   that a bot has read in an earlier mail and gives by itself: the last place that settles recipients asks for it. To say
+   it is to write it in the request at hand, or to choose it on a card of that request, on a device of the owner that is
+   no command line. A book that was not read whole retires nothing but what a card that was read no longer has.
 7. Of several addresses of one person, an invitation goes to the only one that was written to within 90 days; else the
    owner says which.
 8. Only people from an address book of the owner, from their own words, or whom they have written to count as known. A row

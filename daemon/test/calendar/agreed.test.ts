@@ -58,7 +58,9 @@ const live = (x: CalendarTest, title: string): number =>
 
 both('calendar.one_of_series, the id of a whole series never stands for one of it', async (x, _, p) => {
   const w = await x.atWork();
-  const made = await make(x, w, 'Run', { recurrence: 'FREQ=DAILY;COUNT=15' });
+  const c = await make(x, w, 'Run', { recurrence: 'FREQ=DAILY;COUNT=15' });
+  assert.deepEqual([asks(c), floorsOf(x, c)], [true, ['floor.whole_series']]);
+  const made = await x.answer(w, c);
   const { id, version, account } = factsOf(made)['event'] as Record<string, string>;
   const series = { account: account ?? '', eventId: id ?? '', version: version ?? '', scope: 'this' };
   for (const [op, more] of [
@@ -345,15 +347,16 @@ test('calendar.modes, full access is for the owner’s own calendar, a hundred t
     }
     // Whatever others see or hear of asks all the same, and so does what is a lot or cannot be undone.
     for (const [more, floor] of [
-      [{ calendarId: 'Team' }, 'floor.shared_calendar'],
-      [{ calendarId: 'Theirs' }, 'floor.shared_calendar'],
-      [{ attendees: [DANA] }, 'floor.invitation'],
-      [{ recurrence: 'FREQ=DAILY' }, 'floor.many_events'],
-      [{ recurrence: 'FREQ=DAILY;COUNT=21' }, 'floor.many_events'],
-    ] as [JsonObject, string][]) {
+      [{ calendarId: 'Team' }, ['floor.shared_calendar']],
+      [{ calendarId: 'Theirs' }, ['floor.shared_calendar']],
+      [{ attendees: [DANA] }, ['floor.invitation']],
+      [{ recurrence: 'FREQ=DAILY;COUNT=2' }, ['floor.whole_series']],
+      [{ recurrence: 'FREQ=DAILY' }, ['floor.many_events', 'floor.whole_series']],
+      [{ recurrence: 'FREQ=DAILY;COUNT=21' }, ['floor.many_events', 'floor.whole_series']],
+    ] as [JsonObject, string[]][]) {
       const c = await go(w, more);
-      assert.ok(asks(c), `${floor}: ${textOf(c)}`);
-      assert.deepEqual(floorsOf(x, c), [floor]);
+      assert.ok(asks(c), `${floor.join()}: ${textOf(c)}`);
+      assert.deepEqual(floorsOf(x, c), floor);
       await deny(x, w, c);
     }
     await w.end();
@@ -427,6 +430,34 @@ both(
       await deny(x, w, c);
     }
     assert.equal(x.calendars.writes().length, 0);
+    await w.end();
+  },
+);
+
+both(
+  'calendar.series, a new one and an event that becomes one ask whatever stands',
+  async (x, account, p) => {
+    for (const operation of ['create', 'update'])
+      x.grant({
+        ...{ tool: 'calendar', operation, coversTainted: true },
+        subject: {
+          ...{ kind: 'calendar', account, calendar: placeOf(p, sam.email), name: 'Personal' },
+          ...{ audience: 'only_owner', readers: [] },
+        },
+      });
+    x.book(sam).put({ title: 'Swim', start: at('08:00') });
+    const recurrence = 'FREQ=WEEKLY;COUNT=2';
+    const w = await x.atWork({ mode: 'run_everything' });
+    const change = async (changes: JsonObject): Promise<Said> =>
+      x.tool(w, 'update', { ...(await named(x, w, 'Swim')), changes });
+    for (const c of [await make(x, w, 'Run', { recurrence }), await change({ recurrence })]) {
+      assert.ok(asks(c), textOf(c));
+      assert.deepEqual(floorsOf(x, c), ['floor.whole_series']);
+      await deny(x, w, c);
+    }
+    assert.equal(x.calendars.writes().length, 0);
+    // Without a rule each goes as before.
+    assert.ok(isDone(await make(x, w, 'Walk')) && isDone(await change({ title: 'Dive' })));
     await w.end();
   },
 );

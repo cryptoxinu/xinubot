@@ -7,6 +7,7 @@ import { handleOf } from '../policy/case.ts';
 import type { Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import { namesHandle, sameHandle } from '../voices/addresses.ts';
 import { namedLike, takenFor } from '../voices/relations.ts';
 import { note, noted } from './ledger.ts';
 import { type ContactCard, type Holder, addressesOn, meantBy, nameOn } from './people-cards.ts';
@@ -543,6 +544,35 @@ export const writtenLately = (r: Reader, space: string, now: number): string[] =
     )
     .all([space, now - RECENT_MS])
     .map((x) => String(x['handle']));
+/** An address that no card has any more, and whose it was. */
+export interface Retired {
+  handle: string;
+  entityId: string;
+  name: string;
+}
+/**
+ * Those of the addresses that a message or an invitation is about to go to which were put right in the address book, and
+ * which the owner has not named: a bot can still read the old one in an earlier mail or in the notes. Whoever settles
+ * recipients asks here last, wherever the address came from (R-609). `said`: the owner's own words of this request.
+ */
+export function retiredAmong(r: Reader, space: string, handles: readonly string[], said: string): Retired[] {
+  const open = handles.filter((h) => !namesHandle(said, h));
+  if (open.length === 0) return [];
+  const people = r
+    .prepare(`${SELECT} AND space = ? AND merged_into IS NULL ORDER BY id`)
+    .all([space])
+    .map(personOf);
+  return open.flatMap((handle) => {
+    const theirs = people.flatMap((p) =>
+      p.handles.filter((h) => sameHandle(h.value, handle)).map((h) => ({ p, isOld: h.old === true })),
+    );
+    const [first] = theirs;
+    // Somebody else can have it by now, and then it is an address like any other.
+    return first === undefined || theirs.some((x) => !x.isOld)
+      ? []
+      : [{ handle, entityId: first.p.entityId, name: first.p.name }];
+  });
+}
 const pairOf = (a: string, b: string): string => JSON.stringify([a, b].sort());
 const labelsIn = (row: Row): Labels => {
   const l = JSON.parse(String(row['labels'])) as Partial<Labels>;

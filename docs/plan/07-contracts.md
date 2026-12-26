@@ -650,7 +650,7 @@ tool. A message to another person exists only as a draft, and its send is the ac
 | L23 | `draft_message.send` from `apple_messages` | every text until `text_grants` is in force |
 | L37a | `draft_message.send` from `telegram` | every send, always |
 | L13b | `draft_message.send` | a group text, always; a new mail to more than one person; a reply whose recipients differ from its thread's; an unattended send to a handle the owner has never written to, even when it wrote first |
-| L21 | `calendar` | `respond`, always. `create`, `update` and `delete` with attendees or in a calendar that others see, until a standing permission names them. A whole series, more than 20 events at once, what cannot be brought back, a booked room and a hidden text for somebody new, always (R-608) |
+| L21 | `calendar` | `respond`, always. `create`, `update` and `delete` with attendees or in a calendar that others see, until a standing permission names them. A whole series, also a new one and an event that becomes one, more than 20 events at once, what cannot be brought back, a booked room and a hidden text for somebody new, always (R-608) |
 
 A reply to exactly the known people of its thread follows the mode and the grants.
 

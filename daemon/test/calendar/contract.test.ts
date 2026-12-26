@@ -125,9 +125,10 @@ both('calendar.contract, whole days and a rule', async (x) => {
     ...{ title: 'Away', start: { date: '2027-02-01' }, end: { date: '2027-02-04' } },
   });
   assert.equal((factsOf(day)['event'] as JsonObject)['when'], 'Mon 2027-02-01 to Wed 2027-02-03, all day');
-  const weekly = await x.tool(w, 'create', {
+  const asked = await x.tool(w, 'create', {
     ...{ title: 'Choir', start: { at: '2027-02-02T19:00' }, recurrence: 'FREQ=WEEKLY;COUNT=3;BYDAY=TU' },
   });
+  const weekly = await x.answer(w, asked);
   assert.ok(weekly.isError !== true, textOf(weekly));
   const all = factsOf(await x.tool(w, 'list', { from: '2027-02-01', to: '2027-03-31', text: 'choir' }));
   assert.deepEqual(
@@ -139,9 +140,10 @@ both('calendar.contract, whole days and a rule', async (x) => {
 
 both('calendar.contract, one of a series and all of it', async (x, id) => {
   const w = await x.atWork();
-  await x.tool(w, 'create', {
+  const made = await x.tool(w, 'create', {
     ...{ title: 'Choir', start: { at: '2027-02-02T19:00' }, recurrence: 'FREQ=WEEKLY;COUNT=4;BYDAY=TU' },
   });
+  await x.answer(w, made);
   const look = async (): Promise<JsonObject[]> =>
     eventsOf(factsOf(await x.tool(w, 'list', { from: '2027-02-01', to: '2027-03-31' })));
   const second = (await look())[1] ?? {};

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { handleFrom } from '../../src/memory/people.ts';
+import type { Tx } from '../../src/store/index.ts';
 import type { Called } from '../../src/tools/types.ts';
-import { type CalendarTest, calendarStart, factsOf, textOf } from '../support/calendar-start.ts';
+import { type CalendarTest, calendarStart, eventsOf, factsOf, textOf } from '../support/calendar-start.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import type { CalendarProvider } from '../support/fake-calendar/index.ts';
 
@@ -16,6 +18,7 @@ const both = (
       await fn(x, await x.linkBook(p, sam), p);
     });
 };
+const WORK = { space: 'work' };
 const search = (x: CalendarTest, query: string, more: JsonObject = {}): Promise<Called> =>
   x.alone('search', { query, ...more }, 'contacts');
 const peopleIn = (c: Called): JsonObject[] => factsOf(c)['people'] as JsonObject[];
@@ -171,6 +174,43 @@ test('people.same_person: a No is kept, and nobody is asked for it again', async
   assert.equal(x.cards('question').filter((q) => q.state === 'open').length, 0);
 });
 
+for (const [name, change, now] of [
+  [
+    'one of them was joined to a third person',
+    (x, t, { b }) => {
+      const third = x.port('people').ensure(t, WORK, handleFrom('lee@third.example'), 'Lee Third', 'owner');
+      x.port('people').merge(t, third?.entityId ?? '', b, 'owner');
+    },
+    /\nLee Third: lee@third\.example, \+12125550101\nWhat is known of them has changed/,
+  ],
+  [
+    'one of them has an address that the question did not show',
+    (x, t, { b }) => void x.port('people').give(t, b, handleFrom('lee@new.example')),
+    /\nA\. Lee: \+12125550101, lee@new\.example\nWhat is known of them has changed/,
+  ],
+] as [string, (x: CalendarTest, t: Tx, args: { a: string; b: string }) => void, RegExp][])
+  test(`people.same_person: when ${name}, the Yes is asked for anew`, async (t) => {
+    const { x, w, ask, count, args } = await two(t);
+    const c = await ask();
+    x.tx((tx) => change(x, tx, args));
+    taps(x, 'Yes');
+    const again = await x.goOn(w, c);
+    assert.deepEqual([again.wait?.needs, count()], ['question', 2], textOf(again));
+    assert.match(x.cards('question').at(-1)?.body['prompt'] as string, now);
+    taps(x, 'Yes');
+    const done = factsOf(await x.goOn(w, again));
+    assert.deepEqual([done['joined'], count()], [true, 1]);
+  });
+
+test('people.same_person: a Yes to an old question does not go against what the owner has said since', async (t) => {
+  const { x, w, ask, count, args } = await two(t);
+  const c = await ask();
+  x.tx((tx) => x.port('people').apart(tx, args.a, args.b));
+  taps(x, 'Yes');
+  const said = await x.goOn(w, c);
+  assert.deepEqual([said.wait, factsOf(said)['joined'], count()], [undefined, false, 2]);
+});
+
 for (const [name, act] of Object.entries({
   'a command line': (x: CalendarTest) => {
     x.tx((t) => t.prepare("UPDATE devices SET kind = 'cli' WHERE id = ?").run([x.phone.deviceId]));
@@ -319,6 +359,49 @@ test('people.retired: an address that was taken off the card gets no invitation,
   const none = await invite();
   assert.match(textOf(none), /no longer in the address book/);
   assert.doesNotMatch(textOf(none), /@/);
+});
+
+test('people.retired: a bot that gives the old address by itself invites nobody there', async (t) => {
+  const x = await calendarStart(t);
+  const calendar = await x.link('google', sam);
+  const [old, other] = ['kim@home.example', 'dana@firm.example'];
+  x.tx((tx) => {
+    const { entityId = '' } = x.port('people').ensure(tx, WORK, handleFrom(old), 'Kim Vale', 'owner') ?? {};
+    const handles = [{ kind: 'email', value: old, had: ['acc_x/1'] }, 'kim@firm.example'];
+    tx.prepare('UPDATE entities SET handles = ? WHERE id = ?').run([JSON.stringify(handles), entityId]);
+  });
+  const start = { at: '2027-01-18T11:00' };
+  const event = { account: calendar, title: 'Plans', start, attendees: [`Kim@Home.example`] };
+  const c = await x.alone('create', event);
+  assert.deepEqual([c.isError, c.wait], [true, undefined]);
+  assert.match(textOf(c), /no longer in the address book\. Look at ent_\w+ with contacts\.get/);
+  assert.doesNotMatch(textOf(c), /@/);
+  // Nor is it put into an event that is there. Whoever was invited by it stays, when somebody else is added.
+  const book = x.book(sam);
+  const zone = 'Europe/Vienna';
+  book.put({ title: 'Mine', start: { at: '2027-01-18T12:00', zone } });
+  book.put({
+    title: 'Ours',
+    start: { at: '2027-01-18T13:00', zone },
+    guests: [{ address: old, answer: 'none' }],
+  });
+  const w = await x.atWork();
+  const all = eventsOf(factsOf(await x.tool(w, 'list', { from: '2027-01-18', to: '2027-01-18' })));
+  const update = (title: string): Promise<Called> => {
+    const e = all.find((one) => one['title'] === title);
+    const name = { account: calendar, eventId: e?.['id'] as string, version: e?.['version'] as string };
+    return x.tool(w, 'update', { ...name, changes: { attendees: [old, other] } });
+  };
+  assert.match(textOf(await update('Mine')), /no longer in the address book/);
+  const ours = await update('Ours');
+  assert.equal(ours.wait?.needs, 'approval', textOf(ours));
+  await w.end();
+  // The owner writes that very address, and then it is theirs to say.
+  const told = await x.atWork(() => x.say(x.thread(), `Invite ${old} to the plans, she still reads it`));
+  const asked = await x.tool(told, 'create', event);
+  assert.equal(asked.wait?.needs, 'approval', textOf(asked));
+  assert.match(await x.shownFor(asked), /kim@home\.example/);
+  assert.equal(x.calendars.writes().length, 0);
 });
 
 test('people.ambiguous: a name that two people have invites neither of them, and the bot is told whom to ask about', async (t) => {
