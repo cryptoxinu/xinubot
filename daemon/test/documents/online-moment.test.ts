@@ -312,14 +312,15 @@ test('online.card: on a long card the cells are cut, and what is to be known and
 });
 
 test('online.card: many long addresses push the formulas that hand values on out of no card', async (t) => {
-  const far = `=IMPORTDATA("https://a.example.com/${'q'.repeat(300)}?q="&C3)`;
-  const x = await lab(t, { rows: [...ORDERS, [], [far]] });
-  const cells = Array.from({ length: 20 }, (_, i): [string, string] => [
-    `G${i + 1}`,
+  const far = `=IMPORTDATA("https://a.example.com/${'q'.repeat(300)}?q="&B2)`;
+  const rows = Array.from({ length: 20 }, (_, i): Typed[] => [`A-${i}`, 'none']);
+  const x = await lab(t, { rows: [['Order', 'Page'], ...rows, [], [far]] });
+  const cells = rows.map((_, i): [string, string] => [
+    `B${i + 2}`,
     `https://site-${i}.example.org/${'p'.repeat(1_500)}`,
   ]);
   const card = asked(x, await x.edit(x.w, x.source, set(...cells)));
-  assert.match(card, /hand values to the outside.*A6 \(IMPORTDATA\)/);
+  assert.match(card, /hand values to the outside.*A23 \(IMPORTDATA\)/);
   assert.match(card, /site-0\.example\.org/);
 });
 
