@@ -57,7 +57,8 @@ test('order-in-legs: a later leg keeps the bans, the order and what was done', a
   const task = d.task('trip');
   assert.equal(task?.exact, true, JSON.stringify(task));
   assert.deepEqual(
-    task.steps.map((s) => task.sources.find((x) => x.id === s.source)?.origin),
+    // The words on the order itself stand there as a step without a place, which holds up nothing.
+    task.steps.flatMap((s) => task.sources.find((x) => x.id === s.source)?.origin ?? []),
     ['https://example.org', 'https://example.com'],
   );
 
@@ -84,11 +85,11 @@ test('order-in-legs: a later leg keeps the bans, the order and what was done', a
       [1, 1],
     ],
   );
-  assert.match(textOf(asked[1]?.seen), /step 1 \(\\*"check fares at example\.org/);
+  assert.match(textOf(asked[1]?.seen), /step 2 \(\\*"check fares at example\.org/);
   const last = textOf(asked.at(-1)?.seen);
   assert.match(last, /the owner's rule for this work forbids it/);
   // Every leg is told by code where the steps are, beside the rule word for word.
-  assert.match(last, /Steps so far, by the record: done: 1/);
+  assert.match(last, /Steps so far, by the record: done: 2/);
   assert.ok(last.includes(`Rule: ${NEVER}`), last.slice(0, 3000));
   const [row] = d.rows('SELECT plan FROM task_runs WHERE run_id = ?', runId as string);
   const plan = JSON.parse(String(row?.['plan'])) as { steps: { state: string }[] };

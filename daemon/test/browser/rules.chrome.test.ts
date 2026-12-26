@@ -24,6 +24,7 @@ test(
         if (host === BANNED) return { answer: 'block', ruleIds: ['work.trn_1.r1'] };
         return host === ASKED ? { answer: 'ask', ruleIds: ['work.trn_1.r2'] } : null;
       },
+      came: () => undefined,
       wordsOf: (_, id) => ({ work: 'Trip', rule: id.endsWith('r1') ? 'Never open it' : 'Ask me first' }),
     };
     const x = await browserLab(t, { wire: () => setWorkRules(rules) });
@@ -78,6 +79,7 @@ test(
         const host = typeof at === 'string' ? URL.parse(at)?.hostname : undefined;
         return ruled.has(runId) && host === BANNED ? { answer: 'block', ruleIds: ['work.trn_1.r1'] } : null;
       },
+      came: () => undefined,
       wordsOf: () => ({ work: 'Trip', rule: 'Never open it' }),
     };
     const x = await browserLab(t, { wire: () => setWorkRules(rules) });
@@ -138,7 +140,10 @@ test(
     const { facts, outline } = await x.open(free, x.web.url(SHOP, '/frame'));
     const press = { kind: 'click', ref: refIn(outline, 'link', 'Take it') };
     ruled.add(free.run.id);
-    assert.match(words(await x.b(free, 'snapshot', { tab: facts.tab })), /a frame of this page.*"Never open it"/);
+    assert.match(
+      words(await x.b(free, 'snapshot', { tab: facts.tab })),
+      /a frame of this page.*"Never open it"/,
+    );
     assert.match(words(await x.act(free, facts, press)), /a frame of this page.*"Never open it"/);
     assert.equal(x.web.hits(`${BANNED}/more`), 0);
     const again = await x.b(free, 'open', { url: x.web.url(SHOP, '/frame'), tab: facts.tab });

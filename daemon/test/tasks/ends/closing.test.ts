@@ -9,7 +9,7 @@ import {
   wordsAtEnd,
 } from '../../../src/tasks/ends/closing.ts';
 import { resultIn } from '../../../src/tasks/ends/tables.ts';
-import type { StepRow } from '../../../src/tasks/plan-types.ts';
+import type { SourceRow, StepRow } from '../../../src/tasks/plan-types.ts';
 import type { RuleCheck, TaskJson, TaskStep } from '../../../src/tasks/schema/types.ts';
 import { stepIds } from '../../../src/tasks/teach/keep-parts.ts';
 import { TASK_ID } from '../words.ts';
@@ -35,12 +35,12 @@ const taskOf = (rules: readonly [string, RuleCheck][], more: Partial<TaskJson> =
 });
 const reachedOf = (task: TaskJson, ...states: (Omit<StepRow, 'id'> | null)[]): AtEnd['reached'] => ({
   steps: states.flatMap((s, i) => (s === null ? [] : [{ id: stepIds(task.steps)[i] ?? '', ...s }])),
-  sources: states.flatMap((s, i) => {
+  sources: states.flatMap((s, i): SourceRow[] => {
     const id = task.steps[i]?.source ?? '';
     if (s === null) return [];
     return s.why === undefined
-      ? [{ id, state: 'read' as const, rows: 0 }]
-      : [{ id, state: 'not_checked' as const, why: s.why, rows: 0 }];
+      ? [{ id, state: 'read', rows: 0 }]
+      : [{ id, state: 'not_checked', why: s.why, rows: 0 }];
   }),
 });
 const at = (task: TaskJson, more: Partial<AtEnd> = {}): AtEnd => ({

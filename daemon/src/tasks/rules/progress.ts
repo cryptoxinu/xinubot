@@ -5,7 +5,7 @@ import type { TaskJson, TaskStep } from '../schema/types.ts';
 import { actsNamed } from '../teach/bans.ts';
 import { stepIds } from '../teach/keep-parts.ts';
 import { type Proposed, doingOf } from './acts.ts';
-import { type Progress, isOfSource, stepInFront, stepsOf } from './order.ts';
+import { type Progress, isOfSource, isSeen, stepInFront, stepsOf } from './order.ts';
 
 /** How far a run of a task is, as its row holds it: so a later leg and a new start of the daemon know the same. */
 export interface Reached {
@@ -38,16 +38,21 @@ const WHY: Readonly<Partial<Record<ErrorCode, NotChecked>>> = {
   ...{ unreachable: 'no_answer', tool_failed: 'no_answer', approval_expired: 'no_answer' },
 };
 
-/** Which step a call is for: the one at work, else the first that is open, else one that led to nothing before. */
+/**
+ * Which step a call is for: the one at work, else the first open one whose turn it is, else the first that is not done, so
+ * that a place which led to nothing is tried again before a later step at the same place counts as begun.
+ */
 function stepFor(task: Of, now: Reached, p: Proposed): TaskStep | undefined {
   const { over, at } = progressOf(task, now);
   const mine = stepsOf(task, p);
   const ids = stepIds(task.steps);
   const isDone = (s: TaskStep): boolean =>
     now.steps.some((x) => x.id === ids[task.steps.indexOf(s)] && x.state === 'done');
+  const isItsTurn = (s: TaskStep): boolean =>
+    task.steps.every((x) => x.n >= s.n || over.has(x.n) || !isSeen(task, x));
   return (
     mine.find((s) => s.n === at) ??
-    mine.find((s) => !over.has(s.n)) ??
+    mine.find((s) => !over.has(s.n) && isItsTurn(s)) ??
     mine.find((s) => !isDone(s)) ??
     mine.at(-1)
   );

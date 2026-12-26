@@ -30,10 +30,10 @@ const TRIP: JsonObject = proposal({
     { words: 'then at example.com', source: 'example.com' },
   ],
   rules: [
-    { words: CHEAP, check: { kind: 'limit', field: 'price', op: 'max', value: '900 euros' } },
+    { words: CHEAP, check: JSON.stringify({ kind: 'limit', field: 'price', op: 'max', value: '900 euros' }) },
     {
       words: 'Leave out anything with 2 stops.',
-      check: { kind: 'leave_out', field: 'stops', op: 'eq', value: '2' },
+      check: JSON.stringify({ kind: 'leave_out', field: 'stops', op: 'eq', value: '2' }),
     },
   ],
 });
@@ -80,7 +80,11 @@ async function day(t: TestContext, stepLimit?: number): Promise<Day> {
     chat: (seen) => (asksCheckpoint(seen) ? says(checkpoint('A stretch is over.')) : talk(seen)),
   });
   assert.equal(await d.ask(await d.thread(), TEACHES), 'succeeded', d.lines.slice(-8).join(''));
-  assert.equal(d.task('trip')?.rules.length, 2, JSON.stringify(d.task('trip')));
+  assert.deepEqual(
+    d.task('trip')?.rules.map((r) => r.check?.kind),
+    ['limit', 'leave_out'],
+    JSON.stringify(d.task('trip')),
+  );
   return {
     d,
     async trip(...given) {
@@ -97,7 +101,7 @@ async function day(t: TestContext, stepLimit?: number): Promise<Day> {
         .join('\n'),
     row(runId) {
       const [x] = d.rows('SELECT end, plan FROM task_runs WHERE run_id = ?', runId);
-      return { end: x?.['end'], plan: JSON.parse(String(x?.['plan'] ?? '{}')) as Plan };
+      return { end: x?.['end'], plan: JSON.parse((x?.['plan'] ?? '{}') as string) as Plan };
     },
   };
 }

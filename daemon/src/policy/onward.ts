@@ -65,7 +65,8 @@ export function cameBack(
   for (const { url, came: one } of reached) {
     const origin = URL.parse(url)?.origin;
     if (origin === undefined) continue;
-    const { eachAddress: _, ...call } = a;
-    rules.came(t, { ...call, subject: { kind: 'site', origin }, target: { url } }, one, now);
+    const call: ProposedAction = { ...a, subject: { kind: 'site', origin }, target: { url } };
+    delete call.eachAddress;
+    rules.came(t, call, one, now);
   }
 }
