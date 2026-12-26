@@ -125,7 +125,7 @@ for (const how of ['with a row', 'with the tracker, long after the link', 'from 
           const text = `Pipeline says something of pipeline.csv: ${code}.`;
           const labels = { ...NO_LABELS, spaces: ['work'], private: true };
           const id = putNotice(tx, { code, text, actions: ['ack'], labels, threadId: x.talk });
-          tx.updateCard(id, { state: 'resolved', resolvedBy: null });
+          tx.updateCard(id ?? assert.fail(), { state: 'resolved', resolvedBy: null });
         }
       });
     // The other tracker of the space keeps what was said of it.
