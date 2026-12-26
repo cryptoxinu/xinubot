@@ -117,6 +117,23 @@ private struct Spy: NamespaceHandling {
     await wire.close()
   }
 
+  /// The daemon tells "not in this build" from a switch that the owner could turn on, and asks for no switch here.
+  @Test func aBuildWithoutTheProgramForOneDeviceSaysSoAndStopsNothing() async throws {
+    let host = try TestHost()
+    #expect(host.state.now.switches.isEmpty)
+    let wire = Wire(host.service)
+    try await wire.greet()
+    let start: JSONObject = [
+      "slot": .number(1), "port": .number(80), "word": .string(String(repeating: "w", count: 43)),
+      "mark": .string(String(repeating: "m", count: 43)),
+    ]
+    #expect(errorCode(try await wire.call("near.start", .object(start))) == "unsupported")
+    let stopped = try await wire.call("near.stop", .object(["slot": .number(1)]))
+    let ok: JSONObject = ["ok": .bool(true)]
+    #expect(stopped["result"]?.fields == ok)
+    await wire.close()
+  }
+
   @Test func aProgramForOneDeviceNeedsNoSwitchAndHasAPlaceAndAPort() async throws {
     let calls = Mutex<[HelperMethod]>([])
     let host = try TestHost(

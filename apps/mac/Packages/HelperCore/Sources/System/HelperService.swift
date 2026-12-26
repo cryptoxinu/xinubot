@@ -232,6 +232,8 @@ final class HelperSession: Sendable {
       try await service.needEpoch(peer)
     }
     guard let handler = service.parts.handlers[namespace] else {
+      // Nothing runs that would have to end, and the daemon asks for this without knowing which build this is.
+      if method == .nearStop { return .object(["ok": .bool(true)]) }
       throw HelperFailure(.unsupported, "\(name) is not in this build")
     }
     return try await handler.handle(method, params)
