@@ -68,7 +68,12 @@ export async function mailStart(
       });
     },
     beside: ({ root }, web) => [
-      coreToolsModule({ folder: root, volumes: oneDisk(), helper: hostOfFiles() }),
+      coreToolsModule({
+        folder: root,
+        toTrash: () => Promise.resolve(),
+        volumes: oneDisk(),
+        helper: hostOfFiles(),
+      }),
       mailModule({ ca: web.ca }),
       fakeModule('watcher', {
         requires: ['mail'],
