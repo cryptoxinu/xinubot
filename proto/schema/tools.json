@@ -185,10 +185,12 @@
       "lane": "L24",
       "labels": ["per_result", "private"],
       "operations": {
+        "list": { "effect": "read" },
         "query": { "effect": "read" },
         "upsert": { "effect": "internal_write" },
         "remove": { "effect": "internal_write" },
-        "define": { "effect": "internal_write" }
+        "define": { "effect": "internal_write" },
+        "fill": { "effect": "internal_write" }
       }
     },
     "schedule": {
