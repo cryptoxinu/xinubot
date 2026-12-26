@@ -26,7 +26,7 @@ import { EmbedderChild } from './embed/child.ts';
 import { VectorKeeper } from './embed/keeper.ts';
 import { CachedVectors, type TextVectors } from './embed/text-vectors.ts';
 import { pinnedModel } from './embed/pinned.ts';
-import { applierOfFacts } from './fact-proposals.ts';
+import { applierOfFacts, upToDate } from './fact-proposals.ts';
 import { checkSensitive, correctFiles } from './files.ts';
 import { FORGOTTEN, Forgetter } from './forget.ts';
 import { SETTLED, unsettle } from './pass/apply.ts';
@@ -318,6 +318,8 @@ function build(h: Host, o: MemoryOptions) {
   h.extend('healthParts', (parts) =>
     parts.also(() => health.faults('memory').map((row) => ({ ...row, title: 'Memory' }))),
   );
+  const proposalNow = (t: Tx, id: string): string =>
+    upToDate(t, { ledger, proposals: () => h.port('proposals') }, id);
   h.extend('proposals', (q) =>
     q.addApplier(
       applierOfFacts(
@@ -327,6 +329,15 @@ function build(h: Host, o: MemoryOptions) {
           forgetter.begin(t, refs, reason);
           forgetSoon();
         },
+        // The answer to the tap is a refusal, which leaves nothing behind. So the new pair comes once it has ended.
+        (id) =>
+          void clock.setTimer(0, () => {
+            try {
+              store().tx((t) => proposalNow(t, id));
+            } catch (e) {
+              failed('proposal')(e);
+            }
+          }),
       ),
     ),
   );
@@ -438,7 +449,7 @@ function build(h: Host, o: MemoryOptions) {
   }
   function ended(runId: string): void {
     const run = store().tx((t) => {
-      underAnswer(t, ledger, runId, nameOf);
+      underAnswer(t, { ledger, nameOf, upToDate: proposalNow }, runId);
       const round = keepRound(t, { runId, newId, now: clock.now() });
       if (round !== null) keeper.arrived(round);
       return t.prepare('SELECT thread_id, source FROM runs WHERE id = ?').get([runId]);
