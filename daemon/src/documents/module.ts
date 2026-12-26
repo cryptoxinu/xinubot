@@ -3,15 +3,19 @@ import type { MessageBlock } from '@xinu/proto';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerSystemJob } from '../engine/module.ts';
-import { registerFacts } from '../policy/index.ts';
+import { registerFacts, registerStoreAccess, registerSubjectRule } from '../policy/index.ts';
 import type { PurgePlace } from '../ports.ts';
 import type { EventRow } from '../store/index.ts';
+import { folderSubjects } from '../tools/files/files-write.ts';
+import { accessIn } from '../tools/files/place.ts';
 import { registerFilePreview } from '../tools/files/previews.ts';
 import type { FileParts } from '../tools/files/parts.ts';
 import { docTool } from '../tools/doc/doc.ts';
 import { sheetTool } from '../tools/sheet/sheet.ts';
 import type {} from '../tools/shell/module.ts';
 import type { SandboxRunner } from '../tools/shell/runner.ts';
+import { DocumentEditor, type Formats } from './editor.ts';
+import { EditJournal } from './journal.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { DocFiles, type EntryIndex } from './index.ts';
 import { documentLinks } from './links.ts';
@@ -22,6 +26,8 @@ declare module '../host.ts' {
   interface PortMap {
     workbooks: Workbooks;
     docText: DocText;
+    /** Bytes of new and changed documents, for code that publishes them itself. */
+    formats: Formats;
   }
 }
 
@@ -43,7 +49,15 @@ export interface DocumentsOptions {
   places?: (h: Host, place: PurgePlace) => void;
   /** For tests on machines that have no sandbox. */
   sandbox?: SandboxRunner;
+  /** For tests: `WORKBOOKS_CHECKED` otherwise. */
+  workbooksChecked?: boolean;
 }
+
+/**
+ * Whether edited workbooks were opened by hand in Excel and in Numbers, with nothing to repair and nothing lost (E20).
+ * Until then a change of an existing workbook goes into a copy beside it. This is the one line to turn after the check.
+ */
+const WORKBOOKS_CHECKED = false;
 
 /** The sandbox, once the first look of its module has shown that it holds. */
 async function proven(h: Host): Promise<SandboxRunner> {
@@ -91,7 +105,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
           threadId: String(row['thread_id']),
           blobs: h.port('blobs'),
         };
-        reader?.arrived({ ...at, digest: b.blob, name: b.name });
+        reader?.arrived({ ...at, digest: b.blob, name: b.name, message: id });
       }
     }
   }
@@ -111,30 +125,46 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       const place = references.purgePlace();
       h.extend('purger', (p) => p.place(place));
       o.places?.(h, place);
+      const journal = new EditJournal({
+        ...{ clock: h.clock, store: () => h.store, blobs: () => h.port('blobs'), newId: idMaker(h.clock) },
+      });
+      const parser = new ParserProcess({
+        ...{ folder: o.folder, clock: h.clock, sandbox: () => o.sandbox ?? proven(h) },
+        isOurFlag: (tag) => journal.isOurFlag(tag),
+      });
       const made = new DocumentReader({
-        ...{ files: parts, store: () => h.store, references, later: (job) => later(h, job) },
+        ...{ files: parts, store: () => h.store, references, later: (job) => later(h, job), parser },
         scans: (tag, at) => h.optional('pictures')?.pageTexts(tag, at) ?? {},
-        parser: new ParserProcess({
-          folder: o.folder,
-          clock: h.clock,
-          sandbox: () => o.sandbox ?? proven(h),
-        }),
+      });
+      const editor = new DocumentEditor({
+        ...{ files: parts, store: () => h.store, parser, journal, clock: h.clock },
+        workbooksChecked: o.workbooksChecked ?? WORKBOOKS_CHECKED,
       });
       reader = made;
       h.provide('workbooks', made);
       h.provide('docText', made);
+      h.provide('formats', {
+        build: (file, how) => editor.build(file, how),
+        read: (path, args, ctx) => made.read(path, args, ctx),
+        patch: (file, change, signal) => editor.patch(file, change, signal),
+      });
       h.extend('toolRegistry', (r) => {
-        r.register(sheetTool({ files: parts, workbooks: made }));
-        r.register(docTool({ files: parts, text: made }));
+        r.register(sheetTool({ files: parts, workbooks: made, editor }));
+        r.register(docTool({ files: parts, text: made, editor }));
       });
       for (const tool of ['sheet', 'doc']) {
         registerFacts(tool, '*', []);
+        registerSubjectRule(tool, '*', null, folderSubjects);
+        registerStoreAccess(tool, (target) => accessIn(parts())(target));
         // An address in a document of the owner may stand in another one. It opens no page.
         registerLinks(tool, documentLinks, { opens: false });
       }
       for (const [suffix, by] of Object.entries(READ_BY))
         registerFilePreview(suffix, () => Promise.resolve(null), by);
-      registerSystemJob('documents.upkeep', 'every@10m', () => Promise.try(() => references.tidy()));
+      registerSystemJob('documents.upkeep', 'every@10m', async () => {
+        references.tidy();
+        await editor.tidy();
+      });
     },
     work(h, t) {
       const undo = h.store.onCommit((events) => (t.live() ? saw(h, events) : undefined));

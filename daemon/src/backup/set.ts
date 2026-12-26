@@ -33,19 +33,24 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // The totals of what expired, which message has which file, and what is known of the others.
   ...['usage_months', 'file_refs', 'file_records'],
   ...['entities', 'facts', 'chunks', 'wiki_pages', 'wiki_sources', 'wiki_links', 'wiki_lines', 'wiki_nights'],
+  // Without it no bot could get a new version of the starter that it came from.
+  'shipped_parts',
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
   // Which messages are still to be read: nothing works that out again after a restore.
   'memory_due',
   // Since when the owner keeps something from a bot: without it an old yes would hold again.
   'kept_back',
   'told_facts',
-  ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
+  ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs', 'attention_log'],
+  ...['mandates', 'mandate_drafts', 'periods', 'held_firings'],
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
   ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
+  // The entries of the search that belong to them are in `chunks`.
+  'doc_files',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
@@ -61,6 +66,11 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
   kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },
+  // The same for the documents that a bot has changed, with the lines of each change.
+  doc_edits: {
+    why: 'changes of files that are not ours, with their earlier versions, for a short time',
+    blob: 'earlier',
+  },
   pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };

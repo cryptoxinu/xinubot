@@ -6,6 +6,7 @@ import type { Host } from '../../src/host.ts';
 import type { PurgePlace } from '../../src/ports.ts';
 import { forgetFiles } from '../../src/store/file-records.ts';
 import { openOf } from '../../src/store/index.ts';
+import { purgeOwn } from '../../src/store/purge.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
@@ -38,6 +39,17 @@ async function lab(t: TestContext) {
       assert.equal(c.isError, false, words(c));
     },
     rows: () => x.p.read((r) => r.prepare('SELECT * FROM doc_files ORDER BY id').all()),
+    /** Purges the messages of a conversation. A file that was never read has no reference yet that would go with them. */
+    forgets: (thread: string): void =>
+      x.p.tx((tx) => {
+        const all = tx.prepare('SELECT id FROM messages WHERE thread_id = ?').all([thread]);
+        purgeOwn(
+          tx,
+          'messages',
+          all.map((m) => String(m['id'])),
+          'tmb_x',
+        );
+      }),
     /** A message of the owner with a file. The run that it starts is left alone. */
     sends: async (thread: string, bytes: Buffer, name: string): Promise<string> => {
       const blob = await x.sent(bytes);
@@ -329,4 +341,57 @@ test('index.scope: a purge while a file is read or its entries are given leaves 
   assert.deepEqual((await place.derived?.([thread]))?.items, [hit]);
   await purge();
   assert.deepEqual([rows(), index.whole.size], [[], 0]);
+});
+
+test('index.scope: a file that is forgotten while it is read for the first time, or while it waits, is not indexed', async (t) => {
+  const { x, index, sends, forgets, rows } = await lab(t);
+  const [work, home, later] = [x.p.thread(), x.p.thread('home'), x.p.thread('home')];
+  await sends(work, GUESTS, 'guests.xlsx');
+  await until('the file of the one space', () => index.whole.size === 1);
+  const found = (word: string, space: string, thread: string): number =>
+    index.find(word, { space, thread }).length;
+
+  // The first reading for the other space ends after both of its files are forgotten; the second one waits for it.
+  const trip = oneSheet([
+    ['Place', 'Days'],
+    ['Oslo', 2],
+    ['Rom', 5],
+  ]);
+  let isHeld = false;
+  let release = (): void => undefined;
+  x.runner.after = () => {
+    isHeld = true;
+    return new Promise((resolve) => (release = resolve));
+  };
+  await sends(home, GUESTS, 'guests.xlsx');
+  await until('the first reading', () => isHeld);
+  await sends(work, trip, 'trip.xlsx');
+  x.runner.after = () => Promise.resolve();
+  await sends(later, trip, 'trip.xlsx');
+  forgets(home);
+  forgets(later);
+  release();
+  // They are read one after the other, so all that waited is over once this one is there.
+  await sends(work, makePdf([[[50, 800, 'The museum is closed']]]), 'museum.pdf');
+  await until('the last file', () => found('museum is closed', SPACE, work) === 1);
+  assert.deepEqual([found('Ada', 'home', home), found('Oslo', 'home', later)], [0, 0]);
+  assert.deepEqual(
+    [found('Ada', SPACE, work), found('Oslo', SPACE, work)],
+    [1, 1],
+    'the other space keeps its own',
+  );
+  assert.ok(rows().every((r) => r['space'] === SPACE));
+});
+
+test('index.scope: a file that is forgotten in one message while it is read stays for another one of the same space', async (t) => {
+  const { x, index, sends, forgets } = await lab(t);
+  const [first, second] = [x.p.thread(), x.p.thread()];
+  x.runner.after = async () => {
+    x.runner.after = () => Promise.resolve();
+    await sends(second, GUESTS, 'guests.xlsx');
+    forgets(first);
+  };
+  await sends(first, GUESTS, 'guests.xlsx');
+  await until('its entries', () => index.whole.size === 1);
+  assert.equal(index.find('Ada', { space: SPACE, thread: second }).length, 1);
 });

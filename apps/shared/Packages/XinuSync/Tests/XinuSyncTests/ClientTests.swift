@@ -222,7 +222,24 @@ private func newClient(
           digestInput: try canonicalJson(content), expiresAt: Date().millis + seconds * 1000,
           epoch: 1, policyVersion: 1, rule: "", floor: false, earlier: [],
           choices: run == nil ? [.once, .never, .deny] : [.once, .task, .always, .never, .deny],
-          grant: run == nil ? nil : grant(content), covers: run == nil ? [] : [.tainted])))
+          grant: run == nil ? nil : grant(content), covers: run == nil ? [] : [.tainted],
+          selection: run == nil ? nil : sheet(grant(content)))))
+  }
+
+  /// What "always" signs: the everyday sheet with the one term that answers the question.
+  private func sheet(_ term: GrantBody) -> MandateOffer {
+    var term = term
+    term.mandateId = "man_1"
+    return MandateOffer(
+      pendingId: "prp_1", why: .fromNowOn, baseRevision: 0,
+      sheet: MandateBody(
+        expiresAt: Date().millis + 600_000, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
+        mandateId: "man_1", version: 1, baseRevision: 0, bot: "sage", space: "personal",
+        everyday: true, purpose: "What Sage may do", purposeBy: .owner, grants: [""],
+        reach: MandateReach(uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0),
+        balance: MandateBalance(modelDayMicro: 1, modelMonthMicro: 2), report: .brief, awayDays: 3,
+        notAfter: term.notAfter),
+      terms: [MandateTerm(grant: term, switches: [.tainted])], changes: [], bounds: [])
   }
 
   private func grant(_ content: ActionContent) -> GrantBody {
@@ -299,6 +316,17 @@ private func newClient(
     let open = await daemon.cards.filter { $0.state == .open }.map(\.id)
     #expect(open == ["crd_rule"])
     await workspace.close()
+  }
+
+  /// What a screen reads comes over the signed link and is nowhere on the device afterwards.
+  @Test func whatAScreenReadsIsNotKept() async throws {
+    let path = "/memory/search?places=1&refs=drf_1,msg_1"
+    await daemon.keep(Data("the blue door".utf8), for: path)
+    let device = try await Device(daemon, id: "dev_1").open()
+    #expect(try await device.read(path) == Data("the blue door".utf8))
+    await #expect(throws: DaemonError.self) { try await device.read("/memory/search?refs=x") }
+    await device.close()
+    await #expect(throws: (any Error).self) { try await device.read(path) }
   }
 
   /// A large file is on its way. No, Stop and what is left to say do not wait for it.

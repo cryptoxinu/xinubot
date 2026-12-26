@@ -83,6 +83,11 @@ export function noteFiles(
   for (const sha256 of new Set(o.files))
     put.run([sha256, o.holder, o.threadId, o.origin, JSON.stringify(o.labels), clock.now()]);
 }
+/** A file that a step or a session keeps says something else now. What is known of it stays, and nobody knows the old one. */
+export const replaceFile = (t: Tx, holder: string, from: string, to: string): void =>
+  void openOf(t)
+    .db.prepare('UPDATE OR REPLACE file_records SET sha256 = ? WHERE holder = ? AND sha256 = ?')
+    .run([to, holder, from]);
 export const forgetFiles = (t: Tx, holder: string): void =>
   void openOf(t).db.prepare('DELETE FROM file_records WHERE holder = ?').run([holder]);
 

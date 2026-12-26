@@ -14,12 +14,13 @@ import { UPLOADED } from '../../store/file-records.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { letGoIn } from '../../store/purge.ts';
 import { heldBy, readBlob } from '../../tools/stored.ts';
-import { holds, plain } from '../tombstones.ts';
+import { placesOf, plain, wordsOnly } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { BOT, botWithout, textsOfBot, withRightsOf } from './bot-doc.ts';
+import { fileNamed, lineIn } from './names.ts';
 import type { Digest } from './rows.ts';
 import { stillASkill } from './skill-words.ts';
-import { type Finder, LEAST, preview } from './texts.ts';
+import { type Finder, LEAST, finderOf, isOwnText, preview } from './texts.ts';
 
 const LARGEST = 8 * 1024 * 1024;
 const REFS = '(SELECT value FROM json_each(?1))';
@@ -96,7 +97,7 @@ const callsOf = (r: Reader, stepIds: readonly string[]): string[] =>
     .map((s) => String(s['sha']));
 
 /**
- * The files that go with these rows: what a named row alone has, and what a model wrote down in each conversation after
+ * The files that go with these rows: what the named rows alone have, and what a model wrote down in each conversation after
  * it had read the item, with the tools it used, since that can say the same in other words. The conversation goes on
  * from its messages.
  */
@@ -108,7 +109,9 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
       .all(args)
       .map((x) => String(x['sha']));
   const alone = all(
-    `SELECT sha256 AS sha FROM blobs WHERE refs <= 1 AND NOT ${UNSENT} AND (sha256 IN (SELECT value FROM json_each(?2)) OR sha256 IN (
+    `SELECT sha256 AS sha FROM blobs WHERE refs <= max(1, (SELECT count(*) FROM json_each(?2) WHERE value = sha256))
+       AND NOT ${UNSENT}
+       AND (sha256 IN (SELECT value FROM json_each(?2)) OR sha256 IN (
        SELECT j.value ->> 'blob' FROM messages m, json_each(m.blocks) j WHERE m.id IN ${REFS}
        UNION SELECT json_extract(body, '$.blob') FROM cards WHERE id IN ${REFS} AND kind = 'file'))`,
     [ids, JSON.stringify(ofRows)],
@@ -134,7 +137,7 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
   return [...new Set([...alone, ...read, ...callsOf(r, [...calls, ...acted])])];
 }
 
-/** Where a model has read the items, and since when. */
+/** Where a model has read the items, or was the one who wrote them, and since when. */
 export function conversations(r: Reader, refs: readonly string[]): { threadId: string; since: number }[] {
   return r
     .prepare(
@@ -142,6 +145,11 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
          SELECT thread_id, created_at AS at FROM messages WHERE id IN ${REFS}
          UNION ALL SELECT r.thread_id, l.created_at FROM recall_log l JOIN runs r ON r.id = l.run_id
            WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS})
+         UNION ALL SELECT d.thread_id, coalesce(
+             (SELECT max(m.started_at) FROM steps made JOIN steps m ON m.run_id = made.run_id
+               WHERE made.id = d.step_id AND m.kind = 'model' AND m.started_at <= made.started_at),
+             (SELECT min(s.started_at) FROM steps s WHERE s.run_id = d.run_id), d.created_at)
+           FROM drafts d WHERE d.id IN ${REFS}
          UNION ALL SELECT r.thread_id, s.started_at FROM steps s JOIN runs r ON r.id = s.run_id
            WHERE s.id IN ${REFS})
        GROUP BY thread_id`,
@@ -227,22 +235,128 @@ export interface HomeHit {
   /** The versions that hold it, and the lines in them, as digests. Of `BOT.yaml` its values and remarks. */
   versions: string[];
   lines: string[];
+  /** Where a text runs over several lines: how many, and a digest of them together. */
+  blocks: string[];
+  /** Each line that would go, alone or in a block. */
+  all: string[];
+  /** Some of it goes with nothing that was named, so the owner is asked. `preview` is the first of that. */
+  needsTick: boolean;
+  /** The lines that a fact takes along. */
+  along: PlaceItem[];
 }
 export const homeRef = (digest: Digest, path: string): string => `home:${digest(path)}`;
 export const pathRef = (digest: Digest, path: string): string => `path:${digest(path)}`;
+/** One line of a file, by itself. */
+export const lineRef = (digest: Digest, path: string, line: string): string =>
+  `${homeRef(digest, path)}:${digest(line)}`;
+/** A line or a block of a file as a tombstone has it: the same words in another file are something else. */
+export const inFileOf = (h: Pick<HomeHit, 'ref'>, thing: string): string =>
+  `${h.ref.slice(h.ref.indexOf(':') + 1)}.${thing}`;
+/** The same without the file, which an older tombstone does not name. A line is one digest, a block a number and one. */
+export const withoutFile = (thing: string, kind: 'line' | 'block'): string =>
+  thing
+    .split('.')
+    .slice(kind === 'line' ? -1 : -2)
+    .join('.');
 
-/** `tasks`: the owner's words in the tasks that are among the hits, which stand in other places too. `ids`, `folders`: those tasks. */
+interface Line {
+  raw: string;
+  words: string;
+}
+const lineOf = (raw: string): Line[] => {
+  const words = wordsOnly(plain(raw));
+  return words === '' ? [] : [{ raw, words }];
+};
+/** The lines of a file that have words. */
+const linesIn = (text: string): Line[] => text.split('\n').flatMap(lineOf);
+const blockOf = (digest: Digest, lines: readonly Line[]): string =>
+  `${lines.length}.${digest(lines.map((l) => l.words).join(' '))}`;
+
+interface Span {
+  from: number;
+  to: number;
+  /** Its first and its last line have no other words, so nobody else's go with it. */
+  isWhole: boolean;
+}
+/** From which line to which one each of these texts stands. */
+function spansOf(lines: readonly Line[], wanted: readonly string[]): Span[] {
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let all = ' ';
+  for (const { words } of lines) {
+    starts.push(all.length);
+    all += `${words} `;
+    ends.push(all.length - 1);
+  }
+  const lineAt = (place: number): number => starts.findLastIndex((s) => s <= place);
+  return wanted.flatMap((words) =>
+    placesOf(all, words).map((at) => {
+      const end = at + words.length;
+      const [from, to] = [lineAt(at), lineAt(end - 1)];
+      return { from, to, isWhole: starts[from] === at && ends[to] === end };
+    }),
+  );
+}
+const isOneLine = (s: Span): boolean => s.from === s.to;
+const linesOf = (s: Span): number[] => Array.from({ length: s.to - s.from + 1 }, (_, i) => s.from + i);
+const spanRef = (digest: Digest, path: string, some: readonly Line[]): string => {
+  const [first, ...more] = some;
+  return first !== undefined && more.length === 0
+    ? lineRef(digest, path, first.raw)
+    : `${homeRef(digest, path)}:${blockOf(digest, some)}`;
+};
+/** The lines of a file that say this and nothing else, as something that can be named. Null where there are none. */
+export function refOfWords(digest: Digest, path: string, text: string, said: string): string | null {
+  const lines = linesIn(text);
+  const span = spansOf(lines, [wordsOnly(plain(said))]).find((s) => s.isWhole);
+  return span === undefined ? null : spanRef(digest, path, lines.slice(span.from, span.to + 1));
+}
+
+export interface HomeLine {
+  item: PlaceItem;
+  path: string;
+}
+const NONE: TaughtBy = { tasks: new Set(), words: [] };
+const NEW_HIT = { versions: [], lines: [], blocks: [], all: [], needsTick: false, along: [] };
+const wordsIn = (texts: readonly string[]): string[] =>
+  [...new Set(texts.map(plain))].filter((x) => x.length >= LEAST).map(wordsOnly);
+/**
+ * The files that hold one of these texts, each once, and the lines beside them that only have one of the short ones. Each
+ * of those is a thing of its own, so that the owner decides on what they see. A task is one thing, by its folder.
+ *
+ * A text over several lines takes them only where it is all that they say. Where the first or the last of them has other
+ * words too, each is shown by itself. `facts` are short, and what ends one line and begins the next is none: they are
+ * looked for in single lines. `along`: the facts that take their lines of a file with them, by its path.
+ * `refs`: named already. `tasks`: the owner's words in the tasks among the hits, which stand in other places too. `ids`,
+ * `folders`: those tasks.
+ */
 export async function searchHome(
   home: Pick<HomeRepo, 'versions'>,
-  texts: readonly string[],
-  find: Finder,
+  o: {
+    texts: readonly string[];
+    facts?: readonly string[];
+    short: readonly string[];
+    taught?: TaughtBy;
+    refs?: readonly string[];
+    along?: ReadonlyMap<string, readonly string[]>;
+  },
   digest: Digest,
-  taught: TaughtBy = { tasks: new Set(), words: [] },
-): Promise<{ hits: HomeHit[]; tasks: string[]; ids: string[]; folders: string[] }> {
-  const old = [...texts, ...taught.words].map(plain).filter((x) => x.length >= LEAST);
+): Promise<{ hits: HomeHit[]; lines: HomeLine[]; tasks: string[]; ids: string[]; folders: string[] }> {
+  const { taught = NONE, refs = [], facts = [], along } = o;
+  const texts = [...o.texts, ...taught.words.filter(isOwnText)];
+  const short = [...o.short, ...taught.words.filter((x) => !isOwnText(x))];
+  const [own, few] = [[...texts, ...facts], short].map((list) => ({
+    find: finderOf(list),
+    words: wordsIn(list),
+  })) as [Sought, Sought];
+  const wide = wordsIn(texts.filter(isOwnText));
   const hits = new Map<string, HomeHit>();
-  const folders = new Map<string, { blobs: string[]; tasks: TaskJson[] }>();
-  if (old.length === 0 && taught.tasks.size === 0) return { hits: [], tasks: [], ids: [], folders: [] };
+  const alone = new Map<string, HomeLine>();
+  const folders = new Map<string, Folder>();
+  const isNamed = new Set(refs);
+  const named = new Set(refs.filter((ref) => ref.startsWith('path:')));
+  if (own.words.length + few.words.length + taught.tasks.size + named.size === 0)
+    return { hits: [], lines: [], tasks: [], ids: [], folders: [] };
   for await (const { path, blobId, text } of home.versions()) {
     const folder = skillOf(path);
     if (folder !== null) {
@@ -250,49 +364,133 @@ export async function searchHome(
       const { blobs, tasks } = folders.get(folder) ?? { blobs: [], tasks: [] };
       folders.set(folder, { blobs: [...blobs, blobId], tasks: task === null ? tasks : [...tasks, task] });
     }
-    if (find(path) !== null) {
-      const ref = pathRef(digest, path);
-      const hit = hits.get(ref) ?? { ref, path, preview: path, versions: [], lines: [] };
-      hits.set(ref, { ...hit, versions: [...hit.versions, blobId] });
-    }
+    const name = pathRef(digest, path);
+    if (own.find(path) !== null) {
+      const hit = hits.get(name) ?? { ...NEW_HIT, ref: name, path, preview: path, needsTick: true };
+      hits.set(name, { ...hit, versions: [...hit.versions, blobId] });
+    } else if (few.find(path) !== null)
+      alone.set(name, {
+        path,
+        item: { ref: name, kind: 'file', at: 0, preview: path, title: fileNamed(path) },
+      });
+    // A text over several lines is in none of them, and `find` looks at the whole.
     const isBot = BOT.test(path);
-    if (!isBot && find(text) === null && taught.words.length === 0) continue;
-    const parts = isBot ? textsOfBot(text) : text.split('\n');
-    const lines = parts.filter((line) => old.some((x) => holds(plain(line), x)));
-    const [first] = lines;
-    // Words that run over the end of a line stand in none.
-    if (first === undefined) continue;
-    const ref = homeRef(digest, path);
-    const hit = hits.get(ref) ?? { ref, path, preview: preview(first), versions: [], lines: [] };
-    hits.set(ref, {
-      ...hit,
-      versions: [...hit.versions, blobId],
-      lines: [...new Set([...hit.lines, ...lines.map(digest)])],
-    });
+    const parts = isBot ? textsOfBot(text) : null;
+    const whole = parts?.join('\n') ?? text;
+    const [hasOwn, hasFew] = [own.find(whole) !== null, few.find(whole) !== null];
+    if (!hasOwn && !hasFew) continue;
+    const lines = parts?.flatMap(lineOf) ?? linesIn(text);
+    const overLines = hasOwn ? spansOf(lines, wide).filter((s) => !isOneLine(s)) : [];
+    const spans = [
+      ...overLines.filter((s) => s.isWhole),
+      ...(hasOwn ? spansOf(lines, own.words).filter(isOneLine) : []),
+    ];
+    const goes = new Set(spans.flatMap(linesOf));
+    const [first] = spans;
+    if (first !== undefined) {
+      const ref = homeRef(digest, path);
+      const some = (s: Span): Line[] => lines.slice(s.from, s.to + 1);
+      const shown = (s: Span): string =>
+        preview(
+          some(s)
+            .map((l) => l.raw)
+            .join(' '),
+        );
+      const ofFacts = spansOf(lines, wordsIn(along?.get(path) ?? [])).filter(isOneLine);
+      const sure = new Set(
+        [...ofFacts, ...spans.filter((s) => isNamed.has(spanRef(digest, path, some(s))))].flatMap(linesOf),
+      );
+      const asks = spans.find((s) => linesOf(s).some((i) => !sure.has(i)));
+      const hit = hits.get(ref) ?? { ...NEW_HIT, ref, path, preview: shown(first) };
+      const more = hit.needsTick || asks === undefined ? {} : { needsTick: true, preview: shown(asks) };
+      const [alike, blocks] = [spans.filter(isOneLine), spans.filter((s) => !isOneLine(s))];
+      const digestsOf = (list: Span[]): string[] => list.flatMap(some).map((l) => digest(l.raw));
+      hits.set(ref, {
+        ...{ ...hit, ...more },
+        versions: [...hit.versions, blobId],
+        // The values of a bot stand in no order that a file has, so each of them goes by itself.
+        lines: [...new Set([...hit.lines, ...digestsOf(isBot ? spans : alike)])],
+        blocks: isBot ? [] : [...new Set([...hit.blocks, ...blocks.map((s) => blockOf(digest, some(s)))])],
+        all: [...new Set([...hit.all, ...digestsOf(spans)])],
+        along: [
+          ...new Map(
+            [...hit.along, ...ofFacts.flatMap(some).map((l) => lineItem(digest, path, l.raw))].map((i) => [
+              i.ref,
+              i,
+            ]),
+          ).values(),
+        ],
+      });
+    }
+    const near = [...overLines.filter((s) => !s.isWhole), ...(hasFew ? spansOf(lines, few.words) : [])];
+    for (const i of new Set(near.flatMap(linesOf))) {
+      const { raw } = lines[i] as Line;
+      if (goes.has(i)) continue;
+      const item = lineItem(digest, path, raw);
+      alone.set(item.ref, { path, item });
+    }
   }
-  const words: string[] = [];
-  const ids: string[] = [];
-  const gone: string[] = [];
-  for (const [folder, { blobs, tasks }] of folders) {
-    const inside = [...hits.values()].filter((h) => h.path.startsWith(`${folder}/`));
-    const [first] = tasks;
-    if (first === undefined || (inside.length === 0 && !tasks.some((x) => taught.tasks.has(x.id)))) continue;
-    for (const h of inside) hits.delete(h.ref);
-    const ref = `path:${digest(folder)}`;
-    hits.set(ref, {
-      ref,
-      path: folder,
-      // A message that only gave it a new name takes all of it along, and the owner has to know that.
-      preview: preview(`The whole task ${first.title}: ${first.when}`),
-      versions: blobs,
-      lines: [],
-    });
-    words.push(...tasks.flatMap(wordsOf));
-    ids.push(...tasks.map((x) => x.id));
-    gone.push(folder);
-  }
-  return { hits: [...hits.values()], tasks: [...new Set(words)], ids: [...new Set(ids)], folders: gone };
+  const gone = wholeTasks(folders, { hits, alone }, { digest, taught, named });
+  return {
+    ...{ hits: [...hits.values()], lines: [...alone.values()].filter((l) => !hits.has(l.item.ref)) },
+    ...{ tasks: [...new Set(gone.flatMap((x) => x.tasks.flatMap(wordsOf)))] },
+    ...{ ids: [...new Set(gone.flatMap((x) => x.tasks.map((task) => task.id)))] },
+    folders: gone.map((x) => x.folder),
+  };
 }
+const lineItem = (digest: Digest, path: string, raw: string): PlaceItem => ({
+  ...{ ref: lineRef(digest, path, raw), kind: 'file', at: 0 },
+  ...{ preview: preview(raw), title: lineIn(path) },
+});
+interface Folder {
+  blobs: string[];
+  tasks: TaskJson[];
+}
+/** Puts a task in the place of what was found in its folder. With a hole it is none, so it goes whole or not at all. */
+function wholeTasks(
+  folders: ReadonlyMap<string, Folder>,
+  { hits, alone }: { hits: Map<string, HomeHit>; alone: Map<string, HomeLine> },
+  o: { digest: Digest; taught: TaughtBy; named: ReadonlySet<string> },
+): (Folder & { folder: string })[] {
+  const gone: (Folder & { folder: string })[] = [];
+  for (const [folder, { blobs, tasks }] of folders) {
+    const [first] = tasks;
+    if (first === undefined) continue;
+    const takeOut = (from: Map<string, { path: string }>): boolean => {
+      const inside = [...from].filter(([, x]) => x.path.startsWith(`${folder}/`));
+      for (const [ref] of inside) from.delete(ref);
+      return inside.length > 0;
+    };
+    const [isHit, isNear] = [takeOut(hits), takeOut(alone)];
+    const ref = pathRef(o.digest, folder);
+    // A message that only gave it a new name takes all of it along, and the owner has to know that.
+    const shown = preview(`The whole task ${first.title}: ${first.when}`);
+    if (isHit || o.named.has(ref) || tasks.some((x) => o.taught.tasks.has(x.id))) {
+      hits.set(ref, {
+        ...NEW_HIT,
+        ...{ ref, path: folder, preview: shown, versions: blobs, needsTick: true },
+      });
+      gone.push({ folder, blobs, tasks });
+    } else if (isNear)
+      alone.set(ref, { path: folder, item: { ref, kind: 'file', at: 0, preview: shown, title: A_TASK } });
+  }
+  return gone;
+}
+interface Sought {
+  find: Finder;
+  words: string[];
+}
+const A_TASK = 'A task';
+/** Of a skill. Of these only a task is named whole. */
+const FOLDER = /^bots\/[^/]+\/skills\/[^/]+$/;
+export const homeItem = (h: HomeHit): PlaceItem => ({
+  ...{ ref: h.ref, kind: 'file', at: 0, preview: h.preview },
+  title: !h.ref.startsWith('path:') ? lineIn(h.path) : FOLDER.test(h.path) ? A_TASK : fileNamed(h.path),
+});
+
+/** An example of how the owner writes is its text. With the head alone it is none, and goes. */
+const EXAMPLE = /^owner\/voices\/[^/]+\/exemplars\//;
+const HEAD_ALONE = /^---\n(?:(?!---\n)[^\n]*\n)*---\s*$/;
 
 /** What is named of `home/` and its versions, and what goes out of those. */
 interface Lines {
@@ -301,12 +499,46 @@ interface Lines {
   lines: readonly string[];
   digest: Digest;
 }
+/** What the owner has ticked in a file: all that was found in it, or single lines and blocks of them, as digests. */
+function tickedIn(
+  refs: readonly string[],
+  digest: Digest,
+): (path: string) => { isWhole: boolean; lines: Set<string>; blocks: Set<string> } {
+  const all = new Set(refs);
+  const some = Map.groupBy(
+    refs.filter((x) => LINE.test(x)),
+    (x) => x.slice(0, x.lastIndexOf(':')),
+  );
+  return (path) => {
+    const file = homeRef(digest, path);
+    const things = some.get(file)?.map((x) => x.slice(file.length + 1)) ?? [];
+    return {
+      isWhole: all.has(file),
+      lines: new Set(things.filter((x) => !x.includes('.'))),
+      blocks: new Set(things.filter((x) => x.includes('.'))),
+    };
+  };
+}
+/** What a purge takes out of one file, and what one from before knew without its file. */
+function takenIn(
+  things: readonly string[],
+  kind: 'line' | 'block',
+  digest: Digest,
+): (path: string) => string[] {
+  const by = Map.groupBy(things, (x) => x.slice(0, -withoutFile(x, kind).length));
+  return (path) =>
+    [...(by.get('') ?? []), ...(by.get(`${digest(path)}.`) ?? [])].map((x) => withoutFile(x, kind));
+}
 /** The files of bots in force that say something else without the lines. */
 export function botsWithout(view: HomeView, o: Pick<Lines, 'refs' | 'lines' | 'digest'>): HomeFile[] {
-  const [refs, lines] = [new Set(o.refs), new Set(o.lines)];
+  const ticked = tickedIn(o.refs, o.digest);
+  const taken = takenIn(o.lines, 'line', o.digest);
   return view.list('bots').flatMap((path) => {
-    const now = BOT.test(path) && refs.has(homeRef(o.digest, path)) ? view.read(path) : null;
-    const text = now === null ? null : botWithout(path, now, (x) => lines.has(o.digest(x)));
+    const now = BOT.test(path) ? view.read(path) : null;
+    if (now === null) return [];
+    const { isWhole, lines } = ticked(path);
+    const goes = new Set([...(isWhole ? taken(path) : []), ...lines]);
+    const text = botWithout(path, now, (x) => goes.has(o.digest(x)));
     return text === now ? [] : [{ path, text }];
   });
 }
@@ -318,39 +550,79 @@ export function botsWithout(view: HomeView, o: Pick<Lines, 'refs' | 'lines' | 'd
 export async function removeFromHome(
   home: Pick<HomeRepo, 'rebuildHistory'>,
   o: Lines & {
+    blocks: readonly string[];
     /** What a version of a file with fields says now; undefined for every other file. */
     says?: (path: string, text: string) => string | null | undefined;
   },
   also: (t: Tx, r: Rewritten) => void,
 ): Promise<void> {
-  const [refs, objects, lines] = [new Set(o.refs), new Set(o.objects), new Set(o.lines)];
+  const { digest } = o;
+  const [refs, objects] = [new Set(o.refs), new Set(o.objects)];
+  const ticked = tickedIn(o.refs, digest);
+  const [lines, blocks] = [takenIn(o.lines, 'line', digest), takenIn(o.blocks, 'block', digest)];
   const paths = new Set<string>();
   await home.rebuildHistory(
     (path, blobId, text) => {
       const folder = skillOf(path);
-      if (refs.has(pathRef(o.digest, path)) || (folder !== null && refs.has(pathRef(o.digest, folder)))) {
+      if (refs.has(pathRef(digest, path)) || (folder !== null && refs.has(pathRef(digest, folder)))) {
         paths.add(path);
         return null;
       }
       const says = o.says?.(path, text);
-      if (says !== undefined) return says;
-      if (!objects.has(blobId) && !refs.has(homeRef(o.digest, path))) return text;
+      if (says === null) return null;
+      const now = says ?? text;
+      const { isWhole, ...single } = ticked(path);
+      // By its path and not by its bytes: another file with the same ones was not named.
+      const isAll = says === undefined && isWhole;
+      if (!isAll && single.lines.size + single.blocks.size === 0) return now;
+      const goes = isAll
+        ? {
+            lines: new Set([...lines(path), ...single.lines]),
+            blocks: new Set([...blocks(path), ...single.blocks]),
+          }
+        : single;
       const [, slug] = BOT.exec(path) ?? [];
       if (slug !== undefined) {
-        const bot = botWithout(path, text, (x) => lines.has(o.digest(x)));
-        return bot === text && objects.has(blobId) ? withRightsOf(slug, null, text) : bot;
+        const bot = botWithout(path, now, (x) => goes.lines.has(digest(x)));
+        return isAll && bot === text && objects.has(blobId) ? withRightsOf(slug, null, text) : bot;
       }
-      const left = text
-        .split('\n')
-        .filter((line) => !lines.has(o.digest(line)))
-        .join('\n');
-      return left === text && objects.has(blobId) ? null : stillASkill(path, text, left);
+      const left = without(now, digest, goes);
+      if (isAll && left === text && objects.has(blobId)) return null;
+      if (left !== text && EXAMPLE.test(path) && HEAD_ALONE.test(left)) return null;
+      return stillASkill(path, text, left);
     },
     (t, r) => {
       for (const path of paths) t.prepare('DELETE FROM home_paths WHERE path = ?').run([path]);
       also(t, r);
     },
   );
+}
+const LINE = /^home:[^:]+:/;
+
+/** Where these stand, each with all of its lines. */
+function blocksIn<L extends Line>(lines: readonly L[], digest: Digest, blocks: ReadonlySet<string>): L[][] {
+  const sizes = [...new Set([...blocks].map((b) => Number(b.split('.')[0])))];
+  return sizes.flatMap((size) =>
+    lines
+      .slice(0, Math.max(0, lines.length - size + 1))
+      .map((_, i) => lines.slice(i, i + size))
+      .filter((some) => blocks.has(blockOf(digest, some))),
+  );
+}
+/** Whether a text has lines that a purge took out together. */
+export const hasBlock = (text: string, digest: Digest, blocks: ReadonlySet<string>): boolean =>
+  blocksIn(linesIn(text), digest, blocks).length > 0;
+
+function without(
+  text: string,
+  digest: Digest,
+  o: { lines: ReadonlySet<string>; blocks: ReadonlySet<string> },
+): string {
+  const all = text.split('\n');
+  const lines = all.flatMap((raw, at) => linesIn(raw).map((l) => ({ ...l, at })));
+  const goes = new Set(lines.flatMap((l) => (o.lines.has(digest(l.raw)) ? [l.at] : [])));
+  for (const block of blocksIn(lines, digest, o.blocks)) for (const l of block) goes.add(l.at);
+  return all.filter((_, i) => !goes.has(i)).join('\n');
 }
 
 // -- Folders of the data folder
@@ -448,6 +720,7 @@ export async function searchFolder(
       if (nlink > 1) told.linked?.(at);
       found.push({
         ...{ ref: fileRef(digest, root, path), kind: 'file', at: Math.floor(mtimeMs), preview: hit },
+        title: fileNamed(path),
       });
     } catch (e) {
       // A program may delete its file while we look. One that is there and cannot be read may hold the words.

@@ -23,6 +23,8 @@ export interface Results {
   skipped: string[];
   metrics: Metric[];
   journeys: JourneyRow[];
+  /** Of a live suite that asks each company the same: which ones it asked. */
+  asked?: string[];
   /** Of the tasks that ran, each with the trace that finishes the job. */
   tasks?: TaskResult[];
 }

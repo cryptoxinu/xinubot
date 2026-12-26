@@ -90,13 +90,16 @@ struct Clock: Equatable, Sendable {
     Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
   }
 
-  /// "9:41", or "9:41 AM" where the day has two halves.
+  /// "9:41", or "9:41 AM" where the day has two halves. It is written on a day of 24 hours: on the day that the clocks
+  /// change, 15 hours after midnight is not 15:00.
   func time(_ minute: Int) -> String {
     switch locale.hourCycle {
     case .oneToTwelve, .zeroToEleven:
-      let day = calendar.startOfDay(for: now)
-      let date = calendar.date(byAdding: .minute, value: minute, to: day) ?? day
-      return date.formatted(style.hour().minute())
+      var even = calendar
+      even.timeZone = .gmt
+      return Date(timeIntervalSinceReferenceDate: Double(minute) * 60)
+        .formatted(
+          Date.FormatStyle(locale: locale, calendar: even, timeZone: .gmt).hour().minute())
     default: return "\(minute / 60):" + (minute % 60 < 10 ? "0" : "") + "\(minute % 60)"
     }
   }
@@ -129,6 +132,14 @@ struct Clock: Equatable, Sendable {
   }
 
   var today: Date { calendar.startOfDay(for: now) }
+
+  /// The moment of today at which a clock shows this time, also on the day that the clocks change. "24:00" is tomorrow.
+  func moment(_ minute: Int) -> Date? {
+    let (days, rest) = minute.quotientAndRemainder(dividingBy: 24 * 60)
+    return calendar.date(byAdding: .day, value: days, to: today).flatMap {
+      calendar.date(bySettingHour: rest / 60, minute: rest % 60, second: 0, of: $0)
+    }
+  }
 
   /// The moment as a view writes it: "2027-03-11T09:41".
   var written: String {

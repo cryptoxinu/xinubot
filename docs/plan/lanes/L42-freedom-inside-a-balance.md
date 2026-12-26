@@ -169,12 +169,14 @@ function replyEligible(a: ProposedAction): { ok: true } | { ok: false; point: Re
 As built, after the audit of L42b, where the rows above say otherwise: **what asks on files is R-535**, and rule 7 holds
 under full access for every kind of file, not only for the kinds it lists. **How "Ask first" holds is R-536.** When a bot is
 removed, the next one with its name asks first until the owner chooses, also when every bot has full access.
+**The page of full access** also lists the folders of the Mac and what each bot is always allowed. One signature changes
+a folder or a permission, and the newer one takes the place of the one before; one tap takes it back, unsigned.
 
 ### L42c: mandates
 
 | Rule | |
 |---|---|
-| 18 | **Staging.** `mandate.propose`, Settings, set-up and "From now on" call `stage` with typed fields. Code checks the bounds of `07-contracts.md`, section 13.3, drafts the terms and makes the `mandate` card. The pending row keeps the labels and the source of the context that made it through every edit; in an `untrusted` context no term on it may cover disclosure. |
+| 18 | **Staging.** `mandate.propose`, Settings, set-up and "From now on" call `stage` with typed fields. Code checks the bounds of `07-contracts.md`, section 13.3, drafts the terms and makes the `mandate` card. The pending row keeps the labels and the source of the context that made it through every edit; in an `untrusted` context no term on it may cover disclosure. One exception: “Always” on the card that asks whether one server may be told (R-539) makes a term `disclose` for that server, with no switches and no number. |
 | 19 | **One commit.** The device completes each new term, puts the digests of all terms of the resulting sheet in order into the `MandateBody`, signs the new terms and the sheet under one gesture and sends one `Selection`. `commit` verifies every signature, the digest list against the stored terms that stay, the pending row and the base revision, and writes everything in one transaction or nothing. Set-up, a first and a later "From now on", adoption and renewal all end here. |
 | 20 | **Revisions.** A signed body is never changed. `revision` rises with every change that takes effect, by any route. A request that names an older revision answers `conflict`, and the card is drawn again. A sheet whose last term goes is `suspended`. |
 | 21 | **Less.** `shrink` accepts only ids of terms to remove, lower numbers and an earlier end. A number is not lowered below what is already reserved. |
@@ -246,6 +248,7 @@ L42e: `daemon/src/runtime/declined.ts`, `daemon/src/prompt/harness.md`, the metr
 | `kept.stays_untrusted`, `kept.killed` | integration | After an edit and its undo, reading the file still marks the thread `untrusted`. A kill before the row, after the row and after the rename: the old or new file is whole, and Undo is right |
 | `kept.undo` | integration | The owner edited since; the folder was closed since; the file was new; day 31 drops the blob |
 | `cond.lists` | unit | Every registered reason is on one list; an action with three reasons reports three; an unknown name, a rule that throws, and an old stored decision that still draws its card |
+| `access.shares` | app | One signature changes a folder, also one that a service copies, and one a permission, whose sheet shows it whole. One tap takes either back without a face |
 | `access.setup`, `access.settings` | integration | "Ask first" completes the row unsigned. "Full access" with four people for texts is one gesture and one commit. An unsigned `full_access` row gives nothing (ST-99) |
 | `kinds.table` | unit | The table "Full access at step 4" of `06-verification.md`, 4.3a: every row, with all six kinds at "show" and at "send", one recipient changed, two reasons at once |
 | `known.proofs` | integration | Sent mail of 11 and 13 months; 2,001 addresses; a copy of a bot's unshown send in Sent; a bot send after an owner send; a reconnect with a new binding; a daily re-import. Proof stays, bot copies prove nothing |

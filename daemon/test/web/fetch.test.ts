@@ -298,6 +298,11 @@ test('fetch.owner: one address that the owner gave outside a run has the same gu
   x.web.set('/a', { body: page('A', LONG) });
   const a = await fetchPage(SPACE, at('/a'), 'owner');
   assert.ok(a.status === 'ok' && a.title === 'A' && a.text.includes('tent'));
+  await x.p.clock.advance(61_000);
+  await fetchPage(SPACE, at('/a'), 'owner');
+  assert.equal(x.web.hits('/a'), 1);
+  await fetchPage(SPACE, at('/a'), 'owner', undefined, 60_000);
+  assert.equal(x.web.hits('/a'), 2, 'a watch asks for a copy that is new');
   for (const url of ['https://127.0.0.1/', 'file:///etc/hosts', 'https://sam:pw@example.com/']) {
     const r = await fetchPage(SPACE, url, 'owner');
     assert.ok(r.status === 'error' && r.error.code === 'policy_blocked', url);

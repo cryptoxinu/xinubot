@@ -359,7 +359,9 @@ import XinuSync
     init(here: Set<Sha256>) { self.here = here }
 
     func queue(_ mutation: Mutation) async throws {}
+    func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> { AsyncStream { $0.finish() } }
     func now(_ mutation: Mutation) async throws -> JSONValue { .null }
+    func read(_ path: String) async throws -> Data { throw CancellationError() }
     func atHome(_ mutation: Mutation) async throws {}
     func sendAgain(_ item: String) async throws {}
     func discard(_ item: String) async throws {}
@@ -373,6 +375,9 @@ import XinuSync
     func tasks(of bot: Slug) async throws -> TaskList { throw CancellationError() }
     func task(_ name: Slug, of bot: Slug) async throws -> TaskNote { throw CancellationError() }
     func browse(_ url: URL) async -> Bool { false }
+    func restore() async throws -> RestoreView? { nil }
+    func entriesLost(by restore: RestoreView) -> Int? { nil }
+    func openLedger() async throws -> [ClientEntry] { [] }
     func ownFile(_ sha: Sha256) async -> Data? { here.contains(sha) ? Data(sha.utf8) : nil }
     func unaskedBlob(_ sha: Sha256) async throws -> Data {
       unasked.append(sha)

@@ -131,6 +131,8 @@ public protocol Transport: Sendable {
   func endUpload(_ name: String) async
   /// The app is in front again. What was open before may be dead without a word.
   func woke()
+  /// The app is not in front any more, and nothing is asked over it until `woke`.
+  func rested()
   /// Nobody uses it any more.
   func close()
 }
@@ -139,6 +141,7 @@ extension Transport {
   public var isCostly: Bool { false }
   public var carriesOn: Bool { false }
   public func woke() {}
+  public func rested() {}
   public func close() {}
   public func endUpload(_ name: String) async {}
 

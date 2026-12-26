@@ -34,7 +34,16 @@ const LEAST: Record<string, JsonObject> = {
   'sheet.sample': { source: { path: 'x' }, table: 'x' },
   'sheet.query': { source: { path: 'x' }, query: { table: 'x' } },
   'sheet.find': { source: { path: 'x' } },
+  'sheet.edit': {
+    ...{ source: { path: 'x' }, baseTag: '0'.repeat(64) },
+    changes: [{ op: 'set', sheet: 'x', cells: [{ ref: 'A1', value: null }] }],
+  },
+  'sheet.create': { path: 'x.csv', kind: 'csv', sheets: [{ name: 'x', columns: [{ name: 'x' }], rows: [] }] },
+  'sheet.undo': { editId: 'dce_01JZ0000000000000000000000' },
   'doc.read': { source: { path: 'x' } },
+  'doc.edit': { source: { path: 'x' }, baseTag: '0'.repeat(64) },
+  'doc.create': { path: 'x.pdf', kind: 'pdf' },
+  'doc.pdf': { source: { path: 'x' }, to: 'x.pdf' },
 };
 
 test('tools: `sheet` and `doc` are those of the contract, are found and not always there, and take nothing else', async (t) => {
@@ -57,7 +66,8 @@ test('tools: `sheet` and `doc` are those of the contract, are found and not alwa
       assert.deepEqual([labels], want.labels, op);
     }
     const tokens = toolTokens([modelSchema(tool)]);
-    assert.ok(tokens < (name === 'sheet' ? 1200 : 400), `${name} takes ${tokens} tokens of a prompt`);
+    t.diagnostic(`${name}: ${tokens} tokens`);
+    assert.ok(tokens < (name === 'sheet' ? 1200 : 700), `${name} takes ${tokens} tokens of a prompt`);
   }
 });
 
@@ -269,24 +279,28 @@ test('faults: each says what helps, in the words of the contract', async (t) => 
   refusedWith(await sheet(paths.book), 'sandbox_unavailable', /sandbox/);
 });
 
-test('answers: 5,000 rows and 60 sheets come in pieces of at most 4,000 and 1,500 tokens, and all of them come', async (t) => {
+test('answers: 1,000 rows and 60 sheets come in pieces of at most 4,000 and 1,500 tokens, and all of them come', async (t) => {
   const x = await documentTools(t);
   const w = await x.p.atWork();
   const tokens = (c: Called): number => Buffer.byteLength(words(c)) / 3.5;
-  const rows = Array.from({ length: 5000 }, (_, i) => [`Customer number ${i}`, i, i * 2.5]);
+  const rows = Array.from({ length: 1000 }, (_, i) => [`Customer number ${i}`, i, i * 2.5]);
   await x.placed(w, 'long.xlsx', oneSheet([['Name', 'No', 'Sum'], ...rows]));
-  const seen = new Set<string>();
+  const seen: string[] = [];
   let [after, calls] = [undefined as string | undefined, 0];
   do {
-    const query = { table: 'Data!A1:C5001', limit: 200, ...(after === undefined ? {} : { after }) };
+    const query = { table: 'Data!A1:C1001', limit: 200, ...(after === undefined ? {} : { after }) };
     const c = await x.call(w, 'sheet', { op: 'query', source: { path: 'long.xlsx' }, query });
     assert.ok(tokens(c) <= 4000, String(tokens(c)));
     const got = said(c) as unknown as { rows: [string][]; total: number; next?: string };
-    assert.equal(got.total, 5000);
-    for (const [name] of got.rows) seen.add(name);
+    assert.equal(got.total, 1000);
+    seen.push(...got.rows.map(([name]) => name));
     after = got.next;
-  } while (after !== undefined && ++calls < 4);
-  assert.ok(seen.size >= 400, 'no row came twice, and each answer had more');
+  } while (after !== undefined && ++calls < 50);
+  assert.deepEqual(
+    seen,
+    rows.map(([name]) => name),
+    'each row once, in the order of the file, to the last one',
+  );
 
   const sheets = Array.from({ length: 60 }, (_, i) => ({
     name: `Month ${i + 1}`,

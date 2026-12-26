@@ -141,6 +141,37 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     #expect(model.text == "Second")
   }
 
+  /// After a snapshot, and with nothing but other events since its last message.
+  @Test func aTalkWithoutANumberCanStillBeRead() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("post", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let task = running(model)
+    defer { task.cancel() }
+    await workspace.pauseSync()
+    let said = await demo.daemon.id("msg")
+    await demo.daemon.add(
+      message: MessageRecord(
+        id: said, threadId: id, role: .bot, source: .bot,
+        blocks: [.text(TextBlock(text: "The last word"))], origin: .agent,
+        createdAt: Int(Date().timeIntervalSince1970 * 1000)))
+    let number = try #require(await demo.daemon.log.last?.seq)
+    let talk = try #require(await demo.daemon.threads.first { $0.id == id })
+    await demo.daemon.turn {
+      for _ in 0..<150 {
+        $0.append(.threadUpdated(ThreadChanged(thread: talk)), in: id)
+      }
+      $0.oldest = $0.log.last!.seq + 1
+    }
+    await workspace.resumeSync()
+    try await eventually("it is here") { model.content.messages.last?.id == said }
+    try await eventually("the Mac hears that it was read") {
+      await model.readToTheEnd()
+      return await demo.daemon.state["read:\(id)"]?.value
+        == .object(["seq": .integer(Int64(number))])
+    }
+  }
+
   @Test func aLongRunOffersAnotherThread() async throws {
     let (demo, workspace) = try await open()
     let id = try #require(try await first("post", workspace))

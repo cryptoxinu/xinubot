@@ -74,8 +74,14 @@ public struct HealthInputs: Sendable {
   public var address = HostAddress()
   /// The address the running daemon was told.
   public var startedWith: HostAddress?
+  /// Addresses on which the daemon or the link takes calls from other computers.
+  public var openPorts: [String] = []
+  /// Nil when the Mac did not say.
+  public var memory: HostMemory?
   /// Nil in a build without the link, whose devices come over the private network.
   public var link: LinkHealth?
+  /// The choice of the relay and how it stands with each, as the daemon said it last.
+  public var relays: LinkView?
   public var now = Date()
   /// The rows the daemon knows: its modules, the disk, the audit chain, jobs, accounts.
   public var reported: [HealthComponent] = []
@@ -100,6 +106,20 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
   }
   if i.restarted {
     rows.append(.init("host", "restarted", "This Mac restarted.", .notice))
+  }
+  if let memory = i.memory, memory.isShort {
+    rows.append(
+      .init(
+        "memory", "short",
+        "This Mac is short of memory. Xinu Bot answers; large parts such as the browser wait.",
+        .notice))
+  }
+  if !i.openPorts.isEmpty {
+    rows.append(
+      .init(
+        "ports", "open",
+        "A part of Xinu Bot takes calls from other computers at \(i.openPorts.joined(separator: ", ")). "
+          + "It should not. Stop Xinu Bot and report this.", .critical))
   }
   if i.locked {
     rows.append(
@@ -130,6 +150,11 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
   let reported = i.reported.filter { $0.component != "link" || i.link == nil }
   rows += reported.enumerated().map { reportedRow($1, key: "reported \($0)") }
   return rows
+}
+
+extension HostMemory {
+  /// The mark at which the daemon begins to give up its large parts (R-560).
+  var isShort: Bool { pressure != 1 || freeBytes < 7 * 1024 * 1024 * 1024 }
 }
 
 func daemonRow(_ daemon: DaemonCondition) -> HealthRow {
@@ -183,6 +208,15 @@ private func permissionRow(_ row: HelperNamespace, _ i: HealthInputs) -> HealthR
 
 func addressRow(_ i: HealthInputs) -> HealthRow {
   if let link = i.link { return link.row }
+  if i.address.isPublic {
+    // Without a port in its name it stands at the usual one of the web.
+    let port = i.address.name?.split(separator: ":").dropFirst().first ?? "443"
+    return .init(
+      "address", "public",
+      "Anybody on the internet can reach Xinu Bot's port on this Mac. Your devices need only your private "
+        + "network. Run this in Terminal, in the account that runs it: \(Posture.network) funnel --https=\(port) off",
+      .critical)
+  }
   if let name = i.address.name, let told = i.startedWith, told.name != name {
     return .init(
       "address", "changed",
@@ -197,12 +231,10 @@ func addressRow(_ i: HealthInputs) -> HealthRow {
       .fine)
   case .notPublished:
     guard let command = i.address.command else {
-      let all = HostAddress.webPorts.map(String.init).formatted(
-        .list(type: .and).locale(.init(identifier: "en_GB")))
       return .init(
         "address", "no_port",
-        "Your phone cannot reach this Mac yet. The ports of your private network that could lead here, "
-          + "\(all), are all used by other programs. Free one of them, then check again.", .fault)
+        "Your phone cannot reach this Mac yet. Another program uses the port \(i.address.port) of your "
+          + "private network. Free it, then check again.", .fault)
     }
     return .init(
       "address", "not_published",

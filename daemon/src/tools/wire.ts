@@ -1,5 +1,6 @@
-import { intentOf } from '../engine/module.ts';
+import { automationWork, intentOf } from '../engine/module.ts';
 import { onRunEnd } from '../engine/registry.ts';
+import { findRun } from '../engine/rows.ts';
 import type { Host } from '../host.ts';
 import { registerFacts } from '../policy/index.ts';
 import { names, toolsOf } from '../policy/settings.ts';
@@ -16,6 +17,14 @@ function mayUse(store: Store, bot: string, tool: string, operation: string): boo
   const allowed = store.readTx((r) => toolsOf(r, bot));
   return allowed === null || names(allowed, tool, operation);
 }
+/** What an automation began finds only the tools that its version names. */
+function isLeft(store: Store, runId: string, tool: string, operation: string): boolean {
+  const work = store.readTx((r) => {
+    const root = findRun(r, findRun(r, runId)?.rootId ?? '');
+    return root === null ? null : automationWork(r, root);
+  });
+  return work === null || names(work.tools, tool, operation);
+}
 
 /** The registry with its two own tools, the labels and the executor, on the ports of this host. In `wire` only. */
 export function wireTools(h: Host): { tools: Tools; labels: ThreadLabels; executor: Executor } {
@@ -29,7 +38,8 @@ export function wireTools(h: Host): { tools: Tools; labels: ThreadLabels; execut
     toolSearch({
       tools,
       log: () => h.log,
-      mayUse: (bot, tool, operation) => {
+      mayUse: ({ bot, runId }, tool, operation) => {
+        if (!isLeft(store(), runId, tool, operation)) return false;
         const own = tools.all().find((t) => t.name === tool);
         const effect = own?.operations[operation]?.effect;
         // Only effects outside are in that list: reads and writes inside follow the space (L11, rule 20).

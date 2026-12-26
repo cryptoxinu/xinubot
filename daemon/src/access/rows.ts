@@ -28,6 +28,7 @@ const ON: OnRow[] = [
   op('talk.view_page', 'send_card.page', 'internal_write', 'L90a'),
   op('talk.view_change', 'send_card.change', 'internal_write', 'L90a'),
   op('talk.view_help', 'send_card.help', 'read', 'L90a'),
+  op('talk.draft', 'draft_message.draft', 'internal_write', 'L13a'),
   op('tools.search', 'tool_search.search', 'read', 'L05'),
   op('tools.call', 'tool_call.call', 'by_call', 'L05'),
   op('files.read', 'files.read', 'by_call', 'L07'),
@@ -39,6 +40,12 @@ const ON: OnRow[] = [
   op('sheets.query', 'sheet.query', 'by_call', 'L45a'),
   op('sheets.find', 'sheet.find', 'by_call', 'L45a'),
   op('pictures.look', 'look.at', 'by_call', 'L48b'),
+  op('docs.edit', 'doc.edit', 'by_call', 'L45b'),
+  op('docs.create', 'doc.create', 'by_call', 'L45b'),
+  op('docs.pdf', 'doc.pdf', 'by_call', 'L45b'),
+  op('sheets.edit', 'sheet.edit', 'by_call', 'L45b'),
+  op('sheets.create', 'sheet.create', 'by_call', 'L45b'),
+  op('sheets.undo', 'sheet.undo', 'by_call', 'L45b'),
   op('files.write', 'files_write.write', 'by_call', 'L07'),
   op('files.edit', 'files_write.edit', 'by_call', 'L07'),
   op('files.move', 'files_write.move', 'by_call', 'L07'),
@@ -59,6 +66,9 @@ const ON: OnRow[] = [
   op('memory.forget', 'memory.forget_request', 'internal_write', 'L12'),
   op('memory.chats', 'session_search.search', 'read', 'L12'),
   op('memory.chat', 'session_search.around', 'read', 'L12'),
+  op('vault.catch', 'vault_catch.catch', 'internal_write', 'L80b'),
+  op('connections.state', 'connections.state', 'read', 'L36d'),
+  op('connections.offer', 'connections.offer', 'internal_write', 'L36d'),
   op('bots.ask', 'consult_bot.consult', 'read', 'L14'),
   op('work.spawn', 'spawn_task.spawn', 'internal_write', 'L14'),
   op('work.check', 'spawn_task.check', 'read', 'L14'),
@@ -76,6 +86,14 @@ const ON: OnRow[] = [
   op('house.group', 'house.group', 'internal_write', 'L92a'),
   op('house.runs', 'house.runs', 'internal_write', 'L92a'),
   op('house.save', 'house.save', 'internal_write', 'L92a'),
+  op('schedule.list', 'schedule.list', 'read', 'L19a'),
+  op('schedule.guide', 'schedule.guide', 'read', 'L19a'),
+  op('schedule.try', 'schedule.test_gate', 'read', 'L19a'),
+  op('schedule.remind', 'schedule.remind', 'by_call', 'L19a'),
+  op('schedule.stop', 'schedule.disable', 'internal_write', 'L19a'),
+  op('schedule.start', 'schedule.run_now', 'internal_write', 'L19a'),
+  op('mandate.see', 'mandate.status', 'read', 'L42c'),
+  op('mandate.propose', 'mandate.propose', 'internal_write', 'L42c'),
 ];
 
 const NEVER: NeverRow[] = [
@@ -102,6 +120,10 @@ const NEVER: NeverRow[] = [
   { what: 'authority', rule: 'R-154' },
   // The signature on the page of a new bot is what makes it, and what gives it its rights (R-265).
   { what: 'bot_admin.create', rule: 'R-154' },
+  // What begins by itself and is not free is signed as one version of it, or under a sheet of its own.
+  { what: 'schedule.create', rule: 'R-154' },
+  { what: 'schedule.update', rule: 'R-154' },
+  { what: 'schedule.enable', rule: 'R-154' },
   { what: 'command_line', rule: 'R-264' },
   { what: 'always_ask', rule: 'R-154' },
 ];

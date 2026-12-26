@@ -15,6 +15,7 @@ import type {
   JsonObject,
   OwnerBody,
   OwnerSigned,
+  MandateSelection,
   RouteId,
   SignedAuthority,
   SignedPairing,
@@ -576,6 +577,14 @@ export class GatewayServer {
     const kinds = match.route.approvalKey ?? [];
     const signed = (body['authority'] ?? body['owner']) as unknown as
       OwnerSigned | SignedAuthority | undefined;
+    // A sheet spends its nonce where it is written, once for each sheet of the request.
+    const { selections = [], selection } = body as unknown as Partial<
+      Record<'selections', MandateSelection[]> & Record<'selection', MandateSelection>
+    >;
+    for (const { sheet, terms } of selection === undefined ? selections : [selection]) {
+      store.readTx((r) => this.#p.ownerSigned.verify(r, sheet, ['mandate'], device.id));
+      for (const g of terms) this.#checkForm(g, 'grant', device.id);
+    }
     if (signed === undefined) {
       const grants = (body['grants'] ?? []) as unknown as SignedAuthority[];
       for (const g of grants) this.#checkForm(g, 'grant', device.id);
@@ -745,7 +754,7 @@ function mayLackKey({ id, route }: Match, body: JsonObject): boolean {
   if (id === 'POST /actions/{id}/decision') return body['decision'] === 'deny';
   // When a proposal needs a key depends on what it holds, and only its lane knows.
   if (id === 'POST /proposals/{id}/resolve') return true;
-  return Array.isArray(body['grants']) && body['grants'].length > 0;
+  return ['grants', 'selections'].some((k) => Array.isArray(body[k]) && body[k].length > 0);
 }
 
 /** Whether nobody can get this answer any more. */

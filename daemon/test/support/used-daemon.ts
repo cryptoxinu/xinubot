@@ -3,11 +3,12 @@ import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import type { BackupStatus, Json, JsonObject } from '@xinu/proto';
+import type { BackupStatus, Json, JsonObject, RestoreAnswer, RestoreView } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import { flip, openSet } from './backup-lab.ts';
 import { startDaemon } from './daemon-process.ts';
 import { Gone } from './fake-helper.ts';
 import { until } from './model-lab.ts';
@@ -78,8 +79,9 @@ export async function usedDaemon(
   });
   const blob = sha256Hex(Buffer.from(text));
   const file = { type: 'attachment', blob, name: 'list.txt', mediaType: 'text/plain', size: text.length };
+  // A line that is known by its words, and one that is too short for that.
   const blocks = [
-    ...typed('remember the word marzipan'),
+    ...typed('remember the word marzipan for the next letter\nmarzipan and nuts please'),
     { ...file, inputKind: 'attached' },
   ] as unknown as Json;
   const { runId } = await d.phone.change('POST', `/threads/${thread}/messages`, { blocks });
@@ -98,6 +100,24 @@ export async function usedDaemon(
   await d.host.port('backupService').idle();
   await d.stop();
   return { d, key, disk, set, thread, post, stolen };
+}
+
+/** The owner has a relay of their own, and chose that nothing else carries. */
+export async function onlyOurRelay(d: WholeDaemon): Promise<void> {
+  const authority = d.phone.own({
+    kind: 'link_relay',
+    url: 'https://relay.example/',
+  }) as unknown as JsonObject;
+  const { rev } = await d.phone.change('PUT', '/link/relay', { authority });
+  d.host.port('linkSwitch').seen({ free: 'https://free.example/', freeOn: true, ownOn: true });
+  await d.phone.change('PUT', '/link/choice', { choice: 'own', rev: rev as number });
+}
+
+/** Damages every file of the set at the destination, and says by which names a restore would lack them. */
+export async function spoilFiles(t: TestContext, { disk, key, set }: UsedDaemon): Promise<string[]> {
+  const { manifest } = await openSet(t, disk, key, set);
+  for (const { stored } of manifest.blobs) flip(join(disk, 'blobs', `${stored}.age`), -5);
+  return manifest.blobs.map((b) => b.plain);
 }
 
 export interface Tried {
@@ -133,8 +153,20 @@ export async function pairAgain(
   await phone.snapshot();
   return phone;
 }
-export const resume = (phone: ScriptedDevice): Promise<JsonObject> =>
+/** What the page `put-back` shows, read by the owner on this device. */
+export async function readRestore(phone: ScriptedDevice): Promise<RestoreView> {
+  const { restore } = (await phone.call('GET', '/restore')) as unknown as RestoreAnswer;
+  if (restore === undefined) throw new Error('nothing was restored here');
+  if (!restore.seen) await phone.change('POST', '/restore/seen', { restore: restore.id });
+  return restore;
+}
+export const resumeUnread = (phone: ScriptedDevice): Promise<JsonObject> =>
   phone.change('POST', '/resume', { authority: phone.own({ kind: 'resume' }) as unknown as JsonObject });
+/** "Go on" on that page. */
+export async function resume(phone: ScriptedDevice): Promise<JsonObject> {
+  await readRestore(phone);
+  return resumeUnread(phone);
+}
 
 /** Starts the real program in the folder of a new Mac: until it is killed, or the restore has ended or been refused. */
 export async function tryRestore(

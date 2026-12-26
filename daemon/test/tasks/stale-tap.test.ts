@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, TaskChangeAnswer, TaskNote } from '@xinu/proto';
+import { stepIds } from '../../src/tasks/teach/keep-parts.ts';
 import { type TeachDay, decidesBy, proposal, teachDay } from '../support/teach-day.ts';
 
 // A tap on what a device still shows, while the task has changed or another one has its place.
@@ -84,4 +85,34 @@ test('stale.task: no tap for a forgotten task touches the one that has its place
   await change('DELETE', id);
   await change('POST', `${old}/undo`, { version: out.version });
   assert.equal(d.task('expenses')?.id, old);
+});
+
+test('stale.rule: a tap on an older list takes away the rule that it shows, and never the one that came after it', async (t) => {
+  const { d, change, learn, note } = await day(t);
+  const id = await learn();
+  const thread = await d.thread();
+  const rules = (): string[] => d.task('expenses')?.rules.map((r) => r.words) ?? [];
+  const add = async (words: string): Promise<string> => {
+    assert.equal(await d.ask(thread, `Change Expenses: ${words}`), 'succeeded', d.lines.slice(-6).join(''));
+    return (await note(id)).lines.find((l) => l.part === 'rule')?.id ?? '';
+  };
+  const remove = (line: string): Promise<TaskChangeAnswer> =>
+    change('DELETE', `${id}/lines/${encodeURIComponent(line)}`);
+  const old = await add('never round a sum.');
+  await remove(old);
+  assert.deepEqual(rules(), []);
+  const now = await add('always name the shop.');
+  await assert.rejects(remove(old), { code: 'not_found' });
+  assert.deepEqual(rules(), ['always name the shop.']);
+  await remove(now);
+  assert.deepEqual(rules(), []);
+});
+
+test('stale.twins: of two lines that say the same, one tap on an older list never takes the other', () => {
+  const at = { messageId: 'msg_1', start: 0, end: 1 };
+  const steps = ['save it', 'send it', 'save it'].map((text, i) => ({ n: i + 1, text, from: [at] }));
+  const [before, after] = [stepIds(steps), stepIds(steps.slice(1))];
+  assert.equal(new Set(before).size, before.length);
+  assert.ok(!after.includes(before[0] ?? ''), 'a second tap on the one that is gone');
+  assert.ok(!after.includes(before.at(-1) ?? ''), 'the one that is left is alone now');
 });

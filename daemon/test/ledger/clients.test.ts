@@ -4,8 +4,9 @@ import type { ClientEntry, LedgerAnswer, ProofBody } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { putMeta } from '../../src/backup/claim.ts';
 import { signProof } from '../../src/gateway/identity.ts';
+import type { XinuError } from '../../src/errors.ts';
 import type { IdentityKey } from '../../src/gateway/ports.ts';
-import { noteRestored } from '../../src/restore/restored.ts';
+import { noteRestored, waitFor } from '../../src/restore/restored.ts';
 import { openOf } from '../../src/store/index.ts';
 import { rest } from '../support/engine-start.ts';
 import { identityOf } from '../support/fake-gateway.ts';
@@ -40,7 +41,8 @@ async function restored(x: LedgerLab, former: IdentityKey): Promise<IdentityKey>
       "UPDATE approval_keys SET state = 'retired', retired_why = 'revoked', retired_at = ? WHERE state <> 'retired'",
     ).run([at]);
     putMeta(t, 'former_identity_keys', JSON.stringify([former.publicKey()]), at);
-    noteRestored(t, { kind: 'restore', set: 'x', startedAt: 1, at }, nothingEnded);
+    const from = { kind: 'restore' as const, set: 'x', startedAt: 1, epoch: 2, setAt: 1, auditN: 0 };
+    noteRestored(t, { ...from, at, lost: [], lostBefore: [] }, nothingEnded);
   });
   await x.p.crash();
   return now;
@@ -172,6 +174,70 @@ test('ledger_port.clients: a kill or a failure before it is done is made good be
   await x.p.crash();
   assert.deepEqual([x.ledger.pending(b.deviceId), x.meta('ledger_n'), x.blocks(m2)], [false, '2', '[]']);
   assert.deepEqual(x.purger.again, [`purge ${TOMB(2)}`]);
+});
+
+test('ledger_port.clients: when one line of a device cannot be written, those before it are done all the same', async (t) => {
+  const old = identityOf(newKey());
+  const x = await ledgerLab(t, { identity: old });
+  const [m1, m2] = [x.message('one'), x.message('two')];
+  await restored(x, old);
+  const phone = x.p.device('phone', { kind: 'phone' });
+  const [one, two] = [by(old, 'purge', TOMB(1), [m1]), by(old, 'purge', TOMB(2), [m2])];
+  const broken = { ...two, kind: 'key', refs: null } as unknown as ClientEntry;
+  assert.throws(() => x.p.tx((t2) => x.ledger.apply(t2, phone.deviceId, [one, broken])));
+  assert.equal(x.lines().length, 1, 'the first is on the disk');
+  await rest();
+  assert.equal(x.blocks(m1), '[]');
+  assert.equal(x.ledger.pending(phone.deviceId), true, 'it says all of it again');
+  assert.deepEqual((await send(x, phone, [one, two])).applied, [TOMB(1), TOMB(2)]);
+  await rest();
+  await x.p.crash();
+  assert.deepEqual([x.blocks(m1), x.blocks(m2), x.meta('ledger_n')], ['[]', '[]', '2']);
+});
+
+test('ledger_port.clients: until a purge is done, neither another device that knows of it nor a resume goes ahead', async (t) => {
+  const old = identityOf(newKey());
+  const x = await ledgerLab(t, { identity: old });
+  const m = x.message('one');
+  const was = x.p.device('phone', { kind: 'phone' });
+  await restored(x, old);
+  const [phone, mac] = [x.p.device('phone again', { kind: 'phone' }), x.p.device('mac', { kind: 'mac' })];
+  x.p.tx((t2) => {
+    t2.prepare("UPDATE devices SET sign_pub = 'same' WHERE id IN (?, ?)").run([was.deviceId, phone.deviceId]);
+    waitFor(t2, [was.deviceId], x.p.clock.now());
+  });
+  const engine = x.p.port('engine');
+  await engine.pause('host');
+  const reasonOf = (reason: string) => (e: unknown) => {
+    assert.equal((e as XinuError).details?.['reason'], reason);
+    return true;
+  };
+  await assert.rejects(engine.resume('host'), reasonOf('ledger_missing'));
+
+  const purge = by(old, 'purge', TOMB(1), [m]);
+  const tried = Promise.withResolvers<void>();
+  Object.assign(x.purger, { held: tried.promise, failsOnce: true });
+  await send(x, phone, [purge]);
+  assert.deepEqual((await send(x, mac, [purge])).applied, [TOMB(1)]);
+  assert.match(x.blocks(m), /one/);
+  assert.equal(x.ledger.pending(phone.deviceId), true);
+  assert.equal(x.ledger.pending(mac.deviceId), true, 'it would show again what it had removed itself');
+  await assert.rejects(engine.resume('host'), reasonOf('ledger_owed'));
+
+  // It cannot be done: the owner is not locked out, nothing runs where it may be, and the devices wait on.
+  tried.resolve();
+  await rest();
+  assert.equal(x.ledger.isClosed('work'), true);
+  assert.deepEqual([x.ledger.pending(phone.deviceId), x.ledger.pending(mac.deviceId)], [true, true]);
+  await engine.resume('host');
+  assert.equal(x.meta('paused'), '0');
+
+  await x.p.clock.advance(31_000);
+  await rest();
+  assert.equal(x.blocks(m), '[]');
+  assert.deepEqual([x.ledger.pending(phone.deviceId), x.ledger.pending(mac.deviceId)], [false, false]);
+  assert.equal(notices(x).length, 1, 'told once, for the device that brought it');
+  assert.equal(x.ledger.isClosed('work'), false);
 });
 
 test('ledger_port.proofs: without the word of this Mac nothing is removed or revoked, and the owner hears of it', async (t) => {

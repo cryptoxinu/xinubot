@@ -58,6 +58,8 @@ export type LeaseId = string;
 
 export type GrantId = string;
 
+export type MandateId = string;
+
 export type AccountId = string;
 
 export type FolderId = string;
@@ -65,6 +67,8 @@ export type FolderId = string;
 export type DocFileId = string;
 
 export type PictureId = string;
+
+export type DocEditId = string;
 
 export type RoomId = string;
 
@@ -122,13 +126,47 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device";
 
 export interface ErrorBody {
   code: ErrorCode;
   message: string;
   retryable: boolean;
   details?: JsonObject;
+}
+
+/** A month of UTC, as a platform bills it. */
+export type Month = string;
+
+export interface LinkRelay {
+  kind: "own" | "free";
+  url: string;
+}
+
+/** What carries content when no direct way exists: the free relay and else ours, ours alone, or the free one alone (R-353). */
+export type LinkChoice = "auto" | "own" | "free";
+
+/** This month at our relay. bytes went out of it, limit is where the way over it ends, most is the relay's own limit. cents is what the month will cost at this pace, moreCents what the next share of the limit costs. */
+export interface LinkSpend {
+  month: Month;
+  bytes: number;
+  limit: number;
+  most: number;
+  cents: number;
+  moreCents: number;
+}
+
+/** The page Connection. relays holds every relay on which this Mac is. ownOn and spend are there with a relay of one's own only; spent says that its month is used up. */
+export interface LinkView {
+  choice: LinkChoice;
+  rev: number;
+  relays: LinkRelay[];
+  freeOn: boolean;
+  ownOn?: boolean;
+  ownRefused?: boolean;
+  spent: boolean;
+  spend?: LinkSpend;
+  billDay?: number;
 }
 
 /** A clock that can stop something (R-122). */
@@ -179,7 +217,67 @@ export interface AppSubject {
   nodeId: string;
 }
 
-export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject;
+/** An automation or a system, by bot and name. */
+export interface JobSubject {
+  kind: "job";
+  bot: string;
+  name: string;
+}
+
+export interface PackagesSubject {
+  kind: "packages";
+  digest: string;
+}
+
+/** The exact set of people. */
+export interface RecipientsSubject {
+  kind: "recipients";
+  account: string;
+  handles: string[];
+}
+
+/** One errand record. */
+export interface ErrandSubject {
+  kind: "errand";
+  digest: string;
+}
+
+/** Any one of these people. */
+export interface PeopleClass {
+  kind: "people";
+  account: string;
+  handles: string[];
+}
+
+export interface DomainClass {
+  kind: "domain";
+  account: string;
+  domain: string;
+}
+
+export interface ContactsGroupClass {
+  kind: "contacts_group";
+  account: string;
+  group: string;
+}
+
+/** The verified author of the message that is answered. */
+export interface WroteFirstClass {
+  kind: "wrote_first";
+  account: string;
+}
+
+/** The last four are classes: only a grant names one, never an action. */
+export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject | JobSubject | PackagesSubject | RecipientsSubject | ErrandSubject | PeopleClass | DomainClass | ContactsGroupClass | WroteFirstClass;
+
+/** A reason to ask that a term of a mandate may cover (R-154). */
+export type Condition = "automation" | "package" | "first_contact" | "several_people" | "group" | "invitation" | "text" | "same_text" | "desktop_commit" | "bulk_trash" | "bulk_move" | "errand" | "new_bot";
+
+export interface GrantErrand {
+  digest: string;
+  notAfter: number;
+  submits: number;
+}
 
 export interface SignedAttachment {
   name: string;
@@ -256,6 +354,7 @@ export interface ApprovalBody {
   despite?: string[];
 }
 
+/** A term of a mandate has mandateId. The fields that came with it are optional, so an older body keeps its bytes. */
 export interface GrantBody {
   v: 1;
   kind: "grant";
@@ -276,6 +375,11 @@ export interface GrantBody {
   epoch: number;
   toolDigest?: string;
   codeSource?: string;
+  mandateId?: string;
+  covers?: Condition[];
+  perDay?: number;
+  sameText?: number;
+  errand?: GrantErrand;
   deviceId: string;
   nonce: string;
 }
@@ -373,6 +477,18 @@ export interface OwnerHouseNoHeat {
   name: string;
 }
 
+/** A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills. */
+export interface OwnerLinkRelay {
+  v: 1;
+  kind: "link_relay";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  url?: string;
+  billDay?: number;
+}
+
 export interface OwnerResume {
   v: 1;
   kind: "resume";
@@ -452,7 +568,67 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | OwnerHouseRemove | OwnerHouseNoHeat;
+export interface UseOperation {
+  method: "GET";
+  pathPrefix: string;
+}
+
+/** secret: a name in the Keychain, never a value. */
+export interface UseCredential {
+  secret: string;
+  place: string;
+}
+
+/** One use of the network, as one line of the sheet. */
+export interface Use {
+  name: string;
+  origin: string;
+  operation: UseOperation;
+  credential?: UseCredential;
+}
+
+export interface MandateReach {
+  uses: Use[];
+  packages?: string;
+  reads: string[];
+  writes: string[];
+  tools: string[];
+  forms: string[];
+  diskMb: number;
+}
+
+export interface MandateBalance {
+  modelDayMicro: number;
+  modelMonthMicro: number;
+}
+
+/** The complete sheet that results. grants: the SHA-256 of the signed body of each of its terms, in order. */
+export interface MandateBody {
+  v: 1;
+  kind: "mandate";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  pendingId: string;
+  mandateId: string;
+  version: number;
+  baseRevision: number;
+  bot: string;
+  space: string;
+  everyday: boolean;
+  purpose: string;
+  purposeBy: "owner" | "bot";
+  source?: string;
+  grants: string[];
+  reach: MandateReach;
+  balance: MandateBalance;
+  report: "each" | "brief" | "weekly" | "failures";
+  awayDays: number;
+  notAfter: number;
+}
+
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -527,6 +703,45 @@ export interface ClientEntry {
   id: string;
   refs: string[];
   proof: Proof;
+}
+
+/** What one gesture signs: the sheet that results, and only those terms that are new or signed again. */
+export interface MandateSelection {
+  pendingId: string;
+  sheet: OwnerSigned;
+  terms: SignedAuthority[];
+  access?: OwnerSigned;
+}
+
+/** A term as it is asked for. The daemon makes the grant. */
+export interface TermDraft {
+  tool: string;
+  operation: string;
+  subject: Subject;
+  covers?: Condition[];
+  perDay?: number;
+  sameText?: number;
+  errand?: GrantErrand;
+  coversTainted?: boolean;
+  coversDisclosure?: boolean;
+  codeSource?: string;
+}
+
+/** What a sheet is to be. mandateId: of one that is there; what is left out stays. pendingId: of a draft that is edited. */
+export interface MandateDraft {
+  pendingId?: string;
+  mandateId?: string;
+  bot: string;
+  space: string;
+  everyday?: boolean;
+  purpose?: string;
+  add?: TermDraft[];
+  remove?: string[];
+  reach?: MandateReach;
+  balance?: MandateBalance;
+  report?: "each" | "brief" | "weekly" | "failures";
+  awayDays?: number;
+  notAfter?: number;
 }
 
 /** The name of a block inside its view. */
@@ -1258,6 +1473,8 @@ export type HandoffState = "open" | "reported" | "seen" | "not_sent" | "unknown"
 
 export type GrantState = "in_force" | "suspended" | "revoked";
 
+export type MandateState = "in_force" | "stopped" | "ended" | "suspended";
+
 export type TaskState = "open" | "claimed" | "done" | "cancelled";
 
 export type ProposalKind = "fact" | "memory_file" | "soul" | "skill" | "voice_rule" | "audience" | "rule" | "automation" | "bot" | "exemplar" | "recipe" | "tracker_field" | "home_edit" | "extension";
@@ -1477,7 +1694,7 @@ export interface Roster {
   hidden: Slug[];
 }
 
-/** cause: owner, budget, restore, unread, failures or account:<id>. */
+/** cause: owner, budget, restore, unread, failures, mandate, check_failed, model, account:<id>, or one that its owner has named. */
 export interface AutomationHold {
   cause: string;
   since: Millis;
@@ -1750,11 +1967,13 @@ export interface ProposalChanged {
   proposal: ProposalRecord;
 }
 
+/** refs are gone as a whole. reworded are the ids of threads, cards and views that stay and lost some of their words: a device drops its copy of such a view, and the notices of all of them. */
 export interface PurgeApplied {
   n: number;
   tombstoneId: TombstoneId;
   refs: string[];
   seqs: number[];
+  reworded?: string[];
   proof?: Proof;
 }
 
@@ -1791,6 +2010,11 @@ export interface HealthChanged {
   component: string;
   state: string;
   detail?: string;
+}
+
+/** The choice, a relay or its state changed; the bytes alone do not make one. */
+export interface LinkChanged {
+  link: LinkView;
 }
 
 export interface DeviceChanged {
@@ -1863,6 +2087,15 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
+export interface MandateChanged {
+  mandateId: MandateId;
+  bot: Slug;
+  space: Slug;
+  revision: number;
+  state: MandateState;
+  notAfter: Millis;
+}
+
 /** What parts are now, whole: one without asked is asked nothing any more. line and on are those of GET /house. again: more than values is another; the client reads GET /house. */
 export interface HouseNow {
   parts: HousePartNow[];
@@ -1888,7 +2121,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "house" | "view";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -1922,7 +2155,7 @@ export interface MissingThing {
   name: string;
 }
 
-export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft";
+export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "rough";
 
 export interface RecipientName {
   handle: string;
@@ -1941,6 +2174,32 @@ export interface EarlierCopy {
 export interface Settles {
   handoffId?: string;
   actionId?: ActionId;
+}
+
+/** Why nothing but the owner's own Send may send it (R-119). */
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft";
+
+/** One line for the owner about a flag, with the time, the bot or the figure it is about. */
+export interface DraftNote {
+  flag: DraftFlag;
+  text: string;
+}
+
+/** Who the first person is whose audience the owner has not confirmed: what code took them for, and what else they can be. An answer names `entity`, or `handle` where there is none. */
+export interface DraftAudience {
+  handle: string;
+  entity?: string;
+  name?: string;
+  taken?: string;
+  choices: string[];
+}
+
+/** "Same person as {name}, {known}?" Only the answer `join` joins them. */
+export interface SamePerson {
+  handle: string;
+  entity: string;
+  name: string;
+  known: string;
 }
 
 export interface DraftCard {
@@ -1965,6 +2224,11 @@ export interface DraftCard {
   handoff?: Handoff;
   settles?: Settles;
   canSend?: CanSend;
+  accountName?: string;
+  noGrant?: NoGrant;
+  notes?: DraftNote[];
+  audience?: DraftAudience;
+  samePerson?: SamePerson;
   earlier: EarlierCopy[];
 }
 
@@ -1988,6 +2252,7 @@ export interface ApprovalCard {
   choices: ApprovalDecision[];
   grant?: GrantBody;
   covers: GrantSwitch[];
+  selection?: MandateOffer;
 }
 
 export type GrantSwitch = "tainted" | "disclosure";
@@ -2119,14 +2384,22 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "run_now";
 
 export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
   device?: NoticeDevice;
+  opens?: NoticePlace;
   chips?: VaultChip[];
+}
+
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). */
+export interface NoticePlace {
+  place: "connection_sheet";
+  id?: string;
+  values?: JsonObject;
 }
 
 /** The device that a notice is about. Only those in `shownTo` get the notice, and answer it. `letInBy`, when a device let it in: while another app is asked too, an `ack` from that one is refused, so it is offered none. */
@@ -2165,6 +2438,55 @@ export interface ModelPickerCard {
   actions: ModelPickerAction[];
   wish?: ModelRef;
   change?: ModelPickerChange;
+}
+
+/** Worked out by code from the two sheets. from is null for what is new, to for what goes. */
+export interface MandateChange {
+  field: string;
+  from: Json;
+  to: Json;
+}
+
+/** digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed. */
+export interface MandateTerm {
+  grant: GrantBody;
+  digest?: string;
+  switches?: GrantSwitch[];
+  replaces?: string;
+  usedToday?: number;
+  helperChecks?: boolean;
+}
+
+/** What counts when another limit is tighter than a number on the sheet. */
+export interface MandateBound {
+  field: string;
+  value: number;
+  limit: string;
+}
+
+/** A selection as it is offered. The device adds itself, a nonce and the times, signs the terms without a digest, and puts all digests in order into the sheet. Its balance says nothing for an everyday sheet. why number: only the number of the day stopped the act on whose card this is. why signer: the device that signed it was removed. */
+export interface MandateOffer {
+  pendingId: string;
+  why: "new" | "from_now_on" | "more" | "renewal" | "adoption" | "restore" | "number" | "signer";
+  baseRevision: number;
+  sheet: MandateBody;
+  terms: MandateTerm[];
+  changes: MandateChange[];
+  bounds: MandateBound[];
+  source?: string;
+  untrusted?: boolean;
+  signer?: GoneSigner;
+  warnings?: string[];
+}
+
+export interface GoneSigner {
+  device: string;
+  removedAt: Millis;
+}
+
+export interface MandateCard {
+  offers: MandateOffer[];
+  dueAt?: Millis;
 }
 
 /** state is what it was when the card was written, with its time and who said so. How it is now stands in the house, not here. */
@@ -2225,6 +2547,18 @@ export interface ViewCard {
   page?: boolean;
 }
 
+/** A reminder that is due. Done, snooze and edit go to POST /reminders/{bot}/{slug}/state with its firingId. */
+export interface ReminderCard {
+  bot: Slug;
+  slug: Slug;
+  firingId: string;
+  text: string;
+  dueAt: Millis;
+  late?: boolean;
+  every?: string;
+  source?: string;
+}
+
 /** A mutation that needs no more than its id. */
 export interface Operation {
   clientOpId: ClientOpId;
@@ -2234,6 +2568,20 @@ export interface Operation {
 export interface SignedOperation {
   clientOpId: ClientOpId;
   authority: OwnerSigned;
+}
+
+/** rev is the one that the owner saw. */
+export interface LinkChoiceRequest {
+  clientOpId: ClientOpId;
+  choice: LinkChoice;
+  rev: number;
+}
+
+/** 10 GB more over our relay, for this month alone (R-363). */
+export interface LinkMoreRequest {
+  clientOpId: ClientOpId;
+  month: Month;
+  rev: number;
 }
 
 /** body is the canonical JSON of lane L02's PairingBody or PairingAnswer, signed by the claimed key. */
@@ -2339,7 +2687,7 @@ export interface ContinuityRequest {
   secret: Base64Url32;
 }
 
-/** A ClientEntry with its ledger line n; seqs as in purge.applied. */
+/** A ClientEntry with its ledger line n; seqs and reworded as in purge.applied. */
 export interface MissedEntry {
   kind: "purge" | "device" | "key";
   id: string;
@@ -2347,6 +2695,7 @@ export interface MissedEntry {
   proof: Proof;
   n: number;
   seqs?: number[];
+  reworded?: string[];
 }
 
 export interface SnapshotQuery {
@@ -2361,6 +2710,7 @@ export interface SnapshotRun {
   run: RunStateChanged;
 }
 
+/** paused: whether everything stands still at seq, since the event that said so may lie before it. A daemon that does not know the field leaves it out, and a client then keeps what it knew. */
 export interface Snapshot {
   epoch: number;
   seq: number;
@@ -2368,6 +2718,7 @@ export interface Snapshot {
   ledgerN: number;
   missed: MissedEntry[];
   nextExpectedAt: Millis | null;
+  paused?: boolean;
   threads: ThreadRecord[];
   messages: MessageRecord[];
   bots: BotRecord[];
@@ -2598,12 +2949,13 @@ export interface PrepareAnswer {
   grant?: GrantBody;
 }
 
-/** deny carries no signature; task and always carry the grant too. */
+/** deny carries no signature; task carries its grant too, always the selection that adds a term. */
 export interface DecisionRequest {
   clientOpId: ClientOpId;
   decision: ApprovalDecision;
   authority?: SignedAuthority;
   grant?: SignedAuthority;
+  selection?: MandateSelection;
 }
 
 export interface DecisionAnswer {
@@ -2633,6 +2985,56 @@ export interface AuditPage {
 export interface AuditHead {
   n: number;
   hash: string;
+}
+
+/** kind: that of the account; provider is a model, whose key is entered. */
+export interface WaitingSignIn {
+  id: AccountId;
+  kind: string;
+  name: string;
+  line: string;
+}
+
+/** Held by the restore. alsoStopped: it was switched off, or something else holds it too. */
+export interface WaitingAutomation {
+  bot: Slug;
+  slug: Slug;
+  alsoStopped: boolean;
+}
+
+export interface WaitingSetting {
+  id: string;
+  kind: string;
+  key: string;
+  value: Json;
+}
+
+/** The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. setAt and auditN are those of the first restore in a row that nobody had read. unconfirmed: actions that may have gone out though nobody can say so. lost: files that did not come back. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time. */
+export interface RestoreView {
+  id: number;
+  kind: "restore" | "rollback";
+  setAt: Millis;
+  restoredAt: Millis;
+  auditN: number;
+  seen: boolean;
+  paused: boolean;
+  unconfirmed: number;
+  lost: number;
+  signIn: WaitingSignIn[];
+  grants: GrantBody[];
+  automations: WaitingAutomation[];
+  settings: WaitingSetting[];
+}
+
+/** Without restore: this Mac never came back from a backup. */
+export interface RestoreAnswer {
+  restore?: RestoreView;
+}
+
+/** restore: the id of the one that was read. Another one that came after it stays unread. */
+export interface RestoreSeenRequest {
+  clientOpId: ClientOpId;
+  restore: number;
 }
 
 /** items holds what waits and is no card. */
@@ -3075,6 +3477,140 @@ export interface AutomationStateRequest {
   state: "pause" | "disable";
 }
 
+/** What an automation costs, worked out by code (R-166). */
+export interface CostLine {
+  form: "code" | "check" | "model";
+  runsPerMonth: number;
+  modelRunsPerMonthMax: number;
+  monthMicroMax: number;
+  words: string;
+}
+
+/** One version with everything that a signature on it allows. */
+export interface AutomationSheet {
+  ref: AutomationRef;
+  automation: JsonObject;
+  cost: CostLine;
+  when: string;
+  next: Millis[];
+  addresses: string[];
+  text: string;
+}
+
+export interface AutomationLast {
+  at: Millis;
+  state: string;
+  reason?: string;
+  runId?: RunId;
+  standIns?: string[];
+}
+
+export interface AutomationView {
+  bot: Slug;
+  slug: Slug;
+  name: string;
+  space: Slug;
+  version: number;
+  approvedVersion?: number;
+  enabled: boolean;
+  holds: AutomationHold[];
+  holdWords?: string[];
+  provenance: string;
+  priority: string;
+  notify: string;
+  form: "code" | "check" | "model";
+  cost: CostLine;
+  when: string;
+  next: Millis[];
+  unread: number;
+  why?: string;
+  waitsFor?: string;
+  threadId?: ThreadId;
+  last?: AutomationLast;
+  waiting?: AutomationSheet;
+  again?: AutomationSheet;
+}
+
+export interface AutomationsAnswer {
+  automations: AutomationView[];
+  resting?: AutomationSheet[];
+}
+
+/** free: it runs. Without it a version waits, and ref is what to sign. */
+export interface AutomationPutAnswer {
+  free: boolean;
+  ref: AutomationRef;
+  proposalId?: string;
+}
+
+/** at is a local date and time; every is day, weekday, week, month, a cron expression or a recurrence rule. */
+export interface ReminderRequest {
+  clientOpId: ClientOpId;
+  bot: Slug;
+  space?: Slug;
+  text: string;
+  at?: string;
+  every?: string;
+  tz?: string;
+  until?: string;
+  unless?: Json;
+  nag?: Json;
+  doneWhen?: Json;
+  last?: Json;
+}
+
+export interface ReminderAnswer {
+  bot: Slug;
+  slug: Slug;
+  line: string;
+  nextAt?: Millis;
+}
+
+/** until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders. */
+export interface ReminderStateRequest {
+  clientOpId: ClientOpId;
+  state: "done" | "snooze" | "edit" | "remove" | "undo";
+  firingId?: string;
+  until?: string;
+  text?: string;
+  at?: string;
+  every?: string;
+  tz?: string;
+}
+
+export interface UpcomingQuery {
+  limit?: number;
+  days?: number;
+}
+
+/** A firing that a device may hold. rev changes with the text and the time. */
+export interface UpcomingFiring {
+  firingId: string;
+  rev: string;
+  bot: Slug;
+  slug: Slug;
+  at: Millis;
+  local: string;
+  zone: string;
+  text: string;
+  actions: string[];
+}
+
+export interface UpcomingAnswer {
+  firings: UpcomingFiring[];
+}
+
+export interface HeldFiring {
+  firingId: string;
+  rev: string;
+}
+
+export interface HeldRequest {
+  clientOpId: ClientOpId;
+  deviceId: DeviceId;
+  held: HeldFiring[];
+}
+
 export interface AccountsQuery {
   choices?: AccountId;
 }
@@ -3495,10 +4031,111 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
+export interface MandatePendingRequest {
+  clientOpId: ClientOpId;
+  draft: MandateDraft;
+}
+
+/** The selections of one card under one gesture: all of them are written, or none. */
+export interface MandateConfirmRequest {
+  clientOpId: ClientOpId;
+  selections: MandateSelection[];
+}
+
+export interface TermNumber {
+  grantId: string;
+  perDay?: number;
+  sameText?: number;
+}
+
+/** Only less: terms that go, lower numbers, an earlier end. */
+export interface MandateShrinkRequest {
+  clientOpId: ClientOpId;
+  baseRevision: number;
+  remove?: string[];
+  terms?: TermNumber[];
+  modelDayMicro?: number;
+  modelMonthMicro?: number;
+  awayDays?: number;
+  notAfter?: number;
+}
+
+export interface MandateChangeAnswer {
+  mandateId: MandateId;
+  revision: number;
+  state: MandateState;
+}
+
+export interface MandateLeft {
+  dayMicro: number;
+  monthMicro: number;
+  heldMicro: number;
+  decides: string;
+}
+
+export interface MandateTermView {
+  grant: GrantBody;
+  state: GrantState;
+  uses: number;
+  usedToday: number;
+  leftToday?: number;
+}
+
+export interface MandateView {
+  mandateId: MandateId;
+  version: number;
+  revision: number;
+  bot: Slug;
+  space: Slug;
+  everyday: boolean;
+  purpose: string;
+  purposeBy: "owner" | "bot";
+  source?: string;
+  state: MandateState;
+  why?: string;
+  report: "each" | "brief" | "weekly" | "failures";
+  awayDays: number;
+  issuedAt: Millis;
+  notAfter: Millis;
+  stoppedAt?: Millis;
+  reach: MandateReach;
+  balance: MandateBalance;
+  terms: MandateTermView[];
+  left: MandateLeft;
+}
+
+export interface MandatesAnswer {
+  mandates: MandateView[];
+  waiting: MandateOffer[];
+}
+
+/** A stretch [from, to). Without it, the present day and month. */
+export interface UsageQuery {
+  from?: number;
+  to?: number;
+  attended?: "yes" | "no" | "unknown";
+  mandate?: string;
+}
+
 /** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. */
 export interface RevokeRequest {
   clientOpId: ClientOpId;
   about?: WhoseDevice[];
+}
+
+export interface DeviceWorkAnswer {
+  work: DeviceWork[];
+}
+
+/** A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks. */
+export interface DeviceWork {
+  bot: Slug;
+  threadId?: ThreadId;
+  title?: string;
+}
+
+export interface DeviceStopAnswer {
+  stopped: number;
 }
 
 export interface WhoseDevice {
@@ -3651,6 +4288,15 @@ export interface HealthResult {
   dates: DateRow[];
   loadPerCore: Json;
   freeDiskBytes: number;
+  freeOutsideBytes?: number;
+  memory?: HostMemory;
+}
+
+/** freeBytes: free pages with the file cache. pressure: the sign of macOS, 1 is normal. swappedOutBytes: since the Mac started. */
+export interface HostMemory {
+  freeBytes: number;
+  pressure: number;
+  swappedOutBytes: number;
 }
 
 export interface SessionState {
@@ -3891,12 +4537,29 @@ export interface PolicyVerdict {
   verdict: "current" | "old" | "refused";
 }
 
-/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value. */
+/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed, with its path. denial: the id of a "Never", with what it refuses in value. */
 export interface PolicyClosed {
   kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission" | "folder" | "denial";
   key: string;
   value?: RefusedForGood;
+  path?: string;
   earlier?: SignedEarlier;
+}
+
+/** One of the two: a rule with its signature, or what was taken away without one. */
+export interface ToldRule {
+  seen?: PolicyRule;
+  closed?: PolicyClosed;
+}
+
+/** Many at once, in the order in which it happened. Xinu Host keeps all of it in one step or nothing. */
+export interface PolicyTold {
+  told: ToldRule[];
+}
+
+/** One for each that was told, in the same order. */
+export interface PolicyVerdicts {
+  verdicts: PolicyVerdict[];
 }
 
 /** All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version. */
@@ -3918,6 +4581,7 @@ export interface ClosedThing {
   kind: "folder" | "denial";
   key: string;
   value?: RefusedForGood;
+  path?: string;
 }
 
 /** The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body, empty when none was signed. closed: it was taken away without a signature, alone (rule) or with its whole bot (bot), and counts no more. */
@@ -4333,15 +4997,21 @@ export interface NodeCapabilities {
 /** A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352). */
 export type LinkKey = string;
 
-export interface LinkRelay {
-  kind: "own" | "free";
-  url: string;
-}
-
 /** Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). */
 export interface LinkPlace {
   id: LinkKey;
   relays: LinkRelay[];
+}
+
+export interface AlarmDevice {
+  token: string;
+  environment: string;
+  topic: string;
+}
+
+/** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
+export interface AlarmDevicesParams {
+  devices: AlarmDevice[];
 }
 
 /** The whole list of who may call over the link. `code` is the key of the open pairing code. */
@@ -4351,6 +5021,37 @@ export interface LinkAdmitParams {
   offered?: LinkKey[];
   gone?: LinkGone[];
   off?: string;
+  own?: LinkOwn;
+}
+
+/** The relay of the owner's own, and how many bytes it may send this month before the way over it ends (R-363). bytes is what the daemon knows of this month. only: the owner has chosen that nothing goes over a free relay, so no new Mac is dialled over one (R-519). */
+export interface LinkOwn {
+  url: string;
+  month: Month;
+  bytes: number;
+  limit: number;
+  only?: boolean;
+}
+
+/** What our relay counted. limit is its own, which nobody but its setting can raise. */
+export interface LinkMonth {
+  month: Month;
+  bytes: number;
+  limit: number;
+}
+
+/** How it stands with the link at Xinu Host, told at each change. free is the address of the free relay on which this Mac is. */
+export interface LinkSeen {
+  free?: string;
+  freeOn: boolean;
+  ownOn: boolean;
+  ownRefused?: boolean;
+  month?: LinkMonth;
+}
+
+export interface LinkChooseParams {
+  choice: LinkChoice;
+  rev: number;
 }
 
 /** `link`: where the new device finds this Mac from then on. Left out when it could not be reached. The new device is not enrolled by it. */
@@ -4553,11 +5254,17 @@ export interface DaemonStatus {
   paused: boolean;
   epoch: number;
   counts: JsonObject;
+  atWork?: number;
   components?: HealthComponent[];
 }
 
 export interface DeviceParams {
   deviceId: DeviceId;
+}
+
+/** epoch: that of the report that the owner has read at this Mac. */
+export interface RestoreSeenParams {
+  epoch: number;
 }
 
 /** A name and where to end it, never a value. */
@@ -4672,6 +5379,7 @@ export type EventFrame =
   | (EventFields & { type: "approval.requested"; payload: ApprovalRequested })
   | (EventFields & { type: "approval.resolved"; payload: ApprovalResolved })
   | (EventFields & { type: "grant.changed"; payload: GrantChanged })
+  | (EventFields & { type: "mandate.changed"; payload: MandateChanged })
   | (EventFields & { type: "task.changed"; payload: TaskChanged })
   | (EventFields & { type: "usage.recorded"; payload: UsageRecorded })
   | (EventFields & { type: "budget.warning"; payload: BudgetNotice })
@@ -4687,6 +5395,7 @@ export type EventFrame =
   | (EventFields & { type: "lease.changed"; payload: LeaseChanged })
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
   | (EventFields & { type: "device.changed"; payload: DeviceChanged })
+  | (EventFields & { type: "link.changed"; payload: LinkChanged })
   | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
@@ -4722,8 +5431,10 @@ export type CardRecord =
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
   | (CardFields & { kind: "notice"; body: NoticeCard })
   | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
+  | (CardFields & { kind: "mandate"; body: MandateCard })
   | (CardFields & { kind: "house"; body: HouseCard })
-  | (CardFields & { kind: "view"; body: ViewCard });
+  | (CardFields & { kind: "view"; body: ViewCard })
+  | (CardFields & { kind: "reminder"; body: ReminderCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;
@@ -4742,6 +5453,7 @@ export interface EventPayloads {
   "approval.requested": ApprovalRequested;
   "approval.resolved": ApprovalResolved;
   "grant.changed": GrantChanged;
+  "mandate.changed": MandateChanged;
   "task.changed": TaskChanged;
   "usage.recorded": UsageRecorded;
   "budget.warning": BudgetNotice;
@@ -4757,6 +5469,7 @@ export interface EventPayloads {
   "lease.changed": LeaseChanged;
   "health.changed": HealthChanged;
   "device.changed": DeviceChanged;
+  "link.changed": LinkChanged;
   "device.enrolled": DeviceEnrolled;
   "connection.changed": ConnectionChanged;
   "automation.changed": AutomationChanged;
@@ -4780,9 +5493,9 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
@@ -4829,9 +5542,15 @@ export const ROUTES = {
   "GET /views/{id}": {"method":"GET","path":"/views/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /views/{id}/act": {"method":"POST","path":"/views/{id}/act","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /drafts/{id}/prepare": {"method":"POST","path":"/drafts/{id}/prepare","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "POST /actions/{id}/decision": {"method":"POST","path":"/actions/{id}/decision","auth":"device","approvalKey":["approval","grant"],"approvalKeyWhen":"any decision but deny","mutation":true,"transient":false},
+  "POST /actions/{id}/decision": {"method":"POST","path":"/actions/{id}/decision","auth":"device","approvalKey":["approval","grant","mandate"],"approvalKeyWhen":"any decision but deny","mutation":true,"transient":false},
   "POST /actions/{id}/resolve": {"method":"POST","path":"/actions/{id}/resolve","auth":"device","approvalKey":["resolve"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /grants/{id}/revoke": {"method":"POST","path":"/grants/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /mandates": {"method":"GET","path":"/mandates","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /mandates/pending": {"method":"POST","path":"/mandates/pending","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /mandates/confirm": {"method":"POST","path":"/mandates/confirm","auth":"device","approvalKey":["mandate","grant"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /mandates/{id}/shrink": {"method":"POST","path":"/mandates/{id}/shrink","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /mandates/{id}/stop": {"method":"POST","path":"/mandates/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /folders/{id}/close": {"method":"POST","path":"/folders/{id}/close","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /limits/raise": {"method":"POST","path":"/limits/raise","auth":"device","approvalKey":["limit"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /audit": {"method":"GET","path":"/audit","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /audit/head": {"method":"GET","path":"/audit/head","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -4890,6 +5609,10 @@ export const ROUTES = {
   "POST /automations/{bot}/{slug}/state": {"method":"POST","path":"/automations/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /automations/enable": {"method":"POST","path":"/automations/enable","auth":"device","approvalKey":["automation"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /automations/{bot}/{slug}/run": {"method":"POST","path":"/automations/{bot}/{slug}/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /reminders": {"method":"POST","path":"/reminders","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /reminders/{bot}/{slug}/state": {"method":"POST","path":"/reminders/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /reminders/upcoming": {"method":"GET","path":"/reminders/upcoming","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /reminders/held": {"method":"POST","path":"/reminders/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /accounts": {"method":"GET","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /accounts": {"method":"POST","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /accounts/{id}": {"method":"DELETE","path":"/accounts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -4912,7 +5635,13 @@ export const ROUTES = {
   "POST /runtime/login/{account}": {"method":"POST","path":"/runtime/login/{account}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /health": {"method":"GET","path":"/health","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /link": {"method":"GET","path":"/link","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "PUT /link/choice": {"method":"PUT","path":"/link/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "PUT /link/relay": {"method":"PUT","path":"/link/relay","auth":"device","approvalKey":["link_relay"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /link/more": {"method":"POST","path":"/link/more","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "GET /restore": {"method":"GET","path":"/restore","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /restore/seen": {"method":"POST","path":"/restore/seen","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /update": {"method":"GET","path":"/update","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /update/start": {"method":"POST","path":"/update/start","auth":"device","approvalKey":["release"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},
@@ -4933,6 +5662,8 @@ export const ROUTES = {
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /devices/{id}/revoke": {"method":"POST","path":"/devices/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /devices/{id}/work": {"method":"GET","path":"/devices/{id}/work","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /devices/{id}/stop": {"method":"POST","path":"/devices/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /devices/{id}/drop-approval": {"method":"POST","path":"/devices/{id}/drop-approval","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /house": {"method":"GET","path":"/house","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /house/act": {"method":"POST","path":"/house/act","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -4980,6 +5711,7 @@ export interface HelperParams {
   "system.policy_known": Nothing;
   "system.policy_seen": PolicyRule;
   "system.policy_closed": PolicyClosed;
+  "system.policy_told": PolicyTold;
   "vault.seal": VaultSealParams;
   "vault.seal_more": VaultSealMoreParams;
   "vault.put_back": VaultPutBackParams;
@@ -5031,6 +5763,7 @@ export interface HelperParams {
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
   "system.link_admit": LinkAdmitParams;
+  "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
   "daemon.status": Nothing;
   "daemon.pairing_begin": PairingBeginParams;
@@ -5041,6 +5774,8 @@ export interface HelperParams {
   "daemon.oauth_finish": HostOAuthFinishParams;
   "daemon.pause": PauseParams;
   "daemon.resume": Nothing;
+  "daemon.link_seen": LinkSeen;
+  "daemon.link_choose": LinkChooseParams;
   "daemon.device_list": Nothing;
   "daemon.device_revoke": DeviceParams;
   "daemon.loss_list": Nothing;
@@ -5052,6 +5787,7 @@ export interface HelperParams {
   "daemon.backup_let_go": BackupLetGoParams;
   "daemon.restore_drill": RestoreDrillParams;
   "daemon.restore_status": Nothing;
+  "daemon.restore_seen": RestoreSeenParams;
   "daemon.shutdown": Nothing;
 }
 
@@ -5085,6 +5821,7 @@ export interface HelperResults {
   "system.policy_known": PolicyKnown;
   "system.policy_seen": PolicyVerdict;
   "system.policy_closed": PolicyVerdict;
+  "system.policy_told": PolicyVerdicts;
   "vault.seal": VaultSealResult;
   "vault.seal_more": VaultSealMoreResult;
   "vault.put_back": VaultPutBackResult;
@@ -5136,6 +5873,7 @@ export interface HelperResults {
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
   "system.link_admit": Done;
+  "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;
@@ -5146,6 +5884,8 @@ export interface HelperResults {
   "daemon.oauth_finish": SignInAnswer;
   "daemon.pause": Done;
   "daemon.resume": Done;
+  "daemon.link_seen": LinkView;
+  "daemon.link_choose": LinkView;
   "daemon.device_list": DevicesAnswer;
   "daemon.device_revoke": Done;
   "daemon.loss_list": LossList;
@@ -5157,5 +5897,6 @@ export interface HelperResults {
   "daemon.backup_let_go": Done;
   "daemon.restore_drill": Done;
   "daemon.restore_status": Json;
+  "daemon.restore_seen": Done;
   "daemon.shutdown": Done;
 }

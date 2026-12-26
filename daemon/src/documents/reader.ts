@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { FileParts, Known } from '../tools/files/parts.ts';
@@ -8,7 +9,7 @@ import { type DocFile, docFile, keptFile } from './files.ts';
 import type { DocFiles, Read, Reading } from './index.ts';
 import type { DocFault } from './limits.ts';
 import type { Ask } from './parse.ts';
-import { type Answered, type ParserProcess, Unread } from './parser-process.ts';
+import { type Answered, type ParserProcess, type ScansOfFile, Unread } from './parser-process.ts';
 import type { ReadArgs } from './text.ts';
 
 export type SheetAsk = Extract<Ask, { op: 'describe' | 'sample' | 'query' | 'find' }>;
@@ -40,11 +41,21 @@ export interface ReaderParts {
   later: (job: (signal: AbortSignal) => Promise<void>) => void;
   scans?: ScansOf;
 }
+/** Where somebody asks. */
+type Place = Pick<ToolContext, 'space' | 'threadId'>;
+/** What entries are made for: a file that is known, or one that came with this message. */
+type Wanted = { id: string } | { message: string };
 
 const NOTHING: Known = {
   origin: 'untrusted',
   labels: { ...NONE, private: true, untrusted: true, privateSources: ['unknown-file'] },
 };
+
+/** What two files bring along together. */
+const both = (a: Known, b: Known | undefined): Known =>
+  b === undefined
+    ? a
+    : { origin: a.origin === 'untrusted' ? a.origin : b.origin, labels: unionLabels(a.labels, b.labels) };
 
 export class DocumentReader implements Workbooks, DocText {
   readonly #p: ReaderParts;
@@ -71,13 +82,14 @@ export class DocumentReader implements Workbooks, DocText {
   }
 
   /** Gives the words of scanned pages to a question about these bytes. */
-  #scans(at: Pick<ToolContext, 'space' | 'threadId'>): { scans?: (tag: string) => Record<number, string> } {
+  #scans(at: Place): { scans?: ScansOfFile } {
     const { scans } = this.#p;
     return scans === undefined ? {} : { scans: (tag) => scans(tag, at) };
   }
 
   async #answer(path: string, ask: Ask, ctx: ToolContext): Promise<Answer> {
     const file = await docFile(this.#p.files(), path, ctx);
+    const second = await this.#second(ask, ctx);
     const { signal } = ctx;
     // The whole workbook is worked out for a map anyway. The text of a document is read after the answer.
     const withEntries = ask.op === 'describe';
@@ -85,30 +97,41 @@ export class DocumentReader implements Workbooks, DocText {
     try {
       const got = await this.#p.parser.ask(file, {
         ...{ ask, withEntries, isUrgent: true, signal, ...this.#scans(ctx) },
+        ...(second === null ? {} : { other: second }),
       });
-      const known = await file.knownOf(got.tag);
-      const made = this.#note(file, { ...got, known }, ctx.space, reading);
+      const own = await file.knownOf(got.tag);
+      const known = both(own, await second?.knownOf(got.otherTag ?? ''));
+      // What is kept of this file has the labels of it alone.
+      const made = this.#note(file, { ...got, known: own }, ctx.space, reading);
       if (ask.op === 'read' && made?.wantsEntries === true)
-        this.#p.later((s) => this.#index(file, ctx, s, made.id));
+        this.#p.later((s) => this.#index(file, ctx, s, { id: made.id }));
       return { known, path: file.name, answer: got.answer };
     } catch (e) {
       if (!(e instanceof Unread)) throw e;
-      return { known: e.tag === '' ? NOTHING : await file.knownOf(e.tag), fault: e.fault };
+      const known = e.tag === '' ? NOTHING : await file.knownOf(e.tag);
+      return { known: both(known, second === null ? undefined : NOTHING), fault: e.fault };
     } finally {
       this.#p.references.end(reading);
     }
   }
 
-  /** Reads a file once for the search alone. `id`: the reference that it is for, which may be gone by now. */
-  async #index(
-    file: DocFile,
-    at: Pick<ToolContext, 'space' | 'threadId'>,
-    signal: AbortSignal,
-    id?: string,
-  ): Promise<void> {
+  /** The other file that a lookup reads its table from. */
+  async #second(ask: Ask, ctx: ToolContext): Promise<DocFile | null> {
+    const source = ask.op === 'query' ? ask.query.lookup?.source : undefined;
+    if (source === undefined) return null;
+    if (source.path === undefined || source.account !== undefined || source.fileId !== undefined)
+      throw new XinuError(
+        'unsupported',
+        'Files of Google Drive or OneDrive cannot be opened yet. A copy in an opened folder or as an attachment can be read',
+      );
+    return docFile(this.#p.files(), source.path, ctx);
+  }
+
+  /** Reads a file once for the search alone. What it is for can be gone by now. */
+  async #index(file: DocFile, at: Place, signal: AbortSignal, of: Wanted): Promise<void> {
     const { parser, references } = this.#p;
-    if (id !== undefined && !references.isKept(id)) return;
-    const reading = references.begin();
+    if ('id' in of && !references.isKept(of.id)) return;
+    const reading = references.begin('message' in of ? of.message : undefined);
     try {
       const got = await parser.ask(file, {
         ...{ ask: { op: 'index' }, withEntries: true, isUrgent: false, signal, ...this.#scans(at) },
@@ -143,18 +166,23 @@ export class DocumentReader implements Workbooks, DocText {
   }
 
   /** A file has come with a message of the owner: its entries are made without a word of a model (rule 13). */
-  arrived(o: Pick<ToolContext, 'space' | 'threadId' | 'blobs'> & { digest: string; name: string }): void {
+  arrived(o: Place & Pick<ToolContext, 'blobs'> & { digest: string; name: string; message: string }): void {
+    this.#make(o, { message: o.message });
+  }
+  again(tag: string, at: Place & Pick<ToolContext, 'blobs'>): void {
+    // A file that lies elsewhere gets its new entries with the next reading.
+    const known = this.#p.references.outdate(tag, at);
+    if (known !== null) this.#make({ ...at, digest: tag, name: known.name }, { id: known.id });
+  }
+
+  /** Makes the entries of a kept file later, where they are missing. */
+  #make(o: Place & Pick<ToolContext, 'blobs'> & { digest: string; name: string }, of: Wanted): void {
+    const message = 'message' in of ? of.message : undefined;
     const file = keptFile(this.#p, o.digest, o, o.name);
     const reference = file.reference(o.digest);
     const isMissing = (): boolean =>
-      reference !== null && this.#p.references.lacks(o.space, reference, o.digest);
+      reference !== null && this.#p.references.lacks(o.space, reference, o.digest, message);
     if (isMissing())
-      this.#p.later((signal) => (isMissing() ? this.#index(file, o, signal) : Promise.resolve()));
-  }
-
-  again(tag: string, at: Pick<ToolContext, 'space' | 'threadId' | 'blobs'>): void {
-    // A file that lies elsewhere gets its new entries with the next reading.
-    const name = this.#p.references.outdate(tag, at);
-    if (name !== null) this.arrived({ ...at, digest: tag, name });
+      this.#p.later((signal) => (isMissing() ? this.#index(file, o, signal, of) : Promise.resolve()));
   }
 }

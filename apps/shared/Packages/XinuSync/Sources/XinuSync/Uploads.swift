@@ -116,7 +116,7 @@ actor Uploads {
     } catch {
       guard !Task.isCancelled else { return }
       await shares.set(sha, 0)
-      if case DaemonError.refused(let body) = error, !body.isForNow, !body.needsSnapshot {
+      if case DaemonError.refused(let body) = error, !body.leavesTheFile {
         try? await store.refuse(naming: sha, error: body.code, maxBytes: body.maxBytes)
       } else {
         rest(sha)
@@ -167,7 +167,7 @@ actor Uploads {
       try await transfers.inTurn(.up, sha) {
         try await engine.provenForFiles().upload(file, as: sha, name: sha, share: share)
       }
-    } catch DaemonError.refused(let body) where !body.isForNow && !body.needsSnapshot {
+    } catch DaemonError.refused(let body) where !body.leavesTheFile {
       // The same parts would be refused again, so "Send again" brings each of them anew.
       try await store.forgetParts(names)
       throw DaemonError.refused(body)
@@ -225,6 +225,8 @@ extension ErrorBody {
   var needsSnapshot: Bool {
     code == .staleEpoch || details?["reason"] == .string("ledger_pending")
   }
+  /// Nothing is wrong with the file. It goes again later, as when an update of the Mac waits for the owner.
+  fileprivate var leavesTheFile: Bool { isForNow || needsSnapshot || isWaitingForUpdate }
 }
 
 extension Daemon {

@@ -189,7 +189,9 @@ struct TransportTests {
     async let down = way.send(request("GET", "/bytes/\(small)"))
     #expect(try await String(decoding: up.body, as: UTF8.self) == sha256Hex(file))
     #expect(try await down.body == file.prefix(small))
-    #expect(net.dials.count == 1)
+    // So slow a line is asked whether it lives, and another may be dialled beside it (R-355). Nothing is sent twice.
+    let sent = host.gateway.seen.requests.filter { !$0.hasSuffix("/v1/hello") }
+    #expect(sent.sorted() == ["GET /bytes/\(small)", "POST /sum"])
   }
 
   @Test("over a socket of this Mac no first request is cut by the end of the handshake")

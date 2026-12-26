@@ -33,6 +33,8 @@ import XinuSync
   @Test func grantRenewal() { #expect(check(GrantRenewalModule.self) == []) }
   @Test func house() { #expect(check(HouseModule.self) == []) }
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
+  @Test func mandate() { #expect(check(MandateModule.self) == []) }
+  @Test func reminder() { #expect(check(ReminderModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {
     let body = CardRecord.Body.unknown("hologram", .object(["title": .string("Approve")]))
@@ -50,8 +52,10 @@ import XinuSync
     let catalog = Catalog(registrations)
     let real = samples.card(samples.approval())
     #expect(catalog.actions(real, CardStatus()).isEmpty == false)
-    for kind in [CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice]
-    {
+    for kind in [
+      CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice, .mandate,
+      .reminder,
+    ] {
       let body = samples.fixtures(kind)[0].card.body
       #expect(catalog.actions(samples.card(body, by: .bot), CardStatus()).isEmpty, "\(kind)")
     }
@@ -91,6 +95,8 @@ import XinuSync
     }
     #expect(Words.problem(HouseError.notSent) == "Not sent: no way to the server.")
     #expect(Words.problem(HouseError.noWord) == "Not known whether it was done.")
+    #expect(!Words.problem(NoWord()).contains("Nothing was done"))
+    #expect(Words.problem(TransportError.hostSilent).contains("Nothing was done"))
     let line = HouseModule.split("Turned off 3 things. Left on: Hall light.")
     #expect(line.lead == "Turned off 3 things.")
     #expect(line.rest == "Left on: Hall light.")
@@ -138,10 +144,43 @@ import XinuSync
     }
   }
 
+  /// The one tap of an offer leads to the sheet of that service, with the space that was asked for.
+  @Test func anOfferOpensTheSheetOfItsService() async {
+    let card = samples.card(
+      Samples.connectOffer(["service": .string("google"), "space": .string("work")]))
+    let actions = catalog.actions(card, CardStatus())
+    #expect(actions.map(\.id) == ["open"])
+    #expect(actions.map(\.style) == [.main])
+    let stage = Stage(host: HarnessHost(), catalog: catalog)
+    await stage.perform(actions[0].effect, card: card)
+    #expect(stage.surface?.surface == "connections")
+    #expect(stage.surface?.parameters == ["service": "google", "space": "work"])
+    // Once it is connected, or a day has gone by, there is nothing left to tap.
+    #expect(catalog.actions(card, CardStatus(state: .resolved)).isEmpty)
+    #expect(catalog.actions(card, CardStatus(state: .expired)).isEmpty)
+  }
+
+  /// A newer daemon may lead somewhere that this app has not got. It says so instead of a button that does nothing.
+  @Test func aPlaceThatThisAppDoesNotKnowHasNoButton() {
+    let place = NoticePlace(place: .unknown("somewhere_new"))
+    let new = NoticeCard(code: "x", text: "Look at this.", actions: [.open, .ack], opens: place)
+    #expect(ids(.notice(new)) == ["ack"])
+    #expect(NoticeModule.isUnknown(new))
+    #expect(ids(Samples.connectOffer([:])) == [])
+    #expect(!NoticeModule.isUnknown(NoticeCard(code: "x", text: "", actions: [.open])))
+  }
+
   @Test func aWordThatWaitsCanBeAnsweredNow() {
     let waits = Samples.notice("Your message waits.", code: "word_waits", [.answerNow])
     #expect(ids(waits) == ["answer_now"])
     #expect(ids(waits, CardStatus(state: .resolved)) == [])
+  }
+
+  @Test func workThatWasMissedCanBeRunNow() {
+    let missed = Samples.notice("It did not run.", code: "automation_missed", [.runNow, .ack])
+    let actions = catalog.actions(samples.card(missed), CardStatus())
+    #expect(actions.map(\.id) == ["run_now", "ack"])
+    #expect(actions.map(\.style) == [.main, .plain])
   }
 
   @Test func aLostFileSaysSoAndNothingMore() {
@@ -292,5 +331,26 @@ import XinuSync
     #expect(flight.start == "2027-05-03T14:05")
     #expect(flight.until == "2027-05-03T16:25")
     #expect(LocalTime.both(.string("soon"), .null) == (nil, nil))
+  }
+}
+
+@MainActor @Suite struct Reminders {
+  private let samples = Samples()
+
+  @Test func everyAnswerNamesItsFiring() throws {
+    let model = try ReminderModule.model(samples.card(Samples.reminder("Call")))
+    let actions = ReminderModule.actions(model, CardStatus())
+    #expect(
+      actions.map(\.id) == ["done", "snooze_10m", "snooze_1h", "snooze_tomorrow", "edit"])
+    for action in actions.dropLast() {
+      guard case .queue(let mutation) = action.effect else { return #expect(Bool(false)) }
+      #expect(mutation.route == "POST /reminders/poppy/remind-1/state")
+      #expect(mutation.body["firingId"] == .string("poppy/remind-1:t:1"))
+    }
+  }
+
+  @Test func aTimeIsWrittenAsTheClockShowsIt() throws {
+    let zone = try #require(TimeZone(identifier: "Asia/Kolkata"))
+    #expect(ReminderScreen.local(Date(timeIntervalSince1970: 0), in: zone) == "1970-01-01T05:30")
   }
 }

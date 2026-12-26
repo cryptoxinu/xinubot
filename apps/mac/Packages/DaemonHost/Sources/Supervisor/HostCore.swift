@@ -48,6 +48,8 @@ public struct HostView: Sendable {
   public var state: HostState
   /// The answer of the daemon that runs now. Nil when it gave none.
   public var status: DaemonStatus?
+  /// The daemon that runs now answered at least once.
+  public var hasAnswered = false
   public var inputs: HealthInputs
   /// Revoked here, and the daemon has not said that it knows. It is told apart from this look.
   public var pendingRevocations: Set<String> = []
@@ -185,6 +187,13 @@ public final class HostCore: Sendable {
     // Before the daemon can ask for a credential, every protection was looked at.
     await parts.monitor.check()
     await parts.link?.look()
+    let line = line
+    await parts.link?.tells { seen in
+      guard let peer = line.peer else {
+        throw HelperFailure(.toolFailed, "Xinu Bot is not running")
+      }
+      return try await peer.call(.daemonLinkSeen, seen)
+    }
     await supervisor.start()
   }
 
@@ -284,6 +293,29 @@ public final class HostCore: Sendable {
   public func isolate() async throws { try await parts.link?.isolate() }
   public func rejoin() async throws { try await parts.link?.rejoin() }
 
+  /// The owner's choice at this Mac. A relay is tried first, and one that does not lead here changes nothing (rule 17).
+  public func connect(by choice: LinkChoice) async throws {
+    guard let link = parts.link, let view = link.view else {
+      throw HelperFailure(.conflict, "Xinu Bot has not said yet how your devices reach it")
+    }
+    let kind: LinkRelay.Kind? =
+      switch choice {
+      case .free: .free
+      case .own: .own
+      default: nil
+      }
+    if let kind, await !link.leads(over: kind) {
+      let why =
+        kind == .free
+        ? "iroh's free relay does not answer"
+        : view.spent ? "our relay has used its share for this month" : "our relay does not answer"
+      throw HelperFailure(.conflict, "\(why). Nothing was changed")
+    }
+    let params = LinkChooseParams(choice: choice, rev: view.rev)
+    let new: LinkView = try await daemon().call(.daemonLinkChoose, params)
+    await link.took(new)
+  }
+
   /// The daemon, while it can be asked.
   public func daemon() throws -> any DaemonCalling {
     guard let peer = line.peer else {
@@ -364,8 +396,10 @@ public final class HostCore: Sendable {
       }
     inputs.signatureFault = state == .notOurs
     inputs.link = parts.link?.health
+    inputs.relays = parts.link?.view
     return HostView(
-      state: state, status: status, inputs: inputs,
+      state: state, status: status,
+      hasAnswered: line.now.withLock { $0?.hasAnswered == true }, inputs: inputs,
       pendingRevocations: service.enrolment.pendingRevocations)
   }
 
@@ -389,6 +423,10 @@ public final class HostCore: Sendable {
   public func resume() async throws -> Bool {
     let daemon = try daemon()
     guard try await service.confirm(.resume) else { return false }
+    // What the owner has read here after a restore. The daemon may have been away then, and refuses until it knows.
+    if let epoch = service.acceptedRestore {
+      let _: Done? = try? await daemon.call(.daemonRestoreSeen, RestoreSeenParams(epoch: epoch))
+    }
     do {
       let done: Done = try await daemon.call(.daemonResume, Nothing())
       return done.ok

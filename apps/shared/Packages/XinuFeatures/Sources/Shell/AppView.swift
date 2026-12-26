@@ -137,6 +137,8 @@ struct WorkspaceView: View {
     }
     .task { await roster.follow() }
     .task { await rooms.follow() }
+    .task { await stage.listen(to: workspace.notices) }
+    .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
     }
@@ -320,7 +322,7 @@ struct OpenedCard: View {
             labels: model.content.thread?.labels, thisDevice: workspace.deviceId,
             fullScreen: true),
           kind: Words.kind(card.kind), isPage: isPage, close: close)
-      } else if isGone {
+      } else if isGone || model?.isLoaded == true {
         VStack {
           Hero(
             .app, state: .idle, title: Text("This item is no longer here"),
@@ -344,7 +346,7 @@ struct OpenedCard: View {
         isGone = true
         return
       }
-      let model = ThreadModel(card.threadId, workspace: workspace)
+      let model = ThreadModel(card.threadId, workspace: workspace, card: id)
       self.model = model
       await model.follow()
     }

@@ -46,11 +46,13 @@ final class MemoryVault: SecretVault {
 
 final class MemoryStorage: StateStorage {
   let data = Mutex<Data?>(nil)
+  let writes = Mutex(0)
   let fails = Mutex(false)
   func load() throws -> Data? { data.withLock { $0 } }
   func save(_ new: Data) throws {
     if fails.withLock({ $0 }) { throw HelperFailure(.toolFailed, "the Keychain said no") }
     data.withLock { $0 = new }
+    writes.withLock { $0 += 1 }
   }
 }
 
@@ -64,6 +66,10 @@ final class FakeMac: MacFacts {
   func macosBuild() -> String { "test" }
   func loadPerCore() -> Double { 0.25 }
   func freeDiskBytes() -> Int { 100_000_000_000 }
+  func freeOutsideBytes() -> Int? { nil }
+  let free = Mutex<HostMemory?>(
+    HostMemory(freeBytes: 20_000_000_000, pressure: 1, swappedOutBytes: 0))
+  func memory() -> HostMemory? { free.withLock { $0 } }
 }
 
 final class FakeSleepBlock: SleepBlocking {

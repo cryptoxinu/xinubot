@@ -34,14 +34,20 @@ public final class ThreadModel {
   let composer: ComposerState
   /// Grows each time the field of this screen should be ready to write in.
   private(set) var calls = 0
+
+  /// The card that the owner opened. It is here however much was said after it.
+  @ObservationIgnored private let card: CardId?
   @ObservationIgnored private let catalog: Catalog
   /// What is decoded stays so from one page to the next.
   @ObservationIgnored private let cache = ThreadCache()
   @ObservationIgnored private var limitChanged: AsyncStream<Void>.Continuation?
   @ObservationIgnored private var seen: Set<CardId> = []
 
-  public init(_ id: ThreadId, workspace: Workspace, catalog: Catalog? = nil) {
+  public init(
+    _ id: ThreadId, workspace: Workspace, card: CardId? = nil, catalog: Catalog? = nil
+  ) {
     self.id = id
+    self.card = card
     self.workspace = workspace
     self.catalog = catalog ?? Catalog([])
     composer = ComposerState.of(id, in: workspace)
@@ -82,7 +88,7 @@ public final class ThreadModel {
 
   private func follow(_ limit: Int) async {
     let contents = workspace.store.observeThread(
-      id, limit: limit, notes: catalog.lineEvents, cache: cache)
+      id, limit: limit, card: card, notes: catalog.lineEvents, cache: cache)
     for await content in contents {
       take(content)
       shownLimit = limit
@@ -187,12 +193,21 @@ public final class ThreadModel {
     return now.timeIntervalSince1970 * 1000 - Double(run.startedAt) > Self.longRun * 1000
   }
 
-  /// A second thread with the same bot. What is typed goes there.
+  @ObservationIgnored private var isAsking = false
+
+  /// A second thread with the same bot. What stood in the field at the tap goes there. The Mac may take a while to make
+  /// the thread, and what the owner writes or changes meanwhile was not meant by the tap: it stays here, unsent.
   func askInNewThread() async -> ThreadId? {
-    guard let thread = content.thread else { return nil }
+    guard !isAsking, let thread = content.thread else { return nil }
+    isAsking = true
+    defer { isAsking = false }
+    let meant = composer.canSend ? composer.typed : nil
     do {
       let new = try await workspace.newThread(bot: thread.bot, space: thread.space)
-      if composer.canSend { await composer.send(to: new.id) }
+      if let meant, composer.canSend, composer.typed == meant {
+        // Where it could not be sent it is in the field again, and so is the reason.
+        guard await composer.send(to: new.id) else { return nil }
+      }
       return new.id
     } catch {
       composer.problem = Words.problem(error)
@@ -209,13 +224,27 @@ public final class ThreadModel {
       limit = Self.page
       hasOlder = true
     }
-    guard let seq = content.lastSeq else { return }
+    guard let seq = content.lastSeq else {
+      // It came with a snapshot, which gives no numbers. When there is one, the screen asks this again.
+      if !content.messages.isEmpty { try? await findNumber() }
+      return
+    }
     await workspace.ownerState.read(id, upTo: seq)
+  }
+
+  /// The last events of a talk can hold no message at all, so it goes back until there is one.
+  private func findNumber() async throws {
+    while try await workspace.store.thread(id, limit: 1).lastSeq == nil {
+      let first = try await workspace.store.firstSeq(of: id)
+      let more = try await workspace.older(id, before: first)
+      guard more, try await workspace.store.firstSeq(of: id) != first else { return }
+    }
   }
 
   func saw(_ card: CardRecord) async {
     guard card.state == .open, workspace.link.isLive, seen.insert(card.id).inserted else { return }
-    await workspace.seen(card)
+    // One that did not arrive is told again when the card is looked at again.
+    if await !workspace.seen(card) { seen.remove(card.id) }
   }
 
   func status(of card: CardRecord, now: Date) -> CardStatus {

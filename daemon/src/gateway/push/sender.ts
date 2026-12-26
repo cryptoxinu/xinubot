@@ -232,7 +232,10 @@ export class Sender implements PushSender, NotifyPort {
     } else if (type === 'run.state') this.#run(t, p as unknown as RunStateChanged);
     else if (type === 'device.enrolled') this.#device(t, p, 'enrolled');
     else if (type === 'device.changed' && p['change'] === 'revoked') this.#device(t, p, 'revoked');
-    else if (type === 'purge.applied') this.#forgotten(t, p['refs'] as string[]);
+    else if (type === 'purge.applied') {
+      this.#forgotten(t, p['refs'] as string[]);
+      this.#reworded(t, p['seqs'] as number[]);
+    }
   }
 
   /** What the owner had forgotten stands on no lock screen: the card, or the answer of the run it was said in. */
@@ -245,6 +248,27 @@ export class Sender implements PushSender, NotifyPort {
       .map((r) => `run:${String(r['run_id'])}`);
     const subjects = [...runs, ...refs.flatMap((id) => [`card:${id}`, `run:${id}`])];
     this.#end(t, 'subject IN (SELECT value FROM json_each(?))', JSON.stringify(subjects), 'forgotten');
+  }
+
+  /**
+   * Words went out of a card or an answer that itself stays, as those of a password that is in the vault now (R-545). What
+   * is on a screen has them still, so it goes. What waits is read anew when it goes out, unless it was read just now.
+   */
+  #reworded(t: Tx, seqs: number[]): void {
+    const about = t
+      .prepare(
+        `SELECT DISTINCT iif(card IS NULL, 'run:' || m.run_id, 'card:' || card) AS subject
+         FROM (SELECT json_extract(payload, '$.card.id') AS card,
+             ifnull(json_extract(payload, '$.message.id'), json_extract(payload, '$.messageId')) AS message
+           FROM events WHERE seq IN (SELECT value FROM json_each(?)))
+         LEFT JOIN messages m ON m.id = message AND m.role = 'bot'
+         WHERE card IS NOT NULL OR m.run_id IS NOT NULL`,
+      )
+      .all([JSON.stringify(seqs)])
+      .map((r) => String(r['subject']));
+    const where = `subject IN (SELECT value FROM json_each(?1, '$.about'))
+      AND (state <> 'waiting' OR id IN (SELECT value FROM json_each(?1, '$.going')))`;
+    this.#end(t, where, JSON.stringify({ about, going: [...this.#going] }), 'reworded');
   }
 
   #run(t: Tx, p: RunStateChanged): void {
@@ -286,14 +310,27 @@ export class Sender implements PushSender, NotifyPort {
     // A connection that is lost again and again rings once a day.
     if (card.kind === 'sign_in' && card.body.name !== undefined && !mayPush(t, this.#h().clock, card.id))
       return;
-    this.#put(t, item, { threadId: card.threadId, noticeId: card.id, expiresAt: endOf(card), but: null });
+    const held = card.kind === 'reminder' ? this.#h().optional('heldFirings') : null;
+    this.#put(t, item, {
+      ...{ threadId: card.threadId, noticeId: card.id, expiresAt: endOf(card), but: null },
+      // A phone that holds this reminder rings by itself, so that it rings once.
+      ...(card.kind === 'reminder' && held !== null
+        ? { ringsItself: (deviceId) => held.speaks(deviceId, card.body) }
+        : {}),
+    });
   }
 
   /** One row for each phone that may know of it. One that is there already stays as it is. */
   #put(
     t: Tx,
     item: AttentionItem,
-    o: { threadId: string | null; noticeId: string; expiresAt: number | null; but: string | null },
+    o: {
+      threadId: string | null;
+      noticeId: string;
+      expiresAt: number | null;
+      but: string | null;
+      ringsItself?: (deviceId: string) => boolean;
+    },
   ): void {
     const now = this.#h().clock.now();
     const said = this.#gate.ask(item);
@@ -304,7 +341,7 @@ export class Sender implements PushSender, NotifyPort {
     const hold = this.#someoneIsThere(item.kind) ? HOLD_MS : 0;
     const due = Math.max(now + hold, said.as === 'hold' ? (said.until ?? now) : now);
     for (const deviceId of this.#phones(t)) {
-      if (deviceId === o.but) continue;
+      if (deviceId === o.but || o.ringsItself?.(deviceId) === true) continue;
       if (o.threadId !== null && !new Visibility(t, deviceId).thread(o.threadId)) continue;
       t.prepare(
         `INSERT INTO pushes (id, device_id, subject, notice_id, thread_id, level, state, due_at, expires_at, created_at)
@@ -348,13 +385,16 @@ export class Sender implements PushSender, NotifyPort {
         ...[isShown ? 'taken_back' : 'ended', reason, id],
       ]);
       const [deviceId, noticeId] = [String(row['device_id']), String(row['notice_id'])];
-      // What was forgotten may still be there when nobody knows that the newer one arrived.
-      if (isShown && !isReplaced(t, id, reason !== 'forgotten'))
-        this.#takeBack(deviceId, noticeId, reason === 'forgotten');
+      // Words that have to go may still be there when nobody knows that the newer one arrived.
+      const isSure = hasToGo(reason);
+      if (isShown && !isReplaced(t, id, !isSure)) this.#takeBack(deviceId, noticeId, isSure);
     }
   }
 
-  /** `isSure`: also from an app that seems to be open. Else its stream tells it the same, at once. */
+  /**
+   * `isSure`: also from an app that seems to be open. Else its stream tells it the same, at once. Of words that went out
+   * of a card or an answer the stream names the events, and not the notice.
+   */
   #takeBack(deviceId: string, noticeId: string, isSure: boolean): void {
     if (!isSure && this.#h().port('presence').connected(deviceId)) return;
     const ids = this.#back.get(deviceId) ?? new Set<string>();
@@ -481,9 +521,17 @@ export class Sender implements PushSender, NotifyPort {
     }
   }
 
-  /** Written before Apple is asked. False when it was answered or seen since it was read, so that it need not go out. */
+  /**
+   * Written before Apple is asked. False when it was answered or seen since it was read, so that it need not go out, or
+   * when a newer one went out while it waited for another try: its words would take the place of the newer ones.
+   */
   #begins(id: string): boolean {
     return this.#h().store.tx((t) => {
+      t.prepare(
+        `UPDATE pushes AS o SET state = 'ended', reason = 'replaced' WHERE id = ? AND state = 'waiting' AND EXISTS (
+           SELECT 1 FROM pushes n WHERE n.device_id = o.device_id AND n.notice_id = o.notice_id
+             AND n.rowid > o.rowid AND n.state IN ('sending', 'sent'))`,
+      ).run([id]);
       const { changes } = t
         .prepare(
           "UPDATE pushes SET state = 'sending', reason = NULL, sent_at = ? WHERE id = ? AND state = 'waiting'",
@@ -511,7 +559,7 @@ export class Sender implements PushSender, NotifyPort {
         )
         .run([state, reason, state === 'sent' ? now : null, id]);
       if (state !== 'sent') return;
-      const row = t.prepare('SELECT device_id, notice_id, state FROM pushes WHERE id = ?').get([id]);
+      const row = t.prepare('SELECT device_id, notice_id, state, reason FROM pushes WHERE id = ?').get([id]);
       // One that went out twice at once was noted by the other.
       if (row === undefined || (changes === 0 && row['state'] === 'sent')) return;
       const [deviceId, noticeId] = [String(row['device_id']), String(row['notice_id'])];
@@ -520,9 +568,12 @@ export class Sender implements PushSender, NotifyPort {
         if (reason === null) this.#back.get(deviceId)?.delete(noticeId);
         return;
       }
+      // Asked while it still has the time at which it went out. Words that have to go do so in any case, for nobody knows
+      // which of the two came last.
+      const stays = !hasToGo(row['reason']) && isReplaced(t, id, true);
       t.prepare("UPDATE pushes SET state = 'taken_back', sent_at = ? WHERE id = ?").run([now, id]);
       // Its stream told the app of the end before the notice was there.
-      this.#takeBack(deviceId, noticeId, true);
+      if (!stays) this.#takeBack(deviceId, noticeId, true);
     });
   }
 
@@ -755,6 +806,9 @@ function isAfter(r: Reader, runId: string, threadId: string, mark: number): bool
       .get([threadId, mark, type, path, runId]) !== undefined
   );
 }
+
+/** Whether it ended because its words may not be read any more. */
+const hasToGo = (reason: unknown): boolean => reason === 'forgotten' || reason === 'reworded';
 
 /** Whether a newer one stands in its place on that phone. `isLikely`: also one that nobody knows the end of yet. */
 function isReplaced(r: Reader, id: string, isLikely: boolean): boolean {

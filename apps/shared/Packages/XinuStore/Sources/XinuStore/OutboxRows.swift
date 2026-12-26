@@ -43,6 +43,9 @@ public struct Mutation: Codable, Sendable, Equatable {
 }
 
 extension Mutation {
+  /// The answer to one can be that nothing was started.
+  public var isTapOnView: Bool { route.hasPrefix("POST /views/") && route.hasSuffix("/act") }
+
   var blocks: [MessageBlock] {
     guard let blocks = body["blocks"] else { return [] }
     return (try? decoded([MessageBlock].self, encoded(blocks))) ?? []
@@ -79,6 +82,13 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
 
   /// It goes by itself as soon as it can.
   public var isOnItsWay: Bool { state == .queued || state == .sending }
+
+  /// The outbox adds names of its own to the body.
+  func isOne(of other: Mutation) -> Bool {
+    mutation.kind == other.kind && mutation.route == other.route
+      && other.body.allSatisfy { mutation.body[$0.key] == $0.value }
+  }
+
   /// The blocks of a message that waits.
   public var blocks: [MessageBlock] { mutation.blocks }
   /// The files that it owns, by digest.
@@ -133,6 +143,7 @@ extension Store {
               AND state IN ('held', 'refused', 'expired')
             """, arguments: [mutation.route])
       }
+      try dropRefused(before: mutation, db)
       let waiting = try Int.fetchOne(
         db,
         sql: """
@@ -152,6 +163,18 @@ extension Store {
       let names = try mutation.files.flatMap { [$0] + (try partners(of: $0, db)) }
       db.afterNextTransaction { [files] _ in names.forEach(files.settle) }
     }
+  }
+
+  /// A tap on a view that was taken now. The reason why an earlier one was not is of no use any more.
+  public func took(_ tap: Mutation) async throws {
+    try await db.write { try dropRefused(before: tap, $0) }
+  }
+
+  private func dropRefused(before tap: Mutation, _ db: Database) throws {
+    guard tap.isTapOnView else { return }
+    try db.execute(
+      sql: "DELETE FROM outbox WHERE route = ? AND state IN ('refused', 'expired')",
+      arguments: [tap.route])
   }
 
   private func put(
@@ -238,6 +261,14 @@ extension Store {
     return try OutboxItem(row)
   }
 
+  /// What an older daemon does not know is left out before the item goes for the first time, and stays out.
+  public func shorten(_ id: String, to body: JSONObject) async throws {
+    try await db.write { db in
+      try db.execute(
+        sql: "UPDATE outbox SET body = ? WHERE client_op_id = ?", arguments: [encoded(body), id])
+    }
+  }
+
   public func settle(
     _ id: String, _ state: OutboxState, error: ErrorCode? = nil, maxBytes: Int? = nil
   ) async throws {
@@ -257,13 +288,14 @@ extension Store {
   }
 
   /// "Send again" and the tap on a held item: a new time and the present epoch, the same id. A decision is never sent
-  /// again (R-044).
+  /// again (R-044). What may wait only so long may wait as long once more; only an approval ends when it ends.
   public func resend(_ id: String, at now: Millis) async throws {
     try await db.write { db in
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'queued', created_at = ?1, epoch = (SELECT epoch FROM link), last_error = NULL,
-            expires_at = CASE WHEN kind = 'message' AND expires_at IS NOT NULL THEN ?2 ELSE expires_at END
+            expires_at = CASE WHEN expires_at IS NULL THEN NULL WHEN kind = 'message' THEN ?2
+              WHEN kind = 'other' THEN expires_at - created_at + ?1 ELSE expires_at END
           WHERE client_op_id = ?3 AND kind != 'decision' AND state != 'kept'
           """, arguments: [now, now + OutboxLimits.ageWithFiles, id])
     }
@@ -322,6 +354,7 @@ extension Store {
         UPDATE outbox SET state = 'kept', route = '', thread_id = NULL, card_id = NULL, last_error = NULL;
         DELETE FROM composer;
         DELETE FROM ledger;
+        DELETE FROM views;
         """)
   }
 

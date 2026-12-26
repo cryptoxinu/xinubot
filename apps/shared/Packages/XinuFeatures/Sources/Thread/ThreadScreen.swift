@@ -405,7 +405,7 @@ private struct ThreadCard: View {
   }
 }
 
-/// A card counts as seen after a second on the screen.
+/// A card counts as seen after a second on the screen, or when the Mac can be told of it again.
 private struct Seen: ViewModifier {
   let cards: [CardRecord]
   let model: ThreadModel
@@ -415,11 +415,15 @@ private struct Seen: ViewModifier {
   func body(content: Content) -> some View {
     content
       .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
-      .task(id: isVisible && scenePhase == .active) {
-        guard isVisible, scenePhase == .active else { return }
+      .task(id: isInFront) {
+        guard isInFront else { return }
         try? await Task.sleep(for: .seconds(1))
         guard !Task.isCancelled else { return }
         for card in cards { await model.saw(card) }
       }
+  }
+
+  private var isInFront: Bool {
+    isVisible && scenePhase == .active && model.workspace.link.isLive
   }
 }

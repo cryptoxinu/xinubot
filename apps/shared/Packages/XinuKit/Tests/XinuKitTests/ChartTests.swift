@@ -44,4 +44,39 @@ import XinuProtocol
       #expect(places[a] < places[b])
     }
   }
+
+  private func costs(_ x: [String], _ values: [String], unit: String = "EUR") throws -> ChartWords {
+    let names = x.map { "\"\($0)\"" }.joined(separator: ",")
+    let series = values.enumerated().map { "{\"name\":\"Fund \($0)\",\"values\":[\($1)]}" }
+      .joined(separator: ",")
+    let view = try TrustTests.view(
+      "{\"type\":\"chart\",\"id\":\"c\",\"kind\":\"line\",\"unit\":\"\(unit)\",\"x\":[\(names)],\"series\":[\(series)]}"
+    )
+    guard case .chart(let chart)? = view.block("c") else { throw CancellationError() }
+    return ChartWords(chart, Drawn.clock)
+  }
+
+  /// Rent is not what became of food.
+  @Test func onlyWhatHasAnOrderChanges() throws {
+    let things = try costs(["Food", "Rent"], ["10,14", "5,6"])
+    #expect(things.lines.map(things.change) == [nil, nil])
+    #expect(things.spoken.contains("Fund 0: Food 10 EUR and Rent 14 EUR"))
+    #expect(!things.spoken.contains("from"))
+
+    let months = try costs(["Jan", "Feb", "Mar"], ["10,12,14", "5,null,6"])
+    #expect(months.lines.map(months.change) == ["+40%", "+20%"])
+    #expect(months.spoken.contains("Fund 0, from 10 EUR on Jan to 14 EUR on Mar"))
+    // The newest first is no fall.
+    let back = try costs(["2027-03-01", "2027-02-01"], ["14,10", "6,5"])
+    #expect(back.change(back.lines[0]) == "+40%")
+    // As for a figure: a clock without its day does not say which came first.
+    let hours = try costs(["22:00", "8:00"], ["10,14", "5,6"])
+    #expect(hours.lines.map(hours.change) == [nil, nil])
+  }
+
+  @Test func onePointIsNoChange() throws {
+    let words = try costs(["2027-02-09", "2027-02-10"], ["10,null", "10,11"])
+    #expect(words.lines.map(words.change) == [nil, "+10%"])
+    #expect(words.spoken.contains("Fund 0: 9 February 10 EUR"))
+  }
 }

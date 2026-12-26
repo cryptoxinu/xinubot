@@ -12,11 +12,12 @@ import {
   type TaskStep,
 } from '../schema/types.ts';
 import { STAND_IN } from '../route/spoken.ts';
-import { checkFor } from './checks.ts';
+import { boundIn, checkFor } from './checks.ts';
 import { isNamed, isRule, leftOut, openerOf, placeOf, refusalAt, sitesSaid, wordsAt } from './evidence.ts';
 import { giveItem, isOfAnother } from './items.ts';
 import type { KeptItem, Said } from './said.ts';
 import { withoutStandIns } from './voice.ts';
+import { COMMA } from './words.ts';
 
 /** What the writer answers, or code by itself. Nothing in it counts before it was held against the owner's words. */
 export interface Proposal {
@@ -44,9 +45,13 @@ export interface Made {
   /** What the owner's words do not hold, as they read it under the answer. */
   notSure: Doubted[];
 }
-/** `say`: what the button puts into the composer after "Change [title]: ". `isVault`: it opens the vault instead. */
+/**
+ * `say`: what the button puts into the composer after "Change [title]: ". `isVault`: it opens the vault instead.
+ * `isLine`: `what` is the whole line, and not only what is not sure.
+ */
 export interface Doubted {
   what: string;
+  isLine?: true;
   say?: string;
   isVault?: true;
 }
@@ -90,6 +95,7 @@ const COMMON = new Set(
 );
 const startsPlainly = (said: readonly Said[], w: string): boolean =>
   isNamed(said, w) || COMMON.has(w.toLowerCase());
+const TITLE_ENDS = new RegExp(String.raw`(?:${COMMA}|[:;!?]).*$|\.(?:\s.*)?$`, 'u');
 export function titleFrom(said: string): string {
   const spoken = said.replace(STAND_IN, ' ').replace(/[’‘]/gu, "'");
   // "hey I want you to whenever I ask you to log into point.me": it begins where the moment does.
@@ -104,7 +110,7 @@ export function titleFrom(said: string): string {
     )?.[1] ??
     when;
   const words = clean(about)
-    .replace(/[,:;!?]+.*$|\.(?:\s.*)?$/u, '')
+    .replace(TITLE_ENDS, '')
     .replace(
       / (?:and |then )+(?:check|look|compare|give|find|show|tell|open|search|sort|list|sum|add|send|use)(?!\p{L}).*$/iu,
       '',
@@ -322,6 +328,11 @@ function provenCheck(
     return undefined;
   }
   const c = v as RuleCheck;
+  // Which way a bound goes, and what it leaves allowed, is read by code: where code is not sure, the words hold.
+  const { isBounded, isRefused } = boundIn(words);
+  const isOfBound =
+    c.kind === 'limit' || c.kind === 'never_act' || (c.kind === 'leave_out' && /^[gl]t$/.test(c.op));
+  if ((isOfBound && isBounded) || (c.kind === 'never_site' && isRefused)) return undefined;
   const low = words.toLowerCase();
   const known = (field: string): boolean => fields.includes(field) || low.includes(field.toLowerCase());
   const at = (origin: string): boolean =>

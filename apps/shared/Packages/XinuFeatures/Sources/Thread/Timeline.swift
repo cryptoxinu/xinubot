@@ -168,9 +168,21 @@ enum Timeline {
       default: nil
       }
     return CardStatus(
-      state: card.state, outbox: item?.state, held: item?.state == .held ? item?.id : nil,
+      state: card.state, outbox: item?.state, held: item?.held?.id, heldWords: item?.held?.answer,
       link: link, draft: draft?.state,
       action: action.flatMap { content.actions[$0] }, refusal: item?.lastError,
       canApprove: canApprove, now: now)
+  }
+}
+
+extension OutboxItem {
+  /// Itself when only the owner can send it now.
+  var held: OutboxItem? { state == .held ? self : nil }
+
+  /// What an answer to a question says: the option, or the owner's own words.
+  var answer: String? {
+    guard case .object(let answer)? = mutation.body["answer"] else { return nil }
+    guard case .string(let words)? = answer["option"] ?? answer["text"] else { return nil }
+    return words
   }
 }

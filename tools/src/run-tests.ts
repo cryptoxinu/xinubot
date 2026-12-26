@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { globSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { globSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -31,13 +31,13 @@ export function selectTests(root: string, o: { area?: string; package?: string }
 
 const MINUTE = 60_000;
 /**
- * How long one file may take, and a whole run. GitHub cuts a job off after 20 minutes on Linux and 40 on a Mac, and then
- * nobody reads which file hung, so both end well before. The slowest file takes 4 minutes on Linux; a Mac shares its
+ * How long one file may take, and a whole run. GitHub cuts a job with many tests off after 20 minutes on Linux and 60 on a
+ * Mac, and then nobody reads which file hung, so both end well before; on a Mac other suites come after them in the job. The slowest file takes 4 minutes on Linux; a Mac shares its
  * processor with other builds and takes three times as long, and the owner's own, under load, an hour for all of them.
  */
 export const LIMITS = (system: NodeJS.Platform, isJob: boolean): { fileMs: number; limitMs: number } =>
   system === 'darwin'
-    ? { fileMs: 15 * MINUTE, limitMs: (isJob ? 35 : 60) * MINUTE }
+    ? { fileMs: 15 * MINUTE, limitMs: (isJob ? 45 : 60) * MINUTE }
     : { fileMs: 6 * MINUTE, limitMs: 17 * MINUTE };
 /** A test that hangs is ended a little before its file, and so it is said which one it was. */
 const TEST_SHARE = 0.8;
@@ -134,7 +134,17 @@ export function runTests(
     o.onTimes?.(new Map(times));
     const left = readdirSync(scratch);
     if (left.length > 0) {
-      console.error(`tests left files behind: ${left.join(', ')}`);
+      // What is in it says whose it is: the name of the folder alone does not.
+      const inside = (dir: string): string =>
+        readdirSync(join(scratch, dir), { recursive: true, withFileTypes: true })
+          .filter((x) => !x.isDirectory())
+          .slice(0, 5)
+          .map((x) => relative(scratch, join(x.parentPath, x.name)))
+          .join(', ');
+      const what = left.map((x) =>
+        statSync(join(scratch, x)).isDirectory() ? `${x} (${inside(x) || 'empty folders'})` : x,
+      );
+      console.error(`tests left files behind: ${what.join(', ')}`);
       return 1;
     }
     const empty = withoutTests(

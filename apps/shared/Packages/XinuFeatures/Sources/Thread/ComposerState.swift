@@ -79,7 +79,6 @@ final class ComposerState {
       hasNews = true
       return true
     }
-    let typed = UnsentText(text: text, ranges: ranges, attachments: attachments)
     // What is typed here is newer than its own echo. Only another device's text or a sent one comes in.
     if isFirst || !composer.dirty, composer.text != typed { show(composer.text) }
     await learnOriginals()
@@ -111,7 +110,7 @@ final class ComposerState {
 
   /// Puts earlier words before what is in the field.
   private func showFirst(_ earlier: UnsentText) {
-    show(UnsentText(text: text, ranges: ranges, attachments: attachments).after(earlier))
+    show(typed.after(earlier))
     changed()
   }
   /// Until then nothing is saved, for it would take the place of what is stored.
@@ -164,7 +163,7 @@ final class ComposerState {
   private func changed() {
     problem = nil
     guard isHydrated else { return }
-    let unsent = UnsentText(text: text, ranges: ranges, attachments: attachments)
+    let unsent = typed
     save { [id] in await $0.ownerState.type(unsent, in: id) }
     if unsent.isEmpty { forgetLost() }
   }
@@ -225,6 +224,8 @@ final class ComposerState {
     Task { await workspace.ownerState.settle(id, useOther: useOther) }
   }
 
+  /// What stands in the field now.
+  var typed: UnsentText { UnsentText(text: text, ranges: ranges, attachments: attachments) }
   var canSend: Bool { attaching == 0 && hasWords }
   /// There is something to send, or soon will be.
   var holdsSend: Bool { hasWords || attaching > 0 }
@@ -246,13 +247,14 @@ final class ComposerState {
     return blocks
   }
 
-  func send(to thread: ThreadId? = nil) async {
-    var typed: UnsentText { UnsentText(text: text, ranges: ranges, attachments: attachments) }
+  /// Whether it is kept to be sent.
+  @discardableResult
+  func send(to thread: ThreadId? = nil) async -> Bool {
     let seen = typed
     await hydrate()
     // Words or files from before came into the field just now. The owner has not seen them with these.
     let kept = typed
-    guard kept == seen, let blocks = blocks() else { return }
+    guard kept == seen, let blocks = blocks() else { return false }
     let (note, task) = (leftOut, about)
     about = nil
     show(UnsentText(text: "", ranges: [], attachments: []))
@@ -263,10 +265,12 @@ final class ComposerState {
       }.value
       forgetFiles(kept.attachments)
       forgetLost()
+      return true
     } catch {
       (leftOut, about) = (note, task)
       showFirst(kept)
       problem = Words.problem(error)
+      return false
     }
   }
 
@@ -280,7 +284,7 @@ final class ComposerState {
       // The store does the same in one step with taking the message out, after the last key.
       let isBack = try await save { [id] in try await $0.outbox.takeBack(item.id, into: id) }.value
       guard isBack else { return }
-      show(UnsentText(text: text, ranges: ranges, attachments: attachments).after(item.unsent))
+      show(typed.after(item.unsent))
       changed()
     } catch { problem = Words.problem(error) }
   }

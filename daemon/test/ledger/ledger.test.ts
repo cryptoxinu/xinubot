@@ -224,6 +224,29 @@ test('ledger.union: a torn end, a shortened, a changed and a lost file all heal,
   }
 });
 
+test('ledger.union: a broken file of which nothing is left takes the next line, and no number comes twice', async (t) => {
+  const x = await ledgerLab(t);
+  await x.p.crash((db) => {
+    db.exec(
+      "INSERT INTO meta (key, value, created_at) VALUES ('ledger_n', '3', 0) ON CONFLICT (key) DO UPDATE SET value = '3'",
+    );
+    writeFileSync(x.path, '{"n":1,"prev":"of nothing"}\n', { mode: 0o600 });
+  });
+  assert.equal(readFileSync(x.path, 'utf8'), '', 'no line of it can be read');
+  // Another start before the first new line.
+  await x.p.crash();
+  const phone = x.p.device('phone');
+  x.p.port('devices').revoke(phone.deviceId, 'owner');
+  assert.equal(x.ledger.head(), 4, 'a set of the backup knows the first three');
+  const [line] = x.ledger.since(0, 9, 9);
+  assert.ok(line !== undefined);
+  const { kind, id, refs, proof } = line;
+  assert.deepEqual([kind, id], ['device', phone.deviceId]);
+  assert.ok(proofHolds({ v: 1, kind, id, refs }, proof, [x.p.port('identity').publicKey()]));
+  await x.p.crash();
+  assert.deepEqual([x.ledger.state(), x.ledger.head()], ['ok', 4]);
+});
+
 test('ledger.union: the copy at the destination and the file each give what the other lacks', async (t) => {
   const x = await ledgerLab(t);
   const [m1, m2] = [x.message('one'), x.message('two')];
@@ -493,20 +516,20 @@ test('ledger.not_me: a tap has a line of its own with every device that it ended
 
 test('ledger.stopped: what the owner stopped stays stopped with an old copy, and what is signed again later stands', async (t) => {
   const x = await ledgerLab(t);
-  const mandate = (state: string): void =>
+  const lamp = (state: string): void =>
     x.p.tx((tx) => {
-      putMeta(tx, 'fake_mandate:man_1', state, 1);
-      if (state === 'stopped') x.ledger.stopped(tx, 'mandate', 'man_1');
+      putMeta(tx, 'fake_lamp:lmp_1', state, 1);
+      if (state === 'stopped') x.ledger.stopped(tx, 'lamp', 'lmp_1');
     });
-  mandate('runs');
+  lamp('runs');
   const back = await x.snapshot();
-  mandate('stopped');
+  lamp('stopped');
   await back();
-  assert.equal(x.meta('fake_mandate:man_1'), 'stopped');
-  mandate('runs');
+  assert.equal(x.meta('fake_lamp:lmp_1'), 'stopped');
+  lamp('runs');
   await x.p.crash();
-  assert.equal(x.meta('fake_mandate:man_1'), 'runs');
-  mandate('stopped');
+  assert.equal(x.meta('fake_lamp:lmp_1'), 'runs');
+  lamp('stopped');
   assert.deepEqual(
     x.lines().map((l) => [l.kind, l.proof]),
     [

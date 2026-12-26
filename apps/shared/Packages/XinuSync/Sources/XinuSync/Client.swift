@@ -128,7 +128,8 @@ public final class Client {
       clock: clock, now: now,
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { [weak self] in await self?.revoked(identity.keys) },
-      onSecret: { [weak self] in await self?.gaveSecret(identity.keys) })
+      onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
+      onLink: { [weak self] in await self?.heard($0, for: identity.keys) })
     // A wipe may have begun while the store was opened.
     guard isPresent(identity.keys) else {
       await workspace.close()
@@ -147,6 +148,9 @@ public final class Client {
     guard let transport = transport(earlier.place, earlier.linkSecret),
       let signer = try? platform.keys.signers(earlier.keys ?? keys).device
     else { return nil }
+    if let choice = earlier.choice, case .link(let place) = earlier.place {
+      (transport as? any RelayedTransport)?.follow(LinkPlan(choice: choice, relays: place.relays))
+    }
     return EarlierMacWatch(
       daemon: Daemon(
         transport: transport, signer: signer, deviceId: earlier.deviceId,
@@ -261,7 +265,8 @@ public final class Client {
       transport: transport, earlier: nil, clock: clock, now: now,
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { revoked.withLock { $0 = true } },
-      onSecret: { [weak self] in await self?.gaveSecret(identity.keys) })
+      onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
+      onLink: { [weak self] in await self?.heard($0, for: identity.keys) })
     var isSent = false
     do {
       let id = try await workspace.outbox.enqueue(mutation)
@@ -483,6 +488,15 @@ public final class Client {
   }
 
   private func gaveSecret(_ keys: KeyRef) { note(keys) { $0.gaveSecret = true } }
+
+  private func heard(_ link: LinkView, for keys: KeyRef) {
+    note(keys) {
+      $0.link = link
+      if case .link(let place) = $0.place, !link.relays.isEmpty {
+        $0.place = .link(LinkPlace(id: place.id, relays: link.relays))
+      }
+    }
+  }
 
   private func note(_ keys: KeyRef, _ change: (inout Identity) -> Void) {
     guard isPresent(keys), let record = try? identities.load(), var identity = record.identity

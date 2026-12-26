@@ -9,6 +9,7 @@ import type {
 } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import { HelperClient } from '../../src/helper/client.ts';
+import type { DaemonModule } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { vaultModule } from '../../src/vault/module.ts';
@@ -52,15 +53,11 @@ export interface VaultLab extends Paired {
   shown(): Promise<MessageRecord[]>;
 }
 
-/** A gateway with the vault behind it, a paired phone, and Xinu Host as the test plays it. */
-export async function vaultLab(
+/** The vault, and Xinu Host as the test plays it. */
+export async function vaultParts(
   t: TestContext,
-  o: GatewayOptions & {
-    /** Who reads what code could not decide. Without it the build has nobody. */
-    reader?: FakeReader;
-  } = {},
-): Promise<VaultLab> {
-  const { reader } = o;
+  reader?: FakeReader,
+): Promise<{ mac: FakeHelper; lines: string[]; modules: DaemonModule[] }> {
   const mac = new FakeHelper({ fixtures: {} });
   const lines: string[] = [];
   const log = createLogger({
@@ -73,7 +70,19 @@ export async function vaultLab(
   t.after(() => client.close());
   const helper = fakeModule('helper', { core: true, wire: (h) => h.provide('helper', client) });
   const vault = vaultModule(reader === undefined ? {} : { reader: () => reader });
-  const p = await paired(t, { ...o, modules: [...(o.modules ?? []), helper, vault] });
+  return { mac, lines, modules: [helper, vault] };
+}
+
+/** A gateway with the vault behind it, a paired phone, and Xinu Host as the test plays it. */
+export async function vaultLab(
+  t: TestContext,
+  o: GatewayOptions & {
+    /** Who reads what code could not decide. Without it the build has nobody. */
+    reader?: FakeReader;
+  } = {},
+): Promise<VaultLab> {
+  const { mac, lines, modules } = await vaultParts(t, o.reader);
+  const p = await paired(t, { ...o, modules: [...(o.modules ?? []), ...modules] });
   const { g } = p;
   const json = (v: unknown): JsonObject => JSON.parse(String(v)) as JsonObject;
   const lab: VaultLab = {
