@@ -65,6 +65,8 @@ export type Opened = { book: Book } | { doc: Doc };
 export interface Opening extends Pick<Given, 'hasOwnFlag'> {
   today: string;
   separator?: Separator | undefined;
+  /** Who asks knows the names of its columns. */
+  isExport?: boolean;
 }
 /** Decides by the bytes what a file is. A name can say anything. */
 export async function open(bytes: Buffer, name: string, o: Opening): Promise<Opened> {
@@ -104,7 +106,7 @@ export async function open(bytes: Buffer, name: string, o: Opening): Promise<Ope
 /** Names of files that hold a table as text. */
 const TABLES = new Set(['csv', 'tsv', 'tab', 'psv']);
 /** A web page, a table or another text. A letter with some commas is no table, whatever asks for it. */
-function openPlain(bytes: Buffer, suffix: string, { today, separator }: Opening): Opened {
+function openPlain(bytes: Buffer, suffix: string, { today, separator, isExport }: Opening): Opened {
   const text = decoded(bytes);
   if (separator !== undefined) return { book: readCsv(text, separator === 'tab', today, separator) };
   const head = text.bytes.subarray(0, 4096).toString('utf8');
@@ -114,7 +116,9 @@ function openPlain(bytes: Buffer, suffix: string, { today, separator }: Opening)
   const { mark, share, lines } = shapeOf(text.bytes);
   const isNamed = TABLES.has(suffix);
   const isMarkup = /^\s*(?:<\?xml|[{[]\s*["{[\]}])/.test(head);
-  const isTable = isNamed ? mark === null || share >= 0.5 : mark !== null && share >= 0.8 && lines > 1;
+  // An export of a bank can have more lines around its table than in it.
+  const isAlike = share >= 0.5 || isExport === true;
+  const isTable = isNamed ? mark === null || isAlike : mark !== null && share >= 0.8 && lines > 1;
   return isTable && !isMarkup
     ? { book: readCsv(text, suffix === 'tsv' || suffix === 'tab', today) }
     : { doc: openText(text.bytes.toString('utf8'), text) };
@@ -131,12 +135,13 @@ export async function parse(
   bytesOf: (name: InputName) => Buffer,
 ): Promise<Parsed> {
   const { ask, files, today, withEntries } = request;
+  const isExport = ask.op === 'rows' && ask.names !== undefined;
   const read = (name: InputName, separator?: Separator): Promise<Opened> => {
     const [given, bytes] = [files[name], bytesOf(name)];
     if (given === undefined || bytes.length === 0) throw broken('it is empty');
     if (bytes.length > LIMITS.placeBytes)
       throw new DocFault('too_large', `the file is larger than ${LIMITS.placeBytes / 1024 / 1024} MB`);
-    return open(bytes, given.name, { ...given, today, separator });
+    return open(bytes, given.name, { ...given, today, separator, isExport });
   };
   const opened = await read('input', 'separator' in ask ? ask.separator : undefined);
   let other: Book | undefined;

@@ -127,7 +127,7 @@ export function cutToLimits(view: View, report: Report): View {
       report.fault(
         path,
         'too_many',
-        `it has ${all.length} rows and may have ${max} while something counts them; send one row for each group`,
+        `it has ${all.length} rows and may have ${max} while something counts them; ${'source' in b && b.source !== undefined ? 'count them with `of`:{"source"}, or ask the source for fewer: `where`, `since`, `by`' : 'send one row for each group'}`,
       );
       return b;
     }

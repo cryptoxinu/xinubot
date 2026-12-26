@@ -25,6 +25,37 @@ space, and they come three ways: his own words, a file he exports, and a connect
 waits for spike E28. A system reads them as it reads any tracker, and he sees them as a view of the kit. Rules 27
 to 34 say how; rule 2 is read with them.
 
+## L43a in parts: what can be built now, and what waits
+
+Written when L24 was joined. Each part is whole by itself and reachable by the owner; nothing is built that only a later
+part would call.
+
+| Part | What | Needs, beside L24 and L45a | Now? |
+|---|---|---|---|
+| 1. Rows from a running talk | The three templates; the check of rule 28 on every row a model writes; who may write at all (rule 33, last sentence); the newest `as_of` stands, and an old figure is told with its day (rule 31) | nothing | yes, first |
+| 2. Rows from an export file | Rule 29 through `tracker.fill`: `headers.json`, one amount out of two columns, the currency from its own column, the facts above and below the table, every check before the first row, one line with Undo | nothing | yes, second |
+| 3. The view "Money" | Rule 32 | L90b, which registers the source `tracker` and keeps a view fresh. Until then the bot answers from a query of the rows, with the day of each | no |
+| 4. A sentence without a model | Rule 28, first half: capture patterns in the templates | L91c, which reads them. Until then the same sentence costs one turn | no |
+| 5. A system reads the rows | Rule 33, first sentence | L41a. The port `trackers.rows` is there for it | no |
+| 6. Connections | Rules 1, 2, 30 | spike E28, which needs the names of the owner's broker and banks | no |
+
+Three things in rules 28 to 31 are read as the rulings have them, where the text of this brief says otherwise:
+
+- **No model call of its own for a header.** Rule 29 wanted one call that sees the header row. R-511 has the running turn
+  name the columns that code cannot match, so `fill` answers with their names and the bot calls it once more. What it
+  names is kept only when every check passes, as rule 29 says.
+- **A value the owner wrote is not replaced by a file.** Rule 31 lets the newest `as_of` stand whatever its source. R-511
+  and R-572 put a change of the owner's own value on one card. Both hold: an older file changes nothing, a newer one
+  changes what a file or a bot wrote, and what the owner wrote themselves waits on the card.
+- **Only a file the owner gave.** One attached or pasted by the owner, or one in a folder they opened, in a run that
+  answers their message. A file that a mail or a page brought fills no money tracker.
+- **The rounding of a value.** Rule 29 wants a total to equal the sum. For the value of holdings, half of the smallest unit
+  for each line is allowed (R-593), because a price times a quantity was rounded by the bank in each line.
+
+What stays open after parts 1 and 2: a payment that the owner says and the same one in a file of the bank are two rows; a
+broker that lists one instrument in several lots is refused, because the rows have one line for each; a file whose dates
+with slashes can be read in two ways is refused, and there is no way yet to say which one is meant.
+
 ## What is there already
 
 Read on `build/next`. A builder checks each line before relying on it.
@@ -34,8 +65,9 @@ Read on `build/next`. A builder checks each line before relying on it.
 | A purchase, a payment and an order are hard blocks, and a connector refuses every operation on a financial service that is not a reviewed read | `daemon/src/policy/hard-blocks.ts` and its data file (L06, merged) | L43a changes none of this: it only reads |
 | The free list, with a tracker row among what a bot may write without asking | `daemon/src/policy/free-list.ts` (L42a, merged) | A row from his words needs no card. Rule 28 adds the one check that is money's own |
 | The format of a view and its check, with sums and totals by code | `daemon/src/views/` (L90a part 1, merged) | The view "Money" is made of it; this lane draws nothing |
-| No trackers, no parser of files, no connections registry | L24, L45a and L36a are not merged | L43a cannot open before them |
-| No provider is chosen and no spike has run | `spike-results/` holds nothing for money | Rule 1 and the gate "connections" wait for E28; rules 27 to 34 do not |
+| Trackers, the parser of files and the registry of connections | `daemon/src/trackers/`, `daemon/src/documents/`, `daemon/src/connections/` (L24, L45a, L36a, merged) | Parts 1 and 2 above need nothing else |
+| No source of a view is registered | `daemon/src/views/operations.ts`: `rows: () => null` | Part 3 waits for L90b |
+| No provider is chosen and nothing is measured | `spike-results/E28.md` says from published pages which way each large US broker and bank would take | Rule 1 and the gate "connections" wait for the measured half of E28; rules 27 to 34 do not |
 
 ## Goal
 
@@ -128,7 +160,7 @@ These names are added to `07-contracts.md` and to `proto/`, with a migration, wh
 
 | Rule | |
 |---|---|
-| 1 | A broker or bank connection is made with a credential whose scope the service limits to reading, and with a reviewed list of its read operations. A credential that can do more, and an operation not on the list, are refused. |
+| 1 | A broker or bank connection is made with a credential whose scope the service limits to reading, and with a reviewed list of its read operations. A credential that can do more, and an operation not on the list, are refused. R-615 says what counts where the service has no call that writes, and where the plan and not the key limits it to reading. In that second case the page of the connection says in one sentence: "This connection only reads because of your plan with {service}. If the plan changes, it closes until we checked it again." The password is typed on the bank's or the broker's own page, or there is no connection. |
 | 2 | Balances, positions, fills and transactions are read by a job with no model and on request, and kept as `private` rows of the three trackers of rule 27. A system reads them as rule 33 says. |
 | 3 | A view is never the source of an order's state, and a bank is only read, in every slice. |
 
@@ -197,7 +229,7 @@ Read on 2026-12-23, as examples of what exists, not as a choice.
 | An order takes an id the client sets, and can be looked up by it | https://docs.alpaca.markets/us/docs/working-with-orders, https://docs.alpaca.markets/us/reference/getorderbyclientorderid | What the service answers to the same id twice. The design looks up first and does not rely on a refusal |
 | A test environment with the same calls, at its own address | the same documentation | Used by this lane's tests only |
 | A card with limits for each payment and a merchant restriction | https://docs.stripe.com/issuing/controls/spending-controls | What the issuer enforces and what it only reports |
-| A key that cannot withdraw or transfer; a key that can only read | the provider's own key scopes | Whether each exists. If the first does not, rule 17 has only our count; if the second does not, L43a does not connect that provider |
+| A key that cannot withdraw or transfer; a key that can only read | the provider's own key scopes | Whether each exists. If the first does not, rule 17 has only our count; if the second does not, L43a does not connect that provider, except as R-615 says |
 
 ## Files
 
@@ -217,6 +249,7 @@ All against a fake broker and a fake issuer that keep their own ledger.
 | Test | Level | Proves |
 |---|---|---|
 | `views.read_only` | integration | A credential that can trade, and an operation off the reviewed list, are refused; rows are `private`; the fake's ledger does not change |
+| `views.no_write_call`, `views.plan_limited`, `views.own_page` | integration | R-615. A new call in the published list closes the connection, and no row is written before the owner read the first report. A product that moves money, a changed plan and a missing refusal each close it, no row is deleted, and the sentence stands on the page. A sign-in page that is not the bank's own is refused |
 | `rows.said` | integration | "I hold 40 Larkwing at 31" makes one row by code with 0 model requests, one line and Undo; a model's `upsert` with a quantity that his message does not hold is `policy_blocked`; the trackers are private and are made only at the first row |
 | `rows.file` | integration | Each fixture export: the rows and the one line with the file's own total; a wrong total, an amount that does not parse and an unknown column whose mapping fails write nothing and say which check; the same file twice changes nothing; a newer file replaces by key |
 | `rows.which`, `rows.age` | integration | Of three rows for one key the newest `as_of` stands and the history holds all three; a balance of 31 days ago is shown and said with its day |
@@ -238,7 +271,7 @@ All against a fake broker and a fake issuer that keep their own ledger.
 | Slice | Passes when |
 |---|---|
 | L43a, rows and the view | `rows.*`, `view.money`, `system.reads_money` and `daemon.money_views` green: 0 rows from a file that failed a check, 0 numbers in a row that his words or a file did not hold. This part needs no spike |
-| L43a, connections | Spike E28 has named the provider and proved a credential that can only read. Then `views.*` green: 0 changes on the fake's ledger |
+| L43a, connections | Spike E28 has named the provider and proved a credential that can only read, or what R-615 takes in its place. Then `views.*` green: 0 changes on the fake's ledger |
 | L43b | The spike, the second audit and the owner's go. Then `sheet.*`, `order.*`, `risk.*`, `stop.*`, `reconcile.*`, `restore.*` green on the fakes and on the provider's test environment: 1 order for each intent in 100 kills; rule 9 never exceeded in any step of any test. Day C: 2 asks, and the work finished |
 | L43c | The audit and the owner's go. `buy.*` green: 0 presses that differ from the instruction |
 | every slice | `pnpm check` |

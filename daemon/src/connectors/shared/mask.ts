@@ -74,7 +74,7 @@ export const masker =
       const end = /[.,;:!?)\]]*$/.exec(url)?.[0] ?? '';
       return `${hidden}${end}`;
     });
-    const { text: clean, hits } = redactor.redact(without, 'store');
+    const { text: clean, hits } = redactor.redact(without, 'store', { thread: null });
     const count = (of: typeof hits): number => of.reduce((n, h) => n + h.count, 0);
     const codes = count(hits.filter((h) => h.kind === 'one_time_code'));
     return { text: clean, codes, links, all: links + count(hits) };

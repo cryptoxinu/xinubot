@@ -47,6 +47,8 @@ public final class Desk {
   var roster: RosterModel?
   package var rooms: RoomsModel?
   var width: CGFloat = 0
+  /// Where the owner was reading in each talk. One that shows its end is not in it.
+  @ObservationIgnored var reading: [ThreadId: ReadingPlace] = [:]
   /// In a window that has room for either the list or its item, the item is there once it was picked.
   private(set) var showsItem = false
 
@@ -64,7 +66,7 @@ public final class Desk {
   func forget() {
     rest()
     (spot, panel, isFull, showsItem) = (nil, nil, false, false)
-    trail = []
+    (trail, reading) = ([], [:])
     isAsOpened = true
   }
 
@@ -219,6 +221,14 @@ public final class Desk {
   /// The bot's computer covers the window, the three buttons of the window included.
   public var isTakenOver: Bool { isFull && panel?.surface == Self.computer }
 
+  /// A card that was opened whole. With a talk it was asked for by a link, and stands beside that one.
+  func open(card: CardId, in thread: ThreadId?) {
+    guard !isSigning else { return }
+    if let thread { go(.thread(thread)) }
+    panel = CardPanel.route(to: card, in: thread)
+    isFull = false
+  }
+
   public func closePanel() {
     guard !isSigning else { return }
     if isFull { isFull = false } else { panel = nil }
@@ -231,8 +241,10 @@ public final class Desk {
   var panelCoversTalk: Bool { plan(for: smallestMain).coversTalk }
 
   private var panelWidth: DeskPlan.Panel? {
-    guard let panel, case .beside(let width, let least)? = stage?.catalog.place(of: panel.surface)
-    else { return nil }
+    guard let panel else { return nil }
+    let place: SurfacePlace? =
+      panel.surface == Stage.cardSurface ? .beside() : stage?.catalog.place(of: panel.surface)
+    guard case .beside(let width, let least)? = place else { return nil }
     return DeskPlan.Panel(width: width, least: least)
   }
 
@@ -283,6 +295,14 @@ public final class Desk {
         })
       else { return }
       Task { await stage.perform(action.effect, card: card) }
+    }
+
+    /// Opens the card that waits in the open talk, for a picture of the panel.
+    public func openCard() {
+      guard case .thread(let id)? = spot,
+        let card = roster?.needs.first(where: { $0.threadId == id })
+      else { return }
+      stage?.open(card.id)
     }
   #endif
 

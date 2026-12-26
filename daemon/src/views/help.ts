@@ -9,6 +9,7 @@ import pizza from './examples/6-pizza.json' with { type: 'json' };
 import sourdough from './examples/7-sourdough.json' with { type: 'json' };
 import heatPumps from './examples/8-heat-pumps.json' with { type: 'json' };
 import { KINDS, type Node, OFFERED, nodeOf, refOf } from './form.ts';
+import { SOURCE_HELP, asksOfSources } from './source-help.ts';
 
 /** What the operation `help` says, and the lesson that goes back with a fault (R-407). Nothing here asks a model. */
 
@@ -149,9 +150,13 @@ export function help(
   const said = (words.toLowerCase().match(/[a-z]+/g) ?? []).map((w) => w.replace(/s$/, ''));
   const named = known.filter((k) => o.blocks?.includes(k) === true || said.includes(k.replace(/s$/, '')));
   if (words.trim() === '' && named.length === 0) return guideText(guide, drawn);
+  const sources = asksOfSources(words) ? [SOURCE_HELP] : [];
+  // The text of the sources has its own example.
+  if (sources.length > 0 && named.length === 0) return SOURCE_HELP;
   const shown = named.slice(0, MOST_BLOCKS);
   const more = named.slice(MOST_BLOCKS);
   return [
+    ...sources,
     ...(shown.length === 0 ? [] : [schemaText(schemaNames(shown))]),
     ...(more.length === 0 ? [] : [`Ask again for ${more.join(', ')}.`]),
     ...nearestTwo(words, named, offered(drawn)).map(exampleText),

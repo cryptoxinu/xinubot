@@ -601,6 +601,11 @@ when it is proposed. An automation's run that nobody attends reaches the lock by
 that wants a key. "I have a plug of that maker" is answered from `makers.json` by code; the steps come one card at a
 time; the key is typed on the secure form; the tile appears and shows "Try it" until his first act was confirmed. A
 canary in the key is in no message, log, event or model request.
+`daemon.house_maker` (whole daemon, with a maker that answers as its public documents say): with his key on the secure
+form his lamps are tiles, move from the phone and by a sentence with no model request, are read when a screen opens and
+not before, and go with the account; a pause and a key that counts no more stop a tap before it goes out; a daemon that
+is killed in the middle of a tap says that nobody knows, and asks the maker anew. `house.describe.run` (unit): what a
+description asks for and how an answer is read. `house.migration`: every account is the same after its table was made anew.
 
 **Table E to H.** `house.outside` (UI; ST-316); `house.phone_pairs` (device, as E26 names it); `house.node`
 (integration on two machines); `house.built` (integration).

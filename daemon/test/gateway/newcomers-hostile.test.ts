@@ -81,18 +81,19 @@ test('newcomer.what_waits: an app hears which OK would be refused, and a new dev
   });
   await assert.rejects(phone.answer(cardOf(p, stranger), ACK), {
     ...BLOCKED,
-    message: why,
-    details: { reason: 'not_yours_yet' },
+    message: new RegExp(`"message":"${why}".*"reason":"not_yours_yet"`),
   });
   await stranger.sync();
   await own.answer(cardOf(p, stranger), ACK);
   assert.deepEqual([await waits(phone), await waits(stranger)], [{}, {}]);
   await stranger.sync();
-  const [told] = stranger
+  const told = stranger
     .applied()
     .map((e) => e.payload as unknown as DeviceChanged)
-    .filter((c) => c.change === 'vouched');
-  assert.equal(told?.device.id, stranger.id);
+    .filter((c) => c.change === 'vouched')
+    .map((c) => c.device.id);
+  // The Mac that came in before it was called the owner's first.
+  assert.deepEqual(told, [own.id, stranger.id]);
 });
 
 test('newcomer.first_strike: a device that the owner is still asked about ends none of those that are asked', async (t) => {

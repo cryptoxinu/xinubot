@@ -98,14 +98,15 @@ public enum HeldReminders: WakeWork {
     return Notice(
       id: id, title: text == nil ? Notice.plainTitle : ReminderNotices.title,
       body: text ?? Notice.plainBody, category: ReminderNotices.category.id, level: .timeSensitive,
-      rings: true, url: named.url)
+      rings: true, url: named.url, comesOverApp: true)
   }
 
   /// What the owner said to one changes the notices of this device before the Mac knows. Returns the one that stands in
   /// for the Mac's until then.
   @discardableResult
   static func take(
-    _ answered: Answered, as shown: (FiringNotice) -> Notice, on notifier: any Notifier, now: Date,
+    _ answered: Answered, as shown: @Sendable (FiringNotice) -> Notice, on notifier: any Notifier,
+    now: Date,
     calendar: Calendar = .current
   ) async -> String? {
     let parts = answered.route.split(separator: "/").map(String.init)
@@ -121,7 +122,8 @@ public enum HeldReminders: WakeWork {
       try await notifier.schedule(
         Notice(
           id: standIn, title: notice.title, body: notice.body, category: notice.category,
-          level: notice.level, rings: notice.rings, url: notice.url), time)
+          level: notice.level, rings: notice.rings, url: notice.url,
+          comesOverApp: notice.comesOverApp), time)
       return standIn
     } catch {
       log.error("a reminder that was put off was not taken by the system")

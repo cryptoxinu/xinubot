@@ -53,6 +53,8 @@ const ON: OnRow[] = [
   op('web.search', 'web_search.search', 'read', 'L16'),
   op('web.x_search', 'web_search.x_search', 'read', 'L16'),
   op('web.fetch', 'web_fetch.fetch', 'read', 'L16'),
+  op('weather.forecast', 'weather.forecast', 'read', 'W36'),
+  op('places.find', 'places.find', 'read', 'W36'),
   op('mail.search', 'mail.search', 'read', 'L20a'),
   op('mail.read', 'mail.read', 'read', 'L20a'),
   op('mail.thread', 'mail.thread', 'read', 'L20a'),

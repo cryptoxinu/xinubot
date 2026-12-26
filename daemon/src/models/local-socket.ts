@@ -143,8 +143,9 @@ export async function askOn(
   url: string,
   o: { method: string; headers: Headers; body?: string; signal: AbortSignal },
 ): Promise<Response> {
-  const { pathname, search } = new URL(url);
-  const headers = { ...Object.fromEntries(o.headers), host: 'localhost', connection: 'close' };
+  const { host, pathname, search } = new URL(url);
+  const named = host === new URL(ON_A_SOCKET).host ? 'localhost' : host;
+  const headers = { ...Object.fromEntries(o.headers), host: named, connection: 'close' };
   const body = o.body ?? '';
   const res = await new Promise<IncomingMessage>((resolve, reject) => {
     const req = request({
@@ -152,7 +153,8 @@ export async function askOn(
       headers: { ...headers, ...(body === '' ? {} : { 'content-length': String(Buffer.byteLength(body)) }) },
     });
     req.once('response', resolve);
-    req.once('error', reject);
+    // It stays on. Once the answer has begun, the answer tells of an end, and nobody else hears of it here.
+    req.on('error', reject);
     req.end(body);
   });
   const given = new Headers();

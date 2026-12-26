@@ -26,13 +26,16 @@ export interface RedactEdit {
   vault?: true;
 }
 export interface Redactor {
-  /** `whose`: the conversation that the words are of, for what is withheld there. */
+  /**
+   * `whose`: the conversation that the words are of, for what is withheld there. It has no default, so that nobody leaves
+   * it out unseen: text of no conversation says `{ thread: null }`.
+   */
   redact(
     text: string,
     place: RedactPlace,
-    whose?: Whose,
+    whose: Whose,
   ): { text: string; hits: RedactHit[]; edits: RedactEdit[] };
-  redactJson(v: Json, place: RedactPlace, whose?: Whose): { value: Json; hits: RedactHit[] };
+  redactJson(v: Json, place: RedactPlace, whose: Whose): { value: Json; hits: RedactHit[] };
   /** Leaves these words alone in this sentence, since the owner has put them back. The answer takes that back. */
   keep(words: KeptWords): () => void;
   /** Whether this part of a text is such a place. With `thread`, only a sentence of that thread counts. */

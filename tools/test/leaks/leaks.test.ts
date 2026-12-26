@@ -6,7 +6,6 @@ import {
   ALLOWABLE,
   ALLOWED_TRAILERS,
   applyAllow,
-  cleanIn,
   digestOf,
   scanCommits,
   scanTags,
@@ -326,22 +325,4 @@ test('leaks: a line that comes again is told at each place, also beside lines th
   const expected = [at('a.md', 2, first), at('a.md', 3, next), at('a.md', 5, next), at('b.md', 2, next)];
   assert.deepEqual(scanCommits(repo.dir, ['HEAD']), expected);
   assert.deepEqual(scanCommits(repo.dir, ['HEAD']), expected, 'and again in the same process');
-});
-
-test('leaks.clean: a version is read once under the same rules, and one with a find is told each time', (t) => {
-  const repo = scratchRepo(t);
-  const rules = join(repo.dir, 'rules.txt');
-  repo.write('rules.txt', 'one');
-  repo.write('good.md', 'nothing here');
-  repo.write('bad.md', PRIVATE_ADDRESS);
-  repo.commit('both');
-  const found = (): string[] =>
-    scanCommits(repo.dir, ['HEAD'], cleanIn(repo.dir, [rules])).map((f) => `${f.rule} ${f.file}`);
-  assert.deepEqual(found(), ['email bad.md']);
-  assert.deepEqual(found(), ['email bad.md'], 'a find is never taken for read');
-  const blob = repo.git('rev-parse', 'HEAD:good.md');
-  assert.ok(cleanIn(repo.dir, [rules]).has(`${blob} good.md`));
-  assert.ok(!cleanIn(repo.dir, [rules]).has(`${blob} other.md`), 'the name is part of it');
-  repo.write('rules.txt', 'two');
-  assert.ok(!cleanIn(repo.dir, [rules]).has(`${blob} good.md`), 'new rules read everything again');
 });

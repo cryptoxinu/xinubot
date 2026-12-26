@@ -1,8 +1,8 @@
 import { XinuError } from '../errors.ts';
 import { classify } from './errors.ts';
-import { askOn, openSocket } from './local-socket.ts';
+import { askOn } from './local-socket.ts';
 import type { EndpointProfile } from './profiles.ts';
-import { connectionCode, readText } from './transport.ts';
+import { connectionCode, lineTo, readText } from './transport.ts';
 import { type Capability, EFFORTS, type Effort, type Wire } from './types.ts';
 
 /** Dollars for a million tokens, as a catalogue states them. */
@@ -129,9 +129,10 @@ export async function fetchCatalogue(
     let body: string;
     try {
       const headers = { ...(key === null ? {} : HEADERS[p.wire](key)), 'user-agent': 'xinud' };
-      res = await (p.socket === undefined
+      const line = await lineTo(p, signal);
+      res = await (line === null
         ? fetch(url, { headers, redirect: 'manual', signal })
-        : askOn(await openSocket(p.socket, signal), url.href, {
+        : askOn(line, url.href, {
             ...{ method: 'GET', headers: new Headers(headers), signal },
           }));
       body = await readText(res, MOST_BYTES);

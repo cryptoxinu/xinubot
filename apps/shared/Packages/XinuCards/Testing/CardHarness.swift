@@ -2,6 +2,7 @@
   import Look
   import SwiftUI
   import XinuCards
+  import XinuPlatform
   import XinuSeal
   import XinuProtocol
   import XinuStore
@@ -191,6 +192,17 @@
   public final class HarnessHost: StageHost {
     public var link: LinkState = .live
     public var canApprove = true
+    public var thisDevice: DeviceId?
+    public var names: [DeviceId: String] = [:]
+    public func name(of device: DeviceId) async -> String? { names[device] }
+    public var fillsInMessages = true
+    /// What was shown in Messages, and how the owner closes it.
+    public private(set) var composed: [ComposeRequest] = []
+    public var closes = ComposeResult.opened
+    public func compose(_ request: ComposeRequest) async -> ComposeResult {
+      composed.append(request)
+      return closes
+    }
     public private(set) var queued: [Mutation] = []
     public private(set) var sentNow: [Mutation] = []
     /// How often something was sent, taken or not.

@@ -37,7 +37,9 @@ test('the started daemon tells a closed phone of an approval and of the answer, 
     ((await d.phone.call('GET', '/setup')) as unknown as SetupAnswer).rows
       .map((r) => `${r.name} ${r.state}`)
       .join(', ');
-  const rest = 'access next, permissions done, backup later, accounts later, voices later';
+  // The other one that can approve is the one that signed the limits.
+  const rest =
+    'second_device done, access next, permissions done, backup later, accounts later, voices later';
   assert.equal(await setup(), `host done, pair done, limits done, model_key done, ask next, ${rest}`);
   await d.phone.change('POST', '/push/register', {
     ...{ kind: 'alert', token: 'the-phone', environment: 'production', topic: 'bot.xinu.test' },

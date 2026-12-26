@@ -141,7 +141,7 @@
     public let connections: DemoConnections
     let scenario: Scenario
     public let models: DemoModels
-    private static let device = "dev_01JZ0000000000000000000001"
+    private static let first = "dev_01JZ0000000000000000000001"
     nonisolated public static let otherPhone = "dev_garden"
     /// As the daemon says it to a device in question.
     nonisolated public static let sayFirst =
@@ -159,13 +159,15 @@
 
     nonisolated private static let otherPlace = HostPlace.name("other.example.net")
 
+    /// `beside`: another device of the same owner, on the same daemon. This one brings nothing of its own.
     public init(
-      _ scenario: Scenario = .talks, trouble: Trouble = [],
+      _ scenario: Scenario = .talks, beside other: Demo? = nil, trouble: Trouble = [],
       session: any SessionGuard = TestSession(),
       mirror: any MirrorVault = MemoryVault(persistent: true), biometry: Biometry = .faceID,
       pace: Duration = .milliseconds(60), clock: any Clock<Duration> = ContinuousClock()
     ) async throws {
-      let daemon = FakeDaemon()
+      let daemon = other?.daemon ?? FakeDaemon()
+      let device = other == nil ? Self.first : "dev_01JZ0000000000000000000002"
       self.daemon = daemon
       self.scenario = scenario
       connections = DemoConnections(daemon)
@@ -178,12 +180,12 @@
         let signer = vault.makeDeviceKey(keys)
         let approval = try vault.makeApprovalKey(keys)
         await daemon.enrol(
-          Self.device, signPub: signer.publicKey, approvePub: approval.publicKey,
+          device, signPub: signer.publicKey, approvePub: approval.publicKey,
           secret: base64url(vault.continuitySecret(keys)))
         var identity = Identity(
           // A Mac that is a client has no other way to the bots.
           place: biometry == .touchID ? .link(FakeDaemon.place) : .name("mac.example.net"),
-          daemonPub: pinned, deviceId: Self.device, epoch: 1, keys: keys,
+          daemonPub: pinned, deviceId: device, epoch: 1, keys: keys,
           hostSignPub: daemon.hostSignPub)
         identity.gaveSecret = true
         if trouble.contains(.ownOnly) {
@@ -223,6 +225,7 @@
         clock: clock, setsUpVault: true)
       desk = NoticeDesk(client: client, catalog: Catalog(registrations))
       desk.open()
+      if other != nil { return }
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
       case .talks, .unpaired: await DemoTalks(daemon).fill()
@@ -242,12 +245,12 @@
       }
       let isNew = [.fresh, .new].contains(scenario)
       if scenario != .unpaired, !isNew {
-        try await daemon.setUpVault(for: Self.device, vaultPub: vault.vaultKey(keys))
+        try await daemon.setUpVault(for: device, vaultPub: vault.vaultKey(keys))
       }
       if scenario != .empty, !isNew, scenario != .scene("one") {
         try await DemoVault(daemon).fill()
       }
-      await daemon.name(Self.device, "Sam’s iPhone")
+      await daemon.name(device, "Sam’s iPhone")
       if trouble.contains(.restored) {
         await daemon.addDevice("dev_3", "Old iPhone", isGone: true)
         await daemon.makePaper()

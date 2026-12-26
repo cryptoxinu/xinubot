@@ -23,9 +23,31 @@ Read on `build/next`. Where the plan and the code differ, the code is the fact.
 
 | Fact | Where | What follows |
 |---|---|---|
-| Nothing of trackers, triggers or the file readers is built | `daemon/src/` | The lane opens after L24, L19b and L45a and takes `tracker.fill`, the `file` trigger and the reader from their "Interfaces" |
+| Trackers and the readers of files are built, triggers are not | `daemon/src/trackers/`, `daemon/src/documents/`; `daemon/src/scheduler/` fires `cron` and `once` alone | The next section says what this lane can do before L19b |
 | `tracker.fill` writes all rows of a file as one change with one Undo, copies every value by code and never replaces a value the owner wrote | L24, rules 41 to 43 (R-511) | A step is a `fill` with a kept map and the three-way rule of this brief in place of rule 42's card |
 | A trigger on a file of a chosen folder exists as a kind | L19, "Interfaces" (`{ kind: 'file'; path: { folderId, relPath } }`) | The link is an automation with that trigger and a code step, no prompt and no model. It is free under R-155 only when the folder is his own and nothing leaves; code classes it (R-166) |
+
+## What can be built now, and what waits
+
+Written when L24 was joined.
+
+| Part | What | Needs, beside L24 and L45a | Now? |
+|---|---|---|---|
+| 1. The step | Rules 3 to 8 and 13: the two tables, the three-way rule, rows and keys, the changed shape, Undo of a step, purge and restore of the link | nothing | yes |
+| 2. The link | Rules 1 and 10: `tracker.link` and `tracker.unlink`, "Keep in step" under the answer of a `fill` | a small addition to L24: the notice of a `fill` remembers the file, the table and the map of its columns | yes, with part 1 |
+| 3. What starts a step | Rules 2 and 9 | The `file` trigger of L19b, which is not built: `automation.ts` knows its form, and enabling one answers `unsupported` | in one of two ways, below |
+| 4. An online sheet | Rule 11 | L45c | no |
+| 5. Both ways | Rule 12 | L45b, in the train; no edit of an existing workbook ships before E20's check by hand | no |
+
+**What starts a step before L19b.** Parts 1 and 2 without a start would be a link that never moves, so they are not
+shipped alone. A system job of the engine (`registerSystemJob`, once a minute, as the check of the home folder has it)
+can look at the size and the time of change of each linked file and read only a file that differs. It makes no model
+request and writes nothing on a still day. When L19b is built, its `file` trigger takes this over and the job goes; the
+step, the link and the tables stay as they are. What the job lacks beside the trigger: the link does not stand in the
+list of automations, so the line of rule 9 and "Stop following the sheet" are the only places where it is seen.
+
+**One thing the reader of files has to gain:** `Workbooks.rows` takes the context of a tool in a run. A step has none, so
+the reader needs a way in for code that names the folder and the space.
 
 ## Read first
 

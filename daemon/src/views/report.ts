@@ -19,6 +19,7 @@ export type FaultCode =
   | 'no_such_block'
   | 'no_such_action'
   | 'no_such_rows'
+  | 'no_such_source'
   | 'no_such_field'
   | 'no_such_value'
   | 'no_numbers'

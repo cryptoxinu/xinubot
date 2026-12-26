@@ -233,6 +233,8 @@ function readEither(members: Node[], value: Json, path: string, report: Report):
 /** Cells: any names, each with one plain value. */
 function readFree(value: Json, path: string, report: Report): JsonObject | undefined {
   if (!isObject(value)) return wrong({ type: 'object' }, value, path, report);
+  // The schema of its source has checked it: a path or a word to look for stays as it was written.
+  if (lastKey(path) === 'query') return value;
   const read = Object.entries(value).map(([k, v]): [string, Json | undefined] => {
     if (typeof v === 'number' && !holds(v)) return [k, report.fault(at(path, k), 'too_large', TOO_LARGE)];
     if (v === null || typeof v === 'number' || typeof v === 'boolean') return [k, v];

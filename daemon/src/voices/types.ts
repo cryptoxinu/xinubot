@@ -1,4 +1,4 @@
-import type { Json, Labels, NoGrant, Origin } from '@xinu/proto';
+import type { ByHand, Json, Labels, NoGrant, Origin } from '@xinu/proto';
 
 /** `mail`, `slack` and `text` today. A connector adds its own through `registerTargetBuilder`. */
 export type Channel = string;
@@ -238,6 +238,8 @@ export interface DraftContext {
   conversation?: string;
   subject?: string;
   accountName?: string;
+  /** How the owner can send it themself. Of a channel that has no such way there is none. */
+  byHand?: ByHand;
   flags: Flag[];
   notes: { flag: Flag; text: string }[];
   samePerson?: SamePerson;

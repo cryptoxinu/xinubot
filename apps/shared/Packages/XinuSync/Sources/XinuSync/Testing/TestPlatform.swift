@@ -114,7 +114,14 @@
       guard let owner = atThePage.withLock({ $0 }) else { throw CancellationError() }
       return try await owner(url)
     }
-    public func compose(_ request: ComposeRequest) -> ComposeResult { .failed }
+    public var fillsInMessages: Bool { true }
+    /// What was shown in Messages, and how the owner closes it.
+    public let composed = Mutex<[ComposeRequest]>([])
+    public let closes = Mutex(ComposeResult.opened)
+    public func compose(_ request: ComposeRequest) -> ComposeResult {
+      composed.withLock { $0.append(request) }
+      return closes.withLock { $0 }
+    }
   }
 
   /// Keeps the store in a folder of its own, so that a test can open it again.

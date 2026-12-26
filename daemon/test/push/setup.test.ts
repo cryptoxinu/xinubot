@@ -27,9 +27,11 @@ test('SetupRows: each row says what is stored now, and one that nobody fills com
     const { rows } = (await x.phone.call('GET', '/setup')) as unknown as SetupAnswer;
     return rows.map((r) => `${r.name} ${r.state}`).join(', ');
   };
-  const rest =
-    'second_device next, access later, permissions later, backup next, accounts later, voices later';
-  assert.equal(await states(), `host next, pair done, limits next, model_key next, ask later, ${rest}`);
+  const later = 'access later, permissions later, backup next, accounts later, voices later';
+  assert.equal(
+    await states(),
+    `host next, pair done, limits next, model_key next, ask later, second_device next, ${later}`,
+  );
   posture.pop();
   const put = (kind: 'limit' | 'provider_entry', key: string, value: object): void =>
     x.g.host.store.tx((tx: Tx) => signed(tx, { kind, key, value, at: x.g.clock.now() } as never));
@@ -38,6 +40,8 @@ test('SetupRows: each row says what is stored now, and one that nobody fills com
   const entry = { slug: 'fake', kind: 'model', trains: 'no', models: [{ model: 'm', role: 'primary' }] };
   put('provider_entry', 'personal/fake', entry);
   put('provider_entry', 'work/fake', entry);
+  // The one that signed these can approve as well.
+  const rest = `second_device done, ${later}`;
   talks = ['personal'];
   assert.equal(await states(), `host done, pair done, limits done, model_key next, ask later, ${rest}`);
   talks = ['personal', 'work'];

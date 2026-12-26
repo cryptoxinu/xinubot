@@ -22,11 +22,13 @@ export const UNDO_MS = 10 * 60_000;
 
 /** The house is in the space that is his own, and a name that a device gave itself is a text from outside (rule 8). */
 export const labelsOf = (
-  parts: readonly Pick<PartRow, 'nameBy'>[],
+  parts: readonly Pick<PartRow, 'nameBy' | 'via'>[],
   others = false,
   space = 'personal',
 ): Labels => ({
-  ...{ spaces: [space], private: true, privateSources: ['house'] },
+  ...{ spaces: [space], private: true },
+  // What came through the account of a maker is found by it, when he takes that away with all that was read there.
+  privateSources: ['house', ...new Set(parts.flatMap((p) => p.via?.account ?? []))],
   untrusted: others || parts.some((p) => p.nameBy === 'device'),
 });
 

@@ -12,7 +12,7 @@ import XinuSync
 @testable import XinuReminders
 
 /// The reminders of the invented Mac.
-private final class Reminders: Sendable {
+private final class RemindersOfTheMac: Sendable {
   struct State {
     var firings: [JSONValue] = []
     /// What the device said that it holds, each time.
@@ -62,12 +62,12 @@ private final class Reminders: Sendable {
 @MainActor @Suite struct HeldRemindersTests {
   private let session = TestSession()
 
-  private func opened() async throws -> (Demo, Workspace, Reminders) {
+  private func opened() async throws -> (Demo, Workspace, RemindersOfTheMac) {
     let demo = try await Demo(.talks, session: session, pace: .milliseconds(1))
     await demo.client.start()
     guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
     try await eventually("the link is live") { workspace.link.isLive }
-    let mac = Reminders()
+    let mac = RemindersOfTheMac()
     await demo.daemon.turn { $0.beside = { try mac.answer($0, $1, $2) } }
     demo.notifier.state.withLock { $0.permission = .allowed }
     return (demo, workspace, mac)
@@ -87,6 +87,9 @@ private final class Reminders: Sendable {
     #expect(mac.state.withLock { $0.held } == [["one", "two"]])
     let bodies = demo.notifier.state.withLock { $0.scheduled.map(\.notice.body) }
     #expect(!bodies.contains("Water the plants"), "no words before the owner switched them on")
+    #expect(
+      demo.notifier.state.withLock { $0.scheduled.allSatisfy(\.notice.comesOverApp) },
+      "the app may stand open on a Mac with nobody before it")
     try workspace.show(previews: true)
     mac.set([("one", "Water the plants", soon), ("three", nil, soon + 60)])
     try await HeldReminders.refresh(workspace)
@@ -162,7 +165,8 @@ private final class Reminders: Sendable {
 
   @Test func aReminderThatWasAnsweredElsewhereLeavesThisScreen() async throws {
     let (demo, workspace, _) = try await opened()
-    let thread = try #require(await demo.daemon.threads.first?.id)
+    let first = await demo.daemon.threads.first
+    let thread = try #require(first).id
     let id = FiringNotice.id(of: "one")
     demo.notifier.show(Notice(id: id, title: "", body: ""))
     var card = CardRecord(

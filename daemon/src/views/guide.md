@@ -1,6 +1,6 @@
 # Views
 
-Typed data that the app draws: no colours, sizes or places. For numbers, plans, choices, things to come back to. A sentence stays a sentence.
+Typed data that the app draws: no colours, sizes or places. A sentence stays a sentence.
 
 {"title":"Heat pumps","lead":"pumps","blocks":[
 {"type":"table","id":"pumps","columns":[{"key":"name","title":"Pump"},{"key":"price","title":"Price","unit":"EUR"}],"rows":[{"cells":{"name":"Vera 8","price":9400}}]},
@@ -14,7 +14,7 @@ Blocks
 - text: `text`; kind "warning" is never cut
 - stat: `label`, `value`, `unit`
 - chart: line, area, bars
-- list: rows, also with `detail`, `done`
+- list: rows with `detail`, `done`
 - table: things compared
 - timeline: events with `at`, `state`
 - calendar: week, month, day
@@ -22,7 +22,7 @@ Blocks
 - map: stops
 - board: lanes to drag between
 - tree: a cup, a family
-- drawing: a room, a table
+- drawing: a room
 
 Controls
 - choice: chips, segment, answers, quiz
@@ -30,7 +30,7 @@ Controls
 - stepper: a small number
 - picker: one of many, a date
 - field: words, never a password or card
-- button: an `action` here
+- button: an `action`
 - timer: rings
 
 Layouts
@@ -47,4 +47,4 @@ Times on a card are the next ones, in order. A comparison shows what it ranks by
 
 {"local":{"op":"sort",…}} changes the view. The app itself asks for paying, sending and signing in.
 
-`help` with words gives fields and examples. `change` {id, rev, ops}: set, row, put_after, remove, title, lead, action; without `ops` you read the view.
+`help` with words gives fields and examples; with "sources", rows that code reads from a tracker, a file or reminders. `change` {id, rev, ops}: set, row, put_after, remove, title, lead, action; without `ops` you read the view.

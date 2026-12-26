@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { allowed } from '../../../daemon/test/support/no-network.ts';
 import { PROVIDERS } from '../../live/models/providers.ts';
 import { askProviders, chosen } from '../../live/skills/providers.ts';
 import { runsFor, sharesOf } from '../../live/skills/share.ts';
@@ -122,6 +123,32 @@ test('live.cost_first: the cost is said before the first request, and over the c
   assert.match(said.join('\n'), /^anthropic: 200 requests at most, about \d+\.\d\d dollars$/);
   assert.equal(asked, 0);
   assert.equal(process.env['XINU_LIVE_ANTHROPIC_KEY'], undefined, 'a key is read once');
+});
+test('live.reach: a provider can be reached while it is asked, and nobody else, and afterwards nobody', async (t) => {
+  withEnv(t, {
+    ...{ XINU_LIVE_CAP_DOLLARS: '5', XINU_LIVE_ONLY: 'all' },
+    ...{ XINU_LIVE_ANTHROPIC_KEY: 'none', XINU_LIVE_OPENAI_KEY: 'none', XINU_LIVE_AMBIENT_KEY: 'none' },
+  });
+  t.mock.method(console, 'log', () => undefined);
+  const seen = new Set<string>();
+  // Nothing leaves: this stands in for the network, and refuses the key.
+  t.mock.method(globalThis, 'fetch', (url: string | URL) => {
+    seen.add(`${new URL(url).hostname} while open: ${[...allowed].join()}`);
+    return Promise.resolve(new Response('{}', { status: 401 }));
+  });
+  const before = process.exitCode;
+  await askProviders({
+    load: { requests: 1, input: 1_000, cachedRead: 0, cacheWrite: 0, output: 100 },
+    ask: () => Promise.resolve('asked'),
+    ...{ passed: () => true, table: () => '', none: () => 'not asked' },
+  });
+  process.exitCode = before;
+  const open = ['api.anthropic.com', 'api.openai.com', 'api.ambient.xyz'];
+  assert.deepEqual(
+    [...seen],
+    open.map((h) => `${h} while open: ${h}`),
+  );
+  assert.equal(allowed.size, 0);
 });
 test('live.cost_first: of all providers only those with a key are counted, and the others are named', async (t) => {
   const { said } = await refused(t, { XINU_LIVE_ONLY: 'all', XINU_LIVE_OPENAI_KEY: 'none' });

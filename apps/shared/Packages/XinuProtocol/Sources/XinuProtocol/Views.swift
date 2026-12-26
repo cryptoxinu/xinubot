@@ -2450,9 +2450,10 @@ public struct Source: Codable, Sendable, Equatable {
     case task
     case system
     case state
+    case file
     case unknown(String)
 
-    public static let known: [Self] = [.reminders, .calendar, .tracker, .today, .task, .system, .state]
+    public static let known: [Self] = [.reminders, .calendar, .tracker, .today, .task, .system, .state, .file]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -2463,6 +2464,7 @@ public struct Source: Codable, Sendable, Equatable {
       case "task": self = .task
       case "system": self = .system
       case "state": self = .state
+      case "file": self = .file
       default: self = .unknown(rawValue)
       }
     }
@@ -2476,6 +2478,7 @@ public struct Source: Codable, Sendable, Equatable {
       case .task: "task"
       case .system: "system"
       case .state: "state"
+      case .file: "file"
       case .unknown(let value): value
       }
     }

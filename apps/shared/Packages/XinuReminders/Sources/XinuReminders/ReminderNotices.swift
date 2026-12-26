@@ -47,7 +47,7 @@ public enum ReminderNotices: NoticeKind {
         Notice(
           id: named.id, title: reply.title ?? Notice.plainTitle,
           body: reply.body ?? Notice.plainBody, category: category.id, level: .timeSensitive,
-          rings: true, url: named.url)
+          rings: true, url: named.url, comesOverApp: true)
       }, on: notifier, now: now)
     return standIn.map { [$0] } ?? []
   }

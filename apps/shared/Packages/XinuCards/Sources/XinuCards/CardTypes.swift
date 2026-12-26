@@ -92,6 +92,8 @@ public struct CardStatus: Sendable, Equatable {
   public var canApprove: Bool
   /// Why the daemon takes no OK of this device here. A "no" it takes.
   public var noOK: String?
+  /// Whether Messages can be opened with a text in it here. Else the text is copied, and the button says so.
+  public var fillsInMessages: Bool
   public var now: Date
 
   public init(
@@ -99,7 +101,7 @@ public struct CardStatus: Sendable, Equatable {
     heldWords: String? = nil, link: LinkState = .live, draft: DraftState? = nil,
     action: ActionState? = nil,
     refusal: ErrorCode? = nil, saidNo: Bool = false,
-    canApprove: Bool = true, noOK: String? = nil, now: Date = Date()
+    canApprove: Bool = true, noOK: String? = nil, fillsInMessages: Bool = true, now: Date = Date()
   ) {
     self.state = state
     self.outbox = outbox
@@ -112,6 +114,7 @@ public struct CardStatus: Sendable, Equatable {
     self.saidNo = saidNo
     self.canApprove = canApprove
     self.noOK = noOK
+    self.fillsInMessages = fillsInMessages
     self.now = now
   }
 
@@ -185,6 +188,10 @@ public enum ActionEffect: Sendable {
   case now(Mutation, orSign: SigningRequest? = nil)
   /// It moves things that stand in a room: within 3 seconds, or not at all.
   case atHome(Mutation)
+  /// The text of a draft, as this revision has it, in the Messages of this device. The owner sends it there.
+  case openInMessages(rev: Int)
+  /// Words that the owner takes along to another app.
+  case copy(String)
   /// An item of the outbox, by its id: sent once more, or dropped.
   case sendAgain(String)
   case discard(String)
@@ -217,8 +224,8 @@ extension ActionEffect {
   /// Needs the daemon now, so a queue is of no use.
   var needsLink: Bool {
     switch self {
-    case .now, .atHome, .sign: true
-    case .answer, .queue, .sendAgain, .discard, .open, .system: false
+    case .now, .atHome, .sign, .openInMessages: true
+    case .answer, .queue, .sendAgain, .discard, .open, .system, .copy: false
     }
   }
 

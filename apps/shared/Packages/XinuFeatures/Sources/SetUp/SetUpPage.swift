@@ -27,7 +27,7 @@ struct SetUpPage: View {
         .padding(.horizontal, Space.l)
         .accessibilityElement(children: .contain)
         // It asks nothing of who is setting up, and goes away with either answer.
-        if Compat.isPhone, workspace.noticePermission == .notAsked {
+        if workspace.noticePermission == .notAsked {
           NoticesCard(workspace: workspace, stage: stage)
         }
         if let link = LinkWords(workspace) {

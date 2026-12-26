@@ -234,11 +234,11 @@ struct Daemon: Sendable {
     return verifySignature(text, word, daemonPub)
   }
 
-  /// Opens the stream: the daemon's challenge, then this device's signature over it and the cursor.
+  /// Opens the stream, or another line: the daemon's challenge, then this device's signature over it and the cursor.
   func stream(
-    epoch: Int, after: Int, speaking range: ProtocolRange = .own
+    _ path: String = "/stream", epoch: Int, after: Int, speaking range: ProtocolRange = .own
   ) async throws -> any Socket {
-    let (request, nonce) = try signed("GET", "/stream", Data(), mutation: false)
+    let (request, nonce) = try signed("GET", path, Data(), mutation: false)
     let socket = try await transport.open(request)
     // A wait on a socket ends only when that is closed, also for a caller that was cancelled.
     return try await withTaskCancellationHandler {

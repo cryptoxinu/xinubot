@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
+import type { Redactor } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { swapped } from '../../src/redact/withheld.ts';
 
@@ -44,8 +45,19 @@ test('withheld.thread: another conversation keeps its words, and so does what is
   redactor.withhold({ threads: ['thr_a'], swaps: [know] });
   const text = 'a house for the summer';
   assert.equal(redactor.redact(text, 'store', here).text, 'a house for the [vault: Know]');
-  for (const whose of [there, {}, null]) assert.equal(redactor.redact(text, 'store', whose).text, text);
+  for (const whose of [there, { thread: null }, null])
+    assert.equal(redactor.redact(text, 'store', whose).text, text);
   assert.equal(redactor.redact(text, 'log').text, 'a house for the [vault: Know]');
+});
+
+test('withheld.named: whoever cleans a text says of which conversation it is, or that it is of none', () => {
+  const redactor: Redactor = new PatternRedactor();
+  // @ts-expect-error the compiler names every caller that leaves it out
+  assert.equal(redactor.redact('words', 'store').text, 'words');
+  // @ts-expect-error of a value too
+  assert.equal(redactor.redactJson('words', 'store').value, 'words');
+  // @ts-expect-error and nobody says it by saying nothing
+  assert.equal(redactor.redact('words', 'store', {}).text, 'words');
 });
 
 test('withheld.marked: a value that is no ordinary word goes also out of what names no conversation', () => {

@@ -65,7 +65,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
       const { clock } = h;
       const store = (): Store => h.store;
       const audit = () => h.port('audit');
-      const clean = (text: string): string => h.port('redactor').redact(text, 'store').text;
+      const clean = (text: string): string => h.port('redactor').redact(text, 'store', { thread: null }).text;
       const http = new Http({
         ...{ dialer: () => h.port('guardedDialer'), clock },
         ...(o.ca === undefined ? {} : { ca: o.ca }),

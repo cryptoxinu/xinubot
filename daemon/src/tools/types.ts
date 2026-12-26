@@ -172,7 +172,7 @@ export interface ToolResult {
 export interface BotCards {
   /** `also`: what the content of the card brings with it, beside what the conversation has read. */
   create(kind: CardKind, body: CardBody, also?: Labels): string;
-  update(id: string, body: CardBody): void;
+  update(id: string, body: CardBody, also?: Labels): void;
 }
 /** A body, or what makes one inside the transaction of the card, together with rows of its own. */
 export type CardBody = Json | ((t: Tx, labels: Labels) => MadeBody);

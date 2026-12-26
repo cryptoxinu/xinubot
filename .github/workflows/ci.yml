@@ -3,7 +3,8 @@ name: ci
 on:
   push:
     branches: [main]
-  # A draft was tried as a lane, on the same commit: the two long jobs wait until it is marked ready, and `ci` is red till then.
+  # A draft was tried as a lane, on the same commit: the two long jobs wait until it is marked ready. Till then there is no
+  # check named `ci` at all, which `main` requires.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
@@ -111,14 +112,23 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/src/guard.ts guard
 
+  # GitHub takes a skipped check for one that passed, so this one runs always. For a draft it has another name: it is green
+  # when nothing was red, and the check that `main` requires is missing until the pull request is ready and was tried.
   ci:
+    name: ${{ github.event.pull_request.draft == true && 'draft, ci not tried' || 'ci' }}
     if: always()
     needs: [static, test, supply, relay, history, guard]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - env:
+          DRAFT: ${{ github.event.pull_request.draft == true }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "$RESULTS"
-          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+          echo "draft: $DRAFT; $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || { [ "$DRAFT" = true ] && [ "$result" = skipped ]; } || exit 1
+          done
+          if [ "$DRAFT" = true ]; then
+            echo '::notice::a draft is not tried: mark the pull request as ready for review, then `ci` runs'
+          fi

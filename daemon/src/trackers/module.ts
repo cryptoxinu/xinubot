@@ -11,6 +11,7 @@ import { FILLED, trackerTool } from '../tools/tracker/index.ts';
 import { type Answers, answersOf } from './answers.ts';
 import { takeBackRows } from './disowned.ts';
 import { TrackerFiles } from './files.ts';
+import { type Keeper, Keepers } from './keeper.ts';
 import { applierOfFields, askOwner } from './proposals.ts';
 import { query, viewIn } from './query.ts';
 import { findCollection } from './rows.ts';
@@ -28,6 +29,8 @@ export interface Trackers {
   writeRecord(t: Tx, w: WriteRequest): WriteResult;
   /** Takes back all that one change wrote. Only a hand on a device of the owner does. */
   undoChange(t: Tx, changeId: string, deviceId: string): UndoneChange;
+  /** Another part of the daemon checks the rows of the trackers whose template names it. */
+  keep(name: string, keeper: Keeper): void;
   /**
    * The rows as they are now, for a trigger, a view or a card. `bot`: for whom, as a private tracker is `not_found` for
    * most. What was missed since the last time is in them, since a row is there or is not.
@@ -79,8 +82,9 @@ function build(h: Host, templates: readonly Template[]): () => void {
   const { clock } = h;
   const [home, proposals] = [() => h.port('homeRepo'), () => h.port('proposals')];
   const files = new TrackerFiles({ home, clock, log: () => h.log, templates });
+  const keepers = new Keepers((slug) => files.template(slug)?.keptBy);
   const store: RecordStore = new RecordStore({
-    ...{ clock, newId: idMaker(clock), saidOn },
+    ...{ clock, newId: idMaker(clock), saidOn, keeperOf: (slug, by) => keepers.of(slug, by) },
     fromTemplate(t, { space, slug, changeId, runId, deviceId }) {
       const bot = runId === undefined ? null : botOf(t, runId);
       const schema = files.schemaFrom(t, slug, bot);
@@ -108,6 +112,7 @@ function build(h: Host, templates: readonly Template[]): () => void {
   h.provide('trackers', {
     writeRecord: (t, w) => store.write(t, w),
     undoChange: (t, changeId, deviceId) => undo.change(t, changeId, deviceId),
+    keep: (name, keeper) => keepers.add(name, keeper),
     rows(r, { space, collection, bot, view: name, where = [], sort, limit, after }) {
       const c = requireSight(r, findCollection(r, space, collection), collection, bot);
       const view = viewIn(c, name);
@@ -153,6 +158,7 @@ function build(h: Host, templates: readonly Template[]): () => void {
         ...{ files, home, proposals, clock, roster: () => h.port('roster') },
         ...{ store: () => h.store, records: () => store, blobs: () => h.port('blobs') },
         labels: () => h.port('labels'),
+        keepers,
         // The rows need no reader of files. Without one, a list from a file has to wait.
         workbooks: async () => {
           if ((await h.need('documents')) === 'off') throw switchedOff('documents');

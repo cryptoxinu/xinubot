@@ -19,7 +19,7 @@ export function createLogger(o: { write: (line: string) => void; clock: Clock; r
     if (typeof v !== 'string' && typeof v !== 'number') return v;
     try {
       // With its name, which can be what tells that the value is a secret.
-      const { value } = o.redactor.redactJson({ [name]: v }, 'log');
+      const { value } = o.redactor.redactJson({ [name]: v }, 'log', { thread: null });
       return Object.values(value as JsonObject)[0];
     } catch {
       return '[not logged]';

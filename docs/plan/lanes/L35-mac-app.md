@@ -404,6 +404,11 @@ Steps on a real Mac need the owner's go-ahead. CI signs with a throwaway identit
 10. A device in question (R-541). `sayFirst` and `notByYou` in `GET /devices` only help the owner: the daemon checks each
    signature and each OK by itself, so an app that leaves them out gains nothing. Try to learn from them of a question
    that was put to others, and to have an app keep "first say that it is yours" after the owner has answered.
+11. The line of the notices (rules 26 and 27). It is open while the app is locked, with the device key, which the system
+   gives out after the first unlock; the words are in the memory of the app for as long as it takes to hand them to the
+   system, and are left out unless the owner switched them on. Try to keep a notice on the screen after its card was
+   answered, by ending the line at each step; to learn of a talk that is private to a phone; to hold up the notices of a
+   phone with a Mac that never confirms; and to wipe a locked Mac with a word that the daemon did not sign.
 
 ## Defaults for open points
 | Point | Default |

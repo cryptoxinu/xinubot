@@ -1387,6 +1387,34 @@ test('BR8-3: the plan lane stores the answer and tool arguments with a secret re
   }
 });
 
+test('requests.of_a_talk: the plan lane stores the answer and the words of a call as the vault left the conversation', async () => {
+  const { threadId } = fakeRun();
+  for (const [from, stands] of [
+    [threadId, '[vault: Know]'],
+    ['another', 'summer'],
+  ] as const) {
+    const redactor = Object.assign(new PatternRedactor(), { places: [] as RedactPlace[] });
+    redactor.withhold({
+      threads: [from],
+      swaps: [{ words: 'summer', standIn: '[vault: Know]', item: 'itm_1' }],
+    });
+    const m = makeRuntime({
+      redactor,
+      onTurn: async () => {
+        // A tool names its fields as it likes: `pattern` is no field that a record of ours has.
+        await toolHandler(m, 'files')({ operation: 'read', args: { path: 'a summer', pattern: 'summer' } });
+        return [say('They know you as sum'), say('mer.'), resultOk()];
+      },
+    });
+    await turn(m);
+    const said = (m.contexts.last()?.output?.parts ?? []).map((p) => p.block);
+    const call = said.find((b) => b.type === 'tool_call');
+    assert.deepEqual(call?.args, { op: 'read', path: `a ${stands}`, pattern: stands }, from);
+    const text = said.find((b) => b.type === 'text');
+    assert.equal(text?.text, `They know you as ${stands}.`, from);
+  }
+});
+
 test('LN-8: a finished tool call is written into the open step before the turn ends', async () => {
   const executor = new FakeExecutor((_, stepId) => okCalled(stepId, 'done'));
   const m = makeRuntime({

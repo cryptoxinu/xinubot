@@ -39,7 +39,7 @@ export function findOp(db: SqlDriver, op: ClientOp): OpAnswer | null {
 }
 
 export function storeOp(o: Open, op: ClientOp, answer: OpAnswer): OpAnswer {
-  const response = cleaned(o, answer.response);
+  const response = cleaned(o, answer.response, { thread: null });
   const digest = answer.blind === true ? op.blindDigest : op.bodyDigest;
   if (digest === undefined) fail('invalid_argument', 'this operation has no digest without its body');
   o.db

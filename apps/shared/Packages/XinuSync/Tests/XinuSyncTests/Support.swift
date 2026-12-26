@@ -118,11 +118,13 @@ struct Device {
   private let setsUpVault: Bool
   private let ways: Ways
   private let locks: LockRules
+  private let notices: NoticeWay
 
   init(
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
     clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
     way: (any Transport)? = nil, ways: Ways? = nil, locks: LockRules = .phone,
+    notices: NoticeWay = .push,
     now: @escaping @Sendable () -> Date = { Date() }, setsUpVault: Bool = true
   ) async throws {
     vault = SoftwareVault()
@@ -142,8 +144,10 @@ struct Device {
     self.now = now
     self.setsUpVault = setsUpVault
     self.locks = locks
+    self.notices = notices
     client = Self.app(
-      self.ways, vault, mirror, notifier, session, identities, locks, clock, now, setsUpVault)
+      self.ways, vault, mirror, notifier, session, identities, locks, notices, clock, now,
+      setsUpVault)
   }
 
   private init(_ before: Device, _ ways: @escaping Ways) {
@@ -151,9 +155,9 @@ struct Device {
     (vault, keys, identities) = (before.vault, before.keys, before.identities)
     (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
     setsUpVault = before.setsUpVault
-    locks = before.locks
+    (locks, notices) = (before.locks, before.notices)
     client = Self.app(
-      ways, vault, mirror, notifier, session, identities, locks, clock, now, setsUpVault)
+      ways, vault, mirror, notifier, session, identities, locks, notices, clock, now, setsUpVault)
   }
 
   /// The app was ended and starts again.
@@ -165,14 +169,14 @@ struct Device {
   private static func app(
     _ ways: @escaping Ways, _ vault: SoftwareVault, _ mirror: any MirrorVault,
     _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
-    _ locks: LockRules, _ clock: any Clock<Duration>, _ now: @escaping @Sendable () -> Date,
-    _ setsUpVault: Bool
+    _ locks: LockRules, _ notices: NoticeWay, _ clock: any Clock<Duration>,
+    _ now: @escaping @Sendable () -> Date, _ setsUpVault: Bool
   ) -> Client {
     Client(
       platform: Platform(
         keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
-      identities: identities, transport: ways, locks: locks, clock: clock, now: now,
-      setsUpVault: setsUpVault)
+      identities: identities, transport: ways, locks: locks, notices: notices, clock: clock,
+      now: now, setsUpVault: setsUpVault)
   }
 
   /// Starts the app and waits until its link is live.
