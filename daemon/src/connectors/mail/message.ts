@@ -68,6 +68,9 @@ export function messageOf(w: Whole, o: Shown): MailMessage {
     text: shown === '' && quoted.text === '' ? NOTHING : cutText(shown, MOST_TEXT),
     quoted: quoted.text === '' ? null : cutText(quoted.text, MOST_QUOTED),
     attachments: files,
+    ...(w.list === undefined
+      ? {}
+      : { list: { name: mask(w.list.name).text, canLeave: w.list.leave !== null } }),
     notes: {
       ...{ hiddenTextRemoved: body.hidden, remoteImages: body.images },
       masked: [text.all, quoted.all, ...names].reduce((a, b) => a + b, 0),

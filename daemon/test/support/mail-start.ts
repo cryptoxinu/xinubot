@@ -6,6 +6,7 @@ import { rowOf } from '../../src/connections/rows.ts';
 import type { MailPort } from '../../src/connectors/mail/module.ts';
 import { mailModule } from '../../src/connectors/mail/module.ts';
 import type { RunContext } from '../../src/engine/types.ts';
+import type { Host } from '../../src/host.ts';
 import { type MailSwitch, mailKey } from '../../src/policy/mail-items.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Called } from '../../src/tools/types.ts';
@@ -38,7 +39,7 @@ export interface MailTest extends ConnectionsTest {
   /** The same in a run of its own: the engine ends one that asks the same three times, or fails five times in a row. */
   alone(op: string, args: JsonObject): Promise<Called>;
   /** What a call that waited gives, once what it waited for is there, or its time is over. */
-  goOn(w: { ctx: RunContext }, c: Called, by?: 'answer' | 'expired'): Promise<Called>;
+  goOn(w: { ctx: RunContext }, c: Called, by?: 'answer' | 'expired' | 'decision'): Promise<Called>;
 }
 
 /** The facts of a result, which stand in its first text. */
@@ -52,7 +53,7 @@ export const textOf = (c: Pick<Called, 'content'>): string =>
   c.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
 
 /** The mail of made-up people, read by the real module through real Connections, policy, tools and store. */
-export async function mailStart(t: TestContext): Promise<MailTest> {
+export async function mailStart(t: TestContext, o: { more?: (h: Host) => void } = {}): Promise<MailTest> {
   let got!: ReturnType<typeof wireTools>;
   const refusedSearches: Refused[] = [];
   const c = await connectionsStart(t, {
@@ -63,6 +64,7 @@ export async function mailStart(t: TestContext): Promise<MailTest> {
         refuse: (runId, account, query, reason) =>
           void refusedSearches.push({ runId, account, query, reason }),
       });
+      o.more?.(h);
     },
     beside: ({ root }, web) => [
       coreToolsModule({
@@ -117,7 +119,7 @@ export async function mailStart(t: TestContext): Promise<MailTest> {
       await w.end();
       return called;
     },
-    async goOn(w: { ctx: RunContext }, called: Called, by: 'answer' | 'expired' = 'answer') {
+    async goOn(w: { ctx: RunContext }, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
       const { wait } = called;
       const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
       const all = await inTime(c, got.executor.resume({ ...w.ctx, resumed: { ref, by } }));

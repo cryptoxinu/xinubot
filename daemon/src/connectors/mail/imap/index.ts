@@ -20,6 +20,7 @@ import {
   subjectOf,
   valuesOf,
 } from '../headers.ts';
+import { listOf } from '../leave.ts';
 import type {
   Body,
   Changes,
@@ -393,7 +394,10 @@ export class Imap implements MailBackend {
     const html = await textOf('text/html');
     const text = html === null ? await textOf('text/plain') : null;
     const body: Body = { html, text, cut };
-    return { ...headOf(box, validity, f), body, attachments: attachedIn(f) };
+    const head = headOf(box, validity, f);
+    // Nobody vouches for a signature here, so there is never a safe way to leave one (R-632).
+    const list = listOf(linesOf(bytesIn(f, /^body\[header/)), head.authenticated, () => undefined);
+    return { ...head, body, attachments: attachedIn(f), ...(list === null ? {} : { list }) };
   }
   /** The one mail that this id names, in the mailbox that is meant and in none that has its name by now. */
   async #one(

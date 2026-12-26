@@ -195,6 +195,8 @@ const NEVER: NeverRow[] = [
   { what: 'schedule.enable', rule: 'R-154' },
   // Text of an invitation asks for an answer, so each one is the owner's own word.
   { what: 'calendar.respond', rule: 'R-154' },
+  // Text of a mail asks for this too.
+  { what: 'mail.leave_list', rule: 'R-632' },
   { what: 'command_line', rule: 'R-264' },
   { what: 'always_ask', rule: 'R-154' },
 ];

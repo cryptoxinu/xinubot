@@ -10,6 +10,7 @@ import {
   MOST_FILE_BYTES,
   mailRow,
 } from '../../connectors/mail/index.ts';
+import type { Http } from '../../web/http.ts';
 import { sourceRef } from '../../connectors/shared/handles.ts';
 import type { MaskSecrets } from '../../connectors/shared/mask.ts';
 import { XinuError } from '../../errors.ts';
@@ -36,6 +37,8 @@ export interface MailToolParts {
   mail: MailConnector;
   changes: MailChanges;
   mask: MaskSecrets;
+  /** For the one request that leaves a list. */
+  http: Pick<Http, 'ask'>;
   /** L16: a question that an account did not answer is asked nowhere else. */
   refused: () => { refuse(runId: string, account: string, query: string, reason?: string): void };
   /** Throws `disk_low` when no file may be kept now. */
@@ -199,7 +202,7 @@ function summaryFacts(m: MailSummary): JsonObject {
 }
 /** `before`: so many blocks of text stand in front of those of this mail. */
 function messageFacts(m: MailMessage, before: number): { facts: JsonObject; texts: string[] } {
-  const { ref, from, date, subject, sent, cc, replyTo, answersTo = [], quoted, attachments, notes } = m;
+  const { ref, from, date, subject, sent, cc, replyTo, answersTo = [], list, quoted, attachments, notes } = m;
   const texts = [
     bounded(`text of ${ref.messageId}`, m.text),
     ...(quoted === null ? [] : [bounded(`quoted in ${ref.messageId}`, quoted)]),
@@ -210,6 +213,7 @@ function messageFacts(m: MailMessage, before: number): { facts: JsonObject; text
       ? {}
       : { replyTo, answersTo, note: 'answers would go to another address than the sender' }),
     ...{ date: dateText(date), subject, sent, senderProved: notes.authenticated },
+    ...(list === undefined ? {} : { list }),
     // The first block is that of the facts.
     ...{ textBlock: before + 1, ...(quoted === null ? {} : { quotedBlock: before + 2 }) },
     attachments: attachments.slice(0, MOST_NAMED).map((f) => ({ ...f, content: 'not read' })),
