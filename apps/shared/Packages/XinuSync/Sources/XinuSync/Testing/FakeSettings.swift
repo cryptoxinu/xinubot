@@ -181,6 +181,7 @@
         return try json(DeviceWorkAnswer(work: settings.work[words[1]] ?? []))
       case ["policy"]:
         return try plain(rules)
+      case ["proposals"]: return try suggested(query)
       case ["usage"]: return try plain(usage)
       case ["prices"]:
         return try plain([

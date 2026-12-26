@@ -181,6 +181,10 @@
     private var memoryPages: [String: Data] = [:]
     /// What the bots know, newest first.
     public var facts: [FakeFact] = []
+    /// Suggestions that no card shows, what each stands against, and how they were answered.
+    public internal(set) var suggestions: [ProposalRecord] = []
+    var believed: [ProposalId: String] = [:]
+    public internal(set) var suggestionAnswers: [JSONObject] = []
     /// Who knew a thing before a change, by the id of the change.
     var audiences: [String: [String: [Slug]?]] = [:]
     private var views: [ViewId: ViewAnswer] = [:]
@@ -811,6 +815,7 @@
         try decide(words[1], read(DecisionRequest.self, body), device)
         return try json(DecisionAnswer())
       case ("proposals", "resolve"):
+        if let done = try answer(proposal: words[1], fields, by: device) { return done }
         guard let card = cards.first(where: { proposal(in: $0) == words[1] }) else {
           throw refusal(.notFound)
         }

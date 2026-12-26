@@ -45,6 +45,14 @@ struct MemoryPage: View {
           .disabled(!workspace.link.isLive)
           .accessibilityIdentifier("memory.search")
           .padding(.horizontal, Space.page).padding(.top, Space.l)
+        if !facts.isEmpty {
+          QuietAction(
+            to: Text(
+              facts.count == 1 ? "1 waits for your yes" : "\(facts.count) wait for your yes"),
+            id: "memory.suggestions"
+          ) { go(.suggestions) }
+          .padding(.horizontal, Space.page).padding(.top, Space.l)
+        }
         content
       }
       .padding(.top, Space.l)
@@ -52,12 +60,15 @@ struct MemoryPage: View {
       foot
     }
     .rereads(workspace, stage) { await model.read() }
+    .rereads(workspace, stage, on: workspace.news.rules) { await roster.suggestions.load() }
     .task(id: model.words) {
       // Not at every letter.
       if model.isSearching { try? await Task.sleep(for: Self.pause) }
       if !Task.isCancelled { await model.find() }
     }
   }
+
+  private var facts: [ProposalRecord] { roster.suggestions.all.filter { $0.kind == .fact } }
 
   private static let pause: Duration = .milliseconds(300)
 
@@ -100,9 +111,7 @@ struct MemoryPage: View {
     Task { await model.look(at: scope) }
   }
 
-  private func name(_ bot: Slug) -> String {
-    roster.faces.first { $0.slug == bot }?.name ?? Words.space(bot)
-  }
+  private func name(_ bot: Slug) -> String { roster.name(of: bot) }
 
   // MARK: The list
 

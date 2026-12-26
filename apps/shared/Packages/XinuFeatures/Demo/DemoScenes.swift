@@ -42,6 +42,11 @@
       switch scene {
       case "quiet": await quiet()
       case "one": await one()
+      case "suggestions":
+        await quiet()
+        await daemon.turn { [now] daemon in
+          for one in DemoMemory.suggestions(now: now) { daemon.suggest(one) }
+        }
       // The Mac came back from a backup, and nobody has read what that changed.
       case "back":
         await quiet()

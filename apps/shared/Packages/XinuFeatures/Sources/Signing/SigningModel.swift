@@ -150,6 +150,7 @@ final class SigningModel {
     case .limits(let limits): show(.limits(limits))
     case .grant(let grant, let change): show(.grant(grant, change: change))
     case .owner(.policy(let policy)): await showChange(policy)
+    case .owner(.proposal(let proposal)) where card == nil: await showSuggestion(proposal)
     case .owner(let body): show(.owner(body, change: change(of: body)))
     case .draft(let draft, let rev, let target, let text):
       do {
@@ -173,6 +174,27 @@ final class SigningModel {
       sha256Hex(card.diff) == proposal.diffDigest
     else { return nil }
     return card.diff
+  }
+
+  /// One that no card shows, as the daemon has it now, only when its text is the one whose digest gets signed.
+  private func showSuggestion(_ proposal: OwnerProposal) async {
+    let wasLive = workspace.link.isLive
+    do {
+      let all = try await workspace.openProposals()
+      guard let there = all.first(where: { $0.id == proposal.proposalId }) else {
+        return refuse("This was answered already, or it is no longer asked.")
+      }
+      guard sha256Hex(there.diff) == proposal.diffDigest else {
+        return refuse("The text of this change is not the one that would be signed.")
+      }
+      show(.owner(.proposal(proposal), change: there.diff))
+    } catch {
+      guard workspace.link.isLive else {
+        waitsForLink = true
+        return
+      }
+      if wasLive { refuse(Words.problem(error)) } else { await showSuggestion(proposal) }
+    }
   }
 
   /// A change of the rules as the daemon has it now, only when its text is the one whose digest gets signed.

@@ -58,10 +58,13 @@ public final class RosterModel {
 
   /// What the bots may do without asking.
   let access: AccessModel
+  /// What waits for a yes. It outlives a page, for a decision is sent only when the time to take it back is over.
+  let suggestions: Suggestions
 
   public init(workspace: Workspace) {
     self.workspace = workspace
     access = AccessModel(workspace: workspace)
+    suggestions = Suggestions(workspace: workspace)
   }
 
   public func follow() async {
@@ -126,7 +129,8 @@ public final class RosterModel {
     }
   }
   private static let order: [CardKind] = [
-    .approval, .challenge, .signIn, .question, .draft, .proposal, .grantRenewal, .notice,
+    .approval, .challenge, .signIn, .question, .draft, .digest, .proposal, .grantRenewal,
+    .notice,
   ]
   private static func rank(_ card: CardRecord) -> Int {
     order.firstIndex { $0.rawValue == card.kind } ?? order.count
@@ -200,6 +204,11 @@ public final class RosterModel {
     guard let slug = threads[thread]?.thread.bot else { return .app }
     return content.bots.first { $0.slug == slug }.map(BotFace.init)
       ?? BotFace(slug: slug, name: Words.space(slug))
+  }
+
+  /// Also of a bot that is archived, and the words of its slug when it is gone.
+  func name(of bot: Slug) -> String {
+    content.bots.first { $0.slug == bot }?.name ?? Words.space(bot)
   }
 
   public var faces: [BotFace] { content.bots.map(BotFace.init) }

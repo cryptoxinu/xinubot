@@ -28,6 +28,39 @@
       return [dentist, nuts, paper, seat, mara, gym, home]
     }
 
+    /// What no talk shows and waits in the list alone.
+    static func suggestions(now: Date) -> [ProposalRecord] {
+      func one(
+        _ id: ProposalId, _ kind: ProposalKind, _ target: String, _ diff: String, _ origin: Origin,
+        _ source: JSONObject = [:], tainted: Bool = false
+      ) -> ProposalRecord {
+        ProposalRecord(
+          id: id, kind: kind, target: target, diff: diff, origin: origin, source: .object(source),
+          tainted: tainted, state: .open, createdAt: (now - 60 * 60).millis)
+      }
+      return [
+        one(
+          "prp_1", .fact,
+          #"{"scope":"bot:atlas@personal","space":"personal","subject":"owner","predicate":"travels with"}"#,
+          "one small bag", .agent, ["bot": .string("atlas")]),
+        one(
+          "prp_2", .fact,
+          #"{"scope":"space:personal","space":"personal","subject":"Mara Lind","predicate":"birthday"}"#,
+          "3 June", .untrusted,
+          ["bot": .string("poppy"), "url": .string("https://club.example/list")],
+          tainted: true),
+        one(
+          "prp_3", .homeEdit, "bots/poppy/SOUL.md",
+          "@@ How you speak @@\n- Be brief.\n+ Be brief, and never joke about food.\n", .untrusted,
+          ["outside": .bool(true)]),
+        one(
+          "prp_4", .audience, "people/jo@studio.example",
+          "Jo Field, jo@studio.example\n12 messages from you in a year\nLooks like: colleague\n",
+          .system,
+          ["choices": .array(["colleague", "friend", "family"].map(JSONValue.string))]),
+      ]
+    }
+
     private enum LocalDay {
       static func words(_ date: Date) -> String {
         date.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())

@@ -24,6 +24,8 @@ public enum Place: Hashable, Sendable {
   case access(Slug?)
   /// What the bots know, or one of them.
   case memory(Slug?)
+  /// Everything that holds only once the owner said yes.
+  case suggestions
   /// What was written in talks that a backup did not have.
   case leftOver
   case setUp
@@ -153,6 +155,7 @@ struct PhoneShell: View {
       case _ where name.hasPrefix("access."): return .access(String(name.dropFirst(7)))
       case "memory": return .memory(nil)
       case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
+      case "suggestions": return .suggestions
       case "setup": return .setUp
       case "key": return .key
       case "limits": return .limits
@@ -173,7 +176,7 @@ struct PhoneShell: View {
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "connection",
     /// "relay", "device", "setup", "key", "limits", "models", "waiting", "folder", "kept", "access", "access.<slug>",
-    /// "memory", "memory.<slug>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing
+    /// "memory", "memory.<slug>", "suggestions", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing
     /// sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
@@ -234,6 +237,7 @@ struct PlaceView: View {
     case .access(let bot): AccessPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
     case .memory(let bot):
       MemoryPage(bot: bot, workspace: workspace, roster: roster, stage: stage, go: go).id(bot)
+    case .suggestions: SuggestionsPage(roster: roster, stage: stage, go: go)
     case .update: UpdateScreen(stage: stage)
     case .surface(let route): stage.catalog.screen(route, stage)
     }

@@ -27,12 +27,17 @@ struct InboxScreen: View {
           if model.workspace.link == .paused { paused }
           ForEach(newDevices, id: \.id) { device in
             newDevice(device)
-            if device.id != newDevices.last?.id || !kept.isEmpty || !cards.isEmpty {
+            if device.id != newDevices.last?.id || !kept.isEmpty || !alone.isEmpty || !cards.isEmpty
+            {
               Hairline().padding(.horizontal, Space.page)
             }
           }
           if !kept.isEmpty {
             neverSent
+            if !cards.isEmpty { Hairline().padding(.horizontal, Space.page) }
+          }
+          if !alone.isEmpty {
+            suggestions
             if !cards.isEmpty { Hairline().padding(.horizontal, Space.page) }
           }
           if isQuiet, textSize.isAccessibilitySize {
@@ -83,13 +88,20 @@ struct InboxScreen: View {
         ) { $1 }
       }
     }
+    .rereads(model.workspace, stage, on: model.workspace.news.rules) {
+      await model.suggestions.load()
+    }
     .onDisappear { for card in cards where passed[card.id] != nil { send(card) } }
   }
 
   private var cards: [CardRecord] { model.needs }
   private var newDevices: [DeviceRecord] { model.workspace.newDevices }
   private var kept: [OutboxItem] { model.workspace.kept }
-  private var isQuiet: Bool { cards.isEmpty && newDevices.isEmpty && kept.isEmpty }
+  /// Suggestions that no card shows.
+  private var alone: [ProposalRecord] { model.suggestions.alone(beside: cards) }
+  private var isQuiet: Bool {
+    cards.isEmpty && newDevices.isEmpty && kept.isEmpty && alone.isEmpty
+  }
 
   /// The page says "Paused" when the Mac says so, and not before. Without a connection there is no button: a tap that
   /// waits would be a promise.
@@ -167,6 +179,22 @@ struct InboxScreen: View {
     .accessibilityElement(children: .combine).accessibilityIdentifier("inbox.kept")
   }
 
+  private var suggestions: some View {
+    Button {
+      go(.suggestions)
+    } label: {
+      ListRow(
+        Text(alone.count == 1 ? "1 suggestion" : "\(alone.count) suggestions"),
+        line: Text("What your bots would like to remember or change.")
+      ) {
+        Tile("lightbulb")
+      } end: {
+      }
+    }
+    .buttonStyle(RowStyle())
+    .accessibilityElement(children: .combine).accessibilityIdentifier("inbox.suggestions")
+  }
+
   @ViewBuilder private func block(_ card: CardRecord) -> some View {
     let bot = model.face(of: card.threadId)
     if passed[card.id] != nil {
@@ -207,7 +235,12 @@ struct InboxScreen: View {
       .buttonStyle(RowStyle())
       .accessibilityElement(children: .combine)
       .accessibilityIdentifier("inbox.\(card.kind)")
-      if stage.catalog.actions(card, status(card)).isEmpty, card.state == .open {
+      if card.state == .open, let proposal = model.suggestions.record(of: card),
+        proposal.kind != .rule
+      {
+        SuggestionActs(proposal: proposal, roster: model, stage: stage, go: go)
+          .padding(.top, Space.m)
+      } else if stage.catalog.actions(card, status(card)).isEmpty, card.state == .open {
         Pill("Answer", .pale, id: "inbox.answer") { go(.thread(card.threadId)) }
           .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, Space.m)
       } else {
