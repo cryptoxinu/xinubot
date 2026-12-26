@@ -18,6 +18,8 @@ import type { Job, JobResult, SandboxRunner } from '../../../src/tools/shell/run
 import type { EgressProxy, EgressRequest } from '../../../src/web/egress/proxy.ts';
 import { tempStore } from '../../support/temp-store.ts';
 
+const USED = { memoryBytes: 0, cpuMs: 0 };
+
 function lab(t: TestContext, o: { holds?: boolean; ready?: Ready; fails?: boolean } = {}) {
   const s = tempStore(t);
   const { root } = s.dir;
@@ -29,10 +31,12 @@ function lab(t: TestContext, o: { holds?: boolean; ready?: Ready; fails?: boolea
   const exit = Promise.withResolvers<JobResult>();
   const seen: { command: string; mode: number }[] = [];
   const alive = new Set<string>();
+  const left: string[] = [];
   const sandbox: SandboxRunner = {
     available: () => Promise.resolve(o.holds !== false),
     run: () => Promise.reject(new Error('it stays')),
     isAlive: (folder) => alive.has(folder),
+    leave: (folder) => void left.push(folder),
     serve: (job) => {
       if (o.fails === true) return Promise.reject(new Error('no such luck'));
       jobs.push(job);
@@ -44,7 +48,7 @@ function lab(t: TestContext, o: { holds?: boolean; ready?: Ready; fails?: boolea
         ...{ stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() },
         exited: exit.promise,
         kill: () => {
-          exit.resolve({ status: 'killed', output: '', durationMs: 0 });
+          exit.resolve({ status: 'killed', output: '', durationMs: 0, used: USED });
           return Promise.resolve();
         },
       });
@@ -77,6 +81,7 @@ function lab(t: TestContext, o: { holds?: boolean; ready?: Ready; fails?: boolea
     asked,
     revoked,
     alive,
+    left,
     exit,
     program: realpathSync(program),
     put,
@@ -117,7 +122,7 @@ test('codex.process: one that goes by itself, or never comes up, leaves nothing'
   const x = lab(t);
   await x.put();
   assert.deepEqual(x.jobs[0]?.ports, []);
-  x.exit.resolve({ status: 'exited', output: '', durationMs: 0 });
+  x.exit.resolve({ status: 'exited', output: '', durationMs: 0, used: USED });
   for (let n = 0; n < 200 && readdirSync(x.at).length > 0; n++) await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual([readdirSync(x.at), x.revoked], [[], ['pass-1']]);
   const y = lab(t, { fails: true });
@@ -131,6 +136,7 @@ test('codex.process: the folder of one that may still live stays, as the note by
   x.alive.add(String(x.jobs[0]?.folder));
   await up.end();
   assert.equal(readdirSync(x.at).length, 1);
+  assert.deepEqual(x.left, [x.jobs[0]?.folder], 'the sandbox is told, or it would run nothing any more');
 });
 
 test('codex.process: without a sandbox that holds, or with a changed file, nothing starts', async (t) => {

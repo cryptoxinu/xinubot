@@ -286,7 +286,7 @@ private struct RemovalPage: View {
         title: Text(verbatim: "Remove \(name.map(ConnectionWords.small) ?? flow.name)?").exactly(),
         line: Text(
           verbatim: name == nil
-            ? "Your bots lose \(flow.row?.label ?? flow.name) at once, and Xinu Bot ends its access at \(flow.name). What they have read stays."
+            ? ConnectionWords.removal(flow.name, flow.row?.label, stays: flow.row?.stays)
             : "Your bots lose it at once. What they have read stays."
         ).exactly())
     } buttons: {

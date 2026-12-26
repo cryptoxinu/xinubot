@@ -32,7 +32,7 @@ test('composition.hung_module: the rest serves, its tools say so, and a send tha
   const last = w.provider.seen.at(-1)?.blocks.at(-1);
   assert.match(last?.body ?? '', /web is off/);
 
-  await w.later(60_000);
+  await w.passes(60_000);
   assert.equal(w.outside.done.length, 0);
   const { state, undo_until: undoUntil } = await w.action(action);
   assert.deepEqual([state, undoUntil], ['approved', null]);

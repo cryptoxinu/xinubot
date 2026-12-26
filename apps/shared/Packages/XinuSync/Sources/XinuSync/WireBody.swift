@@ -6,11 +6,14 @@ import Synchronization
 public enum WireBody: Sendable, Equatable {
   case data(Data)
   case file(URL, size: Int)
+  /// Some of the bytes of a file, as a large one goes in parts.
+  case slice(URL, Range<Int>)
 
   public var count: Int {
     switch self {
     case .data(let data): data.count
     case .file(_, let size): size
+    case .slice(_, let range): range.count
     }
   }
 
@@ -25,18 +28,37 @@ public enum WireBody: Sendable, Equatable {
         try await take(Data(rest.prefix(most)))
         rest = rest.dropFirst(most)
       }
-    case .file(let url, let size):
-      let file = try FileHandle(forReadingFrom: url)
-      defer { try? file.close() }
-      var left = size
-      while left > 0 {
-        // Its length was said before the first byte, so one that became shorter meanwhile cannot be sent.
-        guard let piece = try file.read(upToCount: min(most, left)), !piece.isEmpty else {
-          throw CocoaError(.fileReadCorruptFile)
-        }
-        left -= piece.count
-        try await take(piece)
+    case .file(let url, let size): try await Self.read(url, 0..<size, most, take)
+    case .slice(let url, let range): try await Self.read(url, range, most, take)
+    }
+  }
+
+  private static func read(
+    _ url: URL, _ range: Range<Int>, _ most: Int, _ take: (Data) async throws -> Void
+  ) async throws {
+    let file = try FileHandle(forReadingFrom: url)
+    defer { try? file.close() }
+    try file.seek(toOffset: UInt64(range.lowerBound))
+    var left = range.count
+    while left > 0 {
+      // Its length was said before the first byte, so one that became shorter meanwhile cannot be sent.
+      guard let piece = try file.read(upToCount: min(most, left)), !piece.isEmpty else {
+        throw CocoaError(.fileReadCorruptFile)
       }
+      left -= piece.count
+      try await take(piece)
+    }
+  }
+
+  /// All of it in memory, for a way that takes files only whole.
+  func bytes() throws -> Data {
+    switch self {
+    case .data(let data): return data
+    case .file(let url, _): return try Data(contentsOf: url, options: .alwaysMapped)
+    case .slice(let url, let range):
+      let all = try Data(contentsOf: url, options: .alwaysMapped)
+      guard range.upperBound <= all.count else { throw CocoaError(.fileReadCorruptFile) }
+      return Data(all[range])
     }
   }
 }
@@ -78,11 +100,6 @@ public final class BodyFile: Sendable {
 #if DEBUG
   extension WireBody {
     /// For whoever plays the host in a test.
-    public func whole() throws -> Data {
-      switch self {
-      case .data(let data): data
-      case .file(let url, _): try Data(contentsOf: url)
-      }
-    }
+    public func whole() throws -> Data { try bytes() }
   }
 #endif

@@ -55,8 +55,9 @@ export function sandboxed(p: ProcessParts): StartProgram {
     const clear = async (): Promise<void> => {
       if (credential !== null) p.proxy().revoke(credential);
       credential = null;
-      // While something of it may live, its folder is the note by which it is found.
-      if (!sandbox.isAlive(made)) await rm(made, { recursive: true, force: true });
+      // While something of it may live, its folder is the note by which it is found, and the sandbox sees to the rest.
+      if (sandbox.isAlive(made)) sandbox.leave(made);
+      else await rm(made, { recursive: true, force: true });
     };
     try {
       const [home, cwd, state] = [join(made, 'home'), join(made, 'work'), join(made, 'state')];

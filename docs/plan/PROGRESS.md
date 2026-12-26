@@ -1,10 +1,10 @@
 # Progress
 
 The public state of the build, and the starting copy of the live tracker. **During the build the live tracker is
-`docs/build/PROGRESS.md`**, which git ignores; if it does not exist, copy this file there first. This file then changes
+a copy outside the repository**; if there is none, it begins as a copy of this file. This file then changes
 only through a lane's pull request or at a phase gate, and leaves session, resume commit and blocking reason empty. The
 rules are in `05-build-plan.md`, sections 1.2 and 1.3. In short: only the session that holds a lane edits its live row,
-at the start, at every status change and before it ends. The auditor writes to `docs/build/audits/<id>.md`, not here.
+at the start, at every status change and before it ends. The auditor writes to a file of its own, not here.
 The designer fills in the phase gates.
 
 **A cold session** takes a row that is `changes_requested` or `open` with no session label and continues from its "next
@@ -20,7 +20,7 @@ Statuses: `todo`, `open`, `in_audit`, `changes_requested`, `done`, `blocked`, `d
 | Resume commit | The last commit on the branch that builds and passes its own tests so far |
 | Blocking reason | What it waits for and who can release it. Empty when nothing blocks. |
 | Gate evidence | Command, commit, pass or fail. For a spike, its file in `docs/plan/spike-results/`. Aggregates only: no owner data. |
-| Audit | Verdict and round. Findings stay in `docs/build/audits/`. Spikes are not audited. |
+| Audit | Verdict and round. Findings stay outside the repository. Spikes are not audited. |
 
 **Current phase:** 0 (L00 first, then E1, E3, E5, E6, E7). **Plan version:** 5 (2026-12-23), rules R-001 to R-146, R-153 to R-169, R-190 to R-199 and R-280 to R-284. Other designs hold the numbers between. R-147 to R-152 are kept for a lane that is
 designed apart.
@@ -63,7 +63,7 @@ Trial data only. No real account is connected.
 | L09b | Phone app, first version: inbox, push and delivery | todo | | | | | | | | Holds the screen "Set up" |
 | L10 | Evals and metrics | done | | t3/evals-metrics | | | Full suite on GitHub's Linux, 2026-12-24; EV-1 to EV-18 are closed, each with a test | first and second look: EV-1 to EV-18 | | Owns the Phase 1 composition suite. No task has run with a real model yet, and the check for false claims misses about a third of unseen ones, so its number is a lower bound. Owed: `retention.clock`, memory after use on the host |
 | E14 | The separate encrypted volume | todo | | | | | | n/a | | Must have a result before any real data; needs the signing identity, an administrator once and the owner's go-ahead for the host (R-260) |
-| E24 | What the host sees at home | done | | | | | | n/a | | Run on 2026-12-24 with the owner's word that the host is on his home Wi-Fi: 900 seconds of listening, nothing opened, nothing written, counts only (`spike-results/E24.md`). Five Matter devices in other home apps, four Thread border routers, one bridge of Apple Home, no Hue, Shelly or Home Assistant: `matter` alone is the driver of L92a |
+| E24 | What the host sees at home | done | | | | | | n/a | | Run on 2026-12-24 by listening only (`spike-results/E24.md`): `matter` alone is the driver of L92a |
 | E25 | The house process on the host | todo | | | | | | n/a | | May run now: needs only L08. A development Mac, and the host with the owner's go-ahead. No real device is paired. Must be `done` before L92j; L92a and L92i do not wait for it |
 
 ## Phase 2: bots that remember and sound right
@@ -167,7 +167,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 and L17 are built and ga
 | E16 | The view, measured on real Chrome | todo | | | | | | n/a | | Phase 4 prerequisite: must be `done` before L54. May run as soon as E3 is done. Needs the host, an iPhone and a Mac for about an hour |
 | L54 | The view of a bot's computer | todo | | | | | |  | | First in the phase, built and gated together with L17. Moves to Phase 3 with it if the E5 condition holds. Its signed body is whole from the first build, with `scope` and `record` (R-500, R-501) |
 | L17 | Browser service | todo | | | | | | | | Moves to Phase 3 if the E5 condition holds. The browser is the first computer of the view; this lane builds no view of its own |
-| L89d | Tasks: sites | todo | | | | | | | | After L17 and L90a. Built on the fake sites. A site the owner names is used whatever its terms say (R-547). Proves its part of S26 with the cars at their open rate (R-503) |
+| L89d | Tasks: sites | todo | | | | | | | | After L17 and L90a. Built on the fake sites. Which sites are used is the owner's decision (R-547). Proves its part of S26 with the cars at their open rate (R-503) |
 | L18a | Credential broker: the stage, a signed fill, keeping | todo | | | | | | | | Brief revised as a whole (R-490 to R-493). Opens with a pull request of its own for `runs.origin`. Gives out a stage only; what is kept is released by L82a |
 | E12 | The system's doors to Apple Passwords | todo | | | | | | n/a | | Phase 4 prerequisite: must be `done` before L52a. Needs the owner for 30 minutes with an iPhone and a Mac, and logins made for the test |
 | L52a | The owner's passwords: fill, keep, repair | todo | | | | | | | | No file is ever read. Keeping needs the vault's lane that takes an item in |
@@ -247,49 +247,8 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 
 ## Waiting on the owner
 
-| # | Item | Needed for |
-|---|---|---|
-| 1 | Go-ahead to start the build | Everything |
-| 2 | Approval of each push to the public repository, one lane, slice or spike at a time. Before the first one, the outgoing history is scanned, author names and addresses included | Every pull request |
-| 3 | Apple Developer Program membership, for both distribution routes (TestFlight, and a build signed for registered devices); signing identities; push key; registering the phone | E6, E7, L08, L09b |
-| 4 | Model API keys and a spending ceiling | E1 |
-| 5 | Presence to authorise the real work and personal mail and calendar accounts at Google and Microsoft, read-only and revoked at the end; test accounts at both, and a Slack test workspace, for sending and metadata checks | E5, L36a |
-| 6 | Which accounts are critical, that is, which ones daily use cannot do without. The list itself stays private; only the count is recorded | E5, and whether L17 moves into Phase 3 |
-| 7 | Go-ahead to run the browser and packaging spikes on the host | E3, E6 |
-| 8 | A backup destination, a place off the host for the recovery key, and the full drill within 7 days of the first real account | L34, the Phase 2 gate |
-| 9 | Nothing to sign apart: accepted risk 14 (`04-security.md`, section 6), that a password passes through the daemon while it is typed into a page, is one sentence on the first sheet that fills or keeps a login (R-194) | L18a, L52a |
-| 10 | For each of the container tier and the vendor runtimes: a real task that failed without it | L31, E2, L32 |
-| 11 | A person's reading of each vendor's current terms, with the date | E2, L32 |
-| 12 | For each kept login the owner wants used without asking: the choice "Always", set in passing on the card that asks (R-195, R-316). For an account's codes: one Face ID on the line "Next time, read the code from ...", which the card of a sign-in shows once (R-492). No sheet to fill in | L82a, L18b |
-| 13 | A review of 30 drafts on the phone, five for each of six audiences, once at each of two gates. For channels not connected yet, pasted samples are needed first | The Phase 2 gate and the Phase 3 gate |
-| 14 | Which outside services come first in the directory, and a real sign-in to each | L36b |
-| 15 | The first evening, done once with a watch | The Phase 2 gate |
-| 16 | The other Mac that desktop control runs on, and one real task for it | E4, L29, L30 |
-| 17 | The choice on the screen "Set up": "Full access" (recommended for a single owner) or "Ask first", and for each of six kinds of recipient "show me first" or "send". One signature | L42b, in Phase 2; every later lane is judged through it |
-| 18 | For real money, when the owner wants it: a broker account with a test environment and a key limited to trading, a payment instrument with its own limit, and the numbers of a money sheet. For trading, not before a system has run on its paper book for 14 days | L43 |
-| 19 | Whether the owner's X account is connected for posting, and on which access of the service | L44 |
-| 20 | Whether a vendor's terms for the owner's plan clearly allow another program to drive its app (Acrobat, Office). A question for the owner and the vendor; until there is a clear yes those rows stay switched off and the owner uses the app by hand | L50b (R-192) |
-| 21 | 30 minutes with an iPhone and a Mac, and logins made for the test in Passwords | E12 |
-| 22 | An hour with the host, an iPhone and a Mac for the measurement of the view; half an hour with the host for the file jobs | E16, E10 |
-| 23 | The pass through "Permissions" on the host, once with a watch; and one template of the owner's, confirmed once | L53; L51a |
-| 30 | For a hosted person: about an hour and one restart as administrator of the host for E13; signing in to the hosted account after each restart; the friend added as a tester and the first beta review; a test build uploaded at least every 60 days; placing the builds the person agreed to. Decided: hosted on the owner's host, paid by the owner in the friend's own name. Open: how the friend keeps the app after the beta (`01-product.md`, question 42) | E13, L70a, L70b |
-| 31 | The hosted person's own part: a plan, seat or key in their own name, their own registrations, the recovery key written down from their phone, a place for the backup copy that is not only on the phone, and the signed notice | L70b, journey S30 |
-| 60 | Go-ahead for spike E11 on the host, one step at a time; one download of Apple's restore image and 90 GB of free disk while it runs; ten minutes at the host's own screen; the picture opened once on the phone | E11 |
-| 61 | Confirmation of Apple's licence sentence for a macOS guest, shown in Xinu Host before the first guest is made: personal, non-commercial use on a Mac the owner owns | L60a |
-| 62 | Only if E11 fails, or the host's memory allows no guest: whether to give the bot a second Mac of its own. The owner has none for it now, and no Apple Account for the bot | L60 |
-| 85 | Go-ahead for L85a on the host, one step at a time: about an hour at the Mac, two restarts, the lid closed for a day, and a second network to sign in from | L85a |
-| 86 | The choice of R-332, point 7: keep disk encryption with no automatic login (recommended; a restart then needs the sign-ins, from elsewhere only through the door L85a finds), or let the Mac sign in by itself. And whether a second device at home can be reached, for the unlock after a power cut with an empty battery | L85b, the Phase 2 gate |
-| 87 | A second device that can approve, before the first real account: the Mac app with Touch ID, or a second phone (R-333) | L35a, the Phase 2 gate |
-| 88 | For a hosted person: where their sealed backup sets go (the operator's own destination is offered first), and their one word "Keep my bot current" (R-342) | L70b |
-| 89 | The owner's journeys of `06-verification.md`, section 4.27, run at each gate; those marked "away" with the phone on mobile data and the Mac on another network | Every phase gate from 1 on |
-| 63 | About 40 minutes with the host and the iPhone for spike E15; one small real purchase at L83's gate (questions 50 to 54 of `01-product.md` are decided) | E15, L80, L81, L83 |
-| 90 | Our relay on Railway by the steps of `relay/README.md`, on the plan the owner has: one project, one domain, the host's public key as its setting, an e-mail alert for its usage and no hard limit; the day of its bill. Until then the free relay carries what cannot go directly | L88b |
-| 92 | Answered on 2026-12-25: a site the owner names is used whatever its terms say (R-547). Still open: the names of the sites of the first tasks | L89d |
-| 93 | The answer to question 57: whether to pay for an award-search interface, and its key kept in the vault; ten minutes on the real sites of his travel task before the gates of L89d and L89e, counts only | L89c, L89d, L89e |
-| 91 | An hour with the phone on mobile data and once on a guest Wi-Fi with a sign-in page; the yes to "Local Network" on the phone and the Mac; the answer on encryption in App Store Connect ("standard encryption outside the system's own") | E7, L88a |
-| 94 | For the house: his word that the host stands in his home network (given on 2026-12-24, and E24 has run); still needed: the yes to "Local Network" for Xinu Host at the host, once; which bridges and hubs he has, as a count by kind | E25, L92j |
-| 95 | The answers to questions 60 to 65 of `01-product.md`, section 7: the default for a lock, his Apple Account at the host (E27), unofficial routes, an always-on Mac at home if the host moves, and who else lives there | L92a, L92c, L92d, L92g |
-| 96 | Two Matter test devices (one on Wi-Fi, one on Thread) and a border router for an afternoon; an hour of his own house at the gates of L92j and L92b (journeys OJ62, OJ64 and OJ72) | E26, L92j, L92b |
+What waits for a decision, a sign-in or a person's hand at a device is listed outside the repository. A lane that needs
+one names it in its brief.
 
 ## Notes for the next session
 

@@ -34,7 +34,7 @@ built now and does not wait for Phase 6. It differs from the ACP design below, a
 
 **When this lane is opened for another vendor.** A subscription login that would be nice to use is no reason. The owner names a real task
 that failed on the native lane and that a vendor's program would have done (R-126). The designer writes run id, date,
-error code and why no other way served into the git-ignored `docs/build/on-demand.md`, puts one neutral sentence and the
+error code and why no other way served into a list outside the repository, puts one neutral sentence and the
 date in the notes of E2 and L32 in the public `PROGRESS.md`, and opens E2. This lane follows only when E2 passes. With
 no such task at the Phase 6 gate both rows become `dropped`. L33 and the soak never wait for them.
 
