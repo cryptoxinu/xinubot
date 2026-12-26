@@ -101,11 +101,7 @@ test('kept: every release is opened by the build of today, and works there as it
       const routes = new Set(said.flatMap((s) => ('route' in s ? [s.route] : [])));
       assert.deepEqual([...routes, ...Object.keys(UNASKED)].sort(), [...TYPED].sort());
       for (const [route] of Object.entries(UNASKED).filter(([, why]) => why === LATER))
-        await assert.rejects(
-          w.d.phone.call('GET', route.slice('GET '.length)),
-          undefined,
-          `${route} is there now`,
-        );
+        await assert.rejects(w.d.phone.call('GET', route.slice('GET '.length)), `${route} is there now`);
       const events = new Set(said.flatMap((s) => ('event' in s ? [s.event['type']] : [])));
       for (const type of ['message.created', 'card.created', 'run.state'])
         assert.ok(events.has(type), `no event ${type}`);

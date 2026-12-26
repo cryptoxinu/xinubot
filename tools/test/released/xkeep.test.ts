@@ -57,6 +57,13 @@ test('released.words: what is sealed is no text, and what is in it by chance is 
   assert.deepEqual(textsIn(Buffer.from('a plain text')), ['a plain text']);
 });
 
+test('released.words: an id and the column behind it are two words, and a key behind one is still whole', () => {
+  const [id, digest] = ['01M8QS0A1V5ZNES8PJ7VJ5WHSK', '79226e43159a6ba59d5c6f1db8031369f25d3934'];
+  const row = (...columns: string[]): Buffer => Buffer.from(`\0${columns.join('')}\0`);
+  assert.deepEqual(textsIn(row('run_', id, digest)), [`run_${id}\n${digest}`]);
+  assert.ok(textsIn(row(id, fakeKey()))[0]?.includes(fakeKey()));
+});
+
 test('leaks.kept: a private word is found wherever it lies in a kept installation', (t) => {
   const repo = scratchRepo(t);
   repo.write(NAME, packed(t, { 'logs/a.log': 'all is well\n', 'home/bots/ada/a.md': 'Ada\n' }));
