@@ -2780,13 +2780,14 @@
       }
     },
     "RevokeRequest": {
-      "description": "`about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself.",
+      "description": "`about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "about": { "type": "array", "items": { "$ref": "#/$defs/WhoseDevice" }, "maxItems": 64 }
+        "about": { "type": "array", "items": { "$ref": "#/$defs/WhoseDevice" }, "maxItems": 64 },
+        "stop": { "type": "boolean" }
       }
     },
     "DeviceWorkAnswer": {
