@@ -137,7 +137,6 @@ public struct PickRow<Picture: View, End: View>: View {
     }
     .buttonStyle(HoverStyle(.row, isOpen: isPicked))
     .padding(.horizontal, Space.s)
-    .accessibilityElement(children: .combine)
     .accessibilityAddTraits(isPicked ? .isSelected : [])
     .accessibilityIdentifier(id)
   }

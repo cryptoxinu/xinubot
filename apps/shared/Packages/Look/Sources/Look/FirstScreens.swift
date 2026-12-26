@@ -107,7 +107,7 @@ public struct ComingRows: View {
       try? await Task.sleep(for: Self.patience)
       if !Task.isCancelled { withAnimation(Motion.settle) { isLate = true } }
     }
-    .accessibilityElement(children: .ignore)
+    .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
     .accessibilityLabel(Text(words))
     .accessibilityIdentifier("coming")
   }

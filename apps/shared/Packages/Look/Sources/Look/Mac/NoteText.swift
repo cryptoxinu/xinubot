@@ -89,6 +89,7 @@ public struct AskField: View {
     let isReady = !text.trimmingCharacters(in: .whitespaces).isEmpty
     HStack(spacing: Space.s) {
       TextField(prompt, text: $text, prompt: Text(verbatim: prompt).foregroundStyle(Tint.text2))
+        .takesClicks(across: Space.card, down: Space.ten)
         .textFieldStyle(.plain).font(Letters.entry).foregroundStyle(Tint.ink)
         .onSubmit { if isReady { send() } }
         .accessibilityIdentifier(id)

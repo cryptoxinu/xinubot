@@ -22,7 +22,7 @@ public struct ProgressLine: View {
       }
     }
     .padding(.leading, Space.xs)
-    .accessibilityElement(children: .ignore)
+    .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
     .accessibilityLabel([bot.name, words ?? state.word].compactMap(\.self).joined(separator: ", "))
   }
 }

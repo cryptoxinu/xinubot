@@ -55,7 +55,7 @@ public struct OfferTable: View {
       ForEach(offers) { offer in
         Hairline()
         row(offer).padding(.vertical, Space.ten)
-          .accessibilityElement(children: .ignore)
+          .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
           .accessibilityLabel(Self.words(offer))
       }
     }
@@ -86,7 +86,8 @@ public struct OfferTable: View {
         }
         .font(Letters.small).foregroundStyle(Tint.text2)
         .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, Space.ten)
-        .accessibilityElement(children: .ignore).accessibilityLabel(Self.words(offer))
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
+        .accessibilityLabel(Self.words(offer))
       }
     }
   }

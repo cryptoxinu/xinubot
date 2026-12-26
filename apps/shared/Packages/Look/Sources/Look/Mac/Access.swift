@@ -1,0 +1,55 @@
+import SwiftUI
+import XinuCompat
+
+extension AccessibilityTraits {
+  /// For words that stand in the place of several parts. On the Mac an element that is neither a control nor a picture
+  /// has no role until it is called text. The phone needs no role, and takes a text for one that has to grow.
+  public static var words: AccessibilityTraits { Compat.isPhone ? [] : .isStaticText }
+}
+
+extension View {
+  /// A part of the Mac's window by its name, so that VoiceOver goes from one part to the next. The phone shows one at a
+  /// time.
+  @ViewBuilder public func landmark(_ name: LocalizedStringKey) -> some View {
+    if Compat.isPhone {
+      self
+    } else {
+      accessibilityElement(children: .contain).accessibilityLabel(Text(name))
+    }
+  }
+
+  /// Several parts that belong together and have no name to be read, such as a message and what hangs on it.
+  @ViewBuilder public func partsTogether() -> some View {
+    if Compat.isPhone { self } else { accessibilityElement(children: .contain) }
+  }
+
+  /// On the Mac a field is as high as its line, and the pointer needs more. What is drawn around it, by so much on each
+  /// side, takes a click for it.
+  @ViewBuilder public func takesClicks(across: CGFloat = 0, down: CGFloat) -> some View {
+    if Compat.isPhone { self } else { modifier(TakesClicks(across: across, down: down)) }
+  }
+}
+
+private struct TakesClicks: ViewModifier {
+  let across: CGFloat
+  let down: CGFloat
+  @FocusState private var isTyping: Bool
+
+  func body(content: Content) -> some View {
+    content.focused($isTyping)
+      .background {
+        ClickArea { isTyping = true }.padding(.horizontal, -across).padding(.vertical, -down)
+      }
+  }
+}
+
+/// Clear ground around a field. VoiceOver goes to the field itself.
+public struct ClickArea: View {
+  private let act: () -> Void
+
+  public init(act: @escaping () -> Void) { self.act = act }
+
+  public var body: some View {
+    Color.clear.contentShape(.rect).onTapGesture(perform: act).accessibilityHidden(true)
+  }
+}

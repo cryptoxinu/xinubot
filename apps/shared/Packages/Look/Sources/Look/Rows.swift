@@ -373,7 +373,7 @@ public struct ComparisonRow: View {
     }
     .foregroundStyle(Tint.ink)
     .padding(.vertical, Space.ten)
-    .accessibilityElement(children: .ignore)
+    .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
     .accessibilityLabel(
       [option, total, onTop, source, isPick ? "picked" : nil].compactMap(\.self)
         .joined(separator: ", "))
