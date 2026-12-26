@@ -99,7 +99,7 @@ enum AfterSend: Equatable {
   }
 
   /// The owner has looked, and says what became of it.
-  private static func settle(_ action: ActionId, isMain: Bool = true) -> [CardAction] {
+  static func settle(_ action: ActionId, isMain: Bool = true) -> [CardAction] {
     let words: [(OwnerResolve.Outcome, LocalizedStringResource, ActionStyle)] = [
       (.confirmed, "It arrived", isMain ? .main : .plain), (.failed, "It did not go", .plain),
     ]

@@ -1,3 +1,4 @@
+import { FORMS } from '../errands/open.ts';
 import type { Manifest, NeverRow, OnRow, RowEffect, RowReach } from './manifest.ts';
 
 const op = (
@@ -10,6 +11,20 @@ const op = (
   const [tool = '', operation = ''] = place.split('.');
   return { rowId, kind: 'operation', tool, operation, reach, effect, lane };
 };
+
+/** Of the forms on the web, whose switch turns on the tool and these together. */
+export const FORM_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
+  on: [
+    op('errands.open', 'errand.open', 'read', 'L46a'),
+    op('errands.plan', 'errand.plan', 'internal_write', 'L46a'),
+    op('errands.ask', 'errand.ask', 'internal_write', 'L46a'),
+    op('errands.status', 'errand.status', 'read', 'L46a'),
+    op('errands.close', 'errand.close', 'internal_write', 'L46a'),
+  ],
+  // What is typed and sent goes by the sheet that the owner signs for that one form.
+  never: ['fill', 'operate', 'step', 'submit'].map((x) => ({ what: `errand.${x}`, rule: 'R-616' })),
+};
+const { on: FORM_ROWS, never: FORM_NEVER } = FORMS.open ? FORM_MANIFEST : { on: [], never: [] };
 
 /**
  * The present manifest. A lane that registers an operation or installs a namespace adds its row here, with its sentence
@@ -115,6 +130,7 @@ const ON: OnRow[] = [
   op('trackers.remove', 'tracker.remove', 'internal_write', 'L24'),
   op('trackers.define', 'tracker.define', 'internal_write', 'L24'),
   op('trackers.fill', 'tracker.fill', 'internal_write', 'L24'),
+  ...FORM_ROWS,
   op('trackers.link', 'tracker.link', 'internal_write', 'L94'),
   op('trackers.unlink', 'tracker.unlink', 'internal_write', 'L94'),
   op('house.find', 'house.find', 'read', 'L92a'),
@@ -166,6 +182,7 @@ const NEVER: NeverRow[] = [
   // Looking something up goes on the owner's word for the task, and everything else as the mode of the bot says.
   { what: 'browser.act', rule: 'R-540' },
   { what: 'sign_in.sign_in', rule: 'R-154' },
+  ...FORM_NEVER,
   { what: 'outside_text', rule: 'R-163' },
   { what: 'earlier_copy', rule: 'R-154' },
   { what: 'failed_check', rule: 'R-154' },

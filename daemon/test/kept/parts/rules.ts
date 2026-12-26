@@ -61,7 +61,11 @@ export const rules: Part = {
     );
     const { mandates } = await mandateApp(d, d.phone).all();
     assert.deepEqual(
-      mandates.map((m) => JSON.stringify([m.everyday, m.state, m.terms.length])).sort(),
+      mandates
+        // The sheets of this part. The part of the forms signs one for the space of the work.
+        .filter((m) => m.space === 'personal')
+        .map((m) => JSON.stringify([m.everyday, m.state, m.terms.length]))
+        .sort(),
       ['[false,"in_force",1]', '[true,"in_force",1]'],
       'a sheet that the owner signed does not count any more',
     );

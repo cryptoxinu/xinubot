@@ -189,6 +189,17 @@ const CHARGE = list(`
   deposito*, fianza*, cargo*, tarifa*, tarjeta*, garantia*, cobra*, cobro*, pago*, precio*, por persona, por noche, total, no reembolsable, penalizacion*, senal, consumo minimo, importe
 `);
 
+/**
+ * It goes on, and is paid for again and again. That is looked for on the form of an errand alone: beside a booking that the
+ * owner asked for it is often only what else the site has to offer.
+ */
+const LASTING = list(`
+  subscription*, renews, renewal, auto renew, auto renews, membership fee, trial ends, free trial, trial period, per month, per year, recurring
+  abo, abonnement*, verlangert sich, probezeitraum, probemonat, pro monat, pro jahr, testzeitraum, testphase, mitgliedsbeitrag*
+  par mois, par an, abonnement*, essai, renouvellement, renouvele, cotisation*
+  al mes, por mes, al ano, suscripcion*, prueba, renovacion, se renueva, cuota*
+`);
+
 /** Small letters without accents or marks, words with one space between them. Null when two scripts stand in one word. */
 export function plainWords(text: string): string[] | null {
   const plain = text
@@ -346,6 +357,19 @@ export function mayDoByOpening(url: URL): boolean {
 export const isSearch = (words: readonly string[]): boolean =>
   beginsOrEnds(SEARCH, words) &&
   ![isOrder, isBooking, isSignature, isPasswordChange, isJoin, isWrite].some((on) => on(words));
+
+/** Whoever sends the form owes it. A price or a sum alone says that of nobody. */
+const DUE = list(`
+  charged, deposit, deposits, prepayment, payable, billed, fee, fees, surcharge, due today, subscription, renews, trial ends
+  anzahlung, kaution, gebuhr, gebuhren, belastet, zu zahlen, abonnement, verlangert sich
+  acompte, arrhes, caution, debite, facture, a payer, abonnement
+  deposito, fianza, cargo, a pagar, suscripcion, cuota, se renueva
+`);
+export const isDue = (words: readonly string[]): boolean => holds(DUE, without(FREE, words).rest);
+
+/** The words on a page of something that is paid for again and again. */
+export const lastingWords = (text: string): string[] =>
+  without(LASTING, without(FREE, plainWords(text) ?? []).rest).found;
 
 /** What a page says about money beside a booking. */
 export function moneyWords(text: string): { free: string[]; charges: string[] } {

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import {
   type ControlFacts,
   type FormOfControl,
+  chargesOn,
   classify,
   isFree,
   paymentFacts,
@@ -239,6 +240,10 @@ test('classify.free_booking: only a booking on which nothing hangs is a write', 
     }
   }
   assert.ok(forms >= 40, String(forms));
+  // What else the site has to offer month by month is no charge for this one. On the form of an errand it counts.
+  const beside = 'Free of charge. Try our wine club, per month or per year, with a free trial.';
+  assert.equal(press('Book now', { texts: [beside], fields: 0, frames: 0, unreadable: 0 }), 'write');
+  assert.deepEqual(chargesOn([beside]), ['per month', 'per year', 'free trial']);
   // What is bought stays an order, whatever the page says. So does a form of which nothing is known.
   const free = { texts: ['Free cancellation. No payment needed.'], fields: 0, frames: 0, unreadable: 0 };
   for (const name of ['Buy now', 'Pay later', 'Book and pay', 'Donate', 'Checkout'])

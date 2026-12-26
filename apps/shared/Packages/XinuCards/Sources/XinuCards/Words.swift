@@ -29,6 +29,7 @@ public enum Words {
     case .reminder: "Reminder"
     case .files: "Found files"
     case .house: "House"
+    case .errand: "Form"
     case .view: "Overview"
     case .unknown:
       kind.hasPrefix("unreadable:") ? Self.kind(String(kind.dropFirst(11))) : "New kind of card"

@@ -8941,6 +8941,49 @@ limit that was raised, or a sign-in that works again, leaves no sign of who did 
 
 *Tests:* `daemon/test/engine/after-break.test.ts`, and `codex.whole` with a yes, a card that ran out and a plan alone.
 
+**R-616. What the owner signs for a form is the digest of one record, and code builds that record again before anything leaves.**
+
+1. The record holds every line with its source and the digest of its value, whom the page sends to, the boxes to agree to, how
+   many pages may be sent on, whether the form may be sent, and the limits. The terms on the signing sheet name its digest and
+   no site, so they are good for this form at this revision and for nothing else.
+2. The app works the digest out itself from the record that it shows. A sheet whose digest is another one is not offered for
+   signing, and a permission that holds terms of a form is not signed without the lines beside it.
+3. Before each release, and again when the pointer is on the button, the record is built anew from the sources and compared
+   with the signed one. The kept rows of the lines are a second witness: when one is gone or says something else, nothing goes
+   out, whichever of the two is right.
+4. The page is read whole at the same moment and compared with the page that was signed for: whom it goes to and by which
+   address, what it sends along by itself, what it says of money, every field with its words, its choice and its value, and
+   the button. Whatever is on the page and not on the sheet ends the press with the proof that nothing was sent. When the
+   button cannot be pressed at once, the page is read again first.
+5. What no sheet can say truly stops the form with a plain sentence and is handed to the owner: words or a value that are
+   cut, a list that takes several answers, two choices that send the same, something filled in that nobody can see, a part
+   that cannot be read, more than 20 recipients.
+6. Each line says whose words it holds. What a bot wrote or chose, and a box of terms that the page wants ticked, never stand
+   there as the owner's own. A box that the page has ticked and does not need is cleared.
+7. "Nothing is charged" takes the page's own words for it with everything read. Else nobody knows, and the last press waits
+   for a yes of its own. A sum that is said to be due, a field for a card and a booking beside words of money are a payment.
+
+Tests: `term.binding`, `press.whole`, `sheet.untold`, `sheet.defaults`, `sources.draft`, `money.unknown`, `booking.free`,
+`controls.class` (L46a); `VerifyErrandTests`, `ErrandTests`.
+
+**R-617. A press in doubt is never made again, and only a word of receipt is called "sent".**
+
+1. The row of a release is written before the act. After a crash a release without an end is `unknown`: nothing more of this
+   form goes out, and the owner is told that nobody knows.
+2. The engine looks again three times and only reads the page that is open. Nothing is reloaded. What stays in doubt is the
+   owner's to answer, "It arrived" or "It did not". A new try is a new sheet with "Send again" ticked, which shows the first.
+3. "Sent" takes all of it: an answer below 400 to the very request that took the form along, a page of a site on the sheet
+   without the form, an error or a sign-in, and words of receipt or a reference that did not stand there before. Any other
+   request beside it proves nothing. A failure of the server, or no answer, is doubt before any mark on the page is looked at,
+   since it may have kept the form.
+4. A refusal by the site ends what was signed. The next try needs a new signature.
+5. Where the page speaks of money or could not be read whole, the last press waits for a yes of its own, whatever was ticked.
+   An order, a payment, a new account, a sign-in and a puzzle are handed to the owner.
+6. While the form is sent, what stands in it goes to nobody who is not on the sheet: not by a redirect, a changed address, a
+   request of a script or an address that carries it. What was stopped on the way stays in doubt, and names whom it was for.
+
+Tests: `release.once`, `outcome.site_said`, `outcome.request`, `press.to`, `again.explicit` (L46a).
+
 **R-622. The administrators of the Mac are confirmed at the Mac.** The plan asked for this list twice: Xinu Host has it
 confirmed at the Mac with local authentication, and a signed policy item was to hold it as well, signed on the phone.
 Only the first was built, and it is the one that counts. Settled:

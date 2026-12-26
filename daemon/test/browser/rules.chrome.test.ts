@@ -38,7 +38,8 @@ test(
       body: `<title>List</title><h1>Offers</h1><a href="${banned}">Next page</a>
         <button aria-expanded=false onclick="location.href='${banned}'">Show more</button>`,
     });
-    const w = await x.p.atWork({ mode: 'run_everything' });
+    // Each refusal quotes a page. After that a run opens a site that nobody gave it no more, so the owner has named this one.
+    const w = await x.p.atWork({ mode: 'run_everything', words: `Look at https://${SHOP}/ for me` });
 
     const straight = await x.b(w, 'open', { url: banned });
     assert.match(words(straight), /the owner's rule for this work forbids it: "Never open it"/);
@@ -50,6 +51,7 @@ test(
     );
     const asks = await x.b(w, 'open', { url: x.web.url(SHOP, '/asks') });
     assert.match(words(asks), /the owner has to be asked for https:\/\/docs\.example\.com/);
+    assert.equal(x.web.hits(`${SHOP}/asks`), 1, 'it was the redirect that was refused');
 
     // What is refused leaves Chrome's own page about it in the tab, so each way begins on the list anew.
     let tab: JsonObject = {};
