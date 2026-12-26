@@ -163,11 +163,9 @@ test('online.read: where Google Sheets is not switched on, the owner gets the on
   orders(x);
   x.sheets.isOff = true;
   const w = await x.p.atWork();
-  refusedWith(
-    await x.sheet(w, { op: 'describe', source: { fileId: 'orders-2026' } }),
-    'unsupported',
-    /Enable.*console\.cloud\.google\.com.*sheets\.googleapis\.com/,
-  );
+  const c = await x.sheet(w, { op: 'describe', source: { fileId: 'orders-2026' } });
+  refusedWith(c, 'unsupported', /Enable.*console\.cloud\.google\.com.*sheets\.googleapis\.com/);
+  assert.equal(c.unsupported?.kind, 'needs_you', 'it is no wish for something that is missing here');
 });
 
 test('online.read: an Excel file and a letter at both services, and a text of Google, are read by their bytes', async (t) => {

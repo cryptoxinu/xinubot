@@ -222,7 +222,9 @@ test('online.excel: a lost answer is looked up, a part that was not taken is tol
   await t.test('a no to the first request is one to all', async (t) => {
     const x = await excelLab(t);
     x.excel.refuses = () => 400;
-    refusedWith(await x.edit(x.w, x.source, PIECES), 'unsupported', /nothing was changed/);
+    const c = await x.edit(x.w, x.source, PIECES);
+    refusedWith(c, 'unsupported', /nothing was changed/);
+    assert.equal(c.unsupported?.what, 'The service did not take this change, and nothing was changed.');
     assert.deepEqual([x.book.at('C3'), x.book.batches, x.edits()], [10, 0, []]);
   });
 });
