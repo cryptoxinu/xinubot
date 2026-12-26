@@ -73,7 +73,8 @@ async function readTracker(q: JsonObject, { host, space, bot }: SourceContext): 
   return host.store.readTx((r) => {
     const view = typeof q['view'] === 'string' ? { view: q['view'] } : {};
     // It says for whom, and gives only what that bot may see in this space.
-    const got = trackers.rows(r, { space, collection, bot, ...view, limit: MOST_READ });
+    // A view adds up what stands in its rows, so a payment that may be there twice says so and has no amount.
+    const got = trackers.rows(r, { space, collection, bot, ...view, limit: MOST_READ, forSums: true });
     if (got.total > MOST_READ)
       throw new XinuError(
         'invalid_argument',

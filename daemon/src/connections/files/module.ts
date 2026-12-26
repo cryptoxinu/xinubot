@@ -15,8 +15,8 @@ declare module '../../host.ts' {
 }
 
 /**
- * The part "Files" of Google and of Microsoft. It brings the suites as mail does (`suites/bring.ts`). It has no tool: that
- * is `find_file`.
+ * The part "Files" of Google and of Microsoft. It brings the suites as mail does (`suites/bring.ts`). Its files
+ * are found and taken by `find_file` (`daemon/src/find/cloud-source.ts`), so it has no tool of its own.
  */
 export function cloudFilesModule(o: {
   /** The data folder. */
@@ -40,6 +40,7 @@ export function cloudFilesModule(o: {
         {
           ...{ clock, http, quarantine: join(o.folder, 'quarantine'), store: () => h.store },
           ...{ connections: () => h.port('connections'), workspace: () => h.port('workspace') },
+          blobs: () => h.port('blobs'),
         },
         all,
       );

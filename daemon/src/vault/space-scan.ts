@@ -4,6 +4,8 @@ import { type Finds, isSaid } from '../redact/withheld.ts';
 import type { BlobStore, Row, SqlDriver, Store } from '../store/index.ts';
 import { heldBy, readBlob } from '../tools/stored.ts';
 import type { Reach } from './reach.ts';
+import { DRAFT_AT, DRAFT_FILES, OF_DRAFT } from './withdraw-drafts.ts';
+import { type Found, OF_SPACE } from './withdraw-space.ts';
 
 /*
  * Where in a space the words of a value stand (R-545). It reads a few hundred rows at a time and lets everything else
@@ -41,20 +43,35 @@ const TEXTS: readonly Texts[] = [
   { table: 'view_examples', columns: ['x.wish'], at: 'x.created_at', ...OF_VIEW },
   { table: 'task_runs', columns: ['x.plan'], ...OF_RUN },
   { table: 'doc_edits', columns: ['x.path', 'x.diff'], at: 'x.created_at', thread: 'x.thread_id' },
+  {
+    ...{ table: 'drafts', columns: ['x.target', 'x.claims', 'x.lint', 'x.context'] },
+    ...{ ...OF_DRAFT, join: 'JOIN drafts d ON d.id = x.id' },
+  },
+  { table: 'style_events', columns: ['x.diff', 'x.recipients', 'x.lint'], ...OF_DRAFT },
   // Its name is written again whenever the file is read.
   { table: 'doc_files', columns: ['x.place', 'x.name'], at: LATEST, thread: 'x.thread_id' },
+  // Another search of the same request writes it again.
+  {
+    ...{ table: 'find_picks', columns: ['x.request', 'x.words', 'x.candidates', 'x.picked'] },
+    ...{ at: LATEST, thread: 'x.thread_id' },
+  },
 ];
 const PAGE = 500;
 /** So many files are read at once, which is ten times as fast as one after another. */
 const AT_ONCE = 16;
 
-/** The files that a conversation keeps: what a step gave, and what a session began with. */
+/** The files that a conversation keeps: what a step gave, what a session began with, and the texts of its drafts. */
 const FILES = `
   SELECT s.result_blob AS blob, r.thread_id AS thread, iif(s.kind = 'model', s.started_at, b.created_at) AS at
     FROM steps s JOIN runs r ON r.id = s.run_id JOIN blobs b ON b.sha256 = s.result_blob
     JOIN threads th ON th.id = r.thread_id WHERE th.space = ?1
   UNION SELECT x.observation_blob, x.thread_id, x.created_at FROM sessions x
-    JOIN threads th ON th.id = x.thread_id WHERE th.space = ?1 AND x.observation_blob IS NOT NULL`;
+    JOIN threads th ON th.id = x.thread_id WHERE th.space = ?1 AND x.observation_blob IS NOT NULL
+  ${DRAFT_FILES.map(
+    ([table, column, draft]) => `UNION SELECT x.${column}, d.thread_id, ${DRAFT_AT} FROM ${table} x
+      JOIN drafts d ON d.id = ${draft} JOIN threads th ON th.id = d.thread_id JOIN blobs b ON b.sha256 = x.${column}
+      WHERE th.space = ?1`,
+  ).join(' ')}`;
 
 /** A fact in one line, as its value says nothing without what it is the value of. */
 const inWords = (json: string, at = ''): string => {
@@ -101,6 +118,8 @@ export interface Stands {
   memory: string[];
   /** What memory was searched for. Such a line goes at once, as nothing else is made of it. */
   searches: string[];
+  /** What else the space knows beside its conversations. */
+  rows: Found[];
 }
 
 /** Every conversation of the space in which one of the words stands, and what memory has of them. */
@@ -109,7 +128,7 @@ export async function whereItStands(
   space: string,
   reach: Reach,
 ): Promise<Stands> {
-  const out: Stands = { threads: new Map(), memory: [], searches: [] };
+  const out: Stands = { threads: new Map(), memory: [], searches: [], rows: [] };
   const read = (sql: string, ...params: (string | number)[]): Row[] =>
     p.store.readTx((r) => r.prepare(sql).all(params));
   const note = (threadId: string, at: number): void =>
@@ -120,7 +139,7 @@ export async function whereItStands(
     found: (x: Row, threadId: string | null, at: number) => void,
   ): Promise<void> => {
     const columns = of.columns.map((c, i) => `${c} AS c${i}`).join(', ');
-    const sql = `SELECT x.rowid AS n, x.*, th.id AS of_thread, ${of.at} AS of_time, ${columns} FROM ${of.from}
+    const sql = `SELECT x.*, x.rowid AS n, th.id AS of_thread, ${of.at} AS of_time, ${columns} FROM ${of.from}
       WHERE ${of.space} = ? AND x.rowid > ? ORDER BY x.rowid LIMIT ${PAGE}`;
     for (let after = -1; ;) {
       const rows = read(sql, space, after);
@@ -155,6 +174,13 @@ export async function whereItStands(
       const target = String(x['target'] ?? '');
       if (table === 'memory_audit' && target.startsWith('crd_')) out.memory.push(target);
     });
+
+  for (const table of Object.keys(OF_SPACE) as Found['table'][]) {
+    const { columns, ...of } = OF_SPACE[table];
+    await search({ ...of, columns: columns.map((c) => `x.${c}`) }, (x) =>
+      out.rows.push({ table, n: Number(x['n']) }),
+    );
+  }
 
   const isText = (sha256: string): boolean =>
     read("SELECT 1 AS n FROM blobs WHERE sha256 = ? AND media_type GLOB 'text/*'", sha256).length > 0;

@@ -189,6 +189,7 @@ export class DocumentReader implements Workbooks, DocText {
       throw new XinuError(
         'unsupported',
         'Files of Google Drive or OneDrive cannot be opened yet. A copy in an opened folder or as an attachment can be read',
+        { notYet: 'online' },
       );
     return docFile(this.#p.files(), source.path, ctx);
   }

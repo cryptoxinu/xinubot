@@ -3,7 +3,7 @@ import type { Said } from './said.ts';
 import { TALK } from '../route/cues.ts';
 import { STAND_IN, spokenPlainly } from '../route/spoken.ts';
 import { isForeignLimit } from './checks.ts';
-import { COMMA, meant } from './words.ts';
+import { COMMA, hostsIn, meant } from './words.ts';
 
 /** Small letters, plain quotes, one space: how a thing was spelt makes no difference, what was said does. */
 const flat = (s: string): string =>
@@ -39,18 +39,13 @@ export const isNamed = (said: readonly Said[], name: string): boolean => {
   return wanted.length > 1 && said.some((s) => letters(s.words).includes(wanted));
 };
 
-const SITE =
-  /(?<![\p{L}\p{N}@.-])(?:https?:\/\/)?((?:[\p{L}\p{N}-]+\.)+[a-z]{2,24})(?![\p{L}\p{N}-]|\.[\p{L}\p{N}])/giu;
 /** The addresses that the owner said themselves: "point.me" is `https://point.me`. */
 export function sitesSaid(said: readonly Said[]): { host: string; origin: string; at: Span }[] {
   return said.flatMap(({ messageId, words }) =>
-    [...words.matchAll(SITE)].flatMap((m) => {
-      const host = (m[1] ?? '').toLowerCase();
-      const isFile = /\.(?:pdf|docx?|xlsx?|csv|txt|png|jpe?g|md|json|zip|pptx?)$/.test(host);
-      if (isFile || /^\d/.test(host.split('.').at(-1) ?? '')) return [];
-      const start = m.index + m[0].length - (m[1] ?? '').length;
-      return [{ host, origin: `https://${host}`, at: { messageId, start, end: start + host.length } }];
-    }),
+    hostsIn(words).map(({ host, start }) => ({
+      ...{ host, origin: `https://${host}` },
+      at: { messageId, start, end: start + host.length },
+    })),
   );
 }
 
