@@ -156,7 +156,7 @@ test('query.conditions: true and false are read as such in a long column as in a
     const bytes = csv(`Name,Paid\n${lines.join('\n')}\n`);
     const [t] = await tablesIn(bytes);
     assert.equal(t?.columns[1]?.type, 'bool', String(rows));
-    const paid = await ask(bytes, { table: t.id, where: [{ field: 'Paid', op: 'eq', value: true }] });
+    const paid = await ask(bytes, { table: t?.id ?? '', where: [{ field: 'Paid', op: 'eq', value: true }] });
     assert.equal(paid.total, Math.ceil(rows / 2));
   }
 });
