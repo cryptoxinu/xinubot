@@ -74,6 +74,12 @@ export const sends: Part = {
       [WAITS],
     );
   },
+  /** The owner says yes in the later build, so it is out, and the older data still has it as waiting. */
+  async between(w, { waits }) {
+    await w.decide(waits as string, 'once');
+    assert.ok(w.sent.includes(WAITS));
+    return {};
+  },
   /** What waited has ended with the epoch and what was cut off is told. The set of a backup is older than all three. */
   async returns(w, found, way) {
     if (way === 'back') {

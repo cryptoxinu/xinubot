@@ -1,7 +1,8 @@
 #!/bin/bash
 # take-project.sh <project.tar>: puts the Xcode project, as the job before this one made it, into its place in the
 # checkout. The next steps run scripts of this checkout beside the certificate, so nothing else may come in with it: only
-# files and folders of the project and of its settings, no link, and no change of a file of the commit.
+# plain files and folders of the project and of its settings, no link, no change of a file of the commit, and nothing in
+# the project that starts a program while it is built. `project.yml` has no such step. Whoever adds one names it here.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 refuse() {
@@ -17,8 +18,19 @@ while IFS= read -r name; do
     refuse 'the project holds a file for another place'
 done <<< "$names"
 while IFS= read -r line; do
-  [[ $line == [d-]* ]] || refuse 'the project holds a link'
+  # The tar of a Mac lists a hard link as a file, with the place that it leads to behind its name.
+  [[ $line == [d-]* && $line != *' link to '* ]] || refuse 'the project holds a link'
+  [[ $line == d* || ${line%% *} != *x* ]] || refuse 'the project holds a program'
 done <<< "$kinds"
 
 tar -xf "$1"
-git diff --quiet -- apps/ios || refuse 'the project changes a file of the commit'
+git diff --quiet || refuse 'the project changes a file of the commit'
+
+# A script phase, a rule or a target with a tool of its own, a step around a scheme, and a setting that names a compiler.
+starts='PBXShellScriptBuildPhase|PBXBuildRule|PBXLegacyTarget|<(Pre|Post)Actions|ShellScriptAction'
+starts+='|(^|[^A-Za-z0-9_])([A-Z_]+_EXEC|CC|CXX|CPLUSPLUS|LD|LDPLUSPLUS|LIBTOOL|TOOLCHAINS)(\[[^]]*\])*"? *='
+found=$(grep -rnE "$starts" apps/ios/XinuPhone.xcodeproj apps/ios/Config || true)
+if [ -n "$found" ]; then
+  echo "$found" >&2
+  refuse 'the project starts a program that main does not have'
+fi

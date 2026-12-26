@@ -36,7 +36,11 @@ const LINK_KEY = /^[0-9a-f]{64}$/;
 export const isLinkKey = (text: string): boolean => LINK_KEY.test(text);
 
 /** A socket in a folder that only the owner's account can enter. One that a crash left behind is taken away. */
-async function serveAt(path: string, take: (c: Duplex) => void, failed: (e: Error) => void): Promise<Server> {
+export async function serveAt(
+  path: string,
+  take: (c: Duplex) => void,
+  failed: (e: Error) => void,
+): Promise<Server> {
   if (Buffer.byteLength(path) > MAX_PATH)
     throw new XinuError('invalid_argument', 'the path of the data folder is too long for a socket');
   const there = lstatSync(path, { throwIfNoEntry: false });
