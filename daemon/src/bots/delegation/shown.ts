@@ -37,22 +37,25 @@ export function talkShownTo(p: DelegationParts, r: Reader, guest: Run, parent: R
   const { threadId } = parent;
   const asked = r
     .prepare(
-      `SELECT seq, at FROM events WHERE thread_id = ? AND type = 'message.created'
+      `SELECT seq FROM events WHERE thread_id = ? AND type = 'message.created'
          AND json_extract(payload, '$.message.id') = ?`,
     )
     .get([threadId, calledBy(guest)]);
   if (asked === undefined) return nothing;
-  const [seq, at] = [Number(asked['seq']), Number(asked['at'])];
+  const seq = Number(asked['seq']);
   const after = resetBefore(r, threadId, seq);
   const to = { bot: guest.bot, space: guest.space };
   const isOwn = guest.bot === parent.bot;
-  const since = isOwn ? 0 : p.keptBack.since(r, threadId, to);
-  const all = [
-    ...(after === 0 ? (entriesBefore(r, threadId) ?? []) : []),
-    // What its bot has answered since is no part of what the owner asks about.
-    ...entriesFromRows(r, { threadId, after, upTo: seq - 1, about: labels }).filter((e) => (e.at ?? 0) <= at),
+  // What its bot has answered since is no part of what the owner asks about.
+  const o = { threadId, upTo: seq - 1, about: labels, isUpTo: true } as const;
+  const saidSince = (since: (threadId: string) => number): Entry[] => [
+    ...(after === 0 ? (entriesBefore(r, threadId, since) ?? []) : []),
+    ...entriesFromRows(r, { ...o, after: Math.max(after, since(threadId)) }),
   ];
-  const mine = all.filter((e) => (e.at ?? 0) > since);
+  const all = saidSince(() => 0);
+  // A word that something stays holds for the talk in which it stands and for those that go on from it.
+  const here = isOwn ? 0 : p.keptBack.since(r, threadId, to);
+  const mine = isOwn ? all : saidSince((id) => Math.max(here, p.keptBack.since(r, id, to)));
   const lines = newest(mine.flatMap(lineOf(nameOfBot(p, r, parent.bot))));
   if (lines.length === 0 || isOwn) return { lines, labels, isLess: mine.length < all.length };
 

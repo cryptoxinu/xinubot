@@ -70,26 +70,33 @@ export function knownFile(r: Reader, sha256: string, threadId: string): KnownFil
 
 /**
  * What bots had to do with a file, as far as this conversation may know. `spaces`: those that its contents come from.
- * `madeAt`: when a bot last made it or showed it on a card; null for one that is the owner's alone.
+ * `made`: the number of an event that is not after the last time that a bot made it or showed it on a card, or 0 when none is
+ * known; null for a file that is the owner's alone. What a step made is as old as the work of its run, and what a session
+ * keeps as old as the session.
  */
 export function fromBots(
   r: Reader,
   sha256: string,
   threadId: string,
-): { spaces: string[]; madeAt: number | null } {
+): { spaces: string[]; made: number | null } {
   const rows = r
     .prepare(
-      `SELECT c.labels, c.created_at AS made FROM cards c JOIN threads t ON t.id = c.thread_id
+      `SELECT c.labels, ifnull((SELECT e.seq FROM events e WHERE e.thread_id = c.thread_id
+           AND e.type = 'card.created' AND e.payload ->> '$.card.id' = c.id), 0) AS made
+         FROM cards c JOIN threads t ON t.id = c.thread_id
          WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ?1 AND ${SEEN}
        UNION ALL
-       SELECT x.labels, iif(x.origin = 'agent', x.created_at, NULL)
+       SELECT x.labels, iif(x.origin = 'agent', coalesce(
+           (SELECT min(e.seq) FROM steps s JOIN events e ON e.thread_id = x.thread_id AND e.type = 'run.state'
+              AND e.payload ->> '$.runId' = s.run_id AND e.payload ->> '$.state' = 'running' WHERE s.id = x.holder),
+           (SELECT s.from_seq FROM sessions s WHERE s.id = x.holder), 0), NULL)
          FROM file_records x JOIN threads t ON t.id = x.thread_id WHERE x.sha256 = ?1 AND ${SEEN}`,
     )
     .all([sha256, threadId]);
   const made = rows.flatMap((x) => (x['made'] === null ? [] : [Number(x['made'])]));
   return {
     spaces: [...new Set(rows.flatMap((x) => (JSON.parse(String(x['labels'])) as Labels).spaces))],
-    madeAt: made.length === 0 ? null : Math.max(...made),
+    made: made.length === 0 ? null : Math.max(...made),
   };
 }
 

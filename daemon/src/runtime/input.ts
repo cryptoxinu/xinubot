@@ -492,7 +492,8 @@ export const ROWS = 200;
  * What was said in a thread, from its rows: after a purge has taken the steps, or once they have expired. `about`: the labels that the bot's words
  * may have. It leaves out what `leftOver` leaves out, what no model has read, and what a bot said after a word of a device
  * that was never the owner's. `forked`: for a talk that goes on from this one at `upTo`. Nothing after that comes along, nor what
- * the owner has had forgotten since; what a run was asked by a program does, as the answer says nothing without it.
+ * the owner has had forgotten since; what a run was asked by a program does, as the answer says nothing without it. `isUpTo`: nor what a
+ * bot has said after `upTo`.
  */
 export function entriesFromRows(
   r: Reader,
@@ -503,6 +504,7 @@ export function entriesFromRows(
     about: Labels;
     since?: Since;
     forked?: { most: number };
+    isUpTo?: true;
   },
 ): Entry[] {
   const strangers = new Strangers(r);
@@ -511,7 +513,7 @@ export function entriesFromRows(
       `SELECT m.role, m.blocks, m.origin, m.run_id, m.created_at, r.state, r.state_reason, r.handled_by,
          r.thread_id <> m.thread_id AS by_guest
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
-       WHERE e.thread_id = ?1 AND e.type = 'message.created' AND e.seq > ?2 AND (e.seq <= ?3 OR m.role = 'bot')
+       WHERE e.thread_id = ?1 AND e.type = 'message.created' AND e.seq > ?2 AND (e.seq <= ?3 OR m.role = 'bot' AND NOT ?8)
          AND (m.created_at >= ?4 OR (?5 AND ifnull(r.ended_at >= ?4, 1)))
          AND (m.role = 'bot' OR m.role = 'owner' AND json_extract(e.payload, '$.message.runId') IS NULL
            OR ?6 AND ${TASK} AND r.thread_id = m.thread_id OR ${GUEST_WORDS})
@@ -524,7 +526,7 @@ export function entriesFromRows(
     )
     .all([
       ...[o.threadId, o.after, o.upTo, o.since?.at ?? 0, o.since?.wholeRuns === true ? 1 : 0],
-      ...[o.forked === undefined ? 0 : 1, o.forked?.most ?? ROWS],
+      ...[o.forked === undefined ? 0 : 1, o.forked?.most ?? ROWS, o.isUpTo === true ? 1 : 0],
     ])
     .reverse()
     .flatMap((m): Entry[] => {

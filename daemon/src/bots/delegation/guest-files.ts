@@ -41,21 +41,22 @@ function whyNot(
   r: Reader,
   { bot, talk, spaces, blob }: { bot: string; talk: Run; spaces: readonly string[]; blob: string },
 ): Why | null {
-  const made = fromBots(r, blob, talk.threadId);
-  if (!made.spaces.every((s) => spaces.includes(s))) return 'space';
-  if (made.madeAt === null) return null;
+  const { spaces: from, made } = fromBots(r, blob, talk.threadId);
+  if (!from.every((s) => spaces.includes(s))) return 'space';
+  if (made === null) return null;
   const { id, threadId, space } = talk;
-  const [from, to] = [
+  const [host, to] = [
     { id, threadId, space, bot: talk.bot },
     { bot, space },
   ];
-  if (made.madeAt <= p.keptBack.since(r, threadId, to)) return 'told';
-  if (!p.telling.knowsMore(r, from, to)) return null;
+  const since = p.keptBack.since(r, threadId, to);
+  if (since > 0 && made <= since) return 'told';
+  if (!p.telling.knowsMore(r, host, to)) return null;
   const bytes = p.blob(blob);
   const text = bytes === null || bytes.byteLength > MOST_BYTES ? null : textOf(bytes);
   if (text === null) return 'unread';
   // Nobody is asked, as the owner waits for an answer.
-  return p.telling.whole(r, { from, to, attended: false, parts: text }).tells ? 'told' : null;
+  return p.telling.whole(r, { from: host, to, attended: false, parts: text }).tells ? 'told' : null;
 }
 
 /** What the owner reads in the talk of a file that the guest does not get. */
