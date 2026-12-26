@@ -8,6 +8,12 @@ import { microsoftSuite } from '../../connections/suites/microsoft.ts';
 import type { DaemonModule } from '../../host.ts';
 import { registerFacts } from '../../policy/index.ts';
 import type { Store } from '../../store/index.ts';
+import {
+  registerPeopleSource,
+  registerSampleSource,
+  registerTargetBuilder,
+  registerThreadSource,
+} from '../../voices/ports.ts';
 import { MAIL_TOOL, mailTool } from '../../tools/mail/index.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
@@ -101,12 +107,14 @@ export function mailModule(o: {
       registerAccountTool('mail', MAIL_TOOL);
 
       const parts = { mail: connector, store, clock, mask };
+      const [threads, targets] = [mailThreads(parts), mailTargets(parts)];
+      const [people, samples] = [peopleWrittenTo(parts), mailSamples(parts)];
+      registerThreadSource('mail', threads);
+      registerTargetBuilder('mail', targets);
+      registerPeopleSource('mail', people);
+      registerSampleSource('mail', samples);
       h.provide('mail', {
-        ...{ connector, sendFacts, grantLimit, checkDigest },
-        threads: mailThreads(parts),
-        targets: mailTargets(parts),
-        people: peopleWrittenTo(parts),
-        samples: mailSamples(parts),
+        ...{ connector, sendFacts, grantLimit, checkDigest, threads, targets, people, samples },
         watch: (w) => made.watch(w),
       });
     },
