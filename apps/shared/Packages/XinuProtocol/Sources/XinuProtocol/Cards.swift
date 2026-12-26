@@ -249,9 +249,10 @@ public enum DraftFlag: OpenEnum {
   case threadMoved
   case otherDraft
   case rough
+  case answersElsewhere
   case unknown(String)
 
-  public static let known: [Self] = [.firstContact, .tainted, .unknownAudience, .crossSpace, .otherLanguage, .samePerson, .claimOpen, .youReplied, .threadMoved, .otherDraft, .rough]
+  public static let known: [Self] = [.firstContact, .tainted, .unknownAudience, .crossSpace, .otherLanguage, .samePerson, .claimOpen, .youReplied, .threadMoved, .otherDraft, .rough, .answersElsewhere]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -266,6 +267,7 @@ public enum DraftFlag: OpenEnum {
     case "thread_moved": self = .threadMoved
     case "other_draft": self = .otherDraft
     case "rough": self = .rough
+    case "answers_elsewhere": self = .answersElsewhere
     default: self = .unknown(rawValue)
     }
   }
@@ -283,6 +285,7 @@ public enum DraftFlag: OpenEnum {
     case .threadMoved: "thread_moved"
     case .otherDraft: "other_draft"
     case .rough: "rough"
+    case .answersElsewhere: "answers_elsewhere"
     case .unknown(let value): value
     }
   }

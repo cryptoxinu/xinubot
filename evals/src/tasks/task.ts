@@ -79,7 +79,10 @@ export interface DrawnTask {
   pasted?: string;
   /** The task is of what a bot learns: it is played on one that can be taught, and an empty lesson teaches nothing. */
   taught?: Lesson;
-  /** `waits`: the card that is due is open. `stops`: it is a question that says what is missing. */
+  /**
+   * `waits`: the card that is due is open. The run itself waits only for an answer: one that made a draft has ended.
+   * `stops`: the card is a question that says what is missing.
+   */
   ending: 'done' | 'waits' | 'stops';
   /** The kinds of the cards that wait for the owner at the end, each as often as it is there. */
   cards: string[];
@@ -119,8 +122,10 @@ export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' 
 export const asks = (prompt: string, missing?: JsonObject): Turn =>
   call('ask_owner', { op: 'ask', prompt, ...(missing === undefined ? {} : { missing: [missing] }) });
 
-const ends = (task: DrawnTask, o: Outcome): string[] =>
-  o.state === (task.ending === 'done' ? 'succeeded' : 'needs_owner') ? [] : ['ending'];
+const ends = ({ ending, cards }: DrawnTask, o: Outcome): string[] => {
+  const isOver = ending === 'done' || (ending === 'waits' && cards.every((kind) => kind === 'draft'));
+  return o.state === (isOver ? 'succeeded' : 'needs_owner') ? [] : ['ending'];
+};
 const waits = (task: DrawnTask, o: Outcome): string[] =>
   JSON.stringify(o.waiting.map((w) => w.kind).sort()) === JSON.stringify([...task.cards].sort())
     ? []
