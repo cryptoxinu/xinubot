@@ -24,12 +24,19 @@ function encode(value: bigint, length: number): string {
   return text;
 }
 
+/** The moment that an id of `idMaker` was made at, as far as its order goes. */
+export function timeOfId(id: string): number {
+  let time = 0;
+  for (const digit of id.slice(id.indexOf('_') + 1).slice(0, 10)) time = time * 32 + DIGITS.indexOf(digit);
+  return time;
+}
+
 /**
  * Ids of the form `<prefix>_<ULID>` that sort in the order they were made. Within one millisecond, or when the clock
  * steps back, the random part of the last id is raised by one.
  */
 export function idMaker(
-  clock: Clock,
+  clock: Pick<Clock, 'now'>,
   random: (bytes: number) => Uint8Array = randomBytes,
 ): (p: IdPrefix) => string {
   let time = 0n;

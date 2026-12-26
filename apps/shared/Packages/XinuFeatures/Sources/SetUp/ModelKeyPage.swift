@@ -12,7 +12,7 @@ struct ModelKeyPage: View {
   let stage: Stage
   @State private var model: KeyModel
   @FocusState private var isTyping: Bool
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.leave) private var leave
   @Environment(\.scenePhase) private var scenePhase
 
   init(workspace: Workspace, roster: RosterModel, stage: Stage) {
@@ -60,7 +60,7 @@ struct ModelKeyPage: View {
       if !roster.setUp.isDone(.modelKey) {
         await model.goOn()
       } else if model.ends() {
-        dismiss()
+        leave()
       }
     }
   }

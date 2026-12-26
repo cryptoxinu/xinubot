@@ -12,7 +12,7 @@ import {
   type TaskStep,
 } from '../schema/types.ts';
 import { STAND_IN } from '../route/spoken.ts';
-import { boundIn, checkFor } from './checks.ts';
+import { boundIn, checkFor, isPartlyActBan, isPartlySiteBan, mayBeLimit } from './checks.ts';
 import { isNamed, isRule, leftOut, openerOf, placeOf, refusalAt, sitesSaid, wordsAt } from './evidence.ts';
 import { giveItem, isOfAnother } from './items.ts';
 import type { KeptItem, Said } from './said.ts';
@@ -332,6 +332,7 @@ function provenCheck(
   const { isBounded, isRefused } = boundIn(words);
   const isOfBound =
     c.kind === 'limit' || c.kind === 'never_act' || (c.kind === 'leave_out' && /^[gl]t$/.test(c.op));
+  if (c.kind === 'limit' && !mayBeLimit(words, sources)) return undefined;
   if ((isOfBound && isBounded) || (c.kind === 'never_site' && isRefused)) return undefined;
   const low = words.toLowerCase();
   const known = (field: string): boolean => fields.includes(field) || low.includes(field.toLowerCase());
@@ -346,11 +347,18 @@ function provenCheck(
     case 'in_order':
       return c;
     case 'never_act':
+      if (!low.includes(c.act)) return undefined;
+      return isPartlyActBan(words) ? { kind: 'ask_before', act: c.act } : c;
     case 'ask_before':
       return low.includes(c.act) ? c : undefined;
     case 'only_sites':
       return c.origins.every(at) ? c : undefined;
-    case 'never_site':
+    case 'never_site': {
+      if (!at(c.origin)) return undefined;
+      const site = sources.find((s) => s.origin === c.origin);
+      return site !== undefined && isPartlySiteBan(words, site) ? { kind: 'ask_site', origin: c.origin } : c;
+    }
+    case 'ask_site':
       return at(c.origin) ? c : undefined;
     // Which account is meant is L89e's to find.
     case 'account_at':

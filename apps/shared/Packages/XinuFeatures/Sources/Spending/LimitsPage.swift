@@ -12,7 +12,7 @@ struct LimitsPage: View {
   let stage: Stage
   @State private var usage = Reading<Usage>()
   @State private var wanted: [String: Int] = [:]
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.leave) private var leave
 
   var body: some View {
     SidePage("Limits", id: "limits") {
@@ -47,7 +47,7 @@ struct LimitsPage: View {
           Text(verbatim: changes.count == 1 ? changes[0].allow : "Allow these amounts")
         }
       } else if usage.value != nil {
-        Pill("Done", size: .large, id: "limits.done") { dismiss() }
+        Pill("Done", size: .large, id: "limits.done") { leave() }
       }
     }
     .rereads(workspace, stage, on: workspace.news.spending) {

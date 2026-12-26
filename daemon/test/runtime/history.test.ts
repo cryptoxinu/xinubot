@@ -675,3 +675,19 @@ test('labels.by_type: nothing can go into a request that does not say where it c
   const four = (): Part => part('owner', text);
   assert.equal([one, two, three, four].length, 4);
 });
+
+test('order.clock_back: a clock that was put back before a start changes no order, and no question comes twice', async (t) => {
+  const { x, talk } = await lab(t);
+  // The prices of the models hold from the start of the test, so the clock is never put back behind it.
+  x.clock.set(60 * 60_000);
+  await talk('the first', says('one'));
+  x.clock.set(-5 * 60_000);
+  await x.crash();
+  await talk('the second', says('two'));
+  await talk('the third', says('three'));
+  const said = alone(last(x)).filter((text) => /the (?:first|second|third)/.test(text));
+  assert.deepEqual(
+    said.map((text) => /the (\w+)/.exec(text)?.[1]),
+    ['first', 'second', 'third'],
+  );
+});

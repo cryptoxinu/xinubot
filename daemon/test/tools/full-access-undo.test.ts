@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
-import disk from 'node:fs/promises';
+import disk, {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -70,9 +78,9 @@ test('access.undo_beside: what a kill left goes by the name in the row, and by n
 
 /** A disk that gives a file no second name, as exFAT. `meanwhile` happens right before it says so. */
 function withoutLinks(t: TestContext, meanwhile: () => void = () => undefined): void {
-  const m = t.mock.method(disk, 'link', () => {
+  const m = t.mock.method(disk, 'linkSync', () => {
     meanwhile();
-    return Promise.reject(Object.assign(new Error('not supported'), { code: 'ENOTSUP' }));
+    throw Object.assign(new Error('not supported'), { code: 'ENOTSUP' });
   });
   syncBuiltinESMExports();
   t.after(() => {
@@ -174,6 +182,60 @@ test('access.rescue: nor by a folder of that name that went to the Trash before 
   ]);
 });
 
+test('access.rescue_newer: a newer save of the owner is theirs, and a folder or a link is no file (R-588)', async (t) => {
+  const x = await full(t);
+  for (const name of ['folder.txt', 'link.txt', 'saved.txt']) x.put(`papers/${name}`, `of ${name}`);
+  const w = await x.p.atWork({ mode: 'ask' });
+  for (const name of ['folder.txt', 'link.txt', 'saved.txt'])
+    isFree(await x.call(w, 'files_write', { op: 'move', from: x.path(name), to: name }));
+  await w.end();
+  x.put('papers/saved.txt', 'saved anew');
+  for (const name of ['folder.txt', 'link.txt']) rmSync(x.path(name));
+  mkdirSync(x.path('folder.txt'));
+  symlinkSync('saved.txt', x.path('link.txt'));
+  await x.p.port('workspace').remove(w.run.id);
+  assert.equal(existsSync(x.ws(w)), false);
+  assert.deepEqual(inTrash(x), ['of folder.txt', 'of link.txt']);
+  assert.doesNotMatch(textIn(x.notices('files_rescued')[0]), /saved\.txt/);
+  assert.equal(text(x.path('saved.txt')), 'saved anew');
+});
+
+test('access.copy_beside: a copy that fails takes nothing with it that it has not made', async (t) => {
+  const x = await full(t);
+  const mac = x.p.device('The Mac');
+  x.put('loose/a.txt', 'of the owner');
+  await x.addFolder(join(x.owner, 'loose'), 'read', { by: mac, label: 'Loose' });
+  x.put('papers/a.txt', 'of the owner');
+  x.put('papers/pack/a.txt', 'of the owner');
+  const { workspaces } = x.p.port('fileParts');
+  const w = await x.p.atWork({ mode: 'ask' });
+  const take = workspaces.take.bind(workspaces);
+  for (const [name, from, to, closes] of [
+    ['a file', x.path('a.txt'), 'one.txt', false],
+    ['a folder', x.path('pack'), 'two', false],
+    ['from a folder that is closed meanwhile', join(x.owner, 'loose/a.txt'), 'three.txt', true],
+  ] as const)
+    await t.test(name, async (t) => {
+      // Another call of the run writes there while this one is still at it.
+      t.mock.method(workspaces, 'take', (...given: Parameters<typeof take>) => {
+        take(...given);
+        mkdirSync(join(x.ws(w, to), '..'), { recursive: true });
+        writeFileSync(x.ws(w, to), 'of the bot');
+        if (closes) x.p.port('devices').dropApproval(mac.deviceId, mac.keyId, x.p.phone.deviceId);
+      });
+      const c = await x.call(w, 'files_write', { op: 'move', from, to });
+      assert.equal(c.isError, true, words(c));
+      assert.equal(existsSync(x.ws(w, to)), true, 'what the other call wrote is there');
+      assert.equal(text(x.ws(w, to)), 'of the bot');
+      assert.deepEqual(
+        readdirSync(x.ws(w)).filter((there) => there.startsWith('.')),
+        [],
+        'nothing of the copy is left',
+      );
+    });
+  await w.end();
+});
+
 test('access.opened_inside: a folder that the owner opened by itself stays where it is, whatever lies around it', async (t) => {
   const x = await full(t);
   x.put('papers/project/archive/note.txt', 'only to read');
@@ -260,4 +322,61 @@ test('access.undo_apart: two presses in one moment are told of apart, each in it
     assert.match(told[n] ?? '', new RegExp(`Papers/${name}\\.txt`));
     assert.doesNotMatch(told[n] ?? '', new RegExp(`Papers/${name === 'a' ? 'b' : 'a'}\\.txt`));
   }
+});
+
+test('access.undo_again_there: a folder that is made again at once does not end Undo of the Trash', async (t) => {
+  const x = await full(t);
+  t.after(() => watchFaults(null));
+  x.put('papers/site/index.txt', 'old');
+  watchFaults((point) => {
+    if (point === 'kept_after_place') x.put('papers/site/index.txt', 'new');
+  });
+  await trashed(x, 'site');
+  watchFaults(null);
+  assert.equal(x.rows().at(-1)?.['state'], 'written');
+  await x.undo();
+  assert.deepEqual(names(x), ['site', 'site (new)']);
+  assert.deepEqual([text(x.path('site/index.txt')), text(x.path('site (new)/index.txt'))], ['old', 'new']);
+
+  await t.test(
+    'and one that could not go there has no Undo, though another one stands there now',
+    async () => {
+      const before = x.rows().length;
+      x.beforeTrash = () => {
+        renameSync(x.path('site'), x.path('elsewhere'));
+        x.put('papers/site/index.txt', 'changed');
+        return Promise.reject(new Error('no'));
+      };
+      const c = await alone(x, (w) => x.trashAll(w, 'site'));
+      assert.equal(c.isError, true, words(c));
+      assert.equal(x.rows().length, before);
+    },
+  );
+});
+
+test('access.undo_whole: a copy that is not whole any more is not said to be what was there', async (t) => {
+  const x = await full(t);
+  for (const name of ['a.txt', 'b.txt']) x.put(`papers/site/${name}`, name);
+  const id = await trashed(x, 'site');
+  const root = join(x.p.f.dir.root, 'kept');
+  const copy = readdirSync(root).find((name) => name.startsWith(`${id}-`)) ?? assert.fail('no copy');
+  rmSync(join(root, copy, 'site/b.txt'));
+  x.put('papers/site/new.txt', 'a new one');
+  await x.undo();
+  const said = textIn(x.notices('files_put_back').at(-1));
+  assert.match(said, /Not back yet: Papers\/site\. The version before could not be read\./);
+  assert.doesNotMatch(said, /As before/);
+  // Nothing made room for half of it.
+  assert.deepEqual([names(x), names(x, 'site')], [['site'], ['new.txt']]);
+
+  x.put('b.txt', 'b.txt');
+  renameSync(join(x.owner, 'b.txt'), join(root, copy, 'site/b.txt'));
+  await kept(x).resume();
+  assert.deepEqual(
+    [names(x), names(x, 'site')],
+    [
+      ['site', 'site (new)'],
+      ['a.txt', 'b.txt'],
+    ],
+  );
 });

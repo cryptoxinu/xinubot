@@ -2,6 +2,7 @@
  * The claude-plan module: non-core, registers the `runtime` lane, is off (the lane maker refuses) with no transport,
  * ready with one, and strips any key that would bill a key from the child's environment (R-147).
  */
+import '../../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

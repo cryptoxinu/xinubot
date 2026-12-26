@@ -61,7 +61,10 @@ export async function connectOn(
     const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
     return accounts.find((a) => a.id === id) ?? assert.fail('the list has no such account');
   };
-  const made = await phone.change('POST', '/accounts', { service: provider, space });
+  // The daemon as it ships has their files too, for which nothing stands in here.
+  const made = await phone.change('POST', '/accounts', {
+    ...{ service: provider, space, parts: [`${provider}_mail`] },
+  });
   const id = (made as unknown as AccountsAnswer).accounts[0]?.id ?? assert.fail('nothing was made');
   for (let n = 0; n < 20 && (await view(id)).next === 'guide'; n += 1) {
     for (const [entry, value] of Object.entries(ENTRIES[provider]))

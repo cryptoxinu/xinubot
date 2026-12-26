@@ -128,6 +128,7 @@ final class SigningModel {
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
     case .owner(.policy): break
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate:
       do { showMandate(try verify(mandates: now)) } catch { refuse(Words.problem(error)) }
     case .draft(_, let rev, _, _):
@@ -208,6 +209,7 @@ final class SigningModel {
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(.proposal(let proposal)) where card == nil: await showSuggestion(proposal)
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate(let sheets): showMandate(sheets)
     case .draft(let draft, let rev, let target, let text):
       do {
@@ -335,6 +337,12 @@ final class SigningModel {
   /// The owner has said "Always" already and is asked only for what it leaves out, so the daemon puts the task first.
   var startsWithTask: Bool { standingChoices.first == .task }
 
+  /// The black pill leads to the page of the task, and the act alone is one of the words beside it.
+  var isTaskFirst: Bool { choice == .once && startsWithTask }
+
+  /// Sheets of what a bot does alone. They go on waiting when their page is left.
+  var isMandate: Bool { if case .mandate = content { true } else { false } }
+
   /// The permission exactly as it would be signed.
   var grant: GrantBody? { approval?.grant(for: choice, covering: covering) }
 
@@ -457,6 +465,10 @@ final class SigningModel {
         let counts = try await workspace.submit(
           limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
+      case .owner(.device(let new), _, _, _):
+        guard case .device(let code) = self.item.request else { return }
+        try await workspace.letIn(
+          code, reason: OwnerWords.title(.device(new)), ifStill: self.isStillAsked)
       case .owner(let body, let change, _, _):
         let counts = try await workspace.submit(
           body, reason: self.newBot == nil ? OwnerWords.title(body, change) : NewBotWords.act,
@@ -532,6 +544,12 @@ final class SigningModel {
     } catch DaemonError.refused(let body) where body.asksToReadRestore {
       close()
       readRestore()
-    } catch { problem = Words.problem(error) }
+    } catch {
+      if case .device = item.request {
+        problem = AddMac.problem(error)
+      } else {
+        problem = Words.problem(error)
+      }
+    }
   }
 }

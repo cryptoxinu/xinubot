@@ -80,6 +80,9 @@ jobs:
         run: >-
           swift test --package-path apps/mac/Packages/Backup --scratch-path "$RUNNER_TEMP/clearing"
           --filter ClearingTests
+      # The program that runs the bot's own Mac. No project lists this package, so nothing else runs its tests.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: swift test --package-path apps/mac/Packages/OwnMac --scratch-path "$RUNNER_TEMP/own-mac"
       # What signs, checks and installs the app, with the tools of macOS.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm test:area install
@@ -204,7 +207,7 @@ jobs:
 
   # All pictures of the run in one artifact: open `index.html`. Those of one job are there as soon as that job has ended.
   pictures:
-    needs: [changes, host, phone, shared]
+    needs: [changes, host, phone, shared, mac_client]
     if: github.event.pull_request.draft != true && !cancelled() && needs.changes.outputs.changed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -223,7 +226,7 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: >-
           node tools/src/pictures.ts lay "$RUNNER_TEMP/pictures"
-          host shared-mac shared-phone phone-1-of-3 phone-2-of-3 phone-3-of-3
+          host mac-client shared-mac shared-phone phone-1-of-3 phone-2-of-3 phone-3-of-3
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -235,17 +238,32 @@ jobs:
 
   mac_client:
     needs: changes
-    if: needs.changes.outputs.changed == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    if: needs.changes.outputs.changed == 'true' && github.event.pull_request.draft != true
+    runs-on: xcode-27
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Lane L35a builds and tests the Mac chat app here. Until then the app may not exist.
-      - run: |
-          if [ -e apps/mac-client/project.yml ]; then echo "the app exists, but this job is still empty"; exit 1; fi
-          echo "nothing to check yet"
+      - uses: ./.github/actions/setup
+      - id: ready
+        uses: ./.github/actions/xcode
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: >-
+          xcodebuild test -project apps/mac-client/XinuMac.xcodeproj -scheme XinuMac -destination 'platform=macOS'
+          -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+      # Every page of the window, on the largest screen that this machine can pretend to have.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
+          [ "$ALL_PICTURES" = 1 ] || { echo "only a branch that ends in -all-pictures draws them"; exit 0; }
+          swift apps/mac-client/Tools/screen.swift
+          defaults write com.apple.universalaccess reduceTransparency -bool false || true
+          node tools/src/mac-screens.ts "$RUNNER_TEMP/dd/Build/Products/Debug/Xinu Bot.app/Contents/MacOS/Xinu Bot" \
+            "$RUNNER_TEMP/pictures/screen"
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        uses: ./.github/actions/pictures
+        with:
+          part: mac-client
 
   # All of its tests would take nearly an hour on one Mac, and half of them came within five minutes of the end of a job. In thirds
   # the whole suite also ends sooner, though each part sets up a Mac of its own.

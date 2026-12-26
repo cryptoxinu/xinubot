@@ -5,6 +5,68 @@ import XinuProtocol
 import XinuSigning
 import XinuVerify
 
+/// The code that a Mac shows (R-519).
+@Suite struct OfferCodes {
+  private let key = P256.Signing.PrivateKey()
+  private let secret = Data(repeating: 9, count: 32)
+
+  private func offer(_ change: (inout PairingOffer) -> Void = { _ in }) throws -> PairingOffer {
+    var offer = PairingOffer(
+      offerId: "off_1", name: "Desk Mac", kind: .mac,
+      signPub: base64url(key.publicKey.x963Representation),
+      link: OfferedLink(
+        id: String(repeating: "0a", count: 32),
+        relays: [OfferedRelay(kind: .free, url: "https://relay.example.net/")]),
+      hostInstalled: false, issuedAt: 1000, expiresAt: 1000 + OfferCode.life, proof: "")
+    change(&offer)
+    let text = Data(try offerProofText(offer).utf8)
+    offer.proof = base64url(try key.signature(for: text).rawRepresentation)
+    return offer
+  }
+
+  @Test func whatIsShownIsRead() throws {
+    let code = OfferCode(try offer(), secret: secret)
+    let text = try code.text()
+    #expect(text.utf8.count <= OfferCode.longest)
+    #expect(OfferCode(scanned: text) == code)
+  }
+
+  /// The proof is that of the key in the offer, over all that the owner is asked about.
+  @Test func anOfferThatSomebodyChangedIsNone() throws {
+    var changed = try offer()
+    changed.hostInstalled = true
+    #expect(OfferCode(scanned: try OfferCode(changed, secret: secret).text()) == nil)
+    changed = try offer()
+    changed.name = "Another Mac"
+    #expect(OfferCode(scanned: try OfferCode(changed, secret: secret).text()) == nil)
+  }
+
+  @Test func onlyAMacShowsOne() throws {
+    let phone = try offer { $0.kind = .phone }
+    #expect(OfferCode(scanned: try OfferCode(phone, secret: secret).text()) == nil)
+    let nowhere = try offer { $0.link = nil }
+    #expect(OfferCode(scanned: try OfferCode(nowhere, secret: secret).text()) == nil)
+    let noKey = try offer { $0.link?.id = "relay.example.net" }
+    #expect(OfferCode(scanned: try OfferCode(noKey, secret: secret).text()) == nil)
+    let short = OfferCode(try offer(), secret: Data(repeating: 9, count: 16))
+    #expect(OfferCode(scanned: try short.text()) == nil)
+    #expect(OfferCode(scanned: "https://example.com/pair?offer=1") == nil)
+  }
+
+  /// The word by which the Mac knows its host belongs to one host and one offer.
+  @Test func theTagIsThatOfOneHostAndOneOffer() throws {
+    let host = base64url(P256.Signing.PrivateKey().publicKey.x963Representation)
+    let other = base64url(P256.Signing.PrivateKey().publicKey.x963Representation)
+    let code = OfferCode(try offer(), secret: secret)
+    let next = OfferCode(try offer { $0.offerId = "off_2" }, secret: secret)
+    let tag = try #require(code.tag(for: host))
+    let hash = try #require(Wire.keyHash(host))
+    let expected = try hostTag(secret, hash, "off_1")
+    #expect(tag == expected)
+    #expect(code.tag(for: other) != tag && next.tag(for: host) != tag)
+  }
+}
+
 @Suite struct PairingCodes {
   private let code = base64url(Data(repeating: 7, count: 16))
 

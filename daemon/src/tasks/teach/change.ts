@@ -2,7 +2,7 @@ import { spokenPlainly } from '../route/spoken.ts';
 import { LIMITS } from '../schema/check.ts';
 import type { RuleCheck, Span, TaskJson, TaskRule, TaskSource } from '../schema/types.ts';
 import { XinuError } from '../../errors.ts';
-import { apartFromBounds, besideCheck, unclearIn } from './checks.ts';
+import { apartFromBounds, besideCheck, besideNumbers, boundIn, unclearIn } from './checks.ts';
 import { isNamed, sitesSaid, wordsAt } from './evidence.ts';
 import { namesIn } from './draft.ts';
 import { idFor } from './names.ts';
@@ -87,8 +87,11 @@ export function changeOf(task: TaskJson, said: readonly Said[], at: Span, places
       return guarded.length === 0 && rest === words ? now : { ...now, task: ruled(now.task, said, at) };
     }
   }
-  if (fresh.length > 0 && ADDS.test(plain) && !LEAVES.test(plain))
-    return withSources(task, fresh, places, words, said);
+  if (fresh.length > 0 && ADDS.test(plain) && !LEAVES.test(plain)) {
+    const now = withSources(task, fresh, places, words, said);
+    // "Also check Skylark, at most 900 euros": the limit is not lost for the place.
+    return boundIn(words).isBounded ? { ...now, task: ruled(now.task, said, at) } : now;
+  }
   return withRule(task, said, at);
 }
 /** "Larkwing is larkwing.example": the address of a place, in the owner's own words (R-498). */
@@ -131,7 +134,9 @@ function withoutSources(task: TaskJson, going: readonly TaskSource[]): TaskJson 
         return meant(s.text).size > 3 ? [{ n: s.n, text: s.text, from: s.from }] : [];
       }),
     ),
-    rules: task.rules.filter((r) => r.check?.kind !== 'never_site' || !origins.has(r.check.origin)),
+    rules: task.rules.filter(
+      (r) => (r.check?.kind !== 'never_site' && r.check?.kind !== 'ask_site') || !origins.has(r.check.origin),
+    ),
   };
 }
 const numbered = (steps: TaskJson['steps']): TaskJson['steps'] => steps.map((s, i) => ({ ...s, n: i + 1 }));
@@ -181,10 +186,13 @@ function withRule(task: TaskJson, said: readonly Said[], at: Span): Changed {
   const exact = task.exact || rule.check?.kind === 'in_order';
   const result = { ...task.result, ...(fields.length === 0 ? {} : { fields }) };
   const beside = task.rules.filter((r) => !over.includes(r) && isSameCheck(r.check, rule.check));
+  const stricter = beside.filter((r) => allowsMore(r.check, rule.check));
+  const looser = beside.filter((r) => !stricter.includes(r));
   const line = [
     confirmed(words),
     ...(ended.length === 0 ? [] : [holdNoMore(ended)]),
-    ...(beside.length === 0 ? [] : [`This still holds beside it: ${quoted(beside)}.`]),
+    ...(looser.length === 0 ? [] : [`This still holds beside it: ${quoted(looser)}.`]),
+    ...(stricter.length === 0 ? [] : [`This is stricter and still stands: ${quoted(stricter)}.`]),
   ].join(' ');
   return { task: { ...task, rules, exact, result }, line };
 }
@@ -202,6 +210,9 @@ function isReadingOf(now: RuleCheck | undefined, old: TaskRule, sources: readonl
 /** Whether a rule that is there and a newer one are of the same thing, so that the newer one can take its place. */
 export function isSameThing(old: TaskRule, now: TaskRule): boolean {
   if (letters(old.words) === letters(now.words)) return true;
+  // "At most 150 dollars per night" after "at most 200 dollars per night", which no check holds.
+  const rest = besideNumbers(old);
+  if (rest !== null && rest === besideNumbers(now)) return true;
   return isSameCheck(old.check, now.check) && !saysMore(old, now);
 }
 function isSameCheck(x: RuleCheck | undefined, y: RuleCheck | undefined): boolean {
@@ -209,6 +220,17 @@ function isSameCheck(x: RuleCheck | undefined, y: RuleCheck | undefined): boolea
   if (x.kind === 'order') return true;
   return x.kind === 'limit' && y.kind === 'limit' && x.field === y.field && x.op === y.op;
 }
+/** The rules that a change has left as they were though it allows more than they do, each with the newer one. */
+export const stricterThan = (was: TaskJson, is: TaskJson): { old: TaskRule; now: TaskRule }[] =>
+  is.rules
+    .filter((now) => !was.rules.some((r) => letters(r.words) === letters(now.words)))
+    .flatMap((now) =>
+      was.rules
+        .filter(
+          (r) => is.rules.includes(r) && isSameCheck(r.check, now.check) && allowsMore(r.check, now.check),
+        )
+        .map((old) => ({ old, now })),
+    );
 /** "Under 10 hours for under $200" says more than "under $150", which leaves the hours as they are. */
 function saysMore(old: TaskRule, now: TaskRule): boolean {
   const [was, is] = [besideCheck(old), besideCheck(now)];
