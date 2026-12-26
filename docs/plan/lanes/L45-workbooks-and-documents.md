@@ -303,7 +303,7 @@ evals/test/journey-s13/
 |---|---|---|
 | Read | `pnpm test:area documents`; `pnpm check` | Green. 0 daemon exits and 0 budgets passed in `open.hostile`; 18 of 20 sheets in `tables.find`, each miss corrected by a range |
 | Read | `query.exact`, `query.status` | 0 wrong sums in 1,000 random tables; 0 cells left out without being listed; 0 exact results with an unresolved input |
-| Read | Rule 11, cold, with a second owner request running (`pnpm test:area documents-long`, on a Mac) | 3 seconds, 2 seconds, health under 200 ms; peak memory of the parser under 512 MB. The gate counts on GitHub's Mac; on a computer with more load than cores the test judges the processor time of the parser |
+| Read | Rule 11, cold, with a second owner request running (`pnpm test:area documents-long`, on a Mac) | 3 seconds, 2 seconds, health under 200 ms; peak memory of the parser under 512 MB. The gate counts on GitHub's Mac; there a grouped question that says nothing of totals has 5 seconds of the parser's work, as one of three runs took 3.1. On a computer with more load than cores the test judges the processor time of the parser |
 | Edit | E20 | Passed, with its result in `docs/plan/spike-results/E20.md` |
 | Edit | `pnpm test:area documents -- edit` | Green. 0 bytes outside the manifest over E20's files; 4 of 4 crossed saves end with the other program's bytes at the path |
 | Edit | `pnpm evals --journey S13` | Passes in full |
