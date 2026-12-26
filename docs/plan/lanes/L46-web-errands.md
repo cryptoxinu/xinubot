@@ -52,6 +52,12 @@ sign-ups, requests, complaints and bookings that are proved free. Safety comes f
 from more cards: only values the owner approved are typed, each release to the site is recorded before it happens,
 the final control is pressed at most once, and "sent" is said only when the site said so.
 
+## The switch
+
+`FORMS.open` in `daemon/src/errands/open.ts` turns on the tool, the answers of the card that set a form going and the rows of
+Permissions together (CHANGES 1137, point 8). It is off in every build until a trial of whole errands on invented sites is
+green, and whoever turns it on writes the file of the manifest anew.
+
 ## Slices
 
 | Slice | Delivers | Rules | Gate |

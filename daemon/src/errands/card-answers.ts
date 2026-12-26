@@ -110,12 +110,21 @@ function keep(p: ErrandParts, t: Tx, e: Errand, names: readonly string[], device
 }
 
 /** Everything that the owner does on the card of an errand but its signature, which is one of a sheet (L42c). */
-export function answered(p: ErrandParts, t: Tx, card: CardRecord, answer: Json, c: CallContext): 'stays' {
+export function answered(
+  p: ErrandParts,
+  t: Tx,
+  card: CardRecord,
+  answer: Json,
+  c: CallContext,
+  isOpen: boolean,
+): 'stays' {
   if (card.kind !== 'errand' || !validateErrandAnswer(answer))
     return wrong('the answer does not fit the card');
   const e = readErrand(t, card.body.errandId);
   const a: ErrandAnswer = answer;
   const now = p.clock.now();
+  if (!isOpen && a.kind !== 'close')
+    return late('this version fills in no forms: this one can only be closed');
   switch (a.kind) {
     case 'start': {
       if (e.state !== 'proposed') return late('it has begun already');

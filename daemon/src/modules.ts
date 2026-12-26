@@ -102,6 +102,8 @@ export const modules = (o: {
   web?: Pick<WebOptions, 'net' | 'ca'>;
   /** Only a test gives it: a Chrome without a window. */
   browser?: Omit<BrowserOptions, 'folder'>;
+  /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
+  forms?: boolean;
   /** Only a test gives it: its stand-in for Apple's push service. */
   apple?: PushOptions;
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
@@ -167,7 +169,9 @@ export const modules = (o: {
       ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }, { module: credentialsModule() }]
       : []),
     // Forms on the web that a bot fills in and sends by one signed sheet (L46a).
-    ...(o.waits === undefined ? [{ module: errandsModule() }] : []),
+    ...(o.waits === undefined
+      ? [{ module: errandsModule(o.forms === undefined ? {} : { isOpen: o.forms }) }]
+      : []),
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // What the owner sends of them (L13b). Each connector below brings its own way out.

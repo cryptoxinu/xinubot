@@ -81,7 +81,7 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, (seen) => writes(seen) ?? remembers(seen) ?? answers(seen), {
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], appVersion: version },
-    ...{ fixtures: { ...eyes.fixtures, ...desk.fixtures }, sees: true, ...o, web },
+    ...{ fixtures: { ...eyes.fixtures, ...desk.fixtures }, sees: true, forms: true, ...o, web },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {

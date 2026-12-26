@@ -119,7 +119,7 @@ export async function errandDay(
   }
   const bot = new Bot();
   const d = (await wholeDaemon(t, make(bot), {
-    ...{ web, browser: testChrome(web) },
+    ...{ web, browser: testChrome(web), forms: true },
     ...(after === undefined ? {} : { again: after.again }),
   })) as ErrandDay;
   bot.now = d;

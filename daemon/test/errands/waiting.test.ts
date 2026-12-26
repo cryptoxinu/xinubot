@@ -29,9 +29,11 @@ interface FormDay extends WholeDaemon {
 /** The whole daemon on a machine without Chrome, whose bot fills in these forms one after another. */
 async function formDay(t: TestContext, ...addresses: string[]): Promise<FormDay> {
   const now: { d?: FormDay } = {};
-  const d = (await wholeDaemon(t, [
-    ...addresses.flatMap((a) => turnsFor(() => now.d ?? assert.fail('it has not started'), a)),
-  ])) as FormDay;
+  const d = (await wholeDaemon(
+    t,
+    addresses.flatMap((a) => turnsFor(() => now.d ?? assert.fail('it has not started'), a)),
+    { forms: true },
+  )) as FormDay;
   now.d = d;
   d.forms = playedForms();
   await plays(d, d.forms);
@@ -55,6 +57,7 @@ async function isDead(d: WholeDaemon, phone: ScriptedDevice, thread: string): Pr
 test('errand.waiting: a form that waited for a signature is over on another Mac, and is not filled in there', async (t) => {
   const now: { d?: WholeDaemon; thread?: string; id?: string } = {};
   const old = await usedDaemon(t, {
+    forms: true,
     turns: turnsFor(() => now.d ?? assert.fail('it has not started'), ONE),
     async before(d) {
       now.d = d;
@@ -66,6 +69,7 @@ test('errand.waiting: a form that waited for a signature is over on another Mac,
     },
   });
   const mac = newMac(t, { disk: old.disk, key: old.key, set: old.set });
+  // Put back by a build that fills in no forms, which is all the same to what is kept.
   const d = await onNewMac(t, mac, []);
   const phone = await pairAgain(d, old.d.phone);
   await resume(phone);
@@ -92,11 +96,12 @@ test('errand.waiting: a form that was asked for with a device of somebody else i
 
 test('errand.vault: a password that is noticed late closes the form that waits with it, and is in no form any more', async (t) => {
   const now: { d?: FormDay } = {};
-  const d = (await wholeDaemon(t, [
+  const turns = [
     ...turnsFor(() => now.d ?? assert.fail(), ONE),
     ...turnsFor(() => now.d ?? assert.fail(), TWO).slice(0, 2),
     says('Kept.'),
-  ])) as FormDay;
+  ];
+  const d = (await wholeDaemon(t, turns, { forms: true })) as FormDay;
   now.d = d;
   d.forms = playedForms();
   await plays(d, d.forms);
@@ -200,6 +205,7 @@ test('errand.list: "What I sent" goes on page by page, also through forms of one
     t,
     // The bot asks for each of them, and none is signed.
     [ONE, TWO, LOST].flatMap((a) => turnsFor(() => now.d ?? assert.fail(), a).slice(0, 2)),
+    { forms: true },
   )) as FormDay;
   now.d = d;
   await plays(d, playedForms());
