@@ -142,6 +142,9 @@ interface Turn {
   read: Set<string>;
   shown: Set<string>;
   rounds: number;
+  /** In this step a connection broke, and with `isPaid` a request without a whole answer may be billed. */
+  broke: boolean;
+  isPaid: boolean;
 }
 type Done = Extract<RuntimeEvent, { type: 'done' | 'waiting' }>;
 
@@ -262,6 +265,8 @@ export class NativeRuntime implements AgentRuntime {
         read: new Set(),
         shown: new Set(),
         rounds: 0,
+        broke: false,
+        isPaid: false,
       },
     };
     if (tail?.step.size !== undefined && tail.step.ref !== null) this.#learn(tail.step.ref, tail.step.size);
@@ -652,9 +657,11 @@ export class NativeRuntime implements AgentRuntime {
   *#failed(
     turn: Turn,
     { chain, later }: Step,
-    { error, ref, hadOutput, nobody, estimate }: Extract<Answer, { kind: 'failed' }>,
+    { error, ref, hadOutput, nobody, estimate, broke, paid = [] }: Extract<Answer, { kind: 'failed' }>,
   ): Generator<RuntimeEvent, Done | null> {
     if (hadOutput) yield { type: 'restart' };
+    turn.broke ||= broke === true;
+    turn.isPaid ||= paid.length > 0;
     const from = ref ?? chain[0];
     if (from === undefined) return failed(error);
     if (error.code === 'context_too_long') {
@@ -663,7 +670,7 @@ export class NativeRuntime implements AgentRuntime {
     }
     if (!hadOutput) {
       // The client has tried those that would take this request. The others get a shorter one.
-      if (later.length === 0 || !PASSES_ON.has(error.code)) return failed(error);
+      if (later.length === 0 || !PASSES_ON.has(error.code)) return this.#given(turn, error);
       turn.broken.push(...chain);
       return null;
     }
@@ -671,13 +678,20 @@ export class NativeRuntime implements AgentRuntime {
     // An entry without a profile led to the one that broke off, and would lead there again. One of the same model
     // through another sign-in is still good.
     const led = chain.filter((r) => speaksFor(r, from));
-    turn.broken.push(...(led.length > 0 ? led : chain.slice(0, 1)));
+    turn.broken.push(...(led.length > 0 ? led : chain.slice(0, 1)), ...paid);
     if ([...chain, ...later].every((r) => turn.broken.some((b) => sameModel(b, r)))) {
-      if (turn.rounds > 0) return failed(error);
+      // What may be billed is not sent a second time unless the owner says so.
+      if (turn.rounds > 0 || turn.isPaid) return this.#given(turn, error);
       turn.rounds += 1;
       turn.broken = [];
     }
     return null;
+  }
+
+  /** Nobody is left for the step. Where a connection broke on the way, the owner is told that and may try again. */
+  #given({ broke }: Turn, error: ErrorBody): Done {
+    const isThat = broke && (error.code === 'provider_error' || error.code === 'provider_capacity');
+    return failed(isThat ? { ...error, details: { ...error.details, reason: BROKE } } : error);
   }
 
   /** A model that finds a request too long gets a shorter one once, and after a second refusal none (rule 13). */
@@ -752,6 +766,7 @@ export class NativeRuntime implements AgentRuntime {
     if (this.#last !== null && !sameModel(this.#last, ref)) this.#history = this.#history.map(withoutState);
     this.#last = ref;
     turn.broken = [];
+    [turn.broke, turn.isPaid] = [false, false];
     turn.small = [];
     if (size !== undefined) this.#learn(ref, size);
     // A provider has it now up to where the request had its last mark, and no picture of it is shown again.

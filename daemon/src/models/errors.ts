@@ -14,6 +14,8 @@ export interface Failure {
   until?: number;
   /** No connection to it came about, which can be over in a moment. */
   unreached?: true;
+  /** The request had left, and the connection was gone before the whole answer was here. */
+  broke?: true;
   /** The provider does not know the model. */
   modelMissing?: true;
   /** There is nothing at the address that was asked. */
