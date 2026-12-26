@@ -30,7 +30,7 @@ test('step.crash: a step is there whole or not at all, whatever the moment', asy
         if (p === point && ++n === at) throw new Error('cut');
       });
       try {
-        await x.steps(list(stage, [...firms.slice(1), `New at ${stage}`]));
+        await assert.rejects(x.steps(list(stage, [...firms.slice(1), `New at ${stage}`])), /cut/);
       } finally {
         watchFaults(null);
       }

@@ -1064,7 +1064,12 @@ registerJob(name: string, run: (i: JobInput, params: JsonObject, signal: AbortSi
   check?(params): void; effectOf?(params): 'free' | 'asks'; describe?(params): Span[];      // without effectOf it asks
   mayPropose?(params, labels: Labels): void;                       // throws before any card is made
   before?(t: Tx, o: Occurrence, params): 'fire' | 'skip' | { moveTo: number };              // in the transaction that tells
-  ended?(t: Tx, o: Occurrence, params, cardId: string | null): void; onTime?: true; endsItself?: true }): void;
+  ended?(t: Tx, o: Occurrence, params, cardId: string | null): void; onTime?: true; endsItself?: true;
+  made?(r: Reader, params): Automation | null }): void;             // the one that code would make now; for `ownJobs` alone
+// ownJobs: automations that only code makes, for what the owner asked for elsewhere. No signature: `made` is judged before
+//          every firing (R-594, point 10). Closed list in scheduler/right.ts. `isAsked`: ends a pause, a switch and a restore.
+port ownJobs: { begin(t: Tx, runner: string, params: JsonObject, o: { isAsked: boolean; bot?: string; threadId?: string }): void;
+  end(t: Tx, slug: string): void; why(r: Reader, slug: string): string | null; slugs(r: Reader, runner: string): string[] };
 registerGate(name: string, fn: (i: GateInput, params: JsonObject) => Promise<GateOutput>): void;
 registerTrigger(kind: TriggerKind, parts: { check(trigger, a: AutomationId, at: { r: Reader; a: Automation }): void;
   arm(t: Tx, s: Stored, trigger, a: Automation): void; disarm(t: Tx, s: Stored, trigger): void;
@@ -1079,6 +1084,7 @@ interface StillTrue { keys: readonly string[]; events?: JsonObject[]; labels?: L
 registerTriggerSource(name: SourceName, source: TriggerSource): void;
 interface TriggerSource { everyMinutes(w: Watch): number | null;            // null: only at nextAt and after sourceChanged
   check?(r: Reader, w: Watch): void; begin?(r: Reader, w: Watch): Json;     // begin: what was there before starts nothing
+  describe?(r: Reader, trigger: Trigger): string;                           // of a registered one: when it starts something
   nextAt?(w: Watch, state: Json): number | null;
   poll(w: Watch, state: Json | null, signal: AbortSignal): Promise<Look>;   // outside any transaction, a minute at most
   recheck?(r: Reader, w: Watch, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;   // at once, in a transaction
@@ -2184,9 +2190,9 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 | `shared/grammar/common-en.json` | L91d | The list of common English words, the same file for the daemon and both apps |
 | `sheet_links`, `sheet_base` | L94 | Content tables: the link of a tracker and a sheet, and what each line held at the last step |
 | `tracker.link`, `tracker.unlink` | L94 | internal_write. `collection`; the sheet is the one that the last `fill` read (R-594). `not_said` when the owner did not say it. `list` has `follows` (`file`, `state`, `why?`) beside a tracker |
-| Module `sheet-links`; port `sheetLinks` | L94 | Not core; requires `trackers`. While nothing reads files, no step is taken. `remember` (after a `fill`), `follow`, `followFill`, `stop`, `of`. While it is off, nothing is followed and the links stay |
-| `whenASheetChanges(look)` | L94, then L19b | What sets a step off: `sheet-links.look`, a job of the engine, once a minute. The `file` trigger of L19b takes its place in this one function |
-| Notices `sheet_follows`, `sheet_step`, `sheet_held` | L94 | It follows a sheet now (`undo`); a step replaced what was changed here, or was asked for (`undo`); it does not follow for now, and why (`use_now`, `unfollow`). `tracker_filled` gains `follow` when the file can be followed |
+| Module `sheet-links`; port `sheetLinks` | L94 | Not core; requires `trackers` and `ownJobs`. While nothing reads files, no step is taken. `remember` (after a `fill`), `follow`, `followFill`, `stop`, `of`. While it is off, nothing is followed and the links stay |
+| Job `follow_sheet`; source `registered:sheet` | L94 | What sets a step off: one automation for each link, with `{link: '<space>/<collection>'}` as the parameters of both and nothing of the file (R-594, points 9 to 11). `follow_sheet` is the one job of `ownJobs` |
+| Notices `sheet_follows`, `sheet_step`, `sheet_held`, `sheet_stands` | L94 | It follows a sheet now (`undo`); a step replaced what was changed here, or was asked for (`undo`); it does not follow for now, and why (`use_now`, `unfollow`); it stands still with its automation, and why (`go_on`, `unfollow`), one for each link, remembered in `meta` under `sheet_stands:<link>`. `tracker_filled` gains `follow` when the file can be followed |
 | `trackers.onUndone(fn)`, `trackers.sheet` | L24, for L94 | Told of each change that was taken back as a whole; the writer of a step, whose rows have the origin `owner` with neither a device nor a run |
 | `Workbooks.look(space, place)`, `.rowsAt(place, ask, {space, signal})` | L45a, for L94 | The facts of a file, or `gone`, `closed`, `away`; its table, without a run. Each call checks that the owner has the folder open |
 | `SourceKind` `conversation`; `imported_chats` | L15b | Text files of old conversations, and the content table they are stored in; entries of L12's `indexer`, never returned for `purpose: 'auto'` |
