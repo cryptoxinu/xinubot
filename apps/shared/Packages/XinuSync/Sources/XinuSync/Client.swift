@@ -521,7 +521,7 @@ public final class Client {
       leftAt = leftAt ?? now()
       hasAsked = false
       mayListen = false
-      if locks.onSleep { await closeWorkspace() } else { leave() }
+      if locks.onSleep { await closeWorkspace() } else { sendLastWords() }
       stopListening()
     case .behind:
       if case .open(let workspace) = phase { await workspace.left() }
@@ -548,8 +548,9 @@ public final class Client {
   /// So long a message still goes out after the app left the screen. Larger files the system carries on.
   static let lastWords: Duration = .seconds(25)
 
-  /// Sends what waits, as far as the system gives time for it, and then stands still.
-  private func leave() {
+  /// Sends what waits, as far as the system gives time for it, and then stands still. It is not called `leave`: in an
+  /// async function that name means `leave(about:)`, which unpairs the device.
+  private func sendLastWords() {
     guard case .open(let workspace) = phase, leaving == nil else { return }
     carrying += 1
     leaving = Task {
@@ -568,7 +569,7 @@ public final class Client {
     await leaving?.value
     guard isAway else { return }
     await workspace.resumeSync()
-    leave()
+    sendLastWords()
     await leaving?.value
   }
 

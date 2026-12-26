@@ -6,6 +6,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../../errors.ts';
 import { hostOf } from './addresses.ts';
 import type { DialOpts, GuardedDialer } from './dialer.ts';
+import type { HeldPorts } from './held-ports.ts';
 import type { EgressLog } from './log.ts';
 
 export interface EgressCredential {
@@ -87,6 +88,8 @@ const digestOf = (secret: string): Buffer => Buffer.from(sha256Hex(secret), 'hex
 export interface ProxyParts {
   dialer: GuardedDialer;
   log: EgressLog;
+  /** Keeps from the clients of the proxy the port numbers from which they would not reach it. */
+  ports: Pick<HeldPorts, 'ready' | 'stop'>;
   newId: () => string;
   paused: () => boolean;
   /** The model server of a provider entry that the owner's signature confirms at this moment, else null. */
@@ -133,7 +136,7 @@ export class Proxy implements EgressProxy {
     this.#issued.set(id, c);
     try {
       this.#listening ??= this.#listen();
-      const { port } = await this.#listening;
+      const [{ port }] = await Promise.all([this.#listening, this.#p.ports.ready()]);
       if (!this.#issued.has(id)) throw new XinuError('tool_failed', 'it was taken back');
       return { id, host: '127.0.0.1', port, username: id, password };
     } catch (e) {
@@ -164,6 +167,7 @@ export class Proxy implements EgressProxy {
     this.#closed = true;
     for (const id of [...this.#issued.keys()]) this.revoke(id);
     this.#close();
+    this.#p.ports.stop();
   }
 
   async #listen(): Promise<{ server: Server; port: number }> {
@@ -208,7 +212,8 @@ export class Proxy implements EgressProxy {
   }
 
   async #dial(c: Issued, given: string, port: number, signal: AbortSignal): Promise<Socket> {
-    const { log, dialer, localEndpoint } = this.#p;
+    const { log, dialer, localEndpoint, ports } = this.#p;
+    void ports.ready();
     const host = hostOf(given);
     const { id: credentialId, client, runId } = c;
     const asker = { client, credentialId, ...(runId === undefined ? {} : { runId }) };
