@@ -854,7 +854,10 @@ public actor SyncEngine {
   func greet(
     over other: any Transport, within limit: Duration, _ clock: any Clock<Duration>
   ) async throws {
-    try await asked(within: limit, clock) { [daemon] in try await daemon.over(other).hello() }
+    // It may have been updated since this device last got through.
+    daemon.spoken.max = try await asked(within: limit, clock) { [daemon] in
+      try await daemon.over(other).hello()
+    }
   }
 
   /// A question over a way that was greeted a moment ago, for what the present one can no longer say.
@@ -884,8 +887,9 @@ public actor SyncEngine {
     let (method, path) = Self.split(mutation.route)
     var body = mutation.body
     body["clientOpId"] = .string(UUID().uuidString.lowercased())
-    return try await daemon.over(other).send(
-      method, path, Daemon.bytes(body), mutation: true)
+    let daemon = daemon.over(other)
+    return try await daemon.send(
+      method, path, daemon.bytes(body, for: method, path), mutation: true)
   }
 
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the

@@ -311,6 +311,28 @@ extension Workspace {
     await workspace.close()
   }
 
+  @Test(
+    "link.cut_off: over the other way an older daemon is spared what it does not know, until it is updated"
+  )
+  func anOlderDaemon() async throws {
+    await daemon.turn { $0.range = ProtocolRange(min: 1, max: 1) }
+    let workspace = try await cutOff(link(.own))
+    await workspace.engine.know([Addition(route: "PUT /link/choice", at: ["rev"], since: 2)])
+    func sent() async throws -> String {
+      let seen = await daemon.seen
+      let last = try #require(seen.last { $0.path == "/link/choice" })
+      return String(decoding: last.body, as: UTF8.self)
+    }
+    // Without `rev` this one refuses it, which is of no matter here.
+    try? await workspace.connection.choose(.auto)
+    #expect(try await !sent().contains("rev"))
+    await daemon.turn { $0.range = ProtocolRange(min: 1, max: 2) }
+    try await workspace.connection.choose(.auto)
+    #expect(try await sent().contains("rev"))
+    #expect(workspace.connection.view?.choice == .auto)
+    await workspace.close()
+  }
+
   @Test("what the daemon says while an answer is on its way counts, also before the first answer")
   func eventBeforeTheAnswer() async throws {
     await daemon.quietly(link: link())
