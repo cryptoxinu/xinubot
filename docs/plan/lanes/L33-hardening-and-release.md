@@ -103,6 +103,7 @@ the logs are public and show a variable as it is. The unsigned build knows neith
 (`XINU_REPOSITORY`): signing writes all three into the list of the app. A program that needs a name of the builder reads it
 there, or, as `xinu-place` outside of the app, from its own signature. The job lays `Xinu-Host.dmg`, `release.json` and
 `Xinu-Host.dmg.sigstore.json` at the tag, and an installed Xinu Host fetches just these once the draft is published.
+Beside them lies `Xinu-Install.dmg`, what an administrator installs with, signed and notarised like the app.
 
 ## Behaviour
 1. **Restore drill.** The drill restores a real backup of a seeded system on a clean macOS account with L34's restore,
