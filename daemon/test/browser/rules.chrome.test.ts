@@ -91,6 +91,7 @@ test(
     ];
     x.web.set(deal, { body: '<title>Deals</title><h1>Cheap</h1><a href="/more">Take it</a>' });
     x.web.set(`${ASKED}/fine`, { body: page('Fine', 'Harmless') });
+    x.web.set(`${SHOP}/plain`, { body: page('Plain', 'Harmless') });
     x.web.set(`${SHOP}/moved`, redirect(banned));
     x.web.set(`${ASKED}/around`, { body: `<title>Around</title><iframe src="${banned}"></iframe>` });
     const beside = `<iframe src="${fine}"></iframe>`;
@@ -132,7 +133,7 @@ test(
     assert.deepEqual(faults, []);
 
     // Beside a tab that may not, one of another run still gets its frames.
-    const { facts: held } = await x.open(w, x.web.url(ASKED, '/fine'));
+    const { facts: held } = await x.open(w, x.web.url(SHOP, '/plain'));
     assert.match((await shown(free, 'nested')).text, /Cheap/);
     await x.b(w, 'close', { tab: held.tab });
 
