@@ -16,6 +16,7 @@ final class SigningModel {
     case renewal([GrantRenewal])
     /// Amounts of money that are signed together.
     case limits([OwnerLimit])
+    case grant(GrantBody, change: ProposalId)
     /// `words` says in sentences what the exact text of the change says. `connector` is the same text, cut into what it
     /// says of a connector and its tools. Only that text is signed.
     case owner(
@@ -113,6 +114,7 @@ final class SigningModel {
       } catch { refuse(Words.problem(error)) }
     case .renewal: showRenewal(now)
     case .limits(let limits): show(.limits(limits))
+    case .grant(let grant, let change): show(.grant(grant, change: change))
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
     case .owner(.policy): break
     case .owner(let body): show(.owner(body, change: change(of: body)))
@@ -146,6 +148,7 @@ final class SigningModel {
       choice = approval.choices.contains(decision) ? decision : .once
     case .renewal(let card): showRenewal(card)
     case .limits(let limits): show(.limits(limits))
+    case .grant(let grant, let change): show(.grant(grant, change: change))
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(let body): show(.owner(body, change: change(of: body)))
     case .draft(let draft, let rev, let target, let text):
@@ -273,6 +276,7 @@ final class SigningModel {
         && approval.expiresAt > workspace.now()
     case .renewal(let grants): return !grants.isEmpty
     case .limits(let limits): return !limits.isEmpty
+    case .grant: return true
     case .owner(let body, let change, _, _):
       // What is known by its digest alone cannot be shown, so it cannot be signed.
       switch body {
@@ -316,6 +320,9 @@ final class SigningModel {
         let counts = try await workspace.submit(
           limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
+      case .grant(let grant, _):
+        try await workspace.sign(
+          [grant], reason: "Allow this without asking", ifStill: self.isStillAsked)
       case .owner(let body, let change, _, _):
         let counts = try await workspace.submit(
           body, reason: OwnerWords.title(body, change), ifStill: self.isStillAsked)
@@ -348,7 +355,11 @@ final class SigningModel {
 
   /// The change of the rules that this sheet can put away.
   var change: ProposalId? {
-    if case .owner(.policy(let policy), _, _, _) = content { policy.pendingId } else { nil }
+    switch content {
+    case .owner(.policy(let policy), _, _, _): policy.pendingId
+    case .grant(_, let change): change
+    default: nil
+    }
   }
 
   func decline() async {

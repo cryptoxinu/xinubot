@@ -136,8 +136,10 @@ export function requireNoValueIn(
 export const STAND_INS = /\[vault: [^\][\n]{0,400}\]/g;
 export const standInsOf = (text: string): string[] => [...text.matchAll(STAND_INS)].map((m) => m[0]);
 
-/** A line of YAML whose value is not in quotes. */
-const PLAIN_VALUE = /^(\s*(?:- +)?(?:[\w-]+: +)?)([^\s"'|>#&*!%@`{].*?)[ \t]*$/;
+/** What stands before the value in a line of YAML: the dashes of a list, and the name, in quotes or not. */
+const NAME = /^\s*(?:- +)*(?:(?:"[^"]*"|'[^']*'|[^\s"'|>#&*!?%@`{}[\],:][^:[\n]*):[ \t]+)?/;
+/** A value that is not in quotes. */
+const PLAIN_VALUE = /^([^\s"'|>#&*!%@`{].*?)[ \t]*$/;
 /** The colon in a stand-in ends a name in YAML, so a value that holds one goes into quotes. */
 export const quoted = (path: string, text: string): string =>
   !/\.ya?ml$/i.test(path)
@@ -145,7 +147,9 @@ export const quoted = (path: string, text: string): string =>
     : text
         .split('\n')
         .map((line) => {
-          const m = line.includes('[vault: ') ? PLAIN_VALUE.exec(line) : null;
-          return m === null ? line : `${m[1] ?? ''}${JSON.stringify(m[2] ?? '')}`;
+          if (!line.includes('[vault: ')) return line;
+          const name = NAME.exec(line)?.[0] ?? '';
+          const m = PLAIN_VALUE.exec(line.slice(name.length));
+          return m === null ? line : `${name}${JSON.stringify(m[1] ?? '')}`;
         })
         .join('\n');

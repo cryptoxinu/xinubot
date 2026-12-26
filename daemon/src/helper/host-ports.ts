@@ -247,6 +247,8 @@ export function helperModule(o: {
         known: () => client.call('system.policy_known', {}),
         seen: async (rule) => (await client.call('system.policy_seen', rule)).verdict,
         closed: async (what) => (await client.call('system.policy_closed', what)).verdict,
+        told: async (all) =>
+          (await client.call('system.policy_told', { told: [...all] })).verdicts.map((v) => v.verdict),
       };
       h.provide('policyHost', policyHost);
       h.provide('secretCarrier', secretCarrier);

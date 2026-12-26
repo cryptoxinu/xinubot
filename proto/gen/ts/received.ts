@@ -1736,7 +1736,15 @@ export interface NoticeCard {
   text: string;
   actions: NoticeAction[];
   device?: NoticeDevice;
+  opens?: NoticePlace;
   chips?: VaultChip[];
+}
+
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). */
+export interface NoticePlace {
+  place: "connection_sheet" | "unknown";
+  id?: string;
+  values?: JsonObject;
 }
 
 /** The device that a notice is about. Only those in `shownTo` get the notice, and answer it. `letInBy`, when a device let it in: while another app is asked too, an `ack` from that one is refused, so it is offered none. */
@@ -1971,6 +1979,7 @@ export interface SnapshotRun {
   run: RunStateChanged;
 }
 
+/** paused: whether everything stands still at seq, since the event that said so may lie before it. A daemon that does not know the field leaves it out, and a client then keeps what it knew. */
 export interface Snapshot {
   epoch: number;
   seq: number;
@@ -1978,6 +1987,7 @@ export interface Snapshot {
   ledgerN: number;
   missed: MissedEntry[];
   nextExpectedAt: Millis | null;
+  paused?: boolean;
   threads: ThreadRecord[];
   messages: MessageRecord[];
   bots: BotRecord[];
@@ -3154,6 +3164,21 @@ export interface RevokeRequest {
   about?: WhoseDevice[];
 }
 
+export interface DeviceWorkAnswer {
+  work: DeviceWork[];
+}
+
+/** A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks. */
+export interface DeviceWork {
+  bot: Slug;
+  threadId?: ThreadId;
+  title?: string;
+}
+
+export interface DeviceStopAnswer {
+  stopped: number;
+}
+
 export interface WhoseDevice {
   deviceId: DeviceId;
   is: "mine" | "not_me" | "later" | "unknown";
@@ -3510,12 +3535,29 @@ export interface PolicyVerdict {
   verdict: "current" | "old" | "refused" | "unknown";
 }
 
-/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value. */
+/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed, with its path. denial: the id of a "Never", with what it refuses in value. */
 export interface PolicyClosed {
   kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission" | "folder" | "denial" | "unknown";
   key: string;
   value?: RefusedForGood;
+  path?: string;
   earlier?: SignedEarlier;
+}
+
+/** One of the two: a rule with its signature, or what was taken away without one. */
+export interface ToldRule {
+  seen?: PolicyRule;
+  closed?: PolicyClosed;
+}
+
+/** Many at once, in the order in which it happened. Xinu Host keeps all of it in one step or nothing. */
+export interface PolicyTold {
+  told: ToldRule[];
+}
+
+/** One for each that was told, in the same order. */
+export interface PolicyVerdicts {
+  verdicts: PolicyVerdict[];
 }
 
 /** All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version. */
@@ -3537,6 +3579,7 @@ export interface ClosedThing {
   kind: "folder" | "denial" | "unknown";
   key: string;
   value?: RefusedForGood;
+  path?: string;
 }
 
 /** The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body, empty when none was signed. closed: it was taken away without a signature, alone (rule) or with its whole bot (bot), and counts no more. */
@@ -4646,6 +4689,7 @@ export interface ReceivedTypes {
   "GrantRenewalCard": GrantRenewalCard;
   "NoticeAction": NoticeAction;
   "NoticeCard": NoticeCard;
+  "NoticePlace": NoticePlace;
   "NoticeDevice": NoticeDevice;
   "ModelRef": ModelRef;
   "PickerOption": PickerOption;
@@ -4858,6 +4902,9 @@ export interface ReceivedTypes {
   "EnrolAnswer": EnrolAnswer;
   "DropApprovalRequest": DropApprovalRequest;
   "RevokeRequest": RevokeRequest;
+  "DeviceWorkAnswer": DeviceWorkAnswer;
+  "DeviceWork": DeviceWork;
+  "DeviceStopAnswer": DeviceStopAnswer;
   "WhoseDevice": WhoseDevice;
   "HouseActRequest": HouseActRequest;
   "HouseActOutcome": HouseActOutcome;
@@ -4920,6 +4967,9 @@ export interface ReceivedTypes {
   "PolicyRule": PolicyRule;
   "PolicyVerdict": PolicyVerdict;
   "PolicyClosed": PolicyClosed;
+  "ToldRule": ToldRule;
+  "PolicyTold": PolicyTold;
+  "PolicyVerdicts": PolicyVerdicts;
   "SignedEarlier": SignedEarlier;
   "RefusedForGood": RefusedForGood;
   "ClosedThing": ClosedThing;

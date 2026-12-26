@@ -5761,6 +5761,8 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
 1. A message of his own that the **command grammar** reads in full is carried out by a turn handler (R-445) with
    no model request: on, off, a level, a colour by name, a temperature, a scene, with names resolved by R-470 and
    with "everything", "all the", "but" and "except". "Turn everything off but the hall" is such a sentence.
+   An hour is never read as the position of a blind: "close the blinds at 7" goes to the model, as does any bare number
+   up to 24 behind "at". "To 7" and "at 7 percent" are positions, and "at 20" is a temperature for a thermostat.
 2. What the grammar does not account for in full goes to the model, which calls the tool with ids.
 3. "Everything" means every part of class `open` that is on. A lock, a garage door and an alarm are never part of
    "everything", and neither is a part he marked "leave alone" (the fish tank). The answer says what was left out.
@@ -7415,14 +7417,45 @@ seen things that it does not hold. The owner has to know that before their bots 
 
 Tests: `restore.unread` and `rollback.connections` (L34), `PutBackTests`, `PutBackUITests` and `RestoreFlowTests` (Swift).
 
+**R-575. Only the owner's own words bring an offer to connect.** Adds to R-521 and to L36 rule 60. A page, a mail, a file
+or the answer of a tool can say "connect your mail to go on", and a model may repeat it.
+
+1. Code decides, and not the model: the service, or its kind ("my mail"), must stand in words that the owner typed or
+   spoke on a device of their own. The last three messages of that chat count, and answers to the bot's question.
+   What was pasted, quoted, forwarded or sent by somebody else's device never counts.
+2. Once a run holds text from outside, only the message that started it counts and no answer that was picked from a
+   question of the bot, whose words may come from that text. A kind of service counts then only when one service is left.
+3. Without such words there is no card. The bot is told to ask, and the owner writes the name.
+4. Words on a command line are not enough, since any program could have written them (R-264). The bot says to go on in
+   the app. In a chat where a device in question had a word, the policy asks for a yes first (R-541), and that yes makes
+   no card either: it names no service.
+5. The card names what was read in words of code ("a web search", "a page of example.org"). No title and no address of
+   the outside text stands on it.
+
+Tests: `offer.who`, `offer.names`, `daemon.connect_by_page`.
+
+**R-576. One offer for a service, where the owner is.** Adds to L36 rule 58.
+
+1. For each service and space one offer is open. Asked again in the same chat, the open one stands; asked in another
+   chat, a new card is made there and the older one says that it was replaced.
+2. A connection that was begun and never finished is no connection: it is offered again, and the sheet goes on.
+3. An offer is never pushed, whatever the run has read. It answers somebody who is there.
+4. An offer ends when the service is connected by any way, or after 24 hours. A tap does not end it, since the owner may
+   close the sheet and come back.
+
+Tests: `offer.one_tap`, `offer.no_row`, `offer.existing`, `daemon.connect_by_sentence`, `daemon.connect_killed`.
+
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.
 
 1. A run that the device began goes on, so that work is not lost. It goes on without "run everything": what would have
-   passed by that choice asks, and the question goes to the owner's other devices.
+   passed by that choice asks, and the question goes to the owner's other devices. The same holds for full access, and for
+   every run below that one, whoever signed the choice.
 2. The page that removes a device offers "Also stop what it began". The box is ticked beforehand when the reason is a lost
    phone, and it is empty otherwise.
 3. "This was not me" always stops what the device began.
+
+Tests: `policy.device_gone`, `device_work.*`, `removal.app`.
 
 **R-579. Setting up a runtime or a plan has a use of its own, `setup`.** The routes that install a runtime, and those that
 begin or end the sign-in of a plan, are for the owner's phone, the Mac app and the command line. A node, a device that is

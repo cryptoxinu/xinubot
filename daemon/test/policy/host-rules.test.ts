@@ -54,6 +54,47 @@ test('host_rules.old_row: a permission that the owner took back gives nothing wh
   assert.equal(x.counts('thing_setting', KEY), 'allow');
 });
 
+for (const spoilt of [false, true])
+  test(`host_rules.many: hundreds are told in a few messages${spoilt ? ', and one by one when nobody can read them so' : ''}`, async (t) => {
+    const x = await withHost(t);
+    const before = x.mac.asked;
+    x.mac.spoilt = spoilt;
+    await x.restart((db) => {
+      const put = db.prepare(
+        `INSERT INTO folders (id, space, label, path, opened_by, access, device_id, body, key_id, signature,
+           created_at, revoked_at)
+         VALUES (?, 'work', 'Plans', '/Work/Plans', 'daemon', 'read', '', '', '', '', 1, 2)`,
+      );
+      for (let n = 0; n < 450; n += 1) put.run(`fld_${String(n).padStart(26, '0')}`);
+    });
+    assert.equal(x.memory.known().closed.length, 450);
+    assert.ok(x.mac.asked - before <= (spoilt ? 460 : 8), `${x.mac.asked - before} messages`);
+    const told = x.mac.asked;
+    await x.ask();
+    assert.ok(x.mac.asked - told <= 2, 'none of them is told again');
+  });
+
+test('host_rules.many: when the answer to many is lost, all are told again and mean the same', async (t) => {
+  const x = await withHost(t);
+  const keys = [KEY, 'primary/work/fixture_send.send'];
+  for (const key of keys) await x.sign('thing_setting', key, 'allow');
+  const old = rowsOf(x.p);
+  x.mac.down = true;
+  for (const key of keys) await x.sign('thing_setting', key, null);
+  [x.mac.down, x.mac.lost] = [false, 1];
+  await x.ask();
+  assert.equal(rowsOf(x.p).length, 2, 'they wait until somebody says that they were heard');
+  const heard = x.memory.known().rules;
+  assert.deepEqual(
+    heard.map((r) => r.removed),
+    [true, true],
+  );
+  await x.ask();
+  assert.deepEqual([rowsOf(x.p), x.memory.known().rules], [[], heard]);
+  await x.restart(putBack(old));
+  for (const key of keys) assert.equal(x.counts('thing_setting', key), 'block');
+});
+
 test('host_rules.removed: a permission that was signed away stays away', async (t) => {
   const x = await withHost(t);
   await x.sign('thing_setting', KEY, 'allow');

@@ -166,7 +166,8 @@ final class PairingUITests: DemoCase {
     tap("put_back.close")
     isGone("put_back")
     see("bot.poppy")
-    isGone("link.banner")
+    // This Mac is reached again, and everything on it waits for the owner.
+    banner("Paused on your Mac")
     wait(for: "keys", 1)
   }
 
