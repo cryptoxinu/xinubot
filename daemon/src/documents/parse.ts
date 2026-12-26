@@ -111,10 +111,12 @@ function openPlain(bytes: Buffer, suffix: string, { today, separator }: Opening)
   if (/^\s*<\?xml[^]*(?:schemas-microsoft-com:office|<\?mso-application)/i.test(head))
     throw saveAs('an Office file of the old XML kind');
   if (isHtml(head)) return { doc: openHtml(text.bytes.toString('utf8'), text) };
-  const { mark, share, lines } = shapeOf(text.bytes);
+  const { mark, share, lines, isBelow } = shapeOf(text.bytes);
   const isNamed = TABLES.has(suffix);
   const isMarkup = /^\s*(?:<\?xml|[{[]\s*["{[\]}])/.test(head);
-  const isTable = isNamed ? mark === null || share >= 0.5 : mark !== null && share >= 0.8 && lines > 1;
+  const isTable = isNamed
+    ? mark === null || share >= 0.5 || isBelow
+    : mark !== null && share >= 0.8 && lines > 1;
   return isTable && !isMarkup
     ? { book: readCsv(text, suffix === 'tsv' || suffix === 'tab', today) }
     : { doc: openText(text.bytes.toString('utf8'), text) };

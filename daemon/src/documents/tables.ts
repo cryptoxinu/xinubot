@@ -524,7 +524,22 @@ function continued(
     const from = isAgain && header !== null ? header.top + header.rows : block.top;
     if (from <= block.bottom) more.push({ ...block, top: from });
   }
-  return { more, seen };
+  return { more: apart(more), seen };
+}
+/** Blocks side by side, with an empty column between them, are the same rows, and each row counts once. */
+function apart(blocks: readonly Range[]): Range[] {
+  const out: Range[] = [];
+  for (const b of blocks.toSorted((x, y) => x.top - y.top)) {
+    const last = out.at(-1);
+    if (last === undefined || b.top > last.bottom) out.push({ ...b });
+    else
+      Object.assign(last, {
+        left: Math.min(last.left, b.left),
+        right: Math.max(last.right, b.right),
+        bottom: Math.max(last.bottom, b.bottom),
+      });
+  }
+  return out;
 }
 /** Whether the words at the top of a block are rather a record of the table above it than names of their own. */
 function isRecord(
