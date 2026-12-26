@@ -56,6 +56,8 @@ export interface Job {
   proxy?: EgressCredential;
   /** Ports of this Mac on which the daemon itself waits for this job, asked without the proxy. */
   ports?: readonly number[];
+  /** For a program that ends when it cannot ask for its settings on this Mac. It is told none (`profile.ts`). */
+  asksPreferences?: true;
   /** It works beside everything else that the Mac does, and comes after what somebody waits for. */
   background?: true;
 }
@@ -373,7 +375,7 @@ class RunningJob {
 
   /** False when it was stopped before the command began. */
   async #launch(over: (why: StoppedBy) => void, signal: AbortSignal): Promise<boolean> {
-    const { folder, reach, commandFile, cwd, limits, proxy, ports = [] } = this.#job;
+    const { folder, reach, commandFile, cwd, limits, proxy, ports = [], asksPreferences } = this.#job;
     const env = { ...this.#job.env, ...(proxy === undefined ? {} : wayOut(proxy, ports)) };
     const [rules, start] = [join(folder, 'profile.sb'), join(folder, 'start.sh')];
     const { developer, runtime } = this.#p;
@@ -384,7 +386,11 @@ class RunningJob {
     // Paths can name what is private, so they stand in this file and not among the arguments (S2).
     writeFileSync(
       rules,
-      profile(seen, { developer, runtime, mark: this.#mark, ports, ...(proxy && { proxy: proxy.port }) }),
+      profile(seen, {
+        ...{ developer, runtime, mark: this.#mark, ports },
+        ...(proxy && { proxy: proxy.port }),
+        ...(asksPreferences === undefined ? {} : { asksPreferences }),
+      }),
       { mode: 0o600 },
     );
     writeFileSync(start, this.#up === null ? START : START_PIPED, { mode: 0o600 });

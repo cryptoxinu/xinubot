@@ -56,6 +56,24 @@ enum GrantWords {
     }
   }
 
+  /// Who is in a group of contacts now, and what becomes of it later (R-630). Nil: the address book did not answer.
+  static func inGroup(_ count: GroupCount?) -> String {
+    let later = "Whoever you add to it later is reached too, and you hear of each of them."
+    guard let count else { return "Your address book does not answer right now. \(later)" }
+    let people =
+      switch count.people {
+      case 0: "Nobody"
+      case 1: "1 person"
+      default: "\(count.people) people"
+      }
+    let left = count.unreached ?? 0
+    let unreached =
+      left == 0
+      ? ""
+      : " \(left) of them \(left == 1 ? "is" : "are") not reached, for want of an address that is theirs alone."
+    return "\(people).\(unreached) \(later)"
+  }
+
   /// For whom a permission for a calendar holds. It is signed for these and for nobody who comes to them later.
   static func seen(_ place: CalendarSubject) -> String {
     let names = place.readers.joined(separator: ", ")

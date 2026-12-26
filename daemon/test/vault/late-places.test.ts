@@ -83,6 +83,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   vault_files: { stand_in: VAULT, kept: VAULT },
   devices: { continuity: 'a number by chance, made by the device' },
   client_ops: { response: 'only names what was written, wherever that has content' },
+  sheet_links: { file_id: 'the id by which a service knows a sheet, and no words of anybody' },
   doc_edits: { earlier: 'the bytes of a file of the owner, which stays as it is too' },
   blob_notes: { taken_at: 'the time at which a picture was taken' },
   chunks: {

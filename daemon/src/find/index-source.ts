@@ -4,8 +4,8 @@ import { XinuError } from '../errors.ts';
 import { ofMemory } from '../tools/memory/index.ts';
 import type { Reader, Retriever } from '../memory/types.ts';
 import type { Clock } from '../ports.ts';
-import { knownFile } from '../store/file-records.ts';
 import type { Store } from '../store/index.ts';
+import { heldFile } from '../tools/files/attachments.ts';
 import { SEEN, threadsOf } from '../tools/session-search/index.ts';
 import { without } from '../voices/without.ts';
 import { kindOf } from './kinds.ts';
@@ -102,9 +102,8 @@ export function indexSource(p: IndexParts, a: Asker): FileSource {
     });
   }
 
-  /** What this conversation knows of the bytes. Null when it knows nothing of them: then they are not there for it. */
-  const knownIn = (r: Reader, digest: string): Labels | null =>
-    knownFile(r, digest, a.threadId)?.labels ?? null;
+  /** What this run may know of the bytes, by the right with which it reads them. Null: they are not there for it. */
+  const knownIn = (r: Reader, digest: string): Labels | null => heldFile(r, digest, a)?.labels ?? null;
 
   async function search(q: Asked, limit: number): Promise<SourceAnswer> {
     const content = await byContent(q);
@@ -130,8 +129,8 @@ export function indexSource(p: IndexParts, a: Asker): FileSource {
         const h = without(hit, 'source');
         const key = `${h.digest ?? ''} ${h.name}`;
         if (seen.has(key) || seen.size > limit) return [];
-        const labels = knownIn(r, h.digest ?? '') ?? h.labels;
-        if (labels === undefined) return [];
+        const labels = knownIn(r, h.digest ?? '');
+        if (labels === null) return [];
         seen.add(key);
         const matched = why.filter((w) => w === 'name' || w === 'content');
         return [{ ...h, matched, labels }];
@@ -182,7 +181,8 @@ export async function documentsSaying(p: IndexParts, a: Asker, q: Asked): Promis
     ...{ maxTokens: MOST_PIECES * 1000, kinds: ['document'], purpose: 'tool' },
     ...(a.askedBy === null ? {} : { onBehalfOf: a.askedBy }),
   });
-  const labels = new Map(found.map((i) => [i.sourceId, i.labels]));
+  // A piece is named by its source and its place in it.
+  const labels = new Map(found.map((i) => [i.sourceId.split('#', 1)[0] ?? '', i.labels]));
   if (labels.size === 0) return [];
   return p.store().readTx((r) =>
     r

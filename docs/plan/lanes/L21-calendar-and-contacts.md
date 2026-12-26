@@ -57,7 +57,8 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 
 ## What was built differently
 
-The rulings R-608, R-609 and R-633 and the entries 1099 to 1104 and 1211 of `CHANGES.md` win over the text below.
+The rulings R-608, R-609, R-630 and R-633 and the entries 1099 to 1104, 1198 and 1211 of `CHANGES.md` win over the text
+below.
 
 | Of the brief | Built |
 |---|---|
@@ -71,6 +72,7 @@ The rulings R-608, R-609 and R-633 and the entries 1099 to 1104 and 1211 of `CHA
 | Rule 33: new events by the sync token | A calendar is read anew when its change tag or sync token is another one, and held in memory for an hour at most |
 | Rule 34: a deleted event has no way back | A single event can be put back from what was read before; it asks as permanent all the same |
 | Rule 35: `create` and `update` with attendees | Also no change and no deletion of an event that has other people in it already |
+| Not in the brief: who is in a group of contacts | The address books answer for the permissions that name one of their groups (R-630) |
 
 ## What only the owner can give
 

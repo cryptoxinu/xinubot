@@ -359,6 +359,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "ModelPickerChange": ModelPickerChange.self,
   "ModelPickerCard": ModelPickerCard.self,
   "MandateChange": MandateChange.self,
+  "GroupCount": GroupCount.self,
   "MandateTerm": MandateTerm.self,
   "MandateBound": MandateBound.self,
   "MandateOffer": MandateOffer.self,
