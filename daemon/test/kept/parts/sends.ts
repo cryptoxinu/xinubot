@@ -13,11 +13,11 @@ const ASKS = {
   [WAITS]: 'Tell them the third news.',
 };
 
-/** A page of a site that a letter named, with a few letters that the bot has added. That much is counted. */
-const ADDED = 'page=2';
+/** A page that a letter named. Its bot knows private things, so how many of these it opens is counted. */
+const LETTER_FROM = 'https://mail.example.com';
 export const NEWS_PAGE: AddressFacts = {
-  ...{ url: `https://news.example.com/?${ADDED}`, unchanged: false, siteGiven: true, ownerNamed: false },
-  ...{ composedLength: ADDED.length, masked: false },
+  ...{ url: 'https://news.example.com/?page=2', unchanged: true, siteGiven: true, ownerNamed: false },
+  ...{ composedLength: 0, masked: false, learnedFrom: LETTER_FROM },
 };
 
 const stateOf = ({ d }: World, thread: string): unknown =>
@@ -64,9 +64,9 @@ export const sends: Part = {
     // What waited waits still, and goes with the yes of the owner, once.
     assert.equal(stateOf(w, waits), 'proposed', 'what waited waits no more');
     assert.deepEqual(
-      d.rows('SELECT characters FROM outward_text').map((r) => r['characters']),
-      [ADDED.length],
-      'how much it has told a stranger is counted from the start again',
+      d.rows('SELECT how, learned_from FROM outward_text').map((r) => [r['how'], r['learned_from']]),
+      [['learned', LETTER_FROM]],
+      'how many links of a stranger it has opened is counted from the start again',
     );
     await w.decide(waits, 'once');
     assert.deepEqual(

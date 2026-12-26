@@ -12,6 +12,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /pair/complete': 'the phone is paired before the first part begins',
   'POST /pair/successor': NEEDS_OTHER,
   'POST /devices/enrol': NEEDS_OTHER,
+  'POST /devices/{id}/stop': 'only for a device that was removed, and here there is one',
   'POST /accounts/{id}/oauth/start': NEEDS_OTHER,
   'POST /accounts/{id}/oauth/finish': NEEDS_OTHER,
   'PUT /link/choice': NEEDS_OTHER,
@@ -58,7 +59,11 @@ async function doesMore(w: World): Promise<void> {
   const { status, body } = await phone.raw('POST', '/hello', greeting, { unsigned: true });
   assert.equal(status, 200);
   w.heard.push({ route: 'POST /hello', body });
-  const only = (sql: string): string => String(d.rows(sql)[0]?.['id'] ?? assert.fail(sql));
+  const only = (sql: string): string => {
+    const [row] = d.rows(sql);
+    assert.ok(row !== undefined, sql);
+    return String(row['id']);
+  };
   const trip = await tripOf(w);
   const soul = 'bots/travel/SOUL.md';
   const steps: Record<string, () => Promise<unknown>> = {
@@ -89,9 +94,8 @@ async function doesMore(w: World): Promise<void> {
     },
     secret: () =>
       phone.change('POST', `/vault/items/${only('SELECT item_id AS id FROM vault_takes')}/forget`),
-    archive: () => phone.change('POST', '/bots/research/archive', { archived: true }),
+    archive: () => phone.change('POST', '/bots/fundraising/archive', { archived: true }),
     remove: () => phone.change('DELETE', '/bots/life-admin', { keepKnowledge: true }),
-    work: () => phone.change('POST', `/devices/${phone.id}/stop`),
     run: () => phone.change('POST', `/runs/${only('SELECT id FROM runs ORDER BY created_at DESC')}/cancel`),
   };
   const faults: Error[] = [];
@@ -110,5 +114,5 @@ export const routesOf = (said: readonly Said[]): string[] => [
   ...new Set(said.flatMap((s) => ('route' in s ? [s.route] : []))),
 ];
 export const typesOf = (said: readonly Said[]): string[] => [
-  ...new Set(said.flatMap((s) => ('event' in s ? [(s.event as JsonObject)['type'] as string] : []))),
+  ...new Set(said.flatMap((s) => ('event' in s ? [s.event['type'] as string] : []))),
 ];

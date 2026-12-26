@@ -39,6 +39,7 @@ export const house: Part = {
       assert.equal((await pair(d, lamp.code)).state, 'added');
       const [part] = (await view(d)).parts;
       await d.phone.change('PATCH', `/house/parts/${part?.id ?? ''}`, { newRoom: ROOM });
+      await d.phone.change('POST', '/house/read', { part: part?.id ?? '' });
       const found = lampIn(await view(d));
       assert.equal(found.room, ROOM);
       await d.phone.change('POST', '/house/scenes', { name: SCENE });

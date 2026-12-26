@@ -27,6 +27,15 @@ export interface Words {
   isRead: boolean;
 }
 
+/**
+ * What SQLite leaves of a change that a cut of the power ended before it wrote a row: a head without its first word, four
+ * numbers, and nothing. One of them says how long the head is.
+ */
+const isBareJournal = (b: Buffer): boolean =>
+  b.length >= 512 &&
+  b.length === b.readUInt32BE(20) &&
+  [b.subarray(0, 12), b.subarray(28)].every((part) => part.every((x) => x === 0));
+
 function runsIn(b: Buffer): string {
   const runs = b.toString('latin1').split(NOT_WORDS);
   const words = runs.filter((r) => r.length >= RUN).join('\n');
@@ -84,7 +93,10 @@ export function wordsIn(content: Buffer, deep = DEEP): Words {
   }
   const inside = deep === 0 ? [] : [...streamsIn(content)].flatMap((s) => wordsIn(s, deep - 1).texts);
   const isKnown = KINDS.some((k) => content.subarray(0, k.length).equals(k));
-  return { texts: [runsIn(content), ...inside], isRead: isKnown || content.every((x) => x === 0) };
+  return {
+    texts: [runsIn(content), ...inside],
+    isRead: isKnown || isBareJournal(content) || content.every((x) => x === 0),
+  };
 }
 
 /** Of a sealed file only its head can be read. What stands behind that by chance is nobody's. */
