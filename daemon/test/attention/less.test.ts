@@ -77,6 +77,10 @@ test('attention.daemon: said in the talk or by a button, it holds at once, with 
     says('Done.'),
   ]);
   assert.equal(await x.host.need('attention'), 'ready', x.lines.slice(-8).join(''));
+  // Keep the scheduled card between 09:00 and 21:00 in the test phone's zone.
+  const zone =
+    new Date(x.host.clock.now()).getUTCHours() < 12 ? 'Asia/Tokyo' : 'America/Argentina/Buenos_Aires';
+  x.store.tx((tx) => tx.prepare("UPDATE devices SET time_zone = ? WHERE kind = 'phone'").run([zone]));
   const app = automationApp(x.phone);
   const { ref } = await app.put(
     automation({

@@ -11,7 +11,7 @@ export const errandRows: RowPlace[] = [
       'errands.address errands.purpose errands.for_id errands.origin errands.proposed_by errands.plan ' +
       'errands.record errands.outcome errands.reference errands.proof',
     ...{ table: 'errands', kind: KIND, ids: 'ern_', key: 'x.id', at: 'x.created_at' },
-    ...{ title: 'x.purpose', says: 'x.purpose' },
+    ...{ title: "'Web form'", says: 'x.purpose' },
     // With the run, the message or the card that it was asked for in.
     goes: `SELECT e.id AS ref FROM errands e WHERE e.run_id IN (SELECT value FROM json_each(?1))
              OR json_extract(e.by, '$.message') IN (SELECT value FROM json_each(?1))
@@ -51,6 +51,7 @@ export const errandRows: RowPlace[] = [
     ...{
       name: 'errand_lines.label errand_lines.value errand_lines.source',
       table: 'errand_lines',
+      title: "'A field in a web form'",
       kind: KIND,
       ids: 'erl:',
     },

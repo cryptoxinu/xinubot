@@ -192,8 +192,12 @@ test('owners.swift: no test of the apps names a folder of the owner', () => {
   // The names in the home itself, which `xinu-link` must not get (link.sandbox). Nothing in there is opened.
   // And what macOS lays on every volume, made by a test on one of its own (home.aside).
   const allowed = ['tries("/bin/ls", [NSHomeDirectory()])', '".Trashes/501/x"'];
-  const found = files.filter((f) =>
-    names.test(allowed.reduce((text, one) => text.replaceAll(one, ''), readFileSync(join(ROOT, f), 'utf8'))),
-  );
+  const found = files.filter((f) => {
+    let text = readFileSync(join(ROOT, f), 'utf8');
+    // The guest sandbox takes the profile as its first argument to the same read-only listing check.
+    if (f === 'apps/mac/Packages/DaemonHost/Tests/MachineSandboxTests.swift')
+      text = text.replaceAll('tries(box, "/bin/ls", [NSHomeDirectory()])', '');
+    return names.test(allowed.reduce((rest, one) => rest.replaceAll(one, ''), text));
+  });
   assert.deepEqual(found, []);
 });
