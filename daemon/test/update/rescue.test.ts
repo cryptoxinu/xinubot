@@ -121,7 +121,7 @@ test('R-542: the list follows each pairing and each removal at once', async (t) 
   const data = new Map(Object.keys(dataOf(mac)).map((n) => [n, readFileSync(join(mac.root, n))]));
   const giveBack = (): void => {
     loseData(mac);
-    for (const [name, bytes] of data) writeFileSync(join(mac.root, name), bytes);
+    for (const [name, bytes] of data) writeFileSync(join(mac.root, name), bytes, { mode: 0o600 });
   };
   loseData(mac);
   await mac.inRescue();
