@@ -262,6 +262,8 @@ export interface EngineSignals {
   reviewEnded(t: Tx, e: ReviewEnd): void;
   /** In the transaction that raises `accounts.binding`. */
   bindingChanged(t: Tx, account: string): void;
+  /** In the transaction that asks for something newer in its place: nobody has answered this one, and nobody can now. */
+  replaced(t: Tx, actionId: string): void;
   /** After the commit of a changed limit. */
   limitChanged(): void;
   /**

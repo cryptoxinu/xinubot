@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { automationApp } from '../../../daemon/test/support/automation-app.ts';
+import { draft, routine } from '../../../daemon/test/support/designer-lab.ts';
+import { textOf } from '../../../daemon/test/support/loop-lab.ts';
+import { until } from '../../../daemon/test/support/model-lab.ts';
+import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
+import type { AutomationRef, JsonObject } from '../../../proto/gen/ts/index.ts';
+import { calls, says } from '../../src/world/story.ts';
+
+const SAMPLES =
+  'Three answers as Trips would give them: a usual one, one at your limit, one where a date is missing.';
+const FIRST = 'I plan your conference trips. Which one comes first?';
+const FILE = 'trips.xinu-recipe.json';
+const delivery = { space: 'personal', notify: 'inbox' };
+const given = (soul: string): JsonObject =>
+  draft(
+    { tools: ['memory'], automations: [routine('dates', { delivery }), routine('papers', { delivery })] },
+    { soul },
+  );
+const SOUL = 'Trips plans the conferences of the owner.\n\nSend nothing without asking.\n';
+const CORRECTED = `${SOUL}Name the source of each price.\n`;
+
+const tool = (name: string, operation: string, args: JsonObject): Turn =>
+  calls('tool_call', { op: 'call', name, operation, args });
+const write = (soul: string, folder: string): Turn =>
+  calls('files_write', { op: 'write', path: `${folder}/${FILE}`, content: JSON.stringify(given(soul)) });
+const show = (folder: string): Turn => calls('send_card', { op: 'file', path: `${folder}/${FILE}` });
+/** The file of the last card, as the model reads it in the result of its call. */
+const blobIn = (text: string): string =>
+  [...text.replaceAll('\\"', '"').matchAll(/"blob":"([0-9a-f]{64})"/g)].at(-1)?.[1] ?? '';
+
+/** The designer says these in turn, and the new bot speaks when it is asked for the first time. */
+async function world(t: TestContext, designer: ((text: string) => Turn)[]): Promise<WholeDaemon> {
+  const left = [...designer];
+  let spoken = 0;
+  const x = await wholeDaemon(t, (seen) => {
+    if (!seen.head.some((h) => h.body.includes('Trips plans the conferences')))
+      return left.shift()?.(textOf(seen));
+    return spoken++ === 0 ? calls('send_card', { op: 'text', markdown: FIRST }) : says('');
+  });
+  for (const part of ['bots', 'skills', 'scheduler'])
+    assert.equal(await x.host.need(part), 'ready', x.lines.slice(-8).join(''));
+  return x;
+}
+const roster = async (x: WholeDaemon): Promise<string[]> =>
+  ((await x.phone.call('GET', '/bots'))['bots'] as { slug: string }[]).map((b) => b.slug);
+const kind = (x: WholeDaemon, k: string) =>
+  x.rows('SELECT id, state, body FROM cards WHERE kind = ? ORDER BY id', k);
+const count = (x: WholeDaemon): number => x.rows('SELECT n FROM home_changes').length;
+
+test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks first and is taken back', async (t) => {
+  const x = await world(t, [
+    () => tool('skill', 'load', { name: 'designing-a-bot' }),
+    () =>
+      calls('ask_owner', {
+        op: 'ask',
+        prompt: 'What should be better in a month?',
+        options: ['Cheaper', 'Earlier'],
+      }),
+    () => write(SOUL, 'one'),
+    () => show('one'),
+    () => says(SAMPLES),
+    () => write(CORRECTED, 'two'),
+    () => show('two'),
+    () => says('It names its sources now.'),
+    (text) =>
+      tool('bot_admin', 'create', {
+        slug: 'trips',
+        recipeBlob: blobIn(text),
+        reason: 'You asked for a bot for conferences',
+      }),
+    () => says('Trips is there. It writes to you in its own chat.'),
+  ]);
+  const thread = await x.thread();
+  const { runId } = await x.phone.send(thread, 'I need a bot to run our conference plans.');
+  const run = String(runId);
+  assert.equal(await x.settled(run), 'needs_owner', x.lines.slice(-8).join(''));
+  const [question] = kind(x, 'question');
+  await x.phone.change('POST', `/cards/${String(question?.['id'])}/answer`, {
+    answer: { option: 'Earlier' },
+  });
+  assert.equal(await x.settled(run, 'needs_owner'), 'succeeded', x.lines.slice(-8).join(''));
+  const before = count(x);
+  assert.deepEqual([kind(x, 'question').length, await roster(x)], [1, ['primary']]);
+
+  assert.equal(await x.ask(thread, 'It should say where each price comes from.'), 'succeeded');
+  const files = kind(x, 'file').map((c) => JSON.parse(String(c['body'])) as { preview: string });
+  assert.equal(files.length, 2);
+  assert.ok(!files[0]?.preview.includes('Name the source') && files[1]?.preview.includes('+Name the source'));
+
+  // Words are no signature: the folder is not there before the owner has signed what the sheet shows.
+  assert.equal(await x.ask(thread, 'That is right, make it.'), 'needs_owner', x.lines.slice(-8).join(''));
+  assert.deepEqual([count(x), await roster(x)], [before, ['primary']]);
+  assert.equal(x.rows("SELECT path FROM home_paths WHERE path LIKE 'bots/trips/%'").length, 0);
+  assert.equal(await x.settled(await x.approve(), 'needs_owner'), 'succeeded', x.lines.slice(-8).join(''));
+  assert.deepEqual([count(x), await roster(x)], [before + 1, ['primary', 'trips']]);
+  const soul = await x.phone.call('GET', '/home/file?path=bots%2Ftrips%2FSOUL.md');
+  assert.equal(soul['text'], CORRECTED, 'the correction is in the file');
+
+  await until('its first message is there', () => kind(x, 'text').length === 1);
+  await until(
+    'its first talk is over',
+    () => x.rows("SELECT id FROM runs WHERE bot = 'trips' AND state = 'succeeded'").length === 1,
+  );
+  assert.match(String(kind(x, 'text')[0]?.['body']), /Which one comes first/);
+  assert.equal(x.rows("SELECT id FROM threads WHERE bot = 'trips'").length, 1);
+
+  // Two routines on one sheet: the owner leaves the tick at one.
+  const app = automationApp(x.phone);
+  const mine = (await app.all()).filter((a) => a.bot === 'trips');
+  assert.deepEqual(mine.map((a) => [a.slug, a.enabled, a.provenance]).sort(), [
+    ['dates', false, 'bot'],
+    ['papers', false, 'bot'],
+  ]);
+  const ref = mine.find((a) => a.slug === 'dates')?.waiting?.ref;
+  assert.ok(ref !== undefined, JSON.stringify(mine));
+  await app.enable(ref satisfies AutomationRef);
+  const on = (await app.all()).filter((a) => a.bot === 'trips' && a.enabled);
+  assert.deepEqual(
+    on.map((a) => a.slug),
+    ['dates'],
+  );
+
+  const [made] = x.rows("SELECT change_id FROM home_changes WHERE verb = 'create' ORDER BY n DESC LIMIT 1");
+  await x.phone.change('POST', '/home/revert', { commit: String(made?.['change_id']) });
+  assert.deepEqual(await roster(x), ['primary'], 'a revert from the phone takes the bot back');
+  assert.deepEqual(
+    (await app.all()).filter((a) => a.bot === 'trips' && a.enabled),
+    [],
+  );
+});
+
+test('S9.whole_wish: a wish that says it all gets the draft at once, with no question', async (t) => {
+  const x = await world(t, [
+    () => tool('skill', 'load', { name: 'designing-a-bot' }),
+    () => write(SOUL, 'one'),
+    () => show('one'),
+    () => says(SAMPLES),
+  ]);
+  const wish =
+    'Make me a bot that plans my conference trips, writes to nobody, sends nothing without asking and looks for new dates each morning.';
+  assert.equal(await x.ask(await x.thread(), wish), 'succeeded', x.lines.slice(-8).join(''));
+  assert.deepEqual([kind(x, 'question').length, kind(x, 'file').length], [0, 1]);
+  assert.match(x.script.seen.at(1)?.blocks.at(-1)?.body ?? '', /Before you ask/, 'the way to do it says so');
+});

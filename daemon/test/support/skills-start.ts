@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { Json, JsonObject, PolicyPendingAnswer } from '@xinu/proto';
+import type { ApprovalDecision, Json, JsonObject, PolicyPendingAnswer } from '@xinu/proto';
 import type { RunContext } from '../../src/engine/types.ts';
 import { DiskSkills, builtinSkills } from '../../src/skills/disk-source.ts';
 import { digestOf } from '../../src/skills/folder.ts';
@@ -40,6 +40,8 @@ export interface SkillsTest extends BotsTest {
   stage(key: string, value: Json): Promise<PolicyPendingAnswer>;
   call(w: { ctx: RunContext }, tool: string, args: JsonObject): Promise<Called>;
   load(w: AtWork, name: string): Promise<Called>;
+  /** The owner answers the last thing that this run asked leave for, and the call goes on. */
+  answer(w: { ctx: RunContext }, decision?: ApprovalDecision): Promise<Called>;
 }
 
 const NO_TRIALS: Trials = { run: (_, path) => Promise.resolve({ path, trial: 'no_sandbox' }) };
@@ -108,6 +110,18 @@ export async function skillsStart(
   };
   x.load = (w, name) =>
     x.call(w, 'tool_call', { op: 'call', name: 'skill', operation: 'load', args: { name } });
+  x.answer = async (w, decision = 'once') => {
+    const { executor } = got;
+    const last = b.read((r) =>
+      r.prepare('SELECT id, step_id FROM actions WHERE run_id = ? ORDER BY id DESC').get([w.ctx.run.id]),
+    );
+    if (executor === undefined || last === undefined) throw new Error('nothing was asked');
+    b.decide(String(last['id']), decision);
+    const all = await executor.resume(w.ctx);
+    const mine = all.find((r) => r.result.stepId === last['step_id']);
+    if (mine === undefined) throw new Error('the call did not go on');
+    return mine.result;
+  };
   return x;
 }
 
