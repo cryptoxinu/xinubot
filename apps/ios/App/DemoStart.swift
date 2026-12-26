@@ -23,8 +23,8 @@
     /// The page that is open at the start, and no movement: for pictures.
     let opens: String?
     let isStill: Bool
-    /// Each touch finds the app at work for a second, as on a phone that has much to do.
-    let isBusy: Bool
+    /// So many touches find the app at work for a second, as on a phone that has much to do.
+    let busyTouches: Int
 
     @MainActor static let asked: DemoStart? = {
       let environment = ProcessInfo.processInfo.environment
@@ -37,7 +37,7 @@
         hurry: environment["XINU_HURRY"].flatMap(Int.init) ?? 1,
         store: environment["XINU_STORE"], isDark: environment["XINU_DARK"] == "1",
         opens: environment["XINU_OPEN"], isStill: environment["XINU_STILL"] == "1",
-        isBusy: environment["XINU_BUSY"] == "1")
+        busyTouches: environment["XINU_BUSY"].flatMap(Int.init) ?? 0)
     }()
   }
 
@@ -57,7 +57,7 @@
           .environment(\.avatarsHoldStill, start.isStill)
           .task { await demo.pair(upTo: start.opens) }
           .overlay(alignment: .top) { if start.showsFacts { DemoFacts(demo) } }
-          .background { if start.isBusy { BusyAtEachTouch() } }
+          .background { if start.busyTouches > 0 { BusyAtTouches(count: start.busyTouches) } }
       } else {
         Color.clear.task {
           let session = TestSession(opens: start.ownerIsThere)
@@ -72,23 +72,36 @@
     }
   }
 
-  /// Holds up the main thread for a second right after each touch has begun, so that its end is heard of late.
-  private struct BusyAtEachTouch: UIViewRepresentable {
-    func makeUIView(context: Context) -> Holder { Holder() }
+  /// Holds up the main thread for a second as a touch begins, so that the app hears of its beginning and its end late and
+  /// together.
+  private struct BusyAtTouches: UIViewRepresentable {
+    let count: Int
+
+    func makeUIView(context: Context) -> Holder {
+      let holder = Holder()
+      holder.touches.left = count
+      return holder
+    }
     func updateUIView(_ view: Holder, context: Context) {}
 
     final class Holder: UIView {
+      let touches = Touches(target: nil, action: nil)
+
       override func didMoveToWindow() {
         super.didMoveToWindow()
-        window?.addGestureRecognizer(Touches(target: nil, action: nil))
+        window?.addGestureRecognizer(touches)
       }
     }
 
     final class Touches: UIGestureRecognizer {
+      var left = 0
+
       override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         super.touchesBegan(touches, with: event)
         state = .failed
-        DispatchQueue.main.async { Thread.sleep(forTimeInterval: 1) }
+        guard left > 0 else { return }
+        left -= 1
+        Thread.sleep(forTimeInterval: 1)
       }
     }
   }
