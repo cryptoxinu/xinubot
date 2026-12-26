@@ -13,6 +13,7 @@ machines against simulated devices; no real device is spoken to. Node, pnpm and 
 | `profile.ts` | The sandbox profile of the product (`HouseSandbox.swift`), filled in for a trial |
 | `sandbox.ts` | macOS: each try of `tries.mjs` and `probe.c` inside the profile and outside it, whom macOS holds responsible (`host.c`), and the mark (`mark.mjs`). It leaves the kit for the server in `$OUT` |
 | `server-look.sh` | At the server, any time: reads the routing table, asks and sends nothing |
+| `near-sitting.sh` | At the server, in the same sitting: yes or no for each of the three proofs of `xinu-near` (R-631), which tries from inside its profile (`near-tries.mjs`) |
 | `server-sitting.sh` | At the server, only in the sitting with the owner: the question "Local Network", and whether its answer holds |
 
     node lan.ts [--families 4,6]

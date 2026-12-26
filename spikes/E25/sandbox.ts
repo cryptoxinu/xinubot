@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { placeHere } from './place.ts';
-import { SANDBOX, houseProfile, nodeHere } from './profile.ts';
+import { NEAR, SANDBOX, houseProfile, nodeHere, rulesOf } from './profile.ts';
 import { FLAGS, pause, say } from './start.ts';
 
 /**
@@ -224,6 +224,11 @@ if (out !== undefined) {
   for (const f of ['listen.mjs', 'mark.mjs', 'server-look.sh', 'server-sitting.sh']) copyFileSync(join(here, f), join(kit, f));
   // Its paths are filled in there.
   writeFileSync(join(kit, 'house.sb'), houseProfile({ ...node, files: [listen], dir }).replaceAll(realpathSync(listen), '@LISTEN@').replaceAll(realpathSync(dir), '@DIR@').replaceAll(realpathSync(node.program), '@NODE@'));
+  if (existsSync(NEAR)) {
+    const near = rulesOf(NEAR).replaceAll('@PROGRAM@', '"@NODE@"').replaceAll('@SCRIPT@', '"@TRIES@"');
+    writeFileSync(join(kit, 'near.sb'), `${near}\n`);
+    for (const f of ['near-tries.mjs', 'near-sitting.sh']) copyFileSync(join(here, f), join(kit, f));
+  }
   cpSync(app, join(kit, 'E25Host.app'), { recursive: true });
   execFileSync('/usr/bin/tar', ['-czf', join(out, 'e25-kit.tgz'), '-C', out, 'e25-kit']);
   rmSync(kit, { recursive: true });
