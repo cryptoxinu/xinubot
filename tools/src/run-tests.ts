@@ -5,6 +5,7 @@ import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FILE_MS } from './file-ends.ts';
 import { ROOT, isMain } from './lib.ts';
+import { ALONE, partOf } from './test-parts.ts';
 
 export const PACKAGES = ['proto', 'daemon', 'cli', 'evals', 'tools', 'relay'] as const;
 
@@ -28,13 +29,6 @@ export function selectTests(root: string, o: { area?: string; package?: string }
   return [...new Set(files)].sort();
 }
 
-/**
- * These open hundreds of connections, start a Chrome or measure a time, so they run after all others and one after
- * another. Side by side they take the ports and the processor from each other, and then a slow computer looks like a
- * fault.
- */
-const ALONE = /(?:\/(?:flood|load|port|reconnect|stream)|\.chrome)\.test\.ts$/;
-
 const MINUTE = 60_000;
 /**
  * How long one file may take, and a whole run. GitHub cuts a job off after 20 minutes on Linux and 40 on a Mac, and then
@@ -49,15 +43,6 @@ export const LIMITS = (system: NodeJS.Platform, isJob: boolean): { fileMs: numbe
 const TEST_SHARE = 0.8;
 /** What is left at least for the files that run last, so that their names are in the log. */
 const LAST_MS = 1_000;
-
-/** Every so-many-th file, so that several computers share the work: `2/4` is the second of four parts. */
-export function partOf(files: readonly string[], part: string): string[] {
-  const [, at = 0, of = 0] = (/^(\d{1,2})\/(\d{1,2})$/.exec(part) ?? []).map(Number);
-  if (at < 1 || at > of) throw new Error('not a valid part, such as 2/4');
-  const some = files.filter((_, i) => i % of === at - 1);
-  if (some.length === 0) throw new Error(`part ${part} has no test`);
-  return some;
-}
 
 /** The packages of these files in which no test ran to its end. A skipped test, or a file without one, does not count. */
 export function withoutTests(files: readonly string[], ran: readonly string[]): string[] {
