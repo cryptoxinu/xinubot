@@ -177,7 +177,7 @@ function line(
     const closed = new Promise<void>((r) => socket.on('close', () => r()));
     // An end without an answer may come as a reset.
     socket.on('error', () => undefined);
-    socket.on('data', (d) => {
+    socket.on('data', (d: Buffer) => {
       if (got === 0 && !isSilent) socket.write(auth(key));
       got += d.length;
       if (isSilent || d.includes(ADMITTED)) resolve({ socket, closed, got: () => got });

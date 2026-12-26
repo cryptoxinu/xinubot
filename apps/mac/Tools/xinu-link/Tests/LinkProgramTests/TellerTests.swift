@@ -30,7 +30,7 @@ private final class SmallServer: Sendable {
     let listener = listener
     Task { [weak self] in
       while let caller = await listener.next() {
-        Task {
+        Task { [weak self] in
           var head = Data()
           while head.range(of: Data("\r\n\r\n".utf8)) == nil {
             guard let piece = try? await caller.read(), !piece.isEmpty else { return }

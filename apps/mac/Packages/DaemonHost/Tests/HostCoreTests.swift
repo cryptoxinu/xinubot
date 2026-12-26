@@ -361,16 +361,16 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
       "daemon.link_seen": view("auto", 4), "daemon.link_choose": view("own", 5),
     ]
     let b = try HostBench(daemon(missing: "nothing", results, log), link: link)
-    let keeper = try #require(b.keeper)
-    await b.core.begin()
+    let (core, keeper) = (b.core, try #require(b.keeper))
+    await core.begin()
     await b.running()
-    await #expect(throws: HelperFailure.self) { try await b.core.connect(by: .own) }
+    await #expect(throws: HelperFailure.self) { try await core.connect(by: .own) }
     let own = LinkOwn(url: "https://own.example/", month: "2026-12", bytes: 0, limit: 100)
     await keeper.admit(LinkAdmitParams(devices: [], own: own))
     await until {
       b.run.records().all.contains { $0.role == "link" } && keeper.view?.rev == 4
     }
-    func answer(_ answers: Bool) async throws {
+    func probed(_ answers: Bool) async throws {
       for await line in link.last.far.lines {
         guard let probe = try JSONDecoder().decode(LinkOrder.self, from: line).probe else {
           continue
@@ -381,13 +381,13 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
         return
       }
     }
-    let first = Task { try await b.core.connect(by: .own) }
-    try await answer(false)
+    let first = Task { try await core.connect(by: .own) }
+    try await probed(false)
     let failure = await #expect(throws: HelperFailure.self) { try await first.value }
     #expect(failure?.message == "our relay does not answer. Nothing was changed")
     #expect(keeper.view?.choice == .auto)
-    let second = Task { try await b.core.connect(by: .own) }
-    try await answer(true)
+    let second = Task { try await core.connect(by: .own) }
+    try await probed(true)
     try await second.value
     #expect(keeper.view?.choice == .own && keeper.view?.rev == 5)
     await until { log.text.contains("daemon.link_choose") }
