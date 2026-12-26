@@ -93,7 +93,7 @@ private struct RecordChanges: View {
           ForEach(Array(history.revisions.enumerated()), id: \.element.rev) { index, revision in
             if index > 0 { Hairline() }
             RevisionView(
-              revision: revision, undo: revision.rev == history.canUndo ? undo : nil,
+              revision: revision, undo: revision.rev == history.canUndo ? { undo(all: $0) } : nil,
               open: model.open)
           }
           if history.revisions.isEmpty {
@@ -133,17 +133,17 @@ private struct RecordChanges: View {
     return known.isEmpty ? name : known
   }
 
-  private func undo() {
+  private func undo(all: Bool) {
     guard let rev = model.history?.canUndo else { return }
-    Task { await model.undo(rev) }
+    Task { await model.undo(rev, all: all) }
   }
 }
 
 /// One change: who and when, each field with its value before and after, and where the value was from.
 private struct RevisionView: View {
   let revision: RecordRevision
-  /// Nil for all but the change that can be taken back now.
-  let undo: (() -> Void)?
+  /// Nil for all but the change that can be taken back now. True: with the other rows of the same change.
+  let undo: ((Bool) -> Void)?
   let open: (ThreadId) -> Void
 
   var body: some View {
@@ -167,7 +167,12 @@ private struct RevisionView: View {
       ForEach(Array(revision.evidence.enumerated()), id: \.offset) { _, evidence in
         source(evidence)
       }
-      if let undo { QuietAction(.undo, id: "record.undo", action: undo) }
+      if let undo {
+        QuietAction(.undo, id: "record.undo") { undo(false) }
+        if let rows = revision.together {
+          QuietAction(to: Text("Undo all \(rows) rows"), id: "record.undo_all") { undo(true) }
+        }
+      }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.vertical, Space.card)
