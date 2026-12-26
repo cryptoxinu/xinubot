@@ -21,11 +21,13 @@ export interface Result {
 
 const same = (x: string, y: string): boolean => x.trim().toLowerCase() === y.trim().toLowerCase();
 const PRICES = ['price', 'fare', 'cost', 'preis', 'precio'];
-const IS_PRICE: ReadonlySet<string> = new Set([...PRICES, 'total']);
+export const IS_PRICE: ReadonlySet<string> = new Set([...PRICES, 'total']);
 /** Names of one and the same field. A total is a price, but a price need not be the total. */
 const NAMES: readonly (readonly string[])[] = [PRICES, ['rating', 'stars'], ['duration', 'travel time']];
 const namesOf = (field: string): readonly string[] =>
   NAMES.find((of) => of.includes(field.trim().toLowerCase())) ?? [field];
+/** Whether two names mean the same field. */
+export const isSameField = (x: string, y: string): boolean => namesOf(x).some((n) => same(n, y));
 export function textOf(row: ResultRow, field: string): string | undefined {
   const given = Object.entries(row.fields);
   const [, text] =

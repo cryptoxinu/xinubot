@@ -161,9 +161,9 @@ test('ends: code leaves out, orders and adds what the rules say, and says so', (
   assert.deepEqual(result.rows, [cheap, dear, abroad, car]);
   assert.deepEqual(result.fields, ['price', 'duration']);
   assert.deepEqual(said, [
-    { rule: 'r1', words: 'left out 1 row by your rule' },
-    { rule: 'r3', words: 'added the duration by your rule' },
-    { rule: 'r2', words: 'put in order by your rule' },
+    { rule: 'r1', did: 'left_out', words: 'left out 1 row by your rule' },
+    { rule: 'r3', did: 'added', words: 'added the duration by your rule' },
+    { rule: 'r2', did: 'ordered', words: 'put in order by your rule' },
   ]);
   // Done once more, nothing changes and nothing is said.
   assert.deepEqual(mended(task, result), { result, said: [] });
@@ -201,7 +201,7 @@ test('ends: a rule is kept only when code has looked at all of it', () => {
   ]);
   assert.deepEqual(
     at(task, resultOf(row({ price: '950 EUR' }), row({ price: '800 EUR' }, { source: 'wayline' }))),
-    ['broken: Kestrel (950 EUR)', 'kept', 'not_checked', 'not_checked: only in part: under 10 hours'],
+    ['broken: Kestrel (950 EUR)', 'kept', 'not_checked', 'not_checked: all but 10 hours'],
   );
   assert.equal(at(task, resultOf(row({ price: '800 EUR' })))[0], 'kept');
   assert.equal(

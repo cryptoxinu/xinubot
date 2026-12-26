@@ -3,7 +3,7 @@ import { checksOf } from '../rules/held.ts';
 import { openLimits } from '../teach/checks.ts';
 import type { RuleRow, SourceRow } from '../plan-types.ts';
 import { between, inUnitOf, measureOf } from './measure.ts';
-import { type Result, type ResultRow, figureOf, textOf } from './rows.ts';
+import { type Result, type ResultRow, figureOf, isSameField, textOf } from './rows.ts';
 
 type Of<K extends RuleCheck['kind']> = Extract<RuleCheck, { kind: K }>;
 /** Whether a row is what a rule says. `unknown`: it does not say, or it says it in another unit. */
@@ -127,7 +127,7 @@ const checksIn = (task: Pick<TaskJson, 'rules' | 'sources'>): { rule: string; c:
 export interface Mended {
   result: Result;
   /** What code did by which rule, in words for the owner. */
-  said: { rule: string; words: string }[];
+  said: { rule: string; did: 'left_out' | 'added' | 'ordered'; words: string }[];
 }
 /** What code can put right by the rules, it puts right and says: rows left out, the order, a field that must be shown. */
 export function mended(task: Pick<TaskJson, 'rules' | 'sources'>, given: Result): Mended {
@@ -140,14 +140,15 @@ export function mended(task: Pick<TaskJson, 'rules' | 'sources'>, given: Result)
     if (c.kind === 'leave_out') {
       const rows = result.rows.filter((r) => isLeftOut(r, c) !== 'yes');
       const n = result.rows.length - rows.length;
-      if (n > 0) said.push({ rule, words: `left out ${n} ${n === 1 ? 'row' : 'rows'} by your rule` });
+      if (n > 0)
+        said.push({ rule, did: 'left_out', words: `left out ${n} ${n === 1 ? 'row' : 'rows'} by your rule` });
       result = { ...result, rows };
-    } else if (c.kind === 'must_show' && !result.fields.some((f) => plain(f) === plain(c.field))) {
+    } else if (c.kind === 'must_show' && !result.fields.some((f) => isSameField(f, c.field))) {
       result = { ...result, fields: [...result.fields, c.field] };
-      said.push({ rule, words: `added the ${c.field} by your rule` });
+      said.push({ rule, did: 'added', words: `added the ${c.field} by your rule` });
     }
   const { rows, moved } = ordered(result.rows, checks);
-  said.push(...moved.map((rule) => ({ rule, words: 'put in order by your rule' })));
+  said.push(...moved.map((rule) => ({ rule, did: 'ordered' as const, words: 'put in order by your rule' })));
   result = { ...result, rows };
   return { result, said };
 }
@@ -207,7 +208,7 @@ function found(c: RuleCheck, task: Pick<TaskJson, 'rules' | 'sources'>, { result
     }
     case 'must_show': {
       if (result === null) return unread;
-      if (!result.fields.some((f) => plain(f) === plain(c.field)))
+      if (!result.fields.some((f) => isSameField(f, c.field)))
         return { state: 'broken', by: `no ${c.field}` };
       const without = result.rows.filter((r) => textOf(r, c.field) === undefined);
       return without.length === 0
@@ -256,7 +257,7 @@ function ofRule(rule: TaskRule, task: Pick<TaskJson, 'rules' | 'sources'>, ended
   const { limits } = openLimits(rule, [...task.sources]);
   // What the check does not hold is never counted as kept with it.
   if (state === 'kept' && limits.length > 0)
-    return { id: rule.id, state: 'not_checked', by: `only in part: ${named(limits)}` };
+    return { id: rule.id, state: 'not_checked', by: `all but ${named(limits)}` };
   return { id: rule.id, state, ...(by.length === 0 ? {} : { by: by.join('; ') }) };
 }
 /** How each rule of the task stands, in the order in which the owner said them. */
