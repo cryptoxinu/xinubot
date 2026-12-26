@@ -540,7 +540,12 @@ describe('typing a login', { skip: noChrome }, () => {
       x.web.set(`${HOST}/session`, {
         body: form(field('otp'), 'method=post action=/code') + itself('otp', how),
       });
-      x.web.set(`${HOST}/code`, () => ((isIn = true), { body: '<h1>Hello</h1>' }));
+      // The site takes its time, so the page with the form stands there while the first one is on its way.
+      x.web.set(`${HOST}/code`, async () => {
+        await new Promise((ok) => setTimeout(ok, 1500));
+        isIn = true;
+        return { body: '<h1>Hello</h1>' };
+      });
       const { tab } = await waiting();
       const asks = await run(tab);
       assert.ok('code' in asks, how);
