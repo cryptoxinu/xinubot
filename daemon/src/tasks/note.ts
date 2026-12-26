@@ -5,9 +5,8 @@ import { sessionOf } from '../skills/hints.ts';
 import { type TaskRun, taskRunsOf } from './pick/runs.ts';
 import { type From, type InputValue, shownValue } from './inputs/resolve.ts';
 import type { TaskJson, TaskRule } from './schema/types.ts';
-import { type StepRow, WHY_NOT } from './plan-types.ts';
-import type { Reached } from './rules/progress.ts';
-import { stepIds } from './teach/keep-parts.ts';
+import type { RuleRow } from './plan-types.ts';
+import { soFar } from './rules/so-far.ts';
 import { type RuleHome, rulesOf } from './teach/rules.ts';
 import type { Doubted } from './teach/teacher.ts';
 import { taskOf, tasksOf } from './teach/files.ts';
@@ -46,7 +45,7 @@ function valuesLeftOut(task: TaskJson, out: readonly InputValue[], isNamed: bool
  */
 export function blockOf(
   task: TaskJson,
-  run: Pick<TaskRun, 'inputs' | 'missing' | 'reached'>,
+  run: Pick<TaskRun, 'inputs' | 'missing' | 'reached' | 'rules'>,
   most: number,
 ): string {
   const { rules, steps } = task;
@@ -61,6 +60,7 @@ export function blockOf(
     isNamed?: boolean;
   }
   const so = run.reached === undefined ? null : soFar(task, run.reached);
+  const broken = notKept(task, run.rules ?? []);
   const longest = run.inputs.toSorted((a, b) => textTokens(valueLine(b)) - textTokens(valueLine(a)));
   const text = ({ words = 0, rules: shown = rules, hasPlaces = false, out = 0, isNamed = true }: Shown) => {
     const without = longest.slice(0, out);
@@ -77,8 +77,10 @@ export function blockOf(
             `Steps${task.exact ? ', in exactly this order' : ''}: ${steps
               .map((s) => `${s.n}. ${s.text.split(/\s+/).slice(0, words).join(' ')}`.trim())
               .join('; ')}`,
+            GIVE_UP,
           ]),
       ...(so === null ? [] : [so]),
+      ...(broken === null ? [] : [broken]),
       ...shown.map(ruleLine),
       ...leftOut(task, [
         ...(hasPlaces || task.sources.length === 0 ? [] : ['the places']),
@@ -112,21 +114,20 @@ export function blockOf(
   for (const rule of rules) if (isRoom({ ...base, rules: [...kept, rule] })) kept.push(rule);
   return text({ ...base, rules: kept });
 }
-/** Where the steps are when a later stretch of the work begins, by the record and not by what a model wrote down. */
-function soFar({ steps }: TaskJson, { steps: over }: Reached): string | null {
-  const ids = stepIds(steps);
-  const at = (state: StepRow['state']): string[] =>
-    steps.flatMap(({ n }, i) => {
-      const row = over.find((x) => x.id === ids[i] && x.state === state);
-      return row === undefined ? [] : [row.why === undefined ? String(n) : `${n} (${WHY_NOT[row.why]})`];
-    });
-  const parts = [
-    ['done', at('done')],
-    ['tried and not possible', at('closed')],
-    ['perhaps done, nobody knows', at('unknown')],
-  ] as const;
-  const said = parts.flatMap(([what, ns]) => (ns.length === 0 ? [] : [`${what}: ${ns.join(', ')}`]));
-  return said.length === 0 ? null : `Steps so far, by the record: ${said.join('; ')}.`;
+/** How a step that cannot be done is closed, so that the end says why. */
+const GIVE_UP = 'A step that cannot be done: close it with skill.close (step, why).';
+/** The rules that the last rows did not keep, as code has checked them. */
+function notKept({ rules }: TaskJson, rows: readonly RuleRow[]): string | null {
+  const broken = rows.flatMap(({ id, state, by }) => {
+    const rule = state === 'broken' ? rules.find((r) => r.id === id) : undefined;
+    return rule === undefined
+      ? []
+      : [`"${flat(rule.words, 60)}"${by === undefined ? '' : ` (${flat(by, 60)})`}`];
+  });
+  const [first] = broken;
+  if (first === undefined) return null;
+  const more = broken.length === 1 ? '' : ` and ${broken.length - 1} more`;
+  return `Not kept so far, by the record: ${first}${more}.`;
 }
 const leftOut = (task: TaskJson, what: string[]): string[] =>
   what.length === 0 ? [] : [`${listed(what)}: load the skill ${task.name} and read them before you begin.`];

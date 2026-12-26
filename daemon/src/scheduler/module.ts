@@ -32,6 +32,7 @@ import type { Parts } from './parts.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
 import { isImmediate } from './registries.ts';
+import { restsAgain } from './rests-again.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
 import { automationsWhere, findAutomation, patchStored, readOccurrence } from './rows.ts';
@@ -212,6 +213,14 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       });
       h.extend('homeRepo', (home) => home.onChange((t, c, info) => versions.fileChanged(t, c, info)));
       h.extend('purger', (purger) => purger.onDone((t) => versions.purged(t)));
+      h.extend('updates', (u) =>
+        u.onAgain('automations', async (names) => {
+          await h.need('bots');
+          h.store.tx((t) => {
+            for (const name of names) restsAgain(t, { versions, holds }, name);
+          });
+        }),
+      );
       h.extend('devices', (d) => {
         const cancel = (runId: string, by: string): void => h.port('engine').cancel(runId, by);
         d.onDisowned((t, gone) => takeBackAutomations(t, { holds, cancel }, gone));

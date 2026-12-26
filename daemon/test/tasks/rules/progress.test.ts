@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { WorkCame } from '../../../src/policy/registries.ts';
 import type { Proposed } from '../../../src/tasks/rules/acts.ts';
 import { verdictOf } from '../../../src/tasks/rules/before.ts';
-import { type Reached, progressOf, reachedAfter } from '../../../src/tasks/rules/progress.ts';
+import { type Reached, closedByWord, progressOf, reachedAfter } from '../../../src/tasks/rules/progress.ts';
 import type { TaskJson, TaskStep } from '../../../src/tasks/schema/types.ts';
 import { stepIds } from '../../../src/tasks/teach/keep-parts.ts';
 import { TASK_ID } from '../words.ts';
@@ -162,4 +162,33 @@ test('progress: a connected service is the place of its step', () => {
   };
   assert.equal(says(task, NONE, look(WAYLINE)), 'too_early 1');
   assert.equal(says(task, after(task, [read, DONE]), look(WAYLINE)), 'ok');
+});
+
+test('progress: the word of the bot closes a step that was tried, and makes none done or undone', () => {
+  const [first, second, book] = TASK.steps;
+  assert.ok(first !== undefined && second !== undefined && book !== undefined);
+  assert.equal(closedByWord(TASK, NONE, first, 'nothing_found'), 'not_tried');
+  assert.equal(closedByWord(TASK, NONE, second, 'nothing_found'), 'too_early');
+  const read = after(TASK, [look(KESTREL), DONE]);
+  // The page came, and what stood on it was a wall.
+  const wall = closedByWord(TASK, read, first, 'sign_in');
+  assert.ok(typeof wall === 'object');
+  assert.equal(states(TASK, wall), 'closed sign_in, open, open');
+  assert.deepEqual(wall.sources, [{ id: 'kestrel', state: 'not_checked', why: 'sign_in', rows: 0 }]);
+  assert.equal(says(TASK, wall, look(WAYLINE)), 'ok');
+  // A later try that brings something counts more than the word.
+  assert.equal(states(TASK, reachedAfter(TASK, wall, look(KESTREL), DONE) ?? NONE).split(',')[0], 'done');
+  const both: Call[] = [
+    [look(KESTREL), DONE],
+    [look(WAYLINE), DONE],
+  ];
+  const booked = after(TASK, ...both, [press('Book now'), DONE, 'act_1']);
+  assert.equal(closedByWord(TASK, booked, book, 'by_hand'), 'done');
+  const unknown = after(TASK, ...both, [press('Book now'), { is: 'unknown' }, 'act_1']);
+  assert.equal(closedByWord(TASK, unknown, book, 'by_hand'), 'unknown');
+  const looked = after(TASK, ...both, [look(KESTREL), DONE]);
+  const left = closedByWord(TASK, looked, book, 'by_hand');
+  assert.ok(typeof left === 'object');
+  assert.equal(states(TASK, left), 'done, done, closed by_hand');
+  assert.deepEqual(left.sources, looked.sources, 'what was read there stays read');
 });

@@ -146,7 +146,7 @@ export function mended(task: Pick<TaskJson, 'rules' | 'sources'>, given: Result)
       result = { ...result, rows };
     } else if (c.kind === 'must_show' && !result.fields.some((f) => isSameField(f, c.field))) {
       result = { ...result, fields: [...result.fields, c.field] };
-      said.push({ rule, did: 'added', words: `added the ${c.field} by your rule` });
+      said.push({ rule, did: 'added', words: `added a column for ${c.field} by your rule` });
     }
   const { rows, moved } = ordered(result.rows, checks);
   said.push(...moved.map((rule) => ({ rule, did: 'ordered' as const, words: 'put in order by your rule' })));

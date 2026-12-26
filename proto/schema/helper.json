@@ -1387,6 +1387,30 @@
         "topic": { "type": "string", "maxLength": 255 }
       }
     },
+    "NetworkMark": {
+      "description": "The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mark", "link", "since"],
+      "properties": {
+        "mark": { "$ref": "common.json#/$defs/Base64Url32" },
+        "link": { "type": "string", "enum": ["wifi", "ethernet"] },
+        "since": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "NetworkSeen": {
+      "description": "Without a mark this Mac is in no network, or Xinu Host cannot tell which.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "mark": { "$ref": "#/$defs/NetworkMark" } }
+    },
+    "HouseStartParams": {
+      "description": "Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["word"],
+      "properties": { "word": { "$ref": "common.json#/$defs/Base64Url32" } }
+    },
     "AlarmDevicesParams": {
       "description": "The whole list of the phones that Xinu Host itself tells when the daemon stays down.",
       "type": "object",
@@ -2568,6 +2592,24 @@
       "params": { "$ref": "#/$defs/LinkAdmitParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "system.network_mark": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/NetworkSeen" }
+    },
+    "house.start": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/HouseStartParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "house.stop": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "system.alarm_devices": {
       "from": "daemon",
       "changes": true,
@@ -2668,6 +2710,12 @@
       "from": "helper",
       "changes": true,
       "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.network_moved": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/NetworkSeen" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.link_seen": {

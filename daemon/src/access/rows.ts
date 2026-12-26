@@ -75,6 +75,7 @@ const ON: OnRow[] = [
   op('mail.archive', 'mail.archive', 'external_effect', 'L20b'),
   op('skills.load', 'skill.load', 'read', 'L12'),
   op('skills.teach', 'skill.teach', 'internal_write', 'L89a'),
+  op('skills.close', 'skill.close', 'internal_write', 'L89b'),
   op('skills.list', 'skill_admin.list', 'read', 'L12'),
   op('skills.show', 'skill_admin.show', 'read', 'L12'),
   op('skills.propose', 'skill_admin.propose', 'internal_write', 'L12'),
@@ -135,6 +136,8 @@ const NEVER: NeverRow[] = [
   { what: 'docs', rule: 'R-192' },
   // It makes the copies that models see. It has no switch and needs no right, and what it holds back stays back.
   { what: 'media', rule: 'R-319' },
+  // The house has rows of its own above. This is the program behind them, which only the owner's house starts.
+  { what: 'house', rule: 'R-462' },
   // The owner signs for each login at the sheet. It has no switch, and full access gives out none.
   { what: 'cred', rule: 'R-619' },
   { what: 'connect', rule: 'R-154' },

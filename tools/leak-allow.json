@@ -296,9 +296,7 @@
     "rule": "private-host",
     "path": "apps/shared/Packages/XinuReminders/Sources/XinuReminders/HeldReminders.swift",
     "reason": "The name of a field in code, `firing` with `local`, renamed since",
-    "commits": [
-      "a7823573c539af02bd3a2d97f3bc033b521d1c39"
-    ]
+    "commits": ["a7823573c539af02bd3a2d97f3bc033b521d1c39"]
   },
   {
     "rule": "private-host",
@@ -510,5 +508,77 @@
     "path": "tools/src/publish/pages/docs/pictures/talk-light.png",
     "reason": "The size and the colour space of a picture from the simulator, in the first commit only; the file has none any more",
     "commits": ["26907cf3323b60d5525e302df9fc09a4e781fd78"]
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/house/home-news.test.ts",
+    "reason": "Invented networks of a home and of others, which the program must take or refuse; nothing is sent to one",
+    "values": [
+      "1f4584dbc1502db3",
+      "2207117a5441f9ee",
+      "336ac159a338cb7d",
+      "626be6a5983e4fd0",
+      "aa0766e50e80b2e9",
+      "abcb7ef78a74f725",
+      "ae2d8ce34730caa4",
+      "aea47ab5b4dd5e86"
+    ]
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/house/home-dialer.test.ts",
+    "reason": "Invented networks of a home; the test only writes down what would be sent",
+    "values": ["626be6a5983e4fd0", "be204aa43278aabc", "d9335c62e1b925c2"]
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/house/host.test.ts",
+    "reason": "An invented address that no computer of the test has",
+    "values": ["3d7fde0ed2464df4"]
+  },
+  {
+    "rule": "private-ip",
+    "path": "apps/mac/Packages/DaemonHost/Tests/SystemNetworkTests.swift",
+    "reason": "An invented table of routes; nothing is sent to an address in it",
+    "values": [
+      "076f93f34bf6492a",
+      "336ac159a338cb7d",
+      "4eb79990befebc4f",
+      "89ea2e41be780280",
+      "92be2a5d8efe10c8",
+      "97c603ceaf087131",
+      "a1db7522e14487cd",
+      "abcb7ef78a74f725",
+      "ce543a0b0d8c5624",
+      "cf1a0fcb5378a502",
+      "d61907baa0ffb0f4",
+      "ee12ba2607b68208",
+      "ef611eba544216df",
+      "f40307d056de8c60",
+      "f482d6d4976cb11b"
+    ]
+  },
+  {
+    "rule": "private-ip",
+    "path": "apps/mac/Packages/DaemonHost/Tests/NetworkProofTests.swift",
+    "reason": "Invented addresses that show which ones tell one home from another; nothing is sent to them",
+    "values": [
+      "07cdc7e9362ae1e9",
+      "3a73fc96938ea01a",
+      "4dc3c6bd5e42e7ec",
+      "63e1932c7dc569e9",
+      "746496e9a37513bf",
+      "782933478bb0f3c4",
+      "96d3fd629888968d",
+      "97c603ceaf087131",
+      "a8bd957cc91ed268",
+      "abee60503c95d7f6",
+      "b45d6e3cb77d8e30",
+      "c66169099d04b460",
+      "c7e296034dc760f9",
+      "dbf395847e82cfcd",
+      "ee9ad2cc307afe50",
+      "f2899c964e168e2d"
+    ]
   }
 ]
