@@ -6,7 +6,7 @@ import { type DelegationTest, delegationLab, handoff, slowly, spawn } from '../s
 import { signed, soon } from '../support/engine-start.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { DEVICE } from '../support/temp-store.ts';
+import { DEVICE, typed } from '../support/temp-store.ts';
 
 const MINUTE = 60_000;
 const post = (text: string) => calls({ name: 'board', args: { op: 'write', text } });
@@ -64,12 +64,18 @@ for (const how of ['fails', 'takes too long'] as const)
 /** A message of the owner is all that the task has, and its first try fails while they ask how far it is. */
 async function forwarded(
   x: DelegationTest,
-  more: { body?: string } = {},
+  { from = DEVICE, ...more }: { from?: string; body?: string } = {},
 ): Promise<{ thread: string; at: string; message: string }> {
   x.plays('primary', handoff('research', { forwardMessageId: 'last', ...more }), says('Given.'));
   x.plays('research/task', slowly(MINUTE, fails));
   const thread = x.chat();
-  await x.talk(thread, 'Tell Research this: water the plants.');
+  x.tx((tx) =>
+    tx.acceptOwnerMessage({
+      ...{ deviceId: from, clientOpId: 'forwarded', threadId: thread },
+      blocks: typed('Tell Research this: water the plants.'),
+    }),
+  );
+  x.e.notify(thread);
   await soon(x, 'it thinks', () => x.requests('research/task').length === 1);
   const [task] = x.tasks();
   return { thread, at: task?.threadId ?? '', message: task?.body.forwardedMessageId ?? '' };
@@ -80,7 +86,7 @@ for (const isKilled of [false, true])
   test(`task.forwarded: a message alone is a task too, and is tried again ${isKilled ? 'after a restart' : 'behind the word of the owner'}`, async (t) => {
     const x = await lab(t);
     const { at } = await forwarded(x);
-    x.playsWhen('research', 'How far are you?', slowly(10 * MINUTE, says('Half way.')));
+    x.playsWhen('research/task', 'How far are you?', slowly(10 * MINUTE, says('Half way.')));
     x.always('research/task', () => says('Watered.'));
     x.say(at, 'How far are you?');
     await x.wait(2 * MINUTE);
@@ -104,7 +110,7 @@ for (const isKilled of [false, true])
 test('task.forwarded: when the message was purged, nobody tries it and the owner reads that it is over', async (t) => {
   const x = await lab(t);
   const { thread, at, message } = await forwarded(x);
-  x.playsWhen('research', 'How far are you?', slowly(10 * MINUTE, says('Half way.')));
+  x.playsWhen('research/task', 'How far are you?', slowly(10 * MINUTE, says('Half way.')));
   x.say(at, 'How far are you?');
   await x.wait(2 * MINUTE);
   x.tx((tx) => {
@@ -123,19 +129,19 @@ test('task.forwarded: when the message was purged, nobody tries it and the owner
 
 test('task.forwarded: after "This was not me" the next try is given nothing of what that device wrote', async (t) => {
   const x = await lab(t);
-  const { at, message } = await forwarded(x, { body: 'Take the green can.' });
-  assert.match(x.requests('research/task')[0] ?? '', /water the plants/);
-  // As if it had come from a device that somebody else let in.
   const other = 'dev_01JZ0000000000000000000009';
-  x.tx((tx) => {
-    tx.prepare(
-      `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
-         last_seen_at, created_at, let_in_by)
-       VALUES (?, 'Other', 'mac', 0, 'enrolled', 'other', 'other', '[]', '[]', 0, 0, ?)`,
-    ).run([other, DEVICE]);
-    tx.prepare('UPDATE messages SET device_id = ? WHERE id = ?').run([other, message]);
-  });
-  x.playsWhen('research', 'How far are you?', slowly(10 * MINUTE, says('Half way.')));
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
+           last_seen_at, created_at)
+         VALUES (?, 'Other', 'mac', 0, 'enrolled', 'other', 'other', '[]', '[]', 0, 0)`,
+      )
+      .run([other]),
+  );
+  const { at } = await forwarded(x, { from: other, body: 'Take the green can.' });
+  assert.match(x.requests('research/task')[0] ?? '', /water the plants/);
+  x.playsWhen('research/task', 'How far are you?', slowly(10 * MINUTE, says('Half way.')));
   x.plays('research/task', says('Watered.'));
   x.say(at, 'How far are you?');
   await x.wait(2 * MINUTE);

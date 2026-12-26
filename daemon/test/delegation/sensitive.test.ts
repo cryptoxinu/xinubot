@@ -378,7 +378,13 @@ test('sensitive.tapped: a tap on a view is no message of the owner, so its words
       tx.acceptViewTap({
         ...{ deviceId: DEVICE, clientOpId: `tap-${x.runs().length}`, threadId: thread, untrusted: false },
         block: {
-          ...{ type: 'view_action', view: 'vw_1', rev: 1, action: 'ask', label: 'Find one' },
+          ...{
+            type: 'view_action',
+            view: 'vw_01JZ0000000000000000000000',
+            rev: 1,
+            action: 'ask',
+            label: 'Find one',
+          },
           ...{ ask: 'Find a doctor.', values: { what: 'epilepsy' }, device: DEVICE },
         },
       }),
