@@ -10,18 +10,21 @@ const day = (w: World, days: number): string =>
   new Date(w.d.host.clock.now() + days * DAY).toISOString().slice(0, 10);
 
 /** What the two say of themselves, and what a phone would hold of them. */
-async function seen({ d }: World): Promise<JsonObject> {
+async function seen({ d }: World, rests: string): Promise<JsonObject> {
   const app = automationApp(d.phone);
-  const all = await app.all();
   const upcoming = await app.upcoming();
   const held = upcoming.filter((f) => f.text === TEXT);
   const first = held.find((f) => f.nags === undefined);
   const told = ({ firingId, at, nags }: UpcomingFiring): JsonObject => ({ firingId, at, nags: nags ?? null });
   return {
-    states: [TEXT, RESTS].map((name) => {
-      const a = all.find((x) => x.name === name);
-      return [name, a?.enabled ?? null, a?.holds.map((h) => h.cause) ?? []];
-    }),
+    rests,
+    // No list shows a paused reminder, so only its row says that it is still there and can go on.
+    state: d
+      .rows(
+        "SELECT enabled, json_extract(holds, '$[0].cause') AS cause FROM automations WHERE slug = ?",
+        rests,
+      )
+      .map(({ enabled, cause }) => [Number(enabled), String(cause)]),
     resting: upcoming.filter((f) => f.text === RESTS).length,
     first: first === undefined ? null : told(first),
     again: held.filter((f) => f.nags === first?.firingId).map(told),
@@ -40,10 +43,12 @@ export const reminders: Part = {
     });
     const { slug } = await app.remind({ text: RESTS, every: 'day', at: '10:00' });
     await app.reminder(slug, { state: 'change', change: { pause: {} } });
-    return seen(w);
+    const found = await seen(w, slug);
+    assert.deepEqual([found['state'], found['resting']], [[[1, 'owner']], 0], 'it is not paused');
+    return found;
   },
   async tries(w, found) {
-    const now = await seen(w);
+    const now = await seen(w, String(found['rests']));
     assert.ok(Array.isArray(now['again']) && now['again'].length > 1, 'it does not say it again any more');
     assert.deepEqual(now, found, 'a reminder is another one');
   },
