@@ -29,7 +29,6 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,
   'POST /cards/{id}/notify': NOT_DONE,
-  'POST /drafts/{id}/prepare': NOT_DONE,
   'POST /tasks/{id}/cancel': NOT_DONE,
   'POST /rules/{bot}/undo': NOT_DONE,
   'POST /rules/{bot}/apply': NOT_DONE,
