@@ -63,6 +63,9 @@ export class SignIns {
   readonly #ending = new Map<string, Promise<void>>();
   /** Every start of the program that has not ended, by account. */
   readonly #up = new Map<string, Set<() => Promise<void>>>();
+  /** What goes on in the background, and every start that is under way: `stop` waits for them. */
+  readonly #atWork = new Set<Promise<unknown>>();
+  #isOver = false;
   readonly #program: ProgramParts;
 
   constructor(p: SignInParts) {
@@ -71,10 +74,17 @@ export class SignIns {
   }
 
   /** The start that everybody uses, so that signing out can end what still works with the sign-in. */
-  readonly start: StartProgram = async (o) => {
+  readonly start: StartProgram = (o) => this.#busy(this.#start(o));
+  readonly #start: StartProgram = async (o) => {
+    if (this.#isOver) throw stopping();
     const up = this.#up.get(o.account) ?? new Set();
     this.#up.set(o.account, up);
     const started = await this.#p.program.start(o);
+    // Whoever stops us has ended all that was up by then, and this one was not.
+    if (this.#isOver) {
+      await started.end();
+      throw stopping();
+    }
     const end = async (): Promise<void> => {
       up.delete(end);
       await started.end();
@@ -86,6 +96,13 @@ export class SignIns {
     );
     return { ...started, end };
   };
+
+  #busy<T>(work: Promise<T>): Promise<T> {
+    this.#atWork.add(work);
+    const over = (): void => void this.#atWork.delete(work);
+    work.then(over, over);
+    return work;
+  }
 
   /** The folder of one sign-in. Its name comes from a row of ours, and is still held to be no path. */
   folder(account: string): string {
@@ -262,7 +279,11 @@ export class SignIns {
   }
 
   /** Signs out what belongs to an account that is not there any more. */
-  async sweep(): Promise<void> {
+  sweep(): Promise<void> {
+    return this.#busy(this.#sweep());
+  }
+  async #sweep(): Promise<void> {
+    if (this.#isOver) return;
     await mkdir(this.#p.logins, { recursive: true, mode: 0o700 });
     const known = new Set([
       ...(await readdir(this.#p.logins)),
@@ -270,14 +291,18 @@ export class SignIns {
       ...this.#pending.keys(),
     ]);
     for (const account of known)
-      if (PLAIN.test(account) && this.#p.providerOf(account) === null) await this.signOut(account);
+      if (!this.#isOver && PLAIN.test(account) && this.#p.providerOf(account) === null)
+        await this.signOut(account);
   }
 
-  /** Ends everything that is on its way. */
+  /** Ends everything that is on its way. Nothing is started or written after it. */
   async stop(): Promise<void> {
+    this.#isOver = true;
     for (const p of this.#pending.values()) p.stop.abort();
     await Promise.all([...this.#up.values()].flatMap((ends) => [...ends].map((end) => end())));
     await Promise.all([...this.#pending.values()].map((p) => p.done));
+    // One can begin another, as a list that is asked for again starts the program.
+    while (this.#atWork.size > 0) await Promise.allSettled(this.#atWork);
   }
 
   models(account: string): PlanModel[] {
@@ -292,7 +317,7 @@ export class SignIns {
   #refresh(account: string): void {
     if (this.#refreshing.has(account)) return;
     this.#refreshing.add(account);
-    void (async () => {
+    const work = (async () => {
       const signal = new AbortController().signal;
       const program = await Program.start(this.#program, { account, canCheck: true, signal });
       try {
@@ -305,6 +330,7 @@ export class SignIns {
     })()
       .catch((e: unknown) => this.#p.log().error('codex_plan.refresh', e))
       .finally(() => this.#refreshing.delete(account));
+    void this.#busy(work);
   }
 
   room(account: string): { usedPct: number; fullAgainAt?: number } | null {
@@ -332,6 +358,7 @@ function aborted(signal: AbortSignal): Promise<never> {
 const NOT_FOR_YOU = -32600;
 const RAN_OUT = 'the code ran out before it was typed; begin again';
 const NOT_DONE = 'the sign-in was not finished on the page of the vendor';
+const stopping = (): XinuError => new XinuError('conflict', 'Xinu Bot is stopping');
 const gone = (): XinuError =>
   new XinuError('provider_error', 'the program ended before the sign-in was done');
 

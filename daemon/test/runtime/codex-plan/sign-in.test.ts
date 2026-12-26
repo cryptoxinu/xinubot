@@ -9,6 +9,7 @@ import { planHolds } from '../../../src/runtime/claude-plan/holds.ts';
 import { SignIns } from '../../../src/runtime/codex-plan/sign-in.ts';
 import { signed } from '../../support/engine-start.ts';
 import { FakeCodex, type FakeCodexOptions, VERSION, limitsAt } from '../../support/fake-codex.ts';
+import { onEnd } from '../../support/on-end.ts';
 import { type TempStore, tempStore } from '../../support/temp-store.ts';
 
 const ACCOUNT = 'acc_00000000000000000000000001';
@@ -46,7 +47,7 @@ function lab(t: TestContext, o: FakeCodexOptions = {}, installed = () => Promise
     program: { start: codex.start, clock, log, version: VERSION },
     providerOf: (id) => planSignInOf(s.store, id)?.provider ?? null,
   });
-  t.after(() => signs.stop());
+  onEnd(t, () => signs.stop());
   return {
     ...s,
     ...{ codex, signs, holds, logins },
@@ -55,6 +56,7 @@ function lab(t: TestContext, o: FakeCodexOptions = {}, installed = () => Promise
     remove: () => s.store.tx((tx) => tx.prepare('DELETE FROM accounts WHERE id = ?').run([ACCOUNT])),
   };
 }
+const start = () => ({ account: ACCOUNT, check: null, signal: new AbortController().signal });
 /** Until its state is another than `waiting`. */
 async function decided(x: Lab): Promise<void> {
   for (let n = 0; n < 500 && x.signs.state(ACCOUNT).step === 'waiting'; n++)
@@ -311,6 +313,20 @@ test('codex.models: an old list is asked for again when somebody looks at it, an
   assert.equal(x.signs.models(ACCOUNT)[0]?.id, 'gpt-later');
   assert.equal(x.signs.room(ACCOUNT)?.usedPct, 70);
   assert.equal(x.codex.starts.length, before + 1);
+});
+
+test('codex.stop: it waits for what is under way, and nothing starts after it', async (t) => {
+  const x = lab(t);
+  let isSwept = false;
+  const sweep = x.signs.sweep().then(() => (isSwept = true));
+  const late = assert.rejects(x.signs.start(start()), /is stopping/);
+  await x.signs.stop();
+  assert.equal(isSwept, true, 'else it would make the folder of a daemon again that has stopped');
+  await Promise.all([sweep, late]);
+  assert.equal(x.codex.starts.length, 1);
+  assert.ok(x.codex.starts.every((s) => s.isOver));
+  await assert.rejects(x.signs.start(start()), /is stopping/);
+  assert.equal(x.codex.starts.length, 1);
 });
 
 test('codex.folder: a name that is a path is refused', (t) => {
