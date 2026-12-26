@@ -44,6 +44,9 @@ export interface Renewed {
   kept: boolean;
 }
 
+/** The row was paused, is going or has other access since its renewal was planned. The service has not failed. */
+class CalledOff extends XinuError {}
+
 /** Credentials that are being tried and are stored nowhere yet. */
 export function draftOf(slot: Slot): LastCredentials {
   return {
@@ -197,6 +200,7 @@ export class Access {
     const run = this.#renew(rootId, (n) => (slot = n)).finally(() => this.#renewals.delete(rootId));
     this.#renewals.set(rootId, run);
     run.catch((e: unknown) => {
+      if (e instanceof CalledOff) return;
       const reason = reasonOf(e);
       if (reason === null) this.#p.log().error('connections.renewal', e, { account: rootId });
       this.onFailed(rootId, reason ?? 'server_unreachable', slot);
@@ -216,6 +220,8 @@ export class Access {
     if (last === undefined) throw new ConnectionError('expired');
     const { q, lasts } = await serviceOf(root);
     const client = await this.clientOf(q, bundle.registration);
+    // Another service may have taken long before it was the turn of this one, and nothing goes out for it now (rule 18).
+    this.#stillWanted(rootId, inForce);
     const began = p.clock.elapsed();
     const tokens = await p.tokens.renew(client, q, last);
     FAULT: fault('token_renewed');
@@ -232,6 +238,14 @@ export class Access {
     const until = tokens.lasts === undefined ? null : began + tokens.lasts;
     this.#held.set(rootId, { slot: inForce, slots: { ...bundle.slots[inForce], tokens }, until });
     return { tokens, kept };
+  }
+
+  #stillWanted(rootId: string, slot: number): void {
+    const now = this.#p.store().readTx((r) => findRow(r, rootId));
+    if (now === null || now.state === 'removing')
+      throw new CalledOff('not_found', 'there is no such account');
+    if (now.paused) throw new CalledOff('paused', 'the owner has paused this account');
+    if (stateOf(now).inForce !== slot) throw new CalledOff('conflict', 'it was signed in again meanwhile');
   }
 
   /**

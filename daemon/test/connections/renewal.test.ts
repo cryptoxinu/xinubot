@@ -111,6 +111,40 @@ for (const point of ['token_renewed', 'token_stored'])
     assert.deepEqual(openCards(x), []);
   });
 
+for (const what of ['paused', 'removed'] as const)
+  test(`renew.called_off: an account that is ${what} while another one is renewed is not renewed any more`, async (t) => {
+    const x = await connectionsStart(t);
+    x.thread();
+    // The row that was made first is renewed first. A removal renews once by itself, to end an access that ran out.
+    const own = what === 'removed' ? 1 : 0;
+    const [slow, at] = [x.auth.google, x.auth.mcpOpen];
+    await x.connect('google', slow, sam);
+    const { id } = await x.connect('mcp_open', at, sam);
+    const held = Promise.withResolvers<void>();
+    t.after(() => void held.resolve());
+    slow.beforeRenewal = () => held.promise;
+    await x.clock.jump(2 * HOUR);
+    const renewing = x.job('connections.renew');
+    await until('the first is under way', () => slow.count.renewals === 1);
+    if (what === 'paused') await x.route('POST /accounts/{id}/pause', { params: { id } });
+    else {
+      // The service does not let it end the access yet, so the row is still there.
+      at.beforeRevocation = () => new Promise(() => undefined);
+      await x.route('DELETE /accounts/{id}', { params: { id } });
+      await until('its end is under way', () => at.count.revocations === 1);
+    }
+    held.resolve();
+    await renewing;
+    await x.clock.advance(0);
+    assert.deepEqual([slow.count.renewals, at.count.renewals], [1, own]);
+    assert.deepEqual(x.cards('sign_in'), []);
+    assert.equal((await x.view(id)).words, what === 'paused' ? 'paused' : 'removing');
+    if (what === 'removed') return;
+    await x.resume(id);
+    assert.equal((await x.check(id)).status, 'connected');
+    assert.equal(at.count.renewals, 1);
+  });
+
 test('renew.retry: a service that does not answer is asked for an hour and a half before one card comes', async (t) => {
   const x = await connectionsStart(t);
   x.thread();
