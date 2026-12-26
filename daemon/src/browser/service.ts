@@ -429,7 +429,11 @@ export class Browser implements BrowserService {
       ...(at.scope === undefined ? {} : { scope: at.scope }),
       ...(at.offset === undefined ? {} : { offset: at.offset }),
     };
-    return this.#in(o, (page) => this.#seen(o, page, where), signal === undefined ? {} : { signal });
+    return this.#in(
+      o,
+      async (page) => ({ ...(await this.#seen(o, page, where)), ...this.tabs.windows(o) }),
+      signal === undefined ? {} : { signal },
+    );
   }
 
   /** What the act is by the snapshot it names, at once and without a question to the page. */
@@ -467,17 +471,12 @@ export class Browser implements BrowserService {
         };
         await check();
         const paths = files.length === 0 ? [] : await this.files.lay(o.id, files);
-        [o.opened, o.closed] = [[], 0];
         const done = await page.act(id, act, paths, check);
         if (this.siteOf(o) !== null && done.outcome === 'navigated' && (await page.asksForPassword()))
           this.#endedSession(o);
         const seen = done.outcome === 'navigated' || page.mayAsk ? { seen: await this.#seen(o, page) } : {};
         o.title = await page.title();
-        return {
-          ...{ ...done, url: page.url, title: o.title, ...seen },
-          ...(o.opened.length === 0 ? {} : { popups: [...o.opened] }),
-          ...(o.closed === 0 ? {} : { closedPopups: o.closed }),
-        };
+        return { ...done, url: page.url, title: o.title, ...seen, ...this.tabs.windows(o) };
       },
       { signal },
     );

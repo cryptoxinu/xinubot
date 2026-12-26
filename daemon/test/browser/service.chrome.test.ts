@@ -8,8 +8,9 @@ import { macBrowserSystem } from '../../src/browser/chrome/system.ts';
 import { Tab } from '../../src/browser/page/tab.ts';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import { systemClock } from '../../src/clock.ts';
-import { type BrowserLab, browserLab } from '../support/browser-lab.ts';
+import { type BrowserLab, browserLab, outlineOf, refIn } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
+import { said } from '../support/core-tools.ts';
 import { until } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -88,6 +89,27 @@ describe('the browser service', { skip: noChrome }, () => {
     assert.ok(x.web.hits('/second') > before);
     assert.equal(x.web.hits(`${KEYS}/leave`), 0);
     x.p.item('thing_setting', `browser.control_site.${KEYS}`, null);
+  });
+
+  test('popup.named: a window that comes long after its press is named by the next snapshot, once', async () => {
+    const gate = Promise.withResolvers<void>();
+    x.web.set('/late', () => gate.promise.then(() => ({ body: page('Late', 'It came late') })));
+    x.web.set('/opens', {
+      body: `<title>Opens</title><button aria-expanded=false onclick="window.open('/late')">Details</button>`,
+    });
+    const w = await x.p.atWork();
+    const { facts, outline } = await x.open(w, `${SHOP}/opens`);
+    const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', 'Details') });
+    const names = [said(c)['popups']];
+    gate.resolve();
+    await until('the window has a tab', () => x.browser.tabs.ofRun(w.run.id).length === 2);
+    const look = async (tab: string) => x.b(w, 'snapshot', { tab });
+    names.push(said(await look(facts.tab))['popups']);
+    names.push(said(await look(facts.tab))['popups']);
+    const told = names.flatMap((n) => (n ?? []) as string[]);
+    assert.equal(told.length, 1, JSON.stringify(names));
+    assert.match(outlineOf(await look(told[0] ?? '')), /It came late/);
+    await w.end();
   });
 
   test('computer.room: three tabs, the fourth waits in the line, and advertising is refused', async () => {

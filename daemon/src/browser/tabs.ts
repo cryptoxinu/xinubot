@@ -44,7 +44,7 @@ export interface OpenTab {
   hold: HoldReason | null;
   /** Its page was opened anew, and whoever reads it next is told so. */
   reopened: boolean;
-  /** What became of the windows that its page opened, since somebody last asked. */
+  /** What became of the windows that its page opened. `Tabs.windows` tells it, each time what is new. */
   opened: string[];
   closed: number;
   usedAt: number;
@@ -195,9 +195,20 @@ export class Tabs {
   }
 
   async #pageOf(o: OpenTab, opens: boolean): Promise<PageView> {
+    // A window that a page has opened has its name before its document is there.
+    await this.#making.get(o)?.catch(() => undefined);
     if (o.page !== null && !o.page.page.isClosed()) return o.page;
+    if (this.#all.get(o.id) !== o) return this.#gone(o);
     const { address } = o;
-    const making = this.#p.pages.make(o);
+    const page = await this.#made(o, () => this.#p.pages.make(o));
+    if (address === '' || opens) return page;
+    o.reopened = true;
+    await this.#p.go(o, page, address);
+    return page;
+  }
+  /** Its page, unless it was closed meanwhile: whoever closed it then closes that too. */
+  async #made(o: OpenTab, make: () => Promise<PageView>): Promise<PageView> {
+    const making = make();
     this.#making.set(o, making);
     let page: PageView;
     try {
@@ -205,12 +216,8 @@ export class Tabs {
     } finally {
       this.#making.delete(o);
     }
-    // It was closed while its page was being made, and whoever closed it closes that too.
     if (this.#all.get(o.id) !== o) return this.#gone(o);
     o.page = page;
-    if (address === '' || opens) return page;
-    o.reopened = true;
-    await this.#p.go(o, page, address);
     return page;
   }
   #gone(o: OpenTab): never {
@@ -253,7 +260,8 @@ export class Tabs {
 
   /**
    * A window that the page of `from` has opened (rule 9). Within the limits it gets a lease of its own; else it is
-   * closed and counted. `make` looks at the page and throws when it may not stay.
+   * closed and counted. `make` looks at the page and throws when it may not stay. Its name is told from the moment it
+   * has a lease, since its document can come long after the act that opened it.
    */
   async adopt(from: OpenTab, make: (o: OpenTab) => Promise<PageView>): Promise<boolean> {
     const { runId, space, as, chrome } = from;
@@ -261,15 +269,30 @@ export class Tabs {
     try {
       const signal = new AbortController().signal;
       mine = await this.lease({ runId, space, as, chrome }, { wait: false, signal });
-      mine.page = await make(mine);
-      this.#note(mine);
       from.opened.push(mine.id);
+      const adopted = mine;
+      await this.#made(adopted, () => make(adopted));
+      this.#note(mine);
       return true;
     } catch {
-      from.closed += 1;
+      const isGone = mine !== null && this.#all.get(mine.id) !== mine;
+      from.opened = from.opened.filter((id) => id !== mine?.id);
+      // What somebody closed before its document came was not closed for the limits.
+      if (!isGone) from.closed += 1;
       if (mine !== null) await this.release(mine.id);
       return false;
     }
+  }
+
+  /** The windows that its page has opened and how many were closed at once: each is told one time. */
+  windows(o: OpenTab): { popups?: string[]; closedPopups?: number } {
+    const popups = o.opened.filter((id) => this.#all.has(id));
+    const { closed } = o;
+    [o.opened, o.closed] = [[], 0];
+    return {
+      ...(popups.length === 0 ? {} : { popups }),
+      ...(closed === 0 ? {} : { closedPopups: closed }),
+    };
   }
 
   /** Keeps it until then, whatever becomes of its run (rule 11). */

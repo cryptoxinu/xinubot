@@ -51,6 +51,9 @@ export interface Snapshot {
   refusal?: RefusalSeen;
   /** What the reader of the outline has to know of it: a part of the page is closed to every reader. */
   note?: string;
+  /** As in `ActResult`: windows that were not there yet when the act ended. */
+  popups?: string[];
+  closedPopups?: number;
 }
 /**
  * What became of what a press has sent. `taken`: the site answered well. `refused`: with a status of 400 or more.

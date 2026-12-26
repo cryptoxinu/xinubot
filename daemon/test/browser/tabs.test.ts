@@ -223,6 +223,44 @@ test('windows of a page: within the limit they stay, and what is too many is clo
   assert.deepEqual([no.tabs.all.length, no.leases.size], [1, 1]);
 });
 
+test('popup.named: a window has its name before its document is there, and each name is told once', async () => {
+  const x = lab();
+  const a = await x.lease('a');
+  const gate = Promise.withResolvers<PageView>();
+  const adopting = x.tabs.adopt(a, () => gate.promise);
+  await settle();
+  const [id = ''] = x.tabs.windows(a).popups ?? [];
+  assert.deepEqual(x.tabs.windows(a), {});
+  // Whoever goes there waits for that document, and makes no page beside it.
+  const child = x.tabs.get(id, 'a');
+  const read = x.tabs.use(child, (page) => Promise.resolve(page));
+  await settle();
+  const page = { page: { isClosed: () => !x.open.has(page) }, url: 'about:blank' } as unknown as PageView;
+  x.open.set(page, child);
+  gate.resolve(page);
+  assert.deepEqual([await adopting, await read, x.open.size], [true, page, 1]);
+});
+
+test('popup.named: a window that is closed before its document is there leaves no page, lease or place', async () => {
+  const x = lab();
+  const a = await x.lease('a');
+  const gate = Promise.withResolvers<PageView>();
+  const adopting = x.tabs.adopt(a, () => gate.promise);
+  await settle();
+  const [id = ''] = a.opened;
+  const closing = x.tabs.release(id);
+  const page = { page: { isClosed: () => !x.open.has(page) }, url: 'about:blank' } as unknown as PageView;
+  x.open.set(page, a);
+  gate.resolve(page);
+  assert.equal(await adopting, false);
+  await closing;
+  assert.deepEqual(
+    [x.open.size, [...x.leases.keys()], x.tabs.line.held.map((h) => h.id)],
+    [0, [a.id], [a.id]],
+  );
+  assert.deepEqual([x.tabs.windows(a), x.tabs.all], [{}, [a]]);
+});
+
 test('line.accounts: one run at a time acts in the session of an account', async () => {
   const x = lab();
   const mine = await x.tabs.line.keepAccount('acc_1', 'a');
