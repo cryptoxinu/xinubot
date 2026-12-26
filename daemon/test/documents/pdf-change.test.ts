@@ -117,16 +117,23 @@ describe('pdf.fill', () => {
     const withOlder = (told: string): Promise<Buffer> =>
       madeForm((pdf) => {
         const [form, { context }] = [pdf.getForm(), pdf];
+        const over = pdf.getPage(0).node.Annots() ?? assert.fail('it has fields');
         for (const [name, value] of [
           ['remarks', PDFString.of('See the notes')],
-          ['town', PDFString.of(' ')],
+          ['town', PDFString.of('Graz')],
           ['member', PDFName.of('Yes')],
         ] as const) {
-          const { dict } = form.getField(name).acroField;
-          dict.delete(PDFName.of('V'));
+          const { dict, ref } = form.getField(name).acroField;
+          // Such forms have the field and its place on the page in one.
+          const [kid] = dict.lookup(PDFName.of('Kids'), PDFArray).asArray();
+          for (const [key, x] of context.lookup(kid, PDFDict).entries())
+            if (key !== PDFName.of('Parent')) dict.set(key, x);
+          over.set(over.indexOf(kid ?? assert.fail(name)) ?? assert.fail(name), ref);
+          for (const key of ['Kids', 'V']) dict.delete(PDFName.of(key));
+          dict.set(PDFName.of('AS'), PDFName.of('Off'));
           dict.set(PDFName.of('DV'), value);
         }
-        const data = `<xfa:datasets xmlns:xfa="x"><xfa:data><remarks>${told}</remarks><town/></xfa:data></xfa:datasets>`;
+        const data = `<xfa:datasets xmlns:xfa="x"><xfa:data><remarks>${told}</remarks><town>Graz</town></xfa:data></xfa:datasets>`;
         const older = [PDFString.of('datasets'), context.register(context.flateStream(data))];
         form.acroForm.dict.set(PDFName.of('XFA'), context.obj(older));
       });
@@ -134,10 +141,15 @@ describe('pdf.fill', () => {
     const { name, remarks, town, member } = Object.fromEntries(await valuesIn(next));
     assert.deepEqual(
       { name, remarks, town, member },
-      { name: 'Ana Moreau', remarks: '', town: '', member: 'no' },
+      // The town is the default and the value of the form as well.
+      { name: 'Ana Moreau', remarks: '', town: 'Graz', member: 'no' },
     );
     // What only the older form holds is not lost without a word.
-    await refuses(filled(await withOlder('by the lake'), { name: 'Ana Moreau' }), /"remarks" has changed/, 'tool_failed');
+    await refuses(
+      filled(await withOlder('by the lake'), { name: 'Ana Moreau' }),
+      /"remarks" has changed/,
+      'tool_failed',
+    );
   });
   it('a form of the old kind (XFA) without any other description is refused', async () => {
     const pdf = await PDFDocument.create();

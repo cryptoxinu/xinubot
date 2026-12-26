@@ -45,25 +45,40 @@ export function leavable(l: Library, pdf: PDFDocument, signatures: Signatures): 
   return all;
 }
 
+/** Whether the form is described a second time, in the older way (XFA). */
+export const hasOlder = (l: Library, pdf: PDFDocument): boolean =>
+  pdf.catalog.getAcroForm()?.dict.has(l.PDFName.of('XFA')) === true;
+
 /**
- * Fields that hold no value of their own and have a default one. While the older form (XFA) is there, programs read its
- * value for them. Without it some of them read the default as if somebody had filled it in.
+ * Fields that are empty only while the older form (XFA) is there. They have a default and no value of their own, so
+ * programs read the value of the older form, and without it the default as if somebody had filled it in. `values`: how
+ * each field reads now. One that reads as its default does so later as well.
  */
-export function valueless(l: Library, pdf: PDFDocument): { dict: PDFDict; empty: PDFObject }[] {
-  const form = pdf.catalog.getAcroForm();
-  if (form?.dict.has(l.PDFName.of('XFA')) !== true) return [];
-  return form.getAllFields().flatMap(([f]) => {
+export function valueless(
+  l: Library,
+  pdf: PDFDocument,
+  values: ReadonlyMap<string, string>,
+): { dict: PDFDict; empty: PDFObject }[] {
+  if (!hasOlder(l, pdf)) return [];
+  return (pdf.catalog.getAcroForm()?.getAllFields() ?? []).flatMap(([f]) => {
     if (!(f instanceof l.PDFAcroTerminal) || f instanceof l.PDFAcroSignature) return [];
     const holds = (key: string): boolean => f.getInheritableAttribute(l.PDFName.of(key)) !== undefined;
     if (holds('V') || !holds('DV')) return [];
-    const empty = f instanceof l.PDFAcroButton ? l.PDFName.of('Off') : l.PDFString.of('');
-    return [{ dict: f.dict, empty }];
+    const isButton = f instanceof l.PDFAcroButton;
+    const now = values.get(f.getFullyQualifiedName() ?? '');
+    if (now !== '' && !(isButton && now === 'no')) return [];
+    return [{ dict: f.dict, empty: isButton ? l.PDFName.of('Off') : l.PDFString.of('') }];
   });
 }
 
 /** Takes them out, with everything that only they have led to, so that nothing of a broken signature is left. */
-export function leaveOut(l: Library, pdf: PDFDocument, signatures: Signatures): void {
-  for (const { dict, empty } of valueless(l, pdf)) dict.set(l.PDFName.of('V'), empty);
+export function leaveOut(
+  l: Library,
+  pdf: PDFDocument,
+  signatures: Signatures,
+  values: ReadonlyMap<string, string>,
+): void {
+  for (const { dict, empty } of valueless(l, pdf, values)) dict.set(l.PDFName.of('V'), empty);
   for (const [d, keys] of leavable(l, pdf, signatures)) for (const key of keys) d.delete(l.PDFName.of(key));
   const form = pdf.catalog.getAcroForm();
   // Fields for a signature that are still empty are stated in the form.
