@@ -159,20 +159,23 @@ const AT_WORK: ReadonlySet<unknown> = new Set(['queued', 'running', 'needs_owner
 
 /** A tap while the run of an earlier one is at work, and one more than an hour takes, start nothing and are not kept. */
 function heldBack(r: Reader, view: StoredView, now: number): ViewHeld | undefined {
-  const taps = r
-    .prepare(
-      `SELECT m.created_at AS at, r.state AS state FROM messages m LEFT JOIN runs r ON r.id = m.run_id
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.source = 'system' AND m.created_at > ?
-         AND json_extract(m.blocks, '$[0].view') = ? ORDER BY m.id DESC LIMIT ?`,
-    )
-    .all([view.threadId, now - HOUR, view.id, TAPS_AN_HOUR]);
-  const [last] = taps;
+  const newest = (since: number, most: number): Record<string, unknown>[] =>
+    r
+      .prepare(
+        `SELECT m.created_at AS at, r.state AS state FROM messages m LEFT JOIN runs r ON r.id = m.run_id
+         WHERE m.thread_id = ? AND m.role = 'owner' AND m.source = 'system' AND m.created_at > ?
+           AND json_extract(m.blocks, '$[0].view') = ? ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
+      )
+      .all([view.threadId, since, view.id, most]);
+  // A run may wait for the owner for longer than an hour.
+  const [last] = newest(0, 1);
   if (last !== undefined) {
     const { state } = last;
     if (AT_WORK.has(state)) return { why: 'at_work' };
     // Not read yet: a run will take it in, unless the owner has stopped that one.
     if (state === null && waits(r, view.threadId)) return { why: 'at_work' };
   }
+  const taps = newest(now - HOUR, TAPS_AN_HOUR);
   const oldest = taps.length < TAPS_AN_HOUR ? undefined : taps.at(-1);
   return oldest === undefined ? undefined : { why: 'too_many', until: Number(oldest['at']) + HOUR };
 }
