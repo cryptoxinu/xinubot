@@ -13,7 +13,8 @@ final class SigningModel {
   enum Content {
     case loading
     case decision(VerifiedApproval, differences: [DraftDifference])
-    case renewal([GrantRenewal])
+    /// `leftOut`: so many are for an address that looks like another. Those are never allowed for longer.
+    case renewal([GrantRenewal], leftOut: Int = 0)
     /// Amounts of money that are signed together.
     case limits([OwnerLimit])
     /// `words` says in sentences what the exact text of the change says. `connector` is the same text, cut into what it
@@ -42,6 +43,10 @@ final class SigningModel {
     didSet { if choice != oldValue { startAgain() } }
   }
   private(set) var covering: Set<GrantSwitch> = []
+  /// Addresses in it whose letters can pass for others.
+  private(set) var strange: [StrangeAddress] = []
+  /// Those that the owner looked at and called right, for as long as this sheet is open.
+  private var passed: Set<StrangeAddress> = []
   /// The owner looks at what a permission leaves out, to let some of it in.
   private(set) var changesLimits = false
 
@@ -120,6 +125,27 @@ final class SigningModel {
 
   private func show(_ new: Content) {
     content = new
+    strange = Self.strange(in: new)
+    if !strange.isEmpty { choice = .once }
+    startAgain()
+  }
+
+  private static func strange(in content: Content) -> [StrangeAddress] {
+    switch content {
+    case .decision(let approval, _):
+      StrangeAddress.all(in: approval.content, payload: approval.payloadText)
+    case .owner(_, let change, _, _): change.map(StrangeAddress.all(in:)) ?? []
+    // Those of a renewal are left out before it is shown.
+    case .loading, .renewal, .limits, .refused: []
+    }
+  }
+
+  /// A warning stands in the place of the sheet, and there is no way to sign.
+  var isStopped: Bool { !passed.isSuperset(of: strange) }
+
+  /// "It is the right address": leads back to the sheet, for this once.
+  func insist() {
+    passed.formUnion(strange)
     startAgain()
   }
 
@@ -129,7 +155,14 @@ final class SigningModel {
     guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
       return refuse("This card did not come from Xinu Bot itself.")
     }
-    show(.renewal(body.grants))
+    // "Always" is never offered for a look-alike, so it is not renewed for one either.
+    let plain = body.grants.filter { StrangeAddress.all(in: $0.body.subject).isEmpty }
+    guard !plain.isEmpty || body.grants.isEmpty else {
+      return refuse(
+        "The address of this permission has letters that can pass for others. Such a permission is not renewed. It ends on its date."
+      )
+    }
+    show(.renewal(plain, leftOut: body.grants.count - plain.count))
   }
 
   func load() async {
@@ -137,7 +170,7 @@ final class SigningModel {
     switch item.request {
     case .decision(let approval, let decision):
       show(.decision(approval, differences: []))
-      choice = approval.choices.contains(decision) ? decision : .once
+      choice = strange.isEmpty && approval.choices.contains(decision) ? decision : .once
     case .renewal(let card): showRenewal(card)
     case .limits(let limits): show(.limits(limits))
     case .owner(.policy(let policy)): await showChange(policy)
@@ -222,7 +255,9 @@ final class SigningModel {
 
   /// How long the answer counts, in the order of the daemon. A floor card offers one only.
   var standingChoices: [ApprovalDecision] {
-    (approval?.choices ?? []).filter { [.once, .task, .always].contains($0) }
+    (approval?.choices ?? []).filter {
+      strange.isEmpty ? [.once, .task, .always].contains($0) : $0 == .once
+    }
   }
 
   /// The owner has said "Always" already and is asked only for what it leaves out, so the daemon puts the task first.
@@ -245,13 +280,14 @@ final class SigningModel {
   }
 
   var canSign: Bool {
-    guard wasReadToTheEnd, !isSigning, !isDone, workspace.link.isLive, workspace.canApprove
+    guard !isStopped, wasReadToTheEnd, !isSigning, !isDone, workspace.link.isLive,
+      workspace.canApprove
     else { return false }
     switch content {
     case .decision(let approval, _):
-      return approval.payloadText != nil && approval.choices.contains(choice)
+      return approval.payloadText != nil && standingChoices.contains(choice)
         && approval.expiresAt > workspace.now()
-    case .renewal(let grants): return !grants.isEmpty
+    case .renewal(let grants, _): return !grants.isEmpty
     case .limits(let limits): return !limits.isEmpty
     case .owner(let body, let change, _, _):
       // What is known by its digest alone cannot be shown, so it cannot be signed.
@@ -288,10 +324,10 @@ final class SigningModel {
           approval, choice, covering: covering, despite: !approval.earlier.isEmpty,
           reason: ActionWords.title(approval.content), thread: card?.threadId, card: card?.id,
           ifStill: self.isStillAsked)
-      case .renewal:
+      case .renewal(let grants, _):
         guard let card else { return }
         try await workspace.renew(
-          card, reason: "Renew these permissions", ifStill: self.isStillAsked)
+          card, only: grants, reason: "Renew these permissions", ifStill: self.isStillAsked)
       case .limits(let limits):
         let counts = try await workspace.submit(
           limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
@@ -307,13 +343,17 @@ final class SigningModel {
 
   /// "Never" is a rule for the time to come, so it is signed. A plain "Deny" is not.
   func never() async {
-    guard let approval, approval.choices.contains(.never), workspace.link.isLive else { return }
+    guard let approval, approval.choices.contains(.never), !isStopped, workspace.link.isLive
+    else { return }
     await signing { [workspace, item] in
       try await workspace.decide(
         approval, .never, reason: "Never allow this", thread: item.card?.threadId,
         card: item.card?.id, ifStill: self.isStillAsked)
     }
   }
+
+  /// "Not now", whatever is asked.
+  func putAway() async { if approval == nil { dismiss() } else { await deny() } }
 
   func deny() async {
     guard let approval else { return close() }

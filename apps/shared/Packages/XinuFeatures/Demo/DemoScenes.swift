@@ -44,6 +44,7 @@
       case "one": await one()
       case "names": await names()
       case "long": await long()
+      case "strange": await strange()
       case _ where scene.hasPrefix("house"): await house(String(scene.dropFirst(6)))
       default: await morning(scene)
       }
@@ -171,6 +172,24 @@
     private func one() async {
       await prepare(Array(Self.bots.prefix(1)), pinned: [])
       await said("poppy", daysAgo: 0, "9:38", "Hi. Tell me what I can do for you.")
+    }
+
+    /// A mail that would go to an address with a letter of another alphabet in it.
+    private func strange() async {
+      await prepare(Array(Self.bots.prefix(1)), pinned: [])
+      let samples = Samples(now: now)
+      let content = samples.action(target: [
+        "account": .string("me@example.com"), "to": .array([.string("mara@p\u{0430}ypal.example")]),
+        "subject": .string("The room in May"),
+      ])
+      let talk = await talk("poppy", "The room", "9:38")
+      await talk.say("9:38", .owner, "Tell Mara that we take the room.")
+      await talk.show(
+        "9:38", samples,
+        samples.approval(
+          "act_01JZ0000000000000000000014", content, payload: Samples.draftText,
+          rule: "Ask before Poppy sends mail", floor: false, choices: [.once, .deny],
+          expiresIn: 55))
     }
 
     private func names() async {

@@ -612,14 +612,16 @@ public final class Workspace {
         body: ["decision": .string("deny")], expiresAt: expiresAt, threadId: thread, cardId: card))
   }
 
+  /// `only`: those of the card that the owner saw. The others stay on it and end on their date.
   public func renew(
-    _ card: CardRecord, reason: String, ifStill isAsked: StillAsked = { true }
+    _ card: CardRecord, only shown: [GrantRenewal], reason: String,
+    ifStill isAsked: StillAsked = { true }
   ) async throws {
     guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
       throw VerifyError.wrongCreator
     }
     let grants = try await signing(ifStill: isAsked) {
-      try await $0.renew(body.grants.map(\.body), reason: reason)
+      try await $0.renew(body.grants.filter(shown.contains).map(\.body), reason: reason)
     }
     try await now(
       Mutation(kind: .other, route: "POST /policy/confirm", body: ["grants": try json(grants)]))
