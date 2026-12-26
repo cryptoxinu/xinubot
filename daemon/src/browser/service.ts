@@ -8,7 +8,7 @@ import type { Helper } from '../helper/client.ts';
 import { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
-import { onwardOf } from '../policy/onward.ts';
+import { isRuled, onwardOf } from '../policy/onward.ts';
 import type { BlobStore, EventRow, Store } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Http } from '../web/http.ts';
@@ -152,6 +152,7 @@ export class Browser implements BrowserService {
     this.#pages = new ChromePages({
       ...{ clock, running: this.running },
       why: (o, url) => this.#why(o, url),
+      whyFrame: (o, url) => this.#ruledOut(o, url, { frame: true }),
       isPlanned: (o, origin, text) => this.isPlanned(o, origin, text),
       siteRule: (o, origin) => this.#ruleOf(o, origin),
       isOfAds: (host) => this.ads.has(host),
@@ -293,18 +294,41 @@ export class Browser implements BrowserService {
     return this.#ruledOut(o, url);
   }
   /** What a rule of the owner for the work of this run says to it (R-606). It binds the bot, and no hand of the owner. */
-  #ruledOut(o: OpenTab, url: URL): string | null {
+  #ruledOut(o: OpenTab, url: URL, as: { frame?: true } = {}): string | null {
     const { runId } = o;
     const isTheirs = o.hold === 'owner' || o.hold === 'owner_sign_in' || this.#frozen.has(o.space);
     if (runId === null || isTheirs) return null;
     const by = { runId, stepId: '', tool: 'browser', operation: 'open' };
     try {
-      return this.#read((r) => onwardOf(r, by, url, this.#p.clock.now()))?.why ?? null;
+      return this.#read((r) => onwardOf(r, by, url, this.#p.clock.now(), as))?.why ?? null;
     } catch (e) {
       // The page asks from outside of any call, and not to know the rules is not to have none.
       this.#p.failed('browser.rules', e);
       return 'the rules of the owner for this work could not be read';
     }
+  }
+  /**
+   * Nothing is read or done on a page that a rule forbids, nor beside a frame of such a site: it may have been loaded by
+   * the owner, or before they gave the rule. Every other way there is closed when the address is asked for.
+   */
+  #requireRuled(o: OpenTab, page: PageView): void {
+    const { runId } = o;
+    if (runId === null || !this.#read((r) => isRuled(r, runId, this.#p.clock.now()))) return;
+    const seen = new Set<string>();
+    const why = (address: string, as: { frame?: true }): string | null => {
+      const url = URL.parse(address);
+      if (url === null || !/^https?:$/.test(url.protocol) || seen.has(url.origin)) return null;
+      seen.add(url.origin);
+      return this.#ruledOut(o, url, as);
+    };
+    const ofPage = why(page.url, {});
+    if (ofPage !== null) throw new XinuError('policy_blocked', `this page is not used: ${ofPage}`);
+    const ofFrame = page.frameUrls.map((u) => why(u, { frame: true })).find((w) => w !== null);
+    if (ofFrame !== undefined)
+      throw new XinuError(
+        'policy_blocked',
+        `a frame of this page shows another site: ${ofFrame}. Opened again, the page comes without it`,
+      );
   }
   #ruleOf(o: OpenTab, origin: string): SiteRule {
     const own = this.#read((r) => ownRule(r, origin));
@@ -361,6 +385,7 @@ export class Browser implements BrowserService {
             o.reopened = true;
           }
         }
+        if (more.opens !== true && more.asOwner !== true) this.#requireRuled(o, page);
         return act(page);
       },
       { signal: this.#stop.signal, ...more },

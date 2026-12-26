@@ -4,7 +4,7 @@ import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
 import type { CloudFiles } from '../connections/files/types.ts';
 import { defineFaultPoints, faultAt } from '../engine/fault.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
-import { XinuError } from '../errors.ts';
+import { Quoted, XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { placeAttachments } from '../tools/files/attachments.ts';
@@ -621,7 +621,12 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     { signal }: Pick<ToolContext, 'signal'>,
     baseTag?: string,
   ): Promise<Written> {
-    const { parser } = this.#p;
+    const parser = {
+      work: (...given: Parameters<ParserProcess['work']>): Promise<Worked> =>
+        this.#p.parser.work(...given).catch(async (e: unknown) => {
+          throw e instanceof Unread ? await quoting(e, files) : e;
+        }),
+    };
     const done = await parser.work(files, { work: { is: 'write', change }, signal });
     const { made } = done;
     if (made === undefined) throw new XinuError('tool_failed', 'no file came of it');
@@ -774,6 +779,29 @@ const notKept = (): XinuError =>
 const notThere = (): XinuError => new XinuError('not_found', 'this file is not kept any more. Make it again');
 const changedSince = (): XinuError =>
   new XinuError('conflict', 'the file has changed since it was read. Read it again; nothing was changed');
+/** What other code of the daemon hands over comes without a word on who has written it. */
+type MaybeKnown = Partial<Pick<DocFile, 'knownOf'>> & { name?: string };
+/**
+ * Why a file was not read or not changed. The words can name what stands in it, as the sheets that there are, so they
+ * come with what is known of the file. Of one whose bytes nobody has seen there is nothing to name.
+ */
+export async function quoting(
+  { fault, tag }: Unread,
+  files: Readonly<Record<string, MaybeKnown | undefined>>,
+): Promise<XinuError> {
+  const { code, message } = fault;
+  const details = code === 'unsupported' ? { notYet: message === LOCKED ? 'locked' : 'change' } : undefined;
+  const e = new XinuError(code, message, details);
+  const all = Object.values(files).filter((f) => f !== undefined);
+  if (tag === '' || all.length === 0) return e;
+  const known = await Promise.all(all.flatMap((f) => f.knownOf?.(tag) ?? []));
+  // Nobody has said whose words are in one of them.
+  if (known.length < all.length) return new Quoted(e);
+  // Words out of a file that only a bot has written are its own.
+  return known.every((k) => k.origin !== 'untrusted' && !k.labels.untrusted && !k.labels.private)
+    ? e
+    : new Quoted(e, joined(known.map((k) => k.labels)));
+}
 /** The words of a file that was not read, and of one that was, for whoever has asked. */
 export function told(e: unknown): never {
   const fault = e instanceof Unread ? e.fault : e;

@@ -178,7 +178,11 @@ export class ScriptedDevice {
           });
         },
       );
-      req.on('error', reject);
+      req.on('error', (e) => {
+        // Alone it says neither what was asked nor whether the connection had carried a request before.
+        e.message += ` (${method} ${path}${req.reusedSocket ? ', on a connection that was open' : ''})`;
+        reject(e);
+      });
       req.on('timeout', () => req.destroy(new Error('no answer')));
       if (f.endless === true) {
         req.write('{"');

@@ -229,6 +229,9 @@ import XinuProtocol
     let why = "It was not sent. The Mac was locked."
     let sign = "It holds characters that nobody can see (U+200B)."
     #expect(said(Samples.draft(flags: [], notSent: why, warnings: [sign])) == [why, sign])
+    // One that a backup brought back may have gone, and says so also when its time is over.
+    let gone = "It may have gone after the backup was made."
+    #expect(said(Samples.draft(state: .expired, flags: [], mayHaveGone: gone)) == [gone])
     #expect(said(Samples.draft()).isEmpty)
     #expect(DraftNotes.words(.fromOutside) != DraftNotes.words(DraftFlag.unknown("from_outside")))
   }

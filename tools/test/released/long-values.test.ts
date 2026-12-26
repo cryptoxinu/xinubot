@@ -55,6 +55,23 @@ test('released.long_values: a word is read whole, wherever the pages of its data
     );
 });
 
+test('released.long_values: a page that lies there alone and begins within an id of ours is no find, any other is', (t) => {
+  const repo = scratchRepo(t);
+  const end = OURS.slice(OURS.indexOf('T0'));
+  const theirs = THEIRS.slice(THEIRS.indexOf('C'));
+  const found = (...pages: string[]): string[] => {
+    const log = Buffer.concat([
+      Buffer.from('377f0682', 'hex'),
+      ...pages.flatMap((page) => [Buffer.from([0, 0, 0, 7]), Buffer.from(page)]),
+    ]);
+    repo.write('releases/1.0.0/installation.xkeep', packed(t, { 'a.db-wal': log }));
+    return scanTree(repo.dir).map((f) => f.rule);
+  };
+  assert.deepEqual(found(OURS, end), []);
+  assert.deepEqual(found(end), ['account-id'], 'nothing says that it is ours');
+  assert.deepEqual(found(OURS, theirs), ['account-id']);
+});
+
 test('released.long_values: what belongs to no whole value stays where it is, and nothing is lost', (t) => {
   const { db } = cut(t, OURS, 9);
   const { rest, values } = longValuesIn(db);

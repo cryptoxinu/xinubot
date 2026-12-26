@@ -53,7 +53,10 @@ export function newMac(
 }
 
 /** Step 3 of a start on a new Mac, as the daemon does it. */
-export async function step3(mac: NewMac, o: { free?: number | (() => number) } = {}): Promise<void> {
+export async function step3(
+  mac: Pick<NewMac, 'root' | 'secrets' | 'backup'>,
+  o: { free?: number | (() => number) } = {},
+): Promise<void> {
   const helper = new FakeHelper({ fixtures: {}, secrets: mac.secrets, backup: mac.backup });
   const log = createLogger({ write: () => undefined, clock: systemClock, redactor: new PatternRedactor() });
   const { client } = await connectHelper({ transport: helper.transport, clock: systemClock, log });

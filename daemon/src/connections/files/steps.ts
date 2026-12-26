@@ -44,6 +44,8 @@ export interface AddStep {
 export const writtenBy = (steps: readonly Step[]): Holds[] =>
   steps.flatMap((s) => (s.step === 'put' ? [s.holds] : s.step === 'add' ? s.rows.flat() : []));
 
+/** Of a formula that a change neither moves nor writes over: only that there is one. */
+export const ANY_FORMULA: Holds = 'f:';
 /** A row as it has to be when a change goes out: what its cells hold from `left` on. */
 export interface RowHolds {
   sheetId: number;
@@ -51,7 +53,10 @@ export interface RowHolds {
   left: number;
   holds: Holds[];
 }
-/** What a workbook of Excel needs beside the steps. Its sheets have names and no numbers. */
+/**
+ * What the change was planned on, for a second look right before it goes out: the names of the sheets with their numbers,
+ * and the rows. A workbook of Excel has no numbers of sheets, so there each is made of the name.
+ */
 export interface InBook {
   sheets: { id: number; name: string }[];
   rows: RowHolds[];

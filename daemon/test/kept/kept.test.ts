@@ -14,11 +14,17 @@ import { hitsIn } from './hits.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import { UNDONE, UNMADE, routesOf, saidWhileMade, typesOf } from './more.ts';
 import type { Letter, World } from './part.ts';
+import { sendsOldDraft } from './parts/mail.ts';
 import { tripOf } from './parts/tasks.ts';
 import { DONE, EVENTS, LATER, type Said, TYPED, UNASKED, pathsOf, whatIsSaid } from './said.ts';
 import { triesParts, triesTables } from './tries.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
+/**
+ * What `pnpm kept make` gave with the program as it was before a draft named its sender (ccf670a65). It is not made anew: nothing of
+ * today can make it. Its backup is left out, as it is large and no part that is tried here reads it.
+ */
+const BEFORE_MAIL = join(import.meta.dirname, 'before-mail.xkeep');
 
 /**
  * What a wrong build would do to an installation, one for each thing that has to stay. Each must be found, by the part
@@ -29,7 +35,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'b', part: 'bots', does: "UPDATE threads SET bot = 'primary' WHERE bot = 'travel'" },
   // What was given to a bot has to stay known (R-567), and of which release it was.
   { letter: 'b', part: 'bots', does: "DELETE FROM shipped_parts WHERE bot = 'travel'" },
-  { letter: 'b', part: 'bots', does: "UPDATE shipped_parts SET version = '0.0.0'" },
+  // An older number is put right by the next update. With one that is newer than all the bots would never get anything.
+  { letter: 'b', part: 'bots', does: "UPDATE shipped_parts SET version = '99999.0.0'" },
   {
     letter: 'b',
     part: 'trackers',
@@ -44,6 +51,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   },
   // The row lives beside the message, so no answer of the vault shows that it is gone.
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
+  // What an edit online has left is known here alone, so without it nothing can be put back.
+  { letter: 'b', part: 'online-sheets', does: 'UPDATE doc_edits SET online = NULL WHERE online IS NOT NULL' },
   { letter: 'e', part: 'sends', does: "UPDATE actions SET state = 'superseded' WHERE state = 'proposed'" },
   { letter: 'e', part: 'automations', does: "UPDATE automations SET holds = '[]' WHERE slug = 'tide'" },
   // The one that is paused, which nothing but its row tells of.
@@ -108,12 +117,13 @@ test('kept: every release is opened by the build of today, and works there as it
     });
 
   await t.test(
-    'kept.older_mail: an installation from before mail was sent has no such mail, and is whole',
+    'kept.older_mail: an installation from before a draft named its sender is whole, and sends',
     async (one) => {
-      const opened = await openInstallation(one, today);
-      const { account = '', card = '' } = opened.found['mail'] ?? {};
-      const found = { ...opened.found, mail: { account, card } };
-      assert.deepEqual(await triesParts({ ...opened, found }, { only: ['mail'] }), []);
+      const opened = await openInstallation(one, readFileSync(BEFORE_MAIL));
+      assert.deepEqual(Object.keys(opened.found['mail'] ?? {}).sort(), ['account', 'card', 'gone']);
+      assert.deepEqual(await triesParts(opened, { only: ['mail'] }), []);
+      await sendsOldDraft(opened.w, opened.found['mail'] as unknown as { account: string; card: string });
+      assert.deepEqual(await triesTables(one, opened), []);
     },
   );
 

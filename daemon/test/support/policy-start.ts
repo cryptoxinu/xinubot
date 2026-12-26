@@ -15,7 +15,7 @@ import type {
   OwnerBody,
   RouteId,
 } from '@xinu/proto';
-import { botsModule } from '../../src/bots/module.ts';
+import { type BotsOptions, botsModule } from '../../src/bots/module.ts';
 import type { Engine } from '../../src/engine/engine.ts';
 import { engineModule, registerEffect } from '../../src/engine/module.ts';
 import { type Reader, epochOf, readAction, readRun } from '../../src/engine/rows.ts';
@@ -206,6 +206,8 @@ export async function policyStart(
     late?: (dir: DataDir) => DaemonModule[];
     /** Modules that need the folder and nothing of the tools. */
     beside?: (dir: DataDir) => DaemonModule[];
+    /** Which build this is, and the starters that it has. */
+    ships?: Partial<Pick<BotsOptions, 'version' | 'starterOf'>>;
     /** The data folder of an earlier one, with all that is in it. */
     dir?: DataDir;
   } = {},
@@ -267,7 +269,12 @@ export async function policyStart(
       { module: policyModule({ dir: f.dir }), whenPaused: true },
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
       ...(o.bots === 'real'
-        ? [{ module: botsModule({ dir: f.dir, version: () => '1.0.0' }), whenPaused: true as const }]
+        ? [
+            {
+              module: botsModule({ dir: f.dir, version: () => '1.0.0', ...o.ships }),
+              whenPaused: true as const,
+            },
+          ]
         : []),
       ...(o.bots === 'real' && o.tools === undefined ? [{ module: workspaces }] : []),
       ...(o.more ?? []),

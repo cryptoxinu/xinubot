@@ -4,6 +4,7 @@ import type { Labels } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { isOn } from '../features/switches.ts';
 import type { Logger } from '../log.ts';
 import type { ModelRef } from '../models/types.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
@@ -111,8 +112,11 @@ interface Deps {
 /** One default bot and empty files, until other modules bring the parts that they own (`promptPart`). */
 export function builtInSources(d: Deps): PromptSources {
   const own: PromptSources = {
-    tools: () => ({
-      core: d.tools.all().filter((t) => t.load === 'always' && t.isOffered?.() !== false),
+    tools: (bot) => ({
+      core: d.tools
+        .all()
+        .filter((t) => t.load === 'always' && t.isOffered?.() !== false)
+        .filter(({ feature }) => feature === undefined || d.store().readTx((r) => isOn(r, feature, bot))),
       pinned: [],
     }),
     owner: () => Promise.resolve({ profile: '', standing: '', labels: NONE }),
@@ -126,7 +130,8 @@ export function builtInSources(d: Deps): PromptSources {
     indexes: () => Promise.resolve({ skills: '', connectors: '', labels: NONE }),
     volatile: () =>
       Promise.resolve({
-        ...{ task: '', mandate: '', skills: '', recall: '', openLoops: '', capture: '', labels: NONE },
+        ...{ task: '', mandate: '', skills: '', recall: '', openLoops: '' },
+        ...{ capture: '', house: '', labels: NONE },
       }),
     opening: () => Promise.resolve({ text: '', labels: NONE, throughTseq: -1 }),
     kept: () => Promise.resolve({ text: '', labels: NONE }),
@@ -226,6 +231,7 @@ const EMPTY: Readonly<Record<string, unknown>> = {
     recall: '',
     openLoops: '',
     capture: '',
+    house: '',
     text: '',
     labels: NONE,
     throughTseq: -1,

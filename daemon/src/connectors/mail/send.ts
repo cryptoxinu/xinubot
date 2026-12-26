@@ -12,7 +12,7 @@ import { sameJson } from '../../policy/case.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
 import { asSent } from './as-sent.ts';
 import { enteredIn } from './imap/index.ts';
-import { configOf, fromIn, mailRow, notedFrom, reasonIn } from './index.ts';
+import { configOf, fromIn, mailRow, reasonIn } from './index.ts';
 import { type Letter, type LetterFile, markOf, writtenOut } from './letter.ts';
 import { wayOut } from './post/smtp.ts';
 import { type Poster, type Taken, beforeIt } from './post/types.ts';
@@ -138,15 +138,13 @@ export class MailSender implements Sender {
       const a = mailRow(r, target.account);
       return { row: a, binding: rootOf(r, a).binding };
     });
-    const from =
-      notedFrom(row) ??
-      (await this.#p
-        .connections()
-        .use(
-          ...([row.id, row.space] as const),
-          (c) => this.#fromOf(c, row),
-          ...([this.#stop.signal, binding] as const),
-        ));
+    const from = await this.#p
+      .connections()
+      .use(
+        ...([row.id, row.space] as const),
+        (c) => this.#fromOf(c, row),
+        ...([this.#stop.signal, binding] as const),
+      );
     return asSent({ ...target, from });
   }
 
@@ -197,9 +195,12 @@ export class MailSender implements Sender {
         : { answers: { id: answered.id, references: answered.references } }),
     };
   }
-  /** Whose mail it is. When the row cannot tell, the service says it, to the very credentials that send. */
+  /**
+   * Whose mail it is, as the service says it now to the very credentials that send. Our own note of it is not asked: the owner
+   * can have chosen another address or name there under the same sign-in, and the note would only agree with itself.
+   */
   async #fromOf(c: Credentials, row: Account): Promise<MailFrom> {
-    return notedFrom(row) ?? fromIn(await this.#p.backends[configOf(row).backend].profile(c));
+    return fromIn(await this.#p.backends[configOf(row).backend].profile(c));
   }
   /** The bytes that were approved: the store checks them against their digest before it gives the first. */
   async #fileOf({ name, sha256, size }: MailTarget['attachments'][number]): Promise<LetterFile> {

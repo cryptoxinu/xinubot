@@ -13,6 +13,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   house_days: 'made of the log of the house once it is old',
   run_accounts: 'made of the steps of a run once a night has taken them',
   device_deeds: 'only until the owner has said whose a new device is',
+  shipped_updates: 'only after an update that has brought something to a bot',
   commit_map: 'only after a purge has rewritten `home/`',
   learn_findings: PASSING,
   sign_ins: 'how the last sign-ins with a login of the owner went, and only on the Mac where they were',

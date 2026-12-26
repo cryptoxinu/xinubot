@@ -202,6 +202,10 @@ export class Grid {
       ? (cellDigits(String(this.#values[cell] ?? '')) ?? null)
       : null;
   }
+  /** The number itself, with whatever lies beyond the digits that a spreadsheet shows. Null for any other cell. */
+  exact(cell: number): number | null {
+    return this.#holds.at(cell) === HOLDS.number ? Number(this.#values[cell]) : null;
+  }
   /** The same with what code worked out in place of a sum that is old. For other sums only: no reader gets it. */
   worked(cell: number): string | null {
     return this.differs.get(cell) ?? this.digits(cell);

@@ -6,7 +6,8 @@ import { type Names, type Reference, references, rewritten } from '../patch/refe
 import { letterOf, rangeText } from '../refs.ts';
 import { MOST_LINES } from '../verify.ts';
 import type { Book } from '../xlsx/workbook.ts';
-import { changedMeanwhile } from './cells.ts';
+import { changedMeanwhile, checkName } from './cells.ts';
+import { inWords, lostWith } from './lost.ts';
 import { sendsOf } from './outward.ts';
 import { type Page, type Pages, lonelySpot, nameOf, pagesOf } from './spots.ts';
 import {
@@ -35,6 +36,7 @@ export async function planStructure(now: Book, base: Book, change: Structure): P
     );
   const page = pages.get(old.online.id);
   if (page === undefined) throw changedMeanwhile([`the sheet "${change.sheet}" is gone`]);
+  checkName(old, page);
   const [both, rows] = [{ now, page, old, pages }, rowsIn(change.at)];
   return change.kind === 'insert_rows' ? putIn(both, rows) : takeOut(both, rows);
 }
@@ -52,6 +54,9 @@ export const printsOf = (
   of?: { left: number; right: number },
 ): string[] =>
   Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => page.print(from + i, undefined, of));
+/** The same of rows that go or move, with their formulas. */
+export const wholesOf = (page: Page, from: number, to: number): string[] =>
+  Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => page.whole(from + i));
 export const plain = (o: { pages: Pages }): Pick<OnlinePlan, 'asText' | 'stale' | 'sends'> => ({
   ...{ asText: [], stale: [], sends: sendsOf(o.pages) },
 });
@@ -91,7 +96,7 @@ export function taken(
   pages: Pages,
   page: Page,
   runs: Run[],
-): { watched: Block; cells: KeptCell[]; broken: string[]; ends: string[] } {
+): { watched: Block; cells: KeptCell[]; broken: string[]; ends: string[]; lost: string[]; spills: string[] } {
   const [first, last] = [runs[0], runs.at(-1)];
   const top = Math.max(1, (first?.row ?? 1) - 1);
   const end = (last?.row ?? 1) + (last?.count ?? 1) - 1;
@@ -105,15 +110,31 @@ export function taken(
     ...(now.ranges ?? []).filter((r) => r.sheetId === page.online.id && isEnd(r.at)),
     ...now.tables.filter((t) => t.sheet === page.name && isEnd(t.range)),
   ].map((x) => x.name);
-  const canUndo = canKeep(cells) && broken.length === 0 && ends.length === 0;
+  const lost = lostWith(page, runs);
+  const canUndo = canKeep(cells) && broken.length === 0 && ends.length === 0 && lost.length === 0;
+  const spills = runs.flatMap(({ row, count }) =>
+    cells.flatMap((c) => {
+      const at = (first?.row ?? 1) + c.row;
+      const isIn = at >= row && at < row + count && c.holds.startsWith('f:');
+      return isIn && page.online.filled.has(page.grid.find(row + count, c.column))
+        ? [nameOf(page, at, c.column)]
+        : [];
+    }),
+  );
   const watched: Block = {
     ...{ is: 'block', name: `${page.name}!${namesOf(runs)}`, sheetId: page.online.id, top, before },
     ...{ after: before.filter((_, i) => !gone.has(top + i)), back: { put: 'in', runs } },
     ...(canUndo ? { gone: cells, shorter } : {}),
   };
-  return { watched, cells, broken, ends };
+  return { watched, cells, broken, ends, lost, spills };
 }
-export const toldOf = ({ broken, ends, watched }: ReturnType<typeof taken>): string[] => [
+export const toldOf = ({ broken, ends, watched, lost, spills }: ReturnType<typeof taken>): string[] => [
+  ...(spills.length === 0
+    ? []
+    : [
+        `These formulas go, and the cells below that they fill will be empty: ${spills.slice(0, 20).join(', ')}`,
+      ]),
+  ...inWords(lost),
   ...(broken.length === 0
     ? []
     : [`These formulas read only cells that go, and will show an error: ${broken.slice(0, 20).join(', ')}`]),
@@ -124,7 +145,7 @@ export const toldOf = ({ broken, ends, watched }: ReturnType<typeof taken>): str
       ]),
   ...(watched.gone === undefined ? [] : [VALUES_ONLY]),
 ];
-const VALUES_ONLY = 'Undo puts back what the rows held, without their colours and borders';
+const VALUES_ONLY = 'Undo puts back what the rows held, without their colours, borders and heights';
 
 /** Refuses to move or part what holds together over the line between two rows. */
 export function checkMerges(page: Page, from: number, to: number): void {
@@ -193,10 +214,11 @@ function takeOut(o: Both, { from, count }: { from: number; count: number }): Onl
   const { page, old, pages, now } = o;
   if (from + count - 1 > old.online.rows) throw wrong(`"${old.name}" has only ${old.online.rows} rows`);
   const full = Array.from({ length: count }, (_, i) => i).find((i) => old.print(from + i) !== '');
-  const found = full === undefined ? from : page.follows(old, from + full);
+  // Rows with nothing but formulas go by the row above them, as empty ones do.
+  const found = page.follows(old, from + (full ?? 0));
   const row = found === null ? null : found - (full ?? 0);
-  const wanted = printsOf(old, from, from + count - 1);
-  if (row === null || row < 1 || printsOf(page, row, row + count - 1).some((p, i) => p !== wanted[i]))
+  const wanted = wholesOf(old, from, from + count - 1);
+  if (row === null || row < 1 || wholesOf(page, row, row + count - 1).some((p, i) => p !== wanted[i]))
     throw changedMeanwhile([`rows ${inRows(from, count)} of "${old.name}" do not hold what they held`]);
   const last = row + count - 1;
   checkMerges(page, row, last);

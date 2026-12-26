@@ -7,6 +7,7 @@ import type {
   PrepareRequest,
   SendTarget,
 } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
 import { actionContent } from '../engine/freeze.ts';
 import { type Reader, epochOf, isBlanked, readAction } from '../engine/rows.ts';
@@ -20,7 +21,7 @@ import { type Policy, type ProposedAction, storedFacts } from '../policy/types.t
 import type { CallContext, Clock } from '../ports.ts';
 import type { RouteHandler, RouteInput } from '../routes.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { flagsOf, warned } from '../voices/card.ts';
+import { flagsOf, restoredWords, warned } from '../voices/card.ts';
 import type { Drafts } from '../voices/drafts.ts';
 import { type VoicesPort, targetBuilder } from '../voices/ports.ts';
 import { retarget } from '../voices/retarget.ts';
@@ -256,11 +257,16 @@ function answerOf(r: Reader, d: Draft, text: string, actionId: string): PrepareA
   const offer = offerOf(r, a);
   if (isBlanked(a) || offer === null) throw new XinuError('not_found', 'this send is gone');
   const { choices, covers, earlier, grant } = offer;
+  const signed = bytesIn(text, d);
+  // A repeat of the question can come after the draft was changed.
+  if (sha256Hex(signed) !== a.payloadBlob) throw new XinuError(MOVED.code, MOVED.message);
   return {
-    ...{ actionId, content: actionContent(a), digest: a.digest, expiresAt: a.expiresAt },
+    ...{ actionId, content: actionContent(a), text: new TextDecoder().decode(signed) },
+    ...{ digest: a.digest, expiresAt: a.expiresAt },
     ...{ epoch: a.epoch, policyVersion: a.policyVersion },
     ...{ floor: a.decision.floor || earlier.length > 0, rules: a.decision.rules },
     ...{ choices, covers, earlier, flags: flagsOf(d).flags },
+    ...restoredWords(d),
     ...warned(d, text),
     ...(grant === undefined ? {} : { grant }),
   };

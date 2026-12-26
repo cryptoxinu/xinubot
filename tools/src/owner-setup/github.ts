@@ -64,6 +64,8 @@ export const RULESETS = [
   },
 ] as const;
 
+const STRANGERS = { approval_policy: 'all_external_contributors' };
+
 /** Whether everything that is wanted is there too. GitHub adds words of its own; a list has to be the same. */
 export function holds(there: unknown, wanted: unknown): boolean {
   if (Array.isArray(wanted))
@@ -169,10 +171,22 @@ export class GitHub {
       throw new Error('GitHub did not take the rules for "main" and the releases');
   }
 
+  /**
+   * A run for a request from outside waits for the owner's word, always. By itself GitHub asks only for somebody's first
+   * one, and a run brings the workflows of whoever opened the request.
+   */
+  strangers(): void {
+    const at = `repos/${this.repository}/actions/permissions/fork-pr-contributor-approval`;
+    this.#send('PUT', at, STRANGERS);
+    if (!holds(this.#get(at), STRANGERS))
+      throw new Error('GitHub did not take it that every run from outside waits for your approval');
+  }
+
   /** All rooms and rules, before the first secret goes in. */
   lock(): void {
     for (const [name, room] of Object.entries(ENVIRONMENTS)) this.protect(name, room);
     this.rules();
+    this.strangers();
   }
 
   #secretsOf(environment: string): Map<string, string> {
