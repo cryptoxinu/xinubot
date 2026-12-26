@@ -6,7 +6,15 @@ import { House } from '../../../src/house/house.ts';
 import { HouseError } from '../../../src/house/local/fault.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import { ABILITIES, type Ability, type Value, asTold } from '../../../src/house/model.ts';
-import type { ActResult, Channel, HostSide, HouseDriver, Mark, Sign } from '../../../src/house/ports.ts';
+import type {
+  ActResult,
+  Channel,
+  HostSide,
+  HouseDriver,
+  Mark,
+  NearSide,
+  Sign,
+} from '../../../src/house/ports.ts';
 import { idMaker } from '../../../src/ids.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
 import { tempStore } from '../../support/temp-store.ts';
@@ -105,9 +113,11 @@ export class FakeDriver implements HouseDriver {
   }
 
   find = (signs: readonly Sign[]): Candidate[] =>
-    signs.map((s) => ({
-      ...{ key: `matter:${s.host}`, sign: s.type, driver: 'matter', shown: '', known: false, way: 'code' },
-    }));
+    signs
+      .filter(({ type }) => type.startsWith('matter'))
+      .map((s) => ({
+        ...{ key: `matter:${s.host}`, sign: s.type, driver: 'matter', shown: '', known: false, way: 'code' },
+      }));
   knows = (): boolean => true;
   paired = (): Paired[] => [...this.links.keys()].flatMap((l) => this.of(l) ?? []);
   states = (): State[] =>
@@ -223,7 +233,14 @@ const asMark = (mark: string | null): Mark | null =>
 /** The house of `xinud` over a fake driver, on a clock that a test moves. */
 export async function fakeHouse(
   t: TestContext,
-  o: { mark?: string | null; confirmed?: boolean; named?: true; has?: (d: FakeDriver) => void } = {},
+  o: {
+    mark?: string | null;
+    confirmed?: boolean;
+    named?: true;
+    has?: (d: FakeDriver) => void;
+    /** With it a connector for one thing at home can be signed here. */
+    near?: NearSide;
+  } = {},
 ) {
   let end = (): Promise<void> => Promise.resolve();
   // Before the store is closed, as in the daemon.
@@ -233,13 +250,18 @@ export async function fakeHouse(
   const driver = new FakeDriver(clock);
   o.has?.(driver);
   let hear: ((s: Sign) => void) | null = null;
+  /** Who answers when the house asks where a thing is. */
+  const isThere: Sign[] = [];
   const signs = {
     open: (_: unknown, tell: (s: Sign) => void) => {
       hear = tell;
       return () => (hear = null);
     },
     ask: () => undefined,
-    hear: () => () => undefined,
+    hear: (type: string, tell: (s: Sign) => void) => {
+      for (const s of isThere) if (s.type === type) tell(s);
+      return () => undefined;
+    },
   };
   const host = new FakeHost(
     o.mark === undefined ? 'home' : o.mark,
@@ -257,7 +279,11 @@ export async function fakeHouse(
     live.count += 1;
     live.told(now);
   };
-  const make = (): House => new House({ host, clock, log: () => log, store: () => store, newId, live: look });
+  const make = (): House =>
+    new House({
+      ...{ host, clock, log: () => log, store: () => store, newId, live: look },
+      ...(o.near === undefined ? {} : { near: o.near }),
+    });
   const house = make();
   if (o.confirmed !== false) store.tx((x) => house.confirm(x, 'home'));
   await house.begin();
@@ -271,7 +297,7 @@ export async function fakeHouse(
   }
   end = house.end;
   return {
-    ...{ house, host, driver, clock, store, log, make, live },
+    ...{ house, host, driver, clock, store, log, make, live, isThere },
     hears: (s: Partial<Sign> & { host: string }) =>
       hear?.({ type: 'matter_new', name: s.host, address: '127.0.0.1', port: 1, text: {}, ...s }),
     view: () => store.readTx((r) => house.view(r)),

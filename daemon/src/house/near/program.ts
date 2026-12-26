@@ -14,12 +14,14 @@ export interface NearOptions {
   host: Duplex;
   port: number;
   faces: () => Faces;
+  /** Whether a connection whose own end is at this address has left through this interface. */
+  isFrom: (address: string, on: string) => boolean;
   clock: Clock;
   log: Logger;
 }
 
 /** What `xinu-near` does: it sends what `xinud` asks to one port of one device, one request after the other. */
-export function nearProgram({ stream, host, port, faces, clock, log }: NearOptions): void {
+export function nearProgram({ stream, host, port, faces, isFrom, clock, log }: NearOptions): void {
   const ways = new WaysOut();
   const say = (m: FromNear): void => {
     if (stream.writable) stream.write(`${JSON.stringify(m)}\n`);
@@ -47,9 +49,10 @@ export function nearProgram({ stream, host, port, faces, clock, log }: NearOptio
     try {
       q = toNear(line);
     } catch (e) {
+      // `xinud` reads each line by the same rules before it says it.
       log.error('near.bad_line', e);
       return;
     }
-    last = last.then(async () => say(await send(q, { port, whyNot: judge, clock })));
+    last = last.then(async () => say(await send(q, { port, whyNot: judge, isFrom, clock })));
   });
 }

@@ -70,7 +70,7 @@ export interface SignSource {
   ask(): void;
   /**
    * Asks who announces this type, and tells each answer with the address that it came from, also one that was told
-   * before. The answer ends it.
+   * before. Only an answer that says by itself where the thing is and what it is counts. The answer ends it.
    */
   hear(type: string, tell: (s: Sign) => void): () => void;
 }

@@ -3,6 +3,14 @@ import type { Json, JsonObject } from '@xinu/proto';
 // What `xinud` and `xinu-near` say to each other, one JSON object a line (docs/plan/lanes/L92-near-seam.md).
 
 export const MOST_BYTES = 256 * 1024;
+/** Of an answer in base64. */
+const MOST_BASE64 = Math.ceil(MOST_BYTES / 3) * 4;
+/** Of what the device says of the type of its answer. */
+export const LONGEST_TYPE = 200;
+/** One line of the program: an answer with all that stands beside it. */
+export const MOST_LINE = 512 * 1024;
+/** From the dial to the last byte. */
+export const MOST_MS = 10_000;
 export type Method = 'GET' | 'POST' | 'PUT';
 export interface Send {
   id: number;
@@ -16,6 +24,8 @@ export interface Send {
   headers: readonly (readonly [string, string])[];
   /** Base64. */
   body: string | null;
+  /** So long at most, from the dial to the last byte. Without it `MOST_MS`. */
+  ms?: number;
 }
 /** Why nothing came back. The first four: the address was refused, and nothing was sent to it. */
 export const WHYS = [
@@ -29,19 +39,22 @@ export type FromNear = { event: 'ready' } | Answer;
 const NAME = /^[A-Za-z0-9-]{1,64}$/;
 /** What the program writes itself. */
 const ITS_OWN = /^(?:host|connection|content-length|transfer-encoding|upgrade|expect|te|trailer)$/i;
+export const isItsOwn = (header: string): boolean => ITS_OWN.test(header);
 const VALUE = /^[\x20-\x7e]{0,4096}$/;
 const PATH = /^\/[\x21-\x7e]{0,4095}$/;
 const METHODS: readonly unknown[] = ['GET', 'POST', 'PUT'] satisfies Method[];
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string';
+const isUpTo = (v: unknown, most: number): boolean => isText(v) && v.length <= most;
+const isStatus = (v: unknown): boolean => Number.isSafeInteger(v) && Number(v) >= 100 && Number(v) <= 599;
 const isHeader = (v: Json): boolean =>
   Array.isArray(v) &&
   v.length === 2 &&
   isText(v[0]) &&
   isText(v[1]) &&
   NAME.test(v[0]) &&
-  !ITS_OWN.test(v[0]) &&
+  !isItsOwn(v[0]) &&
   VALUE.test(v[1]);
 
 /** Throws for a line of another form. It never says what stood there, as `JSON.parse` does: a key may be in it. */
@@ -57,7 +70,7 @@ export function objectOf(line: string): JsonObject {
 }
 export function toNear(line: string): Send {
   const m = objectOf(line);
-  const { id, op, address, method, path, headers, body } = m;
+  const { id, op, address, method, path, headers, body, ms = MOST_MS } = m;
   const forms: Record<string, boolean> = {
     id: Number.isSafeInteger(id),
     op: op === 'send',
@@ -67,11 +80,16 @@ export function toNear(line: string): Send {
     path: isText(path) && PATH.test(path),
     headers: Array.isArray(headers) && headers.every(isHeader),
     body: body === null || (isText(body) && method !== 'GET'),
+    ms: typeof ms === 'number' && ms > 0 && ms <= MOST_MS,
   };
   const bad = Object.keys(forms).filter((name) => forms[name] !== true);
   if (bad.length > 0) throw new TypeError(`a request with another form: ${bad.join(', ')}`);
   return m as unknown as Send;
 }
+/**
+ * The program reads the bytes of a stranger, so of what it says itself no more is taken than what it may say: a status of
+ * HTTP, and an answer that is no larger than it was allowed to be.
+ */
 export function fromNear(line: string): FromNear {
   const m = objectOf(line);
   if (m['event'] === 'ready') return { event: 'ready' };
@@ -79,7 +97,7 @@ export function fromNear(line: string): FromNear {
     Number.isSafeInteger(m['id']) &&
     ('failed' in m
       ? (WHYS as readonly unknown[]).includes(m['failed'])
-      : Number.isSafeInteger(m['status']) && isText(m['type']) && isText(m['body']));
+      : isStatus(m['status']) && isUpTo(m['type'], LONGEST_TYPE) && isUpTo(m['body'], MOST_BASE64));
   if (!isAnswer) throw new TypeError('an answer with another form');
   return m as unknown as Answer;
 }

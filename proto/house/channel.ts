@@ -88,8 +88,13 @@ export interface Requests {
   read: { params: { part: PartId }; result: { states: State[] } };
   /** All that the program holds, for `xinud` to set its rows right after a start. */
   describe: { params: Record<string, never>; result: Described };
-  /** Where the thing with this `key` announces itself right now. It is asked anew, and not told from memory. */
-  where: { params: { key: string }; result: Where };
+  /**
+   * Where the thing with this `key` announces itself right now. It is asked anew, and not told from memory. `known`: the
+   * SHA-256 of the address where it was last. Without it, or when the thing is at another one, the program listens for a
+   * second longer: a thing that has just answered somebody else says nothing for so long, and one that only has its name
+   * would seem to be alone.
+   */
+  where: { params: { key: string; known?: string }; result: Where };
   stop: { params: Record<string, never>; result: Record<string, never> };
 }
 /**

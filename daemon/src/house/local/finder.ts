@@ -68,23 +68,28 @@ export class Finder {
   candidate(key: string): Candidate | null {
     return this.#list().find((c) => c.key === key) ?? null;
   }
-  /** Where the thing with this key is now. Two addresses for one key are none: one of them is somebody else. */
-  async where(key: string): Promise<{ address: string; port: number } | 'none' | 'twice'> {
+  /**
+   * Where the thing with this key is now. Two addresses for one key are none: one of them is somebody else. `isKnown`:
+   * whether it was there before. Only then one time of listening is enough. At a new address the one that was there before
+   * may be silent for a moment, and whoever only has its name seems to be alone.
+   */
+  async where(
+    key: string,
+    isKnown: (address: string) => boolean = () => false,
+  ): Promise<{ address: string; port: number } | 'none' | 'twice'> {
     const type = key.split(':')[0] ?? '';
-    const at = new Map<string, { address: string; port: number }>();
-    for (let i = 0; i < WHERE_TRIES && at.size === 0; i++) {
+    const at = new Map<string, Spot>();
+    for (let i = 0; i < WHERE_TRIES; i++) {
       const close = this.#source.hear(type, (s) => {
         if (keyOf(s) !== key || at.size >= MOST_PLACES) return;
-        at.set(`${s.address} ${s.port}`, { address: s.address, port: s.port });
+        at.set(`${s.address} ${s.port} ${s.host}`, { address: s.address, port: s.port, host: s.host });
       });
       await pause(this.#o.clock, WHERE_MS);
       close();
+      const one = onlyOne([...at.values()]);
+      if (one === 'twice' || (one !== 'none' && isKnown(one.address))) return one;
     }
-    // One device answers over both families. Two of the same family are two devices.
-    const four = [...at.values()].filter((x) => readAddress(x.address)?.family === 4);
-    const [first, ...more] = four.length > 0 ? four : [...at.values()];
-    if (first === undefined) return 'none';
-    return more.length > 0 ? 'twice' : first;
+    return onlyOne([...at.values()]);
   }
   /** After an adding or a removal, what is ours is another list. */
   again(): void {
@@ -169,6 +174,24 @@ export class Finder {
     this.#heard = JSON.stringify(heard);
     this.#o.tell.heard(heard);
   }
+}
+
+/** From where a thing answered, and what it calls its host. */
+interface Spot {
+  address: string;
+  port: number;
+  host: string;
+}
+/**
+ * One device answers over both families, with the same name of its host and the same port. Whatever differs in one of
+ * these is a second device, and so are two addresses of one family. Only of one device IPv4 is preferred.
+ */
+function onlyOne(all: readonly Spot[]): { address: string; port: number } | 'none' | 'twice' {
+  if (new Set(all.map((x) => `${x.host.toLowerCase()} ${x.port}`)).size > 1) return 'twice';
+  const four = all.filter((x) => readAddress(x.address)?.family === 4);
+  const [first, ...more] = four.length > 0 ? four : all;
+  if (first === undefined) return 'none';
+  return more.length > 0 ? 'twice' : { address: first.address, port: first.port };
 }
 
 /** What a thing that no driver speaks to says of itself, beside its type. */

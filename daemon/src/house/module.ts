@@ -159,7 +159,7 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
     store,
     redactor: () => h.port('redactor'),
     copy: (t, slug, text) => copy(h, t, connectorFile(slug), text),
-    whyNot: (thing) => house.whyNoConnector(thing),
+    thingAtHome: (thing) => house.thingAtHome(thing),
   });
 
   h.provide('house', house);

@@ -75,9 +75,13 @@ export interface AccountsOptions {
   near?: NearWay;
 }
 
+/** Whether a request changes something. Its method does not say it: some things are switched with a GET. */
+export type NearAsk = 'question' | 'act';
 export interface NearWay {
   /** As `Connections.ask`, for the thing with this key. The address and the port are found out by who does it. */
-  ask: (thing: string, q: ServiceAsk) => Promise<ServiceSaid>;
+  ask: (thing: string, q: ServiceAsk, what: NearAsk) => Promise<ServiceSaid>;
+  /** It is on hold: what waits for this thing does not go out, and no program has its key any more. */
+  stop: (thing: string) => Promise<void>;
   /** Nothing that ran for this thing goes on. */
   leave: (t: Tx, thing: string) => void;
 }
@@ -101,11 +105,13 @@ export class Accounts {
         ...this.#o
           .store()
           .readTx(ownOnes)
+          .filter((d) => this.#isOpen(d))
           .map((d) => this.#ofBot(d)),
       ],
       get: (a) => {
         const d = this.#descriptionOf(a);
-        if (d !== undefined) return ours.find((x) => x.id === serviceOf(d)) ?? this.#ofBot(d);
+        if (d !== undefined && this.#isOpen(d))
+          return ours.find((x) => x.id === serviceOf(d)) ?? this.#ofBot(d);
         const slug = slugOf(a);
         const row = this.#o.store().readTx((r) => keptAs(r, slug));
         return row === null ? null : this.#notInForce(slug, row);
@@ -116,6 +122,8 @@ export class Accounts {
     );
   }
 
+  /** Where nothing speaks to a thing at home, a connector for one is not offered. One that is there can be taken away. */
+  #isOpen = (d: Description): boolean => nearOf(d) === null || this.#o.near !== undefined;
   /** One that a bot has written: the owner signed what it does, and nobody of ours has seen it work. */
   #ofBot(d: Description): ConnectionDescriptor {
     return {
@@ -124,7 +132,7 @@ export class Accounts {
       drop: (t) => this.#drop(t, d.slug),
     };
   }
-  /** The check of this version refuses it. It does nothing any more, and can be taken away like every other. */
+  /** The check of this version refuses it, or it is not open here. It does nothing any more, and can be taken away like every other. */
   #notInForce(slug: string, { called, removeBy }: Kept): ConnectionDescriptor {
     return {
       ...{ id: `${HOUSE_MAKER}.${slug}`, name: called, group: 'other', accountKind: HOUSE_MAKER },
@@ -136,9 +144,11 @@ export class Accounts {
   }
   #ends(): Required<Pick<ConnectionDescriptor, 'stop' | 'forget'>> {
     return {
-      stop: () => {
+      stop: async (a) => {
         this.#o.other();
-        return Promise.resolve();
+        const { origin } = this.#o.store().readTx((r) => keptAs(r, slugOf(a))) ?? { origin: '' };
+        const thing = nearOf({ origin });
+        if (thing !== null) await this.#o.near?.stop(thing);
       },
       forget: (a) => {
         this.#looked.delete(a.id);
@@ -214,15 +224,17 @@ export class Accounts {
   }
 
   #list(d: Description, c: Credentials, signal = c.signal): Promise<Thing[]> {
-    return within(this.#o.clock, LIST_MS, signal, (s) => thingsOf(d, { ask: this.#wayTo(d), c, signal: s }));
+    return within(this.#o.clock, LIST_MS, signal, (s) =>
+      thingsOf(d, { ask: this.#wayTo(d, 'question'), c, signal: s }),
+    );
   }
 
-  #wayTo(d: Description): AskService {
+  #wayTo(d: Description, what: NearAsk): AskService {
     const thing = nearOf(d);
     if (thing === null) return (q) => this.#o.connections().ask(q);
     const { near } = this.#o;
     if (near === undefined) throw new ConnectionError('not_supported');
-    return (q) => near.ask(thing, q);
+    return (q) => near.ask(thing, q, what);
   }
 
   /**
@@ -288,7 +300,7 @@ export class Accounts {
     const done = await this.#met(account, () =>
       connections().use(account, HOME_SPACE, (c, signal) =>
         within(clock, m.deadlineMs, signal, (s) =>
-          doneAt(d, { ask: this.#wayTo(d), c, signal: s }, { ref, ability, value, quiet }),
+          doneAt(d, { ask: this.#wayTo(d, 'act'), c, signal: s }, { ref, ability, value, quiet }),
         ),
       ),
     );

@@ -4,6 +4,7 @@ import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import { KINDS } from './describe/check.ts';
 import { readHouse } from './rows.ts';
 import { says } from './words.ts';
 
@@ -11,6 +12,9 @@ import { says } from './words.ts';
 const NEW_MS = 60 * 60_000;
 /** Of what was heard once and never added. Whoever fills it loses the oldest, never what he said is not his. */
 const MOST_SEEN = 2_000;
+
+/** They pass on what they are told to other things, and a connector of a bot is for one thing alone (R-631). */
+const HUBS: ReadonlySet<string> = new Set(['hue', 'home_assistant', 'lutron']);
 
 /** What is at home and not ours: held in memory, as it was heard. Only what must outlast a start has a row. */
 export class HeardThings {
@@ -50,8 +54,21 @@ export class HeardThings {
       ).run([MOST_SEEN]);
   }
 
-  /** Whether something says this of itself that no driver of ours speaks to. */
-  isUnspoken = (key: string): boolean => this.#things.get(key)?.way === 'none';
+  /** What a thing calls itself, for the owner to know it by. */
+  shownOf = (key: string): string | null => this.#things.get(key)?.shown ?? null;
+  /** Why no connector of a bot may be for the thing with this key, for that bot. Null: it may. */
+  whyNoConnector(r: Reader, key: string): string | null {
+    const c = this.#things.get(key);
+    if (c?.way !== 'none')
+      return 'nothing at home that waits for a way says this of itself now: take the key from the list of what is heard';
+    if (r.prepare('SELECT 1 AS n FROM house_seen WHERE key = ? AND not_mine = 1').get([key]) !== undefined)
+      return 'the owner has said that this thing is not theirs';
+    if (c.isBridge === true || HUBS.has(c.driver))
+      return 'this is a hub: it passes on what it is told to other things, and a connector is for one thing alone';
+    if (c.kind !== undefined && !KINDS.includes(c.kind))
+      return 'no connector is for a thing of this kind: a lock, a garage, an alarm, a camera or what heats';
+    return null;
+  }
 
   /** It has been added, or the server is somewhere else. */
   clear(): boolean {

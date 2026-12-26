@@ -1,4 +1,4 @@
-import type { HousePart, JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import type { HouseCandidate, HousePart, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { orderRun } from '../engine/again.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
@@ -16,7 +16,7 @@ import type { Target } from './acts.ts';
 import { labelsOf } from './cards.ts';
 import { classOf, isSafer } from './classes.ts';
 import { languageOf } from './commands.ts';
-import { DESCRIPTION, type Describing } from './describing.ts';
+import { type Describing, descriptionForm } from './describing.ts';
 import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
 import { originOf } from './describe/near.ts';
@@ -183,6 +183,13 @@ export function houseTool(p: HouseToolParts): Tool {
     };
   }
 
+  /** What a connector for this thing names, or why there can be none. Only for what waits for a way. */
+  function connectorFor({ key, way }: Pick<HouseCandidate, 'key' | 'way'>): JsonObject {
+    if (way !== 'none' || !house.isNearOpen) return {};
+    const why = house.whyNoConnector(key);
+    return why === null ? { origin: originOf(key) } : { noConnector: why };
+  }
+
   async function find(ctx: ToolContext): Promise<ToolResult> {
     const until = await house.find();
     await new Promise<void>((resolve) => {
@@ -194,7 +201,7 @@ export function houseTool(p: HouseToolParts): Tool {
     const heard = candidates.map((c) => ({
       ...{ shown: c.shown, says: c.says, way: c.way, isNew: c.isNew },
       ...(c.maker === undefined ? {} : { maker: c.maker }),
-      ...(house.whyNoConnector(c.key) === null ? { origin: originOf(c.key) } : {}),
+      ...connectorFor(c),
     }));
     return answer({ until, heard, hubs: counts.hubs }, labelsOf([], true));
   }
@@ -305,8 +312,8 @@ export function houseTool(p: HouseToolParts): Tool {
   }
 
   /** The owner has signed it. What is left is his: the key goes on the form, and the first act is a tap of his. */
-  function describe(ctx: ToolContext): ToolResult {
-    const d = p.describing.keep(ctx);
+  async function describe(ctx: ToolContext): Promise<ToolResult> {
+    const d = await p.describing.keep(ctx);
     return {
       ...answer(
         {
@@ -354,7 +361,7 @@ export function houseTool(p: HouseToolParts): Tool {
       runs: inside(form({ part: id('prt'), runs: text(40) }, ['part', 'runs'])),
       save: inside(form({ name: text(64), parts: PARTS }, ['name'])),
       describe: {
-        ...look(form({ description: DESCRIPTION }, ['description'])),
+        ...look(form({ description: descriptionForm(house.isNearOpen) }, ['description'])),
         effect: 'external_effect',
       },
       rule: {
@@ -380,7 +387,7 @@ export function houseTool(p: HouseToolParts): Tool {
     },
     run(op, args, ctx) {
       if (op === 'act' || op === 'scene') return act(op, args, ctx);
-      if (op === 'describe') return Promise.try(() => describe(ctx));
+      if (op === 'describe') return describe(ctx);
       if (op === 'find') return find(ctx);
       if (op === 'read') return show(args as { room?: string; part?: string; group?: string });
       return Promise.try(() =>

@@ -232,9 +232,10 @@ export class Acts {
     const stopped = whyStopped(part);
     if (stopped !== null) return { result: 'refused', words: stopped };
     if (part.untried === true && !isHis(o.cause)) return { result: 'refused', words: tryFirst(part.name) };
-    // The account of a maker is reached from anywhere.
-    if (o.reach !== 'here' && part.via === undefined)
-      return { result: 'away', words: o.reach === 'away' ? NOT_HOME : RECONNECTING };
+    // The account of a maker is reached from anywhere, and one thing at home by a program that starts when it is asked for.
+    const isCut =
+      part.via === undefined ? o.reach !== 'here' : part.via.isNear === true && o.reach === 'away';
+    if (isCut) return { result: 'away', words: o.reach === 'away' ? NOT_HOME : RECONNECTING };
     return this.#mayDo(o.cause, part.id) ? null : { result: 'refused', words: TOO_MANY };
   }
 
@@ -505,9 +506,15 @@ export class Acts {
     this.#turns.flushAll(t);
     this.#late.clear();
   }
-  /** The program alone is gone: what goes through the account of a maker goes on. */
-  dropHome(t: Tx): void {
-    const isHome = ({ part }: Pending): boolean => readPart(t, part)?.via === undefined;
+  /**
+   * The program alone is gone: what goes through the account of a maker goes on. `isAway`: the server is in no home now,
+   * so what a connector reaches there goes with it.
+   */
+  dropHome(t: Tx, isAway: boolean): void {
+    const isHome = ({ part }: Pending): boolean => {
+      const via = readPart(t, part)?.via;
+      return via === undefined || (via.isNear === true && isAway);
+    };
     for (const p of [...this.#pending.values()]) if (isHome(p)) this.#settleIn(t, p, 'no_answer');
     this.#turns.flushAll(t);
     for (const p of [...this.#late.values()]) if (isHome(p)) this.#late.delete(key(p.part, p.ability));

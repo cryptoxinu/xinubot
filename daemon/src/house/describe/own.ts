@@ -33,6 +33,8 @@ const AT_HOME = 'a thing in your home';
 export const hostOf = (d: Description): string => (nearOf(d) === null ? new URL(d.origin).host : AT_HOME);
 /** Where there is no key, nothing has to be taken back. */
 const NO_KEY = 'nothing: no key was made for it.';
+/** Over the field for the key of a thing at home. A bot could write there that it wants a password. */
+const KEY_AT_HOME = 'Key of this one thing';
 /** The host stands beside a name that a bot gave, on the sheet and in Connections: the key goes there. */
 export const calledOf = (d: Description): string => `${d.name} (${hostOf(d)})`;
 const fail = (faults: readonly string[]): never => {
@@ -67,9 +69,9 @@ export function ownDescription(given: unknown): Description {
   const checked = checkDescription({ ...file, can });
   if ('faults' in checked) return fail(checked.faults);
   // One order, so that the words for the owner stand in the same place of every file.
-  const d = { ...checked.description, ...inOrder(checked.description.key) };
+  const isNear = nearOf(checked.description) !== null;
+  const d = { ...checked.description, ...inOrder(checked.description.key, isNear) };
   if (isTooLong(d)) fail(['the description is larger than 32 KB']);
-  const isNear = nearOf(d) !== null;
   const faults = [
     ...(d.slug.startsWith(OWN) ? [] : [`slug does not begin with ${OWN}`]),
     ...(isPlainName(d.name) ? [] : ['name is no plain name of 40 characters at most']),
@@ -85,10 +87,10 @@ export function ownDescription(given: unknown): Description {
 }
 
 type Key = NonNullable<Description['key']>;
-function inOrder(key: Key | undefined): { key?: Key } {
+function inOrder(key: Key | undefined, isNear: boolean): { key?: Key } {
   if (key === undefined) return {};
   const { label, removeBy, header, value, ...page } = key;
-  return { key: { label, removeBy, header, value, ...page } };
+  return { key: { label: isNear ? KEY_AT_HOME : label, removeBy, header, value, ...page } };
 }
 const faultsOfKey = ({ label, removeBy, value, page }: Key): string[] => [
   ...(isPlainName(label) ? [] : ['key.label is no plain name of 40 characters at most']),
@@ -99,10 +101,11 @@ const faultsOfKey = ({ label, removeBy, value, page }: Key): string[] => [
 ];
 
 /** What the owner has to know of a thing at home: its requests cross his network as they are (R-631). */
-function linesOfNear(d: Description, key: string): string[] {
+function linesOfNear(d: Description, key: string, said: string): string[] {
   const open = 'over your home network unprotected, and another program there can pretend to be this thing';
   return [
-    `It is the one that calls itself "${key.slice(key.indexOf(':') + 1)}" (${key.split(':')[0] ?? ''}).\n`,
+    `${SAID}${quoted(said)}", of the type ${key.split(':')[0] ?? ''}, with the name or number "${key.slice(key.indexOf(':') + 1)}".\n`,
+    `"${quoted(d.name)}" is what the bot calls it. Sign only when both are the same thing of yours.\n`,
     ...(d.key === undefined
       ? [`No key is asked for. All of this goes ${open}.\n`]
       : [
@@ -111,6 +114,14 @@ function linesOfNear(d: Description, key: string): string[] {
         ]),
   ];
 }
+/** What a thing calls itself, as it stands between two quotes. */
+const SAID = 'In your home it announces itself as "';
+const quoted = (said: string): string => shownText(said).replaceAll('"', "'");
+export const saidIn = (text: string): string => {
+  const at = text.indexOf(`\n${SAID}`);
+  const from = at + SAID.length + 1;
+  return at < 0 || at > text.indexOf(FILE) ? '' : text.slice(from, text.indexOf('"', from));
+};
 const linesOfKey = (d: Description): string[] =>
   d.key === undefined
     ? []
@@ -129,8 +140,11 @@ export const connectorFile = (slug: string): string => `${CONNECTORS}/${slug}.js
 /** The file of `home/`, which stands in the text that is signed too. */
 export const fileOf = (d: Description): string => `${JSON.stringify(d, null, 2)}\n`;
 
-/** What the owner reads and signs: the sentences are made from the file, and the file stands below them. */
-export function textOfOwn(d: Description): string {
+/**
+ * What the owner reads and signs: the sentences are made from the file, and the file stands below them. `said`: what a
+ * thing at home calls itself. The bot could give the name of one thing to another one, so both names stand there.
+ */
+export function textOfOwn(d: Description, said = ''): string {
   const sets = Object.entries(d.abilities).flatMap(([ability, a]) =>
     a.set === undefined ? [] : [requestLine(`Sets ${ability}`, a)],
   );
@@ -140,7 +154,7 @@ export function textOfOwn(d: Description): string {
     `It speaks only with ${hostOf(d)}, with ${sets.length + 1} requests:\n`,
     requestLine('Reads your things and how they are', { set: d.things.request }),
     ...sets,
-    ...(near === null ? linesOfKey(d) : linesOfNear(d, near)),
+    ...(near === null ? linesOfKey(d) : linesOfNear(d, near, said)),
     FILE,
     fileOf(d),
   ].join('');
@@ -153,10 +167,10 @@ export function ownFrom(text: string): Description {
   };
   if (at < 0) return mismatch();
   const d = ownDescription(JSON.parse(text.slice(at + FILE.length)));
-  return textOfOwn(d) === text ? d : mismatch();
+  return textOfOwn(d, saidIn(text)) === text ? d : mismatch();
 }
 export const removeByOf = (d: Description): string => d.key?.removeBy ?? NO_KEY;
-export const digestOf = (d: Description): string => sha256Hex(textOfOwn(d));
+export const digestOf = (d: Description, said = ''): string => sha256Hex(textOfOwn(d, said));
 
 /**
  * What is needed to take one away stands beside the text: a later version of the check may refuse the text, and the
@@ -215,13 +229,28 @@ export function requireRoom(r: Reader, d: Description): void {
   // A key that the owner has typed for one host is never sent to another.
   if (there !== null && there.origin !== d.origin)
     fail(['slug is that of a connector for another host: take another one']);
+  // One thing at home has one, so that nothing of one connector goes with the other.
+  const twin = nearOf(d) === null ? undefined : slugOfThing(r, d);
+  if (twin !== undefined)
+    fail([
+      `slug is another one than that of the connector for this thing, which is there already: take ${twin}`,
+    ]);
   if (there === null && slugs(r, Number.MAX_SAFE_INTEGER).length >= MOST)
     fail([`there are ${MOST} connectors already`]);
 }
-export function keepOwn(t: Tx, d: Description, o: { action: string; now: number }): void {
+function slugOfThing(r: Reader, { slug, origin }: Description): string | undefined {
+  const row = r
+    .prepare(
+      `SELECT substr(key, length('house_connector:') + 1) AS slug FROM meta
+       WHERE key GLOB 'house_connector:*' AND key <> ?1 AND value ->> '$.origin' = ?2 LIMIT 1`,
+    )
+    .get([`house_connector:${slug}`, origin]);
+  return row === undefined ? undefined : String(row['slug']);
+}
+export function keepOwn(t: Tx, d: Description, o: { action: string; now: number; said?: string }): void {
   requireRoom(t, d);
   const row: Json = {
-    ...{ text: textOfOwn(d), action: o.action, at: o.now },
+    ...{ text: textOfOwn(d, o.said), action: o.action, at: o.now },
     ...{ called: calledOf(d), origin: d.origin, removeBy: removeByOf(d), leftAt: null },
   };
   writeMeta(t, `house_connector:${d.slug}`, row, o.now);

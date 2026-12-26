@@ -321,7 +321,7 @@ test('daemon.house_own: full access asks for this signature too, and a no keeps 
     store: () => d.store,
     redactor: () => assert.fail('nothing is asked'),
     copy: () => assert.fail('no copy of what is not kept'),
-    whyNot: () => null,
+    thingAtHome: () => Promise.resolve({ shown: '' }),
   });
   const payload = new TextEncoder().encode(textOfOwn(ownDescription(HALDEN)));
   const ctx = { key: action, approved: { target: {}, payload }, clock: d.host.clock };
@@ -330,7 +330,7 @@ test('daemon.house_own: full access asks for this signature too, and a no keeps 
     decisions.map((a) => a['decision']),
     ['deny'],
   );
-  assert.throws(() => describing.keep(ctx as unknown as ToolContext), EffectNotApplied);
+  await assert.rejects(describing.keep(ctx as unknown as ToolContext), EffectNotApplied);
   assert.throws(
     () =>
       d.store.tx((x) =>

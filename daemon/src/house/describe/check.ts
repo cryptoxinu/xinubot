@@ -89,7 +89,7 @@ const LONGEST = 200;
  * What a description may be of. A way into the house, an alarm and a contact are not among them: nobody could say for how
  * long the word that a maker keeps of one of these holds (R-537, point 9).
  */
-const KINDS: readonly HouseKind[] = [
+export const KINDS: readonly HouseKind[] = [
   ...(['light', 'plug', 'switch', 'blind', 'speaker', 'fan', 'vacuum', 'thermostat', 'sensor'] as const),
 ];
 const NOT_HERE: ReadonlySet<string> = new Set(['lock', 'camera']);

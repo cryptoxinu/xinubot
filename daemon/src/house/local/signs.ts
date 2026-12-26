@@ -42,12 +42,19 @@ export function dialedSigns(o: { dialer: LocalDialer; clock: Clock; log: Logger 
   };
 }
 
+/** Somebody who wants to know where a thing is now, and which names it has asked for already. */
+interface Ear {
+  type: string;
+  tell: (s: Sign) => void;
+  asked: Set<string>;
+}
+
 class Listener {
   readonly #o: { dialer: LocalDialer; clock: Clock };
   readonly #types: Map<string, SignType>;
   readonly #tell: (s: Sign) => void;
   readonly #services = new Map<string, Service>();
-  readonly #ears = new Set<{ type: string; tell: (s: Sign) => void }>();
+  readonly #ears = new Set<Ear>();
   #group: DatagramSocket | null = null;
   #isClosed = false;
 
@@ -80,7 +87,7 @@ class Listener {
     this.#query([...this.#types.keys()], DnsRecordType.PTR);
   }
   hear(type: string, tell: (s: Sign) => void): () => void {
-    const ear = { type, tell };
+    const ear: Ear = { type, tell, asked: new Set() };
     this.#ears.add(ear);
     const names = [...this.#types].flatMap(([name, t]) => (t.name === type ? [name] : []));
     this.#query(names, DnsRecordType.PTR);
@@ -94,11 +101,13 @@ class Listener {
     if (this.#services.size >= MOST) this.#dropOld();
     return this.#services.size < MOST;
   }
-  #query(names: readonly string[], recordType: DnsRecordType): void {
+  #query(names: readonly string[], ...types: readonly DnsRecordType[]): void {
     if (names.length === 0) return;
     const query = DnsCodec.encode({
       ...{ messageType: DnsMessageType.Query },
-      queries: names.map((name) => ({ name, recordType, recordClass: DnsRecordClass.IN })),
+      queries: names.flatMap((name) =>
+        types.map((recordType) => ({ name, recordType, recordClass: DnsRecordClass.IN })),
+      ),
     }) as Uint8Array;
     void this.#group?.send(query).catch(() => undefined);
   }
@@ -108,8 +117,12 @@ class Listener {
     if (m === undefined || !DnsMessageType.isResponse(m.messageType)) return;
     const records = [...m.answers, ...m.additionalRecords];
     const touched = new Set<string>();
-    /** What this very answer says of the place. Of one that was heard before, the rest is of an older one. */
+    /**
+     * What this very answer says of the place and of who is there. What was heard before may be of another device, which had
+     * the same name.
+     */
     const places = new Map<string, SrvRecordValue>();
+    const texts = new Map<string, Record<string, string>>();
     for (const r of records) {
       if (r.recordType !== DnsRecordType.PTR || typeof r.value !== 'string') continue;
       const type = this.#types.get(r.name);
@@ -132,8 +145,10 @@ class Listener {
       if (r.recordType === DnsRecordType.SRV) {
         s.srv = r.value as SrvRecordValue;
         places.set(r.name, s.srv);
-      } else if (r.recordType === DnsRecordType.TXT) s.text = textOf(r.value as Uint8Array[]);
-      else continue;
+      } else if (r.recordType === DnsRecordType.TXT) {
+        s.text = textOf(r.value as Uint8Array[]);
+        texts.set(r.name, s.text);
+      } else continue;
       touched.add(r.name);
     }
     const bare: string[] = [];
@@ -141,10 +156,16 @@ class Listener {
       const s = this.#services.get(key);
       if (s === undefined) continue;
       if (s.srv !== undefined) this.#say(s, s.srv);
+      if (s.srv === undefined) bare.push(key);
+      const [place, text] = [places.get(key), texts.get(key)];
       const ears = [...this.#ears].filter((e) => e.type === s.type.name);
-      const place = places.get(key);
-      if (s.srv === undefined || (place === undefined && ears.length > 0)) bare.push(key);
-      if (place !== undefined) for (const e of ears) e.tell({ ...signOf(s, place), address });
+      if (place !== undefined && text !== undefined)
+        for (const e of ears) e.tell({ ...signOf(s, place), text, address });
+      // Both in one answer, or it counts for nobody. Each asks for that once, so that no two of us talk for ever.
+      else if (ears.some((e) => !e.asked.has(key))) {
+        for (const e of ears) e.asked.add(key);
+        this.#query([key], DnsRecordType.SRV, DnsRecordType.TXT);
+      }
     }
     // It gave its name and not where it is. That is asked once, of the group.
     for (const key of bare) this.#query([key], DnsRecordType.SRV);

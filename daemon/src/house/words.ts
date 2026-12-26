@@ -29,6 +29,15 @@ export const routerUnknown = (name: string): string =>
   `I cannot tell which address is your router now, so I do not send "${name}" anything.`;
 export const hasMoved = (name: string): string =>
   `"${name}" has another address in your home now. If you did not expect that, look whether it is still your own thing.`;
+/** On the card with "Do it" and "No". Nothing goes to another address before the first of them. */
+export const askMoved = (name: string): string =>
+  `"${name}" answers at another address in your home now, so I have not sent it your key. If it is still your own thing, shall I go on with it there?`;
+export const goesOnThere = (name: string): string => `I go on with "${name}" at its new address.`;
+export const goesNowhere = (name: string): string => `I send "${name}" nothing at that address.`;
+/** For whoever asked, a bot too. What a thing calls itself stands only in what the owner reads. */
+export const NOT_SENT = 'Nothing was sent to this thing at home. The owner has a line that says why.';
+export const WAITS_FOR_YES =
+  'This thing at home has another address now. Nothing is sent there before the owner has said yes on a card.';
 export const goesThrough = (maker: string): string =>
   `These things are switched through ${maker}, also when you are at home, so ${maker} sees each change.`;
 export const ofAccount = (maker: string): string =>

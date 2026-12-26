@@ -15,7 +15,7 @@ import {
   type Test,
   wordOf,
 } from './check.ts';
-import { nearOf } from './near.ts';
+import { namesPlace, nearOf } from './near.ts';
 
 // Does what a checked description says, and nothing beside it (rule 70). What a maker answers is outside text: of it only
 // the values at the pointers get any further, in the forms of our own model.
@@ -153,7 +153,9 @@ async function asked(
   places: Readonly<Record<string, Json>> = {},
   more: JsonObject = {},
 ): Promise<ServiceSaid> {
-  const path = q.path.replace(/\{([a-z]+)\}/g, (_, name: string) => encodeURIComponent(wordOf(places[name])));
+  const pathOf = (all: Readonly<Record<string, Json>>): string =>
+    q.path.replace(/\{([a-z]+)\}/g, (_, name: string) => encodeURIComponent(wordOf(all[name])));
+  const path = pathOf(places);
   const base = nearOf(d) === null ? d.origin : AT_HOME;
   const url = new URL(path, base);
   // The check has seen the path, and the places have forms of their own. This holds whatever they let through.
@@ -161,6 +163,10 @@ async function asked(
   const key = keyOf(d, { c });
   const body = q.body === undefined ? undefined : { ...(put(q.body, places) as JsonObject), ...more };
   if (body !== undefined && JSON.stringify(body).length > MOST_BODY)
+    throw new ConnectionError('not_supported');
+  // Put together out of its slots, a text can name a place that none of them names. What the thing calls itself is its own.
+  const plain = { ...places, thing: 'x' };
+  if (nearOf(d) !== null && namesPlace([decodeURIComponent(pathOf(plain)), put(q.body ?? {}, plain), more]))
     throw new ConnectionError('not_supported');
   return ask({
     ...{ url: url.href, method: q.method, signal, maxBytes: MOST_ANSWER },

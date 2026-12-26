@@ -29,6 +29,12 @@ export function whyNot(
   return isOfHome(address, { prefixes, interface: o.on }) ? null : 'not_home';
 }
 
+/** Whether a connection has left through this interface: then its own end has an address of it. */
+export function isFrom(address: string, faces: Faces, on: string): boolean {
+  const read = readAddress(address);
+  return read !== null && Object.hasOwn(faces, on) && isOwn(read, { [on]: faces[on] });
+}
+
 /** On whichever interface. A link-local address counts without its zone: the same one twice is no device to rely on. */
 function isOwn({ address, family }: { address: string; family: 4 | 6 }, faces: Faces): boolean {
   const own = new BlockList();

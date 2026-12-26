@@ -5,7 +5,10 @@ import type { TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import type { HousePairAnswer, HouseView, JsonObject } from '@xinu/proto';
 import { type SimulatedHouse, simulatedHouse } from '../../../../fakes/house/index.ts';
+import { houseModule } from '../../../src/house/module.ts';
+import type { NearSide } from '../../../src/house/ports.ts';
 import { PLACE } from '../../../src/house/simulated-host.ts';
+import { dataDir } from '../../../src/store/datadir.ts';
 import { until } from '../../support/model-lab.ts';
 import type { Turn } from '../../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
@@ -37,6 +40,7 @@ export const act = async <T>(d: WholeDaemon, body: JsonObject): Promise<T> =>
 export async function withHouse(
   t: TestContext,
   turns: Turn[] = [],
+  near?: NearSide,
 ): Promise<{ d: WholeDaemon; home: SimulatedHouse; leaves: () => void }> {
   const home = await simulatedHouse();
   let end = (): Promise<void> => Promise.resolve();
@@ -48,7 +52,10 @@ export async function withHouse(
       await home.close();
     }
   });
-  const d = await wholeDaemon(t, turns);
+  const d = await wholeDaemon(t, turns, {
+    swap: (m, root) =>
+      near !== undefined && m.name === 'house' ? houseModule({ dir: dataDir(root), near }) : m,
+  });
   end = () => d.host.port('house').end();
   // A look at Rooms does not wait for the module's turn.
   await view(d);

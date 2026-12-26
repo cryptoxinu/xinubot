@@ -4,7 +4,7 @@ import { systemClock } from '../../clock.ts';
 import { createLogger } from '../../log.ts';
 import { PatternRedactor } from '../../redact/pattern-redactor.ts';
 import { inherited } from '../local/dialer.ts';
-import type { Faces } from './judge.ts';
+import { type Faces, isFrom } from './judge.ts';
 import { nearProgram } from './program.ts';
 
 /** Whoever starts it leaves the way to `xinud` here, and the one on which it says the routers. */
@@ -12,6 +12,8 @@ const CHANNEL_FD = 3;
 const HOST_FD = 4;
 /** The home of the simulated house, in which this machine stands at an address of its own. */
 const PLAYED: Faces = { simulated: [{ address: '127.0.0.9', cidr: '127.0.0.9/8', internal: false }] };
+/** There every connection leaves from here, whatever it goes to. */
+const PLAYED_FROM = '127.0.0.1';
 
 /**
  * `xinu-near`: speaks to one device at home, for a connector that a bot wrote and the owner signed (R-631). It holds the key
@@ -36,9 +38,10 @@ function main(): void {
   for (const s of [stream, host]) s.once('close', () => process.exit(0));
   process.once('SIGTERM', () => process.exit(0));
   let faces: () => Faces = networkInterfaces;
+  let from = (address: string, on: string): boolean => isFrom(address, networkInterfaces(), on);
   // A release is built without this: there it would open the way to this Mac.
-  SIMULATED: if (simulated === true) faces = () => PLAYED;
-  nearProgram({ stream, host, port: Number(port), faces, clock, log });
+  SIMULATED: if (simulated === true) [faces, from] = [() => PLAYED, (address) => address === PLAYED_FROM];
+  nearProgram({ stream, host, port: Number(port), faces, isFrom: from, clock, log });
 }
 
 main();

@@ -2,6 +2,7 @@ import type {
   ErrorCode,
   HouseActAnswer,
   HouseActOutcome,
+  HouseAsk,
   HouseCandidatePatch,
   HouseNow,
   HousePairAnswer,
@@ -10,7 +11,7 @@ import type {
   HouseView,
   PartId,
 } from '@xinu/proto';
-import type { Described, HouseEvent, PairProof, Paired } from '@xinu/proto/house';
+import type { Described, HouseEvent, PairProof, Paired, Where } from '@xinu/proto/house';
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import { noticeThread } from '../engine/health.ts';
@@ -40,6 +41,7 @@ import {
   type PartRow,
   countSpokenTo,
   hasDevices,
+  hasNearDevices,
   readBare,
   readGroups,
   readHouse,
@@ -62,7 +64,7 @@ const PAIR_MS = 95_000;
 const HEARD_MS = 10_000;
 const READ_MS = 6_000;
 const REMOVE_MS = 12_000;
-/** The program listens for a second, and once more when nothing came. */
+/** The program listens for a second, and mostly once more for a second thing of the same name. */
 const WHERE_MS = 5_000;
 /** Two networks at most are called home (R-464). */
 const MOST_MARKS = 2;
@@ -105,6 +107,8 @@ export class House {
   readonly #reading = new Set<string>();
   /** What is another than it was, and not told yet to who looks at it. Null: more than the values of parts. */
   readonly #moved = new Set<string | null>();
+  /** The network that the server stood in last. */
+  #network: string | null = null;
 
   constructor(o: HouseOptions) {
     this.#o = o;
@@ -130,9 +134,11 @@ export class House {
         ? null
         : new ByNear({
             ...{ nears: this.#nears, clock, home },
-            where: (key) => this.keeper.using((c) => c.ask('where', { key }, WHERE_MS)),
+            where: (key, known) => this.#where(key, known),
+            read: (fn) => store().readTx(fn),
             tx: (fn) => store().tx(fn),
-            tell: (t, line) => this.#notice(t, line, []),
+            tell: (t, line) => this.#notice(t, line, []) !== null,
+            askOwner: (t, line) => this.#notice(t, line, [], { kind: 'do', parts: [], set: [] }),
           });
     const { connections } = o;
     this.accounts =
@@ -150,14 +156,17 @@ export class House {
     this.keeper = new Keeper({
       ...{ host: o.host, clock, log },
       marks: () => store().readTx((r) => readHouse(r)?.marks ?? []),
-      hasDevices: () => store().readTx(hasDevices),
+      hasDevices: () => store().readTx((r) => hasDevices(r) || hasNearDevices(r)),
       onUp: (all) => {
         store().tx((t) => this.#described(t, all));
         if (all.damaged !== undefined) this.#wasDamaged(all.damaged);
       },
       onEvent: (e) => store().tx((t) => this.#event(t, e)),
       onDown: (why) => store().tx((t) => this.#down(t, why)),
-      onOther: () => this.#say(null),
+      onOther: () => {
+        this.#stands();
+        this.#say(null);
+      },
     });
   }
 
@@ -167,19 +176,45 @@ export class House {
       knowOldRooms(t);
     });
     await this.keeper.begin();
+    this.#network = this.keeper.mark;
   }
   end = async (): Promise<void> => {
     this.#o.store().tx((t) => this.acts.dropAll(t));
     await Promise.all([this.keeper.end(), this.#nears?.end()]);
   };
 
-  /** Null: a connector for this thing may be signed. Else why not, for the bot. */
+  /** Whether a connector for one thing at home can be signed here at all (R-631, point 8). */
+  get isNearOpen(): boolean {
+    return this.#near !== null;
+  }
+  /** Null: by what was heard so far a connector for this thing may be written. Else why not, for the bot. */
   whyNoConnector(thing: string): string | null {
     if (this.#near === null)
       return 'a connector for one thing at home is not open in this version of Xinu Bot';
-    return this.#heard.isUnspoken(thing) && isNearOrigin(originOf(thing))
-      ? null
-      : 'nothing at home that waits for a way says this of itself now: take the key from the list of what is heard';
+    const why = this.#o.store().readTx((r) => this.#heard.whyNoConnector(r, thing));
+    if (why !== null || isNearOrigin(originOf(thing))) return why;
+    return 'what this thing says of itself is longer than 80 characters, or has signs in it that no connector can hold';
+  }
+  /** The same once the home was asked: it is there now, and alone. Then what it calls itself, for the text to sign. */
+  async thingAtHome(thing: string): Promise<{ shown: string } | { why: string }> {
+    const why = this.whyNoConnector(thing);
+    if (why !== null) return { why };
+    const { found } = await this.#where(thing, null);
+    if (found === 'twice')
+      return { why: 'two things at home say this of themselves, so nobody can tell which one is meant' };
+    const shown = this.#heard.shownOf(thing);
+    return found === 'none' || shown === null
+      ? { why: 'this thing was heard before and does not answer now: it has to be on and at home' }
+      : { shown };
+  }
+  /** `known`: the hash of its last address. Without one, or at another, the house listens twice as long. */
+  #where(key: string, known: string | null): Promise<Where> {
+    const last = known === null ? {} : { known };
+    return this.keeper.using((c) => c.ask('where', { key, ...last }, WHERE_MS));
+  }
+  /** The answer to the question whether a thing is still theirs at another address. Null: this card asked something else. */
+  answeredMove(t: Tx, card: string, isYes: boolean): string | null {
+    return this.#near?.answered(t, card, isYes) ?? null;
   }
 
   // What the program tells.
@@ -203,10 +238,12 @@ export class House {
       if (hasDevices(t)) this.#notice(t, words.DAMAGED[how], []);
     });
   }
-  #notice(t: Tx, line: string, parts: string[]): void {
+  /** Gives the card. Null: there is no talk to put it in. */
+  #notice(t: Tx, line: string, parts: string[], ask?: HouseAsk): string | null {
     const threadId = noticeThread(t, ['personal']);
-    if (threadId === null) return;
-    t.putCard({ kind: 'house', threadId, createdBy: 'engine', ...houseCard(t, { line, parts }) });
+    if (threadId === null) return null;
+    const card = houseCard(t, { line, parts, ...(ask === undefined ? {} : { ask }) });
+    return t.putCard({ kind: 'house', threadId, createdBy: 'engine', ...card });
   }
 
   /**
@@ -262,8 +299,21 @@ export class House {
     return adopted;
   }
 
+  /**
+   * From one home of the owner straight into another one nobody says that the server has left. Nothing of the one before
+   * counts in it: no program for a thing there, and nothing that was heard.
+   */
+  #stands(): void {
+    const { mark } = this.keeper;
+    if (mark === null || mark === this.#network) return;
+    const wasElsewhere = this.#network !== null;
+    this.#network = mark;
+    if (!wasElsewhere) return;
+    void this.#near?.leaveAll();
+    this.#heard.clear();
+  }
   #down(t: Tx, why: 'away' | 'lost'): void {
-    this.acts.dropHome(t);
+    this.acts.dropHome(t, why === 'away');
     this.#say(null);
     if (why === 'lost') return;
     void this.#near?.leaveAll();
@@ -271,7 +321,7 @@ export class House {
     const now = this.#o.clock.now();
     for (const id of new Set(
       readParts(t)
-        .filter(isHome)
+        .filter(isAtHome)
         .map((p) => p.device),
     ))
       setReach(t, id, 'away', now);
@@ -313,6 +363,8 @@ export class House {
         this.acts.told(t, { ...s, part: part.id, at: now, source: 'read' }, 'maker');
     }
     if (readRooms(t).length !== rooms) this.#o.onRooms?.(t);
+    // Of a thing at home the program of the house has to hear where it is, from now on.
+    if (added.length > 0) queueMicrotask(() => void this.keeper.settle());
     if (added.length > 0)
       this.#notice(
         t,
@@ -326,7 +378,10 @@ export class House {
   /** What a maker says of its things counts no more once it does not answer us. */
   #silent(t: Tx, account: string): void {
     const now = this.#o.clock.now();
-    for (const p of readParts(t)) if (p.via?.account === account) setReach(t, p.device, 'no_answer', now);
+    for (const p of readParts(t).filter((x) => x.via?.account === account)) {
+      const isAway = p.via?.isNear === true && this.keeper.place === 'away';
+      setReach(t, p.device, isAway ? 'away' : 'no_answer', now);
+    }
     this.#say(null);
   }
 
@@ -406,10 +461,10 @@ export class House {
     if (going.length === 0) return stopped.join(' ');
     // What goes through its maker answers wherever the server stands.
     const line =
-      isOut && rows.some(isHome)
+      isOut && rows.some(isAtHome)
         ? [
             isAway ? words.NOT_HOME : words.RECONNECTING,
-            ...there(of((p) => !isHome(p) && whyStopped(p) === null)),
+            ...there(of((p) => !isAtHome(p) && whyStopped(p) === null)),
           ]
         : [sentence(going)];
     return [...line, ...stopped].join(' ');
@@ -417,8 +472,11 @@ export class House {
 
   /** Rule 21: for a screen that opens, and for no other reason. */
   refresh(r: Reader): void {
-    const isOld = (p: PartRow): boolean => p.state.length === 0 || p.state.some((s) => this.acts.isOld(p, s));
-    const old = readParts(r).filter((p) => !p.tells && isOld(p));
+    const isHere = this.keeper.place === 'here';
+    const isNear = (p: PartRow): boolean => p.via?.isNear === true;
+    const isOld = (p: PartRow): boolean =>
+      p.state.length === 0 || p.state.some((s) => this.acts.isOld(p, s)) || (isNear(p) && p.reach === 'away');
+    const old = readParts(r).filter((p) => !p.tells && isOld(p) && (isHere || !isNear(p)));
     this.accounts?.refresh(old.flatMap((p) => (p.via?.state === 'ok' ? [p.via.account] : [])));
     if (this.keeper.reach !== 'here') return;
     for (const p of old.filter(isHome))
@@ -432,7 +490,7 @@ export class House {
     if (was === null) throw new XinuError('not_found', 'no such part in the house');
     const stopped = whyStopped(was);
     if (stopped !== null) throw new XinuError('house_refused', stopped);
-    if (was.via === undefined) this.keeper.needHome();
+    if (isAtHome(was)) this.keeper.needHome();
     this.#reading.add(part);
     try {
       const told = await (was.via === undefined
@@ -624,6 +682,8 @@ export class House {
 
 /** Reached by the program in the home, and not through the account of its maker. */
 const isHome = (p: PartRow): boolean => p.via === undefined;
+/** The same, and what a connector of a bot speaks to there. */
+const isAtHome = (p: PartRow): boolean => isHome(p) || p.via?.isNear === true;
 const there = (parts: readonly HousePart[]): string[] => {
   const names = parts.filter((p) => isOfNow(p.reach)).map((p) => p.name);
   return names.length === 0 ? [] : [words.stillAnswer(names)];

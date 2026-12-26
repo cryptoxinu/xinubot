@@ -12,14 +12,16 @@ import { systemClock } from '../../src/clock.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { HelperClient } from '../../src/helper/client.ts';
 import { nearDoor, nearHost } from '../../src/helper/near-host.ts';
+import { keepOwn, ownDescription } from '../../src/house/describe/own.ts';
 import { sayWaysOut } from '../../src/house/local/ways-out.ts';
 import { houseModule } from '../../src/house/module.ts';
 import { type Asked, Nears } from '../../src/house/nears.ts';
 import { dataDir } from '../../src/store/datadir.ts';
+import { app } from '../support/connections-journey.ts';
 import { onEnd } from '../support/on-end.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
-import { but, describe, says } from './support/own.ts';
+import { but, describe, says, services, takesAway } from './support/own.ts';
 import { lines } from './support/program.ts';
 
 const HOME = 'h'.repeat(43);
@@ -161,6 +163,20 @@ test('daemon.house_near: in a release a connector for one thing at home is not o
   assert.equal(await d.ask(thread, 'I have a lamp on my desk.'), 'succeeded', d.lines.slice(-8).join(''));
   assert.match(d.host.port('house').whyNoConnector('wled:aabbccddeeff') ?? '', /is not open in this version/);
   assert.ok(!d.mac.calls.some((c) => c.method.startsWith('near.')));
+  assert.doesNotMatch(JSON.stringify(d.server.calls()), /\(near:wled:/, 'and no bot is taught to write one');
+
+  // One that was signed where it was open is not offered here. What it has can be taken away, and nothing is asked.
+  d.store.tx((x) => keepOwn(x, ownDescription(but({})), { action: 'act_1', now: 1 }));
+  const a = app(d.phone);
+  const { id } = await a.add('house_maker.own_halden', 'personal');
+  d.store.tx((x) => {
+    x.prepare("DELETE FROM meta WHERE key = 'house_connector:own_halden'").run([]);
+    keepOwn(x, ownDescription(but({ origin })), { action: 'act_2', now: 2, said: 'Lamp' });
+  });
+  assert.deepEqual(await services(d), []);
+  assert.notEqual(await a.view(id), undefined, 'its account is still shown');
+  await takesAway(d, id);
+  assert.deepEqual(d.rows("SELECT key FROM meta WHERE key GLOB 'house_near:*'"), []);
 });
 const AWAY = {
   mark: () => Promise.resolve(null),

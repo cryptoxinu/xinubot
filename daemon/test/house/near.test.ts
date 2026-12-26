@@ -4,9 +4,16 @@ import { duplexPair } from 'node:stream';
 import { type TestContext, test } from 'node:test';
 import type { Logger } from '../../src/log.ts';
 import { sayWaysOut, WaysOut } from '../../src/house/local/ways-out.ts';
-import { type Faces, whyNot } from '../../src/house/near/judge.ts';
+import { type Faces, isFrom, whyNot } from '../../src/house/near/judge.ts';
 import { nearProgram } from '../../src/house/near/program.ts';
-import { type Answer, type Send, fromNear, toNear } from '../../src/house/near/wire.ts';
+import {
+  type Answer,
+  LONGEST_TYPE,
+  MOST_MS,
+  type Send,
+  fromNear,
+  toNear,
+} from '../../src/house/near/wire.ts';
 import { linesOf } from '../../src/house/lines.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/scripted-client.ts';
@@ -65,6 +72,15 @@ test('house.near.judge: while nobody has said the routers, every address is refu
   assert.equal(whyNot('192.0.2.20', { ...o, ways: ways([]) }), null, 'a network without a router');
 });
 
+test('house.near.judge: a connection counts only when its own end is an address of the interface where the device was heard', () => {
+  for (const mine of ['192.0.2.10', '::ffff:192.0.2.10', '2001:db8:1::10'])
+    assert.equal(isFrom(mine, FACES, 'en0'), true, mine);
+  // The same numbers lead somewhere else over a VPN, whose own end has an address of another interface.
+  for (const other of ['198.51.100.10', '192.0.2.20', '127.0.0.1', ''])
+    assert.equal(isFrom(other, FACES, 'en0'), false, other);
+  for (const none of ['en7', 'constructor', '']) assert.equal(isFrom('192.0.2.10', FACES, none), false, none);
+});
+
 test('house.near.wire: a line of another form is refused, and what stood in it is not told', () => {
   const good = { id: 1, op: 'send', address: '192.0.2.20', interface: 'en0', method: 'GET', path: '/a' };
   const q = { ...good, headers: [['x-key', 'hush']], body: null };
@@ -73,6 +89,7 @@ test('house.near.wire: a line of another form is refused, and what stood in it i
     ...[{ path: 'http://192.0.2.1/' }, { path: '/a b' }, { path: '/a\r\nx: y' }, { method: 'DELETE' }],
     ...[{ headers: [['Host', 'hush']] }, { headers: [['Content-Length', '0']] }, { body: 'aHVzaA==' }],
     ...[{ headers: [['x-key', 'hush\r\nHost: router']] }, { headers: [['x key', 'hush']] }, { op: 'dial' }],
+    ...[{ ms: 0 }, { ms: MOST_MS + 1 }, { ms: '3000' }],
   ])
     assert.throws(
       () => toNear(JSON.stringify({ ...q, ...bad })),
@@ -84,7 +101,16 @@ test('house.near.wire: a line of another form is refused, and what stood in it i
       () => toNear(line),
       (e: Error) => !e.message.includes('hush'),
     );
+  assert.deepEqual(toNear(JSON.stringify({ ...q, ms: 3_000 })), { ...q, ms: 3_000 });
   assert.throws(() => fromNear('{"id":1,"failed":"no idea"}'), TypeError);
+  // The program has read what a stranger said, so no more is taken from it than it may say.
+  const answer = { id: 1, status: 200, type: 'text/plain', body: '' };
+  assert.deepEqual(fromNear(JSON.stringify(answer)), answer);
+  for (const bad of [
+    ...[{ status: 99 }, { status: 600 }, { status: 200.5 }, { status: '200' }],
+    ...[{ type: 'x'.repeat(LONGEST_TYPE + 1) }, { body: 'x'.repeat(350_000) }],
+  ])
+    assert.throws(() => fromNear(JSON.stringify({ ...answer, ...bad })), TypeError, Object.keys(bad)[0]);
 });
 
 /** A home in which this machine stands at an address of its own, so that the others of it are devices. */
@@ -132,7 +158,14 @@ interface Started {
   logged: string[];
   write: (line: string) => void;
 }
-async function started(t: TestContext, d: Device, faces: () => Faces = () => HOME): Promise<Started> {
+/** On one machine every connection leaves from the same address, whatever stands in the played interfaces. */
+const fromHere = (address: string, on: string): boolean => address === '127.0.0.1' && on === 'lo';
+async function started(
+  t: TestContext,
+  d: Device,
+  faces: () => Faces = () => HOME,
+  isFromIt = fromHere,
+): Promise<Started> {
   const [mine, its] = duplexPair();
   const [host, itsHost] = duplexPair();
   t.after(() => {
@@ -151,7 +184,7 @@ async function started(t: TestContext, d: Device, faces: () => Faces = () => HOM
     if ('event' in m) isReady = true;
     else answers.get(m.id)?.(m);
   });
-  nearProgram({ stream: its, host: itsHost, port: d.port, faces, clock, log });
+  nearProgram({ stream: its, host: itsHost, port: d.port, faces, isFrom: isFromIt, clock, log });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(isReady, false, 'before the first word of Xinu Host it would refuse every device');
   sayWaysOut(host, null);
@@ -236,6 +269,23 @@ test('house.near.refuses: the open connection is judged again, and the key stays
   assert.equal(d.said, '');
 });
 
+test('house.near.refuses: a connection that has left through another interface gets no byte, and so no key', async (t) => {
+  const d = await device(t);
+  let isHome = false;
+  const p = await started(
+    t,
+    d,
+    () => HOME,
+    (address, on) => isHome && fromHere(address, on),
+  );
+  p.routers([]);
+  assert.equal(failed(await p.ask()), 'not_home');
+  await until(() => d.dials === 1, 'the dial');
+  isHome = true;
+  assert.equal(failed(await p.ask()), 'answered 200');
+  assert.equal(d.said.match(/hush/g)?.length, 1, 'only the second one had the key on it');
+});
+
 test('house.near.answers: a redirect is not followed, and what is too large, packed or no HTTP is not given on', async (t) => {
   const [d, other] = [await device(t), await device(t)];
   const p = await started(t, d);
@@ -252,6 +302,14 @@ test('house.near.answers: a redirect is not followed, and what is too large, pac
   assert.equal(failed(await p.ask()), 'not_http');
   d.answer = 'SSH-2.0-lamp\r\n';
   assert.equal(failed(await p.ask()), 'not_http');
+  d.answer = 'HTTP/1.1 700 What\r\nContent-Length: 0\r\n\r\n';
+  assert.equal(failed(await p.ask()), 'not_http', 'a number that HTTP does not have');
+  // It would speak something else from now on. Nobody waits for that until the time is over.
+  d.answer = 'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: lamp\r\n\r\n';
+  assert.equal(failed(await p.ask()), 'not_http');
+  d.answer = `HTTP/1.1 200 OK\r\nContent-Type: ${'x'.repeat(5_000)}\r\nContent-Length: 0\r\n\r\n`;
+  const long = await p.ask();
+  assert.equal('type' in long ? long.type.length : 0, LONGEST_TYPE);
   d.answer = 'HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n';
   assert.equal(failed(await p.ask()), 'answered 200', 'the next one works again');
 });
@@ -270,6 +328,12 @@ test('house.near.answers: a device that says nothing, or half of it, is given up
     await p.clock.advance(1);
     assert.equal(failed(await a), 'no_answer');
   }
+  // A question has less, so that there is time for a second one.
+  const before = d.said.length;
+  const short = p.ask({ ms: 3_000 });
+  await until(() => d.said.length > before, 'the short one');
+  await p.clock.advance(3_000);
+  assert.equal(failed(await short), 'no_answer');
 });
 
 test('house.near.order: a second request waits for the first, and no log holds a key or an address', async (t) => {
