@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ReminderAnswer, ReminderCard, RowCondition } from '@xinu/proto';
 import type { NewReminder, Reminders } from '../../src/scheduler/reminders.ts';
-import { upcoming } from '../../src/scheduler/upcoming.ts';
 import type { Asked } from '../../src/scheduler/versions.ts';
 import { DAY, HOUR, MINUTE, NINE, schedulerLab } from '../support/scheduler-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -40,13 +39,6 @@ async function start(t: TestContext) {
       ),
     came: (): string[] => cards().map((c) => local(c.dueAt)),
     open: () => cards().filter((c) => c.state === 'open'),
-    held: () =>
-      b.read((r) =>
-        upcoming(lab.b.port('schedulerParts' as never) as never, r, {
-          sees: () => true,
-          rows: null,
-        } as never),
-      ),
   };
 }
 

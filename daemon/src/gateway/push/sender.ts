@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { CardRecord, DeviceRecord, JsonObject, PushBody, RunStateChanged } from '@xinu/proto';
+import type { CardRecord, DeviceRecord, HeldGone, JsonObject, PushBody, RunStateChanged } from '@xinu/proto';
 import { mayPush } from '../../connections/cards.ts';
 import { XinuError } from '../../errors.ts';
 import type { Host } from '../../host.ts';
@@ -14,7 +14,7 @@ import type { Gate } from './gate.ts';
 import { Macs } from './macs.ts';
 import { seal } from './seal.ts';
 import type { AttentionItem, PushLevel, PushMessage, PushOptions, PushSender } from './types.ts';
-import { APP, GENERIC, cut, endOf, itemOfCard, messageOf, noticeOf } from './words.ts';
+import { APP, GENERIC, cut, endOf, itemOfCard, messageOf, noticeOf, noticeOfFiring } from './words.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -40,6 +40,14 @@ const AT_ONCE = 8;
 const LATE_MS = 10 * 60_000;
 /** A Mac whose app has not run for so long is told nothing any more, until it runs again. */
 const HEARD_MS = 7 * WORTH_MS;
+/** A device that has not said that it knows better is told again after this, and each time after twice as long. */
+const AGAIN_MS = 15 * 60_000;
+/** So long after a wrong reminder rang there, the right words take its place. */
+const RANG_MS = 5000;
+/** Later than this they are of no use any more. */
+const RANG_WORTH_MS = 60 * 60_000;
+/** The subject of a firing that a device says by itself and that is wrong by now. */
+const HELD = 'held:';
 /** The answer for a notice that a Mac did not confirm. */
 const UNHEARD = 'unheard';
 const ENDED = new Set(['succeeded', 'failed', 'out_of_budget', 'outcome_unknown']);
@@ -85,6 +93,8 @@ export class Sender implements PushSender, NotifyPort {
   readonly #atWork = new Set<Promise<unknown>>();
   /** For each device the notices to take away with the next push without a sound. */
   readonly #back = new Map<string, Set<string>>();
+  /** The same of what a device set by itself: before which event each of them was right. */
+  readonly #backHeld = new Map<string, Map<string, number>>();
   #backTimer: { cancel(): void } | null = null;
   #timer: { cancel(): void } | null = null;
   #open = false;
@@ -129,6 +139,7 @@ export class Sender implements PushSender, NotifyPort {
       t.prepare("UPDATE pushes SET state = 'sent', reason = 'unclear' WHERE state = 'sending'").run([]);
       t.prepare("DELETE FROM meta WHERE key LIKE 'push_again:%' AND created_at < ?").run([now - KEEP_MS]);
       this.#catchUp(t);
+      this.#outdated(t, null);
     });
     this.#pump();
     this.look();
@@ -247,6 +258,9 @@ export class Sender implements PushSender, NotifyPort {
     if (!this.#open) return;
     const ended = this.#h().store.tx((t) => {
       this.#heard(t, deviceId);
+      t.prepare(
+        `UPDATE pushes SET due_at = ? WHERE device_id = ? AND state = 'waiting' AND subject GLOB '${HELD}*'`,
+      ).run([this.#h().clock.now(), deviceId]);
       return t
         .prepare(
           `SELECT notice_id FROM pushes o WHERE device_id = ? AND state = 'taken_back' AND NOT EXISTS (
@@ -300,9 +314,35 @@ export class Sender implements PushSender, NotifyPort {
     } else if (type === 'run.state') this.#run(t, p as unknown as RunStateChanged);
     else if (type === 'device.enrolled') this.#device(t, p, 'enrolled');
     else if (type === 'device.changed' && p['change'] === 'revoked') this.#device(t, p, 'revoked');
+    else if (type === 'automation.changed')
+      this.#outdated(t, { bot: String(p['bot']), slug: String(p['slug']) });
     else if (type === 'purge.applied') {
       this.#forgotten(t, p['refs'] as string[]);
       this.#reworded(t, p['seqs'] as number[]);
+    }
+  }
+
+  /**
+   * A reminder was changed, moved, done or removed, and a device whose app is closed would still ring for it as it was. Each
+   * such firing has a row until the device says that it knows (R-612). Null: looks at all, at a start.
+   */
+  #outdated(t: Tx, of: { bot: string; slug: string } | null): void {
+    const held = this.#h().optional('heldFirings');
+    if (held === null) return;
+    const now = this.#h().clock.now();
+    for (const deviceId of [...this.#phones(t), ...this.#listening(t)]) {
+      // An open app hears of the change itself and reads its list again, unless its stream is dead.
+      const isOpen = !this.macs.isOpen(deviceId) && this.#h().port('presence').connected(deviceId);
+      for (const { firingId, dueAt } of held.outdated(t, deviceId, of))
+        t.prepare(
+          `INSERT INTO pushes (id, device_id, subject, notice_id, level, state, due_at, expires_at, created_at)
+           VALUES (?, ?, ?, ?, 'passive', 'waiting', ?, ?, ?)
+           ON CONFLICT (device_id, subject) DO UPDATE SET state = 'waiting', reason = NULL, tries = 0, sent_at = NULL,
+             due_at = excluded.due_at, expires_at = excluded.expires_at WHERE state <> 'sending'`,
+        ).run([
+          ...[randomUUID(), deviceId, `${HELD}${firingId}`, noticeOfFiring(firingId)],
+          ...[isOpen ? Math.min(now + LIVE_MS, dueAt + RANG_MS) : now, dueAt + RANG_WORTH_MS, now],
+        ]);
     }
   }
 
@@ -499,9 +539,18 @@ export class Sender implements PushSender, NotifyPort {
   #sendBack(to?: string): void {
     if (to === undefined) this.#backTimer = null;
     if (!this.#open) return;
-    const all = [...this.#back].filter(([deviceId]) => to === undefined || deviceId === to);
-    for (const [deviceId] of all) this.#back.delete(deviceId);
-    for (const [deviceId, notices] of all) {
+    const all = [...new Set([...this.#back.keys(), ...this.#backHeld.keys()])]
+      .filter((deviceId) => to === undefined || deviceId === to)
+      .map((deviceId) => ({
+        deviceId,
+        notices: this.#back.get(deviceId) ?? new Set<string>(),
+        held: [...(this.#backHeld.get(deviceId) ?? [])],
+      }));
+    for (const { deviceId } of all) {
+      this.#back.delete(deviceId);
+      this.#backHeld.delete(deviceId);
+    }
+    for (const { deviceId, notices, held } of all) {
       const going = new Set(
         this.#h()
           .store.readTx((r) =>
@@ -512,22 +561,36 @@ export class Sender implements PushSender, NotifyPort {
           .map((r) => String(r['notice_id'])),
       );
       for (const id of notices) if (going.has(id)) this.#takeBack(deviceId, id, true);
-      const now = [...notices].filter((id) => !going.has(id));
-      for (let i = 0; i < now.length; i += IDS_AT_ONCE)
-        void this.#track(this.#quietly(deviceId, now.slice(i, i + IDS_AT_ONCE))).catch((e: unknown) =>
+      const now: [id: string, before: number | null][] = [
+        ...[...notices].filter((id) => !going.has(id)).map((id): [string, null] => [id, null]),
+        ...held,
+      ];
+      for (let i = 0; i < now.length; i += IDS_AT_ONCE) {
+        const some = now.slice(i, i + IDS_AT_ONCE);
+        const ids = some.flatMap(([id, before]) => (before === null ? [id] : []));
+        void this.#track(this.#quietly(deviceId, ids, groupsOf(some))).catch((e: unknown) =>
           this.#h().log.error('push.take_back', e),
         );
+      }
     }
   }
 
   /** Once and without a retry: the app takes them away itself when it is opened. */
-  async #quietly(deviceId: string, ids: string[]): Promise<void> {
+  async #quietly(deviceId: string, ids: string[], held: HeldGone[]): Promise<void> {
     if (this.macs.isOpen(deviceId)) return this.macs.gone(deviceId, ids);
     const to = this.#h().store.readTx((r) => addressOf(r, deviceId));
     if (to === null) return;
     const id = randomUUID();
     const badge = this.#h().store.inbox(deviceId).badge;
-    const body: PushBody = { kind: 'withdraw', title: '', body: '', url: '', badge, ids };
+    const body: PushBody = {
+      kind: 'withdraw',
+      title: '',
+      body: '',
+      url: '',
+      badge,
+      ids,
+      ...(held.length === 0 ? {} : { held }),
+    };
     const payload = { aps: { 'content-available': 1 }, x: seal(to, id, body) } as unknown as JsonObject;
     const expiresAt = this.#h().clock.now() + WORTH_MS;
     await this.#apns.send({ ...to, id, type: 'background', expiresAt, payload });
@@ -589,6 +652,7 @@ export class Sender implements PushSender, NotifyPort {
   async #deliver(row: Row): Promise<void> {
     const { store, clock } = this.#h();
     const [id, deviceId, subject] = [String(row['id']), String(row['device_id']), String(row['subject'])];
+    if (subject.startsWith(HELD)) return this.#correct(row, subject.slice(HELD.length));
     const found = store.readTx((r) => ({ to: this.#to(r, deviceId), m: this.#message(r, subject) }));
     const onLine = found.to !== null && 'line' in found.to;
     // A Mac can have its window open on a desk where nobody sits. There the app itself knows whether it is read.
@@ -617,7 +681,13 @@ export class Sender implements PushSender, NotifyPort {
       },
       () => this.#begins(id),
     );
+    this.#after(row, answer);
+  }
+
+  /** What Apple or the Mac said about one that went out. Null: it did not. */
+  #after(row: Row, answer: ApnsAnswer | null): void {
     if (answer === null) return;
+    const id = String(row['id']);
     if (answer.was === 'taken' || answer.was === 'unknown')
       this.#settle(id, 'sent', answer.was === 'taken' ? null : 'unclear');
     else if (answer.was === 'gone' || answer.was === 'refused')
@@ -627,10 +697,57 @@ export class Sender implements PushSender, NotifyPort {
       this.#later(id, Math.max(answer.after ?? 0, wait), answer.reason, true);
       // It ended meanwhile, and the Mac may show it all the same. It hears of the end when it listens again.
       if (answer.reason === UNHEARD)
-        store.tx((t) =>
+        this.#h().store.tx((t) =>
           t.prepare("UPDATE pushes SET state = 'taken_back' WHERE id = ? AND state = 'ended'").run([id]),
         );
     }
+  }
+
+  /**
+   * Of a reminder that a device would say by itself though it is wrong by now. Until its time the device is told without a
+   * sound, again and again, as Apple promises nothing for those: it may hold one back for hours, and it brings none to an app
+   * that its owner has swiped away. When the device has not said that it knows and the old time is there, the right words take
+   * the place of the wrong ones, without a sound of their own.
+   */
+  async #correct(row: Row, firingId: string): Promise<void> {
+    const { store, clock } = this.#h();
+    const held = this.#h().optional('heldFirings');
+    const [id, deviceId, noticeId] = [String(row['id']), String(row['device_id']), String(row['notice_id'])];
+    const found = store.readTx((r) => ({
+      to: this.#to(r, deviceId),
+      wrong: held?.waits(r, deviceId, firingId) ?? null,
+      words: held?.instead(r, deviceId, firingId) ?? null,
+    }));
+    const { to, wrong, words } = found;
+    if (to === null || wrong === null) return this.#settle(id, 'ended', to === null ? 'no_address' : 'known');
+    const [now, rang] = [clock.now(), wrong.dueAt + RANG_MS];
+    const isOver = Number(row['expires_at']) <= now;
+    if (now >= rang && !isOver) {
+      if (words === null) return this.#settle(id, 'ended', 'gone');
+      const m: PushMessage = {
+        kind: 'notice',
+        title: 'A reminder',
+        body: cut(words),
+        url: 'xinubot://reminder',
+      };
+      const how: PushOptions = { level: 'passive', expiresAt: Number(row['expires_at']), replaces: noticeId };
+      return this.#after(row, await this.#out(to, id, m, how, () => this.#begins(id)));
+    }
+    if ('line' in to) {
+      const isGot = await to.line.takeBack(deviceId, randomUUID(), [
+        { before: wrong.before, ids: [noticeId] },
+      ]);
+      if (isGot) {
+        store.tx((t) => held?.knows(t, deviceId, [firingId]));
+        return this.#settle(id, 'ended', 'known');
+      }
+    } else {
+      const ids = this.#backHeld.get(deviceId) ?? new Map<string, number>();
+      this.#backHeld.set(deviceId, ids.set(noticeId, wrong.before));
+      this.#backTimer ??= clock.setTimer(GATHER_MS, () => this.#sendBack());
+    }
+    const again = now + AGAIN_MS * 2 ** Math.min(Number(row['tries']), 10);
+    this.#later(id, Math.min(again, Math.max(rang, now + RANG_MS)) - now, UNHEARD, true);
   }
 
   #to(r: Reader, deviceId: string): Address | OnLine | null {
@@ -892,7 +1009,7 @@ export class Sender implements PushSender, NotifyPort {
 
 const OF_INTEREST: ReadonlySet<string> = new Set([
   ...['card.created', 'card.seen', 'card.updated', 'run.state', 'device.enrolled', 'device.changed'],
-  'purge.applied',
+  ...['purge.applied', 'automation.changed'],
 ]);
 
 const runRow = (r: Reader, id: string): Row | undefined =>
@@ -932,6 +1049,14 @@ function isAfter(r: Reader, runId: string, threadId: string, mark: number): bool
       )
       .get([threadId, mark, type, path, runId]) !== undefined
   );
+}
+
+/** Those that a device set by itself, by the event before which they were right. */
+function groupsOf(some: readonly [id: string, before: number | null][]): HeldGone[] {
+  const groups = new Map<number, string[]>();
+  for (const [id, before] of some)
+    if (before !== null) groups.set(before, [...(groups.get(before) ?? []), id]);
+  return [...groups].map(([before, ids]) => ({ before, ids }));
 }
 
 /** Whether it ended because its words may not be read any more. */

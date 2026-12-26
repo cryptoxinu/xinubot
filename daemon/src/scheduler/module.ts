@@ -23,6 +23,7 @@ import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
+import { Held } from './held.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { type Fired, type Firing, fire, foldedIn, labelsOfAll, latestOccurrence } from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
@@ -36,7 +37,6 @@ import { RunLog } from './run-log.ts';
 import { Scheduler, type SchedulerParts } from './scheduler.ts';
 import { SandboxedScripts, type Scripts } from './scripts.ts';
 import { setTimesRight } from './set-right.ts';
-import { heldFirings } from './upcoming.ts';
 import { Versions } from './versions.ts';
 
 /** Starts an automation once for this key, in the transaction of whoever saw why. */
@@ -165,13 +165,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         pulse();
         return how;
       });
-      h.provide(
-        'heldFirings',
-        heldFirings((fn) => h.store.readTx(fn)),
-      );
+      const held = new Held(p, { reminders, rows: () => h.optional('reminderRows') });
+      h.provide('heldFirings', held);
       h.provide('inboxItems', waitingItems(p));
       mountScheduler({
-        ...{ p, versions, reminders, holds, pulse },
+        ...{ p, versions, reminders, holds, held, pulse },
         ...{ rows: () => h.optional('reminderRows'), words: () => h.optional('reminderWords') },
         authority: () => h.port('ownerAuthority'),
       });

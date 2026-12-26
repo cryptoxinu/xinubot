@@ -18,12 +18,19 @@ private final class Reminders: Sendable {
     /// What the device said that it holds, each time.
     var held: [[String]] = []
     var answers: [JSONObject] = []
+    var seq = 1
+    /// What this device said that it rang and still shows, each time, and what the Mac says is wrong.
+    var shown: [[JSONValue]] = []
+    var gone: [String] = []
+    var backups: [JSONValue] = []
+    var unchecked: [String: String] = [:]
   }
   let state = Mutex(State())
 
   func set(_ firings: [(id: String, text: String?, at: Date)]) {
-    state.withLock {
-      $0.firings = firings.map { firing in
+    state.withLock { state in
+      let unchecked = state.unchecked
+      state.firings = firings.map { firing in
         var fields: JSONObject = [
           "firingId": .string(firing.id), "rev": .string("rev-\(firing.id)"),
           "bot": .string("atlas"), "slug": .string("r-\(firing.id)"),
@@ -31,6 +38,7 @@ private final class Reminders: Sendable {
           "local": .string("2027-01-01T09:00"), "actions": .array([]),
         ]
         if let text = firing.text { fields["text"] = .string(text) }
+        if let more = unchecked[firing.id] { fields["unchecked"] = .string(more) }
         return .object(fields)
       }
     }
@@ -41,7 +49,10 @@ private final class Reminders: Sendable {
     let encoder = JSONEncoder()
     return try state.withLock { state in
       if method == "GET" {
-        return try encoder.encode(["firings": JSONValue.array(state.firings)])
+        let list: JSONObject = [
+          "seq": .integer(Int64(state.seq)), "firings": .array(state.firings),
+        ]
+        return try encoder.encode(list)
       }
       if path == "/reminders/held", case .array(let held)? = body["held"] {
         state.held.append(
@@ -49,8 +60,11 @@ private final class Reminders: Sendable {
             guard case .object(let one) = $0, case .string(let id)? = one["firingId"] else {
               return nil
             }
+            if one["backup"] == .bool(true) { state.backups.append(.string(id)) }
             return id
           })
+        if case .array(let shown)? = body["shown"] { state.shown.append(shown) }
+        return try encoder.encode(["gone": JSONValue.array(state.gone.map { .string($0) })])
       } else {
         state.answers.append(body)
       }
@@ -98,6 +112,61 @@ private final class Reminders: Sendable {
       state.scheduled.filter { $0.notice.id.hasPrefix(FiringNotice.prefix) }.map(\.notice.body)
     }
     #expect(Set(words) == ["Water the plants", Notice.plainBody])
+  }
+
+  /// It was moved, done or removed on another device while this app was closed.
+  @Test func whatIsWrongByNowGoesHoweverItIsHeard() async throws {
+    let (demo, workspace, mac) = try await opened()
+    let soon = Date() + 3600
+    mac.set([("one", "x", soon), ("two", "x", soon), ("three", "x", soon)])
+    try await HeldReminders.refresh(workspace)
+    // A push without a sound, which can come late: what this device took from a newer list is right.
+    let push = PushBody(
+      kind: "withdraw", title: "", body: "", url: "",
+      held: [
+        HeldGone(before: 2, ids: [FiringNotice.id(of: "one")]),
+        HeldGone(before: 1, ids: [FiringNotice.id(of: "two")]),
+      ])
+    await demo.client.tookBack(push)
+    #expect(pending(demo) == ids("two", "three"))
+    // One that rang before anybody could say so goes as well, and what the daemon sent stays.
+    demo.notifier.ring(FiringNotice.id(of: "two"))
+    demo.notifier.show(Notice(id: FiringNotice.id(of: "four"), title: "", body: ""))
+    await demo.client.tookBack(
+      PushBody(
+        kind: "withdraw", title: "", body: "", url: "",
+        held: [HeldGone(before: 9, ids: ids("two", "four").sorted())]))
+    #expect(demo.notifier.delivered().filter { $0.hasPrefix("rem_") } == Array(ids("four")))
+  }
+
+  @Test func theMacSaysWhatIsWrongOfWhatIsHeldAndShown() async throws {
+    let (demo, workspace, mac) = try await opened()
+    let soon = Date() + 3600
+    mac.set([("one", "x", soon), ("two", "x", soon)])
+    try await HeldReminders.refresh(workspace)
+    demo.notifier.ring(FiringNotice.id(of: "one"))
+    // Removed after this device had read the list.
+    mac.set([("two", "x", soon), ("three", "x", soon)])
+    mac.state.withLock { $0.gone = ["one", "three"] }
+    try await HeldReminders.refresh(workspace)
+    #expect(mac.state.withLock { $0.shown.last } == [.string("one")])
+    #expect(pending(demo) == ids("two"))
+    #expect(!demo.notifier.delivered().contains(FiringNotice.id(of: "one")))
+  }
+
+  @Test func whatOnlyTheMacCanLookAtWaitsForItsWord() async throws {
+    let (demo, workspace, mac) = try await opened()
+    try workspace.show(previews: true)
+    mac.state.withLock {
+      $0.unchecked = ["one": "Unless the rent is paid: this was not looked at."]
+    }
+    mac.set([("one", "Pay the rent", Date() + 3600), ("two", "x", Date() + 3600)])
+    try await HeldReminders.refresh(workspace)
+    #expect(mac.state.withLock { $0.backups } == [.string("one")])
+    let body = demo.notifier.state.withLock { state in
+      state.scheduled.first { $0.notice.id == FiringNotice.id(of: "one") }?.notice.body
+    }
+    #expect(body == "Pay the rent\nUnless the rent is paid: this was not looked at.")
   }
 
   @Test func neverMoreThanTheSystemKeeps() async throws {
@@ -155,6 +224,10 @@ private final class Reminders: Sendable {
       let answers = mac.state.withLock { $0.answers }
       return Set(answers.compactMap { $0["state"] }) == [.string("done"), .string("snooze")]
     }
+    // "In an hour" counts from when it was said.
+    let times = mac.state.withLock { $0.answers.compactMap { $0["said"] } }
+    #expect(
+      times == items.map { .integer(Int64($0.createdAt)) }, "the time of the tap goes with it")
     try await eventually("nothing waits") {
       try await workspace.store.outbox().allSatisfy { ![.queued, .sending].contains($0.state) }
     }

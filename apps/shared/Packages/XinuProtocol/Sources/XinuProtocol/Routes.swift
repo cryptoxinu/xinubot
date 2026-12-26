@@ -714,14 +714,18 @@ public struct NoticeShow: Codable, Sendable, Equatable {
 public struct NoticeGone: Codable, Sendable, Equatable {
   public let type: String
   public var notices: [String]
+  public var id: String?
+  public var held: [HeldGone]?
 
-  public init(notices: [String]) {
+  public init(notices: [String], id: String? = nil, held: [HeldGone]? = nil) {
     self.type = "gone"
     self.notices = notices
+    self.id = id
+    self.held = held
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, notices
+    case type, notices, id, held
   }
 
   public init(from decoder: any Decoder) throws {
@@ -729,6 +733,8 @@ public struct NoticeGone: Codable, Sendable, Equatable {
     self.type = try values.decode(String.self, forKey: .type)
     try decoder.require(self.type == "gone", "type")
     self.notices = try values.decode([String].self, forKey: .notices)
+    self.id = try values.decodeIfPresent(String.self, forKey: .id)
+    self.held = try values.decodeIfPresent([HeldGone].self, forKey: .held)
   }
 }
 
@@ -3557,9 +3563,11 @@ public struct UpcomingFiring: Codable, Sendable, Equatable {
 }
 
 public struct UpcomingAnswer: Codable, Sendable, Equatable {
+  public var seq: Int
   public var firings: [UpcomingFiring]
 
-  public init(firings: [UpcomingFiring]) {
+  public init(seq: Int, firings: [UpcomingFiring]) {
+    self.seq = seq
     self.firings = firings
   }
 }
@@ -3567,10 +3575,12 @@ public struct UpcomingAnswer: Codable, Sendable, Equatable {
 public struct HeldFiring: Codable, Sendable, Equatable {
   public var firingId: String
   public var rev: String
+  public var backup: Bool?
 
-  public init(firingId: String, rev: String) {
+  public init(firingId: String, rev: String, backup: Bool? = nil) {
     self.firingId = firingId
     self.rev = rev
+    self.backup = backup
   }
 }
 
@@ -3578,11 +3588,22 @@ public struct HeldRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var deviceId: DeviceId
   public var held: [HeldFiring]
+  public var shown: [String]?
 
-  public init(clientOpId: ClientOpId, deviceId: DeviceId, held: [HeldFiring]) {
+  public init(clientOpId: ClientOpId, deviceId: DeviceId, held: [HeldFiring], shown: [String]? = nil) {
     self.clientOpId = clientOpId
     self.deviceId = deviceId
     self.held = held
+    self.shown = shown
+  }
+}
+
+/// The firings of held and shown that are wrong by now. The device takes them away.
+public struct HeldAnswer: Codable, Sendable, Equatable {
+  public var gone: [String]
+
+  public init(gone: [String]) {
+    self.gone = gone
   }
 }
 
@@ -5877,8 +5898,9 @@ public struct PushBody: Codable, Sendable, Equatable {
   public var actionId: ActionId?
   public var badge: Int?
   public var ids: [String]?
+  public var held: [HeldGone]?
 
-  public init(kind: String, title: String, body: String, url: String, cardId: CardId? = nil, actionId: ActionId? = nil, badge: Int? = nil, ids: [String]? = nil) {
+  public init(kind: String, title: String, body: String, url: String, cardId: CardId? = nil, actionId: ActionId? = nil, badge: Int? = nil, ids: [String]? = nil, held: [HeldGone]? = nil) {
     self.kind = kind
     self.title = title
     self.body = body
@@ -5886,6 +5908,18 @@ public struct PushBody: Codable, Sendable, Equatable {
     self.cardId = cardId
     self.actionId = actionId
     self.badge = badge
+    self.ids = ids
+    self.held = held
+  }
+}
+
+/// Notices that the device set by itself and that are wrong by now, whether they wait or have rung. One that it set from a list with a seq of before or newer is right and stays.
+public struct HeldGone: Codable, Sendable, Equatable {
+  public var before: Int
+  public var ids: [String]
+
+  public init(before: Int, ids: [String]) {
+    self.before = before
     self.ids = ids
   }
 }

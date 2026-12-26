@@ -43,3 +43,19 @@ import UserNotifications
   #expect(LocalNotices.action(named: UNNotificationDismissActionIdentifier) == nil)
   #expect(LocalNotices.action(named: "deny") == "deny")
 }
+
+/// Only what this device set for a time is its own: neither a push nor what a Mac was told to show.
+@Test func aNoticeOfThisDeviceNamesTheListItComesFrom() throws {
+  let place = try #require(URL(string: "xinubot://reminder"))
+  let content = LocalNotices.content(
+    of: Notice(id: "rem_1", title: "", body: "", url: place, version: 7))
+  let time = UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: false)
+  #expect(
+    LocalNotices.own(
+      UNNotificationRequest(identifier: "rem_1", content: content, trigger: time), hasRung: true)
+      == OwnNotice(id: "rem_1", url: place, version: 7, hasRung: true))
+  #expect(
+    LocalNotices.own(
+      UNNotificationRequest(identifier: "rem_1", content: content, trigger: nil), hasRung: true)
+      == nil)
+}

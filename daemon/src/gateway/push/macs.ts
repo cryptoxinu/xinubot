@@ -1,4 +1,4 @@
-import type { NoticeBadge, NoticeGone, NoticeShow, StreamPing } from '@xinu/proto';
+import type { HeldGone, NoticeBadge, NoticeGone, NoticeShow, StreamPing } from '@xinu/proto';
 import { validateNoticeGot } from '@xinu/proto/validators';
 import type { Clock } from '../../ports.ts';
 import type { CallContext, NodeSocket, SocketHandler } from '../ports.ts';
@@ -93,16 +93,31 @@ export class Macs implements SocketHandler {
   show(deviceId: string, notice: Omit<NoticeShow, 'type'>): Promise<boolean> {
     const line = this.#lines.get(deviceId);
     if (line === undefined) return Promise.resolve(false);
+    // Its body has the number too, and that is the newer one.
+    line.badge = notice.body.badge ?? line.badge;
+    return this.#asked(line, { ...notice, type: 'show' }, () => this.#end(deviceId, line, CLOSE.slow));
+  }
+
+  /**
+   * Whether the app took away what it had set by itself and is wrong by now. An app that is older than this word says
+   * nothing to it, so its line stays.
+   */
+  takeBack(deviceId: string, id: string, held: HeldGone[]): Promise<boolean> {
+    const line = this.#lines.get(deviceId);
+    if (line === undefined) return Promise.resolve(false);
+    return this.#asked(line, { type: 'gone', notices: [], id, held }, () => line.waiting.get(id)?.(false));
+  }
+
+  /** Until the app says that it has this one, its line ends, or `late` ends the wait. */
+  #asked(line: Line, frame: (NoticeShow | NoticeGone) & { id: string }, late: () => void): Promise<boolean> {
     return new Promise((resolve) => {
-      const late = this.#clock.setTimer(GOT_MS, () => this.#end(deviceId, line, CLOSE.slow));
-      line.waiting.set(notice.id, (isGot) => {
-        line.waiting.delete(notice.id);
-        late.cancel();
+      const timer = this.#clock.setTimer(GOT_MS, late);
+      line.waiting.set(frame.id, (isGot) => {
+        line.waiting.delete(frame.id);
+        timer.cancel();
         resolve(isGot);
       });
-      // Its body has the number too, and that is the newer one.
-      line.badge = notice.body.badge ?? line.badge;
-      this.#say(line, { type: 'show', ...notice });
+      this.#say(line, frame);
     });
   }
 

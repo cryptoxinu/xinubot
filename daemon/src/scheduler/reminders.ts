@@ -322,6 +322,11 @@ export class Reminders {
     const times = [s.nextDueAt, ...waiting.map((o) => o.dueAt)].filter((x) => x !== null);
     return times.length === 0 ? null : Math.min(...times);
   }
+  /** What it says, and what was done with it last: for a device that rang for it and should not have. */
+  about(r: Reader, s: Stored): { text: string | null; last: Last['did'] | null } {
+    const text = reminderParams(inForce(this.#p, r, s)?.job?.params ?? {}).text;
+    return { text: typeof text === 'string' ? text : null, last: this.#last(r, s)?.did ?? null };
+  }
   #read(r: Reader, id: AutomationId): { s: Stored; a: Automation } {
     const s = readStored(r, id);
     const a = inForce(this.#p, r, s);
@@ -848,11 +853,18 @@ export class Reminders {
        ON CONFLICT (account_id, stream) DO UPDATE SET position = excluded.position`,
     ).run([`aut:${id.bot}/${id.slug}`, UNDO, JSON.stringify(last), this.#p.clock.now()]);
   }
-  #take(t: Tx, id: AutomationId): Last | null {
-    const at = [`aut:${id.bot}/${id.slug}`, UNDO];
-    const row = t.prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?').get(at);
-    t.prepare('DELETE FROM cursors WHERE account_id = ? AND stream = ?').run(at);
+  #last(r: Reader, id: AutomationId): Last | null {
+    const row = r
+      .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+      .get([`aut:${id.bot}/${id.slug}`, UNDO]);
     return row === undefined ? null : (JSON.parse(String(row['position'])) as Last);
+  }
+  #take(t: Tx, id: AutomationId): Last | null {
+    const last = this.#last(t, id);
+    t.prepare('DELETE FROM cursors WHERE account_id = ? AND stream = ?').run([
+      ...[`aut:${id.bot}/${id.slug}`, UNDO],
+    ]);
+    return last;
   }
 
   /** Daily: what came once, or was done with, a month ago leaves `home/`. Its cards stay. */

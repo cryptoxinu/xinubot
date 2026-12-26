@@ -2876,6 +2876,8 @@ export interface NoticeShow {
 export interface NoticeGone {
   type: "gone";
   notices: string[];
+  id?: string;
+  held?: HeldGone[];
 }
 
 /** The number on the icon of the app. */
@@ -3880,18 +3882,26 @@ export interface UpcomingFiring {
 }
 
 export interface UpcomingAnswer {
+  seq: number;
   firings: UpcomingFiring[];
 }
 
 export interface HeldFiring {
   firingId: string;
   rev: string;
+  backup?: boolean;
 }
 
 export interface HeldRequest {
   clientOpId: ClientOpId;
   deviceId: DeviceId;
   held: HeldFiring[];
+  shown?: string[];
+}
+
+/** The firings of held and shown that are wrong by now. The device takes them away. */
+export interface HeldAnswer {
+  gone: string[];
 }
 
 export interface HeldBackQuery {
@@ -4474,6 +4484,13 @@ export interface PushBody {
   actionId?: ActionId;
   badge?: number;
   ids?: string[];
+  held?: HeldGone[];
+}
+
+/** Notices that the device set by itself and that are wrong by now, whether they wait or have rung. One that it set from a list with a seq of before or newer is right and stays. */
+export interface HeldGone {
+  before: number;
+  ids: string[];
 }
 
 /** knownSeq is the newest event the device held at the tap. A run that a message from another device joined after it is left alone. */

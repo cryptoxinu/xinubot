@@ -19,7 +19,8 @@ struct StoreOutbox: Outbox {
 
   func enqueue(_ mutation: Mutation) async throws -> UUID {
     let id = UUID()
-    try await store.enqueue(mutation, id: id, at: now().millis)
+    let time = now()
+    try await store.enqueue(mutation.said(at: time), id: id, at: time.millis)
     Task { await engine.flush() }
     return id
   }

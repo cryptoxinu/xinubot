@@ -33,7 +33,8 @@ export function endOf(card: CardRecord): number | null {
  * Apple takes; the app makes this one in the same way.
  */
 export const noticeOf = (card: CardRecord): string =>
-  card.kind === 'reminder' ? `rem_${sha256Hex(card.body.firingId).slice(0, 32)}` : card.id;
+  card.kind === 'reminder' ? noticeOfFiring(card.body.firingId) : card.id;
+export const noticeOfFiring = (firingId: string): string => `rem_${sha256Hex(firingId).slice(0, 32)}`;
 
 /** Beside what a tap opens it names the firing, so that the notice itself can be answered. */
 function linkOf(card: CardRecord): string {

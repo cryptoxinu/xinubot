@@ -384,6 +384,7 @@ public final class Client {
   public func tookBack(_ body: PushBody) async {
     guard body.kind == PushReader.withdraw else { return }
     await platform.notifier.withdraw(body.ids ?? [])
+    await platform.notifier.withdraw(body.held ?? [])
     if let badge = body.badge { await platform.notifier.setBadge(badge) }
   }
 

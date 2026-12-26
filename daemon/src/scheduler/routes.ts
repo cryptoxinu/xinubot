@@ -3,8 +3,8 @@ import type {
   AutomationPutRequest,
   AutomationStateRequest,
   AutomationsAnswer,
+  HeldAnswer,
   HeldRequest,
-  Json,
   Operation,
   ReminderAnswer,
   ReminderRequest,
@@ -25,6 +25,7 @@ import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { type AutomationId, addressesOf, readAutomation } from './automation.ts';
+import type { Held } from './held.ts';
 import { type StoredHolds, holdWords, inForce, waitingForOwner } from './holds.ts';
 import { fire } from './occurrences.ts';
 import type { Parts } from './parts.ts';
@@ -32,7 +33,7 @@ import type { ReminderRows } from './reminder-form.ts';
 import { type ReminderWords, reminderParams } from './reminder-job.ts';
 import type { MoreAsked, ReminderEdit, Reminders } from './reminders.ts';
 import { type Stored, findAutomation } from './rows.ts';
-import { keepHeld, upcoming } from './upcoming.ts';
+import { upcoming } from './upcoming.ts';
 import type { Asked, Versions } from './versions.ts';
 import { restingOf, viewsOf, whyNotNow } from './view.ts';
 import type { WhenAsked } from './when.ts';
@@ -49,6 +50,7 @@ interface RouteParts {
   versions: Versions;
   reminders: Reminders;
   holds: StoredHolds;
+  held: Held;
   authority: () => Pick<OwnerAuthority, 'require'>;
   pulse: () => void;
   rows: () => ReminderRows | null;
@@ -236,16 +238,17 @@ export function mountScheduler(o: RouteParts): void {
   mount<RouteInput<null, UpcomingQuery>, UpcomingAnswer>('GET /reminders/upcoming', {
     handle(t, { query }, c) {
       const seen = new Visibility(t, c.deviceId);
-      return ok({ firings: upcoming(p, t, { ...query, sees: (id) => seen.thread(id), rows: o.rows() }) });
+      const seq = Number(t.prepare('SELECT ifnull(max(seq), 0) AS n FROM events').get()?.['n']);
+      const firings = upcoming(p, t, { ...query, sees: (id) => seen.thread(id), rows: o.rows() });
+      return ok({ seq, firings });
     },
   });
 
-  mount<RouteInput<HeldRequest>, Json>('POST /reminders/held', {
+  mount<RouteInput<HeldRequest>, HeldAnswer>('POST /reminders/held', {
     handle(t, { body }, c) {
       if (body.deviceId !== c.deviceId)
         throw new XinuError('invalid_argument', 'a device speaks for itself alone', { field: 'deviceId' });
-      keepHeld(t, c.deviceId, body.held, p.clock.now());
-      return ok({ held: body.held.length });
+      return ok({ gone: o.held.keep(t, c.deviceId, body) });
     },
   });
 }

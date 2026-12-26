@@ -167,17 +167,25 @@ actor NoticeLine {
         if let badge { await $0.setBadge(badge) }
       }
       try Task.checkCancellation()
-      let got = try JSONEncoder().encode(NoticeGot(id: show.id))
-      try await socket.send(String(decoding: got, as: UTF8.self))
+      try await say(NoticeGot(id: show.id), on: socket)
     case "gone":
-      let gone = try decoder.decode(NoticeGone.self, from: data).notices
-      await tell { await $0.withdraw(gone) }
+      let gone = try decoder.decode(NoticeGone.self, from: data)
+      await tell {
+        await $0.withdraw(gone.notices)
+        await $0.withdraw(gone.held ?? [])
+      }
+      try Task.checkCancellation()
+      if let id = gone.id { try await say(NoticeGot(id: id), on: socket) }
     case "badge":
       let badge = try decoder.decode(NoticeBadge.self, from: data).badge
       await tell { await $0.setBadge(badge) }
     // The line lives, or a newer daemon says something that this app does not know.
     default: break
     }
+  }
+
+  private func say(_ got: NoticeGot, on socket: any Socket) async throws {
+    try await socket.send(String(decoding: JSONEncoder().encode(got), as: UTF8.self))
   }
 
   private func notice(_ show: NoticeShow) async -> Notice {

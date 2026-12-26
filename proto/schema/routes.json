@@ -460,7 +460,13 @@
       "required": ["type", "notices"],
       "properties": {
         "type": { "const": "gone" },
-        "notices": { "type": "array", "items": { "type": "string" } }
+        "notices": { "type": "array", "items": { "type": "string" } },
+        "id": {
+          "description": "The app answers with got and this id when held is done.",
+          "type": "string",
+          "maxLength": 64
+        },
+        "held": { "type": "array", "items": { "$ref": "#/$defs/HeldGone" } }
       }
     },
     "NoticeBadge": {
@@ -2152,8 +2158,13 @@
     "UpcomingAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["firings"],
+      "required": ["seq", "firings"],
       "properties": {
+        "seq": {
+          "description": "The newest event when the list was made. The device keeps it with every notice that it sets.",
+          "type": "integer",
+          "minimum": 0
+        },
         "firings": { "type": "array", "items": { "$ref": "#/$defs/UpcomingFiring" }, "maxItems": 200 }
       }
     },
@@ -2163,7 +2174,11 @@
       "required": ["firingId", "rev"],
       "properties": {
         "firingId": { "type": "string", "maxLength": 300 },
-        "rev": { "type": "string", "maxLength": 64 }
+        "rev": { "type": "string", "maxLength": 64 },
+        "backup": {
+          "description": "The device rings 90 seconds after the time, and only when nothing came from the daemon by then.",
+          "type": "boolean"
+        }
       }
     },
     "HeldRequest": {
@@ -2177,7 +2192,22 @@
           "type": "array",
           "maxItems": 200,
           "items": { "$ref": "#/$defs/HeldFiring" }
+        },
+        "shown": {
+          "description": "The firings that the device has rung by itself and still shows.",
+          "type": "array",
+          "maxItems": 200,
+          "items": { "type": "string", "maxLength": 300 }
         }
+      }
+    },
+    "HeldAnswer": {
+      "description": "The firings of held and shown that are wrong by now. The device takes them away.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gone"],
+      "properties": {
+        "gone": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 400 }
       }
     },
     "HeldBackQuery": {
@@ -3106,6 +3136,17 @@
         "cardId": { "$ref": "common.json#/$defs/CardId" },
         "actionId": { "$ref": "common.json#/$defs/ActionId" },
         "badge": { "type": "integer", "minimum": 0 },
+        "ids": { "type": "array", "items": { "type": "string" } },
+        "held": { "type": "array", "items": { "$ref": "#/$defs/HeldGone" } }
+      }
+    },
+    "HeldGone": {
+      "description": "Notices that the device set by itself and that are wrong by now, whether they wait or have rung. One that it set from a list with a seq of before or newer is right and stays.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["before", "ids"],
+      "properties": {
+        "before": { "type": "integer", "minimum": 0 },
         "ids": { "type": "array", "items": { "type": "string" } }
       }
     },

@@ -14,6 +14,9 @@ public enum HeldReminders: WakeWork {
   /// Of the 64 notices that the system keeps for an app. The rest is for places and for the app's own.
   static let most = 48
   static let days = 14
+  /// Only the Mac can look at some conditions, so this device waits for its word for so long and rings when none came. The
+  /// daemon has the same time.
+  static let backup: TimeInterval = 90
   private static let log = Logger(subsystem: "xinu-bot", category: "reminders")
 
   /// `GET /reminders/upcoming`, read so that a firing without its words still comes.
@@ -27,11 +30,15 @@ public enum HeldReminders: WakeWork {
       let local: String?
       let zone: String?
       let text: String?
+      /// What this device cannot know, in words, when it has to ring by itself.
+      let unchecked: String?
 
       /// The time on the clock of its owner, wherever they are.
       var ownClock: String? { zone == "owner" ? local : nil }
       var notice: FiringNotice { FiringNotice(bot: bot, slug: slug, firing: firingId) }
     }
+    /// How new the list is. A daemon that is older does not say it.
+    let seq: Int?
     let firings: [Firing]
   }
 
@@ -45,7 +52,7 @@ public enum HeldReminders: WakeWork {
   }
 
   /// First the new ones are set, then the Mac hears it, then the old ones go. Cut off anywhere, one may ring twice and
-  /// none is lost.
+  /// none is lost. The Mac also says which of those that it hears of are wrong by now.
   @MainActor public static func refresh(
     _ workspace: Workspace, calendar: Calendar = .current
   ) async throws {
@@ -62,43 +69,63 @@ public enum HeldReminders: WakeWork {
       guard !waiting.contains(where: { $0.ends(named) }),
         let time = time(of: firing, now: workspace.now(), in: calendar)
       else { continue }
-      let words = workspace.showsPreviews ? firing.text : nil
+      let words = [firing.text, firing.unchecked].compactMap(\.self).joined(separator: "\n")
       do {
-        try await notifier.schedule(notice(named, id: named.id, words), time)
+        try await notifier.schedule(
+          notice(named, id: named.id, workspace.showsPreviews ? words : nil, version: list.seq),
+          time)
       } catch {
         log.error("a reminder was not taken by the system")
         continue
       }
       kept.insert(named.id)
-      held.append(
-        .object(["firingId": .string(firing.firingId), "rev": .string(firing.rev)]))
+      var one: JSONObject = ["firingId": .string(firing.firingId), "rev": .string(firing.rev)]
+      if firing.unchecked != nil { one["backup"] = .bool(true) }
+      held.append(.object(one))
     }
-    try await workspace.now(
+    // One that stands in for a firing that was put off names that firing, and has an id of its own.
+    let shown = await notifier.own().compactMap { own -> String? in
+      guard own.hasRung, let named = own.url.flatMap(FiringNotice.init), named.id == own.id
+      else { return nil }
+      return named.firing
+    }
+    let answer = try await workspace.now(
       Mutation(
         kind: .other, route: "POST /reminders/held",
-        body: ["deviceId": .string(workspace.deviceId), "held": .array(held)]))
-    let old = await notifier.pending().filter {
-      $0.hasPrefix(FiringNotice.prefix) && !kept.contains($0)
+        body: [
+          "deviceId": .string(workspace.deviceId), "held": .array(held),
+          "shown": .array(shown.map { .string($0) }),
+        ]))
+    var gone: Set<String> = []
+    if case .object(let fields) = answer, case .array(let wrong)? = fields["gone"] {
+      for case .string(let firing) in wrong { gone.insert(FiringNotice.id(of: firing)) }
     }
+    let old =
+      await notifier.pending().filter {
+        $0.hasPrefix(FiringNotice.prefix) && !kept.contains($0)
+      } + gone
     if !old.isEmpty { await notifier.withdraw(old) }
   }
 
   /// A time that goes with its owner is the one that the clock of this device shows. Where that is over here and the
   /// moment itself is not, the moment counts.
   static func time(of firing: Upcoming.Firing, now: Date, in calendar: Calendar) -> NoticeTime? {
-    let moment = Date(millis: firing.at)
+    let wait = firing.unchecked == nil ? 0 : backup
+    let moment = Date(millis: firing.at) + wait
     if let clock = firing.ownClock, let here = Answered.date(clock, in: calendar), here > now {
-      return Answered.clock(clock, in: calendar)
+      return .clock(calendar.dateComponents(Answered.clockParts, from: here + wait))
     }
     return moment > now ? .at(moment) : nil
   }
 
-  static func notice(_ named: FiringNotice, id: String, _ words: String?) -> Notice {
+  static func notice(
+    _ named: FiringNotice, id: String, _ words: String?, version: Int? = nil
+  ) -> Notice {
     let text = words.flatMap { $0.isEmpty ? nil : $0 }
     return Notice(
       id: id, title: text == nil ? Notice.plainTitle : ReminderNotices.title,
       body: text ?? Notice.plainBody, category: ReminderNotices.category.id, level: .timeSensitive,
-      rings: true, url: named.url, comesOverApp: true)
+      rings: true, url: named.url, comesOverApp: true, version: version)
   }
 
   /// What the owner said to one changes the notices of this device before the Mac knows. Returns the one that stands in
@@ -114,7 +141,10 @@ public enum HeldReminders: WakeWork {
     }
     let named = FiringNotice(bot: parts[2], slug: parts[3], firing: firing)
     guard answered.ends(named) else { return nil }
-    await notifier.withdraw([named.id, standIn])
+    let over = await notifier.own().filter {
+      $0.url.flatMap(FiringNotice.init).map(answered.ends) == true
+    }
+    await notifier.withdraw([named.id, standIn] + over.map(\.id))
     guard let time = answered.again(in: calendar), isAhead(time, now, calendar) else { return nil }
     let notice = shown(named)
     do {

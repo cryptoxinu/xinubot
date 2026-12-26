@@ -2,7 +2,6 @@ import type { UpcomingFiring } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
-import type { Tx } from '../store/index.ts';
 import type { TimeTrigger } from './automation.ts';
 import { nextFiring, zoneOf } from './missed.ts';
 import type { Parts } from './parts.ts';
@@ -36,16 +35,21 @@ export function upcoming(
   o: {
     limit?: number;
     days?: number;
+    /** Only what comes after this time and up to that one, and of these reminders, as `bot/slug`. */
+    from?: number;
+    to?: number;
+    of?: ReadonlySet<string>;
     sees: (threadId: string) => boolean;
     rows?: ReminderRows | null;
   },
 ): UpcomingFiring[] {
-  const now = p.clock.now();
-  const [end, most] = [now + (o.days ?? DAYS) * DAY_MS, o.limit ?? MOST];
+  const now = o.from ?? p.clock.now();
+  const [end, most] = [o.to ?? p.clock.now() + (o.days ?? DAYS) * DAY_MS, o.limit ?? MOST];
   const owner = ownerZone(r);
   const all: UpcomingFiring[] = [];
   const again: UpcomingFiring[] = [];
   for (const s of automationsWhere(r, "enabled = 1 AND holds = '[]' AND substr(slug, 1, 2) = 'r-'", [])) {
+    if (o.of?.has(`${s.bot}/${s.slug}`) === false) continue;
     if (s.threadId !== null && !o.sees(s.threadId)) continue;
     // One that is put off beyond its last time still comes.
     const j = judge(p, r, s, { isExtra: true });
@@ -95,37 +99,7 @@ export function upcoming(
     x.at - y.at || x.firingId.localeCompare(y.firingId);
   return [...all.sort(near), ...again.sort(near)].slice(0, most).sort(near);
 }
+
 /** When a firing and those that said it again have come. */
 const cameOf = (r: Reader, s: Stored, root: string): number[] =>
   chainOf(r, s, root).flatMap((x) => (x.state === 'done' ? [x.dueAt] : []));
-
-/** Which device says a firing itself, so that it gets no push for it (R-449). */
-export interface HeldFirings {
-  speaks(deviceId: string, firing: { firingId: string; text: string; dueAt: number }): boolean;
-}
-declare module '../host.ts' {
-  interface PortMap {
-    heldFirings: HeldFirings;
-  }
-}
-export const heldFirings = (read: <T>(fn: (r: Reader) => T) => T): HeldFirings => ({
-  speaks: (deviceId, { firingId, text, dueAt }) =>
-    read((r) =>
-      r
-        .prepare('SELECT 1 AS n FROM held_firings WHERE device_id = ? AND firing_id = ? AND rev = ?')
-        .get([deviceId, firingId, revOf(text, dueAt)]),
-    ) !== undefined,
-});
-/** All that a device holds now, in the place of what it held. */
-export function keepHeld(
-  t: Tx,
-  deviceId: string,
-  held: readonly { firingId: string; rev: string }[],
-  now: number,
-): void {
-  t.prepare('DELETE FROM held_firings WHERE device_id = ?').run([deviceId]);
-  const add = t.prepare(
-    'INSERT OR REPLACE INTO held_firings (device_id, firing_id, rev, created_at) VALUES (?, ?, ?, ?)',
-  );
-  for (const h of held) add.run([deviceId, h.firingId, h.rev, now]);
-}

@@ -94,6 +94,24 @@ private final class ClosedForGood: Transport {
     await device.client.quit()
   }
 
+  /// A reminder that this Mac holds was moved on the phone. The Mac says that it has taken the old one away.
+  @Test func whatTheMacHoldsAndIsWrongGoesAndItSaysSo() async throws {
+    let device = try await mac()
+    _ = try await device.open()
+    _ = try await tell(show("one"), on: device)
+    for (id, version) in [("rem_old", 4), ("rem_new", 5)] {
+      device.notifier.schedule(
+        Notice(id: id, title: "", body: "", version: version), .at(Date() + 60))
+    }
+    let held = [HeldGone(before: 5, ids: ["rem_old", "rem_new"])]
+    try await eventually("it says so") {
+      await daemon.tell(NoticeGone(notices: [], id: "gone-1", held: held))
+      return await daemon.gotNotices.contains("gone-1")
+    }
+    #expect(device.notifier.pending() == ["rem_new"], "that one is from a newer list")
+    await device.client.quit()
+  }
+
   /// The lock closes the store and the keys of the words, and the notices come all the same.
   @Test func aLockedAppIsToldTooAndASleepingMacIsNot() async throws {
     let device = try await mac()
