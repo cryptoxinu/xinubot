@@ -1,5 +1,13 @@
 import { short } from './answer.ts';
-import { type RowsPlan, coverAfter, planRows, reachAfter, rowAfter, staleTotals } from './append.ts';
+import {
+  type RowsPlan,
+  coverAfter,
+  isBetween,
+  planRows,
+  reachAfter,
+  rowAfter,
+  staleTotals,
+} from './append.ts';
 import type { AppendRows, DiffLine } from './edits.ts';
 import { EMPTY, type Grid } from './grid.ts';
 import { failed } from './limits.ts';
@@ -20,17 +28,22 @@ import {
   valueOf,
 } from './verify.ts';
 import { SumCheck } from './xlsx/check.ts';
-import { moved } from './xlsx/formula.ts';
+import { BY_PLACE, moved } from './xlsx/formula.ts';
 import type { Book } from './xlsx/workbook.ts';
-import { type Attributes, readXml } from './xml.ts';
+import {
+  FORMULAS,
+  LISTS,
+  type Mark,
+  PIECES,
+  checkChain,
+  compareMarks,
+  mapList,
+  marksOf,
+} from './verify-marks.ts';
 
 type From = { row: number; column: number } | null;
 /** How a reference is meant: that of a cell, of a name, or of a rule that is written for its first cell. */
 type Meant = { from: From } | { isFixed: true } | { by: number };
-
-/** A text, a reference with the sheet before it, or something in brackets. */
-const PIECES =
-  /"(?:[^"]|"")*"|(?:(?<sheet>'(?:[^']|'')+'|[\p{L}\p{N}_.[\]:]+)!)?(?<![\p{L}\p{N}_.$\]])(?<cells>\$?[A-Za-z]{1,3}\$?\d{1,7}(?::\$?[A-Za-z]{1,3}\$?\d{1,7})?|\$?\d{1,7}:\$?\d{1,7})(?![\p{L}\p{N}_.(!$[])|\[(?:[^[\]]|\[[^\]]*\])*\]/gu;
 
 /** What the formulas and places of the old file have to say in the new one. It shares nothing with the writer but the plan. */
 class Expected {
@@ -48,17 +61,51 @@ class Expected {
   /** `isLonger`: it reads the new rows as well, so its old result is none any more. */
   formula(text: string, sheet: string, meant: Meant): { text: string; isLonger: boolean } {
     let isLonger = false;
+    const from = 'from' in meant && this.isOurs(sheet) ? meant.from : null;
+    const isParted = from !== null && this.#isParted(text, sheet, from);
+    if (isParted && !this.#isFilled(text, from))
+      throw failed(`new rows stand between ${refOf(from.row, from.column)} and a row that its formula reads`);
     const next = text.replaceAll(PIECES, (...found) => {
       const all = found[0];
       const { sheet: named, cells } = found.at(-1) as { sheet?: string; cells?: string };
       const on = named?.replaceAll(/^'|'$/g, '').replaceAll("''", "'") ?? sheet;
       if (cells === undefined || !this.isOurs(on)) return all;
-      const rows = this.#rows(cells, this.isOurs(sheet) ? meant : 'from' in meant ? { from: null } : meant);
+      const rows = isParted
+        ? { ends: this.#apart(cells, from.row), isLonger: true }
+        : this.#rows(cells, this.isOurs(sheet) ? meant : 'from' in meant ? { from: null } : meant);
       isLonger ||= rows.isLonger;
       let i = 0;
       return `${named === undefined ? '' : `${named}!`}${cells.replaceAll(/\d+/g, () => String(rows.ends[i++]))}`;
     });
     return { text: next, isLonger };
+  }
+  /** Rows that are named by how far away they are, and those that stand fast. */
+  #ends(cells: string): { row: number; isNear: boolean }[] {
+    return [...cells.matchAll(/(?<fast>^\$|:\$|[A-Za-z]\$)?(?<row>\d+)/g)].map((m) => {
+      const row = Number(m.groups?.['row']);
+      const isData = row >= this.#plan.first && row <= this.#plan.end;
+      return { row, isNear: isData && m.groups?.['fast'] === undefined };
+    });
+  }
+  /** Whether the new rows come in between a cell of the table and a row of it that it reads by its distance. */
+  #isParted(text: string, sheet: string, { row, column }: { row: number; column: number }): boolean {
+    const { first, end, last, left, right } = this.#plan;
+    if (!isBetween(this.#plan) || row < first || row > end || column < left || column > right) return false;
+    return [...text.matchAll(PIECES)].some(({ groups: g }) => {
+      const on = g?.['sheet']?.replaceAll(/^'|'$/g, '').replaceAll("''", "'") ?? sheet;
+      if (g?.['cells'] === undefined || !this.isOurs(on)) return false;
+      return this.#ends(g['cells']).some((e) => e.isNear && e.row > last !== row > last);
+    });
+  }
+  /** Whether it is the formula of the row above the new ones, filled down or up to its place. */
+  #isFilled(text: string, { row, column }: { row: number; column: number }): boolean {
+    const { table, last } = this.#plan;
+    const model = table.grid.formulas.get(table.grid.find(last, column));
+    return model !== undefined && moved(model, row - last, 0).toUpperCase() === text.toUpperCase();
+  }
+  #apart(cells: string, from: number): number[] {
+    const by = rowAfter(this.#plan, from) - from;
+    return this.#ends(cells).map((e) => (e.isNear ? e.row + by : rowAfter(this.#plan, e.row)));
   }
   #rows(cells: string, meant: Meant): { ends: number[]; isLonger: boolean } {
     const plan = this.#plan;
@@ -71,7 +118,13 @@ class Expected {
     const reach = { ...range, isRange: old.length > 1, isFixed: old.every((o) => o.isFast) };
     const isOpen = 'from' in meant || reach.isFixed;
     const [top, bottom] = reachAfter(plan, reach, 'from' in meant ? meant.from : null);
-    const isLonger = isOpen && bottom !== rowAfter(plan, reach.bottom);
+    const isAround =
+      isBetween(plan) &&
+      range.top <= plan.last &&
+      range.bottom > plan.last &&
+      range.left <= plan.right &&
+      range.right >= plan.left;
+    const isLonger = isOpen && (isAround || bottom !== rowAfter(plan, reach.bottom));
     return {
       ends: old.map(({ row, isFast }, i) => {
         if ('by' in meant && !isFast) return row + meant.by;
@@ -127,6 +180,8 @@ function checkGrid(
       const isOpen = next.value(q.cell).status === 'no_value';
       if (wanted.isLonger && !isOpen)
         throw failed(`${old.name}!${ref} would show a result without the new rows`);
+      if (!isOpen && (row !== p.row || wanted.text !== formula) && BY_PLACE.test(formula))
+        throw failed(`${old.name}!${ref} would show a result of its old place`);
       if (isEmptied ? !isOpen : valueOf(old, p.cell) !== valueOf(next, q.cell))
         throw failed(`${old.name}!${ref} ${FAR}`);
       if (wanted.isLonger) longer.push({ ref, before: `=${formula}`, after: `=${now}` });
@@ -135,60 +190,6 @@ function checkGrid(
   }
   if (q !== null) throw failed(`${old.name}!${refOf(q.row, q.column)} is a new cell`);
 }
-
-const LISTS = new Set(['conditionalFormatting', 'dataValidation', 'sparkline']);
-const FORMULAS = new Set(['formula', 'formula1', 'formula2', 'f']);
-
-/** One element of a part: its name, its attributes, and its own text. */
-interface Mark {
-  name: string;
-  attributes: Attributes;
-  text: string;
-  /** Its place in the list of the element around it. */
-  parent: number;
-}
-async function marksOf(p: Package, part: string): Promise<Mark[]> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of p.stream(part)) chunks.push(chunk);
-  const text = Buffer.concat(chunks).toString('utf8');
-  // The cells are compared by the grids.
-  const start = text.search(/<(?:[\w.-]+:)?sheetData[\s/>]/);
-  const end = /<\/(?:[\w.-]+:)?sheetData\s*>/.exec(text);
-  const rest =
-    start < 0 || end === null ? text : text.slice(0, start) + text.slice(end.index + end[0].length);
-  const marks: Mark[] = [];
-  const open: number[] = [];
-  // eslint-disable-next-line @typescript-eslint/require-await -- the same shape as a part that unpacks
-  const stream = async function* (): AsyncGenerator<Buffer> {
-    yield Buffer.from(rest);
-  };
-  await readXml(part, stream(), {
-    open: (name, attributes) => {
-      marks.push({ name, attributes: { ...attributes }, text: '', parent: open.at(-1) ?? -1 });
-      open.push(marks.length - 1);
-    },
-    text: (t) => {
-      const own = marks[open.at(-1) ?? -1];
-      if (own !== undefined) own.text += t;
-    },
-    close: () => open.pop(),
-  });
-  return marks;
-}
-
-const cellsText = (r: Range, [top, bottom]: readonly [number, number]): string =>
-  rangeText({ ...r, top, bottom });
-const mapList = (text: string, rows: (r: Range) => readonly [number, number]): string =>
-  text
-    .trim()
-    .split(/\s+/)
-    .map((x) => {
-      const range = parseRange(x);
-      if (range === null) return x;
-      const [top, bottom] = rows(range);
-      return top === range.top && bottom === range.bottom ? x : cellsText(range, [top, bottom]);
-    })
-    .join(' ');
 
 /** The marks of a sheet as they have to be. */
 function sheetAfter(marks: readonly Mark[], sheet: string, plan: RowsPlan, expected: Expected): Mark[] {
@@ -282,26 +283,6 @@ function drawingAfter(marks: readonly Mark[], { isMoved, last, count }: RowsPlan
   });
 }
 
-const sayOf = (m: Mark | undefined): string =>
-  JSON.stringify(
-    m === undefined ? null : [m.name, Object.entries(m.attributes).sort(), m.text.replaceAll(/\r\n?/g, '\n')],
-  );
-function compareMarks(
-  part: string,
-  wanted: readonly Mark[],
-  old: readonly Mark[],
-  now: readonly Mark[],
-): void {
-  for (let i = 0; i < Math.max(wanted.length, now.length); i++) {
-    if (sayOf(wanted[i]) === sayOf(now[i])) continue;
-    // Two rules for one cell are a damaged file, so one of them may stay as it is.
-    const m = now[i];
-    const list = m?.name === 'sqref' ? now[m.parent] : m;
-    if (list?.name === 'dataValidation' && sayOf(old[i]) === sayOf(m)) continue;
-    throw failed(`<${(wanted[i] ?? now[i])?.name ?? ''}> in ${part} is not what the new rows make of it`);
-  }
-}
-
 /** All that names cells beside the cells themselves: rules, names, tables, pictures, and the order of the formulas. */
 async function checkAround(
   o: { old: Package; next: Package; main: string; plan: RowsPlan; expected: Expected },
@@ -332,26 +313,7 @@ async function checkAround(
       if (type === 'drawing' && expected.isOurs(name)) await check(to, (marks) => drawingAfter(marks, plan));
     }
   }
-  const chain = o.old.related(main, 'calcChain');
-  const id = said.find((m) => m.name === 'sheet' && expected.isOurs(m.attributes['name'] ?? ''))?.attributes[
-    'sheetId'
-  ];
-  if (chain === null || !o.old.has(chain)) return;
-  /** Entries of our sheet for a cell without a formula: the app takes the file for damaged. */
-  const lost = async (p: Package, b: Book): Promise<number> => {
-    const grid = (await b.sheet(plan.sheet))?.grid;
-    let own = '';
-    let count = 0;
-    for (const m of await marksOf(p, chain)) {
-      if (m.name !== 'c') continue;
-      own = m.attributes['i'] ?? own;
-      const at = own === id ? parseRef(m.attributes['r'] ?? '') : null;
-      if (at !== null && grid?.formulas.has(grid.find(at.row, at.column)) !== true) count++;
-    }
-    return count;
-  };
-  if ((await lost(o.next, next)) > (await lost(o.old, book)))
-    throw failed('the order of its formulas names a cell without one');
+  await checkChain({ ...o, sheet: plan.sheet, books: { old: book, next } });
 }
 
 /** Whether a place holds what an edit that adds rows may write there. */
@@ -460,9 +422,9 @@ async function newLines(
   expected: Expected,
   isText: boolean,
 ): Promise<DiffLine[]> {
-  const { table: was, last, left, right, count } = plan;
+  const { table: was, last, end, left, right, count } = plan;
   const bottom = last + count;
-  const range = rangeText({ ...was.range, bottom });
+  const range = rangeText({ ...was.range, bottom: end + count });
   const ref = { sheet: plan.sheet, range, headerRows: was.headerRows };
   const table: Table = await tableBy(next, ref, new SumCheck(next));
   const { grid } = table;
