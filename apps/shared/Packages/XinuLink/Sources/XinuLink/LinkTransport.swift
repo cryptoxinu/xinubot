@@ -236,10 +236,8 @@ public final class LinkTransport: RelayedTransport {
     }
     if let network = Self.reason(network.path) { return network }
     if case LinkError.noDaemon = error { return error }
-    if let way, case LinkError.cut = error {
-      let connection = way.connection
-      let end = try? await limited(.milliseconds(500), clock) { await connection.ended() }
-      if case .notListed(let word)? = end { return TransportError.notListed(word: word) }
+    if let way, case LinkError.cut = error, case .notListed(let word)? = await way.end(clock) {
+      return TransportError.notListed(word: word)
     }
     return switch error as? LinkError {
     case .noAnswer where way == nil, .notBuilt: TransportError.unreachable
@@ -294,6 +292,12 @@ final class LinkLine: Sendable {
     func close() {
       connection.close(.done)
       endpoint.close()
+    }
+
+    /// How the connection ended, if it has or does in a moment. Nil while it goes on.
+    func end(_ clock: any Clock<Duration>) async -> LinkClose? {
+      let connection = connection
+      return try? await limited(.milliseconds(500), clock) { await connection.ended() }
     }
 
     func state(isDirect: Bool) -> LinkState {
@@ -589,22 +593,31 @@ final class LinkLine: Sendable {
         guard first.value == nil else { return }
         do {
           let way = try await self.dial(over: relay)
-          if isProven, await !self.lives(way) {
-            way.close()
-            throw LinkError.noAnswer
-          }
+          if isProven { try await self.prove(way) }
           if !first.set(.success(way)) { way.close() }
         } catch {
           let all = failures.withLock {
             $0.append(error)
             return $0
           }
-          if all.count == relays.count { first.set(.failure(Self.best(all))) }
+          // When the host itself sends this device away, no other relay leads any further.
+          let isSentAway = if case LinkError.notListed = error { true } else { false }
+          if isSentAway || all.count == relays.count { first.set(.failure(Self.best(all))) }
         }
       }
     }
     guard let result = await first.wait() else { throw CancellationError() }
     return try result.get()
+  }
+
+  /// Returns once the daemon has answered over it, and closes it otherwise. A host that sends this device away says so,
+  /// and that is never taken for one that cannot be reached.
+  private func prove(_ way: Way) async throws {
+    if await lives(way) { return }
+    let end = await way.end(clock)
+    way.close()
+    if case .notListed(let word)? = end { throw LinkError.notListed(word: word) }
+    throw LinkError.noAnswer
   }
 
   private func dial(over relay: LinkRelay) async throws -> Way {

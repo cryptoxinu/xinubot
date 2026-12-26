@@ -219,6 +219,25 @@ struct RelayTests {
     #expect(net.dialled.count == 3 && net.dialled.count { $0 == "free" } == 1)
   }
 
+  @Test("link.revoked: also after a loss the phone hears that it is out, with one relay silent")
+  func sentAway() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host, factor: 2)
+    try await ask(way)
+    host.forwarder.allow(AllowList(devices: [], gone: [key(phone): "a word"]))
+    net.change { $0.silentRelays = ["free"] }
+    net.cut("free")
+    let start = ContinuousClock.now
+    for _ in 0..<2 {
+      await #expect(throws: TransportError.notListed(word: "a word")) {
+        try await way.send(request("GET", "/bytes/1"))
+      }
+    }
+    // It does not wait for the silent one, which would take two and a half seconds each time.
+    #expect(start.duration(to: .now) < .seconds(2))
+  }
+
   @Test("a plan puts the free relay in front, and is never without a way")
   func plans() {
     let (free, own) = (Self.free, Self.own)
