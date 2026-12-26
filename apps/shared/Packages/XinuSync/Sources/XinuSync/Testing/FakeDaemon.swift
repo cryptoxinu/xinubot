@@ -159,7 +159,15 @@
       let former: DeviceId?
       var said = false
     }
+    /// What a Mac that was let in by its code hears first.
+    private(set) var offered: [DeviceId: (tag: String?, place: LinkPlace?)] = [:]
+    /// It has called a Mac whose code the owner's other device is still asked about.
+    public var isStillAsked = false
     private var needsLedger: Set<String> = []
+    /// What the bots may do alone.
+    public var mandates: [MandateView] = []
+    /// Sheets that wait without a card.
+    public var drafts: [MandateOffer] = []
     public private(set) var ledgers: [[ClientEntry]] = []
     /// It has no key that fits the proof of these.
     public var cannotCheck: Set<String> = []
@@ -231,6 +239,52 @@
       if let secret { secrets[id] = secret }
       if let approvePub { policy.take(key: approvePub, of: id) }
     }
+
+    /// The owner's other device has scanned the code of a Mac and let it in. What is said to that Mac proves it, unless
+    /// `falseProof` says otherwise.
+    @discardableResult
+    public func letIn(
+      _ code: OfferCode, by place: LinkPlace, as known: DeviceId? = nil
+    ) -> PairStatus {
+      let device = known ?? id("dev")
+      enrol(device, signPub: code.offer.signPub, approvePub: code.offer.approvePub)
+      let tag = falseProof == nil ? code.tag(for: publicKey) : base64url(LinkKeys.newSecret())
+      offered[device] = (tag, place)
+      isStillAsked = false
+      return PairStatus(
+        deviceId: device, epoch: epoch, daemonPub: publicKey, hostTag: tag, link: place)
+    }
+
+    /// Where a Mac that is let in finds this one.
+    public static let place = LinkPlace(
+      id: String(repeating: "0b", count: 32),
+      relays: [LinkRelay(kind: .free, url: "https://relay.example.net/")])
+
+    /// The same with the owner's signature, as another device sends it.
+    private func enrol(_ asked: EnrolRequest, by device: DeviceId) throws -> Data {
+      let body = try policy.owner(
+        asked.owner, [.device], by: device, epoch: epoch, at: now().millis)
+      guard case .device(let new) = body else { throw refusal(.approvalMismatch) }
+      let offer = PairingOffer(
+        offerId: new.offerId, name: new.name, kind: new.deviceKind == .mac ? .mac : .phone,
+        signPub: new.signPub, approvePub: new.approvePub, link: new.link,
+        hostInstalled: new.hostInstalled, issuedAt: new.offerIssuedAt,
+        expiresAt: new.offerExpiresAt, proof: asked.proof)
+      guard verifySignature(try offerProofText(offer), offer.proof, offer.signPub) else {
+        throw refusal(.badSignature)
+      }
+      guard offer.expiresAt > now().millis else { throw refusal(.approvalExpired) }
+      guard spentOffers.insert(offer.offerId).inserted else { throw refusal(.conflict) }
+      let id = id("dev")
+      enrol(id, signPub: offer.signPub, approvePub: offer.approvePub)
+      names[id] = offer.name
+      offered[id] = (asked.hostTag, Self.place)
+      isStillAsked = false
+      append(
+        .deviceEnrolled(DeviceEnrolled(device: record(id), signedBy: asked.owner.keyId)), in: nil)
+      return try json(EnrolAnswer(deviceId: id))
+    }
+    private var spentOffers: Set<String> = []
 
     /// The Mac shows a code again, after an earlier one was used.
     public func showCode() { claim = nil }
@@ -376,6 +430,9 @@
       append(.cardCreated(CardChanged(card: card)), in: card.threadId)
       inboxChanged()
     }
+
+    /// Sheets that wait without a card.
+    public func wait(for sheets: [MandateOffer]) { drafts = sheets }
 
     /// A task that the owner taught or that a bot picked up. Returns the id of the change.
     @discardableResult
@@ -589,6 +646,7 @@
         method: request.method, path: request.path, bodyDigest: sha256Hex(try request.body.whole()),
         time: time, nonce: nonce, deviceId: device,
         epoch: request.headers["X-Xinu-Epoch"].flatMap(Int.init))
+      if isStillAsked, pub == nil, path == "/pair/status" { throw refusal(.pairingPending) }
       let isClaim = path == "/pair/complete"
       guard isClaim || verifySignature(text, request.headers["X-Xinu-Sig"] ?? "", pub ?? "") else {
         throw refusal(.badSignature)
@@ -662,6 +720,9 @@
         return try json(link)
       case ("GET", "update", _): return try json(update)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
+      case ("GET", "mandates", 1):
+        let asked = cards.filter { $0.state == .open }.flatMap { offers(on: $0) }
+        return try json(MandatesAnswer(mandates: mandates, waiting: drafts + asked))
       case ("GET", "restore", 1): return try json(RestoreAnswer(restore: restored))
       case ("GET", "tasks", 2):
         let line = { (note: TaskNote) in
@@ -875,17 +936,119 @@
         }
         let left = asides.filter { $0.id != name }
         update.aside = left.isEmpty ? nil : left
+      case ("devices", "enrol"): return try enrol(read(EnrolRequest.self, body), by: device)
       case ("devices", "revoke"):
         let request = try read(RevokeRequest.self, body)
         if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
         if request.stop == true { settings.work[words[1]] = nil }
+      case ("mandates", "pending"):
+        return try json(redraw(read(MandatePendingRequest.self, body).draft))
+      case ("mandates", "confirm"):
+        try confirm(read(MandateConfirmRequest.self, body).selections, device)
+      case ("mandates", "stop"):
+        try changeMandate(words[1]) { [now] in
+          ($0.state, $0.stoppedAt) = (.stopped, now().millis)
+        }
+      case ("mandates", "shrink"):
+        let request = try read(MandateShrinkRequest.self, body)
+        try changeMandate(words[1], at: request.baseRevision) { mandate in
+          mandate.terms.removeAll { request.remove?.contains($0.grant.grantId) == true }
+          if mandate.terms.isEmpty { (mandate.state, mandate.why) = (.suspended, "no_terms") }
+        }
       case ("link", _): return try json(changeLink(words[1], fields, body, device))
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       case ("vault", _): if let done = try vaulted(words, body) { return done }
       default: if let done = try change(words, fields, by: device) { return done }
       }
       return Data("{}".utf8)
+    }
+
+    private func offers(on card: CardRecord) -> [MandateOffer] {
+      if case .mandate(let body) = card.body { body.offers } else { [] }
+    }
+
+    /// Another number on a sheet that waits, wherever it is shown, or an edit of one that is in force.
+    private func redraw(_ draft: MandateDraft) throws -> MandateOffer {
+      var drawn: MandateOffer?
+      func again(_ offer: MandateOffer) throws -> MandateOffer {
+        guard offer.pendingId == draft.pendingId else { return offer }
+        let made = try offer.redrawn(draft)
+        drawn = made
+        return made
+      }
+      drafts = try drafts.map(again)
+      for card in cards where card.state == .open {
+        var body = card.body
+        switch body {
+        case .mandate(var sheets):
+          sheets.offers = try sheets.offers.map(again)
+          body = .mandate(sheets)
+        case .approval(var approval):
+          approval.selection = try approval.selection.map(again)
+          body = .approval(approval)
+        default: continue
+        }
+        if body != card.body { update(card.id) { [body] in $0.body = body } }
+      }
+      if let drawn { return drawn }
+      guard draft.pendingId == nil, let mandate = draft.mandateId else { throw refusal(.notFound) }
+      let offer = try self.drawn(draft, over: mandate)
+      drafts.append(offer)
+      return offer
+    }
+
+    /// All of them or none. A card is done when none of its sheets waits any more.
+    private func confirm(_ selections: [MandateSelection], _ device: DeviceId) throws {
+      let open = cards.filter { $0.state == .open && !offers(on: $0).isEmpty }
+      let waiting = drafts + open.flatMap { offers(on: $0) }
+      var next = policy
+      let signed = try selections.map { selection in
+        guard let offer = waiting.first(where: { $0.pendingId == selection.pendingId }) else {
+          throw refusal(.notFound)
+        }
+        return (
+          try next.take(selection, as: offer, by: device, epoch: epoch, at: now().millis), offer
+        )
+      }
+      guard !signed.isEmpty else { throw refusal(.invalidArgument) }
+      policy = next
+      for (sheet, offer) in signed { keep(sheet, offer) }
+      let done = Set(selections.map(\.pendingId))
+      drafts.removeAll { done.contains($0.pendingId) }
+      for card in open where offers(on: card).allSatisfy({ done.contains($0.pendingId) }) {
+        resolve(card.id, by: device)
+      }
+    }
+
+    private func keep(_ sheet: MandateBody, _ offer: MandateOffer) {
+      let view = MandateView(sheet, offer.terms.map(\.grant), at: now().millis)
+      mandates.removeAll { $0.mandateId == view.mandateId }
+      mandates.append(view)
+      list(sheet, offer)
+      tell(view)
+    }
+
+    private func tell(_ view: MandateView) {
+      append(
+        .mandateChanged(
+          MandateChanged(
+            mandateId: view.mandateId, bot: view.bot, space: view.space, revision: view.revision,
+            state: view.state, notAfter: view.notAfter)), in: nil)
+    }
+
+    private func changeMandate(
+      _ id: MandateId, at revision: Int? = nil, _ change: (inout MandateView) -> Void
+    ) throws {
+      guard let index = mandates.firstIndex(where: { $0.mandateId == id }) else {
+        throw refusal(.notFound)
+      }
+      guard revision == nil || revision == mandates[index].revision else {
+        throw refusal(.conflict)
+      }
+      change(&mandates[index])
+      mandates[index].revision += 1
+      tell(mandates[index])
     }
 
     /// As `daemon/src/link/choice.ts`.
@@ -979,10 +1142,6 @@
     private func renew(_ signed: SignedAuthority, _ device: DeviceId) throws {
       guard case .grant(let body)? = try? parseSignedBody(signed.body, expected: [.grant]) else {
         throw refusal(.approvalMismatch)
-      }
-      if let (offered, covers) = minted(body.grantId) {
-        try policy.take(signed, as: offered, covers: covers, by: device, at: now().millis)
-        return put(body)
       }
       for card in cards where card.state == .open {
         guard case .grantRenewal(var renewal) = card.body,
@@ -1091,8 +1250,9 @@
         offer = FakePolicy.Offer(body, run: card.runId)
       }
       guard let offer else { throw refusal(.notFound) }
-      try policy.decide(
+      let sheet = try policy.decide(
         action, offer, request, by: device, epoch: epoch, at: now().millis, isActive: isActive)
+      if let sheet, let selection = offer.selection { keep(sheet, selection) }
       prepared[action] = nil
       append(
         .approvalResolved(
@@ -1283,7 +1443,10 @@
       guard let id = devices.first(where: { Wire.keyId($0.value) == device })?.key else {
         throw refusal(.pairingPending)
       }
-      return try json(PairStatus(deviceId: id, epoch: epoch, daemonPub: publicKey))
+      let (tag, place) = offered[id] ?? (nil, nil)
+      return try json(
+        PairStatus(
+          deviceId: id, epoch: epoch, daemonPub: publicKey, hostTag: tag, link: place))
     }
 
     // MARK: The stream

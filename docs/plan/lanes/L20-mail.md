@@ -166,7 +166,7 @@ table and no signed body is added.
 
 **Modules** (R-101), neither core. `mail` (L20a) provides the port `mail` (the `MailConnector`, `sendFacts`,
 `grantLimit`, `checkDigest`) and requires the ports of L11, L12, L13a, L34 and L36a; in `wire` it registers descriptors,
-both suites (R-146) with `registerSuite` (L36 rule 50), tool, `ThreadSource`, `TargetBuilder` and `PeopleSource`,
+both suites (R-146) with `bringSuites` (L36 rule 50), tool, `ThreadSource`, `TargetBuilder` and `PeopleSource`,
 and `work` runs the pollers. `mail-send` (L20b) provides `latestCode` and requires `mail` and the ports of L06, L07,
 L13b and L19; in `wire` it registers the `Sender`, L03's `registerDesktopTarget` for mail (account and addresses), the
 rules of rule 23, the trigger source, the gate and the digest gaps. While `mail` is off the tool answers `tool_failed`

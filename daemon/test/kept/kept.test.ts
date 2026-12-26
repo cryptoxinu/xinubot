@@ -38,6 +38,7 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   // The row lives beside the message, so no answer of the vault shows that it is gone.
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
   { letter: 'e', part: 'sends', does: "UPDATE actions SET state = 'superseded' WHERE state = 'proposed'" },
+  { letter: 'e', part: 'automations', does: "UPDATE automations SET holds = '[]' WHERE slug = 'tide'" },
   { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 172800000' },
 ];
 

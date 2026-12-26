@@ -1,3 +1,5 @@
+import { automationWork } from '../engine/module.ts';
+import { findRun } from '../engine/rows.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import { meant } from '../model-control/types.ts';
 import type { ModelControl, ModelRef } from '../models/types.ts';
@@ -58,7 +60,16 @@ export function modelPicker(p: {
     p.store().readTx((r) => r.prepare('SELECT model_choice FROM threads WHERE id = ?').get([threadId]))?.[
       'model_choice'
     ] === 'writing';
-  return async (role, { id, bot, threadId, space }) => {
+  /** What nobody waits for never draws on the owner's plan at a vendor (R-157). */
+  const withoutPlans = (chain: ModelRef[]): ModelRef[] => {
+    const plans = new Set(
+      (p.control()?.profiles() ?? [])
+        .filter((x) => x.kind === 'plan_login')
+        .map((x) => `${x.provider}\n${x.profile}`),
+    );
+    return chain.filter((ref) => !plans.has(`${ref.provider}\n${ref.profile ?? ''}`));
+  };
+  const pick: PickModels = async (role, { id, bot, threadId, space }) => {
     // Also refuses a bot that does not work in this space.
     const { primary, fallback, writing, background } = (await p.sources().bot(bot, space)).model;
     const found = p.choice()?.resolve(role, {
@@ -72,6 +83,24 @@ export function modelPicker(p: {
     const first = { talk: isWriting(threadId) ? writing : undefined, write_out: writing, background }[role];
     const chain = [...(first === undefined ? [] : [first]), primary, ...fallback];
     return { chain: unique(named(chain, space)), wanted: [] };
+  };
+  return async (role, scope) => {
+    const { id, space } = scope;
+    const { alone, work } = p.store().readTx((r) => {
+      const run = id === undefined ? null : findRun(r, id);
+      const root = run === null || run.rootId === run.id ? run : findRun(r, run.rootId);
+      return {
+        alone: run !== null && (!run.attended || run.parentId !== undefined),
+        work: root === null ? null : automationWork(r, root),
+      };
+    });
+    if (!alone) return pick(role, scope);
+    // The usual model of an automation is the one for work in the background (rule 21).
+    const inBackground = role === 'talk' && work?.model === 'background';
+    const found = await pick(inBackground ? 'background' : role, scope);
+    const own = role === 'talk' ? named(work?.models ?? [], space) : [];
+    const chain = withoutPlans(unique([...own, ...found.chain]));
+    return { chain, wanted: withoutPlans(own.length > 0 ? own.slice(0, 1) : found.wanted) };
   };
 }
 export const modelResolver =

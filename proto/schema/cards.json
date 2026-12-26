@@ -20,8 +20,10 @@
         "grant_renewal",
         "notice",
         "model_picker",
+        "mandate",
         "house",
-        "view"
+        "view",
+        "reminder"
       ]
     },
     "CardState": {
@@ -257,7 +259,8 @@
         "earlier": { "type": "array", "items": { "$ref": "#/$defs/EarlierCopy" } },
         "choices": { "type": "array", "items": { "$ref": "entities.json#/$defs/ApprovalDecision" } },
         "grant": { "$ref": "signing.json#/$defs/GrantBody" },
-        "covers": { "type": "array", "items": { "$ref": "#/$defs/GrantSwitch" } }
+        "covers": { "type": "array", "items": { "$ref": "#/$defs/GrantSwitch" } },
+        "selection": { "$ref": "#/$defs/MandateOffer" }
       }
     },
     "GrantSwitch": { "type": "string", "enum": ["tainted", "disclosure"] },
@@ -472,7 +475,7 @@
     },
     "NoticeAction": {
       "type": "string",
-      "enum": ["ack", "undo", "undo_all", "keep", "raise", "open", "answer_now", "not_me"]
+      "enum": ["ack", "undo", "undo_all", "keep", "raise", "open", "answer_now", "not_me", "run_now"]
     },
     "NoticeCard": {
       "type": "object",
@@ -566,6 +569,90 @@
         "change": { "$ref": "#/$defs/ModelPickerChange" }
       }
     },
+    "MandateChange": {
+      "description": "Worked out by code from the two sheets. from is null for what is new, to for what goes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "from", "to"],
+      "properties": {
+        "field": { "type": "string", "maxLength": 300 },
+        "from": { "x-json": true },
+        "to": { "x-json": true }
+      }
+    },
+    "MandateTerm": {
+      "description": "digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grant"],
+      "properties": {
+        "grant": { "$ref": "signing.json#/$defs/GrantBody" },
+        "digest": { "type": "string", "maxLength": 64 },
+        "switches": { "type": "array", "items": { "$ref": "#/$defs/GrantSwitch" }, "maxItems": 2 },
+        "replaces": { "type": "string", "maxLength": 128 },
+        "usedToday": { "type": "integer", "minimum": 0 },
+        "helperChecks": { "type": "boolean" }
+      }
+    },
+    "MandateBound": {
+      "description": "What counts when another limit is tighter than a number on the sheet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "value", "limit"],
+      "properties": {
+        "field": { "type": "string", "maxLength": 300 },
+        "value": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "MandateOffer": {
+      "description": "A selection as it is offered. The device adds itself, a nonce and the times, signs the terms without a digest, and puts all digests in order into the sheet. Its balance says nothing for an everyday sheet. why number: only the number of the day stopped the act on whose card this is. why signer: the device that signed it was removed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pendingId", "why", "baseRevision", "sheet", "terms", "changes", "bounds"],
+      "properties": {
+        "pendingId": { "type": "string", "maxLength": 128 },
+        "why": {
+          "type": "string",
+          "enum": ["new", "from_now_on", "more", "renewal", "adoption", "restore", "number", "signer"]
+        },
+        "baseRevision": { "type": "integer", "minimum": 0 },
+        "sheet": { "$ref": "signing.json#/$defs/MandateBody" },
+        "terms": { "type": "array", "items": { "$ref": "#/$defs/MandateTerm" }, "maxItems": 40 },
+        "changes": { "type": "array", "items": { "$ref": "#/$defs/MandateChange" }, "maxItems": 400 },
+        "bounds": { "type": "array", "items": { "$ref": "#/$defs/MandateBound" }, "maxItems": 100 },
+        "source": { "type": "string", "maxLength": 300 },
+        "untrusted": { "type": "boolean" },
+        "signer": {
+          "description": "The device whose signature this takes the place of, and when it was removed. Such a sheet is signed alone.",
+          "$ref": "#/$defs/GoneSigner"
+        },
+        "warnings": {
+          "description": "Names on it whose letters look like others, one line for each kind.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 2000 },
+          "maxItems": 10
+        }
+      }
+    },
+    "GoneSigner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device", "removedAt"],
+      "properties": {
+        "device": { "type": "string", "maxLength": 200 },
+        "removedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "MandateCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offers"],
+      "properties": {
+        "offers": { "type": "array", "items": { "$ref": "#/$defs/MandateOffer" }, "maxItems": 50 },
+        "dueAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
     "HouseCardPart": {
       "description": "state is what it was when the card was written, with its time and who said so. How it is now stands in the house, not here.",
       "type": "object",
@@ -651,6 +738,26 @@
         "rev": { "type": "integer", "minimum": 1 },
         "page": { "description": "There is more behind the card than it shows.", "type": "boolean" }
       }
+    },
+    "ReminderCard": {
+      "description": "A reminder that is due. Done, snooze and edit go to POST /reminders/{bot}/{slug}/state with its firingId.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "firingId", "text", "dueAt"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "firingId": { "description": "rem:<bot>/<slug>:<trigger key>", "type": "string", "maxLength": 300 },
+        "text": { "type": "string", "maxLength": 500 },
+        "dueAt": { "$ref": "common.json#/$defs/Millis" },
+        "late": { "description": "It comes later than it was due.", "type": "boolean" },
+        "every": { "description": "How often it comes, in words.", "type": "string", "maxLength": 200 },
+        "source": {
+          "description": "What was being read when a bot made it.",
+          "type": "string",
+          "maxLength": 300
+        }
+      }
     }
   },
   "cards": {
@@ -669,7 +776,9 @@
     "grant_renewal": { "$ref": "#/$defs/GrantRenewalCard" },
     "notice": { "$ref": "#/$defs/NoticeCard" },
     "model_picker": { "$ref": "#/$defs/ModelPickerCard" },
+    "mandate": { "$ref": "#/$defs/MandateCard" },
     "house": { "$ref": "#/$defs/HouseCard" },
-    "view": { "$ref": "#/$defs/ViewCard" }
+    "view": { "$ref": "#/$defs/ViewCard" },
+    "reminder": { "$ref": "#/$defs/ReminderCard" }
   }
 }

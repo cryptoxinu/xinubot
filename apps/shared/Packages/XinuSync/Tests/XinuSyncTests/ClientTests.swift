@@ -222,7 +222,24 @@ private func newClient(
           digestInput: try canonicalJson(content), expiresAt: Date().millis + seconds * 1000,
           epoch: 1, policyVersion: 1, rule: "", floor: false, earlier: [],
           choices: run == nil ? [.once, .never, .deny] : [.once, .task, .always, .never, .deny],
-          grant: run == nil ? nil : grant(content), covers: run == nil ? [] : [.tainted])))
+          grant: run == nil ? nil : grant(content), covers: run == nil ? [] : [.tainted],
+          selection: run == nil ? nil : sheet(grant(content)))))
+  }
+
+  /// What "always" signs: the everyday sheet with the one term that answers the question.
+  private func sheet(_ term: GrantBody) -> MandateOffer {
+    var term = term
+    term.mandateId = "man_1"
+    return MandateOffer(
+      pendingId: "prp_1", why: .fromNowOn, baseRevision: 0,
+      sheet: MandateBody(
+        expiresAt: Date().millis + 600_000, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
+        mandateId: "man_1", version: 1, baseRevision: 0, bot: "sage", space: "personal",
+        everyday: true, purpose: "What Sage may do", purposeBy: .owner, grants: [""],
+        reach: MandateReach(uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0),
+        balance: MandateBalance(modelDayMicro: 1, modelMonthMicro: 2), report: .brief, awayDays: 3,
+        notAfter: term.notAfter),
+      terms: [MandateTerm(grant: term, switches: [.tainted])], changes: [], bounds: [])
   }
 
   private func grant(_ content: ActionContent) -> GrantBody {
@@ -444,6 +461,44 @@ private func newClient(
       await daemon.presence.map(\.presence).suffix(3) == [.idle, .active, .idle]
     }
     await workspace.close()
+  }
+
+  /// On a Mac the window stays in view behind another app. The owner is away all the same, and nothing is covered.
+  @Test func behindAnotherAppTheOwnerIsAway() async throws {
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1", clock: ContinuousClock())
+    let workspace = try await device.open()
+    try await eventually("there") { await daemon.presence.last?.presence == .active }
+    await device.client.take(.behind)
+    try await eventually("away") { await daemon.presence.last?.presence == .idle }
+    #expect(!device.client.isCovered && !device.client.isLocked)
+    await workspace.close()
+  }
+
+  /// A Mac that wakes shows no question over another app. It asks when the owner comes to this one.
+  @Test func aMacThatWakesAsksNobody() async throws {
+    let device = try await Device(FakeDaemon(), id: "dev_1")
+    _ = try await device.open()
+    await device.client.take(.sleep)
+    await device.client.take(.locked)
+    await device.client.take(.unlocked)
+    await device.client.take(.wake)
+    #expect(device.client.isLocked && !device.client.isCovered)
+    await device.client.take(.active)
+    #expect(!device.client.isLocked)
+    await device.client.take(.locked)
+  }
+
+  /// When the app on the Mac ends, nothing is left that could take its notices back.
+  @Test func anAppThatEndsTakesItsNoticesAlong() async throws {
+    let device = try await Device(FakeDaemon(), id: "dev_1")
+    _ = try await device.open()
+    device.notifier.show(Notice(id: "crd_1", title: "", body: ""))
+    device.notifier.setBadge(3)
+    await device.client.quit()
+    #expect(device.client.isLocked)
+    #expect(device.notifier.delivered().isEmpty && device.notifier.pending().isEmpty)
+    #expect(device.notifier.state.withLock { $0.badge } == 0)
   }
 
   @Test func aClosedWorkspaceLetsGoOfEverything() async throws {
