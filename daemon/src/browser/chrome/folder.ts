@@ -10,6 +10,7 @@ export const START_MS = 60_000;
 /** From the order to end until nothing of it is left. */
 export const GONE_MS = 10_000;
 const LOOK_MS = 250;
+const MAIN_LOOKS = 5;
 /** So long may one answer of the Mac take. */
 const ANSWER_MS = 25_000;
 /** So often in a row the Mac may not say which processes there are. */
@@ -136,9 +137,9 @@ export class ProfileFolder {
   }
 
   /** The library begins a Chrome here. `launch` settles when it knows how that went, which can be never. */
-  begins(launch: Promise<unknown>, executable: string, marker: string): void {
+  begins(launch: Promise<unknown>, executable: string, marker: string, launchAt = this.#p.clock.now()): void {
     this.#stopped = false;
-    const since = Math.floor(this.#p.clock.now() / 1000) - 1;
+    const since = Math.floor(launchAt / 1000) - 1;
     const one: Launch = { since, executable, marker, how: 'pending', isSeen: false };
     [this.#launch, this.#isClear] = [one, false];
     launch.then(
@@ -188,8 +189,19 @@ export class ProfileFolder {
     }
   }
 
-  async main(): Promise<Proc | undefined> {
-    return (await this.processes()).find((p) => this.#leaders.has(p.pid));
+  async main(signal: AbortSignal): Promise<Proc | undefined> {
+    const launch = this.#launch;
+    // The context can open before the first snapshot shows the leader's arguments.
+    for (let attempt = 1; ; attempt++) {
+      signal.throwIfAborted();
+      this.#mayAct();
+      if (launch === null || launch !== this.#launch || this.#stopped) return undefined;
+      const mine = await this.processes();
+      signal.throwIfAborted();
+      if (launch !== this.#launch || this.#stopped || this.#isReleased) return undefined;
+      if (launch.isSeen || attempt === MAIN_LOOKS) return mine.find((p) => this.#leaders.has(p.pid));
+      await pause(this.#p.clock, LOOK_MS, signal);
+    }
   }
 
   /** The processes of ours. */

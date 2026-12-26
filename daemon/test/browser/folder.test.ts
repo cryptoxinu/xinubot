@@ -354,6 +354,51 @@ test('folder.reverse: an empty answer from before the first sighting cannot end 
   assert.deepEqual([await work, s.ended], ['gone', [71]]);
 });
 
+test('folder.main: a later snapshot identifies the leader after its helper, with the exact start', async (t) => {
+  const { clock, s, proc, folder } = mac(t);
+  const f = folder();
+  f.begins(Promise.resolve(), 'chrome', marker);
+  const main = { ...proc(71, process.pid), startedMicros: 999_998 };
+  const helper = { ...proc(72, 71, 71), startedMicros: 999_999 };
+  s.ps = [helper, { ...main, command: 'chrome' }];
+  const found = f.main(new AbortController().signal);
+  await settle();
+  s.ps = [helper, main];
+  await clock.advance(1000);
+  assert.deepEqual(await found, main);
+  assert.equal(s.looks, 2);
+  s.ps = [{ ...main, startedMicros: 999_999 }];
+  assert.deepEqual(await f.processes(), []);
+});
+
+test('folder.main: repeated sightings never qualify an old leader or a different launch', async (t) => {
+  const { clock, s, proc, now, folder } = mac(t);
+  const f = folder();
+  f.begins(Promise.resolve(), 'chrome', marker);
+  s.ps = [
+    { ...proc(71, process.pid, 71, now - 2), startedMicros: 999_999 },
+    { ...proc(72, process.pid), command: `chrome ${marker}2 --user-data-dir=${FOLDER}` },
+  ];
+  const found = f.main(new AbortController().signal);
+  await clock.advance(2000);
+  assert.equal(await found, undefined);
+  assert.deepEqual(s.ended, []);
+});
+
+test('folder.main: cancellation cuts off the wait for another snapshot', async (t) => {
+  const { clock, s, proc, folder } = mac(t);
+  const f = folder();
+  f.begins(Promise.resolve(), 'chrome', marker);
+  const stop = new AbortController();
+  const stopped = assert.rejects(f.main(stop.signal), /cancelled/);
+  await settle();
+  stop.abort(new Error('cancelled'));
+  s.ps = [proc(71, process.pid)];
+  await clock.advance(1000);
+  await stopped;
+  assert.deepEqual([s.looks, s.ended], [1, []]);
+});
+
 test('folder.detached: only the executable, launch and profile together identify the leader', async (t) => {
   const { s, proc, folder } = mac(t);
   const f = folder();
@@ -408,6 +453,8 @@ test('folder.publication: a late boot answer cannot publish after cancellation',
     (profile: string, options: { executablePath: string; args: string[] }) => {
       const command = `${options.executablePath} ${options.args.join(' ')} --user-data-dir=${profile}`;
       s.ps = [{ ...proc(71, process.pid), executable: options.executablePath, command }];
+      // The child already exists while the library is still returning its launch promise.
+      clock.set(2500);
       return Promise.resolve({
         on: () => undefined,
         addInitScript: () => Promise.resolve(),

@@ -149,6 +149,7 @@ export class Chrome {
       o.signal.throwIfAborted();
       const executablePath = join(o.app, 'Contents', 'MacOS', 'Google Chrome');
       const marker = `--xinu-launch=${randomUUID()}`;
+      const launchAt = p.clock.now();
       const launch = chromium.launchPersistentContext(o.profile, {
         executablePath,
         ...{ headless: p.test?.headless ?? false, chromiumSandbox: true, viewport: null, permissions: [] },
@@ -159,7 +160,7 @@ export class Chrome {
         args: [...OURS, marker, ...(p.test?.args ?? [])],
         proxy: { server: `http://${credential.host}:${credential.port}` },
       });
-      folder.begins(launch, executablePath, marker);
+      folder.begins(launch, executablePath, marker, launchAt);
       const context = await Promise.race([launch, ended]);
       c = new Chrome(p, o, folder, context);
       c.#credentials.set(context, credential);
@@ -180,7 +181,7 @@ export class Chrome {
     // Before anything else: from here on its end is heard of.
     this.profile.on('close', () => void this.close());
     await this.profile.addInitScript(NO_COPY);
-    const main = await this.#folder.main();
+    const main = await this.#folder.main(signal);
     if (main === undefined) throw new XinuError('tool_failed', 'the browser is not among the processes');
     this.commandLine = main.command;
     await this.#folder.record(main, signal);
