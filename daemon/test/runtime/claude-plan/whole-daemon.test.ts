@@ -307,7 +307,7 @@ test('BR8-4: a budget refusal on the next model waits for the owner, not fails w
     dayMicro: 1, // a one-micro ceiling: the priced next model cannot reserve its cost
     native: [{ expect: { provider: 'other' }, events: [{ text: 'should never be asked' }, { stop: 'end' }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   const state = await d.settled(runId);
   assert.equal(
