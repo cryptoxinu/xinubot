@@ -52,7 +52,7 @@ export function labOf(o: {
   const journal = new EditJournal({ clock, store, blobs: () => blobs, newId: idMaker(clock) });
   const parser = new ParserProcess({ folder: o.root, clock, sandbox: () => new PlainRunner() });
   const editor = new DocumentEditor({
-    ...{ files: () => parts, store, parser, journal, clock, workbooksChecked: true },
+    ...{ cloud: () => null, files: () => parts, store, parser, journal, clock, workbooksChecked: true },
   });
   return {
     ...{ editor, kept },
