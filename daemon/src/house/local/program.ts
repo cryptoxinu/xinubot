@@ -30,6 +30,8 @@ export interface ProgramOptions {
   drivers: readonly HouseDriver[];
   clock: Clock;
   log: Logger;
+  /** The interface that the home stands on, for whoever dials a thing that was heard here. */
+  interface?: () => string | null;
 }
 
 /** What `xinu-house` does: it holds the devices, and speaks with `xinud` over one stream. It keeps no word of its own. */
@@ -155,6 +157,11 @@ export class HouseProgram {
         states: this.#o.drivers.flatMap((d) => d.states()),
         reach: this.#o.drivers.flatMap((d) => d.reaches()),
       });
+    },
+    where: async ({ key }) => {
+      const at = await this.#finder.where(key);
+      if (typeof at === 'string') return { found: at };
+      return { found: 'here', ...at, interface: this.#o.interface?.() ?? null };
     },
     stop: () => {
       // The answer goes out first; what is left of the program is ended by what follows.

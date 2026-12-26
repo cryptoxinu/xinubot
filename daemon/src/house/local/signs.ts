@@ -37,6 +37,7 @@ export function dialedSigns(o: { dialer: LocalDialer; clock: Clock; log: Logger 
       return () => void l.close();
     },
     ask: () => listener?.ask(),
+    hear: (type, tell) => listener?.hear(type, tell) ?? (() => undefined),
   };
 }
 
@@ -45,6 +46,7 @@ class Listener {
   readonly #types: Map<string, SignType>;
   readonly #tell: (s: Sign) => void;
   readonly #services = new Map<string, Service>();
+  readonly #ears = new Set<{ type: string; tell: (s: Sign) => void }>();
   #group: DatagramSocket | null = null;
   #isClosed = false;
 
@@ -74,6 +76,13 @@ class Listener {
     this.#dropOld();
     this.#query([...this.#types.keys()], DnsRecordType.PTR);
   }
+  hear(type: string, tell: (s: Sign) => void): () => void {
+    const ear = { type, tell };
+    this.#ears.add(ear);
+    const names = [...this.#types].flatMap(([name, t]) => (t.name === type ? [name] : []));
+    this.#query(names, DnsRecordType.PTR);
+    return () => void this.#ears.delete(ear);
+  }
   #dropOld(): void {
     const now = this.#o.clock.now();
     for (const [key, s] of this.#services) if (s.until < now) this.#gone(key, s);
@@ -96,6 +105,8 @@ class Listener {
     if (m === undefined || !DnsMessageType.isResponse(m.messageType)) return;
     const records = [...m.answers, ...m.additionalRecords];
     const touched = new Set<string>();
+    /** What this very answer says of the place. Of one that was heard before, the rest is of an older one. */
+    const places = new Map<string, SrvRecordValue>();
     for (const r of records) {
       if (r.recordType !== DnsRecordType.PTR || typeof r.value !== 'string') continue;
       const type = this.#types.get(r.name);
@@ -115,24 +126,29 @@ class Listener {
     for (const r of records) {
       const s = this.#services.get(r.name);
       if (s === undefined || Number(r.ttl) === 0) continue;
-      if (r.recordType === DnsRecordType.SRV) s.srv = r.value as SrvRecordValue;
-      else if (r.recordType === DnsRecordType.TXT) s.text = textOf(r.value as Uint8Array[]);
+      if (r.recordType === DnsRecordType.SRV) {
+        s.srv = r.value as SrvRecordValue;
+        places.set(r.name, s.srv);
+      } else if (r.recordType === DnsRecordType.TXT) s.text = textOf(r.value as Uint8Array[]);
       else continue;
       touched.add(r.name);
     }
     const bare: string[] = [];
     for (const key of touched) {
       const s = this.#services.get(key);
-      if (s?.srv === undefined) bare.push(key);
-      else this.#say(s, s.srv);
+      if (s === undefined) continue;
+      if (s.srv !== undefined) this.#say(s, s.srv);
+      const ears = [...this.#ears].filter((e) => e.type === s.type.name);
+      const place = places.get(key);
+      if (s.srv === undefined || (place === undefined && ears.length > 0)) bare.push(key);
+      if (place !== undefined) for (const e of ears) e.tell({ ...signOf(s, place), address });
     }
     // It gave its name and not where it is. That is asked once, of the group.
     for (const key of bare) this.#query([key], DnsRecordType.SRV);
   }
 
   #say(s: Service, srv: SrvRecordValue): void {
-    const host = srv.target.replace(/\.local\.?$/i, '');
-    const sign = { type: s.type.name, name: s.name, host, address: s.address, port: srv.port, text: s.text };
+    const sign = signOf(s, srv);
     const told = JSON.stringify(sign);
     if (told === s.told) return;
     s.told = told;
@@ -147,6 +163,10 @@ class Listener {
   }
 }
 
+const signOf = (s: Service, srv: SrvRecordValue): Sign => ({
+  ...{ type: s.type.name, name: s.name, host: srv.target.replace(/\.local\.?$/i, '') },
+  ...{ address: s.address, port: srv.port, text: s.text },
+});
 function decoded(data: Uint8Array): DnsMessage | undefined {
   try {
     return DnsCodec.decode(data);

@@ -39,6 +39,7 @@ function main(): void {
   const things = new Things({ dir, clock });
   const program = new HouseProgram({
     ...{ stream, clock, log, signs: dialedSigns({ dialer, clock, log }) },
+    interface: () => dialer.interface(),
     drivers: [new MatterDriver({ dir, dialer, secrets, clock, log, things })],
   });
   const end = (): void => {

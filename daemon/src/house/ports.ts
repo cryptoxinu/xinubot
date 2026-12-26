@@ -65,6 +65,11 @@ export interface SignSource {
   open(types: readonly SignType[], tell: (s: Sign) => void): () => void;
   /** Asks once more: the owner has opened a search. */
   ask(): void;
+  /**
+   * Asks who announces this type, and tells each answer with the address that it came from, also one that was told
+   * before. The answer ends it.
+   */
+  hear(type: string, tell: (s: Sign) => void): () => void;
 }
 
 export interface Datagram {
