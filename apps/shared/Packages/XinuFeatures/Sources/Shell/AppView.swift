@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuReminders
 import XinuRooms
 import XinuSync
 
@@ -35,6 +36,9 @@ public struct AppView: View {
         }
         .tint(Tint.ink)
       }
+      .cover(item: offering) { item in
+        OfferScreen(offering: item.offering) { Task { await client.endOffer() } }.tint(Tint.ink)
+      }
       .task { await client.start() }
       .onChange(of: isOpen) { if !isOpen { desk.rest() } }
       .onChange(of: isUnpaired) { if isUnpaired { desk.forget() } }
@@ -51,6 +55,17 @@ public struct AppView: View {
 
   private var pairing: Binding<PairingItem?> {
     Binding(get: { client.pairing.map(PairingItem.init) }, set: { _ in })
+  }
+
+  private struct OfferingItem: Identifiable {
+    let offering: Offering
+    var id: ObjectIdentifier { ObjectIdentifier(offering) }
+  }
+
+  /// Of a Mac that is paired already it lies over the open app. The first one has the window.
+  private var offering: Binding<OfferingItem?> {
+    Binding(
+      get: { isOpen ? client.offering.map(OfferingItem.init) : nil }, set: { _ in })
   }
 
   /// The iPhone scans a code. A Mac shows one.
@@ -165,6 +180,7 @@ struct WorkspaceView: View {
     }
     .task { await roster.follow() }
     .task { await rooms.follow() }
+    .modifier(HoldsReminders(workspace))
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)

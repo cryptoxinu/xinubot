@@ -62,8 +62,9 @@ function partSum(runs: readonly RouteReport[]): RouteReport | undefined {
   const [first] = from;
   if (first === undefined) return undefined;
   const most = (of: (r: RouteReport) => number): number => Math.max(...from.map(of));
+  const isOneModel = done.every((r) => r.model === first.model);
   return {
-    ...first,
+    ...{ ...first, ...(isOneModel ? {} : { trouble: 'asked more than one model' }) },
     right: Math.min(...from.map((r) => r.right)),
     ...{ sureAndWrong: most((r) => r.sureAndWrong), taken: most((r) => r.taken) },
     costMicro: runs.reduce((n, r) => n + r.costMicro, 0),

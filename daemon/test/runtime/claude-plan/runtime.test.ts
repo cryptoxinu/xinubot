@@ -15,6 +15,7 @@ import { localWhen } from '../../../src/engine/zone.ts';
 import type { Logger } from '../../../src/log.ts';
 import type { ModelRef } from '../../../src/models/types.ts';
 import type { RedactPlace, Redactor } from '../../../src/ports.ts';
+import { PatternRedactor } from '../../../src/redact/pattern-redactor.ts';
 import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { type SessionState, sameSession } from '../../../src/runtime/claude-plan/plan.ts';
@@ -76,7 +77,7 @@ interface Made {
   rt: ClaudePlanRuntime;
   transport: FakeTransport;
   executor: FakeExecutor;
-  redactor: MarkingRedactor;
+  redactor: Redactor & Pick<MarkingRedactor, 'places'>;
   contexts: FakeStepStore;
   labels: FakeLabels;
   clock: FakeClock;
@@ -88,7 +89,7 @@ function makeRuntime(o: {
   preInit?: SdkMessage[];
   executor?: FakeExecutor;
   admit?: AdmitDeps;
-  redactor?: MarkingRedactor;
+  redactor?: Redactor & Pick<MarkingRedactor, 'places'>;
   trains?: 'no' | 'yes' | 'unknown';
   log?: Logger;
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
@@ -1560,6 +1561,24 @@ test('§5.3: the system prompt is passed through the provider-outbound filter be
     'the system prompt is redacted at the provider boundary, as native does',
   );
   assert.ok(m.redactor.places.includes('provider'));
+});
+
+test('requests.of_a_talk: the system prompt and the tools go to the program as the vault left the conversation', async () => {
+  const redactor = Object.assign(new PatternRedactor(), { places: [] as RedactPlace[] });
+  redactor.withhold({
+    threads: [fakeRun().threadId],
+    swaps: [{ words: 'summer', standIn: '[vault: Know]', item: 'itm_1' }],
+  });
+  const m = makeRuntime({ redactor, onTurn: () => [say('ok'), resultOk()] });
+  const prefix = fakePrefix(TOOLS, {
+    system: [{ text: 'They know me as summer.' }, { text: '' }, { text: '' }, { text: '' }],
+    tools: TOOLS.map((name) => ({ name, description: 'Ask for summer.', parameters: { type: 'object' } })),
+  });
+  await turn(m, {}, fakeSpec({ tools: m.executor, toolNames: TOOLS, prefix }));
+  const { systemPrompt, mcpServers } = m.transport.lastOptions ?? {};
+  assert.match(systemPrompt ?? '', /They know me as \[vault: Know\]\./);
+  const tools = JSON.stringify(mcpServers);
+  assert.ok(tools.includes('Ask for [vault: Know].') && !tools.includes('summer'), tools);
 });
 
 test('§5.6: a later frame that changes the tool list breaks the session', async () => {
