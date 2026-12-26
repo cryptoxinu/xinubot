@@ -66,7 +66,8 @@ struct SharesView: View {
     let name = bots.first { $0.slug == body.bot }?.name ?? body.bot
     return row(
       Text(MarkedText.attributed(GrantWords.what(body))),
-      Text(MarkedText.attributed("\(name), \(place(body.subject))")), id: "access.grant.\(grant.id)"
+      Text(MarkedText.attributed("\(name), \(place(grant, body.subject))")),
+      id: "access.grant.\(grant.id)"
     ) {
       if grant.counts {
         Text("Without asking")
@@ -84,17 +85,33 @@ struct SharesView: View {
           }
         }
       } else {
-        Text("This has ended. It asks first.").foregroundStyle(Tint.text2)
+        Text(Self.why(grant)).foregroundStyle(Tint.text2)
       }
     } end: {
+      if let now = grant.folder?.now {
+        WordButton("Turn it on again", id: "access.grant.\(grant.id).again") {
+          act { try await access.change(body, folder: now) }
+        }
+      }
       WordButton(grant.counts ? "Ask first again" : "Remove", id: "access.grant.\(grant.id).end") {
         act { try await access.end(grant) }
       }
     }
   }
 
+  static func why(_ grant: Rules.Grant) -> String {
+    switch grant.folder {
+    case nil: "This has ended. It asks first."
+    case let folder? where folder.now != nil:
+      "You shared this folder again since, so this stopped. It asks first."
+    case _?:
+      "This folder is not shared as it was, so this stopped. Share it again, then turn this on here."
+    }
+  }
+
   /// A folder has a name that the owner knows. Its id says nothing to them.
-  private func place(_ subject: Subject) -> String {
+  private func place(_ grant: Rules.Grant, _ subject: Subject) -> String {
+    if let folder = grant.folder { return "in the folder “\(folder.label)”" }
     if case .folder(let part) = subject,
       let folder = access.folders.first(where: { $0.folderId == part.folderId })
     {

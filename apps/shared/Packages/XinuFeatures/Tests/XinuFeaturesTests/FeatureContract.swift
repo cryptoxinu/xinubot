@@ -83,8 +83,10 @@ import XinuCards
       for word in covers { #expect(!file.text.contains(word), "\(file.name) has \(word)") }
     }
     for file in try sources("XinuFeatures/Sources") where file.name != "AppView.swift" {
-      for word in [".fullScreenCover(", " SigningSheet("] {
-        #expect(!file.text.contains(word), "\(file.name) has \(word)")
+      #expect(!file.text.contains(".fullScreenCover("), "\(file.name) has a cover")
+      // The window of the Mac is its frame, and holds the sheet that the owner signs over its own talk.
+      if file.name != "MacShell.swift" {
+        #expect(!file.text.contains(" SigningSheet("), "\(file.name) has the signing sheet")
       }
       if !["Place.swift", "LinkBanner.swift", "List.swift", "Unpair.swift"].contains(file.name) {
         #expect(!file.text.contains(".sheet("), "\(file.name) has a sheet")
@@ -100,7 +102,8 @@ import XinuCards
         #expect(file.name == "SignedParts.swift", "\(file.name)")
       }
       if file.text.contains("SealLine("), file.name != "SignedParts.swift" {
-        #expect(["SigningSheet.swift", "ApprovalModule.swift"].contains(file.name), "\(file.name)")
+        let sheet = ["SigningSheet.swift", "MacSigning.swift"]
+        #expect(sheet.contains(file.name) || file.name == "ApprovalModule.swift", "\(file.name)")
       }
     }
   }

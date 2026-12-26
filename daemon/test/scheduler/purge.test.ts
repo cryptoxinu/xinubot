@@ -34,8 +34,9 @@ async function start(t: TestContext, words: string) {
 }
 async function forget(lab: SchedulerLab, refs: string[], also: boolean): Promise<void> {
   const p = lab.b.port('purger');
-  const { places } = await p.card(refs, lab.b.phone.deviceId);
-  const g = await p.gather([...refs, ...(also ? places.map((i) => i.ref) : [])]);
+  // A few words may be of something else, so their places stand by themselves on the card.
+  const { places, mayHold } = await p.card(refs, lab.b.phone.deviceId);
+  const g = await p.gather([...refs, ...(also ? [...places, ...mayHold].map((i) => i.ref) : [])]);
   lab.b.tx((t) => p.begin(t, g, false));
   await p.resume();
 }

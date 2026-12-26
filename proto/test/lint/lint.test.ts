@@ -7,14 +7,14 @@ import { ROOT } from '../helpers.ts';
 type Tree = Record<string, unknown>;
 
 /** The committed schema with one value set, or removed when it is undefined. */
-function withChange(path: readonly string[], value: unknown): string[] {
+function withChange(path: readonly string[], value: unknown, max?: number): string[] {
   const raw = structuredClone(readRaw(ROOT)) as unknown as Tree;
   let at = raw;
   for (const key of path.slice(0, -1)) at = (at[key] ??= {}) as Tree;
   const last = path.at(-1) ?? '';
   if (value === undefined) delete at[last];
   else at[last] = value;
-  return lintSchema(raw as unknown as RawSchema).map((p) => p.rule);
+  return lintSchema(raw as unknown as RawSchema, max).map((p) => p.rule);
 }
 
 const object = (properties: Tree, extra: Tree = {}): Tree => ({
@@ -110,4 +110,35 @@ test('each rule on routes, cards and tables refuses its case', () => {
     ['path-tools', withChange(['store', 'paths', 'blobs/', 'tools'], 'all')],
   ];
   for (const [rule, found] of cases) assert.ok(found.includes(rule), `${rule}: ${found.join(', ')}`);
+});
+
+test('what is new says since when, and only where an older daemon can do without it', () => {
+  const field = (type: string, node: Tree, max = 2): string[] =>
+    withChange(['routes', '$defs', type, 'properties', 'mood'], { type: 'boolean', ...node }, max);
+  assert.deepEqual(field('ThreadRequest', { 'x-since': 2 }), []);
+  const cases: [string, string[]][] = [
+    ['since-value', field('ThreadRequest', { 'x-since': 1 })],
+    ['since-value', field('ThreadRequest', { 'x-since': 2.5 })],
+    ['since-value', field('ThreadRequest', { 'x-since': 3 })],
+    // It says which versions there are, before anybody knows the other's.
+    ['since-place', field('HelloRequest', { 'x-since': 2 })],
+    ['since-place', withChange(['routes', '$defs', 'ThreadRequest', 'properties', 'bot', 'x-since'], 2, 2)],
+    ['since-place', withChange(['common', '$defs', 'Slug', 'x-since'], 2, 2)],
+    [
+      'since-place',
+      withChange(
+        ['signing', '$defs', 'ApprovalBody', 'properties', 'mood'],
+        { type: 'boolean', 'x-since': 2 },
+        2,
+      ),
+    ],
+    [
+      'since-place',
+      withChange(['common', '$defs', 'Extra'], { type: 'string', enum: ['a'], 'x-valuesSince': { b: 2 } }, 2),
+    ],
+  ];
+  for (const [rule, found] of cases) assert.ok(found.includes(rule), `${rule}: ${found.join(', ')}`);
+  const value = { type: 'string', enum: ['a', 'b'], 'x-valuesSince': { b: 2 } };
+  assert.deepEqual(withChange(['common', '$defs', 'Extra'], value, 2), []);
+  assert.deepEqual(withChange(['routes', 'routes', 'GET /health', 'x-since'], 2, 2), []);
 });

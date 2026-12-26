@@ -36,6 +36,8 @@
       let diff: String
       public let words: [String]
       var spaces: Set<Slug> = []
+      /// The version of the rules that it was put down over. Nil: that of today, whatever it is.
+      var version: Int?
       public init(id: String, diff: String, words: [String] = []) {
         (self.id, self.diff, self.words) = (id, diff, words)
       }
@@ -149,9 +151,10 @@
       append(.deviceEnrolled(DeviceEnrolled(device: record(id))), in: nil)
     }
 
-    private func record(_ id: DeviceId) -> DeviceRecord {
+    func record(_ id: DeviceId) -> DeviceRecord {
       DeviceRecord(
-        id: id, name: names[id] ?? "Phone", kind: .phone, state: .enrolled,
+        id: id, name: names[id] ?? "Phone", kind: offered[id] == nil ? .phone : .mac,
+        state: .enrolled,
         lastSeenAt: now().millis, canApprove: true, hostInstalled: false, presence: .offline)
     }
 
@@ -202,11 +205,16 @@
       case ("pause", _):
         guard !settings.isPaused else { break }
         settings.isPaused = true
+        restored?.paused = true
         append(.systemPaused(PausedOrResumed(by: device)), in: nil)
       case ("resume", _):
         _ = try owner(fields, [.resume], device)
+        if restored?.seen == false {
+          throw refusal(.conflict, ["reason": .string("restore_unread")])
+        }
         guard settings.isPaused else { break }
         settings.isPaused = false
+        restored?.paused = false
         append(.systemResumed(PausedOrResumed(by: device)), in: nil)
       case ("limits", "raise"):
         guard case .limit(let body) = try owner(fields, [.limit], device) else { break }
@@ -224,6 +232,15 @@
           guard !settings.silentVendor else { throw refusal(.providerError) }
         }
         settings.secrets[name] = value
+      case ("grants", "revoke"):
+        guard let grant = settings.grants.first(where: { $0.id == words[1] }) else {
+          throw refusal(.notFound)
+        }
+        revoke(grant: grant.id)
+        append(
+          .grantChanged(
+            GrantChanged(grantId: grant.id, state: .revoked, uses: 0, notAfter: end(of: grant))),
+          in: nil)
       case ("prices", _):
         guard case .object(let entry)? = fields["entry"] else { throw refusal(.invalidArgument) }
         settings.prices.append(entry)
@@ -252,7 +269,7 @@
         guard let change = settings.waiting.first(where: { $0.id == body.pendingId }),
           sha256Hex(change.diff) == body.diffDigest
         else { throw refusal(.approvalMismatch) }
-        guard body.policyVersion == settings.policyVersion else { throw refusal(.conflict) }
+        try check(body, over: change.version)
         set {
           $0.waiting.removeAll { $0.id == change.id }
           $0.answers.formUnion(change.spaces)
@@ -261,7 +278,6 @@
         }
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("folders", "close"): close(folder: words[1])
-      case ("grants", "revoke"): revoke(grant: words[1])
       case ("threads", "model"):
         let isStronger = fields["choice"] == .string("writing")
         return try plain([
@@ -273,6 +289,14 @@
     }
 
     // MARK: The rules
+
+    /// As in the daemon: neither what was put down nor what was signed may be of other rules than those of today.
+    func check(_ signed: OwnerPolicy, over version: Int?) throws {
+      let today = settings.policyVersion
+      guard signed.policyVersion == today, version ?? today == today else {
+        throw refusal(.conflict)
+      }
+    }
 
     private func stage(_ fields: JSONObject) throws -> Data {
       guard case .array(let items)? = fields["items"], !items.isEmpty else {
@@ -298,6 +322,7 @@
       }
       var change = FakeSettings.Waiting(id: id, diff: lines.joined(separator: "\n"), words: words)
       change.spaces = spaces
+      change.version = settings.policyVersion
       settings.waiting.append(change)
       return try json(
         PolicyPendingAnswer(
@@ -338,7 +363,7 @@
           "items": try (loose(others?.items ?? []) + loose(accessItems)).map {
             $0.merging(["counts": true]) { given, _ in given }
           },
-          "pending": waiting + asked + accessPending + (try sharesPending),
+          "pending": waitingChanges + asked + accessPending + (try sharesPending),
           "fullAccess": try loose([fullAccess])[0],
         ]
         all["folders"] =
@@ -346,21 +371,28 @@
           + loose(others?.folders ?? []).map {
             $0.merging(["path": "/Shared", "access": "read"]) { given, _ in given }
           }
-        all["grants"] = try loose(settings.grants)
+        all["grants"] = try zip(settings.grants, loose(settings.grants)).map { grant, shown in
+          shown.merging(["state": "in_force", "uses": 0, "notAfter": end(of: grant)]) { $1 }
+        }
         return all
       }
+    }
+
+    /// One that nobody can read here has an end all the same.
+    private func end(of grant: Rules.Grant) -> Millis {
+      grant.body?.notAfter ?? now().addingTimeInterval(90 * 86_400).millis
     }
 
     func loose(_ rows: [some Encodable]) throws -> [[String: Any]] {
       try JSONSerialization.jsonObject(with: JSONEncoder().encode(rows)) as? [[String: Any]] ?? []
     }
 
-    private var waiting: [[String: Any]] {
+    private var waitingChanges: [[String: Any]] {
       settings.waiting.map {
         [
           "pendingId": $0.id, "diff": $0.diff, "diffDigest": sha256Hex($0.diff),
-          "createdAt": now().millis, "fromDisk": false, "policyVersion": settings.policyVersion,
-          "words": $0.words,
+          "createdAt": now().millis, "fromDisk": false,
+          "policyVersion": $0.version ?? settings.policyVersion, "words": $0.words,
         ]
       }
     }

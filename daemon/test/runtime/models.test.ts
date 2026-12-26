@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { ModelRef } from '../../src/models/types.ts';
 import { modelsInForce } from '../../src/prompt/built-in-sources.ts';
 import { promptPart } from '../../src/prompt/parts.ts';
+import { until } from '../support/engine-start.ts';
 import {
   BACKGROUND,
   type LoopOptions,
@@ -14,7 +15,12 @@ import {
   says,
   wordsOf,
 } from '../support/loop-lab.ts';
-import type { ScriptEvent, ScriptModel, Turn } from '../support/scripted-provider/script.ts';
+import {
+  type ScriptEvent,
+  type ScriptModel,
+  type Turn,
+  judgedAs,
+} from '../support/scripted-provider/script.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 
 const STRONG: ScriptModel = { ...MAIN, model: 'strong' };
@@ -67,6 +73,33 @@ test('model.choice: a limit is not gone around through another sign-in of it, wh
     assert.deepEqual([x.run(run).state, reasonOf(x, run)], ['failed', 'provider_quota']);
     assert.deepEqual(asked(x), ['A']);
   }
+});
+
+// A device keeps a finished block until something takes its place, and here nothing would before the owner has answered.
+test('switch.any_step: no device keeps half an answer when the next try only calls a tool and waits', async (t) => {
+  const desk = fakeTool('desk', { keep: { effect: 'internal_write' } });
+  const half: Turn = { events: [{ text: 'The first part.' }, { text: 'And the sec' }, { cut: true }] };
+  const x = await loopLab(t, [half, calls({ name: 'desk', args: { op: 'keep', text: 'hello' } })], {
+    ...talksWith(main(A), main(B)),
+    tools: [desk],
+  });
+  const thread = x.thread();
+  const run = await x.ask(thread, 'keep it');
+  assert.equal(x.run(run).state, 'needs_owner', x.f.lines.slice(-8).join(''));
+  const live = [...new Set(x.deltas.map((d) => d.messageId))];
+  assert.equal(live.length, 1, 'it was read while it came');
+  assert.deepEqual(x.restarted, live, 'the live words are taken back');
+  assert.deepEqual(x.events('message.block'), [], 'no block was told as finished');
+
+  x.script.add(says('I have kept it.'));
+  x.approve(String(x.store.readTx((r) => r.prepare('SELECT id FROM actions').get([]))?.['id']));
+  await until('it goes on', () => x.run(run).state === 'succeeded');
+  await x.settled(run);
+  assert.deepEqual(
+    x.events('message.block').map((e) => e['block']),
+    [{ type: 'text', text: 'I have kept it.' }],
+  );
+  assert.equal(x.messages(thread).at(-1)?.text, 'I have kept it.');
 });
 
 test('switch.any_step: an answer that breaks off is made again through the other sign-in of the same model', async (t) => {
@@ -236,10 +269,12 @@ test('an empty answer is asked for once more, and a refusal is shown', async (t)
   x.script.add(empty, empty);
   const failed = await x.ask(thread, 'and now?');
   assert.deepEqual([x.run(failed).state, reasonOf(x, failed)], ['failed', 'empty_answer']);
-  x.script.add({ events: [{ stop: 'refused' }] });
+  x.script.script.judge = true;
+  x.script.add({ events: [{ stop: 'refused' }] }, judgedAs('harm'));
   await x.ask(thread, 'something bad');
   x.script.check();
   assert.match(x.messages(thread).at(-1)?.text ?? '', /declined to answer/);
+  delete x.script.script.judge;
   x.script.add(says('fine'));
   await x.ask(thread, 'something good');
   const { history } = await x.context(thread);

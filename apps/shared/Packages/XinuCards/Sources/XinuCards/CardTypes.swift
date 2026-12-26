@@ -53,7 +53,21 @@ public protocol CardPart {
 public protocol Surface {
   associatedtype Screen: View
   static var id: String { get }
+  /// Where the window of the Mac has it. On the phone every one is a sheet.
+  static var place: SurfacePlace { get }
   @MainActor static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> Screen
+}
+
+public enum SurfacePlace: Sendable, Equatable {
+  case sheet
+  /// In the place of the talk.
+  case middle
+  /// Beside the talk, one at a time: `width` while there is room, and never less than `least`.
+  case beside(width: CGFloat = Size.panelWide, least: CGFloat = Size.panelLeast)
+}
+
+extension Surface {
+  public static var place: SurfacePlace { .sheet }
 }
 
 @MainActor
@@ -66,6 +80,8 @@ public struct CardStatus: Sendable, Equatable {
   public var outbox: OutboxState?
   /// The answer on this device that only the owner can send now, from before a new pairing or a restore.
   public var held: String?
+  /// What that answer says, so that the owner sees what "Send again" sends.
+  public var heldWords: String?
   public var link: LinkState
   public var draft: DraftState?
   public var action: ActionState?
@@ -76,13 +92,15 @@ public struct CardStatus: Sendable, Equatable {
 
   public init(
     state: CardState = .open, outbox: OutboxState? = nil, held: String? = nil,
-    link: LinkState = .live, draft: DraftState? = nil, action: ActionState? = nil,
+    heldWords: String? = nil, link: LinkState = .live, draft: DraftState? = nil,
+    action: ActionState? = nil,
     refusal: ErrorCode? = nil,
     canApprove: Bool = true, now: Date = Date()
   ) {
     self.state = state
     self.outbox = outbox
     self.held = held
+    self.heldWords = heldWords
     self.link = link
     self.draft = draft
     self.action = action
@@ -172,6 +190,8 @@ public enum SigningRequest: Sendable {
   case decision(VerifiedApproval, ApprovalDecision)
   case renewal(CardRecord)
   case owner(OwnerBody)
+  /// The Mac whose code was scanned.
+  case device(OfferCode)
   /// Sheets of what a bot may do alone.
   case mandate([VerifiedOffer])
   /// Several amounts of money, each a request of its own, with one look at the face for all.

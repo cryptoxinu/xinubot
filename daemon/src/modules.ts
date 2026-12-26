@@ -5,6 +5,7 @@ import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
+import { macModule } from './desk/module.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
@@ -13,13 +14,16 @@ import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
+import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
+import { mailModule } from './connectors/mail/module.ts';
 import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
+import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
@@ -45,6 +49,7 @@ import { OPEN_IN_RESCUE, inRescue, rescueModule } from './update/rescue.ts';
 import { vaultModule } from './vault/module.ts';
 import { localReader } from './vault/reader/local.ts';
 import { viewsModule } from './views/module.ts';
+import { voicesModule } from './voices/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
 
@@ -68,6 +73,8 @@ export const modules = (o: {
   apple?: PushOptions;
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
   models?: Pick<ModelsOptions, 'vendorHere'>;
+  /** Only a test gives it: the services that the build knows, and where our own document is published. */
+  connections?: { directory?: unknown; document?: string };
   /** Only a test gives it: who proves its made-up releases. */
   proves?: ProvenanceCheck;
   /** Only a test gives it: the bytes that are free on the disk. */
@@ -79,6 +86,8 @@ export const modules = (o: {
 }): ModuleEntry[] => {
   const entries: ModuleEntry[] = [
     { module: storeModule(o) },
+    // The record of being up (L85b). One that waits for the owner's word does no work, so that time counts as away.
+    ...(o.waits === undefined ? [{ module: upModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule(o), whenPaused: true },
     { module: modelsModule(o.models) },
@@ -89,7 +98,7 @@ export const modules = (o: {
     // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
     // The login and per-thread work folders live under the data folder, by absolute path (R-147, audit N1).
     ...(o.waits === undefined ? [{ module: claudePlanModule({ dataDir: o.dir.root }) }] : []),
-    { module: botsModule({ dir: o.dir }), whenPaused: true },
+    { module: botsModule({ dir: o.dir, version: () => o.link().health.appVersion }), whenPaused: true },
     { module: coreToolsModule({ folder: o.dir.root, toTrash: o.toTrash }) },
     { module: coreShellModule({ folder: o.dir.root }) },
     // A switch on the wall and its tile stay in step while the bots are paused.
@@ -100,6 +109,8 @@ export const modules = (o: {
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
+    // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
+    ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
     // leaves them alone: by its older rows it would clear away the sign-ins that the newer build has renewed.
     ...(o.waits === undefined
@@ -108,11 +119,26 @@ export const modules = (o: {
             module: connectionsModule({
               isTest: BUILD_KIND !== 'release',
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+              ...(o.connections?.document === undefined ? {} : { document: o.connections.document }),
             }),
             whenPaused: true as const,
           },
+          // The files of an account at Google and at Microsoft (L36c). Mail is another part of the same suites.
+          {
+            module: cloudFilesModule({
+              ...{ folder: o.dir.root },
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+          },
           // Servers of the Model Context Protocol. Each is an account, and its tools are found when they are needed.
-          { module: mcpModule({ folder: o.dir.root, ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }) }) },
+          {
+            module: mcpModule({
+              ...{ folder: o.dir.root, directory: o.connections?.directory },
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+          },
+          // The owner's mail at Google and Microsoft 365 (L20a). It reads and has no way to send.
+          { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
         ]
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
@@ -137,6 +163,9 @@ export const modules = (o: {
           // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
           { module: delegationModule({ dir: o.dir }) },
           { module: backupModule({ dir: o.dir }), whenPaused: true as const },
+          // A Mac of the bot's own (L60a), behind the purge that names it. A Pause has to reach it, and a daemon that waits
+          // starts nothing.
+          { module: macModule(), whenPaused: true as const },
           // Nothing begins by itself while a daemon waits.
           { module: schedulerModule({ dir: o.dir }) },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.
@@ -201,7 +230,7 @@ export const rescueModules = (o: {
   parts: () => Health[];
 }): ModuleEntry[] => [
   { module: storeModule(o), whenPaused: true },
-  { module: helperModule(o), whenPaused: true },
+  { module: helperModule({ ...o, rescues: true }), whenPaused: true },
   { module: rescueModule({ root: o.root, version: () => o.link().health.appVersion }), whenPaused: true },
   {
     module: gatewayModule({

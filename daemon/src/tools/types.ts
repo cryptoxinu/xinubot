@@ -69,6 +69,8 @@ export interface Tool {
   name: string;
   description: string;
   load: 'always' | 'deferred';
+  /** False: in this build it can do nothing yet, so no bot is told of it. Settled once every module is wired. */
+  isOffered?(): boolean;
   /** At most 100 characters, written here: the only text of an outside tool in the prefix (R-115). */
   localSummary?: string;
   /** The vendor's own form of this tool, for the providers that have one. */
@@ -217,6 +219,8 @@ export interface ToolExecutor {
   resume(ctx: RunContext, o?: { ending: true }): Promise<Resumed[]>;
   /** The progress line of a call, written by code and without any of its arguments' text. */
   describe(c: Pick<ToolCall, 'name' | 'args'>): string;
+  /** Whether a call only looks at something, whatever its arguments are. */
+  reads(c: Pick<ToolCall, 'name' | 'args'>): boolean;
 }
 
 export type FoundTool = {

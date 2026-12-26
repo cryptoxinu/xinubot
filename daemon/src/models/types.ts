@@ -148,7 +148,7 @@ export interface Skipped {
   /**
    * `limit` is one that would go around the limit of an entry before it (R-148); `left_out` comes from the part that
    * orders the chain; `too_long` is a request that does not fit into the
-   * window of this model; `failed` is a request that went wrong.
+   * window of this model; `failed` is a request that went wrong; `declined` is one that has turned the order down.
    */
   why:
     | 'policy'
@@ -162,7 +162,8 @@ export interface Skipped {
     | 'unsupported'
     | 'too_long'
     | 'model'
-    | 'failed';
+    | 'failed'
+    | 'declined';
   detail: string;
   /** When it may be asked again. */
   until?: number;
@@ -183,6 +184,11 @@ export interface ModelRequest {
   cacheTtl: 'short' | 'long';
   output?: JSONSchema;
   attempts: AttemptGate;
+  /**
+   * Whether the same model is asked once more, now that the connection broke before a byte of the answer came. Asked each
+   * time that happens. Without it the next entry of the chain has its turn. The repeat has a ticket of its own.
+   */
+  repeatsBroken?: () => boolean;
 }
 
 export type ModelEvent =

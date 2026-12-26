@@ -308,7 +308,8 @@ import XinuVerify
     try await eventually("it has the new one") { phone.identity?.gaveSecret == true }
     await second.pauseSync()
     #expect(
-      phone.end.log.prefix(6) == [
+      // What the first one was writing as it was paused can still come before.
+      phone.end.log.drop(while: { $0 == "paired" }).prefix(6) == [
         "refreshing", "device key", "approval key", "paired", "other keys go", "store",
       ])
     phone.end.forget()
@@ -539,14 +540,16 @@ import XinuVerify
     try await old.enqueue(
       Mutation(kind: .other, route: "POST /canary"), id: UUID(), at: Date().millis)
     try old.close()
-    let seen = await other.seen.count
+    // No request goes without a greeting. What the closed app read can still arrive.
+    let greeted = await other.greetings
     let again = phone.relaunched()
     await again.client.start()
     guard case .broken = again.client.phase else {
       Issue.record("it opened")
       return
     }
-    #expect(await other.seen.count == seen)
+    #expect(await other.greetings == greeted)
+    #expect(await !other.seen.contains { $0.path == "/canary" })
     await again.client.wipe()
     let fresh = try await again.pair(.first, mac)
     #expect(try await fresh.store.outbox().isEmpty)

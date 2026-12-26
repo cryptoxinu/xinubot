@@ -224,6 +224,29 @@ test('ledger.union: a torn end, a shortened, a changed and a lost file all heal,
   }
 });
 
+test('ledger.union: a broken file of which nothing is left takes the next line, and no number comes twice', async (t) => {
+  const x = await ledgerLab(t);
+  await x.p.crash((db) => {
+    db.exec(
+      "INSERT INTO meta (key, value, created_at) VALUES ('ledger_n', '3', 0) ON CONFLICT (key) DO UPDATE SET value = '3'",
+    );
+    writeFileSync(x.path, '{"n":1,"prev":"of nothing"}\n', { mode: 0o600 });
+  });
+  assert.equal(readFileSync(x.path, 'utf8'), '', 'no line of it can be read');
+  // Another start before the first new line.
+  await x.p.crash();
+  const phone = x.p.device('phone');
+  x.p.port('devices').revoke(phone.deviceId, 'owner');
+  assert.equal(x.ledger.head(), 4, 'a set of the backup knows the first three');
+  const [line] = x.ledger.since(0, 9, 9);
+  assert.ok(line !== undefined);
+  const { kind, id, refs, proof } = line;
+  assert.deepEqual([kind, id], ['device', phone.deviceId]);
+  assert.ok(proofHolds({ v: 1, kind, id, refs }, proof, [x.p.port('identity').publicKey()]));
+  await x.p.crash();
+  assert.deepEqual([x.ledger.state(), x.ledger.head()], ['ok', 4]);
+});
+
 test('ledger.union: the copy at the destination and the file each give what the other lacks', async (t) => {
   const x = await ledgerLab(t);
   const [m1, m2] = [x.message('one'), x.message('two')];
@@ -361,20 +384,20 @@ test('ledger.line_open: what the owner switched on again stays on at every start
   x.p.item('thing_setting', HOST, 'allow');
   const back = await x.snapshot();
   await x.purger.forget(TOMB(1), [m1]);
-  const mandate = (state: string): void =>
+  const lamp = (state: string): void =>
     x.p.tx((tx) => {
-      putMeta(tx, 'fake_mandate:man_1', state, 1);
-      if (state === 'stopped') x.ledger.stopped(tx, 'mandate', 'man_1');
+      putMeta(tx, 'fake_lamp:lmp_1', state, 1);
+      if (state === 'stopped') x.ledger.stopped(tx, 'lamp', 'lmp_1');
     });
-  const now = () => [x.meta('fake_mandate:man_1'), x.p.port('hostApproval').allowed()];
+  const now = () => [x.meta('fake_lamp:lmp_1'), x.p.port('hostApproval').allowed()];
   const works = forgetFails(x);
   try {
     await back();
-    mandate('stopped');
+    lamp('stopped');
     hostOff(x);
     assert.deepEqual([now(), x.meta('ledger_n') ?? '0'], [['stopped', false], '0']);
     const off = await x.snapshot();
-    mandate('runs');
+    lamp('runs');
     x.p.item('thing_setting', HOST, 'allow', kept);
     await x.p.crash();
     assert.deepEqual(now(), ['runs', true]);
@@ -382,7 +405,7 @@ test('ledger.line_open: what the owner switched on again stays on at every start
     assert.deepEqual(now(), ['runs', true], 'and at the start after it');
     // One that was stopped once more has a line of its own, which a copy from before does not know.
     const on = await x.snapshot();
-    mandate('stopped');
+    lamp('stopped');
     await on();
     assert.deepEqual(now(), ['stopped', true]);
     await off();
@@ -390,7 +413,7 @@ test('ledger.line_open: what the owner switched on again stays on at every start
   } finally {
     works();
   }
-  mandate('runs');
+  lamp('runs');
   await x.ledger.settle();
   assert.deepEqual([x.meta('ledger_n'), x.meta('ledger_switches')], ['4', null]);
   await x.p.crash();

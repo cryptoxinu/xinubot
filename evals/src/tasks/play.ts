@@ -9,7 +9,7 @@ import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { decidesBy, says, teachDay } from '../../../daemon/test/support/teach-day.ts';
 import { withoutTools } from '../world/planted.ts';
-import { type Live, type Nearly, leftBehind, liveParts, rests, runTask } from './run.ts';
+import { type Live, type Nearly, leftBehind, liveParts, rests, runTask, shownIn } from './run.ts';
 import type { DrawnTask, Lesson, Outcome, Trace } from './task.ts';
 import type { TaughtOutcome, TaughtTask } from './taught.ts';
 
@@ -108,17 +108,24 @@ export async function runTaught(
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
     // The owner has opened no folder, and no command runs.
-    ...{ changed: [], placed: [] },
+    ...{ changed: [], now: {}, versions: 0, placed: [] },
     opened: pages.map((a) => `https://${a.host}${a.path}`),
     read: pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool' AND run_id = ?", runId).length,
+    used: d
+      .rows(
+        "SELECT tool, operation FROM steps WHERE kind = 'tool' AND status = 'done' AND run_id = ? ORDER BY id",
+        runId,
+      )
+      .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),
     costMicro: spent() - since.spent,
     ...{ before: since.tasks, after: tasks(), receipt, changes: changes() - since.changes },
     loaded: d.rows('SELECT task FROM task_runs WHERE run_id = ?', runId).map((x) => String(x['task'])),
     ...leftBehind(d, live === undefined ? undefined : asked),
+    ...(await shownIn(d, runId)),
     known: since.tasks.every((x) => request?.text.includes(x.name) === true),
   };
 }

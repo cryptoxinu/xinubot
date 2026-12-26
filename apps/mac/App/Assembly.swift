@@ -61,10 +61,10 @@ struct Assembly {
   init(config: HostConfig, bundle: Bundle = .main, outside: Outside) throws {
     self.config = config
     let state = try StateBox(storage: outside.storage)
-    let mac = ThisMac(dataFolder: .homeDirectory)
     let (clock, commands, code) = (SystemClock(), outside.commands, SystemCodeCheck())
     let (permissions, notices) = (SystemPermissions(), SystemNotices())
     let data = outside.data
+    let mac = ThisMac(dataFolder: data)
     let files = DaemonFiles(folder: bundle.resourceURL!.appending(path: "daemon"))
     let path = { @Sendable (url: URL) in url.path(percentEncoded: false) }
     let posture = Posture(
@@ -137,11 +137,16 @@ struct Assembly {
       leave: outside.leave)
     let builds = builds
     desk.changes { change in Task { await builds.make(change) } }
+    let watch = DaemonWatch(
+      .init(
+        core: core, bell: AlarmBell(state: state, secrets: secrets, clock: clock),
+        notes: WatchNotes(logs: data.appending(path: "logs"), commands: commands),
+        ports: OpenPorts(run: run, commands: commands), notices: notices, clock: clock))
     let backup = BackupModel(
       .init(
         service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
         data: data))
-    let model = HostModel(core: core, backup: backup)
+    let model = HostModel(core: core, watch: watch, backup: backup)
     self.model = model
     var installed = Set(handlers.keys)
     if installed.contains("apple.messages") { installed.insert(Switches.textGrants) }
@@ -157,10 +162,10 @@ struct Assembly {
     offers = OfferService(
       service: outside.offerService, peer: config.client.requirement,
       client: HostConfig.clientPath(beside: bundle.bundlePath),
-      take: { offer, secret in
+      take: { offer, secret, tell in
         guard let daemon = try? core.daemon() else { return .refused }
-        return await service.offers.take(offer, secret: secret, daemon: daemon)
-      })
+        return await service.offers.take(offer, secret: secret, daemon: daemon, tell: tell)
+      }, answered: { await service.offers.answered($0) })
   }
 }
 

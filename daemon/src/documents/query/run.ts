@@ -5,7 +5,7 @@ import { OF_TABLES, Telling, listed, plural } from '../telling.ts';
 import type { QueryResult, SheetQuery } from '../types.ts';
 import { SumCheck } from '../xlsx/check.ts';
 import type { Book } from '../xlsx/workbook.ts';
-import { doubtsOf } from './conditions.ts';
+import { type Condition, doubtsOf } from './conditions.ts';
 import { Fields, comparedOf } from './fields.ts';
 import { type Join, joinDoubts, joinOf } from './join.ts';
 import { asked, choiceOf, withSums } from './choice.ts';
@@ -37,24 +37,28 @@ function comparedUnits(q: SheetQuery, fields: Fields): string[] {
 /**
  * Answers a typed question about one table. All arithmetic is decimal, and all of it is here. The answer is worked out
  * as the table is most likely meant, and once more in each other way in which it can be read; where both agree nobody
- * is told of the other one.
+ * is told of the other one. `second`: the other file that a lookup reads its table from.
  */
-export async function runQuery(book: Book, tag: string, q: SheetQuery): Promise<QueryResult> {
+export async function runQuery(book: Book, tag: string, q: SheetQuery, second?: Book): Promise<QueryResult> {
   const check = new SumCheck(book);
+  const checkThere = second === undefined ? check : new SumCheck(second);
   const table = await tableBy(book, q.table, check, { readings: q.read ?? [], isKept: q.totals === 'keep' });
   const [telling, fields] = [new Telling(OF_TABLES), new Fields(table)];
   const { grid } = table;
   const isGrouped = q.measures !== undefined || q.groupBy !== undefined;
-  const usedNames = [
-    ...[...(q.where ?? []).map((c) => c.field), ...(q.groupBy ?? [])],
-    ...(q.measures ?? []).flatMap((m) => m.column ?? []),
-  ];
+  const namesOfFigures = [...(q.groupBy ?? []), ...(q.measures ?? []).flatMap((m) => m.column ?? [])];
+  const usedNames = [...(q.where ?? []).map((c) => c.field), ...namesOfFigures];
   let join: Join | null = null;
   if (q.lookup !== undefined) {
     const { lookup } = q;
-    const other = await tableBy(book, lookup.table, check);
+    const other = await tableBy(second ?? book, lookup.table, checkThere);
     const before = new Fields(table);
-    const isUsed = usedNames.some((n) => !before.has(n));
+    // Whoever only asks whether there is a partner gets just that from a row without one.
+    const isAskedFor = ({ op }: Condition): boolean => op === 'empty' || op === 'not_empty';
+    const isUsed = [
+      ...(q.where ?? []).filter((c) => !isAskedFor(c)).map((c) => c.field),
+      ...namesOfFigures,
+    ].some((n) => !before.has(n));
     join = joinOf({ lookup, fields, other, isUsed });
   }
   const reader = new Reader(q, fields, join);
@@ -93,7 +97,7 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery): Promise<
   const others = reader.others(main, choice);
   const uneven =
     grid.uneven.size === 0 ? [] : choice.rows.filter((at) => grid.uneven.has(grid.rowNumber(at)));
-  telling.settle('file', book.doubts);
+  telling.settle('file', [...book.doubts, ...(second?.doubts ?? [])]);
   telling.settle('totals', others.totals);
   telling.settle('rows', [
     ...[...table.doubts, ...(join?.other.doubts ?? []), ...others.rows, ...pairs.doubts],
@@ -137,6 +141,8 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery): Promise<
     [
       ...usedNames.map((n) => ({ ...fields.get(n), isMeasured: isPutTogether(q, n) })),
       ...(isGrouped ? [] : out.columns).map((n) => ({ ...fields.get(n), isMeasured: true })),
+      // The order says which row comes first, also by a column that is not shown.
+      ...(isGrouped ? [] : (q.sort ?? [])).map((s) => fields.get(s.field)),
     ],
     telling,
     { table, rows: new Set(kept.map((r) => r.at)) },
@@ -147,22 +153,22 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery): Promise<
       : [
           `${plural(skipped.count, 'cell')} could not be used as ${skipped.count === 1 ? 'it stands' : 'they stand'}. leftOut lists ${skipped.count === 1 ? 'it' : 'them'}.`,
         ]),
-    ...(check.isWhole
-      ? []
-      : ['1 check was not finished: there are more sums than one call works out again.']),
+    ...check.doubts,
+    ...(checkThere === check ? [] : checkThere.doubts),
     ...(q.visibleOnly === true && grid.hidesRows
       ? [
           `The sheet hides every row that does not say otherwise, and ${plural(kept.length, 'row')} here ${kept.length === 1 ? 'says' : 'say'} nothing.`,
         ]
       : []),
   ]);
-  telling.note(...table.notes, ...(join?.other.notes ?? []), ...book.notes, ...pairs.notes);
+  telling.note(...table.notes, ...(join?.other.notes ?? []), ...book.notes);
+  telling.note(...(second?.notes ?? []), ...pairs.notes);
   telling.note(...out.notes, ...counted.notes, ...others.notes);
   if (q.visibleOnly !== true && grid.hidesRows)
     telling.note(
       'The sheet hides every row that does not say otherwise, so rows that it hides are counted here.',
     );
-  if (book.calc === 'manual')
+  if (book.calc === 'manual' || second?.calc === 'manual')
     telling.note('The workbook calculates by hand, so results of formulas were not used.');
   return page(q, tag, out, {
     skipped,

@@ -1,6 +1,7 @@
 import Look
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuProtocol
 import XinuStore
 import XinuSync
@@ -59,7 +60,10 @@ enum Timeline {
       defer { last = side }
       let space = last.map { space(after: $0, before: side) } ?? 0
       // A card belongs to the words above it, whoever said them.
-      if case .card = row { return TimelineItem(row: row, space: min(space, Space.sender)) }
+      if case .card = row {
+        return TimelineItem(
+          row: row, space: Compat.isPhone ? min(space, Space.sender) : max(space, Space.s))
+      }
       return TimelineItem(row: row, space: space)
     }
   }
@@ -147,9 +151,21 @@ enum Timeline {
       default: nil
       }
     return CardStatus(
-      state: card.state, outbox: item?.state, held: item?.state == .held ? item?.id : nil,
+      state: card.state, outbox: item?.state, held: item?.held?.id, heldWords: item?.held?.answer,
       link: link, draft: draft?.state,
       action: action.flatMap { content.actions[$0] }, refusal: item?.lastError,
       canApprove: canApprove, now: now)
+  }
+}
+
+extension OutboxItem {
+  /// Itself when only the owner can send it now.
+  var held: OutboxItem? { state == .held ? self : nil }
+
+  /// What an answer to a question says: the option, or the owner's own words.
+  var answer: String? {
+    guard case .object(let answer)? = mutation.body["answer"] else { return nil }
+    guard case .string(let words)? = answer["option"] ?? answer["text"] else { return nil }
+    return words
   }
 }

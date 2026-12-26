@@ -8,10 +8,18 @@ import XinuVerify
 struct MandatePage: View {
   let model: SigningModel
   let sheets: [VerifiedOffer]
+  let leftOut: Int
   let bots: [BotFace]
   let now: Date
 
   var body: some View {
+    if leftOut > 0 {
+      SheetWarning(
+        leftOut == 1
+          ? "1 sheet is left out, because an address on it has letters that can pass for others."
+          : "\(leftOut) sheets are left out, because addresses on them have letters that can pass for others."
+      )
+    }
     ForEach(sheets) { sheet in
       let bot = bots.first { $0.slug == sheet.sheet.bot }
       let name = bot?.name ?? sheet.sheet.bot

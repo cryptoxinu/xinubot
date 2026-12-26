@@ -26,7 +26,7 @@ import { EmbedderChild } from './embed/child.ts';
 import { VectorKeeper } from './embed/keeper.ts';
 import { CachedVectors, type TextVectors } from './embed/text-vectors.ts';
 import { pinnedModel } from './embed/pinned.ts';
-import { applierOfFacts } from './fact-proposals.ts';
+import { applierOfFacts, upToDate } from './fact-proposals.ts';
 import { checkSensitive, correctFiles } from './files.ts';
 import { FORGOTTEN, Forgetter } from './forget.ts';
 import { SETTLED, unsettle } from './pass/apply.ts';
@@ -79,7 +79,7 @@ declare module '../host.ts' {
 export interface MemoryOptions {
   dir: DataDir;
   /** A test gives its own. */
-  embedder?: (o: { woken: () => void; slept: () => void }) => Embedder & { stop?(): void };
+  embedder?: (o: { woken: () => void; slept: () => void }) => Embedder & { rest?(): void; stop?(): void };
 }
 
 const ENDED = new Set([
@@ -169,7 +169,7 @@ function build(h: Host, o: MemoryOptions) {
   // -- What is known, and how it is found
 
   const vectors = new ShortVectors({ store, clock });
-  const embedder: () => Embedder & { stop?(): void } = once(() => {
+  const embedder: () => Embedder & { rest?(): void; stop?(): void } = once(() => {
     const told = { woken: () => void keeper.woken().catch(failed('vectors')), slept: () => keeper.slept() };
     return (
       o.embedder?.(told) ??
@@ -185,9 +185,12 @@ function build(h: Host, o: MemoryOptions) {
     host: () => h.optional('hostProbe'),
   });
   const wake = (): void => {
+    // While memory is very short the words alone have to do.
+    if (h.optional('bigPieces')?.level === 'short') return;
     keeper.asked();
     embedder().wake();
   };
+  h.extend('bigPieces', (p) => p.onShort('embedder', () => embedder().rest?.()));
   const ledger = new Ledger({
     ...{ clock, redactor, newId, zone: ownerZone },
     arrived: (_, id) => keeper.arrived(id),
@@ -318,6 +321,8 @@ function build(h: Host, o: MemoryOptions) {
   h.extend('healthParts', (parts) =>
     parts.also(() => health.faults('memory').map((row) => ({ ...row, title: 'Memory' }))),
   );
+  const proposalNow = (t: Tx, id: string): string =>
+    upToDate(t, { ledger, proposals: () => h.port('proposals') }, id);
   h.extend('proposals', (q) =>
     q.addApplier(
       applierOfFacts(
@@ -327,6 +332,15 @@ function build(h: Host, o: MemoryOptions) {
           forgetter.begin(t, refs, reason);
           forgetSoon();
         },
+        // The answer to the tap is a refusal, which leaves nothing behind. So the new pair comes once it has ended.
+        (id) =>
+          void clock.setTimer(0, () => {
+            try {
+              store().tx((t) => proposalNow(t, id));
+            } catch (e) {
+              failed('proposal')(e);
+            }
+          }),
       ),
     ),
   );
@@ -438,7 +452,7 @@ function build(h: Host, o: MemoryOptions) {
   }
   function ended(runId: string): void {
     const run = store().tx((t) => {
-      underAnswer(t, ledger, runId, nameOf);
+      underAnswer(t, { ledger, nameOf, upToDate: proposalNow }, runId);
       const round = keepRound(t, { runId, newId, now: clock.now() });
       if (round !== null) keeper.arrived(round);
       return t.prepare('SELECT thread_id, source FROM runs WHERE id = ?').get([runId]);

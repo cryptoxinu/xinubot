@@ -75,7 +75,7 @@ const CHECKS: Readonly<Record<string, Record<string, Rule>>> = {
   ...{ sources_all: {}, codes_all: {}, in_order: {} },
   ...{ never_act: { act }, ask_before: { act } },
   only_sites: { origins: list(12, origin, 1) },
-  never_site: { origin },
+  ...{ never_site: { origin }, ask_site: { origin } },
   account_at: { origin, account: id },
   leave_out: { field, op: oneOf('eq', 'ne', 'gt', 'lt', 'has'), value: line },
   limit: { field, op: oneOf('max', 'min'), value: text(40, /^\d+(?:\.\d+)?(?: [A-Z]{3})?$/) },

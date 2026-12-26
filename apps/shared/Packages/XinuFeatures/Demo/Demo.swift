@@ -92,6 +92,8 @@
       public static let oldBackup = Trouble(rawValue: 65536)
       /// Xinu Bot did not come up on the first Mac, and it says so.
       public static let earlierDown = Trouble(rawValue: 131072)
+      /// The app stands on the Mac that Xinu Host runs on.
+      public static let hostHere = Trouble(rawValue: 262144)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -101,7 +103,7 @@
         "slow-list": .slowList, "new-device": .newDevice,
         "another-mac": .anotherMac, "whose": .whose,
         "replaced-mac": .replacedMac, "two-macs": .twoMacs,
-        "old-backup": .oldBackup, "earlier-down": .earlierDown,
+        "old-backup": .oldBackup, "earlier-down": .earlierDown, "host-here": .hostHere,
       ]
 
       public init(_ text: String) {
@@ -121,6 +123,7 @@
     public let links = TestLinks()
     public let desk: NoticeDesk
     public let connections: DemoConnections
+    let scenario: Scenario
     private static let device = "dev_01JZ0000000000000000000001"
 
     private static let relays = LinkView(
@@ -143,6 +146,7 @@
     ) async throws {
       let daemon = FakeDaemon()
       self.daemon = daemon
+      self.scenario = scenario
       connections = DemoConnections(daemon)
       vault = SoftwareVault(biometry: biometry)
       let pinned = trouble.contains(.anotherMac) ? otherMac.publicKey : daemon.publicKey
@@ -158,6 +162,9 @@
           place: .name("mac.example.net"), daemonPub: pinned, deviceId: Self.device, epoch: 1,
           keys: keys)
         identity.gaveSecret = true
+        if scenario == .scene("back") || !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
+          identity.auditN = Samples.auditBefore
+        }
         identities.save(.paired(identity))
         if trouble.contains(.anotherMac) {
           mirror = Self.onDisk()
@@ -174,7 +181,17 @@
         identities: identities,
         transport: { [otherMac] place, _ in
           place == Self.otherPlace ? otherMac.transport : daemon.transport
-        }, clock: clock)
+        },
+        // The one whose code this is has called already, and waits for the word of the owner's iPhone.
+        offers: OfferWays(
+          place: { FakePlace(secret: $0, called: [daemon.transport]) },
+          hasHost: { trouble.contains(.hostHere) },
+          hand: {
+            let desk = FakeHostDesk($0, $1, daemon)
+            desk.open()
+            return desk
+          }),
+        clock: clock)
       desk = NoticeDesk(client: client, catalog: Catalog(registrations))
       desk.open()
       switch scenario {
@@ -195,6 +212,7 @@
       }
       let isNew = [.fresh, .new].contains(scenario)
       await daemon.set { $0 = isNew ? .fresh : Self.settings }
+      if !isNew, scenario != .empty { await DemoTalks(daemon).know() }
       await daemon.quietly(link: Self.relays)
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       await connections.install(links: links)
@@ -204,6 +222,7 @@
         daemon.script = { await answers.answer($0, $1, $2) }
         daemon.macSaysYes =
           trouble.contains(.macSaysNo) ? false : trouble.contains(.macIsSilent) ? nil : true
+        daemon.isStillAsked = [.unpaired, .new].contains(scenario)
         daemon.impostor = trouble.contains(.impostor)
         daemon.unreachable =
           trouble.contains(.noInternet)
@@ -256,6 +275,7 @@
           await trouble.contains(.oldBackup)
           ? daemon.threads.filter { $0.bot == "poppy" }.map(\.id) : []
         await otherMac.restore(from: daemon.backup, without: Set(young))
+        await otherMac.cameBack(Samples(now: Date()).restored())
         await otherMac.turn { $0.macSaysYes = true }
       }
     }

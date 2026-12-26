@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { rowOf, stateOf } from '../../src/connections/rows.ts';
 import { XinuError } from '../../src/errors.ts';
-import { type ConnectionsTest, connectionsStart } from '../support/connections-start.ts';
-import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
+import { type ConnectionsTest, GOOGLE_CLIENT, connectionsStart, over } from '../support/connections-start.ts';
+import { alex, sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { until } from '../support/model-lab.ts';
 
 // A service or a helper that is slow, and what the owner does meanwhile.
@@ -46,6 +46,58 @@ test('flow.own_attempt: an old answer that fails does not end the sign-in that w
   await assert.rejects(old);
   at.refuses = null;
   assert.equal((await x.finish(id, at.consent(url, { as: sam }))).status, 'connected');
+});
+
+/** A row at Google that only has to be signed in to. */
+async function atGoogle(x: ConnectionsTest): Promise<string> {
+  const { id } = await x.add('google');
+  await x.setUp(id, { client_id: GOOGLE_CLIENT, client_secret: 'the-secret-of-the-program' });
+  return id;
+}
+for (const [who, first] of [
+  ['the same person', sam],
+  ['somebody else', alex],
+  // This one would have to be asked for, and nobody could answer.
+  ['an account of the other space', samAtWork],
+] as const)
+  test(`flow.own_attempt: an old answer that succeeds for ${who} is refused, and the later sign-in connects`, async (t) => {
+    const x = await connectionsStart(t);
+    const id = await atGoogle(x);
+    const at = x.auth.google;
+    const held = Promise.withResolvers<void>();
+    let isAsked = false;
+    at.beforeExchange = () => ((isAsked = true), held.promise);
+    const old = assert.rejects(x.finish(id, at.consent((await x.open(id)).url, { as: first })), over);
+    await until('the first is on its way', () => isAsked);
+    const { url } = await x.open(id);
+    held.resolve();
+    await old;
+    // Google ends all that a person gave at once, so nothing is ended there as long as this may be the same person.
+    assert.deepEqual([at.count.revocations, at.alive(first).length], [0, 1]);
+    assert.equal((await x.finish(id, at.consent(url, { as: sam }))).status, 'connected');
+    const v = await x.view(id);
+    assert.deepEqual([v.label, v.words], [sam.email, 'working']);
+    if (first.id !== sam.id) await until('the older access has ended', () => at.alive(first).length === 0);
+    assert.equal(at.count.revocations, first.id === sam.id ? 0 : 1);
+    assert.equal((await x.check(id)).status, 'connected');
+  });
+
+test('flow.own_attempt: what an old answer brought is given back when the later sign-in comes to nothing', async (t) => {
+  const x = await connectionsStart(t);
+  const id = await atGoogle(x);
+  const at = x.auth.google;
+  const held = Promise.withResolvers<void>();
+  let isAsked = false;
+  at.beforeExchange = () => ((isAsked = true), held.promise);
+  const old = assert.rejects(x.finish(id, at.consent((await x.open(id)).url, { as: sam })), over);
+  await until('the first is on its way', () => isAsked);
+  const { state } = await x.open(id);
+  held.resolve();
+  await old;
+  assert.equal(at.alive(sam).length, 1);
+  await assert.rejects(x.finish(id, { state, error: 'access_denied' }));
+  await until('the access has ended', () => at.alive(sam).length === 0);
+  assert.equal((await x.view(id)).words, 'not_finished');
 });
 
 test('flow.half: a sign-in that is open is not cleared away, whatever the clock says', async (t) => {

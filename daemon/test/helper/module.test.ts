@@ -270,6 +270,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
       done.push(`yes ${id} ${key ?? '-'}`);
       return Promise.resolve('active');
     },
+    answer: ({ signature }) => void done.push(`answer ${signature}`),
     confirmOffer: (id, tag) => {
       done.push(`offer ${id} ${tag ?? 'declined'}`);
       return Promise.resolve(tag === null ? 'declined' : 'active');
@@ -295,6 +296,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
   });
   for (let i = 0; i < 3; i++) await helper.call('daemon.pairing_offer', { offer: OFFER });
   await helper.call('daemon.pairing_cancel', { pairingId: 'offer-1' });
+  await helper.call('daemon.pairing_answer', { answer: { body: '{}', signature: 'app' } });
   await helper.call('daemon.pairing_confirm', { pairingId: 'offer-2', hostTag: 'tag' });
   await helper.call('daemon.pairing_confirm', { pairingId: 'offer-3' });
   await helper.call('daemon.pairing_cancel', { pairingId: 'code-1' });
@@ -302,7 +304,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
   await helper.call('daemon.pause', { expectedBackAt: 1000 });
   await helper.call('daemon.resume', {});
   assert.deepEqual(done, [
-    ...['yes code-1 k', 'cancel offer-1', 'offer offer-2 tag', 'offer offer-3 declined'],
+    ...['yes code-1 k', 'cancel offer-1', 'answer app', 'offer offer-2 tag', 'offer offer-3 declined'],
     ...['cancel code-1', 'pause host -', 'pause host 1000', 'resume host'],
   ]);
   await assert.rejects(helper.call('daemon.device_list', {}), codeIs('unsupported'));
@@ -312,7 +314,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
 void test('the status says what is served, whether it is paused, and what waits', async (t) => {
   const d = await daemon(t);
   assert.deepEqual(await d.helper.call('daemon.status', {}), {
-    ...{ serving: false, port: 0, paused: false, epoch: 1, counts: {} },
+    ...{ serving: false, port: 0, paused: false, epoch: 1, counts: {}, atWork: 0 },
     components: [
       { component: 'module.helper', state: 'ok' },
       { component: 'module.probe', state: 'ok' },
@@ -364,6 +366,48 @@ void test('another device sees a change of the Mac within minutes, and an unansw
   await pass();
   await pass();
   assert.deepEqual(parts.components()[0], { component: 'host', state: 'unknown' });
+});
+
+void test('alarm.devices: Xinu Host knows which phones to wake: at the start, and after each change', async (t) => {
+  const d = await daemon(t);
+  assert.deepEqual(d.helper.alarms, []);
+  const enrol = (state: string): void =>
+    d.store.tx((tx) => {
+      tx.prepare(
+        `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities, last_seen_at, created_at)
+         VALUES (?, 'p', 'phone', 0, 'enrolled', 'p', 'k', '[]', '[]', 1, 1)
+         ON CONFLICT (id) DO UPDATE SET state = ?`,
+      ).run([DEVICE, state]);
+      const add = tx.prepare(
+        `INSERT OR IGNORE INTO push_tokens (device_id, kind, token, environment, topic, push_key, created_at)
+         VALUES (?, ?, ?, 'production', 'app', 'k', 1)`,
+      );
+      add.run([DEVICE, 'alert', 'aa']);
+      // Of a picture on the lock screen: no way to say something new.
+      add.run([DEVICE, 'live_activity', 'bb']);
+    });
+  const pass = async (): Promise<void> => {
+    await d.clock.advance(HOST_MS);
+    for (let i = 0; i < 5; i++) await settle();
+  };
+  enrol('enrolled');
+  await pass();
+  assert.deepEqual(d.helper.alarms, [{ token: 'aa', environment: 'production', topic: 'app' }]);
+  const told = d.helper.calls.filter((c) => c.method === 'system.alarm_devices').length;
+  await pass();
+  assert.equal(d.helper.calls.filter((c) => c.method === 'system.alarm_devices').length, told);
+  // Another device let it in, and the owner has not said yet that it is theirs.
+  const letInBy = (by: string | null): void =>
+    d.store.tx((tx) => void tx.prepare('UPDATE devices SET let_in_by = ? WHERE id = ?').run([by, DEVICE]));
+  letInBy(DEVICE);
+  await pass();
+  assert.deepEqual(d.helper.alarms, []);
+  letInBy(null);
+  await pass();
+  assert.equal(d.helper.alarms.length, 1);
+  enrol('revoked');
+  await pass();
+  assert.deepEqual(d.helper.alarms, []);
 });
 
 void test('the dates of all sources stand in their order', async (t) => {

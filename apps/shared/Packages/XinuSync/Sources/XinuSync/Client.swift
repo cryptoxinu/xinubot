@@ -30,12 +30,15 @@ public final class Client {
   /// The app is not in front, so nothing may show in the app switcher.
   public private(set) var isCovered = false
   public private(set) var pairing: Pairing?
+  /// The other way in: this device shows a code.
+  public private(set) var offering: Offering?
   /// Set after a wipe that the daemon asked for.
   public private(set) var wasRevoked = false
 
   @ObservationIgnored public let platform: Platform
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let transport: Ways
+  @ObservationIgnored private let offers: OfferWays
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var leftAt: Date?
@@ -57,12 +60,14 @@ public final class Client {
 
   public init(
     platform: Platform, identities: any IdentityStore,
-    transport: @escaping Ways, clock: any Clock<Duration> = ContinuousClock(),
+    transport: @escaping Ways, offers: OfferWays = .none,
+    clock: any Clock<Duration> = ContinuousClock(),
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.platform = platform
     self.identities = identities
     self.transport = transport
+    self.offers = offers
     self.clock = clock
     self.now = now
   }
@@ -330,9 +335,16 @@ public final class Client {
       leftAt = leftAt ?? now()
       hasAsked = false
       if case .open(let workspace) = phase, carrying == 0 { await workspace.pauseSync() }
-    case .active, .wake:
+    case .behind:
+      if case .open(let workspace) = phase { await workspace.left() }
+    case .active:
       isAway = false
-      await comeBack()
+      await comeBack(asks: true)
+      isCovered = false
+    case .wake:
+      // The owner may be with another app, or not have unlocked the Mac yet. The question waits until they come here.
+      isAway = false
+      await comeBack(asks: false)
       isCovered = false
     case .locked: await closeWorkspace()
     case .unlocked: break
@@ -343,15 +355,15 @@ public final class Client {
     if case .open(let workspace) = phase { workspace.isAskingOwner } else { false }
   }
 
-  private func comeBack() async {
+  private func comeBack(asks: Bool) async {
     if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
     leftAt = nil
     pairing?.woke()
     switch phase {
     case .open(let workspace):
       await workspace.resumeSync()
-      await workspace.touched()
-    case .locked where !hasAsked: await unlock()
+      if asks { await workspace.touched() }
+    case .locked where asks && !hasAsked: await unlock()
     default: break
     }
   }
@@ -370,7 +382,7 @@ public final class Client {
   /// `newKeys`, and the code that is scanned decides what comes of it.
   @discardableResult
   public func beginPairing(_ reason: PairingReason) -> PairingStart {
-    guard pairing == nil else { return .busy }
+    guard pairing == nil, offering == nil else { return .busy }
     var current: Identity?
     var former: FormerMac?
     switch (reason, phase) {
@@ -391,6 +403,46 @@ public final class Client {
       onFailed: { [weak self] in self?.forget($0) },
       onDone: { [weak self] in try await self?.accept($1, from: $0) })
     return .begun
+  }
+
+  /// A Mac has no camera for a code. It shows its own, and a device that can approve scans that (L35, rule 2).
+  @discardableResult
+  public func beginOffer(name: String) -> PairingStart {
+    guard pairing == nil, offering == nil else { return .busy }
+    guard case .unpaired = phase else { return .alreadyPaired }
+    let offering = Offering(
+      name: name, vault: platform.keys, ways: offers, clock: clock, now: now,
+      onKeys: { [weak self] in
+        guard let self, self.offering === $0 else { throw PairingFailure.declined }
+        try note(firstKeys: $1)
+      },
+      onFailed: { [weak self] in self?.forget($0) },
+      onDone: { [weak self] in try await self?.accept($1, from: $0) })
+    self.offering = offering
+    offering.show()
+    return .begun
+  }
+
+  public func endOffer() async {
+    guard let ending = offering else { return }
+    await ending.cancel()
+    if offering === ending { offering = nil }
+  }
+
+  private func note(firstKeys keys: KeyRef) throws {
+    switch try identities.load() {
+    case .unpaired, nil: try identities.save(.unpaired(to: keys))
+    case .paired, .refreshing, .moving, .wiping: throw PairingFailure.alreadyPaired
+    }
+  }
+
+  private func accept(_ identity: Identity, from offering: Offering) async throws {
+    guard self.offering === offering, follows(identity, try identities.load(), .first) else {
+      throw PairingFailure.declined
+    }
+    try identities.save(.paired(identity))
+    await begin(identity, former: nil)
+    self.offering = nil
   }
 
   /// Written down before the first key is made, so that a start after a crash knows what is left over.
@@ -444,6 +496,12 @@ public final class Client {
     } else {
       try identities.save(.paired(identity))
     }
+    await begin(identity, former: former)
+    self.pairing = nil
+  }
+
+  /// The identity counts already. What is left can be done again at the next start.
+  private func begin(_ identity: Identity, former: DeviceId?) async {
     (wasRevoked, isLeaving) = (false, false)
     // An old key that stays belongs to a device that is about to be revoked. The next start tries again.
     try? platform.keys.destroy(allBut: identity.allKeys)
@@ -451,7 +509,6 @@ public final class Client {
     do { try await openWorkspace(former: former) } catch {
       if isPresent(identity.keys) { phase = .broken }
     }
-    self.pairing = nil
   }
 
   /// Only the keys that the record announced can become the present ones, and only for the same daemon, or for the one
@@ -530,7 +587,8 @@ public final class Client {
       (name, revoked) = (before, revoked || wasRevoked)
     }
     pairing?.abandon()
-    pairing = nil
+    offering?.abandon()
+    (pairing, offering) = (nil, nil)
     let before = phase
     phase = .removing
     do { try identities.save(.wiping(name, revoked: revoked)) } catch {
@@ -563,6 +621,12 @@ public final class Client {
     }
     wasRevoked = revoked && !isLeaving
     phase = .unpaired
+  }
+
+  /// The app on the Mac ends, and with it all that it shows outside its window.
+  public func quit() async {
+    await removeNotices()
+    await closeWorkspace()
   }
 
   /// Those on the screen and those set for later. A service of the system shows them, and it can stand still: then they

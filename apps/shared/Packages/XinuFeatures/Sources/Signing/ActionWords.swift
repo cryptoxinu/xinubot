@@ -12,6 +12,12 @@ enum ActionWords {
     case ("files_write", "edit"): return "Change a file"
     case ("files_write", "move"): return "Move a file"
     case ("files_write", "trash"): return "Put a file in the Trash"
+    case ("sheet", "create"): return "Make a table"
+    case ("sheet", "edit"): return "Change a table"
+    case ("sheet", "undo"): return "Take back a change"
+    case ("doc", "create"): return "Make a document"
+    case ("doc", "edit"): return "Change a document"
+    case ("doc", "pdf"): return "Make a PDF"
     case ("shell", "run"): return "Run a command"
     case ("web_fetch", "fetch"): return "Open a web address"
     case ("web_search", _): return "Search the web"
@@ -34,9 +40,19 @@ enum ActionWords {
     case ("schedule", "update"): return "Change an automation"
     case ("schedule", "enable"): return "Switch on an automation"
     case ("bot_admin", "create"): return "Create a bot"
+    case ("buy", "checkout"): return sum(content.target).map { "Pay \($0)" } ?? "Pay at a shop"
     case ("computer", "act"): return "Control your Mac"
     default: return other(content)
     }
+  }
+
+  /// What a purchase costs, as the daemon read it from the last page of the shop (L83): "18.40 EUR". Anything that is
+  /// not one plain number and a currency is no sum, and stands among the facts as it is.
+  static func sum(_ target: JSONObject) -> String? {
+    guard case .string(let total)? = target["total"],
+      total.wholeMatch(of: /[0-9][0-9.,]{0,14} [A-Z]{3}/) != nil
+    else { return nil }
+    return total
   }
 
   private static func send(_ target: JSONObject) -> String {
@@ -80,6 +96,12 @@ enum ActionWords {
     case ("files_write", "edit"): return "Change file"
     case ("files_write", "move"): return "Move file"
     case ("files_write", "trash"): return "Put in the Trash"
+    case ("sheet", "create"): return "Make table"
+    case ("sheet", "edit"): return "Change table"
+    case ("sheet", "undo"): return "Take back"
+    case ("doc", "create"): return "Make document"
+    case ("doc", "edit"): return "Change document"
+    case ("doc", "pdf"): return "Make PDF"
     case ("shell", "run"): return "Run once"
     case ("web_fetch", "fetch"): return "Open once"
     case ("web_search", _): return "Search once"
@@ -101,6 +123,7 @@ enum ActionWords {
     case ("schedule", "update"): return "Change automation"
     case ("schedule", "enable"): return "Switch on"
     case ("bot_admin", "create"): return "Create bot"
+    case ("buy", "checkout"): return sum(content.target).map { "Pay \($0)" } ?? "Pay once"
     default: return "Do this once"
     }
   }
@@ -108,13 +131,15 @@ enum ActionWords {
   static func symbol(_ content: ActionContent) -> String {
     switch content.tool {
     case "draft_message", "mail": content.target["to"] == nil ? "bubble" : "envelope"
-    case "files_write": "doc"
+    case "files_write", "doc": "doc"
+    case "sheet": "tablecells"
     case "shell": "terminal"
     case "sign_in": "key.horizontal"
     case "calendar": "calendar"
     case "reminders": "checklist"
     case "notes": "note.text"
     case "schedule": "repeat"
+    case "buy": "cart"
     case "computer": "display"
     case "browser", "web_fetch", "web_search": "globe"
     default: "bolt"
@@ -169,9 +194,17 @@ enum ActionWords {
     ("origin", "Website"), ("path", "File"), ("from", "From"), ("command", "Command"),
     ("title", "Title"), ("start", "Start"), ("end", "End"), ("attendees", "Guests"),
     ("calendar", "Calendar"), ("location", "Place"), ("list", "List"), ("folder", "Folder"),
+    ("total", "Total"), ("card", "Card"),
     ("label", "Service"), ("host", "Address"), ("signedInAs", "Signed in as"),
     ("listed", "In our list"),
   ]
+
+  /// The fields of an act, without the sum of a purchase: the question and the pill say it. No other act says its total.
+  static func fields(_ content: ActionContent) -> [Field] {
+    let saysSum =
+      (content.tool, content.operation) == ("buy", "checkout") && sum(content.target) != nil
+    return fields(content.target).filter { !saysSum || $0.id != "total" }
+  }
 
   /// Every field of the target, the known ones first and with their names. None is left out.
   static func fields(_ target: JSONObject) -> [Field] {
@@ -292,28 +325,4 @@ enum ActionWords {
   }
 
   static func machine(_ name: String) -> String { name == "host" ? "your Mac" : name }
-
-  /// None for a server that runs on this Mac.
-  private static func connectorHost(_ target: JSONObject) -> [String] {
-    guard isOfConnector(target), case .string(let host)? = target["host"], host.contains(".")
-    else { return [] }
-    return [host]
-  }
-
-  /// Hosts in the target, to warn about look-alike letters.
-  static func hosts(_ target: JSONObject) -> [String] {
-    ["url", "origin"].compactMap { key in
-      guard case .string(let text)? = target[key] else { return nil }
-      return URL(string: text)?.host()
-    }
-      + connectorHost(target)
-      + ["to", "cc", "bcc"].flatMap { key -> [String] in
-        guard case .array(let list)? = target[key] else { return [] }
-        return list.compactMap { item in
-          guard case .string(let address) = item, let at = address.lastIndex(of: "@")
-          else { return nil }
-          return String(address[address.index(after: at)...])
-        }
-      }
-  }
 }

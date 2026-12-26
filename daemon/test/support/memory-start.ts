@@ -16,7 +16,7 @@ import type { DataDir } from '../../src/store/datadir.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { namedIn } from './capture-lab.ts';
 import { rest } from './engine-start.ts';
-import { type LoopTest, loopLab, says } from './loop-lab.ts';
+import { type LoopTest, asksJudge, loopLab, says } from './loop-lab.ts';
 import { FakeEmbedder } from './memory-lab.ts';
 import { putBot } from './put-bot.ts';
 import type { ScriptModel, Seen, Turn } from './scripted-provider/script.ts';
@@ -107,14 +107,14 @@ export async function memoryStart(
     ...(o.models === undefined ? {} : { models: o.models }),
     ...(o.answer === undefined ? {} : { answer: o.answer }),
     modules: [
-      ...[botsModule({ dir: folder }), purgeModule({ dir: folder }), memory],
+      ...[botsModule({ dir: folder, version: () => '1.0.0' }), purgeModule({ dir: folder }), memory],
       ...(typeof o.modules === 'function' ? o.modules(folder) : (o.modules ?? [])),
     ],
     extend(h) {
       h.extend('modelClient', (c) => {
         const stream = c.stream.bind(c);
         c.stream = (req, signal) =>
-          req.output === undefined ? stream(req, signal) : written(lab.x, passes, req);
+          req.output === undefined || asksJudge(req) ? stream(req, signal) : written(lab.x, passes, req);
       });
       o.extend?.(h);
     },

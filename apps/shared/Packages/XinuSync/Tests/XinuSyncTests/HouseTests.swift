@@ -60,7 +60,8 @@ private struct Story: Decodable {
 }
 
 /// The house over the same link as everything else: what the stream says of it, and what a tap does.
-@MainActor @Suite struct HouseTests {
+/// A word of the house that never comes ends the test at its limit, and a stream that is over ends it at once.
+@MainActor @Suite(.timeLimit(.minutes(5))) struct HouseTests {
   private let daemon = FakeDaemon()
 
   private func open() async throws -> Workspace {
@@ -75,7 +76,8 @@ private struct Story: Decodable {
     #expect(answer.outcomes.map(\.result) == [.confirmed])
     var states: [HouseState] = []
     while states.last?.source != .set {
-      guard case .now(let now, let at)? = await news.next() else { continue }
+      guard let next = await news.next() else { throw CancellationError() }
+      guard case .now(let now, let at) = next else { continue }
       #expect(at != nil)
       states += now.parts.flatMap(\.state)
     }
@@ -157,7 +159,8 @@ private struct Story: Decodable {
     #expect(answer == told)
     let isRead = story.words.contains { $0.read != nil }
     while heard.count < wanted.count - (isRead ? 1 : 0) {
-      guard case .now(let now, _)? = await news.next() else { continue }
+      guard let next = await news.next() else { throw CancellationError() }
+      guard case .now(let now, _) = next else { continue }
       heard += now.parts.map(Heard.init)
     }
     if isRead {

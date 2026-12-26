@@ -28,16 +28,24 @@ extension Store {
     }
   }
 
-  /// Keeps what was read. An answer that comes late never replaces a newer one.
-  public func keepView(_ view: KitView, of thread: ThreadId) async throws {
+  /// Keeps what was read. An answer that comes late never replaces a newer one. `link`: where this
+  /// device stood when it asked. After a restore, or with a newer line of the ledger, the answer may say what is not so
+  /// any more, so it is not kept: false.
+  @discardableResult
+  public func keepView(_ view: KitView, of thread: ThreadId, asked link: Link? = nil) async throws
+    -> Bool
+  {
     let json = try encoded(view)
-    try await db.write { db in
+    return try await db.write { db in
+      let now = try XinuStore.link(db)
+      if let link, (link.epoch, link.ledgerN) != (now.epoch, now.ledgerN) { return false }
       try db.execute(
         sql: """
           INSERT INTO views (id, thread_id, rev, latest, json) VALUES (?, ?, ?, ?, ?)
           ON CONFLICT (id) DO UPDATE SET rev = excluded.rev, json = excluded.json,
             latest = max(views.latest, excluded.latest) WHERE excluded.rev >= views.rev
           """, arguments: [view.id, thread, view.rev, view.rev, json])
+      return true
     }
   }
 
@@ -48,7 +56,7 @@ extension Store {
     }
   }
 
-  /// The newest revision that this device has heard of, now and at every change.
+  /// The newest revision that this device has heard of, now and at every change. Nil: it keeps none of it, or no more.
   public func observeRevision(of view: ViewId) -> AsyncStream<Int?> {
     stream { try Int.fetchOne($0, sql: "SELECT latest FROM views WHERE id = ?", arguments: [view]) }
   }

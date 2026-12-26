@@ -51,7 +51,9 @@ public enum HeldReminders: WakeWork {
   ) async throws {
     let notifier = workspace.notices
     let waiting = try await workspace.store.outbox().compactMap { Answered($0) }
-    let list: Upcoming = try await workspace.read("/reminders/upcoming?days=\(days)&limit=\(most)")
+    let list = try JSONDecoder().decode(
+      Upcoming.self,
+      from: try await workspace.read("/reminders/upcoming?days=\(days)&limit=\(most)"))
     let isAllowed = await notifier.permission() == .allowed
     var held: [JSONValue] = []
     var kept = Set(waiting.compactMap(\.standIn))

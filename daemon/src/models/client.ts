@@ -14,7 +14,7 @@ import type { EndpointProfile, Profile } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
 import { type ShapeCheck, isPlain, shapeCheck } from './schema.ts';
 import { Changed, type Made, Passed, type Ticket, TicketDesk, Unsettled } from './ticket.ts';
-import { Transport, quotaIn } from './transport.ts';
+import { Transport, connectionCode, quotaIn } from './transport.ts';
 import type {
   Bill,
   ChainOrder,
@@ -50,6 +50,8 @@ type Outcome =
   | { kind: 'unsettled'; hadOutput: boolean }
   /** The answer had not the shape that was asked for. */
   | { kind: 'shape'; detail: string }
+  /** Its connection broke before any answer, and the caller wants it once more. */
+  | { kind: 'again' }
   | { kind: 'failed'; failure: Failure; hadOutput: boolean };
 type Finish = Extract<WireEvent, { type: 'finish' }>;
 
@@ -214,6 +216,7 @@ export class FallbackClient implements ModelClient {
         if (out.kind === 'changed' && ++builds < BUILDS) continue;
         attempt += 1;
         if (out.kind === 'done' || out.kind === 'gone') return;
+        if (out.kind === 'again') continue;
         if (out.kind === 'unsettled') {
           yield failed('accounting_failed', UNSETTLED, { ref, hadOutput: out.hadOutput });
           return;
@@ -431,12 +434,15 @@ export class FallbackClient implements ModelClient {
         hadOutput: hadOutput || held.some((h) => h.type === 'tool_call') || answer !== '',
       });
       // What was learned is written down before the reader gets a word of it: it may never read on.
+      // A connection that broke once says nothing yet about the provider.
+      const repeats = failure !== null && transport.broken && req.repeatsBroken?.() === true;
       if (failure === null) this.#recovered(profile, ref.model, before);
-      else this.#note(profile, ref, failure);
+      else if (!repeats) this.#note(profile, ref, failure);
       if (!(await settle())) return { kind: 'unsettled', hadOutput };
       if (signal.aborted) return { kind: 'gone' };
       const bill = (ticket as Ticket | null)?.bill ?? null;
       if (bill !== null) yield { type: 'usage', ref, ...bill };
+      if (repeats) return { kind: 'again' };
       if (failure !== null) return { kind: 'failed', failure, hadOutput };
       const reason = finish?.reason;
       if (check !== null && reason !== 'tool_calls') {
@@ -502,10 +508,9 @@ export class FallbackClient implements ModelClient {
         cools: 'vendor',
         detail: `${p.socket ?? new URL(p.baseUrl).host} cannot be reached`,
       };
-    // The message of a library can quote the request, so only the kind is logged.
-    this.#o
-      .log()
-      .info('models.stream_error', { provider: p.provider, kind: e instanceof Error ? e.name : 'unknown' });
+    // The message of a library can quote the request, so only the kind and the code are logged.
+    const kind = e instanceof Error ? e.name : 'unknown';
+    this.#o.log().info('models.stream_error', { provider: p.provider, kind, code: connectionCode(e) });
     const detail = transport.sent ? 'the stream broke' : 'the request could not be written for it';
     return { code: 'provider_error', cools: null, detail };
   }

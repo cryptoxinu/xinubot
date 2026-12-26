@@ -14,20 +14,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  sentinel:
-    if: github.ref == 'refs/heads/main'
-    environment: testflight
-    runs-on: xcode-27
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - env:
-          XINU_SENTINEL: ${{ secrets.XINU_SENTINEL }}
-        run: node tools/src/guard.ts sentinel
-
   # Installs the packages of this repository and writes the Xcode project. No secret is here.
   project:
     if: github.ref == 'refs/heads/main'
@@ -57,7 +43,7 @@ jobs:
   # the App Store Connect key: XINU_STORE_KEY (the text of the .p8 file), XINU_STORE_KEY_ID, XINU_STORE_ISSUER.
   upload:
     if: github.ref == 'refs/heads/main'
-    needs: [sentinel, project]
+    needs: project
     environment: testflight
     runs-on: xcode-27
     timeout-minutes: 60
@@ -68,6 +54,11 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
+      # Is this the room that the owner filled? The job that signs looks itself, so a run waits for one approval and not for two.
+      - env:
+          XINU_SENTINEL: ${{ secrets.XINU_SENTINEL }}
+        run: |
+          [[ $XINU_SENTINEL =~ ^[0-9a-f]{64}$ ]] || { echo '::error::the environment "testflight" has no secrets'; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

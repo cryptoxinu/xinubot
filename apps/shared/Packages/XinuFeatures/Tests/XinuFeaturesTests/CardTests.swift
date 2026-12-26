@@ -95,6 +95,8 @@ import XinuSync
     }
     #expect(Words.problem(HouseError.notSent) == "Not sent: no way to the server.")
     #expect(Words.problem(HouseError.noWord) == "Not known whether it was done.")
+    #expect(!Words.problem(NoWord()).contains("Nothing was done"))
+    #expect(Words.problem(TransportError.hostSilent).contains("Nothing was done"))
     let line = HouseModule.split("Turned off 3 things. Left on: Hall light.")
     #expect(line.lead == "Turned off 3 things.")
     #expect(line.rest == "Left on: Hall light.")
@@ -327,7 +329,8 @@ import XinuSync
     let flight = LocalTime.both(.string("2027-05-03T14:05+02:00"), .string("2027-05-03T16:25Z"))
     #expect(flight.start == "2027-05-03T14:05")
     #expect(flight.until == "2027-05-03T16:25")
-    #expect(LocalTime.both(.string("soon"), .null) == (nil, nil))
+    let none = LocalTime.both(.string("soon"), .null)
+    #expect(none.start == nil && none.until == nil)
   }
 }
 

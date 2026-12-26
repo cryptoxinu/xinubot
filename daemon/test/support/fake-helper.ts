@@ -97,6 +97,8 @@ export class FakeHelper {
   readonly calls: { method: string; params: Json }[] = [];
   /** Who may call over the link, as the daemon said it last. */
   admitted: HelperParams['system.link_admit'] | null = null;
+  /** Whom Xinu Host can wake, as the daemon said it last. */
+  alarms: HelperParams['system.alarm_devices']['devices'] | null = null;
   /** Runs with each new list. */
   onAdmitted: () => void = () => undefined;
   /** Dials a new Mac with this link key, and says where that one finds this Mac. Null: nobody answers there. */
@@ -110,6 +112,10 @@ export class FakeHelper {
   readonly memory: HostMemory;
   /** The owner says yes at the Mac only when this is over. */
   ownerThinks: Promise<void> = Promise.resolve();
+  /** What macOS says of its memory. Until a test sets it this Xinu Host does not know, as an older one. */
+  macMemory: HealthResult['memory'];
+  /** What is free on the whole start disk, where the data has a volume of its own. Undefined: it has none. */
+  freeOutside: number | undefined;
   readonly #o: FakeHelperOptions;
   readonly #stream: Duplex;
   readonly #answers = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>();
@@ -227,7 +233,7 @@ export class FakeHelper {
     this.#greeted = true;
     const namespace = name.slice(0, name.lastIndexOf('.'));
     if (
-      !['system', 'system.update', 'vault'].includes(namespace) &&
+      !['system', 'system.update', 'vault', 'vm'].includes(namespace) &&
       !(namespace === 'backup' && this.#o.backup) &&
       this.#o.switches?.[namespace] !== true
     )
@@ -324,6 +330,9 @@ export class FakeHelper {
       case 'system.link_admit':
         this.admitted = p as unknown as HelperParams['system.link_admit'];
         this.onAdmitted();
+        return { ok: true };
+      case 'system.alarm_devices':
+        this.alarms = (p as unknown as HelperParams['system.alarm_devices']).devices;
         return { ok: true };
       case 'system.link_dial': {
         const { offerId, link: to } = this.#offerOf(p);
@@ -434,6 +443,8 @@ export class FakeHelper {
         permission: permissions[name] ?? 'not_asked',
       })),
       ...{ posture: [], dates: [], loadPerCore: 0.1, freeDiskBytes: 100_000_000_000 },
+      ...(this.macMemory === undefined ? {} : { memory: { ...this.macMemory } }),
+      ...(this.freeOutside === undefined ? {} : { freeOutsideBytes: this.freeOutside }),
     };
   }
 }

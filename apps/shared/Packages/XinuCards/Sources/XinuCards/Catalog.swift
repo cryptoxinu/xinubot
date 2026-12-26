@@ -10,7 +10,8 @@ public struct Registration {
   enum Entry {
     case card(ErasedModule)
     case part(id: String, kind: CardKind, (CardRecord, CardStatus) -> [CardAction])
-    case surface(id: String, @MainActor ([String: String], SurfaceContext) -> AnyView)
+    case surface(
+      id: String, SurfacePlace, @MainActor ([String: String], SurfaceContext) -> AnyView)
     case line(event: String, @MainActor (JSONObject) -> MessageLine?)
     case notices(
       NoticeCategory, @MainActor (NoticeReply) -> Mutation?,
@@ -29,7 +30,7 @@ public struct Registration {
   }
 
   public static func surface<S: Surface>(_ surface: S.Type) -> Self {
-    Self(entry: .surface(id: S.id, { AnyView(S.screen($0, $1)) }))
+    Self(entry: .surface(id: S.id, S.place, { AnyView(S.screen($0, $1)) }))
   }
 
   /// A line under a message, made by an event.
@@ -92,7 +93,10 @@ public final class Catalog {
   private var modules: [String: ErasedModule] = [:]
   private var parts:
     [(id: String, kind: CardKind, actions: (CardRecord, CardStatus) -> [CardAction])] = []
-  private var surfaces: [String: @MainActor ([String: String], SurfaceContext) -> AnyView] = [:]
+  private var surfaces:
+    [String: (
+      place: SurfacePlace, screen: @MainActor ([String: String], SurfaceContext) -> AnyView
+    )] = [:]
   private(set) var lineKinds: [String: @MainActor (JSONObject) -> MessageLine?] = [:]
   private var noticeKinds:
     [(
@@ -120,8 +124,12 @@ public final class Catalog {
       } else {
         parts.append((id, kind, actions))
       }
-    case .surface(let id, let screen):
-      if surfaces[id] == nil { surfaces[id] = screen } else { problems.append(.twoSurfaces(id)) }
+    case .surface(let id, let place, let screen):
+      if surfaces[id] == nil {
+        surfaces[id] = (place, screen)
+      } else {
+        problems.append(.twoSurfaces(id))
+      }
     case .line(let event, let make):
       if lineKinds[event] == nil {
         lineKinds[event] = make
@@ -207,7 +215,10 @@ public final class Catalog {
 
   public func hasSurface(_ id: String) -> Bool { surfaces[id] != nil }
 
+  /// Nil for one that nobody registered.
+  public func place(of id: String) -> SurfacePlace? { surfaces[id]?.place }
+
   public func screen(_ route: SurfaceRoute, _ stage: Stage) -> AnyView? {
-    surfaces[route.surface]?(route.parameters, SurfaceContext(stage: stage))
+    surfaces[route.surface]?.screen(route.parameters, SurfaceContext(stage: stage))
   }
 }

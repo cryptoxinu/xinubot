@@ -435,17 +435,21 @@ import XinuVerify
     #expect(await demo.daemon.settings.secrets == ["provider.anthropic": "a-good-key"])
   }
 
-  /// Another rule was signed after the first look, or the owner chose another model.
-  @Test func aChangeThatWentStaleIsPutDownAnew() async throws {
+  /// Another rule was signed after the first look, before or while the sheet was open, or the owner chose another model.
+  @Test(arguments: [true, false])
+  func aChangeThatWentStaleIsPutDownAnew(isOpen: Bool) async throws {
     let (demo, workspace) = try await open(.fresh)
     let model = KeyModel(workspace: workspace)
     model.key = "not-a-real-key"
     model.doesNotTrain = true
     await model.add()
     let first = try #require(await model.use())
+    var stale = await signed(first, workspace)
     await demo.daemon.set { $0.policyVersion += 1 }
-    let stale = await signed(first, workspace)
+    if !isOpen { stale = await signed(first, workspace) }
+    #expect(stale.canSign)
     await stale.sign()
+    #expect(stale.problem != nil && !stale.isDone, "the Mac did not take it")
     #expect(await demo.daemon.settings.answers.isEmpty)
 
     model.pick(model.models[2], for: "primary")

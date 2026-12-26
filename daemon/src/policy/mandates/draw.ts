@@ -25,6 +25,7 @@ import {
   accountOf,
   bindingOf,
   checkGrant,
+  closedFolderOf,
   longestTerm,
   readGrant,
   toolDigestOf,
@@ -212,6 +213,8 @@ function countingTerms(r: Reader, base: Mandate, at: number): Standing[] {
     try {
       const g = readGrant(row);
       checkGrant(r, g, at);
+      // It gives nothing, and a folder that the owner shares again has another id.
+      if (closedFolderOf(r, g.body) !== null) return [];
       return [{ g, digest: digestOf(row) }];
     } catch {
       return []; // it allows nothing now, and an unasked signature does not bring it back
@@ -271,6 +274,7 @@ function againTerm(r: Reader, d: Drawn, id: string, at: number): MandateTerm | n
   const { body, uses } = g;
   const account = accountOf(body.subject);
   if (account !== null && findAccount(r, account) === null) return null;
+  if (closedFolderOf(r, body) !== null) return null;
   if (body.maxUses !== undefined && uses >= body.maxUses) return null;
   // Of a tool that is another one now it is not offered again: whoever wants it says so at the next question (R-539).
   if (toolDigestOf(r, body) !== body.toolDigest) return null;

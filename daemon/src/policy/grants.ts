@@ -6,6 +6,7 @@ import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { type Case, sameJson } from './case.ts';
+import { foldersAt } from './host-view.ts';
 import { checkSigned } from './keys.ts';
 import { type Where, grantLimits, isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
@@ -125,6 +126,22 @@ export function bindingOf(r: Reader, s: Subject): number {
   const row = r.prepare('SELECT binding FROM accounts WHERE id = ?').get([account]);
   if (row === undefined) throw new XinuError('not_found', 'no such account');
   return Number(row['binding']);
+}
+
+/** Of a permission for a folder that is closed now: its name, and the one that the owner signed in its place since. */
+export function closedFolderOf(
+  r: Reader,
+  { subject }: Partial<GrantBody>,
+): { label: string; now?: string } | null {
+  if (subject?.kind !== 'folder') return null;
+  const was = r
+    .prepare('SELECT label, path, space, access, revoked_at FROM folders WHERE id = ?')
+    .get([subject.folderId]);
+  if (was === undefined || was['revoked_at'] === null) return null;
+  const now = foldersAt(r, String(was['path']), String(was['space'])).find(
+    ({ access }) => access === 'write' || was['access'] === 'read',
+  );
+  return { label: String(was['label']), ...(now !== undefined && { now: now.id }) };
 }
 
 /** `only`: the grant that authorised the action, at dispatch; null: none; undefined: any. */

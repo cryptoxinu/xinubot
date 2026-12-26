@@ -74,7 +74,7 @@ export class WebCache {
   }
 
   put<T>(k: CacheKey, { value, labels, ttl }: Fresh<T>): void {
-    if (ttl <= 0) return this.#forget(k);
+    if (ttl <= 0) return this.forget(k);
     const blob = jsonBlob(this.#blobs(), value, { origin: 'untrusted', labels });
     this.#keep(k, { labels, ttl }, (t) => {
       blob.put(t);
@@ -87,7 +87,7 @@ export class WebCache {
     data: Uint8Array,
     { mediaType, labels, ttl }: Omit<Fresh<never>, 'value'> & { mediaType: string },
   ): void {
-    if (ttl <= 0) return this.#forget(k);
+    if (ttl <= 0) return this.forget(k);
     this.#keep(k, { labels, ttl }, (t) => {
       const { sha256 } = this.#blobs().putIn(t, data, { mediaType, origin: 'untrusted', labels });
       this.#blobs().addRef(t, sha256);
@@ -122,7 +122,7 @@ export class WebCache {
     });
   }
 
-  #forget(k: CacheKey): void {
+  forget(k: CacheKey): void {
     this.#store().tx((t) => this.#drop(t, 'key = ?', [WebCache.key(k)]));
   }
   #drop(t: Tx, where: string, values: (string | number)[]): void {

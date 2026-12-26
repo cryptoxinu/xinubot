@@ -1,19 +1,22 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { matchOf, putTombstone } from '../../src/memory/tombstones.ts';
+import { HIDDEN, matchOf, putTombstone } from '../../src/memory/tombstones.ts';
 import { type CaptureLab, captureLab, item, row } from '../support/capture-lab.ts';
 
 const STILL = 15 * 60_000;
 const inForce = (s: CaptureLab): string[] =>
   s.facts('valid_to IS NULL').map((f) => `${f.predicate.split('/')[0]} | ${f.value.replace(/\.$/, '')}`);
-/** The owner has a message, or what a bot wrote, forgotten: it alone. */
-const forgets = (s: CaptureLab, messageId: string): void =>
+/** The owner has something forgotten: a message, what a bot wrote, or a row. */
+const forgets = (s: CaptureLab, id: string): void =>
   s.store.tx((tx) => {
     putTombstone(tx, {
       ...{ id: s.newId('tmb'), kind: 'item', reason: '', mode: 'suppress', at: s.clock.now() },
-      match: matchOf(tx, [messageId]),
+      match: matchOf(tx, [id]),
     });
   });
+/** All that a search can still come upon, in force or over. */
+const findable = (s: CaptureLab): string[] =>
+  s.facts(`id NOT IN (${HIDDEN}) AND value <> '(none)'`).map((f) => f.value);
 const kept = (s: CaptureLab): number =>
   Number(
     s.store.readTx((r) => r.prepare("SELECT count(*) AS n FROM events WHERE type = 'memory.kept'").get())?.[
@@ -211,11 +214,52 @@ test('capture.provisional: what code kept as it stood is read when a model answe
     s.clock.set(STILL);
     s.writer = () => [MOSS];
     await s.capture.session(chat);
-    const now = inForce(s);
-    assert.equal(now.length, 2);
-    assert.match(now[0] ?? '', /^said \| .*spare oar/);
-    assert.equal(now[1]?.endsWith('| Dr Moss'), true);
+    assert.deepEqual(inForce(s), ['doctor | Dr Moss', 'said | the spare oar is behind the boathouse']);
     assert.deepEqual(s.capture.unfinished(), []);
+    forgets(s, s.facts("valid_to IS NULL AND value = 'Dr Moss'")[0]?.id ?? '');
+    assert.deepEqual(findable(s), ['Dr Pell', 'the spare oar is behind the boathouse.']);
+  });
+  await t.test('what is left over says nothing alone', async (t2) => {
+    for (const words of [
+      'My dentist is now Dr Moss, but only until May.',
+      'My dentist is now Dr Moss and she is at the harbour.',
+      'My dentist is now Dr Moss, and the friends of Dr Moss are loud.',
+    ]) {
+      const { s, chat } = await unread(t2, words);
+      s.clock.set(STILL);
+      s.writer = () => [MOSS];
+      await s.capture.session(chat);
+      const now = s.facts('valid_to IS NULL');
+      assert.deepEqual(now.length, 2, words);
+      assert.ok(
+        now.some((f) => f.value === words),
+        'the sentence stays whole',
+      );
+      forgets(s, now.find((f) => f.value === 'Dr Moss')?.id ?? '');
+      assert.deepEqual(findable(s), ['Dr Pell'], words);
+    }
+  });
+  await t.test('two things in a sentence, of which the second is forgotten', async (t2) => {
+    const { s, chat } = await unread(t2, 'My dentist is now Dr Moss and my vet is Dr Brandt.');
+    s.clock.set(STILL);
+    s.writer = () => [MOSS, item({ predicate: 'vet', value: 'Dr Brandt' })];
+    await s.capture.session(chat);
+    assert.equal(inForce(s).length, 2);
+    forgets(s, s.facts("valid_to IS NULL AND value = 'Dr Brandt'")[0]?.id ?? '');
+    assert.deepEqual(findable(s), ['Dr Pell', 'Dr Moss']);
+  });
+  await t.test('no model for longer than a week, and a start in between', async (t2) => {
+    const { s, chat } = await unread(t2, 'My dentist is now Dr Moss.');
+    const other = s.chat();
+    s.writer = () => [];
+    await s.say(other, 'We will meet Tomas Reyl at the pier');
+    assert.deepEqual(s.capture.unfinished().sort(), [chat, other].sort());
+    s.clock.set(8 * 86_400_000);
+    await s.again().redo();
+    assert.deepEqual(s.capture.unfinished(), [chat], 'what a model has read is not kept so long');
+    s.writer = () => [MOSS];
+    await s.again().session(chat);
+    assert.deepEqual([inForce(s), s.capture.unfinished()], [['doctor | Dr Moss'], []]);
   });
   await t.test('a sentence in which nothing was found', async (t2) => {
     const { s, chat } = await unread(t2, 'My dentist is now Dr Moss.');

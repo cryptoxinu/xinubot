@@ -24,12 +24,16 @@ public struct ThreadScreen: View {
   @State private var follows = true
   @State private var scroll = ScrollPhase.idle
   @State private var place = KeptPlace()
+  @State private var end = MacEnd()
   @State private var kept: CGFloat = 0
   /// What another model means for the cost of this talk.
   @State private var cost: String?
   @State private var position = ScrollPosition(edge: .bottom)
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
+  /// The window of the Mac.
+  @Environment(Desk.self) private var desk: Desk?
+  @State private var dropped: [URL] = []
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   public init(
@@ -66,16 +70,20 @@ public struct ThreadScreen: View {
         Group {
           if isBlocked {
             Pill("Finish setting up", size: .large, id: "thread.setup") { go(.setUp) }
-              .padding(.horizontal, Space.composer)
+              .frame(maxWidth: Compat.isPhone ? nil : Size.Mac.computer)
+              .padding(.horizontal, Space.composer).padding(.bottom, Compat.isPhone ? 0 : Space.l)
           } else {
-            Composer(model: model, botName: bot.name, kept: kept, openThread: openThread) {
-              toEnd()
-            }
+            Composer(
+              model: model, botName: bot.name, dropped: $dropped, kept: kept, openThread: openThread
+            ) { toEnd() }
           }
         }
         .background { fade }
       }
       .background(Tint.canvas)
+      .dropDestination(for: URL.self) { urls, _ in
+        dropped = urls.filter(\.isFileURL)
+      }
       .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { kept = $0 }
       .alert(
         "Xinu Bot", isPresented: Binding(get: { cost != nil }, set: { if !$0 { cost = nil } }),
@@ -146,14 +154,26 @@ public struct ThreadScreen: View {
         }
       }
       .font(Letters.message)
-      .padding(.horizontal, Space.chatSide)
-      .padding(.top, Size.headerFade).padding(.bottom, Space.turn)
+      .padding(.horizontal, Compat.isPhone ? Space.chatSide : Space.xl)
+      .padding(.top, Compat.isPhone ? Size.headerFade : Size.Mac.talkTop)
+      .padding(.bottom, Space.turn)
       // Over the rows and not among them, so that it moves none.
-      .overlay(alignment: .top) { if model.isLoadingOlder { ProgressView() } }
-      .frame(maxWidth: Size.column + Space.xxl)
+      .overlay(alignment: .top) { if model.isLoadingOlder { ProgressView().controlSize(.small) } }
+      .frame(maxWidth: Size.column + (Compat.isPhone ? Space.xxl : 2 * Space.xl))
       .frame(maxWidth: .infinity)
     }
     .scrollPosition($position)
+    // On the Mac the system leaves out changes that come in one frame, and with them a step to the end. So this looks again.
+    .task(id: follows && !isAtEnd) {
+      guard !Compat.isPhone, follows, !isAtEnd else { return }
+      if end.isPulledAway() { follows = false }
+      while follows, !isAtEnd {
+        try? await Task.sleep(for: .milliseconds(50))
+        guard !Task.isCancelled else { return }
+        if !end.isGliding { position.scrollTo(edge: .bottom) }
+      }
+    }
+    .onChange(of: Compat.growth) { end.grows() }
     .defaultScrollAnchor(.bottom)
     // A short talk starts at the top.
     .defaultScrollAnchor(.top, for: .alignment)
@@ -174,11 +194,11 @@ public struct ThreadScreen: View {
     } action: { old, edges in
       keepPlace(old, edges)
       isAtEnd = edges.isAtEnd
-      if isMoved {
+      if isMoved || end.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {
         follows = edges.isAtEnd
       } else if follows, old.room != edges.room {
         // The keyboard comes, and the talk goes up together with it.
-        withAnimation(Motion.keyboard) { position.scrollTo(edge: .bottom) }
+        withAnimation(Compat.isPhone ? Motion.keyboard : nil) { position.scrollTo(edge: .bottom) }
       } else if follows, old.length != edges.length {
         position.scrollTo(edge: .bottom)
       }
@@ -225,6 +245,7 @@ public struct ThreadScreen: View {
 
   private func toEnd() {
     follows = true
+    end.reachesFor()
     withAnimation(Motion.unless(reduceMotion, Motion.settle)) { position.scrollTo(edge: .bottom) }
   }
 
@@ -269,6 +290,11 @@ public struct ThreadScreen: View {
     } middle: {
       NamePill(bot, state: state, line: task, id: "thread.title", action: openBot)
     } trailing: {
+      if let desk, desk.hasScreen(Desk.computer) {
+        ComputerButton(bot: bot, isOpen: desk.panel?.surface == Desk.computer) {
+          desk.togglePanel(Desk.computer)
+        }
+      }
       Menu {
         Button("New thread", systemImage: "square.and.pencil") { startThread() }
           .disabled(!workspace.link.isLive)
@@ -279,7 +305,11 @@ public struct ThreadScreen: View {
         ) { use(stronger: !isStronger) }
         .disabled(!workspace.link.isLive)
         Button(TaskWords.title(bot.name), systemImage: "list.bullet.rectangle") {
-          Task { await stage.perform(CanDoSurface.open(bot), card: nil) }
+          if let desk, desk.hasScreen(Desk.canDo) {
+            desk.showAbilities(of: bot.slug)
+          } else {
+            Task { await stage.perform(CanDoSurface.open(bot), card: nil) }
+          }
         }
         .accessibilityIdentifier("thread.can_do")
         if threads.count > 1 {
@@ -300,7 +330,7 @@ public struct ThreadScreen: View {
       } label: {
         RoundLabel("More", "ellipsis")
       }
-      .buttonStyle(.plain)
+      .menuIndicator(.hidden).buttonStyle(.plain).help("More")
       .accessibilityIdentifier("thread.menu")
     }
   }
@@ -366,7 +396,10 @@ private struct TimelineRowView: View {
       }
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
     case .card(let card):
-      TalkSide(isOwner: false) { ThreadCard(card: card, model: model, bot: bot, stage: stage) }
+      TalkSide(isOwner: false, isCard: true) {
+        ThreadCard(card: card, model: model, bot: bot, stage: stage)
+          .frame(maxWidth: Compat.isPhone ? nil : Size.macCard, alignment: .leading)
+      }
     case .waiting(let item):
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
@@ -376,7 +409,7 @@ private struct TimelineRowView: View {
   }
 }
 
-/// A card in a thread. It counts as seen after a second on the screen.
+/// A card in a thread. It counts as seen after a second on the screen, or when the Mac can be told of it again.
 private struct ThreadCard: View {
   let card: CardRecord
   let model: ThreadModel
@@ -392,10 +425,14 @@ private struct ThreadCard: View {
         stage: stage, labels: model.content.thread?.labels, thisDevice: model.workspace.deviceId)
     }
     .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
-    .task(id: isVisible && scenePhase == .active) {
-      guard isVisible, scenePhase == .active else { return }
+    .task(id: isInFront) {
+      guard isInFront else { return }
       try? await Task.sleep(for: .seconds(1))
       if !Task.isCancelled { await model.saw(card) }
     }
+  }
+
+  private var isInFront: Bool {
+    isVisible && scenePhase == .active && model.workspace.link.isLive
   }
 }

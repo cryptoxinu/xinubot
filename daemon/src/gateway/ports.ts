@@ -163,6 +163,11 @@ export interface PairingService {
   };
   /** 'active' only when the new device's own answer is yes as well; 'declined' on a no or when the time runs out. */
   hostSaidYes(pairingId: string, keyId?: string): Promise<'active' | 'declined'>;
+  /**
+   * What the owner said in the chat app on this Mac, which reaches no route before it is paired: Xinu Host hands it on.
+   * It counts by the signature of the offered key alone. A claim of a code does not come in this way.
+   */
+  answer(signed: SignedPairing): void;
   /** Null: the owner declined. */
   confirmOffer(pairingId: string, hostTag: string | null): Promise<'active' | 'declined'>;
 }
@@ -342,6 +347,8 @@ export interface HealthParts {
 /** Text of a block that is being written. The gateway joins and sends it; it is never stored. */
 export interface DeltaSink {
   push(d: { threadId: string; messageId: string; blockIndex: number; text: string }): void;
+  /** What was sent of this message counts no more, and every device takes it away at once. */
+  restart(d: { threadId: string; messageId: string }): void;
   /** What a part of the house is now, or with an empty key that the house is another. Made only when an app looks. */
   house(key: string, make: () => HouseNow | null): void;
 }

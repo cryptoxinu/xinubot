@@ -30,7 +30,10 @@ export { unlock };
 export type FileRecord = { relPath: string; sha256: string; origin: Origin; labels: Labels };
 
 /** Where a file comes from that code puts into a workspace. A stored one is what this conversation knows it as. */
-export type PlacedFrom = { blob: string; threadId: string } | { quarantine: string };
+export type PlacedFrom =
+  | { blob: string; threadId: string }
+  /** A download. `labels`: what is known of where it came from. It is untrusted, whatever they say. */
+  | { quarantine: string; labels?: Labels };
 
 export interface Workspace {
   /** Makes the workspace of a run unless it is there, and gives its real path. */
@@ -143,7 +146,8 @@ export class RunWorkspaces implements Workspace {
   async place(runId: string, from: PlacedFrom, name: string): Promise<string> {
     const { data, ...as } = await this.#take(from);
     const relPath = join(IN, freeName(await this.#in(runId), safeName(name)));
-    await this.write(runId, data, { relPath, ...as });
+    // Two of one name may come here at once. Between the free name and the file nothing else gets a turn.
+    this.#write(runId, data, { relPath, ...as });
     return relPath;
   }
 
@@ -186,7 +190,8 @@ export class RunWorkspaces implements Workspace {
       if (basename(from.quarantine) !== from.quarantine || from.quarantine.startsWith('.'))
         throw new XinuError('invalid_argument', 'this names no download');
       // Whatever the network brought is untrusted. Nothing private is known of it before somebody says so.
-      const labels = { spaces: [], private: false, untrusted: true, privateSources: [] };
+      const known = from.labels ?? { spaces: [], private: false, privateSources: [] };
+      const labels = { ...known, untrusted: true };
       return { data: await readFile(join(this.#quarantine, from.quarantine)), origin: 'untrusted', labels };
     }
     const known = this.#store().readTx((r) => knownFile(r, from.blob, from.threadId));
@@ -299,7 +304,9 @@ export class RunWorkspaces implements Workspace {
     const root = this.#root(runId);
     if (!existsSync(root)) return;
     unlock(root);
-    const copies = this.#copies(runId, root);
+    // What is rescued is opened by its real path, and the data folder may stand behind a link (see `open`). A link in the
+    // place of the workspace itself is not followed.
+    const copies = this.#copies(runId, join(realpathSync.native(this.#folder), runId));
     if (copies.length > 0) await this.#rescue(runId, copies);
     rmSync(root, { recursive: true, force: true });
   }

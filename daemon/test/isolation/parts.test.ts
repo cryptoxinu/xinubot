@@ -10,7 +10,7 @@ import { copyDatabase } from '../support/database-copy.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { judged } from './support/cases.ts';
 import { markedRows } from './support/database.ts';
-import { digestOf } from './support/fixed-query.ts';
+import { changes, rowsHeld } from './support/fixed-query.ts';
 import { FORMS, count, halves, newMark } from './support/marks.ts';
 import { type Inventory, type Place, coverage, inventory } from './support/places.ts';
 import { fill, heldIn } from './support/seed.ts';
@@ -74,29 +74,30 @@ test('isolation.marks: a file that gets another name between the list and the lo
   assert.ok(looks > 100, `${looks} looks`);
 });
 
-test('isolation.fixed_query: one row changed, added or taken away changes the digest, and nothing else does', () => {
+test('isolation.fixed_query: one row changed, added or taken away is named, and nothing else is', () => {
   const db = new DatabaseSync(':memory:');
   try {
     db.exec('CREATE TABLE a (id INTEGER PRIMARY KEY, text TEXT, n INTEGER); CREATE TABLE b (text TEXT)');
     const add = (text: string): unknown => db.prepare('INSERT INTO a (text, n) VALUES (?, 1)').run(text);
     add(FORMS.whole(A));
     add(FORMS.split(A));
-    const first = digestOf(db, A);
+    const first = rowsHeld(db, A);
+    const now = (): string[] => changes(first, rowsHeld(db, A));
     add(FORMS.whole(B));
     db.exec("INSERT INTO b VALUES ('no mark')");
-    assert.equal(digestOf(db, A), first, 'a row of nobody');
-    const changes = {
-      'another column of a marked row': 'UPDATE a SET n = 2 WHERE id = 1',
-      'the text itself': "UPDATE a SET text = text || '.' WHERE id = 2",
-      'a row in another table': `INSERT INTO b VALUES ('${FORMS.upper(A)}')`,
-      'a row less': 'DELETE FROM a WHERE id = 1',
-    };
-    for (const [what, sql] of Object.entries(changes)) {
+    assert.deepEqual(now(), [], 'a row of nobody');
+    const all: [what: string, sql: string, named: string][] = [
+      ['another column of a marked row', 'UPDATE a SET n = 2 WHERE id = 1', 'row 1 of a has another n'],
+      ['the text itself', "UPDATE a SET text = text || '.' WHERE id = 2", 'row 2 of a has another text'],
+      ['a row in another table', `INSERT INTO b VALUES ('${FORMS.upper(A)}')`, 'row 2 of b is new'],
+      ['a row less', 'DELETE FROM a WHERE id = 1', 'row 1 of a is gone'],
+    ];
+    for (const [what, sql, named] of all) {
       db.exec('BEGIN');
       db.exec(sql);
-      assert.notEqual(digestOf(db, A), first, what);
+      assert.deepEqual(now(), [named], what);
       db.exec('ROLLBACK');
-      assert.equal(digestOf(db, A), first, `${what}, taken back`);
+      assert.deepEqual(now(), [], `${what}, taken back`);
     }
   } finally {
     db.close();

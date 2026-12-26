@@ -1,0 +1,39 @@
+import type { Json, JsonObject, SendTarget } from '@xinu/proto';
+import { validateSendTarget } from '@xinu/proto/validators';
+import { XinuError } from '../errors.ts';
+import type { Recipient } from './types.ts';
+
+const PEOPLE = ['to', 'cc', 'bcc'] as const;
+const refuse = (message: string): never => {
+  throw new XinuError('invalid_argument', message, { field: 'target' });
+};
+
+/** The people in a target that names them one by one. Null for one that names a room or a chat. */
+export function peopleIn(target: JsonObject): Pick<Recipient, 'kind' | 'handle'>[] | null {
+  if (!Array.isArray(target['to'])) return null;
+  return PEOPLE.flatMap((kind) => ((target[kind] ?? []) as string[]).map((handle) => ({ kind, handle })));
+}
+
+/**
+ * What the owner's editor may change of where a draft goes: people, the subject of a first message, and files that are
+ * left out. The account and the thread stay, and so does a chat, whose people are not chosen here.
+ */
+export function retarget(now: JsonObject, wanted: Json | undefined, subject: string | undefined): JsonObject {
+  const isReply = now['replyTo'] !== undefined;
+  const next = wanted === undefined ? now : (wanted as JsonObject);
+  const line = subject ?? next['subject'];
+  const target = line === undefined ? next : { ...next, subject: line };
+  if (JSON.stringify(target) === JSON.stringify(now)) return now;
+  if (!validateSendTarget(target)) return refuse('that is nowhere to send to');
+  if (peopleIn(now) === null) return refuse('ask for a new draft to write to somebody else');
+  const free = new Set<string>([...PEOPLE, ...(isReply ? [] : ['subject']), 'attachments']);
+  const keys = new Set([...Object.keys(now), ...Object.keys(target)]);
+  for (const key of keys)
+    if (!free.has(key) && JSON.stringify(now[key]) !== JSON.stringify((target as unknown as JsonObject)[key]))
+      return refuse(`${key} of a draft stays as it is`);
+  const files = new Set((now['attachments'] as Json[]).map((a) => JSON.stringify(a)));
+  const left = (target as SendTarget).attachments;
+  if (left.some((a) => !files.has(JSON.stringify(a)))) return refuse('a file is added by asking for it');
+  if (peopleIn(target)?.length === 0) return refuse('somebody has to get it');
+  return target;
+}
