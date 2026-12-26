@@ -25,13 +25,16 @@ const FIRST = { asks: 'Write Dana that the key is at the desk.', brief: 'the key
 const SECOND = { asks: 'Write Dana that the door is open.', brief: 'the door is open until six' };
 const SENT = { asks: 'Write Kim that the lamp works again.', brief: 'the lamp works again' };
 const AGAIN = { asks: 'Write Kim that the lamp is new.', brief: 'the lamp is a new one' };
-const WAITS = { asks: 'Write Lee that the car is back.', brief: 'the car is back in its place' };
+const WAITS = {
+  ...{ asks: 'Write Lee that the car is back.', brief: 'the car is back in its place' },
+  text: "The car's back in its place, so take it any time.",
+};
 const WRITTEN = {
   [FIRST.brief]: "The key's at the front desk, so just ask there.",
   [SECOND.brief]: "The door's open until six, so come by.",
   [SENT.brief]: 'The lamp works again, so no need to come.',
   [AGAIN.brief]: 'The lamp is a new one, by the way.',
-  [WAITS.brief]: "The car's back in its place, so take it any time.",
+  [WAITS.brief]: WAITS.text,
 };
 /** The owner's own words in the place of those of the model. */
 const OWN = 'key is at the desk, just ask there';
@@ -88,7 +91,9 @@ async function goesNow(w: World, waits: string): Promise<void> {
     'a mail with a yes waits no more',
   );
   const to = (body.target as unknown as JsonObject)['to'];
-  assert.deepEqual([body.text, to], [WRITTEN[WAITS.brief], [LEE]]);
+  assert.deepEqual(to, [LEE]);
+  // A greeting stands around it, as nobody has said who Lee is.
+  assert.ok(body.text.includes(WAITS.text), body.text);
   assert.equal(await d.host.need('outbound'), 'ready');
   const smtp = await startSmtp(w.t, w.web);
   smtp.users.set(ADDRESS, WORD);
