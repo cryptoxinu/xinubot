@@ -7,11 +7,14 @@ import {
   ALLOWED_TRAILERS,
   applyAllow,
   cleanIn,
+  digestOf,
   scanCommits,
   scanTags,
   scanText,
   scanTree,
+  valuesFor,
 } from '../../src/leaks.ts';
+import { factMatches } from '../../src/host-facts.ts';
 import { ROOT } from '../../src/lib.ts';
 import { PRIVATE_ADDRESS, runTool, scratchRepo } from '../helpers.ts';
 
@@ -209,6 +212,74 @@ test('leaks.rule_table: an allow entry for commits lifts nothing in the file as 
       ...found,
       { rule: 'allow-entry', file: 'tools/leak-allow.json', note: 'phone' },
     ]);
+});
+
+test('leaks.rule_table: an allow entry with values lifts these and no new one in the same file', () => {
+  const [known, other] = [j('.', 192, 168, 4, 20), j('.', 192, 168, 4, 21)];
+  const found = scanText(`${known}\n${other}\n${known} ${other}`, { file: 'a.md' });
+  const entry = { rule: 'private-ip', path: 'a.md', reason: 'r' };
+  assert.deepEqual(
+    applyAllow(found, [{ ...entry, values: [digestOf(known)] }]).map((f) => f.line),
+    [2, 3],
+  );
+  assert.deepEqual(applyAllow(found, [{ ...entry, values: [digestOf(known), digestOf(other)] }]), []);
+  assert.deepEqual(applyAllow(found, valuesFor(found, [entry])), []);
+  assert.ok(!JSON.stringify(found).includes(digestOf(known)), 'a finding does not show the digest');
+  for (const values of [[], ['x']])
+    assert.deepEqual(applyAllow(found, [{ ...entry, values }]), [
+      ...found,
+      { rule: 'allow-entry', file: 'tools/leak-allow.json', note: 'private-ip' },
+    ]);
+});
+
+test('leaks.host_facts: what one host, home or owner is like, and near misses', () => {
+  const table: { rule: string; hits: string[]; misses: string[] }[] = [
+    {
+      rule: 'host-reading',
+      hits: [
+        'The host is a Mac with 512 GB',
+        'a server, 512 GB, macOS 31.2',
+        'Measured with load 7 to 9 on 99 cores',
+        '| After 5 minutes, load 77 | 2 s |',
+        'it stood locked with its lid closed for more than two weeks',
+      ],
+      misses: [
+        'the host has 24 GB or more',
+        'closed and locked, on mains, for 7 days of the scripted day',
+        'the guest gets 8 GB and 4 cores',
+        'load 3 files at once',
+        'a card stays closed for a run of 30 days',
+      ],
+    },
+    {
+      rule: 'home-count',
+      hits: ['99 hosts announced themselves', 'Seven smart speakers were found'],
+      misses: ['Two devices race for one card', 'a house with 40 devices stays quick'],
+    },
+    {
+      rule: 'owner-words',
+      hits: [
+        "the owner's word of 2020-01-02",
+        'The owner said on 2020-01-02 that',
+        "by the owner's answer of 2 January",
+        'the owner asked that day',
+      ],
+      misses: ["the owner's answer decides", 'the owner said no', 'decided on 2020-01-02'],
+    },
+  ];
+  for (const { rule, hits, misses } of table) {
+    for (const line of hits) assert.deepEqual([...factMatches(line).keys()], [rule], line);
+    for (const line of misses) assert.deepEqual([...factMatches(line).keys()], [], line);
+  }
+});
+
+test('leaks.host_facts: only documents are read for them, and only as they are now', (t) => {
+  const repo = scratchRepo(t);
+  repo.write('docs/a.md', 'Fine\nThe host has 512 GB\n');
+  repo.write('src/a.ts', '// The host has 512 GB\n');
+  repo.commit('add');
+  assert.deepEqual(scanTree(repo.dir), [{ rule: 'host-reading', file: 'docs/a.md', line: 2 }]);
+  assert.deepEqual(scanCommits(repo.dir, ['HEAD']), []);
 });
 
 test('leaks.output_has_no_match: neither the match nor its line is printed', (t) => {
