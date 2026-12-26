@@ -228,7 +228,7 @@
       state: DraftState = .open, flags: [DraftFlag] = [.firstContact], canSend: CanSend? = nil,
       earlier: [EarlierCopy] = [], action: ActionId? = nil, undoUntil: Millis? = nil,
       held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, byHand: ByHand? = nil,
-      notSent: String? = nil, warnings: [String]? = nil
+      notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil
     ) -> CardRecord.Body {
       .draft(
         DraftCard(
@@ -239,7 +239,8 @@
           voiceReason: "as you write to places you book", language: "en", flags: flags,
           claims: [], lint: .object(["failures": .array([])]), grantMaySend: false,
           undoUntil: undoUntil, held: held, handoff: handoff, settles: settles, canSend: canSend,
-          notSent: notSent, warnings: warnings, byHand: byHand, earlier: earlier))
+          notSent: notSent, mayHaveGone: mayHaveGone, warnings: warnings, byHand: byHand,
+          earlier: earlier))
     }
 
     /// A text to one person, which can also be opened in the owner's own Messages.

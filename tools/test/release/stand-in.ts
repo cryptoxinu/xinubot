@@ -14,6 +14,7 @@ const READ = [
   '.github/workflows/release-mac.yml',
   '.github/workflows/testflight.yml',
   'daemon/src/access/manifests',
+  'daemon/src/features/list.ts',
   'daemon/src/store/migrations',
   'proto/schema',
   'proto/src/wire.ts',
@@ -23,6 +24,7 @@ const SECRET = /\bsecrets\.([A-Z][A-Z0-9_]*)/g;
 
 /** GitHub as somebody sees it who only knows its API: a repository, runs that a test ends, requests and releases. */
 export class RemoteStandIn implements Remote {
+  readonly owner = 'x';
   readonly runs = new Map<string, Run>();
   readonly pulls = new Map<string, Pull>();
   readonly shown: Seen[] = [];

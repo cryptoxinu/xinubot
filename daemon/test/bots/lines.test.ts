@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { diffOf, hunksOf, linesOf, merged } from '../../src/bots/git/lines.ts';
+import { diffOf, hunksOf, linesOf, merged, mergedTaking } from '../../src/bots/git/lines.ts';
 import { gitIn } from '../support/real-git.ts';
 import { randomFrom, tempRoot } from '../support/temp-store.ts';
 
@@ -35,6 +35,15 @@ test('home.lines_merge', () => {
   assert.equal(merged(base, 'a\nb\nX\nd\ne\nf\n', 'a\nb\nY\nd\ne\nf\n'), null);
   assert.equal(merged(base, 'a\nb\nX\nd\ne\nf\n', 'a\nb\nX\nd\ne\nf\n'), 'a\nb\nX\nd\ne\nf\n');
   assert.equal(merged(base, `${base}g\n`, base), `${base}g\n`);
+});
+
+test('home.lines_merge: taken as theirs where both changed the same, and everything else of mine stays', () => {
+  const base = 'a\nb\nc\nd\ne\nf\n';
+  const theirs = 'a\nb\nY\nd\ne\nF\n';
+  assert.equal(mergedTaking(base, 'A\nb\nX\nd\ne\nf\ng\n', theirs), 'A\nb\nY\nd\ne\nF\ng\n');
+  assert.equal(mergedTaking(base, `${base}g\n`, `${base}g\n`), `${base}g\n`, 'the same line is there once');
+  assert.equal(mergedTaking(base, `${base}g\n`, `${base}h\n`), `${base}g\nh\n`, 'both put in a line');
+  assert.equal(mergedTaking(base, `${base}g\n`, 'a\nb\nc\nd\ne\nF'), 'a\nb\nc\nd\ne\nF\ng\n');
 });
 
 test('home.diff_applies_with_git', (t) => {

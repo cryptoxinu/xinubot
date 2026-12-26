@@ -1,6 +1,7 @@
 import type { Receipt } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import { XinuError, errorFields } from '../errors.ts';
+import { readGroups } from '../policy/mandates/groups.ts';
 import { isOver } from '../policy/mandates/rows.ts';
 import { readAccess } from '../policy/store-access.ts';
 import { RefusedNow, type StoreAccess, StricterAnswer } from '../policy/types.ts';
@@ -37,6 +38,14 @@ class PartFailed extends Error {
 }
 /** The owner's undo time runs, or somebody has taken it away. */
 class NotDue extends Error {}
+/** What the owner has set does not let it go any more. */
+class NoLonger extends Error {
+  readonly by: XinuError;
+  constructor(by: XinuError) {
+    super(by.message);
+    this.by = by;
+  }
+}
 class OverBudget extends Error {
   readonly refusal: Refusal;
   constructor(refusal: Refusal) {
@@ -167,7 +176,10 @@ export class StoredEffects implements Effects {
       throw error;
     }
     // Last, so that as little as possible can change between this and the write (R-269).
-    const fresh = await readAccess(e, { ...a.facts, tool: a.tool, operation: a.operation, target: a.target });
+    const [fresh] = await Promise.all([
+      readAccess(e, { ...a.facts, tool: a.tool, operation: a.operation, target: a.target }),
+      readGroups(e, { ...a.facts, target: a.target }),
+    ]);
     FAULT: await faultAt('before_dispatch_commit');
     let reservation: string | null;
     try {
@@ -221,6 +233,11 @@ export class StoredEffects implements Effects {
       throw new XinuError('conflict', `an action that is ${a.state} is not dispatched`, { state: a.state });
     if (a.expiresAt <= e.clock.now()) throw new XinuError('approval_expired', 'the approval has expired');
     if (a.epoch !== epochOf(t)) throw new XinuError('stale_epoch', 'the data was restored since');
+    try {
+      spec.still?.(t, a);
+    } catch (error) {
+      throw error instanceof XinuError ? new NoLonger(error) : error;
+    }
     FAULT: failPart('gate');
     e.gate.verifyAndConsume(t, id, fresh);
     FAULT: failPart('reserve');
@@ -265,6 +282,10 @@ export class StoredEffects implements Effects {
     const e = this.#e;
     if (error instanceof LeaseLost) throw error;
     if (error instanceof NotDue) throw notDue();
+    if (error instanceof NoLonger) {
+      this.#leave(a.id, holder, (t) => e.states.supersede(t, a.id, error.by.code));
+      throw error.by;
+    }
     if (error instanceof StricterAnswer)
       return askAgain(e, a, payload, holder, {
         ...{ decision: error.decision, trace: error.trace, reason: 'stricter' },

@@ -30,15 +30,20 @@ const MOST_ITEMS = 200;
 const SUMMARY_CHARS = 600;
 const TITLE_CHARS = 120;
 
-/** What a lane adds for one space: meetings, deadlines, mail that asks for something. Code, and no model. */
-export type BriefSection = (space: string, now: number) => Promise<DigestItem[]>;
+/** What a lane adds for one space, and the accounts that any of it came from: with one of those it is forgotten. */
+export interface Section {
+  items: DigestItem[];
+  accounts: string[];
+}
+/** Meetings, deadlines, mail that asks for something. Code, and no model. */
+export type BriefSection = (space: string, now: number) => Promise<Section>;
 const registered = new Registry<string, BriefSection>('section of the morning card');
 /** In `wire`. The name stands over its items, beside the space. */
 export const registerBriefSection = (name: string, fn: BriefSection): void => registered.add(name, fn);
 
 /** What the registered sections say, asked outside of any transaction. */
 export interface Sections {
-  found: { space: string; name: string; items: DigestItem[] }[];
+  found: ({ space: string; name: string } & Section)[];
   /** Those that did not answer. */
   missing: string[];
 }
@@ -86,8 +91,8 @@ export async function askSections(p: Parts, spaces: readonly string[] = SPACES):
         const fn = registered.get(name);
         if (fn === undefined) return;
         try {
-          const items = await withDeadline(p.clock, SECTION_MS, fn(space, now), () => tooLong(name));
-          if (items.length > 0) all.found.push({ space, name, items });
+          const said = await withDeadline(p.clock, SECTION_MS, fn(space, now), () => tooLong(name));
+          if (said.items.length > 0) all.found.push({ space, name, ...said });
         } catch (e) {
           p.log().error('scheduler.brief_section', e);
           all.missing.push(name);
@@ -284,7 +289,7 @@ export function composeBrief(
     for (const x of sections.found.filter((y) => y.space === space))
       add(
         x.items.map((i) => ({ ...i, section: heading(space, x.name) })),
-        { ...NONE, spaces: [space], private: true, untrusted: true },
+        { spaces: [space], private: true, untrusted: true, privateSources: x.accounts },
       );
   }
   const missing = missingFrom(p, r, from, now, sections);

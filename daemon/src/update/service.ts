@@ -10,22 +10,27 @@ import type {
   UpdateStatus,
 } from '@xinu/proto';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { spacesOfName } from '../bots/file-spaces.ts';
 import { COMMIT } from '../build-info.ts';
-import { putNotice } from '../engine/health.ts';
+import { noticeThread, putNotice } from '../engine/health.ts';
 import { faultAt } from '../engine/fault.ts';
 import { EXPECTED_BACK, OF_AN_UPDATE, PAUSED_BY, isPaused, isPausedForUpdate, meta } from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
+import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
+import { rulesEdits } from '../policy/rules-files.ts';
 import { RestoreFiles } from '../restore/journal.ts';
 import { RESTORE_UNREAD, restoreToRead } from '../restore/restored.ts';
 import type { Tx } from '../store/index.ts';
 import { openOf } from '../store/index.ts';
 import { shippedMigrations } from '../store/migrate.ts';
 import type { Health } from '../works.ts';
-import { addedSince, asideOf, asidesIn, dropAside, notePurge, writeAside } from './aside.ts';
+import { addedSince, asideOf, asidesIn, dropAside, handWorkIn, notePurge, writeAside } from './aside.ts';
 import { type Releases, freeBytes, isRepository } from './fetch.ts';
 import { sizeOf } from './folders.ts';
+import { handWords } from './hand-words.ts';
 import { type BackJournal, UpdateFiles, type UpdateJournal } from './journal.ts';
 import type { Waits } from './listener.ts';
 import { type ProvenanceCheck, claimOf } from './provenance.ts';
@@ -42,8 +47,9 @@ import {
   snapshotSize,
 } from './snapshot.ts';
 import * as rows from './state.ts';
-import { TAKEN_KINDS, type TakenKind } from './taken.ts';
+import { ALL, TAKEN_KINDS, type TakenKind } from './taken.ts';
 import { isNewer } from './versions.ts';
+import { wentWords } from './went.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -70,7 +76,8 @@ const HANDOVER_MS = 2 * MINUTE;
 const FLOOR = 2 * 1000 ** 3;
 
 const UNREAD =
-  ' What you removed from your home or moved into the vault after the update may be back, as this could not be read: look through it.';
+  ' What you removed from your home, moved into the vault or switched off after the update may be back, as this could not be read: look through it.';
+const ALL_OFF = ' What is on trial is switched off. You can switch it on again on the page "Update".';
 const HOLDS_COPY =
   'What you removed is gone from everything that Xinu Bot works with. The copy of your data from before the update still has it, because the way back needs that copy. It goes when the update is over, and if your data comes back from it, the same things are removed again.';
 const HOLDS_ASIDE =
@@ -440,9 +447,15 @@ export class Updates {
 
   async #copy(): Promise<void> {
     await this.#h.need('bots');
+    try {
+      // What the owner has just changed by hand gets its question, and a value in it goes into the vault.
+      await this.#h.port('outsideEdits').look();
+    } catch (e) {
+      this.#h.log.error('update.look_outside', e);
+    }
     const { root, blobs, version } = this.#p;
     const { store, clock } = this.#h;
-    const history = (commit: string): Promise<Uint8Array> => this.#h.port('homeRepo').exportAt(commit);
+    const history = (commit: string): Promise<Uint8Array> => this.#h.port('homeRepo').exportAt(commit, true);
     await makeSnapshot({ root, blobs, store, history, now: clock.now(), version: version() });
   }
 
@@ -674,11 +687,11 @@ export class Updates {
     const swaps = waits === null;
     try {
       if (swaps) await this.#h.port('engine').pause('rollback', clock.now() + AWAY_MS);
-      const { epoch, accounts, added, taken, unread } = this.#leftBy(dataFrom);
+      const { epoch, ...left } = this.#leftBy(dataFrom);
       const j: BackJournal = {
         ...{ v: 1, step: 'asked', startedAt: clock.now(), swaps },
         ...{ from: waits?.journal.to ?? version(), to, minEpoch: epoch + 1 },
-        ...(dataFrom === undefined ? {} : { dataFrom, accounts, added, taken, unread }),
+        ...(dataFrom === undefined ? {} : { dataFrom, ...left }),
       };
       FAULT: await faultAt('before_update_back_asked');
       this.files.writeBack(j);
@@ -721,8 +734,13 @@ export class Updates {
     const { store, clock } = this.#h;
     const since = dataFrom ?? clock.now();
     if (waits === null) return store.readTx((r) => leftNow(r, root, store.head().epoch, since));
-    const none = { accounts: null, added: {}, taken: {}, unread: TAKEN_KINDS };
-    return leftBehind(waits.root, waits.database, since) ?? { epoch: waits.note.epoch, ...none };
+    const known = leftBehind(waits.root, waits.database, since);
+    if (known !== null) return known;
+    const rules = rulesEdits(null, null, join(waits.root, 'home'));
+    return {
+      ...{ epoch: waits.note.epoch, accounts: null, added: {}, went: null, shown: [], ...rules },
+      ...{ taken: { features: [ALL] }, unread: TAKEN_KINDS },
+    };
   }
 
   /** The owner's way back was not taken, and what runs goes on. */
@@ -780,7 +798,7 @@ export class Updates {
   #isBack(back: BackJournal): void {
     const { root } = this.#p;
     dropSnapshot(root);
-    const { dataFrom, added = {}, taken = {}, unread = [] } = back;
+    const { dataFrom, added = {}, went, taken = {}, unread = [] } = back;
     const id = String(back.startedAt);
     const isAside = dataFrom !== undefined && existsSync(asideOf(root, id));
     // The newer build may have fallen before a purge had gone through its database.
@@ -797,8 +815,14 @@ export class Updates {
       rows.putKept(t, null, now);
       rows.addAgain(t, taken, now);
       if (isAside) {
-        const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.${unread.length === 0 ? '' : UNREAD}`;
+        const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.${wentWords(went, ownerZone(t))}${unread.some((kind) => kind !== 'features') ? UNREAD : ''}${taken.features?.includes(ALL) === true ? ALL_OFF : ''}`;
         putNotice(t, { code: 'update_aside', text });
+        try {
+          t.savepoint(() => this.#tellHandWork(t, back));
+        } catch (e) {
+          // It ends what the owner has signed, and that does not hang on a card.
+          this.#h.log.error('update.hand_work', e);
+        }
         if (holds) putNotice(t, { code: 'update_holds_aside', text: HOLDS_ASIDE });
       }
       // It always starts paused, and only the owner ends that.
@@ -807,6 +831,22 @@ export class Updates {
     this.files.keep(null);
     this.files.done('journal');
     this.files.done('back');
+  }
+
+  /** What the owner had changed by hand has a card of its own, in each chat with the names that may stand there. */
+  #tellHandWork(t: Tx, { startedAt, edits = [], lies = [] }: BackJournal): void {
+    const id = String(startedAt);
+    const found = handWorkIn(asideOf(this.#p.root, id));
+    const thread = noticeThread(t);
+    if (thread === null) return;
+    const first = String(t.prepare('SELECT space FROM threads WHERE id = ?').get([thread])?.['space']);
+    const parts = { home: this.#h.port('homeRepo'), roster: this.#h.port('roster') };
+    const texts = handWords({ found, id, first, edits, lies }, (path) => spacesOfName(t, parts, path));
+    for (const [space, text] of texts) {
+      const threadId = space === first ? thread : noticeThread(t, [space]);
+      const labels = { spaces: [space], private: false, untrusted: false, privateSources: [] };
+      if (threadId !== null) putNotice(t, { code: 'update_hand_work', text, threadId, labels });
+    }
   }
 
   /** A module says how a kind of its own is taken away again. */

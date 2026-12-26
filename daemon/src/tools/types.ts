@@ -9,9 +9,11 @@ import type {
   Origin,
   Receipt,
 } from '@xinu/proto';
-import type { Action, ResumedBy, RunContext } from '../engine/types.ts';
+import type { Action, LookedUp, ResumedBy, RunContext } from '../engine/types.ts';
+import type { FeatureId } from '../features/list.ts';
 import type { ContentBlock, JSONSchema } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
+import type { AddressCame } from '../policy/onward.ts';
 import type { LabelStore as PolicyLabels, ProposedAction } from '../policy/types.ts';
 import type { BlobStore, Tx } from '../store/index.ts';
 
@@ -75,6 +77,8 @@ export interface Tool {
   load: 'always' | 'deferred';
   /** False: in this build it can do nothing yet, so no bot is told of it. Settled once every module is wired. */
   isOffered?(): boolean;
+  /** The part on trial that it belongs to: while that is off for a bot, it hears nothing of this tool and cannot use it. */
+  feature?: FeatureId;
   /** At most 100 characters, written here: the only text of an outside tool in the prefix (R-115). */
   localSummary?: string;
   /** The vendor's own form of this tool, for the providers that have one. */
@@ -94,7 +98,7 @@ export interface Tool {
   /** All that this tool may say of what it cannot do, by a name of its own. */
   notYet?: Readonly<Record<string, Unsupported>>;
   /** A read-only check of the outcome. */
-  lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;
+  lookup?(op: string, action: Action): Promise<LookedUp>;
   /** The operations that `lookup` can say something of. Without it: each of them. */
   looksUp?: readonly string[];
   /** The progress line, written by code. */
@@ -146,7 +150,8 @@ export interface ToolContext {
 }
 
 export type ToolWait =
-  | { needs: Exclude<Needs, 'draft_review' | 'sign_in'>; expiresAt: number }
+  /** `shown`: a digest of what a question was about, for a tool that acts on the answer only while that still holds. */
+  | { needs: Exclude<Needs, 'draft_review' | 'sign_in'>; shown?: string; expiresAt: number }
   /**
    * With an account the run goes on when that works again, whichever card or device brought it back. `binding`: whose
    * account it was, for a tool that must not go on with that of somebody else.
@@ -183,6 +188,11 @@ export interface ToolResult {
    * `content` tells what was tried and stays; the executor adds the words of the row.
    */
   noRoute?: string;
+  /**
+   * What came of each address that the call opened, where the tool says so. One that can still be read another way is left
+   * out.
+   */
+  reached?: AddressCame[];
   /** The digests of stored files that `content` names in words. The step keeps them, as it does each picture in it. */
   files?: string[];
 }

@@ -67,7 +67,8 @@ export class FakeStage {
       body.account === s.account &&
       body.address === s.address &&
       body.attempt === s.attempt;
-    const isDue = s.from === 'code' ? (this.#given.get(s.attempt) ?? 3) < 3 : s.token === body.token;
+    const isDue =
+      s.from === 'code' ? s.token !== null && (this.#given.get(s.attempt) ?? 3) < 3 : s.token === body.token;
     if (!fits || !isDue) throw new StageRefusal('approval_mismatch');
     this.#given.set(s.attempt, s.from === 'code' ? (this.#given.get(s.attempt) ?? 0) + 1 : 0);
     if (body.keep && s.from !== 'code') this.stages.set(stageId, { ...s, isToKeep: true });

@@ -1,7 +1,7 @@
 import type { CardRecord } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { type Tx, openOf } from '../store/index.ts';
-import { takeUp } from './again.ts';
+import { goOn, takeUp } from './again.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy } from './fence.ts';
 import { answerHold, openNext, reworded } from './go-on.ts';
@@ -84,5 +84,9 @@ export class Signals implements EngineSignals {
 
   takeUp(t: Tx, runId: string): TakenUp {
     return takeUp(this.#e, t, runId);
+  }
+
+  goOn(t: Tx, runId: string): TakenUp {
+    return goOn(this.#e, t, runId);
   }
 }

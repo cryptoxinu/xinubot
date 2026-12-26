@@ -1,5 +1,6 @@
-import type { RuleCheck, TaskJson, TaskRule } from '../schema/types.ts';
+import type { RuleCheck, TaskJson, TaskRule, TaskSource } from '../schema/types.ts';
 import { checksOf } from '../rules/held.ts';
+import { hasPlace } from '../rules/places.ts';
 import { openLimits } from '../teach/checks.ts';
 import type { RuleRow, SourceRow } from '../plan-types.ts';
 import { between, inUnitOf, measureOf } from './measure.ts';
@@ -145,7 +146,7 @@ export function mended(task: Pick<TaskJson, 'rules' | 'sources'>, given: Result)
       result = { ...result, rows };
     } else if (c.kind === 'must_show' && !result.fields.some((f) => isSameField(f, c.field))) {
       result = { ...result, fields: [...result.fields, c.field] };
-      said.push({ rule, did: 'added', words: `added the ${c.field} by your rule` });
+      said.push({ rule, did: 'added', words: `added a column for ${c.field} by your rule` });
     }
   const { rows, moved } = ordered(result.rows, checks);
   said.push(...moved.map((rule) => ({ rule, did: 'ordered' as const, words: 'put in order by your rule' })));
@@ -216,8 +217,16 @@ function found(c: RuleCheck, task: Pick<TaskJson, 'rules' | 'sources'>, { result
         : { state: 'broken', by: `no ${c.field} at ${ofRows(without, c.field)}` };
     }
     case 'sources_all': {
-      const open = task.sources.filter((s) => !isAccounted(sources.find((x) => x.id === s.id)));
-      return open.length === 0 ? kept : { state: 'broken', by: named(open.map((s) => s.label)) };
+      const stateOf = (s: TaskSource): SourceRow | undefined => sources.find((x) => x.id === s.id);
+      const open = task.sources.filter((s) => !isAccounted(stateOf(s)));
+      // Code cannot see a place without an address, nor in an answer without rows what of a page came into it.
+      const canTell = (s: TaskSource): boolean =>
+        hasPlace(s) && (result !== null || stateOf(s)?.state !== 'read');
+      const left = open.filter(canTell);
+      if (left.length > 0) return { state: 'broken', by: named(left.map((s) => s.label)) };
+      return open.length === 0
+        ? kept
+        : { state: 'not_checked', by: `whether the answer has ${named(open.map((s) => s.label))}` };
     }
     case 'codes_all': {
       const withCode = task.sources.filter((s) => (s.items ?? []).length > 0);

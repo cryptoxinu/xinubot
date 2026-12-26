@@ -113,7 +113,7 @@
       "properties": { "handle": { "type": "string" }, "name": { "type": "string" } }
     },
     "EarlierCopy": {
-      "description": "An action or a hand-off that may have gone or was sent.",
+      "description": "An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "state", "at"],
@@ -139,7 +139,17 @@
     "NoGrant": {
       "description": "Why nothing but the owner's own Send may send it (R-119).",
       "type": "string",
-      "enum": ["lint", "exemplars", "language", "claim", "same_person", "other_draft", "answers_elsewhere"]
+      "enum": [
+        "lint",
+        "exemplars",
+        "language",
+        "claim",
+        "same_person",
+        "other_draft",
+        "answers_elsewhere",
+        "from_outside",
+        "may_have_gone"
+      ]
     },
     "ByHand": {
       "description": "How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.",
@@ -223,6 +233,10 @@
         "canSend": { "$ref": "entities.json#/$defs/CanSend" },
         "notSent": {
           "description": "Why the owner's last Send did not go out, in words for them.",
+          "type": "string"
+        },
+        "mayHaveGone": {
+          "description": "Of a draft that waited in the backup which Xinu Bot was restored from: that it may have gone since, in words for the owner. It stays through reopening and every change, until the draft goes. An app never says of such a card that nothing was sent.",
           "type": "string"
         },
         "warnings": {
@@ -716,6 +730,16 @@
         "to": { "x-json": true }
       }
     },
+    "GroupCount": {
+      "description": "Who is in a group of contacts at the moment at which a sheet is drawn. unreached: people of the group whom the permission does not reach, for they have no address that is theirs alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["people"],
+      "properties": {
+        "people": { "type": "integer", "minimum": 0 },
+        "unreached": { "type": "integer", "minimum": 1 }
+      }
+    },
     "MandateTerm": {
       "description": "digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed.",
       "type": "object",
@@ -727,7 +751,8 @@
         "switches": { "type": "array", "items": { "$ref": "#/$defs/GrantSwitch" }, "maxItems": 2 },
         "replaces": { "type": "string", "maxLength": 128 },
         "usedToday": { "type": "integer", "minimum": 0 },
-        "helperChecks": { "type": "boolean" }
+        "helperChecks": { "type": "boolean" },
+        "group": { "$ref": "#/$defs/GroupCount" }
       }
     },
     "MandateBound": {

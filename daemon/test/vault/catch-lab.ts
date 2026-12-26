@@ -24,8 +24,11 @@ export async function everywhere(d: WholeDaemon): Promise<Map<string, Buffer | s
 }
 export const items = (d: WholeDaemon): Record<string, unknown>[] =>
   d.rows('SELECT * FROM vault_items ORDER BY id');
+/** What went out to the provider. Without the port of the server and the count of bytes: they can be the number looked for. */
 export const requests = (d: WholeDaemon, from: number): string =>
-  JSON.stringify(d.server.calls().slice(from));
+  JSON.stringify(d.server.calls().slice(from), (key, value: unknown) =>
+    key === 'host' || key === 'content-length' ? undefined : value,
+  );
 /** Puts messages into the database as if they had been there for long: no run answers them, and nobody reads them. */
 export function older(
   d: WholeDaemon,

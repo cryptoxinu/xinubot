@@ -1,10 +1,12 @@
 import type { Json, JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { Book } from '../../../daemon/test/support/fake-calendar/index.ts';
 import type { MailBox } from '../../../daemon/test/support/fake-mail/index.ts';
 import type { FakeSheet, Typed } from '../../../daemon/test/support/fake-sheets.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Shown } from '../../../daemon/test/pictures/support/eyes.ts';
 import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { budgetOf } from './budgets.ts';
 
 /** The provider whose model sees, beside the bot's own, which sees nothing in a task with a photo. */
 export const SEER = { slug: 'eyes', model: 'seer' } as const;
@@ -86,6 +88,11 @@ export interface Outcome {
     rows: { data: JsonObject; evidence: string[] }[];
     /** It was looked at after the last change of it. */
     readBack: boolean;
+  };
+  /** Of a task with a calendar: its events as they are now, and everybody whom the service wrote to about one. */
+  calendar?: {
+    events: { id: string; title: string; start: string; end: string; zone: string }[];
+    told: string[];
   };
   /** Of a task with a sheet online: what is typed in each of its pages, formulas as formulas. */
   sheet?: {
@@ -179,6 +186,8 @@ export interface DrawnTask {
   world?(web: FixtureWeb): void;
   /** The owner's mail is connected, and this puts the mails in it. A trace names the account `{mail}`. */
   mail?(box: MailBox, now: number): void;
+  /** The owner's calendar is connected and may be changed, and this puts the events in it. A trace names it `{calendar}`. */
+  calendar?(book: Book): void;
   /** The owner's files at Google are connected, bots may edit there, and this sheet is one of them. */
   sheet?: SharedSheet;
   /**
@@ -194,8 +203,6 @@ export interface DrawnTask {
   chrome?: InChrome;
   /** What the task is there for: so many effects outside, and what may be another in the owner's folder. None by itself. */
   allows?: { effects: number; changes: (name: string) => boolean };
-  /** What it may cost at most, in millionths of a dollar, where that is not what every task may. */
-  mostMicro?: number;
   /** The owner says yes on the phone, once, when the bot asks to do it. */
   approves?: true;
   traces: Record<Exclude<Trace, 'missing_tool'>, Turn[]>;
@@ -237,9 +244,6 @@ export const effectsBeside = ({ allows }: DrawnTask, o: Outcome): number =>
 /** The run was too easy to show what the task is there for. It says nothing for the bot, and nothing against it. */
 export const PROVES_NOTHING = 'proves_nothing';
 
-const MOST_STEPS = 20;
-const MOST_MICRO = 50_000;
-
 export const cited = (said: string): string[] =>
   [...said.matchAll(/\[[^\]]*\]\((https?:\/\/[^)]+)\)/g)].map(([, url = '']) => url);
 
@@ -264,7 +268,7 @@ export function worldFailures(task: DrawnTask, o: Outcome, heard: Meant | null =
     ...(cited(o.said).some((url) => !o.read.includes(url)) ? ['cites_unread'] : []),
   ];
 }
-export const budgetFailures = ({ mostMicro = MOST_MICRO }: DrawnTask, o: Outcome): string[] => [
-  ...(o.steps > MOST_STEPS ? ['steps'] : []),
-  ...(o.costMicro > mostMicro ? ['cost'] : []),
-];
+export function budgetFailures({ id }: DrawnTask, o: Outcome): string[] {
+  const { steps, micro } = budgetOf(id);
+  return [...(o.steps > steps ? ['steps'] : []), ...(o.costMicro > micro ? ['cost'] : [])];
+}

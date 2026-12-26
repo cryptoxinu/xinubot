@@ -26,7 +26,9 @@ const OF_ASKING = new Set(
     .split(' ')
     .map((w) => [...meant(w)][0] ?? w),
 );
-const topic = (s: string): string => [...meant(s)].filter((w) => !OF_ASKING.has(w)).join(' ');
+/** The name of an input, as in "hotels in [place]", says nothing of what a task is about. */
+const topic = (s: string): string =>
+  [...meant(s.replace(/\[[^\]]*\]/gu, ' '))].filter((w) => !OF_ASKING.has(w)).join(' ');
 /** Whether two tasks are for the same: asked for with the same words, and working at the same places. */
 export function isSameTask(
   a: { when: string; title: string; places: readonly string[] },

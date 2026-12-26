@@ -83,14 +83,35 @@ export function merged(base: string, mine: string, theirs: string): string | nul
     if (near.length === 0) all.push(h);
     else if (near.length > 1 || !near.every((l) => isSame(l, h))) return null;
   }
-  all.sort((a, b) => a.from - b.from || a.to - b.to);
+  return written(lines, all);
+}
+
+/**
+ * The same where both changed the same lines: those are taken as `theirs` has them, and everything else that `mine`
+ * changed stays, also a line that was put in beside them.
+ */
+export function mergedTaking(base: string, mine: string, theirs: string): string {
+  const lines = linesOf(base);
+  const [left, right] = [hunksOf(lines, linesOf(mine)), hunksOf(lines, linesOf(theirs))];
+  const stays = left.filter((l) => !right.some((h) => isSame(l, h) || (l.from < h.to && h.from < l.to)));
+  return written(lines, [...stays, ...right]);
+}
+
+function written(lines: readonly string[], hunks: readonly Hunk[]): string {
   const out: string[] = [];
+  const put = (some: readonly string[]): void => {
+    // A line that ended the one text stands in the middle of the other.
+    if (some.length > 0 && out.length > 0 && out.at(-1)?.endsWith('\n') === false) out.push('\n');
+    if (some.length > 0) out.push(some.join(''));
+  };
   let from = 0;
-  for (const h of all) {
-    out.push(lines.slice(from, h.from).join(''), h.lines.join(''));
+  for (const h of [...hunks].sort((a, b) => a.from - b.from || a.to - b.to)) {
+    put(lines.slice(from, h.from));
+    put(h.lines);
     from = h.to;
   }
-  return out.join('') + lines.slice(from).join('');
+  put(lines.slice(from));
+  return out.join('');
 }
 const isSame = (a: Hunk, b: Hunk): boolean =>
   a.from === b.from &&

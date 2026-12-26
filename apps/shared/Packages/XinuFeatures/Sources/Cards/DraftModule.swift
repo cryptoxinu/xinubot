@@ -139,8 +139,9 @@ private struct DraftView: View {
       if isCut {
         QuietAction(to: Text("Read all of it"), id: "draft.more", action: context.open)
       }
-      ForEach(target.attachments, id: \.sha256) {
-        FileRow(file: ShownFile($0), stage: context.stage)
+      // Two names can stand for the same bytes, and each of them is a file that goes.
+      ForEach(Array(target.attachments.enumerated()), id: \.offset) { _, file in
+        FileRow(file: ShownFile(file), stage: context.stage)
       }
       if DraftNotes.has(model.draft) { DraftNotes(draft: model.draft) }
       DraftPeople(model: model, context: context)
@@ -203,10 +204,10 @@ struct DraftNotes: View {
     draft.samePerson == nil ? draft.flags : draft.flags.filter { $0 != .samePerson }
   }
 
-  /// In the daemon's own words: why a message that the owner had sent is here again, and which signs in it are not what
-  /// they look like.
+  /// In the daemon's own words: that older data brought it back and it may have gone since, why a message that the owner had
+  /// sent is here again, and which signs in it are not what they look like.
   static func saidByMac(_ draft: DraftCard) -> [String] {
-    [draft.notSent].compactMap(\.self) + (draft.warnings ?? [])
+    [draft.mayHaveGone, draft.notSent].compactMap(\.self) + (draft.warnings ?? [])
   }
 
   /// Whether there is anything to say, so that nothing leaves an empty space.
@@ -254,6 +255,9 @@ struct DraftNotes: View {
     case .samePerson: "Say first whether you know this person"
     case .otherDraft: "There is another draft for this conversation, so only you can let it go"
     case .answersElsewhere: "This mail asks for answers elsewhere, so only you can let it go"
+    case .fromOutside:
+      "Only a text from outside named somebody who gets this, so only you can let it go"
+    case .mayHaveGone: "It may have gone before, so only you can let it go"
     case .unknown: "Only you can let this one go"
     }
   }
@@ -336,8 +340,9 @@ private struct DraftEditor: View {
               model.card.answer(
                 "signature", ["rev": .integer(Int64(model.draft.rev)), "on": .bool(on)]))
           }
-        ForEach(Addressed(model.draft.target).attachments, id: \.sha256) {
-          FileRow(file: ShownFile($0), stage: context.stage)
+        ForEach(Array(Addressed(model.draft.target).attachments.enumerated()), id: \.offset) {
+          _, file in
+          FileRow(file: ShownFile(file), stage: context.stage)
         }
         DraftNotes(draft: model.draft)
         DraftPeople(model: model, context: context)

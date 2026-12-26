@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { Chrome, ChromeStart } from '../../src/browser/chrome/chrome.ts';
-import { MEMORY_LIMIT, Running } from '../../src/browser/running.ts';
+import { MEMORY_LIMIT, MOST_WAIT_MS, Running } from '../../src/browser/running.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -267,6 +267,26 @@ test('lifecycle.pause_in_start: what was starting is closed too, and the close w
   await y.clock.advance(6000);
   assert.equal(await cleared, 0);
   await job;
+});
+
+test('chrome.late_start: until a start has really ended no other one begins, and no profile is cleared', async (t) => {
+  const x = lab(t);
+  await x.running.need('personal');
+  x.s.startMs = MOST_WAIT_MS + MINUTE;
+  const first = assert.rejects(x.running.need('work'), codeIs('tool_failed'));
+  await x.clock.advance(MOST_WAIT_MS);
+  await first;
+  x.s.startMs = 0;
+  x.log.length = 0;
+  const others = [x.running.need('work'), x.running.need('work')];
+  const cleared = assert.rejects(x.running.clear('work'), codeIs('conflict'));
+  await x.clock.advance(MINUTE - 1);
+  await cleared;
+  assert.deepEqual(x.log, [], 'the next one waits');
+  await x.clock.advance(1);
+  const [a, b] = await Promise.all(others);
+  assert.ok(a === b);
+  assert.deepEqual([x.log, [...x.open], x.s.most], [['close work', 'start work'], ['work'], 1]);
 });
 
 test('chrome.launch_checks, chrome.owner: a foreign app is not started, and a crash is told', async (t) => {

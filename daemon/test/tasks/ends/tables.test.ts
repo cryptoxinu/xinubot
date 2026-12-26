@@ -117,8 +117,43 @@ test('tables: a field that has to be shown is missing where one of the tables le
   assert.deepEqual(statesAt(flights, task), ['kept']);
   assert.deepEqual(statesAt(lines(flights, '', others), task), ['broken: no bags']);
   assert.deepEqual(statesAt(flights.replace('| 1 |', '| - |'), task), ['broken: no bags at Kestrel']);
-  // It cannot be filled in here, so the text stays as it is.
-  assert.equal(mendedText(others, task), others);
+});
+
+test('tables: a field that has to be shown and is not there gets a column, which says that nobody gave it', () => {
+  const task = taskOf({ kind: 'must_show', field: 'bags' }, CHEAP);
+  const text = lines(
+    '| Site | Price |',
+    '|---|---|',
+    '| Kestrel | 90 EUR |',
+    '| Wayline | 80 EUR |',
+    'So far.',
+  );
+  const now = mendedText(text, task);
+  assert.equal(
+    now,
+    lines(
+      '| Site | Price | Bags |',
+      '|---|---| --- |',
+      '| Wayline | 80 EUR | not given |',
+      '| Kestrel | 90 EUR | not given |',
+      '',
+      'Added a column for bags by your rule, put in order by your rule.',
+      '',
+      'So far.',
+    ),
+  );
+  // A column with nothing in it keeps no rule.
+  assert.deepEqual(statesAt(now, task), ['broken: no bags at Wayline, Kestrel', 'kept']);
+  assert.equal(mendedText(now, task), now);
+  // Without a bar at the end, and with a row that is short of a cell.
+  const bare = taskOf({ kind: 'must_show', field: 'bags' });
+  assert.match(
+    mendedText(lines('Site | Price', '---|---', 'Kestrel | 90 EUR', '| Wayline |'), bare),
+    /^Site \| Price \| Bags\n---\|--- \| ---\nKestrel \| 90 EUR \| not given\n\| Wayline \| {2}\| not given \|\n/,
+  );
+  // One more cell than heads: nobody can say what would stand under the new one.
+  const odd = lines('| Site | Price |', '|---|---|', '| Kestrel | 90 EUR | one |');
+  assert.equal(mendedText(odd, bare), odd);
 });
 
 test('tables: a bar inside a cell divides nothing', () => {

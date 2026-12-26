@@ -7,7 +7,7 @@ import { keep } from './keep.ts';
 import type { Remote } from './remote.ts';
 import { refusals, repair } from './repair.ts';
 import { BUILD, PHONE, read, wanted } from './state.ts';
-import { type Step, branchOf, decide, draftLine, tagOf } from './steps.ts';
+import { type Step, branchOf, canLeave, decide, draftLine, tagOf } from './steps.ts';
 
 export interface Desk {
   repo: string;
@@ -67,20 +67,33 @@ async function does(desk: Desk, facts: Facts, step: Step): Promise<void> {
     case 'tag':
       return remote.tag(tagOf(step.version), step.at);
     case 'build': {
-      remote.start(BUILD, tagOf(step.version), {});
       const { tag = '' } = now();
-      return appears(desk, () => remote.run(BUILD, wanted.build(step.version, tag)));
+      return starts(
+        desk,
+        () => remote.run(BUILD, wanted.build(step.version, tag)),
+        () => remote.start(BUILD, tagOf(step.version), {}),
+      );
     }
     case 'phone':
-      remote.start(PHONE, 'main', { tag: tagOf(step.version) });
-      return appears(desk, () => remote.run(PHONE, wanted.phone(step.version)));
+      return starts(
+        desk,
+        () => remote.run(PHONE, wanted.phone(step.version)),
+        () => remote.start(PHONE, 'main', { tag: tagOf(step.version) }),
+      );
     case 'wait':
     case 'refuse':
       return;
   }
 }
 
-async function appears({ pause }: Desk, look: () => unknown): Promise<void> {
+/**
+ * Starts a run and waits until it is seen. An act before this one may have ended between the two, so it first looks once
+ * more.
+ */
+async function starts({ pause }: Desk, look: () => unknown, start: () => void): Promise<void> {
+  await pause();
+  if (look() !== undefined) return;
+  start();
   for (let i = 0; i < LOOKS; i += 1) {
     if (look() !== undefined) return;
     await pause();
@@ -96,7 +109,9 @@ export function goRepair({ repo, remote }: Desk, commits: string[]): Said {
   const no = (...says: string[]): Said => ({ says: ['No repair can begin:', ...says], isRefused: true });
   if (offered === undefined) return no('- No version is offered yet, so there is nothing to repair.');
   const against = [
-    ...(underWay === undefined ? [] : [`${underWay.version} is under way. Bring it to its end first.`]),
+    ...(underWay === undefined || canLeave(underWay)
+      ? []
+      : [`${underWay.version} is under way. Bring it to its end first.`]),
     ...refusals(repo, commits),
   ];
   if (against.length > 0) return no(...against.map((a) => `- ${a}`));
@@ -125,7 +140,7 @@ export function goBack({ repo, remote }: Desk, version: string): Said {
   return {
     says: [
       `No further Mac is offered ${version}. ${before.version} is offered again.`,
-      'A Mac that has it goes back by its own page, Updates, or takes the repair.',
+      `A Mac that has it goes back by its own page "Update", or waits for the next usual release. A repair of ${before.version} has a lower number than ${version}, so it is never offered there.`,
     ],
     isRefused: false,
   };

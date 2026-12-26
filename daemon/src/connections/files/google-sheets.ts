@@ -1,14 +1,15 @@
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import type { Line } from './line.ts';
-import type { Holds, Step } from './steps.ts';
-import type { Taking } from './types.ts';
+import { type Area, addressOf, fewAreas } from './blocks.ts';
+import { type Line, type Moment, Stale } from './line.ts';
+import { ANY_FORMULA, type Holds, type InBook, type Step } from './steps.ts';
+import { type Taking, listOf, objectOf, textOf } from './types.ts';
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 /** One program of Google beside Drive, which has to be switched on once in the project of the owner. */
 export const SHEETS_API = 'sheets.googleapis.com';
 
-/** What `documents/online/google.ts` reads of a sheet, and nothing else: no text of a person's name and no look. */
+/** What `documents/online/google.ts` reads of a sheet, and nothing else: no names of persons and no colours. */
 const FIELDS = [
   'namedRanges(name,range)',
   `sheets(${[
@@ -20,7 +21,9 @@ const FIELDS = [
       'startRow,startColumn,rowMetadata(hiddenByUser,hiddenByFilter),columnMetadata(hiddenByUser)',
       `rowData(values(${[
         'userEnteredValue,effectiveValue,effectiveFormat(numberFormat(type,pattern))',
-        'pivotTable(source(sheetId))',
+        // What a cell has beside its value, for an undo cannot put it back (rule 32).
+        'pivotTable(source(sheetId)),note,hyperlink,textFormatRuns(startIndex)',
+        'chipRuns(chip),dataValidation(condition)',
       ].join(',')}))`,
     ].join(',')})`,
   ].join(',')})`,
@@ -131,13 +134,85 @@ export function requestsOf(steps: readonly Step[]): JsonObject[] {
   return out;
 }
 
+/** Whether a cell holds what it held. What the formula of another cell puts there follows by itself. */
+function isStill(holds: Holds, cell: JsonObject): boolean {
+  const [entered, is] = [objectOf(cell['userEnteredValue']), objectOf(cell['effectiveValue'])];
+  const [kind, value] = [holds.slice(0, 2), holds.slice(2)];
+  const formula = textOf(entered['formulaValue']);
+  if (kind === 'w:') return true;
+  if (holds === ANY_FORMULA) return formula !== '';
+  if (kind === 'f:') return formula === value;
+  if (formula !== '') return false;
+  if (holds === '') return Object.keys(is).length === 0 || is['stringValue'] === '';
+  if (kind === 'n:') return entered['numberValue'] === Number(value);
+  return kind === 'b:' ? entered['boolValue'] === (value === 'true') : entered['stringValue'] === value;
+}
+/** So many places are named in one address. */
+const MOST_RANGES = 40;
+const MOST_BYTES = 50 * 1024 * 1024;
+const CELLS = 'startRow,startColumn,rowData(values(userEnteredValue,effectiveValue))';
+
+/**
+ * Reads the rows once more that a change is about, right before it goes out. The service finds places by their numbers
+ * alone, so a row that somebody has put in above them would send every value into the row beside its own.
+ */
+async function checkRows(
+  line: Line,
+  fileId: string,
+  { sheets, rows }: InBook,
+  moment: Moment,
+): Promise<void> {
+  const areas = fewAreas(rows, MOST_RANGES);
+  if (areas.length === 0) return;
+  const names = new Map(sheets.map((s) => [s.id, s.name]));
+  const url = new URL(`${SHEETS}/${fileId}`);
+  for (const [k, v] of Object.entries({
+    ...{ includeGridData: 'true', prettyPrint: 'false' },
+    fields: `sheets(properties(sheetId,title),data(${CELLS}))`,
+  }))
+    url.searchParams.set(k, v);
+  for (const a of areas) {
+    const name = names.get(a.sheetId);
+    if (name === undefined) throw new XinuError('tool_failed', 'a step names no sheet of the file');
+    url.searchParams.append('ranges', `'${name.replaceAll("'", "''")}'!${addressOf(a)}`);
+  }
+  const parts: Buffer[] = [];
+  try {
+    const taking = { maxBytes: MOST_BYTES, into: (part: Buffer): void => void parts.push(part) };
+    await line.bytes(url, taking, { about: 'sheet', moment });
+  } catch (e) {
+    // A sheet has another name by now, or fewer rows.
+    if (e instanceof XinuError && e.code === 'tool_failed') throw new Stale();
+    throw e;
+  }
+  const told = listOf(objectOf(JSON.parse(Buffer.concat(parts).toString('utf8')) as JsonObject)['sheets']);
+  const cellsOf = (a: Area): ((row: number, column: number) => JsonObject) => {
+    const sheet = told.find((s) => Number(objectOf(s['properties'])['sheetId'] ?? 0) === a.sheetId);
+    if (textOf(objectOf(sheet?.['properties'])['title']) !== names.get(a.sheetId)) throw new Stale();
+    const part = listOf(sheet?.['data']).find(
+      (d) => Number(d['startRow'] ?? 0) === a.top - 1 && Number(d['startColumn'] ?? 0) === a.left - 1,
+    );
+    if (part === undefined) throw new Stale();
+    const all = listOf(part['rowData']).map((r) => listOf(r['values']));
+    return (row, column) => all[row - a.top]?.[column - a.left] ?? {};
+  };
+  for (const a of areas) {
+    const at = cellsOf(a);
+    for (const r of rows)
+      if (r.sheetId === a.sheetId && r.row >= a.top && r.row <= a.bottom)
+        if (!r.holds.every((h, i) => isStill(h, at(r.row, r.left + i)))) throw new Stale();
+  }
+}
+
 /** All steps in one batch, which the service carries out as a whole or not at all. */
 export async function changeSheet(
   line: Line,
   fileId: string,
-  { steps, mayGo }: { steps: readonly Step[]; mayGo: () => void },
+  { steps, book, mayGo }: { steps: readonly Step[]; book: InBook; mayGo: () => void },
 ): Promise<void> {
+  const moment = line.moment(book.rows);
+  await checkRows(line, fileId, book, moment);
   const url = new URL(`${SHEETS}/${fileId}:batchUpdate`);
   url.searchParams.set('fields', 'spreadsheetId');
-  await line.send(url, { requests: requestsOf(steps) }, { about: 'sheet', mayGo });
+  await line.send(url, { requests: requestsOf(steps) }, { about: 'sheet', mayGo: moment.within(mayGo) });
 }

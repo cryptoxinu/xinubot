@@ -2,15 +2,20 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { HomeView } from '../../bots/home-repo.ts';
 import { sentByEngine } from '../../engine/registry.ts';
 import { type Reader, atReset, findRun, readRun } from '../../engine/rows.ts';
-import type { Run } from '../../engine/types.ts';
+import type { Action, Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
-import { WORK } from '../../policy/asks.ts';
-import type { WorkRules, WorkSays } from '../../policy/registries.ts';
+import { FIRST, WORK } from '../../policy/asks.ts';
+import type { WorkCame, WorkRules, WorkSays } from '../../policy/registries.ts';
 import { wordsThatBegan } from '../pick/not-this.ts';
-import { type TaskRun, isNotFor, taskRunAt, taskRunsOf } from '../pick/runs.ts';
-import type { TaskJson } from '../schema/types.ts';
+import { type TaskRun, isNotFor, taskRunAt, taskRunsOf, writeNote, writeReached } from '../pick/runs.ts';
+import type { SaidWhy } from '../plan-types.ts';
+import type { Tx } from '../../store/index.ts';
 import { taskOf } from '../teach/files.ts';
+import type { Proposed } from './acts.ts';
 import { type HeldTask, verdictOf } from './before.ts';
+import { isInOrder } from './order.ts';
+import { type NotClosed, closedByWord, reachedAfter } from './progress.ts';
+import { standing } from './so-far.ts';
 
 /** So long after a task the messages of its chat may still be about what it found. */
 const LATER_MS = 24 * 60 * 60_000;
@@ -56,6 +61,62 @@ function rowsAtWork(r: Reader, runId: string, now: number): { row: TaskRun; isLa
 const idOf = (row: TaskRun, rule: string, origin?: string): string =>
   [`${WORK}${row.id}`, rule, ...(origin === undefined ? [] : [sha256Hex(origin).slice(0, 16)])].join('.');
 
+/** In the place of a rule: the step that has to be over first, and the one that may be done already. */
+const AGAIN = 'again';
+const ofStep = (row: TaskRun, what: typeof FIRST | typeof AGAIN, n: number): string =>
+  `${WORK}${row.id}.${what}.${n}`;
+const SAYS: Readonly<Record<typeof FIRST | typeof AGAIN, (n: string, text: string) => string>> = {
+  first: (n, text) =>
+    `the owner wants the steps in their order, and step ${n} ("${text}") is not over yet. Do that one first. When it cannot be done, try it once, so that it is known why`,
+  again: (n, text) => `step ${n} ("${text}") may be done already, and nobody knows whether it is`,
+};
+const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/** Writes down how far the tasks at work are after a call. What only follows a task is no step of it. */
+function noteCame(t: Tx, tasks: readonly AtWork[], p: Proposed, how: WorkCame, action?: string): void {
+  for (const { row, json, reached, isLater } of tasks) {
+    if (isLater === true || reached === undefined) continue;
+    const next = reachedAfter(json, reached, p, how, action);
+    if (next !== null) writeReached(t, row, next);
+  }
+}
+/** What the end of an action says of the step that it was for. Undefined: it is not over, or it was taken back. */
+function cameOf({ state, receipt }: Action): WorkCame | undefined {
+  switch (state) {
+    case 'confirmed':
+      return (receipt?.ref as { outcome?: unknown } | undefined)?.outcome === 'unverified'
+        ? { is: 'unknown' }
+        : { is: 'done' };
+    case 'unconfirmed':
+      return { is: 'unknown' };
+    case 'failed':
+      return { is: 'failed' };
+    case 'refused':
+      return { is: 'failed', code: 'policy_blocked' };
+    case 'expired':
+      return { is: 'failed', code: 'approval_expired' };
+    case 'proposed':
+    case 'approved':
+    case 'dispatched':
+    case 'superseded':
+      return undefined;
+  }
+}
+
+const NOT_CLOSED: Readonly<Record<NotClosed, string>> = {
+  done: 'it is done already, by the record',
+  unknown: 'it may be done, and nobody knows whether it is. Say so in your answer',
+  too_early: 'the owner wants the steps in their order, and one before it is still open',
+  not_tried: 'nothing was tried at its place yet. Try it once first',
+};
+/** The bot's word that a step cannot be done. */
+export interface GivenUp {
+  step: number;
+  why: SaidWhy;
+  /** The name of the task, where a run works on more than one. */
+  task?: string;
+}
+
 /** Whether the owner has said yes in this run, or in one beside it, to an action for which this rule asked. */
 const saidYes = (r: Reader, rootId: string, ruleId: string): boolean =>
   r
@@ -71,30 +132,83 @@ const saidYes = (r: Reader, rootId: string, ruleId: string): boolean =>
  * The owner's rules for a taught task, before every action of its run and of the runs below it (R-376, R-606). `view`
  * gives the tasks as they are now, so a rule that was said a moment ago holds, and one that is taken back does not.
  */
-export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules {
+export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & {
+  /** Told of every state of an action, in its transaction. `payload`: what it carries. */
+  acted(t: Tx, a: Action, payload: () => Uint8Array, now: number): void;
+  /** Closes a step of the work of a run by the bot's word, or says why not. */
+  close(t: Tx, runId: string, said: GivenUp, now: number): void;
+} {
   const tasksAt = (r: Reader, runId: string, now: number): AtWork[] => {
     const rows = rowsAtWork(r, runId, now);
     if (rows.length === 0) return [];
     const home = view(r);
     // Not to know the rules is not to have none.
     if (home === null) throw new XinuError('unsupported', 'the tasks of this run cannot be read');
-    return rows.flatMap(({ row, isLater }) => {
+    return rows.flatMap(({ row, isLater }): AtWork[] => {
       const json = taskOf(home, row.bot, row.task);
       if (json === null) return [];
-      if (!isLater) return [{ row, json }];
+      if (!isLater) return [{ row, json, ...(row.reached === undefined ? {} : { reached: row.reached }) }];
       // "Not that one": what was taken for this task had nothing to do with it.
       return isNotFor(json, wordsThatBegan(r, row.runId) ?? '') ? [] : [{ row, json, isLater }];
     });
   };
-  const ruleAt = (r: Reader, id: string): { task: TaskJson; words: string } | null => {
-    const [row, rule] = id.slice(WORK.length).split('.');
-    const at = taskRunAt(r, row ?? '');
-    const task = at === null ? null : taskOf(view(r), at.bot, at.task);
-    const words = task?.rules.find((x) => x.id === rule)?.words;
-    return task === null || words === undefined ? null : { task, words };
+  const came: WorkRules['came'] = (t, a, how, now) => {
+    noteCame(t, tasksAt(t, a.runId, now), a, how);
   };
   return {
-    holds: (r, runId, now) => tasksAt(r, runId, now).some(({ json }) => json.rules.length > 0),
+    came,
+    holds: (r, runId, now) =>
+      tasksAt(r, runId, now).some(({ json }) => json.rules.length > 0 || isInOrder(json)),
+    stands(t, runId, now) {
+      const own = new Set(taskRunsOf(t, runId).map((x) => x.id));
+      const lines = tasksAt(t, runId, now).flatMap(({ row, json, reached, isLater }) => {
+        if (isLater === true || reached === undefined) return [];
+        const at = standing(json, reached);
+        // Whoever works on the whole hears it: a part has the rules that hold now from the one that gave it.
+        const isNews = own.has(row.id) && row.rev > row.told;
+        if (isNews) writeNote(t, row, { told: row.rev });
+        return [
+          ...(at === null ? [] : [`Where the task ${json.name} stands, by the record: ${at}`]),
+          ...(isNews
+            ? [
+                `The owner has changed the task ${json.name} meanwhile: load it again, and go by what it says now.`,
+              ]
+            : []),
+        ];
+      });
+      return lines.length === 0 ? null : lines.join('\n');
+    },
+    close(t, runId, { step: n, why, task }, now) {
+      const of = tasksAt(t, runId, now).flatMap(({ row, json, reached, isLater }) => {
+        const step = json.steps.find((s) => s.n === n);
+        const isMeant = isLater !== true && (task === undefined || json.name === task);
+        return isMeant && step !== undefined && reached !== undefined ? [{ row, json, reached, step }] : [];
+      });
+      const [one, ...others] = of;
+      if (one === undefined) throw new XinuError('not_found', `the work of this run has no open step ${n}`);
+      if (others.length > 0)
+        throw new XinuError('invalid_argument', 'this run works on more than one task: say which', {
+          tasks: of.map((x) => x.json.name),
+        });
+      const next = closedByWord(one.json, one.reached, one.step, why);
+      if (typeof next === 'string')
+        throw new XinuError('policy_blocked', `step ${n} was not closed: ${NOT_CLOSED[next]}`, {
+          reason: next,
+        });
+      writeReached(t, one.row, next);
+    },
+    acted(t, a, payload, now) {
+      const how = cameOf(a);
+      if (how === undefined) return;
+      const tasks = tasksAt(t, a.runId, now).filter((x) => x.isLater !== true);
+      if (tasks.length === 0) return;
+      const { tool, operation, target, account = null, facts } = a;
+      const effect = facts.effect ?? 'external_effect';
+      // One that was allowed tells what it found with its result.
+      if (effect === 'read' && a.state !== 'refused' && a.state !== 'expired') return;
+      const p = { ...facts, tool, operation, target, account, effect, payload: payload() };
+      noteCame(t, tasks, p, how, a.id);
+    },
     of(r, a, now): WorkSays | null {
       const tasks = tasksAt(r, a.runId, now);
       if (tasks.length === 0) return null;
@@ -114,7 +228,12 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules {
           // Its card is the owner's own hand: a rule for the bot does not keep the owner from pressing it.
           return { answer: sentByEngine(a) ? 'ask' : 'block', ruleIds: [idOf(rowOf(v.task), v.rule.id)] };
         case 'too_early':
-          return { answer: 'block', ruleIds: [idOf(rowOf(v.task), v.rule?.id ?? 'order')] };
+          return {
+            answer: sentByEngine(a) ? 'ask' : 'block',
+            ruleIds: [ofStep(rowOf(v.task), FIRST, v.step.n)],
+          };
+        case 'maybe_done':
+          return { answer: 'ask', ruleIds: [ofStep(rowOf(v.task), AGAIN, v.step.n)] };
         case 'asks':
           return {
             answer: 'ask',
@@ -126,10 +245,17 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules {
       }
     },
     wordsOf(r, id) {
-      const found = ruleAt(r, id);
-      return found === null
-        ? null
-        : { work: found.task.title, rule: found.words.replace(/\s+/g, ' ').trim() };
+      const [row = '', rule = '', n] = id.slice(WORK.length).split('.');
+      const at = taskRunAt(r, row);
+      const task = at === null ? null : taskOf(view(r), at.bot, at.task);
+      if (task === null) return null;
+      const work = task.title;
+      if (rule === FIRST || rule === AGAIN) {
+        const step = task.steps.find((s) => String(s.n) === n);
+        return step === undefined ? null : { work, sentence: SAYS[rule](n ?? '', flat(step.text)) };
+      }
+      const words = task.rules.find((x) => x.id === rule)?.words;
+      return words === undefined ? null : { work, rule: flat(words) };
     },
   };
 }

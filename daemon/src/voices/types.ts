@@ -206,6 +206,8 @@ export interface Excerpt {
   conversation: string;
   subject?: string;
   newest: { id: string; own: boolean; at: number; text: string };
+  /** The addresses of whoever takes part in it, but for the owner. */
+  people?: string[];
   /** Of the whole thread, not of the part that fits. Null: everything there is the owner's own. */
   newestIncomingId: string | null;
 }
@@ -272,6 +274,8 @@ export interface DraftContext {
   canSend?: CanSend;
   /** Why the owner's last Send did not go, for the card. An edit takes it away, and so does the next Send. */
   notSent?: string;
+  /** It waited in the backup that Xinu Bot was restored from, so it may have gone since. True until it goes. */
+  mayHaveGone?: true;
   /** The step of the last rewrite, so that one which runs again after a crash finds what it did. */
   step?: string;
 }

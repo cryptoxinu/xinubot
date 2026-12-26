@@ -22,6 +22,8 @@ import { makeWord } from './make/word.ts';
 import { Package } from './package.ts';
 import { type Opened, open } from './parse.ts';
 import { loadsIn } from './patch/loads.ts';
+import { readMain } from './patch/workbook.ts';
+import { Parts } from './patch/zip.ts';
 import { patchText } from './patch/text.ts';
 import { waysLeft } from './pdf/by-itself.ts';
 import { type FieldValues, fillPdf } from './pdf/change.ts';
@@ -148,7 +150,8 @@ const opened = ({ bytes, given, today }: ReturnType<Read>, separator?: Separator
 async function sheetIn(given: ReturnType<Read>): Promise<Book> {
   const file = await opened(given);
   if (!('book' in file)) throw new DocFault('unsupported', 'this is no table');
-  return file.book;
+  if (file.book.kind !== 'xlsx') return file.book;
+  return { ...file.book, waysOut: readMain(new Parts(given.bytes)).waysOut };
 }
 const TO_SIGN = 'Nothing was signed. The signature and its date are for the owner to fill in.';
 const json = (value: object): JsonObject => value as JsonObject;

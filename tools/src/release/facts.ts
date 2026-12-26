@@ -30,13 +30,15 @@ export interface UnderWay {
   head: string;
   /** Whether its branch holds what the release leaves behind. */
   isKept: boolean;
-  /** Whether `daemon/src`, `proto/schema` or `recipes` have changed on `main` since that was made. */
+  /** Whether anything but documents has changed on `main` since that was made. `prove` has not seen it then. */
   isOld: boolean;
   pull?: Pull;
   /** What the workflows say of the commit that gets the tag, or of the branch before that. */
   checks: Checks;
   /** The commit of its tag. */
   tag?: string;
+  /** Whether that is the commit that was proved. Somebody can make a tag by hand. */
+  isTagRight?: boolean;
   build?: Run;
   phone?: Run;
 }

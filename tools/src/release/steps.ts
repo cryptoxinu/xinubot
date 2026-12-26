@@ -34,6 +34,11 @@ export function nextRelease(used: readonly string[]): string {
   const [a, b] = partsOf(newest);
   return `${a}.${b + 1}.0`;
 }
+/** Whether `version` is a repair of `of`, or of a repair of it. */
+export function repairs(version: string, of: string): boolean {
+  const [[a, b, c], [x, y, z]] = [partsOf(version), partsOf(of)];
+  return a === x && b === y && c > z;
+}
 /** The last number goes up for a repair of this version. */
 export function nextRepair(of: string, used: readonly string[]): string {
   const [a, b, c] = partsOf(of);
@@ -68,11 +73,11 @@ export function decide(f: Facts, isAnew = false): Answer {
       'Nothing was done. Where it stands: pnpm release state. The next step: pnpm release.',
     );
   if (now.tag !== undefined) return afterTag(f, now, answer);
-  return beforeTag(f, now, answer);
+  return beforeTag(now, answer);
 }
 
 /** A version that has its place in main or its tag, and can never be built as it was proved. */
-const canLeave = (now: UnderWay): boolean =>
+export const canLeave = (now: UnderWay): boolean =>
   now.build?.state === 'red' || (now.isOld && now.pull?.state === 'merged');
 
 type Says = (step: Step, ...more: string[]) => Answer;
@@ -110,7 +115,7 @@ function begins(f: Facts): Answer {
   };
 }
 
-function beforeTag(f: Facts, now: UnderWay, answer: Says): Answer {
+function beforeTag(now: UnderWay, answer: Says): Answer {
   const proved = now.checks['prove'];
   const redProof = reds(now.checks, ['prove']);
   if (redProof.length > 0)
@@ -163,14 +168,24 @@ function beforeTag(f: Facts, now: UnderWay, answer: Says): Answer {
   if (waits.length > 0) return answer({ does: 'wait' }, `${waits.join(', ')} still run. ${now.pull.url}`);
   if (now.pull.state === 'open')
     return answer({ does: 'merge', pull: now.pull.number }, 'Everything is green. It goes into main.');
-  return answer(
-    { does: 'tag', version: now.version, at: now.pull.merged ?? f.main },
-    'main is green with it. It gets its tag.',
-  );
+  const { merged } = now.pull;
+  if (merged === undefined)
+    return answer(
+      { does: 'refuse' },
+      `GitHub does not say which commit of main came from ${now.pull.url}, and only that one was tried.`,
+      'Nothing gets a tag. Ask again in a moment.',
+    );
+  return answer({ does: 'tag', version: now.version, at: merged }, 'main is green with it. It gets its tag.');
 }
 
 function afterTag(f: Facts, now: UnderWay, answer: Says): Answer {
-  const { build, phone, version } = now;
+  const { build, phone, version, tag = '' } = now;
+  if (now.isTagRight !== true)
+    return answer(
+      { does: 'refuse' },
+      `${tagOf(version)} names ${tag.slice(0, 12)}, and that is not the commit that was proved. Somebody made it by hand.`,
+      'This command starts nothing from it. Delete that tag on GitHub, and go on: pnpm release.',
+    );
   // main gets what the repair left behind, and the next release is tried on it too.
   if (now.kind === 'repair' && now.pull === undefined)
     return answer({ does: 'ask' }, 'It asks to go into main.');

@@ -36,7 +36,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['usage_months', 'file_refs', 'file_records'],
   ...['entities', 'facts', 'chunks', 'wiki_pages', 'wiki_sources', 'wiki_links', 'wiki_lines', 'wiki_nights'],
   // Without it no bot could get a new version of the starter that it came from.
-  'shipped_parts',
+  ...['shipped_parts', 'shipped_updates', 'feature_switches'],
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
   // Which messages are still to be read: nothing works that out again after a restore.
   'memory_due',
@@ -81,6 +81,9 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   },
   // The files that came of them lie with their cards.
   file_jobs: { why: 'work on files that is over, kept for a short time' },
+  sign_ins: {
+    why: 'sign-ins under way and how the last ones went; the tab and the device are gone after a restore',
+  },
   pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };

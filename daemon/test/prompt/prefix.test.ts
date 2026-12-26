@@ -38,6 +38,7 @@ const search = toolSearch({
   tools: { all: () => [], sources: () => [] } as never,
   log: () => assert.fail(),
   mayUse: () => true,
+  isOn: () => true,
 });
 const own = [search, toolCall];
 const total = (p: Prefix): number => PREFIX_PARTS.reduce((n, k) => n + p.tokens[k], 0);

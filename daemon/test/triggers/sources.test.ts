@@ -53,12 +53,12 @@ test('source.fixtures: what was there before starts nothing, each new thing once
 
   // It is told of something while a look is at work, and looks once more.
   const gate = Promise.withResolvers<undefined>();
-  mail.waits = gate.promise;
+  mail.gate = gate.promise;
   mail.add('three');
   await lab.tell('message:mail');
   mail.add('four');
   await lab.tell('message:mail');
-  mail.waits = null;
+  mail.gate = null;
   gate.resolve(undefined);
   await rest();
   assert.deepEqual(
@@ -464,13 +464,13 @@ test('watch.place: a pause, a hold and a crash lose nothing, and an answer from 
 
   // Switched off and on while a look is at work: that one began with a place that is none any more.
   const gate = Promise.withResolvers<undefined>();
-  mail.waits = gate.promise;
+  mail.gate = gate.promise;
   mail.add('before');
   await lab.tell('message:mail');
   lab.b.tx((x) => lab.versions.disable(x, id('mail')));
   const digest = lab.stored('mail').approvedDigest ?? '';
   lab.b.tx((x) => lab.versions.enableAgain(x, id('mail'), digest));
-  mail.waits = null;
+  mail.gate = null;
   gate.resolve(undefined);
   await rest();
   assert.deepEqual(keys(), ['paused', 'held', 'crash']);

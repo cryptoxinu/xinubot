@@ -123,13 +123,13 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L27b | Skills: proposals from elsewhere, the designer, the learn loop | in_audit | | t3/learned-skills | | | | | | Entries 1121 to 1126, R-613: proposals with their card, packages by digest, the learn loop, the designer, seven more starter skills, K46 and K47. Open: the pages of the apps tried by hand, and what a real model does with them |
 | L19b | Triggers | todo | | | | | | | | |
 | L20b | Mail: send and watch | todo | | | | | | | | |
-| L21 | Calendar and contacts | todo | | | | | | | | The Mac's own store is not built; its eight helper methods leave the schema in the first commit (R-520) |
-| L21b | Calendars and address books over DAV | todo | | | | | | | | After L21 and E5's question Q18. His iCloud calendar and people (R-520) |
+| L21 | Calendar and contacts | open | | t3/calendar-contacts | | | | | | In work against stand-ins of Google and Microsoft. Calendars, people, the morning card, the trigger and task K23 are written (R-608, R-609; entries 1099 to 1103). Open: the owner's real accounts (E5) |
+| L21b | Calendars and address books over DAV | open | | t3/calendar-contacts | | | | | | In work on one branch with L21, against a stand-in server (R-520; entry 1102). Open: whether iCloud lets the app password in (E5, Q18) |
 | L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when it is there (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |
 | L24 | Trackers: rows | in_audit | | t3/trackers | | | | | | First in the phase, after L12 and L45a (R-508). Rows, history, undo, the tool with `fill`, routes, `Answers`, the list of changes in both apps. L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |
 | L93 | Trackers: the three that fill themselves | todo | | | | | | | | After L24, L13b, L19b, L20b and L21. Templates `pipeline` and `company-metrics`, figures in drafts and `last_contact` from confirmed sends are built ahead (CHANGES 1195); the brief lists what is left |
-| L94 | A tracker in step with a sheet | in_audit | | t3/sheet-links | | | | | | The step and the link (parts 1 and 2 of its brief) are built. Each link has an automation of its own, which starts its steps and stands in the list (CHANGES 1188). Second gate, an online sheet, after L45c; both ways after L45b and E20 (R-517, R-594) |
+| L94 | A tracker in step with a sheet | in_audit | | t3/sheet-links | | | | | | The step and the link (parts 1 and 2 of its brief) are built. Each link has an automation of its own, which starts its steps and stands in the list (CHANGES 1188). A sheet online is followed while nobody else can open it (CHANGES 1197, R-629). Both ways after L45b and E20; a sheet that is shared on purpose is owed (R-517, R-594) |
 | L91b | What is noticed | todo | | | | | | | | After L93. Its gate is the simulated month on a set the auditor writes and the builder never sees (R-459) |
 | L91c | Tracking by talking | in_audit | | t3/track-by-talking | | | | | | After L24 and L91a. Capture answers at order 30 and its rows are the owner's (R-509, R-510); pictures at 31 with the reader of L48b (R-610) |
 | L91d | What is noticed: messages that are not in English | todo | | | | | | | | After L91b. The auditor writes the 240 messages and the builder never sees them (R-516) |
@@ -158,7 +158,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L45c | Workbooks and documents: online sheets | todo | | | | | | | | Last in the phase |
 | L86 | Updates from elsewhere, with a way back | done | | t3/updates | | | Full suite on GitHub's Linux, 2026-12-25 | closed | | Part of the gate "Daily" (R-334). L33 runs its tests again. Open: a first update of an installed Mac |
 | L95a | Keep growing: the act and the proof | open | | | | | | | | L95a-1, what a release leaves behind and the proof on it, before the first release that is offered to the owner's Mac (R-566): it cannot be made later. Then L95a-2, the act and the guide |
-| L95b | Keep growing: the bots get what is new | todo | | | | | | | | After L95a, L13a and L19a. Needs a migration number of its own: 0040 went to L95a |
+| L95b | Keep growing: the bots get what is new | todo | | | | | | | | After L95a, L13a and L19a. Migration 0067: 0040 went to L95a |
 | L95c | Keep growing: tonight, dates, upkeep | todo | | | | | | | | After L95b and L91a |
 
 ## Phase 4: browser, the view, sign-in and documents

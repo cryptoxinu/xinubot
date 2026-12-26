@@ -75,6 +75,11 @@ export const mailThreads = (p: VoiceParts): ThreadSource => ({
       conversation: ref.threadId,
       subject: p.mail.message(a, newest).subject,
       newest: { id: newest.id, own: isOwn(newest), at: newest.date, text: textOf(newest) },
+      people: [
+        ...new Set(
+          all.flatMap((w) => [w.from, ...w.to, ...w.cc].flatMap((x) => (x === null ? [] : [x.handle.value]))),
+        ),
+      ].filter((h) => !ownOf(a).includes(h)),
       newestIncomingId: all.findLast((w) => !isOwn(w))?.id ?? null,
     };
   },

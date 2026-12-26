@@ -5,21 +5,22 @@ import { git } from '../git.ts';
 import { checkFiles } from '../released/check.ts';
 import { filesOfRelease, INSTALLATION, KEPT, MADE_FROM, SHIPPED } from '../released/folder.ts';
 import type { UnderWay } from './facts.ts';
-import { NEXT, NOTES, type Note, waiting } from './notes.ts';
+import { NEXT, NOTES, type Note, waiting, wasTold } from './notes.ts';
 import { branchOf } from './steps.ts';
 import { inTree } from './tree.ts';
 
 /** What a repair tells when none of its commits brought a note. */
 const REPAIR: Note = { for: 'owner', text: 'This version repairs faults. Nothing else is new.' };
 
-/** The notes that wait, the newest first. A branch that brings nothing is not told. */
+/** The notes that wait, the newest first. A branch that brings nothing is not told, and nothing is told twice. */
 function joined(root: string, kind: UnderWay['kind']): Note[] {
   const at = (file: string): number => Number(git(root, ['log', '-1', '--format=%ct', '--', file]).trim());
+  const isTold = wasTold(root);
   const notes = waiting(root)
     .map(({ file, note }) => ({ note, at: at(file) }))
     .sort((a, b) => b.at - a.at)
     .flatMap(({ note }) =>
-      note === null || note.for === 'none' ? [] : [{ for: note.for, text: note.text }],
+      note === null || note.for === 'none' || isTold(note) ? [] : [{ for: note.for, text: note.text }],
     );
   return notes.length === 0 && kind === 'repair' ? [REPAIR] : notes;
 }

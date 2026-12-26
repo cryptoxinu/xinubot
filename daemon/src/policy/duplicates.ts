@@ -1,5 +1,6 @@
-import type { EarlierCopy, SendTarget } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import type { EarlierCopy, JsonObject, SendTarget } from '@xinu/proto';
+import { type Reader, meta } from '../engine/rows.ts';
+import { keysUnder } from '../engine/send-keys.ts';
 import { type SendKeys, handleOf, recipientsOf, sendTargetOf } from './case.ts';
 import type { StoredFacts } from './types.ts';
 
@@ -50,12 +51,41 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
       ...{ target: s.targetKey, intent: s.intentId, text: s.textDigest },
       ...{ self: s.actionId ?? '', since },
     });
-  return rows.flatMap((row) => {
+  const sent = rows.flatMap((row): Copy[] => {
     const same = row['intent_id'] === s.intentId || row['text_digest'] === s.textDigest;
     const rule = ruleOf(row['target_key'] === s.targetKey, same, row['done'] === 1);
     return rule === null
       ? []
       : [{ id: String(row['id']), state: String(row['state']), at: Number(row['at']), rule }];
+  });
+  return [...sent, ...fromOlderData(r, s)];
+}
+
+/**
+ * Drafts that a restore or a way back has brought back: the owner can have sent each since that copy was made, and in the
+ * copy nothing had its yes. So the same message asks again before it goes. One that had its yes is there by its action.
+ */
+function fromOlderData(r: Reader, s: SendId): Copy[] {
+  const rows = r
+    .prepare(
+      `SELECT d.id, d.intent_id, d.target, d.edited_at AS at, c.body ->> 'text' AS text,
+         CASE d.with_signature WHEN 1 THEN d.context ->> 'signature' END AS signature
+       FROM drafts d JOIN cards c ON c.id = d.card_id
+       WHERE d.context ->> 'mayHaveGone' = 1 AND d.state <> 'sent' AND d.text_blob NOT LIKE 'purged:%'
+         AND NOT EXISTS (SELECT 1 FROM actions WHERE intent_id = d.intent_id AND ${MAY_HAVE_GONE})
+       ORDER BY d.edited_at, d.id`,
+    )
+    .all([]);
+  const key = rows.length === 0 ? '' : (meta(r, 'digest_key') ?? '');
+  return rows.flatMap((row): Copy[] => {
+    const target = sendTargetOf(JSON.parse(String(row['target'])) as JsonObject);
+    if (target === null) return [];
+    const block = row['signature'];
+    const text = typeof block === 'string' ? `${String(row['text'])}\n\n${block}` : String(row['text']);
+    const own = keysUnder(key, target, text);
+    const isSame = own.targetKey === s.targetKey && own.textDigest === s.textDigest;
+    if (row['intent_id'] !== s.intentId && !isSame) return [];
+    return [{ id: String(row['id']), state: 'expired', at: Number(row['at']), rule: 'dup.unresolved' }];
   });
 }
 

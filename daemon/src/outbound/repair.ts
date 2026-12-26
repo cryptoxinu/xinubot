@@ -73,8 +73,19 @@ export function repairDrafts(t: Tx, o: RepairParts): number {
       return true;
     },
   );
+  // Its words are deleted, and what became of it is known: neither it nor its card may go on asking.
   each(
-    `SELECT d.id, a.id AS action, a.created_at AS at FROM drafts d
+    `SELECT d.id, a.id AS action FROM drafts d JOIN actions a ON a.id = d.action_id
+     WHERE d.text_blob LIKE 'purged:%' AND d.state IN ('open', 'prepared', 'sending')
+       AND a.state IN ('confirmed', 'refused', 'failed', 'expired', 'superseded') ORDER BY d.id`,
+    [],
+    (row) => {
+      o.follow.follow(t, readAction(t, String(row['action'])));
+      return true;
+    },
+  );
+  each(
+    `SELECT d.id, a.id AS action, ifnull(a.dispatched_at, a.created_at) AS at FROM drafts d
      JOIN actions a ON a.id = d.action_id LEFT JOIN cards c ON c.id = d.card_id
      WHERE d.text_blob LIKE 'purged:%' AND a.state = 'unconfirmed' AND ifnull(c.state, '') <> 'open' ORDER BY d.id`,
     [],

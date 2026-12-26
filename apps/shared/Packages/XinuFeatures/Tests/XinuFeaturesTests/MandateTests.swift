@@ -78,6 +78,18 @@ import XinuVerify
     #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
   }
 
+  @Test func aGroupSaysHowManyAreInItAndWhatBecomesOfItLater() {
+    let later = "Whoever you add to it later is reached too, and you hear of each of them."
+    #expect(GrantWords.inGroup(GroupCount(people: 4)) == "4 people. \(later)")
+    #expect(GrantWords.inGroup(GroupCount(people: 1)) == "1 person. \(later)")
+    #expect(GrantWords.inGroup(GroupCount(people: 0)) == "Nobody. \(later)")
+    #expect(
+      GrantWords.inGroup(GroupCount(people: 3, unreached: 1))
+        == "3 people. 1 of them is not reached, for want of an address that is theirs alone. \(later)"
+    )
+    #expect(GrantWords.inGroup(nil) == "Your address book does not answer right now. \(later)")
+  }
+
   @Test func aCardThatDoesNotHoldWhatItSaysCannotBeSigned() {
     let catalog = Catalog(registrations)
     func ids(_ body: CardRecord.Body) -> [String] {

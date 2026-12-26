@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Finding, ROOT, isMain, report } from '../lib.ts';
 import { NOTES, checkNotes } from '../release/notes.ts';
+import { checkFeatures, dayOf, overdue } from './features.ts';
 import {
   INSTALLATION,
   KEPT,
@@ -42,7 +43,7 @@ export function checkFiles(root: string): Finding[] {
 
 /** `check:released`: what is about to be released still fits every release before it (R-566). */
 export function checkReleased(root: string): Finding[] {
-  const whole = [...checkFiles(root), ...checkNotes(root)];
+  const whole = [...checkFiles(root), ...checkNotes(root), ...checkFeatures(root)];
   if (whole.length > 0) return whole;
   const read = <T>(path: string): T => JSON.parse(readFileSync(join(root, path), 'utf8')) as T;
   const all = <T>(name: string): Released<T>[] =>
@@ -57,4 +58,9 @@ export function checkReleased(root: string): Finding[] {
   ];
 }
 
-if (isMain(import.meta.url)) report('check:released', checkReleased(process.argv[2] ?? ROOT));
+if (isMain(import.meta.url)) {
+  const root = process.argv[2] ?? ROOT;
+  // No branch turns red because a day has come.
+  for (const line of overdue(root, dayOf(new Date()))) console.warn(`::warning::${line}`);
+  report('check:released', checkReleased(root));
+}

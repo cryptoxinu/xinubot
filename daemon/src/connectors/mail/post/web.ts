@@ -16,7 +16,7 @@ export class GmailPoster implements Poster {
   constructor(http: Pick<Http, 'ask'>) {
     this.#http = http;
   }
-  async post(c: Credentials, { letter, threadId }: Submission, signal: AbortSignal): Promise<Taken> {
+  async post(c: Credentials, { letter, threadId, mayGo }: Submission, signal: AbortSignal): Promise<Taken> {
     const raw = await beforeIt(() => writtenOut(letter, { isMarked: true }).toString('latin1'));
     if (raw.length > GMAIL_MOST) throw new EffectNotApplied('this mail is too large for Google');
     const border = `=_up_${letter.at}`;
@@ -27,7 +27,7 @@ export class GmailPoster implements Poster {
       `--${border}--\r\n`,
     ].join('\r\n');
     const type = `multipart/related; boundary="${border}"`;
-    const said = await askOnce(this.#http, c, { url: GMAIL_SEND, type, body }, signal);
+    const said = await askOnce(this.#http, c, { url: GMAIL_SEND, type, body, mayGo }, signal);
     const [id, thread] = [textIn(said, 'id'), textIn(said, 'threadId')];
     return { ...(id === '' ? {} : { messageId: id }), ...(thread === '' ? {} : { threadId: thread }) };
   }
@@ -42,10 +42,10 @@ export class GraphPoster implements Poster {
   constructor(http: Pick<Http, 'ask'>) {
     this.#http = http;
   }
-  async post(c: Credentials, { letter }: Submission, signal: AbortSignal): Promise<Taken> {
+  async post(c: Credentials, { letter, mayGo }: Submission, signal: AbortSignal): Promise<Taken> {
     const body = await beforeIt(() => writtenOut(letter, { isMarked: true }).toString('base64'));
     if (body.length > GRAPH_MOST) throw new EffectNotApplied('this mail is too large for Microsoft');
-    await askOnce(this.#http, c, { url: GRAPH_SEND, type: 'text/plain', body }, signal);
+    await askOnce(this.#http, c, { url: GRAPH_SEND, type: 'text/plain', body, mayGo }, signal);
     return {};
   }
 }

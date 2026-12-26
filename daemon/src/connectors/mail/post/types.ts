@@ -7,6 +7,11 @@ export interface Submission {
   letter: Letter;
   /** The thread that it answers, as the provider names it. */
   threadId?: string;
+  /**
+   * Asked right before the first byte of the mail leaves, however long the way to there took. It throws while the owner has
+   * sending switched off, and then nothing of the mail goes.
+   */
+  mayGo: () => void;
 }
 /** What the service said when it took the mail. Not each of them names it. */
 export interface Taken {
