@@ -485,10 +485,7 @@ export class Sender implements PushSender, NotifyPort {
 
   #message(r: Reader, subject: string): PushMessage | null {
     return messageOf(r, subject, (bot) => {
-      const known =
-        this.#h()
-          .optional('botList')
-          ?.list(r as Tx) ?? [];
+      const known = this.#h().optional('botList')?.list(r) ?? [];
       return known.find((b) => b.slug === bot)?.name ?? APP;
     });
   }
