@@ -20,7 +20,7 @@ public enum Place: Hashable, Sendable {
   case key
   case limits
   case models
-  /// Changes of the rules that wait for a signature, and a folder to share.
+  /// Standing permissions, changes of the rules that wait for a signature, and a folder to share.
   case waiting
   case folder
   /// What was written for a Mac before this one.
@@ -184,7 +184,8 @@ struct PlaceView: View {
     case .key: ModelKeyPage(workspace: workspace, roster: roster, stage: stage)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
     case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)
-    case .waiting: WaitingRulePage(workspace: workspace, stage: stage, go: go)
+    case .waiting:
+      WaitingRulePage(workspace: workspace, bots: roster.faces, stage: stage, go: go)
     case .folder: FolderPage(workspace: workspace, stage: stage)
     case .kept: KeptPage(workspace: workspace, stage: stage)
     case .surface(let route): stage.catalog.screen(route, stage)

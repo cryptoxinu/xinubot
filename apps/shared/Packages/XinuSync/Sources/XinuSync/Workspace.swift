@@ -66,6 +66,12 @@ public final class Workspace {
   public private(set) var auditNote: AuditNote?
   /// Devices that came since this one looked last, until the owner says whether they know them.
   public var newDevices: [DeviceRecord] { arrived.filter { asked[$0.id] != .open } }
+  /// The standing permissions as the Mac last said them. They are here also when it cannot be reached.
+  public internal(set) var permissions: StandingGrants?
+  /// Those that the owner took back here, until the Mac has heard it.
+  public internal(set) var takenBack: [GrantId: OutboxState] = [:]
+  /// Those that the Mac ended since the app was opened. An answer that was on its way meanwhile may still have one.
+  @ObservationIgnored var endedPermissions: Set<GrantId> = []
   var arrived: [DeviceRecord] = []
   /// Where a card asks about one, that card is enough.
   private var asked: [DeviceId: CardState] = [:]
@@ -135,6 +141,8 @@ public final class Workspace {
       await engine.whenLive { [weak self] in await self?.giveContinuity() }
       await engine.whenLive { [weak self] in await self?.checkAudit() }
       await engine.whenLive { [weak self] in await self?.checkDevices() }
+      // So that one can be taken back later without a connection.
+      await engine.whenLive { [weak self] in try? await self?.readPermissions() }
       news.onDevices = { [weak self] in Task { await self?.checkDevices() } }
       await ownNotices.build(ends: buildEnds, now: now())
       noticePermission = await notices.permission()
@@ -165,7 +173,9 @@ public final class Workspace {
       Task { [weak self] in
         for await items in store.observeOutbox() {
           let words = items.filter { $0.state == .kept }
-          if let self, kept != words { kept = words }
+          guard let self else { return }
+          if kept != words { kept = words }
+          await followTakenBack(items)
         }
       },
       Task { [engine] in

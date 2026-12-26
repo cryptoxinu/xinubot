@@ -314,6 +314,32 @@
           }, dueAt: at(minutes: 60 * 24 * 7)))
     }
 
+    /// Mail to one person, a website, and one that is on hold. The words of all of them come from what was signed.
+    public static func permissions(now: Date) -> [StandingGrants.Grant] {
+      let samples = Samples(now: now)
+      func standing(
+        _ n: Int, _ body: GrantBody, uses: Int = 0, place: String? = nil, why: String? = nil
+      ) -> StandingGrants.Grant {
+        StandingGrants.Grant(
+          id: "grt_01JZ000000000000000000001\(n)", state: why ?? "in_force", uses: uses,
+          notAfter: body.notAfter, counts: why == nil, why: why,
+          body: .object(object(body)), place: place)
+      }
+      var mail = samples.grant(
+        samples.action(), .contact(ContactSubject(account: "acc_1", handle: "mara@example.com")))
+      (mail.maxUses, mail.coversTainted) = (20, true)
+      let site = samples.grant(
+        samples.action(tool: "browser", operation: "act", bot: "atlas"),
+        .site(SiteSubject(origin: "https://timetable.example")))
+      let calendar = samples.grant(
+        samples.action(tool: "calendar", operation: "create"),
+        .account(AccountSubject(account: "acc_2")))
+      return [
+        standing(1, calendar, place: "Family calendar", why: "suspended"),
+        standing(2, site), standing(3, mail, uses: 3, place: "me@example.com"),
+      ]
+    }
+
     public static func notice(
       _ text: String = "The backup of last night did not finish. Your Mac tries again tonight.",
       code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open]

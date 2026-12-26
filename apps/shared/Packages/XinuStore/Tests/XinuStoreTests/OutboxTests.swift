@@ -124,6 +124,18 @@ private let hour: Millis = 3_600_000
     #expect(try await store.outbox().isEmpty)
   }
 
+  /// The owner relies on it, so it goes out also after a long time without the Mac. A second tap is one act.
+  @Test func whatWasTakenBackNeverGrowsTooOld() async throws {
+    let revoke = Mutation(kind: .revoke, route: "POST /grants/grt_1/revoke")
+    try await store.enqueue(revoke, id: UUID(), at: 0)
+    let late = OutboxLimits.age * 10
+    let sent = try #require(try await store.nextToSend(at: late))
+    #expect(sent.mutation.kind == .revoke)
+    try await store.settle(sent.id, .refused)
+    try await store.enqueue(revoke, id: UUID(), at: late)
+    #expect(try await store.outbox().map(\.state) == [.queued])
+  }
+
   @Test func theListHasAnEnd() async throws {
     for _ in 0..<OutboxLimits.items { _ = try await add() }
     await #expect(throws: OutboxError.full) { _ = try await add() }
