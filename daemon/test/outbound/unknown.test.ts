@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { DraftCard, JsonObject, PrepareAnswer } from '@xinu/proto';
 import { epochChanged } from '../../src/engine/module.ts';
 import { ownerZone } from '../../src/engine/zone.ts';
+import type { StoredDrafts } from '../../src/voices/drafts.ts';
 import { grantMaySend } from '../../src/voices/grant-may-send.ts';
 import { MAY_HAVE_GONE, endDrafts } from '../../src/voices/restored.ts';
 import { rest } from '../support/engine-start.ts';
@@ -407,7 +408,7 @@ test('outbound.restored: every draft that waited in the backup says that it may 
   const late = await x.text({ brief: 'it had expired' });
   x.tx((tx) => {
     tx.prepare('UPDATE drafts SET edited_at = 1000 WHERE id = ?').run([late.id]);
-    assert.equal(x.port('drafts').expire(tx), 1);
+    assert.equal((x.port('drafts') as unknown as StoredDrafts).expire(tx), 1);
   });
   // How a try from before went, on each of them.
   const tried = { notSent: 'It was not sent. An old word.', canSend: 'switched_off' };

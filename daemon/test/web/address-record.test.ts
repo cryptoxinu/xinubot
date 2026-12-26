@@ -192,7 +192,7 @@ test('address_record.answers: what is lost or broken is not the same as none, an
   // The step itself still has its two ends, which the model reads.
   assert.deepEqual(await answers(), ['dana@post.example']);
   read(w, 'letters', 'ann@post.example');
-  assert.deepEqual(await answers(), both.slice(0, 1).concat('ann@post.example'));
+  assert.deepEqual(await answers(), ['ann@post.example', 'dana@post.example']);
   store.tx((tx) => tx.prepare("UPDATE steps SET result_blob = 'purged:x' WHERE tool = 'letters'").run());
   assert.deepEqual(await answers(), []);
 });

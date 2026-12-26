@@ -233,15 +233,21 @@ test('mail.whose_answer: what the service said to the sign-in before this one co
   const box = mails.box(samAtWork);
   const noted = (): unknown =>
     d.rows("SELECT json_extract(config, '$.address') AS a FROM accounts WHERE id = ?", x.account)[0]?.['a'];
-  // The same person signs in twice, so nobody else is behind it. The first question waits for its answer, and that says the
-  // address from which the owner has since gone.
+  // The same person signs in twice, so nobody else is behind it. The question that follows the first sign-in waits for its
+  // answer, and that says the address from which the owner has since gone.
   const [old, other] = [samAtWork.email, 'office@firm.example'];
   const [asked, held] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-  let n = 0;
+  const inForce = (): unknown =>
+    d.rows(
+      "SELECT json_extract(config, '$.connection.inForce') AS n FROM accounts WHERE id = ?",
+      x.suite,
+    )[0]?.['n'];
+  const was = inForce();
+  let isHeld = false;
   mails.before = async (one) => {
-    if (one.path !== '/profile') return;
-    n += 1;
-    if (n > 1) return void (box.address = other);
+    if (one.path !== '/profile' || inForce() === was) return;
+    if (isHeld) return void (box.address = other);
+    isHeld = true;
     asked.resolve();
     await held.promise;
     box.address = old;
@@ -250,13 +256,11 @@ test('mail.whose_answer: what the service said to the sign-in before this one co
   await again();
   await asked.promise;
   await again();
-  await until('the address was read', () => noted() === other);
-  const questions = n;
+  assert.deepEqual([noted(), signedFor(d, x.account).length], [old, 1]);
   held.resolve();
-  await until('it was asked anew', () => n > questions);
+  await until('the address was read', () => noted() === other);
   await d.waited(1000);
-  assert.equal(noted(), other);
-  assert.deepEqual([signedFor(d, x.account), told(d).length], [[], 1]);
+  assert.deepEqual([noted(), signedFor(d, x.account), told(d).length], [other, [], 1]);
 });
 
 test('mail.other_account: somebody else signs in after the yes, and nothing goes for them without a yes of its own', async (t) => {

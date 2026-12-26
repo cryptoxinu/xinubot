@@ -4,6 +4,7 @@ import type { CanSend, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../../src/errors.ts';
 import { waysOf } from '../../src/outbound/senders.ts';
+import type { StoredDrafts } from '../../src/voices/drafts.ts';
 import { retarget } from '../../src/voices/retarget.ts';
 import type { Draft } from '../../src/voices/types.ts';
 import { rest } from '../support/engine-start.ts';
@@ -65,7 +66,7 @@ test('prepare.refused: that it was switched off is said no more once the owner h
   assert.equal(x.card(d).body.canSend, 'switched_off');
   x.tx((tx) => {
     tx.prepare('UPDATE drafts SET edited_at = 0 WHERE id = ?').run([d.id]);
-    x.port('drafts').expire(tx);
+    (x.port('drafts') as unknown as StoredDrafts).expire(tx);
   });
   const again = await x.tap(d, { action: 'reopen', rev: x.now(d).rev });
   assert.deepEqual([x.card(again).body.state, x.card(again).body.canSend], ['open', undefined]);

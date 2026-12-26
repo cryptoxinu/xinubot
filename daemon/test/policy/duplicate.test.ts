@@ -259,14 +259,14 @@ test('duplicate.address_forms: one person is one, however their address is writt
         const to = (person: string) =>
           mail(p.mail, role === 'to' ? { to: [person] } : { to: ['ann@known.example'], [role]: [person] });
         const id = (await p.propose(ctx, send(to(one), TEXT, { intentId: 'i1' }))).action?.id ?? '';
+        // Nobody looks up meanwhile what became of it.
+        p.service.canLook = false;
         const again = async (text = TEXT): Promise<[string[], string[]]> => {
-          const w = await p.atWork();
-          const d = await p.judge(w.ctx, send(to(other), text, { intentId: 'i2' }));
-          await w.end();
+          const d = await p.judge(ctx, send(to(other), text, { intentId: 'i2' }));
           return [d.earlier, ruleIds(d).filter((r) => r.startsWith('dup.'))];
         };
         const change = (sql: string, ...with_: string[]): void =>
-          p.tx((t) => t.prepare(`UPDATE actions SET ${sql} WHERE id = ?`).run([...with_, id]));
+          void p.tx((t) => t.prepare(`UPDATE actions SET ${sql} WHERE id = ?`).run([...with_, id]));
         // As it stood before a restore, with its yes, and as one of which nobody knows.
         const states = [
           "state = 'expired', state_reason = 'restore', authorised_by = 'approval:one'",
