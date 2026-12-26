@@ -104,9 +104,9 @@ export function bindingOf(r: Reader, s: Subject): number {
 /** Of a permission for a folder that is closed now: its name, and the one that the owner signed in its place since. */
 export function closedFolderOf(
   r: Reader,
-  { subject }: Pick<GrantBody, 'subject'>,
+  { subject }: Partial<GrantBody>,
 ): { label: string; now?: string } | null {
-  if (subject.kind !== 'folder') return null;
+  if (subject?.kind !== 'folder') return null;
   const was = r
     .prepare('SELECT label, path, space, access, revoked_at FROM folders WHERE id = ?')
     .get([subject.folderId]);

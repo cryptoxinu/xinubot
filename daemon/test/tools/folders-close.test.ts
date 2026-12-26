@@ -181,7 +181,8 @@ test('folders.permission: one for a folder that was taken back says so, and is t
   assert.deepEqual(await shown(), [{ ...stopped, folder: { label: 'Papers' } }]);
   const now = await x.addFolder(papers, 'write');
   assert.deepEqual(await shown(), [{ ...stopped, folder: { label: 'Papers', now } }]);
-  assert.deepEqual(await shown(), [{ id: await allow(now), counts: true }], 'the old one is over');
+  const newer = await allow(now);
+  assert.deepEqual(await shown(), [{ id: newer, counts: true }], 'the old one is over');
 });
 
 test('folders.taken_back: a command that reads there is stopped at once', ON_MAC, async (t) => {
