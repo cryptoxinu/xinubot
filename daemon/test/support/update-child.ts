@@ -1,6 +1,7 @@
 /**
  * The daemon as `main.ts` starts it, with the internet of the test: `--web <port> <file of the authority>` and
- * `--proof <public key>` for its made-up releases. With `--sick` one of its parts does not come up.
+ * `--proof <public key>` for its made-up releases. With `--sick` one of its parts does not come up. A release takes no
+ * argument of a test, so they also come by `XINU_TEST_ARGS`.
  */
 import { provesWith } from './update-proof.ts';
 import { readFileSync } from 'node:fs';
@@ -12,7 +13,9 @@ import { dataDir } from '../../src/store/datadir.ts';
 import { FakeNetwork, PUBLIC } from './fake-network.ts';
 import { RELEASE_HOSTS } from './fixture-web.ts';
 
+const more = JSON.parse(process.env['XINU_TEST_ARGS'] ?? '[]') as string[];
 const { values } = parseArgs({
+  args: [...more, ...process.argv.slice(2)],
   options: {
     ...{ data: { type: 'string' }, port: { type: 'string' }, web: { type: 'string' } },
     ...{ ca: { type: 'string' }, proof: { type: 'string' }, sick: { type: 'boolean' } },
@@ -42,7 +45,8 @@ if (values.falls !== undefined) {
 }
 try {
   const { data = '', port, rescue = false } = values;
-  await runProgram({ dir: dataDir(data), address: { port: Number(port) }, outside, rescue });
+  const address = port === undefined ? null : { port: Number(port) };
+  await runProgram({ dir: dataDir(data), address, outside, rescue });
 } catch (e) {
   console.error(errorFields(e));
   process.exit(1);

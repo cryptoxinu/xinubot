@@ -510,6 +510,6 @@ test('models.suggested: the dearest writes, the cheapest works in the background
   assert.equal(allowed(), 1);
 
   lab.server.catalogue = 401;
-  await assert.rejects(ask(), codeIs('provider_error'));
+  await assert.rejects(ask(), codeIs('provider_auth'));
   await assert.rejects(lab.route('GET /models', { provider: 'nobody', spaces: 'work' }), codeIs('not_found'));
 });
