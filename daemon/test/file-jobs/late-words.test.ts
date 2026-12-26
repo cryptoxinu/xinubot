@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Turn } from '../support/scripted-provider/script.ts';
 import { finds } from '../support/spellings.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -13,7 +14,7 @@ const VALUE = 'Heron#Lamp';
 const BLOB = 'a'.repeat(64);
 
 test('late.file_jobs: a value that is taken later goes out of what was asked of a job and out of all that it said', async (t) => {
-  const says = (text: string) => ({ events: [{ text }, { stop: 'end' }] });
+  const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
   const d = await wholeDaemon(t, [says('Good to know.'), says('Kept.')]);
   const why = (): string => d.lines.slice(-5).join('');
   assert.equal(await d.host.need('file-jobs'), 'ready', why());

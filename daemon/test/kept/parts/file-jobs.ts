@@ -87,11 +87,8 @@ export const fileJobs: Part = {
     // The other one answers as it did, and its file is shown once.
     asked = job;
     await w.ask(done, AGAIN);
-    assert.match(
-      w.shown(),
-      new RegExp(`"jobId":"${job}","state":"done"`),
-      'the job that was done is forgotten',
-    );
+    const answer = new RegExp(`"jobId":"${job}","state":"done",[^{}]*"outputs":\\[\\{"blob":"${blob}"`);
+    assert.match(w.shown(), answer, 'the job that was done is forgotten, or its file');
     assert.equal(cardsIn(w, done), 1);
     const { bytes } = await d.phone.raw('GET', `/blobs/${blob}`);
     const pdf = await openPdf(Buffer.from(bytes));
