@@ -51,7 +51,12 @@ export const done = (c: Called): JsonObject => {
   assert.equal(c.wait, undefined, 'nobody was asked');
   return said(c);
 };
-export const asked = (x: Lab, c: Called): string => {
+/** The owner is asked, and says yes. */
+export const allowed = async (x: Pick<Lab, 'w' | 'answer'>, c: Called): Promise<JsonObject> => {
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  return done(await x.answer(x.w, c));
+};
+export const asked = (x: Pick<Lab, 'p' | 'actionOf'>, c: Called): string => {
   assert.equal(c.wait?.needs, 'approval', words(c));
   return JSON.stringify(x.p.card(x.actionOf(c).id).body);
 };

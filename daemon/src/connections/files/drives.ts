@@ -145,6 +145,11 @@ export class Drives implements CloudFiles {
     });
   }
 
+  /** Without a folder that this account may know, the new file lies at the top of its own drive, where nobody else is. */
+  async accessBeside(a: CloudAccount, { folder }: CloudFile, signal?: AbortSignal): Promise<WhoCanOpen> {
+    return folder === undefined ? 'only_owner' : this.access(a, folder, signal);
+  }
+
   download(
     a: CloudAccount,
     fileId: string,
@@ -264,12 +269,11 @@ export class Drives implements CloudFiles {
   change(
     a: CloudAccount,
     file: CloudFile,
-    o: { steps: readonly Step[]; book?: InBook; mayGo: () => void; runId?: string; signal?: AbortSignal },
+    o: { steps: readonly Step[]; book: InBook; mayGo: () => void; runId?: string; signal?: AbortSignal },
   ): Promise<void> {
     const { steps, book } = o;
-    const way = { steps, ...(book === undefined ? {} : { book }) };
     return this.#work(a, { ...forRun(o), fileId: file.fileId }, (drive, line) =>
-      drive.change(line, file, { ...way, mayGo: this.#may(a, line, o.mayGo) }),
+      drive.change(line, file, { steps, book, mayGo: this.#may(a, line, o.mayGo) }),
     );
   }
 

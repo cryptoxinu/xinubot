@@ -4,6 +4,7 @@ import { open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Effect, JsonObject, Labels } from '@xinu/proto';
 import { docFile, keptFile } from '../../documents/files.ts';
+import { quoting } from '../../documents/editor.ts';
 import { Unread } from '../../documents/parser-process.ts';
 import type { DocText } from '../../documents/reader.ts';
 import type { Budget } from '../../engine/types.ts';
@@ -305,7 +306,7 @@ async function source(
     const { sha256: blob } = await ctx.blobs.put(createReadStream(at), about);
     return { blob, name, known, head: await headOfFile(at) };
   } catch (e) {
-    if (e instanceof Unread) throw new XinuError(e.fault.code, e.fault.message);
+    if (e instanceof Unread) throw await quoting(e, { input: { knownOf } });
     throw e;
   } finally {
     await rm(at, { force: true });

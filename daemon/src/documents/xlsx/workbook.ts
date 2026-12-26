@@ -27,6 +27,8 @@ export interface SheetEntry {
 export interface SheetFacts {
   protected: boolean;
   keeps: Set<Kept>;
+  /** Some of its cells are links. */
+  hasLinks?: true;
 }
 export interface Sheet {
   grid: Grid;

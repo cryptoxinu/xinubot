@@ -47,6 +47,9 @@ export interface CloudQuery {
   who?: string;
 }
 export type WhoCanOpen = 'only_owner' | 'shared' | 'unknown';
+/** Of two lists the one that lets more people in. One that nobody knows counts as more than the owner alone. */
+export const wider = (a: WhoCanOpen, b: WhoCanOpen): WhoCanOpen =>
+  a === 'shared' || b === 'shared' ? 'shared' : a === 'only_owner' ? b : a;
 /** `space`: that of the bot. An account of another one is not there for it. */
 export type CloudAccount = Pick<Account, 'id' | 'space'>;
 
@@ -62,6 +65,8 @@ export interface CloudFiles {
   meta(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<CloudFile>;
   /** By the service's own list of permissions. It is asked again at each use, for it changes at any time. */
   access(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<WhoCanOpen>;
+  /** The same of a new file that `upload` puts beside this one: it takes the rights of the folder that it comes into. */
+  accessBeside(a: CloudAccount, file: CloudFile, signal?: AbortSignal): Promise<WhoCanOpen>;
   /** The file that a call names by its id or a link, and the account that can open it. */
   locate(
     space: string,
@@ -75,12 +80,12 @@ export interface CloudFiles {
   /**
    * Changes a sheet where it is, in one batch that is sent once. `mayGo` is asked right before it goes out. Throws
    * `outcome_unknown` when the answer was lost or a part of a workbook was not taken; after any other error nothing was
-   * changed. `book`: for a workbook of Excel.
+   * changed. `Later` and `Stale` ask for a new plan. `book`: what the steps were planned on, read again before they go.
    */
   change(
     a: CloudAccount,
     file: CloudFile,
-    o: { steps: readonly Step[]; book?: InBook; mayGo: () => void; runId?: string; signal?: AbortSignal },
+    o: { steps: readonly Step[]; book: InBook; mayGo: () => void; runId?: string; signal?: AbortSignal },
   ): Promise<void>;
   /** Whether this file is one that is changed where it is: a sheet of Google, or a workbook in an account with a proof. */
   isInPlace(a: CloudAccount, file: CloudFile): boolean;
@@ -147,7 +152,7 @@ export interface Drive {
   change(
     line: Line,
     file: CloudFile,
-    o: { steps: readonly Step[]; book?: InBook; mayGo: () => void },
+    o: { steps: readonly Step[]; book: InBook; mayGo: () => void },
   ): Promise<void>;
   beside(line: Line, file: CloudFile, name: string): Promise<CloudFile | null>;
   /** `into`: a file whose folder it goes to, or the folder of this app. */

@@ -81,6 +81,13 @@ const EDITS: readonly CellChange[][] = [
   [{ op: 'structure', kind: 'insert_rows', sheet: SHEET, at: '3:4' }],
   [{ op: 'structure', kind: 'delete_rows', sheet: SHEET, at: '3:4' }],
   [{ op: 'arrange', table: 'Table1', sort: [{ field: 'Pieces', dir: 'desc' }] }],
+  [
+    {
+      ...{ op: 'arrange', table: 'Table1' },
+      remove: [{ field: 'Name', op: 'eq', value: 'fourth' }],
+      sort: [{ field: 'Pieces', dir: 'asc' }],
+    },
+  ],
 ];
 
 /**
@@ -146,11 +153,11 @@ export class ExcelProof {
     const got = await this.#ask(cloud, account, file, ask, signal);
     if (!('plan' in got)) throw new Error('no plan came of an edit of our own workbook');
     const { steps, book, watched } = got.plan;
-    checkSteps(got.plan, ask);
+    if (book === undefined) throw new Error('nobody knows on which rows the edit was planned');
+    checkSteps(got.plan, ask, { isSame: true, isExcel: true });
     try {
       await cloud.change(account, file, {
-        ...{ steps, signal, mayGo: () => undefined },
-        ...(book === undefined ? {} : { book }),
+        ...{ steps, book, signal, mayGo: () => undefined },
       });
     } catch (e) {
       if (!(e instanceof XinuError) || signal.aborted) throw e;

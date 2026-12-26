@@ -51,6 +51,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   },
   // The row lives beside the message, so no answer of the vault shows that it is gone.
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
+  // What an edit online has left is known here alone, so without it nothing can be put back.
+  { letter: 'b', part: 'online-sheets', does: 'UPDATE doc_edits SET online = NULL WHERE online IS NOT NULL' },
   { letter: 'e', part: 'sends', does: "UPDATE actions SET state = 'superseded' WHERE state = 'proposed'" },
   { letter: 'e', part: 'automations', does: "UPDATE automations SET holds = '[]' WHERE slug = 'tide'" },
   // The one that is paused, which nothing but its row tells of.

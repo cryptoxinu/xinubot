@@ -211,11 +211,14 @@ final class ConnectionFlow {
   /// In the words that a service has for it, which the daemon knows.
   private static let refusedThere = "admin_consent_required"
 
-  /// More access for one part, and what works goes on.
+  /// More access for one part, and what works goes on. Where the owner decides on its own whether bots may change
+  /// something, only the sign-in that was for that asks for it again: "Allow" gives back what the part had.
   func allow(_ part: AccountId) async {
     wanted = part
-    let works = row?.parts?.first { $0.id == part }?.words == "working"
-    await run { try await self.signIn(part, use: works || part == self.id ? .readWrite : nil) }
+    let own = row?.parts?.first { $0.id == part }
+    let isWanted = last?.id == part && last?.use == .readWrite
+    let asksMore = own?.edits == nil ? own?.words == "working" || part == self.id : isWanted
+    await run { try await self.signIn(part, use: asksMore ? .readWrite : nil) }
   }
 
   /// Bots may change files here from now on, for which the service asks once more, or read them alone.

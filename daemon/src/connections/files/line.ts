@@ -17,6 +17,8 @@ const ANSWER_BYTES = 1024 * 1024;
 const ERROR_BYTES = 64 * 1024;
 /** After a "later" that says no time. */
 const LATER_MS = 2_000;
+/** No change goes out on a reading that is older. */
+const FRESH_MS = 2_000;
 
 /** What the service itself answered, or that it did not. Only this says something of the connection (rule 19). */
 export class Met extends ConnectionError {}
@@ -24,9 +26,32 @@ export const noSuchFile = (): XinuError =>
   new XinuError('not_found', 'the service has no such file for this account');
 /** It went out, or part of it, and nobody has heard what became of it. It is never sent again: whoever asked looks. */
 export class Lost extends XinuError {
-  constructor() {
+  /** The service said that a part of it was done, so nobody says later that nothing was. */
+  readonly isPart: boolean;
+  constructor(isPart = false) {
     super('outcome_unknown', 'it was sent, and the answer of the service was lost');
     this.name = 'Lost';
+    this.isPart = isPart;
+  }
+}
+/**
+ * The service is busy, and nothing was done. What was to go out is thrown away, for when it is time the sheet may be
+ * another one: whoever asked plans it anew (rule 34).
+ */
+export class Later extends XinuError {
+  constructor() {
+    super('timeout', `${tooBusy().message}. Nothing was changed`);
+    this.name = 'Later';
+  }
+}
+/** The sheet is not what the change was planned on, or nobody has looked at it for too long. Nothing was sent. */
+export class Stale extends XinuError {
+  constructor() {
+    super(
+      'conflict',
+      'others change this file again and again right before the change can go out. Nothing was changed; try again a little later',
+    );
+    this.name = 'Stale';
   }
 }
 /** A no to one batch: the whole of it is wrong for the service, and nothing of it was done. */
@@ -66,6 +91,10 @@ interface Way {
   headers?: Record<string, string>;
   /** It is about a new file, so a conflict is one over its name. */
   isNew?: true;
+  /** It is never sent a second time, also after a "later". */
+  isOnce?: true;
+  /** The longest answer, where that is not the usual one. */
+  maxBytes?: number;
 }
 interface Sends {
   method: 'POST' | 'PUT' | 'DELETE';
@@ -112,11 +141,30 @@ export class Line {
     if (this.isOver) throw new XinuError('paused', 'what used this account was ended');
   }
 
+  /** For a change that was planned on what has just been read: it goes out at once, or not at all. */
+  fresh(mayGo: () => void): () => void {
+    const { clock } = this.#p;
+    const read = clock.elapsed();
+    return () => {
+      if (clock.elapsed() - read > FRESH_MS) throw new Stale();
+      mayGo();
+    };
+  }
+
   async json(url: URL, about: About, headers: Record<string, string> = {}): Promise<JsonObject> {
     const said = await this.#ask(url, { about, headers });
     const body = objectIn(said.body);
     if (said.status !== 200 || body === null) throw unreadable();
     return body;
+  }
+
+  /** A question that has no address of its own, so it is written into a request. Nothing changes by it. */
+  async asks(url: URL, body: JsonObject, o: { about: About; maxBytes: number }): Promise<JsonObject> {
+    const sends: Sends = { method: 'POST', type: JSON_TYPE, body: JSON.stringify(body) };
+    const said = await this.#ask(url, { ...o, sends });
+    const answer = objectIn(said.body);
+    if (said.status !== 200 || answer === null) throw unreadable();
+    return answer;
   }
 
   /** Says or prepares something at the service, by which nothing of the owner changes yet. */
@@ -155,13 +203,13 @@ export class Line {
   }
 
   /**
-   * Writes, once. A "later" of the service says that nothing was done, so after one of those it goes out a second time,
-   * and that is the last. Throws `Lost` when it may have been carried out; any other error says that it was not.
+   * Writes, once. Throws `Lost` when it may have been carried out; any other error says that it was not. After a "later"
+   * it is `Later`, for this very request is never sent when it is time.
    */
   async send(url: URL, body: JsonObject, o: { about: About; mayGo: () => void }): Promise<JsonObject> {
     const { about, mayGo } = o;
     const sends: Sends = { method: 'POST', type: JSON_TYPE, body: JSON.stringify(body), mayGo };
-    const said = await this.#ask(url, { about, sends });
+    const said = await this.#ask(url, { about, sends, isOnce: true });
     if (said.status !== 200) throw new Lost();
     return objectIn(said.body) ?? {};
   }
@@ -184,10 +232,17 @@ export class Line {
       if (said.status < 400) return said;
       const what = this.#whatIs(said, way);
       if (what instanceof Error) throw what;
+      if (way.isOnce === true) throw this.later(what);
       this.#p.quiet(what);
       // Once more, when it is time; the queue refuses a wait that is too long.
       if (n > 0) throw tooBusy();
     }
+  }
+
+  /** The service said so of one change, in its status or in the answer to a batch. */
+  later(ms = LATER_MS): Later {
+    this.#p.quiet(ms);
+    return new Later();
   }
 
   async #once(url: URL, way: Way): Promise<Said> {
@@ -222,7 +277,7 @@ export class Line {
           ...(token === null ? {} : { authorization: `Bearer ${token}` }),
           ...(taking === undefined ? { accept: 'application/json' } : { 'accept-encoding': 'identity' }),
         },
-        maxBytes: taking?.maxBytes ?? ANSWER_BYTES,
+        maxBytes: taking?.maxBytes ?? way.maxBytes ?? ANSWER_BYTES,
         wants(s) {
           status = s;
           return true;
