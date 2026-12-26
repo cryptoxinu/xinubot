@@ -5693,7 +5693,8 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
    `onInk`. Off: the disc is `fillSoft`. A lamp's own colour is a dot of 8 beside its state. Not answering, or out
    of reach: only the icon fades, to 40 percent; the name and the state stay in `text2`, at 4.5 to 1 or more in
    both modes, with `wifi.slash` before the state. A tap sets; a hold opens the part. A tap on a `guarded` part
-   opens it too.
+   opens it too. A press of 0.4 seconds or more by the times of its own touches is a hold and never sets anything,
+   however late a busy app hears of it. One that moves away, or that the page takes for scrolling, does nothing.
 5. A held tile is a sheet as high as its content: the name as a title, one tall bar for the level (the finger moves
    it anywhere on the bar), a row of five whites and six colours for a lamp that has them, a number with minus and
    plus for a temperature. Under it, in words: "On since 18:42, by Evening" and the quiet action "History".

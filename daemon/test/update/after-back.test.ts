@@ -20,7 +20,7 @@ async function goesBack(mac: UpdateMac): Promise<UpdateStatus> {
 
 test('R-542: after a way back that returned the data a Mac without a backup disk takes the next update, and comes back from that too', async (t) => {
   const mac = new UpdateMac(t, await Shelf.open(t));
-  mac.builds.set('2.0.0', await newerSchema(t, '2.0.0', true));
+  mac.builds.set('2.0.0', await newerSchema(t, '2.0.0', { sick: true }));
   const journal = join(mac.root, 'restore', 'journal.json');
   await mac.up();
   await mac.pair();
