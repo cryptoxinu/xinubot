@@ -241,7 +241,7 @@ struct SignInParts {
       title: Text("Who may use it?"),
       line: signIn.models.map { Text(verbatim: PickerWords.opens($0)) })
     if let address = address(signIn) {
-      Facts { FactRow(Text(verbatim: address.name)) { Text(verbatim: address.value).exactly() } }
+      Facts { FactRow(Text(verbatim: address.name)) { Text(address: address.value) } }
     }
     Sentence(alignment: .center) {
       ForEach(flow.allSpaces, id: \.self) { space in

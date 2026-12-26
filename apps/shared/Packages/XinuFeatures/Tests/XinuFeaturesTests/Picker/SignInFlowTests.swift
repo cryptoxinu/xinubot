@@ -433,7 +433,8 @@ import XinuSync
   func aSignInLooksLikeTheDoorThatMadeIt(id: String) async throws {
     let flow = try await PickerScene("models_none").signIn(through: id)
     let door = try #require(flow.door)
-    flow.key = "good-key"
+    // The sheet writes the address that the door knows into its field.
+    (flow.key, flow.address) = ("good-key", door.address ?? "")
     await flow.open()
     let made = try #require(flow.signIn)
     #expect(CompanyFace(made) == CompanyFace(door))
