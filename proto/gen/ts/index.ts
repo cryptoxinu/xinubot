@@ -2357,14 +2357,18 @@ export interface DigestSource {
   ref: string;
 }
 
+/** sender, link (https, where the service itself opens it) and done are said by code alone, never by a model. */
 export interface DigestItem {
   id: string;
   title: string;
   summary: string;
   source: DigestSource;
   section?: string;
+  sender?: string;
+  link?: string;
   asksOwner: boolean;
   actions: DigestAction[];
+  done?: boolean;
 }
 
 export type DigestAction = "draft_reply" | "open" | "dismiss";
@@ -3741,6 +3745,20 @@ export interface AutomationView {
   last?: AutomationLast;
   waiting?: AutomationSheet;
   again?: AutomationSheet;
+  hooks?: HookView[];
+}
+
+export interface HookView {
+  hook: Slug;
+  hasKey: boolean;
+}
+
+/** Told once. The key is the text itself, and signs `timestamp.delivery.body`. */
+export interface HookKey {
+  hook: Slug;
+  key: string;
+  address: string;
+  headers: string[];
 }
 
 export interface AutomationsAnswer {
@@ -4667,7 +4685,7 @@ export interface HousePairRequest {
 }
 
 export interface HousePairAnswer {
-  state: "pairing" | "added" | "wrong_code" | "no_room" | "no_answer" | "failed";
+  state: "pairing" | "added" | "wrong_code" | "no_room" | "no_answer" | "outside" | "failed";
   words: string;
 }
 
@@ -6178,6 +6196,7 @@ export const ROUTES = {
   "POST /automations/{bot}/{slug}/state": {"method":"POST","path":"/automations/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /automations/enable": {"method":"POST","path":"/automations/enable","auth":"device","approvalKey":["automation"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /automations/{bot}/{slug}/run": {"method":"POST","path":"/automations/{bot}/{slug}/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /automations/{bot}/{slug}/hooks/{hook}/key": {"method":"POST","path":"/automations/{bot}/{slug}/hooks/{hook}/key","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /reminders": {"method":"POST","path":"/reminders","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /reminders/{bot}/{slug}/state": {"method":"POST","path":"/reminders/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /reminders/upcoming": {"method":"GET","path":"/reminders/upcoming","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

@@ -50,7 +50,7 @@ export class Words implements LinkedInput {
   #given(r: Reader, run: Run): string[] {
     return r
       .prepare(
-        "SELECT blocks FROM messages WHERE run_id = ? AND thread_id = ? AND role = 'peer' ORDER BY id LIMIT 1",
+        "SELECT blocks FROM messages WHERE run_id = ? AND thread_id = ? AND role = 'peer' ORDER BY n LIMIT 1",
       )
       .all([run.id, run.threadId])
       .flatMap((m) => textsIn(JSON.parse(String(m['blocks'])) as MessageBlock[]));
