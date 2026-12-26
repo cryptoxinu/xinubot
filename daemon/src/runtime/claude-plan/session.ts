@@ -47,10 +47,23 @@ export async function readInit(
   try {
     for (;;) {
       const step = await Promise.race([iterator.next(), deadline]);
-      if (step.done === true) throw new XinuError('provider_error', 'the runtime ended before it was ready');
+      // The child exited before it was ready. Hold the sign-in briefly and hand on to the next model, like a hung start
+      // (`startTimeout`), rather than dead-ending the owner's message on a bare start failure with no next model (LN-33).
+      if (step.done === true)
+        throw new XinuError('unsupported', 'the runtime ended before it was ready', { startTimeout: true });
       const msg = step.value;
-      if (msg.type === 'result')
-        throw new XinuError('provider_error', 'the runtime produced a result before it was ready');
+      if (msg.type === 'result') {
+        // A reached-limit result (HTTP 429) before `init`: surface it as a held plan limit so the next model answers,
+        // not a plain error that repeats the same child on every message (LN-33). Any other early result is a start
+        // that failed, held briefly like a hung start.
+        if (msg.is_error === true && msg.api_error_status === 429)
+          throw new XinuError('unsupported', 'the plan limit was reached before the runtime became ready', {
+            planLimitFrame: true,
+          });
+        throw new XinuError('unsupported', 'the runtime produced a result before it was ready', {
+          startTimeout: true,
+        });
+      }
       // A reached-limit frame can arrive before the first `init` frame; without this it would be dropped and the start
       // would only end by the deadline (LN-33). Surface it as a limit the caller holds the sign-in on, carrying the
       // reset when the frame gives one, so the next model answers.
@@ -62,6 +75,11 @@ export async function readInit(
             ...(info.resetsAt === undefined ? {} : { resetsAt: info.resetsAt }),
           });
       }
+      // A `rate_limit` error carried on an assistant frame before `init` is a reached limit too (LN-33).
+      if (msg.type === 'assistant' && msg.error === 'rate_limit')
+        throw new XinuError('unsupported', 'the plan limit was reached before the runtime became ready', {
+          planLimitFrame: true,
+        });
       if (msg.type === 'system' && msg.subtype === 'init') return msg;
     }
   } finally {

@@ -230,3 +230,63 @@ test('billing.account_memory: the last signed-in identity round-trips through me
   );
   store.close();
 });
+
+/**
+ * A store whose Personal Anthropic entry is signed at time `since`, carrying a `billing` statement, with an optional
+ * paid-use lapse recorded at `lapse`. Lets a test set the entry's signing time and the statement's own `billing.at`
+ * independently, to prove that re-signing the entry (a model choice) does not count as answering the plan question
+ * anew (LN-39).
+ */
+function storeAt(t: TestContext, o: { billing: Json; since: number; lapse?: number }): OpenedStore {
+  const root = mkdtempSync(join(tmpdir(), 'xinu-billing-ln39-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const redactor = new PatternRedactor();
+  const log = createLogger({ write: () => undefined, clock: systemClock, redactor });
+  const store = quickStore({ dir: openDataDir(root), clock: systemClock, redactor, log });
+  t.after(() => store.close());
+  store.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+       VALUES (?, 'personal', 'provider', 'Claude', 'ok', 0, 1, 1, 1, ?, 0)`,
+    ).run([ACCOUNT, JSON.stringify({ provider: { slug: 'anthropic' } })]);
+    const value: Json = { slug: 'anthropic', kind: 'model', billing: naming(o.billing, ACCOUNT) };
+    signed(tx, { kind: 'provider_entry', key: 'personal/anthropic', value, at: o.since });
+    if (o.lapse !== undefined) lapseBilling(tx, ACCOUNT, o.lapse);
+  });
+  return withoutHost(store);
+}
+
+// LN-39 (fifth look): choosing a model re-signs the whole provider entry (a newer signing time) but copies the old
+// `billing` object, so `billing.at` is unchanged. Comparing `at`, not the entry's signing time, means a model choice is
+// never read as a fresh yes to the plan, so a paid-use pause it should not touch stays in force and the plan does not
+// quietly spend real dollars.
+test('billing.ln39: a model choice re-signs the entry but does not lift a paid-use pause', (t) => {
+  // Answered the plan question at 10, paid use lapsed at 20, then a model choice re-signed the entry at 30.
+  const store = storeAt(t, { billing: { plan: true, overage: false, at: 10 }, since: 30, lapse: 20 });
+  assert.deepEqual(
+    signedBilling(() => store)(ACCOUNT),
+    { planOnly: false, overageEnabled: false },
+    'the pause stands: the plan question was last answered before the lapse',
+  );
+});
+
+test('billing.ln39: answering the plan question anew after the lapse lifts the pause', (t) => {
+  // The owner answered the plan question again at 40, after the lapse at 20: that, and only that, lifts it.
+  const store = storeAt(t, { billing: { plan: true, overage: false, at: 40 }, since: 40, lapse: 20 });
+  assert.deepEqual(
+    signedBilling(() => store)(ACCOUNT),
+    { planOnly: true, overageEnabled: false },
+    'answering anew after the lapse brings the plan back',
+  );
+});
+
+test('billing.ln39: a legacy statement with no at still compares by the entry signing time', (t) => {
+  // Before the writer set `billing.at`, a statement had none: fall back to the entry's signing time so such a statement
+  // keeps the prior behaviour (re-signed at 30, after the lapse at 20, so it counts as answered anew).
+  const store = storeAt(t, { billing: { plan: true, overage: false }, since: 30, lapse: 20 });
+  assert.deepEqual(
+    signedBilling(() => store)(ACCOUNT),
+    { planOnly: true, overageEnabled: false },
+    'with no at, the entry time is used as before',
+  );
+});
