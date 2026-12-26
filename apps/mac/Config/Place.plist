@@ -10,11 +10,5 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>XinuAgentLabel</key>
-	<string>$(XINU_AGENT_LABEL)</string>
-	<key>XinuHostId</key>
-	<string>$(XINU_HOST_ID)</string>
-	<key>XinuTeam</key>
-	<string>$(XINU_TEAM)</string>
 </dict>
 </plist>

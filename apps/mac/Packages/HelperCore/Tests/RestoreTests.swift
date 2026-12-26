@@ -112,6 +112,7 @@ import Testing
     let stays: Set = [
       "epoch", "used", "grantUses", "revokedGrants", "membershipEnds", "administrators", "lastGood",
       "bootTime", "policyRules", "closedOnes", "acceptedRestore", "aside", "isolated", "freeRelay",
+      "lossPagePrinted",
     ]
     #expect(parts(HelperState()) == aside.union(stays))
     #expect(aside.isDisjoint(with: stays))

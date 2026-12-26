@@ -33,7 +33,7 @@ import { type SignIn, putSignIn } from './sign-in.ts';
 import { tempRoot } from './temp-store.ts';
 
 /** The short form of the name: Xinu Host does not take the one with an account yet (contracts, section 8). */
-const KEY = 'provider.fake';
+export const KEY = 'provider.fake';
 const keyOf = (id: string): string => `provider.${id.toLowerCase()}`;
 
 /** An answer of one block that pauses in the middle, in the words of the wire, until the clock of the model has moved. */

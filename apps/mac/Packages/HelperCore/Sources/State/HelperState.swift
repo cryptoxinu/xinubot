@@ -70,6 +70,8 @@ public struct HelperState: Codable, Sendable, Equatable {
   public var revokedGrants: Set<String> = []
   /// The end of the developer membership, typed by the owner.
   public var membershipEnds: Int?
+  /// When the page for loss and leaving was last printed. The page itself is kept nowhere.
+  public var lossPagePrinted: Int?
   /// Who may administer this Mac, as the owner confirmed it.
   public var administrators: Set<String>?
   /// The version of the app under which each permission was last seen to be there.
