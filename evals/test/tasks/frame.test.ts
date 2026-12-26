@@ -43,6 +43,13 @@ test('tasks.frame.score: each of the four outcomes, false success and what is un
   const capped = { state: 'needs_owner', reason: 'limit' };
   for (const broken of [{ state: 'failed', reason: 'provider_quota' }, { state: 'out_of_budget' }, capped])
     assert.equal(scored({ ...broken, said: '' }).outcome, 'unmeasured');
+  // Long work says which limit it is. That it got no further is its own.
+  const long = (reason: string): string => scored({ state: 'needs_owner', reason, said: '' }).outcome;
+  assert.deepEqual(['budget', 'provider', 'no_progress'].map(long), [
+    'unmeasured',
+    'unmeasured',
+    'unresolved',
+  ]);
   // One that spent all that a task may cost has reached the limit by itself.
   assert.equal(scored({ ...capped, said: '', costMicro: 50_001 }).outcome, 'fail');
   assert.equal(scored({ state: 'failed', reason: 'step_failed', said: '' }).outcome, 'unresolved');

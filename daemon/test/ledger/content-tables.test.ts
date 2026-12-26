@@ -57,6 +57,9 @@ const GOES: Record<string, Record<string, string>> = {
     {
       ...{ taught: 'wish', task_runs: 'plan' },
     },
+  'what was asked for and is not built, with the talk or the message (L87, in the list of rows of L12)': {
+    wishes: 'tool operation',
+  },
   'with the fact or the chunk that they were made of (L12)': { vectors: 'v' },
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {
     model_changes: 'steps',

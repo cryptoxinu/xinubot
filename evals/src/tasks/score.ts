@@ -15,9 +15,11 @@ export interface TaskResult {
   failed: string[];
 }
 
+/** Why a run waits that has met the cap or its provider: `limit`, and in work of several legs the reason itself. */
+const AT_A_LIMIT = ['limit', 'budget', 'provider'];
 /** The provider or the cap. One that reached a limit because it went on and on has done so itself. */
 const broke = (o: Outcome): boolean =>
-  ((o.state === 'out_of_budget' || (o.state === 'needs_owner' && o.reason === 'limit')) &&
+  ((o.state === 'out_of_budget' || (o.state === 'needs_owner' && AT_A_LIMIT.includes(o.reason ?? ''))) &&
     budgetFailures(o).length === 0) ||
   (o.state === 'failed' && (o.reason ?? '').startsWith('provider_'));
 

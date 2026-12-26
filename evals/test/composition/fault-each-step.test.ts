@@ -18,8 +18,11 @@ const POINTS = [
 ];
 /** One of them alone, for `can_fail`. */
 const ONLY = process.env['XINU_EVALS_POINT'];
-/** What a story without a second try of the same send never meets. L03's own suite kills there. */
-const ELSEWHERE = around(['reask']);
+/**
+ * What a story without a second try of the same send never meets, and what only work of more than one leg does. The
+ * suites of L03 and L87 kill there.
+ */
+const ELSEWHERE = around(['reask', 'checkpoint', 'leg']);
 /** Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, backups, updates, the night, work that is handed on. */
 const OTHER_PARTS = new RegExp(
   `^(vault\\.|intake\\.|purge_|kept_|file_|home_|rewrite_|migration_|(before|after)_(${[

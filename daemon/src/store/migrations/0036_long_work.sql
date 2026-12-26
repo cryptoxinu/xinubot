@@ -26,7 +26,7 @@ ALTER TABLE runs ADD COLUMN until_at INTEGER;
 CREATE TABLE wishes (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'wsh_*' AND length(id) = 30),
   day TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind = 'not_built'),
+  kind TEXT NOT NULL CHECK (kind IN ('not_built')),
   tool TEXT NOT NULL,
   operation TEXT NOT NULL,
   lane TEXT,
