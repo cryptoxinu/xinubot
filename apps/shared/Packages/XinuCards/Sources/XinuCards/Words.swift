@@ -223,7 +223,8 @@ public enum Words {
     case .open, .unknown: return nil
     case .expired:
       return card.kind == "draft"
-        ? "This draft expired. Nothing was sent." : "This request expired and nothing was done."
+        // Whether one like it has gone, the card says where it is known.
+        ? "This draft expired." : "This request expired and nothing was done."
     case .superseded: return "Replaced by a newer one"
     case .lost:
       return card.kind == "challenge" ? pageIsGone : "This was lost when your Mac restarted"

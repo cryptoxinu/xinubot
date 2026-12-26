@@ -247,7 +247,8 @@ import XinuSync
       thing: thing, value: .constant("cashews"),
       problem: "Your Mac cannot be reached right now.")
     let problems = LookPicture.check(
-      page.padding(Space.l), "correct-\(size == .large ? "usual" : "largest")", size: size)
+      page.padding(Space.l), "correct-\(size == .large ? "usual" : "largest")", size: size,
+      hasField: true)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 }

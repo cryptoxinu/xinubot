@@ -1,4 +1,5 @@
 import type { JsonObject, MessageBlock } from '@xinu/proto';
+import { onActionState, onLegOver, onRunOver } from '../engine/registry.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { mountTaught } from '../gateway/routes/taught.ts';
@@ -14,6 +15,7 @@ import type { ToolContext } from '../tools/types.ts';
 import { takeValueBack, useOffered } from '../vault/items.ts';
 import { usedLine } from '../vault/replaced.ts';
 import type { Kind } from '../vault/kinds.ts';
+import { closeLegOf, closeRunOf, mendedFor } from './ends/close.ts';
 import { valuesFrom } from './inputs/ask.ts';
 import {
   type InputValue,
@@ -60,6 +62,8 @@ export interface Tasks extends TaskPort, QuestionPort {
   teaching: Teaching;
   /** What a value for the vault is of when the words before it speak to a task by its name. Null: they do not. */
   itemToChange(r: Reader, at: { thread: string; kind: Kind; before: string }): ItemToChange | null;
+  /** An answer of a run as the owner's rules for its tasks want it; as it is when that cannot be told. */
+  mended(r: Reader, runId: string, text: string): string;
   /** What the tasks of the bot of a thread are called. */
   titles(r: Reader, thread: string): string[];
 }
@@ -114,7 +118,24 @@ export function tasksModule(): DaemonModule {
       });
       const ready = (): Promise<unknown> => h.need(NAME);
 
-      setWorkRules(rulesOfTasks((r) => home().view(r)));
+      const view = (r: Reader) => home().view(r);
+      const rules = rulesOfTasks(view);
+      setWorkRules(rules);
+      onActionState('*', '*', (t, a) => {
+        rules.acted(t, a, () => h.port('blobs').readNow(a.payloadBlob) ?? new Uint8Array(), clock.now());
+      });
+      onRunOver((t, runId, over) => {
+        closeRunOf(t, view, runId, over, clock.now());
+      });
+      onLegOver((t, runId) => {
+        try {
+          t.savepoint(() => {
+            closeLegOf(t, view, runId);
+          });
+        } catch (e) {
+          h.log.error('tasks.leg', e, { run: runId });
+        }
+      });
       h.extend('homeRepo', (repo) => repo.addCheck('bots/*/skills/*/task.json', checkTask));
       h.extend('memoryService', (m) => m.onTeaching(teacher.heard, teacher.elsewhere));
       // What it said is read by the memory pass now, which hands on what teaches. Its answers on cards wait here.
@@ -291,6 +312,14 @@ export function tasksModule(): DaemonModule {
         itemToChange(r, { thread, ...at }) {
           const tasks = tasksIn(r, thread);
           return tasks === null ? null : itemOf(r, tasks, at);
+        },
+        mended(r, runId, text) {
+          try {
+            return mendedFor(r, view, runId, text);
+          } catch (e) {
+            h.log.error('tasks.mend', e, { run: runId });
+            return text;
+          }
         },
         titles: (r, thread) => tasksIn(r, thread)?.map((x) => x.title) ?? [],
         teaching: {

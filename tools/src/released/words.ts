@@ -16,6 +16,9 @@ const ID_BEFORE_MORE = /01[0-9A-HJKMNP-TV-Z]{24}(?=[0-9a-f])/g;
  * internet ends in a word that only begins with `example`, so no real address is cut in two here.
  */
 const EXAMPLE_BEFORE_MORE = /@[\w.-]+\.example(?=[a-z]+(?![\w.-]))/gi;
+/** One of our ids, and what a page begins with that may be the end of one. */
+const ID = /01[0-9A-HJKMNP-TV-Z]{24}/g;
+const END_OF_ID = /^[0-9A-HJKMNP-TV-Z]{8,25}(?!\w)/gm;
 /** One packed thing lies in another at most, as a pack of git in a set. */
 const DEEP = 2;
 /** What a data folder holds beside texts, by how it begins: the database with its logs, and the lists and packs of git. */
@@ -153,9 +156,16 @@ export function textsOfKeep(packed: Buffer): { path: string; text: string; isRea
   } catch {
     return null;
   }
-  return files.map((f) => {
-    const { texts, isRead } = wordsAt(f);
+  const all = files.map((f) => ({ path: f.path, ...wordsAt(f) }));
+  const ids = [...new Set(all.flatMap((f) => f.texts.flatMap((text) => text.match(ID) ?? [])))];
+  // The log of a database holds a page of a long value also when the pages before it stand elsewhere or are gone. An id
+  // that is cut by that is still ours when it stands whole somewhere: only its very end is taken out.
+  const withoutEnds = (text: string): string =>
+    text.replace(END_OF_ID, (end) => (ids.some((id) => id.endsWith(end)) ? '' : end));
+  return all.map(({ path, texts, isRead }) => ({
+    path,
     // Its folders one a line: `data/home/bots` is no folder of somebody's machine.
-    return { path: f.path, text: [f.path.replaceAll('/', '\n'), ...texts].join('\n'), isRead };
-  });
+    text: [path.replaceAll('/', '\n'), ...texts.map(withoutEnds)].join('\n'),
+    isRead,
+  }));
 }

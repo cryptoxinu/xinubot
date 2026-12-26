@@ -66,6 +66,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'DELETE /bots/{slug}': 'refused',
   'POST /home/file': 'kept',
   'POST /home/revert': 'refused',
+  'POST /bots/{slug}/shipped/{version}/undo': 'refused',
   'POST /imports': 'refused',
   'DELETE /extensions/{id}': 'refused',
   // A "no". It accepts none.
@@ -123,6 +124,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /accounts/{id}/oauth/finish': 'refused',
   'POST /accounts/{id}/reauth': 'refused',
   'POST /accounts/{id}/pause': 'refused',
+  'POST /accounts/{id}/stage': 'refused',
+  'POST /secrets/stage/{stageId}/{field}': 'refused',
+  'DELETE /secrets/stage/{stageId}': 'refused',
+  'POST /accounts/{id}/fill': 'refused',
   // The program of a plan is the owner's to put in place, as a sign-in above is, so a device in question waits (L39).
   'POST /runtime/install/{runtime}': 'kept',
   // The house: what was switched is named. How it is set up waits.
@@ -164,6 +169,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /update/start': 'refused',
   'POST /update/back': 'refused',
   'POST /update/again': 'refused',
+  'POST /features/{id}': 'refused',
   'DELETE /update/aside/{id}': 'refused',
   // No part serves these yet. The lane that does decides, and takes back or names what it lets through.
   'POST /entities/{id}/merge': 'refused',

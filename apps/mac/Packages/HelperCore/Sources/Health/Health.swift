@@ -76,6 +76,8 @@ public struct HealthInputs: Sendable {
   public var startedWith: HostAddress?
   /// Addresses on which the daemon or the link takes calls from other computers.
   public var openPorts: [String] = []
+  /// Nil when the data has no volume of its own.
+  public var volume: DataVolume.State?
   /// Nil when the Mac did not say.
   public var memory: HostMemory?
   /// Nil in a build without the link, whose devices come over the private network.
@@ -96,6 +98,10 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
       .init(
         "helper_signature", "mismatch",
         "A part of Xinu Bot does not match its signature. Actions on your Mac are off.", .critical))
+  }
+  if let volume = i.volume {
+    let weight: HealthRow.Weight = volume == .open ? .fine : .critical
+    rows.append(.init("volume", volume.rawValue, volume.sentence, weight))
   }
   rows.append(daemonRow(i.daemon))
   if let daemon = i.daemonEpoch, let own = i.epoch, daemon != own {
@@ -363,7 +369,6 @@ public func namespaceTitle(_ name: String) -> String {
   case "apple.notes": "Notes"
   case "apple.reminders": "Reminders"
   case "backup": "Backup folder"
-  case "cred": "Passwords for websites"
   case "desktop": "Screen and pointer"
   case "files": "Folders you choose"
   case "node": "Other Macs"

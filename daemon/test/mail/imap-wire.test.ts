@@ -10,6 +10,7 @@ import {
   piecesOf,
   valuesIn,
 } from '../../src/connectors/mail/imap/wire.ts';
+import { writtenOut } from '../../src/connectors/mail/letter.ts';
 
 /** An answer that comes in pieces of so many bytes. */
 const read = (all: string, size = all.length, most = 10_000): Promise<Answer> => {
@@ -119,6 +120,38 @@ test('imap.parts: what a mail is made of, whose name may be written in each of t
   ]);
   assert.equal(paramOf(cut, 'name'), 'Grün.pdf');
   assert.equal(paramOf(new Map([['name', '=?utf-8?Q?a=C3=A4?=']]), 'name'), 'aä');
+});
+
+test('imap.parts: a file that goes out from here is read under the very name that was approved', () => {
+  const data = Buffer.from('x');
+  for (const name of [
+    ...['café.pdf', '契約書.pdf', 'plan "1"; b.pdf', "it's 100%.pdf", '👩‍🚀.pdf', 'file'],
+    // As long as the contract allows it, in letters that need two places each.
+    `${'👩'.repeat(251)}.pdf`,
+    `${'契約書'.repeat(83)}.pdf`,
+  ]) {
+    const raw = writtenOut({
+      ...{ from: { address: 'sam@firm.example', name: null }, to: ['dana@firm.example'], cc: [], bcc: [] },
+      ...{ subject: 'The file', key: 'act_01JZ0000000000000000000000', at: 0, text: data },
+      files: [{ name, mediaType: 'application/pdf', data }],
+    }).toString('latin1');
+    const [, said = ''] = /Content-Disposition: attachment; ((?:.|\r\n )*)/.exec(raw) ?? [];
+    // As a server tells of it: each name of a value, and then the value, without the quotes.
+    const params = [...said.matchAll(/([\w*]+)=(?:"([^"]*)"|([^;\s]*))/g)].flatMap(
+      ([, key = '', quoted, bare = '']) => [key, quoted ?? bare],
+    );
+    const [part] = partsOf([
+      ...['application', 'pdf', null, null, null, 'base64', '4', null],
+      ...[['attachment', params], null, null],
+    ]);
+    assert.equal(part?.name, name);
+  }
+  // One that cannot be read says less than the plain one.
+  const broken = new Map([
+    ['filename', 'a.pdf'],
+    ['filename*', "utf-8''"],
+  ]);
+  assert.equal(paramOf(broken, 'filename'), 'a.pdf');
 });
 
 test('imap.parts: bytes and lines as they were before they were sent', () => {

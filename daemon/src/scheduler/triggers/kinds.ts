@@ -24,6 +24,15 @@ export const watchOf = (
 ): Watch => ({
   ...{ bot, slug, a, member, trigger, space: a.delivery.space },
 });
+/** What the owner has not allowed, so that nothing of it starts this automation. Null: nothing like that. */
+export function waitsIn(r: Reader, id: AutomationId, a: Automation): string | null {
+  const lines = leavesOf(a.trigger).flatMap((leaf, i) => {
+    const w = watchOf(id, a, i, leaf);
+    const name = sourceNameOf(r, w);
+    return (name === null ? null : findSource(name)?.waits?.(r, w)) ?? [];
+  });
+  return lines.length === 0 ? null : [...new Set(lines)].join('. ');
+}
 /** Two members of a group may name the same thing alike. */
 export const prefixOf = (t: Trigger, member: number): string => (t.kind === 'group' ? `m${member}:` : '');
 /** The key as its source gave it. */
@@ -145,8 +154,9 @@ export function watchedParts(o: {
       return [{ w, prefix, own, name, source: name === null ? null : findSource(name) }];
     });
   return {
-    firedBy: 'event',
-    check: (t, id, { r, a }) => each(id, a, t).forEach((w) => requireSource(r, w)),
+    firedBy: 'others',
+    check: (t, id, { r, a }) =>
+      each(id, a, t).forEach((w) => requireSource(r, w).source.mustBeAllowed?.(r, w)),
     arm(t, s, trigger, a) {
       dropWatched(t, s);
       const now = o.now();

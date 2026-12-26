@@ -5,17 +5,20 @@ import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
+import { onSent } from '../outbound/senders.ts';
 import { registerFacts } from '../policy/index.ts';
 import { switchedOff } from '../routes.ts';
-import type { Tx } from '../store/index.ts';
+import type { EventRow, Tx } from '../store/index.ts';
 import { FILLED, trackerTool } from '../tools/tracker/index.ts';
 import { type Answers, answersOf } from './answers.ts';
+import { metricClaimsOf } from './claims.ts';
+import { PIPELINE, settleContacts } from './contact.ts';
 import { takeBackRows } from './disowned.ts';
 import { TrackerFiles } from './files.ts';
 import { type Keeper, Keepers } from './keeper.ts';
 import { applierOfFields, askOwner } from './proposals.ts';
 import { query, viewIn } from './query.ts';
-import { findCollection } from './rows.ts';
+import { collectionsIn, findCollection } from './rows.ts';
 import { mountTrackers } from './routes.ts';
 import { givenOn, saidOn } from './said.ts';
 import { readSchema } from './schema.ts';
@@ -77,22 +80,26 @@ export interface TrackersOptions {
 
 /** Typed tables that the owner sees, corrects and undoes (L24). */
 export function trackersModule(o: TrackersOptions = {}): DaemonModule {
-  let begin = (): void => undefined;
+  let parts: { begin: () => void; stop: () => void } | null = null;
   return {
     name: 'trackers',
     core: false,
     requires: ['toolRegistry', 'homeRepo', 'roster', 'proposals', 'labels', 'blobs'],
     wire(h) {
-      begin = build(h, o.templates ?? shippedTemplates());
+      parts = build(h, o.templates ?? shippedTemplates());
     },
     work() {
-      begin();
+      parts?.begin();
+      return Promise.resolve();
+    },
+    stop() {
+      parts?.stop();
       return Promise.resolve();
     },
   };
 }
 
-function build(h: Host, templates: readonly Template[]): () => void {
+function build(h: Host, templates: readonly Template[]): { begin: () => void; stop: () => void } {
   const { clock } = h;
   const [home, proposals] = [() => h.port('homeRepo'), () => h.port('proposals')];
   const files = new TrackerFiles({ home, clock, log: () => h.log, templates });
@@ -148,6 +155,24 @@ function build(h: Host, templates: readonly Template[]): () => void {
     },
   });
   h.provide('answers', answersOf({ store, clock }));
+  h.provide('metricClaims', metricClaimsOf({ read: (fn) => h.store.readTx(fn), log: () => h.log }));
+
+  const settle = (t: Tx, space: string): void => settleContacts(t, { store, now: clock.now() }, space);
+  onSent((t, d) => settle(t, d.space));
+  /** A contact that is written down later has the messages that went to them before. */
+  const contacts = (): void =>
+    h.store.tx((t) => {
+      for (const c of collectionsIn(t)) if (c.slug === PIPELINE) settle(t, c.space);
+    });
+  const saw = (events: readonly EventRow[]): void => {
+    if (!events.some(isOfContacts)) return;
+    try {
+      contacts();
+    } catch (e) {
+      h.log.error('trackers.contacts', e);
+    }
+  };
+  let unfollow: (() => void) | null = null;
 
   h.extend('homeRepo', (repo) => {
     repo.addCheck('spaces/*/trackers/*.yaml', (_, text) => {
@@ -212,8 +237,23 @@ function build(h: Host, templates: readonly Template[]): () => void {
     },
     { alsoSettled: true },
   );
-  return () => h.store.tx((t) => files.loadAll(t));
+  return {
+    begin() {
+      h.store.tx((t) => files.loadAll(t));
+      unfollow ??= h.store.onCommit(saw);
+      contacts();
+    },
+    stop() {
+      unfollow?.();
+      unfollow = null;
+    },
+  };
 }
+/** What can change who was written to last: a row of the pipeline, or a send of which the outcome is known now. */
+const isOfContacts = ({ type, payload }: EventRow): boolean => {
+  const { collection, state } = payload as { collection?: string; state?: string };
+  return type === 'action.state' ? state === 'failed' : type === 'record.changed' && collection === PIPELINE;
+};
 
 const botOf = (r: Reader, runId: string): string | null => {
   const row = r.prepare('SELECT bot FROM runs WHERE id = ?').get([runId]);

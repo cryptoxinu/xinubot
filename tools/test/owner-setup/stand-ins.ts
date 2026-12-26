@@ -255,6 +255,10 @@ export class GitHubStandIn {
   /** GitHub takes no notice of the wish that a job waits. */
   isHasty = false;
   isAdmin = true;
+  /** Whose runs wait for the owner. GitHub begins with this one. */
+  waits = 'first_time_contributors';
+  /** GitHub takes no notice of the wish that all of them wait. */
+  isOpen = false;
   /** What an environment says about itself. */
   room(name: string): Record<string, unknown> {
     return { ...this.#rooms.get(name), only: this.#policies.get(name) };
@@ -296,6 +300,10 @@ export class GitHubStandIn {
     if (path.endsWith('/rulesets')) {
       if (!isGet) this.rulesets.push(body);
       return JSON.stringify(this.rulesets.map((r, id) => ({ id, name: r['name'] })));
+    }
+    if (path.endsWith('/actions/permissions/fork-pr-contributor-approval')) {
+      if (!isGet && !this.isOpen) this.waits = String(body['approval_policy']);
+      return isGet ? JSON.stringify({ approval_policy: this.waits }) : '';
     }
     const room = /environments\/(\w+)/.exec(path)?.[1] ?? '';
     if (path.endsWith('/deployment-branch-policies')) {

@@ -13,6 +13,7 @@ import type {
   ProposalRecord,
 } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import type { BotsOptions } from '../../src/bots/module.ts';
 import type { RunContext } from '../../src/engine/types.ts';
 import { EffectNotApplied } from '../../src/engine/types.ts';
 import { proposalRecord } from '../../src/gateway/records.ts';
@@ -100,6 +101,7 @@ export async function botsStart(
   tools?: (dir: DataDir) => DaemonModule[],
   more?: (dir: DataDir) => DaemonModule[],
   beside?: (dir: DataDir) => DaemonModule[],
+  ships?: Pick<BotsOptions, 'starterOf'> & { version?: () => string },
 ): Promise<BotsTest> {
   const devices = new FakeDevices();
   const p = devices.of(
@@ -108,6 +110,7 @@ export async function botsStart(
       ...(tools === undefined ? {} : { tools }),
       ...(more === undefined ? {} : { late: more }),
       ...(beside === undefined ? {} : { beside }),
+      ...(ships === undefined ? {} : { ships }),
       wire(h) {
         devices.wire(h);
         wire(h);

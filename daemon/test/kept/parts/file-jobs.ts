@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { openPdf } from '../../../src/documents/pdf/read.ts';
 import { pathIn, sends } from '../../documents/support/talk.ts';
@@ -38,6 +38,11 @@ const cardsIn = ({ d }: World, thread: string): number =>
   d.rows("SELECT 1 FROM cards WHERE thread_id = ? AND kind = 'file'", thread).length;
 const startsOf = (id: string): number =>
   desk.of('docs.start').filter((c) => (c.params as { jobId: string }).jobId === id).length;
+async function isPage({ d }: World, blob: string): Promise<void> {
+  const { bytes } = await d.phone.raw('GET', `/blobs/${blob}`);
+  const pdf = await openPdf(Buffer.from(bytes));
+  assert.deepEqual([pdf.count, (await pdf.unit(0)).text.trim()], [1, SHEETS[1]], 'its file is another one');
+}
 
 /** A job on a PDF that is done, and one that was at work when the Mac went off. */
 export const fileJobs: Part = {
@@ -90,8 +95,21 @@ export const fileJobs: Part = {
     const answer = new RegExp(`"jobId":"${job}","state":"done",[^{}]*"outputs":\\[\\{"blob":"${blob}"`);
     assert.match(w.shown(), answer, 'the job that was done is forgotten, or its file');
     assert.equal(cardsIn(w, done), 1);
-    const { bytes } = await d.phone.raw('GET', `/blobs/${blob}`);
-    const pdf = await openPdf(Buffer.from(bytes));
-    assert.deepEqual([pdf.count, (await pdf.unit(0)).text.trim()], [1, SHEETS[1]], 'its file is another one');
+    await isPage(w, blob);
+  },
+  /** No copy has the rows of the jobs, and what came of one lies with its card. */
+  async returns(w, found, way) {
+    // The backup was made before them.
+    if (way === 'set') return;
+    const { done, blob, cut } = found as Record<'done' | 'blob' | 'cut', string>;
+    assert.equal(cardsIn(w, done), 1, 'the file that was given out is gone');
+    await isPage(w, blob);
+    assert.equal(cardsIn(w, cut), 0);
+    assert.deepEqual(w.d.rows('SELECT id FROM file_jobs'), [], 'a job was begun again');
+    const folder = join(w.d.root, 'work', 'file-jobs');
+    await until(
+      'what lay there for the jobs is gone',
+      () => !existsSync(folder) || readdirSync(folder).length === 0,
+    );
   },
 };
