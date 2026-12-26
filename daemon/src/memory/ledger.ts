@@ -272,7 +272,7 @@ export class Ledger {
 
   #cleaned(f: NewFact): NewFact {
     const clean = (text: string): string => {
-      const { text: left, hits } = this.#p.redactor().redact(text, 'store');
+      const { text: left, hits } = this.#p.redactor().redact(text, 'store', { thread: null });
       // A secret has its place in the vault, and what is left of such a sentence says nothing (R-304).
       if (hits.length > 0 || left.search(PLACEHOLDERS) >= 0 || holdsSecret(left))
         throw new XinuError('invalid_argument', 'a secret is not kept as a fact');

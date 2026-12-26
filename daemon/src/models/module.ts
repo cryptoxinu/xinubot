@@ -1,3 +1,4 @@
+import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
@@ -11,7 +12,7 @@ import { FallbackClient } from './client.ts';
 import { control } from './control.ts';
 import { calledInEntry, checkEntry, entryWords, noteKey } from './entry.ts';
 import { Covering } from './every-model.ts';
-import { Health } from './health.ts';
+import { Health, modelFaults } from './health.ts';
 import { type ModelFacts, modelFacts } from './facts.ts';
 import { PolicyFilter } from './policy-filter.ts';
 import { PriceBook } from './prices.ts';
@@ -92,7 +93,11 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       const client = new FallbackClient({
         ...{ ...parts, list, catalogue, chain, load: o.load ?? loadAdapter, log },
         redactor: () => h.port('redactor'),
-        blobs: () => h.port('blobs'),
+        picture: (blob) => {
+          const pictures = h.optional('pictures');
+          if (pictures === null) throw new XinuError('unsupported', 'nothing here reads pictures now');
+          return pictures.open(blob);
+        },
         redacted: (hits) => {
           const counts = Object.fromEntries(hits.map((r) => [r.kind, r.count]));
           log().info('models.redacted', counts);
@@ -103,6 +108,9 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       });
       h.provide('modelClient', client);
       h.provide('prices', prices);
+      h.extend('healthParts', (parts) =>
+        parts.also(() => modelFaults(health.list(), profiles.read()), ['models']),
+      );
       h.provide('allowedChain', filter.allowed);
       h.provide('modelControl', control({ ...parts, catalogue, chain, client }));
       h.provide('modelFacts', modelFacts({ store, profiles, catalogue, prices, covering, list, wires }));

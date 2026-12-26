@@ -163,6 +163,20 @@ public struct StoredFile: Sendable, Equatable {
   /// All of it. One that is not sealed is read in only where somebody looks at it, however large it is.
   public func bytes() throws -> Data { try Self.bytes(of: url, seal) }
 
+  /// Some of them. Of a sealed file only the pieces that hold them are opened.
+  public func bytes(_ range: Range<Int>) throws -> Data {
+    guard range.upperBound <= size else { throw CocoaError(.fileReadCorruptFile) }
+    guard seal.isOn else { return Data(try bytes()[range]) }
+    var reader = try SealedReader(url, seal)
+    guard reader.size == size else { throw CocoaError(.fileReadCorruptFile) }
+    let first = range.lowerBound / Pieces.size
+    let before = range.lowerBound - first * Pieces.size
+    try reader.skip(to: first)
+    var all = Data(capacity: range.count + 2 * Pieces.size)
+    while all.count < before + range.count, let piece = try reader.next() { all.append(piece) }
+    return Data(all.dropFirst(before).prefix(range.count))
+  }
+
   static func bytes(of url: URL, _ seal: Seal) throws -> Data {
     guard seal.isOn else { return try Data(contentsOf: url, options: .mappedIfSafe) }
     var reader = try SealedReader(url, seal)
@@ -212,6 +226,11 @@ private struct SealedReader {
 
   static func size(of onDisk: Int) -> Int {
     max(0, onDisk - Pieces.name - count(of: onDisk) * Pieces.extra)
+  }
+
+  mutating func skip(to index: Int) throws {
+    try file.seek(toOffset: UInt64(Pieces.name + index * (Pieces.size + Pieces.extra)))
+    self.index = index
   }
 
   mutating func next() throws -> Data? {

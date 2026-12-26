@@ -90,6 +90,19 @@ test('steer.each_moment: words of the owner are read once, after the results, wh
   }
 });
 
+test('steer.crash: words that came while the answer was under way are read with the question after a crash', async (t) => {
+  const x = await loopLab(t, [{ events: [{ stall_ms: 60_000 }, { stop: 'end' }] }, says('both')]);
+  const thread = x.thread();
+  const run = x.say(thread, 'finish the report');
+  await until('it is asked', () => x.script.seen.length === 1);
+  assert.equal(x.say(thread, 'and water the plants'), run);
+  await x.crash();
+  await x.settled(run);
+  assert.equal(x.run(run).state, 'succeeded');
+  for (const text of ['finish the report', 'and water the plants'])
+    assert.equal(timesIn(x.script.seen.at(-1), text), 1, text);
+});
+
 test('steer.each_moment: a stop word is never read by the model as words', async (t) => {
   const x = await loopLab(t, [{ events: [{ text: 'I begin' }, { stall_ms: 60_000 }, { stop: 'end' }] }]);
   const thread = x.thread();

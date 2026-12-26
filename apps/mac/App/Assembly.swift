@@ -83,6 +83,8 @@ struct Assembly {
       profile: { try? Data(contentsOf: profile) })
     let handlers: [String: any NamespaceHandling] = [
       "backup": BackupNamespace(memory: outside.place, data: data),
+      "media": MediaDesk(
+        data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-media"))),
       "vault": VaultSealer(
         host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock),
     ]

@@ -113,7 +113,8 @@ export function questionTotals(view: View, report: Report): void {
  */
 export function questionWords(view: View, report: Report): void {
   for (const b of view.blocks) {
-    if (b.type !== 'table') continue;
+    // What a source holds is no word of the bot.
+    if (b.type !== 'table' || b.source !== undefined) continue;
     const lacks = new Lacks(b);
     const sums = b.columns.filter((c) => lacks.isSum(c.key));
     const asked = new Set<string>();
@@ -331,6 +332,8 @@ interface Said {
   title: string;
   /** The heading of its block. */
   under: string;
+  /** The rows of its block are those of a source. */
+  held: boolean;
   row: Row;
 }
 
@@ -348,6 +351,7 @@ export function checkCopies(view: View, report: Report): void {
               path: `blocks.${b.id}.rows[${i}]`,
               title: fold(textOf(row[nameOf(b, row)])).trim(),
               under: fold(('title' in b ? b.title : undefined) ?? '').trim(),
+              held: 'source' in b && b.source !== undefined,
               row,
             },
           ],
@@ -360,7 +364,7 @@ export function checkCopies(view: View, report: Report): void {
   for (const [first, ...more] of byTitle.values()) {
     if (first === undefined) continue;
     for (const other of more) {
-      if (other.block === first.block) continue;
+      if (other.block === first.block || (other.held && first.held)) continue;
       // The same name on two days is two things.
       const [a, b] = [momentOf(first.row['at'])?.day, momentOf(other.row['at'])?.day];
       if (typeof a === 'number' && typeof b === 'number' && a !== b) continue;
