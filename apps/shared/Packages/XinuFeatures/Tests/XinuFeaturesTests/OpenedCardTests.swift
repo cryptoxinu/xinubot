@@ -53,5 +53,33 @@
         heard.words.contains { $0.contains("no longer here") }
       }
     }
+
+    /// The part of the talk that holds the card does not come. The page looks again when the Mac is back.
+    @Test func aCardThatWasNotFoundYetIsLookedForAgain() async throws {
+      let (demo, workspace) = try await open()
+      let thread = try #require(
+        await demo.daemon.threads.first { $0.bot == "poppy" && $0.archivedAt == nil }?.id)
+      let id = await demo.daemon.id("crd")
+      await demo.daemon.turn {
+        $0.refusals["/threads"] = ErrorBody(code: .toolFailed, message: "", retryable: true)
+      }
+      let heard = Heard(
+        OpenedCard(
+          id: id, thread: thread, stage: Stage(host: workspace, catalog: Catalog(registrations)),
+          workspace: workspace, roster: RosterModel(workspace: workspace)
+        ) {})
+      try await eventually("it was not found yet") {
+        heard.words.contains { $0.contains("Not found yet") }
+      }
+      #expect(!heard.words.contains { $0.contains("no longer here") })
+      #expect(heard.words.contains { $0.contains("Look again") })
+      await demo.daemon.turn {
+        $0.refusals = [:]
+        $0.cut()
+      }
+      try await eventually("all was read, and it is nowhere") {
+        heard.words.contains { $0.contains("no longer here") }
+      }
+    }
   }
 #endif

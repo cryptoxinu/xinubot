@@ -600,6 +600,56 @@ import XinuVerify
     await workspace.close()
   }
 
+  /// A link to a card that waits, on a device that has only the end of a long talk. No connection and no end of the
+  /// looking says that it is gone.
+  @Test func aCardThatWasNotFoundYetIsNotCalledGone() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    await daemon.add(
+      card: CardRecord(
+        id: "crd_1", threadId: thread, state: .resolved, createdBy: .bot,
+        body: .text(TextCard(markdown: "The boat leaves at noon"))))
+    for n in 0..<350 {
+      await daemon.add(
+        message: MessageRecord(
+          id: "msg_\(n)", threadId: thread, role: .bot, source: .bot,
+          blocks: [.text(TextBlock(text: "Later \(n)"))], origin: .agent, createdAt: 0))
+    }
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    try await eventually("the end of the talk is here") {
+      try await workspace.store.firstSeq(of: thread) != nil
+    }
+    #expect(try await workspace.store.card("crd_1") == nil)
+    func look(for id: CardId = "crd_1", pages: Int = 1) async -> String {
+      switch await workspace.find(id, in: thread, within: .milliseconds(100), pages: pages) {
+      case .here(let card): card.id
+      case .gone: "gone"
+      case .notYet: "not yet"
+      }
+    }
+    #expect(await look() == "not yet", "there is more to read")
+    await daemon.turn {
+      $0.refusals["/threads"] = ErrorBody(code: .toolFailed, message: "", retryable: true)
+    }
+    #expect(await look(pages: 20) == "not yet", "a page was lost")
+    await daemon.turn {
+      $0.refusals = [:]
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("cut off") { !workspace.link.isLive }
+    #expect(await look(pages: 20) == "not yet", "nobody could be asked")
+    await daemon.turn { $0.unreachable = nil }
+    try await eventually("live again") { workspace.link.isLive }
+    #expect(await look(pages: 20) == "crd_1")
+    #expect(await look(for: "crd_2", pages: 20) == "gone", "all of the talk was read")
+    await daemon.turn {
+      $0.refusals["/threads"] = ErrorBody(code: .notFound, message: "", retryable: false)
+    }
+    #expect(await look(for: "crd_2", pages: 20) == "gone", "the talk went")
+    await workspace.close()
+  }
+
   /// What a screen asks for by itself goes nowhere before the host proved itself.
   @Test func aPictureIsNotAskedOfAnImpostor() async throws {
     let daemon = FakeDaemon()
