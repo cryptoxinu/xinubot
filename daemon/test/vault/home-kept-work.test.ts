@@ -224,7 +224,10 @@ test('home.kept_work: killed at any step of the new history, all of it is there 
       ...{ store: () => s.store, clock: s.clock, newId: idMaker(s.clock) },
       ...{ root: join(root, 'home'), room: () => true },
     });
-    home.outside();
+    // Once the vault has the password, the file does not say it again, or it would be sealed a second time.
+    const isSealed = !['rewrite_objects', 'rewrite_recorded'].includes(point);
+    const says = home.outside().edits.some((e) => e.text?.includes(PASSWORD));
+    assert.equal(says, !isSealed, point);
     home.takeBranch();
     draftsAreThere(join(root, 'home'));
     assert.equal(found(join(root, 'home'), 'draft three').before, 'draft two');

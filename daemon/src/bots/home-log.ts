@@ -43,6 +43,17 @@ export function addListed(t: Tx, key: CommitList, commits: Iterable<string>, now
   setMeta(t, key, JSON.stringify([...all].slice(-MOST_LISTED)), now);
 }
 
+/** What a file on the disk still has to say in the place of the blob `written`: the vault has the values of it already. */
+export interface OwedWords {
+  path: string;
+  written: string;
+  text: string;
+}
+export const owedWords = (r: Reader): OwedWords[] =>
+  JSON.parse(meta(r, 'home_words') ?? '[]') as OwedWords[];
+export const setOwedWords = (t: Tx, words: readonly OwedWords[], now: number): void =>
+  setMeta(t, 'home_words', words.length === 0 ? null : JSON.stringify(words), now);
+
 export function logChange(t: Tx, c: LoggedChange & { runId?: string }): void {
   const row = t
     .prepare(

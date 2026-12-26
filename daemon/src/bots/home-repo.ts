@@ -28,7 +28,9 @@ import {
   lastChangeOf,
   listed,
   logChange,
+  owedWords,
   setMeta,
+  setOwedWords,
 } from './home-log.ts';
 import {
   HOME_FOLDERS,
@@ -400,6 +402,7 @@ export class Home implements HomeRepo {
    */
   outside(): { edits: OutsideEdit[]; unusable: string[]; branch: string | null } {
     this.show();
+    this.payWords();
     const { objects } = this.#git;
     const head = this.#o.store().readTx(headOf);
     if (head === null) return { edits: [], unusable: [], branch: null };
@@ -526,12 +529,29 @@ export class Home implements HomeRepo {
       throw e;
     }
   }
-  /** Puts other words in the place of an edit that the last look found, unless it changed again since. */
-  reword(edit: OutsideEdit, text: string): void {
-    const held = this.#held.get(edit);
-    if (held !== undefined) this.#work.reword(held, text);
-    else if (edit.text !== null)
-      this.#work.replace(edit.path, oidOf('blob', Buffer.from(edit.text)), Buffer.from(text));
+  /** Puts other words in the place of an edit, unless it changed again since. */
+  reword(edit: { path: string; text: string }, text: string): void {
+    this.#work.reword(edit.path, oidOf('blob', Buffer.from(edit.text)), text);
+  }
+  /**
+   * In the transaction that gives the vault what these edits hold: `text` is to stand in their place. `payWords` does it
+   * afterwards, at once or, after a crash, at the next look, so nothing is taken for a new value and sealed again.
+   */
+  owe(t: Tx, edits: readonly { edit: OutsideEdit; text: string }[]): void {
+    const words = edits.flatMap(({ edit, text }) =>
+      edit.text === null
+        ? []
+        : [{ path: edit.path, written: oidOf('blob', Buffer.from(edit.text)), text }],
+    );
+    setOwedWords(t, [...owedWords(t), ...words], this.#o.clock.now());
+  }
+  /** Puts those words in the place of the edits. */
+  payWords(): void {
+    const store = this.#o.store();
+    const words = store.readTx(owedWords);
+    if (words.length === 0) return;
+    for (const { path, written, text } of words) this.#work.reword(path, written, text);
+    store.tx((t) => setOwedWords(t, [], this.#o.clock.now()));
   }
   /** In the caller's transaction: the commits that hold these edits stay as they are, and nobody asks of them again. */
   leave(t: Tx, edits: readonly OutsideEdit[]): void {
