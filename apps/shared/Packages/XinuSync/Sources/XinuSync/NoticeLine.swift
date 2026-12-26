@@ -1,0 +1,202 @@
+import Foundation
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+
+/// What a phone gets as a push comes to a Mac over a line of its own, for as long as the app runs there: open, locked or
+/// without a window (rules 26 and 27 of L35). The daemon decides what is worth a notice, how long it waits and when it
+/// goes away, as it does for the phones. Here it is only shown.
+actor NoticeLine {
+  private let daemon: Daemon
+  /// Nobody else uses the way to the host, so it ends with this.
+  private let isItsOwn: Bool
+  private let notifier: any Notifier
+  private let clock: any Clock<Duration>
+  /// Whether the owner wants words on this device (S2).
+  private let showsWords: @Sendable () -> Bool
+  private let isAttended: @Sendable () async -> Bool
+  /// Called when the daemon's own signature says that this device was revoked.
+  private let onRevoked: @Sendable () async -> Void
+
+  private var loop: Task<Void, Never>?
+  private var isStopped = false
+  private var nap: Task<Void, Never>?
+  private var telling: Task<Void, Never>?
+  private var socket: (any Socket)?
+  private var heard: ContinuousClock.Instant = .now
+
+  init(
+    daemon: Daemon, isItsOwn: Bool, notifier: any Notifier, clock: any Clock<Duration>,
+    showsWords: @escaping @Sendable () -> Bool,
+    isAttended: @escaping @Sendable () async -> Bool,
+    onRevoked: @escaping @Sendable () async -> Void
+  ) {
+    self.daemon = daemon
+    self.isItsOwn = isItsOwn
+    self.notifier = notifier
+    self.clock = clock
+    self.showsWords = showsWords
+    self.isAttended = isAttended
+    self.onRevoked = onRevoked
+  }
+
+  func start() {
+    guard loop == nil, !isStopped else { return }
+    loop = Task { await run() }
+  }
+
+  /// The line is over at once. It returns when nothing of it can come to the screen any more.
+  func stop() async {
+    isStopped = true
+    loop?.cancel()
+    nap?.cancel()
+    socket?.close()
+    await telling?.value
+  }
+
+  /// What is on its way to the system when the line stops is there before `stop` returns, so it can be taken back.
+  private func tell(_ work: @escaping @Sendable (any Notifier) async -> Void) async {
+    guard !isStopped else { return }
+    let telling = Task { [notifier] in await work(notifier) }
+    self.telling = telling
+    await telling.value
+  }
+
+  private func run() async {
+    let way = daemon.transport
+    if isItsOwn { way.woke() }
+    let paths = Task { [weak self] in
+      for await _ in way.pathChanges { await self?.pathChanged() }
+    }
+    var pauses = Pauses.listening
+    while !Task.isCancelled {
+      let began = ContinuousClock.now
+      do { try await follow() } catch DaemonError.refused(let body)
+        where body.code == .deviceRevoked
+      {
+        await onRevoked()
+        break
+      } catch {}
+      if began.duration(to: .now) >= pauses.longest { pauses.reset() }
+      if !Task.isCancelled { await rest(pauses.next()) }
+    }
+    paths.cancel()
+    if isItsOwn {
+      way.rested()
+      way.close()
+    }
+  }
+
+  private func rest(_ pause: Duration) async {
+    let nap = Task { [clock] in
+      _ = try? await clock.sleep(for: pause * .random(in: 0.8...1.2))
+    }
+    self.nap = nap
+    await nap.value
+  }
+
+  /// The way out is another one, and a line over the old one can be dead without a word.
+  private func pathChanged() {
+    socket?.close()
+    nap?.cancel()
+  }
+
+  /// One line, from its beginning to its end. What came while there was none waits at the daemon.
+  private func follow() async throws {
+    _ = try await daemon.hello()
+    let socket: any Socket
+    do { socket = try await open() } catch {
+      try Task.checkCancellation()
+      // Whether the pairing has ended counts only when it is signed, and the answer to this is.
+      _ = try await daemon.send("GET", "/health")
+      throw error
+    }
+    self.socket = socket
+    heard = .now
+    let watch = watchForSilence(socket)
+    defer {
+      watch.cancel()
+      socket.close()
+      self.socket = nil
+    }
+    while true {
+      try Task.checkCancellation()
+      let text = try await socket.receive()
+      try Task.checkCancellation()
+      heard = .now
+      try await take(Data(text.utf8), on: socket)
+    }
+  }
+
+  private func open() async throws -> any Socket {
+    let opening = Task { [daemon] in
+      try await daemon.stream("/notices", epoch: daemon.epoch ?? 1, after: 0)
+    }
+    let limit = Task {
+      if (try? await Task.sleep(for: SyncEngine.openLimit)) != nil { opening.cancel() }
+    }
+    defer { limit.cancel() }
+    return try await withTaskCancellationHandler {
+      try await opening.value
+    } onCancel: {
+      opening.cancel()
+    }
+  }
+
+  /// It wakes when a line could be dead, and not to look at one that lives.
+  private func watchForSilence(_ socket: any Socket) -> Task<Void, Never> {
+    Task { [clock] in
+      while !Task.isCancelled {
+        let left = SyncEngine.quietLimit - heard.duration(to: .now)
+        guard left > .zero else { return socket.close() }
+        try? await clock.sleep(for: left)
+      }
+    }
+  }
+
+  private struct Word: Decodable { let type: String? }
+
+  private func take(_ data: Data, on socket: any Socket) async throws {
+    let decoder = JSONDecoder()
+    switch (try? decoder.decode(Word.self, from: data))?.type {
+    case "show":
+      let show = try decoder.decode(NoticeShow.self, from: data)
+      let (notice, badge) = (await notice(show), show.body.badge)
+      await tell {
+        await $0.show(notice)
+        if let badge { await $0.setBadge(badge) }
+      }
+      try Task.checkCancellation()
+      let got = try JSONEncoder().encode(NoticeGot(id: show.id))
+      try await socket.send(String(decoding: got, as: UTF8.self))
+    case "gone":
+      let gone = try decoder.decode(NoticeGone.self, from: data).notices
+      await tell { await $0.withdraw(gone) }
+    case "badge":
+      let badge = try decoder.decode(NoticeBadge.self, from: data).badge
+      await tell { await $0.setBadge(badge) }
+    // The line lives, or a newer daemon says something that this app does not know.
+    default: break
+    }
+  }
+
+  private func notice(_ show: NoticeShow) async -> Notice {
+    let (body, hasWords) = (show.body, showsWords())
+    return Notice(
+      id: show.notice, title: hasWords ? body.title : Notice.plainTitle,
+      body: hasWords ? body.body : Notice.plainBody, category: body.kind,
+      level: Notice.Level(show.level), url: URL(string: body.url), group: body.talk,
+      actionId: body.actionId, comesOverApp: await !isAttended())
+  }
+}
+
+extension Notice.Level {
+  fileprivate init(_ level: NoticeShow.Level) {
+    self =
+      switch level {
+      case .passive: .passive
+      case .timeSensitive: .timeSensitive
+      case .active, .unknown: .active
+      }
+  }
+}

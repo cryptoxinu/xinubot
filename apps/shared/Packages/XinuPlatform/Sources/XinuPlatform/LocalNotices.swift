@@ -5,6 +5,8 @@ import UserNotifications
 /// service and the places, the Mac nothing but this.
 public final class LocalNotices: Sendable {
   public static let addressKey = "xinu.url"
+  private static let actionKey = "xinu.action"
+  private static let overKey = "xinu.over"
   private let answers = NoticeReplies()
   private var center: UNUserNotificationCenter { .current() }
 
@@ -46,7 +48,12 @@ public final class LocalNotices: Sendable {
     content.title = notice.title
     content.body = notice.body
     content.categoryIdentifier = notice.category ?? ""
+    content.threadIdentifier = notice.group ?? ""
     if let url = notice.url { content.userInfo[addressKey] = url.absoluteString }
+    if let action = notice.actionId { content.userInfo[actionKey] = action }
+    if notice.comesOverApp { content.userInfo[overKey] = true }
+    // As a push has it. Without this line the system shows a notice and says nothing.
+    if notice.level != .passive { content.sound = .default }
     content.interruptionLevel =
       switch notice.level {
       case .passive: .passive
@@ -110,5 +117,13 @@ public final class LocalNotices: Sendable {
   /// Where a notice leads that this device made itself.
   public static func address(in content: UNNotificationContent) -> URL? {
     (content.userInfo[addressKey] as? String).flatMap { URL(string: $0) }
+  }
+
+  public static func actionId(in content: UNNotificationContent) -> String? {
+    content.userInfo[actionKey] as? String
+  }
+
+  public static func comesOverApp(_ content: UNNotificationContent) -> Bool {
+    content.userInfo[overKey] as? Bool == true
   }
 }

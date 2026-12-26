@@ -22,7 +22,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
         // Without the link this app could be let in and then never reach the host.
         hand: AppWays.hasLink
           ? HostDesk(Bundle.main.infoDictionary, beside: Bundle.main.bundlePath)?.hand : nil),
-      locks: .mac)
+      locks: .mac, notices: .line)
     desk = NoticeDesk(client: client, catalog: Catalog(registrations))
     super.init()
   }

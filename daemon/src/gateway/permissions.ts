@@ -24,6 +24,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /backup/run': 'less',
   'POST /backup/test': 'less',
   'WS /stream': 'read',
+  // What the app of a Mac tells its owner. A command line shows no notices.
+  'WS /notices': 'write',
   'WS /node': 'node',
   'POST /threads': 'talk',
   'GET /threads/{id}/events': 'read',

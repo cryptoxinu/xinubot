@@ -1,0 +1,182 @@
+import Foundation
+import Synchronization
+import Testing
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+
+@testable import XinuSync
+
+/// A way that is over once it was closed, as that of the link is. The one of the fake daemon goes on for ever.
+private final class ClosedForGood: Transport {
+  private let inner: any Transport
+  private let state = Mutex<(isClosed: Bool, sockets: [any Socket])>((false, []))
+  init(_ inner: any Transport) { self.inner = inner }
+
+  var path: PathState { inner.path }
+  var pathChanges: AsyncStream<PathState> { inner.pathChanges }
+
+  private func check() throws {
+    if state.withLock({ $0.isClosed }) { throw TransportError.hostSilent }
+  }
+  func send(_ request: WireRequest) async throws -> WireAnswer {
+    try check()
+    return try await inner.send(request)
+  }
+  func open(_ request: WireRequest) async throws -> any Socket {
+    try check()
+    let socket = try await inner.open(request)
+    state.withLock { $0.sockets.append(socket) }
+    return socket
+  }
+  func close() {
+    let sockets = state.withLock {
+      $0.isClosed = true
+      return $0.sockets
+    }
+    for socket in sockets { socket.close() }
+  }
+}
+
+/// Rules 26 and 27 of L35: a Mac shows what the phones get as a push, for as long as its app runs.
+@MainActor @Suite struct NoticeLineTests {
+  let daemon = FakeDaemon()
+  private let place = "xinubot://thread/\(thread)/card/crd_1"
+
+  /// Without the five minutes for a touch, which the clock of these tests would let pass at once.
+  private func mac(
+    _ clock: any Clock<Duration> = QuickClock(), notices: NoticeWay = .line
+  ) async throws -> Device {
+    try await Device(
+      daemon, id: "dev_1", clock: clock,
+      ways: { [daemon] _, _ in ClosedForGood(daemon.transport) },
+      locks: LockRules(idle: nil, onSleep: true, trustsDevice: true), notices: notices)
+  }
+
+  private func show(_ id: String, notice: String = "crd_1") -> NoticeShow {
+    NoticeShow(
+      id: id, notice: notice, level: .timeSensitive,
+      body: PushBody(
+        kind: "approval", title: "Sage asks for your OK", body: "Send the letter", url: place,
+        actionId: "act_1", badge: 2))
+  }
+
+  /// Again until the app says that it has it, as the daemon does it when a line ends.
+  private func tell(_ show: NoticeShow, on device: Device) async throws -> Notice {
+    try await eventually("\(show.id) has come") {
+      if await daemon.gotNotices.contains(show.id) { return true }
+      await daemon.tell(show)
+      return false
+    }
+    return try #require(
+      device.notifier.state.withLock { $0.notes.last { $0.id == show.notice } })
+  }
+
+  @Test func aMacShowsWhatTheDaemonTells() async throws {
+    let device = try await mac()
+    let workspace = try await device.open()
+    let plain = try await tell(show("one"), on: device)
+    #expect(plain.title == Notice.plainTitle && plain.body == Notice.plainBody)
+    #expect(plain.level == .timeSensitive && plain.category == "approval")
+    #expect(plain.url?.absoluteString == place && plain.group == thread)
+    #expect(plain.actionId == "act_1")
+    #expect(device.notifier.state.withLock { $0.badge } == 2)
+
+    try workspace.show(previews: true)
+    let words = try await tell(show("two"), on: device)
+    #expect(words.title == "Sage asks for your OK" && words.body == "Send the letter")
+
+    await daemon.tell(NoticeGone(notices: ["crd_1"]))
+    await daemon.tell(NoticeBadge(badge: 0))
+    try await eventually("it is gone, and so is the number") {
+      device.notifier.delivered().isEmpty && device.notifier.state.withLock { $0.badge } == 0
+    }
+    await device.client.quit()
+  }
+
+  /// The lock closes the store and the keys of the words, and the notices come all the same.
+  @Test func aLockedAppIsToldTooAndASleepingMacIsNot() async throws {
+    let device = try await mac()
+    _ = try await device.open()
+    _ = try await tell(show("open"), on: device)
+    await device.client.take(.locked)
+    #expect(device.client.isLocked)
+    _ = try await tell(show("locked", notice: "crd_2"), on: device)
+    // "Deny" on it goes out while the app stays locked, and the line is there again after it.
+    let isSent = try await device.client.carry(
+      Mutation(kind: .denial, route: "POST /actions/act_1/decision"))
+    #expect(isSent && device.client.isLocked)
+    _ = try await tell(show("denied", notice: "crd_2"), on: device)
+
+    await device.client.take(.sleep)
+    try await eventually("no line") { await daemon.listening == 0 }
+    await device.client.take(.wake)
+    try await eventually("one line") { await daemon.listening == 1 }
+    _ = try await tell(show("awake", notice: "crd_3"), on: device)
+
+    // With the app go its notices, and it does not begin again.
+    await device.client.quit()
+    try await eventually("the line has ended") { await daemon.listening == 0 }
+    #expect(device.notifier.delivered().isEmpty)
+    #expect(device.notifier.state.withLock { $0.badge } == 0)
+    await device.client.take(.locked)
+    #expect(await daemon.listening == 0)
+  }
+
+  /// Over the app itself a notice comes only when nobody sits before it: then nobody sees there what it says.
+  @Test func aNoticeComesOverAnAppThatNobodyLooksAt() async throws {
+    let device = try await mac(StoppedClock())
+    await device.client.start()
+    let workspace = try opened(device.client)
+    try await eventually("one line") { await daemon.listening == 1 }
+    await workspace.touched()
+    #expect(try await !tell(show("there"), on: device).comesOverApp)
+    await device.client.take(.hidden)
+    #expect(try await tell(show("hidden"), on: device).comesOverApp)
+    await device.client.take(.seen)
+    await device.client.take(.behind)
+    #expect(try await tell(show("behind"), on: device).comesOverApp)
+    await workspace.touched()
+    await device.client.take(.locked)
+    #expect(try await tell(show("locked"), on: device).comesOverApp)
+    await device.client.quit()
+  }
+
+  /// A line that ends is opened again. A word on it that nobody knows ends nothing.
+  @Test func aLineThatEndsBeginsAgain() async throws {
+    let device = try await mac()
+    _ = try await device.open()
+    try await eventually("one line") { await daemon.listening == 1 }
+    await daemon.tell(["type": "something new"])
+    _ = try await tell(show("one"), on: device)
+    await daemon.cut()
+    _ = try await tell(show("two"), on: device)
+    await device.client.quit()
+  }
+
+  /// A Mac whose app is locked hears at once that it was revoked, and keeps nothing until somebody opens it.
+  @Test func aLockedMacThatIsRevokedKeepsNothing() async throws {
+    let device = try await mac()
+    _ = try await device.open()
+    await device.client.take(.locked)
+    _ = try await tell(show("one"), on: device)
+    await daemon.revoke(signed: false)
+    let before = await daemon.greetings
+    try await eventually("it tried again") { await daemon.greetings > before + 2 }
+    #expect(device.client.isLocked, "a word that nobody signed ends nothing")
+    await daemon.revoke()
+    try await eventually("unpaired") {
+      if case .unpaired = device.client.phase { true } else { false }
+    }
+    #expect(device.client.wasRevoked && device.notifier.delivered().isEmpty)
+    #expect(try device.identities.identity() == nil)
+  }
+
+  /// Apple tells an iPhone, and the daemon would take no line from one.
+  @Test func aPhoneOpensNoLine() async throws {
+    let device = try await mac(notices: .push)
+    _ = try await device.open()
+    await device.client.take(.locked)
+    #expect(await daemon.listening == 0)
+  }
+}
