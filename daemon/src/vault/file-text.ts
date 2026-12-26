@@ -49,15 +49,25 @@ function inTracker(text: string): Found[] {
 }
 
 /**
- * A connector that a bot wrote for a maker: the label of a key stands above the place where it is deleted, and that is no
- * value of it. Each text of the file is read by itself.
+ * A connector that a bot wrote for a maker: the label of its key stands above the sentence that says where the key is
+ * deleted, and that is no value of it. Only a find that goes from the one to the other is left out, and each of the two is
+ * read by itself. The place is the one that code gives them: no text of the file has such a line in it.
  */
-const CONNECTOR = /^house\/connectors\/[^/]+\.json$/;
-const inConnector = (text: string): Found[] =>
-  [...text.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].flatMap((m) => {
-    const from = m.index + 1;
-    return recognise(m[1] ?? '').map((f) => ({ ...f, start: from + f.start, end: from + f.end }));
-  });
+const CONNECTOR = /^house\/connectors\/own_[a-z0-9_]{1,28}\.json$/;
+const KEY_WORDS =
+  /\n {2}"key": \{\n {4}"label": ("(?:[^"\\\n]|\\.)*"),\n {4}"removeBy": ("(?:[^"\\\n]|\\.)*")/d;
+function inConnector(text: string): Found[] {
+  const found = recognise(text);
+  const [, label, removeBy] = KEY_WORDS.exec(text)?.indices ?? [];
+  if (label === undefined || removeBy === undefined) return found;
+  const isIn = ([from, to]: [number, number], at: number): boolean => from <= at && at <= to;
+  const alone = [label, removeBy].flatMap(([from, to]) =>
+    recognise(text.slice(from, to)).map((f) => ({ ...f, start: from + f.start, end: from + f.end })),
+  );
+  const rest = found.filter((f) => !(isIn(label, f.start) && isIn(removeBy, f.end)));
+  const more = alone.filter((a) => !rest.some((f) => f.start < a.end && a.start < f.end));
+  return [...rest, ...more].sort((a, b) => a.start - b.start);
+}
 
 /** The lines of a text that the one before it does not have, as places with their numbers. */
 export function newLines(

@@ -123,10 +123,18 @@ export function shownPart(row: PartRow): HousePart {
   return part;
 }
 
-export const readRooms = (r: Reader): HouseRoom[] =>
+export const OWNER = 'owner';
+/** A room with who named it: the owner, or the account or the link that it came with. Null: nobody knows any more. */
+export interface RoomRow extends HouseRoom {
+  by: string | null;
+}
+export const readRoomRows = (r: Reader): RoomRow[] =>
   all(r, 'SELECT * FROM house_rooms ORDER BY ord, id').map((row) => ({
     ...{ id: text(row['id']), name: text(row['name']), order: Number(row['ord']) },
+    by: row['name_by'] === null ? null : text(row['name_by']),
   }));
+export const readRooms = (r: Reader): HouseRoom[] =>
+  readRoomRows(r).map(({ id, name, order }) => ({ id, name, order }));
 export const readGroups = (r: Reader): HouseGroup[] =>
   all(r, 'SELECT * FROM house_groups ORDER BY name, id').map((row) => ({
     ...{ id: text(row['id']), name: text(row['name']) },

@@ -2085,7 +2085,8 @@
         "id": { "type": "text", "mark": "metadata" },
         "name": { "type": "text", "mark": "content" },
         "ord": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "name_by": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },

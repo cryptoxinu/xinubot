@@ -159,8 +159,8 @@ const BLOB = /_blob$|^blob$|^earlier$/;
 
 /** The columns by which a row says from which account it came. */
 const ACCOUNT = ['account_id', 'account'];
-/** What hangs on a device of an account, and names it by the device alone. */
-const OF_DEVICES = ['house_parts', 'house_state', 'house_log', 'house_days'];
+/** What hangs on a device of an account, and names it by the device alone; and a room, by who gave it its name. */
+const OF_DEVICES = ['house_rooms', 'house_parts', 'house_state', 'house_log', 'house_days'];
 /** Every table with such a column, or with labels, which can name one, and what hangs on it. */
 export const tablesOfAccounts = (x: MemoryTest): string[] => [
   ...OF_DEVICES,
@@ -207,7 +207,8 @@ function plantRows(x: MemoryTest, t: Tx, from?: string): void {
       const needed = (c['notnull'] === 1 || c['pk'] !== 0) && c['dflt_value'] === null;
       const json = db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?").get([table]);
       const isJson = new RegExp(`json_valid ?\\(${name}\\)`).test(String(json?.['sql']));
-      if (from !== undefined && ACCOUNT.includes(name)) row[name] = from;
+      if (from !== undefined && (ACCOUNT.includes(name) || (table === 'house_rooms' && name === 'name_by')))
+        row[name] = from;
       else if (given !== undefined) row[name] = given;
       else if (content.includes(name) && BLOB.test(name))
         row[name] = blob(x, t, `{"v":1,"${table}.${name}":"It says ${CANARY}."}`, labels);

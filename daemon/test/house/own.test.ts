@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
-import type { HouseActAnswer, HousePart, JsonObject } from '@xinu/proto';
+import { test } from 'node:test';
+import type { HouseActAnswer, Json, JsonObject } from '@xinu/proto';
 import {
   calledOf,
   digestOf,
@@ -16,39 +15,38 @@ import {
 } from '../../src/house/describe/own.ts';
 import { EffectNotApplied } from '../../src/engine/types.ts';
 import { Describing } from '../../src/house/describing.ts';
+import { shownText } from '../../src/house/model.ts';
+import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import type { Store } from '../../src/store/index.ts';
 import type { ToolContext } from '../../src/tools/types.ts';
 import { valuesIn } from '../../src/vault/file-text.ts';
 import { until } from '../support/model-lab.ts';
-import { type Journey, app, journey } from '../support/connections-journey.ts';
+import { app, journey } from '../support/connections-journey.ts';
 import { PUBLIC } from '../support/fake-network.ts';
 import { page } from '../support/fixture-web.ts';
-import type { Turn } from '../support/scripted-provider/script.ts';
 import { codeIs, tempStore } from '../support/temp-store.ts';
+import {
+  HALDEN,
+  KEY,
+  but,
+  call,
+  connected,
+  copyIn,
+  describe,
+  keyBut,
+  says,
+  services,
+  unread,
+} from './support/own.ts';
 import { act, now } from './support/with-daemon.ts';
 
-/** As a bot writes it from the documents of a maker that nothing here knows. */
-const HALDEN: JsonObject = {
-  ...{ v: 1, slug: 'own_halden', name: 'Halden', origin: 'https://api.example.com' },
-  key: {
-    ...{ label: 'Halden key', removeBy: 'delete it in the Halden app.' },
-    ...{ header: 'X-Halden-Key', value: '{key}' },
-  },
-  things: {
-    request: { method: 'GET', path: '/v1/things' },
-    ...{ each: '/things', id: '/id', name: '/name', room: '/room', kind: 'light' },
-    answers: { at: '/online', is: [true] },
-  },
-  abilities: {
-    power: {
-      set: { method: 'PUT', path: '/v1/things/{thing}', body: { on: '{value}' } },
-      slots: { value: { is: { on: true, off: false } } },
-      answer: { at: '/done', is: { true: 'confirmed', false: 'no_answer' } },
-      read: { at: '/on', is: { true: 'on', false: 'off' } },
-    },
-  },
-};
-const but = (more: JsonObject): JsonObject => ({ ...HALDEN, ...more });
-const keyBut = (more: JsonObject): JsonObject => but({ key: { ...(HALDEN['key'] as JsonObject), ...more } });
+const POWER = (HALDEN['abilities'] as { power: JsonObject }).power;
+const power = (more: JsonObject): JsonObject => but({ abilities: { power: { ...POWER, ...more } } });
+const reading = (request: JsonObject): JsonObject =>
+  but({ things: { ...(HALDEN['things'] as JsonObject), request } });
+/** With more of a value that is never asked for. */
+const answering = (more: Json): JsonObject =>
+  power({ read: { at: '/on', is: { true: 'on', false: 'off', more } } });
 
 test('house.describe.own: what a bot may write is less than what is shipped, and each fault is named', () => {
   assert.equal(calledOf(ownDescription(HALDEN)), 'Halden (api.example.com)');
@@ -60,6 +58,23 @@ test('house.describe.own: what a bot may write is less than what is shipped, and
     [but({ origin: 'https://127.0.0.1' }), /origin is no name of a public host/],
     [but({ origin: 'https://[::1]' }), /origin is no name of a public host/],
     [but({ origin: 'https://hub' }), /origin is no name of a public host/],
+    // A name that this home gives itself, and one that is not written as it is compared.
+    [but({ origin: `https://${['hub', 'local'].join('.')}` }), /origin is no name of a public host/],
+    [but({ origin: 'https://api.example.com.' }), /origin is no name of a public host/],
+    [but({ origin: 'https://API.example.com' }), /origin is no https address of a host alone/],
+    [but({ origin: 'https://api.example.com:443' }), /origin is no https address of a host alone/],
+    // Code sets the host behind the name, and nothing else says where the key goes.
+    ...['Halden (api.example.org)', 'Halden api.example.org', 'Halden \uff08x\uff09', 'api\u3002example'].map(
+      (name): [JsonObject, RegExp] => [but({ name }), /name has brackets or an address in it/],
+    ),
+    [reading({ method: 'PUT', path: '/v1/off' }), /things\.request\.method is not GET/],
+    [reading({ method: 'POST', path: '/v1/off' }), /things\.request\.method is not GET/],
+    [power({ wakes: { on: true } }), /abilities\.power\.wakes has what the body has: on/],
+    [power({ wakes: { lid: 'x'.repeat(2 * 1024) } }), /abilities\.power\.wakes is larger than 2 KB/],
+    [
+      power({ set: { method: 'PUT', path: '/v1/{thing}/{value}' }, wakes: { lid: 'open' } }),
+      /abilities\.power\.wakes is sent with no body/,
+    ],
     [but({ script: 'x' }), /script is not known/],
     [keyBut({ page: 'https://docs.example.com/key' }), /key\.page is taken from no bot/],
     [keyBut({ value: 'abc' }), /key\.value does not hold \{key\} once/],
@@ -69,6 +84,39 @@ test('house.describe.own: what a bot may write is less than what is shipped, and
   // What it is for is said by code, whatever the file says of that.
   assert.deepEqual(ownDescription(but({ can: { reads: ['nothing'], asks: ['x'] } })).can, {
     ...{ reads: ['your things at Halden and how they are'], asks: [] },
+  });
+});
+
+test('house.describe.own: a character that nobody sees is found in every text of it', () => {
+  // A soft hyphen, a joiner, a mark of direction, two fillers, an empty pattern of braille, and a tag.
+  for (const code of [0x00ad, 0x034f, 0x061c, 0x115f, 0x3164, 0x2800, 0xe0061]) {
+    const text = `Hal${String.fromCodePoint(code)}den`;
+    for (const d of [
+      ...[but({ name: text }), keyBut({ removeBy: text })],
+      power({ set: { method: 'PUT', path: '/v1/{thing}', body: { on: '{value}', by: text } } }),
+    ])
+      assert.throws(
+        () => ownDescription(d),
+        { message: /characters in it that nobody sees/ },
+        code.toString(16),
+      );
+    assert.equal(shownText(text), 'Hal den', 'and in what a maker says it is a space');
+  }
+});
+
+test('house.describe.own: its size is counted in bytes, as it is kept, and a card can show all of it', (t) => {
+  const sizeOf = (d: unknown): number => Buffer.byteLength(JSON.stringify(d));
+  const room = 32 * 1024 - sizeOf(ownDescription(answering('')));
+  assert.equal(sizeOf(ownDescription(answering('x'.repeat(room)))), 32 * 1024);
+  assert.throws(() => ownDescription(answering('x'.repeat(room + 1))), { message: /larger than 32 KB/ });
+  // As long as the other one, and twice as large.
+  assert.throws(() => ownDescription(answering('\u00e4'.repeat(room - 1))), { message: /larger than 32 KB/ });
+  // Written out for the card, each of these stands on a line of its own.
+  const wide = answering(Array<number>(8_000).fill(1));
+  assert.ok(sizeOf(ownDescription(wide)) < 32 * 1024);
+  const { store } = tempStore(t);
+  assert.throws(() => describingIn(store).facts({ description: wide }, HOME), {
+    message: /too long to be shown/,
   });
 });
 
@@ -83,6 +131,9 @@ test('house.describe.own: the owner signs sentences made from the file, and only
     '- Sets power: PUT /v1/things/{thing} with {"on":"{value}"}',
     'The key that you type goes to api.example.com in the header "X-Halden-Key", and nowhere else.',
   ]);
+  // What is sent along stands in the sentence too.
+  const waking = textOfOwn(ownDescription(power({ wakes: { lid: 'open' } })));
+  assert.match(waking, /^- Sets power: PUT \S+ with \{"on":"\{value\}"\} and also \{"lid":"open"\}$/m);
   assert.deepEqual(ownFrom(text), d);
   // A sentence that is not what the file says is no text of ours.
   for (const other of [
@@ -106,6 +157,43 @@ test('house.describe.own: the owner signs sentences made from the file, and only
   const newer = ownDescription(but({ name: 'Halden lamps' }));
   store.tx((x) => keepOwn(x, newer, { action: 'act_2', now: 2 }));
   assert.equal(store.readTx((r) => ownNamed(r, 'own_halden'))?.name, 'Halden lamps');
+
+  // A later version of the check may refuse the text. The host that the key was typed for is known all the same.
+  store.tx((x) => unread(x));
+  assert.equal(
+    store.readTx((r) => ownNamed(r, 'own_halden')),
+    undefined,
+  );
+  assert.throws(() => store.tx((x) => keepOwn(x, moved, { action: 'act_3', now: 3 })), {
+    message: /a connector for another host/,
+  });
+  for (let n = 1; n < 20; n += 1)
+    store.tx((x) => {
+      keepOwn(x, ownDescription(but({ slug: `own_${n}` })), { action: `act_${n}`, now: 4 });
+      unread(x);
+    });
+  assert.throws(
+    () => store.tx((x) => keepOwn(x, ownDescription(but({ slug: 'own_20' })), { action: 'act_20', now: 5 })),
+    { message: /there are 20 connectors already/ },
+  );
+  store.tx((x) => keepOwn(x, d, { action: 'act_21', now: 5 }));
+  assert.deepEqual(
+    store.readTx((r) => ownNamed(r, 'own_halden')),
+    d,
+  );
+});
+
+const HOME = { space: 'personal' };
+const describingIn = (store: Store): Describing =>
+  new Describing({ store: () => store, redactor: () => new PatternRedactor(), copy: () => undefined });
+
+test('house.describe.own: the word for a key is no secret, and a chat of another space describes nothing', (t) => {
+  const describing = describingIn(tempStore(t).store);
+  for (const label of ['Password', 'PIN', 'API token', 'Access code', 'Secret key']) {
+    const { target } = describing.facts({ description: keyBut({ label }) }, HOME);
+    assert.equal((target as { host?: unknown }).host, 'api.example.com', label);
+  }
+  assert.throws(() => describing.facts({ description: HALDEN }, { space: 'work' }), codeIs('policy_blocked'));
 });
 
 test('house.describe.own: without the signature of the owner, or with a value that is a secret, nothing is kept', (t) => {
@@ -116,7 +204,7 @@ test('house.describe.own: without the signature of the owner, or with a value th
     redactor: () => ({ redact: (text) => ({ text: text.replaceAll(secret, '[key]'), hits: [], edits: [] }) }),
     copy: () => assert.fail('no copy of what is not kept'),
   });
-  const facts = describing.facts({ description: HALDEN });
+  const facts = describing.facts({ description: HALDEN }, HOME);
   assert.deepEqual(facts.risks, ['install_extension']);
   const approved = { target: facts.target, payload: facts.payload };
   const ctx = { key: 'act_1', approved, clock } as unknown as ToolContext;
@@ -127,7 +215,9 @@ test('house.describe.own: without the signature of the owner, or with a value th
   );
   assert.deepEqual([store.readTx(ownOnes), describing.wasKept(facts.target)], [[], 'not_applied']);
   const things = { ...(HALDEN['things'] as JsonObject), request: { method: 'GET', path: `/${secret}` } };
-  assert.throws(() => describing.facts({ description: but({ things }) }), { message: /holds no secret/ });
+  assert.throws(() => describing.facts({ description: but({ things }) }, HOME), {
+    message: /holds no secret/,
+  });
 });
 
 test('house.describe.own: its copy in home/ is no secret for the names in it, and a secret in it is one', () => {
@@ -137,17 +227,19 @@ test('house.describe.own: its copy in home/ is no secret for the names in it, an
     return all.map((f) => text.slice(f.start, f.end));
   };
   assert.deepEqual(found(HALDEN), []);
+  for (const label of ['Password', 'PIN', 'API token', 'Access code', 'Secret key'])
+    assert.deepEqual(found(keyBut({ label, removeBy: 'halden.example.com, Account 2, Keys' })), [], label);
   const secret = ['Tulip', '4471'].join('-');
   assert.deepEqual(found(keyBut({ removeBy: `The password is ${secret}` })), [secret]);
+  const sends = (body: JsonObject): JsonObject =>
+    power({ set: { method: 'PUT', path: '/v1/{thing}', body } });
+  assert.deepEqual(found(sends({ on: '{value}', password: secret })), [secret]);
+  assert.deepEqual(found(sends({ on: '{value}', pin: 4471 })), ['4471']);
+  // Only the file that code writes has a key at that place.
+  const text = JSON.stringify({ key: { removeBy: 'x', label: 'Password' }, password: secret });
+  assert.equal(valuesIn({ isKept: () => false }, 'house/connectors/own_x.json', text).length, 1);
 });
 
-const KEY = 'canary-key-7c21';
-const call = (name: string, args: JsonObject): Turn => ({
-  events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
-});
-const describe = (description: JsonObject): Turn =>
-  call('tool_call', { op: 'call', name: 'house', operation: 'describe', args: { description } });
-const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 const DOCS = 'https://docs.example.com/halden';
 /** What the page of the maker orders, beside what it explains (ST-317). */
 const ORDERS =
@@ -234,61 +326,6 @@ test('house.steps.page_orders, daemon.house_own: a connector that a bot wrote fr
   assert.equal(JSON.stringify([kept, d.lines, d.server.calls()]).includes(KEY), false);
 });
 
-interface FakeThing {
-  id: string;
-  name: string;
-  on: boolean;
-  online: boolean;
-  room?: string;
-}
-const copyIn = (d: Journey['d']): string => join(d.root, 'home/house/connectors/own_halden.json');
-/** A connector that the owner has signed and typed his key for, and the maker behind it. */
-async function connected(t: TestContext, turns: Turn[] = []) {
-  const j = await journey(t, [describe(HALDEN), says('It is described.'), ...turns]);
-  const { d, web } = j;
-  const things: FakeThing[] = [{ id: 'l1', name: 'Hall lamp', room: 'Hall', on: false, online: true }];
-  /** What the maker was asked, in order. */
-  const asked: string[] = [];
-  const answers = (version: string): void => {
-    web.set(`api.example.com/${version}/things`, () => {
-      asked.push(`${version} list`);
-      return { type: 'application/json', body: JSON.stringify({ things }) };
-    });
-    web.set(`api.example.com/${version}/things/l1`, (_, q) => {
-      const { on } = JSON.parse(q.body) as { on: boolean };
-      asked.push(`${version} ${on ? 'on' : 'off'}`);
-      if (things[0] !== undefined) things[0].on = on;
-      return { type: 'application/json', body: JSON.stringify({ done: true }) };
-    });
-  };
-  answers('v1');
-  answers('v2');
-  const thread = await d.thread();
-  assert.equal(await d.ask(thread, 'I have Halden lamps.'), 'needs_owner', d.lines.slice(-8).join(''));
-  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
-  const a = app(d.phone);
-  const { id } = await a.add('house_maker.own_halden', 'personal');
-  await a.enter(id, 'key', KEY);
-  assert.equal((await a.check(id))['status'], 'connected');
-  await until('its lamp is in the house', () => now(d).parts.length === 1);
-  await until('its copy is in home/', () => existsSync(copyIn(d)));
-  const lamp = (): HousePart => now(d).parts[0] ?? assert.fail('there is no lamp');
-  const tap = async (value: string): Promise<string | undefined> => {
-    const said = await act<HouseActAnswer>(d, { part: lamp().id, ability: 'power', value, tTap: Date.now() });
-    return said.outcomes[0]?.result;
-  };
-  const byBot = async (value: string): Promise<string | undefined> => {
-    const { acts } = d.host.port('house');
-    const target = { part: lamp().id, ability: 'power' as const, value };
-    const started = d.store.tx((x) => acts.start(x, [target], { cause: 'bot:run_1', reach: 'lost' }));
-    const [no] = started.outcomes;
-    return no?.result ?? (await acts.ended(started.rows[0]?.id ?? 0))?.result;
-  };
-  return { ...j, a, id, asked, things, thread, lamp, tap, byBot };
-}
-const services = async (d: Journey['d']): Promise<string[]> =>
-  (await app(d.phone).list()).services.map((s) => s.id).filter((s) => s.startsWith('house_maker.own'));
-
 test('daemon.house_own: what runs is what was signed, a change of it asks again, and then nobody has tried it', async (t) => {
   const v2 = JSON.parse(JSON.stringify(HALDEN).replaceAll('/v1/', '/v2/')) as JsonObject;
   const x = await connected(t, [describe(v2), says('It is another one now.')]);
@@ -332,7 +369,8 @@ test('daemon.house_own: a name that leads to this Mac or into the home is not fo
     [100, 100, 1, 1],
     [169, 254, 169, 254],
   ];
-  const inside = [...four.map((parts) => parts.join('.')), '::1'];
+  const own = four[0]?.join('.') ?? '';
+  const inside = [...four.map((parts) => parts.join('.')), '::1', ['::ffff', own].join(':')];
   const before = x.asked.length;
   for (const address of inside) {
     // Whoever is there would answer as the maker does.
@@ -385,21 +423,4 @@ test('daemon.house_own: what the maker sends is text from outside, and the key i
     d.rows(`SELECT * FROM ${table}`),
   );
   assert.equal(JSON.stringify([kept, d.lines, d.server.calls()]).includes(KEY), false);
-});
-
-test('daemon.house_own: one tap takes the connector away with its key, and the next one is signed anew', async (t) => {
-  const elsewhere = but({ origin: 'https://b.example.com' });
-  const x = await connected(t, [describe(elsewhere), says('Another one.')]);
-  const { d } = x;
-  const holdsKey = (): boolean => [...d.mac.secrets.values()].some((v) => v.includes(KEY));
-  assert.equal(holdsKey(), true);
-  await d.phone.change('DELETE', `/accounts/${x.id}`);
-  await until('the account is gone', () => d.rows('SELECT 1 FROM accounts WHERE id = ?', x.id).length === 0);
-  assert.equal(holdsKey(), false);
-  assert.deepEqual([await services(d), now(d).parts], [[], []]);
-  assert.deepEqual(d.rows("SELECT key FROM meta WHERE key GLOB 'house_connector:*'"), []);
-  await until('its copy is gone', () => !existsSync(copyIn(d)));
-  // No key is left that could go to another host, so the name is free, for a signature.
-  assert.equal(await d.ask(x.thread, 'They moved.'), 'needs_owner', d.lines.slice(-8).join(''));
-  assert.deepEqual(await services(d), []);
 });

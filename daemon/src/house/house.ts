@@ -537,9 +537,10 @@ export class House {
   }
   /** The rows of what was left. */
   forget(t: Tx, ref: string): string[] {
-    const { devices, parts } = forget(t, ref);
+    const { devices, parts, rooms } = forget(t, ref);
     this.acts.forget(t, parts);
-    changed(t, { parts: parts });
+    if (rooms.length > 0) this.#o.onRooms?.(t);
+    changed(t, { parts, ...(rooms.length === 0 ? {} : { rooms }) });
     queueMicrotask(() => void this.keeper.settle());
     return devices;
   }
