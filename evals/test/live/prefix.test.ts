@@ -9,6 +9,7 @@ import { liveLab } from '../../live/models/lab.ts';
 import { Ledger } from '../../live/models/ledger.ts';
 import { countPrefix, mainOf, passed, table } from '../../live/prefix/count.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
+import { MEANINGS } from '../../src/tasks/meanings.ts';
 import { LIVE, capOf, estimate, tasksLoad, toldLoad, traceLoad } from '../../src/live.ts';
 
 async function lab(t: TestContext, more: ScriptEvent[], o: { cap?: number; priced?: boolean } = {}) {
@@ -75,7 +76,9 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   const [one, ...others] = estimate(tasksLoad());
   assert.deepEqual([one?.provider, others], ['anthropic', []]);
   assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 2, String(one?.dollars));
-  assert.equal(tasksLoad().cheap?.requests, Object.keys(TASKS).length, 'each answer may be looked at');
+  // Each answer may be looked at for a refusal, five of them for what they mean, and the judge of that is tried first.
+  const looks = Object.keys(TASKS).length + 5 + MEANINGS.length;
+  assert.equal(tasksLoad().cheap?.requests, looks);
   assert.deepEqual(Object.keys(LIVE).sort(), [
     'cache-share',
     'lookups',

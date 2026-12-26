@@ -137,6 +137,7 @@ export class Taking {
         },
       });
     }
+    x.keep?.(t);
     this.#p.audit()?.append(t, {
       kind: 'sign_in',
       body: { account: root.id, service: c.service, by: attempt.by.deviceId },
