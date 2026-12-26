@@ -361,11 +361,13 @@
         action(tool: "calendar", operation: "create"),
         .account(AccountSubject(account: "me@example.com")))
       var ended = grant(
-        action(tool: "files_write", operation: "write"), .folder(FolderSubject(folderId: "fld_2")))
+        action(tool: "files_write", operation: "write"), .folder(FolderSubject(folderId: "fld_0")))
       ended.grantId = "grt_01JZ0000000000000000000002"
       return [
         Rules.Grant(id: calendar.grantId, counts: true, body: calendar),
-        Rules.Grant(id: ended.grantId, counts: false, body: ended),
+        Rules.Grant(
+          id: ended.grantId, counts: false, body: ended, folder: .init(label: "Plans", now: "fld_2")
+        ),
       ]
     }
     public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""

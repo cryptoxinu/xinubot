@@ -213,27 +213,35 @@ export class Ledger {
   }
 
   /**
-   * A sentence that code kept as it stood gives way to the row that a reading has made of it since. The database lets a
-   * row of the owner end only for one of its own kind, so an empty one, over from the start, stands between the two.
+   * A sentence that code kept as it stood gives way to the rows that a reading has made of it since, or `stays` beside
+   * them. The database lets a row of the owner end only for one of its own kind, so an empty one, over from the start,
+   * stands between the sentence and each of them.
    */
-  giveWay(t: Tx, id: string, by: string): void {
-    const [row, now] = [this.read(t, id), this.read(t, by)];
-    if (row === null || now === null || row.validTo !== null || row.id === now.id) return;
-    const at = Math.max(row.validFrom, now.validFrom);
+  giveWay(t: Tx, id: string, by: readonly string[], { stays = false } = {}): void {
+    const row = this.read(t, id);
+    const made = by.flatMap((x) => (x === id ? [] : (this.read(t, x) ?? [])));
+    if (row === null || row.validTo !== null || made.length === 0) return;
     const { kind, scope, space, subject, predicate, origin, labels, sensitive, knownTo, knownBy } =
       asNew(row);
-    const between = this.#insert(
-      t,
-      {
-        ...{ kind: kind === 'promise' ? 'fact' : kind, scope, space, subject, predicate, origin, labels },
-        ...{ sensitive, knownTo, knownBy, unsure: false, value: NONE_VALUE, validFrom: at },
-        source: row.source ?? '',
-      },
-      at,
-      now.id,
-    );
-    t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, between, id]);
-    this.audit(t, { op: 'replace', target: id, after: by, origin: 'owner' });
+    const [first] = made.map((now) => {
+      const at = Math.max(row.validFrom, now.validFrom);
+      const between = this.#insert(
+        t,
+        {
+          ...{ kind: kind === 'promise' ? 'fact' : kind, scope, space, subject, predicate, origin, labels },
+          ...{ sensitive, knownTo, knownBy, unsure: false, value: NONE_VALUE, validFrom: at },
+          source: row.source ?? '',
+        },
+        at,
+        now.id,
+      );
+      return { at, between, by: now.id };
+    });
+    if (stays || first === undefined) return;
+    t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([
+      ...[first.at, first.between, id],
+    ]);
+    this.audit(t, { op: 'replace', target: id, after: first.by, origin: 'owner' });
   }
 
   /** The fact in force that says something else of the same thing, for the owner to decide between the two. */

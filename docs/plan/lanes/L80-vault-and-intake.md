@@ -316,7 +316,7 @@ What L80b leaves to others:
 
 | What | Lane |
 |---|---|
-| The model (2.74 GB) and `llama-server` in the signed app, beside the daemon in `reader/` and `embedder/`. Until then an installation has no reader, and Health says so | L33 |
+| Done: `llama-server` lies in the signed app, and the installer puts the model (2.74 GB) at `/Library/Application Support/Xinu Bot/models/` (R-299a). Without it Health says so | L33 |
 | A catch also takes the value out of drafts and trackers and of what the web cache kept, each when its lane has its table: `Withdrawals` in `vault/withdraw.ts` is the one place. What memory made of the message goes by memory's own purge (`daemon.caught`) | L13, L16, L24 |
 | Words that a bot wrote into a file under `home/` before the catch stay in that file | L11 |
 | Undo of a caught item puts the words back into the message alone; answers and results keep the stand-in | L81 |

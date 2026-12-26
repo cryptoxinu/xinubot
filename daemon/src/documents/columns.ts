@@ -12,7 +12,7 @@ const HALF = 0.5;
 const ORDERS: readonly DateOrder[] = ['dmy', 'mdy', 'ymd'];
 
 /** How the texts of a column are read, once for all of them. */
-type TextRule = { decimal: '.' | ',' } | { order: DateOrder } | 'bool' | null;
+export type TextRule = { decimal: '.' | ',' } | { order: DateOrder } | 'bool' | null;
 
 export interface Column {
   info: ColumnInfo;
@@ -23,6 +23,8 @@ export interface Column {
   others: number;
   /** What its numbers count, the most frequent first. `''`, among others: cells that do not say it. */
   units: string[];
+  /** How its texts are read, null when they are texts. */
+  rule: TextRule;
   /** Days with a year of two digits that lie in the future as they were read, so the century may be the one before. */
   guessed: { count: number; years: string } | null;
   /** What one of its values counts, `''` when nobody says. */
@@ -282,7 +284,7 @@ export function inspect(o: {
     note ?? (counted.length > 1 ? 'mixed_units' : told > 0 ? 'numbers_as_text' : undefined);
   const [unit] = counted;
   return {
-    ...{ column, fromText: told, others, units: counted, value },
+    ...{ column, fromText: told, others, units: counted, rule, value },
     guessed:
       coming === null || coming.count === 0 ? null : { count: coming.count, years: spanOf(coming.years) },
     unitOf: (v) =>
