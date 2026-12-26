@@ -5,7 +5,7 @@ import Foundation
 /// which device is dialled is held by the program alone.
 enum NearSandbox {
   static func plan(node: String, script: String, port: Int, data: URL) -> LaunchPlan {
-    let (node, script) = (LinkSandbox.real(node), LinkSandbox.real(script))
+    let (node, script) = (SandboxText.real(node), SandboxText.real(script))
     return LaunchPlan(
       near: [node] + LaunchPlan.runtimeOptions + [script, "--port", String(port)],
       profile: profile(program: node, script: script, port: port), data: data)
@@ -13,8 +13,8 @@ enum NearSandbox {
 
   static func profile(program: String, script: String, port: Int) -> String {
     let given = [
-      "@PROGRAM@": LinkSandbox.quoted(LinkSandbox.real(program)),
-      "@SCRIPT@": LinkSandbox.quoted(LinkSandbox.real(script)), "@PORT@": String(port),
+      "@PROGRAM@": SandboxText.quoted(SandboxText.real(program)),
+      "@SCRIPT@": SandboxText.quoted(SandboxText.real(script)), "@PORT@": String(port),
     ]
     return given.reduce(rules) { text, one in text.replacing(one.key, with: one.value) }
   }
