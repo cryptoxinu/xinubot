@@ -21,6 +21,7 @@ import type { Run, RunPlan } from '../../src/engine/types.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
 import { mcpName } from '../../src/runtime/claude-plan/tool-server.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import type {
   SdkInitMessage,
   SdkInitResult,

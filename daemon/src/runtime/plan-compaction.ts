@@ -1,7 +1,7 @@
 import { LeaseLost, LegEnded, type RunContext } from '../engine/types.ts';
 import type { ModelClient, ModelInfo, ModelRef } from '../models/types.ts';
 import { HANDOVER_MAX_CHARS, handoverWouldCut } from './claude-plan/handover.ts';
-import type { NoteHere, NoteOf } from './pictures.ts';
+import type { NoteHere } from './pictures.ts';
 import { type CompactionParts, Compactor } from './compaction.ts';
 import { type Entry, tokensOf } from './history.ts';
 import { type ContextLimits, contextLimits } from './limits.ts';
