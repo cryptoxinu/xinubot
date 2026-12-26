@@ -57,7 +57,7 @@ test('purge.bot_by_words: a bot that is called or described by the words of a me
   assert.match(now, /calm # mine/);
   // It went through the writer that checks, as a change of its own.
   const [last] = await x.port('homeRepo').history(BOT, 1);
-  assert.deepEqual([last?.verb, last?.actor], ['forget', { kind: 'system', job: 'purge' }]);
+  assert.deepEqual([last?.verb, last?.actor], ['forget', 'system:purge']);
   const all = await versions(x);
   assert.ok(all.length >= 3);
   for (const text of all) {
