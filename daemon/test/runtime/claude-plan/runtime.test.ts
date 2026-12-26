@@ -94,6 +94,7 @@ function makeRuntime(o: {
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   reportSignInLost?: (p: { provider: string; profile: string }, why: string) => void;
   reportBillingLapsed?: (p: { provider: string; profile: string }, why: string) => void;
+  reportModelRefused?: (profile: string, model: string) => void;
   rememberAccount?: (profile: string, account: SdkAccount) => void;
   lastAccount?: (profile: string) => SdkAccount | null;
   planLimited?: (profile: string) => number | null;
@@ -143,6 +144,7 @@ function makeRuntime(o: {
     reportLimit: o.reportLimit ?? ((): void => undefined),
     reportSignInLost: o.reportSignInLost ?? ((): void => undefined),
     ...(o.reportBillingLapsed === undefined ? {} : { reportBillingLapsed: o.reportBillingLapsed }),
+    ...(o.reportModelRefused === undefined ? {} : { reportModelRefused: o.reportModelRefused }),
     ...(o.rememberAccount === undefined ? {} : { rememberAccount: o.rememberAccount }),
     ...(o.lastAccount === undefined ? {} : { lastAccount: o.lastAccount }),
     ...(o.planLimited === undefined ? {} : { planLimited: o.planLimited }),
@@ -1271,6 +1273,30 @@ test('a 401/403 failure is reported to the breaker so the owner gets a sign-in c
   assert.equal(lost.length, 1, 'the lost sign-in was reported exactly once');
   assert.deepEqual(lost[0]?.p, { provider: 'anthropic', profile: 'anthropic' });
 });
+
+// The two forms in which the published types can say it. No real plan has been seen to refuse a model.
+for (const [form, frames] of [
+  [
+    'model_not_found on the assistant frame',
+    [{ type: 'assistant', message: { content: [] }, error: 'model_not_found' }, resultOk({ is_error: true })],
+  ],
+  ['a result with 404', [resultOk({ is_error: true, api_error_status: 404 })]],
+] as [string, SdkMessage[]][])
+  test(`a model that the plan does not hold is told as that, and hands the message on (${form})`, async () => {
+    const refused: string[] = [];
+    const m = makeRuntime({
+      reportModelRefused: (profile, model) => refused.push(`${profile}/${model}`),
+      reportSignInLost: () => assert.fail('the sign-in is good'),
+      reportLimit: () => assert.fail('the other models of the plan answer'),
+      onTurn: () => frames,
+    });
+    const { error } = done((await turn(m)).events);
+    // The form of a limit, on which the worker asks the next model at once.
+    assert.deepEqual([error?.code, error?.details], ['provider_quota', { ownText: true }]);
+    assert.match(error?.message ?? '', /is not in your plan, so it is passed over for now$/);
+    assert.equal(refused.length, 1);
+    assert.match(refused[0] ?? '', /^anthropic\/claude-/);
+  });
 
 test('LN-7: authentication_failed on the assistant frame ends as a lost sign-in even with no HTTP status', async () => {
   const lost: { p: { provider: string; profile: string }; why: string }[] = [];

@@ -4,13 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import type { ModelSignIn, SetupAnswer } from '@xinu/proto';
+import type { JsonObject, ModelSignIn, SetupAnswer } from '@xinu/proto';
 import {
   type PlanDoor,
   type PlanModel,
   type PlanSignIn,
   registerPlanDoor,
 } from '../../src/models/plan-door.ts';
+import { forgetRefusals, isRefusedInPlan, refuseInPlan } from '../../src/models/plan-refusals.ts';
 import { PLAN_RUNTIMES } from '../../src/models/types.ts';
 import { SHIPPED } from '../../src/models/vendor-list.ts';
 import { itemsInForce } from '../../src/policy/signed-items.ts';
@@ -544,6 +545,87 @@ test('doors.two_plans: what the owner signs of one account of a plan says nothin
   assert.deepEqual(third.spaces, []);
 });
 
+test('doors.newer_top: a later version of the dearest class is off until it is signed itself, and the signed one stays', async (t) => {
+  const program = new Program();
+  const model = { efforts: [], takesImages: false, contextTokens: 200_000, maxOutputTokens: 16_000 };
+  program.models = ['some-fable-5', 'some-opus-5'].map((id) => ({ ...model, id }));
+  const d = await wholeDaemon(t, [], program.with);
+  await d.host.need('bots');
+  const { id } = await open(d, 'claude-plan');
+  program.signIns.set(id, { step: 'signed_in' });
+  const allow = async (more: Record<string, unknown>): Promise<void> => {
+    await d.phone.change('POST', '/models/allow', {
+      profile: id,
+      spaces: ['personal'],
+      ...more,
+    } as JsonObject);
+    await sign(d);
+  };
+  await allow({ every: true, trainsNot: true, noExtraUse: true });
+  const FAMILY = 'claude/fable';
+  const rows = async () => {
+    const { automatic } = await picker(d, 'scope=everyone&space=personal');
+    return automatic.families
+      .filter((f) => f.id.startsWith(FAMILY))
+      .map((f) => [f.id, f.ref?.model, f.isOn, f.needsSignature]);
+  };
+  assert.deepEqual(await rows(), [[FAMILY, 'some-fable-5', false, true]]);
+  await allow({ models: ['some-fable-5'], automatic: true });
+  assert.deepEqual(await rows(), [[FAMILY, 'some-fable-5', true, false]]);
+
+  program.models = [...program.models, { ...model, id: 'some-fable-5-1' }];
+  const newer = `${FAMILY}/some-fable-5-1`;
+  assert.deepEqual(await rows(), [
+    [FAMILY, 'some-fable-5', true, false],
+    [newer, 'some-fable-5-1', false, true],
+  ]);
+  // The switch of the family is for the signed one, and with it off nothing more is asked for.
+  await d.phone.change('POST', '/models/automatic', { off: [FAMILY] });
+  assert.deepEqual(await rows(), [[FAMILY, 'some-fable-5', false, false]]);
+  await d.phone.change('POST', '/models/automatic', { on: [FAMILY] });
+
+  await allow({ models: ['some-fable-5-1'], automatic: true });
+  assert.deepEqual(await rows(), [[FAMILY, 'some-fable-5-1', true, false]]);
+});
+
+test('doors.refused: a model that the vendor refuses to a plan is passed over for a day, or until somebody signs in anew', async (t) => {
+  const program = new Program();
+  const model = { efforts: [], takesImages: false, contextTokens: 200_000, maxOutputTokens: 16_000 };
+  program.models = ['big', 'other'].map((id) => ({ ...model, id }));
+  const d = await wholeDaemon(t, [], program.with);
+  await d.host.need('bots');
+  const { id } = await open(d, 'claude-plan');
+  program.signIns.set(id, { step: 'signed_in' });
+  const yes = { profile: id, spaces: ['personal'], every: true, trainsNot: true, noExtraUse: true };
+  await d.phone.change('POST', '/models/allow', yes);
+  await sign(d);
+  const nots = async () => {
+    const { groups } = await picker(d, 'scope=everyone&space=personal');
+    return groups
+      .flatMap((g) => g.models)
+      .filter((m) => m.ref.profile === id)
+      .map((m) => [m.ref.model, m.not?.text]);
+  };
+  const open_ = [
+    ['big', undefined],
+    ['other', undefined],
+  ];
+  assert.deepEqual((await nots()).toSorted(), open_);
+  const refuse = (): void =>
+    d.store.tx((x) => refuseInPlan(x, { profile: id, model: 'big', now: d.host.clock.now() }));
+  refuse();
+  assert.deepEqual((await nots()).toSorted(), [
+    ['big', 'Not in your plan'],
+    ['other', undefined],
+  ]);
+  const DAY = 24 * 60 * 60_000;
+  const isRefused = (after: number): boolean =>
+    d.store.readTx((r) => isRefusedInPlan(r, { profile: id, model: 'big', now: d.host.clock.now() + after }));
+  assert.deepEqual([isRefused(DAY - 60_000), isRefused(DAY)], [true, false], 'a plan can grow');
+  d.store.tx((x) => forgetRefusals(x, id));
+  assert.deepEqual((await nots()).toSorted(), open_);
+});
+
 test('doors.without: a space that is turned off may not use the sign-in any more, once that is signed', async (t) => {
   const d = await threeModels(t, []);
   const allow = (body: Record<string, string[] | boolean>) =>
@@ -871,9 +953,14 @@ test('doors.whole: a plan beside a key of its company, from its first tap to its
   const last = (): string =>
     String(d.rows("SELECT blocks FROM messages WHERE role = 'bot'").at(-1)?.['blocks']);
   const lanes = (): unknown[] => d.rows('SELECT lane FROM runs ORDER BY id').map((x) => x['lane']);
-  const not = async () => {
+  const shown = async (profile: string) => {
     const { groups } = await picker(d, 'scope=everyone&space=personal');
-    return groups.flatMap((g) => g.models).find((m) => m.ref.profile === id && m.ref.model === model)?.not;
+    return groups.flatMap((g) => g.models).filter((m) => m.ref.profile === profile);
+  };
+  /** Why its row says that it does not answer now. The row itself has to be there. */
+  const not = async () => {
+    const row = (await shown(id)).find((m) => m.ref.model === model);
+    return (row ?? assert.fail('the picker does not name it')).not;
   };
 
   // Made, and the owner signs in at the page that the program names.
@@ -946,7 +1033,8 @@ test('doors.whole: a plan beside a key of its company, from its first tap to its
   assert.equal(existsSync(loginDir(id)), false);
   assert.deepEqual(d.rows('SELECT key FROM meta WHERE instr(key, ?) > 0', id), []);
   assert.deepEqual(d.rows('SELECT provider FROM breakers WHERE instr(provider, ?) > 0', id), []);
-  assert.equal(await not(), undefined, 'the picker does not name it any more');
+  assert.deepEqual(await shown(id), [], 'the picker does not name it any more');
+  assert.ok((await shown(accountId('B'))).length > 0, 'and still names the key beside it');
   assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-10).join(''));
   assert.match(last(), /Again\./);
   assert.equal(await d.ask(talk, 'Still there?'), 'succeeded', d.lines.slice(-10).join(''));

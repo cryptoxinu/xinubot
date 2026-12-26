@@ -10,6 +10,7 @@ import type {
   ProfileState,
   Skipped,
 } from '../models/types.ts';
+import { EXTRA_USE_OPEN } from '../models/plan-door.ts';
 import type { Clock } from '../ports.ts';
 import { isLeftToAutomatic, modelsSetUp } from '../prompt/built-in-sources.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
@@ -293,11 +294,14 @@ export class Resolver {
     };
     const names = signInNames(r);
     if (now === undefined) {
-      if (skipped.every((s) => s.why === 'policy'))
+      // The space may use that plan. What is missing is the owner's word on what it costs.
+      const unsaid = skipped.find((s) => s.detail === EXTRA_USE_OPEN);
+      const isPolicy = skipped.every((s) => s.why === 'policy');
+      if (isPolicy && unsaid === undefined)
         return { ...said, outcome: 'not_allowed', why: `This space may use none of the models for ${what}.` };
       const until = Math.min(...skipped.flatMap((s) => s.until ?? []));
       const back = skipped.find((s) => s.until === until);
-      const [one] = skipped;
+      const one = isPolicy ? unsaid : skipped[0];
       const reason = one === undefined ? '' : ` ${nameOf(one.ref, names)} ${reasonOf(one)}.`;
       return {
         ...{ ...said, outcome: 'exhausted' },

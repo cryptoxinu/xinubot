@@ -146,6 +146,29 @@ test('automatic.table: each kind of work, each word of the owner, and what holds
     assert.equal(short(decide(facts(f), all, first ?? null)), expected, what);
 });
 
+test('automatic.ceiling: nothing stronger than a part may have answers or stands in while something smaller can', () => {
+  const above = {
+    ...{ mayHave: 'middle', strength: 'middle', vendor: 'a' },
+    price: model('a', 'middle').price,
+  } as const;
+  const part = facts({ kind: 'part', above, wish: 'strong' });
+  const chain = (all: Candidate[], f = part): string[] => (decide(f, all, null)?.chain ?? []).map(nameOf);
+  const [small, middle, strong] = threeOf('a') as [Candidate, Candidate, Candidate];
+  const gone = { ...middle, out: FULL };
+  assert.deepEqual(chain([small, middle, strong]), ['a/middle', 'a/small']);
+  assert.deepEqual(chain([small, gone, strong]), ['a/small']);
+  assert.deepEqual(chain([gone, strong, model('b', 'small')]), ['b/small'], 'of another company too');
+  assert.deepEqual(chain([small, gone, model('b', 'strong')]), ['a/small']);
+  // Going up is still better than no answer at all.
+  assert.deepEqual(chain([gone, strong]), ['a/strong']);
+  assert.deepEqual(chain([{ ...small, out: FULL }, gone, model('b', 'strong')]), ['b/strong']);
+  // Text from outside does not change its company for it.
+  const costsLess = { ...strong, price: middle.price };
+  const outside = { ...part, isTainted: true };
+  assert.deepEqual(chain([costsLess, model('b', 'small')], outside), ['a/strong']);
+  assert.deepEqual(chain([costsLess, small, model('b', 'small')], outside), ['a/small']);
+});
+
 test('automatic.money: the line is about money only where money changed the model, and hard work offers the way out', () => {
   const at = (f: Partial<Facts>, all = ALL): Decision | null => decide(facts(f), all, null);
   const hard = said('Compare these two offers for me');
@@ -158,6 +181,26 @@ test('automatic.money: the line is about money only where money changed the mode
   assert.equal(at({ ask: hard, leftMicro: 120_000 })?.money, 'left');
   // With nothing small to be had the signed limits alone hold.
   assert.equal(short(at({ ask: hard, isCareful: true }, [model('a', 'strong')])), 'a/strong hard');
+
+  // The amount of the day can change the company too.
+  const apart = [model('a', 'strong'), model('b', 'small')];
+  const talk = { ask: hard, last: last('a', 'strong', 60) };
+  const moved = at({ ...talk, isCareful: true }, apart);
+  assert.deepEqual(
+    [short(moved), moved?.money, moved?.offersStrong, moved?.instead],
+    ['b/small hard', 'careful', true, undefined],
+  );
+  assert.equal(short(at(talk, apart)), 'a/strong hard', 'which is what comes back when it is lifted');
+  // Where that would change nothing it is not said and not offered.
+  const isOut = [{ ...model('a', 'strong'), out: FULL }, model('b', 'small')];
+  assert.deepEqual(at({ ...talk, isCareful: true }, isOut)?.offersStrong, false);
+  const isPoor = at({ ...talk, isCareful: true, leftMicro: 60_000 }, threeOf('a'));
+  assert.deepEqual([isPoor?.money, isPoor?.offersStrong], ['careful', true], 'the middle one is still paid');
+  const isPoorer = at({ ...talk, isCareful: true, leftMicro: 100 }, [
+    model('a', 'small'),
+    model('a', 'strong'),
+  ]);
+  assert.deepEqual([isPoorer?.money, isPoorer?.offersStrong], [undefined, false]);
 });
 
 test('automatic.instead: what was meant and cannot answer is named, with its reason', () => {
