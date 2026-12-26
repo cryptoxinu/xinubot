@@ -1,0 +1,263 @@
+[
+  {
+    "name": "Alexa",
+    "names": ["amazon alexa", "alexa"],
+    "needsThing": true,
+    "checked": "2026-12-24",
+    "routes": [
+      {
+        "by": "matter",
+        "says": "What speaks Matter can be shared from the Alexa app and stays there as well.",
+        "steps": [
+          "In the Alexa app, open Devices, then the device, then \"Other Assistants and Apps\", and choose \"Add Another\". The app shows 11 digits, which are good for 15 minutes."
+        ]
+      }
+    ],
+    "said": "The code on the device itself works only when it is set up for the first time."
+  },
+  {
+    "name": "Apple Home",
+    "names": ["apple home", "apple homekit", "homekit", "home app"],
+    "needsThing": true,
+    "checked": "2026-12-24",
+    "routes": [
+      {
+        "by": "matter",
+        "says": "What speaks Matter can be shared from the Home app and stays there as well.",
+        "steps": [
+          "In the Home app, open the settings of the accessory and choose \"Turn On Pairing Mode\". The app shows a code, which is good for a few minutes."
+        ]
+      }
+    ],
+    "said": "An accessory whose settings do not have that line does not speak Matter, and stays in Apple Home."
+  },
+  {
+    "name": "Philips Hue",
+    "names": ["philips hue", "hue"],
+    "signs": ["hue"],
+    "checked": "2026-12-24",
+    "routes": [
+      {
+        "by": "matter",
+        "says": "The Hue bridge passes its lamps on over Matter.",
+        "steps": ["In the Hue app, switch Matter on for the bridge. The app shows a code."]
+      },
+      { "by": "driver" }
+    ]
+  },
+  {
+    "name": "Shelly",
+    "names": ["shelly"],
+    "signs": ["shelly"],
+    "checked": "2026-12-24",
+    "routes": [{ "by": "driver" }, { "by": "matter", "some": "The newer Shelly devices speak Matter." }],
+    "said": "I cannot speak with the others yet."
+  },
+  {
+    "name": "WLED",
+    "names": ["wled"],
+    "signs": ["wled"],
+    "checked": "2026-12-24",
+    "routes": [{ "by": "local" }],
+    "said": "It answers other apps on your own network, and I have not learnt that yet."
+  },
+  {
+    "name": "Nanoleaf",
+    "names": ["nanoleaf"],
+    "signs": ["nanoleaf"],
+    "checked": "2026-12-24",
+    "routes": [{ "by": "local" }],
+    "said": "It answers other apps on your own network, and I have not learnt that yet."
+  },
+  {
+    "name": "Tasmota",
+    "names": ["tasmota"],
+    "checked": "2026-12-24",
+    "routes": [{ "by": "local" }],
+    "said": "It answers other apps on your own network, and I have not learnt that yet."
+  },
+  {
+    "name": "ESPHome",
+    "names": ["esphome", "esp home"],
+    "signs": ["esphome"],
+    "checked": "2026-12-24",
+    "routes": [{ "by": "local" }, { "by": "home_assistant" }],
+    "said": "It answers other apps through its web interface, and I have not learnt that yet."
+  },
+  {
+    "name": "LIFX",
+    "names": ["lifx"],
+    "checked": "2026-12-25",
+    "routes": [
+      { "by": "matter", "some": "Current LIFX lamps speak Matter." },
+      {
+        "by": "account",
+        "service": "house_maker.lifx",
+        "says": "LIFX lets other apps in with a key from your LIFX account. Each change then goes through LIFX, also when you are at home."
+      }
+    ]
+  },
+  {
+    "name": "Sonos",
+    "names": ["sonos"],
+    "signs": ["sonos"],
+    "checked": "2026-12-24",
+    "routes": [{ "by": "local" }, { "by": "cloud" }],
+    "said": "Its speakers answer other apps on your own network, and I have not learnt that yet."
+  },
+  {
+    "name": "Kasa",
+    "names": ["tp link kasa", "kasa"],
+    "checked": "2026-12-24",
+    "routes": [{ "by": "matter", "some": "Some Kasa devices speak Matter." }, { "by": "home_assistant" }],
+    "said": "The others answer only to an account of the maker, and I cannot speak with those."
+  },
+  {
+    "name": "Tapo",
+    "names": ["tp link tapo", "tapo"],
+    "checked": "2026-12-24",
+    "routes": [{ "by": "matter", "some": "Some Tapo devices speak Matter." }, { "by": "home_assistant" }],
+    "said": "The others answer only to an account of the maker, and I cannot speak with those."
+  },
+  {
+    "name": "Tuya",
+    "names": ["tuya", "smart life"],
+    "checked": "2026-12-24",
+    "routes": [
+      { "by": "matter", "some": "Some devices of Tuya and its brands speak Matter." },
+      { "by": "cloud" }
+    ],
+    "said": "The others need a project on the maker's site for developers, and I have not learnt that yet."
+  },
+  {
+    "name": "Roborock",
+    "names": ["roborock"],
+    "checked": "2026-12-24",
+    "routes": [
+      {
+        "by": "matter",
+        "some": "Current Roborock vacuums speak Matter, and some older ones do after an update.",
+        "steps": ["In the Roborock app, switch Matter on for the vacuum. The app shows a code."]
+      },
+      { "by": "home_assistant" }
+    ],
+    "said": "Without Matter, Roborock lets in only its own app. I do not sign in with your password for it."
+  },
+  {
+    "name": "Dreame",
+    "names": ["dreame"],
+    "checked": "2026-12-24",
+    "routes": [
+      {
+        "by": "matter",
+        "some": "Current Dreame vacuums speak Matter, and some older ones do after an update.",
+        "steps": ["In the Dreame app, switch Matter on for the vacuum. The app shows a code."]
+      },
+      { "by": "home_assistant" }
+    ],
+    "said": "Without Matter, Dreame lets in only its own app. I do not sign in with your password for it."
+  },
+  {
+    "name": "Ecobee",
+    "names": ["ecobee"],
+    "checked": "2026-12-24",
+    "routes": [
+      { "by": "matter", "some": "Some Ecobee thermostats speak Matter." },
+      { "by": "home_assistant" }
+    ],
+    "said": "There is no other way in: Ecobee has let in no new developers since 2024."
+  },
+  {
+    "name": "Nest",
+    "names": ["google nest", "nest"],
+    "needsThing": true,
+    "checked": "2026-12-24",
+    "routes": [{ "by": "matter", "some": "Some Nest thermostats speak Matter." }, { "by": "cloud" }],
+    "said": "For the others Google asks 5 dollars once and a project of your own, and I have not learnt that yet."
+  },
+  {
+    "name": "Ring",
+    "names": ["ring"],
+    "needsThing": true,
+    "checked": "2026-12-24",
+    "routes": [{ "by": "home_assistant" }],
+    "said": "Ring offers its owners no way for other apps. A Home Assistant can open one, and I cannot speak with a Home Assistant yet."
+  },
+  {
+    "name": "SmartThings",
+    "names": ["samsung smartthings", "smartthings", "smart things"],
+    "checked": "2026-12-24",
+    "routes": [
+      { "by": "matter", "some": "SmartThings shares those of its devices that speak Matter." },
+      { "by": "cloud" }
+    ],
+    "said": "For the others SmartThings has a sign-in, and I have not learnt that yet."
+  },
+  {
+    "name": "Lutron",
+    "names": ["lutron", "caseta"],
+    "signs": ["lutron"],
+    "checked": "2026-12-24",
+    "routes": [{ "by": "home_assistant" }],
+    "said": "A Home Assistant can speak with its bridge, and I cannot speak with a Home Assistant yet."
+  },
+  {
+    "name": "MQTT",
+    "names": ["zigbee2mqtt", "mqtt"],
+    "needsThing": true,
+    "checked": "2026-12-24",
+    "routes": [{ "by": "home_assistant" }],
+    "said": "They hang on a broker of yours. A Home Assistant can pass them on, and I cannot speak with a Home Assistant yet."
+  },
+  {
+    "name": "Zigbee",
+    "names": ["zigbee"],
+    "needsThing": true,
+    "checked": "2026-12-24",
+    "routes": [
+      {
+        "by": "matter",
+        "some": "I have no Zigbee radio. The hub of the maker can pass its things on, if it speaks Matter."
+      }
+    ],
+    "said": "Without such a hub I cannot reach them."
+  },
+  {
+    "name": "Z-Wave",
+    "names": ["z wave", "zwave"],
+    "needsThing": true,
+    "checked": "2026-12-24",
+    "routes": [{ "by": "home_assistant" }],
+    "said": "I have no Z-Wave radio. A Home Assistant with a stick can open a way, and I cannot speak with a Home Assistant yet."
+  },
+  {
+    "name": "Thread",
+    "names": ["thread"],
+    "needsThing": true,
+    "checked": "2026-12-24",
+    "routes": [
+      {
+        "by": "matter",
+        "says": "It needs a border router at home, such as an Apple TV, a HomePod or a Nest hub. With one I reach it over Matter.",
+        "steps": [
+          "Put the device in pairing mode, as its leaflet says. The code is on the device or on its box."
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Matter",
+    "names": ["matter"],
+    "needsThing": true,
+    "checked": "2026-12-24",
+    "routes": [
+      {
+        "by": "matter",
+        "says": "I speak Matter.",
+        "steps": [
+          "If it is new, put it in pairing mode, as its leaflet says. The code is on the device or on its box. If it is in another home app already, share it from there: that app shows a new code."
+        ]
+      }
+    ]
+  }
+]

@@ -13,8 +13,6 @@ struct Composer: View {
   let botName: String
   /// Files that fell onto the talk.
   @Binding var dropped: [URL]
-  /// Files that fell onto the talk.
-  @Binding var dropped: [URL]
   /// How much of the screen the system keeps at the bottom: the home bar, or the keyboard. The screen measures it: from
   /// here it would depend on the very gap that is made of it.
   let kept: CGFloat

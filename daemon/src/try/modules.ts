@@ -24,6 +24,7 @@ import { retentionModule } from '../retention/module.ts';
 import { agentLoopModule } from '../runtime/module.ts';
 import { schedulerModule } from '../scheduler/module.ts';
 import { silenceModule } from '../scheduler/silence-module.ts';
+import { triggersModule } from '../scheduler/triggers/module.ts';
 import { skillsModule } from '../skills/module.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { storeModule } from '../store/module.ts';
@@ -78,6 +79,8 @@ export const tryModules = (o: {
     { module: memoryModule({ dir }) },
     { module: delegationModule({ dir }) },
     { module: schedulerModule({ dir }) },
+    // The way in for other programs is that of the real one.
+    { module: triggersModule({ dir, hookPort: null }) },
     { module: attentionModule() },
     { module: vaultModule({}), ...always },
     { module: viewsModule(), ...always },

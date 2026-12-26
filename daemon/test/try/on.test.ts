@@ -16,6 +16,7 @@ const CLOSED: readonly (readonly [string, string])[] = [
   ...['/hello', '/pair/complete', '/push/register', '/secrets/provider.fake', '/accounts', '/try'].map(
     (path) => ['POST', path] as const,
   ),
+  ['POST', '/automations/primary/parcel/hooks/parcel/key'],
 ];
 
 test('try.on: an app talks to the bots of a try-out over the real daemon, and the real ones hear nothing of it', async (t) => {

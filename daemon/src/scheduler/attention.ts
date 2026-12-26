@@ -4,12 +4,12 @@ import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { AttentionItem } from '../gateway/push/types.ts';
 import type { Tx } from '../store/index.ts';
-import type { AutomationId } from './automation.ts';
+import type { Automation, AutomationId } from './automation.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
-import { isOnTime } from './registries.ts';
+import { isOnTime, recheck } from './registries.ts';
 import { judge } from './right.ts';
-import { type Stored, automationsWhere, findAutomation } from './rows.ts';
+import { type Stored, automationsWhere, findAutomation, occurrencesWhere } from './rows.ts';
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -29,28 +29,46 @@ export function isMorningNear(p: Parts, r: Reader): boolean {
   return typeof next === 'number' && next <= p.clock.now() + HOUR_MS;
 }
 
-/** The automation whose work an item tells of: by its run, or by the card that code wrote for it. */
-function automationOf(r: Reader, { subject }: Pick<AttentionItem, 'subject'>): AutomationId | null {
+/** The automation whose work an item tells of, and its firing: by its run, or by the card that code wrote for it. */
+function automationOf(
+  r: Reader,
+  { subject }: Pick<AttentionItem, 'subject'>,
+): (AutomationId & { occurrence: string | null }) | null {
   const [what, id = ''] = subject.split(':');
   const row =
     what === 'run'
       ? r
           .prepare(
-            `SELECT a.bot, a.automation AS slug FROM runs r JOIN runs a ON a.id = r.root_id
+            `SELECT a.bot, a.automation AS slug, a.occurrence_id AS occ FROM runs r JOIN runs a ON a.id = r.root_id
              WHERE r.id = ? AND a.automation IS NOT NULL`,
           )
           .get([id])
       : what === 'card'
         ? r
             .prepare(
-              `SELECT o.bot, o.automation AS slug FROM cards c LEFT JOIN deliveries d ON d.card_id = c.id
+              `SELECT o.bot, o.automation AS slug, o.id AS occ FROM cards c LEFT JOIN deliveries d ON d.card_id = c.id
                  LEFT JOIN runs r ON r.id = c.run_id LEFT JOIN runs a ON a.id = r.root_id
                  JOIN occurrences o ON o.id = ifnull(d.occurrence_id, a.occurrence_id)
                WHERE c.id = ?`,
             )
             .get([id])
         : undefined;
-  return row === undefined ? null : { bot: String(row['bot']), slug: String(row['slug']) };
+  return row === undefined
+    ? null
+    : { bot: String(row['bot']), slug: String(row['slug']), occurrence: row['occ'] as string | null };
+}
+
+/** Nobody is told of something that has changed since it fired (rule 39). */
+function isStillTrue(r: Reader, id: AutomationId, a: Automation, occurrence: string): boolean {
+  if (a.trigger.kind === 'cron' || a.trigger.kind === 'once') return true;
+  const all = occurrencesWhere(r, 'id = ?1 OR folded_into = ?1', [occurrence]);
+  return !recheck(
+    r,
+    id,
+    a,
+    all.map((o) => o.key),
+    'delivery',
+  ).isGone;
 }
 
 export const workBehind = (p: Parts): Work => ({
@@ -61,6 +79,8 @@ export const workBehind = (p: Parts): Work => ({
     if (s === null || a === null) return null;
     // The run of the morning card writes a part of it. The card itself speaks.
     if (a.brief === true && item.subject.startsWith('run:')) return { notify: 'log', isTheirs: false };
+    if (id !== null && id.occurrence !== null && !isStillTrue(r, id, a, id.occurrence))
+      return { notify: 'log', isTheirs: false };
     return { notify: a.delivery.notify, isTheirs: isOnTime(a) && s.provenance === 'user' };
   },
   isMorningNear: (r) => isMorningNear(p, r),

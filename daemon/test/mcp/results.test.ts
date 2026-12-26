@@ -10,7 +10,7 @@ function lab() {
   const blobs: { bytes: Uint8Array; mediaType: string }[] = [];
   const keep = (name: string, data: Uint8Array) => {
     files.push({ name, data });
-    return Promise.resolve(`files/in/${name}`);
+    return Promise.resolve(name);
   };
   const put: BlobStore['put'] = async (data, about) => {
     const parts: Uint8Array[] = [];
@@ -43,7 +43,7 @@ test('results.cap: 12,000 characters are seen whole, one more is cut at a line a
   assert.equal(long.length, SEEN_CHARS + 1);
   const seen = await fitted(long, parts);
   assert.equal(seen.split('\n')[0], 'a'.repeat(SEEN_CHARS - 10));
-  assert.match(seen, /12001 characters in all.*files\/in\/answer\.txt/);
+  assert.match(seen, /12001 characters in all.*is the file answer\.txt\./);
   assert.equal(Buffer.from(files[0]?.data ?? []).toString(), long);
   assert.doesNotMatch(seen, /truncated/);
 });

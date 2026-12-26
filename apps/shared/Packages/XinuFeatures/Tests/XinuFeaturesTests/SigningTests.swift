@@ -513,6 +513,94 @@ import XinuVerify
     #expect(OwnerWords.automations(body) == items)
   }
 
+  // MARK: Work that another program starts (R-351)
+
+  /// Signs the word for one automation that two hooks start. The Mac makes the key of the first, and that of the
+  /// second only when `isWell`.
+  private func signHooks(isWell: Bool, hasKeys: Bool = false) async throws -> (
+    model: SigningModel, asked: @Sendable () -> [String], isClosed: () -> Bool
+  ) {
+    let (demo, workspace) = try await open(.empty)
+    let parcel = AutomationView(
+      bot: "poppy", slug: "parcel", name: "The parcel", space: "personal", version: 1,
+      enabled: true,
+      holds: [], provenance: "owner", priority: "normal", notify: "result", form: .model,
+      cost: CostLine(
+        form: .model, runsPerMonth: 1, modelRunsPerMonthMax: 1, monthMicroMax: 10_000,
+        words: "About 1 cent"), when: "when a program calls",
+      next: [], unread: 0,
+      hooks: [HookView(hook: "door", hasKey: hasKeys), HookView(hook: "gate", hasKey: hasKeys)])
+    let asked = Mutex<[String]>([])
+    await demo.daemon.turn {
+      $0.beside = { method, path, _ in
+        if (method, path) == ("GET", "/automations") {
+          return try JSONEncoder().encode(AutomationsAnswer(automations: [parcel]))
+        }
+        guard path.hasSuffix("/key") else { return nil }
+        asked.withLock { $0.append(path) }
+        let hook = path.contains("/door/") ? "door" : "gate"
+        guard isWell || hook == "door" else { throw TransportError.unreachable }
+        return try JSONEncoder().encode(
+          HookKey(
+            hook: hook, key: "the-key-of-\(hook)", address: "http://127.0.0.1:1/v1/hooks/\(hook)",
+            headers: ["X-Time", "X-Name", "X-Sign"]))
+      }
+    }
+    final class Closed { var value = false }
+    let closed = Closed()
+    let body = OwnerBody.automation(
+      OwnerAutomation(
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", purpose: .enable,
+        items: [
+          AutomationRef(
+            bot: "poppy", slug: "parcel", version: 1, digest: String(repeating: "a", count: 64))
+        ]))
+    let model = SigningModel(
+      SigningItem(request: .owner(body), card: nil), workspace: workspace
+    ) { closed.value = true }
+    await model.load()
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(model.problem == nil)
+    return (model, { asked.withLock { $0 } }, { closed.value })
+  }
+
+  @Test func theKeyOfAHookIsToldOnceAfterTheSignature() async throws {
+    let (model, asked, isClosed) = try await signHooks(isWell: true)
+    guard case .keys(let keys) = model.content else {
+      Issue.record("no key is told")
+      return
+    }
+    #expect(keys.map(\.key) == ["the-key-of-door", "the-key-of-gate"])
+    #expect(
+      asked() == [
+        "/automations/poppy/parcel/hooks/door/key", "/automations/poppy/parcel/hooks/gate/key",
+      ])
+    #expect(!isClosed(), "it stays until the owner has copied it")
+    #expect(model.note == nil && !model.canSign)
+    let all = HookKeyWords.all(keys[0])
+    for part in [keys[0].address, keys[0].key, "X-Time", "X-Name", "X-Sign"] {
+      #expect(all.contains(part))
+    }
+    model.dismiss()
+    #expect(isClosed())
+  }
+
+  @Test func aKeyThatCouldNotBeMadeIsSaidAndTheOtherIsTold() async throws {
+    let (model, _, isClosed) = try await signHooks(isWell: false)
+    guard case .keys(let keys) = model.content else {
+      Issue.record("the key that was made is lost")
+      return
+    }
+    #expect(keys.map(\.hook) == ["door"])
+    #expect(model.note == HookKeyWords.later && !isClosed())
+  }
+
+  @Test func whereEveryHookHasItsKeyTheSheetCloses() async throws {
+    let (model, asked, isClosed) = try await signHooks(isWell: true, hasKeys: true)
+    #expect(isClosed() && model.note == nil && asked().isEmpty)
+  }
+
   // MARK: Drafts (rule 24)
 
   private func draft(_ demo: Demo, _ workspace: Workspace) async -> SigningModel {

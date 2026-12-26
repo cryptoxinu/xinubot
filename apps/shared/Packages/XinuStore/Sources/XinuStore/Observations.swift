@@ -434,12 +434,13 @@ private let asked =
     'reminder')
   """
 /// Open cards of these wait for the owner. The daemon counts the same ones (`daemon/src/store/inbox.ts`): no notice of
-/// what was done and can be taken back, and a digest only when something in it asks.
+/// what was done and can be taken back, and a digest only while something in it asks.
 private let waits = """
   (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' NOT IN ('files_changed', 'reminder_made',
       'reminder_changed', 'daypart_changed', 'attention_less', 'attention_held'))
     OR (kind = 'digest' AND EXISTS (
-      SELECT 1 FROM json_each(opened(cards.json), '$.body.items') WHERE value ->> '$.asksOwner')))
+      SELECT 1 FROM json_each(opened(cards.json), '$.body.items')
+      WHERE value ->> '$.asksOwner' AND value ->> '$.done' IS NOT 1)))
   """
 
 private func actionId(_ card: CardRecord) -> ActionId? {

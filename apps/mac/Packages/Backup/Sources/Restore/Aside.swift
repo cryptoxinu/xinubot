@@ -127,6 +127,9 @@ public struct Aside: Sendable {
   func giveUp(at now: Date) throws {
     try dropWhatIsDone()
     let look = files.look()
+    if look.isOfUpdate {
+      throw HelperFailure(.conflict, "this is the way back of an update and no restore")
+    }
     guard look.mayBeGivenUp else {
       throw HelperFailure(.conflict, "Xinu Bot runs from the backup already")
     }

@@ -44,10 +44,15 @@ const MOST_VALUE = 500;
 const NEEDS_PROOF: ReadonlySet<FilterField> = new Set(['from', 'from_domain', 'audience']);
 
 const isIn = <T extends string>(list: readonly T[], v: unknown): v is T => list.some((x) => x === v);
-const wrong = (message: string): XinuError => new XinuError('invalid_argument', message, { field: 'filter' });
+const refusal = (message: string, field = 'filter'): XinuError =>
+  new XinuError('invalid_argument', message, { field });
 
-/** Reads a filter as somebody wrote it down. One that is empty would let every message through, so it is refused. */
-export function filterOf(v: unknown): MessageFilter {
+/**
+ * Reads a filter as somebody wrote it down. One that is empty would let every message through, so it is refused. `at`: how
+ * the place is called where it stands.
+ */
+export function filterOf(v: unknown, at = 'filter'): MessageFilter {
+  const wrong = (message: string): XinuError => refusal(message, at);
   if (!Array.isArray(v) || v.length === 0) throw wrong('a filter names at least one field');
   if (v.length > MOST_ENTRIES) throw wrong(`a filter has at most ${MOST_ENTRIES} entries`);
   return v.map((x: unknown) => {
@@ -106,7 +111,7 @@ const isBelow = (domain: string, of: string): boolean => domain === of || domain
 
 /** Whether a message is one of those that were asked for. `isOwn`: the account sent it itself, and it never is. */
 export function matches(filter: MessageFilter, f: MessageFacts, isOwn: boolean): boolean {
-  if (filter.length === 0) throw wrong('a filter names at least one field');
+  if (filter.length === 0) throw refusal('a filter names at least one field');
   if (isOwn) return false;
   const takesAnyone = filter.some((e) => e.field === 'authenticated' && e.value === 'false');
   return filter.every((e) => {
@@ -131,9 +136,14 @@ export interface MessageEvent {
   conversation: string;
   at: number;
   participants: { handle: Handle; audience?: string }[];
+  /** How the tool of this channel names it, for a run that is to read it. */
+  ref?: Record<string, string>;
 }
 export const eventOf = (kind: MessageEvent['kind'], i: NewItem): MessageEvent => ({
   ...{ kind, accountId: i.accountId, itemId: i.itemId, conversation: i.conversation, at: i.at },
+  ...(kind === 'mail'
+    ? { ref: { channel: kind, account: i.accountId, threadId: i.conversation, messageId: i.itemId } }
+    : {}),
   participants: [...(i.facts.from === null ? [] : [i.facts.from]), ...i.facts.to].map((handle) => ({
     handle,
   })),
@@ -149,6 +159,9 @@ export interface DigestInput {
     ref: string;
     /** What "Draft a reply" answers. Without it there is no such button. */
     thread?: Record<string, string>;
+    /** Who wrote it, as the service has it. */
+    sender?: string;
+    /** Where the service itself shows it. Empty when it has no such place. */
     link: string;
     mustShow: boolean;
     answered: boolean;
@@ -161,7 +174,7 @@ const LINK = /\bhttps?:\/\/[^\s<>"')\]]+/gi;
 
 /**
  * Puts right what a model said of messages (rule 34): nothing that is not there, nothing left out that must be shown, no
- * address of its own, and no "asks you" where the owner has answered.
+ * address in its words, as the one that code holds stands beside them, and no "asks you" where the owner has answered.
  */
 export function checkDigest(card: DigestCard, input: DigestInput): DigestCard {
   const known = new Map(input.items.map((i) => [i.ref, i]));
@@ -170,12 +183,12 @@ export function checkDigest(card: DigestCard, input: DigestInput): DigestCard {
     const of = known.get(i.source.ref);
     if (of === undefined || used.has(i.source.ref)) return [];
     used.add(i.source.ref);
-    const linked = (s: string): string => s.replaceAll(LINK, of.link);
     const asksOwner = i.asksOwner && !of.answered;
     return [
       {
-        ...{ ...i, title: linked(i.title), asksOwner },
-        summary: [linked(i.summary), ...of.notRead].join('\n'),
+        ...{ id: i.id, source: i.source, ...(i.section === undefined ? {} : { section: i.section }) },
+        ...{ ...saidOf(of), title: unlinked(i.title) || of.fallback, asksOwner },
+        summary: [unlinked(i.summary), ...of.notRead].join('\n'),
         actions: actionsOf(i.actions, of.thread !== undefined, asksOwner),
       },
     ];
@@ -184,7 +197,7 @@ export function checkDigest(card: DigestCard, input: DigestInput): DigestCard {
   const back = dropped
     .filter((i) => i.mustShow)
     .map((i): DigestItem => ({
-      ...{ id: `${input.id}:${i.ref}`, title: i.fallback, summary: i.notRead.join('\n') },
+      ...{ id: `${input.id}:${i.ref}`, title: i.fallback, summary: i.notRead.join('\n'), ...saidOf(i) },
       ...{ source: { kind: card.items[0]?.source.kind ?? 'mail', ref: i.ref }, asksOwner: false },
       actions: actionsOf(['open', 'dismiss'], i.thread !== undefined, false),
     }));
@@ -195,6 +208,11 @@ export function checkDigest(card: DigestCard, input: DigestInput): DigestCard {
     items: [...all.filter((i) => i.asksOwner), ...all.filter((i) => !i.asksOwner)],
   };
 }
+const unlinked = (s: string): string => s.replaceAll(LINK, '').replaceAll(/ {2,}/g, ' ').trim();
+const saidOf = ({ sender = '', link }: DigestInput['items'][number]) => ({
+  ...(sender === '' ? {} : { sender }),
+  ...(link === '' ? {} : { link }),
+});
 function actionsOf(
   given: readonly DigestItem['actions'][number][],
   canReply: boolean,
