@@ -337,12 +337,7 @@ public actor Supervisor {
       return .refused("Xinu Bot could not be started.")
     }
     self.daemon = daemon
-    var record: ProcessRecord?
-    if case .there(let facts) = parts.table.look(daemon.pid) {
-      let new = ProcessRecord(
-        pid: daemon.pid, facts, role: "daemon", group: true, boot: parts.table.boot())
-      if (try? parts.run.add(new)) != nil { record = new }
-    }
+    let record = parts.run.add(.daemon, daemon, parts.table)
     if record == nil { daemon.signal(SIGKILL) }
     let serve = parts.serve
     let served = Task {

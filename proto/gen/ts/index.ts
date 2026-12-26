@@ -5947,6 +5947,23 @@ export interface AlarmDevice {
   topic: string;
 }
 
+/** The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. */
+export interface NetworkMark {
+  mark: Base64Url32;
+  link: "wifi" | "ethernet";
+  since: number;
+}
+
+/** Without a mark this Mac is in no network, or Xinu Host cannot tell which. */
+export interface NetworkSeen {
+  mark?: NetworkMark;
+}
+
+/** Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. */
+export interface HouseStartParams {
+  word: Base64Url32;
+}
+
 /** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
 export interface AlarmDevicesParams {
   devices: AlarmDevice[];
@@ -6826,6 +6843,9 @@ export interface HelperParams {
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
   "system.link_admit": LinkAdmitParams;
+  "system.network_mark": Nothing;
+  "house.start": HouseStartParams;
+  "house.stop": Nothing;
   "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
   "vm.precheck": VmSpaceParams;
@@ -6843,6 +6863,7 @@ export interface HelperParams {
   "daemon.oauth_finish": HostOAuthFinishParams;
   "daemon.pause": PauseParams;
   "daemon.resume": Nothing;
+  "daemon.network_moved": NetworkSeen;
   "daemon.link_seen": LinkSeen;
   "daemon.link_choose": LinkChooseParams;
   "daemon.device_list": Nothing;
@@ -6947,6 +6968,9 @@ export interface HelperResults {
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
   "system.link_admit": Done;
+  "system.network_mark": NetworkSeen;
+  "house.start": Done;
+  "house.stop": Done;
   "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;
   "vm.precheck": VmHost;
@@ -6964,6 +6988,7 @@ export interface HelperResults {
   "daemon.oauth_finish": SignInAnswer;
   "daemon.pause": Done;
   "daemon.resume": Done;
+  "daemon.network_moved": Done;
   "daemon.link_seen": LinkView;
   "daemon.link_choose": LinkView;
   "daemon.device_list": DevicesAnswer;
