@@ -24,7 +24,7 @@ interface Linked {
   account: string;
   box: MailBox;
   /** How many mails were handed over. */
-  gone(): number;
+  gone: () => number;
 }
 const WAYS = {
   /** A sign-in at Google with the right to write. */
