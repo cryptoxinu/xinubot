@@ -22,6 +22,12 @@ export interface Ask {
   asker: Omit<Asker, 'client'>;
   /** From the start to the last byte. */
   totalMs: number;
+  /**
+   * A silence timeout: the longest the site may go with no byte arriving, reset on every chunk. For a large, slow but
+   * steady transfer (the runtime tarball, LN-25) this guards a stalled connection without a whole-fetch cap that would
+   * cut an honest long download. Absent: only {@link totalMs} bounds the transfer.
+   */
+  idleMs?: number;
   /** Of the answer when it is unpacked. More than this is an error, and nothing of it is kept. */
   maxBytes: number;
   /** Called with the status and the headers before the body is read: false leaves the body. */
@@ -75,6 +81,15 @@ export class Http {
     if (a.url.protocol !== 'https:') throw new XinuError('policy_blocked', 'only https is opened');
     const over = new AbortController();
     const timer = this.#clock.setTimer(a.totalMs, () => over.abort());
+    // The silence timeout, reset on every chunk: a connection that goes quiet for idleMs is given up even while the
+    // whole-fetch cap has room (LN-25). Shares `over`, so either cap ends the same way (a `late()` timeout).
+    const idle: { handle: { cancel: () => void } | null } = { handle: null };
+    const armIdle = (): void => {
+      if (a.idleMs === undefined) return;
+      idle.handle?.cancel();
+      idle.handle = this.#clock.setTimer(a.idleMs, () => over.abort());
+    };
+    armIdle();
     const signal = AbortSignal.any([a.signal, over.signal]);
     let socket: Socket | null = null;
     const stop = (): void => void socket?.destroy();
@@ -84,19 +99,20 @@ export class Http {
       const port = a.url.port === '' ? HTTPS : Number(a.url.port);
       socket = await this.#dialer().connect(host, port, { ...a.asker, client: 'fetch', signal });
       if (signal.aborted) throw broken();
-      return await this.#exchange(a, socket, host, signal);
+      return await this.#exchange(a, socket, host, signal, armIdle);
     } catch (e) {
       if (over.signal.aborted) throw late();
       if (a.signal.aborted) throw new XinuError('tool_failed', 'it was stopped');
       throw e instanceof XinuError ? e : broken();
     } finally {
       timer.cancel();
+      idle.handle?.cancel();
       signal.removeEventListener('abort', stop);
       stop();
     }
   }
 
-  #exchange(a: Ask, socket: Socket, host: string, signal: AbortSignal): Promise<Got> {
+  #exchange(a: Ask, socket: Socket, host: string, signal: AbortSignal, tick: () => void): Promise<Got> {
     const { promise, resolve, reject } = Promise.withResolvers<Got>();
     const tls = secure({
       ...{ socket, ALPNProtocols: ['http/1.1'] },
@@ -138,7 +154,7 @@ export class Http {
       const { headers } = res;
       res.on('error', reject);
       if (a.wants?.(status, headers) === false) return resolve({ status, headers, body: Buffer.alloc(0) });
-      collect(res, a, reject).then((all) => resolve({ status, headers, body: all }), reject);
+      collect(res, a, reject, tick).then((all) => resolve({ status, headers, body: all }), reject);
     });
     req.end(body);
     return promise;
@@ -150,10 +166,12 @@ async function collect(
   res: IncomingMessage,
   { maxBytes: most, read }: Pick<Ask, 'maxBytes' | 'read'>,
   failed: (e: XinuError) => void,
+  tick: () => void,
 ): Promise<Buffer> {
   const parts: Buffer[] = [];
   let size = 0;
   for await (const chunk of unpacked(res)) {
+    tick(); // a byte arrived: the connection is not silent, so reset the idle timeout (LN-25)
     const part = chunk as Buffer;
     size += part.length;
     if (size > most) {

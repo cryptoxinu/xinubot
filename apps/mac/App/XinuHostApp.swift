@@ -37,6 +37,7 @@ struct XinuHostApp: App {
     .defaultLaunchBehavior(HostConfig.guideMemory.isBack(Date()) ? .presented : .suppressed)
     .restorationBehavior(.disabled)
     window(.secrets, "Keys and Passwords") { SecretsWindow(model: $0) }
+    window(.print, "If Something Is Lost") { PrintWindow(model: $0) }
   }
 
   private func window(

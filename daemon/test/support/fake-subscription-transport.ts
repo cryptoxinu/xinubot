@@ -1,11 +1,22 @@
 /**
  * A hermetic stand-in for the Claude Agent SDK seam (`SubscriptionTransport`). No SDK, no child process, no network: a
  * test scripts the init message and, for each pushed user message, the messages the turn emits. It records the lockdown
- * options, the pushed user messages, and the interrupt/setModel/close calls, so the runtime's behaviour can be checked
+ * options, the pushed user messages, and the interrupt/close calls, so the runtime's behaviour can be checked
  * end to end.
+ *
+ * It is made to behave as the real program was measured to (spike/L39, audit round C), so the lane's real behaviour is
+ * exercised rather than a convenient fiction:
+ *   - nothing is emitted until the first user message is pushed; the `init` system frame comes only after it (LN-2);
+ *   - `initializationResult()` answers early (before the first message) with the account;
+ *   - with `persistToDisk`, a transcript is written into the settings folder unless `persistSession: false` is set, and
+ *     a scratch file is written into the working folder, so the lane's persist-off + cleanup can be checked (LN-10).
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type {
+  SdkAccount,
   SdkInitMessage,
+  SdkInitResult,
   SdkMessage,
   SdkUserMessage,
   SubscriptionSession,
@@ -17,42 +28,108 @@ export type TurnScript = (user: SdkUserMessage) => SdkMessage[] | Promise<SdkMes
 
 export interface FakeTransportOptions {
   /**
-   * The init message emitted before any turn. Defaults to a plan login exposing exactly the expected tools. Pass `null`
-   * to emit no init at all (a signed-out or never-ready session), so the runtime's startup handling can be exercised.
+   * The init message emitted after the first message. Defaults to a plan login exposing exactly the expected tools.
+   * Pass `null` to emit no init at all (a signed-out or never-ready session), so the start-up handling can be exercised.
    */
   init?: SdkInitMessage | null;
-  /** Frames emitted before the init, for testing out-of-order or early-terminal startup (A5). */
+  /** Frames emitted after the first message but before the init, for out-of-order or early-terminal startup (A5). */
   preInit?: SdkMessage[];
   /** What each turn emits, given the user message that opened it. */
   onTurn: TurnScript;
+  /** The account `initializationResult()` reports; a change between sessions lapses billing (LN-4). Default a stable one. */
+  account?: SdkAccount | null;
+  /** The account per session open, consumed one per `open()` (the last repeats): a login swap between turns (LN-4). */
+  accounts?: (SdkAccount | null)[];
+  /** Make `initializationResult()` reject, as a child that cannot even initialise (LN-2). */
+  initFails?: boolean;
+  /** Make `initializationResult()` never settle, as a login that neither answers nor errors (LN-24). */
+  initHangs?: boolean;
+  /** When set, write a transcript into the settings folder (unless persistSession:false) and a scratch file into the work folder (LN-10). */
+  persistToDisk?: boolean;
 }
+
+const DEFAULT_ACCOUNT: SdkAccount = { email: 'owner@example.test', organization: 'Acme' };
 
 export class FakeSession implements SubscriptionSession {
   readonly pushed: SdkUserMessage[] = [];
   interrupts = 0;
-  setModelCalls: (string | undefined)[] = [];
   closed = false;
+  /** The paths this session wrote to disk when `persistToDisk` is on, so a test can check they are cleaned up (LN-10). */
+  readonly wrote: string[] = [];
 
   readonly #init: SdkInitMessage | null;
   readonly #preInit: SdkMessage[];
   readonly #onTurn: TurnScript;
+  readonly #account: SdkAccount | null;
+  readonly #initFails: boolean;
+  readonly #initHangs: boolean;
   #waiting: ((m: SdkUserMessage | null) => void) | null = null;
   readonly #inbox: (SdkUserMessage | null)[] = [];
 
-  constructor(init: SdkInitMessage | null, onTurn: TurnScript, preInit: SdkMessage[] = []) {
+  constructor(
+    init: SdkInitMessage | null,
+    onTurn: TurnScript,
+    o: {
+      preInit?: SdkMessage[];
+      account?: SdkAccount | null;
+      initFails?: boolean;
+      initHangs?: boolean;
+      options?: TransportOptions;
+      persistToDisk?: boolean;
+    } = {},
+  ) {
     this.#init = init;
     this.#onTurn = onTurn;
-    this.#preInit = preInit;
+    this.#preInit = o.preInit ?? [];
+    this.#account = o.account === undefined ? DEFAULT_ACCOUNT : o.account;
+    this.#initFails = o.initFails ?? false;
+    this.#initHangs = o.initHangs ?? false;
+    if (o.persistToDisk === true && o.options !== undefined) this.#persist(o.options);
+  }
+
+  /** Mimic the SDK writing the conversation to the settings folder, and the child writing in its work folder (LN-10). */
+  #persist(options: TransportOptions): void {
+    const work = options.cwd;
+    try {
+      mkdirSync(work, { recursive: true });
+      const scratch = join(work, 'scratch.txt');
+      writeFileSync(scratch, 'child work');
+      this.wrote.push(scratch);
+    } catch {
+      /* the test may not give a real work dir */
+    }
+    if (options.persistSession === false) return; // told not to persist: no transcript (LN-10)
+    const config = options.env['CLAUDE_CONFIG_DIR'];
+    if (config === undefined) return;
+    try {
+      const dir = join(config, 'projects');
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, 'session.jsonl');
+      writeFileSync(file, '{"type":"user"}\n');
+      this.wrote.push(file);
+    } catch {
+      /* the test may not give a real settings dir */
+    }
   }
 
   async *messages(): AsyncIterable<SdkMessage> {
+    // The real program sends nothing until the first user message, and only then emits the init frame (LN-2).
+    const first = await this.#nextPush();
+    if (first === null) return;
     for (const m of this.#preInit) yield m;
     if (this.#init !== null) yield this.#init;
+    for (const m of await this.#onTurn(first)) yield m;
     for (;;) {
       const user = await this.#nextPush();
       if (user === null) return;
       for (const m of await this.#onTurn(user)) yield m;
     }
+  }
+
+  initializationResult(): Promise<SdkInitResult> {
+    if (this.#initFails) return Promise.reject(new Error('the runtime did not initialise'));
+    if (this.#initHangs) return new Promise<SdkInitResult>(() => undefined); // never settles (LN-24)
+    return Promise.resolve({ account: this.#account });
   }
 
   #nextPush(): Promise<SdkUserMessage | null> {
@@ -81,11 +158,6 @@ export class FakeSession implements SubscriptionSession {
     return Promise.resolve();
   }
 
-  setModel(model: string | undefined): Promise<void> {
-    this.setModelCalls.push(model);
-    return Promise.resolve();
-  }
-
   close(): Promise<void> {
     this.closed = true;
     this.#deliver(null);
@@ -100,20 +172,45 @@ export class FakeTransport implements SubscriptionTransport {
   readonly #init: SdkInitMessage | null;
   readonly #preInit: SdkMessage[];
   readonly #onTurn: TurnScript;
+  readonly #account: SdkAccount | null;
+  readonly #accounts: (SdkAccount | null)[] | null;
+  readonly #initFails: boolean;
+  readonly #initHangs: boolean;
+  readonly #persistToDisk: boolean;
 
   constructor(o: FakeTransportOptions) {
     this.#onTurn = o.onTurn;
     this.#init = o.init === undefined ? defaultInit([]) : o.init;
     this.#preInit = o.preInit ?? [];
+    this.#account = o.account === undefined ? DEFAULT_ACCOUNT : o.account;
+    this.#accounts = o.accounts ?? null;
+    this.#initFails = o.initFails ?? false;
+    this.#initHangs = o.initHangs ?? false;
+    this.#persistToDisk = o.persistToDisk ?? false;
   }
 
   open(o: TransportOptions): SubscriptionSession {
     this.lastOptions = o;
-    const session = new FakeSession(this.#init, this.#onTurn, this.#preInit);
+    // When a per-open account list is given, consume one per open (the last repeats): a login swap between turns (LN-4).
+    const account =
+      this.#accounts === null
+        ? this.#account
+        : (this.#accounts[this.sessions.length] ?? this.#accounts.at(-1) ?? null);
+    const session = new FakeSession(this.#init, this.#onTurn, {
+      preInit: this.#preInit,
+      account,
+      initFails: this.#initFails,
+      initHangs: this.#initHangs,
+      options: o,
+      persistToDisk: this.#persistToDisk,
+    });
     this.sessions.push(session);
     return session;
   }
 }
+
+/** The pinned Claude Code program version the fake init frames report; matches `programVersion` in sdk-pins.json. */
+export const FAKE_PROGRAM_VERSION = '2.1.358';
 
 /** A plan-login init message that exposes exactly the given Xinu tool names (already `mcp__xinu__*`). */
 export function defaultInit(tools: string[], model = 'claude-sonnet-5-6'): SdkInitMessage {
@@ -124,5 +221,6 @@ export function defaultInit(tools: string[], model = 'claude-sonnet-5-6'): SdkIn
     model,
     tools,
     mcp_servers: [{ name: 'xinu', status: 'connected' }],
+    claude_code_version: FAKE_PROGRAM_VERSION,
   };
 }
