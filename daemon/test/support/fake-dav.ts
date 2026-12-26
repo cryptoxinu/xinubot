@@ -152,11 +152,11 @@ export class FakeDav {
   }
 
   #said(r: Asked, path: string): Answer {
-    if (r.host !== this.#back) {
-      if (path !== '/' || r.method !== 'PROPFIND') return { status: 404, body: '' };
+    if (path === '/' && r.method === 'PROPFIND') {
       const back = `https://${this.#back}:443${PRINCIPAL}`;
       return xml(response('/', `<current-user-principal><href>${back}</href></current-user-principal>`));
     }
+    if (r.host !== this.#back) return { status: 404, body: '' };
     const depth = r.headers['depth'];
     if (r.method === 'PROPFIND') {
       if (path === PRINCIPAL) return xml(response(PRINCIPAL, this.#principal()));

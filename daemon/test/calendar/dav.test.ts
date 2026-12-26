@@ -84,13 +84,13 @@ test('dav.password: a server that sends to another site gets no password there',
 
 test('dav.password: another host is another place, also one with the same ending', async (t) => {
   const { x } = await davStart(t);
-  const hosts = ['a.host.example', 'b.host.example'] as const;
+  const hosts = ['a.example.org', 'b.example.org'] as const;
   const [front, back] = hosts;
   const own = new FakeDav(x.web, { front: { caldav: front, carddav: front }, back });
-  Object.assign(own, { user: 'sam@host.example', password: PASSWORD, addresses: ['sam@host.example'] });
+  Object.assign(own, { user: 'sam@example.org', password: PASSWORD, addresses: ['sam@example.org'] });
   own.calendar('Home', { sharedWith: [] });
   const { id } = await x.add('dav', { space: 'work' });
-  await x.enter(id, { address: 'sam@host.example', password: PASSWORD, server: front });
+  await x.enter(id, { address: 'sam@example.org', password: PASSWORD, server: front });
   await assert.rejects(inTime(x, x.check(id)));
   assert.ok(own.asked.some((a) => a.host === front && a.signed));
   assert.deepEqual(
@@ -98,7 +98,7 @@ test('dav.password: another host is another place, also one with the same ending
     [],
   );
   // The owner may name it themself.
-  await x.enter(id, { server: back });
+  await x.enter(id, { address: 'sam@example.org', password: PASSWORD, server: back });
   assert.equal((await inTime(x, x.check(id))).status, 'connected');
 });
 

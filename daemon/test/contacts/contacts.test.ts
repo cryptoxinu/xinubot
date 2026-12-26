@@ -298,7 +298,6 @@ test('people.retired: an address that was taken off the card gets no invitation,
   assert.equal(made.wait?.needs, 'approval', textOf(made));
   const shown = await x.shownFor(made);
   assert.ok(shown.includes('kim@home.example') && !shown.includes('kim@firm.example'), shown);
-  x.decide(x.actionOf(made).id, 'deny');
   // It is taken off the card, and the letters of before count for nothing any more.
   card.mails.splice(0, 2, 'kim@firm.example');
   await x.clock.advance(LATER);
@@ -313,7 +312,6 @@ test('people.retired: an address that was taken off the card gets no invitation,
   const next = await invite();
   assert.equal(next.wait?.needs, 'approval', textOf(next));
   assert.match(await x.shownFor(next), /kim@firm\.example/);
-  x.decide(x.actionOf(next).id, 'deny');
   card.mails.splice(0, 1, 'kim@new.example');
   x.book(alex).people.splice(0);
   await x.clock.advance(LATER);
