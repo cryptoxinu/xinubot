@@ -1119,9 +1119,10 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
   public var covers: [GrantSwitch]
   public var earlier: [EarlierCopy]
   public var flags: [DraftFlag]
+  public var warnings: [String]?
   public var grant: GrantBody?
 
-  public init(actionId: ActionId, content: ActionContent, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], grant: GrantBody? = nil) {
+  public init(actionId: ActionId, content: ActionContent, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], warnings: [String]? = nil, grant: GrantBody? = nil) {
     self.actionId = actionId
     self.content = content
     self.digest = digest
@@ -1134,6 +1135,7 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
     self.covers = covers
     self.earlier = earlier
     self.flags = flags
+    self.warnings = warnings
     self.grant = grant
   }
 }
@@ -3512,7 +3514,7 @@ public struct ReminderPause: Codable, Sendable, Equatable {
   }
 }
 
-/// Exactly one of these; except goes with rule. An end of occurrence is the firing that firingId names.
+/// Exactly one of these; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.
 public struct ReminderChange: Codable, Sendable, Equatable {
   public var when: ReminderWhen?
   public var shiftMinutes: Int?
@@ -3523,8 +3525,9 @@ public struct ReminderChange: Codable, Sendable, Equatable {
   public var resume: Bool?
   public var end: End?
   public var done: Bool?
+  public var anyway: Bool?
 
-  public init(when: ReminderWhen? = nil, shiftMinutes: Int? = nil, skip: ReminderSpan? = nil, rule: String? = nil, except: [String]? = nil, pause: ReminderPause? = nil, resume: Bool? = nil, end: End? = nil, done: Bool? = nil) {
+  public init(when: ReminderWhen? = nil, shiftMinutes: Int? = nil, skip: ReminderSpan? = nil, rule: String? = nil, except: [String]? = nil, pause: ReminderPause? = nil, resume: Bool? = nil, end: End? = nil, done: Bool? = nil, anyway: Bool? = nil) {
     self.when = when
     self.shiftMinutes = shiftMinutes
     self.skip = skip
@@ -3534,6 +3537,7 @@ public struct ReminderChange: Codable, Sendable, Equatable {
     self.resume = resume
     self.end = end
     self.done = done
+    self.anyway = anyway
   }
 
   public enum End: OpenEnum {
@@ -6086,8 +6090,9 @@ public struct PushBody: Codable, Sendable, Equatable {
   public var badge: Int?
   public var ids: [String]?
   public var held: [HeldGone]?
+  public var once: Bool?
 
-  public init(kind: String, title: String, body: String, url: String, cardId: CardId? = nil, actionId: ActionId? = nil, badge: Int? = nil, ids: [String]? = nil, held: [HeldGone]? = nil) {
+  public init(kind: String, title: String, body: String, url: String, cardId: CardId? = nil, actionId: ActionId? = nil, badge: Int? = nil, ids: [String]? = nil, held: [HeldGone]? = nil, once: Bool? = nil) {
     self.kind = kind
     self.title = title
     self.body = body
@@ -6097,6 +6102,7 @@ public struct PushBody: Codable, Sendable, Equatable {
     self.badge = badge
     self.ids = ids
     self.held = held
+    self.once = once
   }
 }
 

@@ -94,6 +94,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   blob_notes: { blob: 'a-picture', hides: '[]' },
   picture_reads: { kind: 'turn' },
   doc_edits: { kind: 'new', state: 'settled' },
+  file_jobs: { kind: 'pdf.pages', route: 'library', state: 'done', draft: 0, is_giving: 0 },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
   // A place on the map and the count of a meter are numbers.
   house: { id: 1, lat_tenths: 1, lon_tenths: 1 },
@@ -150,6 +151,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     house_links: 'hl',
     house_groups: 'grp',
     doc_edits: 'dce',
+    file_jobs: 'fjb',
     find_picks: 'fpk',
     wishes: 'wsh',
   },
@@ -276,7 +278,14 @@ export function plant(x: MemoryTest): string {
   });
   // It stands in the history alone from here on.
   x.put({ 'bots/primary/notes/one.md': `${note}The office opens at nine.\n` });
-  for (const folder of ['workspaces/run_1', 'quarantine', 'tmp', 'logs', 'update/listener']) {
+  for (const folder of [
+    'workspaces/run_1',
+    'quarantine',
+    'tmp',
+    'logs',
+    'update/listener',
+    'work/file-jobs/fjb_1',
+  ]) {
     const path = join(x.dir.root, folder, folder.endsWith('listener') ? 'xinu.db' : 'a.txt');
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(path, `It says ${CANARY}.\n`, { mode: 0o600 });

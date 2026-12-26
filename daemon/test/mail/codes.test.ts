@@ -35,13 +35,15 @@ interface Signing {
   latest(m?: Partial<CodeMatch>, authority?: SignedAuthority): ReturnType<MailPort['codes']['latestCode']>;
   since(q?: { account?: string; space?: string }): ReturnType<MailPort['codes']['codesSince']>;
   set(sql: string, ...values: (string | number)[]): void;
+  /** What the credential broker does at each start of the daemon. */
+  isThere(): void;
 }
 /** A sign-in that the owner has approved and that is under way, in the space of their mail. */
 async function signing(x: MailTest, p: MailProvider, o: { isOn?: boolean } = {}): Promise<Signing> {
   const source = await x.link(p, sam);
   const rule = { reads: true, compares: true };
   const asked: Signing['asked'] = [];
-  if (o.isOn !== false)
+  const isThere = (): void =>
     registeringAs('test', () =>
       registerCodeRule({
         reads: (_, m) => {
@@ -51,6 +53,7 @@ async function signing(x: MailTest, p: MailProvider, o: { isOn?: boolean } = {})
         compares: () => rule.compares,
       }),
     );
+  if (o.isOn !== false) isThere();
   const [actionId, approval] = [`act_${'0'.repeat(25)}1`, `apr_${'0'.repeat(25)}1`];
   const authority: SignedAuthority = {
     ...{ kind: 'approval', body: JSON.stringify({ v: 1, kind: 'approval', actionId }) },
@@ -73,17 +76,19 @@ async function signing(x: MailTest, p: MailProvider, o: { isOn?: boolean } = {})
     ...[approval, actionId, authority.body, authority.keyId, authority.signature, now + 60 * MINUTE, now],
   );
   const match = { space: 'work', account: SITE, source, sender: SHOP, notBefore: now };
-  const { codes } = x.mailPort;
   return {
-    ...{ x, p, source, authority, match, rule, asked, set },
+    ...{ x, p, source, authority, match, rule, asked, set, isThere },
     comes: (m = {}) =>
       x.box(sam).put({
         ...{ from: `Shop <${SHOP}>`, subject: 'Your code', text: body(CODE), at: x.clock.now() + 1000 },
         ...{ headers: proofLines(p, 'shop.example'), ...m },
       }),
-    latest: (m = {}, by = authority) => inTime(x, codes.latestCode({ ...match, ...m }, by)),
+    latest: (m = {}, by = authority) => inTime(x, x.mailPort.codes.latestCode({ ...match, ...m }, by)),
     since: (q = {}) =>
-      inTime(x, codes.codesSince({ space: 'work', account: source, notBefore: now, ...q }, authority)),
+      inTime(
+        x,
+        x.mailPort.codes.codesSince({ space: 'work', account: source, notBefore: now, ...q }, authority),
+      ),
   };
 }
 const both = (name: string, fn: (s: Signing) => Promise<void>): void => {
@@ -180,6 +185,21 @@ test('mail.latest_code: one that is older than five minutes is none any more', a
   s.comes();
   await s.x.clock.advance(5 * MINUTE + 2000);
   assert.equal(await s.latest(), null);
+});
+
+test('mail.latest_code: a code is given once, also when the daemon starts anew in between', async (t) => {
+  const s = await signing(await mailStart(t), 'google');
+  s.comes();
+  await s.x.clock.advance(2000);
+  assert.equal(await s.latest(), CODE);
+  await s.x.restart();
+  s.isThere();
+  // The sign-in goes on, whatever the start has made of it.
+  s.set("UPDATE actions SET state = 'dispatched' WHERE tool = 'sign_in'");
+  assert.equal(await s.latest(), null, 'a second time');
+  s.comes({ text: body('551204') });
+  await s.x.clock.advance(2000);
+  assert.equal(await s.latest(), '551204', 'a new one is given');
 });
 
 test('mail.latest_code: until the credential broker is there no mailbox is asked at all', async (t) => {
