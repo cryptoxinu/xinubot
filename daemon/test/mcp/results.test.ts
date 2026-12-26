@@ -10,7 +10,7 @@ function lab() {
   const blobs: { bytes: Uint8Array; mediaType: string }[] = [];
   const keep = (name: string, data: Uint8Array) => {
     files.push({ name, data });
-    return Promise.resolve(`files/in/${name}`);
+    return Promise.resolve(name);
   };
   const put: BlobStore['put'] = async (data, about) => {
     const parts: Uint8Array[] = [];

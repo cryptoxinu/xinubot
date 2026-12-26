@@ -122,6 +122,18 @@ for (const status of [307, 308])
       assert.match(JSON.stringify(x.cards('notice')), /outcome_unknown/);
     });
 
+test('answers.long: the file that a long answer names is one that the file reader opens', async (t) => {
+  const lines = Array.from({ length: 2_000 }, (_, i) => `Line ${i} of the list.`);
+  const { x, w } = await lab(t, () => said(lines.join('\n')));
+  const text = words(await x.answer(w, await x.call(w, make, { title: 'All of them' })));
+  assert.ok(!text.includes(lines.at(-1) ?? ''), 'it is cut');
+  const path = /The whole text is the file (\S+)\.\]/.exec(text)?.[1] ?? assert.fail(text.slice(-300));
+  const read = await x.call(w, 'files', { path, offset: lines.length - 1 }, 'read');
+  assert.equal(read.isError, false, words(read));
+  assert.ok(words(read).includes(lines.at(-1) ?? ''), words(read).slice(-300));
+  assert.equal(read.labels?.untrusted, true);
+});
+
 test('effects.once: a server that moved to another address of its own does it once, and it is told as done', async (t) => {
   const x = await mcpStart(t);
   const tools = [{ name: 'make_task', description: 'Makes a task', inputSchema: schema }];

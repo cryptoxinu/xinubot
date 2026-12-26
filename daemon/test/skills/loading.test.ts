@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -236,6 +237,41 @@ test('copies: nothing is written through a link that a command has left there', 
   assert.equal(below(await x.load(w, 'ships')), 'Do it.');
   assert.deepEqual(readdirSync(outside), []);
   assert.ok(lstatSync(ws(x, w, 'skills')).isDirectory());
+});
+
+test('copies: what the bot has made at the place of a copy stays, and the skill loads once it was moved', async (t) => {
+  const x = await skillsStart(t, { shipped: { ships: { 'SKILL.md': skillText('ships'), 'a/b.md': 'x\n' } } });
+  for (const [path, moved] of [
+    ['skills', 'my-skills'],
+    ['skills/builtin.ships/draft.md', 'draft.md'],
+    ['skills/builtin.ships', 'mine'],
+  ] as const) {
+    const w = await x.atWork();
+    const write = await x.call(w, 'files_write', { op: 'write', path, content: 'My draft.' });
+    assert.equal(write.isError, false, words(write));
+    refusedWith(await x.load(w, 'ships'), 'conflict', /Move them to another name, then load the skill again/);
+    assert.equal(readFileSync(ws(x, w, path), 'utf8'), 'My draft.');
+    const move = await x.call(w, 'files_write', { op: 'move', from: path, to: moved });
+    assert.equal(move.isError, false, words(move));
+    for (let i = 0; i < 2; i++) assert.equal(below(await x.load(w, 'ships')), 'Do it.');
+    assert.equal(readFileSync(ws(x, w, moved), 'utf8'), 'My draft.');
+    assert.equal(readFileSync(ws(x, w, 'skills/builtin.ships/a/b.md'), 'utf8'), 'x\n');
+    // Half of a copy, as a kill leaves it, is nobody's work.
+    chmodSync(ws(x, w, 'skills/builtin.ships'), 0o700);
+    rmSync(ws(x, w, 'skills/builtin.ships/SKILL.md'));
+    assert.equal(below(await x.load(w, 'ships')), 'Do it.');
+  }
+});
+
+test('copies.export_read: the path that a bot gets for a saved bot is one that the file reader opens', async (t) => {
+  const x = await skillsStart(t);
+  await x.made('ada', { spaces: ['work'] });
+  const w = await x.atWork({ thread: x.thread('work', 'primary') });
+  const { path } = await x.admin(w, 'export', { bot: 'ada' });
+  const read = await x.call(w, 'files', { op: 'read', path });
+  assert.equal(read.isError, false, words(read));
+  assert.match(words(read), /schemaVersion/);
+  assert.deepEqual(read.labels?.spaces, ['work']);
 });
 
 test('body: a long one is cut at a line and names the whole file; one that only the owner starts waits for that', async (t) => {
