@@ -11,12 +11,12 @@ const USUAL = 4;
 /** From this many seconds on a file has its own line in the list. */
 const LISTED = 20;
 /**
- * The files that take that long on a hosted computer: means of two runs of Dec 25. They only decide which part a file
+ * The files that take that long on a hosted computer: means of two or three runs of Dec 25. They only decide which part a file
  * goes to. One that is missing, old or wrong makes a part slower, and leaves no file out; the run on GitHub names it.
  */
 const SLOW: Readonly<Record<string, number>> = {
   'cli/test/cli/commands.test.ts': 39,
-  'daemon/test/backup/bounded.test.ts': 47,
+  'daemon/test/backup/bounded.test.ts': 57,
   'daemon/test/backup/crash.test.ts': 69,
   'daemon/test/backup/damage-daemon.test.ts': 46,
   'daemon/test/backup/damage.test.ts': 90,
@@ -26,7 +26,7 @@ const SLOW: Readonly<Record<string, number>> = {
   'daemon/test/delegation/reentry.test.ts': 98,
   'daemon/test/delegation/week.test.ts': 159,
   'daemon/test/engine/recovery.test.ts': 81,
-  'daemon/test/engine/stop-edges.test.ts': 36,
+  'daemon/test/engine/waits.test.ts': 26,
   'daemon/test/house/load.test.ts': 107,
   'daemon/test/house/matter.test.ts': 58,
   'daemon/test/house/routes.test.ts': 38,
@@ -42,6 +42,7 @@ const SLOW: Readonly<Record<string, number>> = {
   'daemon/test/policy/daemon.test.ts': 27,
   'daemon/test/restore/crash.test.ts': 213,
   'daemon/test/restore/daemon.test.ts': 29,
+  'daemon/test/restore/light.test.ts': 21,
   'daemon/test/restore/purge-daemon.test.ts': 29,
   'daemon/test/restore/rows.test.ts': 28,
   'daemon/test/runtime/crash.test.ts': 161,
