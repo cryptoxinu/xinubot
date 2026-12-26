@@ -3,8 +3,8 @@
  *
  *   node evals/live/skills/fetch-embedder.ts
  *
- * The model file is the one that ships. The program is the same build of llama.cpp, made for Linux: its numbers differ
- * from those of the Mac in the last places only.
+ * The model file is the one that ships. The program is the same build of llama.cpp, made for Linux. How far its numbers
+ * are from those of the Mac has not been measured.
  */
 import { copyFileSync } from 'node:fs';
 import { join } from 'node:path';
