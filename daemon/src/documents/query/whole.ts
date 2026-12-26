@@ -1,3 +1,4 @@
+import { unitIn } from '../columns.ts';
 import { plain } from '../grid.ts';
 import { wrong } from '../limits.ts';
 import { type Table, rowsText, tableBy, tablesOf } from '../tables.ts';
@@ -59,14 +60,15 @@ export async function wholeTable(book: Book, o: WholeArgs): Promise<WholeTable> 
   const rows = t.rows.filter((at) => !out.has(at));
   if (rows.length > o.most)
     throw wrong(`the table has ${rows.length} rows, and at most ${o.most} are taken at once`);
-  const columns = t.names.map((_, i) => t.column(i));
+  const columns = t.names.map((name, i) => ({ ...t.column(i), said: unitIn(name) ?? '' }));
   return {
     ...{ id: t.id, columns: [...t.names], leftOut: out.size },
     rows: rows.map((at) => ({
       line: t.grid.rowNumber(at),
       cells: columns.map((c): WholeCell => {
         const v = c.value(t.grid.findIn(at, c.column));
-        const unit = v.kind === 'number' ? c.unitOf(v) : '';
+        // What its own cell or the header says. That the cells around it count euros is a guess.
+        const unit = v.kind !== 'number' ? '' : v.percent === true ? '%' : (v.unit ?? c.said);
         const cell = t.grid.cell(t.grid.rowNumber(at), c.column);
         return {
           ...{ value: plain(v), shown: cell.shown, status: v.kind === 'bad' ? 'error' : cell.status },

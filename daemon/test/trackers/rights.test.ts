@@ -104,6 +104,14 @@ test('rights.table: a permitted write asks nobody, and what a bot defines gives 
   assert.equal((await x.use(thread, 'query', { collection: 'plants' })).value['total'], 1);
   assert.doesNotMatch(x.file(path), /protected: \[ ?water/);
 
+  // The word "key" and a name with a sign in it are no key to anything, and a code in such a file is still one.
+  const orders = { collection: 'orders', fields: [{ name: 'order_no', type: 'text' }], key: ['order_no'] };
+  assert.deepEqual((await x.use(thread, 'define', orders)).value, { state: 'in_force' });
+  assert.throws(
+    () => x.tracker('doors', `${PIPELINE}# The code of the front door is 4471.\n`),
+    codeIs('invalid_argument'),
+  );
+
   // The tool has no word for writers, and what only the owner may write cannot be set with it.
   const [odd] = await x.does(thread, 'Let me see.', [
     'tracker',

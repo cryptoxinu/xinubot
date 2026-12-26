@@ -20,6 +20,10 @@ const WORDS = /^(?!(?:.*\/)?(?:skills|automations)\/)(?:.*\.(?:md|markdown|txt|y
 const MIXED = /^(?:.*\/)?(?:skills|automations)\/.*\.(?:md|markdown|txt|ya?ml|json)$/i;
 const FENCED = /^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]{0,3}\1[^\n]*$|(?![\s\S]))/gm;
 
+/** The file of a tracker names the fields by which its rows are told apart: "key: [order_no]" opens nothing. */
+const TRACKER = /^spaces\/[^/]+\/trackers\/[^/]+\.ya?ml$/;
+const withoutKey = (text: string): string => text.replace(/^key:/gm, '    ');
+
 /** The lines of a text that the one before it does not have, as places with their numbers. */
 export function newLines(
   before: string | null,
@@ -42,7 +46,7 @@ export function newLines(
 export const readingOf =
   (path: string, inForce?: string | null) =>
   (text: string): Found[] => {
-    if (WORDS.test(path)) return recognise(text);
+    if (WORDS.test(path)) return recognise(TRACKER.test(path) ? withoutKey(text) : text);
     const found = recogniseProgram(text);
     if (inForce === undefined || !MIXED.test(path)) return found;
     const code = [...text.matchAll(FENCED)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
