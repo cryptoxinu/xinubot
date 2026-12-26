@@ -1,5 +1,5 @@
 import type { Labels } from '@xinu/proto';
-import type { AllowedChain, ContextPolicy, DataClass, ModelRef } from '../models/types.ts';
+import type { AllowedChain, ContextPolicy, DataClass, ModelControl, ModelRef } from '../models/types.ts';
 
 /** Until the spaces have entries of their own (L11): the content of any space but Personal counts as work. */
 const classOf = (space: string): DataClass => (space === 'personal' ? 'personal' : 'work');
@@ -24,4 +24,16 @@ export function checked(
   if (left.length > 0) return { chain: left, refusal: null };
   const what = policy.private ? 'private content' : 'content';
   return { chain: [], refusal: `No model may see ${what} of ${policy.spaces.join(' and ')}.` };
+}
+
+/** Those that would be asked now: one that cools off or may not see the context is not among them, while another is. */
+export function openNow(
+  p: { allowed: () => AllowedChain; control: () => ModelControl | null },
+  chain: ModelRef[],
+  policy: ContextPolicy,
+): ModelRef[] {
+  const { chain: left } = checked(p.allowed(), chain, policy);
+  const choices = p.control()?.choices(left, policy) ?? [];
+  const open = choices.flatMap((c) => (c.skipped === undefined ? [c.ref] : []));
+  return open.length > 0 ? open : left;
 }

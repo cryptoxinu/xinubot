@@ -23,8 +23,9 @@ const NAMES = `EXISTS (SELECT 1 FROM json_each(x.labels, '$.privateSources') s, 
   WHERE substr(s.value, 1, length(a.value)) = a.value)`;
 /** What the owner wrote down themselves stays theirs. */
 const NOT_THEIRS = `${NAMES} AND x.origin <> 'owner'`;
-/** Runs in which a model had something from there before it. */
-const READ = `(SELECT x.run_id FROM steps x WHERE ${NAMES})`;
+/** Runs in which a model had something from there before it, also those whose steps a night has taken since. */
+const READ = `(SELECT x.run_id FROM steps x WHERE ${NAMES}
+  UNION SELECT k.run_id FROM run_accounts k WHERE k.account_id IN (SELECT value FROM json_each(?1)))`;
 const of = (column: string): string => `x.${column} IN (SELECT value FROM json_each(?1))`;
 /** The things of the house that the account of a maker brought, and their parts. */
 const DEVICES = '(SELECT d.id FROM house_devices d WHERE d.account_id IN (SELECT value FROM json_each(?1)))';
@@ -40,13 +41,13 @@ const CAME: Readonly<Record<string, string>> = {
     AND NOT EXISTS (SELECT 1 FROM json_each(h.labels, '$.privateSources') s, json_each(?1) a
       WHERE substr(s.value, 1, length(a.value)) = a.value)))`,
   ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
-  drafts: of('account_id'),
+  ...{ drafts: of('account_id'), watches: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
-  ...{ doc_files: NAMES, doc_edits: NAMES },
+  ...{ doc_files: NAMES, doc_edits: NAMES, find_picks: NAMES },
   // An answer that described a picture can say what the same run has read there.
   picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
@@ -67,7 +68,9 @@ const CAME: Readonly<Record<string, string>> = {
   audit_log: `x.kind = 'search' AND x.body ->> 'runId' IN ${READ}`,
 };
 /** Tables that name an account, or have labels, and keep nothing of it in words. */
-export const WITHOUT_WORDS = ['threads', 'sessions', 'steps', 'handoffs', 'blobs', 'file_records'];
+export const WITHOUT_WORDS = [
+  ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records'],
+];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 
 /**
@@ -130,7 +133,7 @@ export const runsOf = (r: Reader, accounts: readonly string[]): string[] =>
   accounts.length === 0
     ? []
     : r
-        .prepare(`SELECT DISTINCT x.run_id AS id FROM steps x WHERE ${NAMES}`)
+        .prepare(`SELECT run_id AS id FROM ${READ}`)
         .all([JSON.stringify(accounts)])
         .map((x) => String(x['id']));
 

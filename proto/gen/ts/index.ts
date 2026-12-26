@@ -46,6 +46,8 @@ export type TaskId = string;
 
 export type TaskRunId = string;
 
+export type WishId = string;
+
 export type RecordId = string;
 
 export type WikiSourceId = string;
@@ -69,6 +71,8 @@ export type DocFileId = string;
 export type PictureId = string;
 
 export type DocEditId = string;
+
+export type FindId = string;
 
 export type RoomId = string;
 
@@ -1408,6 +1412,7 @@ export interface TextBlock {
   text: string;
   inputKind?: "typed" | "spoken" | "pasted" | "quoted";
   ranges?: TextRange[];
+  checkpoint?: boolean;
 }
 
 export interface AttachmentBlock {
@@ -1509,6 +1514,8 @@ export interface ThreadRecord {
   labels: Labels;
   privateTo?: DeviceId;
   archivedAt?: Millis;
+  pinnedAt?: Millis;
+  asleepUntil?: Millis;
   forkedFrom?: ThreadFork;
   createdAt: Millis;
 }
@@ -1525,6 +1532,7 @@ export interface MessageRecord {
   origin: Origin;
   chips?: VaultChip[];
   answeredBy?: AnsweredBy;
+  guest?: Slug;
   createdAt: Millis;
 }
 
@@ -1895,6 +1903,19 @@ export interface RunStateChanged {
   state: RunState;
   reason?: string;
   needs?: Needs;
+  until?: Millis;
+}
+
+/** One line for a leg of long work that is over (R-338), and the figures for the head of its row. `task` is the start of what the owner asked, in their own words. */
+export interface RunLeg {
+  runId: RunId;
+  leg: number;
+  line: string;
+  task: string;
+  spentMicro: number;
+  limitMicro: number;
+  startedAt: Millis;
+  deadlineAt?: Millis;
 }
 
 /** summary is written by code, never by a model. */
@@ -2143,7 +2164,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "files";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -2357,14 +2378,18 @@ export interface DigestSource {
   ref: string;
 }
 
+/** sender, link (https, where the service itself opens it) and done are said by code alone, never by a model. */
 export interface DigestItem {
   id: string;
   title: string;
   summary: string;
   source: DigestSource;
   section?: string;
+  sender?: string;
+  link?: string;
   asksOwner: boolean;
   actions: DigestAction[];
+  done?: boolean;
 }
 
 export type DigestAction = "draft_reply" | "open" | "dismiss";
@@ -2420,15 +2445,23 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "run_now" | "follow" | "unfollow" | "use_now";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "follow" | "unfollow" | "use_now";
 
 export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
   device?: NoticeDevice;
+  raise?: NoticeRaise;
   opens?: NoticePlace;
   chips?: VaultChip[];
+}
+
+/** The limit that `raise` signs, through `POST /limits/raise` and in no other way. */
+export interface NoticeRaise {
+  limit: "run" | "day" | "month";
+  runId?: RunId;
+  ceilingMicro: number;
 }
 
 /** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). */
@@ -2593,6 +2626,52 @@ export interface ReminderCard {
   late?: boolean;
   every?: string;
   source?: string;
+}
+
+/** Why a file was meant. `picked_before`: the owner chose it for words like these. */
+export type FileWhy = "name" | "content" | "kind" | "date" | "who" | "picked_before" | "used_before";
+
+export interface FileVersion {
+  id: string;
+  name: string;
+  changedAt: Millis;
+  size: number;
+  place: string;
+}
+
+export interface FileCandidate {
+  id: string;
+  name: string;
+  kind: "pdf" | "document" | "sheet" | "slides" | "picture" | "scan" | "archive" | "other";
+  changedAt: Millis;
+  size: number;
+  place: string;
+  why: FileWhy[];
+  chosenAt?: Millis;
+  sharedBy?: string;
+  notDownloaded?: boolean;
+  versions: FileVersion[];
+}
+
+export interface LookedPlace {
+  label: string;
+  state: "searched" | "offline" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space";
+  found: number;
+  namesOnly?: boolean;
+  cut?: boolean;
+}
+
+/** What a search for a file has found, and where it looked. The owner's answers: `{ action: 'pick', candidate }` with the id of a candidate or a version, `{ action: 'more' }`, `{ action: 'none' }`. */
+export interface FilesCard {
+  findId: FindId;
+  request: string;
+  for: "chat" | "work" | "draft";
+  candidates: FileCandidate[];
+  more: number;
+  looked: LookedPlace[];
+  waits?: boolean;
+  chosen?: string;
+  problem?: string;
 }
 
 /** A mutation that needs no more than its id. */
@@ -2900,6 +2979,25 @@ export interface ThreadAnswer {
   thread: ThreadRecord;
 }
 
+/** Where the talk stands in the list. place asleep comes with until, a day of the owner's; pinned stands by itself or beside a place. */
+export interface ThreadPlaceRequest {
+  clientOpId: ClientOpId;
+  place?: "list" | "away" | "asleep";
+  until?: string;
+  pinned?: boolean;
+}
+
+export interface ThreadFileQuery {
+  after?: number;
+}
+
+/** A talk as a Markdown file, one part after another. next: there is more, asked for with after. */
+export interface ThreadFilePart {
+  name: string;
+  text: string;
+  next?: number;
+}
+
 export interface ThreadEventsQuery {
   before?: number;
   limit?: number;
@@ -3135,6 +3233,21 @@ export interface TasksQuery {
 export interface TasksPage {
   tasks: TaskRecord[];
   next?: string;
+}
+
+/** What a bot was asked for and no tool can do yet. Every text is the tool's own; none is the owner's. */
+export interface WishRecord {
+  kind: "not_built";
+  tool: string;
+  operation: string;
+  what?: string;
+  lane?: string;
+  count: number;
+  day: string;
+}
+
+export interface WishesAnswer {
+  wishes: WishRecord[];
 }
 
 export interface TaskAnswer {
@@ -3741,6 +3854,20 @@ export interface AutomationView {
   last?: AutomationLast;
   waiting?: AutomationSheet;
   again?: AutomationSheet;
+  hooks?: HookView[];
+}
+
+export interface HookView {
+  hook: Slug;
+  hasKey: boolean;
+}
+
+/** Told once. The key is the text itself, and signs `timestamp.delivery.body`. */
+export interface HookKey {
+  hook: Slug;
+  key: string;
+  address: string;
+  headers: string[];
 }
 
 export interface AutomationsAnswer {
@@ -4667,7 +4794,7 @@ export interface HousePairRequest {
 }
 
 export interface HousePairAnswer {
-  state: "pairing" | "added" | "wrong_code" | "no_room" | "no_answer" | "failed";
+  state: "pairing" | "added" | "wrong_code" | "no_room" | "no_answer" | "outside" | "failed";
   words: string;
 }
 
@@ -4787,6 +4914,32 @@ export interface FilePlace {
   copiedBy?: string;
   shared: boolean;
   othersRead: boolean;
+}
+
+/** Of one folder and all that lies below it. A file holds every one of words, in its name or its text. Days and whoever it came from only narrow it. */
+export interface FileFindParams {
+  path: string;
+  words: string[];
+  from?: Millis;
+  until?: Millis;
+  who?: string;
+  limit: number;
+  timeoutMs: number;
+}
+
+/** type: a media type, or the system's own name of the type when there is none. textless: a PDF or a picture of which the index knows no text. from: an author, a sender, or the site it came from. */
+export interface FileFound {
+  path: string;
+  type: string;
+  textless?: boolean;
+  from?: string;
+}
+
+/** The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone. */
+export interface FileFindResult {
+  hits: FileFound[];
+  covered: boolean;
+  truncated: boolean;
 }
 
 /** Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have. */
@@ -5935,6 +6088,7 @@ export type EventFrame =
   | (EventFields & { type: "message.created"; payload: MessageCreated })
   | (EventFields & { type: "message.block"; payload: MessageBlockDone })
   | (EventFields & { type: "run.state"; payload: RunStateChanged })
+  | (EventFields & { type: "run.leg"; payload: RunLeg })
   | (EventFields & { type: "step.progress"; payload: StepProgress })
   | (EventFields & { type: "card.created"; payload: CardChanged })
   | (EventFields & { type: "card.updated"; payload: CardChanged })
@@ -5999,7 +6153,8 @@ export type CardRecord =
   | (CardFields & { kind: "mandate"; body: MandateCard })
   | (CardFields & { kind: "house"; body: HouseCard })
   | (CardFields & { kind: "view"; body: ViewCard })
-  | (CardFields & { kind: "reminder"; body: ReminderCard });
+  | (CardFields & { kind: "reminder"; body: ReminderCard })
+  | (CardFields & { kind: "files"; body: FilesCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;
@@ -6009,6 +6164,7 @@ export interface EventPayloads {
   "message.created": MessageCreated;
   "message.block": MessageBlockDone;
   "run.state": RunStateChanged;
+  "run.leg": RunLeg;
   "step.progress": StepProgress;
   "card.created": CardChanged;
   "card.updated": CardChanged;
@@ -6058,7 +6214,7 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
@@ -6097,6 +6253,8 @@ export const ROUTES = {
   "WS /node": {"method":"WS","path":"/node","auth":"node","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /threads": {"method":"POST","path":"/threads","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /threads/{id}/events": {"method":"GET","path":"/threads/{id}/events","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "PUT /threads/{id}/place": {"method":"PUT","path":"/threads/{id}/place","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /threads/{id}/file": {"method":"GET","path":"/threads/{id}/file","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /threads/{id}/reset": {"method":"POST","path":"/threads/{id}/reset","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PUT /threads/{id}/model": {"method":"PUT","path":"/threads/{id}/model","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /threads/{id}/messages": {"method":"POST","path":"/threads/{id}/messages","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -6123,6 +6281,7 @@ export const ROUTES = {
   "GET /inbox": {"method":"GET","path":"/inbox","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /setup": {"method":"GET","path":"/setup","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /tasks": {"method":"GET","path":"/tasks","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /wishes": {"method":"GET","path":"/wishes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /tasks/{id}/cancel": {"method":"POST","path":"/tasks/{id}/cancel","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /bots": {"method":"GET","path":"/bots","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /bots/{slug}": {"method":"GET","path":"/bots/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -6178,6 +6337,7 @@ export const ROUTES = {
   "POST /automations/{bot}/{slug}/state": {"method":"POST","path":"/automations/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /automations/enable": {"method":"POST","path":"/automations/enable","auth":"device","approvalKey":["automation"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /automations/{bot}/{slug}/run": {"method":"POST","path":"/automations/{bot}/{slug}/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /automations/{bot}/{slug}/hooks/{hook}/key": {"method":"POST","path":"/automations/{bot}/{slug}/hooks/{hook}/key","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /reminders": {"method":"POST","path":"/reminders","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /reminders/{bot}/{slug}/state": {"method":"POST","path":"/reminders/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /reminders/upcoming": {"method":"GET","path":"/reminders/upcoming","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -6267,6 +6427,7 @@ export interface HelperParams {
   "media.page": MediaPageParams;
   "system.session_state": Nothing;
   "system.file_place": FilePlaceParams;
+  "system.file_find": FileFindParams;
   "system.file_publish": FilePublishParams;
   "system.keep_awake": KeepAwakeParams;
   "system.notify": NotifyParams;
@@ -6378,6 +6539,7 @@ export interface HelperParams {
   "daemon.mac_start": VmSpaceParams;
   "daemon.mac_stop": MacStopParams;
   "daemon.mac_changed": Nothing;
+  "daemon.secret_typed": SecretName;
   "daemon.shutdown": Nothing;
 }
 
@@ -6388,6 +6550,7 @@ export interface HelperResults {
   "media.page": MediaCopy;
   "system.session_state": SessionState;
   "system.file_place": FilePlace;
+  "system.file_find": FileFindResult;
   "system.file_publish": Done;
   "system.keep_awake": KeepAwakeResult;
   "system.notify": NotifyResult;
@@ -6499,5 +6662,6 @@ export interface HelperResults {
   "daemon.mac_start": VmAttempt;
   "daemon.mac_stop": Done;
   "daemon.mac_changed": Done;
+  "daemon.secret_typed": Done;
   "daemon.shutdown": Done;
 }
