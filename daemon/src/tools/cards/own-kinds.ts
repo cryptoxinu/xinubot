@@ -149,7 +149,9 @@ export function registerOwnKinds(p: FileParts): void {
       ...{ maxBytes: MAX_FILE_BYTES, mediaType },
       ...known,
     });
-    const id = ctx.cards.create('file', { blob, name, ...(typeof preview === 'string' ? { preview } : {}) });
+    const body = { blob, name, ...(typeof preview === 'string' ? { preview } : {}) };
+    // The conversation has not read it, so the card alone says what whoever reads it from there is given.
+    const id = ctx.cards.create('file', body, known.labels);
     return made(id, { blob, ...(removed === 0 ? {} : { removed }) });
   }
 
