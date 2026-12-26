@@ -25,8 +25,9 @@ If the house does not start in the profile, `--open` runs it without. Say so wit
 
 ## Does it need anything besides ports on 127.0.0.1?
 
-From the network, no. It uses UDP ports on this computer that the system picks, and nothing listens for others. Each simulated
-device also takes a port on `::1`, the same computer in IPv6. No TCP, no multicast, no Bonjour. It ran
+From the network, no. On this computer, one thing: `::1`, which is 127.0.0.1 in IPv6. Each simulated device takes a UDP port on
+both, and without `::1` the run ends at once with `EADDRNOTAVAIL`. A Mac has it unless somebody took it away
+(`ifconfig lo0` shows `inet6 ::1`). The system picks the ports, and nothing listens for others. No TCP, no multicast, no Bonjour. It ran
 on GitHub's Linux in a network that had nothing but the loopback interface. A question of macOS is not to be expected, since
 nothing leaves the computer.
 
