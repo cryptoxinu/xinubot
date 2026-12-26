@@ -222,9 +222,9 @@ both(
     const address = (): unknown => x.account(id).config['address'];
     // As after a sign-in of which nobody has heard yet whose mailbox it is.
     const unread = (): void =>
-      x.tx((tx) =>
-        tx.prepare("UPDATE accounts SET config = json_remove(config, '$.readUnder') WHERE id = ?").run([id]),
-      );
+      x.tx((tx) => {
+        tx.prepare("UPDATE accounts SET config = json_remove(config, '$.readUnder') WHERE id = ?").run([id]);
+      });
     unread();
     x.box(sam).put({ at: x.clock.now() });
     x.mails.refuse(
