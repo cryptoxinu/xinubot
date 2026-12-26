@@ -150,9 +150,9 @@ struct EndingKeys: KeyVault {
     try end.step("these keys go")
     inner.destroy(ref)
   }
-  func destroy(allBut ref: KeyRef?) throws {
+  func destroy(allBut kept: [KeyRef]) throws {
     try end.step("other keys go")
-    inner.destroy(allBut: ref)
+    inner.destroy(allBut: kept)
   }
 }
 

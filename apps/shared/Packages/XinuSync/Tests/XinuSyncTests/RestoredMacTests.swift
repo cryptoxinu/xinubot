@@ -275,6 +275,49 @@ import XinuVerify
     await fourth.close()
   }
 
+  /// The earlier Mac knows this phone by a key that new ones would have ended.
+  @Test("new keys for the restored Mac leave the question to the earlier one open")
+  func newKeysMeanwhile() async throws {
+    defer { clean() }
+    let (phone, first) = try await pairedWithWork()
+    let old = first.deviceId
+    await new.restore(from: mac.backup)
+    let pairing = try await scan(new, phone)
+    await pairing.answer(match: true)
+    for _ in 0..<2 {
+      let before = try #require(phone.identity)
+      await new.showCode()
+      let workspace = try await phone.pair(.newKeys, new)
+      let now = try #require(phone.identity)
+      #expect(now.keys != before.keys && now.earlier?.deviceId == old)
+      #expect(workspace.earlier != nil)
+      let own = try #require(now.earlier?.keys)
+      let (device, approval) = phone.vault.state.withLock {
+        (Set($0.device.keys), Array($0.approval.keys))
+      }
+      #expect(device == [now.keys, own] && approval == [now.keys])
+    }
+    if case .open(let workspace) = phone.client.phase { await workspace.close() }
+
+    await mac.turn { $0.unreachable = nil }
+    let again = phone.relaunched()
+    await again.client.start()
+    guard case .open(let last) = again.client.phase else {
+      Issue.record("not open: \(again.client.phase)")
+      return
+    }
+    let earlier = try #require(last.earlier)
+    try await eventually("it is named") { earlier.state == .answers }
+    await earlier.pause()
+    #expect(earlier.state == .paused)
+    #expect(await mac.pauses == 1)
+    #expect(await mac.seen.last { $0.path == "/pause" }?.device == old)
+    let now = try #require(again.identity)
+    #expect(now.earlier == nil)
+    #expect(again.vault.state.withLock { Array($0.device.keys) } == [now.keys])
+    await last.close()
+  }
+
   @Test("after thirty days nobody asks the earlier Mac any more")
   func forgotten() async throws {
     defer { clean() }
@@ -295,7 +338,8 @@ import XinuVerify
     await third.close()
   }
 
-  /// LK-22: what was written in a talk that began after the backup goes where the owner puts it.
+  /// LK-22: what was written in a talk that began after the backup goes where the owner puts it, and until then no
+  /// connection brings the new Mac its files.
   @Test("words of a talk that the backup lacks are kept and go into another talk")
   func youngTalk() async throws {
     defer { clean() }
@@ -303,6 +347,10 @@ import XinuVerify
     await mac.add(thread: plainThread())
     await mac.add(thread: plainThread(other))
     let (phone, first) = try await pairedWithWork()
+    let file = try await first.attach(
+      Data("canary file".utf8), name: "plan.txt", mediaType: "text/plain")
+    await first.ownerState.type(
+      UnsentText(text: "canary draft", ranges: [], attachments: [file]), in: thread)
     #expect(try await first.store.leftOvers().isEmpty)
     await new.restore(from: mac.backup, without: [thread])
     let pairing = try await scan(new, phone)
@@ -314,11 +362,22 @@ import XinuVerify
     try await eventually("live") { second.link.isLive }
     let left = try await second.store.leftOvers()
     #expect(left.map(\.text.text) == ["canary words", "canary draft"])
+    for _ in 0..<2 {
+      await second.pauseSync()
+      await second.resumeSync()
+      try await eventually("live again") { second.link.isLive }
+    }
+    #expect(await new.uploads == 0)
     for item in left { try await second.move(item, into: other) }
     #expect(try await second.store.leftOvers().isEmpty)
     #expect(try await second.store.composer(other).text.text == "canary draft\ncanary words")
     #expect(try await second.store.outbox().isEmpty, "nothing goes out by itself")
     #expect(await !new.seen.contains { $0.path.hasSuffix("/messages") })
+    try await eventually("its file goes with it") { await new.blob(file.blob) != nil }
+    try await eventually("the words are there") {
+      await new.seen.contains { $0.method == "PUT" && $0.path.contains(other) }
+    }
+    #expect(await !new.seen.contains { $0.method == "PUT" && $0.path.contains(thread) })
     await second.close()
   }
 
@@ -392,6 +451,23 @@ import XinuVerify
     #expect(phone.identity == before)
     #expect(phone.vault.state.withLock { $0.device.count } == 1)
     try await stillWaits(workspace)
+    await workspace.close()
+  }
+
+  @Test("words that were refused or came too late are named before the phone is unpaired")
+  func staysBehind() async throws {
+    defer { clean() }
+    let (phone, workspace) = try await pairedWithWork()
+    await workspace.pauseSync()
+    try await workspace.say("canary words, later")
+    await workspace.ownerState.type(unsent(""), in: thread)
+    let items = try await workspace.store.outbox()
+    try #require(items.count == 2)
+    try await workspace.store.settle(items[0].id, .refused, error: .conflict)
+    try await workspace.store.settle(items[1].id, .expired)
+    let pairing = try await scan(new, phone)
+    #expect(pairing.step == .unproven)
+    #expect(pairing.waiting == 0 && pairing.unsent == 2)
     await workspace.close()
   }
 

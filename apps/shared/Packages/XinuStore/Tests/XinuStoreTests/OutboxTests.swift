@@ -232,6 +232,7 @@ private let hour: Millis = 3_600_000
     #expect(left.map(\.text.text) == ["canary words", "canary draft"])
     #expect(left.map(\.sentAt) == [7, nil])
     #expect(left.first?.text.attachments == [attachment])
+    #expect(try await store.threadsWithUnsentText() == [thread], "nobody there takes the other")
 
     #expect(try await store.move(left[0], into: thread))
     #expect(try await !store.move(left[0], into: thread), "it is there once")
