@@ -212,6 +212,16 @@ extension View {
     #endif
   }
 
+  /// Keeps the window that shows this out of screen captures and recordings, for as long as it is there. The iPhone has no
+  /// such thing for a page.
+  @ViewBuilder public func leftOutOfCaptures() -> some View {
+    #if os(iOS)
+      self
+    #else
+      background(PrivateWindow())
+    #endif
+  }
+
   /// An amount of money.
   @ViewBuilder public func amountEntry() -> some View {
     #if os(iOS)

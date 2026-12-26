@@ -102,6 +102,18 @@ import XinuPlatform
   #expect(schemes as? [String] == ["xinubot"])
 }
 
+/// Xinu Host is looked for by the name that its builder gave it, beside that of this app.
+@Test @MainActor func theAppFindsXinuHost() {
+  var asked: [String] = []
+  let there = HostApp.isHere(beside: "dev.example.xinubot.client") {
+    asked.append($0)
+    return URL(filePath: "/Applications/Xinu Host.app")
+  }
+  #expect(there && asked == ["dev.example.xinubot.host"])
+  #expect(!HostApp.isHere(beside: "dev.example.xinubot.client") { _ in nil })
+  #expect(HostApp.isHere(beside: nil) { _ in nil })
+}
+
 /// Used on the main actor only.
 private final class CountingCentre: NotificationCenter, @unchecked Sendable {
   private(set) var observers: Set<ObjectIdentifier> = []

@@ -27,6 +27,8 @@ extension Size {
     public static var chat: CGFloat { Compat.grown(372) }
     /// The narrowest computer beside the talk.
     public static var computer: CGFloat { Compat.grown(360) }
+    /// The code that a phone scans from this screen.
+    public static var code: CGFloat { Compat.grown(300) }
     /// The narrowest page beside a list.
     public static var item: CGFloat { Compat.grown(400) }
     /// The avatar at the head of a panel, and the one while the owner has the computer.

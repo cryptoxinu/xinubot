@@ -18,7 +18,8 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     // everything from the host again.
     client = Client(
       platform: .mac(keys: keys.vault, mirror: MemoryVault()), identities: keys.identities,
-      transport: AppWays.standard)
+      transport: AppWays.standard,
+      offers: OfferWays(place: AppWays.offered, hasHost: { HostApp.isHere() }))
     desk = NoticeDesk(client: client, catalog: Catalog(registrations))
     super.init()
   }

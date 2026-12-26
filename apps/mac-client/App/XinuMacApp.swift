@@ -50,24 +50,8 @@ private struct MacRoot: View {
     #endif
   }
 
-  /// A Mac shows a code and scans none, so there is no camera. Until the page with that code is there, the app says so.
-  @ViewBuilder private var app: some View {
-    if case .unpaired = client.phase {
-      UnpairedPage()
-    } else {
-      AppView(client: client, scanner: CodeScanner { _ in EmptyView() }, desk: desk)
-    }
-  }
-}
-
-private struct UnpairedPage: View {
-  var body: some View {
-    Hero(
-      .app, title: Text("This Mac is not paired yet"),
-      line: Text(
-        "Pairing a Mac comes with one of the next versions. Your iPhone has all your bots.")
-    )
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Tint.canvas.ignoresSafeArea())
+  /// A Mac shows a code and scans none, so there is no camera.
+  private var app: some View {
+    AppView(client: client, scanner: CodeScanner { _ in EmptyView() }, desk: desk)
   }
 }

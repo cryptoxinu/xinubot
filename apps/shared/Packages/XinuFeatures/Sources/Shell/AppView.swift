@@ -48,11 +48,25 @@ public struct AppView: View {
     Binding(get: { client.pairing.map(PairingItem.init) }, set: { _ in })
   }
 
+  /// The iPhone scans a code. A Mac shows one.
+  private func pair() {
+    if Compat.isPhone {
+      client.beginPairing(.first)
+    } else {
+      client.beginOffer(name: Compat.deviceName)
+    }
+  }
+
   @ViewBuilder private var phase: some View {
     switch client.phase {
     case .starting, .removing: Cover()
     case .unpaired:
-      WelcomeScreen(wasRevoked: client.wasRevoked) { client.beginPairing(.first) }
+      // The whole window of the Mac is free for its code.
+      if let offering = client.offering {
+        OfferScreen(offering: offering) { Task { await client.endOffer() } }
+      } else {
+        WelcomeScreen(wasRevoked: client.wasRevoked, start: pair)
+      }
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
       WorkspaceView(workspace: workspace, scanner: scanner, desk: desk, extras: extras)

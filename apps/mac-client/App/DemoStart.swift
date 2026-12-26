@@ -18,7 +18,8 @@
     let size: CGFloat?
     /// What the window shows: "bot.mara", "inbox", "vault", "can-do.atlas".
     let place: String?
-    /// "computer", "computer.full", "comparison", "sign", "search" or "sidebar", with commas between them.
+    /// "computer", "computer.full", "comparison", "sign", "search" or "sidebar", with commas between them. Without a
+    /// pairing: "offer", the code of this Mac.
     let layers: [Substring]
     let picture: WindowPicture?
 
@@ -47,6 +48,7 @@
           client: demo.client, scanner: demo.scanner, desk: desk, extras: demo.screens
         )
         .preferredColorScheme(start.isDark.map { $0 ? .dark : .light })
+        .environment(\.inventedCode, start.picture == nil ? nil : Demo.inventedCode)
         .task { await arrange() }
       } else {
         Tint.canvas.task {
@@ -57,7 +59,8 @@
     }
 
     private func arrange() async {
-      await wait { desk.spot != nil || start.scenario == .empty }
+      await wait { desk.spot != nil || [.empty, .unpaired].contains(start.scenario) }
+      if start.layers == ["offer"] { await demo?.pair(upTo: "offer") }
       if let place = start.place { desk.show(place) }
       try? await Task.sleep(for: .milliseconds(600))
       if let size = start.size { TextSize.shared.show(size) }

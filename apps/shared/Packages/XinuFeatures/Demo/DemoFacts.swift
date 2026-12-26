@@ -103,8 +103,18 @@
   }
 
   extension Demo {
-    /// For pictures: the pairing stands at "scan" or at "digits".
+    /// The code in the pictures of the Mac: as long as a true one, and the same each time.
+    public static let inventedCode = String(
+      repeating: "This is an invented code. ", count: 30)
+
+    /// For pictures: the pairing stands at "scan" or at "digits", and that of a Mac at "offer".
     public func pair(upTo step: String?) async {
+      if step == "offer" {
+        while client.beginOffer(name: "Desk Mac") != .begun {
+          try? await Task.sleep(for: .milliseconds(50))
+        }
+        return
+      }
       guard step == "scan" || step == "digits" else { return }
       while client.beginPairing(.first) != .begun { try? await Task.sleep(for: .milliseconds(50)) }
       if step == "digits" { await client.pairing?.scanned(daemon.qr, deviceName: "Phone") }

@@ -179,7 +179,11 @@
         identities: identities,
         transport: { [otherMac] place, _ in
           place == Self.otherPlace ? otherMac.transport : daemon.transport
-        }, clock: clock)
+        },
+        // The one whose code this is has called already, and waits for the word of the owner's iPhone.
+        offers: OfferWays(
+          place: { FakePlace(secret: $0, called: [daemon.transport]) }, hasHost: { false }),
+        clock: clock)
       desk = NoticeDesk(client: client, catalog: Catalog(registrations))
       desk.open()
       switch scenario {
@@ -209,6 +213,7 @@
         daemon.script = { await answers.answer($0, $1, $2) }
         daemon.macSaysYes =
           trouble.contains(.macSaysNo) ? false : trouble.contains(.macIsSilent) ? nil : true
+        daemon.isStillAsked = [.unpaired, .new].contains(scenario)
         daemon.impostor = trouble.contains(.impostor)
         daemon.unreachable =
           trouble.contains(.noInternet)
