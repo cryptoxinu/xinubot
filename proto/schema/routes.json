@@ -512,14 +512,21 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "place": { "type": "string", "enum": ["list", "away", "asleep"] },
-        "until": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10, "examples": ["2027-01-19"] },
+        "until": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10,
+          "examples": ["2027-01-19"]
+        },
         "pinned": { "type": "boolean" }
       }
     },
     "ThreadFileQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "after": { "description": "next of the part before.", "type": "integer", "minimum": 0 } }
+      "properties": {
+        "after": { "description": "next of the part before.", "type": "integer", "minimum": 0 }
+      }
     },
     "ThreadFilePart": {
       "description": "A talk as a Markdown file, one part after another. next: there is more, asked for with after.",
@@ -570,7 +577,8 @@
           "items": { "$ref": "entities.json#/$defs/MessageBlock" },
           "maxItems": 100
         },
-        "composerRev": { "type": "integer", "minimum": 0 }
+        "composerRev": { "type": "integer", "minimum": 0 },
+        "beside": { "description": "A question beside the work: when a run is at work in this talk, another one answers this message, and the first neither reads it nor stops for it. runId in the answer is that other run. When nothing is at work the message is like any other.", "type": "boolean" }
       }
     },
     "ViewQuery": {
@@ -2631,7 +2639,8 @@
         "parts": { "type": "array", "items": { "$ref": "#/$defs/ServicePart" } },
         "entries": { "type": "array", "items": { "$ref": "#/$defs/ServiceEntry" } },
         "keyPage": { "type": "string" },
-        "guide": { "$ref": "#/$defs/ServiceGuide" }
+        "guide": { "$ref": "#/$defs/ServiceGuide" },
+        "canRemove": { "type": "boolean" }
       }
     },
     "ConnectionChoice": {
@@ -3345,6 +3354,62 @@
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "item": { "$ref": "common.json#/$defs/ItemId" },
         "runId": { "$ref": "common.json#/$defs/RunId" }
+      }
+    },
+    "StageRequest": {
+      "description": "The owner wants to sign in with a login on this device. card: the sign-in card that waits. from: the sheet, the masked field of the view, or a code that the site asks for now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "card", "from"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "card": { "$ref": "common.json#/$defs/CardId" },
+        "from": { "type": "string", "enum": ["sheet", "view", "code"] }
+      }
+    },
+    "StageAnswer": {
+      "description": "Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stageId", "attempt", "address", "isNew", "fields", "until"],
+      "properties": {
+        "stageId": { "type": "string" },
+        "attempt": { "type": "string" },
+        "address": { "type": "string" },
+        "isNew": { "type": "boolean" },
+        "fields": { "type": "array", "items": { "type": "string" } },
+        "until": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "StageFieldRequest": {
+      "description": "One field of a login, for one stage. It is stored nowhere.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "value"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "value": { "type": "string", "maxLength": 1024 }
+      }
+    },
+    "StageFieldAnswer": {
+      "description": "token: the stage has all its fields, and this is what `site_fill` signs. result: what came of a code, which needs no signature of its own.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "token": { "type": "string" },
+        "result": { "$ref": "#/$defs/FillAnswer" }
+      }
+    },
+    "FillAnswer": {
+      "description": "What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "words"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "why": { "type": "string" },
+        "words": { "type": "string" },
+        "kept": { "type": "boolean" }
       }
     },
     "SecretRequest": {
@@ -4700,6 +4765,32 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/SecretRequest" },
       "response": { "x-json": true }
+    },
+    "POST /accounts/{id}/stage": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/StageRequest" },
+      "response": { "$ref": "#/$defs/StageAnswer" }
+    },
+    "POST /secrets/stage/{stageId}/{field}": {
+      "auth": "device",
+      "mutation": true,
+      "transient": true,
+      "request": { "$ref": "#/$defs/StageFieldRequest" },
+      "response": { "$ref": "#/$defs/StageFieldAnswer" }
+    },
+    "DELETE /secrets/stage/{stageId}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /accounts/{id}/fill": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["site_fill"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/FillAnswer" }
     },
     "GET /devices": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/DevicesAnswer" } },
     "POST /devices/enrol": {

@@ -790,6 +790,26 @@ private final class HeldClock: Clock {
     #expect(scene.model.unfinished.isEmpty)
   }
 
+  @Test func whatWasSignedAndNeverConnectedGoesWithOneButton() async throws {
+    let scene = try await ConnectionsScene()
+    let own = "house_maker.own_halden"
+    scene.demo.connections.turn { state in
+      state.services.append(
+        ServiceView(
+          id: own, name: "Halden (api.example.com)", aliases: [], group: "other",
+          route: "built_in", setup: .none, available: true, signIn: .key, canRemove: true))
+    }
+    await scene.model.load()
+    // One of ours has no such button, and nothing is sent for it.
+    await scene.flow(.service("notes")).removeService()
+    #expect(await scene.demo.daemon.seen.filter { $0.method == "DELETE" }.isEmpty)
+    let flow = scene.flow(.service(own))
+    await flow.removeService()
+    #expect(await scene.asked("/accounts/\(own)").map(\.method) == ["DELETE"])
+    #expect(flow.isDone)
+    #expect(scene.model.service(own) == nil)
+  }
+
   @Test func aSecondTryTakesThePlaceOfTheFirst() async throws {
     let scene = try await ConnectionsScene()
     scene.outcome(.closed)

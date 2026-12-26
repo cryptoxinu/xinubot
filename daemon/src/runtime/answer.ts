@@ -76,6 +76,10 @@ export type Answer =
       hadOutput: boolean;
       /** Every entry of the chain was tried or passed over. */
       nobody?: true;
+      /** The connection to one of them broke after the request had left. */
+      broke?: true;
+      /** Those that may bill the request though none of its answer counts. */
+      paid?: ModelRef[];
       estimate: number;
     };
 
@@ -164,13 +168,17 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   };
   const failed = (
     error: ErrorBody,
-    o: { ref?: ModelRef; hadOutput?: boolean; nobody?: true } = {},
+    o: Partial<
+      Pick<Extract<Answer, { kind: 'failed' }>, 'ref' | 'hadOutput' | 'nobody' | 'broke' | 'paid'>
+    > = {},
   ): Answer => {
     close('failed');
     return {
       ...{ kind: 'failed', error, hadOutput: o.hadOutput === true, estimate },
       ...(o.ref === undefined ? {} : { ref: o.ref }),
       ...(o.nobody === undefined ? {} : { nobody: o.nobody }),
+      ...(o.broke === undefined ? {} : { broke: o.broke }),
+      ...(o.paid === undefined ? {} : { paid: o.paid }),
     };
   };
 
@@ -213,10 +221,15 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
         yield { type: 'usage', ref, usage, costMicro };
       } else if (e.type === 'stop') end = { ref: e.ref, reason: e.reason, passed: e.skipped ?? [] };
       else {
-        const { code, detail, retryable, hadOutput, ref, skipped } = e;
+        const { code, detail, retryable, hadOutput, ref, skipped, broke, paid } = e;
         const limit = code === 'out_of_budget' ? gate.refusal?.limit : undefined;
         const nobody = skipped === undefined ? {} : { nobody: true as const };
-        const o = { hadOutput, ...(ref === undefined ? {} : { ref }), ...nobody };
+        const o = {
+          ...{ hadOutput, ...nobody },
+          ...(ref === undefined ? {} : { ref }),
+          ...(broke === undefined ? {} : { broke }),
+          ...(paid === undefined ? {} : { paid }),
+        };
         return failed(body(code, detail, retryable, limit), o);
       }
     }

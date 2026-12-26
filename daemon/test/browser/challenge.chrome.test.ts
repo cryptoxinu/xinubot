@@ -61,13 +61,13 @@ describe('a site asks for a person', { skip: noChrome }, () => {
       ['shop.example.com', tab],
     );
     assert.equal(x.p.cards('approval').length, 0);
-    assert.equal(await x.browser.challenges.look(tab, { asked: true }), false, 'it still stands there');
+    assert.equal(await x.browser.challenges.look(tab, { asked: 'owner' }), false, 'it still stands there');
     const o = x.browser.tabs.get(tab);
     assert.ok((o.pin?.until ?? 0) - Date.now() > 23 * 3_600_000);
 
     isPassed = true;
     await o.page?.page.reload();
-    await x.browser.challenges.look(tab, { asked: true });
+    await x.browser.challenges.look(tab, { asked: 'owner' });
     const done = await x.goOn(w, c, 'answer');
     assert.equal(said(done)['check'], 'passed', words(done));
     assert.match(outlineOf(done), /The blue tent costs 120 francs/);
@@ -142,7 +142,7 @@ describe('a site asks for a person', { skip: noChrome }, () => {
       const { tab } = said(c) as { tab: string };
       isPassed = true;
       await x.browser.tabs.get(tab).page?.page.reload();
-      await x.browser.challenges.look(tab, { asked: true });
+      await x.browser.challenges.look(tab, { asked: 'owner' });
       await x.goOn(w, c, 'answer');
       await x.b(w, 'close', { tab });
       isPassed = false;
@@ -196,7 +196,7 @@ describe('a site asks for a person', { skip: noChrome }, () => {
     assert.equal(open().length, 1);
     // The owner passes the check; its frame says so to the page.
     await o.page?.page.evaluate(`document.querySelector('[name=cf-turnstile-response]').value = 'passed'`);
-    await x.browser.challenges.look(facts.tab, { asked: true });
+    await x.browser.challenges.look(facts.tab, { asked: 'owner' });
     const passed = await x.goOn(w, c, 'answer');
     assert.equal(said(passed)['check'], 'passed', words(passed));
     const sends = await x.act(w, factsOf(passed), {

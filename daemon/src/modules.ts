@@ -20,6 +20,7 @@ import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import { captureModule } from './capture/module.ts';
 import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
+import { credentialsModule } from './credentials/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
@@ -154,7 +155,10 @@ export const modules = (o: {
     { module: webModule({ folder: o.dir.root, ...o.web }) },
     // A real Chrome for what plain requests cannot do (L17). It starts at the first use and rests after two minutes. A daemon
     // that waits works on a copy, and leaves the sites where the owner is signed in alone.
-    ...(o.waits === undefined ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }] : []),
+    // Beside it, the hands that type a login of the owner's into the page it belongs to (L18a).
+    ...(o.waits === undefined
+      ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }, { module: credentialsModule() }]
+      : []),
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // What the owner sends of them (L13b). Each connector below brings its own way out.
