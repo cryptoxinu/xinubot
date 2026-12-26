@@ -76,8 +76,48 @@ import XinuStore
     #expect(Spoken.route("GET", "/threads//events", []) == nil)
   }
 
-  /// Over the whole way: the daemon sees the message without the field, a repeat is the same bytes, and what cannot be
-  /// sent holds nothing up.
+  /// The daemon took a message without the field, its answer was lost, and before the next try the daemon was updated.
+  /// With the field it would be another operation than the one that was done.
+  @Test func aRepeatIsTheSameBytesToAnUpdatedDaemon() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    await daemon.turn { $0.range = ProtocolRange(min: 1, max: 1) }
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await workspace.engine.know([
+      Addition(route: "POST /threads/{id}/shine", since: 2),
+      Addition(route: "POST /threads/{id}/messages", at: ["mood"], since: 2),
+    ])
+    await daemon.turn {
+      $0.holdsAnswer = "/threads/\(thread)/messages"
+      $0.lostRoutes["/messages"] = 1
+    }
+    let words = try workspace.json([TextBlock(text: "hello")])
+    try await workspace.outbox.enqueue(
+      Mutation(
+        kind: .message, route: "POST /threads/\(thread)/messages",
+        body: ["blocks": words, "mood": .string("calm")], threadId: thread))
+    func tries() async -> [Data] {
+      await daemon.seen.filter { $0.method == "POST" && $0.path.hasSuffix("/messages") }.map(\.body)
+    }
+    try await eventually("it was taken") { await daemon.messages.count == 1 }
+    await daemon.turn {
+      $0.range = ProtocolRange(min: 1, max: 2)
+      $0.cut()
+    }
+    try await eventually("it knows of the update") {
+      await workspace.has("POST /threads/{id}/shine")
+    }
+    let before = await tries().count
+    await daemon.letGo()
+    try await eventually("nothing waits") { try await workspace.store.outbox().isEmpty }
+    let sent = await tries()
+    #expect(sent.count > before, "it was said again to the updated one")
+    #expect(Set(sent).count == 1)
+    #expect(await daemon.messages.count == 1)
+    await workspace.close()
+  }
+
+  /// Over the whole way: the daemon sees the message without the field, and what cannot be sent holds nothing up.
   @Test func anOlderDaemonTakesWhatItKnows() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
