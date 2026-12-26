@@ -396,12 +396,15 @@ test('pace.held: a guest that does too much loses its way out, and one tap or a 
   await tooMuch();
   assert.equal((await asks(t, x, 'www.example.com')).status, 403);
   assert.equal(held().length, 1, 'it is said once');
+  const kept = (): unknown => d.rows("SELECT value FROM meta WHERE key = 'own_mac_way_held'")[0]?.['value'];
+  assert.equal(kept(), '1', 'a restart lets nothing go on');
   assert.match(String(held()[0]?.['body']), /called more than 600 different sites in one minute/);
   assert.match(JSON.stringify(await row(d)), /"degraded".*its way out is closed until you let it go on/);
 
   await d.phone.change('POST', `/cards/${String(held()[0]?.['id'])}/answer`, { answer: { action: 'go_on' } });
   assert.equal((await asks(t, x, 'www.example.com')).status, 200);
   assert.equal(held()[0]?.['state'], 'resolved');
+  assert.equal(kept(), '0');
   assert.equal((await row(d))?.['state'], 'ok');
 
   await tooMuch();
