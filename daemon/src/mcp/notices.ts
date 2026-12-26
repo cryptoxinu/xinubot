@@ -24,7 +24,7 @@ export function tellOwner(t: Tx, clock: Clock, s: Server, kind: News, text: stri
   const last = t
     .prepare(
       `SELECT state, created_at FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ?
-       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+       ORDER BY +rowid DESC LIMIT 1`,
     )
     .get([code]);
   if (last?.['state'] === 'open') return true;

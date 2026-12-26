@@ -2544,14 +2544,14 @@ own. That account runs nothing else, is no administrator, is signed in to no iCl
 keeps every other program on the host, other assistants and CI jobs included, out of its files, keys and browser, which
 file modes inside one shared account cannot do. Everything the installation writes lives on one separate encrypted APFS
 volume that this account owns: the database, blobs, `home/`, workspaces, quarantine, browser profiles, runtimes, guest
-images, staging, the previous build, logs and the temporary files of content jobs. Xinu Host unlocks the volume after
-the account's sign-in with a secret held only in its own device-only Keychain item, never as an argument and never in a
-log, checks the volume's identity, encryption and owner before any writer starts, and stops the daemon when the volume
+images, staging, the previous build, logs and the temporary files of content jobs. A small job of root opens the volume
+when the Mac starts, by its identifier and with a secret that only root can read, never as an argument and never in a log
+(R-561). Xinu Host starts no writer while the volume is closed, and stops the daemon when the volume
 goes. A missing or locked volume shows "Locked" and waits; no folder is ever made on the start disk in its place. The
 volume is left out of Spotlight, Time Machine, file sharing and cloud sync, and only sealed backup sets leave it. After
 a restart the host needs two sign-ins: one unlocks the disk, one starts this account, which then stays signed in behind
-the lock. Spike E14 proves the signed unlock path first. If it fails, the installation keeps its own account and
-FileVault, the data folder stays in that account's home, and "Set up" and Health say so in one sentence. This replaces
+the lock. Where the setup made no volume, the installation has its own account and FileVault,
+the data folder stays in that account's home, and "Set up" and Health say so in one sentence. This replaces
 "the owner's account" in SEC-015 to SEC-018 (D90).
 
 The posture check follows from this. That the installation's own account is an administrator is a fault. The
@@ -7309,14 +7309,17 @@ time it was taken in time, and the first one, the answer and the fact that memor
 
 1. **One withdrawal for every road.** Once a value is taken, in time, with "Save this" or late, its stand-in is written
    wherever this daemon keeps the value in that space: older messages of the owner, answers of the bot, cards, proposals,
-   events, facts, tasks, steps and their files, and the other conversations, for the whole reading of the value and the shorter
-   one.
+   events, facts, tasks, steps and their files, drafts to other people with what the owner's edits taught, what was
+   read in pictures and said of them, the pages about people and matters, and the other conversations, for the whole reading
+   of the value and the shorter one.
 2. **In time and with "Save this" it is one transaction with the message.** What memory made of the value goes right after
    it by the purger of memory.
 3. **A value that is an ordinary word** ("sunshine") goes out of what was made after it was said, and elsewhere only where it
    stands as this secret: marked, or behind a word that names it. The answer says how many other places were left.
 4. **One space only.** The withdrawal of one owner never touches the space of another.
 5. **What waits is safe:** an approval that waits for something else keeps its words, and no other words of the owner change.
+6. **What was signed stays:** a permission, a sheet, a rule or an opened folder keeps its words, as the signature counts for
+   them alone. The owner is told which of these still have the value, and can take them back.
 
 Tests: `withdraw.space`, `reader.late` (L80b).
 
@@ -7927,12 +7930,32 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
    word of the place stands in both, and nothing else could be meant on either side. Then code writes the bank's text, day
    and mark beside the owner's own words, takes the bank's row away, and says so with an Undo. After that Undo they are two for good.
 10. **What is not sure is asked and never joined in silence.** The row that the owner said has a mark (`maybe_same_as`) until they
-    choose a line on the card or "None of them", and `query` tells the bot with that row to leave it out of a sum and to say so. At most
-    five such questions are open at once. A row of the bank that the owner has changed by hand is only asked about.
-11. **When the words of the owner are deleted,** the bank's line is a row of its own again, and the notice or the question goes.
+    choose a line on the card or "None of them". At most five such questions are open at once. A row of the bank that the owner
+    has changed by hand is only asked about.
+11. **When the words of the owner are deleted,** the bank's line is a row of its own again, and the notice or the question goes. Of
+    a payment that was split, every line is.
+12. **Code adds up, not the bot** (CHANGES 1160). Each `query` of `money-transactions` and `money-accounts` answers with `sums` over all
+    rows that fit, not only its page, one for each currency. A row with the mark of point 10 is in none of them, and `leftOut` says how
+    many there were, their amounts and why. For a choice that no condition describes, such as "food", the bot gives the `ids` and
+    code adds those. `cost` of a holding is the price of one piece, so nothing of it is summed. In a view such a row has no amount
+    and says so beside it, so that the sum there reads "1 not known". A figure of over 30 days in a sum is told with it.
+13. **A payment that the bank booked in two or three lines is asked about and never sure** (CHANGES 1160). The lines are of one
+    account, go the same way, lie within the days of point 9 and make the amount to the cent. Among the lines of a week some do that by
+    chance, and a wrong mark would keep a real payment out of the sums. So one of them has to name the place, or all begin with
+    the same one; two that name nothing count only when they are of one day, the only such pair, nothing else could be
+    meant, and the owner has not said no to other lines of that payment. The answer on the card has every line with its day and
+    amount. The row then holds the marks of all of them, the same file again changes nothing, and one that the owner brings
+    back brings the others back as well.
+14. **So is a line in another currency** (CHANGES 1160), when a word of the place stands in both and the days fit. No part of the
+    train has a rate, so nothing says whether the amount fits, and the card shows it. The owner's amount stays the amount of the row
+    and is the one in the sums; what the bank booked is beside it as `bank_amount`.
+15. **An older tracker gets the fields that its template gained** at the next `fill` of one of the money trackers (CHANGES 1160). They
+    go as lines behind the last field, and no other sign of the file changes. A field that once stood in the file was taken
+    out by the owner and stays out, and one of theirs with that name stays theirs. A list of fields that is not written in lines is left
+    alone; then nobody is asked, as before.
 
 *Tests:* `rows.said`, `rows.which`, `rows.age` and `system.reads_money` in `daemon/test/money/rows.test.ts`; `pairs.*` in
-`daemon/test/money/pairs.test.ts`; `daemon.money_views`, `daemon.money_everyday`.
+`daemon/test/money/pairs.test.ts`, with `sums.twice`; `daemon.money_views`, `daemon.money_everyday`, `daemon.money_sums`.
 
 **R-593. An export goes in whole or not at all.** L43 rule 29 with R-511. What the rows are read by, and what stops a file:
 
@@ -8131,12 +8154,16 @@ plus 6 GB, and 30 GB of disk" in R-222, point 4, and the last sentence of its po
 
 Tests: `memory.*`, `disk.machine` (L03); point 7 `own_mac.waits` (L60b).
 
-**R-561. The data volume opens at the start of the Mac, until E14 has run.** R-260 wants its secret in the Keychain of Xinu
-Host alone. Whether a signed app can open the volume that way is what E14 has to show, and until then this holds:
+**R-561. A job of root opens the data volume at the start of the Mac.** The rule since spike E14 (`spike-results/E14.md`), and
+before it a stopgap. macOS lets only root, an administrator or a program of Apple open a volume on the internal disk. The
+installation's account is none of these, so Xinu Host cannot do it, wherever the secret lies.
 
 1. The secret is made by the machine and lies in one file of root (mode 0400) on the start disk, which FileVault encrypts. A
-   small job of root opens the volume at the start and ends. A stolen Mac gives away as little as with the Keychain, and an
-   administrator of the Mac could read the data either way.
+   small job of root opens the volume at the start and ends.
+   **It protects** against whoever carries away the Mac while it is off, its disk, or a copy of the volume without the secret,
+   and, with the rights of the folder, against the other accounts of that Mac. **It does not protect** against whoever is root
+   there: an administrator can read the secret, and the data while the volume is open. It is open from the start of the Mac,
+   also before the bot's account has signed in, and a Mac that is carried away while it runs has it open.
 2. The secret is in no argument, log, backup or repository, and no program of the bot can read it. Time Machine leaves out the
    file and the volume, and the setup checks that it does.
 3. **The data comes first, and a bot's Mac has a volume of its own.** macOS sets the limit of a volume when it is made and
@@ -8156,7 +8183,10 @@ Host alone. Whether a signed app can open the volume that way is what E14 has to
 6. The account is outside of the group `staff`. Before the app is installed the setup stops when the account could enter the home
    folder of another user or sign in by SSH. It changes neither by itself. The folder `Public` that macOS offers on the network
    for every new user is not offered for this one, and the group that macOS makes for it goes too.
-7. **The way back:** once E14 has passed, Xinu Host takes the secret into its Keychain, and the job and the file are deleted.
+7. **Tried and not built:** the secret in the Keychain of Xinu Host, which hands it to a job of root at a socket that only the
+   account can reach. The spike opened the volume that way. It needs the same job of root, and gains only that the volume stays
+   closed until the account signs in; a lost Keychain item would leave the data in the backup alone. It stays described in
+   `spike-results/E14.md`, for later.
 
 Tests: `home-setup*` (L08, on a Mac that is thrown away); `own_mac.volume` for the last two sentences of point 4 (L60a).
 
@@ -8381,6 +8411,65 @@ end of the time, another account).
 *Tests:* `view.sources` (the queries, the rows in a block, and the started daemon with a tracker, a table file and reminders;
 the walls: another space, a private tracker, a child without the tool, a query with more in it), `view.help`.
 
+**R-605. A file is found over a list of places, and what is built of L47 differs from its brief in these points.** The
+owner judges it by one sentence, such as "the lease from last spring": the right file first, with where it lies and why
+it is meant.
+
+1. **A place is a source with one port.** `search`, `check` and `fetch`, made anew at each search for the space of the
+   run: the chats and what bots have read, each mailbox, each account with cloud files, each folder that the owner
+   opened. Another place adds a source and changes nothing else. A place that is switched off, paused, signed out, late
+   or not there is named with that word. None is passed over, and the model cannot leave one out.
+2. **What a run may see decides.** Chats are searched only for the bot that had them (R-140), and a run that another bot
+   asked for sees none. A document that another bot of the space has read is found through the memory, by its own rules
+   (R-173). A folder of another space inside an open one is a closed place, and its files are not counted either.
+3. **A service is asked up to four small questions.** All words with the days and the person; when nothing came, the same
+   without them; then its two longest words, each alone. A service knows no "some of these words", and one question that
+   finds nothing would leave the owner with nothing.
+4. **The name goes before the text.** A file that has every word in its name stands before a newer one that only speaks
+   of it. When days were asked for, a file outside them gets nothing for being new. The version that is shown is the
+   newest of those that fit equally well.
+5. **The folders of this Mac are asked through `system.file_find`.** Spotlight gives paths and types. The daemon holds
+   each of them against the path guard, looks at size and date on the disk and opens nothing. A folder that the index
+   does not know, or an older Xinu Host, means one look at the names, at most 20,000 and two seconds, and the card says
+   "by name only". The daemon makes that look itself, since it has the guard and reads the folders anyway. Hidden files,
+   the inside of packages, keys and the files of password programs are never offered.
+6. **One tap is the choice.** It is bound as R-180 says. Without a run that waits, code brings the file into the chat and
+   no model is asked. A file that changed since is not taken: the card says so, and a second tap takes it as it is now.
+   A Google document comes as a PDF; a sheet of Google stays there. A file of more than 50 MB stays where it is, and for
+   one in a folder of this Mac the bot is told the path at which its tools read it.
+7. **A file goes to the chat, to the work of a run or to a draft.** An errand comes with L46. The command line shows the
+   card and cannot answer it.
+
+*Tests:* `find.fifty`, `find.rank.*`, `find.sources.*`, `find.accounts.*`, `find.folders.*`, `find.scope`, `find.card.*`,
+`find.pick.*`, `find.load`, `daemon.find.*`, `FileFindTests` and `FoundFiles` in Swift, and the task K32.
+
+**R-606. The owner's rules for a task stand in the policy engine, and what code cannot tell asks.** R-376, point 4, and
+rules 28 and 29 of L89 want the rules of a task held before every action of its run.
+
+1. **One place.** The rules are asked for when the policy engine judges an action, and again when it is sent. So one
+   place covers what the bot does itself and through a child, an action that waited for its yes, an address that a page
+   leads on to, and an action that a restart takes up again. L89 had `before` as a call of its own in the executor, which
+   sees none of the last three.
+2. **What it can say.** Nothing, "the owner is asked" or "forbidden". A rule never allows what the engine would refuse or
+   ask for. No mode, no standing permission and no yes lifts a rule that forbids. The owner lifts it by changing the task.
+3. **What code cannot tell asks.** One press on a page can be the booking, the payment or neither. Where it may be the act
+   that a rule names, the owner is asked on a card that quotes the rule, also when the rule forbids that act.
+4. **`act` is a list,** so "never book or buy anything" is one rule with one check for both. A task on the disk with a
+   single act is read as a list of one.
+5. **A banned address need be no place of the task.** "Never open example.net" holds there, and on what lies under it.
+6. **After the task.** For a day, or until the chat is reset, what the owner asks for next in the same chat may be about
+   what the task found. There a rule that forbids asks instead, and a rule that keeps to certain places says nothing.
+7. **The rules as they are now.** A rule that was said during the run holds from the next action on, and one that was
+   taken back holds no longer. When the tasks cannot be read, nothing goes on.
+
+8. **Looking something up is no act.** What code knows as a lookup on a site (R-540), and what is filled into a field, is
+   none of booking, buying, sending, submitting and deleting, whatever the control is called. A ban on the place itself
+   still holds for it.
+
+*Tests:* `rule-before-act` (each kind of check in `run_everything` with a standing permission; through a child, a page that
+leads on, and a kill while the card waits), `in-force`, `bans`, `rules.no_way_round` (a link, a script and a redirect in a real
+browser).
+
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
 credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test
 environment. Two kinds of service do not fit that. R-507 and R-158 stay as they are.
@@ -8469,20 +8558,6 @@ something up on a site goes without a card when the owner's yes for the task is 
 Tests: `errand.*`, `errands.asked` (ten everyday errands, and which presses ask), `lookup.*`, `account.*`, `dialog.*`,
 `act.unclear`, `site.session` (L17).
 
-**R-622. The administrators of the Mac are confirmed at the Mac.** The plan asked for this list twice: Xinu Host has it
-confirmed at the Mac with local authentication, and a signed policy item was to hold it as well, signed on the phone.
-Only the first was built, and it is the one that counts. Settled:
-
-1. Xinu Host reads who may administer the Mac, shows the list in Setup, and keeps what the owner confirmed there in its
-   own state. Neither xinud nor a bot holds a copy, so neither can change it.
-2. From then on a new name is the critical fault of the posture check, and Xinu Host names it. A list that cannot be read
-   whole is unknown and shown as such. The owner takes the rights away, or confirms the list anew at the Mac.
-3. There is no signature on the phone for it, and no policy item.
-
-Tests: `HealthTests` of `HelperCore` (L08).
-
-## 36. OpenAI's models on the owner's own plan
-
 **R-565. Codex is opened now, on the parts of L39.** A bot is to use OpenAI's models on the owner's own ChatGPT
 plan, at the owner's request. That replaces, for Codex alone, the condition of R-126 that a real task must have failed
 first. OpenAI's pages were read on 2026-12-25 (`spike-results/E2.md`): the documented way for another program is Codex's
@@ -8523,6 +8598,32 @@ Only what a device of the owner's said counts. A run that has gone over to anoth
 limit that was raised, or a sign-in that works again, leaves no sign of who did it, so these go by the time alone.
 
 *Tests:* `daemon/test/engine/after-break.test.ts`, and `codex.whole` with a yes, a card that ran out and a plan alone.
+
+**R-622. The administrators of the Mac are confirmed at the Mac.** The plan asked for this list twice: Xinu Host has it
+confirmed at the Mac with local authentication, and a signed policy item was to hold it as well, signed on the phone.
+Only the first was built, and it is the one that counts. Settled:
+
+1. Xinu Host reads who may administer the Mac, shows the list in Setup, and keeps what the owner confirmed there in its
+   own state. Neither xinud nor a bot holds a copy, so neither can change it.
+2. From then on a new name is the critical fault of the posture check, and Xinu Host names it. A list that cannot be read
+   whole is unknown and shown as such. The owner takes the rights away, or confirms the list anew at the Mac.
+3. There is no signature on the phone for it, and no policy item.
+
+Tests: `HealthTests` of `HelperCore` (L08).
+
+## 36. OpenAI's models on the owner's own plan
+
+**R-623. What the bot calls done is on the disk.** A commit that the store reports survives a power cut.
+
+1. The store opens with `synchronous = FULL` and `fullfsync = ON`, reads both back, and does not start when one did not take.
+   Without the second one a Mac hands a commit to the disk, which may still hold it in its own memory when the power goes. SQLite
+   then uses the strict way for the folding of its log too, so `checkpoint_fullfsync` changes nothing and is not set.
+2. Files that a row names were stored that way before: Node asks a Mac for the same at each `fsync`.
+3. It costs a wait for the disk at each commit, about half a millisecond where it was measured. So work that belongs together is
+   one commit, and nothing commits once per item of a long list while an answer waits for it.
+4. It does not help against a disk that says "stored" when it is not, nor against its loss. That is what the backup is for.
+
+Tests: `store.pragmas` (L03).
 
 **R-624. The house speaks by datagram alone, and says from 80 devices on that they are many.** Changes R-462 (3) and R-465.
 Spike E25 showed that nothing in the house needs TCP but one read: that of the description which a thing found by SSDP

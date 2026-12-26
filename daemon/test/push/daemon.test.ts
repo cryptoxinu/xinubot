@@ -130,20 +130,20 @@ test('the key of a vendor that the phone hands over makes one sign-in, and a new
     d.phone.change('POST', `/secrets/${name}`, { value: 'a-key-of-the-test' });
   assert.deepEqual(await signIns(), []);
   await give('provider.anthropic');
-  assert.deepEqual(await signIns(), ['anthropic Anthropic ok']);
+  assert.deepEqual(await signIns(), ['anthropic Claude key ok']);
   // From here on the vendor is the one on this machine, as another key is tried there before it takes the place of the first.
   d.store.tx((tx) =>
     tx
       .prepare(
         `UPDATE accounts SET state = 'needs_sign_in', config = json_set(config, '$.provider.baseUrl', ?)
-         WHERE label = 'Anthropic'`,
+         WHERE label = 'Claude key'`,
       )
       .run([d.server.baseUrl('anthropic')]),
   );
   await give('provider.anthropic');
   // One whose address nobody said cannot be asked, so its key alone makes nothing.
   await give('provider.somewhere-else');
-  assert.deepEqual(await signIns(), ['anthropic Anthropic ok']);
+  assert.deepEqual(await signIns(), ['anthropic Claude key ok']);
   assert.ok(!d.lines.join('').includes('a-key-of-the-test'));
 
   // What waits for the owner's signature is told in plain words too, and an address that is no company's stands in it.

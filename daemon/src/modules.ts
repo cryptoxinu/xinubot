@@ -11,6 +11,7 @@ import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
 import { waysIn } from './gateway/link.ts';
+import { findModule } from './find/module.ts';
 import { type Address, PORT } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type PushOptions, pushModule } from './gateway/push/module.ts';
@@ -201,6 +202,8 @@ export const modules = (o: {
           // Behind the ledger, which knows at a start what a purge that was cut off has written there.
           { module: purgeModule({ dir: o.dir }), whenPaused: true as const },
           { module: memoryModule({ dir: o.dir }) },
+          // Finds a file of the owner over the places that the modules above bring (L47a), and in what memory knows of it.
+          { module: findModule() },
           // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
           { module: delegationModule({ dir: o.dir }) },
           { module: backupModule({ dir: o.dir }), whenPaused: true as const },

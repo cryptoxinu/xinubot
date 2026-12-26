@@ -800,6 +800,69 @@ public struct ThreadAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// Where the talk stands in the list. place asleep comes with until, a day of the owner's; pinned stands by itself or beside a place.
+public struct ThreadPlaceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var place: Place?
+  public var until: String?
+  public var pinned: Bool?
+
+  public init(clientOpId: ClientOpId, place: Place? = nil, until: String? = nil, pinned: Bool? = nil) {
+    self.clientOpId = clientOpId
+    self.place = place
+    self.until = until
+    self.pinned = pinned
+  }
+
+  public enum Place: OpenEnum {
+    case list
+    case away
+    case asleep
+    case unknown(String)
+
+    public static let known: [Self] = [.list, .away, .asleep]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "list": self = .list
+      case "away": self = .away
+      case "asleep": self = .asleep
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .list: "list"
+      case .away: "away"
+      case .asleep: "asleep"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ThreadFileQuery: Codable, Sendable, Equatable {
+  public var after: Int?
+
+  public init(after: Int? = nil) {
+    self.after = after
+  }
+}
+
+/// A talk as a Markdown file, one part after another. next: there is more, asked for with after.
+public struct ThreadFilePart: Codable, Sendable, Equatable {
+  public var name: String
+  public var text: String
+  public var next: Int?
+
+  public init(name: String, text: String, next: Int? = nil) {
+    self.name = name
+    self.text = text
+    self.next = next
+  }
+}
+
 public struct ThreadEventsQuery: Codable, Sendable, Equatable {
   public var before: Int?
   public var limit: Int?
@@ -1395,6 +1458,56 @@ public struct TasksPage: Codable, Sendable, Equatable {
   public init(tasks: [TaskRecord], next: String? = nil) {
     self.tasks = tasks
     self.next = next
+  }
+}
+
+/// What a bot was asked for and no tool can do yet. Every text is the tool's own; none is the owner's.
+public struct WishRecord: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var tool: String
+  public var operation: String
+  public var what: String?
+  public var lane: String?
+  public var count: Int
+  public var day: String
+
+  public init(kind: Kind, tool: String, operation: String, what: String? = nil, lane: String? = nil, count: Int, day: String) {
+    self.kind = kind
+    self.tool = tool
+    self.operation = operation
+    self.what = what
+    self.lane = lane
+    self.count = count
+    self.day = day
+  }
+
+  public enum Kind: OpenEnum {
+    case notBuilt
+    case unknown(String)
+
+    public static let known: [Self] = [.notBuilt]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "not_built": self = .notBuilt
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .notBuilt: "not_built"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct WishesAnswer: Codable, Sendable, Equatable {
+  public var wishes: [WishRecord]
+
+  public init(wishes: [WishRecord]) {
+    self.wishes = wishes
   }
 }
 
@@ -6609,6 +6722,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "WS", path: "/node", auth: .node, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/threads", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/threads/{id}/events", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "PUT", path: "/threads/{id}/place", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/threads/{id}/file", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/threads/{id}/reset", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PUT", path: "/threads/{id}/model", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/threads/{id}/messages", auth: .device, approvalKey: nil, mutation: true, transient: false),
@@ -6635,6 +6750,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/inbox", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/setup", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/tasks", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/wishes", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/tasks/{id}/cancel", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/bots", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/bots/{slug}", auth: .device, approvalKey: nil, mutation: false, transient: false),
