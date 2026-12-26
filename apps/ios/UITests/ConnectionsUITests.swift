@@ -132,6 +132,18 @@ final class ConnectionsUITests: DemoCase {
     app.typeText(words)
   }
 
+  /// The owner reads what was found while they type.
+  private func isAboveTheKeyboard(_ id: String) {
+    see(id)
+    let keys = app.keyboards.firstMatch
+    XCTAssertTrue(keys.waitForExistence(timeout: 5), "no keyboard is there")
+    for _ in 0..<50 where element(id).frame.maxY > keys.frame.minY {
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    XCTAssertLessThanOrEqual(
+      element(id).frame.maxY, keys.frame.minY, "\(id) is under the keyboard")
+  }
+
   /// One that lets nobody in is found by another of its names, and says why.
   private func looksForAService() {
     begin(["XINU_OPEN": "connections"])
@@ -158,7 +170,8 @@ final class ConnectionsUITests: DemoCase {
   func testAServiceThatIsNotInTheList() {
     begin(["XINU_OPEN": "connections"])
     search("harbour cat")
-    see("connections.not_found")
+    isAboveTheKeyboard("connections.not_found")
+    isAboveTheKeyboard("service.mcp.address")
     shot("not-in-the-list")
     tap("service.mcp.address")
     comesToRest("address.words")

@@ -35,6 +35,7 @@ enum ConnectionsSurface: Surface {
 struct ConnectionsPage: View {
   @State private var model: ConnectionsModel
   @State private var shown: Shown?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private let stage: Stage
 
   init(model: ConnectionsModel, stage: Stage) {
@@ -43,12 +44,22 @@ struct ConnectionsPage: View {
   }
 
   var body: some View {
-    SidePage("Connections", id: "connections") {
-      ConnectionsList(model: model) { open($0, id: $1, repairs: $2) }
+    ScrollViewReader { scroll in
+      SidePage("Connections", id: "connections") {
+        ConnectionsList(
+          model: model, open: { open($0, id: $1, repairs: $2) },
+          onSearch: {
+            // What was found stands below the field, where the keyboard would cover it.
+            withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
+              scroll.scrollTo(AddServices.field, anchor: .top)
+            }
+          }
+        )
         .padding(.top, Space.m)
-    } buttons: {
-      if !Compat.isPhone {
-        WordButton("Refresh", id: "connections.refresh") { Task { await model.refresh() } }
+      } buttons: {
+        if !Compat.isPhone {
+          WordButton("Refresh", id: "connections.refresh") { Task { await model.refresh() } }
+        }
       }
     }
     .refreshable { await model.refresh() }
@@ -90,6 +101,7 @@ private struct OpenedConnection: View {
 struct ConnectionsList: View {
   let model: ConnectionsModel
   let open: (ConnectionFlow.Page, AccountId?, _ repairs: Bool) -> Void
+  var onSearch: () -> Void = {}
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -128,7 +140,9 @@ struct ConnectionsList: View {
       GroupLabel("Not finished")
       ForEach(model.unfinished, id: \.id) { ConnectedRow(row: $0, model: model, open: open) }
     }
-    if !model.services.isEmpty { AddServices(model: model) { open($0, nil, false) } }
+    if !model.services.isEmpty {
+      AddServices(model: model, open: { open($0, nil, false) }, onSearch: onSearch)
+    }
   }
 }
 

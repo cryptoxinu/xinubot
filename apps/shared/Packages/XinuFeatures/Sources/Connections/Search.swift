@@ -23,16 +23,21 @@ enum ServiceSearch {
 
 /// What can be added, with a field that searches it.
 struct AddServices: View {
+  static let field = "connections.search"
+
   let model: ConnectionsModel
   let open: (ConnectionFlow.Page) -> Void
+  let onSearch: () -> Void
   @State private var words = ""
   @FocusState private var isTyping: Bool
 
   var body: some View {
     let found = model.found(words)
     GroupLabel("Add")
-    SearchField(text: $words, isTyping: $isTyping, in: .page, id: "connections.search")
+    SearchField(text: $words, isTyping: $isTyping, in: .page, id: Self.field)
       .padding(.horizontal, Space.page).padding(.vertical, Space.s)
+      .id(Self.field)
+      .onChange(of: words) { onSearch() }
     ForEach(found, id: \.id) { row($0) }
     if found.isEmpty {
       Text("Not in the list").font(Letters.second).foregroundStyle(Tint.text2)
