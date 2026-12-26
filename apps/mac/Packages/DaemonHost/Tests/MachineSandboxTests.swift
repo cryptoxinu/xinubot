@@ -70,13 +70,13 @@ import Testing
     let port = ["-z", "-w", "5", "127.0.0.1", String(nearby.port)]
     #expect(await tries(running, "/usr/bin/nc", port) == (false, true))
     #expect(await tries(making, "/usr/bin/nc", port) == (false, true))
-    // An address of nobody. What counts is who says no to it.
+    // An address of nobody, so only `-G` ends the try. What counts is who says no to it.
     for (box, target, isForbidden) in [
       (running, "443", true), (making, "80", true), (making, "443", false),
     ] {
       let plan = box.plan(program: "/usr/bin/nc", data: scratch.url)
       let said = await SystemCommands().run(
-        plan.program, plan.arguments + ["-v", "-z", "-w", "1", "192.0.2.1", target])
+        plan.program, plan.arguments + ["-v", "-z", "-G", "1", "192.0.2.1", target])
       #expect(
         try #require(said).output.contains("not permitted") == isForbidden, "\(box.work) \(target)")
     }
