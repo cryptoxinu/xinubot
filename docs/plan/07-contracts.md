@@ -1483,7 +1483,7 @@ L19a is merged: the card `reminder`, the routes `/reminders`, the operations of 
 | L41a | job | `system` | `automation.json` with `job: { runner: 'system', params: { slug, step, digest } }`, written by code |
 | L41a | manifest, result | `Step.tells`; `StepInput.event.files`; `StepResult.because`, `StepResult.actions`; `book.against` | The sentence of when a step reports, proved by two recorded inputs; the files of the message or file that started a step, as `untrusted` data; what met the sentence; splits and dividends for the paper book; the instrument a book is measured with (R-504, R-505) |
 | L41a | tracker | `sys-<slug>` | The rows a pull keeps, written by the system under full access so that any bot of the space can query them (R-505, point 7) |
-| L43a | tracker templates | `money-accounts`, `holdings`, `money-transactions` | Private. `source`: `owner`, `file`, `connection`. A model's `upsert` passes only when every number stands in the owner's own message of the run; a system never writes them (R-507, R-592) |
+| L43a | tracker templates | `money-accounts`, `holdings`, `holding-lots`, `money-transactions` | Private. `source`: `owner`, `file`, `connection`. A model's `upsert` passes only when every number stands in the owner's own message of the run; a system never writes them (R-507, R-592) |
 | L43a, L24 | evidence | `Evidence.kind` gains `file`, `connection` | The export file a row came from; the connection and its read operation |
 | L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{form, step, digest, values}`. The page is a `View` (section 13.20) |
 
@@ -2108,6 +2108,11 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 | `older`; `old` | L43a | The answer of a write that is older than what stands; beside a row of `query`, what has to be said with it because of its age |
 | `WholeArgs.names`; `WholeTable.around` | L43a | The parser of tables looks for the header by names that are known, and hands on the facts above and below the table |
 | Module `money` | L43a | Not core; requires `trackers` |
+| `holding-lots`; `dates` | L43a | A tracker with a row for each lot (`account`, `instrument`, `lot`, `quantity`, `cost`, `bought`, `as_of`), written only by a `fill` of `holdings`; how the files of a bank write a day, `day_first` or `month_first`, in `money-accounts` |
+| `bank_ref`, `bank_text`, `bank_date`, `maybe_same_as`, `other_than` | L43a | Fields of `money-transactions` that code alone writes: the bank's line of a payment that the owner said, the marks of lines that may be the same, and of those that are not (R-592) |
+| `twice` | L43a | Beside a row of `query`: it may count a payment for the second time, so it is left out of a sum. `Keeper.doubt` gives the sentence |
+| `tracker.fill`, `waiting` | L43a | A file that only the owner can read in one way: `Keeper.list` throws `AskFirst`, `fill` puts a question card and waits 24 hours, and the answer lets the same call go on. `ReadList.also` gains `gone`, the keys of rows that the file does not have any more |
+| `trackers.sheet.note`, `trackers.sheet.back` | L43a | What code finds out about a row beside what it holds, and a row that code had taken away and brings back. For the module `money` alone |
 | `Evidence.kind` | L24 | Gains `picture` beside `file` and `connection` |
 | Orders of `registerTurnHandler` | L05, L89a, L91a, L91c | 5 tasks, 10 the model's switch, 20 reminders, 30 capture (R-509), 40 the house (R-527). Two at one number are refused at the start |
 | Classes `wiki_add`, `wiki_page` | L12, L38b | Phrases in `recipes/wiki/triggers.yaml`, handed to the wiki through `onOwnerWords`; a handler of R-509 passes on them |
