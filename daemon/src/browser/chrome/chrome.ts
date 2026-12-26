@@ -1,7 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
-import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type EgressCredential, type EgressProxy, PRIME_HOST } from '../../web/egress/proxy.ts';
@@ -11,7 +10,7 @@ import { type BrowserSystem, type Proc, faultsIn } from './system.ts';
 const START_MS = 60_000;
 const PRIME_MS = 15_000;
 const TRIES = 3;
-/** All of a start together, whatever it waits for. */
+/** All of a start together, whatever it waits for: then it is told to end. */
 export const WHOLE_START_MS = 180_000;
 const AGAIN_MS = 500;
 /** From the order to close until nothing of it is left. */
@@ -72,18 +71,17 @@ export class Chrome {
 
   /**
    * It is there with a good way out and nothing that listens, or it is gone again (H4, H5). After its time it is told to
-   * end, and when not even that is answered, nobody waits for it any longer: one that still comes is closed at once.
+   * end. It settles only when nothing of it is at work any more, however long that takes, for its end goes by the folder
+   * and would take the next Chrome there with it. How long somebody waits for that is their own matter (`Running.need`).
    */
   static async start(p: ChromeParts, o: ChromeStart): Promise<Chrome> {
-    const late = (): XinuError => new XinuError('tool_failed', 'the browser did not start in time');
     const limit = new AbortController();
     const timer = p.clock.setTimer(WHOLE_START_MS, () => {
-      limit.abort(late());
+      limit.abort(new XinuError('tool_failed', 'the browser did not start in time'));
     });
     const signal = AbortSignal.any([limit.signal, ...(o.signal === undefined ? [] : [o.signal])]);
     try {
-      const made = Chrome.#started(p, { ...o, signal });
-      return await withDeadline(p.clock, WHOLE_START_MS + 2 * GONE_MS, made, late);
+      return await Chrome.#started(p, { ...o, signal });
     } finally {
       timer.cancel();
     }

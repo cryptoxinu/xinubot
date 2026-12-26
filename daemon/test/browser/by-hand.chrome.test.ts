@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
+import type { Page } from 'playwright-core';
 import type { ComputerId } from '../../src/computers/types.ts';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import { type BrowserLab, SPACE, browserLab, outlineOf } from '../support/browser-lab.ts';
@@ -172,6 +173,27 @@ describe('signing in by hand', { skip: noChrome }, () => {
     } finally {
       tabs.clearAbove = clear;
     }
+  });
+
+  test('byhand.late_window: one that was opened under the hands of the owner is no tab of the bot when its page comes later', async () => {
+    const { call, o } = await begun();
+    const gate = Promise.withResolvers<void>();
+    x.web.set(`${DOOR}/slow`, () => gate.promise.then(() => ({ body: '<title>Door</title>' })));
+    let came: Page | null = null;
+    pageOf(o)
+      .context()
+      .once('page', (p) => (came = p));
+    await pageOf(o).evaluate(`void open('https://${DOOR}/slow', 'w')`);
+    await until('the window asks for its page', () => x.web.hits(`${DOOR}/slow`) === 1);
+    isIn = true;
+    await pageOf(o).goto(`https://${HOST}/`);
+    assert.equal(await x.browser.challenges.look(o.id, { asked: 'owner' }), true);
+    await x.goOn(w, call, 'answer');
+    assert.ok(o.hold === null && came === null, 'nobody has heard of the window yet');
+    gate.resolve();
+    const { tabs } = x.browser;
+    await until('the window has come', () => came !== null && (came.isClosed() || tabs.all.length > 1));
+    assert.deepEqual([tabs.all.length, o.above.length, o.closed], [1, 0, 0]);
   });
 
   test('byhand.nobodys_window: a window that nobody says who opened is closed, beside a tab of the owner', async () => {

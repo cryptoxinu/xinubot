@@ -863,8 +863,11 @@ export class Browser implements BrowserService {
   async stop(): Promise<void> {
     this.#stop.abort(new XinuError('tool_failed', 'the browser is off'));
     this.challenges.stop();
-    await this.running.stop();
-    await this.tabs.endAll();
+    try {
+      await this.running.stop();
+    } finally {
+      await this.tabs.endAll();
+    }
   }
 
   // The view of L54: which tab, and whether somebody looks.
