@@ -61,6 +61,8 @@ export interface TriggerSource<T extends Trigger = Trigger> {
    * before that starts nothing.
    */
   begin?(r: Reader, w: Watch<T>): Json;
+  /** Of a registered source: when it starts something, in words for the owner. Else it is told with its name. */
+  describe?(r: Reader, trigger: T): string;
   /** A time that is known, such as ten minutes before a meeting. */
   nextAt?(w: Watch<T>, state: Json): number | null;
   /** Outside any transaction, for a minute at most. When it throws, the state stays and it is asked again later. */

@@ -1897,7 +1897,8 @@ command is no condition: `sudo` is refused, and any other job is judged by what 
 - a reminder (R-165), and an automation or a system that calls no model, has no tool, reads and writes nothing of the
   owner's, tells only the owner, and has no network. It may name whole addresses, each given to its thread unchanged;
   they are kept with the version, and the daemon fetches them. Anything worked out needs a sheet (R-282). A watch the
-  owner asked for may call its model behind its check, up to 5 dollars a month (R-582);
+  owner asked for may call its model behind its check, up to 5 dollars a month (R-582). What keeps a tracker in step with
+  a sheet runs by the owner's yes to that (R-594, point 10);
 - a page a bot makes for the owner alone (R-270);
 - adding to a store that is the owner's own (R-269) where it can be taken back: a reminder, a note, an event with no
   other person;
@@ -6785,7 +6786,7 @@ keeps it in step, with no model request.
 1. **Said once:** "keep the pipeline in step with this sheet", or one tap on the answer of a `fill`. The link holds
    the file and the columns of that `fill`.
 2. **One direction by default: the sheet fills the tracker.** A change of the file is one `fill` by code, on
-   L19b's file trigger; an online sheet of L45c the same way, by its own change source.
+   a source of its own among L19b's triggers (R-594, point 9); an online sheet of L45c the same way, by its own change source.
 3. **Who wins.** For each cell code knows the value at the last step. Changed in the sheet only: the sheet's value.
    Changed in the tracker only: the tracker keeps it. Changed in both: the sheet wins, since it is the list he
    keeps, the other value goes to the history, and the line says how many. A field the sheet has no column for is
@@ -8027,9 +8028,33 @@ link (L94, parts 1 and 2) had to settle:
    one whose disk is not in the Mac waits in silence.
 8. **What is deleted for good does not come back.** A purge that touches the tracker, a row of a line or the file ends the link,
    and the owner is told once. A link that a device made which was never the owner's ends with it.
+9. **What starts a step** (CHANGES 1188) is an automation of the link's own, one for each, that names the link by its id.
+   Its source is `registered:sheet` and not the kind `file`, for three reasons. The kind `file` writes the owner's path into
+   `automation.json`, and so into the history of `home/`, where a purge of the link does not look. It begins with what comes
+   after a restore, so a change since the backup would be missed. And it cannot look into a folder that is closed, where
+   point 7 holds the link and says so. The source compares the size and the time of the file with those that the link saw
+   last, listens in its folder, and looks every five minutes for what the system did not tell. The same news start a step
+   again only after 30 seconds, then twice as long each time, once an hour at most.
+10. **It runs without a signature, by the owner's yes to the link** (R-155, R-166). That right is judged anew before every
+    firing and comes from the link, never from a mark in the file: the owner has asked for the link, it has not ended, and
+    the version is, by its text, the one that code would make for it now. It holds for a closed list of jobs in code,
+    `follow_sheet` alone. Such a job has no money for a model, no tool and no network, tells only the owner, and writes only
+    in the tracker of its link. Nobody else can make, change or replace one: not a bot, not a route, not an import, not a
+    restore, not an edit in `home/`, signed or not. A signature in the list starts one again that was stopped, and gives it
+    no other right. A bot that is handed on takes none along. The bot is told to end the link and not to switch this off.
+11. **It stands still with its automation, and never in silence.** The owner sees it in the list with its sentence and can
+    pause it or switch it off there. Then, and after a restore, or while no bot is at work in its space, one card says that
+    the tracker does not follow for now and why, with "Go on" and "Stop following"; the scheduler adds no card of its own.
+    Only the owner's word or tap ends what they or a restore had stopped. Then there is one look against what the link saw
+    last, by points 5 to 7. "Stop following" ends the link and its automation in one transaction; after a purge the automation
+    goes right behind it. At each start of the daemon a link without one gets its own, without a question, and one without
+    its link goes. When its bot is gone, another one at work in the space has it. When the vault takes something out of the
+    rows that the sheet still has (R-545), the link ends: the owner is told at once and not at the next look, the automation
+    goes, and "Keep in step" brings both back.
 
 *Tests:* `daemon/test/sheet-links/`, with `step.three_way` over every case of a cell and 1,000 random histories, and
-`daemon.sheet_link` through the whole daemon.
+`daemon.sheet_link` through the whole daemon. Points 9 to 11: `daemon/test/scheduler/own-jobs.test.ts`,
+`daemon/test/sheet-links/starts.test.ts`, `daemon.sheet_starts` and `daemon.sheet_starts_killed`.
 
 **R-610. Tracking by talking, as it is built.** Building L91c (R-454, R-509, R-510) left these to decide:
 
