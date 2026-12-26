@@ -282,7 +282,7 @@ test('outbound.repair: a card that missed that nobody knows asks for it after a 
   x.service.canLook = false;
   const broken = await unwritten(x, 'late tonight');
   const { d, p } = await unwritten(x, 'late tomorrow');
-  x.tx((tx) => tx.prepare("UPDATE drafts SET context = '{' WHERE id = ?").run([broken.d.id]));
+  x.tx((tx) => tx.prepare("UPDATE drafts SET context = 'null' WHERE id = ?").run([broken.d.id]));
   await x.crash();
   const { body } = x.card(d);
   assert.deepEqual(

@@ -197,7 +197,7 @@ both('mail.send: after another sign-in nothing goes from the address of the one 
 /** A file of the owner, as a draft holds it. */
 async function fileOf(x: MailTest, name: string, mediaType: string) {
   const about = {
-    ...{ mediaType, origin: 'owner' as const, maxBytes: 100 },
+    ...{ mediaType, origin: 'owner' as const, maxBytes: 2000 },
     labels: { spaces: ['work'], private: true, untrusted: false, privateSources: [] },
   };
   const { sha256, size } = await x.port('blobs').put(

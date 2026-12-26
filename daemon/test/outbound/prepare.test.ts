@@ -134,22 +134,23 @@ const asked = (x: OutboundTest): object =>
 test('prepare.same_account: whoever signs in while the thread is read gets nothing of what the owner sent before', async (t) => {
   const x = await outboundStart(t);
   const thread = asked(x);
-  for (const sql of [
-    'UPDATE accounts SET binding = binding + 1',
-    "UPDATE meta SET value = CAST(value + 1 AS TEXT) WHERE key = 'epoch'",
-  ]) {
+  const changes: [what: string, change: () => unknown][] = [
+    ['another sign-in', () => x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1').run())],
+    ['a restore', () => x.store.bumpEpoch('restore', 0)],
+  ];
+  for (const [what, change] of changes) {
     const d = await x.mail({ thread });
     let isOn = true;
-    x.channel.during = (what) => {
-      if (what !== 'excerpt' || !isOn) return;
+    x.channel.during = (asked) => {
+      if (asked !== 'excerpt' || !isOn) return;
       isOn = false;
-      x.tx((tx) => tx.prepare(sql).run());
+      change();
     };
-    assert.equal(await codeOf(x.prepare(d, { text: MINE })), 'superseded', sql);
+    assert.equal(await codeOf(x.prepare(d, { text: MINE })), 'superseded', what);
     x.channel.during = null;
     assert.equal(isOn, false, 'the thread was read');
     const { text, state } = x.card(d).body;
-    assert.deepEqual([actions(x), text, state], [0, x.shown(d), 'open'], sql);
+    assert.deepEqual([actions(x), text, state], [0, x.shown(d), 'open'], what);
   }
 });
 
