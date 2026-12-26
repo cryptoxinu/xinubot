@@ -22,6 +22,16 @@ test('secrets.finds_planted_key: the scan fails and does not show the key', (t) 
   assert.ok(!run.output.includes(fakeKey().slice(4, 16)));
 });
 
+test('secrets.shape: a find in made-up data says what stands there, and not one value', () => {
+  const content = `first line\nthe word token: ${fakeKey()} and more\n`;
+  const [one, ...more] = scanPieces([{ content, at: { file: 'a.txt' }, isMadeUp: true }]);
+  assert.deepEqual([more, one?.rule, one?.line], [[], 'github-pat', 2]);
+  assert.match(one?.note ?? '', /word token: aaa_[a0]{20,}/);
+  assert.ok(!JSON.stringify(one).includes(fakeKey().slice(4, 12)));
+  const [plain] = scanPieces([{ content, at: { file: 'a.txt' } }]);
+  assert.equal(plain?.note, undefined);
+});
+
 test('secrets.finds_planted_key: a clean repository passes', (t) => {
   const repo = scratchRepo(t);
   repo.write('readme.md', 'nothing here\n');

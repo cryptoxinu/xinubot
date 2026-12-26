@@ -7,6 +7,11 @@ import type { End } from './results.ts';
 
 export const NOT_HOME = 'The server is not at home.';
 export const NEVER_HOME = 'The server Mac is not at your home, so it cannot see your devices by itself.';
+/** While Xinu Host cannot read the key by which it knows a network. It tries again by itself. */
+export const NOT_KNOWN_YET = 'I cannot tell yet whether the server is at home.';
+/** R-488: macOS says no to what Xinu Host asked it for. */
+export const NOT_ALLOWED =
+  'The server Mac is not allowed to look at your home network. Allow it under Privacy, Local Network, on that Mac.';
 export const RECONNECTING = 'Reconnecting to the house';
 export const saysNothingYet = (n: number): string =>
   n === 1 ? '1 device has not said yet what it is.' : `${n} devices have not said yet what they are.`;
@@ -74,6 +79,9 @@ export const PAIRING: Readonly<
     'This device only gives an address outside your home network, so I did not speak with it. Connect it to the same network as the server, or add the hub it belongs to.',
   failed: 'That did not work. Nothing was added.',
 };
+/** The state for it is `failed`: no app has a word of its own for this. */
+export const FULL =
+  'I have no room left for the keys of one more device. Nothing was added. Remove a device first that you no longer use.';
 export const pairingOf = (why: HouseFault['why']): keyof typeof PAIRING =>
   why === 'wrong_code' || why === 'no_room' || why === 'no_answer' || why === 'outside' ? why : 'failed';
 export const STILL_LISTED = 'It may still list Xinu Bot as a connected service.';

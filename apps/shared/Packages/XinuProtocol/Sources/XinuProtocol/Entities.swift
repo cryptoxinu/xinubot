@@ -888,9 +888,10 @@ public enum CanSend: OpenEnum {
   case noRight
   case copyOnly
   case switchedOff
+  case tooLarge
   case unknown(String)
 
-  public static let known: [Self] = [.ok, .hostLocked, .permissionMissing, .unsupported, .replyWindow, .outOfScope, .noRight, .copyOnly, .switchedOff]
+  public static let known: [Self] = [.ok, .hostLocked, .permissionMissing, .unsupported, .replyWindow, .outOfScope, .noRight, .copyOnly, .switchedOff, .tooLarge]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -903,6 +904,7 @@ public enum CanSend: OpenEnum {
     case "no_right": self = .noRight
     case "copy_only": self = .copyOnly
     case "switched_off": self = .switchedOff
+    case "too_large": self = .tooLarge
     default: self = .unknown(rawValue)
     }
   }
@@ -918,6 +920,7 @@ public enum CanSend: OpenEnum {
     case .noRight: "no_right"
     case .copyOnly: "copy_only"
     case .switchedOff: "switched_off"
+    case .tooLarge: "too_large"
     case .unknown(let value): value
     }
   }

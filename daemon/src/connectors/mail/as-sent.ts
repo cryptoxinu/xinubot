@@ -14,9 +14,10 @@ export const oneLine = (s: string): string =>
   visible(s.toWellFormed().replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')).trim();
 
 const cut = (s: string, most: number): string => [...s].slice(0, most).join('').trimEnd();
+export const fileNameAsSent = (name: string): string =>
+  cutName(oneLine(name).replaceAll(/[/\\]/g, '_') || 'file');
 /** What opens a file is its ending, so that stays. */
-export function fileNameAsSent(name: string): string {
-  const line = oneLine(name).replaceAll(/[/\\]/g, '_') || 'file';
+export function cutName(line: string): string {
   if ([...line].length <= MOST_NAME) return line;
   const at = line.lastIndexOf('.');
   const ending = at > 0 && line.length - at <= MOST_ENDING ? line.slice(at) : '';

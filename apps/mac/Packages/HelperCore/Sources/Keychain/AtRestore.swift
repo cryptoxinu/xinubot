@@ -15,7 +15,8 @@ enum AtRestore {
     case .link: self = .ends
     case .backup: self = .mayChange
     case .push, .provider, .site: self = .stays
-    // On the same Mac they go with the devices of the backup, which nobody else can speak to. Another Mac has none.
+    // They open `house/`, which stays on this Mac beside them (`Aside.stays`). A backup holds neither: on another Mac each
+    // device has to be added again.
     case .house: self = .stays
     case nil:
       switch name {

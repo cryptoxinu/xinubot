@@ -24,9 +24,18 @@ export function check(
   const isBeyond = (): boolean =>
     beyond?.given !== undefined && isBehindHome(address, home, beyond.now) && beyond.given(address, port);
   if (isPort(port) && (isOfHome(address, home) || isBeyond())) return;
+  refuse(log, address);
+}
+/** `why`: it lies in the home, and is none of a device there. */
+export function refuse(
+  log: Logger,
+  address: string,
+  why?: 'router' | 'routers_not_known' | 'this_mac',
+): never {
   const read = readAddress(address);
-  log.info('house.dial_refused', { form: read === null ? 'no_address' : `ipv${read.family}` });
-  throw new XinuError('house_refused', 'this address is not in the home');
+  const form = read === null ? 'no_address' : `ipv${read.family}`;
+  log.info('house.dial_refused', { form, ...(why === undefined ? {} : { why }) });
+  throw new XinuError('house_refused', 'this address is not one of a device in the home');
 }
 
 const bound = (s: UdpSocket, port: number, address: string, exclusive = true): Promise<void> =>

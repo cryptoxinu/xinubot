@@ -128,7 +128,8 @@ public final class SystemNetwork: NetworkReading {
         own: mine?.address.text),
       neighbour: hardware(of: router, on: way.interface, routes), routers: unique(routers),
       networks: prefixes, prefixes: unique(prefixes.map(\.network)),
-      waysOut: waysOut(routes, interfaces), home: home(routes, on, way.interface, mine))
+      waysOut: waysOut(routes, interfaces),
+      home: home(routes, on, way.interface, mine, own(interfaces)))
   }
 
   /// As the neighbour told it.
@@ -161,8 +162,10 @@ public final class SystemNetwork: NetworkReading {
   }
 
   private static func home(
-    _ routes: [RouteEntry], _ on: NetworkInterface, _ interface: Int, _ mine: NetworkInterface.Own?
+    _ routes: [RouteEntry], _ on: NetworkInterface, _ interface: Int,
+    _ mine: NetworkInterface.Own?, _ own: [String]
   ) -> HomeFacts? {
+    guard own.count <= HomeFacts.mostOwn else { return nil }
     let v4 = mine.flatMap { $0.isPrivate ? $0.address.text : nil }
     let v6 = on.own.first { $0.address.isLinkLocal }.map { "\($0.address.text)%\(on.name)" }
     guard v4 != nil || v6 != nil else { return nil }
@@ -175,10 +178,24 @@ public final class SystemNetwork: NetworkReading {
       else { return nil }
       return .init(prefix: network.network, router: "\(router.text)%\(on.name)")
     }
+    // The system gives them in any order it likes. In one of their own the same ones stay when there are too many.
+    let prefixes = Set(on.own.filter(\.isPrivate).map(\.network)).sorted()
+    let all = Set(behind).sorted { ($0.prefix, $0.router) < ($1.prefix, $1.router) }
+    let most = HomeFacts.most
     return HomeFacts(
-      interface: on.name, v4: v4, v6: v6,
-      prefixes: Array(unique(on.own.filter(\.isPrivate).map(\.network)).prefix(HomeFacts.most)),
-      routes: Array(unique(behind).prefix(HomeFacts.most)))
+      interface: on.name, v4: v4, v6: v6, prefixes: Array(prefixes.prefix(most)),
+      routes: Array(all.prefix(most)), own: own,
+      leftOut: max(prefixes.count - most, 0) + max(all.count - most, 0))
+  }
+
+  /// Every address of this Mac that a datagram could name. A link-local one counts on its interface alone.
+  private static func own(_ interfaces: [Int: NetworkInterface]) -> [String] {
+    let all = interfaces.values.flatMap { on in
+      on.own.map(\.address).filter { !$0.isLoopback }.map {
+        $0.isLinkLocal ? "\($0.text)%\(on.name)" : $0.text
+      }
+    }
+    return Set(all).sorted()
   }
 
   private static func unique<T: Hashable>(_ all: [T]) -> [T] {

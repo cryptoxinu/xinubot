@@ -183,6 +183,12 @@ export function houseTool(p: HouseToolParts): Tool {
   }
 
   async function find(ctx: ToolContext): Promise<ToolResult> {
+    // The first one makes macOS ask the owner something. So each begins with his tap or his own words (R-626, point 5).
+    if (!ctx.attended)
+      throw new XinuError(
+        'policy_blocked',
+        'only the owner opens a search of the home; read the house instead',
+      );
     const until = await house.find();
     await new Promise<void>((resolve) => {
       const timer = ctx.clock.setTimer(LISTEN_MS, resolve);
