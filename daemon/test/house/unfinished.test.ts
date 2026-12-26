@@ -31,6 +31,13 @@ const adds = (h: House, n: number, name: string) => (): Paired => {
   return { ...all, devices: all.devices.filter((d) => d.id === dev(n)) };
 };
 
+/** The five seconds until the next try, and nothing else, go by at once. */
+const SOON: Clock = {
+  now: () => systemClock.now(),
+  elapsed: () => systemClock.elapsed(),
+  setTimer: (ms, fn) => systemClock.setTimer(ms === 5_000 ? 500 : ms, fn),
+};
+
 test('house.unfinished: a removal without an answer takes no row, and is done by itself at the next start', async (t) => {
   const h = await fakeHouse(t, { named: true, has: two });
   h.hasThread();
@@ -240,13 +247,7 @@ test('house.unfinished: the program forgets every device, and says how many did 
 });
 
 test('house.unfinished: a start that cannot read the key comes right by itself, and nobody has to ask for anything', async (t) => {
-  // The five seconds until the next try, and nothing else, go by at once.
-  const clock: Clock = {
-    now: () => systemClock.now(),
-    elapsed: () => systemClock.elapsed(),
-    setTimer: (ms, fn) => systemClock.setTimer(ms === 5_000 ? 500 : ms, fn),
-  };
-  const r = await runningHouse(t, { clock });
+  const r = await runningHouse(t, { clock: SOON });
   const lamp = await r.house.lamp('Lamp');
   await r.ask('pair', { proof: { code: lamp.code } });
   const read = r.secrets.secretRead;
@@ -262,6 +263,27 @@ test('house.unfinished: a start that cannot read the key comes right by itself, 
   const { paired, isUnread } = await r.ask('describe', {});
   assert.deepEqual([paired.length, isUnread], [1, undefined]);
   await r.event('reach', (e) => e.reach.state === 'ok');
+});
+
+test('house.unfinished: a start of Matter that fails comes right by itself, with every device', async (t) => {
+  let isBroken = false;
+  const r = await runningHouse(t, {
+    clock: SOON,
+    dialer: (d) => ({
+      ...d,
+      udp: (to, o) => (isBroken && to === 'home' ? Promise.reject(new Error('no socket')) : d.udp(to, o)),
+    }),
+  });
+  const lamps = [await r.house.lamp('One'), await r.house.lamp('Two')];
+  for (const { code } of lamps) await r.ask('pair', { proof: { code } });
+  await r.restart(() => {
+    isBroken = true;
+  });
+  assert.equal((await r.ask('describe', {})).isUnread, true);
+  isBroken = false;
+  await r.event('anew');
+  const { paired, isUnread } = await r.ask('describe', {});
+  assert.deepEqual([paired.length, isUnread], [2, undefined]);
 });
 
 test('house.unfinished: only what is known to be no key lies in the file', async (t) => {

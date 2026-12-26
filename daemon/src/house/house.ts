@@ -64,6 +64,10 @@ const FORGET_MS = 30_000;
 /** Two networks at most are called home (R-464). */
 const MOST_MARKS = 2;
 
+/** How an adding ended, for `why` see `WHY_FAILED`. */
+export type PairEnd = HousePairAnswer & { why?: words.WhyFailed };
+const ended = (why: words.WhyFailed): PairEnd => ({ state: 'failed', words: words.WHY_FAILED[why], why });
+
 export interface HouseOptions {
   host: HostSide;
   clock: Clock;
@@ -517,7 +521,7 @@ export class House {
   }
 
   /** The code goes to the program and stands nowhere else (rule 10). */
-  async pair(proof: PairProof, candidate?: string): Promise<HousePairAnswer> {
+  async pair(proof: PairProof, candidate?: string): Promise<PairEnd> {
     this.keeper.needHome();
     const id = this.#begins('add');
     let isAsked = false;
@@ -542,13 +546,13 @@ export class House {
         this.#atWork.delete(id);
         void this.keeper.again();
         if (!(e instanceof XinuError)) throw e;
-        return { state: 'failed', words: words.ADDING_BROKE_OFF };
+        return ended('broke_off');
       }
       this.#o.store().tx((t) => finish(t, id));
       if (!(e instanceof XinuError)) throw e;
+      if (why === 'full' || why === 'still_listed') return ended(why);
       const state = words.pairingOf(why);
-      const own = why === 'full' ? words.FULL : why === 'still_listed' ? words.HALF_ADDED : undefined;
-      return { state, words: own ?? words.PAIRING[state] };
+      return { state, words: words.PAIRING[state] };
     } finally {
       this.#atWork.delete(id);
     }

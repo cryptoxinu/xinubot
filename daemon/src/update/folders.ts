@@ -1,5 +1,5 @@
-import { constants, type Dirent, lstatSync, mkdirSync, readdirSync } from 'node:fs';
-import { copyFile, open } from 'node:fs/promises';
+import { constants, type Dirent, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
+import { type FileHandle, copyFile, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { flushFolder } from '../bots/git/objects.ts';
 import { isAway } from '../store/datadir.ts';
@@ -74,8 +74,43 @@ export async function cloneFile(from: string, to: string): Promise<void> {
 /** What is on its way to its place: the file that it will be is there already, or never was. */
 const isHalf = (name: string): boolean => /\.(new|part|tmp)$/.test(name);
 
+/** macOS refuses a link in any part of the path (`O_NOFOLLOW_ANY`); elsewhere it can be the last part alone. */
+const NO_LINK = process.platform === 'darwin' ? 0x2000_0000 : constants.O_NOFOLLOW;
+
+/**
+ * Copies a file through the one opened, and only when that is a file. The program whose folder it is may put a link in its
+ * place after it was listed. False: it is none.
+ */
+export async function copyOwn(from: string, to: string): Promise<boolean> {
+  let file: FileHandle;
+  try {
+    file = await open(from, constants.O_RDONLY | constants.O_NONBLOCK | NO_LINK);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ELOOP') return false;
+    throw e;
+  }
+  try {
+    const about = await file.stat();
+    if (!about.isFile()) return false;
+    const copy = await open(to, 'wx', about.mode & 0o777);
+    try {
+      await copy.writeFile(file.createReadStream({ autoClose: false }));
+      await copy.sync();
+    } finally {
+      await copy.close();
+    }
+    return true;
+  } finally {
+    await file.close();
+  }
+}
+
 /** A folder that is not there makes an empty one. A link is left out: what it leads to is not ours. */
 export async function copyFolder(from: string, to: string, stays?: RegExp): Promise<void> {
+  // The way to the folder is ours and may lead over a link. What lies in it may not.
+  await copyBelow(existsSync(from) ? realpathSync(from) : from, to, stays);
+}
+async function copyBelow(from: string, to: string, stays?: RegExp): Promise<void> {
   mkdirSync(to, { mode: 0o700 });
   let entries: Dirent[] = [];
   try {
@@ -86,10 +121,10 @@ export async function copyFolder(from: string, to: string, stays?: RegExp): Prom
   for (const e of entries) {
     const [here, there] = [join(from, e.name), join(to, e.name)];
     if (stays?.test(e.name) === true) continue;
-    if (e.isDirectory()) await copyFolder(here, there);
+    if (e.isDirectory()) await copyBelow(here, there);
     else if (e.isFile() && !isHalf(e.name)) {
       try {
-        await cloneFile(here, there);
+        await copyOwn(here, there);
       } catch (error) {
         // Its program has taken it away since it was listed.
         if (!isAway(error)) throw error;

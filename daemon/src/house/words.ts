@@ -100,6 +100,9 @@ export const removedAfterAll = (name: string, answered: boolean): string =>
 export const HOUSE_REMOVED_AFTER_ALL = 'The house is removed now, with all its keys.';
 export const KEYS_LEFT =
   'The keys of the house are still on this server. They go as soon as the server is in your home network again.';
+/** What is more to say than `failed`, by a word that is kept with the request: whoever asks again reads the same. */
+export const WHY_FAILED = { full: FULL, still_listed: HALF_ADDED, broke_off: ADDING_BROKE_OFF } as const;
+export type WhyFailed = keyof typeof WHY_FAILED;
 export const pairingOf = (why: HouseFault['why']): keyof typeof PAIRING =>
   why === 'wrong_code' || why === 'no_room' || why === 'no_answer' || why === 'outside' ? why : 'failed';
 export const STILL_LISTED = 'It may still list Xinu Bot as a connected service.';

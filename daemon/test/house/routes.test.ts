@@ -22,6 +22,7 @@ import { paired } from '../support/paired.ts';
 import { ScriptedClients } from '../support/scripted-client.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { tempRoot } from '../support/temp-store.ts';
+import { FULL } from '../../src/house/words.ts';
 import { act, now, pair, view, withHouse } from './support/with-daemon.ts';
 
 test('house.routes: an app that gives a request 20 seconds hears in time that a slow device is still being added', async (t) => {
@@ -48,6 +49,25 @@ test('house.routes: an app that gives a request 20 seconds hears in time that a 
   await until('its end is kept', () => g.rows("SELECT 1 FROM client_ops WHERE status = 'added'").length > 0);
   assert.deepEqual(await phone.call('POST', '/house/pair', body), { state: 'added', words: 'Added.' });
   assert.equal(asked, 1);
+});
+
+test('house.routes: whoever asks again why nothing was added reads the same reason', async (t) => {
+  const end = { state: 'failed', words: FULL, why: 'full' };
+  const { phone, g } = await paired(t, {
+    wire: (h) =>
+      mountHouse({
+        house: () => ({ pair: () => Promise.resolve(end) }) as unknown as House,
+        ...{ store: () => h.store, clock: h.clock, log: () => h.log },
+      }),
+  });
+  const body = { clientOpId: randomUUID(), proof: { code: '34970112332' } };
+  const answer = { state: 'failed', words: FULL };
+  assert.deepEqual(await phone.call('POST', '/house/pair', body), answer);
+  assert.deepEqual(await phone.call('POST', '/house/pair', body), answer);
+  assert.deepEqual(
+    g.rows('SELECT status FROM client_ops').map((r) => r['status']),
+    ['failed_full'],
+  );
 });
 
 test('house.routes: every route of the house, asked by a phone', async (t) => {

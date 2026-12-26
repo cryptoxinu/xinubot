@@ -21,8 +21,9 @@ type To = { address: string; port: number };
  * datagram, in both directions, so a network that is gone, a route whose time is over and a word that came too long ago
  * end what an open socket reaches. The place is the one of its start: with another one the program starts again.
  *
- * This Mac's own addresses are refused, and those of the routers, `ways`; while these are not known, every one is (R-626,
- * point 3). A router can be a device too. It is reached at Matter's own port alone, when `given` says that it is his.
+ * This Mac's own addresses are refused, and those of the routers, `ways`; while these are not known, every one is, the
+ * groups too, and nothing is taken in (R-626, point 3; R-628, point 10). A router can be a device too. It is reached at
+ * Matter's own port alone, when `given` says that it is his.
  */
 export function homeDialer(o: {
   log: Logger;
@@ -63,6 +64,8 @@ export function homeDialer(o: {
   const inside =
     (given?: IsGiven) =>
     (d: Datagram): Datagram | null => {
+      // The packet may have come through a router, and nobody could say so.
+      if (ways.isOne(d.address) === null) return null;
       const isGiven = (): boolean =>
         given !== undefined && isBehindHome(d.address, home(), clock.elapsed()) && given(d.address, d.port);
       return isOfHome(d.address, home()) || isGiven() ? d : null;
@@ -83,7 +86,7 @@ export function homeDialer(o: {
         if (to !== undefined) return one(to);
         // The group is no address of the home, so whether there is a home now is asked here.
         if (home().interface !== place.interface) return one();
-        return all;
+        return ways.isOne(all.address) === null ? refuse(log, all.address, 'routers_not_known') : all;
       },
     });
   }

@@ -78,7 +78,7 @@ private final class InterruptedVault: SecretVault {
   init() { secrets = Secrets(vault: vault) }
 
   @Test func theKeysOfTheHouseAreForItsProgramAndNotForTheDaemon() throws {
-    for name in ["house.fabric", "house.link.a1"] {
+    for name in ["house.fabric", "house.link.lost"] {
       try secrets.houseStore(name, Data("key".utf8))
       #expect(try secrets.houseRead(name) == Data("key".utf8))
       #expect(throws: HelperFailure.self) { try secrets.get(name) }
@@ -89,7 +89,11 @@ private final class InterruptedVault: SecretVault {
     #expect(try secrets.list().isEmpty, "the owner typed none of them")
     try secrets.houseStore("house.fabric", Data())
     #expect(try secrets.houseRead("house.fabric") == nil)
-    for name in ["house", "house.other", "house.link", "house.x.a", "provider.a", "network.mark"] {
+    // One that could make up names could fill the Keychain with what no removal knows of.
+    for name in [
+      "house", "house.other", "house.link", "house.link.a1", "house.x.a", "provider.a",
+      "network.mark",
+    ] {
       #expect(throws: HelperFailure.self, "\(name)") { try secrets.houseRead(name) }
       #expect(throws: HelperFailure.self, "\(name)") { try secrets.houseStore(name, Data([1])) }
     }

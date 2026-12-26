@@ -102,7 +102,10 @@ export class MatterStorage {
     const { value, found } = s.#file.read(spacesIn);
     // A device would refuse to be added again with the key that it has, so what is added next gets another one.
     if (value === null) {
-      s.#lost = secret;
+      s.#lost = withoutConversations(keys) ?? secret;
+      // An older build kept in it what it had agreed on with each device. When that cannot be written now, it goes later.
+      if (!Buffer.from(secret).equals(s.#lost))
+        await o.secrets.secretStore(FABRIC_SECRET, s.#lost).catch(() => undefined);
       s.#found = found === 'whole' && s.#file.hasLost ? 'whole' : 'gone';
       if (s.#found === 'gone') s.#file.setAside();
       return s;
@@ -267,6 +270,15 @@ const withoutRun = (contexts: Contexts): Contexts =>
 const textOf = (spaces: Spaces): string => toJson(spaces as SupportedStorageTypes);
 const withoutRuns = (spaces: Spaces): Spaces =>
   Object.fromEntries(Object.entries(spaces).map(([name, contexts]) => [name, withoutRun(contexts)]));
+
+/** The keys alone. Null: they cannot be read, and are kept as they are. */
+function withoutConversations(keys: string): Buffer | null {
+  try {
+    return Buffer.from(textOf(withoutRuns(spacesIn(keys))));
+  } catch {
+    return null;
+  }
+}
 
 function spacesIn(text: string): Spaces {
   const spaces = fromJson(text) as unknown;
