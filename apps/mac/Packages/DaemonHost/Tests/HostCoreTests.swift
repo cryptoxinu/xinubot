@@ -414,6 +414,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   }
 
   @Test(
+    .timeLimit(.minutes(1)),
     "house.keeper: with the daemon the house ends too, and the next daemon hears of the network")
   func theHouseLivesWithItsDaemon() async throws {
     let (houses, log) = (StubLauncher(), Lines())
@@ -460,7 +461,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     withExtendedLifetime(door) {}
   }
 
-  @Test("near.host: they end with the daemon, and Stop finds each of them")
+  @Test(.timeLimit(.minutes(1)), "near.host: they end with the daemon, and Stop finds each of them")
   func theProgramsForOneDeviceLiveWithTheirDaemon() async throws {
     let programs = StubLauncher()
     let mark = String(repeating: "m", count: 43)

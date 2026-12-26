@@ -64,7 +64,7 @@ private func value(_ line: Data?) throws -> JSONValue {
   try JSONDecoder().decode(JSONValue.self, from: #require(line))
 }
 
-@Suite("near.keeper") struct NearKeeperTests {
+@Suite("near.keeper", .timeLimit(.minutes(1))) struct NearKeeperTests {
   @Test func eachDeviceHasAProgramOfItsOwnInASlotOfItsOwn() async throws {
     let b = try await Bench()
     try await b.start(1, 80)

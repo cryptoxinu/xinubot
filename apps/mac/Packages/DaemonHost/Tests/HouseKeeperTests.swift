@@ -106,7 +106,7 @@ private func said<Lines: AsyncIteratorProtocol>(
 
 private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as: UTF8.self) } }
 
-@Suite("house.keeper") struct HouseKeeperTests {
+@Suite("house.keeper", .timeLimit(.minutes(1))) struct HouseKeeperTests {
   @Test func theProgramGetsTheConnectionOnWhichTheWordWasSaid() async throws {
     let b = try await Bench()
     try await b.start()
