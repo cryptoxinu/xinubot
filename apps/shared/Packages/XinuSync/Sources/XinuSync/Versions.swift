@@ -19,6 +19,11 @@ extension HelloAnswer {
 }
 
 extension ErrorBody {
+  /// The daemon answers only what an unfinished update needs.
+  var isWaitingForUpdate: Bool {
+    code == .conflict && details?["reason"] == .string("update_waits")
+  }
+
   /// Which side has to be updated, when the refusal is about that.
   public var tooOld: LinkState.TooOld? {
     switch code {

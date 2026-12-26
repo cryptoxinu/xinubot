@@ -6,7 +6,7 @@ import type { Store } from '../store/index.ts';
 import { Http } from '../web/http.ts';
 import { Bundles } from './bundle.ts';
 import { Calls } from './calls.ts';
-import { namedOfConnections } from './disowned.ts';
+import { namedOfConnections, withoutNames } from './disowned.ts';
 import { Flow } from './flow.ts';
 import { Guides } from './guides.ts';
 import { Health } from './health.ts';
@@ -71,7 +71,7 @@ export function connectionsModule(o: {
       const pauses = new Pauses(parts, calls, health);
       health.onStopped = (t, id) => pauses.stopAfter(t, id);
       const views = new Views({
-        ...{ attempts: flow.attempts, health, clock },
+        ...{ attempts: flow.attempts, health, clock, bundles: parts.bundles },
         bots: (r) =>
           (h.optional('botList')?.list(r) ?? [])
             .filter((b) => b.state === 'active')
@@ -89,6 +89,9 @@ export function connectionsModule(o: {
       mountAccounts({ connections: () => port, store });
       pauses.register();
       h.extend('devices', (d) => d.onDisowned(namedOfConnections));
+      h.extend('purger', (p) =>
+        p.onAccounts((t, ids) => h.optional('devices')?.retell(t, withoutNames(t, ids)) ?? []),
+      );
       registerSystemJob('connections.renew', 'every@1m', () => access.renewDue());
       registerSystemJob('connections.health', 'every@60m', async () => {
         await port.tidy();

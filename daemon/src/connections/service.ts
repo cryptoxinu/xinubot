@@ -45,7 +45,7 @@ import type {
   SignInAnswer,
   Use,
 } from './types.ts';
-import { type Views, wordOf } from './views.ts';
+import { NOTHING_KNOWN, type Views, wordOf } from './views.ts';
 import { nameOf } from './words.ts';
 
 const MINUTE = 60_000;
@@ -190,7 +190,7 @@ export class Connections {
     if (choicesOf === undefined) return read;
     const a = rows.find((x) => x.id === choicesOf);
     if (a === undefined) throw new XinuError('not_found', 'there is no such account');
-    const all = (await known.get(a.id)?.choices?.(a)) ?? [];
+    const all = (await known.descriptors.get(a.id)?.choices?.(a)) ?? [];
     const choices = all
       .slice(0, MOST_CHOICES)
       .map(({ id, title, kind }) => ({ id, title: title.slice(0, CHOICE_TEXT), kind }));
@@ -301,7 +301,7 @@ export class Connections {
   /** Of a suite its own row, in which its parts stand. */
   show(r: Reader, ids: readonly string[], deviceId: string): AccountAnswer {
     const rows = ids.flatMap((id) => findRow(r, id) ?? []).filter(isRoot);
-    return { accounts: rows.map((a) => this.#o.views.one(r, a, new Map(), deviceId)) };
+    return { accounts: rows.map((a) => this.#o.views.one(r, a, NOTHING_KNOWN, deviceId)) };
   }
 
   generationOf(id: string): number {

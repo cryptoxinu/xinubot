@@ -65,6 +65,15 @@ enum ConnectionWords {
     "\(part) removed. \(s) still lists that access until you remove the whole connection."
   }
 
+  // MARK: Removal
+
+  /// Before the yes. `stays`: the daemon says that the access is not ended at the service, and where the owner ends it.
+  static func removal(_ s: String, _ label: String?, stays: String? = nil) -> String {
+    let lost = "Your bots lose \(label ?? s) at once"
+    let end = stays.map { "\(lost). \($0)" } ?? "\(lost), and Xinu Bot ends its access at \(s)."
+    return "\(end) What they have read stays."
+  }
+
   // MARK: What was read
 
   static func leftBehind(_ s: String, _ part: String? = nil) -> String {

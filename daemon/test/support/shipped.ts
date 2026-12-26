@@ -5,6 +5,7 @@ import type { Logger } from '../../src/log.ts';
 import { modules } from '../../src/modules.ts';
 import type { Clock, Redactor } from '../../src/ports.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
+import type { ProvenanceCheck } from '../../src/update/provenance.ts';
 import type { WebOptions } from '../../src/web/module.ts';
 import { FakeHelper } from './fake-helper.ts';
 import { STANDS_FOR_VENDORS } from './stands-for-vendors.ts';
@@ -16,6 +17,8 @@ interface Options {
   web?: Pick<WebOptions, 'net' | 'ca'>;
   /** The services that the build knows, in the place of its own list. */
   connections?: { directory?: unknown };
+  proves?: ProvenanceCheck;
+  freeForUpdate?: () => Promise<number>;
 }
 
 /** The list that `main.ts` starts. Without `link` it can be read, and its helper cannot be wired. */

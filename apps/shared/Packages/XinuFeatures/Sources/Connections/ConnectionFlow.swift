@@ -70,6 +70,8 @@ final class ConnectionFlow {
   @ObservationIgnored private let stage: Stage
   /// Where the way back may be open.
   @ObservationIgnored private let ports: [UInt16]
+  /// Counts the time between two looks for an answer that got lost.
+  @ObservationIgnored private let clock: any Clock<Duration>
   private(set) var page: Page
   /// The connection that this is about, once it exists.
   private(set) var id: AccountId?
@@ -94,9 +96,10 @@ final class ConnectionFlow {
 
   init(
     _ page: Page, id: AccountId? = nil, model: ConnectionsModel, stage: Stage,
-    ports: [UInt16] = Loopback.ports
+    ports: [UInt16] = Loopback.ports, clock: any Clock<Duration> = ContinuousClock()
   ) {
     (self.page, self.id, self.model, self.stage, self.ports) = (page, id, model, stage, ports)
+    self.clock = clock
   }
 
   private var host: any ConnectionsHost { model.host }
@@ -475,7 +478,7 @@ final class ConnectionFlow {
     for _ in 0..<Self.looks {
       await model.load()
       if model.problem == nil { return }
-      try await Task.sleep(for: Self.betweenLooks)
+      try await clock.sleep(for: Self.betweenLooks)
     }
     throw NotHeard()
   }

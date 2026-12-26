@@ -144,7 +144,9 @@ jobs:
 
           tar -C "$work" -xf "$RUNNER_TEMP/in/host-unsigned.tar"
           app="$work/Xinu Host.app"
-          printf 'XINU_TEAM = %s\nXINU_PREFIX = %s\n' "$TEAM" "$PREFIX" > apps/mac/Config/Identity.local.xcconfig
+          # An installed Xinu Host looks for its next release where this one lies.
+          printf 'XINU_TEAM = %s\nXINU_PREFIX = %s\nXINU_REPOSITORY = %s\n' "$TEAM" "$PREFIX" "$GITHUB_REPOSITORY" \
+            > apps/mac/Config/Identity.local.xcconfig
           step 'signing the app' \
             node tools/src/host-app.ts sign "$app" --profile "$work/host.provisionprofile"
 
@@ -175,16 +177,22 @@ jobs:
           step 'stapling the image' xcrun stapler staple "$image"
           node tools/src/host-app.ts entry "$app" "$image" > "$out/release.json" 2> "$work/said" \
             || { echo "::error::failed: release.json"; exit 1; }
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/out/Xinu-Host.dmg
+      # An installed Xinu Host checks the provenance of the next build without a login, so it lies beside the image.
+      - env:
+          PROOF: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "$PROOF" "$RUNNER_TEMP/out/Xinu-Host.dmg.sigstore.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host
           path: ${{ runner.temp }}/out
           if-no-files-found: error
 
-  # Lays what was signed at the release of the tag, as a draft. The owner looks at it and publishes it by hand.
+  # Lays what was signed at the release of the tag, as a draft. The owner looks at it and publishes it by hand. No
+  # installed Xinu Host sees a draft: it is offered as an update from the moment it is published as the latest release.
   publish:
     if: startsWith(github.ref, 'refs/tags/mac-v')
     needs: host_app
