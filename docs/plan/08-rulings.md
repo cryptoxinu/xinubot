@@ -1725,13 +1725,13 @@ publisher and the logs of services may outlast it, and the receipt says so. An e
 by the operator are not built: the person's own copy and key are the way out (R-252). Tests: `lifecycle.add_remove`,
 ST-166, `apart.no_channel`.
 
-**R-250. What a hosted installation has, and what it does without at first.** It has what its owner's phase has
-built: chat, its own bots and memory, its own browser, mail and calendar through its owner's own registrations, files
-in its workspace, reminders and routines, and a vendor runtime of its own. Off in the first delivery: virtual
-machines, containers, local models, control of the host's screen and input, the Mac's own stores for texts, calendar,
-contacts, reminders and notes, the folders of the host, a node or any other machine joined to it, approval on a Mac
-that runs Xinu Host, and every export run by the operator or on a schedule. The daemon refuses these when it hands
-out work and the helper refuses them again, whatever permission the system holds for the app, because some
+**R-250. What a hosted installation has, and what it does without at first.** It has what its owner's phase has built:
+chat, its own bots and memory, its own browser, mail and calendar through its owner's own registrations, files in its
+workspace, reminders and routines, and a vendor runtime of its own. Off in the first delivery: virtual machines,
+containers, a local model that answers, control of the host's screen and input, the Mac's own stores for texts,
+calendar, contacts, reminders and notes, the folders of the host, a node or any other machine joined to it, approval on
+a Mac that runs Xinu Host, and every export run by the operator or on a schedule. The daemon refuses these when it
+hands out work and the helper refuses them again, whatever permission the system holds for the app, because some
 permissions are given to an app for every account at once. A path that cannot be closed this way stays unbuilt for a
 hosted installation. Test: ST-172.
 
@@ -1758,8 +1758,8 @@ sets, and the notice says so.
 - **A lost phone.** From another paired device the person revokes it. If it was the only one, the operator stops the
   installation on the person's word. A new phone is enrolled only with the code at the host and with proof of the
   recovery key typed on that phone; all earlier devices, approval keys and push addresses then end.
-- **A lost key, host running.** On a paired device the person makes a new key. A new set under it is made, carried
-  and checked before the old sets and the old key go.
+- **A lost key, host running.** On a paired device the person makes a new key. A new set under it is made and checked
+  before the old sets and the old key go.
 - **No key and no running bot** is a loss, and the page of R-276 says so in those words.
 - **Leaving without anyone.** The Mac release has a tool that opens a carried copy with the recovery key, with no
   daemon, no network and no account anywhere, and writes the memory files, the database and the attachments into an
@@ -1893,9 +1893,10 @@ command is no condition: `sudo` is refused, and any other job is judged by what 
 - messages, cards and drafts for the owner, a memory proposal, a row in a tracker the bot may write, and a new
   tracker that only its maker writes;
 - a label and an archive, in any number;
-- a reminder (R-165), and an automation or a system that calls no model, has no tool, reads and writes nothing of
-  the owner's, tells only the owner, and has no network. It may name whole addresses, each given to its thread
-  unchanged; they are kept with the version, and the daemon fetches them. Anything worked out needs a sheet (R-282);
+- a reminder (R-165), and an automation or a system that calls no model, has no tool, reads and writes nothing of the
+  owner's, tells only the owner, and has no network. It may name whole addresses, each given to its thread unchanged;
+  they are kept with the version, and the daemon fetches them. Anything worked out needs a sheet (R-282). A watch the
+  owner asked for may call its model behind its check, up to 5 dollars a month (R-582);
 - a page a bot makes for the owner alone (R-270);
 - adding to a store that is the owner's own (R-269) where it can be taken back: a reminder, a note, an event with no
   other person;
@@ -3323,10 +3324,13 @@ answers that it worked or why not, never with any part of a value. Code puts the
 | A form in a PDF, a document or a workbook | The helper's file worker writes it (R-191). The file is then itself a sealed item (R-319) |
 | A command | Through its standard input or a pipe it names. Never an argument (SEC-303); an environment value only for a child in the command sandbox, where no other account reads it, and only when the program takes nothing else |
 | A request to a service | The proxy sets the header or the field on a request to the item's place; the model's request names the item where the value goes |
-| A mail or a message to a person | The text holds the item's name; code puts the value in when the message is frozen for sending. The card shows the owner the value in full, opened by their own device |
+| A mail or a message to a person | The text holds the item's name; code puts the value in at the moment of sending. The card shows the owner the value in full, opened by their own device |
 
-Each `use` is an action like every other effect: written down before it happens, judged by the policy engine, and run
-at most once.
+**A value in a message is an insert.** The frozen payload holds the text with stand-ins and a list `inserts: [{ at,
+item, version, field }]`. The digest covers both. The device shows the filled text, opened on the device. The sender
+fills the inserts at the last moment and stores only the frozen payload. Another version of the item, or another
+recipient, needs a new approval.  Each `use` is an action like every other effect: written down before it happens,
+judged by the policy engine, and run at most once.
 
 **R-319. After use, the value stays out.**
 
@@ -3740,8 +3744,9 @@ mainly so that the operator need not be trusted. They are made lighter:
 2. **The recovery key** is still made on the person's phone, which costs nothing. The drill is the owner's own
    (R-118): part of the key typed at set-up and the whole key within 7 days, and no more often than the owner does.
 3. **A new build** is placed after the installation's own backup at a quiet hour when the person has agreed once to
-   "Keep my bot current". They are told each time and may switch to being asked. Two installations then do not stay
-   on different builds because one person did not tap.
+   "Keep my bot current". They are told each time and may switch to being asked. Two installations then do not stay on
+   different builds because one person did not tap. **Superseded by R-254:** each build takes one tap, and "Tonight" is
+   one of its answers.
 4. **Help after a restart and a lost phone.** The operator signs in the hosted account after a restart and reads out
    the one code for a new phone; the rehearsals of ST-175 and ST-176 may use the operator for exactly that.
 
@@ -3807,8 +3812,9 @@ and nothing else; the device key still signs every request and the approval key 
    listed keys only and closes every other call before the daemon hears of it. A revocation takes the key off the list and
    closes its connections at once (measured: 0.13 s; the limit of R-080 is 5 s).
 3. **A phone that is not paired yet** has a key nobody listed. For the five minutes of a code, both sides work out one
-   temporary link key from the code itself, `HKDF-SHA256(code, info "XINU1LINK")`, and the host lists that key. It reaches
-   the pairing routes only and goes with the code. At the match the phone's own key takes its place.
+   temporary link key from the code itself, `HKDF-SHA256(code, info "XINU1LINK")`, and the host lists that key. It
+   reaches the pairing routes only, the recovery proof of a hosted installation (R-252) among them, and goes with the
+   code. At the match the phone's own key takes its place.
 4. The host's link key does not run out. No key is in a backup: a restored host makes a new one, and every device pairs
    again (L34, rules 6 and 35), as it does when the key was taken.
 
@@ -5264,10 +5270,10 @@ tracker made from a sentence.
 
 1. **Reminders are in the first version he uses with real data.** L16 and L19a move from Phase 3 to Phase 2, after
    L42c; their needs allow it. L91a follows L19a in Phase 2 and is part of that gate.
-2. **L91a, reminders that hold and the one place that speaks** (Phase 2, M; needs L09b, L12, L19a, L35a): R-437 to
-   R-441 for everything that exists by then, R-445 to R-448 with time, rule, nag, snooze and the list a device
-   holds, R-455 with what exists. A reminder that waits for a person, an event, the weather or a condition
-   answers `unsupported` with the kind `not_built` until L91b.
+2. **L91a, reminders that hold and the one place that speaks** (Phase 2, M; needs L09b, L12, L19a; its Mac half comes
+   with L35a): R-437 to R-441 for everything that exists by then, R-445 to R-448 with time, rule, nag, snooze and the
+   list a device holds, R-455 with what exists. A reminder that waits for a person, an event, the weather or a
+   condition answers `unsupported` with the kind `not_built` until L91b.
 3. **L91b, what is noticed** (Phase 3, L; needs L91a, L13b, L19b, L20b, L21, L23, L24): R-431 to R-436, R-442 to
    R-444, the other members of R-446, R-449 to R-453, R-456.
 4. **L91c, tracking by talking** (Phase 3, M; needs L24, L48b, L91a): R-454.
@@ -6113,10 +6119,10 @@ it decides what "this morning" means when the morning's hour has gone, and which
 | night, "before bed" | 22:00 | 21:00 to 23:59 |
 | a day and nothing else ("on Friday", "tomorrow", "on the 14th", "next week", which is its Monday) | His usual time for a day alone in that space; until one is known, the morning's |
 
-1. **When the hour has gone and the window is open,** the reminder comes in one hour, or a quarter of an hour
-   before the window ends if that is sooner: "tonight" said at 21:10 is 22:10. When the window is over, it is the
-   same part of the next day, and the line says "tomorrow". "Tonight" said between midnight and 05:00 is the
-   evening of the day that has begun.
+1. **When the hour has gone and the window is open,** the reminder comes in one hour, or a quarter of an hour before
+   the window ends if that is sooner: "tonight" said at 21:10 is 22:10. Never sooner than five minutes from now, also
+   when that is past the window's end. When the window is over, it is the same part of the next day, and the line says
+   "tomorrow". "Tonight" said between midnight and 05:00 is the evening of the day that has begun.
 2. **He changes it by saying so.** "Morning means 7 for me", "my evenings start at 8": code reads it, moves that
    part, and answers "From now on 'morning' is 07:00." with Undo. A window moves with its time. Nothing that is
    already set moves.

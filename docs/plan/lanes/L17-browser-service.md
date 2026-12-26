@@ -4,8 +4,8 @@
 |---|---|
 | Phase | 4; built in Phase 3, before L22 to L24, if the E5 condition holds |
 | Size | L |
-| Needs | E3, L06, L08, L09a, L16, L36a, L54 |
-| Unblocks | L18a, L25b, L89d |
+| Needs | E3, L06, L08, L09a, L16, L36a |
+| Unblocks | L54, L18a, L25b, L89d |
 | Branch | `lane/L17-browser-service` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -13,7 +13,9 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 ## Amended by R-194 to R-199
 
 The text below stands except where this section says otherwise; where they differ, this section and the rulings win.
-The brief is revised as a whole before the lane opens. This lane and L54 are built and gated together.
+The brief is revised as a whole before the lane opens. This lane is done without the view. L54 follows it and runs the
+view suite on real Chrome (R-581). Until then a site that wants a sign-in by hand or a puzzle is answered with
+`needs_owner`, and the owner is told that the view comes later.
 
 | In this brief | Becomes |
 |---|---|
@@ -31,7 +33,7 @@ The brief is revised as a whole before the lane opens. This lane and L54 are bui
 | The tool `sign_in` | Takes `account`, or `site` (an origin) where the space has no connection for it. With `site`, code makes the row through `ensureSite` when the origin is the place of a kept login of the space or stands in the owner's own message of this run, and answers `needs_owner` otherwise (R-498). Test: `signin.by_site` |
 | The classifier of controls | Gains two hard blocks: `hard.sign` (R-193) and `hard.password_change` (R-194). The owner does these by hand in the view |
 | Tests `live.control`, `LiveViewMinimalTests`; ST-26 | The view suite of `06-verification.md`, section 4.23, on this source, on real Chrome on the locked host; ST-26 as amended, ST-128 to ST-131 |
-| The gate | Gains the rows of that suite with the figures spike E16 fixed. L54 is `done` only with them |
+| The gate | Those rows, with the figures spike E16 fixed, are L54's gate |
 
 ## Goal
 
@@ -344,7 +346,7 @@ daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/tes
 | `challenge.embedded`, `form.facts` | integration, macOS | A form with a challenge frame: the other fields take input, 1,000 random acts send 0 inputs to the frame, the submit raises the card and goes on after the scripted owner. `form` gives label, kind, limits and value for the fields of 10 fixture forms, in frames too; `capture` gives a print with the page's labels |
 | `site.public_empty`, `site.identity_first` | integration, macOS | ST-84: a site signed in through the profile sees no cookie from a public tab, on rung 5 too. Wrong person, expired session, no name on the page, a paused row, a bot without permission: no page text in any result, event, log or blob. A foreign link does not move the account tab |
 | `site.refused_stays_private`, `chrome.new_version` | integration, macOS | ST-84: a refused account search reaches zero public providers. A changed Chrome build that answers wrongly is off at once; one that hangs is off after 5 and 30 seconds with the words "too slow", and is on again by itself after the scripted calm moment. Health says why, and the ladder ends at rung 4 |
-| `tier0.owner_sign_in`, `live.control` | integration | No approval is raised at Tier 0. A canary password typed in the live view, and at the Mac, is stored nowhere and reaches no model. ST-26: second viewer, revoked device, renewal, time limit, a dropped connection, input without control |
+| `tier0.owner_sign_in`, `live.control` | integration | No approval is raised at Tier 0. A canary password typed in the live view, and at the Mac, is stored nowhere and reaches no model (until L18a; then L54 point 1 holds). ST-26: second viewer, revoked device, renewal, time limit, a dropped connection, input without control |
 | `LiveViewMinimalTests` | UI, iPhone and Mac | Rule 37 against the scripted server, from both cards, and choosing the name element |
 | `computer.browser_source` | integration, macOS | A hidden and covered window with the three switches reports `visible` and sends frames; a still page sends 0 frames in 5 seconds; with no subscription there is no screencast session; the owner's start with no run opens one tab inside the limits |
 | `line.fair`, `line.accounts` | integration, macOS | Four requests of one run and two of another over a limit of three: each is served, in turn by run, and the place is in `lease.changed`; a request leaves after 15 minutes with `busy`; `wait: false` answers at once. Two runs at one signed-in account never act in one session at once; two accounts of one site never hold tabs together; the other space gets its turn within 5 minutes and never while the owner holds control |

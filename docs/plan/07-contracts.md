@@ -1558,7 +1558,7 @@ Defaults that come with them:
 | L82a | table | `vault_uses` | `item_id`, `version`, `at`, `bot`, `run_id`, `origin` (of the run), `place` (json), `under` (always, approval id, job), `outcome` (released, refused with its reason, expired). No value |
 | L82a | field | `items[]` of a job | As 13.12 names it; L82a reads it at each release. "Always in this job" adds an item under the owner's signature |
 | L82a | card body | `approval` for `vault use` | The item by title and hint, the bot, the place in full, the reason, a line for a new place or a look-alike; the answers `once`, `always` (for the place and the bot the card names), `always_in_job`, `not_now`; for a look-alike only `not_now` and, through "It is the right site" and then the ordinary sheet, `once_anyway`, which is logged; never `always` |
-| L82b | helper | `vault.scrub` | Text or a picture of a run that used an item; answers the text with stand-ins, or yes or no for a picture |
+| L82a | helper | `vault.scrub` | Text or a picture of a run that used an item; answers the text with stand-ins, or yes or no for a picture |
 | L83 | table | `purchases` | `id`, `intent` (unique: run, shop, digest of the cart), `item_id` (the card), `run_id`, `shop` (origin), `cart` (json), `total`, `currency`, `state` (reserved, filled, sent, paid, failed, unknown, released), `receipt?` (a file), `service_ref?`, times |
 | L83 | type, card, tool | `CardLimit`; `purchase`; `buy checkout(card)` | `{ perPurchase?, perMonth?, currency, shops? }`; shop, items, sum, the card's last four digits; the gate of R-324 |
 | L83 | file | `daemon/src/checkout/processors.json` | The origins of payment services' field frames, pinned in the signed build |
@@ -1613,7 +1613,7 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 | L11 | tool `bot_admin` | `read { bot?, path? }`; `propose_edit` answers `{ status: 'pending', pendingId }` for another mode | CHANGES 388 |
 | L11 | end of a run | `state_reason`: `left_space`, `archived`, `bot_removed`, `bot_invalid` | The bot has left the space of the run, was put away or removed, or the key that signed its rights has ended. It is written in the transaction of the change |
 | L11 | `POST /imports`, kind `recipe` | `name?` beside `slug` | In the place of the recipe's name. A name that is that of another bot, or looks like it, fails with `conflict` and `details { reason: 'name_in_use', field, bot, proposed }` |
-| L70b | record, setting | `backup.destination: operator` or `own`; `release.keep_current` | R-342, points 1 and 3 |
+| L70b | record, setting | `backup.destination: operator` or `own` | R-342, point 1 |
 
 Defaults that come with them:
 
@@ -1637,7 +1637,7 @@ Defaults that come with them:
 | L09a, L81b | app | `Identity.hostSignPub?` | That key as the phone read it, uncompressed. Only a scanned code changes it. Without it nothing that a daemon says of Xinu Host's keys is proven |
 | L02, L09a | signed body | `PairingBody.linkPub` | The device's link key. The same field in a `PairingOffer` |
 | L02 | column | `devices.link_pub?` | That key, `metadata`; it joins section 2 with L02's migration. Empty for a device paired without the link |
-| L02 | interface | `Listener`: a Unix socket `run/gateway.sock`, or `127.0.0.1` in a development build | The gateway does not know which. While a code is open, `run/pairing.sock` beside it takes the connections of the code's key and serves the pairing routes only: `POST /hello`, `POST /pair/successor`, `POST /pair/complete` and `GET /pair/status` |
+| L02 | interface | `Listener`: a Unix socket `run/gateway.sock`, or `127.0.0.1` in a development build | The gateway does not know which. While a code is open, `run/pairing.sock` beside it takes the connections of the code's key and serves the pairing routes only: `POST /hello`, `POST /pair/successor`, `POST /pair/complete` and `GET /pair/status`, and in a hosted installation `POST /recovery/proof` |
 | L02, L88a | interface | `LinkAdmission { keys(): string[]; changed(cb); }` | The link keys of enrolled devices, and the code's own key while a code is open. A revocation calls `changed` in its transaction's end |
 | L88a | program | `xinu-link` | Reads lines from a pipe: first `start` (its secret, the two sockets), then `allow` (the whole list, as in `system.link_admit`), `relays`, `probe`, `choose`, which may be asked again. Writes lines: `ready { id }`, `state { own, free, open }`, counts, `probed`, `chosen`, and `alive` every ten seconds. No address and no key in any line that is logged. `--check` answers 0, or 69 in a build without the carrier; 64 for an order it cannot read (478) |
 | L88a | package | `XinuLink`: `LinkTransport: Transport`, `LinkState` | `state`: `direct`, `own`, `free`, `none`; `offline`, `signInPage` |
@@ -2026,7 +2026,7 @@ equal to the recorded one; otherwise that record is `identity_mismatch` and no a
 | `drop/<generation>/level.json` | `xinu-warden` | `{ level: 'green' \| 'amber' \| 'red', at }` |
 | `status/<generation>/status.json` | That installation's helper; the folder belongs to its account and is outside its volume | `{ v, at, state, appVersion, installId, daemonKeyHash, linkId, startedAt, carriedAt?, actsWritten, ready?: { version, digest }, retire?: { choice: 'copy' \| 'discard', set? }, restoredFrom? }`. `state` is one of `running`, `starting`, `stopped`, `locked`, `waiting`, `retiring`, `needs_operator`, `fault:<health component>`. Read as untrusted input: only values from these lists, well-formed times, versions and hashes, at most 64 characters each. A file older than 10 minutes is shown as old, never as the present state |
 | `warden.json` | `xinu-warden` | For each generation: signed in or not, volume mounted or not, helper alive or not, memory now and at its peak, stops with their times; for the host: the level and the measurements of the last 30 days as hourly lows of free memory and free disk. No name of a process and no path |
-| `host.json` | `xinu-warden`; every account may read it | `{ at, level, shortDays: string[] }`: the host's level and the days of the last week with `red`. Nothing about an installation. The operator's own helper reads it for its Health notice and for nothing else |
+| `host.json` | `xinu-warden`; every account may read it | `{ at, level, shortDays: string[], guestMayRun: boolean }`: the host's level and the days of the last week with `red`. `guestMayRun` is written by the warden: false while a hosted run or stream is open and for 10 minutes after. Older than 2 minutes counts as false. It names nobody. Nothing that names an installation. The operator's own helper reads it for its Health notice, for `guestMayRun` (L60, rules 10 and 11) and for nothing else |
 | `heavy.lock` | `xinu-install add`; every account may read it, nobody can write it | Empty, owned by root, mode 0444. A helper opens it for reading and takes the system's lock while its installation runs a heavy job (R-246). It holds no byte and says taken or free |
 | `releases/<generation>/` | `xinu-install` | `<version>/Xinu Host.app`, the link `current`, and `journal.json`: `{ op, from, to, step: 'ready' \| 'stopped' \| 'placed' \| 'healthy' \| 'back', ranBefore: boolean }` |
 | `receipts/<generation>.txt` | `xinu-install remove` | What was removed and when, what was not confirmed, what stays with others. No content of the installation |
@@ -2058,27 +2058,29 @@ generation }`, with `link` as in 13.18. It holds no secret and pairs nothing by 
 
 | Route | What it does |
 |---|---|
-| `GET /installation` | `{ hosted, fresh, notice: 'none' \| 'pending' \| 'signed', noticeVersion, minNoticeVersion, operatorName?, level?, push: 'on' \| 'off', carriedAt?, operatorActs: { kind, askedAt, appliedAt? }[] }`. `fresh` is true while no owner device was ever enrolled and no thread exists |
+| `GET /installation` | `{ hosted, fresh, restorable, notice: 'none' \| 'pending' \| 'signed', noticeVersion, minNoticeVersion, operatorName?, level?, push: 'on' \| 'off', carriedAt?, operatorActs: { kind, askedAt, appliedAt? }[] }`. `fresh` is true while no owner device was ever enrolled and no thread exists. `restorable` is true while the notice is signed, the asking device is the one of the first pairing, and there is no thread, message, account or secret except `backup.key`. The route is for paired devices |
+| `POST /pair/complete` | Its signed answer carries `{ hosted, fresh, operatorName?, noticeVersion }` in a hosted installation |
 | `POST /installation/notice` **K** | An `OwnerBody` of kind `hosted_notice` with `{ version, textDigest, daemonKeyHash, host }`. Accepted when the version is at least `minNoticeVersion` and the key and host are this daemon's; a repeat returns the stored answer |
 | `POST /installation/ready` **K** | An `OwnerBody` of kind `release` for a build the helper found and checked (SEC-144). The helper checks the signature itself, pauses, runs the backup of kind `pre_update` and, once the release lane has it, the snapshot, then writes `ready` in its status file. A failure in any step writes none. In the operator's own installation the release lane's own flow is used and this route answers `unsupported` |
 | `POST /installation/retire` **K** | An `OwnerBody` of kind `retire` with `{ choice: 'copy' \| 'discard', set? }`. With `copy` the set must be one the device reported as carried and checked. Sets the state `retiring`: no new run, automations held |
 | `POST /devices/continuity` | `{ clientOpId, secret }`, 32 random bytes from a paired device as base64url, stored with its row; `content`. Sent once after pairing: the same again changes nothing, another one answers `conflict`. A revocation clears it, and after a restore the first signed call of the device that took its place |
 | `POST /pair/successor` | Before a device says who it is to a daemon it did not pin: `{ nonce }`, 16 bytes, answered with `{ proofs: string[] }`, one for each device that a restore cut off, that gave a secret and whose place no other has taken and called since: HMAC-SHA-256 under it over the canonical JSON of `{ daemonKeyHash, nonce }`, as base64url (`successorProof`). A device that the ledger knows as revoked has none. Without a restore, or without a ledger, the list is empty. It counts with `POST /hello` in the limit of 20 a second. Only on a match does the device send `rePair` |
-| `POST /recovery/proof` | For a new device of an installation that has an owner and no device to approve: the daemon's challenge, answered with an HMAC under the backup's `macKey`, which the new device derived from the typed recovery key. On success the pairing may complete, and every earlier device, approval key and push address ends |
-| `GET /backup/relay`, `GET /backup/relay/{name}` | The sealed files of the relay with name, size and SHA-256, and one file, by range |
+| `POST /recovery/proof` | A pairing route, signed with the claimed key as `GET /pair/status` is. For a new device of an installation that has an owner and no device to approve: the daemon's challenge, answered with an HMAC under the backup's `macKey`, which the new device derived from the typed recovery key. On success the pairing may complete, and every earlier device, approval key and push address ends |
+| `GET /backup/relay`, `GET /backup/relay/{name}` | The sealed files of a set at the operator's destination, with name, size and SHA-256, and one file, by range, streamed through the daemon and not kept on the volume |
 | `POST /backup/relay/carried` | `{ set, files: number, checked: true }` from a device that stored and checked a whole set; sets `carriedAt` |
-| `PUT /restore/staging/{name}` | Into a `fresh` installation only, after its notice: the files of a carried copy, for the restore of R-253 |
+| `PUT /restore/staging/{name}` | Into a `restorable` installation only. It ends with the first use. At placing, the untouched folder is set aside as in L34 rule 22. Takes the files of a carried copy, for the restore of R-253 |
 
-**Before the notice.** While a hosted installation has no valid signed notice, the gateway answers only: `POST
-/hello`, `POST /pair/complete`, `GET /pair/status`, `POST /pair/successor`, `POST /recovery/proof`, `GET
-/installation`, `POST /installation/notice`, `GET /health` cut to its component states, `POST /devices/{id}/revoke`
-for the asking device itself, and `POST /pause`. Every other route, `POST /blobs`, `GET /sync`, `POST /sync/ledger`
-and the stream included, answers `notice_pending`. The check is one step of the gateway, after the device is known and
-before a body is read, so no handler and no upload path can miss it. L70 registers it with
-`beforeEachRequest(name, (route, device) => void)` of `gateway/mount.ts`; it throws the answer, and `device` is null on a
-route that is open to strangers. It is asked once more when a body has come, which can take minutes. A stream was asked
-about only when it opened: whoever begins to refuse calls the port `openStreams.askAgain()`, which asks about each open
-one and closes with 1008 those that are refused.
+**Before the notice.** While a hosted installation has no valid signed notice, the gateway answers only: `POST /hello`,
+`POST /pair/complete`, `GET /pair/status`, `POST /pair/successor`, `POST /recovery/proof`, `GET /installation`, `POST
+/installation/notice`, `GET /health` cut to its component states, `POST /devices/{id}/revoke` for the asking device
+itself, and `POST /pause`. Every other route, `POST /blobs`, `GET /sync`, `POST /sync/ledger` and the stream included,
+answers `notice_pending`. The check is one step of the gateway, after the device is known, before the question of the
+pending ledger and before a body is read, so no handler and no upload path can miss it. While the notice is not signed,
+a device whose ledger is pending reaches the routes of this list and no other. L70 registers it with
+`beforeEachRequest(name, (route, device) => void)` of `gateway/mount.ts`; it throws the answer, and `device` is null on
+a route that is open to strangers. It is asked once more when a body has come, which can take minutes. A stream was
+asked about only when it opened: whoever begins to refuse calls the port `openStreams.askAgain()`, which asks about
+each open one and closes with 1008 those that are refused.
 
 New error codes in section 9: `notice_pending`; `client_too_old`; `already_paired` is a state of the app, not an
 answer of a daemon. The event `installation.changed` follows a signed notice, a change of level or of push,
@@ -2121,7 +2123,7 @@ first host; another host is measured before it hosts.
 |---|---|
 | Hosted installations on a host | 1 |
 | Size limit of the data volume; floor inside it | 30 GB; 2 GB, except that a question of the owner is accepted while 500 MB are free |
-| Storage quotas inside it | blobs 8 GB, each browser profile 3 GB, logs 1 GB, backup relay 6 GB |
+| Storage quotas inside it | blobs 8 GB, each browser profile 3 GB, logs 1 GB |
 | Free start disk under which it is stopped; its home there | 100 GB; at most 1 GB |
 | One installation at rest; with every part at its limit; the host's reserve for both | 1.7 GB; 3.5 GB; 8 GB with one heavy job of 1 GB |
 | Daemon restarted above; browser stopped above | 400 MB; 1.2 GB |

@@ -343,7 +343,7 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 | 70 | `total.taxes` is `in` only when the page says so in a located label of the reviewed list; otherwise `before` or `unknown`, and such a row ranks after. |
 | 71 | Points and cash are apart. One figure exists only when a memory row of origin `owner` gives the worth of that programme's point; the row then shows the worth used. |
 | 72 | `code` is `yes` only when the element named `codeApplied` is present after the search; `no` when the page shows its sign of refusal or the rate equals the rate without code; else `unknown`. Only `yes` ranks as a rate with code. |
-| 73 | The capture of the page (L17's `capture`) is kept 30 days as the row's proof, after `vault.scrub`, labelled `untrusted` and private to the space. |
+| 73 | The capture of the page (L17's `capture`) is kept 30 days as the row's proof, after `vault.scrub` (from L82a on), labelled `untrusted` and private to the space. |
 | 74 | Code leaves out and orders the rows by the rules and tastes, names the first, and checks every figure of the pick's two sentences against the rows: a figure that differs puts code's own sentence in its place. A follow-up reuses rows by R-380, point 5. |
 
 ### L89d: connections, the view, and from a row to a booking (R-498, R-500, R-502)

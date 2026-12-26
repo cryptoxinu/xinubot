@@ -22,7 +22,7 @@ knows about, and the plan says truthfully which sign-ins a restart needs and fro
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L85a, measured on the host | 0 | E6 | 1 to 7 | first list | none: a measurement | "Gate, L85a" |
-| L85b, the build | 2 | L85a, L08, L09b | 8 to 21 | second list | the table | "Gate, L85b" |
+| L85b, the build | 2 | L85a, L08, L09b | 8 to 23 | second list | the table | "Gate, L85b" |
 
 ## Read first
 
@@ -127,6 +127,8 @@ keeps the new ones.
 | 19 | **The guide.** `docs/operations/host-restart.md`: the readiness settings, a planned restart, the sign-ins, a cold start, each in numbered steps with what the screen shows. The card and "Set up" open the same text. |
 | 20 | **If L85a found no door,** the rows and the acts are built the same; the card says "Someone has to sign in at the Mac", and the gate records it. |
 | 21 | **Said to a bot.** "I am going to restart the Mac", with or without a time, is answered by a `notice` whose action `open` opens the act of rule 13 with that time filled in. Nothing is paused before his signature there, and rule 14 stands: the bot has no tool that prepares or restarts. "Is the Mac ready to be left alone?" is answered from the rows of rule 8 by code, wrong rows first. |
+| 22 | **The record of being up.** Once every 30 seconds the daemon writes the time and the level of the host to a small record of its own, kept for 14 days. It calls no model and wakes no bot. Health says from it when the host was last away and for how long, and OJ13 is judged by it. This part may be built ahead of the rest of L85b. |
+| 23 | **When the disk is short,** code first clears what can be made again: caches, workspaces past their time, old logs. The notice then lists the rest by size, each with one tap. Nothing the owner made goes unasked. |
 
 ## Files
 
@@ -144,6 +146,8 @@ L85b  apps/mac/Packages/Helper/Sources/System/{Readiness,Power,KeepAwake}.swift
 |---|---|---|
 | `readiness.rows` | integration, macOS | Each setting wrong in turn: its row, one notice, no second notice while it stays wrong; right again: the row clears |
 | `awake.held` | integration | The hold is there after the start, is renewed before its time is over, a refusal becomes a row in Health and goes when the hold is back, and it is gone when the daemon ends (rule 11) |
+| `up.record` | integration | The daemon is held for 90 seconds: the record shows one gap with its length. A restart shows one too. After 14 days a line goes (rule 22) |
+| `disk.makes_room` | integration | On a full test volume caches, old workspaces and old logs go first; the notice lists the rest by size; a file of the owner goes only by its own tap (rule 23) |
 | `power.steps` | integration | A scripted battery from 100 to 5 and back: the line at 20, pause and `host.low_power` at 10, the return above 15; 0 effects lost or doubled (ST-217) |
 | `restart.prepare` | integration | A signed act pauses with the time, waits for a dispatch in flight, emits `host.restarting`; the device key alone, a bot, a tool, the CLI and a node are refused (ST-218) |
 | `restart.known` | integration, UI | Both apps show the time; the quiet notice is set to 10 minutes after it; the outbox holds and sends once after the return |

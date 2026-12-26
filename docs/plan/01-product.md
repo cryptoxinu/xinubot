@@ -341,8 +341,9 @@ belongs to the scheduler lane.
 
 1. The bot proposes an automation: an hourly script, the page address, the text to compare, an expiry date and a budget.
 2. The script has been tried offline on recorded input, and the owner sees the result with the schedule. Nothing is
-   signed: the job calls no model, names the one address the owner gave, which the daemon fetches for it, and only
-   tells the owner, so it is free (R-155) and is listed under "Automations" with Undo.
+   signed: it is a watch the owner asked for (R-155, R-582): it names the one address the owner gave, which the daemon
+   fetches for it, only tells the owner, and calls a model only behind its check. It is listed under "Automations" with
+   Undo.
 3. Each hour the script fetches the page and compares the chosen part with the saved value.
 4. When nothing changed, the occurrence is logged and ends as `gated_out`. No model runs and no notification is sent.
 5. When the page changes, one background model call checks whether registration opened.
@@ -1001,7 +1002,7 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | 92 | Keyboard shortcuts | Must | One table feeds the Mac app's menus and help sheet; every action works by keyboard | L35b |
 | 93 | Many interface languages | Skip | One owner | English |
 | 94 | Update tracks | Skip | One build track is enough | TestFlight for beta builds; a registered-device build for everyday use |
-| 95 | Rate a reply | Should | A fast way to record a correction | Entry in `corrections.md` |
+| 95 | Rate a reply | Should | By saying so, also with Quote (L89a). No button | Entry in `corrections.md` |
 | 96 | Seasonal avatars | Skip | Decoration | None |
 | 97 | Send a correction during a run; stop a run | Must | The owner often adds detail in bursts | `steer`, `interrupt`, `stop` |
 | 98 | Fork or roll back a conversation | Later | A new thread covers most cases | None yet |
@@ -1263,7 +1264,7 @@ A default holds until the owner of an installation chooses otherwise. Other file
 | 85 | The host after a restart (R-332, D108): keep disk encryption with no automatic login, or let the Mac sign in by itself | **Keep disk encryption.** A restart then needs the sign-ins, from elsewhere only through the door lane L85a finds. The other choice brings the Mac back after anything, at the price that a stolen Mac is protected by its lock screen alone |
 | 86 | Whether a second device at home can be reached from elsewhere, for the unlock after a power cut that outlasts the battery | Not needed at first: the battery, restart after a power failure and the notice within 10 minutes cover a power cut. Decide after L85a |
 | 87 | A second device that can approve (R-333) | **Yes, before the first real account:** the Mac app with Touch ID. A lost phone is then replaced from anywhere the same day |
-| 88 | For a hosted person: the lighter duties of R-342 (their sealed backup at the operator's destination; "Keep my bot current"; the operator signs in their account after a restart) | **Yes.** The separation of the two installations is unchanged |
+| 88 | For a hosted person: the lighter duties of R-342 (their sealed backup at the operator's destination; "Tonight" for a new build; the operator signs in their account after a restart) | **Yes.** The separation of the two installations is unchanged |
 | 89 | A request that takes its question in a body, and the base kit of packages (R-336) | **Yes** to both: one sentence on the sheet for the first, no question for the second |
 | 50 | The vault's reader: macOS's own on-device model reads, on the host, the few messages in which code suspects a secret, before anything is stored or sent | Yes. It runs on the Mac, keeps nothing and costs half a second for such a message. Without it 6 to 7 secret values in 100 get past the code; with it 3 to 4 (`evals/vault-intake/`). Needs Apple Intelligence switched on in the installation's account, which spike E15 tries |
 | 51 | What gets past both is seen by the provider that answers, once, and is then taken out of everything of ours | Accepted, and stated on the item (risk 80). The item says which provider saw it, so that the password can be changed. The other way is the lock in the composer for anything unusual |

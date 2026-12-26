@@ -4,7 +4,7 @@
 |---|---|
 | Phase | L91a: 2. L91b, L91c and L91d: 3 |
 | Size | L91a: M. L91b: L. L91c: M. L91d: M |
-| Needs | L91a: L09b, L12, L19a, L35a. L91b: L91a, L13b, L19b, L20b, L21, L23, L93. L91c: L24, L48b, L91a. L91d: L91b |
+| Needs | L91a: L09b, L12, L19a. L91b: L91a, L13b, L19b, L20b, L21, L23, L93. L91c: L24, L48b, L91a. L91d: L91b |
 | Unblocks | L91a: L91b, L91c, L25a (Today's screen). L91b and L91c: the gate "Daily". L91d: nothing |
 | Branch | `lane/L91a-reminders-and-attention`, `lane/L91b-finds`, `lane/L91c-capture`, `lane/L91d-finds-in-other-languages` |
 
@@ -25,7 +25,7 @@ Each slice is built, gated, audited and merged alone.
 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
-| L91a, reminders and attention | 2 | L09b, L12, L19a, L35a | 1 to 24, 61 to 68 | "Files", first list | First test table | "Gate, L91a" |
+| L91a, reminders and attention | 2 | L09b, L12, L19a | 1 to 24, 61 to 68 | "Files", first list | First test table | "Gate, L91a" |
 | L91b, finds | 3 | L91a, L13b, L19b, L20b, L21, L23, L93 | 25 to 52 | "Files", second list | Second test table | "Gate, L91b" |
 | L91c, capture | 3 | L24, L48b, L91a | 53 to 60, 69, 70 | "Files", third list | Third test table | "Gate, L91c" |
 | L91d, messages that are not in English | 3 | L91b | 71 to 78 | "Files", fourth list | The `lang.*` tests | "Gate, L91d" |
@@ -202,7 +202,7 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 
 | Rule | |
 |---|---|
-| 61 | **A part of the day** is read with the time of `DayParts`, whose first values are the table of R-494. When that time has gone and the part's window is open, the reminder is in one hour, or 15 minutes before the window's end if that is sooner. When the window is over it is the same part of the next day and the line says "tomorrow". "Tonight" between midnight and 05:00 is the evening of the day that has begun. A day with no hour takes `dayAlone` of the space, else the morning's time; "next week" is its Monday. |
+| 61 | **A part of the day** is read with the time of `DayParts`, whose first values are the table of R-494. When that time has gone and the part's window is open, the reminder is in one hour, or 15 minutes before the window's end if that is sooner. Never sooner than five minutes from now, also when that is past the window's end. When the window is over it is the same part of the next day and the line says "tomorrow". "Tonight" between midnight and 05:00 is the evening of the day that has begun. A day with no hour takes `dayAlone` of the space, else the morning's time; "next week" is its Monday. |
 | 62 | **A bare hour** (1 to 12 with nothing that says the half, and not in the 24-hour form) is read by the table of R-495: 1 to 6 the afternoon, and tomorrow afternoon when that has gone; 7 to 11 the next of the two that is still to come today, and the morning one on another day; 12 is noon, midnight only by its word. A word of the morning or of the evening from the language's list wins over the table, and an hour in `otherHalf` wins too. "Half seven" is 7:30; "halb sieben" and "half zeven" are 6:30, by the language of those words. "Viertel sieben" and "dreiviertel sieben" are not read by code. |
 | 63 | **The line** of every reminder and every change shows the time in full, in the device's own form, never a bare hour. After a bare hour it carries one action, the other half ("2:00 at night instead"), which changes the reminder at once as a new revision, with no question. The line names both days for a midnight. |
 | 64 | **Learning.** A change of the time of a reminder that code made from a part of the day, to a time inside that part's window, is counted in `DayParts.counts`; so is a tap on the other half of a bare hour, and a time given for a reminder that had a day alone. Three in a row for one part, each within 30 minutes of the others, set the part to the middle one, rounded to 15 minutes; three in a row for one bare hour put it into `otherHalf`; the last three times for a day alone set `dayAlone` of that space. The line of the third says it once, with Undo. A change to a time outside the window counts nothing. "Morning means 7 for me" sets a part at once. Nothing already set moves. All of it is code, and `dayparts` is one row of `owner_state`, read by both apps with no network and shown with what the bots know about him (L12's list), where a part is changed or put back. |
@@ -331,7 +331,7 @@ L91d  daemon/src/finders/lang/{detect,hooks,reading}.ts            shared/gramma
 | `attention.budget_month` | integration | 30 days at four times the normal day: never more than 8, never twice, every held item listed |
 | `attention.learn`, `attention.restore` | unit | The factor, the step down and its Undo; rows only after a restore |
 | `reminders.wordings` | unit, TypeScript and Swift | The mixed set of R-497: of at least 250 English sentences code reads 150 or more, and none of any language wrongly, with the same answers in both readers; a German and a Spanish sentence are left alone by code |
-| `reminders.dayparts` | unit, TypeScript and Swift | Rule 61 on a test clock: each part before its time, after it inside the window, after the window, and "tonight" at 01:00; a day alone with and without `dayAlone`; "morning means 7 for me" |
+| `reminders.dayparts` | unit, TypeScript and Swift | Rule 61 on a test clock: each part before its time, after it inside the window, after the window, and "tonight" at 01:00; "tonight" at 23:43, 23:44, 23:50 and 23:59, also with a moved window, in both languages; a day alone with and without `dayAlone`; "morning means 7 for me" |
 | `reminders.bare_hour` | unit, TypeScript and Swift | Rule 62 as a table of 60 cases: each hour 1 to 12, said in the morning, the afternoon and at night, for today and for a named day; "Friday at 2" is 14:00; "at 12" is noon; "half seven" 7:30 and "halb sieben" 18:30; a word of the morning; an hour in `otherHalf`; "02:00" and "14 Uhr" as they stand |
 | `reminders.line_full` | unit, UI | Rule 63: no line holds a bare hour; the other half is one action and one revision; a midnight names two days |
 | `reminders.learn` | integration | Rule 64: three corrections alike move a part, a bare hour and a day alone, each said once with Undo; two do not; one outside the window counts nothing; reminders already set keep their time; 0 model requests |
@@ -372,10 +372,10 @@ L91d  daemon/src/finders/lang/{detect,hooks,reading}.ts            shared/gramma
 
 **Gate, L91a.** `pnpm test` for the files above; `reminders.wordings` at 180 and 291 of 300 with 0 wrong;
 `reminders.held` with 0 lost and 0 doubled; `attention.table` in full; `attention.budget_month`; `days.d5`;
-`idle.still_day` still at 0 requests with this slice on; ST-284, ST-286, ST-287, ST-292; the hermetic part of
-OJ50 to OJ53. On a real phone, once: 10 reminders with the host switched off, each inside 60 seconds; a place
-reminder inside 5 minutes of arriving; how many regions the system keeps. Budgets: the daemon's idle memory and
-the phone's wake-ups unchanged within their limits.
+`idle.still_day` still at 0 requests with this slice on; ST-284, ST-286, ST-287, ST-292; the hermetic part of OJ50 to
+OJ53. On a real phone, once: 10 reminders with the host switched off, each inside 60 seconds; a place reminder inside 5
+minutes of arriving; how many regions the system keeps. Budgets: the daemon's idle memory and the phone's wake-ups
+unchanged within their limits. The rows of the Mac run when L35a is merged.
 
 **Gate, L91b.** Every `finders.<kind>` at 18 of 20 and at most 1 look-alike; `days.d1` to `days.d7`; `month.sim`
 on the auditor's set with every limit of R-459, with the scripted provider and with no key; `idle.away_day`
