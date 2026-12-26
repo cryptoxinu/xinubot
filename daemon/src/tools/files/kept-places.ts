@@ -8,10 +8,13 @@ import type { Logger } from '../../log.ts';
 import { isIn } from '../paths/guard.ts';
 import { copyTree, removeTree, requireNoStop } from './copy-tree.ts';
 import type { Row, State, Why } from './kept-words.ts';
-import { hasName, isSameEntry, moveTo } from './move.ts';
+import { finishMove, hasName, isSameEntry, moveTo } from './move.ts';
 import { nameBeside } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
 import { treeDigest } from './tree.ts';
+
+/** How long a copy may be read, on a disk that has other work too. */
+const COPY_MS = 10 * 60_000;
 
 const POINTS = ['kept_beside'] as const;
 FAULT: defineFaultPoints('L42b', POINTS);
@@ -28,6 +31,24 @@ export interface MadeFolder {
 }
 const inodeOf = (path: string): string | undefined =>
   lstatSync(path, { bigint: true, throwIfNoEntry: false })?.ino.toString();
+
+/**
+ * Which thing stands at a path, whatever is in it: its number on the disk, and when it was made. The number of the disk
+ * itself does not belong to it, for a disk that is taken off and comes back has another one.
+ */
+export function thingAt(path: string): string | null {
+  const is = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  return is === undefined ? null : `${is.ino}/${is.birthtimeNs}`;
+}
+/**
+ * Whether it is still that thing. One of the two is enough: a program that saves by way of a new file gives that another
+ * number and the old time, and a disk that keeps no such time says 0 for each.
+ */
+export function isThing(path: string, thingId: string | null): boolean {
+  const [now, then] = [thingAt(path), thingId].map((id) => id?.split('/'));
+  if (now === undefined || then === undefined) return false;
+  return now[0] === then[0] || (now[1] === then[1] && now[1] !== '0');
+}
 
 /** Makes a folder with those above it, and says which of them were not there, the innermost first. */
 export function makeFolders(path: string): MadeFolder[] {
@@ -87,11 +108,40 @@ export async function keepCopy(
   requireNoStop(stop);
 }
 
+/** Whether the copy is there with all that was in it, for nobody but its maker has looked at it since. */
+async function isWhole(kept: string, row: Row): Promise<boolean> {
+  const copy = copyOf(kept, row);
+  if (!isThere(copy)) return false;
+  const real = join(realpathSync.native(dirname(copy)), basename(copy));
+  return (await treeDigest(real, COPY_MS)) === row.newDigest;
+}
+
+/** What cannot be read in the time in which the first one was read is another one. */
+const isSameTree = async (path: string, digest: string): Promise<boolean> =>
+  (await treeDigest(path).catch(() => null)) === digest;
+
+/** Whether what was to go to the Trash never went there. Else something new has its name, and Undo still needs the copy. */
+async function isNotTrashed(row: Row, { kept, hasFailed }: PlaceParts): Promise<boolean> {
+  if (!isThere(row.path)) return false;
+  if (hasFailed || isThing(row.path, row.thingId)) return true;
+  // Nothing goes before its copy is whole.
+  return (await isSameTree(row.path, row.newDigest)) || !(await isWhole(kept, row));
+}
+
+interface PlaceParts {
+  kept: string;
+  /** The act said so itself. After a kill nobody can say it. */
+  hasFailed: boolean;
+}
 /** What the files say has become of the act, or null when nothing was done. */
-export async function placeState(row: Row): Promise<Extract<State, 'written' | 'crossed'> | null> {
-  if (row.kind === 'trash') return isThere(row.path) ? null : 'written';
+export async function placeState(
+  row: Row,
+  o: PlaceParts,
+): Promise<Extract<State, 'written' | 'crossed'> | null> {
+  if (row.kind === 'trash') return (await isNotTrashed(row, o)) ? null : 'written';
   const at = row.kind === 'move' ? (row.movedTo ?? row.path) : row.path;
   if (row.kind === 'move' && isSameEntry(row.path, at)) return hasName(at) ? 'written' : null;
+  if (row.kind === 'move') finishMove(row.path, at);
   if (!isThere(at)) return row.kind === 'move' && !isThere(row.path) ? 'crossed' : null;
   if (row.kind === 'move' && isThere(row.path)) return 'crossed';
   return (await treeDigest(at)) === row.newDigest ? 'written' : 'crossed';
@@ -121,20 +171,33 @@ export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
     if (!hasName(row.path)) await moveTo(from, row.path);
     return done;
   }
+  // The same kill can come on the way back.
+  if (row.kind === 'move' && finishMove(from, row.path)) return done;
+  if (row.kind === 'move' && isThere(from) && !(await isWhatMoved(row, from))) {
+    if (isThing(row.path, row.thingId)) return done;
+    // Of a file nobody can say whether it is another one or the same, saved anew.
+    return left(isFolder(from) ? 'moved' : 'edited');
+  }
   if (isThere(row.path)) {
     const isGone = !isThere(from);
     // A kill can have come right after it went back. Else the owner has put it away, and this is another one.
     if ((row.kind === 'trash' || isGone) && (await treeDigest(row.path)) === row.newDigest) return done;
     if (isGone && row.kind === 'move') return left('moved');
     if (isGone || !isFolder(from)) return left('taken');
-    await putAside(row.path, o);
   }
-  if (!isThere(from)) return { state: 'undo', why: row.kind === 'move' ? 'gone' : 'lost' };
+  if (row.kind === 'move' && !isThere(from)) return { state: 'undo', why: 'gone' };
+  // Before anything makes room for it: half of a folder is not what was there.
+  if (row.kind === 'trash' && !(await isWhole(o.kept, row))) return { state: 'undo', why: 'lost' };
+  if (isThere(row.path)) await putAside(row.path, o);
   await mkdir(dirname(row.path), { recursive: true, mode: 0o700 });
   if (row.kind === 'move') await moveTo(from, row.path);
   else await bringBack(from, row.path, o);
   return done;
 }
+
+/** By what it is, for the owner can have changed it since, and by what is in it, for a copy of it does as well. */
+const isWhatMoved = async (row: Row, at: string): Promise<boolean> =>
+  row.thingId === null || isThing(at, row.thingId) || (await isSameTree(at, row.newDigest));
 
 /**
  * Under its own name there is never half of it, also after a kill. The name beside it is one that nothing of the owner

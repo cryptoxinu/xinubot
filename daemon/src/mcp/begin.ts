@@ -1,6 +1,6 @@
 import { join, normalize } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
-import { ConnectionError } from '../connections/oauth.ts';
+import { reachable } from '../connections/probe.ts';
 import type { Begun } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -49,14 +49,16 @@ export class ServerIds {
     return this.#begun.has(id);
   }
   free(...names: string[]): string {
+    return this.#store().readTx((r) => this.freeIn(r, ...names));
+  }
+  /** For whoever makes the row in this very transaction. */
+  freeIn(r: Reader, ...names: string[]): string {
     const slug = slugOf(...names);
-    return this.#store().readTx((r) => {
-      for (let n = 1; ; n += 1) {
-        const end = n === 1 ? '' : `-${String(n)}`;
-        const id = `${slug.slice(0, 64 - end.length).replace(/-+$/, '')}${end}`;
-        if (!this.#begun.has(id) && !this.isTaken(r, id)) return id;
-      }
-    });
+    for (let n = 1; ; n += 1) {
+      const end = n === 1 ? '' : `-${String(n)}`;
+      const id = `${slug.slice(0, 64 - end.length).replace(/-+$/, '')}${end}`;
+      if (!this.#begun.has(id) && !this.isTaken(r, id)) return id;
+    }
   }
   /** Nobody else gets it until the end of this is called. */
   hold(id: string): () => void {
@@ -71,11 +73,13 @@ export interface Beginning {
   http: Http;
   copies: PinnedCopies;
   folders: () => Folders;
-  changes: () => Pick<PolicyChanges, 'offer' | 'offered' | 'endTool'>;
+  changes: () => Pick<PolicyChanges, 'offer' | 'offered'>;
   /** Whether this text looks like a secret, whatever it is called. */
   isSecret: (value: string) => boolean;
   /** Offers the first sheet of a server, in the transaction that makes its row. */
   settle: (t: Tx, s: Server) => void;
+  /** The address of our own document, when there is one. */
+  document: () => string | null;
   /** Puts what stood in the address into the key store, once the row is there. */
   keep: (t: Tx, id: string, values: Record<string, string>) => void;
 }
@@ -118,12 +122,16 @@ export async function begin(
     if (definition.kind === 'local') {
       await p.copies.claim(id);
       ({ digest } = await p.copies.copy(pathOf(p.folders(), definition.folder, q.space), id, definition));
-    } else if (!hasKey && asks.every(isOfAddress))
-      // One that has a key shows by an answer whether it wants a sign-in as well.
-      signIn = await discover(definition, { http: p.http, server: id, signal });
-    // Whoever took the place of the service meanwhile gets nothing, and no other address is tried.
-    if (listed !== null && signIn?.issuer !== listed.entry.issuer)
-      throw new ConnectionError('issuer_changed');
+    } else {
+      const parts = { http: p.http, server: id, signal, document: p.document() };
+      if (listed !== null) {
+        const { issuer } = listed.entry;
+        const expected = { kind: listed.signIn, at: definition, ...(issuer === undefined ? {} : { issuer }) };
+        signIn = await reachable(expected, parts);
+      } else if (!hasKey && asks.every(isOfAddress))
+        // One that has a key shows by an answer whether it wants a sign-in as well.
+        signIn = await discover(definition, parts);
+    }
     const row: ServerConfig = {
       ...{ server: id, definition, digest },
       ...(signIn === null ? {} : { signIn }),
@@ -154,6 +162,31 @@ export async function begin(
     await undo();
     throw connectionReason(e) ?? e;
   }
+}
+/**
+ * The same server for somebody else who signed in there. It has an id of its own, so that nothing which the owner signed
+ * or allowed for the first counts for it (L28 rule 30), and its tools are read with its own access. Only a server
+ * elsewhere has a sign-in, so there are no files to copy.
+ */
+export function beside(
+  p: Pick<Beginning, 'ids' | 'settle'>,
+  t: Tx,
+  { server, definition, digest, signIn, asks, plain, entry }: Server,
+): Pick<Begun, 'config' | 'made'> {
+  const row: ServerConfig = {
+    ...{ server: p.ids.freeIn(t, server), definition, digest },
+    ...(signIn === undefined ? {} : { signIn }),
+    ...(asks === undefined ? {} : { asks }),
+    ...(plain === undefined ? {} : { plain }),
+    ...(entry === undefined ? {} : { entry }),
+  };
+  return {
+    config: row as unknown as JsonObject,
+    made(t, a) {
+      const s = serverById(t, a.id);
+      if (s !== null) p.settle(t, s);
+    },
+  };
 }
 /** The real folder behind a place that the owner has opened in this space. */
 function pathOf(folders: Folders, { folderId, relPath }: Place, space: string): string {

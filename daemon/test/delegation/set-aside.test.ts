@@ -67,7 +67,7 @@ for (const once of [true, false]) {
     const broken = breaksAt(t, isTask, once);
     const thread = await given(x);
     await soon(x, 'it asks', () => x.asks().length === 1);
-    x.decide(x.asks()[0]?.id ?? '', 'always');
+    x.decide(x.asks()[0]?.id ?? '', 'once');
     await x.quiet();
     broken.heals();
     await later(x);

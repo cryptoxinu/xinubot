@@ -69,6 +69,8 @@ export interface LedgerParts {
   /** The copy of the data that is kept for the way back from an update (L86). */
   updates: () => { purged(tombstoneId: string): void } | null;
   pause: () => Promise<void>;
+  /** After a restore, in the transaction that ends going through all of it. */
+  whole: (t: Tx) => void;
   /** A space that was closed may go on. */
   opened: () => void;
 }
@@ -314,6 +316,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
       this.#note(t);
       if (this.#shut.size === 0) tellDone(t);
       replayedAll(t, clock.now());
+      if (all) this.#p.whole(t);
     });
     if (done.applied > 0) log.info('ledger.replayed', { applied: done.applied });
     this.#replayed = done;

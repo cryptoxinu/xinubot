@@ -252,6 +252,7 @@ export interface Link {
   type: string;
   part: string;
 }
+const typeOf = (relation: string): string => attribute(relation, 'Type')?.replace(/^.*\//, '') ?? '';
 /** The parts of a package by their name, as text, with the relations between them. */
 export class Parts {
   readonly zip: Zip;
@@ -268,17 +269,29 @@ export class Parts {
     if (m === undefined) throw broken(`the part ${name} is missing`);
     return unpack(this.zip, m).toString('latin1');
   }
+  /** The attributes of each relation in one part that holds them. */
+  #relations(file: string): string[] {
+    return [...this.text(file).matchAll(/<(?:\w+:)?Relationship\s([^>]*)>/g)].map(([, a = '']) => a);
+  }
+  /** Every relation that leads out of the package, with its address as the file writes it. */
+  get outside(): { type: string; target: string }[] {
+    return this.names
+      .filter((n) => /(?:^|\/)_rels\/[^/]*\.rels$/i.test(n))
+      .flatMap((n) => this.#relations(n))
+      .filter((a) => attribute(a, 'TargetMode') === 'External')
+      .map((a) => ({ type: typeOf(a), target: attribute(a, 'Target') ?? '' }));
+  }
   /** The relations of a part inside the package; of the package itself for an empty name. */
   links(name: string): Link[] {
     const file = name.replace(/([^/]*)$/, '_rels/$1.rels');
     if (!this.#members.has(file)) return [];
-    return [...this.text(file).matchAll(/<(?:\w+:)?Relationship\s([^>]*)>/g)].flatMap(([, a = '']) => {
+    return this.#relations(file).flatMap((a) => {
       if (attribute(a, 'TargetMode') === 'External') return [];
       const target = plain(utf8(attribute(a, 'Target') ?? ''));
       return [
         {
           id: attribute(a, 'Id') ?? '',
-          type: attribute(a, 'Type')?.replace(/^.*\//, '') ?? '',
+          type: typeOf(a),
           part: decodeURI(new URL(target, `file:///${name}`).pathname).slice(1),
         },
       ];

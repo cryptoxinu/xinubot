@@ -278,7 +278,7 @@ import XinuVerify
             .utf8))
     }
     let copied = try change("write", #","place":"copied","copiedBy":"iCloud""#)
-    let body = try #require(OwnerAsk.confirm(copied, version: 1))
+    let body = OwnerAsk.confirm(copied, version: 1)
     guard case .folder(let folder) = body else {
       Issue.record("no folder")
       return
@@ -298,7 +298,7 @@ import XinuVerify
     let rules: WaitingChanges = try await workspace.load("/policy")
     let change = try #require(rules.pending.first)
     #expect(OwnerWords.lines(change) == Samples.ruleWords)
-    let ask = try #require(OwnerAsk.confirm(change, version: rules.policyVersion))
+    let ask = OwnerAsk.confirm(change, version: rules.policyVersion)
     let model = await signed(ask, workspace)
     await model.sign()
     #expect(model.problem == nil)

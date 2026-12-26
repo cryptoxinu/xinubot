@@ -7176,7 +7176,8 @@ R-155, R-163 (8) and R-269 for files.
 3. **Moves and the Trash count together:** 20 things in one act, 100 in the owner's day, all that lies in a folder counted.
    A file that a bot takes into its workspace is a copy, and the original stays. Before a workspace is cleaned, a file in it
    that is the owner's only copy goes to the Trash, with a notice; if that fails, the workspace stays. That it is safe
-   elsewhere is known by its bytes, and not by the name that it had. **A folder that the owner opened by itself stays where
+   elsewhere is known by its bytes, and not by the name that it had; a file that the owner saved anew under that name counts
+   as well (R-588). **A folder that the owner opened by itself stays where
    it is**, so what it lies in is neither moved nor put into the Trash.
 4. **What the bot read.** Text from the folders that the owner opened, and the output of its own command that had no
    network and ran in its workspace, does not count as text from outside **for an act on files in those folders**
@@ -7677,10 +7678,12 @@ Tests: `grants.*`, `facts.correct`, `forget by a message`, `starters.list`, `own
 or the answer of a tool can say "connect your mail to go on", and a model may repeat it.
 
 1. Code decides, and not the model: the service, or its kind ("my mail"), must stand in words that the owner typed or
-   spoke on a device of their own. The last three messages of that chat count, and answers to the bot's question.
+   spoke on a device of their own. The last three messages of that chat since its last reset count, and answers to the
+   bot's question.
    What was pasted, quoted, forwarded or sent by somebody else's device never counts.
 2. Once a run holds text from outside, only the message that started it counts and no answer that was picked from a
-   question of the bot, whose words may come from that text. A kind of service counts then only when one service is left.
+   question of the bot, whose words may come from that text. A kind of service counts then only when one service is left
+   that has this very kind: a second one with a calendar says nothing about "my mail".
 3. Without such words there is no card. The bot is told to ask, and the owner writes the name.
 4. Words on a command line are not enough, since any program could have written them (R-264). The bot says to go on in
    the app. In a chat where a device in question had a word, the policy asks for a yes first (R-541), and that yes makes
@@ -7775,6 +7778,12 @@ same watch with a tool asks.
 **R-583. Trust in a file follows the record of where it came from, never equal bytes.** A file from outside stays marked as
 outside content, also when its bytes are the same as those of a file that the owner has sent. Each file is judged by its own
 record, however many of them share the same bytes.
+
+**R-588. A file that the owner saved anew under the same name is safe.** Adds to R-535 (3). A workspace holds a copy, and the
+daemon never touched the first one: whoever replaced it was the owner or a program of theirs. So the older copy needs no
+rescue when its workspace is cleaned, and no notice comes each time that a file was saved which a bot had looked at. A folder
+or a link at that name does not count: it says nothing about the file, so the copy goes to the Trash. Tests:
+`access.rescue_newer`.
 
 ## 32. Keeping it growing
 
