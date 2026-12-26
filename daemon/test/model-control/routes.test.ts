@@ -19,6 +19,7 @@ import {
   twoModels,
 } from '../support/two-models.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
+import { NONE } from '../../src/tools/labels.ts';
 
 const TALK = { role: 'talk' } as const;
 const preview = (by: ScriptedDevice, more: JsonObject = {}): Promise<JsonObject> =>
@@ -168,6 +169,29 @@ test('choice: only what works is offered, and the rest is refused by its name', 
     await assert.rejects(choose(d.phone, body), refused(code), JSON.stringify(body));
   await assert.rejects(read(d.phone, 'role=talk&scope=automation&id=aut_1'), refused('unsupported'));
   assert.equal(d.rows('SELECT 1 FROM model_choices').length, 0);
+});
+
+test('choice: a talk that holds something of another space offers no model that only its own space may use', async (t) => {
+  const d = await twoModels(t, []);
+  const id = await d.thread();
+  await choose(d.phone, { scope: 'thread', id, choice: fixed(second) });
+  const shown = async () => {
+    const a = await read(d.phone, `role=talk&scope=thread&id=${id}`);
+    const { can, resolved } = a as unknown as {
+      can: { models: { label: string; not?: unknown }[] };
+      resolved: { now?: { model: string } };
+    };
+    return [can.models.map((m) => m.label), resolved.now?.model];
+  };
+  assert.deepEqual(await shown(), [['main', 'second'], 'second']);
+  // Only what Work has signed for may see this from now on, and that is no model at all.
+  d.store.tx((tx) => d.host.port('labels').add(tx, id, { ...NONE, spaces: ['work'] }, ''));
+  assert.deepEqual(await shown(), [[], undefined]);
+  await choose(d.phone, { scope: 'thread', id, choice: null });
+  await assert.rejects(
+    choose(d.phone, { scope: 'thread', id, choice: fixed(second) }),
+    refused('provider_not_allowed'),
+  );
 });
 
 test('everyone: all spaces of all bots are shown, it holds as shown, and one undo gives all of it back', async (t) => {

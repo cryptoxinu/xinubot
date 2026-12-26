@@ -16,11 +16,10 @@ import { byVersion } from '../models/families.ts';
 import type { ContextPolicy, ModelControl, ModelRef } from '../models/types.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
 import type { Clock } from '../ports.ts';
-import { contextPolicy } from '../runtime/provider-check.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import { type Tx, cardRecord } from '../store/index.ts';
 import { type Changes, cardChange } from './changes.ts';
-import { threadAt } from './check.ts';
+import { labelsOf, policyAt, threadAt } from './check.ts';
 import { ROLE_WORDS, sameModel, sameRef } from './labels.ts';
 import { type Option, forCard, optionsFor } from './options.ts';
 import type { Places } from './places.ts';
@@ -287,7 +286,7 @@ export class ModelTalk {
     const reason = `You asked for ${nameIn(choice)} in ${space}`;
     const pending = this.#o
       .policy()
-      .stageFor(t, items, { threadId, runId, bot, by: bot, reason }, labelsOf(t, here));
+      .stageFor(t, items, { threadId, runId, bot, by: bot, reason }, labelsOf(t, threadId));
     // The same wish waits already, on a card of an earlier message.
     const mine = t
       .prepare("SELECT 1 AS n FROM cards WHERE run_id = ? AND kind = 'proposal' LIMIT 1")
@@ -454,7 +453,7 @@ export class ModelTalk {
   }
   /** What is in this talk decides which models may see it. */
   #policy(r: Reader, here: Here): ContextPolicy {
-    return contextPolicy(labelsOf(r, here), here.space);
+    return policyAt(r, here);
   }
 }
 
@@ -478,11 +477,6 @@ function openQuestions(r: Reader, threadId: string): string[] {
 }
 
 const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
-/** The labels that a talk has by now. */
-export function labelsOf(r: Reader, { threadId }: Pick<Here, 'threadId'>): Labels {
-  const row = r.prepare('SELECT labels FROM threads WHERE id = ?').get([threadId]);
-  return row === undefined ? NO_LABELS : (JSON.parse(String(row['labels'])) as Labels);
-}
 function hereOf(t: Tx, card: CardRecord): Here {
   const thread = threadAt(t, card.threadId);
   if (thread === null) throw new XinuError('not_found', 'the talk is gone');

@@ -23,6 +23,7 @@ import { USUAL, decide } from './automatic.ts';
 import { gather, planOut } from './automatic-facts.ts';
 import { PLAIN, outWords, shownName } from './automatic-words.ts';
 import { type BoundsChange, changeBounds, familyId, readBounds, todayOf } from './bounds.ts';
+import { policyAt } from './check.ts';
 import { sameRef, signInNames, speaksFor } from './labels.ts';
 import type { Resolver } from './resolver.ts';
 import type { Resolved, Where } from './types.ts';
@@ -44,7 +45,7 @@ const usual = (p: PerMillion | null): number | undefined =>
 
 /** All that the picker shows for one place. */
 export function pickerOf(r: Reader, o: PickerParts, where: Where): ModelPickerAnswer {
-  const policy = contextPolicy(NONE, where.space);
+  const policy = policyAt(r, where);
   const resolved = o.resolver.resolve(r, 'talk', where, { policy });
   const known = o.facts().all();
   return {
@@ -73,9 +74,11 @@ function groupsOf(
     const answerMicro = usual(k.price);
     const isOneOfSeveral = group.some((b) => b !== k && b.ref.model === k.ref.model);
     const signIn = isOneOfSeveral && k.ref.profile !== undefined ? names.get(k.ref.profile) : undefined;
-    const skipped = o.control().choices([k.ref], policy)[0]?.skipped;
+    const skippedAs = (as: ContextPolicy) => o.control().choices([k.ref], as)[0]?.skipped;
+    const skipped = skippedAs(policy);
     const not = notNow({
       skipped,
+      isForContent: skipped?.why === 'policy' && skippedAs(contextPolicy(NONE, space))?.why !== 'policy',
       plan: planOut(o.control(), k),
       standing: o.facts().standing(k.ref, space),
       space,
@@ -134,6 +137,8 @@ const UNCOVERED: Readonly<Record<NonNullable<Standing['why']>, PickerModelNot>> 
 
 function notNow(o: {
   skipped: Skipped | undefined;
+  /** The space may use it, and what is in this chat may not go there. */
+  isForContent: boolean;
   plan: ReturnType<typeof planOut>;
   standing: Standing;
   space: string;
@@ -141,6 +146,7 @@ function notNow(o: {
 }): PickerModelNot | null {
   const { skipped, plan, standing, space, time } = o;
   if (skipped?.detail === EXTRA_USE_OPEN) return { text: capital(EXTRA_USE_OPEN), help: 'allow' };
+  if (o.isForContent) return { text: 'What is in this chat may not go to it' };
   if (skipped?.why === 'policy') {
     if (skipped.detail.includes('listens on a port of this Mac'))
       return { text: 'It answers on an open port of this Mac, so it gets public things only' };
@@ -173,11 +179,12 @@ export function automaticOf(r: Reader, o: PickerParts, where: Where, isChosen: b
 }
 
 /** Which model small, ordinary and hard things go to here, by the rule itself and not by a second one. */
-function wordsOf(r: Reader, o: PickerParts, { space }: Where): string {
-  const seen = gather(r, o, 'talk', { space });
+function wordsOf(r: Reader, o: PickerParts, where: Where): string {
+  const seen = gather(r, o, 'talk', where);
   const first = (size: AskSize): string | null => {
     if (seen === null) return null;
-    const facts = { ...seen.facts, ask: { ...NOTHING_SAID, size } };
+    // Who answered last here is no part of the rule.
+    const facts = { ...seen.facts, last: null, ask: { ...NOTHING_SAID, size } };
     const ref = decide(facts, seen.candidates, seen.bounds.askFirst)?.chain[0];
     return ref === undefined ? null : shownName(seen.known, ref);
   };

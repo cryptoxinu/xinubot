@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ModelPickerAnswer, PickerModel } from '@xinu/proto';
 import { ITS_ID, THREE, picker, price, threeModels } from '../support/three-models.ts';
+import { NONE } from '../../src/tools/labels.ts';
 import { fails, fixed, main, sign } from '../support/two-models.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -74,6 +75,19 @@ test('picker: one that is at its limit says until when, and the one that stands 
   assert.ok((not?.until ?? 0) > d.host.clock.now());
   assert.match(not?.text ?? '', /^(Is at its limit|Cannot answer) until /);
   assert.deepEqual([isChosen, answersNow, at(a, 'plain-1').answersNow], [true, false, true]);
+});
+
+test('picker: in a chat that holds something of another space each model says that this may not go to it', async (t) => {
+  const d = await threeModels(t, []);
+  const id = await d.thread();
+  d.store.tx((tx) => d.host.port('labels').add(tx, id, { ...NONE, spaces: ['work'] }, ''));
+  const a = await picker(d, `scope=thread&id=${id}`);
+  for (const model of ['main', 'plain-1'])
+    assert.deepEqual(at(a, model).not, { text: 'What is in this chat may not go to it' });
+  assert.match(a.now, /^This space may use none of the models/);
+  assert.equal(a.automatic.words, 'There is no model yet that it may take here.');
+  const elsewhere = await picker(d, `scope=thread&id=${await d.thread()}`);
+  assert.equal(at(elsewhere, 'plain-1').not, undefined);
 });
 
 test('picker: with no sign-in at all it says so, and what is asked wrongly is refused', async (t) => {

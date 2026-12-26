@@ -19,6 +19,7 @@ import { NONE } from '../tools/labels.ts';
 import { type Ask, NOTHING_SAID, askOf } from './ask.ts';
 import { type Candidate, type Facts, type Out, type WorkKind, weaker } from './automatic.ts';
 import { type Bounds, type Today, familyId, readBounds, todayOf } from './bounds.ts';
+import { labelsOf } from './check.ts';
 import { sameModel, sameRef } from './labels.ts';
 import type { Role, Where } from './types.ts';
 
@@ -37,10 +38,6 @@ export interface Seen {
 }
 
 const strengthIn = (v: unknown): Strength | undefined => STRENGTHS.find((s) => s === v);
-const labelsAt = (r: Reader, threadId: string | undefined): Labels => {
-  const row = r.prepare('SELECT labels FROM threads WHERE id = ?').get([threadId ?? '']);
-  return row === undefined ? NONE : (JSON.parse(String(row['labels'])) as Labels);
-};
 const isOwnersTalk = (run: Run): boolean =>
   run.source === 'owner' && run.attended && run.parentId === undefined && run.automation === undefined;
 
@@ -59,8 +56,8 @@ export function gather(
   const said: SaidTo =
     w.threadId === undefined ? { own: [], labels: NONE, hasPicture: false } : saidTo(r, w.threadId, w.runId);
   const parent = run?.parentId === undefined ? null : findRun(r, run.parentId);
-  const above = parent === null ? NONE : labelsAt(r, parent.threadId);
-  const labels = unionLabels(unionLabels(labelsAt(r, w.threadId), said.labels), above);
+  const above = parent === null ? NONE : labelsOf(r, parent.threadId);
+  const labels = unionLabels(unionLabels(labelsOf(r, w.threadId), said.labels), above);
   const policy = contextPolicy(labels, w.space);
   const [bounds, known] = [readBounds(r), facts.all()];
   const today = todayOf(r, bounds, now);
