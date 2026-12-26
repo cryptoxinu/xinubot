@@ -271,7 +271,7 @@ Every persisted event is one row in `events` and one WebSocket frame. Clients ap
 | `proposal.created`, `proposal.resolved` | proposal |
 | `memory.kept` | `threadId`, `messageId`, `refs[]`, `undone?`: what was kept from a message of the owner, ids only. The apps show "Noted" under that message (R-305) |
 | `task.saved` | `bot`, `task`, `version`, `messageId?`, `change` (`learnt`, `changed`, `picked_up`, `undone`, `removed`): a thing the owner taught was kept, changed or taken back, ids only (L89a) |
-| `purge.applied` | `n` (its ledger line), `tombstoneId`, `refs[]` (ids), `seqs[]`, `proof?` (the daemon's signature over a `ProofBody`, section 7; absent only before lane L34); clients drop that content and keep ids and proof (R-042, R-043) |
+| `purge.applied` | `n` (its ledger line), `tombstoneId`, `refs[]` (ids), `seqs[]`, `reworded[]?` (threads, cards and views that stay and lost some words: a device drops its copy of such a view and the notices of all of them), `proof?` (the daemon's signature over a `ProofBody`, section 7; absent only before lane L34); clients drop that content and keep ids and proof (R-042, R-043) |
 | `lease.changed` | lease (the phone shows open tabs and the live-view address) |
 | `health.changed` | component, state, detail. The component `setup` says that a row of `GET /setup` changed, and `push.key` that something is in the way of every notice, or no longer is |
 | `device.changed` | device (paired, revoked, renamed, approval key replaced or dropped); `proof?` on a revocation or a retired key, and with it `entry?`, the whole line of the ledger as a `ClientEntry` (section 7). A client keeps that line, and hands it in after a restore (entry 344) |
@@ -686,7 +686,7 @@ type PairingOffer = { v: 1; offerId: string; name: string; kind: 'phone' | 'mac'
 // are purged ids or key ids. Clients keep the entry and bring it back after a restore.
 type ProofBody = { v: 1; kind: 'purge' | 'device' | 'key'; id: string; refs: string[] };
 type Proof = { keyId: string; sig: string };   type ClientEntry = Omit<ProofBody, 'v'> & { proof: Proof };
-type MissedEntry = ClientEntry & { n: number; seqs?: number[] };   // n: its ledger line; seqs: as in purge.applied, R-133
+type MissedEntry = ClientEntry & { n: number; seqs?: number[]; reworded?: string[] };   // n: its ledger line; the rest as in purge.applied, R-133
 // models/
 type Capability = 'images' | 'cache' | 'native_search' | 'reasoning';        // R-074; one not listed is unsupported
 interface ModelInfo { provider: string; model: string; contextTokens: number; maxOutputTokens: number;
@@ -1597,7 +1597,7 @@ Defaults that come with them:
 | L80b | port | `lateWords` | `catch({ threadId, messageId?, quote, op })` answers `{ standIns }` |
 | L80b | port `redactor` | `withhold(swaps)`, `withoutWithheld(value)` | A value that was found after a run had read it: until the runs of that conversation have ended, its stand-in is written in its place in all that is stored or sent |
 | L80b | field | `vault_items.seen_by` | json: `[{ provider, at }]`, one row for each provider that was asked between the message and the catch, `at` the first time. Empty for an item that no provider saw. `origin` is `caught` only when the catch made the item |
-| L80b | row of `tombstones` | kind `vault_value` | `match` `{ source, items }`, `reason` `caught` or `reader`. The event `purge.applied` goes out with empty `refs`, as no row goes away, and with the `seqs` of the events that say something else now |
+| L80b | row of `tombstones` | kind `vault_value` | `match` `{ source, items }`, `reason` `caught` or `reader`. The event `purge.applied` goes out with empty `refs`, as no row goes away, with the `seqs` of the events that say something else now, and with `reworded`: the conversations, cards and views that say something else |
 | L80b | health | `vault_reader` (a report), `vault.reader` and `vault.catch` (counts) | Why nobody reads, said once for each change; how many messages were read, late, unread, added to and held back; how many catches were done and refused |
 | L81a | signed bodies | `vault_setup`, `vault_choice`, `vault_device`, `vault_rekey` | As in the brief of L81, each with its case in the signing vectors |
 | L81a | table | `vault_keys` | `recipient` (a device id, or `recovery`), `wrap` (the owner key's private half for that recipient), `owner_pub`, `generation`, `created_at`, `revoked_at?` |

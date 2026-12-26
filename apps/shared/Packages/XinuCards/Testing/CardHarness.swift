@@ -217,6 +217,8 @@
     public var changed: ViewLastChange?
     /// False: a device that missed the news of a change, and hears of it only when it reads.
     public var tellsOfRevisions = true
+    /// The device has dropped its copy, as words went out of the view.
+    public var dropped: Set<ViewId> = []
     /// What the daemon says to a tap, or why it takes none.
     public var answer = JSONValue.object([:])
     public var refusal: (any Error)?
@@ -295,7 +297,7 @@
     public func revisions(of view: ViewId) -> AsyncStream<Int?> {
       let rev = tellsOfRevisions ? views[view]?.rev : nil
       return AsyncStream {
-        $0.yield(rev)
+        if rev != nil || dropped.contains(view) { $0.yield(dropped.contains(view) ? nil : rev) }
         $0.finish()
       }
     }
