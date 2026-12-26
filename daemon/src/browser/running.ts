@@ -137,9 +137,10 @@ export class Running {
 
   /**
    * The Chrome of this profile, started if need be. Another one that is open is closed before. After its time it fails for
-   * whoever asked, and what it had started is told to end.
+   * whoever asked, and what it had started is told to end. `isWanted`: asked after each wait, so that none starts for a
+   * tab that was closed meanwhile, as by a pause.
    */
-  async need(key: string): Promise<Chrome> {
+  async need(key: string, isWanted = (): boolean => true): Promise<Chrome> {
     this.#rest?.cancel();
     const { clock } = this.#p;
     const end = clock.elapsed() + MOST_WAIT_MS;
@@ -147,6 +148,7 @@ export class Running {
     const inTime = <T>(work: Promise<T>, why = late): Promise<T> =>
       withDeadline(clock, Math.max(0, end - clock.elapsed()), work, why);
     for (;;) {
+      if (!isWanted()) throw new XinuError('tool_failed', 'the browser was closed');
       if (this.#now?.key === key) return this.#now.chrome;
       const other = this.#starting;
       if (other === null) break;

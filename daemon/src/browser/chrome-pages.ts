@@ -57,13 +57,14 @@ export class ChromePages implements Pages {
     this.#p = p;
   }
 
-  async make(o: OpenTab): Promise<PageView> {
+  async make(o: OpenTab, isOpen: () => boolean): Promise<PageView> {
     for (let n = 1; ; n++) {
-      const chrome = await this.#p.running.need(o.chrome);
+      const chrome = await this.#p.running.need(o.chrome, isOpen);
       try {
         return await chrome.whileOpen(this.#opened(o, chrome));
       } catch (e) {
-        if (n === 2 || this.#p.running.chrome !== chrome) throw gone(e);
+        // A page that fails because its tab was closed says nothing of Chrome.
+        if (n === 2 || this.#p.running.chrome !== chrome || !isOpen()) throw gone(e);
         // An app that was replaced while it runs opens no more tabs. Started anew, it is the new one (H9).
         await this.#p.running.close();
         this.#p.lost(o);

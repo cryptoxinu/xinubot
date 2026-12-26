@@ -367,6 +367,30 @@ describe('the browser service', { skip: noChrome }, () => {
     }
   });
 
+  test('lifecycle.dropped_tab: a page that fails because its tab was closed starts no other Chrome', async () => {
+    const both = [await own('work'), await own('work')];
+    const [there, coming] = both;
+    if (there === undefined || coming === undefined) assert.fail('no tab');
+    await x.browser.visit(there, `${SHOP}/`);
+    const { chrome } = x.browser.running;
+    const context = there.page?.page.context() ?? assert.fail('no page');
+    const asked = Promise.withResolvers<void>();
+    const isClosed = new Promise<void>((resolve) => context.once('close', () => resolve()));
+    context.newPage = async () => {
+      asked.resolve();
+      await isClosed;
+      throw new Error('the context was closed');
+    };
+    const opening = assert.rejects(x.browser.visit(coming, `${SHOP}/`));
+    await asked.promise;
+    // The end of the first takes the context with it, for no other tab of this run is open any more.
+    await Promise.all(both.map((o) => x.browser.drop(o)));
+    await opening;
+    assert.ok(chrome !== null && x.browser.running.chrome === chrome);
+    await x.browser.pause();
+    assert.deepEqual(await running(), []);
+  });
+
   test('lifecycle.pause_fails: a browser that does not end while the tabs are still closing fails the pause, and nothing else', async () => {
     const { running: r, tabs } = x.browser;
     const [close, endAll] = [r.close.bind(r), tabs.endAll.bind(tabs)];

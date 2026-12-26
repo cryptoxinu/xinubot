@@ -21,8 +21,8 @@ const MOST_ABOVE = 3;
 export type PageView = Pick<Tab, keyof Tab>;
 /** Where pages come from: the one Chrome, or what a test puts in its place. */
 export interface Pages {
-  /** A page of its own in the Chrome of this tab, which is started if need be. */
-  make(o: OpenTab): Promise<PageView>;
+  /** A page of its own in the Chrome of this tab, which is started if need be. `isOpen`: nobody has closed the tab yet. */
+  make(o: OpenTab, isOpen: () => boolean): Promise<PageView>;
   close(v: PageView): Promise<void>;
   /** Settles as `work` in this page does, or fails when its Chrome has ended: the library does not always say that. */
   during<T>(v: PageView, work: Promise<T>): Promise<T>;
@@ -239,7 +239,7 @@ export class Tabs {
     if (o.page !== null && !o.page.page.isClosed()) return o.page;
     if (this.#all.get(o.id) !== o) return this.#gone(o);
     const { address } = o;
-    const page = await this.#made(o, () => this.#p.pages.make(o));
+    const page = await this.#made(o, () => this.#p.pages.make(o, () => this.#all.get(o.id) === o));
     if (address === '' || opens) return page;
     o.reopened = true;
     await this.#p.go(o, page, address);

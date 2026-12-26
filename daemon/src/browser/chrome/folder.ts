@@ -40,6 +40,7 @@ interface Launch {
 export class ProfileFolder {
   readonly #p: FolderParts;
   readonly path: string;
+  /** By number and start. */
   readonly #own = new Set<string>();
   /** The first of each group of ours: its number, and when it began. */
   readonly #leaders = new Map<number, number>();
@@ -163,11 +164,13 @@ export class ProfileFolder {
       new XinuError('tool_failed', 'the Mac does not say which processes there are');
     const all = await withDeadline(clock, ANSWER_MS, said, silent);
     const l = this.#launch;
-    const first = all.find((p) => l?.isSeen === false && p.ppid === process.pid && p.startedAt >= l.since);
+    // The library gives a Chrome a group of its own. Whatever else this program runs is in its group, and is no browser.
+    const isFirst = (p: Proc): boolean =>
+      l?.isSeen === false && p.ppid === process.pid && p.pgid === p.pid && p.startedAt >= l.since;
+    const first = all.find(isFirst);
     if (l !== null && first !== undefined) {
       l.isSeen = true;
-      this.#own.add(nameOf(first));
-      if (first.pgid === first.pid) this.#leads(first.pid, first.startedAt);
+      this.#leads(first.pid, first.startedAt);
     }
     for (let before = -1; before !== this.#own.size;) {
       before = this.#own.size;

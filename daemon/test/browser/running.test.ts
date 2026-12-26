@@ -332,6 +332,27 @@ test('chrome.late_start: until a start has really ended no other one begins, and
   assert.deepEqual([x.log, [...x.open], x.s.most], [['close work', 'start work'], ['work'], 1]);
 });
 
+test('chrome.unwanted: none starts for a tab that was closed while it waited for the one before', async (t) => {
+  const x = lab(t);
+  await x.running.need('personal');
+  x.s.startMs = 3000;
+  const first = assert.rejects(x.running.need('work'), codeIs('tool_failed'));
+  await x.clock.advance(1000);
+  const closing = x.running.close();
+  let isOpen = true;
+  const next = assert.rejects(
+    x.running.need('work', () => isOpen),
+    codeIs('tool_failed'),
+  );
+  await settle();
+  isOpen = false;
+  x.log.length = 0;
+  await x.clock.advance(MINUTE);
+  await Promise.all([first, next, closing]);
+  assert.ok(!x.log.some((l) => l.startsWith('start')), x.log.join());
+  assert.equal(x.open.size, 0);
+});
+
 /** A Chrome that this program began on the folder, with a process below it. */
 const oursAt = (at: number, pid = 71): Proc[] => {
   const main = { pid, ppid: process.pid, pgid: pid, startedAt: Math.floor(at / 1000), command: 'chrome' };

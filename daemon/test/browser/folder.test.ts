@@ -70,11 +70,16 @@ test('folder.whose: ended is the child that came with the launch, what hangs bel
     // Its number is that of a group of ours, but it began before that.
     proc(83, 1, 71, now - 60),
   ];
-  s.ps = [...own, ...others];
+  // Begun by this program, but in its own group: a tool that it runs, and no browser.
+  others.push(proc(84, process.pid, process.pid));
+  s.ps = [...others.slice(-1), ...own, ...others.slice(0, -1)];
   const work = f.clear();
   await clock.advance(1000);
   assert.equal(await work, 'other');
-  assert.deepEqual([s.ended, s.ps.map((p) => p.pid), f.isClear], [[71, 72, 73, 74], [80, 81, 82, 83], true]);
+  assert.deepEqual(
+    [s.ended, s.ps.map((p) => p.pid), f.isClear],
+    [[71, 72, 73, 74], [84, 80, 81, 82, 83], true],
+  );
 });
 
 test('folder.group: what has lost its parent is still ours, and a number that somebody else has by now is not', async (t) => {
