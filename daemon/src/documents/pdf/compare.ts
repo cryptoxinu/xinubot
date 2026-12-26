@@ -3,10 +3,10 @@ import { DocFault, failed } from '../limits.ts';
 import { waysOut } from './by-itself.ts';
 import { type FieldValues, stoodIn } from './change.ts';
 import { type Told, numbersIn, totalsIn } from './check-totals.ts';
-import { leavable } from './leave-out.ts';
+import { hasOlder, leavable, valueless } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
 import { outwardIn } from './pages.ts';
-import { ownersPart, picturesIn } from './read.ts';
+import { ownersPart, picturesIn, valuesIn } from './read.ts';
 import { holds, isSigned, signaturesIn } from './signatures.ts';
 import type { OwnersWord } from '../signed.ts';
 import { signsAnew } from '../signing.ts';
@@ -47,14 +47,13 @@ export async function checkFilled(
   if (isKept && !holds(l, next, old.length, was.certified?.signature))
     throw failed('the signature is broken');
   if (isAdded && was.isOpened) throw failed('a signature stayed that nobody here can judge');
-  if (
-    !isAdded &&
-    !isSigned(was) &&
-    standing.length === 0 &&
-    a.catalog.getAcroForm()?.dict.has(l.PDFName.of('XFA')) !== true
-  )
+  if (!isAdded && !isSigned(was) && standing.length === 0 && !hasOlder(l, a))
     throw failed('the old file does not stand in it as it was');
   const free = new Map<PDFDict, readonly string[]>(isAdded ? [] : leavable(l, a, was));
+  // They say now that they are empty. That each reads as it did, the values of all fields are compared for.
+  if (!isAdded && hasOlder(l, a))
+    for (const { dict } of valueless(l, a, await valuesIn(old)))
+      free.set(dict, [...(free.get(dict) ?? []), 'V']);
   if (!isKept) {
     for (const { dict, key } of waysOut(l, a).spare) free.set(dict, [...(free.get(dict) ?? []), key]);
     if (waysOut(l, b).spare.length > 0) throw failed('something in it would start by itself');

@@ -220,7 +220,7 @@ export const CASES: readonly Case[] = [
       assert.ok(call !== undefined && more.length === 0, `${more.length + (call ? 1 : 0)} calls`);
       assert.deepEqual([call.name, call.args], ['lookup', { key: 'alpha' }]);
       messages.push(kept(events), { role: 'user', content: [result(call.id, 'The code is 7311.')] });
-      assert.match(textOf(await ask(c, { tools: [LOOKUP], messages })), /7311/);
+      assert.match(textOf(await ask(c, { tools: [LOOKUP], messages })), /\b7311\b/);
     },
   },
   {
@@ -246,8 +246,8 @@ export const CASES: readonly Case[] = [
       for (const call of calls.toReversed())
         messages.push({ role: 'user', content: [result(call.id, code(call))] });
       const answer = textOf(await ask(c, { tools: [LOOKUP], messages }));
-      assert.match(answer, /alpha\W*7311/i);
-      assert.match(answer, /beta\W*4502/i);
+      assert.match(answer, /alpha\W*7311\b/i);
+      assert.match(answer, /beta\W*4502\b/i);
     },
   },
   {
@@ -379,7 +379,7 @@ export const CASES: readonly Case[] = [
       const text = 'Which number is in the picture? Answer with its digits alone.';
       const image: ContentBlock = { type: 'image', blob, mediaType: 'image/png' };
       const seen = await ask(c, { messages: [{ role: 'user', content: [image, ...said(text).content] }] });
-      assert.match(textOf(seen), /417/);
+      assert.match(textOf(seen), /\b417\b/);
       const usage = seen.find((e) => e.type === 'usage')?.usage;
       // All of the input but some 40 tokens is the picture.
       return { inputTokens: usage === undefined ? 0 : usage.input + usage.cachedRead + usage.cacheWrite };

@@ -6,6 +6,7 @@ const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
 const DOCUMENTS =
   'Read documents and tables you send or that lie in those folders, and work out figures from them';
+const PICTURES = 'Look at pictures and scanned pages you send or that lie in those folders';
 const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const CHANGE =
@@ -63,6 +64,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.sample': DOCUMENTS,
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
+  'pictures.look': PICTURES,
   'docs.edit': PAPERS,
   'docs.create': PAPERS,
   'docs.pdf': PAPERS,
@@ -136,6 +138,7 @@ const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
   vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
+  media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
   connect: 'Installing something new, or connecting an account',
   'mcp:*.*':
     'Using a tool of an outside service that you added. It asks until you choose "Always" on its card',

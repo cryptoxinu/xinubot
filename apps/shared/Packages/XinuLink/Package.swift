@@ -13,8 +13,10 @@ let package = Package(
     .library(name: "LinkReal", targets: ["LinkReal"]),
   ],
   dependencies: [
+    .package(path: "../XinuPlatform"),
     .package(path: "../XinuProtocol"),
     .package(path: "../XinuSecurity"),
+    .package(path: "../XinuStore"),
     .package(path: "../XinuSync"),
   ],
   targets: [
@@ -35,7 +37,10 @@ let package = Package(
     .testTarget(
       name: "XinuLinkTests",
       dependencies: [
-        "LinkCore", "LinkReal", "XinuLink", .product(name: "XinuSigning", package: "XinuProtocol"),
+        "LinkCore", "LinkReal", "XinuLink", .product(name: "XinuPlatform", package: "XinuPlatform"),
+        .product(name: "XinuSigning", package: "XinuProtocol"),
+        .product(name: "XinuSecurity", package: "XinuSecurity"),
+        .product(name: "XinuStore", package: "XinuStore"),
         .product(name: "XinuVerify", package: "XinuSecurity"),
       ]),
   ],

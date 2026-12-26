@@ -10,6 +10,7 @@ import { type Asked, type CheckRun, checkRelease } from '../../update/release-ch
 
 const COMMIT = 'c0'.repeat(20);
 const IMAGE = Buffer.alloc(300_000, 7);
+const CLIENT = Buffer.alloc(200_000, 9);
 const run = (more: Partial<CheckRun> = {}): CheckRun => ({
   ...{ status: 'completed', conclusion: 'success', started_at: '2027-01-02T00:00:00Z' },
   app: { slug: 'github-actions' },
@@ -19,6 +20,9 @@ const run = (more: Partial<CheckRun> = {}): CheckRun => ({
 interface Change {
   entry?: Partial<ReleaseEntry>;
   image?: Buffer;
+  /** Of the chat app. Null: release.json does not name it. */
+  client?: Partial<ReleaseEntry> | null;
+  clientImage?: Buffer;
   mac?: CheckRun[];
   asked?: Partial<Asked>;
 }
@@ -31,7 +35,12 @@ async function wrongOf(t: TestContext, change: Change = {}): Promise<Record<stri
     ...{ sha256: createHash('sha256').update(IMAGE).digest('hex'), minMacos: '26.0', notes: 'New.' },
     ...change.entry,
   };
-  writeFileSync(join(folder, 'release.json'), JSON.stringify({ host }));
+  const sha256 = createHash('sha256').update(CLIENT).digest('hex');
+  const client = { ...host, bundleId: 'org.example.client', sha256, size: CLIENT.length, ...change.client };
+  const list = change.client === null ? { host } : { host, clientMac: client };
+  writeFileSync(join(folder, 'release.json'), JSON.stringify(list));
+  writeFileSync(join(folder, 'Xinu-Bot.dmg'), change.clientImage ?? CLIENT);
+  writeFileSync(join(folder, 'Xinu-Bot.dmg.sigstore.json'), 'the proof');
   writeFileSync(join(folder, 'Xinu-Host.dmg'), change.image ?? IMAGE);
   writeFileSync(join(folder, 'Xinu-Host.dmg.sigstore.json'), 'the proof');
   const lines = await checkRelease({
@@ -45,12 +54,13 @@ async function wrongOf(t: TestContext, change: Change = {}): Promise<Record<stri
     },
     ...change.asked,
   });
-  assert.equal(lines.length, 4);
+  assert.equal(lines.length, 5);
   return Object.fromEntries(lines.flatMap((l) => (l.wrong === undefined ? [] : [[l.what, l.wrong]])));
 }
 const LIST = 'release.json is of this tag and commit';
 const TAKES = 'an installed Xinu Host takes the build';
-const UNKNOWN = { [TAKES]: 'nobody knows which build it is' };
+const CHAT = 'the chat app for the Mac is of the same build';
+const UNKNOWN = { [TAKES]: 'nobody knows which build it is', [CHAT]: 'nobody knows which build it is' };
 
 test('release_check: a release that an installed Xinu Host takes passes every line', async (t) => {
   assert.deepEqual(await wrongOf(t), {});
@@ -90,6 +100,19 @@ test('release_check: each line broken alone is named', async (t) => {
   const proves = (): never => {
     throw because('no_provenance', 'bad_signature');
   };
-  const [[what, why] = []] = Object.entries(await wrongOf(t, { asked: { proves } }));
-  assert.deepEqual([what, why?.startsWith('Nothing proves that the download was built by')], [TAKES, true]);
+  const unproven = await wrongOf(t, { asked: { proves } });
+  assert.deepEqual(Object.keys(unproven), [TAKES, CHAT]);
+  for (const why of Object.values(unproven))
+    assert.ok(why.startsWith('Nothing proves that the download was built by'), why);
+});
+
+test('release_check: the chat app is held to its entry, and to the build of Xinu Host', async (t) => {
+  assert.deepEqual(await wrongOf(t, { client: null }), { [CHAT]: 'release.json does not name it' });
+  const others = [{ build: 8 }, { version: '1.1.0' }, { commit: 'd1'.repeat(20) }];
+  for (const client of others)
+    assert.deepEqual(await wrongOf(t, { client }), { [CHAT]: 'it is another build than Xinu Host' });
+  const clientImage = Buffer.alloc(CLIENT.length, 8);
+  const why = 'the image is not the one that release.json names';
+  assert.deepEqual(await wrongOf(t, { clientImage }), { [CHAT]: why });
+  assert.deepEqual(await wrongOf(t, { client: { size: 1 } }), { [CHAT]: why });
 });
