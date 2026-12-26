@@ -27,6 +27,11 @@ test('remove.revoke: a service without a way to end it is named to the owner', a
   const x = await connectionsStart(t);
   x.thread();
   const v = await x.connect('microsoft', x.auth.microsoft, sam);
+  // Before the yes too, so that the sheet does not promise what nobody can do.
+  assert.equal(
+    v.stays,
+    'The access is deleted here, but it still exists at Microsoft 365, because Microsoft 365 offers no way to end it from here; to end it yourself: open myapps.microsoft.com for a work account, or account.live.com/consent/Manage for a personal one, and remove Xinu Bot.',
+  );
   await x.route('DELETE /accounts/{id}', { params: { id: v.id } });
   await until('it is gone', () => x.row(v.id)['id'] === undefined);
   assert.match(noticed(x), /^"Xinu Bot has forgotten Microsoft 365\. To end it at Microsoft 365 too: /);

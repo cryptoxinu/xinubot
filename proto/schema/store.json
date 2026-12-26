@@ -1905,6 +1905,27 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["part_id", "day"]
+    },
+    "pushes": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "subject": { "type": "text", "mark": "metadata" },
+        "notice_id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "level": { "type": "text", "values": ["passive", "active", "time_sensitive"], "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["waiting", "sending", "sent", "taken_back", "ended", "refused"],
+          "mark": "metadata"
+        },
+        "reason": { "type": "text", "optional": true, "mark": "metadata" },
+        "tries": { "type": "integer", "mark": "metadata" },
+        "due_at": { "type": "integer", "mark": "metadata" },
+        "expires_at": { "type": "integer", "mark": "metadata" },
+        "sent_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      }
     }
   },
   "fts": {
@@ -1921,6 +1942,7 @@
     "extensions/<id>/<digest>/": { "mark": "metadata", "tools": "none" },
     "ledger/revocations.jsonl": { "mark": "metadata", "tools": "none" },
     "profiles/<space>/": { "mark": "content", "tools": "none" },
+    "claude/logins/<account>/": { "mark": "content", "tools": "none" },
     "runtimes/": { "mark": "content", "tools": "none" },
     "vm/": { "mark": "content", "tools": "none" },
     "run/": { "mark": "metadata", "tools": "none" },
