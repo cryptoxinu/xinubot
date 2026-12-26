@@ -118,7 +118,7 @@ export function makeBot(
     signed: Omit<KeptSignature, 'diff'> & { diff?: string };
     deviceId: string;
     actor: Actor;
-    origin: 'agent' | 'imported' | 'untrusted';
+    origin: 'owner' | 'agent' | 'imported' | 'untrusted';
     proposalId?: string;
     told?: Pick<BotCreated, 'actionId' | 'recipeBlob' | 'starter'>;
   },

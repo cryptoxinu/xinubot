@@ -72,6 +72,8 @@ export async function world(t: TestContext, version: string, o: Options): Promis
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, answers, {
+    // The made-up services have a mail of their own.
+    without: ['mail'],
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, appVersion: version, ...o },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);

@@ -216,6 +216,7 @@ export function gatewayModule(o: {
       });
       host.provide('deltas', {
         push: (d) => serving?.streams.push(d),
+        restart: (d) => serving?.streams.restart(d),
         house: (key, make) => serving?.streams.house(key, make),
       });
       host.provide('openStreams', { askAgain: () => server?.askAgain() });

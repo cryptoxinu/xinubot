@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { Credentials } from '../../src/connections/types.ts';
@@ -61,6 +61,19 @@ test('reach.folders: a server gets the paths that were signed for it, and hears 
   assert.equal(held.signal.aborted, true);
   assert.throws(() => made().hold(), { code: 'not_found' });
   await assert.rejects(use(), { code: 'not_found' });
+});
+
+test('reach.folders: what is closed in one of its own stays closed under another name', async (t) => {
+  const { make, add, ask } = await started(t);
+  const [notes, theirs] = [make('notes'), make('notes/theirs')];
+  const read = await add(notes);
+  await add(theirs, 'read', { space: 'home' });
+  const ours = join(notes, 'ours');
+  renameSync(theirs, ours);
+  const { use, made } = ask([], [at(read)]);
+  await use();
+  assert.ok(made().owner.layers.some((l) => l.path === ours && l.folder === null));
+  await assert.rejects(ask([], [at(read, 'ours')]).use(), { code: 'not_found' });
 });
 
 test('reach.folders: one for reading only, in one that the server may write, stays so', async (t) => {

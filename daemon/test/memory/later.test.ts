@@ -190,6 +190,62 @@ test('proposal.replace: what stands against a fact changes nothing until the own
   assert.equal(x.rows().length, 2, 'and the old one is history');
 });
 
+test('proposal.pair: a "replace" is for the fact on the card, and another one that holds by now is shown first', async (t) => {
+  const x = await memoryStart(t);
+  x.writer = (said) =>
+    said.includes('Fennel')
+      ? [item({ subject: 'Orla Quist', predicate: 'works_at', value: 'Fennel Capital' })]
+      : [];
+  await x.tell(x.chat(), 'Orla Quist works at Fennel Capital.');
+  const now = () => x.rows('valid_to IS NULL').map((r) => [r.value, r.origin]);
+  const correct = (text: string) =>
+    x.route(
+      'POST /memory/facts',
+      {},
+      {
+        space: 'work',
+        bot: 'primary',
+        text,
+        instead: x.rows('valid_to IS NULL')[0]?.id ?? '',
+        clientOpId: text,
+      },
+    );
+  const { id } = await x.port('memoryService').write({
+    ...{ ...FACT, subject: 'Orla Quist', predicate: 'works_at', value: 'Beta Capital' },
+    validFrom: x.clock.now(),
+  });
+  const asks = 'Where does Orla Quist work?';
+  const thread = x.chat();
+  await x.tell(thread, asks);
+  assert.match(lineOf(x.openCards('proposal')[0]), /You said: Fennel Capital\. Replace\?$/);
+  await correct('Cedar Works');
+  const resolve = (of: string) =>
+    x.route(
+      'POST /proposals/{id}/resolve',
+      { id: of },
+      { decision: 'accept', confirmReplace: true, clientOpId: `op-${of}` },
+    );
+  await assert.rejects(resolve(id), codeIs('conflict'));
+  assert.deepEqual(now(), [['Cedar Works', 'owner']]);
+  await x.wait(1);
+  // The card says the new pair, and nothing that comes late from the old one means it.
+  const [card, ...more] = x.openCards('proposal');
+  assert.equal(more.length, 0);
+  assert.match(lineOf(card), /Beta Capital\. You said: Cedar Works\. Replace\?$/);
+  await assert.rejects(resolve(id), codeIs('conflict'));
+  assert.deepEqual(now(), [['Cedar Works', 'owner']]);
+
+  // A card that is made later says what holds then.
+  await correct('Dill Partners');
+  await x.tell(x.chat(), asks);
+  const last = x.openCards('proposal').at(-1);
+  assert.match(lineOf(last), /You said: Dill Partners\. Replace\?$/);
+  assert.equal(x.count("SELECT count(*) FROM proposals WHERE state = 'open'"), 1);
+  await resolve(last?.body['proposalId'] as string);
+  assert.deepEqual(now(), [['Beta Capital', 'owner']]);
+  assert.deepEqual(x.openCards('proposal'), []);
+});
+
 test('digest.by_code: a new session opens with what was decided, promised and exact, the same bytes each time', async (t) => {
   const x = await memoryStart(t);
   x.writer = (said) => [
