@@ -22,6 +22,8 @@ export const AT_HOME =
   'The server speaks with this one thing directly, over your home network and unprotected. It works only while the server is at home.';
 export const isTwice = (name: string): string =>
   `Two things at home call themselves "${name}". I speak to neither of them until there is only one.`;
+export const needsIPv4 = (name: string): string =>
+  `"${name}" can only be reached over IPv6 here, and I speak to a thing like this over IPv4 alone. Look whether it can get an IPv4 address.`;
 export const isRouter = (name: string): string =>
   `"${name}" answers at the address of your router. I do not send it anything.`;
 export const isThisMac = (name: string): string =>
