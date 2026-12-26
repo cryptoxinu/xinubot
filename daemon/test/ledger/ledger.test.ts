@@ -384,20 +384,20 @@ test('ledger.line_open: what the owner switched on again stays on at every start
   x.p.item('thing_setting', HOST, 'allow');
   const back = await x.snapshot();
   await x.purger.forget(TOMB(1), [m1]);
-  const mandate = (state: string): void =>
+  const lamp = (state: string): void =>
     x.p.tx((tx) => {
-      putMeta(tx, 'fake_mandate:man_1', state, 1);
-      if (state === 'stopped') x.ledger.stopped(tx, 'mandate', 'man_1');
+      putMeta(tx, 'fake_lamp:lmp_1', state, 1);
+      if (state === 'stopped') x.ledger.stopped(tx, 'lamp', 'lmp_1');
     });
-  const now = () => [x.meta('fake_mandate:man_1'), x.p.port('hostApproval').allowed()];
+  const now = () => [x.meta('fake_lamp:lmp_1'), x.p.port('hostApproval').allowed()];
   const works = forgetFails(x);
   try {
     await back();
-    mandate('stopped');
+    lamp('stopped');
     hostOff(x);
     assert.deepEqual([now(), x.meta('ledger_n') ?? '0'], [['stopped', false], '0']);
     const off = await x.snapshot();
-    mandate('runs');
+    lamp('runs');
     x.p.item('thing_setting', HOST, 'allow', kept);
     await x.p.crash();
     assert.deepEqual(now(), ['runs', true]);
@@ -405,7 +405,7 @@ test('ledger.line_open: what the owner switched on again stays on at every start
     assert.deepEqual(now(), ['runs', true], 'and at the start after it');
     // One that was stopped once more has a line of its own, which a copy from before does not know.
     const on = await x.snapshot();
-    mandate('stopped');
+    lamp('stopped');
     await on();
     assert.deepEqual(now(), ['stopped', true]);
     await off();
@@ -413,7 +413,7 @@ test('ledger.line_open: what the owner switched on again stays on at every start
   } finally {
     works();
   }
-  mandate('runs');
+  lamp('runs');
   await x.ledger.settle();
   assert.deepEqual([x.meta('ledger_n'), x.meta('ledger_switches')], ['4', null]);
   await x.p.crash();

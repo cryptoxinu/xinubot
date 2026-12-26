@@ -240,12 +240,12 @@ test('mandate.renewal: what the owner takes away stays away, whichever of two de
     p.read((r) => r.prepare("SELECT count(*) AS n FROM grants WHERE state = 'in_force'").get())?.['n'];
   /** Runs `fn` in a daemon that dies each time before it draws the sheets again. */
   const undrawn = async (fn: () => Promise<unknown>): Promise<void> => {
-    const m = lab.m as unknown as { refresh?: () => void };
-    m.refresh = () => {
+    const m = lab.m as unknown as { upkeep?: () => void };
+    m.upkeep = () => {
       throw new Error('it died before this');
     };
     await fn();
-    delete m.refresh;
+    delete m.upkeep;
   };
 
   // One from before there were mandates: the sheet is signed, and then the other device ends what it would renew.
