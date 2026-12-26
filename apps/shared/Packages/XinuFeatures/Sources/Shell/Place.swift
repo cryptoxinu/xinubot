@@ -34,6 +34,14 @@ public enum Place: Hashable, Sendable {
   case surface(SurfaceRoute)
 }
 
+extension [Place] {
+  /// Another thread takes the place of the page that asked for it, so that "back" always leads to the bots. The Mac may
+  /// answer late: when the owner has left that page by then, they stay where they are.
+  mutating func replace(_ asking: Place, with new: Place) {
+    if last == asking { self[count - 1] = new }
+  }
+}
+
 /// The phone: one page at a time. The bars of the system are hidden; every page brings its own header.
 struct PhoneShell: View {
   let workspace: Workspace
@@ -60,8 +68,7 @@ struct PhoneShell: View {
           ) {
             go($0)
           } replace: {
-            // Another thread takes the place of this one, so that "back" always leads to the bots.
-            path[path.count - 1] = $0
+            path.replace(place, with: $0)
           }
           .withoutBars()
         }
