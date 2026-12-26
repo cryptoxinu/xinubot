@@ -136,8 +136,8 @@ async function killedAt(t: TestContext, point: string, place: Place) {
     told: () => resultsIn(d.script.seen.at(-1)).slice(1),
     /** Ends the daemon, which keeps its data to itself until then. */
     async rows() {
-      await second.helper.call('daemon.shutdown', {});
-      await second.ended;
+      second.child.kill('SIGTERM');
+      assert.deepEqual(await second.ended, { code: 0, signal: null }, second.lines().slice(-8).join('\n'));
       return d.rows('SELECT state FROM doc_edits WHERE online IS NOT NULL').map((r) => r['state']);
     },
   };
