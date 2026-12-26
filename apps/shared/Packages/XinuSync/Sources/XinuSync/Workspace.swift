@@ -47,8 +47,13 @@ public final class Workspace {
   public let deviceId: DeviceId
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
-  /// False when there is no approval key or when the enrolled face changed.
-  public private(set) var canApprove: Bool
+  /// Whether this device can sign what permits something, and if not, why.
+  public private(set) var approving: Approving
+  public var canApprove: Bool { approving == .yes }
+  /// The owner signed that a Mac with Xinu Host on it may approve, as far as this app has heard it.
+  private(set) var hostMayApprove = false
+  @ObservationIgnored private let hasHost: @MainActor @Sendable () -> Bool
+  @ObservationIgnored private var isLookingForHost = false
   /// The Face ID prompt of a signature is up. It makes the app inactive for a moment.
   @ObservationIgnored private(set) var isAskingOwner = false
 
@@ -106,7 +111,8 @@ public final class Workspace {
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
     onSecret: @escaping @Sendable () async -> Void,
-    onLink: @escaping @Sendable (LinkView) async -> Void
+    onLink: @escaping @Sendable (LinkView) async -> Void,
+    hasHost: @escaping @MainActor @Sendable () -> Bool = { false }
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
@@ -130,7 +136,8 @@ public final class Workspace {
     notices = platform.notifier
     self.clock = clock
     deviceId = identity.deviceId
-    canApprove = signers.approval != nil
+    self.hasHost = hasHost
+    approving = Approving(platform.keys, identity.keys, isBarred: hasHost())
     live = LiveTexts()
     news = News()
     house = HouseFeed()
@@ -172,6 +179,7 @@ public final class Workspace {
       }
       await engine.whenLive { [weak self] in await self?.checkAudit() }
       await engine.whenLive { [weak self] in await self?.checkDevices() }
+      await engine.whenLive { [weak self] in await self?.lookForHost() }
       // So that one can be taken back later without a connection.
       await engine.whenLive { [weak self] in try? await self?.readPermissions() }
       news.onDevices = { [weak self] in Task { await self?.checkDevices() } }
@@ -288,9 +296,51 @@ public final class Workspace {
     await engine.start()
   }
   func resumeSync() async {
-    canApprove = (try? vault.signers(keys).approval) != nil
+    lookAtApproving()
     await engine.start()
+    // Off the way of whoever comes back: it asks the daemon.
+    if hasHost() { Task { await lookForHost() } }
     await lookAtPermission()
+  }
+
+  // MARK: The right to approve
+
+  private func lookAtApproving() {
+    let new = Approving(vault, keys, isBarred: hasHost() && !hostMayApprove)
+    if new != approving { approving = new }
+  }
+
+  /// Xinu Host may have come to this Mac since the app looked last. Then its approval key ends, here and at the daemon,
+  /// unless the owner signed on another device that this Mac may approve all the same (L35, rule 5). Until the daemon has
+  /// said so, nothing can be signed here.
+  public func lookForHost() async {
+    lookAtApproving()
+    guard hasHost(), !isLookingForHost else { return }
+    isLookingForHost = true
+    defer { isLookingForHost = false }
+    guard let policy = try? await policy() else { return }
+    hostMayApprove = policy.letsHostApprove
+    lookAtApproving()
+    guard !hostMayApprove, let keyId = try? vault.approvalKeyId(keys) else { return }
+    do {
+      try await now(
+        Mutation(
+          kind: .other, route: "POST /devices/\(deviceId)/drop-approval",
+          body: ["keyId": .string(keyId), "hostInstalled": .bool(true)]))
+    } catch DaemonError.refused(let body) where body.code == .notFound {
+      // It never counted there.
+    } catch {
+      // It says so again at the next connection, and signs nothing until then.
+      return
+    }
+    try? vault.destroyApproval(keys)
+    lookAtApproving()
+  }
+
+  /// Whether the daemon counts this key as the one by which this device approves.
+  func counts(approvalKey id: String) async -> Bool {
+    guard let answer: DeviceList = try? await load("/devices") else { return false }
+    return answer.devices.first { $0.id == deviceId }?.approvalKeyId == id
   }
 
   // MARK: Watched without a touch
@@ -324,6 +374,8 @@ public final class Workspace {
 
   /// The owner touched something, or came back. Without another touch for a while they count as away.
   func touched() async {
+    // The lid is open again.
+    if approving == .resting { lookAtApproving() }
     idling?.cancel()
     idling = Task { [engine, clock] in
       try? await clock.sleep(for: Self.idleAfter)
@@ -682,9 +734,10 @@ public final class Workspace {
   // MARK: Signing
 
   private func gate() async throws -> ApprovalGate {
-    let approval = try vault.signers(keys).approval
-    canApprove = approval != nil
-    guard let approval else { throw WorkspaceError.cannotApprove }
+    lookAtApproving()
+    guard canApprove, let approval = try vault.signers(keys).approval else {
+      throw WorkspaceError.cannotApprove
+    }
     let epoch = try await store.link().epoch
     return ApprovalGate(signer: approval, deviceId: deviceId, epoch: epoch, now: now)
   }
@@ -706,7 +759,10 @@ public final class Workspace {
     } catch KeyVaultError.cancelled {
       throw WorkspaceError.notSigned
     } catch KeyVaultError.approvalKeyDead {
-      canApprove = false
+      approving = .changed
+      throw WorkspaceError.cannotApprove
+    } catch KeyVaultError.sensorResting {
+      approving = .resting
       throw WorkspaceError.cannotApprove
     }
   }

@@ -122,7 +122,7 @@ public enum Words {
     case WorkspaceError.tooLarge: "Too large for Xinu Bot (50 MB). Share a link instead."
     case WorkspaceError.messageTooLong(let limit): tooLong(limit)
     case WorkspaceError.cannotApprove:
-      "This \(Compat.deviceWord) cannot approve. Pair it again to change that."
+      "This \(Compat.deviceWord) cannot approve now. “This \(Compat.deviceWord)” under You says why."
     case WorkspaceError.notSigned: "You did not sign. Nothing was done."
     case WorkspaceError.askedNoLonger:
       "This was answered or changed in the meantime. Nothing was done."
