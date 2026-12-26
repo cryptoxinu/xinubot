@@ -51,6 +51,10 @@ export interface Others {
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
+/** The runs that worked on a message: the one that read it, and those that took its order up again. */
+const READ_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS})`;
+const RUNS = `(SELECT run_id FROM messages WHERE id IN ${REFS}
+  UNION SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY})`;
 const ABOUT = `EXISTS (SELECT 1 FROM json_tree(a.after) j WHERE j.atom IN ${REFS})`;
 const own =
   (table: OwnTable) =>
@@ -73,13 +77,13 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ ids: 'chk_', key: 'x.id', at: 'x.created_at', says: 'x.text' },
     title: "iif(x.kind = 'round', 'Part of a chat', NULL)",
     goes: `SELECT id AS ref FROM chunks WHERE kind = 'round' AND (path IN ${REFS}
-             OR file_sha IN (SELECT run_id FROM messages WHERE id IN ${REFS}))`,
+             OR file_sha IN ${RUNS})`,
     remove: 'DELETE FROM chunks WHERE id = :key',
   },
   {
     ...{ name: 'recall_log.query recall_log.items', table: 'recall_log', kind: 'search' },
     ...{ ids: 'rcl_', key: 'x.id', at: 'x.created_at' },
-    goes: `SELECT id AS ref FROM recall_log WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+    goes: `SELECT id AS ref FROM recall_log WHERE run_id IN ${RUNS}`,
     remove: "UPDATE recall_log SET query = '', items = '[]' WHERE id = :key",
   },
   {
@@ -153,7 +157,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     },
     ...{ kind: 'file', ids: 'kpt:', key: 'x.id', at: 'x.created_at', blobs: ['old_blob'] },
     goes: `SELECT 'kpt:' || id AS ref FROM kept_files WHERE card_id IN ${REFS} OR back_card IN ${REFS}
-             OR run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+             OR run_id IN ${RUNS}`,
     remove: 'DELETE FROM kept_files WHERE id = :key',
   },
   // The vault: an item goes by itself, with all of its versions, and never with the talk it was given in. What stands in
@@ -394,7 +398,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'occurrences.event_blob', table: 'occurrences', kind: 'event', ids: 'occ_', key: 'x.id' },
     ...{ at: 'x.created_at', blobs: ['event_blob'] },
     goes: `SELECT id AS ref FROM occurrences
-             WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+             WHERE run_id IN ${RUNS}`,
     remove: 'UPDATE occurrences SET event_blob = NULL WHERE id = :key',
   },
   {

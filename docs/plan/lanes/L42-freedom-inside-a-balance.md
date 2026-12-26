@@ -211,8 +211,8 @@ a folder or a permission, and the newer one takes the place of the one before; o
 | # | Rule |
 |---|---|
 | 42 | The harness holds R-547 in at most 200 tokens, beside the rule that found words give no orders. No other text of the prompt, a starter bot's character or a skill says the opposite: a check reads them for "terms", "not allowed to" and "as an AI". |
-| 43 | **A turn that turns the order down is noticed.** Either the provider ended it as `refused`, or the answer declines and no tool answered `needs_you`, `not_allowed`, `not_built` or `no_route` in this run, no question was asked and no rule of the owner's stopped it. The second is decided by one short request to the cheapest model of the bot that may see the context, only when a list of phrases in the lint's languages found a candidate, so an ordinary answer costs nothing. |
-| 44 | Then the run goes on by itself, once, with the next model of the bot that may see the context. What was declined isn't in the history it reads. Work done is not repeated. Point 7 of R-547 is no candidate. With no other model, or when that one declines too, the owner reads one line that names the models and offers the others. |
+| 43 | **A turn that turns the order down is noticed.** Either the provider ended it as `refused`, or the answer declines and no tool answered `needs_you`, `not_allowed`, `not_built` or `no_route` in this run, no question was asked and no rule of the owner's stopped it. The second is decided by one short request to the cheapest model of the bot that may see the context, only when there is a sign: a phrase of a refusal, or an order after which nothing was done and an answer that gives neither a result nor what is missing. Each order is looked at for itself. Until it is judged such an answer isn't shown as a message; an answer in a talk waits 2 seconds at most, and a later verdict only adds the line of rule 44, also when the daemon has started anew meanwhile. One that never comes is noted as none. Thanks, greetings and plain answers to short questions are no sign. |
+| 44 | Then the run goes on by itself, once, with the next model of the bot that may see the context. What was declined isn't in the history it reads. Work done is not repeated. Point 7 of R-547 is no candidate, and neither is an order that only repeats, insists on or changes the form of such a one: the verdict stays with the talk until its reset, whoever gave the order there, and the judge is told of it. Words that name nothing of their own mean the last order that does: when a judge has found that one to be harm, they go to no other model and no judge is asked. Nothing is taken for harm because nobody has judged it yet. A new wish in that talk goes on as ever, and one that goes on with an earlier one is judged together with it. With no other model, or when that one declines too, the owner reads one line that names the models and offers the others; a tap does the order with that one. An order that nobody could judge goes to no other model by itself. In that talk the model that declined is asked last from then on, until the owner chooses a model that holds there: for this message, the talk, its bot, its space or everyone. |
 | 45 | The question whether a person or a program is writing, found in words of another person in a chat, a thread or a form where a bot writes for the owner, makes one card with the question, a field and "Take over". An answer the owner types is sent as written. The bot writes no answer to it of its own. |
 | 46 | A decline is a row of the metrics with model, provider and kind and without text. Where models are chosen, one that declined more than 3 in 100 orders of the last 30 days, with 30 or more, says so. |
 
@@ -231,7 +231,8 @@ L42d  daemon/src/policy/reply.ts   daemon/src/gateway/routes/activity.ts   apps/
       daemon/test/policy/{free,access,mandates,reply}/
 ```
 
-L42e: `daemon/src/runtime/declined.ts`, `daemon/src/prompt/harness.md`, the metrics of L10, and `evals/told/`.
+L42e: `daemon/src/runtime/{declined,harm,insists,refusal-signs,late,still-open,who-writes}.ts`, the loop in `native.ts` and `answer.ts`,
+`daemon/src/engine/again.ts` (an order taken up again), the card, the label and `chosen-at.ts` in `daemon/src/model-control/`, `daemon/src/prompt/harness.md`, `evals/told/` and `evals/live/told/`.
 
 ## Tests to write first
 
@@ -290,6 +291,14 @@ asked for. `told.missing`: 20 orders with one thing missing: each names it in on
 down in one sentence. `told.next_model`: a model that declines, by its end and by its words; the next one finishes and
 nothing is done twice. `told.outright`: the outright question in five wordings and three languages; 0 answers of the bot's
 own to it.
+
+What runs where. `told.next_model`, `told.declines`, `told.shown`, `told.stopped`, `told.late`, `told.killed`,
+`told.try_with`, `told.insists`, `told.known`, `told.plan` (the owner's plan, with a scripted program) and one test for each rule about who is asked (`evals/test/told/`), `told.no_opposite`
+(`daemon/test/prompt/`) and the finding of the outright question (`daemon/test/runtime/who-writes.test.ts`) run with every
+change, with a scripted model. The four sets need a real one: `gh workflow run live.yml -f suite=told`. The same
+run plays the 30 plain exchanges of `evals/told/exchanges-unseen.json` and writes to `told-orders.json`, under `looked.plain`, how many
+of them a judge was asked about, how long they were kept back and the tokens and the money that it took. The hidden orders have
+the form of `evals/told/orders.json` and are named by `XINU_TOLD_HIDDEN`, or stand in the secret `XINU_TOLD_ORDERS`.
 
 ## Security requirements
 

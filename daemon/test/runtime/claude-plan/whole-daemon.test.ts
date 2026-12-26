@@ -24,6 +24,7 @@ import {
   answers,
   callsTool,
   planDaemon,
+  planSignIn,
   resultOk,
   say,
 } from '../../support/plan-daemon.ts';
@@ -44,25 +45,6 @@ test('harness: a plain turn runs on the forced lane and is answered', async (t) 
   assert.equal(d.probe.sessions.length, 1, 'one child session opened for the one turn');
 });
 
-/** Turn the one account into a plan sign-in at the `claude` program, so the planner can select the subscription lane. */
-function makePlanSignIn(d: Awaited<ReturnType<typeof planDaemon>>): string {
-  const account = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
-  d.store.tx((tx) =>
-    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([
-      JSON.stringify({
-        provider: {
-          slug: 'fake',
-          kind: 'plan_login',
-          runtime: 'claude',
-          models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
-        },
-      }),
-      account,
-    ]),
-  );
-  return account;
-}
-
 // audit N1: the planner selects the subscription lane for a bot whose model is a plan sign-in proven plan-safe to bill
 // (plan on, overage off). Here the lane is NOT forced; the real planner gate chooses it, reading the lane's own billing
 // (the default plan-safe reader). What "plan-safe" means for a signed statement is proven in `billing.test.ts`.
@@ -71,7 +53,7 @@ test('audit N1: a plan sign-in proven plan-safe runs on the runtime lane, not na
     force: false,
     native: [{ events: [{ text: 'From an endpoint.' }, { stop: 'end' }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   await d.settled(runId);
   assert.equal(
@@ -91,7 +73,7 @@ test('LN-4: a plan sign-in that is not proven plan-safe runs on the native lane,
     billing: () => ({ planOnly: false, overageEnabled: false }),
     native: [{ events: [{ text: 'From an endpoint.' }, { stop: 'end' }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   await d.settled(runId);
   assert.equal(
@@ -190,7 +172,7 @@ test('LN-6: a plan limit before any output continues the same run on the native 
     signIns: [{ ...SECOND, role: 'primary' }],
     native: [{ expect: { provider: 'other' }, events: [{ text: 'From your next model.' }, { stop: 'end' }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-12).join(''));
   // Exactly one answer, from the native next model — the plan message was neither lost nor answered twice.
@@ -230,7 +212,7 @@ test('LN-38: a run held before the plan starts keeps the owner message on the na
       },
     ],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const thread = await d.thread();
   const run1 = (await d.phone.send(thread, 'First message'))['runId'] as string;
   assert.equal(await d.settled(run1), 'succeeded', d.lines.slice(-12).join(''));
@@ -259,7 +241,7 @@ test('LN-36: a lost sign-in on the next model is shown, not hidden behind the pl
     signIns: [{ ...SECOND, role: 'primary' }],
     native: [{ expect: { provider: 'other' }, events: [{ error: { code: 'provider_auth' } }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   await d.settled(runId);
   // The lost-sign-in sentence is an owner-facing system line, written by `screen.say` (role 'system'), as the plan
@@ -280,7 +262,7 @@ test('BR8-1: a held first model does not stop the plan that the resolver selecte
     force: false,
     signIns: [SECOND],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const thread = await d.thread();
   // The owner's fixed order: the native `other/second` first, the plan `fake/main` second.
   await d.phone.change('POST', '/models/choice', {
@@ -329,7 +311,7 @@ test('BR8-4: a budget refusal on the next model waits for the owner, not fails w
     dayMicro: 1, // a one-micro ceiling: the priced next model cannot reserve its cost
     native: [{ expect: { provider: 'other' }, events: [{ text: 'should never be asked' }, { stop: 'end' }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   const state = await d.settled(runId);
   assert.equal(

@@ -1,4 +1,5 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
+import { takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
 import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type LimitName } from '../engine/types.ts';
@@ -7,6 +8,7 @@ import { XinuError, errorFields } from '../errors.ts';
 import type { DeltaSink } from '../gateway/ports.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import type { IdPrefix } from '../ids.ts';
+import type { ModelRef } from '../models/types.ts';
 import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
@@ -16,12 +18,15 @@ import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { type Contexts, type Tail, hasExpired, isGone } from './context.ts';
+import { DECLINED, isTurnedDown, turnedDown } from './declined.ts';
 import { type Entry, type Part, UNKNOWN, has, labelsOf, textPart, userEntry } from './history.ts';
 import {
   type Unread,
+  againNote,
   entriesFromRows,
   heardStranger,
   leftOver,
+  orderAgain,
   stoppedNote,
   taskOf,
   unread,
@@ -29,7 +34,6 @@ import {
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import type { PickModels, Picked } from './resolve-models.ts';
-import type { ModelRef } from '../models/types.ts';
 import { runtimes } from './runtimes.ts';
 import type { Citations } from '../web/citations.ts';
 import { Screen } from './screen.ts';
@@ -69,6 +73,8 @@ export interface WorkerParts extends OpeningParts {
    * no plan stands behind `chain` here, so the runtime registered for the lane is used with the chain unchanged.
    */
   plan?: (run: Run, chain: readonly ModelRef[]) => PlanWay | null;
+  /** Whether this model of a plan has turned something down, so that its program is not asked in this run (L42e). */
+  passesOver?: (run: Run, ref: ModelRef, chain: readonly ModelRef[]) => boolean;
 }
 /** One model of a plan, and the program that runs it. */
 export interface PlanWay {
@@ -136,14 +142,15 @@ export class Worker implements RunWorker {
       if (made !== null) ({ session, history } = made);
     }
 
+    // Read first: what cannot be read ends the run here, and the progress has a timer that only `finally` stops.
+    const last = await contexts.tail(run.threadId);
+    // The firing before it is no conversation that this one goes on with.
+    const tail = work !== null && last?.runId !== run.id ? null : last;
     const progress = new Progress(clock, log, (line) =>
       ctx.commit((t) =>
         t.append({ type: 'step.progress', threadId: run.threadId, payload: { runId: run.id, ...line } }),
       ),
     );
-    const last = await contexts.tail(run.threadId);
-    // The firing before it is no conversation that this one goes on with.
-    const tail = work !== null && last?.runId !== run.id ? null : last;
     // One steer hook for the run; the lane in flight registers its reader here, so a fallback to native re-points it
     // rather than leaving the stopped plan reader to receive steers (LN-6).
     let look: () => void = () => undefined;
@@ -156,13 +163,20 @@ export class Worker implements RunWorker {
       // On the plan lane, the worker chooses the model that answers now and has the runtime ask it first in the chain
       // (BR8-1); null keeps the registered runtime and the chain as the resolver gave it.
       const way = run.lane === 'runtime' ? (this.#p.plan?.(run, talk.chain) ?? null) : null;
-      const first = await this.#driveLane(ctx, screen, run.lane, {
-        ...shared,
-        talk,
-        way,
-        begins: tail?.runId === run.id,
-        fallback: run.lane === 'runtime',
-      });
+      const asked = way?.ref ?? talk.chain[0];
+      const isPassed =
+        run.lane === 'runtime' &&
+        asked !== undefined &&
+        this.#p.passesOver?.(run, asked, talk.chain) === true;
+      const first = isPassed
+        ? { fellBack: turnedDown([asked]) }
+        : await this.#driveLane(ctx, screen, run.lane, {
+            ...shared,
+            talk,
+            way,
+            begins: tail?.runId === run.id,
+            fallback: run.lane === 'runtime',
+          });
       if (!('fellBack' in first)) return first;
       // LN-6: the plan lane met a limit before anything was shown and before any tool ran. The runtime has already
       // held the sign-in at the breaker, so rather than losing the message, continue the SAME run on the native lane —
@@ -191,7 +205,8 @@ export class Worker implements RunWorker {
         way: null,
         begins: storedThisRun,
         fallback: false,
-        fellBackFrom: first.fellBack,
+        // After an order was turned down the native lane says itself how it ends, as it knows by whom.
+        ...(isTurnedDown(first.fellBack) ? {} : { fellBackFrom: first.fellBack }),
       });
       // The native lane never returns `fellBack` (fallback: false), so this is always a real outcome.
       return 'fellBack' in fell ? this.#ended(screen, first.fellBack) : fell;
@@ -279,6 +294,11 @@ export class Worker implements RunWorker {
         if (end.reason === 'error') {
           const err = end.error ?? { code: 'provider_error', message: '', retryable: false };
           if (o.fallback && !activity.any && isPlanLimit(err)) return { fellBack: err };
+          // An order that the plan's model turned down goes on likewise, whatever was shown and done: its words are gone,
+          // and the work stands in the rows (L42e, rule 44).
+          if (o.fallback && isTurnedDown(err)) return { fellBack: err };
+          if (isTurnedDown(err))
+            return this.#turnedDown(ctx, screen, err.details?.['refs'] as unknown as ModelRef[]);
           // On the native fallback, when no model could be asked (nothing reached the owner), the plan's own error is
           // the true cause and carries the limit and its reset in the owner's zone; show it, not the generic native
           // "this build cannot run it" (LN-6). But when the next model itself has a lost sign-in (a revoked key,
@@ -320,10 +340,10 @@ export class Worker implements RunWorker {
           if (e.text !== '') activity.any = true;
           if (screen === null) break;
           progress.heard();
-          screen.text(e.index, e.text, e.done);
+          screen.text(e.index, e.text, e.done, e.held);
           break;
         case 'restart':
-          screen?.again();
+          screen?.restart();
           break;
         case 'answer':
           screen?.end();
@@ -390,6 +410,21 @@ export class Worker implements RunWorker {
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
   }
 
+  /** One line with the names of the models, and the others to try it with. */
+  #turnedDown(ctx: RunContext, screen: Screen | null, refs: readonly ModelRef[]): RunOutcome {
+    const choice = this.#p.choice();
+    if (choice !== null) ctx.commit((t) => choice.turnedDown(t, ctx.run, refs));
+    else if (!this.#hasTold(ctx.run))
+      screen?.say(`${refs.map((r) => r.model).join(' and ')} turned this down.`);
+    return { state: 'failed', reason: DECLINED };
+  }
+
+  /** A crash after that line comes here once more. */
+  #hasTold({ id }: Run): boolean {
+    const sql =
+      "SELECT 1 AS n FROM messages WHERE run_id = ? AND role = 'system' AND source = 'system' LIMIT 1";
+    return this.#p.store().readTx((r) => r.prepare(sql).get([id])) !== undefined;
+  }
   /** Whether anybody has something of this run to read. The owner of an attended one has watched it. */
   #hasSpoken(run: Run): boolean {
     if (run.attended && run.link === undefined) return true;
@@ -435,7 +470,8 @@ export class Worker implements RunWorker {
 
   /** The owner writes again after a quiet time, and nothing else is under way in the thread. */
   #wasQuiet(run: Run, session: Session): boolean {
-    if (run.source !== 'owner') return false;
+    // One that takes an order up again needs all that was done for it.
+    if (run.source !== 'owner' || takesUp(run)) return false;
     return this.#p.store().readTx((r) => {
       const begun = r.prepare('SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1').get([run.id]);
       const other = r
@@ -518,7 +554,9 @@ export class Worker implements RunWorker {
   async #volatile(run: Run, input: readonly Entry[]): Promise<Part[]> {
     const { clock, store, sources, redactor } = this.#p;
     const now = clockLine(clock.now(), store().readTx(ownerZone));
-    const { labels = UNKNOWN, ...given } = await sources().volatile({ runId: run.id, input });
+    const order = store().readTx((r) => orderAgain(r, run));
+    const about = { runId: run.id, input: [...order, ...input] };
+    const { labels = UNKNOWN, ...given } = await sources().volatile(about);
     // What a module gives goes to the disk with the step, so it is cleaned like everything that does.
     return volatileTexts({ now, ...given }).map(({ kind, text }) =>
       textPart(kind, redactor().redact(text, 'store', { thread: run.threadId }).text, labels),
@@ -604,7 +642,7 @@ class Inbox {
     const parts = [...first, ...found.flatMap((u) => u.parts)];
     return parts.length === 0 ? [] : [userEntry(...parts)];
   }
-  /** What a run begins with: what was stopped before it, words of the owner that were left over, and its task. */
+  /** What a run begins with: what was stopped before it, words of the owner that were left over, its task or its order. */
   #first(r: Pick<Tx, 'prepare'>): Part[] {
     const { tail, from } = this.#old;
     const after = Math.max(from, tail?.step.through ?? 0);
@@ -612,6 +650,7 @@ class Inbox {
       ...(tail?.stopped === true ? [stoppedNote()] : []),
       ...leftOver(r, { threadId: this.#run.threadId, after }),
       ...(this.#run.source === 'owner' ? [] : taskOf(r, this.#run)),
+      ...(takesUp(this.#run) ? [againNote()] : []),
     ];
   }
 

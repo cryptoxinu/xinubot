@@ -57,6 +57,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /restore/seen': 'refused',
   'POST /prices': 'refused',
   // Bots, their files and what is proposed.
+  'POST /bots': 'refused',
   'POST /bots/{slug}/files': 'kept',
   'POST /bots/{slug}/archive': 'named',
   'DELETE /bots/{slug}': 'refused',

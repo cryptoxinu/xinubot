@@ -178,3 +178,27 @@ test('a reading that the owner picks takes the place of the words that were not 
   const more = after(task, 'No breakfast under 4 stars.')?.task ?? task;
   assert.equal(after(more, 'at least 4 stars')?.task.rules.length, 3);
 });
+
+test('what a rule says beside its limit is not lost when that limit is changed', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const words = (t: TaskJson | undefined): (string | undefined)[] => (t?.rules ?? []).map((r) => r.words);
+  const hours = 'Only flights under 10 hours for under $200.';
+  for (const old of [hours, 'Never above 200 dollars, and no red-eyes.']) {
+    const was = after(task, old)?.task ?? task;
+    for (const now of ['Stay under $150.', 'Up to $300.']) {
+      const is = after(was, now);
+      assert.deepEqual(words(is?.task), ['Never book anything.', old, now]);
+      assert.deepEqual(lost(was, is?.task), []);
+      assert.ok(is?.line.endsWith(` This still holds beside it: "${old.slice(0, -1)}".`), is?.line);
+    }
+  }
+  // Said anew with both of its limits, it takes the place of the old one. More hours are a loss, whatever the price.
+  const was = after(task, hours)?.task ?? task;
+  for (const [now, n] of [
+    ['Only flights under 10 hours for under $150.', 0],
+    ['Only flights under 12 hours for under $150.', 1],
+  ] as const) {
+    const is = after(was, now)?.task;
+    assert.deepEqual([words(is), lost(was, is).length], [['Never book anything.', now], n]);
+  }
+});

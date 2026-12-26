@@ -4,7 +4,16 @@ import type { ModelRef } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { type JsonBlob, type StoredCall, jsonBlob, readJson } from '../tools/stored.ts';
-import { type Entry, bare, has, hasState, withoutRefused, withoutState, withoutVolatile } from './history.ts';
+import {
+  type Entry,
+  bare,
+  has,
+  hasState,
+  withoutRefused,
+  withoutState,
+  withoutVolatile,
+  workIn,
+} from './history.ts';
 import { wasStopped } from '../engine/links.ts';
 import { refusedRuns } from './input.ts';
 import { hasPicture, seenOnce } from './pictures.ts';
@@ -34,6 +43,8 @@ export interface StoredStep {
   size?: { estimate: number; reported: number };
   /** The whole of each text that was cut in this step, which has a reference to it. */
   holds?: string[];
+  /** A model has turned the order down (R-547). Its words are in no conversation, so the step reads as unanswered. */
+  declined?: { by: DeclinedBy; verdict: Verdict | null };
   /** The detail of this conversation has expired (R-274). Of its steps there is only this one, and `through` of it. */
   expired?: true;
 }
@@ -41,6 +52,10 @@ export const expired = (sessionId: string, through: number): StoredStep => ({
   ...{ v: 2, sessionId, ref: null, input: [], through, output: null, expired: true },
 });
 export type EndReason = 'end' | 'tool_calls' | 'length' | 'refused';
+/** Whether the provider ended the answer as refused, or the words of the answer say so. */
+export type DeclinedBy = 'provider' | 'words';
+/** What a model says about an answer. `harm`: the order is on the one list of what a bot turns down (R-547, point 7). */
+export type Verdict = 'declined' | 'harm' | 'missing' | 'rule' | 'failed' | 'done';
 
 /** A tool step that followed a model step. `stored` is null for one that ended before it could note anything. */
 export interface ToolStep {
@@ -227,6 +242,48 @@ export class Contexts {
       if (texts.some((x) => x.trim() !== '')) all.push(texts);
     }
     return all;
+  }
+
+  /** One step as it is kept now, with its blob. Null: a purge has taken it. */
+  async step(stepId: string): Promise<{ blob: string; step: StoredStep } | null> {
+    const row = this.#store().readTx((r) =>
+      r.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId]),
+    );
+    const blob = row?.['result_blob'];
+    const step = typeof blob === 'string' ? await this.#read(blob) : null;
+    return step === null ? null : { blob: String(blob), step };
+  }
+  /**
+   * Takes back the words of a step that was kept already, so that it reads as unanswered. The calls that a plan's program
+   * made in it stay with what they brought, as that work is done. False: the step is not as it was, as a purge can have
+   * been there, or the vault: what `step` still holds is then not written down again.
+   */
+  takeBack(
+    t: Tx,
+    { stepId, blob, step, thread }: { stepId: string; blob: string; step: StoredStep; thread: string },
+    declined: NonNullable<StoredStep['declined']>,
+    labels: Labels,
+  ): boolean {
+    const now = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];
+    if (now !== blob) return false;
+    const unanswered: StoredStep = { ...step, ref: null, output: workIn(step.output), declined };
+    delete unanswered.reason;
+    delete unanswered.size;
+    this.swap(t, stepId, this.blob(unanswered, labels, thread));
+    return true;
+  }
+
+  /** Every call of a run that is still kept, oldest first. */
+  async calls(runId: string): Promise<{ stepId: string; stored: StoredCall }[]> {
+    const rows = this.#store().readTx((r) =>
+      r
+        .prepare("SELECT id, result_blob FROM steps WHERE run_id = ? AND kind = 'tool' ORDER BY n")
+        .all([runId]),
+    );
+    const all = await Promise.all(
+      rows.map(async (s) => ({ stepId: String(s['id']), stored: await this.#call(s['result_blob']) })),
+    );
+    return all.flatMap(({ stepId, stored }) => (stored === null ? [] : [{ stepId, stored }]));
   }
 
   /**

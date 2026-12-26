@@ -6,8 +6,7 @@ import type { TaskJson, TaskRule } from '../schema/types.ts';
 import type { Receipt } from './last.ts';
 import type { Doubted } from './proposal.ts';
 import type { RuleLine } from './rules.ts';
-import { unclearIn } from './checks.ts';
-import { voiced } from './voice.ts';
+import { type Unchecked, linesOf } from './unchecked.ts';
 import { shared } from './words.ts';
 
 export interface Found {
@@ -34,6 +33,8 @@ function lineIds(texts: readonly string[]): string[] {
     return of === 1 ? id : `${id}-${n}-${of}`;
   });
 }
+/** Whether a name is one of these. A card from before them calls a rule "r1". */
+export const isLineId = (id: string): boolean => /^[0-9a-f]{16}(?:-\d+-\d+)?$/.test(id);
 export const stepIds = (steps: TaskJson['steps']): string[] => lineIds(steps.map((s) => s.text));
 export const ruleIds = (rules: TaskJson['rules']): string[] => lineIds(rules.map((r) => r.words));
 /** The rule that a list or a card has shown under this name. */
@@ -69,42 +70,26 @@ export function isTainted(r: Reader, threadId: string): boolean {
   return (JSON.parse(String(labels ?? '{}')) as { untrusted?: boolean }).untrusted === true;
 }
 
-/** The rules that came with a change and that can be read two ways: that nothing checks them, and what each reading is. */
-export const uncheckedIn = (was: TaskJson | null, is: TaskJson): Doubted[] =>
-  is.rules
-    .filter((r) => was?.rules.some((x) => x.words === r.words) !== true)
-    .flatMap((r) => {
-      const [least, most] = unclearIn(r.words, is.sources)?.readings ?? [];
-      if (least === undefined || most === undefined) return [];
-      const rule = voiced(r.words)
-        .replace(/\s+/gu, ' ')
-        .replace(/[\s.!]+$/u, '');
-      const said = rule.length <= 120 ? rule : `${rule.slice(0, 119)}…`;
-      const first = `${least.say.charAt(0).toUpperCase()}${least.say.slice(1)}`;
-      return [
-        {
-          what: `"${said}" can be read two ways, so it is not checked automatically. ${first}?`,
-          ...{ say: least.say, isLine: true as const },
-        },
-        { what: `Or ${most.say}?`, say: most.say, isLine: true as const },
-      ];
-    });
-
 const MOST_LINES = 3;
 export function receiptOf(
   change: Receipt['change'],
   info: Pick<CommitInfo, 'changeId'>,
   task: TaskJson,
   notSure: readonly Doubted[] = [],
-  /** That a rule is not checked is said however much else is open. */
-  unchecked: readonly Doubted[] = [],
+  /** That a limit is not checked is said however much else is open. */
+  unchecked: readonly Unchecked[] = [],
 ): Receipt {
-  const open = [...notSure.slice(0, unchecked.length > 0 ? MOST_LINES - 1 : MOST_LINES), ...unchecked];
-  const lines = open.slice(0, MOST_LINES).map(({ what, say = '', isVault, isLine }) => ({
+  const last = linesOf(unchecked, Math.max(1, MOST_LINES - notSure.length));
+  const open = [...notSure.slice(0, MOST_LINES - last.length), ...last];
+  const lines = open.map(({ what, say, isVault, isLine }) => ({
     text: (isLine === true ? what : `Not sure: ${what}${what.endsWith('?') ? '' : '.'}`).slice(0, 300),
     ...(isVault === true
       ? { action: 'open_vault' as const }
-      : { action: 'say' as const, say: `Change ${task.title}: ${say}` }),
+      : // A line that asks for nothing has no button.
+        {
+          action: 'say' as const,
+          ...(isLine === true && say === undefined ? {} : { say: `Change ${task.title}: ${say ?? ''}` }),
+        }),
   }));
   return {
     ...{ type: 'receipt', change, version: info.changeId },

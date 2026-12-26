@@ -9,6 +9,7 @@ import { XinuError } from '../errors.ts';
 import { mountBots } from '../gateway/routes/bots.ts';
 import { mountHome } from '../gateway/routes/home.ts';
 import { mountImports } from '../gateway/routes/imports.ts';
+import { mountNewBots } from '../gateway/routes/new-bot.ts';
 import { mountProposals } from '../gateway/routes/proposals.ts';
 import type { DaemonModule, Host, Try } from '../host.ts';
 import { idMaker } from '../ids.ts';
@@ -203,6 +204,7 @@ function build(h: Host, { dir, free = freeAt, version }: BotsOptions) {
     words,
     knowledge: () => h.optional('knowledge'),
   });
+  mountNewBots({ ...makers, repo, queue });
   mountHome({ home: repo, edits, ends, words });
   mountProposals({
     ...{ store, queue, words },
