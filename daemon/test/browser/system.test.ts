@@ -18,8 +18,8 @@ test('chrome.family: the processes of one profile and no other', () => {
       '  200     1   200 S+   Thu Dec  3 09:15:02 2026 /Apps/Chrome --user-data-dir=/d/profiles/work2',
       '  201     1   201 S    Thu Dec  3 09:15:02 2026 /Apps/Chrome --user-data-dir=/d/profiles/work/acc_1 --x',
       '  300     1   300 S    Thu Dec 24 09:15:02 2026 /bin/daemon --profile=/d/profiles/work',
-      // One that names nothing, and one that only waits to be collected.
-      '  400   300   300 S    Thu Dec 24 09:15:02 2026',
+      // One outside the family, and one that only waits to be collected.
+      '  400   300   300 S    Thu Dec 24 09:15:02 2026 /bin/tool',
       '  401   100   100 Z    Thu Dec 24 09:15:02 2026 (Chrome Helper)',
       '',
     ].join('\n'),
@@ -64,4 +64,36 @@ test('chrome.proxy_only: what listens, goes past the proxy or can be steered is 
   ]);
   const unix = socketsIn('p100\nf40\nn/d/SingletonSocket\nf41\nn/d/devtools.sock\n', true);
   assert.deepEqual(faultsIn(unix, 4100), ['it has a debugging socket']);
+});
+
+test('chrome.known: a helper without arguments, ancestry or the original group stays visible', () => {
+  const [helper] = processesIn('  101 1 101 S Thu Dec 24 09:15:03 2026');
+  assert.ok(helper);
+  assert.throws(() => familyOf('/profile', [helper], 300), /missing arguments/);
+  assert.deepEqual(familyOf('/profile', [helper], 300, new Set(), new Set([101])), [helper]);
+});
+
+test('chrome.precise: an account, executable or microsecond change invalidates a signal', async () => {
+  const { sameProcess } = await import('../../src/browser/chrome/system.ts');
+  const p = {
+    pid: process.pid + 1,
+    ppid: 1,
+    pgid: 9,
+    uid: process.getuid?.() ?? -1,
+    startedAt: 100,
+    startedMicros: 12,
+    executable: '/Chrome',
+    command: 'Chrome',
+  };
+  assert.equal(sameProcess(p, p), true);
+  for (const change of [{ uid: -1 }, { executable: '/other' }, { startedMicros: 13 }])
+    assert.equal(sameProcess(p, { ...p, ...change }), false);
+});
+
+test('chrome.whole_table: a failed listing or a missing daemon never establishes absence', async () => {
+  const { wholeTable } = await import('../../src/browser/chrome/system.ts');
+  const row = '  101 1 101 S Thu Dec 24 09:15:03 2026 /daemon';
+  assert.throws(() => wholeTable(1, row, 101), /whole answer/);
+  assert.throws(() => wholeTable(0, row, 102), /whole answer/);
+  assert.equal(wholeTable(0, row, 101).length, 1);
 });

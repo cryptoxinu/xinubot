@@ -40,7 +40,8 @@ function lab(t: TestContext) {
     stuck: null as Promise<void> | null,
     /** Such a start ends what it began when it is told to, as the real one does, though its launch never settles. */
     obeys: false,
-    /** What runs on every folder, and the numbers of those that somebody ended. */
+    /** What runs in one folder, and the numbers of those that somebody ended. */
+    leftOn: '.check-0',
     left: [] as Proc[],
     ended: [] as number[],
     /** The Mac does not say what runs there. */
@@ -51,7 +52,17 @@ function lab(t: TestContext) {
   const system: BrowserSystem = {
     ...{ version: () => Promise.resolve(s.version), isSafe: () => Promise.resolve(s.safe) },
     ...{ isGenuine: () => Promise.resolve(s.genuine), boot: () => Promise.resolve('') },
-    processesOf: () => (s.isSilent ? Promise.reject(new Error('no answer')) : Promise.resolve([...s.left])),
+    processesOf(profile) {
+      if (s.isSilent) return Promise.reject(new Error('no answer'));
+      if (profile !== join(profiles, s.leftOn)) return Promise.resolve([]);
+      return Promise.resolve(
+        s.left.map((p) =>
+          p.ppid === process.pid
+            ? { ...p, command: `chrome --xinu-launch=test --user-data-dir=${profile}` }
+            : p,
+        ),
+      );
+    },
     footprint: () => Promise.resolve(0),
     socketsOf: () => Promise.resolve([]),
     end: (ps, _signal, may = () => true) => {
@@ -82,7 +93,7 @@ function lab(t: TestContext) {
       if (stuck !== null) {
         const folder = new ProfileFolder({ clock, system, records: profiles }, o.profile);
         o.onFolder?.(folder);
-        folder.begins(stuck);
+        folder.begins(stuck, 'chrome', '--xinu-launch=test');
         const ended = Promise.withResolvers<never>();
         ended.promise.catch(() => undefined);
         const end = (): void => ended.reject(new Error('it was told to end'));
@@ -355,7 +366,16 @@ test('chrome.unwanted: none starts for a tab that was closed while it waited for
 
 /** A Chrome that this program began on the folder, with a process below it. */
 const oursAt = (at: number, pid = 71): Proc[] => {
-  const main = { pid, ppid: process.pid, pgid: pid, startedAt: Math.floor(at / 1000), command: 'chrome' };
+  const main = {
+    pid,
+    ppid: process.pid,
+    pgid: pid,
+    startedAt: Math.floor(at / 1000),
+    command: 'chrome',
+    executable: 'chrome',
+    startedMicros: 42,
+    uid: process.getuid?.() ?? -1,
+  };
   return [main, { ...main, pid: pid + 1, ppid: pid }];
 };
 /** The first start hangs with its Chrome there, and is told to end by whoever waited for it. */
@@ -383,6 +403,7 @@ test('chrome.stuck_start: what a start that never ends has left is ended by its 
   await x.clock.advance(1 + LOOK_AGAIN);
   assert.equal(await first, 'tool_failed');
   assert.deepEqual([x.s.ended, x.running.why, x.told, x.s.left], [[71, 72], null, [], [other]]);
+  x.s.left = []; // The other program has now quit.
   await x.running.need('work');
   assert.deepEqual([...x.open], ['work']);
   const { length } = x.log;
@@ -412,6 +433,7 @@ test('chrome.stuck_start: one of which nobody sees the end keeps the browser off
     late.reject(new Error('it was not started'));
     await x.clock.advance(LOOK_AGAIN);
     assert.deepEqual([x.running.why, x.told.at(-1)], [null, 'ok'], name);
+    x.s.left = [];
     await x.running.need('work');
     assert.deepEqual([...x.open], ['work']);
   }
@@ -446,6 +468,7 @@ test('chrome.settled_check: a check whose launch never settles does not hide the
   Object.assign(x.s, { obeys: false, stuck: new Promise(() => undefined) });
   await x.clock.advance(1000);
   assert.deepEqual(x.s.ended, [71, 72], 'the first check is over');
+  x.s.leftOn = '.check-1';
   x.s.left = oursAt(x.clock.now(), 81);
   await x.clock.advance(30_000 + STUCK_MS);
   await first;
@@ -497,4 +520,22 @@ test('chrome.launch_checks, chrome.owner: a foreign app is not started, and a cr
   x.starts.at(-1)?.onGone();
   await settle();
   assert.deepEqual([x.log.at(-1), x.running.state('work')], ['lost crash', 'stopped']);
+});
+
+test('chrome.occupied_check: a conflict reaches health and neither cleanup removes the folder', async (t) => {
+  const x = lab(t);
+  mkdirSync(join(x.profiles, '.check-0'));
+  x.s.left = oursAt(x.clock.now());
+  await x.running.tidy();
+  assert.deepEqual(readdirSync(x.profiles), ['.check-0']);
+  x.s.fails = [new XinuError('conflict', 'in use', { reason: 'beside' })];
+  await assert.rejects(x.running.need('work'), codeIs('conflict'));
+  assert.deepEqual([x.running.why, x.log, readdirSync(x.profiles)], [BESIDE, [], ['.check-0']]);
+});
+
+test('chrome.check_again: a new occupant after the version check keeps its files', async (t) => {
+  const x = lab(t);
+  x.s.left = oursAt(x.clock.now());
+  await assert.rejects(x.running.need('work'), codeIs('conflict'));
+  assert.deepEqual([x.running.why, readdirSync(x.profiles)], [BESIDE, ['.check-0']]);
 });

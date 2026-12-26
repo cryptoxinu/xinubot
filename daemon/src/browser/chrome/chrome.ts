@@ -1,11 +1,12 @@
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type EgressCredential, type EgressProxy, PRIME_HOST } from '../../web/egress/proxy.ts';
 import { DROPPED, NO_COPY, OURS, PREFERENCES, forbiddenIn } from './flags.ts';
-import { GONE_MS, ProfileFolder, START_MS } from './folder.ts';
+import { GONE_MS, ProfileFolder, START_MS, occupied } from './folder.ts';
 import { type BrowserSystem, type Proc, faultsIn } from './system.ts';
 
 const PRIME_MS = 15_000;
@@ -57,7 +58,6 @@ export class Chrome {
   readonly profile: BrowserContext;
   readonly #credentials = new Map<BrowserContext, EgressCredential>();
   readonly #public = new Map<string, Promise<BrowserContext>>();
-  #recorded: Proc | null = null;
   #look: { cancel(): void } | null = null;
   #closing: Promise<void> | null = null;
   /** Whoever waits for the library, to be told when no process is left. Null: that is so. */
@@ -125,6 +125,8 @@ export class Chrome {
           signal.throwIfAborted();
           if (n === TRIES || !folder.isClear || !isWayOut(e)) throw e;
           await after(p.clock, AGAIN_MS);
+          signal.throwIfAborted();
+          await Promise.race([folder.prepare(signal), told.promise]);
         }
       }
     } finally {
@@ -145,47 +147,43 @@ export class Chrome {
       const { chromium } = await library();
       // After the last wait before it: one that was told to end begins nothing any more.
       o.signal.throwIfAborted();
+      const executablePath = join(o.app, 'Contents', 'MacOS', 'Google Chrome');
+      const marker = `--xinu-launch=${randomUUID()}`;
       const launch = chromium.launchPersistentContext(o.profile, {
-        executablePath: join(o.app, 'Contents', 'MacOS', 'Google Chrome'),
+        executablePath,
         ...{ headless: p.test?.headless ?? false, chromiumSandbox: true, viewport: null, permissions: [] },
         ...{ acceptDownloads: true, downloadsPath: o.downloads, timeout: START_MS },
         // The end of the daemon has an order of its own; the library must not run ahead of it.
         ...{ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false },
         ignoreDefaultArgs: [...DROPPED],
-        args: [...OURS, ...(p.test?.args ?? [])],
+        args: [...OURS, marker, ...(p.test?.args ?? [])],
         proxy: { server: `http://${credential.host}:${credential.port}` },
       });
-      folder.begins(launch);
+      folder.begins(launch, executablePath, marker);
       const context = await Promise.race([launch, ended]);
       c = new Chrome(p, o, folder, context);
       c.#credentials.set(context, credential);
-      await Promise.race([c.whileOpen(c.#begin(credential)), ended]);
+      await Promise.race([c.whileOpen(c.#begin(credential, o.signal)), ended]);
       o.signal.throwIfAborted();
       return c;
     } catch (e) {
       p.proxy().revoke(credential.id);
       // What did start is ended by its folder, also when the library knows nothing of it. Whether it is, the folder says.
       await (c === null ? folder.clear() : c.close({ atOnce: true })).catch(() => undefined);
+      if (folder.occupied) throw occupied();
       throw e;
     }
   }
 
-  async #begin(credential: EgressCredential): Promise<void> {
-    const { system, records, clock } = this.#p;
+  async #begin(credential: EgressCredential, signal: AbortSignal): Promise<void> {
+    const { clock } = this.#p;
     // Before anything else: from here on its end is heard of.
     this.profile.on('close', () => void this.close());
     await this.profile.addInitScript(NO_COPY);
-    const main = mainOf(await this.processes());
+    const main = await this.#folder.main();
     if (main === undefined) throw new XinuError('tool_failed', 'the browser is not among the processes');
     this.commandLine = main.command;
-    await mkdir(records, { recursive: true, mode: 0o700 });
-    const { pid, startedAt } = main;
-    const file = join(records, `${pid}.json`);
-    const boot = await system.boot();
-    const record = { pid, startedAt, ...(boot === '' ? {} : { boot }), role: 'browser', group: true };
-    await writeFile(`${file}.new`, JSON.stringify(record), { mode: 0o600 });
-    await rename(`${file}.new`, file);
-    this.#recorded = main;
+    await this.#folder.record(main, signal);
     const bad = forbiddenIn(main.command.split(' ').filter((a) => !(this.#p.test?.args ?? []).includes(a)));
     if (bad.length > 0) throw new XinuError('tool_failed', `the browser was started with ${bad.join(', ')}`);
     await this.#noFault(credential);
@@ -323,6 +321,7 @@ export class Chrome {
     }
   }
   async #end(atOnce: boolean): Promise<void> {
+    this.#folder.stopRecording();
     this.#look?.cancel();
     if (!atOnce) await within(this.#p.clock, GONE_MS / 2, this.profile.close());
     // The way out ends first, so that nothing goes out while the rest ends.
@@ -331,8 +330,6 @@ export class Chrome {
     this.#public.clear();
     await this.#folder.clear();
     if (atOnce) await within(this.#p.clock, GONE_MS / 2, this.profile.close());
-    if (this.#recorded !== null)
-      await rm(join(this.#p.records, `${this.#recorded.pid}.json`), { force: true });
     this.#o.onGone();
   }
 }
@@ -386,6 +383,3 @@ async function prime(clock: Clock, page: Page, c: EgressCredential): Promise<voi
   await cdp.detach();
   await page.goto('about:blank');
 }
-
-const mainOf = (ps: readonly Proc[]): Proc | undefined =>
-  ps.find((p) => !p.command.includes('--type=') && !p.command.includes('crashpad'));

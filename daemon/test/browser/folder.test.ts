@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { chromium } from 'playwright-core';
+import { Chrome } from '../../src/browser/chrome/chrome.ts';
 import { ProfileFolder } from '../../src/browser/chrome/folder.ts';
-import type { Proc } from '../../src/browser/chrome/system.ts';
+import { type Proc, macBrowserSystem } from '../../src/browser/chrome/system.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
 import { codeIs } from '../support/temp-store.ts';
 
 const FOLDER = '/d/profiles/work';
+const marker = '--xinu-launch=test';
 const BOOT = 'boot-1';
 
 /** A Mac with invented processes. */
@@ -17,6 +20,7 @@ function mac(t: TestContext) {
   t.after(() => rmSync(records, { recursive: true, force: true }));
   const clock = new FakeClock();
   const s = {
+    boot: BOOT,
     ps: [] as Proc[],
     /** Those that a signal reached, one after the other. */
     ended: [] as number[],
@@ -27,14 +31,15 @@ function mac(t: TestContext) {
     isSilent: false,
   };
   const system = {
-    boot: () => Promise.resolve(BOOT),
+    boot: () => Promise.resolve(s.boot),
     async processesOf() {
       s.looks += 1;
       const { waits } = s;
       s.waits = null;
+      const snapshot = [...s.ps];
       await waits;
       if (s.isSilent) throw new Error('/bin/ps gave no answer');
-      return [...s.ps];
+      return snapshot;
     },
     end(ps: readonly Proc[], _signal: string, may = () => true) {
       s.orders += 1;
@@ -47,21 +52,40 @@ function mac(t: TestContext) {
   };
   const now = Math.floor(clock.now() / 1000);
   const proc = (pid: number, ppid: number, pgid = pid, startedAt = now): Proc => ({
-    ...{ pid, ppid, pgid, startedAt, command: `chrome --user-data-dir=${FOLDER}` },
+    ...{ pid, ppid, pgid, startedAt, startedMicros: 42, executable: 'chrome' },
+    command: `chrome ${marker} --user-data-dir=${FOLDER}`,
+    uid: process.getuid?.() ?? -1,
   });
   const record = (pid: number, more: object = {}): void => {
     mkdirSync(records, { recursive: true });
-    const text = JSON.stringify({ pid, startedAt: now, role: 'browser', group: true, boot: BOOT, ...more });
+    const text = JSON.stringify({
+      pid,
+      startedAt: now,
+      startedMicros: 42,
+      role: 'browser',
+      group: true,
+      boot: BOOT,
+      ...more,
+    });
     writeFileSync(join(records, `${pid}.json`), text);
   };
-  return { clock, s, now, proc, record, folder: () => new ProfileFolder({ clock, system, records }, FOLDER) };
+  return {
+    clock,
+    s,
+    now,
+    proc,
+    record,
+    system,
+    records,
+    folder: () => new ProfileFolder({ clock, system, records }, FOLDER),
+  };
 }
 const never = (): Promise<never> => new Promise(() => undefined);
 
 test('folder.whose: ended is the child that came with the launch, what hangs below it and its group, and nobody else', async (t) => {
   const { clock, s, now, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never());
+  f.begins(never(), 'chrome', marker);
   const own = [proc(71, process.pid), proc(72, 71, 71), proc(73, 1, 71), proc(74, 73)];
   const others = [
     proc(80, 1),
@@ -85,7 +109,7 @@ test('folder.whose: ended is the child that came with the launch, what hangs bel
 test('folder.group: what has lost its parent is still ours, and a number that somebody else has by now is not', async (t) => {
   const { clock, s, now, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never());
+  f.begins(never(), 'chrome', marker);
   s.ps = [proc(71, process.pid), proc(72, 71, 71)];
   assert.deepEqual((await f.processes()).length, 2);
   // The first is gone, and one that nobody had seen has the kernel for its parent.
@@ -95,7 +119,7 @@ test('folder.group: what has lost its parent is still ours, and a number that so
   assert.deepEqual([await work, s.ended], ['gone', [75]]);
 
   const g = folder();
-  g.begins(never());
+  g.begins(never(), 'chrome', marker);
   s.ps = [proc(91, process.pid)];
   await g.processes();
   s.ps = [proc(91, 1, 91, now + 9), proc(92, 91, 91, now + 9)];
@@ -107,7 +131,7 @@ test('folder.group: what has lost its parent is still ours, and a number that so
 test('folder.evidence: that nothing is there is no end of a launch that can still come', async (t) => {
   const { clock, s, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never());
+  f.begins(never(), 'chrome', marker);
   let isOver = false;
   const work = f.clear().then(() => (isOver = true));
   await clock.advance(5000);
@@ -121,7 +145,7 @@ test('folder.evidence: that nothing is there is no end of a launch that can stil
   // The library says that nothing came of it.
   const launch = Promise.withResolvers<void>();
   const g = folder();
-  g.begins(launch.promise);
+  g.begins(launch.promise, 'chrome', marker);
   const failed = g.clear();
   await clock.advance(1000);
   assert.equal(g.isClear, false);
@@ -133,7 +157,7 @@ test('folder.evidence: that nothing is there is no end of a launch that can stil
   const opened = Promise.withResolvers<void>();
   const answer = Promise.withResolvers<void>();
   const o = folder();
-  o.begins(opened.promise);
+  o.begins(opened.promise, 'chrome', marker);
   s.waits = answer.promise;
   const [before, over] = [s.looks, o.clear()];
   opened.resolve();
@@ -143,7 +167,7 @@ test('folder.evidence: that nothing is there is no end of a launch that can stil
   assert.deepEqual([await over, s.looks - before], ['gone', 2]);
   // With somebody there who can be what it left, that is not known.
   const u = folder();
-  u.begins(Promise.resolve());
+  u.begins(Promise.resolve(), 'chrome', marker);
   s.ps = [proc(72, 1, 72, Math.floor(clock.now() / 1000))];
   const unsure = assert.rejects(u.clear(), codeIs('conflict'));
   await clock.advance(20_000);
@@ -152,7 +176,7 @@ test('folder.evidence: that nothing is there is no end of a launch that can stil
 
   // Nobody ever says it: then it is not over, also not after all its time.
   const h = folder();
-  h.begins(never());
+  h.begins(never(), 'chrome', marker);
   const unknown = assert.rejects(h.clear(), codeIs('conflict'));
   await clock.advance(80_000);
   await unknown;
@@ -162,7 +186,7 @@ test('folder.evidence: that nothing is there is no end of a launch that can stil
 test('folder.unknown: a Mac that does not answer has not said that nothing is there', async (t) => {
   const { clock, s, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never());
+  f.begins(never(), 'chrome', marker);
   s.ps = [proc(71, process.pid)];
   await f.processes();
   s.isSilent = true;
@@ -184,7 +208,7 @@ test('folder.unknown: a Mac that does not answer has not said that nothing is th
 test('folder.once: whoever asks while one is at work waits for that one', async (t) => {
   const { clock, s, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never());
+  f.begins(never(), 'chrome', marker);
   s.ps = [proc(71, process.pid)];
   const all = [f.clear(), f.clear(), f.clear()];
   await clock.advance(1000);
@@ -196,7 +220,7 @@ test('folder.once: whoever asks while one is at work waits for that one', async 
 test('folder.released: what comes back late ends nothing of whoever has the folder now', async (t) => {
   const { clock, s, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never());
+  f.begins(never(), 'chrome', marker);
   s.ps = [proc(71, process.pid)];
   await f.processes();
   const look = Promise.withResolvers<void>();
@@ -241,4 +265,160 @@ test('folder.prepare: what a crash left is ended by our record of it, and nothin
   await clock.advance(1000);
   await work;
   assert.deepEqual([s.ended, s.ps.map((p) => p.pid)], [[71], [80]]);
+});
+
+test('folder.reverse: an empty answer from before the first sighting cannot end a launch', async (t) => {
+  const { clock, s, proc, folder } = mac(t);
+  const f = folder();
+  f.begins(never(), 'chrome', marker);
+  const answer = Promise.withResolvers<void>();
+  s.waits = answer.promise;
+  const work = f.clear();
+  s.ps = [proc(71, process.pid)];
+  assert.equal((await f.processes()).length, 1);
+  answer.resolve();
+  await clock.advance(1000);
+  assert.deepEqual([await work, s.ended], ['gone', [71]]);
+});
+
+test('folder.detached: only the executable, launch and profile together identify the leader', async (t) => {
+  const { s, proc, folder } = mac(t);
+  const f = folder();
+  f.begins(never(), 'chrome', marker);
+  s.ps = [
+    { ...proc(71, process.pid), executable: 'tool' },
+    { ...proc(72, process.pid), command: `chrome --user-data-dir=${FOLDER}` },
+    { ...proc(73, process.pid), command: `chrome ${marker} --output=${FOLDER}` },
+    { ...proc(74, process.pid), uid: -1 },
+  ];
+  assert.deepEqual(await f.processes(), []);
+  s.ps.push(proc(75, process.pid));
+  assert.deepEqual(
+    (await f.processes()).map((p) => p.pid),
+    [75],
+  );
+});
+
+test('folder.identity: uncertain records and a reused number never authorize a signal', async (t) => {
+  const { s, proc, record, folder, clock } = mac(t);
+  const { signal } = new AbortController();
+  for (const more of [{ boot: undefined }, { pid: 72 }, { group: false }, { startedMicros: undefined }]) {
+    record(71, more);
+    s.ps = [proc(72, 1, 71)];
+    const work = assert.rejects(folder().prepare(signal), codeIs('conflict'));
+    await clock.advance(1000);
+    await work;
+  }
+  record(71);
+  s.boot = '';
+  s.ps = [proc(72, 1, 71)];
+  const unknown = assert.rejects(folder().prepare(signal), codeIs('conflict'));
+  await clock.advance(1000);
+  await unknown;
+  s.boot = BOOT;
+  s.ps = [{ ...proc(71, 1), startedMicros: 43 }];
+  await assert.rejects(folder().prepare(signal), codeIs('conflict'));
+  assert.deepEqual(s.ended, []);
+});
+
+test('folder.publication: a late boot answer cannot publish after cancellation', async (t) => {
+  const { clock, s, proc, system, records } = mac(t);
+  const boot = Promise.withResolvers<string>();
+  const asked = Promise.withResolvers<void>();
+  system.boot = () => {
+    asked.resolve();
+    return boot.promise;
+  };
+  t.mock.method(
+    chromium,
+    'launchPersistentContext',
+    (profile: string, options: { executablePath: string; args: string[] }) => {
+      const command = `${options.executablePath} ${options.args.join(' ')} --user-data-dir=${profile}`;
+      s.ps = [{ ...proc(71, process.pid), executable: options.executablePath, command }];
+      return Promise.resolve({
+        on: () => undefined,
+        addInitScript: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      });
+    },
+  );
+  const stop = new AbortController();
+  const way = {
+    issue: () =>
+      Promise.resolve({ id: 'test', host: '127.0.0.1' as const, port: 1234, username: '', password: '' }),
+    revoke: () => undefined,
+  };
+  const start = Chrome.start(
+    {
+      clock,
+      records,
+      system: { ...macBrowserSystem, ...system, socketsOf: () => Promise.resolve([]) },
+      proxy: () => way,
+    },
+    {
+      app: '/Chrome',
+      profile: join(records, 'work'),
+      downloads: records,
+      signal: stop.signal,
+      onFault: () => undefined,
+      onGone: () => undefined,
+    },
+  );
+  const stopped = assert.rejects(start, /cancelled/);
+  await asked.promise;
+  stop.abort(new Error('cancelled'));
+  await clock.advance(1000);
+  await stopped;
+  boot.resolve(BOOT);
+  await settle();
+  assert.deepEqual(readdirSync(records), ['work']);
+});
+
+test('folder.moved: a known helper that leaves its group remains ours until its exact start disappears', async (t) => {
+  const { clock, s, proc, folder, system } = mac(t);
+  const f = folder();
+  f.begins(never(), 'chrome', marker);
+  s.ps = [proc(71, process.pid), proc(72, 71, 71)];
+  await f.processes();
+  s.ps = [{ ...proc(72, 1), command: '' }];
+  const list = system.processesOf;
+  Object.assign(system, {
+    processesOf: (_path: string, _groups: Set<number>, known: Set<number>) =>
+      known?.has(72) ? list() : Promise.resolve([]),
+  });
+  const work = f.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await work, s.ended], ['gone', [72]]);
+});
+
+test('folder.retry: a failed proxy cannot retry over a new occupant', async (t) => {
+  const { clock, records, system, proc, s } = mac(t);
+  let tries = 0;
+  const way = {
+    issue: () => {
+      tries++;
+      s.ps = [proc(71, 1)];
+      return Promise.reject(new Error('no way out'));
+    },
+    revoke: () => undefined,
+  };
+  const start = Chrome.start(
+    {
+      clock,
+      records,
+      system: { ...macBrowserSystem, ...system, socketsOf: () => Promise.resolve([]) },
+      proxy: () => way,
+    },
+    {
+      app: '/Chrome',
+      profile: join(records, 'work'),
+      downloads: records,
+      onFault: () => undefined,
+      onGone: () => undefined,
+    },
+  );
+  const refused = assert.rejects(start, codeIs('conflict'));
+  await clock.advance(2000);
+  await refused;
+  assert.deepEqual([tries, s.ended], [1, []]);
 });

@@ -1,9 +1,9 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pause, withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
-import type { BrowserSystem, Proc } from './system.ts';
+import { type BrowserSystem, type Proc, identifiable, sameProcess } from './system.ts';
 
 /** So long may the library wait for the first word of a Chrome. */
 export const START_MS = 60_000;
@@ -24,6 +24,8 @@ export interface FolderParts {
 interface Launch {
   /** In seconds, as the Mac gives the start of a process. */
   since: number;
+  executable: string;
+  marker: string;
   /** What the library knows of it. */
   how: 'pending' | 'open' | 'failed';
   /** Its first process was seen. A launch has one, which leads a group of its own. */
@@ -41,12 +43,16 @@ export class ProfileFolder {
   readonly #p: FolderParts;
   readonly path: string;
   /** By number and start. */
-  readonly #own = new Set<string>();
+  readonly #own = new Map<number, Proc>();
   /** The first of each group of ours: its number, and when it began. */
-  readonly #leaders = new Map<number, number>();
+  readonly #leaders = new Map<number, Pick<Proc, 'startedAt' | 'startedMicros'>>();
   #launch: Launch | null = null;
   #clearing: Promise<'gone' | 'other'> | null = null;
   #isClear = true;
+  #occupied = false;
+  #publishing: Promise<void> | null = null;
+  #record: string | null = null;
+  #stopped = false;
   #isReleased = false;
 
   constructor(p: FolderParts, path: string) {
@@ -56,6 +62,9 @@ export class ProfileFolder {
   /** Nothing that was begun here can still be there, or come. */
   get isClear(): boolean {
     return this.#isClear;
+  }
+  get occupied(): boolean {
+    return this.#occupied;
   }
   /** Another one may have the folder: from here on this one ends nothing there. */
   release(): void {
@@ -68,41 +77,111 @@ export class ProfileFolder {
   /** What a crash has left of a Chrome of ours is ended, by our record of it. Anybody else's stands, as does its lock. */
   async prepare(signal: AbortSignal): Promise<void> {
     const there = await this.#look();
-    if (there.length === 0) return;
+    this.#occupied = there.length > 0;
+    if (!this.#occupied) return;
     const boot = await this.#p.system.boot().catch(() => '');
     for (const pid of new Set(there.map((p) => p.pgid))) {
-      const startedAt = await this.#recorded(pid, boot);
+      const start = await this.#recorded(pid, boot);
       signal.throwIfAborted();
       this.#mayAct();
-      if (startedAt === null) continue;
-      // Somebody who has that number by now, and began at another time, is not made ours by this.
-      this.#leads(pid, startedAt);
+      if (start === null) continue;
+      const leader = there.find((p) => p.pid === pid);
+      if (leader !== undefined) {
+        if (
+          leader.pgid !== pid ||
+          leader.startedAt !== start.startedAt ||
+          leader.startedMicros !== start.startedMicros ||
+          !identifiable(leader)
+        )
+          continue;
+        this.#own.set(pid, leader);
+      }
+      this.#leaders.set(pid, start);
+      this.#isClear = false;
     }
-    if (this.#isClear || (await this.clear()) === 'other')
-      throw new XinuError('conflict', 'another program uses the profile of the browser', {
-        reason: 'beside',
-      });
+    if (this.#isClear || (await this.clear()) === 'other') throw occupied();
   }
-  async #recorded(pid: number, boot: string): Promise<number | null> {
+  async #recorded(pid: number, boot: string): Promise<{ startedAt: number; startedMicros: number } | null> {
+    if (boot.trim() === '' || pid <= 1 || pid === process.pid) return null;
     try {
       const text = await readFile(join(this.#p.records, `${pid}.json`), 'utf8');
-      const r = JSON.parse(text) as { role?: unknown; startedAt?: unknown; boot?: unknown };
-      const isOfNow = r.boot === undefined || boot === '' || r.boot === boot;
-      return r.role === 'browser' && typeof r.startedAt === 'number' && isOfNow ? r.startedAt : null;
+      const r = JSON.parse(text) as Record<string, unknown>;
+      const [startedAt, startedMicros] = [r['startedAt'], r['startedMicros']];
+      if (
+        r['role'] !== 'browser' ||
+        r['pid'] !== pid ||
+        r['group'] !== true ||
+        r['boot'] !== boot ||
+        typeof startedAt !== 'number' ||
+        !Number.isSafeInteger(startedAt) ||
+        startedAt <= 0 ||
+        typeof startedMicros !== 'number' ||
+        !Number.isInteger(startedMicros) ||
+        startedMicros < 0 ||
+        startedMicros >= 1_000_000
+      )
+        return null;
+      return { startedAt, startedMicros };
     } catch {
       return null;
     }
   }
 
   /** The library begins a Chrome here. `launch` settles when it knows how that went, which can be never. */
-  begins(launch: Promise<unknown>): void {
+  begins(launch: Promise<unknown>, executable: string, marker: string): void {
+    this.#stopped = false;
     const since = Math.floor(this.#p.clock.now() / 1000) - 1;
-    const one: Launch = { since, how: 'pending', isSeen: false };
+    const one: Launch = { since, executable, marker, how: 'pending', isSeen: false };
     [this.#launch, this.#isClear] = [one, false];
     launch.then(
       () => void (one.how = 'open'),
       () => void (one.how = 'failed'),
     );
+  }
+
+  stopRecording(): void {
+    this.#stopped = true;
+  }
+
+  /** A late boot answer has no right to publish. Once a write begins, clear waits for it. */
+  async record(main: Proc, signal: AbortSignal): Promise<void> {
+    const launch = this.#launch;
+    const boot = await this.#p.system.boot();
+    const { pid, startedAt, startedMicros } = main;
+    const check = (): void => {
+      signal.throwIfAborted();
+      this.#mayAct();
+      if (this.#stopped || launch === null || launch !== this.#launch || !this.#isOwn(main))
+        throw new XinuError('tool_failed', 'this start of the browser is over');
+    };
+    check();
+    if (boot.trim() === '' || startedMicros === undefined)
+      throw new XinuError('tool_failed', 'the Mac cannot identify this start of the browser');
+    const file = join(this.#p.records, `${pid}.json`);
+    const text = JSON.stringify({ pid, startedAt, startedMicros, boot, role: 'browser', group: true });
+    const publish = async (): Promise<void> => {
+      await mkdir(this.#p.records, { recursive: true, mode: 0o700 });
+      check();
+      try {
+        await writeFile(`${file}.new`, text, { mode: 0o600 });
+        check();
+        await rename(`${file}.new`, file);
+        this.#record = file;
+      } finally {
+        await rm(`${file}.new`, { force: true });
+      }
+    };
+    this.#publishing = publish();
+    try {
+      await this.#publishing;
+      check();
+    } finally {
+      this.#publishing = null;
+    }
+  }
+
+  async main(): Promise<Proc | undefined> {
+    return (await this.processes()).find((p) => this.#leaders.has(p.pid));
   }
 
   /** The processes of ours. */
@@ -115,25 +194,42 @@ export class ProfileFolder {
    * let be. Fails when it cannot be shown to be over. However many ask at a time, one does it.
    */
   clear(): Promise<'gone' | 'other'> {
-    if (this.#isClear) return Promise.resolve('gone');
+    if (this.#isClear) return Promise.resolve(this.#occupied ? 'other' : 'gone');
+    this.stopRecording();
     this.#clearing ??= this.#clear().finally(() => (this.#clearing = null));
     return this.#clearing;
   }
   async #clear(): Promise<'gone' | 'other'> {
     const { clock, system } = this.#p;
+    // Publication errors go to the starter. A failed write must not prevent process cleanup.
+    if (this.#publishing !== null) await this.#publishing.catch(() => undefined);
     const began = clock.elapsed();
     for (let [signals, silent] = [0, 0]; ; await pause(clock, LOOK_MS)) {
       try {
         // What is known before the look: one that comes to be while the Mac answers is not in its answer.
-        const how = this.#launch?.how;
+        const launch = this.#launch;
+        const how = launch?.how;
+        const seen = launch?.isSeen;
+        const known = this.#own.size;
         const all = await this.#look();
         this.#mayAct();
         const mine = all.filter((p) => this.#isOwn(p));
-        if (mine.length === 0 && this.#isOver(how, all)) {
+        if (
+          mine.length === 0 &&
+          launch === this.#launch &&
+          known === this.#own.size &&
+          (launch === null || seen === true || how === 'failed' || (how === 'open' && all.length === 0))
+        ) {
+          if (this.#record !== null) {
+            await rm(this.#record, { force: true });
+            this.#record = null;
+            if (known !== this.#own.size) continue;
+          }
           [this.#launch, this.#isClear] = [null, true];
           this.#own.clear();
           this.#leaders.clear();
-          return all.length === 0 ? 'gone' : 'other';
+          this.#occupied = all.length > 0;
+          return this.#occupied ? 'other' : 'gone';
         }
         if (mine.length > 0)
           await system.end(mine, signals++ === 0 ? 'SIGTERM' : 'SIGKILL', () => !this.#isReleased);
@@ -151,50 +247,60 @@ export class ProfileFolder {
         throw new XinuError('conflict', 'the browser does not come to its end');
     }
   }
-  /** Nothing of ours is there: was its first process seen, or can none come? One that did open and left nobody is gone too. */
-  #isOver(how: Launch['how'] | undefined, all: readonly Proc[]): boolean {
-    const l = this.#launch;
-    return l === null || l.isSeen || how === 'failed' || (how === 'open' && all.length === 0);
-  }
-
   async #look(): Promise<Proc[]> {
     const { clock, system } = this.#p;
-    const said = system.processesOf(this.path, new Set(this.#leaders.keys()));
+    const l = this.#launch;
+    const said = system.processesOf(this.path, new Set(this.#leaders.keys()), new Set(this.#own.keys()));
     const silent = (): Error =>
       new XinuError('tool_failed', 'the Mac does not say which processes there are');
     const all = await withDeadline(clock, ANSWER_MS, said, silent);
-    const l = this.#launch;
-    // The library gives a Chrome a group of its own. Whatever else this program runs is in its group, and is no browser.
-    const isFirst = (p: Proc): boolean =>
-      l?.isSeen === false && p.ppid === process.pid && p.pgid === p.pid && p.startedAt >= l.since;
-    const first = all.find(isFirst);
+    if (l !== this.#launch || this.#isReleased) return [];
+    const first = all.find(
+      (p) =>
+        l?.isSeen === false &&
+        p.ppid === process.pid &&
+        p.pgid === p.pid &&
+        p.startedAt >= l.since &&
+        identifiable(p) &&
+        p.executable === l.executable &&
+        ` ${p.command} `.includes(` ${l.marker} `) &&
+        ` ${p.command} `.includes(` --user-data-dir=${this.path} `),
+    );
     if (l !== null && first !== undefined) {
       l.isSeen = true;
-      this.#leads(first.pid, first.startedAt);
+      this.#leaders.set(first.pid, first);
+      this.#own.set(first.pid, first);
     }
     for (let before = -1; before !== this.#own.size;) {
       before = this.#own.size;
       const own = all.filter((p) => this.#isOwn(p));
       for (const p of all)
-        if (own.some((x) => x.pid === p.ppid) || this.#isInGroup(p, all)) this.#own.add(nameOf(p));
+        if (
+          !this.#own.has(p.pid) &&
+          identifiable(p) &&
+          (own.some((x) => x.pid === p.ppid) || this.#isInGroup(p, all))
+        )
+          this.#own.set(p.pid, p);
     }
     return all;
-  }
-  #leads(pid: number, startedAt: number): void {
-    this.#leaders.set(pid, startedAt);
-    this.#isClear = false;
-    this.#own.add(nameOf({ pid, startedAt }));
   }
   /** Of a group whose first is ours, or was and is gone. A number that somebody else has by now makes nothing ours. */
   #isInGroup(p: Proc, all: readonly Proc[]): boolean {
     const since = this.#leaders.get(p.pgid);
-    if (since === undefined || p.startedAt < since) return false;
+    if (
+      since === undefined ||
+      p.startedAt < since.startedAt ||
+      (p.startedAt === since.startedAt && (p.startedMicros ?? -1) < (since.startedMicros ?? 0))
+    )
+      return false;
     const first = all.find((x) => x.pid === p.pgid);
     return first === undefined || this.#isOwn(first);
   }
   #isOwn(p: Proc): boolean {
-    return this.#own.has(nameOf(p));
+    const known = this.#own.get(p.pid);
+    return known !== undefined && sameProcess(known, p);
   }
 }
 
-const nameOf = (p: Pick<Proc, 'pid' | 'startedAt'>): string => `${p.pid} ${p.startedAt}`;
+export const occupied = (): XinuError =>
+  new XinuError('conflict', 'another program uses the profile of the browser', { reason: 'beside' });

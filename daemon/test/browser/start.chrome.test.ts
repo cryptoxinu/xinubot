@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { type Chrome, WHOLE_START_MS } from '../../src/browser/chrome/chrome.ts';
 import { DROPPED, OURS } from '../../src/browser/chrome/flags.ts';
-import { macBrowserSystem, processesIn } from '../../src/browser/chrome/system.ts';
+import { endMatching, macBrowserSystem } from '../../src/browser/chrome/system.ts';
 import { MOST_WAIT_MS, Running, STUCK, STUCK_MS } from '../../src/browser/running.ts';
 import { systemClock, withDeadline } from '../../src/clock.ts';
 import type { Clock } from '../../src/ports.ts';
@@ -41,6 +41,10 @@ test(
       [said['pid'], said['startedAt'], said['role'], said['group']],
       [main?.pid, main?.startedAt, 'browser', true],
     );
+    assert.equal(said['startedMicros'], main?.startedMicros);
+    assert.equal(typeof main?.startedMicros, 'number');
+    assert.equal(main?.uid, process.getuid?.());
+    assert.ok(said['boot']);
     assert.equal(statSync(join(x.folder, 'work')).mode & 0o777, 0o700);
 
     const site = x.web.url('shop.example.com', '/');
@@ -98,7 +102,17 @@ function runningOn(x: ChromeLab, clock: Clock): { running: Running; starts: stri
   const running = new Running({
     ...{ clock, profiles: x.folder, downloads: join(x.folder, 'downloads'), build: 'b1' },
     app: () => CHROME_APP ?? '/Applications/Google Chrome.app',
-    system: { ...x.parts.system, version: () => Promise.resolve('1'), isSafe: yes, isGenuine: yes },
+    system: {
+      ...x.parts.system,
+      version: () => Promise.resolve('1'),
+      isSafe: yes,
+      isGenuine: yes,
+      // The check above has a stand-in Chrome, so its folder is always empty.
+      processesOf: (profile, groups, known) =>
+        profile.includes('.check-')
+          ? Promise.resolve([])
+          : x.parts.system.processesOf(profile, groups, known),
+    },
     start(o) {
       if (o.profile.includes('.check-')) return Promise.resolve(checked);
       starts.push(o.profile);
@@ -328,18 +342,34 @@ test(
 test('chrome.end_asks: right before each signal it is asked whether it may still be given', async (t) => {
   const child = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
   t.after(() => child.kill('SIGKILL'));
-  const ps = processesIn(
-    execFileSync('/bin/ps', ['-o', 'pid=,ppid=,pgid=,stat=,lstart=,command=', '-p', String(child.pid)], {
-      ...{ encoding: 'utf8', env: { LC_ALL: 'C' } },
-    }),
-  );
+  assert.ok(child.pid);
+  const pid = child.pid;
+  const ps =
+    process.platform === 'darwin'
+      ? await macBrowserSystem.processesOf('/unused', new Set(), new Set([pid]))
+      : [
+          {
+            pid,
+            ppid: process.pid,
+            pgid: pid,
+            startedAt: 1,
+            startedMicros: 42,
+            uid: process.getuid?.() ?? -1,
+            executable: '/bin/sleep',
+            command: '/bin/sleep 60',
+          },
+        ];
   assert.equal(ps.length, 1);
+  const end = (may: () => boolean) =>
+    process.platform === 'darwin'
+      ? macBrowserSystem.end(ps, 'SIGKILL', may)
+      : endMatching(ps, ps, 'SIGKILL', may);
   const gone = new Promise((resolve) => child.once('exit', (_code, signal) => resolve(signal)));
-  await macBrowserSystem.end(ps, 'SIGKILL', () => false);
+  await end(() => false);
   // Its end is heard of a moment after the signal.
   await new Promise<void>((ok) => void systemClock.setTimer(300, ok));
   assert.equal(child.signalCode, null);
-  await macBrowserSystem.end(ps, 'SIGKILL');
+  await end(() => true);
   assert.equal(await gone, 'SIGKILL');
 });
 

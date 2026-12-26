@@ -4,7 +4,7 @@ import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Chrome, ChromeStart } from './chrome/chrome.ts';
-import type { ProfileFolder } from './chrome/folder.ts';
+import { type ProfileFolder, occupied } from './chrome/folder.ts';
 import type { BrowserSystem } from './chrome/system.ts';
 
 const GB = 1024 ** 3;
@@ -255,13 +255,14 @@ export class Running {
     });
     if (this.#off?.say === LEAVING) this.#off = null;
     signal.throwIfAborted();
-    const app = await this.#checked(it);
-    const chrome = await this.#start(app, join(this.#p.profiles, key), it, signal).catch((e: unknown) => {
-      // Said also where the owner looks, and tried again by itself: that program may have ended by then.
-      if (e instanceof XinuError && e.details?.['reason'] === 'beside')
-        this.#switchOff({ say: BESIDE, until: this.#p.clock.now() + CALM_MS }, 'degraded');
+    let chrome: Chrome;
+    try {
+      const app = await this.#checked(it);
+      chrome = await this.#start(app, join(this.#p.profiles, key), it, signal);
+    } catch (e) {
+      if (isOccupied(e)) this.#switchOff({ say: BESIDE, until: this.#p.clock.now() + CALM_MS }, 'degraded');
       throw e;
-    });
+    }
     if (signal.aborted) await chrome.close();
     signal.throwIfAborted();
     this.#now = { key, chrome };
@@ -335,14 +336,17 @@ export class Running {
       const either = AbortSignal.any([signal, over.signal]);
       const begun = this.#start(app, profile, it, either);
       const work = begun.then((c) => this.#p.tryOut(c));
-      const verdict = await withDeadline(clock, ms, work, () => new Late()).catch((e: unknown) =>
-        e instanceof Late ? 'late' : 'failed',
-      );
+      const verdict = await withDeadline(clock, ms, work, () => new Late()).catch((e: unknown) => {
+        if (isOccupied(e)) throw e;
+        return e instanceof Late ? 'late' : 'failed';
+      });
       // One that is too slow is ended here, for only one Chrome may run (rule 1). Nobody waits for its answer any more.
       if (verdict === 'late') over.abort(new Late());
       await begun.then(
         (c) => c.close(),
-        () => undefined,
+        (e: unknown) => {
+          if (isOccupied(e)) throw e;
+        },
       );
       // The next start may be at work on the same folder.
       letGo.throwIfAborted();
@@ -350,6 +354,8 @@ export class Running {
       if (!isClear(it)) throw new XinuError('tool_failed', 'the browser that was tried out does not end');
       // This one has ended after all. The time of the next one is its own.
       if (!signal.aborted) this.#inTimeAgain(it);
+      if (!(await this.#available(profile))) throw occupied();
+      letGo.throwIfAborted();
       await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       signal.throwIfAborted();
       if (verdict === true) {
@@ -472,11 +478,26 @@ export class Running {
     if (isInUse || this.#leaving !== null) await this.close();
     await rm(join(this.#p.profiles, space), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
+  async #available(profile: string): Promise<boolean> {
+    const { clock, system } = this.#p;
+    const ps = await withDeadline(
+      clock,
+      LEFT_MS,
+      system.processesOf(profile),
+      () => new XinuError('tool_failed', 'the Mac does not say which processes there are'),
+    );
+    return ps.length === 0;
+  }
+
   /** What the tries of a daemon that ended in the middle have left. */
   async tidy(): Promise<void> {
     const { profiles } = this.#p;
     for (const name of await readdir(profiles).catch(() => []))
-      if (name.startsWith('.check-')) await rm(join(profiles, name), { recursive: true, force: true });
+      if (name.startsWith('.check-')) {
+        const profile = join(profiles, name);
+        if (await this.#available(profile).catch(() => false))
+          await rm(profile, { recursive: true, force: true });
+      }
   }
 
   async stop(): Promise<void> {
@@ -486,12 +507,13 @@ export class Running {
   }
 }
 
+const isOccupied = (e: unknown): boolean => e instanceof XinuError && e.details?.['reason'] === 'beside';
 class Late extends Error {}
 /** Nothing that it began can still be there, or come. */
 const isClear = ({ folders }: Pick<Starting, 'folders'>): boolean => [...folders].every((f) => f.isClear);
 /** For the owner, on the page of health, and for the bot that wanted a page. */
 export const STUCK =
-  'The browser was starting and does not come to its end, so it stays off. Restart Xinu Bot, and it works again.';
+  'The browser was starting and does not come to its end, so it stays off. Restart Xinu Bot. If the folder is still in use, quit that Chrome or restart the Mac.';
 /** The same for one that was open. */
 export const LEAVING =
   'The browser that was open does not come to its end, so no other one starts. I try again by myself. If this stays, restart Xinu Bot.';
