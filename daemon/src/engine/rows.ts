@@ -80,8 +80,22 @@ export function readAction(r: Reader, id: string): Action {
 }
 export const actionsWhere = (r: Reader, where: string, p: readonly (string | number)[] = []): Action[] =>
   r.prepare(`SELECT * FROM actions WHERE ${where} ORDER BY id`).all(p).map(actionOf);
+/**
+ * In the order in which they began: by the number of the row, as an id runs backwards after the clock was put back. The
+ * plus keeps the database at the index of the question, where it would go through every run for the order alone.
+ */
 export const runsWhere = (r: Reader, where: string, p: readonly (string | number)[] = []): Run[] =>
-  r.prepare(`SELECT * FROM runs WHERE ${where} ORDER BY id`).all(p).map(runOf);
+  r.prepare(`SELECT * FROM runs WHERE ${where} ORDER BY +rowid`).all(p).map(runOf);
+
+/**
+ * In SQL: the number of the last message that a thread held when it was reset, or 0. What came since has a higher one,
+ * which no time can say: the clock may have been put back in between. `thread` is an expression for its id.
+ */
+export const atReset = (thread: string): string =>
+  `ifnull((SELECT x.n FROM events e JOIN messages x ON x.id = e.payload ->> '$.message.id'
+     WHERE e.thread_id = ${thread} AND e.type = 'message.created'
+       AND e.seq <= (SELECT max(from_seq) FROM sessions WHERE thread_id = ${thread})
+     ORDER BY e.seq DESC LIMIT 1), 0)`;
 
 export const EXPECTED_BACK = 'expected_back_at';
 /** Whose word the present pause is: a device, `host`, or a part of the daemon. */

@@ -426,7 +426,7 @@ function lastSite(r: Pick<SqlDriver, 'prepare'>, thread: string): string | undef
     .prepare(
       `SELECT blocks FROM messages m WHERE thread_id = ? AND source = 'owner'
          AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = m.device_id AND d.is_owners = 0)
-       ORDER BY id DESC LIMIT ?`,
+       ORDER BY n DESC LIMIT ?`,
     )
     .all([thread, MESSAGES_BACK])) {
     const sites = (JSON.parse(String(m['blocks'])) as MessageBlock[]).flatMap((b) => [...sitesIn(b)]);

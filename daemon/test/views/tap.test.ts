@@ -395,3 +395,17 @@ test('view.tap: an app gets no act that nobody could take', async (t) => {
     ['send', 'reset'],
   );
 });
+
+test('view.tap: the tap that came last is the one at work, also when the clock was put back before it', async (t) => {
+  const lab = await shownView(t);
+  const { x, id } = lab;
+  x.clock.set(3 * 3_600_000);
+  x.script.add(says('One.'));
+  await x.settled(textAt(await lab.tap(id, { rev: 1, action: 'send' }), 'runId'));
+  x.clock.set(-3_600_000);
+  // Accepted, and no run has read it yet.
+  await x.route('POST /views/{id}/act', { id }, { clientOpId: 'later', rev: 1, action: 'send' });
+  const before = counts(lab);
+  assert.deepEqual((await lab.tap(id, { rev: 1, action: 'send' }))['held'], { why: 'at_work' });
+  assert.deepEqual(counts(lab), before, 'nothing is asked for twice');
+});

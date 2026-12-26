@@ -39,11 +39,11 @@ export function recalled(r: Reader, ledger: Ledger, threadId: string, blocks: nu
 }
 const inForce = (f: Fact | null): Fact[] => (f === null || f.validTo !== null ? [] : [f]);
 
-/** The rows kept from the messages of the owner just before this one. */
+/** The rows kept from the messages of the owner just before this one, or from the last ones. `since`: a time. */
 export function justKept(
   r: Reader,
   threadId: string,
-  before: number,
+  before: string | null,
   messages: number,
   ledger: Ledger,
   since = 0,
@@ -51,8 +51,9 @@ export function justKept(
   return r
     .prepare(
       `SELECT f.id FROM facts f WHERE f.valid_to IS NULL AND f.id NOT IN (${HIDDEN}) AND f.source_msg IN (
-         SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND created_at < ? AND created_at >= ?
-         ORDER BY created_at DESC, id DESC LIMIT ?) ORDER BY f.n DESC LIMIT 10`,
+         SELECT id FROM messages WHERE thread_id = ?1 AND role = 'owner'
+           AND (?2 IS NULL OR n < (SELECT n FROM messages WHERE id = ?2)) AND created_at >= ?3
+         ORDER BY n DESC LIMIT ?4) ORDER BY f.n DESC LIMIT 10`,
     )
     .all([threadId, before, since, messages])
     .flatMap((x) => inForce(ledger.read(r, String(x['id']))));
@@ -71,9 +72,9 @@ const FILLER = new Set(
 export function pointedAt(
   r: Reader,
   ledger: Ledger,
-  o: { threadId: string; at: number; rest: string },
+  o: { threadId: string; before: string; rest: string },
 ): Fact[] {
-  const kept = justKept(r, o.threadId, o.at, 1, ledger);
+  const kept = justKept(r, o.threadId, o.before, 1, ledger);
   const shown = recalled(r, ledger, o.threadId, 2);
   const all = [...new Map([...kept, ...shown].map((f) => [f.id, f])).values()];
   const today = ledger.today(r);

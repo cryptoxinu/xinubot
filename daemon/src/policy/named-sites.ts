@@ -40,7 +40,7 @@ function isInWords(c: Case, site: string): boolean {
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id IN (?, ?) AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
          AND d.is_owners = 1
-       ORDER BY m.id DESC LIMIT ?`,
+       ORDER BY m.n DESC LIMIT ?`,
     )
     .all([...threads, MAX_MESSAGES])
     .some((m) => (JSON.parse(String(m['blocks'])) as MessageBlock[]).some((b) => sitesIn(b).has(site)));

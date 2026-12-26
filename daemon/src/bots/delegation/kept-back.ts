@@ -58,7 +58,15 @@ export class KeptBack {
 
   /** The owner has taken back what that bot was told, which is a "don't tell" with a tap. */
   takenBack(t: Tx, { bot, space }: { bot: string; space: string }): void {
-    this.#put(t, [{ space, bot, threadId: '', at: this.#clock.now() }]);
+    // A tap has no number, so it is as late as all that was said and allowed before it: behind a clock that was put back,
+    // the order would else read as newer and let it through once more.
+    const last = t
+      .prepare(
+        `SELECT max(?, ifnull((SELECT max(created_at) FROM messages), 0),
+           ifnull((SELECT max(created_at) FROM approvals), 0)) AS at`,
+      )
+      .get([this.#clock.now()]);
+    this.#put(t, [{ space, bot, threadId: '', at: Number(last?.['at']) }]);
   }
 
   /**

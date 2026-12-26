@@ -294,7 +294,7 @@ function build(h: Host, o: MemoryOptions) {
   });
   const kept = (threadId: string): { text: string; labels: Labels } => {
     const run = store().readTx((r) =>
-      r.prepare('SELECT id FROM runs WHERE thread_id = ? ORDER BY id DESC LIMIT 1').get([threadId]),
+      r.prepare('SELECT id FROM runs WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1').get([threadId]),
     );
     if (run === undefined) return { text: '', labels: NOTHING };
     const ctx = h.port('spaceContext').of(String(run['id']));
@@ -406,7 +406,7 @@ function build(h: Host, o: MemoryOptions) {
         return r
           .prepare(
             `SELECT r.id, r.thread_id FROM runs r JOIN threads t ON t.id = r.thread_id
-             WHERE r.bot = ? AND r.space = ? AND t.private_to IS NULL ORDER BY r.id DESC LIMIT 1`,
+             WHERE r.bot = ? AND r.space = ? AND t.private_to IS NULL ORDER BY r.rowid DESC LIMIT 1`,
           )
           .get([bot, space]);
       });
@@ -475,7 +475,7 @@ function build(h: Host, o: MemoryOptions) {
     r
       .prepare(
         `SELECT id FROM runs WHERE ended_at > ? AND id NOT IN (
-           SELECT file_sha FROM chunks WHERE kind = 'round') ORDER BY id`,
+           SELECT file_sha FROM chunks WHERE kind = 'round') ORDER BY rowid`,
       )
       .all([after])
       .map((r) => String(r['id']));
@@ -518,7 +518,7 @@ function build(h: Host, o: MemoryOptions) {
       r
         .prepare(
           `SELECT DISTINCT f.id FROM vault_takes v JOIN messages m ON m.id = v.source JOIN facts f ON f.source_msg = m.id
-           WHERE v.created_at > m.created_at + ?`,
+           WHERE abs(v.created_at - m.created_at) > ?`,
         )
         .all([AT_ONCE_MS])
         .map((f) => String(f['id'])),

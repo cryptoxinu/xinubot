@@ -282,7 +282,10 @@ export const declinesOf = (r: Reader, runId: string): Decline[] => rowOf(r, runI
 /** Which models turned this order down in the runs before, when this one takes it up again. */
 export const declinedBefore = (r: Reader, { id, rootId }: Pick<Run, 'id' | 'rootId'>): ModelRef[] =>
   r
-    .prepare(`SELECT id FROM runs WHERE id IN ${runsOfOrder('?1')} AND id < ?2 ORDER BY id`)
+    .prepare(
+      `SELECT id FROM runs WHERE id IN ${runsOfOrder('?1')} AND rowid < (SELECT rowid FROM runs WHERE id = ?2)
+       ORDER BY rowid`,
+    )
     .all([rootId, id])
     .flatMap((x) => declinesOf(r, String(x['id'])).map((d) => d.ref));
 export const keepRow = (t: Tx, runId: string, all: readonly object[]): void =>
@@ -300,7 +303,8 @@ export const declinedHere = (
 ): ModelRef[] =>
   r
     .prepare(
-      `SELECT id, stand_ins FROM runs WHERE thread_id = ?1 AND id < ?2 AND stand_ins IS NOT NULL
+      `SELECT id, stand_ins FROM runs WHERE thread_id = ?1 AND rowid < (SELECT rowid FROM runs WHERE id = ?2)
+         AND stand_ins IS NOT NULL
          AND ifnull(ended_at, created_at) >=
            ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ?1 AND reason <> 'compaction'), 0)`,
     )

@@ -36,7 +36,7 @@ export async function placeAttachments(
     r
       .prepare(
         `SELECT blocks FROM messages WHERE thread_id = ? AND run_id IS NOT NULL AND blocks LIKE '%"attachment"%'
-         ORDER BY id DESC LIMIT ${MOST}`,
+         ORDER BY n DESC LIMIT ${MOST}`,
       )
       .all([run.threadId]),
   );

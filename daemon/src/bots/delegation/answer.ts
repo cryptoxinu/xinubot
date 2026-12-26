@@ -23,7 +23,7 @@ export function lastWords(r: Reader, run: Pick<Run, 'id' | 'threadId'>): string 
   const row = r
     .prepare(
       `SELECT blocks FROM messages WHERE run_id = ? AND thread_id = ? AND role IN ('bot', 'system')
-       ORDER BY role = 'bot' DESC, id DESC LIMIT 1`,
+       ORDER BY role = 'bot' DESC, n DESC LIMIT 1`,
     )
     .get([run.id, run.threadId]);
   if (row === undefined) return '';

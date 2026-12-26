@@ -156,7 +156,7 @@ export const leftBehind = (
     const home = d.host.port('homeRepo').view(r);
     return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
   }),
-  peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY id').map((r) => String(r['bot'])),
+  peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY rowid').map((r) => String(r['bot'])),
   prompts:
     asked === undefined
       ? d.script.seen.map(textOf).join('\n')
@@ -267,7 +267,7 @@ export async function runTask(
     state = await rested('needs_owner');
   }
 
-  const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id");
+  const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY n");
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const read = pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`);
   const offered = (live === undefined ? d.script.seen[0]?.tools : asked[0]?.tools.map((x) => x.name)) ?? [];

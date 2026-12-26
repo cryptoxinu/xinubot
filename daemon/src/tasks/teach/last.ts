@@ -70,10 +70,12 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
         `SELECT 1 AS n FROM messages WHERE thread_id = ?1 AND role = 'bot' AND n > ?2 AND run_id IS NOT ?3
            AND NOT (?3 IS NULL AND n < (SELECT ifnull(min(n), 9e15) FROM messages
              WHERE thread_id = ?1 AND role = 'owner' AND n > ?2))
-         UNION ALL SELECT 1 FROM cards WHERE thread_id = ?1 AND created_at >= ?4 AND run_id IS NOT ?3 LIMIT 1`,
+         UNION ALL SELECT 1 FROM events WHERE thread_id = ?1 AND type = 'card.created'
+           AND payload ->> '$.card.runId' IS NOT ?3 AND seq > ifnull((SELECT seq FROM events
+             WHERE thread_id = ?1 AND type = 'message.created' AND payload ->> '$.message.id' = ?4), 0) LIMIT 1`,
       )
       // A card answers as well: "This talk uses second from now on" is what "take it back" speaks of then.
-      .get([threadId, Number(said['n']), said['run_id'] ?? null, Number(said['created_at'])]) === undefined;
+      .get([threadId, Number(said['n']), said['run_id'] ?? null, String(said['id'])]) === undefined;
   if (newest === undefined)
     return {
       ...{ receipt: null, isFresh: told[0] !== undefined && isFresh(told[0].row) },

@@ -22,6 +22,19 @@ export const wordsOfOwner = (blocks: unknown): string =>
 const LOOKED_AT = 500;
 
 /**
+ * The number of the message that said so at this time (`since`), or 0: it came with a tap. What has a lower one was said
+ * before it, whatever its time says, as the clock may have been put back in between.
+ */
+export const numberOf = (r: Reader, since: number): number =>
+  Number(
+    r
+      .prepare(
+        "SELECT max(n) AS n FROM messages INDEXED BY messages_by_thread WHERE created_at = ? AND role = 'owner'",
+      )
+      .get([since])?.['n'] ?? 0,
+  );
+
+/**
  * What the owner has allowed since they last said that something stays here, in this chat or for the whole space
  * (`since`). The newest word counts, and what refuses wins over anything as old as itself.
  */
@@ -35,11 +48,11 @@ export function allowedBy(
     .prepare(
       // A program can write as a command line (R-264), and a device that another one let in may not be theirs (R-541).
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.run_id IS NOT NULL AND m.created_at > ?
+       WHERE m.thread_id = ? AND m.role = 'owner' AND m.run_id IS NOT NULL AND m.created_at > ? AND m.n > ?
          AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
        ORDER BY m.n DESC LIMIT ${LOOKED_AT}`,
     )
-    .all([threadId, since])
+    .all([threadId, since, numberOf(r, since)])
     .flatMap((m) => orderIn(wordsOfOwner(m['blocks']), names) ?? []);
   const facts = r
     .prepare(

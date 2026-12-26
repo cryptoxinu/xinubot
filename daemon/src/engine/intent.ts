@@ -25,7 +25,10 @@ const ofRoot = (r: Pick<Tx, 'prepare'>, root: Run, run: Run): string | null =>
 /** The newest message of the owner in the thread of `run` that it or `other` has read. */
 function asked(r: Pick<Tx, 'prepare'>, run: Run, other = run): string | null {
   const row = r
-    .prepare("SELECT max(id) AS id FROM messages WHERE thread_id = ? AND run_id IN (?, ?) AND role = 'owner'")
+    .prepare(
+      `SELECT id FROM messages WHERE thread_id = ? AND run_id IN (?, ?) AND role = 'owner'
+       ORDER BY n DESC LIMIT 1`,
+    )
     .get([run.threadId, run.id, other.id]);
   return typeof row?.['id'] === 'string' ? `msg:${row['id']}` : null;
 }

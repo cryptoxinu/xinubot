@@ -402,7 +402,7 @@ const byOf = (cause: string): string => {
 export function ownWords(r: Reader, runId: string): string {
   return r
     .prepare(
-      `SELECT blocks FROM messages WHERE run_id IN (?1, ${orderRun('?1')}) AND role = 'owner' ORDER BY id`,
+      `SELECT blocks FROM messages WHERE run_id IN (?1, ${orderRun('?1')}) AND role = 'owner' ORDER BY n`,
     )
     .all([runId])
     .flatMap((m) => saidIn(messageParts(JSON.parse(String(m['blocks'])) as MessageBlock[])))

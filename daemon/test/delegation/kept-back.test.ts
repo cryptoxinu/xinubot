@@ -5,6 +5,7 @@ import { says } from '../support/loop-lab.ts';
 import { DEVICE } from '../support/temp-store.ts';
 import { ASKED, NONE, SHOWN, STRETCHES, goes, lab } from './back-lab.ts';
 
+const HOUR = 3_600_000;
 const FIND = consult('research', 'Find three stretches for lower back pain.');
 const kept = (x: DelegationTest) =>
   x.store.readTx((r) =>
@@ -199,4 +200,27 @@ test('kept_back.for_good: what was said while nobody listened is found at the st
   await x.crash();
   assert.deepEqual(kept(x), ['work/research/all']);
   assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND, null), ASKED);
+});
+
+test('kept_back.clock_back: a word that it stays here ends an earlier order and an earlier yes, also when the clock was put back between them', async (t) => {
+  const x = await lab(t);
+  // The prices of the models hold from the start of the test, so the clock is never put back behind it.
+  x.clock.set(3 * HOUR);
+  const chat = x.chat();
+  assert.deepEqual(await goes(x, chat, STRETCHES, FIND), SHOWN, 'an order');
+  x.clock.set(-HOUR);
+  await saysTo(x, chat, "Don't tell Research about my back any more.");
+  assert.deepEqual(await goes(x, chat, 'Go on.', FIND, null), ASKED, 'which holds no more');
+  assert.deepEqual(await goes(x, chat, STRETCHES, FIND), SHOWN, 'a newer order is a yes again');
+});
+
+test('kept_back.clock_back: "Undo" ends the order that let it through, also when the clock was put back since', async (t) => {
+  const x = await lab(t);
+  x.clock.set(3 * HOUR);
+  const chat = x.chat();
+  assert.deepEqual(await goes(x, chat, STRETCHES, FIND), SHOWN);
+  x.clock.set(-HOUR);
+  x.press('told_bot', 'undo');
+  await x.quiet();
+  assert.deepEqual(await goes(x, chat, 'Go on.', FIND, null), ASKED);
 });

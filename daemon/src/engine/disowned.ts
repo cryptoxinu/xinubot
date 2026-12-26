@@ -143,7 +143,7 @@ function putAway(
   const theirs = t
     .prepare(
       `SELECT id, thread_id FROM messages WHERE role = 'owner' AND run_id IS NULL
-         AND device_id IN (SELECT value FROM json_each(?)) ORDER BY id`,
+         AND device_id IN (SELECT value FROM json_each(?)) ORDER BY +n`,
     )
     .all([JSON.stringify(devices)]);
   for (const threadId of new Set(theirs.map((m) => String(m['thread_id'])))) {

@@ -145,7 +145,7 @@ export function heardStranger(r: Reader, run: Run, startedAt: number): boolean {
     .prepare(
       `SELECT created_at AS at FROM runs WHERE thread_id = ? AND EXISTS (
          SELECT 1 FROM steps s WHERE s.run_id = runs.id AND s.session_id IS NOT NULL)
-       ORDER BY created_at DESC LIMIT 1`,
+       ORDER BY rowid DESC LIMIT 1`,
     )
     .get([run.threadId])?.['at'];
   return typeof last === 'number' && last <= out;
@@ -235,7 +235,7 @@ function answeredPart(r: Reader, runId: string): Part {
   });
   // What code said itself, for an answer that needs no card.
   const said = r
-    .prepare("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot' ORDER BY id")
+    .prepare("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot' ORDER BY n")
     .all([runId]);
   lines.push(
     ...said.flatMap((m) =>
@@ -309,7 +309,7 @@ export function saidTo(r: Reader, threadId: string, runId?: string): SaidTo {
     .prepare(
       `SELECT m.role, m.blocks, m.origin, d.kind FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ?1 AND m.role <> 'bot' AND ((m.role = 'owner' AND m.run_id IS NULL) OR m.run_id = ?2)
-         AND ${FROM_OWNER} ORDER BY m.id`,
+         AND ${FROM_OWNER} ORDER BY m.n`,
     )
     .all([threadId, runId ?? null]);
   const parts = rows.flatMap(ownersParts);
@@ -405,7 +405,7 @@ export function taskOf(r: Reader, run: Run): Part[] {
     .prepare(
       `SELECT blocks, origin FROM messages
        WHERE run_id = ? AND thread_id = ? AND role IN ('system', 'peer') AND source IN ('automation', 'bot')
-       ORDER BY id`,
+       ORDER BY n`,
     )
     .all([run.id, run.threadId])
     .flatMap((m) => {

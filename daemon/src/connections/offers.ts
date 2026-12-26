@@ -118,7 +118,7 @@ export function namedByOwner(
 
 const BY_OWNER = "m.role = 'owner' AND m.source = 'owner' AND d.is_owners = 1";
 const OF_THE_RUN = `SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id
-  WHERE m.run_id = ? AND ${BY_OWNER} ORDER BY m.id DESC LIMIT ?`;
+  WHERE m.run_id = ? AND ${BY_OWNER} ORDER BY m.n DESC LIMIT ?`;
 /**
  * From the newest event back to the reset, for a chat may be years old. The number of the event tells what came before it:
  * a message and a reset can have one time.
