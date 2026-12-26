@@ -13,9 +13,9 @@ export interface MacAdmission {
   }): Promise<{ ok: true; giveBack(): void } | { ok: false; code: ErrorCode; why: string }>;
 }
 
+/** It opens the socket of the proxy for a guest and nothing else. Xinu Host knows where that lies. */
 export interface MacCredential {
   id: string;
-  port: number;
   username: string;
   password: string;
 }

@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { type Socket, connect } from 'node:net';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { HelperParams, HelperResults, Json, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
@@ -6,7 +10,9 @@ import { macModule } from '../../src/desk/module.ts';
 import { MOST_MEMORY_BYTES } from '../../src/desk/size.ts';
 import type { FixtureMap } from '../support/fake-helper.ts';
 import { FakeProxy } from '../support/fake-mac.ts';
+import { startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
+import { onEnd } from '../support/on-end.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -64,14 +70,23 @@ interface Lab {
   vm: VmHost;
   proxy: FakeProxy;
 }
-/** The daemon with every module that ships. `proxy`: a way to the web for the guest, which waits for L17. */
-async function lab(t: TestContext, o: { hasWay: boolean; root?: string } = { hasWay: true }): Promise<Lab> {
+interface LabOptions {
+  /** A way to the web that the test sees into. Without it, the one that ships, to an internet of the test. */
+  hasWay: boolean;
+  root?: string;
+  without?: string[];
+}
+/** The daemon with every module that ships. */
+async function lab(t: TestContext, o: LabOptions = { hasWay: true }): Promise<Lab> {
   const vm = new VmHost();
   const proxy = new FakeProxy();
   const d = await wholeDaemon(t, () => says('Here I am.'), {
     fixtures: vm.fixtures,
     ...(o.root === undefined ? {} : { root: o.root }),
-    ...(o.hasWay ? { swap: (m) => (m.name === 'mac' ? macModule({ proxy }) : m) } : {}),
+    ...(o.without === undefined ? {} : { without: o.without }),
+    ...(o.hasWay
+      ? { swap: (m) => (m.name === 'mac' ? macModule({ proxy }) : m) }
+      : { web: await startFixtureWeb(t) }),
   });
   await d.host.need('mac');
   freeMemory(d, 30 * GIB);
@@ -188,14 +203,84 @@ test('daemon.mac: when the daemon ends it ends the guest, and one that a crash h
   await until('the old one was told', () => vm.orders.includes('stop'));
 });
 
-test('daemon.mac: as it ships, no guest gets a way out before the proxy knows it, so none starts and none is made', async (t) => {
-  const { d, vm } = await lab(t, { hasWay: false });
+/** What the guest asks of the proxy, as `xinu-vm` hands it on: the status, and the connection that is left. */
+async function asks(t: TestContext, { d, vm }: Lab, to: string): Promise<{ status: number; s: Socket }> {
+  const { username, password } = vm.starts.at(-1)?.proxy ?? assert.fail('it was given no way out');
+  const s = connect({ path: join(d.root, 'run', 'web.sock') });
+  onEnd(t, () => void s.destroy());
+  s.on('error', () => undefined);
+  const login = Buffer.from(`${username}:${password}`).toString('base64');
+  s.write(`CONNECT ${to}:443 HTTP/1.1\r\nHost: ${to}\r\nProxy-Authorization: Basic ${login}\r\n\r\n`);
+  const [first] = (await once(s, 'data')) as [Buffer];
+  return { status: Number(String(first).split(' ')[1]), s };
+}
+
+test('daemon.mac: as it ships, the guest gets out by the socket of the proxy alone, and a Pause ends that', async (t) => {
+  const x = await lab(t, { hasWay: false });
+  await allowed(x.d);
+  await awake(x);
+  const { status, s } = await asks(t, x, 'example.com');
+  assert.equal(status, 200);
+  assert.equal((await asks(t, x, 'localhost')).status, 403);
+  const cut = once(s, 'close');
+  await x.d.phone.change('POST', '/pause', {});
+  await cut;
+  await until('the door is shut', () => !existsSync(join(x.d.root, 'run', 'web.sock')));
+  assert.doesNotMatch(x.d.lines.join(''), new RegExp(x.vm.starts[0]?.proxy.password ?? '-'));
+});
+
+test('machine.kept_places: no bank and no mail for the guest, from each of the four sources, and one line says so', async (t) => {
+  const x = await lab(t, { hasWay: false });
+  const { d } = x;
+  await allowed(d);
+  await d.thread();
+  await awake(x);
+  const own = ['www.example.com', 'shop.example.org', 'news.example.net'];
+  for (const host of own) assert.equal((await asks(t, x, host)).status, 200, host);
+  // The shipped list, with all names below one.
+  assert.equal((await asks(t, x, 'accounts.google.com')).status, 403);
+  const lines = (): number =>
+    d.rows("SELECT 1 FROM cards WHERE json_extract(body, '$.code') = 'mac_kept_place'").length;
+  assert.equal(lines(), 1);
+
+  d.store.tx((tx) => {
+    // A bank item of the vault, in another space than the guest's.
+    tx.prepare(
+      `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state, origin,
+         created_at, updated_at)
+       VALUES ('itm_bank', 'personal', 'bank', 'Bank', ?, '[]', '{}', '{}', 1, 'ask', 'in_force', 'owner', 1, 1)`,
+    ).run([JSON.stringify([{ kind: 'site', origin: 'https://www.example.com' }])]);
+    // A mail account that is connected.
+    tx.prepare(
+      `INSERT INTO accounts (id, space, kind, label, origin_url, state, paused, binding, generation, rev, config, created_at)
+       VALUES (?, 'personal', 'mail', 'Mail', 'https://shop.example.org/mail', 'ok', 0, 1, 1, 1, '{}', 1)`,
+    ).run([`acc_${'0'.repeat(26)}`]);
+  });
+  // And what the owner adds.
+  assert.match(await set(d, 'mac:kept_places', ['news.example.net']), /never opens “?"?news\.example\.net/);
+  for (const host of own) assert.equal((await asks(t, x, host)).status, 403, host);
+  assert.equal((await asks(t, x, 'example.com')).status, 403, 'www is no other place');
+  assert.equal((await asks(t, x, 'example.org')).status, 200, 'the name above one is another place');
+  assert.equal(lines(), 1, 'it is said once');
+  for (const value of ['news.example.net', ['no name'], ['com'], Array(201).fill('a.example')] as Json[])
+    await assert.rejects(set(d, 'mac:kept_places', value), /invalid_argument/);
+
+  // The browser on this host gets each of them.
+  const chrome = await d.host.port('egressProxy').issue({ client: 'chrome' });
+  const s = connect({ host: chrome.host, port: chrome.port });
+  onEnd(t, () => void s.destroy());
+  const login = Buffer.from(`${chrome.username}:${chrome.password}`).toString('base64');
+  s.write(`CONNECT www.example.com:443 HTTP/1.1\r\nHost: x\r\nProxy-Authorization: Basic ${login}\r\n\r\n`);
+  assert.match(String((await once(s, 'data'))[0]), /^HTTP\/1\.1 200/);
+});
+
+test('daemon.mac: while the web is not there, no guest has a way out, so none starts and none is made', async (t) => {
+  const { d, vm } = await lab(t, { hasWay: false, without: ['web'] });
   await allowed(d);
   await assert.rejects(d.mac.call('daemon.mac_start', { space: 'work' }), refused('tool_failed'));
   vm.about = EMPTY;
   await assert.rejects(d.mac.call('daemon.mac_make', { space: 'work' }), refused('tool_failed'));
   assert.deepEqual(vm.orders, []);
-  await answers(d);
 });
 
 test('daemon.mac: without the module, and with a Xinu Host that runs no guest, everything else works', async (t) => {

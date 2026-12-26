@@ -1671,12 +1671,11 @@
       }
     },
     "VmProxy": {
-      "description": "The way to the web, for one start. It stays on the host and never enters the guest.",
+      "description": "What opens the proxy for one start or wake. It stays on the host and never enters the guest. The proxy listens at run/web.sock in the data folder, which Xinu Host knows by itself.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["port", "username", "password"],
+      "required": ["username", "password"],
       "properties": {
-        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "username": { "type": "string", "maxLength": 256 },
         "password": { "type": "string", "maxLength": 256 }
       }

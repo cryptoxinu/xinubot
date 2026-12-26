@@ -135,7 +135,7 @@ export class FakeProxy implements MacProxy {
     if (!this.isUp) return Promise.reject(new XinuError('tool_failed', 'the proxy is not up'));
     const id = `c${++this.issued}`;
     this.open.add(id);
-    return Promise.resolve({ id, port: 1, username: id, password: 'made for a test' });
+    return Promise.resolve({ id, username: id, password: 'made for a test' });
   }
   revoke(id: string): void {
     this.open.delete(id);

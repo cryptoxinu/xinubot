@@ -8,8 +8,9 @@ public enum Stage: String, Codable, Sendable {
 
 /// From Xinu Host to `xinu-vm`, one JSON object a line.
 public enum Order: Codable, Equatable, Sendable {
-  /// `folder`: where the guest's files lie. `attempt` comes back with everything that is said about this start.
-  case start(attempt: Int, folder: String, size: GuestSize, proxy: ProxyCredential)
+  /// `folder`: where the guest's files lie. `way`: the socket of the daemon's proxy, which Xinu Host knows by itself, so
+  /// that no message of the daemon names a place. `attempt` comes back with everything that is said about this start.
+  case start(attempt: Int, folder: String, size: GuestSize, way: String, proxy: ProxyCredential)
   case stop(attempt: Int)
   case pause(attempt: Int)
 }

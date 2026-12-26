@@ -36,7 +36,7 @@ import Testing
   @Test func anOrderAndAReportComeBackAsTheyWere() throws {
     let start = Order.start(
       attempt: 3, folder: "/x/mac", size: GuestSize(memoryMb: 4096, cpus: 2),
-      proxy: ProxyCredential(port: 9, username: "u", password: "p"))
+      way: "/x/run/web.sock", proxy: ProxyCredential(username: "u", password: "p"))
     for order in [start, .stop(attempt: 3), .pause(attempt: 3)] {
       #expect(try JSONDecoder().decode(Order.self, from: JSONEncoder().encode(order)) == order)
     }

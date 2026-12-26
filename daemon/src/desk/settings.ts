@@ -1,10 +1,11 @@
 import { isSpace } from '../bots/names.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { MAC_KEYS, MAC_LICENCE, macEnabledKey, spaceOfMacKey } from '../policy/mac-items.ts';
+import { MAC_KEPT_PLACES, MAC_KEYS, MAC_LICENCE, macEnabledKey, spaceOfMacKey } from '../policy/mac-items.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
 import { signedItem } from '../policy/signed-items.ts';
 import { openOf } from '../store/index.ts';
+import { placesIn } from './kept-places.ts';
 
 export interface MacWord {
   /** When the owner confirmed the sentence of Apple's terms (D72). Null: not yet. */
@@ -31,6 +32,11 @@ function check({ key, value }: ChangedItem): void {
   if (key === MAC_LICENCE) {
     if (licenceIn(value) === null)
       throw new XinuError('invalid_argument', 'the licence needs its date and the sentence that was shown');
+    return;
+  }
+  if (key === MAC_KEPT_PLACES) {
+    if (value !== null && placesIn(value) === null)
+      throw new XinuError('invalid_argument', 'it is a list of names of sites, such as bank.example');
     return;
   }
   if (!isSpace(spaceOfMacKey(key))) throw new XinuError('invalid_argument', 'there is no such setting');

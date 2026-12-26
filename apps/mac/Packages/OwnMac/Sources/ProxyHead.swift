@@ -3,12 +3,10 @@ import Foundation
 /// What opens the daemon's proxy for one start of the guest. It comes in a message, never as an argument, and never goes
 /// into the guest.
 public struct ProxyCredential: Codable, Equatable, Sendable, CustomStringConvertible {
-  public var port: UInt16
   public var username: String
   public var password: String
 
-  public init(port: UInt16, username: String, password: String) {
-    self.port = port
+  public init(username: String, password: String) {
     self.username = username
     self.password = password
   }

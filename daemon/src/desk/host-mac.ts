@@ -34,11 +34,11 @@ export class HostMac implements MacMachine {
   }
 
   async start(o: { space: string; attempt: number; size: MacSize; proxy: MacCredential }): Promise<void> {
-    const { port, username, password } = o.proxy;
+    const { username, password } = o.proxy;
     await this.#ask(() =>
       this.#helper.call('vm.start', {
         ...{ space: o.space, attempt: o.attempt, size: o.size },
-        proxy: { port, username, password },
+        proxy: { username, password },
       }),
     );
   }

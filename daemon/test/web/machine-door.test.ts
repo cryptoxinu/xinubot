@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { type Socket, connect } from 'node:net';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { Dialer } from '../../src/web/egress/dialer.ts';
+import { EgressLog } from '../../src/web/egress/log.ts';
+import { type Login, Proxy } from '../../src/web/egress/proxy.ts';
+import { FakeClock } from '../support/fake-clock.ts';
+import { FakeNetwork, PUBLIC, listener, scratch } from '../support/fake-network.ts';
+import { codeIs } from '../support/temp-store.ts';
+
+function lab(t: TestContext, o: { hasDoor: boolean } = { hasDoor: true }) {
+  const folder = scratch(t);
+  const [path, socket] = [join(folder, 'egress.jsonl'), join(folder, 'web.sock')];
+  const [net, clock] = [new FakeNetwork(), new FakeClock()];
+  const s = { paused: false };
+  const log = new EgressLog({ path, clock, room: () => undefined });
+  const dialer = new Dialer({ net, clock, log, paused: () => s.paused });
+  let n = 0;
+  const proxy = new Proxy({
+    ...{ dialer, log, newId: () => `egr_${++n}`, paused: () => s.paused, localEndpoint: () => null },
+    ...(o.hasDoor ? { socket } : {}),
+  });
+  t.after(() => {
+    proxy.stop();
+    dialer.closeAll();
+    log.close();
+  });
+  const lines = (): Record<string, unknown>[] =>
+    readFileSync(path, 'utf8')
+      .split('\n')
+      .filter((l) => l !== '')
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+  return { net, clock, proxy, s, lines, socket };
+}
+
+/** Asks for a tunnel, at the socket or at a port of this Mac, and gives the status with what is left. */
+async function tunnel(
+  t: TestContext,
+  at: string | number,
+  who: Login,
+  to: string,
+): Promise<{ status: number; s: Socket }> {
+  const s = typeof at === 'string' ? connect({ path: at }) : connect({ host: '127.0.0.1', port: at });
+  t.after(() => s.destroy());
+  s.on('error', () => undefined);
+  const login = Buffer.from(`${who.username}:${who.password}`).toString('base64');
+  s.write(`CONNECT ${to} HTTP/1.1\r\nHost: ${to}\r\nProxy-Authorization: Basic ${login}\r\n\r\n`);
+  const [first] = (await once(s, 'data')) as [Buffer];
+  return { status: Number(first.toString('latin1').split(' ')[1]), s };
+}
+
+async function site(t: TestContext, x: ReturnType<typeof lab>, ...names: string[]) {
+  const there = await listener(t);
+  for (const name of names) x.net.names.set(name, [PUBLIC.a]);
+  x.net.places.set(PUBLIC.a, there.port);
+  return there;
+}
+
+test('relay.no_port: the guest gets out while no port of this Mac listens for it', async (t) => {
+  const x = lab(t);
+  await site(t, x, 'site.example');
+  const mac = await x.proxy.issueToMachine({ space: 'work' });
+  assert.deepEqual(Object.keys(mac).sort(), ['id', 'password', 'username'], 'it names no place');
+  assert.deepEqual([x.proxy.isOpen('port'), x.proxy.isOpen('socket')], [false, true]);
+  assert.equal(statSync(x.socket).mode & 0o777, 0o600);
+  const { status, s } = await tunnel(t, x.socket, mac, 'site.example:443');
+  assert.equal(status, 200);
+  s.write('ping');
+  assert.equal(String((await once(s, 'data'))[0]), 'ping');
+});
+
+test('relay.no_port: a credential opens its own door only', async (t) => {
+  const x = lab(t);
+  await site(t, x, 'site.example');
+  const mac = await x.proxy.issueToMachine({ space: 'work' });
+  const chrome = await x.proxy.issue({ client: 'chrome' });
+  assert.equal((await tunnel(t, x.socket, mac, 'site.example:443')).status, 200);
+  assert.equal((await tunnel(t, chrome.port, chrome, 'site.example:443')).status, 200);
+  // Every program of this Mac reaches the port.
+  assert.equal((await tunnel(t, chrome.port, mac, 'site.example:443')).status, 407);
+  assert.equal((await tunnel(t, x.socket, chrome, 'site.example:443')).status, 407);
+});
+
+test('relay.no_port: what a crash left in its place goes, and what is no socket stays and stops it', async (t) => {
+  const x = lab(t);
+  writeFileSync(x.socket, 'a file of somebody');
+  await assert.rejects(x.proxy.issueToMachine({ space: 'work' }), codeIs('tool_failed'));
+  assert.equal(readFileSync(x.socket, 'utf8'), 'a file of somebody');
+  assert.equal(x.proxy.listening, false);
+  const none = lab(t, { hasDoor: false });
+  await assert.rejects(none.proxy.issueToMachine({ space: 'work' }), codeIs('unsupported'));
+  const long = scratch(t);
+  mkdirSync(join(long, 'x'.repeat(90)));
+  const far = new Proxy({
+    ...{ dialer: { connect: () => Promise.reject(new Error('no')) }, log: {} as EgressLog },
+    ...{ newId: () => 'e', paused: () => false, localEndpoint: () => null },
+    socket: join(long, 'x'.repeat(90), 'web.sock'),
+  });
+  await assert.rejects(far.issueToMachine({ space: 'work' }), codeIs('tool_failed'));
+});
+
+test('machine.ports: every public name on the two ports of the web, and no other port', async (t) => {
+  const x = lab(t);
+  await site(t, x, 'site.example', 'github.com');
+  const mac = await x.proxy.issueToMachine({ space: 'work' });
+  const status = async (to: string): Promise<number> => (await tunnel(t, x.socket, mac, to)).status;
+  for (const to of ['site.example:443', 'site.example:80', 'github.com:443'])
+    assert.equal(await status(to), 200, to);
+  for (const to of ['site.example:22', 'site.example:25', 'site.example:8443', 'site.example:5900'])
+    assert.equal(await status(to), 403, to);
+  assert.deepEqual([x.lines().at(-1)?.['client'], x.lines().at(-1)?.['reason']], ['machine', 'port']);
+  // By its number a bank could not be told from any other place.
+  assert.equal(await status(`${PUBLIC.a}:443`), 403);
+  assert.equal(x.lines().at(-1)?.['reason'], 'no_name');
+});
+
+test('machine.private: nothing of this Mac, of its network or of the home', async (t) => {
+  const x = lab(t);
+  await site(t, x, 'site.example');
+  x.net.near = [{ address: '45.21.0.9', prefix: 24 }];
+  x.net.names.set('router.example', ['192.168.1.1']).set('near.example', ['45.21.0.1']);
+  x.net.names.set('home.example', [PUBLIC.b]);
+  x.net.home = () => Promise.resolve([PUBLIC.b]);
+  const mac = await x.proxy.issueToMachine({ space: 'work' });
+  const before = x.net.opened.length;
+  for (const host of [
+    ...['127.0.0.1', 'localhost', '[::1]', '0x7f.1', '192.168.1.1', '169.254.169.254', '10.0.0.1'],
+    ...['router.example', 'near.example', 'home.example', PUBLIC.b, '100.100.100.100', 'printer.local'],
+  ])
+    assert.equal((await tunnel(t, x.socket, mac, `${host}:80`)).status, 403, host);
+  assert.equal(x.net.opened.length, before, 'nobody was called');
+});
+
+test('credential.ends: taken back it ends what is open, and the door closes behind the last one', async (t) => {
+  const x = lab(t);
+  await site(t, x, 'site.example');
+  const mac = await x.proxy.issueToMachine({ space: 'work' });
+  const chrome = await x.proxy.issue({ client: 'chrome' });
+  const { s } = await tunnel(t, x.socket, mac, 'site.example:443');
+  const own = await tunnel(t, chrome.port, chrome, 'site.example:443');
+  const cut = once(s, 'close');
+  x.proxy.revoke(mac.id);
+  // A guest that wakes at once gets a door of its own, and closing the old one does not take it away.
+  const next = await x.proxy.issueToMachine({ space: 'work' });
+  await cut;
+  assert.equal((await tunnel(t, x.socket, mac, 'site.example:443')).status, 407);
+  assert.equal((await tunnel(t, x.socket, next, 'site.example:443')).status, 200);
+  x.proxy.revoke(next.id);
+  await new Promise((done) => setImmediate(done));
+  assert.equal(existsSync(x.socket), false);
+  assert.ok(x.proxy.isOpen('port'), 'the browser keeps its way');
+  own.s.write('still');
+  assert.equal(String((await once(own.s, 'data'))[0]), 'still');
+  x.s.paused = true;
+  await assert.rejects(x.proxy.issueToMachine({ space: 'work' }), codeIs('paused'));
+});
+
+test('machine.kept_places: a refused name is told and logged once, and never to the browser on the host', async (t) => {
+  const x = lab(t);
+  await site(t, x, 'bank.example', 'site.example');
+  const told: string[] = [];
+  const mac = await x.proxy.issueToMachine({
+    space: 'work',
+    keeps: { has: (host) => host === 'bank.example', refused: (host) => void told.push(host) },
+  });
+  for (let i = 0; i < 3; i++) assert.equal((await tunnel(t, x.socket, mac, 'BANK.example:443')).status, 403);
+  assert.equal((await tunnel(t, x.socket, mac, 'site.example:443')).status, 200);
+  assert.deepEqual(told, ['bank.example']);
+  assert.deepEqual(
+    x.lines().flatMap((l) => (l['reason'] === 'kept_place' ? [[l['client'], l['host']]] : [])),
+    [['machine', 'bank.example']],
+  );
+  const chrome = await x.proxy.issue({ client: 'chrome' });
+  assert.equal((await tunnel(t, chrome.port, chrome, 'bank.example:443')).status, 200);
+});

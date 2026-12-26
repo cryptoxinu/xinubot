@@ -3,7 +3,7 @@ import { SEND_KEY, isAccessKey } from './access-items.ts';
 import { accessText } from './access.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
+import { MAC_KEPT_PLACES, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { visible } from './odd-characters.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
@@ -63,6 +63,14 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
     const { text } = fields(value);
     return [
       `You confirm this sentence of Apple's terms for macOS: ${quote(typeof text === 'string' ? text : '?')}.`,
+    ];
+  }
+  if (key === MAC_KEPT_PLACES) {
+    const names = Array.isArray(value) ? value.map(String) : [];
+    return [
+      names.length === 0
+        ? "You name no more places that the bot's own Mac never opens. Banks and mail services stay closed to it."
+        : `The bot's own Mac never opens ${names.map(quote).join(', ')}. They open in the everyday browser.`,
     ];
   }
   const macSpace = spaceOfMacKey(key);

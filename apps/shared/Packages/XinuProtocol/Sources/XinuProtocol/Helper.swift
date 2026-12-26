@@ -2835,14 +2835,12 @@ public struct VmSize: Codable, Sendable, Equatable {
   }
 }
 
-/// The way to the web, for one start. It stays on the host and never enters the guest.
+/// What opens the proxy for one start or wake. It stays on the host and never enters the guest. The proxy listens at run/web.sock in the data folder, which Xinu Host knows by itself.
 public struct VmProxy: Codable, Sendable, Equatable {
-  public var port: Int
   public var username: String
   public var password: String
 
-  public init(port: Int, username: String, password: String) {
-    self.port = port
+  public init(username: String, password: String) {
     self.username = username
     self.password = password
   }

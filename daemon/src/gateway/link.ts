@@ -1,10 +1,11 @@
-import { chmodSync, lstatSync, rmSync } from 'node:fs';
+import { chmodSync } from 'node:fs';
 import { type Server, createServer } from 'node:net';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { systemClock } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
+import { clearForSocket } from '../own-socket.ts';
 import type { Clock } from '../ports.ts';
 import { signProof } from './identity.ts';
 import { type Address, loopback } from './loopback.ts';
@@ -16,8 +17,6 @@ import type { Door, IdentityKey, LinkAdmission, LinkHost, LinkList, Listener } f
 export const LINK_NAME = 'xinu';
 const GATEWAY = 'gateway.sock';
 const PAIRING = 'pairing.sock';
-/** The system takes no longer name for a socket, in bytes, on a Mac. */
-const MAX_PATH = 103;
 /** Its path is as long tomorrow. Every other reason may pass, and the owner may have no other way to this Mac. */
 const AGAIN_MS = 60_000;
 export const TOO_LONG =
@@ -35,13 +34,7 @@ export const isLinkKey = (text: string): boolean => LINK_KEY.test(text);
 
 /** A socket in a folder that only the owner's account can enter. One that a crash left behind is taken away. */
 async function serveAt(path: string, take: (c: Duplex) => void, failed: (e: Error) => void): Promise<Server> {
-  if (Buffer.byteLength(path) > MAX_PATH)
-    throw new XinuError('invalid_argument', 'the path of the data folder is too long for a socket');
-  const there = lstatSync(path, { throwIfNoEntry: false });
-  if (there !== undefined && !there.isSocket())
-    throw new XinuError('conflict', 'something that is no socket is in the place of the socket');
-  // The lock of the data folder is held, so nobody listens there.
-  rmSync(path, { force: true });
+  clearForSocket(path);
   const server = createServer({ allowHalfOpen: true }, take);
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);

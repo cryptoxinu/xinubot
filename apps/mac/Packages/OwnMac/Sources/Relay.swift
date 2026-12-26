@@ -9,7 +9,7 @@ import Synchronization
 }
 
 /// The guest's only way out (rule 8): each connection to the one port goes to the daemon's proxy, with the credential of this
-/// start, and to nothing else. Once closed it never opens again: a new start has a relay of its own.
+/// start, and to nothing else. It takes no port of this Mac for that (R-586, point 5). Once closed it never opens again: a new start has a relay of its own.
 public final class Relay: Sendable {
   /// The only port of the host that answers the guest.
   public static let port: UInt32 = 3128
@@ -25,9 +25,14 @@ public final class Relay: Sendable {
   }
 
   private let credential: ProxyCredential
+  /// The Unix socket of the proxy, in a folder that only this account can enter.
+  private let way: String
   private let state = Mutex(State())
 
-  public init(credential: ProxyCredential) { self.credential = credential }
+  public init(way: String, credential: ProxyCredential) {
+    self.way = way
+    self.credential = credential
+  }
 
   /// How many connections the proxy has answered.
   public var answered: Int { state.withLock { $0.answered } }
@@ -69,7 +74,7 @@ public final class Relay: Sendable {
   private func carry(_ guest: Int32, _ id: Int) -> Int32? {
     guard let (head, rest) = firstLines(of: guest),
       let asked = ProxyHead.authorised(head, by: credential),
-      let proxy = dial(credential.port)
+      let proxy = dial()
     else { return nil }
     let isOpen = state.withLock { state -> Bool in
       guard !state.isClosed else { return false }
@@ -107,20 +112,20 @@ public final class Relay: Sendable {
     return nil
   }
 
-  /// Always this Mac's own loopback: no message can name another place.
-  private func dial(_ port: UInt16) -> Int32? {
-    let made = socket(AF_INET, SOCK_STREAM, 0)
+  /// Nil when nobody listens there, and when the path is longer than the system takes.
+  private func dial() -> Int32? {
+    var to = sockaddr_un()
+    let path = Array(way.utf8)
+    guard path.count < MemoryLayout.size(ofValue: to.sun_path) else { return nil }
+    let made = socket(AF_UNIX, SOCK_STREAM, 0)
     guard made >= 0 else { return nil }
     _ = fcntl(made, F_SETFD, FD_CLOEXEC)
     quiet(made)
-    var to = sockaddr_in()
-    to.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-    to.sin_family = sa_family_t(AF_INET)
-    to.sin_port = port.bigEndian
-    to.sin_addr.s_addr = UInt32(INADDR_LOOPBACK).bigEndian
+    to.sun_family = sa_family_t(AF_UNIX)
+    withUnsafeMutableBytes(of: &to.sun_path) { $0.copyBytes(from: path) }
     let result = withUnsafePointer(to: &to) {
       $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-        connect(made, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        connect(made, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
       }
     }
     guard result == 0 else {

@@ -1,19 +1,23 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { chmodSync } from 'node:fs';
 import { type IncomingMessage, type Server, type ServerResponse, createServer, request } from 'node:http';
-import type { AddressInfo, Socket } from 'node:net';
+import { type AddressInfo, type ListenOptions, type Socket, isIP } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../../errors.ts';
+import { clearForSocket } from '../../own-socket.ts';
 import { hostOf } from './addresses.ts';
 import type { DialOpts, GuardedDialer } from './dialer.ts';
 import type { EgressLog } from './log.ts';
 
-export interface EgressCredential {
+export interface Login {
   id: string;
-  host: '127.0.0.1';
-  port: number;
   username: string;
   password: string;
+}
+export interface EgressCredential extends Login {
+  host: '127.0.0.1';
+  port: number;
 }
 export interface EgressRequest {
   client: 'chrome' | 'child' | 'runtime' | 'container';
@@ -36,15 +40,34 @@ export interface EgressProxy {
   /** Also closes its open connections. */
   revoke(id: string): void;
 }
+export interface MachineRequest {
+  space: string;
+  /** Names that a bot's Mac never gets. `refused` hears of each once. */
+  keeps?: { has(host: string): boolean; refused(host: string): void };
+}
+/**
+ * The same way out for the bot's own Mac (L60a): every public name on the ports of the web. It comes in by a Unix
+ * socket that only this account can open, `run/web.sock` in the data folder, so no port of this Mac stands between
+ * (R-586, point 5). Its credential is good there and at no port, and that of nobody else is good there.
+ */
+export interface MachineProxy {
+  issueToMachine(s: MachineRequest): Promise<Login>;
+  revoke(id: string): void;
+}
+
+/** `port`: on the loopback, for programs of this Mac. `socket`: for the program that runs a guest. */
+type DoorName = 'port' | 'socket';
+type Open = { server: Server; port: number | null };
 
 interface Issued {
   id: string;
+  door: DoorName;
   digest: Buffer;
-  client: EgressRequest['client'];
+  client: EgressRequest['client'] | 'machine';
   runId?: string;
   hosts: ReadonlySet<string> | null;
   localEndpoint?: string;
-  refuses?: (host: string) => boolean;
+  refuses?: { has(host: string): boolean; as: 'advertising' | 'kept_place'; tell?: (host: string) => void };
   /** The refused hosts that stand in the log already: a page asks for the same one hundreds of times. */
   told: Set<string>;
   open: Set<Duplex>;
@@ -91,16 +114,20 @@ export interface ProxyParts {
   paused: () => boolean;
   /** The model server of a provider entry that the owner's signature confirms at this moment, else null. */
   localEndpoint: (entry: string) => { host: string; port: number } | null;
+  /** Where the socket for a bot's Mac lies. Without it there is no way out for one. */
+  socket?: string;
 }
 
 /**
- * The one way out for Chrome and for every child (rules 29 to 35). It listens on this Mac alone, only while somebody
- * holds a credential, and it forwards bytes: it opens no TLS.
+ * The one way out for Chrome, for every child and for the bot's own Mac (rules 29 to 35). It listens on this Mac alone,
+ * at each door only while somebody holds a credential for it, and it forwards bytes: it opens no TLS.
  */
-export class Proxy implements EgressProxy {
+export class Proxy implements EgressProxy, MachineProxy {
   readonly #p: ProxyParts;
   readonly #issued = new Map<string, Issued>();
-  #listening: Promise<{ server: Server; port: number }> | null = null;
+  readonly #doors: Record<DoorName, Promise<Open> | null> = { port: null, socket: null };
+  /** A socket takes its name along when it closes, so the next one waits for that. */
+  #gone: Promise<void> = Promise.resolve();
   #closed = false;
 
   constructor(p: ProxyParts) {
@@ -108,8 +135,7 @@ export class Proxy implements EgressProxy {
   }
 
   async issue(s: EgressRequest): Promise<EgressCredential> {
-    if (this.#closed) throw new XinuError('tool_failed', 'the way out is closed');
-    if (this.#p.paused()) throw new XinuError('paused', 'Xinu Bot is paused');
+    this.#refuseShut();
     if (
       s.localEndpoint !== undefined &&
       (s.client === 'chrome' || this.#p.localEndpoint(s.localEndpoint) === null)
@@ -122,20 +148,54 @@ export class Proxy implements EgressProxy {
     // package and version that the owner allowed, and it opens these to nobody (CHANGES 423).
     if (hosts !== null && [...hosts].some(isPackageSource))
       throw new XinuError('policy_blocked', 'a source of packages is open to no job');
-    const [id, password] = [this.#p.newId(), randomBytes(32).toString('base64url')];
-    const c: Issued = {
-      ...{ id, digest: digestOf(password), client: s.client, open: new Set(), told: new Set() },
-      hosts,
-      ...(s.refuses === undefined ? {} : { refuses: s.refuses }),
+    const { login, port } = await this.#admit('port', {
+      ...{ client: s.client, hosts },
+      ...(s.refuses === undefined ? {} : { refuses: { has: s.refuses, as: 'advertising' } }),
       ...(s.runId === undefined ? {} : { runId: s.runId }),
       ...(s.localEndpoint === undefined ? {} : { localEndpoint: s.localEndpoint }),
-    };
-    this.#issued.set(id, c);
+    });
+    if (port === null) throw new XinuError('tool_failed', 'the way out has no port');
+    return { ...login, host: '127.0.0.1', port };
+  }
+
+  async issueToMachine(s: MachineRequest): Promise<Login> {
+    this.#refuseShut();
+    if (this.#p.socket === undefined)
+      throw new XinuError('unsupported', "there is no way out for a bot's Mac here");
+    const { keeps } = s;
+    const { login } = await this.#admit('socket', {
+      ...{ client: 'machine', hosts: null },
+      ...(keeps === undefined
+        ? {}
+        : {
+            refuses: {
+              ...{ has: (host: string) => keeps.has(host), as: 'kept_place' },
+              tell: (host: string) => keeps.refused(host),
+            },
+          }),
+    });
+    return login;
+  }
+
+  #refuseShut(): void {
+    if (this.#closed) throw new XinuError('tool_failed', 'the way out is closed');
+    if (this.#p.paused()) throw new XinuError('paused', 'Xinu Bot is paused');
+  }
+
+  /** Lets one in at this door, which opens for the first. */
+  async #admit(
+    door: DoorName,
+    of: Omit<Issued, 'id' | 'door' | 'digest' | 'open' | 'told'>,
+  ): Promise<{ login: Login; port: number | null }> {
+    const [id, password] = [this.#p.newId(), randomBytes(32).toString('base64url')];
+    this.#issued.set(id, {
+      ...of,
+      ...{ id, door, digest: digestOf(password), open: new Set(), told: new Set() },
+    });
     try {
-      this.#listening ??= this.#listen();
-      const { port } = await this.#listening;
+      const { port } = await (this.#doors[door] ??= this.#listen(door));
       if (!this.#issued.has(id)) throw new XinuError('tool_failed', 'it was taken back');
-      return { id, host: '127.0.0.1', port, username: id, password };
+      return { login: { id, username: id, password }, port };
     } catch (e) {
       this.revoke(id);
       throw e;
@@ -147,12 +207,15 @@ export class Proxy implements EgressProxy {
     if (c === undefined) return;
     this.#issued.delete(id);
     cut(c);
-    if (this.#issued.size === 0) this.#close();
+    if (![...this.#issued.values()].some((x) => x.door === c.door)) this.#close(c.door);
   }
 
   /** Whether it listens. Without a credential it does not. */
   get listening(): boolean {
-    return this.#listening !== null;
+    return this.isOpen('port') || this.isOpen('socket');
+  }
+  isOpen(door: DoorName): boolean {
+    return this.#doors[door] !== null;
   }
 
   /** Closes every connection. The credentials stay good for the time after a pause. */
@@ -163,48 +226,66 @@ export class Proxy implements EgressProxy {
   stop(): void {
     this.#closed = true;
     for (const id of [...this.#issued.keys()]) this.revoke(id);
-    this.#close();
+    this.#close('port');
+    this.#close('socket');
   }
 
-  async #listen(): Promise<{ server: Server; port: number }> {
+  async #listen(door: DoorName): Promise<Open> {
     const server = createServer({ headersTimeout: HEADERS_MS, maxHeaderSize: 32 * 1024 });
-    server.on('connect', (req: IncomingMessage, s: Duplex, head: Buffer) => void this.#tunnel(req, s, head));
-    server.on('request', (req: IncomingMessage, res: ServerResponse) => void this.#forward(req, res));
+    server.on(
+      'connect',
+      (req: IncomingMessage, s: Duplex, head: Buffer) => void this.#tunnel(door, req, s, head),
+    );
+    server.on('request', (req: IncomingMessage, res: ServerResponse) => void this.#forward(door, req, res));
     server.on('clientError', (_, s: Duplex) => void s.destroy());
     try {
+      if (door === 'socket') await this.#gone;
+      const at = this.#place(door);
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
-        server.listen({ host: '127.0.0.1', port: 0 }, resolve);
+        server.listen(at, resolve);
       });
+      if (at.path !== undefined) chmodSync(at.path, 0o600);
     } catch {
-      this.#listening = null;
+      server.close();
+      this.#doors[door] = null;
       throw new XinuError('tool_failed', 'the way out could not be opened');
     }
     // Whoever holds a credential then has no network: there is no second way.
     server.on('error', () => undefined);
-    return { server, port: (server.address() as AddressInfo).port };
+    return { server, port: door === 'port' ? (server.address() as AddressInfo).port : null };
   }
 
-  #close(): void {
-    const was = this.#listening;
-    this.#listening = null;
-    void was?.then(
+  #place(door: DoorName): ListenOptions {
+    const { socket } = this.#p;
+    if (door === 'port' || socket === undefined) return { host: '127.0.0.1', port: 0 };
+    clearForSocket(socket);
+    return { path: socket };
+  }
+
+  #close(door: DoorName): void {
+    const was = this.#doors[door];
+    if (was === null) return;
+    this.#doors[door] = null;
+    const gone = was.then(
       ({ server }) => {
         server.close();
         server.closeAllConnections();
       },
       () => undefined,
     );
+    if (door === 'socket') this.#gone = gone;
   }
 
   /** Whose the request is; null for one without a good credential, which learns nothing more. */
-  #holder(req: IncomingMessage): Issued | null {
+  #holder(door: DoorName, req: IncomingMessage): Issued | null {
     const [scheme, given = ''] = (req.headers['proxy-authorization'] ?? '').split(' ', 2);
     if (scheme?.toLowerCase() !== 'basic') return null;
     const text = Buffer.from(given, 'base64').toString('utf8');
     const at = text.indexOf(':');
     const c = this.#issued.get(text.slice(0, Math.max(0, at)));
-    return c !== undefined && timingSafeEqual(c.digest, digestOf(text.slice(at + 1))) ? c : null;
+    if (c?.door !== door) return null;
+    return timingSafeEqual(c.digest, digestOf(text.slice(at + 1))) ? c : null;
   }
 
   async #dial(c: Issued, given: string, port: number, signal: AbortSignal): Promise<Socket> {
@@ -217,10 +298,19 @@ export class Proxy implements EgressProxy {
       throw new XinuError('policy_blocked', 'this address is not open to it', { reason });
     };
     if (c.open.size > MOST_CONNECTIONS) return refuse('too_many');
-    if (host !== null && c.refuses?.(host) === true) {
-      if (!c.told.has(host)) log.refuse({ ...asker, host, port }, 'advertising');
-      c.told.add(host);
-      throw new XinuError('policy_blocked', 'this address is not open to it', { reason: 'advertising' });
+    if (host !== null && c.refuses?.has(host) === true) {
+      const { as: reason, tell } = c.refuses;
+      if (!c.told.has(host)) {
+        c.told.add(host);
+        log.refuse({ ...asker, host, port }, reason);
+        tell?.(host);
+      }
+      throw new XinuError('policy_blocked', 'this address is not open to it', { reason });
+    }
+    if (client === 'machine') {
+      // A bank that is asked for by its number could not be told from any other place.
+      if (host !== null && isIP(host) !== 0) return refuse('no_name');
+      if (!WEB_PORTS.includes(port)) return refuse('port');
     }
     const local = c.localEndpoint === undefined ? null : localEndpoint(c.localEndpoint);
     const isLocal = local !== null && host === hostOf(local.host) && port === local.port;
@@ -232,9 +322,9 @@ export class Proxy implements EgressProxy {
     return dialer.connect(given, port, o);
   }
 
-  async #tunnel(req: IncomingMessage, from: Duplex, head: Buffer): Promise<void> {
+  async #tunnel(door: DoorName, req: IncomingMessage, from: Duplex, head: Buffer): Promise<void> {
     from.on('error', () => from.destroy());
-    const c = this.#holder(req);
+    const c = this.#holder(door, req);
     if (c === null) return void from.end(NOBODY);
     const target = /^(\[[^\]]+\]|[^:]+):(\d{1,5})$/.exec(req.url ?? '');
     const { gone, done } = this.#kept(c, from);
@@ -254,9 +344,9 @@ export class Proxy implements EgressProxy {
     }
   }
 
-  async #forward(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async #forward(door: DoorName, req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.on('error', () => res.destroy());
-    const c = this.#holder(req);
+    const c = this.#holder(door, req);
     if (c === null) return void req.socket.end(NOBODY);
     const { gone, done } = this.#kept(c, res);
     try {

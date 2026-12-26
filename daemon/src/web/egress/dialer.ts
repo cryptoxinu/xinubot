@@ -23,7 +23,7 @@ export interface NetworkParts {
   resolve(host: string): Promise<string[]>;
   open(address: string, port: number): Socket;
   own(): OwnNetwork[];
-  /** By which addresses the internet sees this home. Asked for Chrome alone, whose pages could reach the router by one. */
+  /** By which addresses the internet sees this home. Asked for whoever may reach every public one, the router's own too. */
   home?(clock: Clock): Promise<string[]>;
 }
 export const realNetwork: NetworkParts = {
@@ -32,6 +32,8 @@ export const realNetwork: NetworkParts = {
   own: ownNetworks,
   home: homeAddresses,
 };
+/** The clients that no list of hosts holds back. */
+const reachesAll = (client: Asker['client']): boolean => client === 'chrome' || client === 'machine';
 /** A provider gives a home another address now and then. */
 const HOME_KEPT_MS = 10 * 60_000;
 
@@ -88,7 +90,7 @@ export class Dialer implements GuardedDialer {
     try {
       const addresses = isLocalEndpoint(host, port, o)
         ? [host === 'localhost' ? '127.0.0.1' : host]
-        : await this.#checked(host, over.signal, refuse, client === 'chrome' ? await this.home() : []);
+        : await this.#checked(host, over.signal, refuse, reachesAll(client) ? await this.home() : []);
       let last: unknown;
       for (const [i, address] of addresses.entries()) {
         if (this.#pauses !== pauses) return refuse('paused', new XinuError('paused', 'Xinu Bot is paused'));

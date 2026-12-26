@@ -19,7 +19,7 @@ import { Citations } from './citations.ts';
 import { currentModel } from './current-model.ts';
 import { Dialer, type GuardedDialer, type NetworkParts } from './egress/dialer.ts';
 import { EgressLog } from './egress/log.ts';
-import { type EgressProxy, Proxy } from './egress/proxy.ts';
+import { type EgressProxy, type MachineProxy, Proxy } from './egress/proxy.ts';
 import { Extractor } from './fetch/extractor.ts';
 import { shrinkWith } from './fetch/pictures.ts';
 import { PageFetcher } from './fetch/pipeline.ts';
@@ -45,7 +45,7 @@ declare module '../host.ts' {
   interface PortMap {
     ladder: Ladder;
     addressRecord: AddressRecord;
-    egressProxy: EgressProxy;
+    egressProxy: EgressProxy & MachineProxy;
     guardedDialer: GuardedDialer;
     circuitBreaker: CircuitBreaker;
     /** For a tool that searches an account whose service said no: the question is then asked nowhere else (rule 3). */
@@ -108,7 +108,7 @@ export function webModule(o: WebOptions): DaemonModule {
       });
       const way = new Proxy({
         ...{ dialer: guarded, log: egress, paused, newId: randomUUID },
-        localEndpoint: localEndpoint(h),
+        ...{ localEndpoint: localEndpoint(h), socket: join(o.folder, 'run', 'web.sock') },
       });
       [log, dialer, proxy] = [egress, guarded, way];
 

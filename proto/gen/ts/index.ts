@@ -4862,9 +4862,8 @@ export interface VmSize {
   diskBytes: number;
 }
 
-/** The way to the web, for one start. It stays on the host and never enters the guest. */
+/** What opens the proxy for one start or wake. It stays on the host and never enters the guest. The proxy listens at run/web.sock in the data folder, which Xinu Host knows by itself. */
 export interface VmProxy {
-  port: number;
   username: string;
   password: string;
 }

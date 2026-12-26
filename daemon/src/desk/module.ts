@@ -12,6 +12,7 @@ import { HostMac } from './host-mac.ts';
 import { MacLife, type MacState, type StartAnswer } from './lifecycle.ts';
 import type { MacAdmission, MacKept, MacProxy } from './ports.ts';
 import { macWord, registerMacSettings } from './settings.ts';
+import { wayOut } from './way-out.ts';
 
 declare module '../host.ts' {
   interface PortMap {
@@ -31,13 +32,6 @@ const FAILURES_KEY = 'own_mac_failures';
 const LEFT_OUT_AS = 'own_mac';
 const BROKEN =
   "The bot's own Mac did not start three times in a row. Open Xinu Host at the Mac and choose Reset. It goes back to how it was after the setup.";
-
-/** The filtering proxy knows no guest as a client yet (L17). Until it does, no guest gets a way out, so none starts. */
-const NO_WAY: MacProxy = {
-  isUp: false,
-  issue: () => Promise.reject(new XinuError('unsupported', 'the proxy has no way out for a guest yet')),
-  revoke: () => undefined,
-};
 
 /** The bot's own Mac (L60a): one macOS guest on this host. With no guest, or no Xinu Host that can run one, it does nothing. */
 export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
@@ -67,7 +61,7 @@ export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
     wire(h) {
       const store = (): Store => h.store;
       life = new MacLife({
-        ...{ clock: h.clock, log: h.log, proxy: o.proxy ?? NO_WAY },
+        ...{ clock: h.clock, log: h.log, proxy: o.proxy ?? wayOut(h, store) },
         machine: new HostMac({
           helper: { call: (m, p) => h.port('helper').call(m, p) },
           word: (space) => store().readTx((r) => macWord(r, space)),

@@ -11,11 +11,12 @@ import Testing
 }
 
 @Suite("relay.only_one_port", .timeLimit(.minutes(2))) struct RelayTests {
-  private let proxy = Listening()
+  private let proxy: Listening
   private let relay: Relay
 
-  init() {
-    relay = Relay(credential: ProxyCredential(port: proxy.port, username: "u", password: "p"))
+  init() throws {
+    proxy = try Listening()
+    relay = Relay(way: proxy.path, credential: ProxyCredential(username: "u", password: "p"))
   }
 
   /// A connection of the guest to the relay.
@@ -57,6 +58,16 @@ import Testing
     #expect(proxy.next(within: 0) == nil)
   }
 
+  @Test func withoutAProxyTheGuestGetsNothing() {
+    for way in ["/nowhere/web.sock", "/" + String(repeating: "x", count: 200)] {
+      let ends = pair()
+      Relay(way: way, credential: ProxyCredential(username: "u", password: "p")).serve(ends.host)
+      say("CONNECT example.org:443 HTTP/1.1\r\n\r\n", to: ends.guest)
+      #expect(everything(from: ends.guest) == "")
+      close(ends.guest)
+    }
+  }
+
   @Test func aPauseEndsWhatIsOpenAndNothingOpensItAgain() throws {
     let guest = call()
     say("CONNECT example.org:443 HTTP/1.1\r\n\r\n", to: guest)
@@ -75,7 +86,7 @@ import Testing
 }
 
 @Suite("relay.head") struct ProxyHeadTests {
-  private let credential = ProxyCredential(port: 1, username: "u", password: "p")
+  private let credential = ProxyCredential(username: "u", password: "p")
 
   private func asked(_ text: String) -> String? {
     ProxyHead.authorised(Data(text.utf8), by: credential).map {
@@ -103,8 +114,8 @@ import Testing
     #expect(!"\(credential)".contains("p:") && !"\(credential)".contains("password"))
     #expect("\(credential)" == "the credential of this start")
     let order = Order.start(
-      attempt: 1, folder: "/x", size: GuestSize(memoryMb: 1, cpus: 1),
-      proxy: ProxyCredential(port: 1, username: "u", password: "very-secret"))
+      attempt: 1, folder: "/x", size: GuestSize(memoryMb: 1, cpus: 1), way: "/x",
+      proxy: ProxyCredential(username: "u", password: "very-secret"))
     #expect(
       !"\(order)".contains("very-secret") && !String(reflecting: order).contains("very-secret"))
   }
