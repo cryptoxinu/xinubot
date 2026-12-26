@@ -5,7 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import { putAgain } from '../../src/update/state.ts';
-import { ALL, takenAway } from '../../src/update/taken.ts';
+import { UpdateFiles } from '../../src/update/journal.ts';
+import { ALL, joined, takenAway } from '../../src/update/taken.ts';
 import { pair, view, withHouse } from '../house/support/with-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import { tempRoot, tempStore } from '../support/temp-store.ts';
@@ -65,6 +66,15 @@ test('R-542: what was taken away since the copy is found by its id, and what nob
   });
 });
 
+test('R-542: what two ways back have to take away is one list, and the whole house has everything in it', () => {
+  assert.deepEqual(joined({ house: ['a', 'b'] }, { house: ['b', 'c'], vault: ['m'] }), {
+    ...{ house: ['a', 'b', 'c'], vault: ['m'] },
+  });
+  assert.deepEqual(joined({ house: ['a'] }, { house: [ALL] }), { house: [ALL] });
+  assert.deepEqual(joined({ house: [ALL] }, {}), { house: [ALL] });
+  assert.deepEqual(joined({}, {}), {});
+});
+
 test('R-542: a device that was removed after the copy is removed again from the house of before, once that is in reach', async (t) => {
   const { d, home, leaves } = await withHouse(t);
   const [one, two] = [await home.lamp('Desk lamp'), await home.lamp('Hall lamp')];
@@ -83,6 +93,12 @@ test('R-542: a device that was removed after the copy is removed again from the 
   await until('it was tried', () => d.lines.some((l) => l.includes('update.again')));
   assert.ok(again() !== undefined, 'what cannot go yet is not forgotten');
   assert.equal(one.controllers, 1);
+  // Another way back in the meantime, to a build that can read the data as it is, has nothing more to take away.
+  new UpdateFiles(d.root).writeBack({
+    ...{ v: 1, step: 'agreed', startedAt: 1, from: '1.1.0', to: '1.0.0', swaps: true, minEpoch: 1 },
+  });
+  await updates.settle();
+  assert.match(String(again()), new RegExp(device), 'what is still to be done outlives it');
 
   mkdirSync(join(d.root, 'house'), { recursive: true });
   writeFileSync(join(d.root, 'house', 'simulated.json'), JSON.stringify({ hub: home.hub.port }));
