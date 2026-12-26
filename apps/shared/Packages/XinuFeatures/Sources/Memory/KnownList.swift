@@ -164,6 +164,7 @@ struct KnownRow: View {
     }
     if canPurge {
       WordButton("Delete for good", .danger, id: "memory.purge") { act(.purge(thing)) }
+        .padding(.top, Space.xs)
     }
   }
 

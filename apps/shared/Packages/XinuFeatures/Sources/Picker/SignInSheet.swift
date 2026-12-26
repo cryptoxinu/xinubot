@@ -49,7 +49,7 @@ struct SignInParts {
         OnceField(text: $flow.key, "Paste the key here") { await flow.handOver() }
       case .allow: allowing(signIn)
       case .removal:
-        VaultFace(service: signIn.vendorName)
+        VaultFace(of: signIn)
         HeroWords(
           title: Text(verbatim: "Take \(signIn.label) away?").exactly(),
           line: Text(verbatim: PickerWords.removal(signIn)).exactly())
@@ -108,7 +108,7 @@ struct SignInParts {
   }
 
   @ViewBuilder private func head(_ signIn: ModelSignIn) -> some View {
-    VaultFace(service: signIn.vendorName)
+    VaultFace(of: signIn)
     HeroWords(
       title: Text(verbatim: signIn.label).exactly(), line: Text(verbatim: signIn.text).exactly())
   }
@@ -116,7 +116,7 @@ struct SignInParts {
   // MARK: A new one
 
   @ViewBuilder private func opening(_ door: ModelDoor) -> some View {
-    VaultFace(service: door.name)
+    VaultFace(of: door)
     HeroWords(title: door.title.exactly(), line: nil)
     if door.asks.contains(.plan) {
       Say(
@@ -236,7 +236,7 @@ struct SignInParts {
   // MARK: What may use it
 
   @ViewBuilder private func allowing(_ signIn: ModelSignIn) -> some View {
-    VaultFace(service: signIn.vendorName)
+    VaultFace(of: signIn)
     HeroWords(
       title: Text("Who may use it?"),
       line: signIn.models.map { Text(verbatim: PickerWords.opens($0)) })

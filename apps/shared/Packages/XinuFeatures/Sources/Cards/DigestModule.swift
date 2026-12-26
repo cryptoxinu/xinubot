@@ -290,15 +290,3 @@ private struct DigestRow: View {
     }
   }
 }
-
-/// Words side by side from the left, and below each other where they do not fit.
-private struct ActRow<Words: View>: View {
-  @ViewBuilder let words: Words
-
-  var body: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: Space.l) { words }.fixedSize()
-      VStack(alignment: .leading, spacing: Space.l) { words }
-    }
-  }
-}

@@ -56,7 +56,7 @@ struct SharesView: View {
         }
       }
       WordButton("Share a folder", .ink, id: "access.share") { go(.folder) }
-        .padding(.horizontal, Space.page)
+        .padding(.horizontal, Space.page).padding(.vertical, Space.s)
     }
   }
 
@@ -143,7 +143,7 @@ struct SharesView: View {
       title.exactly().font(Letters.message.medium).foregroundStyle(Tint.ink)
       line.exactly().font(Letters.second).foregroundStyle(Tint.text2)
       Sentence { says }.font(Letters.second).foregroundStyle(Tint.ink)
-      end
+      ActRow { end }.padding(.top, Space.xs)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, Space.page).padding(.vertical, Space.s)

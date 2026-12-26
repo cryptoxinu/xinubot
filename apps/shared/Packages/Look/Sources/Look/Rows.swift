@@ -25,6 +25,21 @@ public struct Abreast<Content: View>: View {
   }
 }
 
+/// The words that can be tapped under a row, side by side from the left, and below each other where they do not fit. A word
+/// takes only the place that is drawn, so the room between two of them is kept here.
+public struct ActRow<Words: View>: View {
+  private let words: Words
+
+  public init(@ViewBuilder words: () -> Words) { self.words = words() }
+
+  public var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: Space.l) { words }.fixedSize()
+      VStack(alignment: .leading, spacing: Space.l) { words }
+    }
+  }
+}
+
 /// A row of a page: a picture, a name, a line, and what stands at its end.
 public struct ListRow<Picture: View, End: View>: View {
   private let title: Text

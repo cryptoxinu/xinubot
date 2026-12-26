@@ -427,6 +427,40 @@ import XinuSync
         == "models.example.com does not train on what I send")
   }
 
+  // MARK: The face of a company
+
+  @Test(arguments: ["claude-plan", "claude-key", "openai-plan", "openai-key", "ambient-key"])
+  func aSignInLooksLikeTheDoorThatMadeIt(id: String) async throws {
+    let flow = try await PickerScene("models_none").signIn(through: id)
+    let door = try #require(flow.door)
+    flow.key = "good-key"
+    await flow.open()
+    let made = try #require(flow.signIn)
+    #expect(CompanyFace(made) == CompanyFace(door))
+  }
+
+  @Test func noTwoCompaniesHaveOneColour() {
+    let plans = [("claude-plan", "Claude"), ("codex-plan", "ChatGPT")].map {
+      CompanyFace(ModelDoor(id: $0.0, name: $0.1, asks: [.plan]))
+    }
+    #expect(plans.map(\.letter) == ["C", "C"])
+    #expect(plans[0].colour != plans[1].colour)
+    #expect(plans[1].colour == CompanyFace.colours["openai"])
+    let all = Array(CompanyFace.colours.values) + [CompanyFace.anyOther]
+    #expect(Set(all).count == all.count)
+  }
+
+  /// The name is the owner's, and says nothing of who is at the address.
+  @Test func anAddressLooksLikeNoCompany() {
+    let door = CompanyFace(
+      ModelDoor(id: "address", name: "Another address", asks: [.address, .name, .key]))
+    let named = CompanyFace(
+      ModelSignIn(
+        id: "acc_1", label: "Claude", vendor: "claude", vendorName: "Claude", paid: .use,
+        state: .works, text: "Works", address: "models.example.com"))
+    #expect(named.colour == door.colour && door.colour == CompanyFace.anyOther)
+  }
+
   // MARK: What is out of order
 
   /// A key whose company does not answer can be tried again, and replaced.
