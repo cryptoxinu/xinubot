@@ -1,4 +1,4 @@
-import { type HeaderLine, decodedAs, decodedWords, lineOf } from '../headers.ts';
+import { type HeaderLine, decodedAs, decodedWords, isText, typedLine } from '../headers.ts';
 import type { Value } from './wire.ts';
 
 // What a mail is made of, as the server tells it (BODYSTRUCTURE), and how its parts are written.
@@ -31,12 +31,15 @@ function paramsIn(v: Value | undefined): Map<string, string> {
  * place of each letter that it cannot hold: `caf_.pdf`.
  */
 export function paramOf(all: ReadonlyMap<string, string>, name: string): string {
-  const coded = codedOf(all, name);
+  const { text, isWhole } = codedOf(all, name);
   // What cannot be read in its own letters says less than the plain one.
-  return coded === '' || coded.includes('\ufffd') ? decodedWords(all.get(name) ?? coded) : coded;
+  return isWhole ? text : decodedWords(all.get(name) ?? text);
 }
-/** One that may be cut into pieces, `name*0*`, or name its encoding, `name*=utf-8''a%20b` (RFC 2231). */
-function codedOf(all: ReadonlyMap<string, string>, name: string): string {
+/**
+ * One that may be cut into pieces, `name*0*`, or name its encoding, `name*=utf-8''a%20b` (RFC 2231). `isWhole`: it is there,
+ * and each of its bytes says something. The sign for a letter that nobody could read can stand in a name by itself.
+ */
+function codedOf(all: ReadonlyMap<string, string>, name: string): { text: string; isWhole: boolean } {
   const pieces: { text: string; isCoded: boolean }[] = [];
   const whole = all.get(`${name}*`);
   if (whole !== undefined) pieces.push({ text: whole, isCoded: true });
@@ -46,7 +49,7 @@ function codedOf(all: ReadonlyMap<string, string>, name: string): string {
     else if (text !== undefined) pieces.push({ text, isCoded: false });
   }
   const [first] = pieces;
-  if (first === undefined) return '';
+  if (first === undefined) return { text: '', isWhole: false };
   const said = first.isCoded ? /^([^']*)'[^']*'/.exec(first.text) : null;
   if (said !== null) first.text = first.text.slice(said[0].length);
   const bytes = pieces.map(({ text, isCoded }) =>
@@ -59,7 +62,9 @@ function codedOf(all: ReadonlyMap<string, string>, name: string): string {
         )
       : Buffer.from(text),
   );
-  return decodedAs(Buffer.concat(bytes), said?.[1] === '' ? undefined : said?.[1]);
+  const [joined, charset] = [Buffer.concat(bytes), said?.[1] === '' ? undefined : said?.[1]];
+  const text = decodedAs(joined, charset);
+  return { text, isWhole: text !== '' && (!text.includes('\ufffd') || isText(joined, charset)) };
 }
 
 /** All parts that hold something, from the first to the last. A mail that is attached is one file here. */
@@ -82,7 +87,7 @@ export function partsOf(structure: Value | undefined): Part[] {
     const given = Array.isArray(said) ? paramOf(paramsIn(said[1]), 'filename') : '';
     out.push({
       ...{ section: section === '' ? '1' : section, type },
-      name: lineOf(given === '' ? paramOf(params, 'name') : given, 255),
+      name: typedLine(given === '' ? paramOf(params, 'name') : given, 255),
       charset: params.get('charset'),
       ...{ encoding: wordIn(v[5]).toLowerCase(), octets: Number(v[6] ?? 0) || 0 },
       isAttached: how === 'attachment',

@@ -94,6 +94,36 @@ test('prepare.signature: another signature block than the card shows is shown fi
   assert.equal(x.service.texts().at(-1), 'And one more thing.');
 });
 
+test('prepare.signature: switched off, the block is still there for when it is wanted again, also after something has moved', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  await x.tap(d, { action: 'signature', rev: 1, on: false });
+  x.channel.from = 'office@acorn.example';
+  assert.equal(await codeOf(x.prepare(d)), 'conflict', 'nothing has moved');
+  await x.tap(d, { action: 'signature', rev: x.now(d).rev, on: true });
+  const p = await x.prepare(d);
+  assert.equal(p.text, `${x.shown(d)}\n\n${x.channel.block}`);
+  x.sign(p);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.texts(), [p.text]);
+});
+
+test('prepare.notes: the sheet has beside each warning what the card says of it', async (t) => {
+  const x = await outboundStart(t);
+  const office = 'office@holt.example';
+  const thread = asked(x);
+  x.channel.answers = [office];
+  const how = { said: `Answer them at ${office}.` };
+  const d = await x.mail({ thread, recipients: [{ handle: office }] }, how);
+  const p = await x.prepare(d);
+  const { flags, notes } = x.card(d).body;
+  assert.ok(
+    notes?.some((n) => n.flag === 'answers_elsewhere'),
+    flags.join(),
+  );
+  assert.deepEqual([p.flags, p.notes], [flags, notes]);
+});
+
 test('prepare.exact_text: the answer has the very text that is signed and sent, without outer blanks and with the block', async (t) => {
   const x = await outboundStart(t);
   const d = await x.mail();
