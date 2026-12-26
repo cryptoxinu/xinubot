@@ -24,7 +24,7 @@ import type { BlobStore, EventRow, Store, Tx } from '../../store/index.ts';
 import { STATE, clearState, sharedState } from '../../store/purge.ts';
 import { sentence } from '../../host.ts';
 import { isFewWords, speaksOfTask, taughtBy } from '../../tasks/purge.ts';
-import { NOT_ME, linesGone } from '../forget.ts';
+import { NOT_ME, repeatsOf } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
 import { type Match, digests, matchOf, putTombstone } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
@@ -42,6 +42,7 @@ import {
   homeItem,
   filesOfRuns,
   homeRef,
+  inFileOf,
   removeBlobs,
   removeFiles,
   removeFromHome,
@@ -50,6 +51,7 @@ import {
   searchHome,
 } from './files.ts';
 import { nameOf } from './names.ts';
+import { passagesOf } from './passages.ts';
 import {
   type Digest,
   type Others,
@@ -62,7 +64,7 @@ import {
   searchRows,
 } from './rows.ts';
 import { askedAbout, shownTo } from './shown.ts';
-import { finderOf, isOwnText, soughtIn } from './texts.ts';
+import { finderOf, isOwnText, isShown, preview, soughtIn } from './texts.ts';
 import { PURGE, filesUndone, undoneBy } from './undo.ts';
 
 const POINTS = ['record', 'ledger', 'places', 'rows', 'undo', 'history', 'compact'] as const;
@@ -119,11 +121,11 @@ interface Going {
   texts: string[];
   /** Could be anybody's. */
   short: string[];
-  /** Of the index. No line of a file is found by them. */
+  /** Of the index. No line of a file is found by them, unless the owner named the passage itself. */
   passages: string[];
   /** Runs that have read in an account that was named. Null: none was named. */
   runs: string[] | null;
-  /** What facts among them say. */
+  /** What facts among them say. That is in none of the other texts. */
   facts: string[];
 }
 interface Rest {
@@ -257,10 +259,10 @@ export class DataPurger implements Purger {
     // The text of a passage is a whole piece of a file or a chat, with all that has nothing to do with this.
     const passages = said.filter((x) => x.item.ref.startsWith('chk_')).map((x) => x.said);
     const sought = said
-      .filter((x) => !x.item.ref.startsWith('chk_'))
-      .flatMap((x) => (x.isValue ? [{ text: x.said, isShort: false }] : soughtIn(x.said)));
+      .filter((x) => !x.item.ref.startsWith('chk_') && !x.isValue)
+      .flatMap((x) => soughtIn(x.said));
     // The files that the bots begin with may repeat what a fact says.
-    const facts = said.filter((x) => x.item.ref.startsWith('fct_')).map((x) => x.said);
+    const facts = said.filter((x) => x.isValue).map((x) => x.said);
     // It is there to be named, also when its row has gone already or nothing was read.
     for (const id of accounts)
       theirs.set(`from:${id}`, { ref: `from:${id}`, kind: 'account', at: 0, preview: '' });
@@ -281,14 +283,31 @@ export class DataPurger implements Purger {
     };
   }
 
-  async gather(given: readonly string[]): Promise<Gathered> {
+  /**
+   * `isRepeated`: it has been done before. Then the passages among the refs went with their files, and what the owner
+   * ticked in those is named by itself.
+   */
+  async gather(given: readonly string[], { isRepeated = false } = {}): Promise<Gathered> {
     const { store, home, blobs, root } = this.#p;
     const read = <T>(fn: (r: Reader) => T): T => store().readTx(fn);
     const digest = read(digests);
-    const own = await this.#all(given, digest);
+    const going = await this.#all(given, digest);
+    // A passage that the owner names goes out of its own file, and no line beside it.
+    const cut = isRepeated ? [] : read((r) => passagesOf(r, home().view(r), given, digest));
+    const own = { ...going, refs: [...new Set([...going.refs, ...cut.flatMap((x) => x.ref ?? [])])] };
     // What came from an account is known by where it came from. The same words elsewhere are somebody else's.
     const isAccount = own.runs !== null;
     const [texts, short, passages] = isAccount ? [[], [], []] : [own.texts, own.short, own.passages];
+    const facts = isAccount ? [] : own.facts;
+    const [long, brief] = [true, false].map((is) =>
+      cut.map((x) => x.text).filter((x) => isOwnText(x) === is && (is || isShown(x))),
+    ) as [string[], string[]];
+    // The files that bots begin with lose what a fact says. A passage among the refs says what else stands beside it.
+    const along = read((r) => {
+      const view = home().view(r);
+      const rows = own.refs.filter((ref) => !ref.startsWith('chk_'));
+      return new Map((view === null ? [] : repeatsOf(r, view, rows)).map((f) => [f.path, f.values]));
+    });
     const base = read((r) => matchOf(r, own.refs, { said: false }));
     // Only a message that goes takes its teaching along. What the owner taught in a run that read there is the owner's.
     const taught = read((r) => taughtBy(r, own.refs));
@@ -296,15 +315,20 @@ export class DataPurger implements Purger {
     // Of a chat no line is looked for in a note: with the news of an account it may hold any other words.
     const inHome = await searchHome(
       home(),
-      { texts: isAccount ? own.facts : texts, short, taught, refs: own.refs },
+      {
+        ...{ texts: [...texts, ...long], facts: own.facts, short: [...short, ...brief] },
+        ...{ taught, refs: own.refs, along },
+      },
       digest,
     );
     const { hits, lines } = inHome;
+    const pathsInHome = [...hits, ...lines].map((x) => x.path);
     // What was made of a message stands elsewhere without the rest of it. A few words of it, such as the title "Travel",
     // are its own only where code has written of that task.
     const made = isAccount && !isTaught ? [] : [...taught.words, ...inHome.tasks];
     const few = made.filter((x) => !isOwnText(x));
-    const there = await this.#search([...texts, ...passages, ...made.filter(isOwnText)], {
+    const sought = [...texts, ...facts, ...passages, ...made.filter(isOwnText)];
+    const there = await this.#search(sought, {
       find: finderOf(few),
       isOf: read((r) => speaksOfTask(r, [...taught.tasks, ...inHome.ids], inHome.folders)),
     });
@@ -312,16 +336,26 @@ export class DataPurger implements Purger {
     const near = vague.length === 0 ? null : await this.#search(vague);
     const { hits: written, undo, taskRuns, copied } = await writtenBy(read, home(), own.runs ?? [], digest);
     const copies = await copiesOf({ read, blobs: blobs(), root, digest }, copied);
-    const { found, files, notOpened, closed, links } = there;
+    const { files, notOpened, closed, links } = there;
+    const found = this.#withPassages(there.found, sought, pathsInHome, digest);
+    const close = this.#withPassages(near?.found ?? [], vague, pathsInHome, digest);
 
     // A session is written again without them, and so are the files that the bots begin with, with their notes here.
-    const notes = [...found, ...(near?.found ?? [])].flatMap((i) => (i.place === 'chunks' ? [i.ref] : []));
+    const notes = [...found, ...close].flatMap((i) => (i.place === 'chunks' ? [i.ref] : []));
+    const paths = [...along.keys()];
+    const more = new Map(
+      hits.flatMap((h): [string, PlaceItem[]][] =>
+        h.needsTick && h.along.length > 0 ? [[h.path, h.along]] : [],
+      ),
+    );
     const inFiles = read((r) => {
-      const view = home().view(r);
-      const paths = view === null ? [] : linesGone(r, view, own.refs).map((f) => f.path);
       const named = [...hits, ...lines.map((l) => ({ ref: l.item.ref, path: l.path }))];
       const ticked = named.flatMap((h) => (own.refs.includes(h.ref) ? [h.path] : []));
-      return [...paths.map((path) => homeRef(digest, path)), ...notesOf(r, [...paths, ...ticked], notes)];
+      return [
+        // Where the file says more of this than the fact does, only the lines of the fact go without a tick.
+        ...paths.flatMap((path) => more.get(path)?.map((i) => i.ref) ?? [homeRef(digest, path)]),
+        ...notesOf(r, [...paths, ...ticked], notes),
+      ];
     });
     // Too short to be known by, but this is what the sessions of its own chat were made of.
     const ownChat = near === null ? [] : read((r) => sessionsOf(r, own.refs, digest));
@@ -340,7 +374,7 @@ export class DataPurger implements Purger {
     const items = [...new Map(own.items.map((i) => [i.ref, i])).values()];
     const asked = new Set(given);
     /** What stays unless the owner ticks it, and what of that they are shown. */
-    const rest = (rows: Searched['found'], inHome: readonly { item: PlaceItem; path: string }[]): Rest => {
+    const rest = (rows: Searched['found'], inHome: readonly { item: PlaceItem }[]): Rest => {
       const each = [...rows, ...inHome.map((h) => ({ ...h.item, place: 'home/' }))];
       const left = [...new Map(each.map((i) => [i.ref, i])).values()].filter(
         (i) => !all.has(i.ref) && !later.has(i.ref),
@@ -349,13 +383,12 @@ export class DataPurger implements Purger {
       // index is a copy of its lines.
       const sources = left.flatMap((i) => (SOURCES.has(i.place) ? [i.ref] : []));
       const passages = left.flatMap((i) => (i.place === 'chunks' ? [i.ref] : []));
-      const paths = inHome.map((h) => h.path);
       const copies = new Set(
         read((r) => {
           const with_ = this.#withAll(r, sources);
           return [
             ...(with_.length === 0 ? [] : [...with_, ...this.#later(r, with_, digest)]),
-            ...notesOf(r, paths, passages),
+            ...notesOf(r, pathsInHome, passages),
           ];
         }),
       );
@@ -363,25 +396,31 @@ export class DataPurger implements Purger {
     };
     const { left, shown } = rest(
       found,
-      isAccount && !isTaught ? [] : hits.map((h) => ({ item: homeItem(h), path: h.path })),
+      isAccount && !isTaught ? [] : hits.flatMap((h) => (h.needsTick ? [{ item: homeItem(h) }] : [])),
     );
-    const may = rest(near?.found ?? [], lines).shown;
+    const may = rest(close, lines).shown;
     const goesToo = may.length === 0 ? null : await this.#ifTicked(given, shown, own, digest);
     const mayHold = may.filter((i) => !shown.some((x) => x.ref === i.ref) && goesToo?.(i.ref) !== true);
     const goes = [...hits, ...written].filter((h) => all.has(h.ref));
+    const byFact = [...more.values()].flat().filter((i) => !goes.some((h) => i.ref.startsWith(`${h.ref}:`)));
+    // It is a part of a line. Unless that line goes, the notice says that it still stands there.
+    const stays = cut.flatMap((x) => (x.ref === null ? [homeRef(digest, x.path)] : []));
     return {
       named: items.filter((i) => asked.has(i.ref)),
       stay: [...asked].filter((ref) => stay.has(ref)),
       going: [
         ...items.filter((i) => !asked.has(i.ref)),
         ...new Map(goes.map((h) => [h.ref, homeItem(h)])).values(),
+        ...byFact,
       ],
       elsewhere: shown,
       match: {
         ...{ refs, keyDigests: base.keyDigests, valueDigests: base.valueDigests },
-        lines: [...new Set(goes.flatMap((h) => h.lines))],
-        blocks: [...new Set(goes.flatMap((h) => h.blocks))],
-        ...{ others: own.others, left: left.map((i) => i.ref), mayHold: mayHold.map((i) => i.ref) },
+        // By their files: a line that a run wrote into one may be the owner's own in another.
+        lines: [...new Set(goes.flatMap((h) => h.lines.map((d) => inFileOf(h, d))))],
+        blocks: [...new Set(goes.flatMap((h) => h.blocks.map((d) => inFileOf(h, d))))],
+        left: [...new Set([...left.map((i) => i.ref), ...stays.filter((ref) => !all.has(ref))])],
+        ...{ others: own.others, mayHold: mayHold.map((i) => i.ref) },
         ...{ undo, closed: [...new Set(closed)], links },
       },
       ...{ notOpened, mayHold, gitObjects: [...new Set(goes.flatMap((h) => h.versions))] },
@@ -400,15 +439,44 @@ export class DataPurger implements Purger {
     if (shown.length === 0) return null;
     const more = await this.#all([...given, ...shown.map((i) => i.ref)], digest);
     const refs = new Set(more.refs);
-    const known = new Set(own.texts);
-    const texts = more.texts.filter((x) => !known.has(x));
+    const known = new Set([...own.texts, ...own.facts]);
+    const [texts, facts] = [more.texts, more.facts].map((list) => list.filter((x) => !known.has(x))) as [
+      string[],
+      string[],
+    ];
     const { hits } =
-      texts.length === 0 ? { hits: [] } : await searchHome(this.#p.home(), { texts, short: [] }, digest);
+      texts.length + facts.length === 0
+        ? { hits: [] }
+        : await searchHome(this.#p.home(), { texts, facts, short: [] }, digest);
     const ticked = new Set(shown.map((i) => i.ref));
     const gone = new Set(
       hits.flatMap((h) => (ticked.has(h.ref) ? h.all.map((line) => `${h.ref}:${line}`) : [])),
     );
     return (ref) => refs.has(ref) || gone.has(ref);
+  }
+
+  /**
+   * The rows that were found, with each passage of a file as the whole that a tick takes. Its file is looked through line
+   * by line, so one where a few words only meet between two lines, and where the file shows nothing, holds none of it.
+   */
+  #withPassages(
+    found: Searched['found'],
+    sought: readonly string[],
+    shown: readonly string[],
+    digest: Digest,
+  ): Searched['found'] {
+    const ids = found.flatMap((i) => (i.place === 'chunks' ? [i.ref] : []));
+    const passages = this.#p
+      .store()
+      .readTx((r) => new Map(passagesOf(r, this.#p.home().view(r), ids, digest).map((x) => [x.id, x])));
+    const [find, long] = [finderOf(sought), finderOf(sought.filter(isOwnText))];
+    return found.flatMap((i) => {
+      const x = passages.get(i.ref);
+      if (x === undefined || shown.includes(x.path)) return [i];
+      return long(x.text) !== null || x.text.split('\n').some((line) => find(line) !== null)
+        ? [{ ...i, preview: preview(x.text) }]
+        : [];
+    });
   }
 
   /** Every place that holds one of these texts, without `home/`, where the lines count. `narrow`: only in some rows. */
@@ -913,7 +981,7 @@ export class DataPurger implements Purger {
         .store()
         .readTx((r) => r.prepare('SELECT 1 AS n FROM tombstones WHERE id = ?').get([from.tombstoneId])) !==
         undefined;
-    const g = there ? null : await this.gather(e.refs);
+    const g = there ? null : await this.gather(e.refs, { isRepeated: true });
     const id =
       g === null
         ? (from?.tombstoneId ?? '')

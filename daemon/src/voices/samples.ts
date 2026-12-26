@@ -5,7 +5,7 @@ import type { ProposalQueue, Proposals } from '../bots/proposals.ts';
 import { isSpace } from '../bots/names.ts';
 import { XinuError } from '../errors.ts';
 import { Files } from '../gateway/files.ts';
-import { hasBlock } from '../memory/purge/files.ts';
+import { hasBlock, withoutFile } from '../memory/purge/files.ts';
 import { digests } from '../memory/tombstones.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
@@ -211,7 +211,10 @@ function goneFrom(t: Tx): (text: string) => boolean {
         .map((r) => String(r['value'])),
     );
   // A purge names the lines that it took out of a file of `home/`, and an example is such a file.
-  const [all, blocks] = [named('valueDigests', 'lines'), named('blocks')];
+  const of = (kind: 'line' | 'block', name: string): string[] =>
+    [...named(name)].map((x) => withoutFile(x, kind));
+  const all = new Set([...named('valueDigests'), ...of('line', 'lines')]);
+  const blocks = new Set(of('block', 'blocks'));
   const digest = digests(t);
   return (text) =>
     (all.size > 0 &&

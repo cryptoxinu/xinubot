@@ -157,6 +157,29 @@ test('purge.account: a note loses the line of a fact from there, and none that o
   assert.equal(x.count(round, ACCOUNT), 0);
 });
 
+test('purge.account: a line that a run wrote into one note stays in another where the owner wrote it', async (t) => {
+  const { x, thread } = await begun(t);
+  const run = x.store.readTx((r) =>
+    String(r.prepare('SELECT id FROM runs WHERE thread_id = ?').get([thread])?.['id']),
+  );
+  const [a, b] = ['bots/primary/notes/a.md', 'bots/primary/notes/b.md'];
+  const text = (...lines: string[]): string => ['---', 'space: work', '---', ...lines, ''].join('\n');
+  const mine = 'Buy milk and bread.';
+  x.put({ [a]: text('Mira paints.'), [b]: text(mine) });
+  x.tx((tx) =>
+    x.port('homeRepo').commitIn(tx, {
+      ...{ verb: 'edit', actor: { kind: 'bot', bot: 'primary', runId: run }, origin: 'agent' },
+      files: [
+        { path: a, text: text('Mira paints.', mine) },
+        { path: b, text: text(mine, 'Orla called.') },
+      ],
+    }),
+  );
+  await forgetAll(x);
+  assert.equal(x.file(a), text('Mira paints.'));
+  assert.equal(x.file(b), text(mine));
+});
+
 test('purge.account: an open question about a device stays, also when its card names the account', async (t) => {
   const { x, thread } = await begun(t);
   const labels = { spaces: [], private: true, untrusted: true, privateSources: [`${ACCOUNT}/t7`] };

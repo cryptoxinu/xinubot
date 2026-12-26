@@ -231,12 +231,25 @@ export interface HomeHit {
   blocks: string[];
   /** Each line that would go, alone or in a block. */
   all: string[];
+  /** Some of it goes with nothing that was named, so the owner is asked. `preview` is the first of that. */
+  needsTick: boolean;
+  /** The lines that a fact takes along. */
+  along: PlaceItem[];
 }
 export const homeRef = (digest: Digest, path: string): string => `home:${digest(path)}`;
 export const pathRef = (digest: Digest, path: string): string => `path:${digest(path)}`;
 /** One line of a file, by itself. */
-const lineRef = (digest: Digest, path: string, line: string): string =>
+export const lineRef = (digest: Digest, path: string, line: string): string =>
   `${homeRef(digest, path)}:${digest(line)}`;
+/** A line or a block of a file as a tombstone has it: the same words in another file are something else. */
+export const inFileOf = (h: Pick<HomeHit, 'ref'>, thing: string): string =>
+  `${h.ref.slice(h.ref.indexOf(':') + 1)}.${thing}`;
+/** The same without the file, which an older tombstone does not name. A line is one digest, a block a number and one. */
+export const withoutFile = (thing: string, kind: 'line' | 'block'): string =>
+  thing
+    .split('.')
+    .slice(kind === 'line' ? -1 : -2)
+    .join('.');
 
 interface Line {
   raw: string;
@@ -251,18 +264,44 @@ const linesIn = (text: string): Line[] => text.split('\n').flatMap(lineOf);
 const blockOf = (digest: Digest, lines: readonly Line[]): string =>
   `${lines.length}.${digest(lines.map((l) => l.words).join(' '))}`;
 
+interface Span {
+  from: number;
+  to: number;
+  /** Its first and its last line have no other words, so nobody else's go with it. */
+  isWhole: boolean;
+}
 /** From which line to which one each of these texts stands. */
-function spansOf(lines: readonly Line[], wanted: readonly string[]): { from: number; to: number }[] {
+function spansOf(lines: readonly Line[], wanted: readonly string[]): Span[] {
   const starts: number[] = [];
+  const ends: number[] = [];
   let all = ' ';
   for (const { words } of lines) {
     starts.push(all.length);
     all += `${words} `;
+    ends.push(all.length - 1);
   }
   const lineAt = (place: number): number => starts.findLastIndex((s) => s <= place);
   return wanted.flatMap((words) =>
-    placesOf(all, words).map((at) => ({ from: lineAt(at), to: lineAt(at + words.length - 1) })),
+    placesOf(all, words).map((at) => {
+      const end = at + words.length;
+      const [from, to] = [lineAt(at), lineAt(end - 1)];
+      return { from, to, isWhole: starts[from] === at && ends[to] === end };
+    }),
   );
+}
+const isOneLine = (s: Span): boolean => s.from === s.to;
+const linesOf = (s: Span): number[] => Array.from({ length: s.to - s.from + 1 }, (_, i) => s.from + i);
+const spanRef = (digest: Digest, path: string, some: readonly Line[]): string => {
+  const [first, ...more] = some;
+  return first !== undefined && more.length === 0
+    ? lineRef(digest, path, first.raw)
+    : `${homeRef(digest, path)}:${blockOf(digest, some)}`;
+};
+/** The lines of a file that say this and nothing else, as something that can be named. Null where there are none. */
+export function refOfWords(digest: Digest, path: string, text: string, said: string): string | null {
+  const lines = linesIn(text);
+  const span = spansOf(lines, [wordsOnly(plain(said))]).find((s) => s.isWhole);
+  return span === undefined ? null : spanRef(digest, path, lines.slice(span.from, span.to + 1));
 }
 
 export interface HomeLine {
@@ -270,27 +309,43 @@ export interface HomeLine {
   path: string;
 }
 const NONE: TaughtBy = { tasks: new Set(), words: [] };
+const NEW_HIT = { versions: [], lines: [], blocks: [], all: [], needsTick: false, along: [] };
+const wordsIn = (texts: readonly string[]): string[] =>
+  [...new Set(texts.map(plain))].filter((x) => x.length >= LEAST).map(wordsOnly);
 /**
  * The files that hold one of these texts, each once, and the lines beside them that only have one of the short ones. Each
  * of those is a thing of its own, so that the owner decides on what they see. A task is one thing, by its folder.
+ *
+ * A text over several lines takes them only where it is all that they say. Where the first or the last of them has other
+ * words too, each is shown by itself. `facts` are short, and what ends one line and begins the next is none: they are
+ * looked for in single lines. `along`: the facts that take their lines of a file with them, by its path.
  * `refs`: named already. `tasks`: the owner's words in the tasks among the hits, which stand in other places too. `ids`,
  * `folders`: those tasks.
  */
 export async function searchHome(
   home: Pick<HomeRepo, 'versions'>,
-  o: { texts: readonly string[]; short: readonly string[]; taught?: TaughtBy; refs?: readonly string[] },
+  o: {
+    texts: readonly string[];
+    facts?: readonly string[];
+    short: readonly string[];
+    taught?: TaughtBy;
+    refs?: readonly string[];
+    along?: ReadonlyMap<string, readonly string[]>;
+  },
   digest: Digest,
 ): Promise<{ hits: HomeHit[]; lines: HomeLine[]; tasks: string[]; ids: string[]; folders: string[] }> {
-  const { taught = NONE, refs = [] } = o;
+  const { taught = NONE, refs = [], facts = [], along } = o;
   const texts = [...o.texts, ...taught.words.filter(isOwnText)];
   const short = [...o.short, ...taught.words.filter((x) => !isOwnText(x))];
-  const [own, few] = [texts, short].map((list) => ({
+  const [own, few] = [[...texts, ...facts], short].map((list) => ({
     find: finderOf(list),
-    words: [...new Set(list.map(plain))].filter((x) => x.length >= LEAST).map(wordsOnly),
+    words: wordsIn(list),
   })) as [Sought, Sought];
+  const wide = wordsIn(texts.filter(isOwnText));
   const hits = new Map<string, HomeHit>();
   const alone = new Map<string, HomeLine>();
   const folders = new Map<string, Folder>();
+  const isNamed = new Set(refs);
   const named = new Set(refs.filter((ref) => ref.startsWith('path:')));
   if (own.words.length + few.words.length + taught.tasks.size + named.size === 0)
     return { hits: [], lines: [], tasks: [], ids: [], folders: [] };
@@ -303,15 +358,7 @@ export async function searchHome(
     }
     const name = pathRef(digest, path);
     if (own.find(path) !== null) {
-      const hit = hits.get(name) ?? {
-        ref: name,
-        path,
-        preview: path,
-        versions: [],
-        lines: [],
-        blocks: [],
-        all: [],
-      };
+      const hit = hits.get(name) ?? { ...NEW_HIT, ref: name, path, preview: path, needsTick: true };
       hits.set(name, { ...hit, versions: [...hit.versions, blobId] });
     } else if (few.find(path) !== null)
       alone.set(name, {
@@ -325,63 +372,55 @@ export async function searchHome(
     const [hasOwn, hasFew] = [own.find(whole) !== null, few.find(whole) !== null];
     if (!hasOwn && !hasFew) continue;
     const lines = parts?.flatMap(lineOf) ?? linesIn(text);
-    const goes = new Set<number>();
-    const spans = hasOwn ? spansOf(lines, own.words) : [];
-    for (const { from, to } of spans) for (let i = from; i <= to; i += 1) goes.add(i);
+    const overLines = hasOwn ? spansOf(lines, wide).filter((s) => !isOneLine(s)) : [];
+    const spans = [
+      ...overLines.filter((s) => s.isWhole),
+      ...(hasOwn ? spansOf(lines, own.words).filter(isOneLine) : []),
+    ];
+    const goes = new Set(spans.flatMap(linesOf));
     const [first] = spans;
     if (first !== undefined) {
       const ref = homeRef(digest, path);
-      const shown = preview(
-        lines
-          .slice(first.from, first.to + 1)
-          .map((l) => l.raw)
-          .join(' '),
+      const some = (s: Span): Line[] => lines.slice(s.from, s.to + 1);
+      const shown = (s: Span): string =>
+        preview(
+          some(s)
+            .map((l) => l.raw)
+            .join(' '),
+        );
+      const ofFacts = spansOf(lines, wordsIn(along?.get(path) ?? [])).filter(isOneLine);
+      const sure = new Set(
+        [...ofFacts, ...spans.filter((s) => isNamed.has(spanRef(digest, path, some(s))))].flatMap(linesOf),
       );
-      const hit = hits.get(ref) ?? {
-        ref,
-        path,
-        preview: shown,
-        versions: [],
-        lines: [],
-        blocks: [],
-        all: [],
-      };
-      const ends = (one: boolean): Line[][] =>
-        spans.filter((s) => (s.from === s.to) === one).map((s) => lines.slice(s.from, s.to + 1));
+      const asks = spans.find((s) => linesOf(s).some((i) => !sure.has(i)));
+      const hit = hits.get(ref) ?? { ...NEW_HIT, ref, path, preview: shown(first) };
+      const more = hit.needsTick || asks === undefined ? {} : { needsTick: true, preview: shown(asks) };
+      const [alike, blocks] = [spans.filter(isOneLine), spans.filter((s) => !isOneLine(s))];
+      const digestsOf = (list: Span[]): string[] => list.flatMap(some).map((l) => digest(l.raw));
       hits.set(ref, {
-        ...hit,
+        ...{ ...hit, ...more },
         versions: [...hit.versions, blobId],
-        lines: [
-          ...new Set([
-            ...hit.lines,
-            ...(isBot ? [true, false] : [true])
-              .flatMap(ends)
-              .flat()
-              .map((l) => digest(l.raw)),
-          ]),
-        ],
-        all: [
-          ...new Set([
-            ...hit.all,
-            ...ends(true)
-              .concat(ends(false))
-              .flat()
-              .map((l) => digest(l.raw)),
-          ]),
-        ],
         // The values of a bot stand in no order that a file has, so each of them goes by itself.
-        blocks: isBot ? [] : [...new Set([...hit.blocks, ...ends(false).map((l) => blockOf(digest, l))])],
+        lines: [...new Set([...hit.lines, ...digestsOf(isBot ? spans : alike)])],
+        blocks: isBot ? [] : [...new Set([...hit.blocks, ...blocks.map((s) => blockOf(digest, some(s)))])],
+        all: [...new Set([...hit.all, ...digestsOf(spans)])],
+        along: [
+          ...new Map(
+            [...hit.along, ...ofFacts.flatMap(some).map((l) => lineItem(digest, path, l.raw))].map((i) => [
+              i.ref,
+              i,
+            ]),
+          ).values(),
+        ],
       });
     }
-    if (hasFew)
-      for (const { from, to } of spansOf(lines, few.words))
-        for (let i = from; i <= to; i += 1) {
-          const { raw } = lines[i] as Line;
-          if (goes.has(i)) continue;
-          const ref = lineRef(digest, path, raw);
-          const item = { ref, kind: 'file', at: 0, preview: preview(raw), title: lineIn(path) };
-          alone.set(ref, { path, item });
-        }
+    const near = [...overLines.filter((s) => !s.isWhole), ...(hasFew ? spansOf(lines, few.words) : [])];
+    for (const i of new Set(near.flatMap(linesOf))) {
+      const { raw } = lines[i] as Line;
+      if (goes.has(i)) continue;
+      const item = lineItem(digest, path, raw);
+      alone.set(item.ref, { path, item });
+    }
   }
   const gone = wholeTasks(folders, { hits, alone }, { digest, taught, named });
   return {
@@ -391,6 +430,10 @@ export async function searchHome(
     folders: gone.map((x) => x.folder),
   };
 }
+const lineItem = (digest: Digest, path: string, raw: string): PlaceItem => ({
+  ...{ ref: lineRef(digest, path, raw), kind: 'file', at: 0 },
+  ...{ preview: preview(raw), title: lineIn(path) },
+});
 interface Folder {
   blobs: string[];
   tasks: TaskJson[];
@@ -416,8 +459,8 @@ function wholeTasks(
     const shown = preview(`The whole task ${first.title}: ${first.when}`);
     if (isHit || o.named.has(ref) || tasks.some((x) => o.taught.tasks.has(x.id))) {
       hits.set(ref, {
-        ...{ ref, path: folder, preview: shown, versions: blobs },
-        ...{ lines: [], blocks: [], all: [] },
+        ...NEW_HIT,
+        ...{ ref, path: folder, preview: shown, versions: blobs, needsTick: true },
       });
       gone.push({ folder, blobs, tasks });
     } else if (isNear)
@@ -448,11 +491,11 @@ interface Lines {
   lines: readonly string[];
   digest: Digest;
 }
-/** What the owner has ticked in a file: all that was found in it, or single lines, as digests. */
+/** What the owner has ticked in a file: all that was found in it, or single lines and blocks of them, as digests. */
 function tickedIn(
   refs: readonly string[],
   digest: Digest,
-): (path: string) => { isWhole: boolean; single: Set<string> } {
+): (path: string) => { isWhole: boolean; lines: Set<string>; blocks: Set<string> } {
   const all = new Set(refs);
   const some = Map.groupBy(
     refs.filter((x) => LINE.test(x)),
@@ -460,20 +503,33 @@ function tickedIn(
   );
   return (path) => {
     const file = homeRef(digest, path);
+    const things = some.get(file)?.map((x) => x.slice(file.length + 1)) ?? [];
     return {
       isWhole: all.has(file),
-      single: new Set(some.get(file)?.map((x) => x.slice(file.length + 1))),
+      lines: new Set(things.filter((x) => !x.includes('.'))),
+      blocks: new Set(things.filter((x) => x.includes('.'))),
     };
   };
+}
+/** What a purge takes out of one file, and what one from before knew without its file. */
+function takenIn(
+  things: readonly string[],
+  kind: 'line' | 'block',
+  digest: Digest,
+): (path: string) => string[] {
+  const by = Map.groupBy(things, (x) => x.slice(0, -withoutFile(x, kind).length));
+  return (path) =>
+    [...(by.get('') ?? []), ...(by.get(`${digest(path)}.`) ?? [])].map((x) => withoutFile(x, kind));
 }
 /** The files of bots in force that say something else without the lines. */
 export function botsWithout(view: HomeView, o: Pick<Lines, 'refs' | 'lines' | 'digest'>): HomeFile[] {
   const ticked = tickedIn(o.refs, o.digest);
+  const taken = takenIn(o.lines, 'line', o.digest);
   return view.list('bots').flatMap((path) => {
     const now = BOT.test(path) ? view.read(path) : null;
     if (now === null) return [];
-    const { isWhole, single } = ticked(path);
-    const goes = new Set([...(isWhole ? o.lines : []), ...single]);
+    const { isWhole, lines } = ticked(path);
+    const goes = new Set([...(isWhole ? taken(path) : []), ...lines]);
     const text = botWithout(path, now, (x) => goes.has(o.digest(x)));
     return text === now ? [] : [{ path, text }];
   });
@@ -494,9 +550,8 @@ export async function removeFromHome(
 ): Promise<void> {
   const { digest } = o;
   const [refs, objects] = [new Set(o.refs), new Set(o.objects)];
-  const blocks = new Set(o.blocks);
-  const none: ReadonlySet<string> = new Set();
   const ticked = tickedIn(o.refs, digest);
+  const [lines, blocks] = [takenIn(o.lines, 'line', digest), takenIn(o.blocks, 'block', digest)];
   const paths = new Set<string>();
   await home.rebuildHistory(
     (path, blobId, text) => {
@@ -508,13 +563,16 @@ export async function removeFromHome(
       const says = o.says?.(path, text);
       if (says === null) return null;
       const now = says ?? text;
-      const { isWhole, single } = ticked(path);
-      const isAll = says === undefined && (objects.has(blobId) || isWhole);
-      if (!isAll && single.size === 0) return now;
-      const goes = {
-        lines: isAll ? new Set([...o.lines, ...single]) : single,
-        blocks: isAll ? blocks : none,
-      };
+      const { isWhole, ...single } = ticked(path);
+      // By its path and not by its bytes: another file with the same ones was not named.
+      const isAll = says === undefined && isWhole;
+      if (!isAll && single.lines.size + single.blocks.size === 0) return now;
+      const goes = isAll
+        ? {
+            lines: new Set([...lines(path), ...single.lines]),
+            blocks: new Set([...blocks(path), ...single.blocks]),
+          }
+        : single;
       const [, slug] = BOT.exec(path) ?? [];
       if (slug !== undefined) {
         const bot = botWithout(path, now, (x) => goes.lines.has(digest(x)));

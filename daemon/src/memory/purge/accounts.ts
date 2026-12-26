@@ -214,6 +214,7 @@ export async function writtenBy(
   const put = (ref: string, path: string, blobId: string, words: string, found: string[] = []): void => {
     const hit = hits.get(ref) ?? {
       ...{ ref, path, preview: preview(words), versions: [], lines: [], blocks: [], all: [] },
+      ...{ needsTick: true, along: [] },
     };
     const lines = [...new Set([...hit.lines, ...found])];
     hits.set(ref, {
