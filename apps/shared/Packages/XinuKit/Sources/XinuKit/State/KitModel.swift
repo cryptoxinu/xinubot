@@ -114,6 +114,9 @@ public final class KitModel {
     move(to: state)
   }
 
+  /// Whether a thing of a board, a plan or a tree stands somewhere else than the bot put it.
+  var isRearranged: Bool { Rules.arranged(sent, state).blocks != sent.blocks }
+
   /// Whether the kit offers the way back. Where the view has an act for it, that one is enough.
   func canPutBack(_ block: BlockId) -> Bool {
     guard state[Rules.key(block, .order)] != nil else { return false }

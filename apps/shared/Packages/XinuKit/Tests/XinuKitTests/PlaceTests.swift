@@ -222,4 +222,22 @@ import XinuProtocol
     model.putBack("tiers")
     #expect(try lanes() == before && !model.canPutBack("tiers"))
   }
+
+  /// The bot checked the wishes for the seats that it sent, and nobody has checked them for another order.
+  @Test func aWishIsNotSaidToHoldOnceSomebodyWasMoved() throws {
+    let model = Drawn.id(5).model()
+    guard case .choice(let wishes)? = model.view.block("wishes"),
+      case .drawing(let room)? = model.view.block("room")
+    else { throw CancellationError() }
+    func said() -> Set<String> {
+      let isChecked = model.stillAsChecked(wishes)
+      return Set((wishes.options ?? []).map { KitOption($0, isChecked: isChecked).said })
+    }
+    let seats = room.shapes.filter { $0.kind == .seat }.compactMap(\.id)
+    #expect(said() == [KitWords.holds])
+    model.arrange("room", as: Rules.swapped(seats, 1, 3))
+    #expect(said() == [KitWords.unchecked])
+    model.arrange("room", as: seats)
+    #expect(said() == [KitWords.holds], "each sits where the bot put them")
+  }
 }

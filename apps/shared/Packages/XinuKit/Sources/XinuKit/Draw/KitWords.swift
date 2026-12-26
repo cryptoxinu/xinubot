@@ -91,6 +91,7 @@ enum KitWords {
   }
   static var broken: String { String(localized: "Not kept") }
   static var holds: String { String(localized: "Kept") }
+  static var unchecked: String { String(localized: "Not checked since the move") }
   static var less: String { String(localized: "Less") }
   static var more: String { String(localized: "More") }
   static var theRest: String { String(localized: "Show the rest") }
