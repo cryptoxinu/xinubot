@@ -4,6 +4,7 @@ import { type IncomingMessage, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { TestContext } from 'node:test';
 import type { Gh } from '../../src/owner-setup/github.ts';
+import type { Keep } from '../../src/owner-setup/kept.ts';
 
 export const TEAM = 'TEAM000001';
 export const ISSUER = '11111111-2222-3333-4444-555555555555';
@@ -21,8 +22,20 @@ const named = (kind: string, value: string): Buffer =>
   der(0x31, seq(oid(kind), der(0x0c, Buffer.from(value))));
 const day = (text: string): Buffer => der(0x17, Buffer.from(text));
 const maker = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const DAY = 24 * 60 * 60_000;
+const utc = (at: number): string => `${new Date(at).toISOString().replace(/\D/g, '').slice(2, 14)}Z`;
 
-export function certificateFor(request: string, kind: string): { content: string; serial: string } {
+/** What a person chooses on Apple's page. */
+export interface Choice {
+  kind: string;
+  /** The word that Apple puts beside the name of the maker. */
+  authority: string;
+  days: number;
+}
+export const DEVELOPER_ID: Choice = { kind: 'Developer ID Application', authority: 'G2', days: 365 };
+const DISTRIBUTION: Choice = { kind: 'Apple Distribution', authority: 'G3', days: 365 };
+
+export function certificateFor(request: string, c: Choice): { content: string; serial: string } {
   const pem = execFileSync('/usr/bin/openssl', ['req', '-pubkey', '-noout'], {
     input: request,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -31,9 +44,10 @@ export function certificateFor(request: string, kind: string): { content: string
   const serial = Buffer.concat([Buffer.from([1]), randomBytes(7)]);
   const how = seq(oid('2a864886f70d01010b'), der(5));
   const body = seq(
-    ...[der(0xa0, der(2, Buffer.from([2]))), der(2, serial), how, seq(named('550403', 'Apple stand-in'))],
-    seq(day('260101000000Z'), day('360101000000Z')),
-    ...[seq(named('550403', `${kind}: Tester (${TEAM})`), named('55040b', TEAM)), key],
+    ...[der(0xa0, der(2, Buffer.from([2]))), der(2, serial), how],
+    seq(named('550403', 'Apple stand-in'), named('55040b', c.authority)),
+    seq(day(utc(Date.now() - DAY)), day(utc(Date.now() + c.days * DAY))),
+    ...[seq(named('550403', `${c.kind}: Tester (${TEAM})`), named('55040b', TEAM)), key],
   );
   const signature = der(3, Buffer.from([0]), sign('sha256', body, maker.privateKey));
   return { content: seq(body, how, signature).toString('base64'), serial: serial.toString('hex') };
@@ -66,8 +80,11 @@ export class AppleStandIn {
   ];
   /** What Apple says in place of making something. */
   refuses: (type: string, attributes: Record<string, unknown>) => Refusal | undefined = () => undefined;
+  /** So many of the next requests get no real answer. */
+  away = 0;
   /** The abilities that a person has ticked on the page. */
   ticked: string[] = [];
+  isUnsigned = false;
   url = '';
 
   static async start(t: TestContext): Promise<AppleStandIn> {
@@ -101,10 +118,10 @@ export class AppleStandIn {
     return kept;
   }
   /** What a person does on Apple's page with the file that Finder shows. */
-  sign(request: string, type: string): Kept {
-    const { content, serial } = certificateFor(request, type);
+  sign(request: string, choice: Choice): Kept {
+    const { content, serial } = certificateFor(request, choice);
     return this.add('certificates', {
-      ...{ certificateType: type, certificateContent: content, serialNumber: serial },
+      ...{ certificateType: 'whatever Apple calls it', certificateContent: content, serialNumber: serial },
     });
   }
 
@@ -132,9 +149,16 @@ export class AppleStandIn {
       status,
       { errors: [{ code, detail }] },
     ];
+    if (this.away > 0) {
+      this.away--;
+      return [503, {}];
+    }
     const isAdmin = this.#who(q);
     if (isAdmin === null) return no([401, 'NOT_AUTHORIZED', 'unknown key']);
-    if (!isAdmin && path !== 'apps') return no([403, 'FORBIDDEN_ERROR', 'not for this key']);
+    if (this.isUnsigned)
+      return no([403, 'FORBIDDEN.REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED', 'A required agreement is missing']);
+    // As Apple's table of roles has it: a developer sees who is on the team too, and may make nothing.
+    if (!isAdmin && q.method === 'POST') return no([403, 'FORBIDDEN_ERROR', 'not for this key']);
     if (q.method === 'GET') {
       const inside = /^(\w+)\/([^/]+)\/(\w+)$/.exec(path);
       const type = inside?.[3] ?? path;
@@ -162,7 +186,10 @@ export class AppleStandIn {
       return [
         201,
         {
-          data: this.sign(String(data.attributes['csrContent']), String(data.attributes['certificateType'])),
+          data: this.sign(
+            String(data.attributes['csrContent']),
+            data.attributes['certificateType'] === 'DISTRIBUTION' ? DISTRIBUTION : DEVELOPER_ID,
+          ),
         },
       ];
     if (data.type === 'profiles') {
@@ -186,14 +213,24 @@ export class AppleStandIn {
 // -- GitHub, as `gh` shows it
 
 export class GitHubStandIn {
+  readonly repository: string;
   readonly calls: string[][] = [];
   readonly secrets = new Map<string, string>();
-  readonly rulesets: { name: string }[] = [];
+  readonly #times = new Map<string, string>();
+  readonly rulesets: Record<string, unknown>[] = [];
   readonly #rooms = new Map<string, Record<string, unknown>>();
   readonly #policies = new Map<string, object[]>();
   /** GitHub takes no notice of the wish that administrators must not pass by. */
   isDeaf = false;
   isAdmin = true;
+  /** A secret that GitHub takes and does not have afterwards. */
+  loses: string | undefined;
+  /** What the repository is called now. */
+  now: string;
+  constructor(repository = 'Someone/thebot') {
+    this.repository = repository;
+    this.now = repository;
+  }
 
   readonly gh: Gh = (args, input = '') => {
     this.calls.push([...args]);
@@ -201,22 +238,27 @@ export class GitHubStandIn {
       return JSON.stringify(
         [...this.secrets.keys()]
           .filter((k) => k.startsWith(`${args[3]}/`))
-          .map((k) => ({ name: k.split('/')[1] })),
+          .map((k) => ({ name: k.split('/')[1], updatedAt: this.#times.get(k) })),
       );
     if (args[0] === 'secret' && args[1] === 'set') {
       if (!this.#rooms.has(args[4] ?? '')) throw new Error('no such environment');
+      if (args[2] === this.loses) return '';
       this.secrets.set(`${args[4]}/${args[2]}`, input);
+      this.#times.set(`${args[4]}/${args[2]}`, `after ${this.calls.length} calls`);
       return '';
     }
     const isGet = args.length === 2;
     const path = (isGet ? args[1] : args[3]) ?? '';
     const body = isGet ? {} : (JSON.parse(input) as Record<string, unknown>);
-    if (path === 'repos/{owner}/{repo}')
-      return JSON.stringify({ full_name: 'Someone/thebot', permissions: { admin: this.isAdmin } });
+    if (path === `repos/${this.repository}`)
+      return JSON.stringify({ full_name: this.now, permissions: { admin: this.isAdmin } });
     if (path === 'user') return JSON.stringify({ id: 7 });
+    if (!path.startsWith(`repos/${this.repository}/`)) throw new Error(`another repository: ${path}`);
+    const ruleset = /\/rulesets\/(\d+)$/.exec(path)?.[1];
+    if (ruleset !== undefined) return JSON.stringify(this.rulesets[Number(ruleset)]);
     if (path.endsWith('/rulesets')) {
-      if (!isGet) this.rulesets.push(body as { name: string });
-      return JSON.stringify(this.rulesets);
+      if (!isGet) this.rulesets.push(body);
+      return JSON.stringify(this.rulesets.map((r, id) => ({ id, name: r['name'] })));
     }
     const room = /environments\/(\w+)/.exec(path)?.[1] ?? '';
     if (path.endsWith('/deployment-branch-policies')) {
@@ -231,7 +273,31 @@ export class GitHubStandIn {
     return JSON.stringify({
       can_admins_bypass: this.isDeaf ? true : set['can_admins_bypass'],
       deployment_branch_policy: set['deployment_branch_policy'],
-      protection_rules: [{ type: 'required_reviewers', reviewers }],
+      protection_rules: [
+        { type: 'required_reviewers', reviewers },
+        { type: 'wait_timer', wait_timer: set['wait_timer'] },
+      ],
     });
   };
+}
+
+// -- The login keychain
+
+export class KeepStandIn implements Keep {
+  text: string | undefined;
+  /** How often macOS had to ask. */
+  asked = 0;
+  has(): boolean {
+    return this.text !== undefined;
+  }
+  keep(text: string): void {
+    this.text = text;
+  }
+  read(): string {
+    this.asked++;
+    return this.text ?? '';
+  }
+  drop(): void {
+    this.text = undefined;
+  }
 }

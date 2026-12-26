@@ -31,6 +31,23 @@ export class AppleRefused extends Error {
   }
 }
 
+/** Nothing came back from Apple, or only that it cannot answer now. The same request may work a moment later. */
+export class AppleAway extends Error {
+  constructor(cause?: unknown) {
+    super(
+      'The connection to Apple was lost, or Apple does not answer now. Start again: what is done stays done',
+      {
+        cause,
+      },
+    );
+    this.name = 'AppleAway';
+  }
+}
+
+/** Apple answers nothing at all before the newest agreement is signed. */
+const UNSIGNED = 'FORBIDDEN.REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED';
+const TRIES = 3;
+const PAUSE_MS = 2_000;
 const TOKEN_S = 10 * 60;
 const part = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url');
 
@@ -47,19 +64,36 @@ function tokenOf(key: StoreKey): string {
 export class Apple {
   readonly #key: StoreKey;
   readonly #at: string;
-  constructor(key: StoreKey, at: string) {
+  readonly #sleep: (ms: number) => Promise<void>;
+  constructor(key: StoreKey, at: string, sleep: (ms: number) => Promise<void>) {
     this.#key = key;
     this.#at = at;
+    this.#sleep = sleep;
+  }
+
+  /** Only a question is put again: what was to be made may have been made, and the next start finds it. */
+  async #get(path: string): Promise<{ data?: Item | Item[] }> {
+    for (let n = 1; ; n++)
+      try {
+        return await this.#ask('GET', path);
+      } catch (e) {
+        if (!(e instanceof AppleAway) || n === TRIES) throw e;
+        await this.#sleep(PAUSE_MS * n);
+      }
   }
 
   async #ask(method: 'GET' | 'POST', path: string, body?: object): Promise<{ data?: Item | Item[] }> {
-    const answer = await fetch(`${this.#at}/v1/${path}`, {
-      method,
-      headers: { authorization: `Bearer ${tokenOf(this.#key)}`, 'content-type': 'application/json' },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(60_000),
+    const headers = { authorization: `Bearer ${tokenOf(this.#key)}`, 'content-type': 'application/json' };
+    const [answer, text] = await (async () => {
+      const got = await fetch(`${this.#at}/v1/${path}`, {
+        ...{ method, headers, signal: AbortSignal.timeout(60_000) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return [got, await got.text()] as const;
+    })().catch((e: unknown) => {
+      throw new AppleAway(e);
     });
-    const text = await answer.text();
+    if (answer.status === 429 || answer.status >= 500) throw new AppleAway();
     let said: { data?: Item | Item[]; errors?: { code?: string; title?: string; detail?: string }[] } = {};
     try {
       said = JSON.parse(text) as typeof said;
@@ -68,6 +102,10 @@ export class Apple {
     }
     if (answer.ok) return said;
     const [first] = said.errors ?? [];
+    if (first?.code === UNSIGNED)
+      throw new Error(
+        'Apple waits for your signature: appstoreconnect.apple.com, Business. Sign, wait five minutes, start again',
+      );
     throw new AppleRefused(
       answer.status,
       first?.code ?? '',
@@ -79,7 +117,7 @@ export class Apple {
   async list(path: string, filter: Record<string, string> = {}): Promise<Item[]> {
     const query = new URLSearchParams({ limit: '200' });
     for (const [name, value] of Object.entries(filter)) query.set(`filter[${name}]`, value);
-    const { data } = await this.#ask('GET', `${path}?${query.toString()}`);
+    const { data } = await this.#get(`${path}?${query.toString()}`);
     return Array.isArray(data) ? data : data === undefined ? [] : [data];
   }
 

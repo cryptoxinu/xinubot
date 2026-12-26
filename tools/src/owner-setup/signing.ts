@@ -33,6 +33,29 @@ export function belongsTo(certificate: X509Certificate, r: Request): boolean {
   return certificate.publicKey.export(spki).equals(own);
 }
 
+const DAY = 24 * 60 * 60_000;
+/** Apple's certificates of today hold for one year, so a new one has nearly all of it left. */
+const LEFT_MS = 300 * DAY;
+/** `authority`: the maker has to be this one, where Apple still offers an older one beside it. */
+export interface Wanted {
+  kind: string;
+  authority?: string;
+}
+/**
+ * What is wrong with a certificate that was made from our own request. The person chooses its kind from a long list of
+ * Apple's, so it is read from the certificate itself. Undefined: it is the right one.
+ */
+export function faultOf(c: X509Certificate, wanted: Wanted, now = Date.now()): string | undefined {
+  const name = /^CN=(.*)$/m.exec(c.subject)?.[1] ?? '';
+  if (!name.startsWith(`${wanted.kind}: `))
+    return `is a "${name.replace(/:.*$/, '')}" and no "${wanted.kind}"`;
+  if (wanted.authority !== undefined && !c.issuer.split('\n').includes(`OU=${wanted.authority}`))
+    return `is from the older authority and not from the "${wanted.authority} Sub-CA"`;
+  const until = Date.parse(c.validTo);
+  if (!(until - now >= LEFT_MS)) return `ends too soon, on ${c.validTo}`;
+  return undefined;
+}
+
 export const teamOf = (c: X509Certificate): string => /^OU=([A-Z0-9]{10})$/m.exec(c.subject)?.[1] ?? '';
 
 /** The certificate with its key, as the workflows take it: base64 of a .p12 file, and its password. */
@@ -42,6 +65,14 @@ export function packed(folder: string, c: X509Certificate, r: Request): { file: 
   try {
     writeFileSync(pem, c.toString(), { mode: 0o600 });
     run(['pkcs12', '-export', '-inkey', r.keyFile, '-in', pem, '-out', out, '-passout', 'stdin'], password);
+    // GitHub never shows it again, and the key beside it goes: so it is opened once, as the release will do.
+    const inside = run(['pkcs12', '-in', out, '-nodes', '-passin', 'stdin'], password).toString('utf8');
+    const again = new X509Certificate(
+      /-----BEGIN CERTIFICATE[^]*?END CERTIFICATE-----/.exec(inside)?.[0] ?? '',
+    );
+    const key = /-----BEGIN [A-Z ]*PRIVATE KEY[^]*?PRIVATE KEY-----/.exec(inside)?.[0] ?? '';
+    if (!again.raw.equals(c.raw) || !c.checkPrivateKey(createPrivateKey(key)))
+      throw new Error('The packed certificate does not open with its password');
     return { file: readFileSync(out).toString('base64'), password };
   } finally {
     rmSync(pem, { force: true });

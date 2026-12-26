@@ -65,6 +65,8 @@ jobs:
           --filter ClearingTests
       # What signs, checks and installs the app, with the tools of macOS.
       - run: pnpm test:area install
+      # What the owner is asked to do once: a real keychain takes what it packs, and keeps it closed.
+      - run: pnpm test:area owner-setup
       # The release as it is built for signing, with every file in it.
       - uses: ./.github/actions/host-app
       # A phone, `xinu-link` in its sandbox and the daemon, with a port of this machine as the network.

@@ -6,11 +6,21 @@ export interface Rule {
   name: string;
   type: 'branch' | 'tag';
 }
-export const ENVIRONMENTS: Readonly<Record<string, Rule>> = {
-  live: { name: 'main', type: 'branch' },
-  testflight: { name: 'main', type: 'branch' },
-  release: { name: 'mac-v*', type: 'tag' },
+/**
+ * `wait`: minutes before a job starts even when it was approved. GitHub writes to the reviewer when a run asks, so there
+ * is time to stop one that the owner did not start. It is a delay and no lock: whoever works with the owner's own login
+ * may approve a run and may change these settings, and GitHub has nothing against that. Only a login of their own does.
+ */
+export interface Room extends Rule {
+  wait: number;
+}
+export const ENVIRONMENTS: Readonly<Record<string, Room>> = {
+  live: { name: 'main', type: 'branch', wait: 10 },
+  testflight: { name: 'main', type: 'branch', wait: 10 },
+  release: { name: 'mac-v*', type: 'tag', wait: 30 },
 };
+/** What goes into each environment, by the name of the secret. */
+export type Rooms = Record<string, Record<string, string>>;
 
 /** GitHub Actions itself, so that no other app can report a check of the same name. */
 const ACTIONS = 15368;
@@ -18,7 +28,7 @@ const ACTIONS = 15368;
 const ADMINISTRATOR = 5;
 export const RULESETS = [
   {
-    ...{ name: 'main', target: 'branch', enforcement: 'active', bypass_actors: [] },
+    ...{ name: 'Xinu Bot main', target: 'branch', enforcement: 'active', bypass_actors: [] },
     conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
     rules: [
       { type: 'deletion' },
@@ -43,17 +53,36 @@ export const RULESETS = [
     ],
   },
   {
-    ...{ name: 'mac releases', target: 'tag', enforcement: 'active' },
+    ...{ name: 'Xinu Bot mac releases', target: 'tag', enforcement: 'active' },
     bypass_actors: [{ actor_id: ADMINISTRATOR, actor_type: 'RepositoryRole', bypass_mode: 'always' }],
     conditions: { ref_name: { include: ['refs/tags/mac-v*'], exclude: [] } },
     rules: [{ type: 'creation' }, { type: 'update' }, { type: 'deletion' }, { type: 'non_fast_forward' }],
   },
 ] as const;
 
+/** Whether everything that is wanted is there too. GitHub adds words of its own; a list has to be the same. */
+export function holds(there: unknown, wanted: unknown): boolean {
+  if (Array.isArray(wanted))
+    return (
+      Array.isArray(there) &&
+      there.length === wanted.length &&
+      wanted.every((w) => there.some((x) => holds(x, w)))
+    );
+  if (typeof wanted === 'object' && wanted !== null)
+    return (
+      typeof there === 'object' &&
+      there !== null &&
+      Object.entries(wanted).every(([k, w]) => holds((there as Record<string, unknown>)[k], w))
+    );
+  return there === wanted;
+}
+
+const content = (r: object): object => Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'name'));
+
 interface Environment {
   can_admins_bypass?: boolean;
   deployment_branch_policy?: { custom_branch_policies?: boolean } | null;
-  protection_rules?: { type: string; reviewers?: { reviewer: { id: number } }[] }[];
+  protection_rules?: { type: string; wait_timer?: number; reviewers?: { reviewer: { id: number } }[] }[];
 }
 
 export class GitHub {
@@ -61,12 +90,17 @@ export class GitHub {
   readonly repository: string;
   readonly #me: number;
 
-  constructor(gh: Gh) {
+  /** `repository` is the one that the owner was told; another one is never touched. */
+  constructor(gh: Gh, repository: string) {
     this.#gh = gh;
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error(`"${repository}" is no repository`);
     const { full_name: name, permissions } = this.#get<{
       full_name: string;
       permissions?: { admin?: boolean };
-    }>('repos/{owner}/{repo}');
+    }>(`repos/${repository}`);
+    // GitHub follows a repository that was given another name.
+    if (name.toLowerCase() !== repository.toLowerCase())
+      throw new Error(`GitHub knows ${repository} as ${name} now. Nothing was made`);
     if (permissions?.admin !== true)
       throw new Error(
         `The account that gh uses may not change the settings of ${name}. Sign in: gh auth login`,
@@ -86,10 +120,10 @@ export class GitHub {
    * An environment that this person has to open for each run, and only for one branch or tag. It is read back before any
    * secret goes in: that administrators cannot pass by is in no description of GitHub's API, and only found to work.
    */
-  protect(name: string, rule: Rule): void {
+  protect(name: string, { wait, ...rule }: Room): void {
     const at = `repos/${this.repository}/environments/${name}`;
     this.#send('PUT', at, {
-      ...{ wait_timer: 0, prevent_self_review: false, can_admins_bypass: false },
+      ...{ wait_timer: wait, prevent_self_review: false, can_admins_bypass: false },
       reviewers: [{ type: 'User', id: this.#me }],
       deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
     });
@@ -102,6 +136,7 @@ export class GitHub {
     const ok =
       now.can_admins_bypass === false &&
       now.deployment_branch_policy?.custom_branch_policies === true &&
+      now.protection_rules?.some((r) => r.type === 'wait_timer' && r.wait_timer === wait) === true &&
       reviewers.some((r) => r.reviewer.id === this.#me) &&
       only?.name === rule.name &&
       (only.type ?? 'branch') === rule.type &&
@@ -109,19 +144,54 @@ export class GitHub {
     if (!ok) throw new Error(`The environment "${name}" on GitHub is not locked as it has to be`);
   }
 
-  /** Adds the rules that are missing by name, and leaves those that are there. */
+  /** Adds what no rule there says already, whatever its name, and leaves those that are there. All is read back. */
   rules(): void {
     const at = `repos/${this.repository}/rulesets`;
-    const there = this.#get<{ name: string }[]>(at).map((r) => r.name);
-    for (const r of RULESETS) if (!there.includes(r.name)) this.#send('POST', at, r);
+    // The list says only their names.
+    const there = (): object[] =>
+      this.#get<{ id: number }[]>(at).map(({ id }) => this.#get<object>(`${at}/${id}`));
+    const missing = (all: object[]) => RULESETS.filter((r) => !all.some((x) => holds(x, content(r))));
+    const before = there();
+    for (const r of missing(before)) {
+      if (before.some((x) => holds(x, { name: r.name })))
+        throw new Error(`The rule "${r.name}" on GitHub was made weaker. Look at it under Settings, Rules`);
+      this.#send('POST', at, r);
+    }
+    if (missing(there()).length > 0)
+      throw new Error('GitHub did not take the rules for "main" and the releases');
   }
 
-  secretsOf(environment: string): string[] {
-    const args = ['secret', 'list', '--env', environment, '--repo', this.repository, '--json', 'name'];
-    return (JSON.parse(this.#gh(args)) as { name: string }[]).map((s) => s.name);
+  /** All rooms and rules, before the first secret goes in. */
+  lock(): void {
+    for (const [name, room] of Object.entries(ENVIRONMENTS)) this.protect(name, room);
+    this.rules();
   }
-  secret(environment: string, name: string, value: string): void {
-    if (value === '') throw new Error(`${name} is empty`);
-    this.#gh(['secret', 'set', name, '--env', environment, '--repo', this.repository], value);
+
+  #secretsOf(environment: string): Map<string, string> {
+    const args = ['--env', environment, '--repo', this.repository, '--json', 'name,updatedAt'];
+    const all = JSON.parse(this.#gh(['secret', 'list', ...args])) as { name: string; updatedAt: string }[];
+    return new Map(all.map((s) => [s.name, s.updatedAt]));
+  }
+
+  /**
+   * Puts every secret into its room, and looks whether GitHub has each of them from just now. It shows no value to
+   * anybody, so that is all that can be seen from outside; the first run in a room uses them.
+   */
+  fill(rooms: Rooms): number {
+    let count = 0;
+    for (const [room, secrets] of Object.entries(rooms)) {
+      const before = this.#secretsOf(room);
+      for (const [name, value] of Object.entries(secrets)) {
+        if (value === '') throw new Error(`${name} is empty`);
+        this.#gh(['secret', 'set', name, '--env', room, '--repo', this.repository], value);
+      }
+      const now = this.#secretsOf(room);
+      const missing = Object.keys(secrets).filter(
+        (name) => now.get(name) === undefined || now.get(name) === before.get(name),
+      );
+      if (missing.length > 0) throw new Error(`GitHub does not have ${missing.join(', ')} in "${room}"`);
+      count += Object.keys(secrets).length;
+    }
+    return count;
   }
 }

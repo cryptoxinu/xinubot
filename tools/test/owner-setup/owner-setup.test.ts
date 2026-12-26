@@ -1,68 +1,16 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
-import { type Outside, prefixOf, sitting } from '../../src/owner-setup/sitting.ts';
+import { RULESETS } from '../../src/owner-setup/github.ts';
+import { move, prefixOf, sitting } from '../../src/owner-setup/sitting.ts';
 import { scratchDir } from '../helpers.ts';
-import { AppleStandIn, GitHubStandIn, ISSUER, TEAM } from './stand-ins.ts';
+import { MODEL_KEYS, PREFIX, REQUEST, lab, strict } from './lab.ts';
+import { DEVELOPER_ID, GitHubStandIn, TEAM } from './stand-ins.ts';
 
-const PREFIX = 'io.github.someone.thebot';
-const MODEL_KEYS = { Anthropic: 'sk-ant-invented-000000', OpenAI: 'sk-invented-0000000000' };
-
-/** A person with two new key files, and an older one that is for something else. */
-async function lab(t: TestContext) {
-  const [apple, github, dir] = [await AppleStandIn.start(t), new GitHubStandIn(), scratchDir(t)];
-  const companies = createServer((q, a) => {
-    const key = q.headers['x-api-key'] ?? q.headers.authorization?.slice(7);
-    a.writeHead(Object.values(MODEL_KEYS).includes(String(key)) ? 200 : 401).end('{}');
-  });
-  await new Promise<void>((go) => companies.listen(0, '127.0.0.1', go));
-  t.after(() => companies.close());
-  const at = `http://127.0.0.1:${(companies.address() as AddressInfo).port}`;
-  const downloads = join(dir, 'Downloads');
-  mkdirSync(downloads);
-  writeFileSync(join(downloads, 'AuthKey_SETUP00001.p8'), apple.key('SETUP00001', true));
-  writeFileSync(join(downloads, 'AuthKey_UPLOAD0001.p8'), apple.key('UPLOAD0001', false));
-  writeFileSync(
-    join(downloads, 'AuthKey_NOTICES001.p8'),
-    readFileSync(join(downloads, 'AuthKey_SETUP00001.p8')),
-  );
-  const said: string[] = [];
-  const opened: string[] = [];
-  const outside: Outside = {
-    ...{ gh: github.gh, downloads, folder: join(dir, 'setup') },
-    say: (line) => void said.push(line),
-    ask: (q) => Promise.resolve(q.startsWith('Issuer') ? ` ${ISSUER}\n` : ''),
-    hidden: (q) => Promise.resolve(q.startsWith('Anthropic') ? MODEL_KEYS.Anthropic : MODEL_KEYS.OpenAI),
-    open: (what) => void opened.push('page' in what ? what.page : what.file),
-    // While the program waits the person makes the app and hands in the request.
-    sleep: () => {
-      if (apple.of('apps').length === 0) apple.add('apps', { bundleId: `${PREFIX}.phone` });
-      const request = opened.find((f) => f.endsWith('developer-id.certSigningRequest'));
-      if (request !== undefined && !apple.of('certificates').some((c) => c.attributes['byHand']))
-        Object.assign(apple.sign(readFileSync(request, 'utf8'), 'DEVELOPER_ID_APPLICATION_G2').attributes, {
-          byHand: true,
-        });
-      return Promise.resolve();
-    },
-    at: { apple: apple.url, anthropic: at, openai: at },
-  };
-  return { apple, github, outside, said, opened, downloads };
-}
-/** As it is expected of Apple today. */
-const strict: AppleStandIn['refuses'] = (type, a) => {
-  if (a['certificateType'] === 'DEVELOPER_ID_APPLICATION_G2')
-    return [403, 'FORBIDDEN_ERROR', 'Only the Account Holder'];
-  if (type === 'bundleIdCapabilities' && a['capabilityType'] === 'USERNOTIFICATIONS_TIMESENSITIVE')
-    return [409, 'ENTITY_ERROR', 'not a valid value'];
-  return undefined;
-};
-
-test('owner-setup: one sitting makes all that the workflows ask for, and leaves no key behind', async (t) => {
+test('owner-setup: one sitting makes all that the workflows ask for, and leaves no file behind', async (t) => {
   const x = await lab(t);
   x.apple.refuses = strict;
   x.apple.ticked = ['USERNOTIFICATIONS_TIMESENSITIVE'];
@@ -80,7 +28,7 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
   assert.match(secrets.get('live/XINU_SENTINEL') ?? '', /^[0-9a-f]{64}$/);
   assert.equal(secrets.get('live/XINU_SENTINEL'), secrets.get('release/XINU_SENTINEL'));
   assert.deepEqual([secrets.get('release/XINU_TEAM'), secrets.get('testflight/XINU_PREFIX')], [TEAM, PREFIX]);
-  assert.equal(secrets.get('testflight/XINU_STORE_KEY_ID'), 'UPLOAD0001', 'never the key that may do all');
+  assert.equal(secrets.get('testflight/XINU_STORE_KEY_ID'), 'UPLOAD0002', 'never the key that may do all');
 
   // The certificate and its key come out of the file with the password that lies beside it.
   const dir = scratchDir(t);
@@ -101,18 +49,38 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
     values.every((v) => !words.includes(v)),
     'no value is shown or stands in an argument',
   );
+  assert.ok(!Object.values(MODEL_KEYS).some((v) => words.includes(v)));
+
+  // Of files there is none left, and those for something else were never touched.
   assert.equal(existsSync(x.outside.folder), false);
   assert.deepEqual(
-    ['SETUP00001', 'UPLOAD0001', 'NOTICES001'].map((id) => existsSync(join(x.downloads, `AuthKey_${id}.p8`))),
-    [false, false, true],
-    'a key for something else is left alone',
+    ['SETUP00001', 'UPLOAD0002', 'ANOTHER001', 'NOTICES001'].map((id) => existsSync(x.fileOf(id))),
+    [false, false, true, true],
   );
+  assert.deepEqual(x.leftOut, [x.outside.folder, x.fileOf('SETUP00001'), x.fileOf('UPLOAD0002')]);
+  // The one copy is where macOS asks, and it was opened once before anything was deleted.
+  const kept = JSON.parse(x.keep.text ?? '') as Record<string, Record<string, string>>;
+  const flat = Object.entries(kept).flatMap(([room, all]) =>
+    Object.entries(all).map(([name, value]) => [`${room}/${name}`, value] as const),
+  );
+  assert.deepEqual(new Map(flat), secrets);
+  assert.equal(x.keep.asked, 1);
+  assert.match(x.said.join('\n'), /"xinu-setup" does not work any more/);
+
+  // Another start makes nothing, for a second certificate would take a place.
+  const before = x.apple.requests.length;
+  await sitting(x.outside);
+  assert.equal(x.apple.requests.length, before);
+  assert.match(x.said.at(-1) ?? '', /made already/);
 });
 
 test('owner-setup: where Apple allows more, there is less to do by hand', async (t) => {
   const x = await lab(t);
   await sitting(x.outside);
-  assert.deepEqual(x.opened, ['https://appstoreconnect.apple.com/apps']);
+  assert.deepEqual(
+    x.opened.filter((p) => !p.includes('/integrations/')),
+    ['https://appstoreconnect.apple.com/apps'],
+  );
 });
 
 test('owner-setup: a name that is taken stops it before anything is made', async (t) => {
@@ -125,6 +93,7 @@ test('owner-setup: a name that is taken stops it before anything is made', async
   y.apple.add('bundleIds', { identifier: `${PREFIX}.phone.other`, name: 'Another App' });
   await sitting(y.outside);
   assert.equal(y.apple.of('bundleIds').length, 4);
+  assert.throws(() => prefixOf('some one/x'), /cannot be a name/);
 });
 
 test('owner-setup: too many certificates stop it, and the owner is told to revoke none', async (t) => {
@@ -132,22 +101,50 @@ test('owner-setup: too many certificates stop it, and the owner is told to revok
   x.apple.refuses = (type) =>
     type === 'certificates' ? [409, 'ENTITY_ERROR', 'You already have a current one'] : undefined;
   await assert.rejects(sitting(x.outside), /Revoke none/);
-  assert.ok(existsSync(join(x.downloads, 'AuthKey_SETUP00001.p8')), 'the keys are needed for the next try');
+  assert.ok(existsSync(x.fileOf('SETUP00001')), 'the keys are needed for the next try');
+  // All places of the holder are taken: the page of Apple could not help either.
+  const y = await lab(t);
+  const request = execFileSync(
+    '/usr/bin/openssl',
+    ['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=x', '-keyout', '/dev/null'],
+    { encoding: 'utf8', stdio: 'pipe' },
+  );
+  for (let i = 0; i < 5; i++) y.apple.sign(request, DEVELOPER_ID);
+  y.apple.refuses = strict;
+  await assert.rejects(sitting(y.outside), /all 5 are in use.*Revoke none/);
 });
 
 test('owner-setup: started again it goes on, and makes nothing twice', async (t) => {
   const x = await lab(t);
+  x.person.makesApp = false;
   const sleep = x.outside.sleep.bind(x.outside);
-  x.outside.sleep = () => Promise.reject(new Error('the lid was closed'));
-  await assert.rejects(sitting(x.outside), /the lid was closed/);
+  const close = new Error('the program was closed');
+  x.outside.sleep = async (ms) => {
+    await sleep(ms);
+    if (x.opened.some((p) => p.endsWith('/apps'))) throw close;
+  };
+  await assert.rejects(sitting(x.outside), close);
   const before = x.apple.of('certificates').length;
+  x.person.makesApp = true;
   x.outside.sleep = sleep;
-  x.outside.hidden = () => Promise.reject(new Error('the model keys are there already'));
   await sitting(x.outside);
   assert.deepEqual(
     [before, x.apple.of('certificates').length, x.apple.of('bundleIds').length, x.github.rulesets.length],
     [2, 2, 3, 2],
   );
+  assert.equal(x.person.made.length, 2, 'nor is a key asked for again');
+});
+
+test('owner-setup: what GitHub does not have is seen, and the next start only hands it in', async (t) => {
+  const x = await lab(t);
+  x.github.loses = 'XINU_TEAM';
+  await assert.rejects(sitting(x.outside), /does not have XINU_TEAM in "testflight"/);
+  assert.ok(x.keep.has() && existsSync(x.outside.folder) && existsSync(x.fileOf('SETUP00001')));
+  x.github.loses = undefined;
+  x.apple.refuses = () => assert.fail('nothing is made a second time');
+  await sitting(x.outside);
+  assert.equal(x.github.secrets.size, 22);
+  assert.equal(existsSync(x.outside.folder), false);
 });
 
 test('owner-setup: no secret goes into a room that is not locked', async (t) => {
@@ -160,35 +157,154 @@ test('owner-setup: no secret goes into a room that is not locked', async (t) => 
   await assert.rejects(sitting(y.outside), /gh auth login/);
 });
 
-test('owner-setup: both keys have to be there, each with its own rights', async (t) => {
-  const x = await lab(t);
-  const upload = x.apple.keys.get('UPLOAD0001') ?? assert.fail();
-  upload.isAdmin = true;
-  await assert.rejects(sitting(x.outside), /Found: 2 and 0/);
-  assert.throws(() => prefixOf('some one/x'), /cannot be a name/);
-});
-
-test('owner-setup: it runs in a terminal alone', () => {
-  const main = join(ROOT, 'tools', 'src', 'owner-setup', 'main.ts');
-  const { status, stderr } = spawnSync(process.execPath, [main], { input: '', encoding: 'utf8' });
-  assert.deepEqual([status, /in Terminal/.test(stderr)], [1, true]);
-});
-
-test(
-  'owner-setup: the keychain of a Mac takes the packed certificate',
-  { skip: process.platform !== 'darwin' },
-  async (t) => {
+test('owner-setup: a rule of GitHub counts by what it says, and not by its name', async (t) => {
+  const [main] = RULESETS;
+  // One of the same name that is switched off, or says less.
+  for (const weaker of [{ enforcement: 'disabled' }, { rules: main.rules.slice(1) }]) {
     const x = await lab(t);
-    await sitting(x.outside);
-    const dir = scratchDir(t);
-    const [file, chain] = [join(dir, 'in.p12'), join(dir, 'x.keychain-db')];
-    writeFileSync(file, Buffer.from(x.github.secrets.get('testflight/XINU_DISTRIBUTION') ?? '', 'base64'));
-    const password = x.github.secrets.get('testflight/XINU_DISTRIBUTION_PASSWORD') ?? '';
-    execFileSync('/usr/bin/security', ['create-keychain', '-p', 'x', chain]);
-    t.after(() => execFileSync('/usr/bin/security', ['delete-keychain', chain]));
-    const said = execFileSync('/usr/bin/security', ['import', file, '-k', chain, '-P', password], {
-      encoding: 'utf8',
-    });
-    assert.match(said, /1 identity imported|imported/);
-  },
-);
+    x.github.rulesets.push({ ...main, ...weaker });
+    await assert.rejects(sitting(x.outside), /"Xinu Bot main" on GitHub was made weaker/);
+    assert.equal(x.github.secrets.size, 0);
+  }
+  // One that somebody else may pass is no lock, and one of another name that says the same is.
+  const y = await lab(t);
+  y.github.rulesets.push(
+    { ...main, name: 'open', bypass_actors: [{ actor_id: 1 }] },
+    { ...main, name: 'main', id: 1, node_id: 'x' },
+  );
+  await sitting(y.outside);
+  assert.deepEqual(
+    y.github.rulesets.map((r) => r['name']),
+    ['open', 'main', 'Xinu Bot mac releases'],
+  );
+});
+
+test('owner-setup: another repository than the one that was named is never touched', async (t) => {
+  const x = await lab(t);
+  x.github.now = 'Someone/renamed';
+  await assert.rejects(sitting(x.outside), /knows someone\/thebot as Someone\/renamed now/);
+  assert.ok(x.github.calls.every((c) => c.length === 2));
+  x.outside.repository = '';
+  await assert.rejects(sitting(x.outside), /is no repository/);
+});
+
+test('owner-setup: a key with the wrong access leads back to that key, for Apple does not say it before', async (t) => {
+  const x = await lab(t);
+  x.person.access.setup = ['Developer'];
+  await sitting(x.outside);
+  const words = x.said.join('\n');
+  assert.match(words, /Apple refuses this to the key "xinu-setup".*\n.*the access "Admin" may/);
+  assert.deepEqual(
+    x.person.made.map((k) => k.which),
+    ['setup', 'upload', 'setup'],
+    'the other key stays',
+  );
+  assert.match(words, /made by mistake: SETUP00001\./);
+  assert.equal(existsSync(x.fileOf('SETUP00001')), false);
+  // Nobody can see that the key for GitHub may do too much, so the owner is told where to look.
+  assert.match(words, /"xinu-ci" stays, and "Developer" has to stand beside it/);
+});
+
+test('owner-setup: only a file that comes after the question is taken, and the owner sees its number', async (t) => {
+  const x = await lab(t);
+  x.person.looks = ['n'];
+  const sleep = x.outside.sleep.bind(x.outside);
+  let isFirst = true;
+  x.outside.sleep = (ms) => {
+    if (!isFirst) return sleep(ms);
+    isFirst = false;
+    writeFileSync(x.fileOf('FOREIGN001'), 'of another program');
+    return Promise.resolve();
+  };
+  await sitting(x.outside);
+  assert.match(x.said.join('\n'), /AuthKey_FOREIGN001\.p8 has come/);
+  assert.equal(x.github.secrets.get('release/XINU_NOTARY_KEY_ID'), 'UPLOAD0002');
+  assert.equal(readFileSync(x.fileOf('FOREIGN001'), 'utf8'), 'of another program');
+});
+
+test('owner-setup: a missing signature is called by its name', async (t) => {
+  const x = await lab(t);
+  x.apple.isUnsigned = true;
+  await assert.rejects(sitting(x.outside), /waits for your signature.*Business/);
+});
+
+test('owner-setup: a connection that is lost for a while ends nothing', async (t) => {
+  const x = await lab(t);
+  x.apple.refuses = strict;
+  x.apple.ticked = ['USERNOTIFICATIONS_TIMESENSITIVE'];
+  const sleep = x.outside.sleep.bind(x.outside);
+  let isShut = false;
+  x.outside.sleep = async (ms) => {
+    // The lid is closed while the owner fills in Apple's page.
+    if (!isShut && x.opened.some((f) => REQUEST.test(f))) {
+      isShut = true;
+      x.apple.away = 7;
+    }
+    await sleep(ms);
+  };
+  await sitting(x.outside);
+  assert.deepEqual([isShut, x.apple.away, x.apple.of('certificates').length], [true, 0, 2]);
+  // Where nobody waits for anything it says so, and not in the words of Node.
+  const y = await lab(t);
+  y.apple.away = 99;
+  await assert.rejects(sitting(y.outside), /connection to Apple was lost/);
+});
+
+test('owner-setup: a certificate of the wrong kind is named, and the next try has a request of its own', async (t) => {
+  const x = await lab(t);
+  x.apple.refuses = strict;
+  x.apple.ticked = ['USERNOTIFICATIONS_TIMESENSITIVE'];
+  x.person.choices = [
+    { ...DEVELOPER_ID, kind: 'Developer ID Installer' },
+    { ...DEVELOPER_ID, authority: 'Apple Certification Authority' },
+    { ...DEVELOPER_ID, days: 38 },
+  ];
+  await sitting(x.outside);
+  const words = x.said.join('\n');
+  assert.match(words, /is a "Developer ID Installer" and no "Developer ID Application"\. Leave it there/);
+  assert.match(words, /is from the older authority and not from the "G2 Sub-CA"/);
+  assert.match(words, /ends too soon, on /);
+  assert.equal(new Set(x.opened.filter((f) => REQUEST.test(f))).size, 4);
+  const [profile] = x.apple.of('profiles').filter((p) => p.attributes['profileType'] === 'MAC_APP_DIRECT');
+  assert.deepEqual(
+    profile?.relationships?.['certificates']?.data,
+    [{ id: x.apple.of('certificates').at(-1)?.id, type: 'certificates' }],
+    'the last one is used',
+  );
+});
+
+test('owner-setup: a key that still works at the end is said to be open', async (t) => {
+  const x = await lab(t);
+  x.person.revokes = false;
+  await sitting(x.outside);
+  assert.match(x.said.join('\n'), /STILL OPEN: Apple still takes "xinu-setup"/);
+  assert.equal(existsSync(x.fileOf('SETUP00001')), false);
+});
+
+test('owner-setup: moving puts the same into another repository, and deletes the copy on the word of the owner', async (t) => {
+  const x = await lab(t);
+  await assert.rejects(move(x.outside), /There is no "Xinu Bot setup"/);
+  await sitting(x.outside);
+  const requests = x.apple.requests.length;
+  const next = new GitHubStandIn('Someone/new');
+  const outside = { ...x.outside, gh: next.gh, repository: 'Someone/new' };
+
+  next.loses = 'XINU_HOST_PROFILE';
+  await assert.rejects(move(outside), /does not have XINU_HOST_PROFILE/);
+  assert.ok(x.keep.has(), 'nothing is deleted before all is in place');
+  next.loses = undefined;
+  await move(outside);
+  assert.deepEqual(next.secrets, x.github.secrets);
+  assert.equal(next.rulesets.length, 2);
+  assert.ok(x.keep.has(), 'nor without the word');
+
+  await move({ ...outside, ask: () => Promise.resolve(' delete ') });
+  assert.equal(x.keep.has(), false);
+  assert.equal(x.apple.requests.length, requests, 'Apple is not asked for anything');
+  // A room that is not locked gets nothing.
+  const open = new GitHubStandIn('Someone/new');
+  open.isDeaf = true;
+  x.keep.keep('{}');
+  await assert.rejects(move({ ...outside, gh: open.gh }), /not locked/);
+  assert.equal(x.keep.asked, 4);
+});

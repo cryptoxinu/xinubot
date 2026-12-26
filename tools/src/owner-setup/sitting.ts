@@ -1,31 +1,13 @@
 import { X509Certificate, randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { Apple, AppleRefused, type Item, type StoreKey } from './apple.ts';
-import { ENVIRONMENTS, type Gh, GitHub } from './github.ts';
-import { type Request, belongsTo, packed, requestIn, teamOf } from './signing.ts';
+import { Apple, AppleAway, AppleRefused, type Item } from './apple.ts';
+import { GitHub, type Rooms } from './github.ts';
+import { KEPT_AS } from './kept.ts';
+import { KEYS, Keys } from './keys.ts';
+import { type Outside, appears } from './outside.ts';
+import { type Request, type Wanted, belongsTo, faultOf, packed, requestIn, teamOf } from './signing.ts';
 
-/** All that this program touches, so that a test can put something else in its place. */
-export interface Outside {
-  gh: Gh;
-  say(line: string): void;
-  /** What is typed is shown. */
-  ask(question: string): Promise<string>;
-  /** What is typed is not shown. */
-  hidden(question: string): Promise<string>;
-  /** Opens a page, or shows a file in Finder. */
-  open(what: { page: string } | { file: string }): void;
-  sleep(ms: number): Promise<void>;
-  downloads: string;
-  /** For the keys that wait for their certificates; closed to others, and gone at the end. */
-  folder: string;
-  at: { apple: string; anthropic: string; openai: string };
-}
-
-const HOUR = 60 * 60_000;
-const KEY_FILES_MS = 48 * HOUR;
-const LOOK_MS = 10_000;
-const PATIENCE_MS = HOUR;
 const TIME_SENSITIVE = 'com.apple.developer.usernotifications.time-sensitive';
 const PORTAL = 'https://developer.apple.com/account/resources';
 
@@ -38,55 +20,12 @@ const NAMES = {
 type Name = keyof typeof NAMES;
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
-const allowed = async (asking: Promise<unknown>): Promise<boolean> => {
-  try {
-    await asking;
-    return true;
-  } catch (e) {
-    if (e instanceof AppleRefused && (e.status === 401 || e.status === 403)) return false;
-    throw e;
-  }
-};
 
 /** The prefix of all names: it belongs to the account of the repository, and nobody else has a claim to it. */
 export function prefixOf(repository: string): string {
   const prefix = `io.github.${repository.replace('/', '.')}`.toLowerCase();
   if (!/^[a-z0-9.-]+$/.test(prefix)) throw new Error(`"${prefix}" cannot be a name at Apple`);
   return prefix;
-}
-
-interface Keys {
-  setup: StoreKey;
-  upload: StoreKey;
-  files: string[];
-}
-/** Finds the two new keys among the downloads by what each of them may do. */
-async function storeKeys(o: Outside): Promise<Keys> {
-  const issuer = (await o.ask('Issuer ID (above the list of keys, "Copy"): ')).trim();
-  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(issuer)) throw new Error('That is no Issuer ID');
-  const found = readdirSync(o.downloads)
-    .flatMap((file) => {
-      const id = /^AuthKey_([A-Z0-9]{10})\.p8$/.exec(file)?.[1];
-      const path = join(o.downloads, file);
-      return id === undefined || Date.now() - statSync(path).mtimeMs > KEY_FILES_MS ? [] : [{ id, path }];
-    })
-    .map(({ id, path }) => ({ path, key: { id, issuer, pem: readFileSync(path, 'utf8') } }));
-  const setup: typeof found = [];
-  const upload: typeof found = [];
-  for (const f of found) {
-    const apple = new Apple(f.key, o.at.apple);
-    // A key for something else, such as notices, is unknown there.
-    if (!(await allowed(apple.list('apps')))) continue;
-    // Only an administrator reads who is on the team.
-    ((await allowed(apple.list('users'))) ? setup : upload).push(f);
-  }
-  const [a, b] = [setup[0], upload[0]];
-  if (a === undefined || b === undefined || setup.length > 1 || upload.length > 1)
-    throw new Error(
-      `In Downloads there have to be two new files AuthKey_….p8: one key with the access "Admin", one with "Developer". ` +
-        `Found: ${setup.length} and ${upload.length}. Is the Issuer ID right?`,
-    );
-  return { setup: a.key, upload: b.key, files: [a.path, b.path] };
 }
 
 /** Stops before anything is made when a name belongs to somebody or something else. */
@@ -130,7 +69,7 @@ async function abilities(o: Outside, apple: Apple, phone: Item): Promise<void> {
     // Apple's list of names for its API does not have this one, so it may be refused.
     await add('USERNOTIFICATIONS_TIMESENSITIVE');
   } catch (e) {
-    if (!(e instanceof AppleRefused) || e.status >= 500) throw e;
+    if (!(e instanceof AppleRefused || e instanceof AppleAway)) throw e;
     o.open({ page: `${PORTAL}/identifiers/bundleId/edit/${phone.id}` });
     o.say('  By hand, for Apple lets no program do it: on the page that opened tick "Time Sensitive');
     o.say('  Notifications", then press Save.');
@@ -138,66 +77,98 @@ async function abilities(o: Outside, apple: Apple, phone: Item): Promise<void> {
   }
 }
 
-/** Waits until something is there that only a person may make. */
-async function appears<T>(o: Outside, what: string, look: () => Promise<T | undefined>): Promise<T> {
-  for (let waited = 0; waited <= PATIENCE_MS; waited += LOOK_MS) {
-    const found = await look();
-    if (found !== undefined) return found;
-    await o.sleep(LOOK_MS);
-  }
-  throw new Error(`${what} did not appear within an hour. Start again: what is done stays done`);
-}
-
-interface Signer {
+interface Certificate {
   item: Item;
   certificate: X509Certificate;
+}
+interface Signer extends Certificate {
   request: Request;
 }
-async function signedFor(apple: Apple, request: Request): Promise<Signer | undefined> {
-  for (const item of await apple.list('certificates')) {
+const certificatesOf = async (apple: Apple): Promise<Certificate[]> =>
+  (await apple.list('certificates')).flatMap((item) => {
     const content = text(item.attributes['certificateContent']);
-    if (content === '') continue;
-    const certificate = new X509Certificate(Buffer.from(content, 'base64'));
-    if (belongsTo(certificate, request)) return { item, certificate, request };
-  }
-  return undefined;
-}
+    return content === '' ? [] : [{ item, certificate: new X509Certificate(Buffer.from(content, 'base64')) }];
+  });
 
-/** Asks for a certificate. Undefined: Apple wants a person for it, who has been told what to do. */
-async function certificate(
-  o: Outside,
-  apple: Apple,
-  c: { file: string; type: string; kind: string },
-): Promise<() => Promise<Signer>> {
-  const request = requestIn(o.folder, c.file);
-  const look = (): Promise<Signer | undefined> => signedFor(apple, request);
+/** Apple gives a team this many of the certificates that only its holder can make. */
+const HOLDER_PLACES = 5;
+interface Kind extends Wanted {
+  file: string;
+  type: string;
+  /** The person may have to make it, and then chooses the kind from a list. */
+  byHolder: boolean;
+}
+const PHONE_KIND: Kind = {
+  ...{ file: 'distribution', type: 'DISTRIBUTION', kind: 'Apple Distribution', byHolder: false },
+};
+const HOST_KIND: Kind = {
+  ...{ file: 'developer-id', type: 'DEVELOPER_ID_APPLICATION_G2', kind: 'Developer ID Application' },
+  ...{ authority: 'G2', byHolder: true },
+};
+
+/**
+ * Asks for a certificate, or has a person ask for it, and gives what waits for the right one. One of a wrong kind takes
+ * nothing away: it stays at Apple, and there is a new request for the next try.
+ */
+async function certificate(o: Outside, apple: Apple, c: Kind): Promise<() => Promise<Signer>> {
+  const tooMany = (why: string): Error =>
+    new Error(
+      `Apple makes no further "${c.kind}": ${why}. Revoke none: another app may need it. Ask us first`,
+    );
+  let n = 1;
+  const request = (): Request => requestIn(o.folder, n === 1 ? c.file : `${c.file}-${n}`);
+  const look = async (): Promise<Signer | undefined> => {
+    const all = await certificatesOf(apple);
+    for (; ; n++) {
+      const mine = all.filter(({ certificate: x }) => belongsTo(x, request()));
+      const good = mine.find(({ certificate: x }) => faultOf(x, c) === undefined);
+      if (good !== undefined) return { ...good, request: request() };
+      const [wrong] = mine;
+      if (wrong === undefined) return undefined;
+      o.say(
+        `  The certificate that was made ${faultOf(wrong.certificate, c) ?? ''}. Leave it there. Once more:`,
+      );
+    }
+  };
+  const byHand = async (): Promise<void> => {
+    const taken = (await certificatesOf(apple)).filter(
+      ({ certificate: x }) => x.subject.includes(`CN=${c.kind}: `) && Date.parse(x.validTo) > Date.now(),
+    );
+    if (c.byHolder && taken.length >= HOLDER_PLACES) throw tooMany(`all ${HOLDER_PLACES} are in use`);
+    o.open({ page: `${PORTAL}/certificates/add` });
+    o.open({ file: request().requestFile });
+    o.say(`  By hand, for Apple wants the holder of the account: choose "${c.kind}", Continue.`);
+    if (c.authority !== undefined)
+      o.say(`  Asked for the "Sub-CA", take "${c.authority}" and not "Previous".`);
+    o.say('  Drag the file that Finder shows into "Choose File". Continue. No download is needed.');
+  };
+
   let there = await look();
+  let shown = 0;
   if (there === undefined)
     try {
-      const csrContent = readFileSync(request.requestFile, 'utf8');
+      const csrContent = readFileSync(request().requestFile, 'utf8');
       await apple.create('certificates', { csrContent, certificateType: c.type });
       there = await look();
     } catch (e) {
-      if (!(e instanceof AppleRefused) || e.status >= 500) throw e;
-      // That there are too many. For the other kind it may as well mean that no program gets one.
-      if (e.status === 409 && c.type === 'DISTRIBUTION')
-        throw new Error(
-          `Apple makes no further certificate "${c.kind}": ${e.message}. Revoke none: another app may need it. Ask us first`,
-          { cause: e },
-        );
-      o.open({ page: `${PORTAL}/certificates/add` });
-      o.open({ file: request.requestFile });
-      o.say(
-        `  By hand, for Apple wants the holder of the account: choose "${c.kind}" (if asked: G2 Sub-CA),`,
-      );
-      o.say(
-        '  Continue, and drag the file that Finder shows into "Choose File". Continue. No download is needed.',
-      );
-      return () => appears(o, `The certificate "${c.kind}"`, look);
+      if (!(e instanceof AppleRefused)) throw e;
+      if (e.status === 409 && !c.byHolder) throw tooMany(e.message);
+      // An administrator may have this one, so it is the key that is wrong, and no work for a person.
+      if (e.status === 403 && !c.byHolder) throw e;
+      await byHand();
+      shown = n;
     }
-  o.say(`  ${c.kind}: made`);
-  return () =>
-    there === undefined ? appears(o, `The certificate "${c.kind}"`, look) : Promise.resolve(there);
+  if (there !== undefined) o.say(`  ${c.kind}: made`);
+  return async () =>
+    there ??
+    (await appears(o, `The certificate "${c.kind}"`, async () => {
+      const found = await look();
+      if (found === undefined && shown !== n) {
+        await byHand();
+        shown = n;
+      }
+      return found;
+    }));
 }
 
 async function appRecord(o: Outside, apple: Apple, prefix: string): Promise<() => Promise<Item>> {
@@ -231,17 +202,23 @@ async function profile(
         { bundleId: p.id, certificates: [p.signer.item] },
       ));
     const content = text(made.attributes['profileContent']);
-    const holds = p.needs === undefined || Buffer.from(content, 'base64').includes(p.needs);
-    if (made.attributes['profileState'] !== 'INVALID' && content !== '' && holds) return content;
+    const isAble = p.needs === undefined || Buffer.from(content, 'base64').includes(p.needs);
+    const isWhole = made.attributes['profileState'] !== 'INVALID' && content !== '';
+    if (isWhole && isAble) return content;
     // One from before a change stays as it is, and the next one gets another name.
     if (old === undefined)
-      throw new Error(`"${p.name}" lacks "Time Sensitive Notifications": tick it at Apple, then start again`);
+      throw new Error(
+        isWhole
+          ? `"${p.name}" lacks "Time Sensitive Notifications": tick it at Apple, then start again`
+          : `Apple made a profile for "${p.name}" that is not valid. Start again in some minutes`,
+      );
   }
   throw new Error(`There are too many profiles called "${base}"`);
 }
 
-/** The group that gets each build by itself, with the holder of the account in it. False: do it with the first build. */
-async function testers(apple: Apple, app: Item): Promise<boolean> {
+/** The group that gets each build by itself, with the holder of the account in it. Else what is left to do by hand. */
+async function testers(apple: Apple, app: Item): Promise<string | undefined> {
+  let left = 'TestFlight, Internal Testing, +, "Owner", then add yourself';
   try {
     const group =
       (await apple.list(`apps/${app.id}/betaGroups`)).find((g) => g.attributes['isInternalGroup'] === true) ??
@@ -250,14 +227,15 @@ async function testers(apple: Apple, app: Item): Promise<boolean> {
         { name: 'Owner', isInternalGroup: true, hasAccessToAllBuilds: true },
         { app },
       ));
-    if ((await apple.list('betaTesters', { betaGroups: group.id })).length > 0) return true;
+    left = `TestFlight, "${text(group.attributes['name'])}", add yourself. The group is there`;
+    if ((await apple.list('betaTesters', { betaGroups: group.id })).length > 0) return undefined;
     const [holder] = await apple.list('users', { roles: 'ACCOUNT_HOLDER' });
-    if (holder === undefined) return false;
+    if (holder === undefined) return left;
     const { username, firstName, lastName } = holder.attributes;
     await apple.create('betaTesters', { email: username, firstName, lastName }, { betaGroups: [group] });
-    return true;
+    return undefined;
   } catch (e) {
-    if (e instanceof AppleRefused && e.status < 500) return false;
+    if (e instanceof AppleRefused) return left;
     throw e;
   }
 }
@@ -266,59 +244,56 @@ const MODELS = [
   { name: 'XINU_LIVE_ANTHROPIC_KEY', company: 'Anthropic', at: 'anthropic' },
   { name: 'XINU_LIVE_OPENAI_KEY', company: 'OpenAI', at: 'openai' },
 ] as const;
-/** The keys for the tests with real models. Each is tried once at its own company, which costs nothing. */
-async function modelKeys(o: Outside, github: GitHub): Promise<void> {
-  const there = github.secretsOf('live');
-  for (const m of MODELS.filter(({ name }) => !there.includes(name)))
-    for (;;) {
+/** What a company answers to a key: its number, or 0 when nothing came back. Asking for the models costs nothing. */
+async function answerTo(o: Outside, at: 'anthropic' | 'openai', key: string): Promise<number> {
+  if (!/^[\x21-\x7e]{20,}$/.test(key)) return 401;
+  const headers: Record<string, string> =
+    at === 'anthropic'
+      ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
+      : { authorization: `Bearer ${key}` };
+  return fetch(`${o.at[at]}/v1/models`, { headers, signal: AbortSignal.timeout(30_000) }).then(
+    (r) => r.status,
+    () => 0,
+  );
+}
+/** The keys for the tests with real models. */
+async function modelKeys(o: Outside): Promise<Record<string, string>> {
+  const keys: Record<string, string> = {};
+  for (const m of MODELS)
+    while (keys[m.name] === undefined) {
       const key = (
-        await o.hidden(`${m.company}, the key "xinu-live-tests" (paste; it is not shown): `)
+        await o.hidden(`  ${m.company}, the key "xinu-live-tests" (paste; it is not shown): `)
       ).trim();
-      const headers: Record<string, string> =
-        m.at === 'anthropic'
-          ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
-          : { authorization: `Bearer ${key}` };
-      const works =
-        /^[\x21-\x7e]{20,}$/.test(key) &&
-        (await fetch(`${o.at[m.at]}/v1/models`, { headers, signal: AbortSignal.timeout(30_000) })).ok;
-      if (works) {
-        github.secret('live', m.name, key);
-        o.say(`  ${m.company}: the key works`);
-        break;
+      let status = await answerTo(o, m.at, key);
+      while (status === 0 || status === 429 || status >= 500) {
+        await o.ask(
+          `  ${m.company} does not answer now (${status}). Press Return to try the same key again. `,
+        );
+        status = await answerTo(o, m.at, key);
       }
-      o.say(`  ${m.company} does not know this key. Once more:`);
+      if (status === 200) {
+        keys[m.name] = key;
+        o.say(`  ${m.company}: it knows the key. Whether there is credit shows in the first test`);
+      } else o.say(`  ${m.company} refuses this key (${status}). Once more:`);
     }
+  return keys;
 }
 
-/** One sitting: what no program may do is asked for in between, the rest is done here. It can be started again. */
-export async function sitting(o: Outside): Promise<void> {
-  const github = new GitHub(o.gh);
-  const prefix = prefixOf(github.repository);
-  mkdirSync(o.folder, { recursive: true, mode: 0o700 });
-  o.say(`1 of 5  GitHub: locks for ${github.repository}`);
-  for (const [name, rule] of Object.entries(ENVIRONMENTS)) github.protect(name, rule);
-  github.rules();
+/** Everything at Apple, and the keys of the models: what the rooms of GitHub get. */
+async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
+  o.say('2 of 6  Two keys of App Store Connect, one after the other');
+  const [setup, upload] = [await keys.get('setup'), await keys.get('upload')];
 
-  o.say('2 of 5  Keys');
-  const keys = await storeKeys(o);
-  await modelKeys(o, github);
-
-  o.say('3 of 5  Apple: names and certificates');
-  const apple = new Apple(keys.setup, o.at.apple);
+  o.say('3 of 6  Apple: names and certificates');
+  const apple = new Apple(setup, o.at.apple, (ms) => o.sleep(ms));
   const ids = await names(o, apple, prefix);
-  const phoneSigner = await certificate(o, apple, {
-    ...{ file: 'distribution', type: 'DISTRIBUTION', kind: 'Apple Distribution' },
-  });
-  const hostSigner = await certificate(o, apple, {
-    ...{ file: 'developer-id', type: 'DEVELOPER_ID_APPLICATION_G2', kind: 'Developer ID Application' },
-  });
+  const phoneSigner = await certificate(o, apple, PHONE_KIND);
+  const hostSigner = await certificate(o, apple, HOST_KIND);
   const record = await appRecord(o, apple, prefix);
 
-  o.say('4 of 5  Waiting for what you do by hand; nothing to press here');
+  o.say('4 of 6  Waiting for what you do by hand; nothing to press here');
   const [phone, host, app] = [await phoneSigner(), await hostSigner(), await record()];
-  const isInGroup = await testers(apple, app);
-
-  o.say('5 of 5  Profiles, and everything into the locked rooms of GitHub');
+  const left = await testers(apple, app);
   const store = { type: 'IOS_APP_STORE', signer: phone };
   const papers = {
     phone: await profile(apple, { ...store, name: NAMES.phone.name, id: ids.phone, needs: TIME_SENSITIVE }),
@@ -331,10 +306,14 @@ export async function sitting(o: Outside): Promise<void> {
   if (team === '' || team !== other) throw new Error('The two certificates do not name one team');
   const [ios, mac] = [phone, host].map((s) => packed(o.folder, s.certificate, s.request));
   if (ios === undefined || mac === undefined) throw new Error('no certificate');
-  const { pem, id, issuer } = keys.upload;
-  const both = { XINU_TEAM: team, XINU_PREFIX: prefix };
-  const secrets: Record<string, Record<string, string>> = {
-    live: {},
+  if (left !== undefined) o.say(`  Left for the day of the first phone build: ${left}.`);
+
+  o.say('5 of 6  The keys of the two model companies');
+  const models = await modelKeys(o);
+  const { pem, id, issuer } = upload;
+  const both = { XINU_TEAM: team, XINU_PREFIX: prefix, XINU_SENTINEL: randomBytes(32).toString('hex') };
+  return {
+    live: { ...models, XINU_SENTINEL: both.XINU_SENTINEL },
     testflight: {
       ...both,
       ...{ XINU_DISTRIBUTION: ios.file, XINU_DISTRIBUTION_PASSWORD: ios.password },
@@ -348,17 +327,76 @@ export async function sitting(o: Outside): Promise<void> {
       ...{ XINU_NOTARY_KEY: pem, XINU_NOTARY_KEY_ID: id, XINU_NOTARY_ISSUER: issuer },
     },
   };
-  const sentinel = randomBytes(32).toString('hex');
-  for (const [room, values] of Object.entries(secrets))
-    for (const [name, value] of Object.entries({ ...values, XINU_SENTINEL: sentinel }))
-      github.secret(room, name, value);
+}
 
-  // They are where they are used now, and nowhere else. New ones are made in minutes, with this program.
-  rmSync(o.folder, { recursive: true, force: true });
-  for (const file of keys.files) rmSync(file, { force: true });
-  o.say('Done. The two key files in Downloads are deleted, and no copy of a key is left on this Mac.');
-  if (!isInGroup)
+/** Reads what is kept as the owner will need it later: with the question of macOS. */
+function readKept(o: Outside): Rooms {
+  o.say(
+    `  macOS asks for the password of this Mac to open "${KEPT_AS}". Choose "Allow", not "Always Allow".`,
+  );
+  return JSON.parse(o.keep.read()) as Rooms;
+}
+
+/**
+ * One sitting: what no program may do is asked for in between, the rest is done here. It can be started again. What was
+ * made stays in the login keychain, because the repository will be replaced and GitHub gives no secret back.
+ */
+export async function sitting(o: Outside): Promise<void> {
+  const github = new GitHub(o.gh, o.repository);
+  const prefix = prefixOf(github.repository);
+  if (o.keep.has() && !existsSync(o.folder)) {
     o.say(
-      'Left for the day of the first phone build: TestFlight, Internal Testing, +, "Owner", add yourself.',
+      `Everything was made already. It is in the login keychain as "${KEPT_AS}". There is nothing to do.`,
     );
+    return;
+  }
+  mkdirSync(o.folder, { recursive: true, mode: 0o700 });
+  o.leaveOut(o.folder);
+  o.say('You can stop with Control-C at any time and start the same line again: what is done stays done.');
+  o.say(`1 of 6  GitHub: locks for ${github.repository}`);
+  github.lock();
+
+  const keys = new Keys(o);
+  while (!o.keep.has())
+    try {
+      o.keep.keep(JSON.stringify(await make(o, keys, prefix)));
+    } catch (e) {
+      // No request of Apple's says which access a key has. So this refusal is the first word about it.
+      if (!(e instanceof AppleRefused && e.status === 403)) throw e;
+      o.say(`  Apple refuses this to the key "${KEYS.setup.name}": ${e.message}`);
+      o.say(
+        `  A key with the access "${KEYS.setup.access}" may do it. Leave this one there and make another:`,
+      );
+      keys.forget('setup');
+    }
+
+  o.say('6 of 6  Into the login keychain and the locked rooms of GitHub');
+  const count = github.fill(readKept(o));
+  o.say(`  ${count} secrets are in place`);
+  await keys.end();
+  // They are in the keychain and at GitHub now, and both have been looked at.
+  keys.deleteFiles();
+  rmSync(o.folder, { recursive: true, force: true });
+  o.say(`Done. The key files are deleted. One copy of everything is in your login keychain as "${KEPT_AS}".`);
+  o.say('Copy any word now, so that the last key leaves the clipboard.');
+}
+
+/** Puts what is kept into the repository that stays, and then lets the owner delete the copy. */
+export async function move(o: Outside): Promise<void> {
+  if (!o.keep.has()) throw new Error(`There is no "${KEPT_AS}" in the login keychain`);
+  const github = new GitHub(o.gh, o.repository);
+  o.say(`1 of 3  GitHub: locks for ${github.repository}`);
+  github.lock();
+  o.say('2 of 3  From the login keychain into the locked rooms');
+  const rooms = readKept(o);
+  const count = github.fill(rooms);
+  o.say(
+    `  ${count} secrets are in place. GitHub never shows them, so only a first run in each room proves them.`,
+  );
+  o.say('3 of 3  The copy in the login keychain');
+  const answer = await o.ask('  Has a run gone well in each room? Then type delete. Return keeps the copy: ');
+  if (answer.trim().toLowerCase() === 'delete') {
+    o.keep.drop();
+    o.say('Done. The copy is deleted.');
+  } else o.say('Done. The copy stays. Start the same line again when the runs have gone well.');
 }
