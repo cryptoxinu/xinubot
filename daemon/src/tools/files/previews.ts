@@ -4,6 +4,8 @@ import { Registry } from '../../registry.ts';
 export interface ShownFile {
   name: string;
   data: Uint8Array;
+  /** Of the chat that it is shown in. */
+  space: string;
 }
 /** Checks a file and answers the text under its name on the card, or null for none. It throws to refuse the file. */
 export type FilePreview = (f: ShownFile) => Promise<string | null>;
@@ -18,6 +20,12 @@ const kinds = new Registry<string, Kind>('file preview');
 export function registerFilePreview(suffix: string, preview: FilePreview, readBy?: string): void {
   kinds.add(suffix.toLowerCase(), { preview, ...(readBy === undefined ? {} : { readBy }) });
 }
-export const previewOf = (suffix: string): FilePreview | undefined =>
-  kinds.get(suffix.toLowerCase())?.preview;
+/** That of the longest ending that this name has, so `.xinu-recipe.json` goes before `.json`. */
+export function previewOf(name: string): FilePreview | undefined {
+  const [suffix] = kinds
+    .keys()
+    .filter((k) => name.toLowerCase().endsWith(k))
+    .sort((a, b) => b.length - a.length);
+  return suffix === undefined ? undefined : kinds.get(suffix)?.preview;
+}
 export const readerOf = (suffix: string): string | undefined => kinds.get(suffix.toLowerCase())?.readBy;

@@ -154,6 +154,7 @@ function hostComponents(health: HealthResult | null): HealthComponent[] {
   if (health === null) return [{ component: 'host', state: 'unknown' }];
   return [
     { component: 'host', state: 'ok' },
+    ...(health.volume === undefined ? [] : [{ component: 'volume', state: health.volume }]),
     ...health.namespaces
       .filter((n) => n.switchOn)
       .map((n) => ({

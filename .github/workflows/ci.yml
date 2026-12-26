@@ -1,8 +1,9 @@
 name: ci
 
 on:
+  # A repair starts at a release and not at `main`, so its own commit is tried before it gets its tag (R-566).
   push:
-    branches: [main]
+    branches: [main, 'repair/**']
   # A draft was tried as a lane, on the same commit: the two long jobs wait until it is marked ready. Till then there is no
   # check named `ci` at all, which `main` requires.
   pull_request:
@@ -35,6 +36,8 @@ jobs:
         run: pnpm codegen:check
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm check:released
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm check:guide
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm build
 
@@ -98,6 +101,8 @@ jobs:
       - run: pnpm check:leaks
       # Every commit that the log names has to be there, so it runs where the whole history is.
       - run: pnpm evals:log-check
+      # The history knows every release, also one that a merge has lost.
+      - run: pnpm check:kept
 
   guard:
     runs-on: ubuntu-24.04

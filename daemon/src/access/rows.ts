@@ -44,9 +44,13 @@ const ON: OnRow[] = [
   op('docs.edit', 'doc.edit', 'by_call', 'L45b'),
   op('docs.create', 'doc.create', 'by_call', 'L45b'),
   op('docs.pdf', 'doc.pdf', 'by_call', 'L45b'),
-  op('sheets.edit', 'sheet.edit', 'by_call', 'L45b'),
+  op('sheets.edit_online', 'sheet.edit', 'by_call', 'L45c'),
   op('sheets.create', 'sheet.create', 'by_call', 'L45b'),
-  op('sheets.undo', 'sheet.undo', 'by_call', 'L45b'),
+  op('sheets.undo_online', 'sheet.undo', 'by_call', 'L45c'),
+  op('filejobs.start', 'file_job.start', 'internal_write', 'L50a'),
+  op('filejobs.status', 'file_job.status', 'read', 'L50a'),
+  op('filejobs.cancel', 'file_job.cancel', 'internal_write', 'L50a'),
+  op('filejobs.save', 'file_job.save', 'by_call', 'L50a'),
   op('files.write', 'files_write.write', 'by_call', 'L07'),
   op('files.edit', 'files_write.edit', 'by_call', 'L07'),
   op('files.move', 'files_write.move', 'by_call', 'L07'),
@@ -73,6 +77,8 @@ const ON: OnRow[] = [
   op('skills.teach', 'skill.teach', 'internal_write', 'L89a'),
   op('skills.list', 'skill_admin.list', 'read', 'L12'),
   op('skills.show', 'skill_admin.show', 'read', 'L12'),
+  op('skills.propose', 'skill_admin.propose', 'internal_write', 'L12'),
+  op('skills.learn', 'skill_admin.learn', 'internal_write', 'L27b'),
   op('bots.read', 'bot_admin.read', 'read', 'L11'),
   op('bots.propose', 'bot_admin.propose_edit', 'internal_write', 'L11'),
   op('bots.export', 'bot_admin.export', 'internal_write', 'L11'),
@@ -125,8 +131,12 @@ const NEVER: NeverRow[] = [
   { what: 'vault', rule: 'R-195' },
   // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.
   { what: 'backup', rule: 'R-546' },
+  // The worker for files. It has no switch, needs no right and opens no app: what a bot may ask of it are its tools.
+  { what: 'docs', rule: 'R-192' },
   // It makes the copies that models see. It has no switch and needs no right, and what it holds back stays back.
   { what: 'media', rule: 'R-319' },
+  // The owner signs for each login at the sheet. It has no switch, and full access gives out none.
+  { what: 'cred', rule: 'R-619' },
   { what: 'connect', rule: 'R-154' },
   // The tools of outside services: each has its own setting, which the owner signs with the service.
   { what: 'mcp:*.*', rule: 'R-539' },
@@ -137,6 +147,8 @@ const NEVER: NeverRow[] = [
   // They go by the mode of the bot. A lane of the house moves them to `on` once they state whose the parts are.
   { what: 'house.act', rule: 'R-477' },
   { what: 'house.scene', rule: 'R-477' },
+  // Its exact text is signed each time, for a key of the owner goes where it says.
+  { what: 'house.describe', rule: 'R-468' },
   // Looking something up goes on the owner's word for the task, and everything else as the mode of the bot says.
   { what: 'browser.act', rule: 'R-540' },
   { what: 'sign_in.sign_in', rule: 'R-154' },

@@ -75,11 +75,19 @@ export function mountTalk(p: Parts): void {
     },
     handle(t, { params, body }, c, prepared) {
       const taken = prepared as Taken;
-      const { clientOpId, composerRev } = body;
+      const { clientOpId, composerRev, beside: isBeside = false } = body;
       const threadId = params['id'] ?? '';
       const stops = h().port('engine').stopsRun(threadId, taken.blocks);
+      const { blocks } = taken;
+      const beside =
+        stops === null
+          ? h()
+              .optional('delegation')
+              ?.beside(t, { threadId, deviceId: c.deviceId, blocks, beside: isBeside })
+          : null;
       const m = {
         ...{ clientOpId, threadId },
+        ...(beside == null ? {} : { beside: (messageId: string) => beside(t, messageId) }),
         ...(composerRev === undefined ? {} : { composerRev }),
         ...(stops === null ? {} : { stops }),
       };

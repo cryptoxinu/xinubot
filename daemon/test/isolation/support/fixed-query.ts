@@ -19,8 +19,8 @@ export function fixedQuery(of: Installation): Held {
   const held = of.read((db) => rowsHeld(db, of.mark));
   for (const path of filesIn(join(root)).sort()) {
     const name = relative(root, path);
-    // `tmp/` is emptied at every start.
-    if (['xinu.db', 'run/', 'tmp/'].some((own) => name.startsWith(own))) continue;
+    // `tmp/` and the folders of file jobs are emptied at every start.
+    if (['xinu.db', 'run/', 'tmp/', 'work/file-jobs/'].some((own) => name.startsWith(own))) continue;
     const bytes = readFileSync(path);
     if (count(bytes, of.mark) + count(name, of.mark) > 0)
       held.set(`file ${name}`, { bytes: bytes.toString('hex') });

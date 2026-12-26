@@ -7,6 +7,7 @@ import type {
   Json,
   JsonObject,
 } from '@xinu/proto';
+import { withoutUnseen } from '../policy/odd-characters.ts';
 
 export type Ability = HouseAbility;
 export type Kind = HouseKind;
@@ -186,11 +187,9 @@ export const iconOf = (kind: Kind, runs?: string): string => (runs === undefined
 
 /** The longest text of a device that is kept: a name, a maker, a model. */
 export const SHOWN = 64;
-/** Text from the network (rule 8): no control and no invisible direction mark, one line, and an end. */
+/** Text from the network (rule 8): no character that nobody sees, one line, and an end. */
 export function shownText(text: string): string {
-  const plain = text
-    // eslint-disable-next-line no-control-regex -- they are what is taken out
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g, ' ')
+  const plain = withoutUnseen(text)
     .replace(/\p{Cs}/gu, '')
     .replace(/\s+/g, ' ')
     .trim();

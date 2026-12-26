@@ -155,6 +155,7 @@ public final class HostCore: Sendable {
     self.parts = parts
     let (line, service, notices, clock) = (line, parts.service, parts.notices, parts.clock)
     let (house, network) = (parts.house, parts.network)
+    let (mac, restore) = (service.mac, parts.restore)
     supervisor = Supervisor(
       .init(
         isOurs: parts.isOurs, launcher: parts.launcher,
@@ -174,9 +175,10 @@ public final class HostCore: Sendable {
           let _: Done? = try? await peer.call(.daemonShutdown, Nothing())
         },
         notify: { code, text in _ = await notices.show(title: noticeTitle(code), text: text) },
-        isRecorded: { Self.writeDown(parts) }, staysDown: parts.restore.staysDown,
-        beforeStart: parts.restore.beforeStart, run: parts.run, table: parts.table,
-        clock: parts.clock))
+        isRecorded: { Self.writeDown(parts) }, staysDown: restore.staysDown,
+        // The daemon may have ended because its volume went away.
+        beforeStart: { mac.closedVolume?.sentence ?? restore.beforeStart() }, run: parts.run,
+        table: parts.table, clock: parts.clock))
   }
 
   /// This process, so that Stop finds it.

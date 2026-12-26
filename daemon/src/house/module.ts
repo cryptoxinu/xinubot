@@ -6,13 +6,18 @@ import { acknowledged } from '../gateway/ports.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
+import { promptPart } from '../prompt/parts.ts';
+import { saidIn } from '../runtime/history.ts';
 import { registerTurnHandler } from '../runtime/module.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
 import { ALL } from '../update/taken.ts';
 import { registerKnownLines } from '../memory/known-lines.ts';
 import { namedOfHouse } from './disowned.ts';
 import { HOUSE_STEP, Helped } from './helped.ts';
+import { CONNECTORS, connectorFile, filesKept } from './describe/own.ts';
+import { Describing } from './describing.ts';
 import { House } from './house.ts';
 import { knownNames } from './known.ts';
 import type { HostSide } from './ports.ts';
@@ -30,6 +35,10 @@ declare module '../host.ts' {
 }
 
 const ROOMS = 'house/rooms.json';
+/** Who writes these copies, as the history of `home/` names it. */
+const OURS = 'system:house';
+/** A connector that the owner signed and has connected nothing with goes after this time. */
+const UNUSED_MS = 7 * 24 * 60 * 60_000;
 
 export interface HouseModuleOptions {
   dir: DataDir;
@@ -118,14 +127,21 @@ function build(h: Host, host: HostSide): House {
     connections: () => h.port('connections'),
     onReady: (t) => helped.ready(t),
     onAdded: (t) => helped.added(t),
+    onDropped: (t, slug) => copy(h, t, connectorFile(slug), null),
   });
   house.accounts?.register();
   const talk = new HouseTalk({ house, clock, log, store });
   const helped = new Helped({ house, clock, connections: () => h.port('connections') });
 
+  const describing = new Describing({
+    store,
+    redactor: () => h.port('redactor'),
+    copy: (t, slug, text) => copy(h, t, connectorFile(slug), text),
+  });
+
   h.provide('house', house);
   h.extend('toolRegistry', (r) =>
-    r.register(houseTool({ house, talk, store, labels: () => h.port('labels') })),
+    r.register(houseTool({ house, talk, store, describing, labels: () => h.port('labels') })),
   );
   h.extend('updates', (u) =>
     u.onAgain('house', async (refs) => {
@@ -141,8 +157,17 @@ function build(h: Host, host: HostSide): House {
     // After a start of the daemon its turn comes within a minute, and he does not wait for that.
     await h.need('house');
     const answer = talk.handle(m, ctx);
-    return answer === 'pass' ? helped.handle(m) : answer;
+    return answer === 'pass' ? helped.handle(m, ctx) : answer;
   });
+  // Only what he wrote himself in this message counts, and the text is made by code.
+  promptPart(
+    'volatile',
+    ({ input }) => {
+      const own = input.flatMap((e) => saidIn(e.parts).flatMap((s) => (s.by === 'owner' ? [s.text] : [])));
+      return Promise.try(() => ({ house: store().readTx((r) => helped.note(r, own)), labels: NONE }));
+    },
+    ['house'],
+  );
   acknowledged.add(HOUSE_STEP, (t, card) => helped.next(t, card));
   onCardAnswer('house', (t, card, answer, c) => talk.answer(t, card, answer, c));
   mountHouse({ house: () => house, store, clock, log });
@@ -151,6 +176,8 @@ function build(h: Host, host: HostSide): House {
       store().tx((t) => {
         keepHouseSmall(t, clock.now());
         helped.endOld(t);
+        house.accounts?.dropUnused(t, clock.now() - UNUSED_MS);
+        connectorFiles(h, t);
       }),
     ),
   );
@@ -175,16 +202,37 @@ function rooms(h: Host, t: Tx): void {
   if (home.view(t) === null) return void afterFirstFiles(h);
   const all = readRooms(t).map(({ name, order }) => ({ name, order }));
   const text = all.length === 0 ? null : `${JSON.stringify({ rooms: all }, null, 2)}\n`;
+  copy(h, t, ROOMS, text);
+}
+/**
+ * A copy that could not be written or taken away at its time is made right here. A file that somebody else has put beside
+ * them is no copy of ours: it does nothing, and it stays.
+ */
+function connectorFiles(h: Host, t: Tx): void {
+  const there = h.optional('homeRepo')?.view(t) ?? null;
+  if (there === null) return;
+  const kept = new Map([...filesKept(t)].map(([slug, text]) => [connectorFile(slug), text]));
+  for (const path of new Set([...there.list(CONNECTORS), ...kept.keys()])) {
+    const text = kept.get(path) ?? null;
+    if (there.read(path) === text) continue;
+    const isOurs = text !== null || h.port('homeRepo').lastChange(t, path)?.actor === OURS;
+    if (isOurs) copy(h, t, path, text);
+    else h.log.info('house.not_a_copy', { path });
+  }
+}
+/** What counts is in the database, and `home/` has a copy to read. With a full disk, say, it waits for the next change. */
+function copy(h: Host, t: Tx, path: string, text: string | null): void {
+  const home = h.optional('homeRepo');
+  if (home === null || home.view(t) === null) return;
   try {
     t.savepoint(() =>
       home.commitIn(t, {
-        ...{ verb: text === null ? 'remove' : 'edit', files: [{ path: ROOMS, text }], origin: 'system' },
+        ...{ verb: text === null ? 'remove' : 'edit', files: [{ path, text }], origin: 'system' },
         actor: { kind: 'system', job: 'house' },
       }),
     );
   } catch (e) {
-    // The rooms are in the database. With a full disk, say, their copy waits for the next change.
-    h.log.error('house.rooms', e);
+    h.log.error('house.copy', e, { path });
   }
 }
 /** The first commit is that of the first files, and the first bot is in it. A room that is there sooner waits for it. */

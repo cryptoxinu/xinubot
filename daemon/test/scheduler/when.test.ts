@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isOwnWish } from '../../src/scheduler/own-words.ts';
+import { nextFiring } from '../../src/scheduler/missed.ts';
+import { whenWords } from '../../src/scheduler/words.ts';
 import { type WhenAsked, snoozeUntil, whenOf } from '../../src/scheduler/when.ts';
 import { DAY, HOUR, MINUTE, NINE } from '../support/scheduler-lab.ts';
 
@@ -39,6 +41,66 @@ test('when.table: a time once, or a rule, as the app and a bot say it', () => {
   );
 });
 
+test('when.rules: each second or third time, counted weekdays and days left out, with their days and their words', () => {
+  const days = (every: string, n: number, except?: string[]): string[] => {
+    const { trigger, expiresAt } = when({ every, at: '09:00', ...(except === undefined ? {} : { except }) });
+    const found: string[] = [];
+    let after = NINE;
+    for (let i = 0; i < n; i++) {
+      const next = nextFiring(trigger, ZONE, after);
+      if (next === null || next.at >= (expiresAt ?? Infinity)) break;
+      found.push(
+        Temporal.Instant.fromEpochMilliseconds(next.at).toZonedDateTimeISO(ZONE).toString().slice(0, 16),
+      );
+      after = next.at;
+    }
+    return [whenWords(trigger, ZONE), ...found.map((x) => x.replace('T09:00', ''))];
+  };
+  const here = ', where you are';
+  const rules: [string, string, ...string[]][] = [
+    [
+      'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU',
+      'every 2 weeks on Tuesday at 09:00',
+      '2027-01-19',
+      '2027-02-02',
+      '2027-02-16',
+    ],
+    ['FREQ=MONTHLY;BYDAY=2TU', 'every month on the second Tuesday at 09:00', '2027-02-09', '2027-03-09'],
+    [
+      'FREQ=MONTHLY;BYDAY=FR;BYSETPOS=-1',
+      'every month on the last Friday at 09:00',
+      '2027-01-29',
+      '2027-02-26',
+      '2027-03-26',
+    ],
+    [
+      'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1',
+      'every month on the last weekday at 09:00',
+      '2027-01-29',
+      '2027-02-26',
+      '2027-03-31',
+    ],
+    ['FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=5', 'every year on 5 March at 09:00', '2027-03-05', '2028-03-05'],
+    [
+      'FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=31',
+      'every 3 months on the 31st at 09:00',
+      '2027-01-31',
+      '2027-04-30',
+      '2027-07-31',
+    ],
+    ['FREQ=DAILY;INTERVAL=3', 'every 3 days at 09:00', '2027-01-19', '2027-01-22', '2027-01-25'],
+  ];
+  for (const [rule, words, ...expected] of rules)
+    assert.deepEqual(days(rule, expected.length), [words + here, ...expected], rule);
+  // A day that is left out moves none of the others.
+  const [, ...left] = days('FREQ=WEEKLY;INTERVAL=2;BYDAY=TU', 2, ['2027-02-02']);
+  assert.deepEqual(left, ['2027-01-19', '2027-02-16']);
+  const [, ...week] = days('FREQ=WEEKLY;BYDAY=MO', 3, ['2027-01-25/2027-02-07']);
+  assert.deepEqual(week, ['2027-02-08', '2027-02-15', '2027-02-22']);
+  const [, ...ends] = days('FREQ=DAILY;UNTIL=20270120T235959', 9);
+  assert.deepEqual(ends, ['2027-01-19', '2027-01-20']);
+});
+
 test('when.refused: what it may not mean is said with its field', () => {
   const refused: [WhenAsked, string, RegExp][] = [
     [{}, 'invalid_argument', /say when/],
@@ -48,8 +110,11 @@ test('when.refused: what it may not mean is said with its field', () => {
     [{ at: '2027-01-19T09:00', until: '2027-02-01' }, 'invalid_argument', /repeats/],
     [{ every: 'week', at: '09:00' }, 'invalid_argument', /the first day too/],
     [{ every: 'day' }, 'invalid_argument', /what time/],
-    [{ every: 'FREQ=DAILY;INTERVAL=2', at: '09:00' }, 'unsupported', /second or third/],
-    [{ every: 'FREQ=MONTHLY;BYDAY=1MO', at: '09:00' }, 'unsupported', /BYDAY/],
+    [{ every: 'FREQ=MONTHLY;BYDAY=1MO,2TU', at: '09:00' }, 'unsupported', /each counted by itself/],
+    [{ every: 'FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13', at: '09:00' }, 'unsupported', /certain day/],
+    [{ every: 'FREQ=DAILY;COUNT=3', at: '09:00' }, 'unsupported', /COUNT/],
+    [{ every: 'day', at: '09:00', except: ['Friday'] }, 'invalid_argument', /no day such as/],
+    [{ at: '2027-01-19T09:00', except: ['2027-01-19'] }, 'invalid_argument', /leaves days out/],
     [{ at: '2027-01-19T09:00', tz: 'Mars/Base' }, 'invalid_argument', /no time zone/],
   ];
   for (const [asked, code, message] of refused)
@@ -62,6 +127,20 @@ test('when.snooze', () => {
   assert.equal(snoozeUntil('tomorrow', ZONE, NINE + 9 * HOUR), NINE + DAY);
   assert.equal(snoozeUntil('2027-01-18T20:00', ZONE, NINE), NINE + 11 * HOUR);
   assert.throws(() => snoozeUntil('2027-01-18T08:00', ZONE, NINE), { code: 'invalid_argument' });
+});
+
+test('remind.words: every second one, a counted weekday and an end are the owner’s only when they said so', () => {
+  const own = (said: string, every: string): boolean =>
+    isOwnWish([{ text: said, at: NINE }], 'water the plants', when({ every, at: '09:00' }), ZONE);
+  const second = 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU';
+  assert.equal(own('every other Tuesday at 9 water the plants', second), true);
+  assert.equal(own('every 2 weeks on Tuesday at 9 water the plants', second), true);
+  assert.equal(own('every other Tuesday at 9 water the plants', 'FREQ=WEEKLY;BYDAY=TU'), false);
+  assert.equal(own('every Tuesday at 9 water the plants', second), false);
+  const first = 'FREQ=MONTHLY;BYDAY=1MO';
+  assert.equal(own('every first Monday of the month at 9 water the plants', first), true);
+  assert.equal(own('every Monday at 9 water the plants', first), false);
+  assert.equal(own('every first Monday of the month at 9 water the plants', 'FREQ=WEEKLY;BYDAY=MO'), false);
 });
 
 test('remind.words: the text and the time stand in what the owner wrote, or it is the bot’s wish', () => {

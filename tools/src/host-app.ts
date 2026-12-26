@@ -26,6 +26,7 @@ import {
   sha256,
 } from './host-contents.ts';
 import { ROOT, isMain } from './lib.ts';
+import { nameOf, toldBefore, wordsOf } from './release/notes.ts';
 
 /**
  * Puts the daemon and the embedder of memory into a built Xinu Host and signs the app from the inside out:
@@ -158,6 +159,7 @@ export function signApp(
     );
     writeManifest(app);
     sign(join(app, 'Contents/MacOS/xinu-stop'), `${o.prefix}.stop`);
+    sign(join(app, 'Contents/MacOS/xinu-docs'), `${o.prefix}.docs`);
     sign(join(app, 'Contents/MacOS/xinu-media'), `${o.prefix}.media`);
     sign(join(app, 'Contents/MacOS/xinu-place'), `${o.prefix}.place`);
     sign(join(app, 'Contents/MacOS/xinu-link'), `${o.prefix}.link`);
@@ -169,7 +171,12 @@ export function signApp(
 }
 
 /** What `release.json` says of the app (the shape is L33's `ReleaseManifest`). */
-export function releaseEntry(app: string, image: string, commit: string): Record<string, string | number> {
+export function releaseEntry(
+  app: string,
+  image: string,
+  commit: string,
+  root = ROOT,
+): Record<string, string | number> {
   const info = JSON.parse(
     run('/usr/bin/plutil', ['-convert', 'json', '-o', '-', join(app, 'Contents/Info.plist')]),
   ) as Record<string, string>;
@@ -178,6 +185,8 @@ export function releaseEntry(app: string, image: string, commit: string): Record
     if (value === undefined) throw new Error(`the app has no ${key}`);
     return value;
   };
+  // What is new in it, for the page of the owner. Those of the releases that somebody has skipped follow.
+  const notes = wordsOf(toldBefore(root), (who) => nameOf(root, who));
   return {
     bundleId: text('CFBundleIdentifier'),
     version: text('CFBundleShortVersionString'),
@@ -186,6 +195,7 @@ export function releaseEntry(app: string, image: string, commit: string): Record
     sha256: sha256(image),
     size: statSync(image).size,
     minMacos: text('LSMinimumSystemVersion'),
+    ...(notes === '' ? {} : { notes }),
   };
 }
 

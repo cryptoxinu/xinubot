@@ -2,6 +2,7 @@ import type { ConnectionView, ServiceView, SetupRow } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Attempts } from './attempt.ts';
+import { type Taken, bareNames } from './bare-names.ts';
 import type { Bundles } from './bundle.ts';
 import { openGuide } from './guides.ts';
 import type { Health } from './health.ts';
@@ -163,10 +164,14 @@ export class Views {
             canAdd: canAdd.map((x) => x.id),
             parts: parts.map((x) => {
               const said = stateOf(x);
-              const name = descriptorNamed(said.service)?.name ?? x.label;
+              const by = descriptorNamed(said.service);
+              const name = by?.name ?? x.label;
               return {
                 ...{ id: x.id, service: said.service, name, words: wordOf(x, a), paused: x.paused },
                 ...(said.reason === undefined ? {} : { reason: said.reason }),
+                ...(by?.isWrittenOnlyIfAllowed === true
+                  ? { edits: said.use === 'read_write' ? 'on' : 'off' }
+                  : {}),
               };
             }),
           }),
@@ -189,6 +194,18 @@ export class Views {
   /** Every service that this build can connect. A suite is one of them, and its parts are none. */
   services(r: Reader): ServiceView[] {
     const rows = allRows(r);
+    const there = offered();
+    const all = this.#all(rows, there);
+    const bare = bareNames(
+      there.flatMap(({ id, bareName: name }) => (name === undefined ? [] : [{ id, name }])),
+      () => namesHere(all, rows),
+    );
+    return all.map((s) => {
+      const name = bare.get(s.id);
+      return name === undefined ? s : { ...s, aliases: [...s.aliases, name] };
+    });
+  }
+  #all(rows: readonly Account[], there: readonly ConnectionDescriptor[]): ServiceView[] {
     const has = (service: string, space?: string): boolean =>
       rows.some((a) => isConnected(a) && stateOf(a).service === service && (space ?? a.space) === a.space);
     return [
@@ -213,7 +230,7 @@ export class Views {
         ...(s.note === undefined || has(s.id) ? {} : { note: s.note }),
         ...(s.workNote === undefined || has(s.id, 'work') ? {} : { workNote: s.workNote }),
       })),
-      ...offered().map((d) => this.#serviceOf(d, rows)),
+      ...there.map((d) => this.#serviceOf(d, rows)),
     ];
   }
   #serviceOf(d: ConnectionDescriptor, rows: readonly Account[]): ServiceView {
@@ -235,6 +252,9 @@ export class Views {
       ...(d.signInLasts === undefined ? {} : { signInLasts: d.signInLasts.days }),
       ...(d.keyPage === undefined ? {} : { keyPage: d.keyPage }),
       ...(d.entries === undefined ? {} : { entries: d.entries }),
+      ...(d.drop === undefined || rows.some((a) => a.connection?.service === d.id)
+        ? {}
+        : { canRemove: true }),
       ...(notes.length === 0 ? {} : { note: notes.join(' ') }),
     };
   }
@@ -255,6 +275,17 @@ export class Views {
       : { name: 'accounts', state: 'later', reason };
   }
 }
+
+/** All that a service or an account here is called, also what was added by its address or named by the owner. */
+const namesHere = (all: readonly ServiceView[], rows: readonly Account[]): Taken[] => [
+  ...all.flatMap(({ id, name, aliases, parts = [] }) =>
+    [name, ...aliases, ...parts.map((p) => p.name)].map((called) => ({ id, name: called })),
+  ),
+  ...rows.flatMap((a) => {
+    const { service: id, named } = stateOf(a);
+    return [nameOf(a), ...(named === true ? [a.label] : [])].map((name) => ({ id, name }));
+  }),
+];
 
 /** What has to be done before the first sign-in, and whether another account has brought it. */
 function setupOf(

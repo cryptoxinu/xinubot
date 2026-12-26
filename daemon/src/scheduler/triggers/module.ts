@@ -7,7 +7,8 @@ import type { DataDir } from '../../store/datadir.ts';
 import { registerTrigger } from '../registries.ts';
 import { botSource } from './bot.ts';
 import { eventSource } from './event.ts';
-import { FileSource, type WatchFolder } from './file.ts';
+import { FileSource } from './file.ts';
+import type { WatchFolder } from './folder-ears.ts';
 import { HookDoor } from './hook-door.ts';
 import { mountHooks } from './hook-routes.ts';
 import { Hooks, hasHooks, hookSource } from './hooks.ts';
@@ -18,6 +19,9 @@ import { timeSource } from './time.ts';
 import { Watcher } from './watcher.ts';
 
 const WATCHED = ['message', 'calendar', 'tracker', 'event_source', 'file', 'bot', 'group'] as const;
+
+/** A thing of the owner's own that changed (R-491). What another bot did can come from a mail, so it is not in here. */
+const OWNERS: ReadonlySet<string> = new Set(['calendar', 'tracker', 'event_source', 'file']);
 
 /** What starts work when something happens. Each lane with a connection brings a source of its own (`port.ts`). */
 export function triggersModule(o: {
@@ -43,9 +47,10 @@ export function triggersModule(o: {
       const mine = new Watcher(h.clock, { host: () => h.port('triggerHost'), fire: () => h.port('fire') });
       watcher = mine;
       const parts = watchedParts({ store, newArming: randomUUID, now: () => h.clock.now() });
-      for (const kind of WATCHED) registerTrigger(kind, parts);
+      for (const kind of WATCHED)
+        registerTrigger(kind, { ...parts, firedBy: OWNERS.has(kind) ? 'owner' : 'others' });
       // Somebody waits for what a call starts, so nothing makes it wait here.
-      registerTrigger('webhook', { ...parts, firedBy: 'webhook', immediate: true, keeps: true });
+      registerTrigger('webhook', { ...parts, firedBy: 'others', immediate: true, keeps: true });
       registerTriggerSource('time', timeSource({ store, clock: h.clock }));
       registerTriggerSource('bot', botSource({ store, roster }));
       const places = new OwnPlaces({ folders: () => h.optional('folders'), dataRoot: o.dir.root });
@@ -96,9 +101,11 @@ export function triggersModule(o: {
       attempt.signal.addEventListener('abort', () => (undo(), void watcher?.close()), { once: true });
     },
     async stop() {
+      // The one of this start: a test wires the same module again before the door has closed.
+      const mine = watcher;
       files?.close();
       await door?.set(false);
-      await watcher?.close();
+      await mine?.close();
     },
   };
 }

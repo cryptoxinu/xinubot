@@ -84,10 +84,18 @@ import Testing
 }
 
 @Suite("start-hold") struct StartHoldTests {
+  /// The menu says which it is, and no window has to be answered before the start goes on.
+  @Test func theMenuSaysHowTheVolumeIs() {
+    let states: [DataVolume.State] = [.locked, .missing, .wrong]
+    let holds = states.map { StartHold(StartHold.NoVolume(state: $0)) }
+    #expect(holds == states.map { .volume($0) } && holds.allSatisfy(\.isQuiet))
+    #expect(holds.map(\.sentence) == states.map(\.sentence))
+    #expect(Set(holds.map(\.sentence)).count == 3)
+  }
+
   @Test func aLockedKeychainIsNotADamagedOne() throws {
     #expect(StartHold(HelperFailure(.hostLocked, "no")) == .locked)
     #expect(StartHold(HelperFailure(.toolFailed, "no")) == .other)
-    #expect(StartHold(StartHold.VolumeIsClosed()) == .closed)
     let storage = MemoryStorage()
     try storage.save(Data("no state".utf8))
     do {
@@ -125,6 +133,15 @@ import Testing
     // With an argument it changes nothing, so this is safe on any Mac.
     tool.arguments = ["--help"]
     tool.standardError = FileHandle.nullDevice
+    try tool.run()
+    tool.waitUntilExit()
+    #expect(tool.terminationStatus == 2)
+  }
+
+  @Test func theToolForFilesIsInsideAndRefusesWhatItDoesNotKnow() throws {
+    let tool = Process()
+    tool.executableURL = contents.appending(path: "MacOS/xinu-docs")
+    tool.arguments = ["--help"]
     try tool.run()
     tool.waitUntilExit()
     #expect(tool.terminationStatus == 2)
@@ -191,8 +208,9 @@ import Testing
     #expect(told.last == "Xinu Bot is not running.")
     // Nothing was read before the window opens.
     #expect(assembly.guide.lines.isEmpty)
-    // The vault and the reading of pictures are built and have no switch. Of those with a switch only the backup is built
-    // yet, so there are its row and those that the app itself needs. Opening reads their states and asks nothing.
+    // The vault, the reading of pictures and the work on files are built and have no switch. Of those with a switch only
+    // the backup is built yet, so there are its row and those that the app itself needs. Opening reads their states and
+    // asks nothing.
     await assembly.guide.open()
     #expect(assembly.guide.lines.map(\.id) == ["notifications", "login", "backup"])
     #expect(assembly.guide.lines.last?.isOn == false)

@@ -1,6 +1,7 @@
 import AppKit
 import Backup
 import DaemonHost
+import Docs
 import Foundation
 import HelperCore
 import PermissionGuide
@@ -96,13 +97,17 @@ struct Assembly {
         plan: { housePlan }, isOurs: isOurs, secrets: secrets, run: run, table: SystemProcesses(),
         clock: clock, home: { reader.facts()?.home }, log: { log.write($0) }))
     let network = NetworkWatch(reader, key: { try secrets.networkKey() }, clock: clock)
+    let vault = VaultSealer(
+      host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock)
     let handlers: [String: any NamespaceHandling] = [
       "house": house,
       "backup": BackupNamespace(memory: outside.place, data: data),
+      "docs": DocsDesk(
+        data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-docs")),
+        clock: clock),
       "media": MediaDesk(
         data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-media"))),
-      "vault": VaultSealer(
-        host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock),
+      "vault": vault, "cred": LoginDesk(state: state, vault: vault, clock: clock),
     ]
     let link = LinkKeeper(
       .init(

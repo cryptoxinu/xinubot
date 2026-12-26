@@ -92,7 +92,7 @@ export function changeRow(t: Tx, clock: Clock, id: string, p: RowPatch): Account
   if ((columns.state !== undefined && columns.state !== before.state) || isUnfinished(before))
     state.since = clock.now();
   // A name at the service is a text from outside.
-  if (typeof connection.shown === 'string') state.shown = t.clean(connection.shown);
+  if (typeof connection.shown === 'string') state.shown = t.clean(connection.shown, null);
   const after: Account = {
     ...{ ...before, ...columns, connection: state, rev: before.rev + 1 },
     generation: before.generation + (ends === true ? 1 : 0),
@@ -102,7 +102,7 @@ export function changeRow(t: Tx, clock: Clock, id: string, p: RowPatch): Account
     `UPDATE accounts SET space = ?, label = ?, state = ?, paused = ?, identity_key = ?, binding = ?, generation = ?,
        rev = ?, config = ? WHERE id = ?`,
   ).run([
-    ...[after.space, t.clean(after.label), after.state, after.paused ? 1 : 0, after.identityKey],
+    ...[after.space, t.clean(after.label, null), after.state, after.paused ? 1 : 0, after.identityKey],
     ...[after.binding, after.generation, after.rev, JSON.stringify(after.config), id],
   ]);
   t.append({ type: 'connection.changed', payload: { accountId: id, rev: after.rev } });
@@ -132,7 +132,7 @@ export function insertRow(
   t.prepare(
     `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
      VALUES (?, ?, ?, ?, ?, 0, 1, 1, 1, ?, ?)`,
-  ).run([a.id, a.space, a.kind, t.clean(a.label), state, JSON.stringify(config), clock.now()]);
+  ).run([a.id, a.space, a.kind, t.clean(a.label, null), state, JSON.stringify(config), clock.now()]);
   t.append({ type: 'connection.changed', payload: { accountId: a.id, rev: 1 } });
   return rowOf(t, a.id);
 }
