@@ -5,6 +5,7 @@ import type { NewSheet } from '../../src/documents/make/spec.ts';
 import type { TableInfo } from '../../src/documents/types.ts';
 import { files } from '../fixtures/workbooks/edits.ts';
 import { csv, openBook, tablesIn } from './support/books.ts';
+import { chartIn } from './support/drawn.ts';
 import { madeFile } from './support/made.ts';
 import { changed, n } from './support/rows.ts';
 import { type Worked, differences, saidIn } from './support/same-book.ts';
@@ -307,6 +308,65 @@ group('second: LibreOffice opens our workbooks, works them out and finds what we
       assert.deepEqual(await both.at('Data', 'D10'), '=SUM(D2:D8)');
     }
     assert.deepEqual(await told(all), []);
+  });
+
+  it('second.drawn: a chart reads the rows as they stand now, with the points that its cells show', async () => {
+    const [old, name] = [fixture('chart.xlsx'), 'chart.xlsx'];
+    const { id: table } = (await tablesIn(old))[0] ?? assert.fail('it has a table');
+    const remove = [{ field: 'Item', op: 'eq' as const, value: 'Lamp' }];
+    const sort = [{ field: 'Qty', dir: 'asc' as const }];
+    const arranged = async (how: object): Promise<Buffer> =>
+      (await changed(old, [{ op: 'arrange', table, ...how }], { name })).bytes;
+    // Names and amounts by hand, from the pieces and prices of the sales sheet.
+    const [upper, lower] = [
+      ['Lamp 78', 'Chair 160', 'Desk 240', 'Lamp 212.5'],
+      ['Shelf 192', 'Rug 273', 'Lamp 93.75', 'Vase 96', 'Clock 231', 'Stool 247.5'],
+    ];
+    const meant: Record<string, [bytes: Buffer, points: string[]]> = {
+      'gone.xlsx': [
+        await arranged({ remove }),
+        ['Chair 160', 'Desk 240', 'Shelf 192', 'Rug 273', 'Vase 96', 'Clock 231', 'Stool 247.5'],
+      ],
+      'sorted.xlsx': [
+        await arranged({ sort }),
+        [
+          ...['Desk 240', 'Chair 160', 'Shelf 192', 'Lamp 78', 'Lamp 93.75', 'Rug 273', 'Clock 231'],
+          ...['Vase 96', 'Stool 247.5', 'Lamp 212.5'],
+        ],
+      ],
+      'behind.xlsx': [await withRows(old, 1), [...upper, ...lower, 'new x 4']],
+      'between.xlsx': [await withRows(old, 1, 5), [...upper, 'new x 4', ...lower]],
+    };
+    const back = await savedAgain(new Map(Object.entries(meant).map(([file, [bytes]]) => [file, bytes])));
+    for (const [file, [bytes, points]] of Object.entries(meant)) {
+      const [names, amounts] = ['A', 'D'].map((c) => `Data!$${c}$2:$${c}$${points.length + 1}`);
+      assert.deepEqual(chartIn(bytes), [`${names}: none`, `${amounts}: none`], file);
+      const cut = (i: number): string => points.map((p) => p.split(/ (?=[\d.]+$)/)[i]).join(', ');
+      assert.deepEqual(
+        chartIn(back.get(file) ?? assert.fail(file)),
+        [`${names}: ${cut(0)}`, `${amounts}: ${cut(1)}`],
+        file,
+      );
+    }
+  });
+
+  it('second.pivot: the source of a pivot table holds the rows that are there now', async () => {
+    const old = fixture('pivot.xlsx');
+    const { id: table } = (await tablesIn(old))[0] ?? assert.fail('it has a table');
+    const remove = [{ field: 'Item', op: 'eq' as const, value: 'Lamp' }];
+    const gone = await changed(old, [{ op: 'arrange', table, remove }], { name: 'pivot.xlsx' });
+    const all = new Map([
+      ['gone.xlsx', gone.bytes],
+      ['between.xlsx', await withRows(old, 2, 5)],
+    ]);
+    const sources = (from: ReadonlyMap<string, Buffer>): Promise<(string | undefined)[]> =>
+      Promise.all(
+        [...all.keys()].map(async (name) =>
+          (await saidIn(from.get(name) ?? assert.fail(name))).get('source of the pivot table'),
+        ),
+      );
+    assert.deepEqual(await sources(all), ['Data!A1:C8', 'Data!A1:C13']);
+    assert.deepEqual(await sources(await savedAgain(all)), ['Data!A1:C8', 'Data!A1:C13']);
   });
 
   it('second.broken: a file that is broken on purpose is found, whether it opens or not', async () => {

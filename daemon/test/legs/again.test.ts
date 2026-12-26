@@ -10,7 +10,7 @@ import { DOLLAR, HOUR, type LegsTest, legsLab } from '../support/legs-lab.ts';
 async function again(
   t: TestContext,
   order: string,
-  { spent = 0, later = 1 } = {},
+  { spent = 0, later = 1, back = 0 } = {},
 ): Promise<{ x: LegsTest; first: string; w: AtWork }> {
   const x = await legsLab(t, { stepLimit: 2 });
   const w = await atWork(x, () => x.say(x.thread(), order));
@@ -18,6 +18,7 @@ async function again(
   if (spent > 0) x.spend(w.ctx, spent);
   const { id } = await w.end({ state: 'failed', reason: 'declined' });
   await x.clock.advance(later);
+  x.clock.set(-back);
   const next = await atWork(x, () => {
     x.tx((tx) => assert.ok('runId' in x.e.signals.takeUp(tx, id)));
   });
@@ -41,6 +42,14 @@ test('legs.again: an order that is taken up again keeps its name and its hour, a
   x.say(w.run.threadId, 'Take up to 6 dollars.');
   w.ctx.commit((tx) => void w.ctx.takeInputs(tx));
   assert.equal(x.run(w.run.id).budgetMicro, 6 * DOLLAR);
+  await w.end();
+});
+
+test('legs.again: what the runs before it have spent counts as well when the clock was put back in between', async (t) => {
+  const order = 'Sort the archive. Take up to 7 dollars.';
+  const { x, first, w } = await again(t, order, { spent: 3 * DOLLAR, back: HOUR });
+  assert.ok(w.run.createdAt < x.run(first).createdAt, 'by the time it is the older one');
+  assert.equal(x.run(w.run.id).budgetMicro, 4 * DOLLAR);
   await w.end();
 });
 
