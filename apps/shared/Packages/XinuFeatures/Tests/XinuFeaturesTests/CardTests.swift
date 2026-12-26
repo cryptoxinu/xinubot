@@ -82,7 +82,7 @@ import XinuSync
     #expect(ids(Samples.house(until: now + 60_000)) == ["undo"])
     #expect(ids(Samples.house(until: now - 1)) == [])
     #expect(ids(Samples.house(until: 0, ask: Samples.askDo)) == ["no", "do"])
-    let which = [Samples.housePart(1), Samples.housePart(2)].map { "pick.\($0)" }
+    let which = [Samples.housePart(3), Samples.housePart(4)].map { "pick.\($0)" }
     #expect(ids(Samples.house(until: 0, ask: Samples.askWhich)) == which)
     for ask in [nil, Samples.askDo, Samples.askWhich] {
       let card = samples.card(Samples.house(until: now + 60_000, ask: ask))
