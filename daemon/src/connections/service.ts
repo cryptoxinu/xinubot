@@ -9,7 +9,7 @@ import type {
 import type { Reader } from '../engine/rows.ts';
 import { SPACES } from '../bots/names.ts';
 import { XinuError } from '../errors.ts';
-import type { Tx } from '../store/index.ts';
+import { type Tx, openOf } from '../store/index.ts';
 import type { Bundles } from './bundle.ts';
 import { type Calls, during } from './calls.ts';
 import { isOpen, mayPush, settleCards } from './cards.ts';
@@ -263,10 +263,22 @@ export class Connections {
     return a.id;
   }
 
+  /** What was prepared for a second row is not needed: the first one goes on. */
+  #putBack(b: Begun, id: string): void {
+    b.undo().catch((e: unknown) => this.#p.log().error('connections.put_back', e, { account: id }));
+  }
+
   /** The rows of a new connection, in the transaction of the route. `label`: a name that the owner gave. */
   create(t: Tx, q: AccountRequest, begun: Begun | null = null): string[] {
     const { service, space, parts, suite } = q;
-    if (begun !== null) return [this.#beginWith(t, begun, q)];
+    if (begun !== null) {
+      this.#o.flow.taking.guard(space, service);
+      // An address that was typed by hand is another server each time. A service of the list is one try (R-576).
+      const open = (q.definition ?? null) === null ? this.#unfinished(t, q) : null;
+      if (open === null) return [this.#beginWith(t, begun, q)];
+      openOf(t).afterCommit.push(() => this.#putBack(begun, open.id));
+      return [open.id];
+    }
     checkSpace(space);
     if (suite !== undefined) return this.#addPart(t, rowOf(t, suite), service, space);
     this.#o.flow.taking.guard(space, service);
