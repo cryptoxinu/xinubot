@@ -41,7 +41,7 @@ const CAME: Readonly<Record<string, string>> = {
     AND NOT EXISTS (SELECT 1 FROM json_each(h.labels, '$.privateSources') s, json_each(?1) a
       WHERE substr(s.value, 1, length(a.value)) = a.value)))`,
   ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
-  ...{ drafts: of('account_id'), watches: of('account_id') },
+  ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
   // The answer to the yes or no of the owner holds the whole suggestion.
@@ -71,7 +71,7 @@ const CAME: Readonly<Record<string, string>> = {
 };
 /** Tables that name an account, or have labels, and keep nothing of it in words. */
 export const WITHOUT_WORDS = [
-  ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records'],
+  ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records', 'sign_ins'],
 ];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 

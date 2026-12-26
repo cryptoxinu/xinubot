@@ -93,7 +93,9 @@ test('features.owner_only: nothing but a device of the owner turns a switch', as
   const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
   const having = (what: RegExp): string[] =>
     files.filter((f) => what.test(readFileSync(join(src, f), 'utf8'))).sort();
-  assert.deepEqual(having(/(?:INTO|UPDATE|FROM) feature_switches/), ['features/switches.ts']);
+  assert.deepEqual(having(/(?:INTO|UPDATE|DELETE FROM) feature_switches/), ['features/switches.ts']);
+  // The way back reads those of two databases, neither of which is the one that is open here.
+  assert.deepEqual(having(/FROM feature_switches/), ['features/switches.ts', 'update/taken.ts']);
   assert.deepEqual(having(/import \{[^}]*\bturn\b[^}]*\} from '[./]*(?:features\/)?switches\.ts'/), [
     'features/module.ts',
   ]);

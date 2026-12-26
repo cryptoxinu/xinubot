@@ -66,7 +66,7 @@ function play(x: TrackerLab, t: Tx, seed: number): void {
   const link: Link = {
     ...{ space: 'work', collection: 'plain', state: 'on', why: null, next: 'step', file: PLACE },
     ...{ table: { sheet: 'Sheet1' }, columns: { Name: 'name', A: 'a', B: 'b' }, fills: [], seen: null },
-    ...{ tag: '', last: null, threadId: null, cardId: null, askedBy: null },
+    ...{ tag: '', agreed: null, last: null, threadId: null, cardId: null, askedBy: null },
   };
   const cells = <V>(make: () => V) => new Map(NAMES.map((n) => [n, { a: make(), b: make() }]));
   const [sheet, base] = [cells(word), cells<Word>(() => null)];

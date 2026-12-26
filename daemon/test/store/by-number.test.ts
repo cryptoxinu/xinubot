@@ -194,6 +194,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/web/history.ts': {
     'min(created_at)': 'where to begin in the audit log, whose numbers no run has',
   },
+  'daemon/src/tasks/teach/from-run.ts': {
+    'm.created_at >': 'how long ago it was; which came before says the number',
+  },
   'daemon/src/web/notices.ts': {
     'created_at >=': 'once a day',
   },

@@ -987,6 +987,10 @@
       "rule": "R-319"
     },
     {
+      "what": "house",
+      "rule": "R-462"
+    },
+    {
       "what": "cred",
       "rule": "R-619"
     },
