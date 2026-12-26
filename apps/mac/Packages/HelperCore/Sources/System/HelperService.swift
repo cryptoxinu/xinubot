@@ -198,9 +198,10 @@ final class HelperSession: Sendable {
       guard let desk = service.parts.updates else { throw PlaceFault.updaterMissing.failure }
       return try await desk.answer(method, params)
     }
-    // The vault takes in what the owner gives from the first start, so it has no switch.
-    guard namespace == "vault" || service.switches.isOn(namespace) else {
-      throw switchedOff(namespace)
+    // The media tool reads nothing but files that the daemon has already, and the vault takes in what the owner gives from
+    // the first start, so there is no right that the owner could withhold.
+    if namespace != "media", namespace != "vault" {
+      guard service.switches.isOn(namespace) else { throw switchedOff(namespace) }
     }
     if namespace == "cred", hasCriticalFault() {
       throw HelperFailure(.policyBlocked, "a protection of this Mac is off")

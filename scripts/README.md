@@ -12,6 +12,8 @@ The time of a start is taken from outside: it includes the client's own start, s
 
 Building Xinu Host, for a job of GitHub. Neither publishes anything.
 
+- `build-client.sh <folder> [version] [build number]` builds the release of the chat app for the Mac without a signature,
+  and checks that nothing in it is only for tests.
 - `build-host.sh <folder> [version] [build number]` builds the release without a signature, with the daemon and the
   embedder of memory in it, and checks its contents. Every job that needs the app uses it.
 - `trial-sign.sh <app>` signs it with a certificate that lives as long as the script, so that the daemon in it can be

@@ -6,7 +6,8 @@
  * It prints one line for each and ends with 1 when one of them fails. `release-mac.yml` runs it before the owner is asked
  * whether the release may be offered.
  */
-import { createReadStream, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { ReleaseEntry } from '../../proto/gen/ts/index.ts';
@@ -19,6 +20,7 @@ import { isMain } from '../../tools/src/lib.ts';
 /** The checks that `main` requires (lane L00). */
 const GATES = ['ci', 'mac'] as const;
 const TAG = 'mac-v';
+const CLIENT = 'Xinu-Bot.dmg';
 
 /** What GitHub says of one run of a check. */
 export interface CheckRun {
@@ -89,6 +91,30 @@ async function takenWrong(o: Asked, releases: Releases, r: ReleaseEntry): Promis
   }
 }
 
+/** The chat app is downloaded by hand. So it is held here against what release.json says of it, and against its proof. */
+async function clientWrong(o: Asked, host: ReleaseEntry): Promise<string | undefined> {
+  const list = JSON.parse(readFileSync(join(o.folder, 'release.json'), 'utf8')) as {
+    clientMac?: ReleaseEntry;
+  };
+  const r = list.clientMac;
+  if (r === undefined) return 'release.json does not name it';
+  if (r.version !== host.version || r.build !== host.build || r.commit !== host.commit)
+    return 'it is another build than Xinu Host';
+  const image = join(o.folder, CLIENT);
+  const hash = createHash('sha256');
+  for await (const part of createReadStream(image) as AsyncIterable<Buffer>) hash.update(part);
+  if (hash.digest('hex') !== r.sha256 || statSync(image).size !== r.size)
+    return 'the image is not the one that release.json names';
+  const claimed = claimOf({
+    repository: o.repository,
+    version: r.version,
+    commit: r.commit,
+    digest: r.sha256,
+  });
+  (o.proves ?? checkProvenance)(readFileSync(`${image}.sigstore.json`, 'utf8'), claimed);
+  return undefined;
+}
+
 export async function checkRelease(o: Asked): Promise<Line[]> {
   const lines: Line[] = [];
   const line = async (what: string, look: () => Promise<string | undefined>): Promise<void> => {
@@ -107,6 +133,9 @@ export async function checkRelease(o: Asked): Promise<Line[]> {
   });
   await line('an installed Xinu Host takes the build', async () =>
     entry === undefined ? 'nobody knows which build it is' : takenWrong(o, releases, entry),
+  );
+  await line('the chat app for the Mac is of the same build', async () =>
+    entry === undefined ? 'nobody knows which build it is' : clientWrong(o, entry),
   );
   return lines;
 }

@@ -38,6 +38,8 @@ public protocol StageHost: AnyObject {
   func revisions(of view: ViewId) -> AsyncStream<Int?>
   /// For what is shown without a tap. A large file is not loaded: `AnswerTooLarge`.
   func unaskedBlob(_ sha: Sha256) async throws -> Data
+  /// The same when they are on this device already, and nil otherwise.
+  func ownFile(_ sha: Sha256) async -> Data?
   /// A file of its own for the viewer of the system, for as long as that is open.
   func viewerCopy(_ data: Data, named name: String) async throws -> URL
   func browse(_ url: URL) async -> Bool
@@ -226,6 +228,8 @@ public final class Stage {
       }
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }
+      // On the phone both are sheets, and one of them goes before the other comes.
+      open(nil)
       self.surface = SurfaceRoute(surface: surface, parameters: parameters)
     case .system(let action):
       // One effect may follow, and only one, so that no chain can grow behind the owner's back.

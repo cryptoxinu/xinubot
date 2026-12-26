@@ -105,6 +105,10 @@
       public static let closedLid = Trouble(rawValue: 2_097_152)
       /// Another device let this one in, and the owner has not said yet that it is theirs.
       public static let inQuestion = Trouble(rawValue: 4_194_304)
+      /// Xinu Host does not answer, so what the owner signs counts later.
+      public static let countsLater = Trouble(rawValue: 8_388_608)
+      /// A picked photo lies in iCloud and does not come.
+      public static let stuckPhoto = Trouble(rawValue: 16_777_216)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -117,6 +121,7 @@
         "old-backup": .oldBackup, "earlier-down": .earlierDown, "host-here": .hostHere,
         "open-disk": .openDisk,
         "own-only": .ownOnly, "closed-lid": .closedLid, "in-question": .inQuestion,
+        "counts-later": .countsLater, "stuck-photo": .stuckPhoto,
       ]
 
       public init(_ text: String) {
@@ -267,6 +272,7 @@
           trouble.contains(.macSaysNo) ? false : trouble.contains(.macIsSilent) ? nil : true
         daemon.isStillAsked = [.unpaired, .new].contains(scenario)
         daemon.impostor = trouble.contains(.impostor)
+        daemon.countsLater = trouble.contains(.countsLater)
         daemon.unreachable =
           trouble.contains(.noInternet)
           ? .noInternet
