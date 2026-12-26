@@ -18,6 +18,8 @@ public enum Place: Hashable, Sendable {
   case device
   /// What every bot may do without asking, or one of them.
   case access(Slug?)
+  /// What was written in talks that a backup did not have.
+  case leftOver
   case setUp
   case key
   case limits
@@ -194,6 +196,7 @@ struct PlaceView: View {
       }
     case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
+    case .leftOver: LeftOverPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .device: DevicePage(workspace: workspace, stage: stage)
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)

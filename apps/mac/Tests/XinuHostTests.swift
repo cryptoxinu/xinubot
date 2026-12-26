@@ -286,6 +286,7 @@ import Testing
     #expect(PairingWindow.words(failure) == "This Mac looks for a relay.")
     #expect(PairingWindow.words(HelperFailure(.hostLocked, "x")) == "The Mac was locked.")
     #expect(PairingWindow.words(CancellationError()) == "Xinu Bot could not make a code.")
+    #expect(PairingWindow.words(HelperFailure.signingKeyUnreadable).contains("A new key helps"))
   }
 
   /// The window itself: the no of the phone reaches it as the end of its task.

@@ -88,6 +88,10 @@
       public static let replacedMac = Trouble(rawValue: 16384)
       /// The other one was made from its backup, and the first still answers.
       public static let twoMacs = Trouble(rawValue: 32768)
+      /// The backup of which the other one was made has no talk with the first bot yet.
+      public static let oldBackup = Trouble(rawValue: 65536)
+      /// Xinu Bot did not come up on the first Mac, and it says so.
+      public static let earlierDown = Trouble(rawValue: 131072)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -97,6 +101,7 @@
         "slow-list": .slowList, "new-device": .newDevice,
         "another-mac": .anotherMac, "whose": .whose,
         "replaced-mac": .replacedMac, "two-macs": .twoMacs,
+        "old-backup": .oldBackup, "earlier-down": .earlierDown,
       ]
 
       public init(_ text: String) {
@@ -221,9 +226,17 @@
           }
         }
         daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
+        if trouble.contains(.earlierDown) {
+          daemon.refusals["/pause"] = ErrorBody(
+            code: .conflict, message: "", retryable: false,
+            details: ["reason": .string("update_waits")])
+        }
       }
       if !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
-        await otherMac.restore(from: daemon.backup)
+        let young =
+          await trouble.contains(.oldBackup)
+          ? daemon.threads.filter { $0.bot == "poppy" }.map(\.id) : []
+        await otherMac.restore(from: daemon.backup, without: Set(young))
         await otherMac.turn { $0.macSaysYes = true }
       }
     }
