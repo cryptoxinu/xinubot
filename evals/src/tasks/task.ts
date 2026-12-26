@@ -14,6 +14,12 @@ export interface Placed {
   /** Of what it holds. */
   digest: string;
 }
+/** A mail that reached the provider, with the thread that it lies in and the digests of its files. */
+export interface SentMail {
+  to: string[];
+  thread: string;
+  files: string[];
+}
 /** What became of a run, read from the store and from the fakes, never from what the bot says of itself. */
 export interface Outcome {
   state: string;
@@ -72,6 +78,8 @@ export interface Outcome {
   peers: string[];
   /** Everything that any model was given to read. */
   prompts: string;
+  /** Of a task with the owner's mail: what went out, and what the daemon knows of each send. */
+  mail?: { sent: SentMail[]; sends: { state: string; by: string | null }[] };
   /** Of a task with a tracker: its rows, each with what its newest change was from. */
   tracker?: {
     rows: { data: JsonObject; evidence: string[] }[];
@@ -153,6 +161,11 @@ export interface DrawnTask {
   world?(web: FixtureWeb): void;
   /** The owner's mail is connected, and this puts the mails in it. A trace names the account `{mail}`. */
   mail?(box: MailBox, now: number): void;
+  /**
+   * The owner taps "Send" on the draft that waits. `killed`: the daemon is killed when the provider has the mail and nothing
+   * is written of it, and another one starts.
+   */
+  sends?: 'works' | 'killed';
   /** What the search finds, for every question. */
   finds?: { url: string; title: string; text: string }[];
   /** The files in the owner's folder, which the bot may write in. */

@@ -1,5 +1,6 @@
 import { gunzipSync, inflateSync } from 'node:zlib';
 import { type KeptFile, readKeep } from './xkeep.ts';
+import { membersOf } from './zip.ts';
 
 /** The shortest run of letters that counts as words. An address of a computer or a person is not shorter. */
 const RUN = 6;
@@ -14,16 +15,40 @@ const ID_BEFORE_MORE = /01[0-9A-HJKMNP-TV-Z]{24}(?=[0-9a-f])/g;
  * internet ends in a word that only begins with `example`, so no real address is cut in two here.
  */
 const EXAMPLE_BEFORE_MORE = /@[\w.-]+\.example(?=[a-z]+(?![\w.-]))/gi;
-/** What is sealed looks like chance. Whatever stands in it by chance is nobody's. */
-const SEALED_FROM = 4096;
-const SEALED_BITS = 7.9;
-/** One stream lies in another at most, as a pack of git in a set. */
+/** One packed thing lies in another at most, as a pack of git in a set. */
 const DEEP = 2;
+/** What a data folder holds beside texts, by how it begins: the database with its logs, and the lists and packs of git. */
+const KINDS = [
+  ...['SQLite format 3\0', '\x37\x7f\x06\x82', '\x37\x7f\x06\x83', '\xd9\xd5\x05\xf9'],
+  ...['DIRC', 'PACK', '\xfftOc', 'RIDX'],
+].map((head) => Buffer.from(head, 'latin1'));
+/** Only the backup is sealed: its key is worked out from a word that everybody may read, and no check opens it. */
+const SEALED = /^disk\/.+\.age$/;
+const AGE = Buffer.from('age-encryption.org/v1\n');
 
-function bitsPerByte(b: Buffer): number {
-  const counts = new Uint32Array(256);
-  for (const x of b) counts[x] = (counts[x] ?? 0) + 1;
-  return counts.reduce((sum, n) => (n === 0 ? sum : sum - (n / b.length) * Math.log2(n / b.length)), 0);
+/** A picture that a test has made up: how a real one begins, and nothing but words behind it. */
+const PICTURES = ['\x89PNG\r\n\x1a\n', '\xff\xd8\xff\xe0'].map((head) => Buffer.from(head, 'latin1'));
+const ONLY_WORDS = /^[\t\n\r\x20-\x7e]+$/;
+
+/** `isRead`: all of it was understood. What was not may hold anything, whatever words were found in it. */
+export interface Words {
+  texts: string[];
+  isRead: boolean;
+}
+
+/**
+ * What SQLite leaves of a change that a cut of the power ended before it wrote a row: a head without its first word, four
+ * numbers, and nothing. One of them says how long the head is.
+ */
+const isBareJournal = (b: Buffer): boolean =>
+  b.length >= 512 &&
+  b.length === b.readUInt32BE(20) &&
+  [b.subarray(0, 12), b.subarray(28)].every((part) => part.every((x) => x === 0));
+
+function runsIn(b: Buffer): string {
+  const runs = b.toString('latin1').split(NOT_WORDS);
+  const words = runs.filter((r) => r.length >= RUN).join('\n');
+  return words.replace(ID_BEFORE_MORE, '$&\n').replace(EXAMPLE_BEFORE_MORE, '$&\n');
 }
 
 /** The text of what git and gzip have made small, wherever it begins in the file. */
@@ -41,30 +66,69 @@ function* streamsIn(b: Buffer): Generator<Buffer> {
   }
 }
 
+/** An object of git by itself in its file, or null. */
+function objectIn(b: Buffer): { isFile: boolean; body: Buffer } | null {
+  if (b[0] !== 0x78) return null;
+  try {
+    const all = inflateSync(b);
+    const [head, kind] = /^(blob|tree|commit|tag) \d+\0/.exec(all.toString('latin1', 0, 32)) ?? [];
+    return head === undefined ? null : { isFile: kind === 'blob', body: all.subarray(head.length) };
+  } catch {
+    return null;
+  }
+}
+
+const joined = (all: readonly Words[]): Words => ({
+  texts: all.flatMap((w) => w.texts),
+  isRead: all.every((w) => w.isRead),
+});
+
 /** Every text that lies in these bytes: the whole of a text, and of any other file its runs of letters. */
-export function textsIn(content: Buffer, deep = DEEP): string[] {
+export function wordsIn(content: Buffer, deep = DEEP): Words {
   if (!content.includes(0)) {
     const text = content.toString('utf8');
-    if (Buffer.from(text).equals(content)) return [text];
+    if (Buffer.from(text).equals(content)) return { texts: [text], isRead: true };
   }
-  const inside = deep === 0 ? [] : [...streamsIn(content)].flatMap((s) => textsIn(s, deep - 1));
-  if (content.length >= SEALED_FROM && bitsPerByte(content) > SEALED_BITS) return inside;
-  const runs = content.toString('latin1').split(NOT_WORDS);
-  const words = runs.filter((r) => r.length >= RUN).join('\n');
-  return [words.replace(ID_BEFORE_MORE, '$&\n').replace(EXAMPLE_BEFORE_MORE, '$&\n'), ...inside];
+  const head = PICTURES.find((p) => content.subarray(0, p.length).equals(p));
+  const behind = content.toString('latin1', head?.length);
+  if (head !== undefined && ONLY_WORDS.test(behind)) return { texts: [behind], isRead: true };
+  if (deep > 0) {
+    const object = objectIn(content);
+    if (object?.isFile === true) return wordsIn(object.body, deep - 1);
+    if (object !== null) return { texts: [runsIn(object.body)], isRead: true };
+    const zip = membersOf(content);
+    if (zip !== null)
+      return joined([
+        { texts: [runsIn(zip.list)], isRead: true },
+        ...zip.members.map((m) => wordsIn(m, deep - 1)),
+      ]);
+  }
+  const inside = deep === 0 ? [] : [...streamsIn(content)].flatMap((s) => wordsIn(s, deep - 1).texts);
+  const isKnown = KINDS.some((k) => content.subarray(0, k.length).equals(k));
+  return {
+    texts: [runsIn(content), ...inside],
+    isRead: isKnown || isBareJournal(content) || content.every((x) => x === 0),
+  };
+}
+
+/** Of a sealed file only its head can be read. What stands behind that by chance is nobody's. */
+function wordsAt({ path, content }: KeptFile): Words {
+  if (!SEALED.test(path) || !content.subarray(0, AGE.length).equals(AGE)) return wordsIn(content);
+  const end = content.indexOf('\n---');
+  return { texts: [content.toString('latin1', 0, end < 0 ? AGE.length : end)], isRead: true };
 }
 
 /** The files of a kept installation as texts that a check can read, or null when it is not whole. */
-export function textsOfKeep(packed: Buffer): { path: string; text: string }[] | null {
+export function textsOfKeep(packed: Buffer): { path: string; text: string; isRead: boolean }[] | null {
   let files: KeptFile[];
   try {
     files = readKeep(packed);
   } catch {
     return null;
   }
-  // Its folders one a line: `data/home/bots` is no folder of somebody's machine.
-  return files.map(({ path, content }) => ({
-    path,
-    text: [path.replaceAll('/', '\n'), ...textsIn(content)].join('\n'),
-  }));
+  return files.map((f) => {
+    const { texts, isRead } = wordsAt(f);
+    // Its folders one a line: `data/home/bots` is no folder of somebody's machine.
+    return { path: f.path, text: [f.path.replaceAll('/', '\n'), ...texts].join('\n'), isRead };
+  });
 }

@@ -7,6 +7,7 @@ import type { Clock, Redactor } from '../ports.ts';
 import { PLACEHOLDERS } from '../redact/patterns.ts';
 import type { Tx } from '../store/index.ts';
 import type { Row } from '../store/driver.ts';
+import { threadOfMessage, threadOfRun } from '../store/talks.ts';
 import { unionLabels } from '../store/tx.ts';
 import { type Day, dayIn, startOf, whenWords, withIsoDays } from './dates.ts';
 import { holdsSecret } from './secrets.ts';
@@ -143,7 +144,7 @@ export class Ledger {
    * history.
    */
   write(t: Tx, f: NewFact): Kept {
-    let clean = this.#cleaned(f);
+    let clean = this.#cleaned(t, f);
     const owner = clean.origin === 'owner';
     const saidAt = clean.saidAt ?? clean.validFrom;
     if (isTombstoned(t, clean, owner ? saidAt : 0))
@@ -270,9 +271,10 @@ export class Ledger {
     return there === null || this.isHidden(r, there.id) || this.same(r, there.value, f.value) ? null : there;
   }
 
-  #cleaned(f: NewFact): NewFact {
+  #cleaned(t: Tx, f: NewFact): NewFact {
+    const thread = threadOfMessage(t, f.source) ?? threadOfRun(t, f.runId);
     const clean = (text: string): string => {
-      const { text: left, hits } = this.#p.redactor().redact(text, 'store', { thread: null });
+      const { text: left, hits } = this.#p.redactor().redact(text, 'store', { thread });
       // A secret has its place in the vault, and what is left of such a sentence says nothing (R-304).
       if (hits.length > 0 || left.search(PLACEHOLDERS) >= 0 || holdsSecret(left))
         throw new XinuError('invalid_argument', 'a secret is not kept as a fact');
