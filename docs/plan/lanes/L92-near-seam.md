@@ -33,8 +33,14 @@ Another device, or the same one at another port, is another process. At most fou
 
 ## The profile
 
-**Not proven yet:** that a rule for one port holds is being tried on a GitHub Mac. Until it has
-answered, build nothing that relies on it. If it does not hold, this section says so, and the process can reach every port.
+**The limit to one port holds** (GitHub's Mac, macOS 27.0.1, `(remote tcp "*:PORT")`): that port connects, and another port, a
+datagram, a name, listening, a socket of a file, other files, writing and a child are all refused. The program can list the
+addresses of this Mac in it. A rule can name no address: "host must be * or localhost". Not tried there: a second device in a
+home, and the question "Local Network".
+
+**Open:** the rule above also lets the program reach that one port on this Mac itself. The two refusals of `localhost` that stand
+in the profile of `xinu-link` refuse the device too when they stand here, so they are left out until a form is found that does
+not. Until then only the program itself refuses this Mac, before the dial and on the open connection.
 
 Text for `/usr/bin/sandbox-exec -p`, the last rule that fits wins. `NODE` and `PROGRAM` are real paths, `PORT` is the number.
 
@@ -54,9 +60,7 @@ Text for `/usr/bin/sandbox-exec -p`, the last rule that fits wins. `NODE` and `P
 (allow file-read-metadata (path-ancestors NODE) (path-ancestors PROGRAM) (literal "/etc") (literal "/var") (literal "/tmp"))
 (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
 (allow system-socket)
-(allow network-outbound (remote tcp4 "*:PORT") (remote tcp6 "*:PORT"))
-(deny network-outbound (remote tcp4 "localhost:*") (remote tcp6 "localhost:*"))
-(deny network-outbound (local tcp "localhost:*"))
+(allow network-outbound (remote tcp "*:PORT"))
 ```
 
 No service of the system, so no name is looked up and no key of the Keychain is asked for; no datagram, no listening, no file but
