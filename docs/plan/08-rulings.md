@@ -7756,6 +7756,32 @@ or the answer of a tool can say "connect your mail to go on", and a model may re
 
 Tests: `offer.who`, `offer.names`, `daemon.connect_by_page`.
 
+**R-608. The owner's own calendar changes without a question, a little at a time.** Adds to R-269 and to L21 rules 7
+to 10.
+
+1. A new event goes without a question when nobody else is in it and the service says that nobody else sees the
+   calendar.
+2. A change or a deletion does so too when it can be taken back, is of one event and not of a whole series, and the owner
+   is there: five in a run and twenty in a day. After that, or in a run that nobody attends, it asks.
+3. Each of them leaves a notice with "Undo". Undo writes only over what the bot wrote: when the event was changed since,
+   it leaves it and says so. An event with other people has no such button, because they have heard of it.
+4. Whatever others hear of asks: an invitation, a change or a deletion with people in it, a calendar that others see, or
+   one of which the service cannot say. A standing permission for exactly these people covers the next one.
+5. An answer to an invitation is never covered. It asks each time, and is refused while the owner is away.
+
+Tests: `calendar.unasked`, `calendar.undo`, `calendar.floors`, `calendar.standing`, `calendar.audience`,
+`calendar.never_accepts`.
+
+**R-609. A card of an address book joins two people only when the names agree.** Changes L21 rule 19. One card can list
+the telephone of a household, and joining by it would give one person the messages of another.
+
+1. The same address is the same person.
+2. A card with two addresses joins their rows only when the names can be those of one person. Else the address stays with
+   whoever has it, and the bot is told who shares it.
+3. Two rows that the owner has called two people are not joined by code, whatever a card says.
+
+Tests: `people.join`, `people.split`, `people.same_person`.
+
 **R-576. One offer for a service, where the owner is.** Adds to L36 rule 58.
 
 1. For each service and space one offer is open. Asked again in the same chat, the open one stands; asked in another

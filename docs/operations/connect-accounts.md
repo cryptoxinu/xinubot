@@ -67,6 +67,29 @@ work account and gives you a text to send. A private account needs nobody.
 
 There is no password to copy. If the page offers a client secret, you do not need one.
 
+## iCloud and other calendars and address books
+
+No registration is needed here. You make a password that only Xinu Bot uses, and you can end it at any time. Calendars
+and address books are two connections, "iCloud and other calendars" and "iCloud and other address books"; the same
+password is good for both, and for your iCloud mail.
+
+1. Open <https://account.apple.com> and sign in. Your account needs two-factor sign-in.
+2. Choose "Sign-In and Security", then "App-Specific Passwords", and make one. Call it Xinu Bot.
+3. In the app enter your mail address at Apple and that password. Never enter the password of your Apple account.
+
+At another provider look for "app password" in its settings. If the app then asks for the server, your provider's help
+names it under CalDAV or CardDAV. A server inside your own home network cannot be reached.
+
+What is different from Google and Microsoft:
+
+- Bots read events with other people in them but do not invite, change or answer there. They say so, and you do it in
+  your calendar app.
+- Such a server keeps nothing that is deleted, so a bot asks before each deletion.
+- Address books are only read.
+
+Changing the password of your Apple account ends all passwords of this kind. Make a new one and press "Sign in" on the
+connection.
+
 ## The check
 
 The last step of both guides is **Check**. Xinu Bot asks Google or Microsoft whether it knows the registration. No

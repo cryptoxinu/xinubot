@@ -2094,7 +2094,7 @@ Each is added to the schema by its lane, not before.
 | `file_job.start` and `.status` hold their answer | L50a | Up to 50 seconds, so no request is spent on waiting; `notYet` rows for a kind of L50b, a row that is off, a locked host |
 | `looked[].state` `not_allowed_yet` | L47b | A paired Mac whose switch is off, named once on the card of a search that found too little |
 | `daemon/src/compose/default-style/` | L51a | The look that ships, with no font file |
-| `config.backend: 'dav'`; the descriptor `dav` | L21b | CalDAV and CardDAV with an app-specific password, `signIn: 'key'` (R-520) |
+| `config.backend: 'dav'`; the descriptors `dav` and `dav_contacts` | L21b | CalDAV for calendars and CardDAV for address books, each with an app-specific password, `signIn: 'key'` (R-520). Two, because an account is of one kind |
 | `apple.reminders.*`, `apple.notes.*`; the account kinds `apple_reminders`, `apple_notes` | L23 | Taken out in L23's first commit. The tool `reminders` is L91b's, through his devices; the tool `notes` answers the `notYet` row `icloud` |
 | The gather of Slack with `notify: brief` | L22 | 07:25 on weekdays, into the one morning card; no card of its own |
 | Tool `connections` with `state` (read) and `offer` (internal_write), deferred | L36d | A service is offered by name and the rows of the bot's space are read (R-521). No operation changes a row |
