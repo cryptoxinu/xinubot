@@ -26,8 +26,8 @@ export interface Announcer {
   add(a: Announced): void;
   /** It says goodbye. */
   remove(a: Announced): void;
-  /** Answers the search for root devices, and gives its description over HTTP. `xml`: null for one that gives none. */
-  root(o: { uuid: string; xml: string | null; at?: string }): Promise<{ readonly asked: string[] }>;
+  /** Answers the search for root devices, and gives its description over HTTP. */
+  root(o: { uuid: string; xml: string }): Promise<{ readonly asked: string[] }>;
   close(): Promise<void>;
 }
 
@@ -90,16 +90,16 @@ export function announcer(hub: Hub): Announcer {
       all.delete(`${a.type}|${a.name}`);
       say([a], 0);
     },
-    async root({ uuid, xml, at }) {
+    async root({ uuid, xml }) {
       const asked: string[] = [];
       const server = createServer((q, r) => {
         asked.push(`${q.method} ${q.url}`);
-        r.writeHead(xml === null ? 500 : 200, { 'content-type': 'text/xml' }).end(xml ?? '');
+        r.writeHead(200, { 'content-type': 'text/xml' }).end(xml);
       });
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
       servers.push(server);
       const { port } = server.address() as AddressInfo;
-      roots.push({ uuid, location: at ?? `http://127.0.0.1:${port}/description.xml` });
+      roots.push({ uuid, location: `http://127.0.0.1:${port}/description.xml` });
       return { asked };
     },
     async close() {

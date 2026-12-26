@@ -6,6 +6,7 @@ import {
   type OneCell,
   type SetCells,
   type TextChange,
+  arrangedOf,
   mayName,
   rowsOf,
   setsOf,
@@ -37,6 +38,7 @@ import { verifyText } from './verify-text.ts';
 import { requireUnsigned, signedMade } from './unsign/made.ts';
 import { checkUnsigned } from './unsign/unsign.ts';
 import { type Side, type StatedSpan, packageSide, plainSide, verifyBook } from './verify.ts';
+import { verifyArranged } from './verify-arrange.ts';
 import { verifyRows } from './verify-rows.ts';
 
 export interface PagesArgs extends PagesAsk {
@@ -210,21 +212,16 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
         : checkUnsigned(old.bytes, next.bytes, { manifest, onSigned: change.onSigned, mayName: names });
       const cells = asked(setsOf(change.changes), stated, out?.cells);
       const gone = out === null ? {} : { gone: out.parts };
-      const rows = rowsOf(change.changes);
-      if (rows !== null) {
-        const books = {
-          old: oldFile.book,
-          next: nextFile.book,
-          sides,
-          main,
-          change: rows,
-          manifest,
-          derived,
-        };
+      const [rows, arranged] = [rowsOf(change.changes), arrangedOf(change.changes)];
+      if (rows !== null || arranged !== null) {
+        const books = { old: oldFile.book, next: nextFile.book, sides, main, manifest, ...gone };
         const packages = isText
           ? {}
           : { packages: { old: await Package.open(old.bytes), next: await Package.open(next.bytes) } };
-        return { kind, answer: json(await verifyRows({ ...books, ...packages, ...gone })) };
+        const all = { ...books, ...packages, derived };
+        if (arranged !== null)
+          return { kind, answer: json(await verifyArranged({ ...all, change: arranged })) };
+        if (rows !== null) return { kind, answer: json(await verifyRows({ ...all, change: rows })) };
       }
       const verified = await verifyBook({
         ...{ old: oldFile.book, next: nextFile.book, sides, main, cells, manifest, derived },

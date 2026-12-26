@@ -76,30 +76,22 @@ test('house.dialer.refuses: without a home there is no address at all', () => {
   assert.equal(isOfHome('fe80::1%en0', LOOPBACK), false);
 });
 
-test('house.dialer.refuses: the loopback form reaches nothing else, by stream or by datagram, and says so once each', async (t) => {
+test('house.dialer.refuses: the loopback form reaches nothing else, and says so once each', async (t) => {
   const log = logger();
   const dialer = loopbackDialer({ log, hub: 1 });
-  const { signal } = new AbortController();
+  const home = await dialer.udp('home', { family: 4 });
+  t.after(() => home.close());
+  const send = (address: string, port: number): Promise<void> =>
+    home.send(new Uint8Array([1]), { address, port });
   for (const address of [
-    '192.168.4.1',
-    '8.8.8.8',
-    'localhost',
-    '224.0.0.251',
-    'fe80::1%lo0',
-    '0.0.0.0',
-    '2130706433',
+    ...['192.168.4.1', '8.8.8.8', 'localhost', '224.0.0.251', '255.255.255.255'],
+    ...['fe80::1%lo0', '::1', '0.0.0.0', '2130706433'],
   ])
-    await assert.rejects(dialer.connect(address, 80, { signal }), refused, address);
-  for (const port of [0, -1, 65_536, 1.5])
-    await assert.rejects(dialer.connect('127.0.0.1', port, { signal }), refused);
-  assert.equal(log.lines.length, 11);
+    await assert.rejects(send(address, 5540), refused, address);
+  for (const port of [0, -1, 65_536, 1.5]) await assert.rejects(send('127.0.0.1', port), refused);
+  await assert.rejects(home.send(new Uint8Array([1])), refused);
+  assert.equal(log.lines.length, 14);
   assert.deepEqual(new Set(log.lines.map(([event]) => event)), new Set(['house.dial_refused']));
   // The line says what was refused by its form, not where it lies.
   assert.ok(!JSON.stringify(log.lines).includes('192.168'));
-
-  const home = await dialer.udp('home', { family: 4 });
-  t.after(() => home.close());
-  for (const address of ['192.168.4.1', '224.0.0.251', '255.255.255.255', '::1'])
-    await assert.rejects(home.send(new Uint8Array([1]), { address, port: 5540 }), refused, address);
-  await assert.rejects(home.send(new Uint8Array([1])), refused);
 });

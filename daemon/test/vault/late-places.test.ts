@@ -42,6 +42,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   watches: ['state'],
   mandate_drafts: ['draft', 'source'],
   audit_log: ['body', 'salt'],
+  find_picks: ['request', 'words', 'candidates', 'picked'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';
@@ -97,7 +98,6 @@ const NOT_YET: Readonly<Record<string, readonly string[]>> = {
   occurrences: ['event_blob'],
   records: ['data'],
   record_history: ['before', 'after', 'evidence'],
-  watches: ['state'],
   sheet_links: ['rel_path', 'place', 'columns'],
   sheet_base: ['key', 'data', 'was'],
   accounts: ['label', 'config'],
