@@ -28,6 +28,8 @@
         "let_in_by": { "type": "text", "optional": true, "mark": "metadata" },
         "continuity": { "type": "text", "optional": true, "mark": "content" },
         "disowned_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "out_run": { "type": "integer", "optional": true, "mark": "metadata" },
+        "out_session": { "type": "integer", "optional": true, "mark": "metadata" },
         "vouched_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "is_owners": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
@@ -519,6 +521,7 @@
         "signature": { "type": "text", "optional": true, "mark": "metadata" },
         "consumed_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "expires_at": { "type": "integer", "mark": "metadata" },
+        "seq": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -1144,6 +1147,7 @@
           "mark": "metadata"
         },
         "asked_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "asked_after": { "type": "integer", "optional": true, "mark": "metadata" },
         "back_card": { "type": "text", "optional": true, "mark": "metadata" },
         "why": {
           "type": "text",
@@ -1905,6 +1909,7 @@
         "space": { "type": "text", "mark": "metadata" },
         "bot": { "type": "text", "mark": "metadata" },
         "thread_id": { "type": "text", "mark": "metadata" },
+        "seq": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["space", "bot", "thread_id"]
@@ -1915,6 +1920,7 @@
         "bot": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
         "fact_id": { "type": "text", "mark": "metadata" },
+        "seq": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["thread_id", "bot", "space", "fact_id"]
