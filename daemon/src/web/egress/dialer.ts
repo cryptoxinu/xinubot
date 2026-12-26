@@ -3,7 +3,9 @@ import { type Socket, connect as connectTo, isIP } from 'node:net';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type OwnNetwork, hostOf, ownNetworks, refusedAddress, refusedHost } from './addresses.ts';
+import { homeAddresses } from './home-address.ts';
 import type { Asker, EgressLog, OpenLine } from './log.ts';
+import { ownLine } from './own-line.ts';
 
 export interface DialOpts extends Asker {
   signal?: AbortSignal;
@@ -21,13 +23,21 @@ export interface GuardedDialer {
 export interface NetworkParts {
   resolve(host: string): Promise<string[]>;
   open(address: string, port: number): Socket;
+  /** To a program on this Mac. */
+  openLocal(address: string, port: number, signal: AbortSignal): Promise<Socket>;
   own(): OwnNetwork[];
+  /** By which addresses the internet sees this home. Asked for Chrome alone, whose pages could reach the router by one. */
+  home?(clock: Clock): Promise<string[]>;
 }
 export const realNetwork: NetworkParts = {
   resolve: async (host) => (await lookup(host, { all: true, order: 'verbatim' })).map((a) => a.address),
   open: (address, port) => connectTo({ host: address, port }),
+  openLocal: ownLine,
   own: ownNetworks,
+  home: homeAddresses,
 };
+/** A provider gives a home another address now and then. */
+const HOME_KEPT_MS = 10 * 60_000;
 
 /** Ten seconds until the connection stands, the look-up included (rule 20). */
 const CONNECT_MS = 10_000;
@@ -47,8 +57,11 @@ export class Dialer implements GuardedDialer {
   readonly #clock: Clock;
   readonly #log: EgressLog;
   readonly #open = new Set<Socket>();
+  /** The connections to this Mac itself that do not stand yet. */
+  readonly #making = new Set<AbortController>();
   /** Counts the pauses, so that a connection begun before one does not come up after it. */
   #pauses = 0;
+  #home: { at: number; asked: Promise<OwnNetwork[]> } | null = null;
   readonly #isPaused: () => boolean;
 
   constructor(o: { net?: NetworkParts; clock: Clock; log: EgressLog; paused: () => boolean }) {
@@ -79,16 +92,22 @@ export class Dialer implements GuardedDialer {
     const over = this.#deadline(o.signal);
     const pauses = this.#pauses;
     try {
-      const addresses = isLocalEndpoint(host, port, o)
-        ? [host === 'localhost' ? '127.0.0.1' : host]
-        : await this.#checked(host, over.signal, refuse);
+      const isLocal = isLocalEndpoint(host, port, o);
+      const addresses = isLocal
+        ? host === 'localhost'
+          ? ['127.0.0.1', '::1']
+          : [host]
+        : await this.#checked(host, over.signal, refuse, client === 'chrome' ? await this.home() : []);
       let last: unknown;
       for (const [i, address] of addresses.entries()) {
         if (this.#pauses !== pauses) return refuse('paused', new XinuError('paused', 'Xinu Bot is paused'));
         const line = this.#log.open({ ...attempt, address });
         const more = i < addresses.length - 1;
         try {
-          return this.#counted(await this.#dial(address, port, over.signal, more), line);
+          const s = isLocal
+            ? await this.#dialLocal(address, port, over.signal)
+            : await this.#dial(address, port, over.signal, more);
+          return this.#counted(s, line);
         } catch (e) {
           line.end({ bytesIn: 0, bytesOut: 0 });
           last = e;
@@ -101,16 +120,36 @@ export class Dialer implements GuardedDialer {
     }
   }
 
+  /** Empty when neither the router nor the private network could say it. */
+  home(): Promise<OwnNetwork[]> {
+    const now = this.#clock.now();
+    if (this.#home !== null && now - this.#home.at < HOME_KEPT_MS) return this.#home.asked;
+    const before = this.#home?.asked ?? Promise.resolve([]);
+    const asked = (this.#net.home?.(this.#clock) ?? Promise.resolve([])).then(
+      // One that is no longer answered for stays refused: nobody said that it is another's now.
+      async (all) => (all.length === 0 ? before : all.map(alone)),
+      () => before,
+    );
+    this.#home = { at: now, asked };
+    return asked;
+  }
+
   /** Closes every connection and stops those that are being made (rule 35). */
   closeAll(): void {
     this.#pauses += 1;
     for (const s of this.#open) s.destroy();
     this.#open.clear();
+    for (const m of this.#making) m.abort();
   }
 
   /** One refused answer refuses the name: whoever answers for it chooses which one we would take. */
-  async #checked(host: string, signal: AbortSignal, refuse: Refuse): Promise<string[]> {
-    const own = this.#net.own();
+  async #checked(
+    host: string,
+    signal: AbortSignal,
+    refuse: Refuse,
+    home: readonly OwnNetwork[],
+  ): Promise<string[]> {
+    const own = [...this.#net.own(), ...home];
     const named = refusedHost(host, own);
     if (named !== null) return refuse(named);
     if (isIP(host) !== 0) return [host];
@@ -158,6 +197,27 @@ export class Dialer implements GuardedDialer {
     return promise;
   }
 
+  async #dialLocal(address: string, port: number, signal: AbortSignal): Promise<Socket> {
+    // Once it stands, the end of `signal` is no end of it, as with any other connection.
+    const making = new AbortController();
+    const stop = (): void => making.abort();
+    if (signal.aborted) throw late();
+    this.#making.add(making);
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      const s = await this.#net.openLocal(address, port, making.signal);
+      this.#open.add(s);
+      s.once('close', () => this.#open.delete(s));
+      making.signal.throwIfAborted();
+      return s;
+    } catch {
+      throw signal.aborted ? late() : unreachable('the site does not answer');
+    } finally {
+      signal.removeEventListener('abort', stop);
+      this.#making.delete(making);
+    }
+  }
+
   #counted(s: Socket, line: OpenLine): Socket {
     s.once('close', () => line.end({ bytesIn: s.bytesRead, bytesOut: s.bytesWritten }));
     return s;
@@ -179,6 +239,9 @@ export class Dialer implements GuardedDialer {
     };
   }
 }
+
+/** This one address of IPv4. Of IPv6 `refusedAddress` takes in all that a home is given. */
+const alone = (address: string): OwnNetwork => ({ address, prefix: isIP(address) === 6 ? 128 : 32 });
 
 const late = (): XinuError => new XinuError('timeout', 'the site did not answer in time');
 const unreachable = (message: string): XinuError => new XinuError('tool_failed', message);

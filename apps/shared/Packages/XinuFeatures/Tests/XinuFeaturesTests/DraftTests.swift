@@ -129,4 +129,68 @@ import XinuProtocol
     #expect(typing.now.text == "Friday is fine.")
     #expect(!typing.isBehind)
   }
+
+  // MARK: By hand
+
+  private func byHand(_ body: CardRecord.Body, _ status: CardStatus = CardStatus()) -> [CardAction]
+  {
+    DraftByHand.actions(samples.card(body), status)
+  }
+
+  @Test func onlyATextOfMessagesOpensThere() throws {
+    let open = try #require(byHand(Samples.textMessage()).first)
+    guard case .openInMessages(let rev) = open.effect else {
+      Issue.record("it does something else")
+      return
+    }
+    #expect(rev == 3 && open.style == .plain && open.confirm == nil)
+    #expect(String(localized: open.title) == "Open in Messages")
+    let copies = byHand(Samples.textMessage(), CardStatus(fillsInMessages: false))
+    #expect(copies.map { String(localized: $0.title) } == ["Copy and open Messages"])
+    // Files stay behind, and the owner hears that before it opens.
+    let file = SignedAttachment(name: "plan.pdf", sha256: String(repeating: "a", count: 64))
+    #expect(byHand(Samples.textMessage(attachments: [file])).first?.confirm != nil)
+    // A mail, and a text of a daemon that does not say which service it is.
+    #expect(byHand(Samples.draft()).isEmpty && byHand(Samples.textMessage(byHand: nil)).isEmpty)
+  }
+
+  /// The other services have no hand-off: the words go along, with their signature, and the draft stays as it is.
+  @Test func whatCannotBeOpenedIsCopied() throws {
+    let copied = { (body: CardRecord.Body) -> String? in
+      guard case .copy(let words)? = byHand(body).first?.effect else { return nil }
+      return words
+    }
+    #expect(copied(Samples.textMessage(byHand: .copy)) == "Running ten minutes late, sorry.")
+    for why in [CanSend.copyOnly, .unsupported, .replyWindow, .outOfScope, .noRight] {
+      #expect(copied(Samples.draft("Hello.", canSend: why)) == "Hello.", "\(why)")
+      #expect(byHand(Samples.draft(canSend: why)).first?.style == .main)
+    }
+    for later in [CanSend.ok, .hostLocked, .permissionMissing] {
+      #expect(byHand(Samples.draft(canSend: later)).isEmpty, "\(later)")
+    }
+    var signed = draft("Hello.")
+    signed.canSend = .copyOnly
+    signed.lint = .object(["signature": .string("Robin Vale")])
+    #expect(copied(.draft(signed)) == "Hello.\n\nRobin Vale")
+    signed.withSignature = false
+    #expect(copied(.draft(signed)) == "Hello.")
+  }
+
+  /// While it is open in Messages only the two answers are there, and after it went nothing.
+  @Test func nothingOpensASecondTime() throws {
+    let handoff = Handoff(id: "hnd_1", deviceId: "dev_2", state: .open, at: 1)
+    let catalog = Catalog(registrations)
+    let ids = { (body: CardRecord.Body, status: CardStatus) in
+      catalog.actions(samples.card(body), status).map(\.id)
+    }
+    #expect(
+      ids(Samples.textMessage(state: .handedOff, handoff: handoff), CardStatus())
+        == ["reported_sent", "not_sent"])
+    #expect(ids(Samples.textMessage(), CardStatus()).contains("handoff"))
+    #expect(!ids(Samples.textMessage(), CardStatus(state: .resolved)).contains("handoff"))
+    #expect(!ids(Samples.textMessage(), CardStatus(outbox: .queued)).contains("handoff"))
+    for state in [DraftState.sending, .sent, .discarded, .expired] {
+      #expect(byHand(Samples.textMessage(), CardStatus(draft: state)).isEmpty, "\(state)")
+    }
+  }
 }

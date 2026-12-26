@@ -63,20 +63,24 @@ export class SearchLadder implements Ladder {
       mine = true;
       return this.#climb({ ...q, opts: { ...q.opts, signal } }, key);
     });
-    return mine ? answer : { ...answer, cached: true };
+    if (mine) return answer;
+    // What an account answered is for the run that may use it. This one asks for itself.
+    return answer.account === undefined ? { ...answer, cached: true } : this.#climb(q, key);
   }
 
   async #climb(q: Question, key: CacheKey): Promise<Answer> {
     const tries: Try[] = [];
     for (const rung of this.#rungs) {
       q.opts.signal.throwIfAborted();
+      const account = rung.accountFor?.(q) ?? null;
       const { found, ...tried } = await this.#try(rung, q);
       tries.push({ rung: rung.n, provider: rung.name, ...tried });
       if (found === undefined || found.length === 0) continue;
       const news = q.kind === 'x' || q.opts.freshness === 'day';
       const value: Kept = { found, answeredBy: rung.name };
-      this.#cache.put(key, { value, labels: LABELS, ttl: news ? NEWS_MS : DAY_MS });
-      return { ...value, cached: false, tries, retrievedAt: this.#clock.now() };
+      if (account === null) this.#cache.put(key, { value, labels: LABELS, ttl: news ? NEWS_MS : DAY_MS });
+      const about = { cached: false, tries, retrievedAt: this.#clock.now() };
+      return { ...value, ...about, ...(account === null ? {} : { account }) };
     }
     return { found: [], answeredBy: null, cached: false, tries, retrievedAt: this.#clock.now() };
   }

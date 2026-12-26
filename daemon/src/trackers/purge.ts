@@ -1,0 +1,101 @@
+import type { Json } from '@xinu/proto';
+import type { RowPlace } from '../memory/purge/rows.ts';
+import type { Row, Tx } from '../store/index.ts';
+import { type Revision, isBlank, isGone, revisionOf, revisionsOf } from './rows.ts';
+import { settle } from './store.ts';
+import { type Values, isEmpty, textOf } from './types.ts';
+
+const REFS = '(SELECT value FROM json_each(?1))';
+const KIND = 'record';
+
+/** For each revision the one that first gave each value it found, and for one that takes something back, each it gave. */
+function sources(all: readonly Revision[]): Map<string, { found: Values; gave: Values }> {
+  const undone = new Map(all.flatMap((x) => (x.undoneBy === null ? [] : [[x.undoneBy, x.id] as const])));
+  const out = new Map<string, { found: Record<string, string>; gave: Record<string, string> }>();
+  let now: Record<string, string> = {};
+  for (const x of all) {
+    const [found, back] = [now, out.get(undone.get(x.id) ?? '')];
+    const fields = isBlank(x) ? [] : Object.keys(x.after ?? {});
+    const gave = Object.fromEntries(fields.map((f) => [f, back?.found[f] ?? x.id]));
+    out.set(x.id, { found, gave });
+    now = { ...now, ...gave };
+  }
+  return out;
+}
+
+/**
+ * Takes revisions out of the history of a row (rule 29): what they held, and each copy of it, in what stood there before a
+ * later change, in what an Undo brought back, and in the row itself. What came from elsewhere stays.
+ */
+function removeRevisions(t: Tx, ids: string[], tombstoneId: string, rows: readonly Row[]): void {
+  const gone = { purged: tombstoneId };
+  const out = new Set(ids);
+  const put = t.prepare('UPDATE record_history SET before = ?, after = ?, evidence = ? WHERE id = ?');
+  const blank = (v: Values | null): string => JSON.stringify(v === null ? null : gone);
+  for (const recordId of new Set(rows.map((x) => revisionOf(x).recordId))) {
+    const all = revisionsOf(t, recordId);
+    const from = sources(all);
+    const taken = new Set(
+      all.filter((x) => out.has(x.id)).flatMap((x) => x.evidence.map((e) => JSON.stringify(e))),
+    );
+    const without = (side: Values | null, by: Values): Values | null =>
+      side === null || isGone(side)
+        ? side
+        : Object.fromEntries(Object.entries(side).map(([f, v]) => [f, out.has(textOf(by[f])) ? gone : v]));
+    for (const x of all) {
+      if (out.has(x.id)) {
+        put.run([blank(x.before), blank(x.after), '[]', x.id]);
+        continue;
+      }
+      const { found = {}, gave = {} } = from.get(x.id) ?? {};
+      const isBack = Object.values(gave).some((id) => id !== x.id);
+      put.run([
+        JSON.stringify(without(x.before, found)),
+        JSON.stringify(without(x.after, gave)),
+        JSON.stringify(isBack ? x.evidence.filter((e) => !taken.has(JSON.stringify(e))) : x.evidence),
+        x.id,
+      ]);
+    }
+    const last = all.at(-1);
+    const { found = {}, gave = {} } = from.get(last?.id ?? '') ?? {};
+    clear(t, recordId, { ...found, ...gave }, out, gone);
+  }
+}
+/** The row without the values that go. One of which nothing is left goes too. */
+function clear(t: Tx, id: string, by: Values, out: ReadonlySet<string>, gone: { purged: string }): void {
+  const row = t.prepare('SELECT data FROM records WHERE id = ?').get([id]);
+  const data = JSON.parse(String(row?.['data'] ?? '{}')) as Json;
+  if (typeof data !== 'object' || data === null || Array.isArray(data) || isGone(data)) return;
+  const left = Object.fromEntries(Object.entries(data).filter(([f]) => !out.has(textOf(by[f]))));
+  if (Object.keys(left).length === Object.keys(data).length) return;
+  const isOver = Object.values(left).every(isEmpty);
+  t.prepare(
+    `UPDATE records SET data = ?1, rev = rev + 1, deleted_at = iif(?2, ifnull(deleted_at, updated_at), deleted_at)
+     WHERE id = ?3`,
+  ).run([JSON.stringify(isOver ? gone : left), isOver ? 1 : 0, id]);
+  if (!isOver) settle(t, id);
+}
+
+/** What a purge takes out of the trackers, also while their module is off. */
+export const trackerRows: RowPlace[] = [
+  {
+    ...{ name: 'records.data', table: 'records', kind: KIND, ids: 'rec_', key: 'x.id', at: 'x.created_at' },
+    remove: `UPDATE records SET data = :marker, rev = rev + 1, deleted_at = ifnull(deleted_at, :now)
+             WHERE id = :key`,
+  },
+  {
+    ...{ name: 'record_history.before record_history.after record_history.evidence' },
+    ...{ table: 'record_history', kind: KIND, ids: 'rch:', key: 'x.id', at: 'x.at' },
+    // With its row, and with the message, the mail or the page that a value was from.
+    goes: `SELECT 'rch:' || h.id AS ref FROM record_history h WHERE h.record_id IN ${REFS}
+             OR EXISTS (SELECT 1 FROM json_tree(h.evidence) j WHERE j.key = 'ref' AND j.atom IN ${REFS})`,
+    remove: removeRevisions,
+  },
+  {
+    // The names of its fields. What stands in the file of the tracker is read again when the purge is done.
+    ...{ name: 'collections.schema collections.views', table: 'collections', kind: KIND, ids: 'col:' },
+    ...{ key: "x.space || '/' || x.slug", at: 'x.created_at' },
+    title: "'The columns of a tracker'",
+    remove: "UPDATE collections SET schema = :marker, views = '[]' WHERE space || '/' || slug = :key",
+  },
+];

@@ -89,7 +89,7 @@ import XinuProtocol
   @Test func whatIsRemovedThereIsGoneHere() async throws {
     try await store.apply(two())
     func forget(_ seq: Int, _ gone: Int) async throws {
-      let purge = PurgeApplied(
+      let purge = XinuProtocol.PurgeApplied(
         n: seq, tombstoneId: "tmb_\(seq)", refs: [ulid("msg", gone)], seqs: [gone], proof: proof)
       try await store.apply([event(seq, .purgeApplied(purge), in: nil)])
     }

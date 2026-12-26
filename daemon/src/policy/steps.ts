@@ -3,7 +3,7 @@ import type { JsonObject } from '@xinu/proto';
 import { inQuestion } from '../engine/in-question.ts';
 import { attendedTime, isSetBack } from '../engine/periods.ts';
 import { automationWork } from '../engine/registry.ts';
-import { type Reader, findRun } from '../engine/rows.ts';
+import { type Reader, atReset, findRun, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
@@ -122,14 +122,12 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
     at !== null;
     at = at.parentId === undefined ? null : findRun(r, at.parentId)
   ) {
-    // Only a reset starts empty: the other sessions open with what the one before them left. The first one of a chat
-    // begins after the words that began the chat, so its time says nothing.
+    // Only a reset starts empty: the other sessions open with what the one before them left.
     const row = r
       .prepare(
         `SELECT 1 AS n FROM messages m LEFT JOIN devices d ON d.id = m.device_id
          WHERE m.role = 'owner' AND ifnull(d.kind, 'cli') = 'cli' AND (m.run_id = ?1 OR (m.thread_id = ?2
-           AND m.created_at >= ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ?2
-             AND reason = 'reset'), 0)))
+           AND m.n > ${atReset('?2')}))
            -- What a device wrote that was never the owner's is in no run that begins after they have said so.
            AND ifnull(d.disowned_at >= ?3, 1) LIMIT 1`,
       )
@@ -138,6 +136,21 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
   }
   return inQuestion(r, run.id) ? 'device_cap' : null;
 }
+
+/**
+ * Whether the owner's own words began it, and not a time, a mail, the program or a tap on a view, whose words are those
+ * of a program (R-414). Every run that a device asks for has the owner as its source, so the message itself is looked at.
+ */
+export function isBegunByOwner(r: Reader, root: Run): boolean {
+  if (root.source !== 'owner' || root.automation !== undefined) return false;
+  const first = r
+    .prepare("SELECT source FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY n LIMIT 1")
+    .get([root.id]);
+  return first?.['source'] === 'owner';
+}
+/** The same, and nobody else had a word in it: no command line, and no device that is not theirs (R-264, R-541). */
+export const isFromOwner = (r: Reader, run: Run): boolean =>
+  isBegunByOwner(r, readRun(r, run.rootId)) && doubtOf(r, run) === null;
 
 /**
  * Writes of a run that stay in its own talk or workspace, and those that only bring the owner something to decide. By the

@@ -387,14 +387,14 @@ export function botAdmin(o: BotAdminParts): Tool {
       ...o.labels().read(ctx.threadId).labels,
       spaces: [ctx.space],
     };
-    const relPath = `files/${name}`;
-    await o.workspace().write(ctx.runId, data, { relPath, origin: 'agent', labels });
+    await o.workspace().write(ctx.runId, data, { relPath: `files/${name}`, origin: 'agent', labels });
     const { sha256: blob } = o
       .store()
       .tx((t) => o.blobs().putIn(t, data, { mediaType: 'application/json', origin: 'agent', labels }));
     // The owner sees the file before it goes anywhere (rule 27).
     const cardId = ctx.cards.create('file', { blob, name });
-    return answer({ path: relPath, cardId, removed: removed.map((r) => ({ ...r })) });
+    // As the file tools take it, which begin in `files/`.
+    return answer({ path: name, cardId, removed: removed.map((r) => ({ ...r })) });
   }
 
   return {
@@ -422,7 +422,7 @@ export function botAdmin(o: BotAdminParts): Tool {
       o.store().readTx((r) => requireNew(r, o, bot));
       const shown = textOfNew(bot);
       // What is signed is what is kept, so nothing may be taken out of it later.
-      if (o.redactor().redact(shown, 'store').text !== shown)
+      if (o.redactor().redact(shown, 'store', { thread: null }).text !== shown)
         throw new XinuError('invalid_argument', 'the texts of a bot hold no secret');
       const payload = new TextEncoder().encode(shown);
       if (payload.byteLength > MAX_SHOWN_BYTES)

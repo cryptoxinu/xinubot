@@ -113,6 +113,37 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     #expect(try await store.outbox().map(\.state) == [.accepted])
   }
 
+  /// Another device was first. What was signed here goes nowhere any more; a no still goes, and hears who was first.
+  @Test func aSignedAnswerThatWaitsGoesWithItsCard() async throws {
+    let open = CardRecord(
+      id: "crd_1", threadId: thread, state: .open, createdBy: .bot,
+      body: .text(TextCard(markdown: "Hi")))
+    try await store.replace(with: snapshot(cards: [open]))
+    for kind in [Mutation.Kind.decision, .denial] {
+      try await store.enqueue(
+        Mutation(kind: kind, route: "POST /actions/act_1/\(kind)", cardId: "crd_1"), id: UUID(),
+        at: 0)
+    }
+    var closed = open
+    (closed.state, closed.resolvedBy) = (.resolved, "dev_2")
+    _ = try await store.apply([event(1, .cardUpdated(CardChanged(card: closed)))])
+    #expect(try await store.outbox().map(\.mutation.kind) == [.denial])
+  }
+
+  /// A run can be stopped before its act has left, and not after.
+  @Test func anActCanBeStoppedUntilItLeaves() async throws {
+    var can = store.observeStop(of: "act_1", run: "run_1").makeAsyncIterator()
+    #expect(await can.next() == false)
+    _ = try await store.apply([
+      event(1, .runState(RunStateChanged(runId: "run_1", state: .needsOwner)))
+    ])
+    #expect(await can.next() == true)
+    _ = try await store.apply([
+      event(2, .actionState(ActionStateChanged(actionId: "act_1", state: .dispatched)))
+    ])
+    #expect(await can.next() == false)
+  }
+
   /// An answer that waits for the owner after a new pairing is worth nothing once its card is closed or gone.
   @Test(arguments: [true, false]) func aHeldAnswerEndsWithItsCard(live: Bool) async throws {
     func card(_ state: CardState) -> CardRecord {
@@ -336,12 +367,16 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     }
     try await first.settle(ids[0], .accepted)
     try await first.type(unsent("canary draft"), in: thread)
+    let part = String(repeating: "a", count: 64)
+    try await first.uploaded(part, at: 0)
+    #expect(try await first.areUp([part], at: 1) == [part])
     try await first.keepView(ofBefore, of: thread)
     try first.close()
 
     let second = try Store(
       StoreLocation(folder: folder), of: "two",
       moving: .init(from: "one", device: "dev_2", epoch: 5, isProven: false))
+    #expect(try await second.areUp([part], at: 1).isEmpty, "that Mac has none of the files")
     try await second.speak(as: "dev_2", at: 1)
     for id in ids { try await second.resend(id, at: 1) }
     let left = try await second.outbox()

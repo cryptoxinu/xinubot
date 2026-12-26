@@ -5,9 +5,9 @@ import { shippedTexts } from '../../../daemon/src/prompt/built-in-sources.ts';
 import { textTokens, toolTokens } from '../../../daemon/src/prompt/estimate.ts';
 import { volatileTexts } from '../../../daemon/src/prompt/volatile.ts';
 import { builtinSkills } from '../../../daemon/src/skills/disk-source.ts';
-import { type Findable, findSkills } from '../../../daemon/src/skills/find.ts';
+import { type Findable, type Finding, findSkills } from '../../../daemon/src/skills/find.ts';
 import { hintText } from '../../../daemon/src/skills/hints.ts';
-import { indexText } from '../../../daemon/src/skills/index-text.ts';
+import { INDEX_TOKENS, indexText } from '../../../daemon/src/skills/index-text.ts';
 import { toolCall } from '../../../daemon/src/tools/call.ts';
 import held from '../../../daemon/test/fixtures/skills/held-out.json' with { type: 'json' };
 import taught from '../../../daemon/test/fixtures/skills/taught.json' with { type: 'json' };
@@ -47,14 +47,24 @@ const TAUGHT: readonly Findable[] = taught.map(({ name, title, description, when
   ...{ name, about: { title, description, when: [when], notFor: [], body } },
 }));
 
+export interface SettingOptions {
+  /** What the index may take. */
+  room?: number;
+  /** Which skills a sentence seems to ask for; by words alone when nothing else is given. */
+  found?: (say: string) => readonly Finding[];
+}
 /** What a bot with these skills gets: the prompt that ships, its index, and what stands beside each message. */
-export async function setting(ownSkills: readonly Findable[] = TAUGHT) {
+export async function setting(
+  ownSkills: readonly Findable[] = TAUGHT,
+  { room = INDEX_TOKENS, found }: SettingOptions = {},
+) {
   const skills: Findable[] = [...ownSkills, ...(await builtinSkills().list()).filter((s) => s.off !== true)];
   const own = new Set(ownSkills.map((s) => s.name));
   const index = indexText(
     skills.map((s) => ({
       ...{ name: s.name, line: s.about.description, uses: 0, builtin: !own.has(s.name) },
     })),
+    room,
   );
   const { prefix } = assemble({
     tools: { core: requestTools(), pinned: [] },
@@ -67,7 +77,7 @@ export async function setting(ownSkills: readonly Findable[] = TAUGHT) {
   const beside = (say: string, task = ''): string =>
     volatileTexts({
       ...{ now: 'It is Tuesday, 5 May 2026, 10:00.', task, recall: '', openLoops: '' },
-      skills: hintText(findSkills(say, skills), { changed: [], gone: [] }),
+      skills: hintText(found?.(say) ?? findSkills(say, skills), { changed: [], gone: [] }),
     })
       .map((v) => v.text)
       .join('\n');
@@ -114,14 +124,19 @@ export async function askOne(
   return ended ? { calls } : { calls, trouble: trouble === '' ? 'no answer' : trouble };
 }
 
+export interface AskOptions extends SettingOptions {
+  /** What a call goes for, or null. Without it: the skill that it loads. */
+  goesFor?: (name: string, args: unknown) => string | null;
+}
 /** Asks one model each sentence once, in a conversation of its own, and counts what it loads first. */
 export async function askAll(
   lab: LiveLab,
   model: ModelInfo,
   sentences: readonly Said[] = SENTENCES,
   ownSkills: readonly Findable[] = TAUGHT,
+  { goesFor = loadedBy, ...o }: AskOptions = {},
 ): Promise<FindReport> {
-  const { prefix, beside } = await setting(ownSkills);
+  const { prefix, beside } = await setting(ownSkills, o);
   const r: FindReport = {
     ...{ provider: lab.spec.slug, model: model.model, asked: 0, right: 0, another: 0, quiet: 0 },
     ...{ meant: sentences.filter((s) => s.find !== null).length, none: 0, costMicro: 0 },
@@ -135,7 +150,7 @@ export async function askAll(
       r.trouble = trouble;
       break;
     }
-    const first = calls.map((c) => loadedBy(c.name, c.args)).find((name) => name !== null) ?? null;
+    const first = calls.map((c) => goesFor(c.name, c.args)).find((name) => name !== null) ?? null;
     r.asked += 1;
     if (find === null) r.quiet += Number(first === null);
     else if (first === find) r.right += 1;

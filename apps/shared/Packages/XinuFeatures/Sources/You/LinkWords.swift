@@ -173,7 +173,7 @@ struct LinkHelp: View {
 
   private func pairAgain() {
     done()
-    client?.beginPairing(.newKeys)
+    client?.pairAgain()
   }
 
   private func retry(_ kind: PillKind) -> some View {

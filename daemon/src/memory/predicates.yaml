@@ -2,7 +2,9 @@
 # `synonyms`: other words for the very same thing: a fact under one of them is a fact under the predicate.
 # `one`: words that each name one thing of this kind; they become the second part of the key (doctor/dentist).
 # `written`: like a synonym in what is kept, but too common in a question to mean it.
-# `related`: words that only help to find it. `many`: values stand side by side, each under a key of its own.
+# `related`: words that only help to find it. `meant`: whole words of a question that ask for a thing of this kind without
+# naming it, for "the accountant" stands in memory as "does our books". The nearest few of the kind are looked at then.
+# `many`: values stand side by side, each under a key of its own.
 # `each`: of every thing that the second part names there is one value at a time: one dose, one size, one decision.
 # `sensitive`: its kind in sharing.yaml. `everywhere`: of the owner alone and the same in every space.
 - { slug: name, synonyms: [called, full name], everywhere: true }
@@ -11,7 +13,25 @@
 - { slug: language, synonyms: [speaks, languages], one: [mother tongue], many: true, everywhere: true }
 - { slug: time_zone, synonyms: [timezone, local time], everywhere: true }
 - { slug: units, synonyms: [], related: [metric, imperial, celsius, fahrenheit], everywhere: true }
-- { slug: role, synonyms: [job, title, position, occupation, profession], written: [works as] }
+- slug: role
+  synonyms: [job, title, position, occupation, profession]
+  written: [works as]
+  meant: >-
+    accountant actor actress adviser advisor agent architect artist assistant attorney auctioneer auditor babysitter baker
+    banker barber barista bartender beautician bookkeeper bricklayer broker builder butcher butler caregiver caretaker
+    carer carpenter cashier caterer chauffeur chef childminder cleaner composer concierge consultant contractor
+    copywriter counsel courier craftsman craftswoman curator decorator designer developer director driver economist editor
+    electrician engineer estimator farmer florist gardener glazier graphician groomer hairdresser handyman historian
+    housekeeper illustrator inspector instructor interpreter investor janitor jeweller jeweler joiner journalist judge
+    landlady landlord landscaper lawyer lecturer librarian locksmith lodger mason mechanic mediator midwife minder
+    musician nanny notary optician organiser organizer painter paralegal photographer pianist pilot plasterer plumber
+    policeman policewoman porter postman principal producer professor programmer proofreader psychologist publisher
+    realtor receptionist recruiter registrar repairman researcher roofer sailor salesman saleswoman scientist seamstress
+    secretary singer sitter solicitor surveyor tailor teacher technician tenant tiler trainer translator treasurer
+    tutor typesetter upholsterer valuer videographer waiter waitress watchmaker welder writer
+    abogado abogada contable gestor electricista fontanero niñera peluquero peluquera profesor profesora traductor
+    anwalt anwältin buchhalter buchhalterin steuerberater steuerberaterin elektriker klempner friseur friseurin lehrer
+    lehrerin übersetzer übersetzerin avocat avocate comptable électricien plombier nounou coiffeur coiffeuse professeur
 - { slug: works_at, synonyms: [employer, company, employed by, job at], written: [works for] }
 - { slug: reports_to, synonyms: [boss, manager, supervisor, line manager] }
 - { slug: works_with, synonyms: [colleague, coworker], related: [team], many: true }
@@ -28,7 +48,11 @@
 - { slug: parent, synonyms: [], one: [mother, father, mum, dad], many: true, each: true }
 - { slug: sibling, synonyms: [brother, sister], many: true }
 - { slug: pet, synonyms: [dog, cat, animal], many: true }
-- { slug: vet, synonyms: [animal doctor] }
+- {
+    slug: vet,
+    synonyms: [animal doctor],
+    meant: dog cat puppy kitten horse pony rabbit hamster parrot tortoise,
+  }
 - {
     slug: allergic_to,
     synonyms: [allergy, intolerant, cannot eat, reaction to],
@@ -41,7 +65,13 @@
     many: true,
     sensitive: health,
   }
-- { slug: medication, synonyms: [medicine, takes, dose, pills, prescription], many: true, each: true, sensitive: health }
+- {
+    slug: medication,
+    synonyms: [medicine, takes, dose, pills, prescription],
+    many: true,
+    each: true,
+    sensitive: health,
+  }
 - { slug: doctor, synonyms: [physician], one: [dentist, therapist, clinic], sensitive: health }
 - { slug: blood_type, synonyms: [blood group], sensitive: health }
 - { slug: salary, synonyms: [earns, pay, income, wage], sensitive: money }

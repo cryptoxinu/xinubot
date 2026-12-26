@@ -6,12 +6,22 @@ public enum SessionEvent: Sendable, Equatable {
   case input
   /// Another app is in front, and the window can still be seen. Only a Mac says this.
   case behind
+  /// Nothing of the windows can be seen any more, or something can again. Only a Mac says these.
+  case hidden, seen
 }
 
 public protocol SessionGuard: Sendable {
   var events: AsyncStream<SessionEvent> { get }
   /// Opens the app after some time away. It never stands in for an approval.
   func authenticateOwner(reason: String) async -> Bool
+  /// Asks the system for a little time when the app leaves the screen. What it returns gives that back, and has to be
+  /// called. `ended` is told when the time runs out before.
+  @MainActor func stayAwake(ended: @escaping @MainActor () -> Void) -> @MainActor () -> Void
+}
+
+extension SessionGuard {
+  /// Where the system stops no app that left the screen.
+  public func stayAwake(ended: @escaping @MainActor () -> Void) -> @MainActor () -> Void { {} }
 }
 
 /// Everything the shared code needs from the platform.

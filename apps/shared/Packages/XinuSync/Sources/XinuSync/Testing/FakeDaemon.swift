@@ -4,6 +4,7 @@
   import Synchronization
   import XinuProtocol
   import XinuSigning
+  import XinuStore
   import XinuVerify
 
   /// A daemon in the same process, for tests, previews and the demo. It holds a real key, checks every signature and
@@ -174,6 +175,10 @@
     private var nonces: Set<String> = []
     private var answers: [String: (digest: String, data: Data)] = [:]
     private var sockets: [UUID: FakeSocket] = [:]
+    /// The Macs that wait for their notices, each on a line of its own.
+    private var listeners: [UUID: FakeSocket] = [:]
+    /// What the apps said that they have, by the id under which it was sent.
+    public private(set) var gotNotices: [String] = []
     private var counter = 0
 
     public private(set) var log: [EventFrame] = []
@@ -192,6 +197,10 @@
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
+    /// Of large files, until they are joined.
+    public private(set) var parts: [Sha256: Data] = [:]
+    /// Each upload that was taken, also when the same bytes came before.
+    public private(set) var taken: [Sha256] = []
     private var memoryPages: [String: Data] = [:]
     private var views: [ViewId: ViewAnswer] = [:]
     /// The bot is still at an earlier tap, so the next ones start nothing.
@@ -201,6 +210,7 @@
     /// The taps on views that were taken.
     public private(set) var taps: [ViewActRequest] = []
     private var tasks = FakeTasks()
+    private var records = FakeRecords()
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
     private var runs: [RunId: ThreadId] = [:]
@@ -277,7 +287,9 @@
       }
       guard offer.expiresAt > now().millis else { throw refusal(.approvalExpired) }
       guard spentOffers.insert(offer.offerId).inserted else { throw refusal(.conflict) }
-      let id = id("dev")
+      // One that is known by its key stays the device that it is.
+      let id = devices.first { $0.value == offer.signPub }?.key ?? id("dev")
+      if offer.hostInstalled { besideHost.insert(id) }
       enrol(id, signPub: offer.signPub, approvePub: offer.approvePub)
       names[id] = offer.name
       offered[id] = (asked.hostTag, Self.place)
@@ -287,6 +299,9 @@
       return try json(EnrolAnswer(deviceId: id))
     }
     private var spentOffers: Set<String> = []
+    /// Devices on which Xinu Host is too, as they said themselves.
+    public private(set) var besideHost: Set<DeviceId> = []
+    func approvalKey(of device: DeviceId) -> String? { policy.keyId(of: device) }
 
     /// The Mac shows a code again, after an earlier one was used.
     public func showCode() { claim = nil }
@@ -333,7 +348,7 @@
     public func revoke(signed: Bool = true) {
       let body = ErrorBody(code: .deviceRevoked, message: "revoked", retryable: false)
       refusalsAreSigned = signed
-      for path in ["/hello", "/sync", "/snapshot", "/stream"] where path != "/hello" {
+      for path in ["/health", "/sync", "/snapshot", "/stream"] {
         refusals[path] = body
       }
       cut()
@@ -343,6 +358,39 @@
     public var isWatched: Bool { sockets.values.contains { !$0.isClosed } }
     /// Streams that were ended here.
     public private(set) var cuts = 0
+
+    public var line = FakeLine()
+    private var heldFiles: [CheckedContinuation<Void, Never>] = []
+
+    public func letFilesGo() {
+      line.isHeld = false
+      for waiter in heldFiles { waiter.resume() }
+      heldFiles = []
+    }
+
+    fileprivate func carry(
+      _ request: WireRequest, _ share: @Sendable (Double) -> Void
+    ) async throws {
+      if let unreachable { throw unreachable }
+      line.signedAt.append(request.headers["X-Xinu-Time"].flatMap { Millis($0) } ?? 0)
+      line.now += 1
+      line.begun += 1
+      line.most = max(line.most, line.now)
+      share(0.5)
+      if line.isHeld { await withCheckedContinuation { heldFiles.append($0) } }
+      do {
+        try Task.checkCancellation()
+        if !line.cuts.isEmpty {
+          share(line.cuts.removeFirst())
+          throw TransportError.hostSilent
+        }
+      } catch {
+        line.now -= 1
+        throw error
+      }
+    }
+
+    fileprivate func carried() { line.now -= 1 }
 
     public func letGo() {
       (holds, holdsAnswer) = (nil, nil)
@@ -357,6 +405,17 @@
       cuts += sockets.count
       for socket in sockets.values { socket.end(error) }
       sockets = [:]
+      for line in listeners.values { line.end(error) }
+      listeners = [:]
+    }
+
+    /// So many lines are open on which notices go.
+    public var listening: Int { listeners.values.count { !$0.isClosed } }
+
+    /// Says this to each Mac that listens: a `NoticeShow`, a `NoticeGone` or a `NoticeBadge`.
+    public func tell(_ frame: some Encodable) {
+      guard let text = try? text(frame) else { return }
+      for line in listeners.values where !line.isClosed { line.push(text) }
     }
 
     // MARK: Ids
@@ -408,8 +467,6 @@
     /// How many files were uploaded or kept here.
     public var uploads: Int { blobs.count }
     public func blob(_ sha: Sha256) -> Data? { blobs[sha] }
-    /// Uploads that no message names go after a day.
-    public func forgetFiles() { blobs = [:] }
 
     public func add(message: MessageRecord) {
       if !messageIds.insert(message.id).inserted { messages.removeAll { $0.id == message.id } }
@@ -441,6 +498,11 @@
     public func keep(_ task: TaskNote, _ what: String, at: Date? = nil) -> String {
       tasks.keep(task, what, at: (at ?? now()).millis)
     }
+
+    /// As after a purge there.
+    public func lose(_ sha: Sha256) { blobs[sha] = nil }
+    /// A row of a tracker, by what was changed in it.
+    public func keep(_ history: RecordHistoryAnswer) { records.keep(history) }
 
     /// A file that a card or a message names.
     public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
@@ -734,6 +796,11 @@
       case ("GET", "tasks", 3):
         guard let note = tasks.note(words[1], words[2]) else { throw refusal(.notFound) }
         return try json(note)
+      case ("GET", "records", 3):
+        guard let page = records.page(words[1], after: number("after")) else {
+          throw refusal(.notFound)
+        }
+        return try json(page)
       case ("GET", "threads", 3):
         if broken == .emptyHistory { return try json(ThreadEventsPage(events: [], more: true)) }
         let before = number("before") ?? .max
@@ -744,6 +811,26 @@
       case ("GET", "blobs", _):
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
         return data
+      case ("POST", "blobs", 2) where words[1] == "parts":
+        let sha = sha256Hex(body)
+        self.parts[sha] = body
+        taken.append(sha)
+        return try json(BlobAnswer(sha256: sha, size: body.count))
+      case ("POST", "blobs", 2):
+        let request = try read(JoinBlobs.self, body)
+        if let whole = blobs[request.sha256] {
+          return try json(BlobAnswer(sha256: request.sha256, size: whole.count))
+        }
+        let whole = try request.parts.reduce(into: Data()) { whole, part in
+          guard let data = self.parts[part] ?? blobs[part] else { throw refusal(.notFound) }
+          whole.append(data)
+        }
+        guard sha256Hex(whole) == request.sha256, whole.count == request.size else {
+          throw refusal(.invalidArgument)
+        }
+        for part in request.parts { self.parts[part] = nil }
+        blobs[request.sha256] = whole
+        return try json(BlobAnswer(sha256: request.sha256, size: whole.count))
       case ("GET", "starters", _): return try json(StartersAnswer(starters: newBots.starters))
       case ("GET", "proposals", _):
         return try json(ProposalsPage(proposals: [newBots.waiting].compactMap(\.self)))
@@ -756,6 +843,7 @@
       case ("POST", "blobs", _):
         let sha = sha256Hex(body)
         blobs[sha] = body
+        taken.append(sha)
         return try json(BlobAnswer(sha256: sha, size: body.count))
       case ("GET", _, _):
         guard
@@ -794,6 +882,12 @@
         return try json(answer)
       }
       switch (words[0], words.last ?? "") {
+      case ("records", "undo"):
+        let request = try read(RecordUndoRequest.self, body)
+        let written = records.undo(
+          words[1], rev: request.rev, by: "You, on this device", at: now().millis)
+        guard let written else { throw refusal(.conflict) }
+        return try json(written)
       case ("pause", _):
         if !settings.isPaused { pauses += 1 }
         _ = try change(words, fields, by: device)
@@ -869,7 +963,20 @@
       case ("cards", "answer"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         try requireOpen(card)
+        if case .draft(let draft) = card.body, case .object(let answer)? = fields["answer"],
+          let done = try byHand(card, draft, answer, device)
+        {
+          return done
+        }
         try answered(card, fields["answer"], device)
+      case ("cards", "notify"):
+        guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
+        try requireOpen(card)
+        let to = devices.keys.sorted().filter {
+          $0 != device && !settings.silent.contains($0) && !settings.cannotApprove.contains($0)
+        }
+        return try json(
+          CardNotifyAnswer(sent: to.map { DeviceTime(deviceId: $0, at: now().millis) }))
       case ("cards", "seen"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         append(.cardSeen(CardSeen(card: card, deviceId: device)), in: card.threadId)
@@ -945,6 +1052,14 @@
         if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
         if request.stop == true { settings.work[words[1]] = nil }
+      case ("devices", "drop-approval"):
+        let request = try read(DropApprovalRequest.self, body)
+        guard words[1] == device, policy.keyId(of: device) == request.keyId else {
+          throw refusal(.notFound)
+        }
+        _ = policy.drop(device)
+        if request.hostInstalled == true { besideHost.insert(device) }
+        return try json(["deviceId": device])
       case ("mandates", "pending"):
         return try json(redraw(read(MandatePendingRequest.self, body).draft))
       case ("mandates", "confirm"):
@@ -1295,6 +1410,7 @@
     }
 
     private func prepare(_ draft: DraftId, _ request: PrepareRequest) throws -> Data {
+      try requireNotOpen(draft)
       guard case .object(let target) = try value(request.target) else {
         throw refusal(.invalidArgument)
       }
@@ -1491,12 +1607,29 @@
       let proof = Wire.answer(
         nonce: request.headers["X-Xinu-Nonce"] ?? "", status: 101, bodyDigest: sha256Hex(Data()))
       let headers = impostor || !signsStream ? [:] : ["x-xinu-daemon-sig": try sign(proof, pair)]
+      let isForNotices = request.path.hasSuffix("/notices")
       let socket = FakeSocket(device, headers) { [weak self] socket, text in
-        await self?.join(socket, text, challenge, pub)
+        if isForNotices {
+          await self?.listen(socket, text, challenge, pub)
+        } else {
+          await self?.join(socket, text, challenge, pub)
+        }
       }
-      openings += 1
+      if !isForNotices { openings += 1 }
       if !isMuteOnStreams { socket.push(#"{"challenge":"\#(challenge)"}"#) }
       return socket
+    }
+
+    private func listen(_ line: FakeSocket, _ text: String, _ challenge: String, _ pub: String) {
+      if let got = try? read(NoticeGot.self, Data(text.utf8)) { return gotNotices.append(got.id) }
+      guard let hello = try? read(StreamHello.self, Data(text.utf8)),
+        verifySignature(
+          Wire.stream(
+            challenge: challenge, epoch: hello.epoch, after: hello.after, protocol: hello.protocol),
+          hello.signature, pub)
+      else { return line.end(TransportError.closed(1008)) }
+      line.push(#"{"type":"ping","at":\#(now().millis)}"#)
+      listeners[line.id] = line
     }
 
     private func join(_ socket: FakeSocket, _ text: String, _ challenge: String, _ pub: String) {
@@ -1559,11 +1692,19 @@
   public final class FakeWay: NetworkReport {
     public init() {}
     private let state = Mutex(
-      (path: PathState.open, isCostly: false, watchers: [AsyncStream<PathState>.Continuation]()))
+      (
+        path: PathState.open, isCostly: false, carriesOn: false,
+        watchers: [AsyncStream<PathState>.Continuation]()
+      ))
     /// As over mobile data.
     public var isCostly: Bool {
       get { state.withLock { $0.isCostly } }
       set { state.withLock { $0.isCostly = newValue } }
+    }
+    /// As to a host with a name, where the system goes on with uploads. Asked when a workspace opens.
+    public var carriesOn: Bool {
+      get { state.withLock { $0.carriesOn } }
+      set { state.withLock { $0.carriesOn = newValue } }
     }
     public var path: PathState { state.withLock { $0.path } }
     public var changes: AsyncStream<PathState> {
@@ -1580,11 +1721,26 @@
     }
   }
 
+  /// How uploads go on the line between the app and the daemon.
+  public struct FakeLine: Sendable {
+    /// The next uploads break off after this part of their bytes. The daemon keeps nothing of them.
+    public var cuts: [Double] = []
+    /// Uploads stop here until `letFilesGo`.
+    public var isHeld = false
+    /// How many were on their way at once, at most, and how many began.
+    public internal(set) var most = 0
+    public internal(set) var begun = 0
+    /// When each of them was signed, in the order in which they began.
+    public internal(set) var signedAt: [Millis] = []
+    var now = 0
+  }
+
   private struct FakeTransport: Transport {
     let daemon: FakeDaemon
     var path: PathState { daemon.way.path }
     var pathChanges: AsyncStream<PathState> { daemon.way.changes }
     var isCostly: Bool { daemon.way.isCostly }
+    var carriesOn: Bool { daemon.way.carriesOn }
     func send(_ request: WireRequest) async throws -> WireAnswer {
       let answer = try await daemon.take(request)
       if let limit = request.largestAnswer, answer.body.count > limit {
@@ -1593,6 +1749,25 @@
       return answer
     }
     func open(_ request: WireRequest) async throws -> any Socket { try await daemon.open(request) }
+
+    func upload(
+      _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
+      share: @escaping @Sendable (Double) -> Void
+    ) async throws -> (answer: WireAnswer, nonce: String) {
+      let request = WireRequest(
+        method: request.method, path: request.path, headers: request.headers,
+        body: try WireBody(file))
+      try await daemon.carry(request, share)
+      do {
+        let answer = try await daemon.take(request)
+        await daemon.carried()
+        return (answer, nonce)
+      } catch {
+        await daemon.carried()
+        throw error
+      }
+    }
+    func endUpload(_ name: String) {}
   }
 
   private final class FakeSocket: Socket {

@@ -1,3 +1,4 @@
+import BackgroundTasks
 import SwiftUI
 import XinuCards
 import XinuFeatures
@@ -9,7 +10,11 @@ import XinuSync
 @main
 struct XinuPhoneApp: App {
   static let title = "Xinu Bot"
+  /// The files of a message go on while the app is away, under this name in the system.
+  static let uploads = "xinu-bot.uploads"
+
   @UIApplicationDelegateAdaptor(PhoneDelegate.self) private var phone
+  @Environment(\.scenePhase) private var scene
 
   var body: some Scene {
     WindowGroup {
@@ -23,10 +28,15 @@ struct XinuPhoneApp: App {
         root
       #endif
     }
+    .onChange(of: scene) { if scene == .background { PhoneDelegate.askForRefresh() } }
+    .backgroundTask(.appRefresh(PhoneDelegate.refresh)) { await phone.refreshed() }
+    // The system wakes the app when the last file is up, for the message that waits for it.
+    .backgroundTask(.urlSession(Self.uploads)) { await phone.client.filesArrived() }
   }
 
   private var root: some View {
     AppView(client: phone.client, scanner: CodeScanner { CodeCamera(found: $0) })
+      .environment(\.attachmentSources, .phone)
   }
 }
 
@@ -36,6 +46,7 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
   let client: Client
   private let notifier: PhoneNotifier
   private let reader: PushReader
+  private let catalog = Catalog(registrations)
   private let desk: NoticeDesk
 
   override init() {
@@ -51,12 +62,12 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     #endif
     reader = PushReader(identities: identities, keys: keys)
     notifier = PhoneNotifier(reader: reader)
+    let carrier = UploadCarrier(background: (XinuPhoneApp.uploads, PhoneVault.waiting))
     client = Client(
       platform: Platform(
         keys: keys, mirror: PhoneVault(folder: PhoneVault.standard), notifier: notifier,
         links: PhoneLinks(), session: PhoneSession(), buildEnds: BuildPaper.ends(of: .main)),
-      identities: identities, transport: AppWays.standard)
-    let catalog = Catalog(registrations)
+      identities: identities, carrier: carrier, transport: AppWays.standard(carrier))
     desk = NoticeDesk(client: client, catalog: catalog)
     super.init()
   }
@@ -77,12 +88,38 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     _ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error
   ) { notifier.registered(.failure(error)) }
 
+  /// The name that `Info.plist` has for it.
+  nonisolated static let refresh = "\(Bundle.main.bundleIdentifier ?? "").refresh"
+  /// The system chooses the moment, not before this.
+  private nonisolated static let refreshPause: TimeInterval = 4 * 60 * 60
+
+  /// What the phone holds for the time without a network is read again now and then, also when nobody opens the app.
+  static func askForRefresh() {
+    // The system may take its time to answer, so the screen does not wait for it.
+    Task.detached(priority: .utility) {
+      let request = BGAppRefreshTaskRequest(identifier: refresh)
+      request.earliestBeginDate = Date(timeIntervalSinceNow: refreshPause)
+      // It throws where the owner switched this off, and in the simulator. Then the app does it when it is opened.
+      try? await BGTaskScheduler.shared.submitTaskRequest(request)
+    }
+  }
+
+  func refreshed() async {
+    Self.askForRefresh()
+    await wake()
+  }
+
+  private func wake() async {
+    await client.wake { [catalog] in await catalog.wake($0) }
+  }
+
   /// A push without words: notices that were answered elsewhere go.
   func application(
     _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
   ) async -> UIBackgroundFetchResult {
     guard let body = try? reader.open(userInfo) else { return .noData }
     await client.tookBack(body)
+    await wake()
     return .newData
   }
 }

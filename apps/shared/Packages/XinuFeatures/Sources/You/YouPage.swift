@@ -60,7 +60,8 @@ struct YouPage: View {
             Compat.isPhone ? "display" : "network", MacPage.title, line: mac, id: "you.mac"
           ) { go(.mac) }
           PageCard(
-            Compat.isPhone ? "faceid" : "touchid", "This \(Compat.deviceWord)", line: device,
+            Compat.isPhone ? "faceid" : "touchid", "This \(Compat.deviceWord)",
+            line: String(localized: workspace.approving.short),
             id: "you.device"
           ) { go(.device) }
         }
@@ -98,9 +99,5 @@ struct YouPage: View {
     case .tooOld, .updateWaits, .clock, .notVerified, .notListed, .revoked: "Needs a look"
     case .noInternet, .signInPage, .unreachable, .hostSilent, .daemonDown: "Not connected"
     }
-  }
-
-  private var device: String {
-    workspace.canApprove ? "It can approve." : "It cannot approve. Pair it again."
   }
 }

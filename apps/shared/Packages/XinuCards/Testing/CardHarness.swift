@@ -2,6 +2,7 @@
   import Look
   import SwiftUI
   import XinuCards
+  import XinuPlatform
   import XinuSeal
   import XinuProtocol
   import XinuStore
@@ -191,6 +192,17 @@
   public final class HarnessHost: StageHost {
     public var link: LinkState = .live
     public var canApprove = true
+    public var thisDevice: DeviceId?
+    public var names: [DeviceId: String] = [:]
+    public func name(of device: DeviceId) async -> String? { names[device] }
+    public var fillsInMessages = true
+    /// What was shown in Messages, and how the owner closes it.
+    public private(set) var composed: [ComposeRequest] = []
+    public var closes = ComposeResult.opened
+    public func compose(_ request: ComposeRequest) async -> ComposeResult {
+      composed.append(request)
+      return closes
+    }
     public private(set) var queued: [Mutation] = []
     public private(set) var sentNow: [Mutation] = []
     /// How often something was sent, taken or not.
@@ -225,6 +237,7 @@
 
     public var tasks: TaskList?
     public var notes: [Slug: TaskNote] = [:]
+    public var histories: [RecordId: RecordHistoryAnswer] = [:]
 
     public init() {}
 
@@ -238,6 +251,10 @@
       return note
     }
 
+    public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
+      guard let history = histories[record] else { throw TransportError.hostSilent }
+      return history
+    }
     public var restored: RestoreView?
     public var lost: Int?
     /// So many answers about it are lost on the way.
@@ -310,6 +327,15 @@
       kept[view] = kept[view].map { KeptView(view: $0.view, state: state) }
     }
 
+    /// What was begun on a card, and how often it was written down.
+    public var halfWritten: [CardId: JSONObject] = [:]
+    public private(set) var writes = 0
+    public func halfWritten(on card: CardId) async -> JSONObject? { halfWritten[card] }
+    public func keep(halfWritten words: JSONObject?, on card: CardId) async {
+      writes += 1
+      halfWritten[card] = words
+    }
+
     public func revisions(of view: ViewId) -> AsyncStream<Int?> {
       let rev = tellsOfRevisions ? views[view]?.rev : nil
       return AsyncStream {
@@ -319,6 +345,7 @@
     }
 
     public func unaskedBlob(_ sha: Sha256) async throws -> Data { try await blob(sha) }
+    public func ownFile(_ sha: Sha256) async -> Data? { nil }
 
     /// The harness never opens the viewer.
     public func viewerCopy(_ data: Data, named name: String) async throws -> URL {

@@ -15,6 +15,8 @@ export interface Predicate {
   same: string[];
   /** Words that name one thing of this kind each. */
   one: string[];
+  /** Whole words of a question that ask for something of this kind without naming it. */
+  meant: ReadonlySet<string>;
   many: boolean;
   /** Of kinds with many: what the second part names has one value at a time. */
   each: boolean;
@@ -27,6 +29,7 @@ interface Written extends Partial<Pick<Predicate, 'one' | 'many' | 'each' | 'sen
   synonyms: string[];
   written?: string[];
   related?: string[];
+  meant?: string;
 }
 export const PREDICATES: readonly Predicate[] = (
   parse(readFileSync(join(import.meta.dirname, 'predicates.yaml'), 'utf8')) as Written[]
@@ -37,13 +40,14 @@ export const PREDICATES: readonly Predicate[] = (
     written = [],
     related = [],
     one = [],
+    meant = '',
     many = false,
     each = false,
     sensitive = null,
     everywhere = false,
   }) => ({
     ...{ slug, same: [...synonyms, ...written], one, words: [...synonyms, ...one, ...related] },
-    ...{ many, each, sensitive, everywhere },
+    ...{ meant: new Set(meant.split(/\s+/).filter((w) => w !== '')), many, each, sensitive, everywhere },
   }),
 );
 const BY_SLUG = new Map(PREDICATES.map((p) => [p.slug, p]));

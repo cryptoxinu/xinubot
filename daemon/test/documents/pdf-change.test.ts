@@ -10,7 +10,7 @@ import { carryOut } from '../../src/documents/work.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
 import { TODAY, readFile, refuses, tagOf } from './support/books.ts';
 import { carried } from './support/hands.ts';
-import { madeForm, keepToLookAt } from './support/made.ts';
+import { addOlder, inOne, keepToLookAt, madeForm } from './support/made.ts';
 
 const filledIn = async (old: Buffer, fields: FieldValues): ReturnType<typeof fillPdf> =>
   fillPdf(old, fields, await ownersPart(old));
@@ -112,6 +112,73 @@ describe('pdf.fill', () => {
     await refuses(filledIn(old, { member: 'yes' }), /true or false/);
     await refuses(filledIn(old, { name: 'דנה כהן' }), /from right to left/, 'needs_app');
     await refuses(filledIn(makePdf([[[50, 700, 'no form']]]), { a: 'b' }), /no form/, 'unsupported');
+  });
+  it('a field that is empty stays so when the older form goes, whatever its default says', async () => {
+    const withOlder = (told: string): Promise<Buffer> =>
+      madeForm((pdf) => {
+        for (const [name, value] of [
+          ['remarks', PDFString.of('See the notes')],
+          ['town', PDFString.of('Graz')],
+          ['member', PDFName.of('Yes')],
+        ] as const) {
+          const dict = inOne(pdf, name);
+          dict.set(PDFName.of('AS'), PDFName.of('Off'));
+          dict.set(PDFName.of('DV'), value);
+        }
+        addOlder(pdf, `<remarks>${told}</remarks><town>Graz</town>`);
+      });
+    const next = await filled(await withOlder(''), { name: 'Ana Moreau' });
+    const { name, remarks, town, member } = Object.fromEntries(await valuesIn(next));
+    assert.deepEqual(
+      { name, remarks, town, member },
+      // The town is the default and the value of the form as well.
+      { name: 'Ana Moreau', remarks: '', town: 'Graz', member: 'no' },
+    );
+    // What only the older form holds is not lost without a word.
+    await refuses(
+      filled(await withOlder('by the lake'), { name: 'Ana Moreau' }),
+      /"remarks" has changed/,
+      'tool_failed',
+    );
+  });
+  it('what a group of fields holds is not the value of an empty field with the name of the group', async () => {
+    const withGroups = (own: string): Promise<Buffer> =>
+      madeForm((pdf) => {
+        const answer = pdf.getForm().createTextField('answer.answer');
+        answer.addToPage(pdf.getPage(0), { x: 200, y: 450, width: 250, height: 20 });
+        for (const name of ['answer.answer', 'remarks']) inOne(pdf, name);
+        addOlder(
+          pdf,
+          `<answer><answer>${own}</answer><yes>0</yes><no>0</no></answer><remarks><yes>0</yes><no>0</no></remarks>`,
+        );
+      });
+    const old = await withGroups('');
+    const values = await valuesIn(old);
+    assert.deepEqual([values.get('answer.answer'), values.get('remarks')], ['', '']);
+    assert.doesNotMatch(JSON.stringify(await readFile(old, { part: 'text' })), /filled in: 0/);
+    const next = await valuesIn(await filled(old, { name: 'Ana Moreau', 'answer.answer': 'both' }));
+    assert.deepEqual([next.get('answer.answer'), next.get('remarks')], ['both', '']);
+    // What the field itself holds is read without the rest of its group, and is not lost without a word.
+    const told = await withGroups('by the lake');
+    assert.equal((await valuesIn(told)).get('answer.answer'), 'by the lake');
+    await refuses(filled(told, { name: 'Ana Moreau' }), /"answer.answer" has changed/, 'tool_failed');
+  });
+  it('a form with a page that nobody can read stays as it is, and its other pages are read', async () => {
+    const whole = makePdf([[[50, 700, 'one']], [[50, 700, 'two']]], {
+      over: ['/Subtype /Widget /Rect [50 600 200 620] /FT /Tx /T (name)'],
+    }).toString('latin1');
+    // The list of the pages leads to the drawing of the second one, which is no page.
+    const old = Buffer.from(
+      whole.replace(/(\/Kids \[\d+ 0 R )(\d+)/, (_, first: string, n: string) => `${first}${Number(n) - 1}`),
+      'latin1',
+    );
+    assert.equal(old.length, whole.length);
+    await refuses(filled(old, { name: 'x' }), /page 2 of the PDF is damaged/, 'invalid_file');
+    for (const part of ['text', 'form'] as const) {
+      const read = await readFile(old, { part });
+      assert.match(read.text ?? '', part === 'text' ? /one/ : /"name" text: empty/, part);
+      assert.match(read.notes?.join() ?? '', /1 page is damaged.*: 2\./, part);
+    }
   });
   it('a form of the old kind (XFA) without any other description is refused', async () => {
     const pdf = await PDFDocument.create();

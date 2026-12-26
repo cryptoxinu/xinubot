@@ -205,7 +205,7 @@ export class Sync {
         case 'messages': {
           // `after` is the thread whose messages are done, `skip` how many of the next one.
           const last = t.prepare(
-            'SELECT rowid AS n FROM messages WHERE thread_id = ? AND rowid <= ? ORDER BY created_at DESC, id DESC LIMIT ?',
+            'SELECT rowid AS n FROM messages WHERE thread_id = ? AND rowid <= ? ORDER BY rowid DESC LIMIT ?',
           );
           const one = t.prepare('SELECT * FROM messages WHERE rowid = ?');
           for (const [n, row] of rows(t, 'SELECT rowid AS n, id FROM threads WHERE', after, newest.threads)) {

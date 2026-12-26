@@ -18,6 +18,12 @@
     "values": ["8db3910d1bf8a549", "e1bf92542b227512"]
   },
   {
+    "rule": "home-path",
+    "path": "apps/mac-client/Tests/RightPlaceTests.swift",
+    "reason": "An invented path outside the Applications folder, which the app must refuse",
+    "values": ["ffe27392eb3e6ac8"]
+  },
+  {
     "rule": "phone",
     "path": "daemon/test/support/engine-start.ts",
     "reason": "An invented number for a pretend recipient, in old commits only; the file has none any more",
@@ -211,7 +217,7 @@
     "rule": "private-ip",
     "path": "daemon/test/web/proxy.test.ts",
     "reason": "Private and local addresses that every network has: the web tools must refuse them",
-    "values": ["34146ce1ba492ed7"]
+    "values": ["34146ce1ba492ed7", "837fb1f784cd2326"]
   },
   {
     "rule": "private-ip",
@@ -288,6 +294,14 @@
   },
   {
     "rule": "private-host",
+    "path": "apps/shared/Packages/XinuReminders/Sources/XinuReminders/HeldReminders.swift",
+    "reason": "The name of a field in code, `firing` with `local`, renamed since",
+    "commits": [
+      "a7823573c539af02bd3a2d97f3bc033b521d1c39"
+    ]
+  },
+  {
+    "rule": "private-host",
     "path": "apps/shared/Packages/XinuKit/Sources/XinuKit/Rules/Fitting.swift",
     "reason": "The name of a field in code, `does` with `local`, renamed since",
     "commits": [
@@ -349,6 +363,21 @@
     "path": "daemon/test/house/dialer.test.ts",
     "reason": "An invented name of a lamp, which the house must refuse to look up",
     "values": ["aa50484feab9d40f"]
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/house/thread.test.ts",
+    "reason": "Invented addresses of a Thread network behind a border router, which stand for this machine in the test",
+    "values": [
+      "4669fab3f8d5d3f5",
+      "626be6a5983e4fd0",
+      "be204aa43278aabc",
+      "c81e959ace565566",
+      "d1eb2681e626e8b7",
+      "da3d53489696514f",
+      "dc6f6cdd95a6ce91",
+      "df59141cb96e0f50"
+    ]
   },
   {
     "rule": "private-host",

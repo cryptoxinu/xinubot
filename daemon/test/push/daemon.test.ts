@@ -37,7 +37,9 @@ test('the started daemon tells a closed phone of an approval and of the answer, 
     ((await d.phone.call('GET', '/setup')) as unknown as SetupAnswer).rows
       .map((r) => `${r.name} ${r.state}`)
       .join(', ');
-  const rest = 'access next, permissions done, backup later, accounts later, voices later';
+  // The other one that can approve is the one that signed the limits.
+  const rest =
+    'second_device done, access next, permissions done, backup later, accounts later, voices later';
   assert.equal(await setup(), `host done, pair done, limits done, model_key done, ask next, ${rest}`);
   await d.phone.change('POST', '/push/register', {
     ...{ kind: 'alert', token: 'the-phone', environment: 'production', topic: 'bot.xinu.test' },
@@ -144,7 +146,8 @@ test('the key of a vendor that the phone hands over makes one sign-in, and a new
   assert.deepEqual(await signIns(), ['anthropic Anthropic ok']);
   assert.ok(!d.lines.join('').includes('a-key-of-the-test'));
 
-  // What waits for the owner's signature is told in plain words too.
+  // What waits for the owner's signature is told in plain words too, and an address that is no company's stands in it.
+  const called = `${new URL(d.server.baseUrl('anthropic')).host} (you call it Anthropic)`;
   const item = { kind: 'provider_entry', key: 'personal/anthropic' };
   const value = { slug: 'anthropic', kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' };
   const models = [{ model: 'some-model', role: 'primary' }];
@@ -154,7 +157,7 @@ test('the key of a vendor that the phone hands over makes one sign-in, and a new
     pending.map((p) => p.words),
     [
       [
-        'Anthropic may answer in Personal, with Some Model. You confirm that Anthropic does not train on what you send.',
+        `${called} may answer in Personal, with Some Model. You confirm that ${called} does not train on what you send.`,
       ],
     ],
   );

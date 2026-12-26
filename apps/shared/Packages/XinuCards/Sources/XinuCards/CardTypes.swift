@@ -87,15 +87,21 @@ public struct CardStatus: Sendable, Equatable {
   public var action: ActionState?
   /// Why the daemon refused the last answer.
   public var refusal: ErrorCode?
+  /// The owner said no here, and the answer of another device was first.
+  public var saidNo: Bool
   public var canApprove: Bool
+  /// Why the daemon takes no OK of this device here. A "no" it takes.
+  public var noOK: String?
+  /// Whether Messages can be opened with a text in it here. Else the text is copied, and the button says so.
+  public var fillsInMessages: Bool
   public var now: Date
 
   public init(
     state: CardState = .open, outbox: OutboxState? = nil, held: String? = nil,
     heldWords: String? = nil, link: LinkState = .live, draft: DraftState? = nil,
     action: ActionState? = nil,
-    refusal: ErrorCode? = nil,
-    canApprove: Bool = true, now: Date = Date()
+    refusal: ErrorCode? = nil, saidNo: Bool = false,
+    canApprove: Bool = true, noOK: String? = nil, fillsInMessages: Bool = true, now: Date = Date()
   ) {
     self.state = state
     self.outbox = outbox
@@ -105,7 +111,10 @@ public struct CardStatus: Sendable, Equatable {
     self.draft = draft
     self.action = action
     self.refusal = refusal
+    self.saidNo = saidNo
     self.canApprove = canApprove
+    self.noOK = noOK
+    self.fillsInMessages = fillsInMessages
     self.now = now
   }
 
@@ -161,6 +170,13 @@ public struct CardAnswerBody: Sendable, Equatable {
   public init(action: String, _ fields: JSONObject = [:]) {
     answer = .object(fields.merging(["action": .string(action)]) { $1 })
   }
+
+  var action: String? {
+    guard case .object(let fields) = answer, case .string(let action)? = fields["action"] else {
+      return nil
+    }
+    return action
+  }
 }
 
 public enum ActionEffect: Sendable {
@@ -172,6 +188,10 @@ public enum ActionEffect: Sendable {
   case now(Mutation, orSign: SigningRequest? = nil)
   /// It moves things that stand in a room: within 3 seconds, or not at all.
   case atHome(Mutation)
+  /// The text of a draft, as this revision has it, in the Messages of this device. The owner sends it there.
+  case openInMessages(rev: Int)
+  /// Words that the owner takes along to another app.
+  case copy(String)
   /// An item of the outbox, by its id: sent once more, or dropped.
   case sendAgain(String)
   case discard(String)
@@ -204,12 +224,19 @@ extension ActionEffect {
   /// Needs the daemon now, so a queue is of no use.
   var needsLink: Bool {
     switch self {
-    case .now, .atHome, .sign: true
-    case .answer, .queue, .sendAgain, .discard, .open, .system: false
+    case .now, .atHome, .sign, .openInMessages: true
+    case .answer, .queue, .sendAgain, .discard, .open, .system, .copy: false
     }
   }
 
-  var needsApprovalKey: Bool { if case .sign = self { true } else { false } }
+  /// The sheet of an approval opens without a key too: it says which device can sign (L35, rule 23).
+  var needsApprovalKey: Bool {
+    switch self {
+    case .sign(.decision): false
+    case .sign: true
+    default: false
+    }
+  }
 }
 
 /// What a module gets to draw with.

@@ -89,10 +89,17 @@ export function mountReads(p: Parts): void {
 
   mount<RouteInput<StatePut>, unknown>('PUT /state/{key}', {
     handle: (t, q, c) => {
-      const { store, clock } = h();
+      const { store, clock, log } = h();
       const parts = { store, clock, redactor: h().port('redactor'), t, deviceId: c.deviceId };
-      // The owner writes, so a message may come that somebody has to read.
-      if (q.params['key']?.startsWith('unsent:') === true) h().optional('vaultReader')?.wake();
+      // The owner writes, so a message may come that somebody has to read, and that memory is searched for by its meaning.
+      // After this transaction, as whoever cannot start writes that down in one of its own.
+      if (q.params['key']?.startsWith('unsent:') === true)
+        void Promise.resolve()
+          .then(() => {
+            h().optional('vaultReader')?.wake();
+            h().optional('embedder')?.wake();
+          })
+          .catch((e: unknown) => log.error('gateway.wake', e));
       return ok(putOwnerState(parts, q.params['key'] ?? '', q.body));
     },
   });
@@ -159,7 +166,10 @@ export function mountReads(p: Parts): void {
       const parts = p.owners.now('healthParts');
       const trouble = h().optional('pushStatus')?.trouble() ?? null;
       const push = trouble === null ? [] : [{ component: 'push.key', state: 'degraded', detail: trouble }];
-      const own = parts?.components() ?? [];
+      // Whether a notice can go out is known here at once, so what was reported of it says nothing more.
+      const own = (parts?.components() ?? []).filter((c) => c.component !== 'push.key');
+      // Without room on the disk little else works, so the owner reads it before all the rest.
+      const disk = own.filter((c) => c.component === 'disk');
       const modules = h()
         .health()
         .filter((m) => m.state !== 'ready' || !own.some((c) => c.component === m.module))
@@ -180,13 +190,13 @@ export function mountReads(p: Parts): void {
         numbers('vault.catch', p.late.counts),
       ];
       return ok({
-        components: [...modules, ...push, ...vault, ...own],
+        components: [...disk, ...modules, ...push, ...vault, ...own.filter((c) => !disk.includes(c))],
         dates: parts?.dates() ?? [],
       });
     },
   });
 
   mount<RouteInput, unknown>('GET /devices', {
-    handle: (t) => ok(asJson({ devices: p.devices.listIn(t) })),
+    handle: (t, _q, c) => ok(asJson({ devices: p.devices.listIn(t), ...p.newcomers.whatWaits(t, c) })),
   });
 }

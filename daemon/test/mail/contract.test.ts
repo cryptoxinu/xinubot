@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { linkOf, senderOf } from '../../src/connectors/mail/waiting.ts';
 import type { MailProvider } from '../support/fake-mail/index.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { type MailTest, factsOf, mailStart, mailsOf, textOf } from '../support/mail-start.ts';
@@ -99,6 +100,31 @@ both('mail.contract, pages that are short, empty, or meet a mail that is gone', 
   assert.equal(rest.length, 22);
 });
 
+both('mail.contract, where the mailbox itself shows a mail', async (x, p, id) => {
+  const mail = x.box(sam).put({ id: 'm-1', thread: 't-1', subject: 'The offer' });
+  const a = x.account(id);
+  const w = await x.mailPort.connector.whole(a, { account: id, threadId: 't-1', messageId: mail.id });
+  const link = linkOf(a, w);
+  if (p === 'google')
+    assert.equal(
+      link,
+      `https://mail.google.com/mail/?authuser=${encodeURIComponent(sam.email)}#all/${w.threadId}`,
+    );
+  // Microsoft says it itself, and no address but a safe one is taken from there.
+  else assert.match(link, /^https:\/\/outlook\.example\/owa\/\?ItemID=m-1&/);
+  for (const strange of ['http://outlook.example/1', 'ftp://outlook.example/1', ''])
+    assert.equal(linkOf({ config: { backend: 'graph' } }, { threadId: 't', link: strange }), '');
+  assert.equal(linkOf({ config: { backend: 'imap', address: sam.email } }, { threadId: 't' }), '');
+});
+
+test('waiting.sender: a name of any length leaves the address in sight', () => {
+  const from = { handle: { kind: 'email', value: 'dana@firm.example' }, name: 'Dana' } as const;
+  assert.equal(senderOf('Dana <dana@firm.example>', { from }), 'Dana <dana@firm.example>');
+  const long = `${'Your bank, really '.repeat(20)}<dana@firm.example>`;
+  assert.equal(senderOf(long, { from }), 'dana@firm.example');
+  assert.ok(senderOf('x'.repeat(5000), { from: null }).length < 300);
+});
+
 both('mail.contract, a mail and its thread', async (x, _, id) => {
   const box = x.box(sam);
   const first = box.put({ id: 'm-1', thread: 't-1', subject: 'The offer', text: 'Ten percent.\nDana' });
@@ -127,6 +153,20 @@ both('mail.contract, a mail and its thread', async (x, _, id) => {
     mailsOf(newest).map((m) => (m['ref'] as JsonObject)['messageId']),
     ['m-3'],
   );
+});
+
+both('mail.contract, the id of a thread is an id and no part of a question', async (x, _, id) => {
+  const box = x.box(sam);
+  box.put({ id: 'm-1', thread: 't-1', text: 'Ten percent.' });
+  box.put({ id: 'm-2', thread: 't-2', text: 'Of somebody else.' });
+  for (const threadId of ["t-1' or conversationId eq 't-2", "t-1''", "' or true or '", 't-1 or 1 eq 1']) {
+    const n = x.mails.asked.length;
+    const said = await x.alone('thread', { ref: { account: id, threadId, messageId: 'm-1' } });
+    assert.ok(said.isError === true, threadId);
+    assert.doesNotMatch(textOf(said), /Ten percent|somebody else/);
+    // None of it was put to the service as a filter.
+    assert.ok(!x.mails.asked.slice(n).some((a) => /t-1|true/.test(a.query.get('$filter') ?? '')), threadId);
+  }
 });
 
 both('mail.contract, encodings of old, names and people', async (x, p, id) => {

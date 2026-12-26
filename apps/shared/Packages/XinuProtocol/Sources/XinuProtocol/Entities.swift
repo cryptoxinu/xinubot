@@ -940,10 +940,12 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
   public var labels: Labels
   public var privateTo: DeviceId?
   public var archivedAt: Millis?
+  public var pinnedAt: Millis?
+  public var asleepUntil: Millis?
   public var forkedFrom: ThreadFork?
   public var createdAt: Millis
 
-  public init(id: ThreadId, bot: Slug, space: Slug, title: String, sessionNo: Int, modelChoice: String? = nil, labels: Labels, privateTo: DeviceId? = nil, archivedAt: Millis? = nil, forkedFrom: ThreadFork? = nil, createdAt: Millis) {
+  public init(id: ThreadId, bot: Slug, space: Slug, title: String, sessionNo: Int, modelChoice: String? = nil, labels: Labels, privateTo: DeviceId? = nil, archivedAt: Millis? = nil, pinnedAt: Millis? = nil, asleepUntil: Millis? = nil, forkedFrom: ThreadFork? = nil, createdAt: Millis) {
     self.id = id
     self.bot = bot
     self.space = space
@@ -953,12 +955,14 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
     self.labels = labels
     self.privateTo = privateTo
     self.archivedAt = archivedAt
+    self.pinnedAt = pinnedAt
+    self.asleepUntil = asleepUntil
     self.forkedFrom = forkedFrom
     self.createdAt = createdAt
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id, bot, space, title, sessionNo, modelChoice, labels, privateTo, archivedAt, forkedFrom, createdAt
+    case id, bot, space, title, sessionNo, modelChoice, labels, privateTo, archivedAt, pinnedAt, asleepUntil, forkedFrom, createdAt
   }
 
   public init(from decoder: any Decoder) throws {
@@ -973,6 +977,8 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
     self.labels = try values.decode(Labels.self, forKey: .labels)
     self.privateTo = try values.decodeIfPresent(DeviceId.self, forKey: .privateTo)
     self.archivedAt = try values.decodeIfPresent(Millis.self, forKey: .archivedAt)
+    self.pinnedAt = try values.decodeIfPresent(Millis.self, forKey: .pinnedAt)
+    self.asleepUntil = try values.decodeIfPresent(Millis.self, forKey: .asleepUntil)
     self.forkedFrom = try values.decodeIfPresent(ThreadFork.self, forKey: .forkedFrom)
     self.createdAt = try values.decode(Millis.self, forKey: .createdAt)
   }
@@ -990,9 +996,10 @@ public struct MessageRecord: Codable, Sendable, Equatable {
   public var origin: Origin
   public var chips: [VaultChip]?
   public var answeredBy: AnsweredBy?
+  public var guest: Slug?
   public var createdAt: Millis
 
-  public init(id: MessageId, threadId: ThreadId, role: Role, source: Source, blocks: [MessageBlock], deviceId: DeviceId? = nil, clientOpId: ClientOpId? = nil, runId: RunId? = nil, origin: Origin, chips: [VaultChip]? = nil, answeredBy: AnsweredBy? = nil, createdAt: Millis) {
+  public init(id: MessageId, threadId: ThreadId, role: Role, source: Source, blocks: [MessageBlock], deviceId: DeviceId? = nil, clientOpId: ClientOpId? = nil, runId: RunId? = nil, origin: Origin, chips: [VaultChip]? = nil, answeredBy: AnsweredBy? = nil, guest: Slug? = nil, createdAt: Millis) {
     self.id = id
     self.threadId = threadId
     self.role = role
@@ -1004,6 +1011,7 @@ public struct MessageRecord: Codable, Sendable, Equatable {
     self.origin = origin
     self.chips = chips
     self.answeredBy = answeredBy
+    self.guest = guest
     self.createdAt = createdAt
   }
 
@@ -1286,14 +1294,16 @@ public struct LeaseRecord: Codable, Sendable, Equatable {
   public var resource: String
   public var pinned: Bool
   public var expiresAt: Millis
+  public var place: Int?
 
-  public init(id: LeaseId, kind: Kind, runId: RunId? = nil, resource: String, pinned: Bool, expiresAt: Millis) {
+  public init(id: LeaseId, kind: Kind, runId: RunId? = nil, resource: String, pinned: Bool, expiresAt: Millis, place: Int? = nil) {
     self.id = id
     self.kind = kind
     self.runId = runId
     self.resource = resource
     self.pinned = pinned
     self.expiresAt = expiresAt
+    self.place = place
   }
 
   public enum Kind: OpenEnum {
@@ -1889,8 +1899,9 @@ public struct HousePart: Codable, Sendable, Equatable {
   public var link: HouseLinkId?
   public var runs: String?
   public var asked: HouseSetting?
+  public var untried: Bool?
 
-  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil) {
+  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil) {
     self.id = id
     self.device = device
     self.name = name
@@ -1910,6 +1921,7 @@ public struct HousePart: Codable, Sendable, Equatable {
     self.link = link
     self.runs = runs
     self.asked = asked
+    self.untried = untried
   }
 
   public enum NameBy: OpenEnum {

@@ -23,7 +23,17 @@ import type { JobResult, SandboxRunner, Used } from '../tools/shell/runner.ts';
 import { DocFault, ENTRY_CAPS, FAULT_CODES, type FaultCode, KINDS, LIMITS, PARSER_LIMITS } from './limits.ts';
 import type { EntryDraft } from './entries.ts';
 import type { Ask, Entries, Parsed } from './parse.ts';
-import { type Given, INPUTS, type InputName, MADE, REQUEST, type Request, STATED } from './request.ts';
+import {
+  type Asked,
+  type Given,
+  INPUTS,
+  type InputName,
+  MADE,
+  REQUEST,
+  type Request,
+  STATED,
+} from './request.ts';
+import { gaveUp } from './gave-up.ts';
 import type { Stated, Work } from './work.ts';
 
 /** The bundler puts them beside the daemon. */
@@ -42,8 +52,10 @@ const ENV = { PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8', TZ: 'UTC' };
 /** Bytes that are read once, into a file of ours, so that what is read is what was hashed. */
 export interface Source {
   name: string;
-  copy(to: string): Promise<{ tag: string; size: number }>;
+  copy: (to: string) => Promise<{ tag: string; size: number }>;
 }
+/** The words of scanned pages that are known of the bytes with this digest (L48b). */
+export type ScansOfFile = (tag: string) => Record<number, string>;
 export interface Answered {
   tag: string;
   /** Of the second file. */
@@ -114,6 +126,8 @@ export interface ParserParts {
   sandbox: () => SandboxRunner | Promise<SandboxRunner>;
   /** Whether an edit of ours set the flag for a full calculation in the file with this digest. */
   isOurFlag?: (tag: string) => boolean;
+  /** A parser ended without an answer. `why`: the kind of the error or how the process ended, and nothing of the file. */
+  onNoAnswer?: (why: string, at: 'read' | Work['is']) => void;
   /** For tests: another program than ours, and limits that are reached sooner. */
   program?: Program;
   limits?: Partial<ParserLimits>;
@@ -137,11 +151,22 @@ export class ParserProcess {
   /** `isUrgent`: somebody waits for the answer. Throws `Unread` for a file that cannot be read or is over a limit. */
   async ask(
     source: Source,
-    o: { ask: Ask; withEntries: boolean; isUrgent: boolean; signal: AbortSignal; other?: Source },
+    o: {
+      ask: Ask;
+      withEntries: boolean;
+      isUrgent: boolean;
+      signal: AbortSignal;
+      other?: Source;
+      scans?: ScansOfFile;
+    },
   ): Promise<Answered> {
-    const { ask, withEntries, isUrgent, signal, other } = o;
+    const { ask, withEntries, isUrgent, signal, other, scans } = o;
     const files = { input: source, ...(other === undefined ? {} : { other }) };
-    const got = await this.#job(files, { ask, withEntries }, { isUrgent, signal, mostAnswer: MOST_ANSWER });
+    const got = await this.#job(
+      files,
+      { ask, withEntries },
+      { isUrgent, signal, mostAnswer: MOST_ANSWER, ...(scans === undefined ? {} : { scans }) },
+    );
     const { tag, size } = got.files.input ?? { tag: '', size: 0 };
     const { other: second } = got.files;
     return {
@@ -201,7 +226,7 @@ export class ParserProcess {
     first?.go();
   }
 
-  async #read(sources: Sources, asked: Asked, { signal, mostAnswer }: JobOptions): Promise<JobSaid> {
+  async #read(sources: Sources, asked: Asked, { signal, mostAnswer, scans }: JobOptions): Promise<JobSaid> {
     const sandbox = await this.#p.sandbox();
     if (!(await sandbox.available())) throw unavailable();
     const place = join(this.#p.folder, PLACE, randomUUID());
@@ -221,7 +246,7 @@ export class ParserProcess {
       }
       if (signal.aborted) throw stopped();
       const today = new Date(this.#p.clock.now()).toISOString().slice(0, 10);
-      const request: Request = { files: given, today, ...asked };
+      const request: Request = { files: given, today, ...withWords(asked, scans, files.input?.tag) };
       writeFileSync(join(folder, REQUEST), JSON.stringify(request), { mode: 0o600 });
       const result = await this.#run(sandbox, folder, Object.keys(files) as InputName[], signal);
       // The stop can come once it has ended. Nobody asks for it any more then, and nothing is noted of it.
@@ -231,7 +256,9 @@ export class ParserProcess {
         const left = 'work' in asked && asked.work.is === 'write' ? leftIn(folder) : {};
         return { files, said: told, left, used: result.used };
       } catch (e) {
-        if (e instanceof DocFault) throw new Unread(e, files.input?.tag ?? '');
+        if (e instanceof NoAnswer) this.#p.onNoAnswer?.(e.message, 'ask' in asked ? 'read' : asked.work.is);
+        const fault = e instanceof NoAnswer ? gaveUp(asked) : e;
+        if (fault instanceof DocFault) throw new Unread(fault, files.input?.tag ?? '');
         throw e;
       }
     } finally {
@@ -297,11 +324,17 @@ export class ParserProcess {
   }
 }
 
-type Asked = { ask: Ask; withEntries: boolean } | { work: Work; stated?: Stated };
 interface JobOptions {
   isUrgent: boolean;
   signal: AbortSignal;
   mostAnswer: number;
+  scans?: ScansOfFile;
+}
+/** The question with the words of the scanned pages, for one that reads the text of the file. */
+function withWords(asked: Asked, scans: ScansOfFile | undefined, tag: string | undefined): Asked {
+  if (scans === undefined || tag === undefined || !('ask' in asked)) return asked;
+  const { ask } = asked;
+  return ask.op === 'read' || ask.op === 'index' ? { ...asked, ask: { ...ask, scans: scans(tag) } } : asked;
 }
 interface JobSaid {
   files: Partial<Record<InputName, { tag: string; size: number }>>;
@@ -379,8 +412,9 @@ function said(
   return believed(readFileSync(output, 'utf8'), mostAnswer);
 }
 
-const failed = (why: string): XinuError =>
-  new XinuError('tool_failed', `the parser failed on this document (${why}). Nothing else is touched`);
+/** Why a parser gave no answer, for the log. Whoever has asked is told what that means for the file (`gaveUp`). */
+class NoAnswer extends Error {}
+const failed = (why: string): NoAnswer => new NoAnswer(why);
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);

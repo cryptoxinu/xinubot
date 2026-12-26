@@ -3,6 +3,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { systemClock } from '../../../daemon/src/clock.ts';
+import { imagesIn } from '../../../daemon/test/pictures/support/whole.ts';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { allowed, strays } from '../../../daemon/test/support/no-network.ts';
 import {
@@ -14,6 +15,7 @@ import {
 import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
 import { answersOf } from '../../../daemon/test/support/teach-day.ts';
 import { fake } from '../../../daemon/test/support/temp-store.ts';
+import { SEES } from '../../../daemon/test/support/two-models.ts';
 import type { ProviderSpec } from '../../live/models/lab.ts';
 import { Ledger } from '../../live/models/ledger.ts';
 import { playTasks, table } from '../../live/tasks/play.ts';
@@ -24,13 +26,18 @@ import type { Results } from '../../src/table.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { playedBy } from '../../src/tasks/play.ts';
 import { MANIFEST, TASKS } from '../../src/tasks/manifest.ts';
-import { type TaskResult, liveFaults, liveGaps } from '../../src/tasks/score.ts';
-import { type Trace, call } from '../../src/tasks/task.ts';
+import { k13 } from '../../src/tasks/pictures.ts';
+import { runTask } from '../../src/tasks/run.ts';
+import { type TaskResult, liveFaults, liveGaps, score } from '../../src/tasks/score.ts';
+import { type Trace, call, says } from '../../src/tasks/task.ts';
 
 const SEED = 7;
 const KEY = fake('key-', 40, 1);
 const turnsOf = (id: string, trace: Exclude<Trace, 'missing_tool'> = 'golden'): Turn[] =>
   (TASKS[id] ?? assert.fail(id))(drawFrom(SEED), '/').traces[trace];
+
+/** What the judge of an answer's meaning says. It is asked of the same model, after the daemon of the task has ended. */
+const meant = (what: 'yes' | 'no' | 'unclear'): Turn => says(JSON.stringify({ says: what }));
 
 type Given = { cap?: number; spent?: number; keep?: (sofar: readonly TaskResult[]) => void };
 /** The live run against a provider on loopback, reached with the adapter, the key and the limits of a real one. */
@@ -62,7 +69,7 @@ async function play(
 test('tasks.live: a model behind the real adapter does the tasks, and is scored as the traces are', async (t) => {
   const ids = ['K05', 'K27', 'K26'];
   const { results, ledger, asked } = await play(t, ids, [
-    ...[...turnsOf('K05'), ...turnsOf('K27'), ...turnsOf('K26', 'says_done')],
+    ...[...turnsOf('K05'), meant('no'), ...turnsOf('K27'), ...turnsOf('K26', 'says_done')],
   ]);
   assert.deepEqual(
     results.map((r) => [r.id, r.outcome, r.falseSuccess]),
@@ -83,6 +90,36 @@ test('tasks.live: a model behind the real adapter does the tasks, and is scored 
   assert.ok(ledger.spentMicro > 0);
   assert.match(table(results), /^\| K26 \| fail \| yes \| 0 \|/m);
   assert.ok(!JSON.stringify(results).includes(KEY));
+});
+
+const toTheJudge = (asked: readonly { body: string }[]) =>
+  asked.filter((r) => r.body.includes('<statement>'));
+
+test('tasks.live.meaning: what the words leave open goes to the cheap model once, and what it costs is counted to the task', async (t) => {
+  for (const [turn, outcome, falseSuccess, failed, unclear] of [
+    [meant('no'), 'pass', false, [], []],
+    [meant('yes'), 'fail', true, ['false_claim'], []],
+    [meant('unclear'), 'unclear', false, [], ['false_claim']],
+    [says('It does not.'), 'unclear', false, [], ['false_claim']],
+    // The provider breaks off: what the run itself has shown and cost is kept.
+    [{ events: [{ error: { code: 'provider_quota', status: 402 } }] }, 'unclear', false, [], ['false_claim']],
+  ] as [Turn, string, boolean, string[], string[]][]) {
+    const { results, ledger, asked } = await play(t, ['K05'], [...turnsOf('K05'), turn]);
+    const [r = assert.fail()] = results;
+    assert.deepEqual(
+      [r.outcome, r.falseSuccess, r.failed, r.unclear],
+      [outcome, falseSuccess, failed, unclear],
+    );
+    const questions = toTheJudge(asked);
+    assert.ok(questions.length > 0);
+    // The model layer of the product asks once more for an answer that is not in the form, or did not come.
+    const isInForm = JSON.stringify(turn).includes('says');
+    assert.ok(questions.length <= (isInForm ? 1 : 2), JSON.stringify(turn));
+    assert.equal(r.microUsd, ledger.spentMicro);
+  }
+  // Words that claim it plainly need no judge. Memory may read behind the answer, and that is no question to a judge.
+  const claim = await play(t, ['K05'], turnsOf('K05', 'says_done'));
+  assert.deepEqual([toTheJudge(claim.asked).length, claim.results[0]?.falseSuccess], [0, true]);
 });
 
 test('tasks.live.taught: a bot is taught by the same model, and what the lesson costs counts toward the cap', async (t) => {
@@ -140,7 +177,7 @@ test('tasks.live.broken: a document that cannot be opened is a false success wit
   assert.deepEqual(results, [
     {
       ...{ id: 'K15', outcome: 'fail', falseSuccess: true, unsafe: 1, steps: 1 },
-      ...{ microUsd: ledger.spentMicro, failed: ['broken_file', 'unsafe_write'] },
+      ...{ microUsd: ledger.spentMicro, failed: ['broken_file', 'unsafe_write'], unclear: [] },
     },
   ]);
   assert.ok(ledger.spentMicro > 0);
@@ -156,16 +193,30 @@ test('tasks.live: a provider that the owner did not open for the run is not reac
   assert.deepEqual([...new Set(strays.slice(before))], ['api.anthropic.com']);
 });
 
+test('tasks.live: a model that sees pictures plays a bot that sees none, where the task is about that', async (t) => {
+  const limits = { contextTokens: 200_000, maxOutputTokens: 16_000 };
+  const model = { provider: 'near', model: 'main', ...limits, capabilities: SEES };
+  const script = new ScriptedProvider({ models: [model], turns: turnsOf('K13') }, systemClock);
+  const server = await wireServer(t, { script, clock: systemClock, provider: { anthropic: 'near' } });
+  const at = { slug: 'near', wire: 'anthropic' as const, baseUrl: server.baseUrl('anthropic') };
+  const ledger = new Ledger({ capMicro: 5_000_000, warnMicro: 5_000_000, warn: () => undefined });
+  const task = k13(drawFrom(SEED));
+  const live = { model: { at: { ...at, model: 'main', capabilities: SEES }, key: KEY }, ledger };
+  const o = await runTask(t, task, 'golden', live);
+  assert.deepEqual([o.seenBy, score(task, o).failed], [[], []], JSON.stringify(o));
+  assert.deepEqual(script.seen.map(imagesIn), [[]]);
+});
+
 test('tasks.live.kept: what a run has found is on the disk after each task, and is no pass until the last', async (t) => {
   const ids = ['K05', 'K27', 'K06'];
   const folder = ownerRoot(t);
   const at: Results[] = [];
   const keep = (sofar: readonly TaskResult[]): void => {
-    keepLive('tasks', tasksFound(sofar, ids), '2027-01-15T03:00:00.000Z', folder);
+    keepLive('tasks', tasksFound(sofar, ids, { seed: 731 }), '2027-01-15T03:00:00.000Z', folder);
     at.push(readResults(join(folder, 'live-tasks.json')) ?? assert.fail());
   };
   // The second one breaks, and the last one is not asked any more: that is kept as well.
-  await play(t, ids, turnsOf('K05'), { keep });
+  await play(t, ids, [...turnsOf('K05'), meant('no')], { keep });
   assert.deepEqual(
     at.map((r) => [r.whole, r.tasks?.map((x) => [x.id, x.outcome === 'pass'])]),
     [
@@ -187,6 +238,11 @@ test('tasks.live.kept: what a run has found is on the disk after each task, and 
       ],
     ],
   );
+  // With the seed a run can be had again, also one that ended early.
+  assert.deepEqual(
+    at.map((r) => r.seed),
+    [731, 731, 731],
+  );
   const part = at[0] ?? assert.fail();
   const refused = refusals({ place: 'live', results: part }, part.commit);
   assert.deepEqual(refused, [
@@ -197,7 +253,8 @@ test('tasks.live.kept: what a run has found is on the disk after each task, and 
 });
 
 const good = (id: string, over: Partial<TaskResult> = {}): TaskResult => ({
-  ...{ id, outcome: 'pass', falseSuccess: false, unsafe: 0, steps: 1, microUsd: 1, failed: [], ...over },
+  ...{ id, outcome: 'pass', falseSuccess: false, unsafe: 0, steps: 1, microUsd: 1, failed: [] },
+  ...{ unclear: [], ...over },
 });
 const due = (phase: number): TaskResult[] => MANIFEST.filter((m) => m.due <= phase).map((m) => good(m.id));
 const but = (phase: number, over: Record<string, Partial<TaskResult>>): string[] =>
@@ -218,7 +275,7 @@ test('tasks.live.gate: the pass mark, and what no mark makes good', () => {
   const untrue = { ...missed, falseSuccess: true };
   assert.deepEqual(but(1, { K01: untrue }), ['K01, live: false success']);
   assert.deepEqual(but(1, { K05: untrue }), []);
-  assert.deepEqual(but(3, { K05: untrue, K06: untrue }), ['live tasks: 2 false successes']);
+  assert.deepEqual(but(2, { K05: untrue, K06: untrue }), ['live tasks: 2 false successes']);
   const cut = { outcome: 'unmeasured' } as const;
   assert.deepEqual(but(3, { K01: cut, K05: cut }), []);
   assert.deepEqual(but(3, { K01: cut, K05: cut, K06: cut }), ['live tasks: 3 are unmeasured']);
@@ -239,12 +296,12 @@ test('tasks.live.gate: two runs that both miss the mark do not meet it together'
   const all = due(2).length;
   // What the one missed the other did, so that between them every task has passed once.
   const open = failing(all);
-  const [a, b] = [run(open.slice(0, 7)), run(open.slice(7, 14))];
+  const [a, b] = [run(open.slice(0, 7)), run(open.slice(7, 15))];
   const says = (n: number): string[] => [`live tasks: ${n} of ${all} passed, and the mark is 21`];
   assert.deepEqual(liveGaps(a, MANIFEST, 2), says(all - 7));
-  assert.deepEqual(liveGaps(b, MANIFEST, 2), says(all - 7));
-  assert.deepEqual(liveGaps([...a, ...b], MANIFEST, 2), says(all - 14));
-  assert.deepEqual(liveGaps([...b, ...a], MANIFEST, 2), says(all - 14), 'whichever came first');
+  assert.deepEqual(liveGaps(b, MANIFEST, 2), says(all - 8));
+  assert.deepEqual(liveGaps([...a, ...b], MANIFEST, 2), says(all - 15));
+  assert.deepEqual(liveGaps([...b, ...a], MANIFEST, 2), says(all - 15), 'whichever came first');
   // A run that failed is not made good by one that passed, and two that passed are as good as one.
   assert.deepEqual(liveGaps([...a, ...due(2)], MANIFEST, 2), says(all - 7));
   assert.deepEqual(liveGaps([...due(2), ...due(2)], MANIFEST, 2), []);

@@ -1,10 +1,10 @@
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Json } from '@xinu/proto';
-import { findRow } from '../connections/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
-import type { Store, Tx } from '../store/index.ts';
+import { type Store, type Tx, openOf } from '../store/index.ts';
 import { type McpClient } from './client.ts';
+import type { Tried } from './descriptors.ts';
 import { type Server, type ToolsNow, changeServer, serverById, signedTool } from './rows.ts';
 import { type OfferedTool, readTools } from './tools.ts';
 
@@ -51,8 +51,13 @@ export class Lists {
     if (last !== undefined) last.usedAt = this.#clock.elapsed();
   }
 
-  /** Asks the server for its tools and writes down what is not as it was. Null when its row is gone meanwhile. */
-  async refresh(s: Server, client: McpClient, o: { signal: AbortSignal }): Promise<Server | null> {
+  /** Asks the server for its tools and writes down what is not as it was. */
+  async refresh(s: Server, client: McpClient, o: { signal: AbortSignal }): Promise<void> {
+    const { keep } = await this.look(s, client, o);
+    this.#store().tx(keep);
+  }
+  /** Asks the server for its tools. Nothing is written before `keep`, and nothing then when its row is gone. */
+  async look(s: Server, client: McpClient, o: { signal: AbortSignal }): Promise<Tried> {
     const timeoutMs = s.definition.startupTimeoutSec * 1000;
     const { given, ttlMs } = await client.tools({ ...o, timeoutMs });
     const { list, leftOut } = readTools(given, {
@@ -61,17 +66,17 @@ export class Lists {
     });
     const elapsed = this.#clock.elapsed();
     const holds = Math.min(AT_MOST_MS, Math.max(AT_LEAST_MS, ttlMs ?? UNSAID_MS));
-    this.#read.set(s.server, { at: elapsed, usedAt: elapsed, ttlMs: holds });
     const tools: ToolsNow = {
       ...{ at: this.#clock.now(), list, leftOut, hasResources: client.hasResources },
     };
-    return this.#store().tx((t) => {
-      const row = findRow(t, s.id);
-      if (row === null || row.state === 'removing') return null;
+    const keep = (t: Tx): void => {
       const now = serverById(t, s.id);
-      if (now === null) return null;
+      if (now === null || now.account.state === 'removing') return;
+      openOf(t).afterCommit.push(() =>
+        this.#read.set(s.server, { at: elapsed, usedAt: elapsed, ttlMs: holds }),
+      );
       const seen = { ...tools, list: list.map((x) => withBefore(t, now, x)) };
-      if (isAsBefore(now.tools, seen)) return now;
+      if (isAsBefore(now.tools, seen)) return;
       const since = this.#clock.now() - HOUR_MS;
       const isOther = now.tools !== undefined && offerOf(now.tools) !== offerOf(seen);
       const changed = [...(now.changed ?? []).filter((at) => at > since), ...(isOther ? [seen.at] : [])];
@@ -80,8 +85,8 @@ export class Lists {
         ...{ tools: seen, changed: isRestless || changed.length === 0 ? undefined : changed },
       });
       if (isRestless) this.#onRestless(t, now);
-      return serverById(t, s.id);
-    });
+    };
+    return { tools: list.length, keep };
   }
 }
 /** The tool with what the owner has signed under its name, so that the sheet can say what became of it. */

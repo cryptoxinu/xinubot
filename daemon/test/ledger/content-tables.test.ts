@@ -14,7 +14,7 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ memory_audit: 'target before after', tombstones: 'reason', imports: 'source_blob report' },
     ...{ wiki_pages: 'title aliases', wiki_sources: 'ref title blob text', wiki_lines: 'text' },
     // The automations (L19a) are the first to write it.
-    occurrences: 'event_blob',
+    ...{ occurrences: 'event_blob', watches: 'state' },
     proposals: 'target diff source diff_blob change',
   },
   'the conversation and what was done in it (L12, by the calls of the store)': {
@@ -30,6 +30,8 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ telegram_messages: 'sender chat_title text attachment', cache: 'blob', cursors: 'position' },
     ...{ tasks: 'title body', records: 'data', record_history: 'before after evidence', leases: 'resource' },
     ...{ home_paths: 'path', folders: 'label path body', accounts: 'label config' },
+    // The names of the fields of a tracker, which are read again from its file when a purge is done (L24).
+    collections: 'schema views',
   },
   'what was decided (L05 and L06, called by L12)': {
     ...{ actions: 'target payload_blob facts receipt', denials: 'subject reason' },
@@ -59,11 +61,18 @@ const GOES: Record<string, Record<string, string>> = {
   'the documents (L45a and L45b, their own rows in the list of L12)': {
     ...{ doc_files: 'place name', doc_edits: 'path diff earlier' },
   },
+  'what a tracker that follows a sheet knows of it (L94, its own rows in the list of L12)': {
+    ...{ sheet_links: 'rel_path place columns', sheet_base: 'key data was' },
+  },
   'the house (L92a, its own rows in the list of L12)': {
     ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },
     ...{ house_devices: 'maker model', house_parts: 'name runs choice_body', house_groups: 'name members' },
     ...{ house_names: 'alias', house_seen: 'key', house_state: 'value' },
     ...{ house_log: 'value_from value_to cause', house_days: 'counts meter_sum' },
+  },
+  // The digest goes from the counts of the day too, which stay.
+  'the pictures that were read (L48b, its own rows in the list of L12)': {
+    ...{ picture_refs: 'blob name description', blob_notes: 'blob taken_at text', picture_reads: 'blob' },
   },
   'what a sentence that teaches was about, and what a run made of a task (L89a, in the list of rows of L12)':
     {

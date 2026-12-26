@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Dialer } from '../../src/web/egress/dialer.ts';
 import { EgressLog } from '../../src/web/egress/log.ts';
+import { blockedPorts } from '../support/blocked-ports.ts';
 import { until } from '../support/engine-start.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
 import { FakeNetwork, PUBLIC, listener, scratch } from '../support/fake-network.ts';
@@ -100,6 +101,28 @@ test('dialer.local_endpoint', async (t) => {
       codeIs('policy_blocked'),
     );
   assert.equal(x.net.opened.length, 1);
+});
+
+test('dialer.local_line: a model of this Mac is reached where the numbers of the system are blocked, and a pause cuts it', async (t) => {
+  const x = lab(t);
+  const model = await listener(t, (s) => s.write('the first words'));
+  x.net.places.set('127.0.0.1:11434', model.port);
+  const endpoint = { host: '127.0.0.1', port: 11_434 };
+  const child = { client: 'child', credentialId: 'c', localEndpoint: endpoint } as const;
+  let all = false;
+  const blocked = blockedPorts(t, (n) => all || n === null);
+  const s = await x.dialer.connect('127.0.0.1', 11_434, child);
+  await once(s, 'data');
+  // One that does not stand yet goes too, and does not come up after the pause.
+  all = true;
+  const making = assert.rejects(x.dialer.connect('127.0.0.1', 11_434, child), codeIs('tool_failed'));
+  await until('it is on its way', () => blocked.hung.length === 1);
+  const closed = once(s, 'close');
+  x.dialer.closeAll();
+  await Promise.all([closed, making]);
+  assert.deepEqual([blocked.hung.map((h) => h.destroyed), model.got()], [[true], 1]);
+  await until('its line is filled in', () => x.lines()[0]?.['bytesIn'] === 15);
+  assert.equal(x.clock.waiting, 0);
 });
 
 test('dialer.time_and_next_address', async (t) => {

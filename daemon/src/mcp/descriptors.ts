@@ -11,7 +11,7 @@ import type {
   Identity,
   OAuthRequest,
   LastCredentials,
-  Proof,
+  Proved,
   SetupGuide,
 } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -23,12 +23,17 @@ import type { Tx } from '../store/index.ts';
 import { toolsOf } from '../policy/settings.ts';
 import { type Server, keyOf, mayUse, serverOf } from './rows.ts';
 
+/** The tools that a server showed to access that is tried. `keep` writes them into its row. */
+export interface Tried {
+  tools: number;
+  keep: (t: Tx) => void;
+}
 /** What the descriptors of servers ask the hub. */
 export interface HubPart {
   isSigned(s: Server): boolean;
   /** Whether a sign-in may begin: the server is signed, or our own list knows it well enough. */
   mayAsk(s: Server): boolean;
-  prove(s: Server, c: Credentials): Promise<number>;
+  prove(s: Server, c: Credentials): Promise<Tried>;
   health(s: Server, c: Credentials): Promise<ConnectionReason | null>;
   catchUp(s: Server): Promise<void>;
   stop(server: string, reason: string): Promise<void>;
@@ -58,11 +63,15 @@ function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signI
   };
   return {
     ...{ group: 'other', accountKind: 'mcp', route: 'mcp', can },
-    async proof(a, c): Promise<Proof> {
+    async proof(a, c): Promise<Proved> {
       const s = serverOf(a);
-      const n = s === null ? 0 : await hub.prove(s, c);
+      const seen = s === null ? null : await hub.prove(s, c);
+      const n = seen?.tools ?? 0;
       const who = personOf(c.claims());
-      return { account: who?.shown ?? a.label, item: `${String(n)} ${n === 1 ? 'tool' : 'tools'}` };
+      return {
+        ...{ account: who?.shown ?? a.label, item: `${String(n)} ${n === 1 ? 'tool' : 'tools'}` },
+        ...(seen === null ? {} : { keep: seen.keep }),
+      };
     },
     // The list of tools is the proof, and what each of them may do is decided by the policy, tool by tool.
     granted: () => Promise.resolve('yes'),
@@ -139,6 +148,7 @@ export const listedDescriptor = (hub: HubPart, l: Listed): ConnectionDescriptor 
   ...(l.guide === undefined ? {} : { registration: l.guide }),
   ...(l.aliases === undefined ? {} : { aliases: l.aliases }),
   ...(l.note === undefined ? {} : { note: l.note }),
+  ...(l.entry.recorded === undefined ? { isUntried: true as const } : {}),
   ...knownOf(l).words,
 });
 

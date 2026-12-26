@@ -83,9 +83,24 @@ export interface LocalStream {
  */
 export interface LocalDialer {
   connect(address: string, port: number, o: { signal: AbortSignal }): Promise<LocalStream>;
+  /** For IPv6 in a home that has none of it: a socket that reaches nobody. */
   udp(to: 'mdns' | 'ssdp' | 'home', o?: { family?: 4 | 6; port?: number }): Promise<DatagramSocket>;
   /** The addresses at which a device of the home reaches us. */
   own(): readonly string[];
+  /** The interface that the home stands on: what a link-local address of it carries behind the `%`. Null: it has none. */
+  interface(): string | null;
+}
+/** Whether a device gave this address that may be written to behind a router of the home. */
+export type IsGiven = (address: string, port: number) => boolean;
+/**
+ * The same for the Matter driver, and for it alone: a socket of its own also reaches a private network that a router in the
+ * home announces, at the addresses that `given` says yes to (R-614).
+ */
+export interface MatterDialer extends LocalDialer {
+  udp(
+    to: 'mdns' | 'ssdp' | 'home',
+    o?: { family?: 4 | 6; port?: number; given?: IsGiven },
+  ): Promise<DatagramSocket>;
 }
 
 export type ActResult = { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };

@@ -121,12 +121,14 @@ test('purge.lines: a fact of one space takes no line of another along, and the o
   const day = 'bots/primary/journal/2026-01-05.md';
   const line = (space: string): string =>
     `- 10:00 [${space}] Orla is at the tea house. {src: msg_1; origin: owner}\n`;
-  x.put({ [A]: note('Orla is at the tea house.'), [day]: `${line('personal')}${line('work')}` });
+  // Of a bot with two spaces it is nobody's.
+  const none = '- Orla is at the tea house.\n';
+  x.put({ [A]: note('Orla is at the tea house.'), [day]: `${line('personal')}${line('work')}${none}` });
   const { places } = await x.port('purger').card([fact.id], '');
   assert.equal(inHome(places).length, 2, 'both files are shown');
   await purge(x, [fact.id]);
   assert.equal(x.file(A), note('Orla is at the tea house.'));
-  assert.equal(x.file(day), line('work'));
+  assert.equal(x.file(day), `${line('work')}${none}`);
   assert.match(notice(x), /still stand in the places that you left/);
 });
 

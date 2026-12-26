@@ -77,6 +77,8 @@ export interface Passed {
   /** What each of them may do now. */
   uses: Map<string, Use>;
   proof: Proof;
+  /** What the proof has read, for the row that this access was tried for. */
+  keep: ((t: Tx) => void) | undefined;
   lasts: SignInLasts | undefined;
   /** The names of the entries that are no secret. */
   open: string[];

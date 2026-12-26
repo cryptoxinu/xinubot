@@ -15,15 +15,27 @@ import {
   textIn,
 } from './client.ts';
 import { nameless, wordsOf } from './gmail.ts';
-import { type HeaderLine, isAutomatic, lineOf, nameOf, provedBy, subjectOf } from './headers.ts';
+import {
+  type HeaderLine,
+  isAutomatic,
+  isMarked,
+  lineOf,
+  linkedBy,
+  nameOf,
+  provedBy,
+  saidByMicrosoft,
+  subjectOf,
+} from './headers.ts';
 import type {
   Changes,
   Head,
+  Linked,
   MailAttachment,
   MailBackend,
   MailQuery,
   Named,
   Profile,
+  Standing,
   Whole,
 } from './types.ts';
 
@@ -33,6 +45,8 @@ const ME = '/v1.0/me';
 const PAGE = 100;
 const MOST_PAGES = 100;
 const MOST_CHANGES = 2000;
+/** Looked through for one that was sent by a send of ours. */
+const MOST_SENT = 500;
 const SNIPPET = 300;
 const HEAD = [
   ...([
@@ -56,10 +70,11 @@ const HEAD = [
 ];
 const HEADS = HEAD.join(',');
 /** With the lines that the receiving server wrote, by which a sender is proved. */
-const WHOLE = [...HEAD, 'body', 'internetMessageHeaders'].join(',');
+const WHOLE = [...HEAD, 'body', 'internetMessageHeaders', 'webLink'].join(',');
 /** Folders that Microsoft has in every mailbox, whatever they are called there. */
 const FOLDERS = ['sentitems', 'deleteditems', 'junkemail', 'drafts'] as const;
 type Folders = Readonly<Record<(typeof FOLDERS)[number], string>>;
+const NO_FOLDERS: Folders = { sentitems: '', deleteditems: '', junkemail: '', drafts: '' };
 
 export const GRAPH: Provider = {
   origin: 'https://graph.microsoft.com',
@@ -93,7 +108,7 @@ export class Graph implements MailBackend {
 
   async profile(c: Credentials): Promise<Profile> {
     const me = await this.#client.json(c, ME, {
-      $select: 'mail,userPrincipalName,proxyAddresses,otherMails',
+      $select: 'mail,userPrincipalName,proxyAddresses,otherMails,displayName',
     });
     const all = me['proxyAddresses'];
     // `SMTP:` in capitals is the main one; the others of its kind are aliases. There are also those of a telephone.
@@ -101,22 +116,26 @@ export class Graph implements MailBackend {
       typeof a === 'string' && /^smtp:/i.test(a) ? [a.slice('smtp:'.length)] : [],
     );
     const address = textIn(me, 'mail') || textIn(me, 'userPrincipalName');
-    return { address, own: [...new Set([address, ...aliases])].filter(Boolean) };
+    const name = textIn(me, 'displayName');
+    return {
+      ...{ address, own: [...new Set([address, ...aliases])].filter(Boolean) },
+      ...(name === '' ? {} : { name }),
+    };
   }
 
   /** The ids of the folders are asked for with each piece of work: nothing of an account is kept between two. */
   async #folders(c: Credentials): Promise<Folders> {
-    const ids = await Promise.all(
-      FOLDERS.map(async (f) => {
-        try {
-          return textIn(await this.#client.json(c, `${ME}/mailFolders/${f}`, { $select: 'id' }), 'id');
-        } catch (e) {
-          if (e instanceof XinuError && e.code === 'not_found') return '';
-          throw e;
-        }
-      }),
-    );
+    const ids = await Promise.all(FOLDERS.map((f) => this.#folder(c, f)));
     return Object.fromEntries(FOLDERS.map((f, i) => [f, ids[i] ?? ''])) as unknown as Folders;
+  }
+  /** Empty when this mailbox has none of this name. */
+  async #folder(c: Credentials, name: string): Promise<string> {
+    try {
+      return textIn(await this.#client.json(c, `${ME}/mailFolders/${name}`, { $select: 'id' }), 'id');
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'not_found') return '';
+      throw e;
+    }
   }
 
   async search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
@@ -157,14 +176,37 @@ export class Graph implements MailBackend {
     const folders = await this.#folders(c);
     return this.#whole(c, m, folders);
   }
+  async standing(c: Credentials, id: string): Promise<Standing> {
+    const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: HEADS });
+    const [inbox, archive] = await Promise.all(['inbox', 'archive'].map((f) => this.#folder(c, f)));
+    const { from, subject, threadId, draft, labels } = headOf(m, NO_FOLDERS);
+    const folder = textIn(m, 'parentFolderId');
+    const tag = textIn(m, '@odata.etag');
+    return {
+      ...{ from, subject, threadId, draft, labels },
+      place:
+        folder === ''
+          ? 'elsewhere'
+          : folder === inbox
+            ? 'inbox'
+            : folder === archive
+              ? 'archive'
+              : 'elsewhere',
+      ...(tag === '' ? {} : { tag }),
+    };
+  }
   async thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
+    // It goes into a filter, so nothing but an id gets that far.
+    if (!CONVERSATION.test(id)) throw new XinuError('not_found', 'there is no such mail in this account');
     const folders = await this.#folders(c);
     // Sorted here: Microsoft refuses a filter by conversation together with an order.
-    const query = { $filter: `conversationId eq '${literal(id)}'`, $select: HEADS, $top: PAGE };
+    const query = { $filter: `conversationId eq '${id}'`, $select: HEADS, $top: PAGE };
     const all: Head[] = [];
     for await (const m of this.#all(c, `${ME}/messages`, query)) all.push(headOf(m, folders));
-    if (all.length === 0) throw new XinuError('not_found', 'there is no such mail in this account');
-    const newest = all
+    // What is read is of this thread, whatever the filter let through.
+    const own = all.filter((h) => h.threadId === id);
+    if (own.length === 0) throw new XinuError('not_found', 'there is no such mail in this account');
+    const newest = own
       .filter((h) => !h.draft && !h.away)
       .sort((a, b) => a.date - b.date)
       .slice(-limit);
@@ -187,8 +229,9 @@ export class Graph implements MailBackend {
     const isPage = /^html$/i.test(textIn(body, 'contentType'));
     // Pictures in the text do not count as attachments there, and are listed all the same.
     const has = head.hasAttachment || /\bcid:/i.test(content);
+    const link = textIn(m, 'webLink');
     return {
-      ...head,
+      ...{ ...head, ...(link === '' ? {} : { link }) },
       body: { html: isPage ? content : null, text: isPage ? null : content, cut: false },
       attachments: has ? await this.#attachments(c, head.id) : [],
     };
@@ -248,6 +291,24 @@ export class Graph implements MailBackend {
     const query = { $filter: `sentDateTime ge ${timeOf(since)}`, $count: 'true', $select: 'id', $top: 1 };
     const got = await this.#client.json(c, `${ME}/mailFolders/sentitems/messages`, query);
     return Math.min(most, Number(got['@odata.count'] ?? 0) || 0);
+  }
+  async linked(c: Credentials, id: string): Promise<Linked> {
+    const query = { $select: 'internetMessageId,internetMessageHeaders' };
+    const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, query);
+    return linkedBy(sentLinesIn(m));
+  }
+  async sentBy(c: Credentials, mark: string, since: number): Promise<Pick<Head, 'id' | 'threadId'> | null> {
+    const query = {
+      ...{ $filter: `sentDateTime ge ${timeOf(since)}`, $orderby: 'sentDateTime desc', $top: PAGE },
+      $select: 'id,conversationId,internetMessageId,internetMessageHeaders',
+    };
+    let left = MOST_SENT;
+    for await (const m of this.#all(c, `${ME}/mailFolders/sentitems/messages`, query)) {
+      if (left-- <= 0) return null;
+      if (isMarked(sentLinesIn(m), mark))
+        return { id: textIn(m, 'id'), threadId: textIn(m, 'conversationId') };
+    }
+    return null;
   }
   async newestFrom(c: Credentials, address: string, since: number): Promise<Head | null> {
     const found = await this.search(c, { from: address, after: dayOf(since) }, 5);
@@ -322,12 +383,11 @@ export class Graph implements MailBackend {
   }
 }
 const DELTA = `${ME}/mailFolders/inbox/messages/delta`;
-const NO_FOLDERS: Folders = { sentitems: '', deleteditems: '', junkemail: '', drafts: '' };
 const pageOf = (limit: number): number => Math.max(1, Math.min(limit, PAGE));
 const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 'YYYY-MM-DD'.length);
 const timeOf = (at: number): string => new Date(at).toISOString().replace(/\.\d+Z$/, 'Z');
-/** A text in a filter of OData. A quote in it is written twice, and an id has none. */
-const literal = (s: string): string => s.replaceAll("'", "''");
+/** The id of a conversation is written in the letters of Base64, in one of its two forms. */
+const CONVERSATION = /^[\w+/=-]{1,500}$/;
 
 /** The search of Microsoft (KQL). Each value stands in quotes, so that no word in it is a command. */
 export function queryOf(q: MailQuery): string {
@@ -358,6 +418,12 @@ function personIn(o: JsonObject | undefined): Named[] {
 const linesIn = (m: JsonObject): HeaderLine[] =>
   listIn(m, 'internetMessageHeaders').map((h) => ({ name: textIn(h, 'name'), value: textIn(h, 'value') }));
 
+/** What was sent has no lines there but its id, which stands beside them. */
+const sentLinesIn = (m: JsonObject): HeaderLine[] => [
+  { name: 'Message-ID', value: textIn(m, 'internetMessageId') },
+  ...linesIn(m).filter((l) => l.name.toLowerCase() !== 'message-id'),
+];
+
 function headOf(m: JsonObject, folders: Folders): Head {
   const lines = linesIn(m);
   const folder = textIn(m, 'parentFolderId');
@@ -382,7 +448,6 @@ function headOf(m: JsonObject, folders: Folders): Head {
     ...{ draft: m['isDraft'] === true || isIn('drafts'), away: isIn('deleteditems') || isIn('junkemail') },
     labels: Array.isArray(categories) ? categories.filter((x) => typeof x === 'string') : [],
     automatic: isAutomatic(lines, who),
-    // Exchange Online does not write its own name in front. A line that came in with a mail it calls by another name.
-    authenticated: provedBy(lines, who, null),
+    authenticated: provedBy(lines, who, saidByMicrosoft),
   };
 }

@@ -406,9 +406,11 @@ interface AgentRuntime {
   than hard-coding third-party model ids, and fails over along a per-bot chain on capacity errors.
 - **Capabilities.** Every route must do text, tool calls and streaming. Images, caching, native search and reasoning are
   optional: they are used and tested only where the model advertises them and are otherwise reported as unsupported.
-- **Runtime lane.** Opened only when a real task has failed without it (R-126). One Agent Client Protocol client that
-  runs a vendor's own unmodified runtime as a child process (Claude Code, Codex, Antigravity) on the owner's own
-  subscription login, for owner-initiated interactive turns only. A vendor program is used only if spike E2 shows that
+- **Runtime lane.** Runs a vendor's own unmodified runtime as a child process on the owner's own subscription login, for
+  owner-initiated interactive turns only. Claude Code is driven through its SDK (L39) and Codex through its `app-server`
+  (L32, opened on 2026-12-25 at the owner's request, R-565); both share one engine, one tool gate and one tool executor.
+  Any other vendor (Antigravity) would come over the Agent Client Protocol, and only when a real task has failed without
+  it (R-126). A vendor program is used only if spike E2 shows that
   its tool list can be read or fixed by configuration and that the installed copy can be selected; each vendor's terms
   are read first, and each adapter passes its own gate. The runtime's built-in tools are switched off; it reaches the
   world only through Xinu's MCP server, with a run token that changes every turn, so the same rules and audit apply.
@@ -1106,7 +1108,7 @@ then on.
 | The view | zero frames, captures and timers with no viewer; the figures for first picture, delay, input and cost are fixed by spike E16 |
 | Hand-overs | in 100, every accepted input applied once or reported refused; none repeated, none for another holder |
 | Idle model calls and child processes | zero |
-| Fixed prefix (tools + system) | at or under 7,000 tokens; at most 20 always-loaded tools |
+| Fixed prefix (tools + system) | at or under 8,100 tokens; at most 20 always-loaded tools |
 | Cache share of input tokens | at or over 70% from the third turn, where the provider reports it |
 | A ten-turn trace with two 20-minute gaps | at most 1.5 times the cost of the warm one |
 | A scripted normal day | at most 3.25 dollars at the price list in the repository |
@@ -1120,7 +1122,7 @@ then on.
 
 **The prefix budget** is divided so that no lane can grow its part at another's cost: tools 3,200 (pins included),
 harness rules 840, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index
-400, connector index 150, space index 100. That is 6,790; the other 210 allow only for differences between tokenizers.
+1,500, connector index 150, space index 100. That is 7,890; the other 210 allow only for differences between tokenizers.
 Editors enforce the length limits of section 7, which are sized to fit at four characters a token. The real prefix is
 measured with the primary model's tokenizer: a bot over the cap fails, and a part over its figure is reported.
 

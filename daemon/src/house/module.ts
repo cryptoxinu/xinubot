@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { registerSystemJob } from '../engine/registry.ts';
 import { XinuError } from '../errors.ts';
 import { onCardAnswer } from '../gateway/mount.ts';
+import { acknowledged } from '../gateway/ports.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
@@ -11,6 +12,7 @@ import type { Store, Tx } from '../store/index.ts';
 import { ALL } from '../update/taken.ts';
 import { registerKnownLines } from '../memory/known-lines.ts';
 import { namedOfHouse } from './disowned.ts';
+import { HOUSE_STEP, Helped } from './helped.ts';
 import { House } from './house.ts';
 import { knownNames } from './known.ts';
 import type { HostSide } from './ports.ts';
@@ -49,7 +51,7 @@ export function houseModule({ dir, host: given }: HouseModuleOptions): DaemonMod
   return {
     name: 'house',
     core: false,
-    requires: ['toolRegistry', 'labels'],
+    requires: ['toolRegistry', 'labels', 'connections'],
     wire(h) {
       let host = given ?? NO_HOST;
       let isSimulated = false;
@@ -99,8 +101,13 @@ function build(h: Host, host: HostSide): House {
     newId: idMaker(clock),
     onRooms: (t) => rooms(h, t),
     live: (key, make) => h.optional('deltas')?.house(key, make),
+    connections: () => h.port('connections'),
+    onReady: (t) => helped.ready(t),
+    onAdded: (t) => helped.added(t),
   });
+  house.accounts?.register();
   const talk = new HouseTalk({ house, clock, log, store });
+  const helped = new Helped({ house, clock, connections: () => h.port('connections') });
 
   h.provide('house', house);
   h.extend('toolRegistry', (r) =>
@@ -119,12 +126,19 @@ function build(h: Host, host: HostSide): House {
   registerTurnHandler('house', 40, async (m, ctx) => {
     // After a start of the daemon its turn comes within a minute, and he does not wait for that.
     await h.need('house');
-    return talk.handle(m, ctx);
+    const answer = talk.handle(m, ctx);
+    return answer === 'pass' ? helped.handle(m) : answer;
   });
+  acknowledged.add(HOUSE_STEP, (t, card) => helped.next(t, card));
   onCardAnswer('house', (t, card, answer, c) => talk.answer(t, card, answer, c));
   mountHouse({ house: () => house, store, clock, log });
   registerSystemJob('house.upkeep', 'daily@04:40', () =>
-    Promise.try(() => store().tx((t) => keepHouseSmall(t, clock.now()))),
+    Promise.try(() =>
+      store().tx((t) => {
+        keepHouseSmall(t, clock.now());
+        helped.endOld(t);
+      }),
+    ),
   );
   return house;
 }
@@ -142,17 +156,34 @@ async function goesAgain(house: House, store: Store, ref: string): Promise<void>
 
 /** The names of the rooms and their order in `home/`, where he can read them and see what they were. */
 function rooms(h: Host, t: Tx): void {
+  const home = h.optional('homeRepo');
+  if (home === null) return;
+  if (home.view(t) === null) return void afterFirstFiles(h);
   const all = readRooms(t).map(({ name, order }) => ({ name, order }));
   const text = all.length === 0 ? null : `${JSON.stringify({ rooms: all }, null, 2)}\n`;
   try {
     t.savepoint(() =>
-      h.optional('homeRepo')?.commitIn(t, {
+      home.commitIn(t, {
         ...{ verb: text === null ? 'remove' : 'edit', files: [{ path: ROOMS, text }], origin: 'system' },
         actor: { kind: 'system', job: 'house' },
       }),
     );
   } catch (e) {
     // The rooms are in the database. With a full disk, say, their copy waits for the next change.
+    h.log.error('house.rooms', e);
+  }
+}
+/** The first commit is that of the first files, and the first bot is in it. A room that is there sooner waits for it. */
+async function afterFirstFiles(h: Host): Promise<void> {
+  try {
+    // Not inside of the transaction that made the room: the bots begin with one of their own.
+    await Promise.resolve();
+    if ((await h.need('bots')) === 'off') return;
+    h.store.tx((t) => {
+      const isThere = (h.optional('homeRepo')?.view(t) ?? null) !== null;
+      if (isThere && readRooms(t).length > 0) rooms(h, t);
+    });
+  } catch (e) {
     h.log.error('house.rooms', e);
   }
 }

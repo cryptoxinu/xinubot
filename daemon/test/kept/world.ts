@@ -4,6 +4,7 @@ import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Connections } from '../../src/connections/service.ts';
 import { registerSubjectRule } from '../../src/policy/registries.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { documentsModule } from '../../src/documents/module.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
@@ -19,6 +20,7 @@ import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import type { Talk, World } from './part.ts';
 import { BOARD } from './parts/files.ts';
 import { PARTS } from './parts/index.ts';
+import { eyes } from './parts/pictures.ts';
 import { SITE } from './parts/rules.ts';
 import { CUT } from './parts/sends.ts';
 import { TRIP } from './parts/tasks.ts';
@@ -62,13 +64,14 @@ export async function world(t: TestContext, o: Options): Promise<World> {
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, answers, {
-    // The made-up services bring both suites, and a mail of their own.
-    without: ['cloud-files', 'mail'],
+    // The made-up services have files of their own. The mail is the one that ships.
+    without: ['cloud-files'],
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, ...o },
+    ...{ fixtures: eyes.fixtures, sees: true },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {
-        told: [],
+        ...{ told: [], mail: 'ships' },
         waits: { stop: nothing, catchUp: nothing, proof: nothing },
       });
       registerConnectGuard('test', () => null);
@@ -85,6 +88,7 @@ export async function world(t: TestContext, o: Options): Promise<World> {
           : m,
   });
   made.port = d.host.port('connections');
+  eyes.folder = dataDir(d.root).blobs;
   return { t, d, web, sent, letGo: () => over.resolve(), ...hands(d) };
 }
 
@@ -94,11 +98,16 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'bots',
     'core-tools',
     'documents',
+    'pictures',
     'memory',
     'connections',
+    'mail',
+    'voices',
     'delegation',
     'web',
     'views',
+    'trackers',
+    'sheet-links',
     'backup',
     'push',
     'scheduler',

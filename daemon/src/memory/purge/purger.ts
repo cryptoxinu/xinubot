@@ -311,7 +311,8 @@ export class DataPurger implements Purger {
     const along = read((r) => {
       const view = home().view(r);
       const rows = own.refs.filter((ref) => !ref.startsWith('chk_'));
-      return new Map((view === null ? [] : repeatsOf(r, view, rows)).map((f) => [f.path, f.values]));
+      const files = view === null ? [] : repeatsOf(r, view, rows);
+      return new Map(files.map(({ path, values, only }) => [path, { said: values, only }]));
     });
     const base = read((r) => matchOf(r, own.refs, { said: false }));
     // Only a message that goes takes its teaching along. What the owner taught in a run that read there is the owner's.

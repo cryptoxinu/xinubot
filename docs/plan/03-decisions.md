@@ -215,6 +215,10 @@ not a general permission: for two of the three vendors the wording on driving it
 unclear and steers automation to API keys. Adapters that speak ACP exist for two vendors and the third speaks it
 natively. One subscription tier includes a monthly API credit, which the native lane can use.
 
+**Opened for Codex (2026-12-25, R-565).** A bot can use OpenAI's models on the owner's own ChatGPT plan. OpenAI's
+terms were read the same day (`spike-results/E2.md`), and OpenAI's own program is driven through its documented
+`app-server`, not over ACP, on the parts that L39 built. Attended turns only. Other vendors stay on demand.
+
 **Revisit when.** The terms or spike E2 make the runtime lane not worth it. Then it is dropped and nothing else changes.
 
 ## D06. A provider library behind our own model interface
@@ -273,9 +277,14 @@ every call through the policy engine). It draws from the plan and is refused if 
 "none"). It is **not** used for unattended work: the Consumer Terms (`anthropic.com/legal/consumer-terms`, eff.
 2025-10-08) still bar automated "bot, script" access outside the explicit carve-out, and nothing read blesses unattended
 agent workloads on a subscription; those stay on API keys or the plan's monthly API credit (D24). This makes L39 a
-Phase-1 native-lane provider, distinct from L32's on-demand ACP runtime lane, which keeps Codex and Antigravity.
+Phase-1 native-lane provider, distinct from L32's ACP runtime lane.
 Automatic switching **between two Claude plan logins** is refused (it edges onto the AUP bar on bypassing limits); a
 plan→plan move is a one-tap owner card (R-147, R-148).
+
+**Amended 2026-12-25 (R-565).** OpenAI's own unmodified Codex, signed in by the owner with their ChatGPT plan, is the
+second such engine, under the same fixed limits. The daemon never reads, copies or refreshes its login; the program does
+that in its own folder. "Sign in with ChatGPT", which OpenAI recommends to new applications, is not built; it could
+later replace the sign-in alone (`spike-results/E2.md`).
 
 ## D08. A frozen, cached prompt prefix
 
@@ -289,7 +298,7 @@ silent flush turn, then replaces old turns with a dated observation log.
 appears early in the prompt, which defeats caching (R2). The persona is re-sent on every turn, including scheduled ones,
 because personality drift on scheduled runs is a known failure.
 
-**Gate (amended, R-072, R-073).** The prefix cap is 7,000 tokens and its parts sum to 6,790; the 210 between allow for
+**Gate (amended, R-072, R-073).** The prefix cap is 8,100 tokens and its parts sum to 7,890; the 210 between allow for
 tokenizer differences. Editors enforce character limits: 2,000 for `SOUL.md`, 1,500 for the voice card, 2,200 for
 `MEMORY.md`, 1,500 for the owner profile and 1,000 for the standing rules. The prefix is measured with the primary
 model's tokenizer, and a bot over the cap fails. Cached-read tokens are at least 70 percent of input tokens from the
@@ -1661,15 +1670,17 @@ three files. **Revisit when** a second hosted person is wanted: admission then c
 ## D90. An account and an encrypted volume of its own for each installation
 
 **Decision.** An installation runs under a standard macOS account that runs nothing else, and keeps everything it writes
-on one separate encrypted APFS volume which its signed helper unlocks after that account's sign-in (R-260, SEC-290).
-Spike E14 proves the unlock path first. If it fails, the account stays and the data lies in its home under FileVault.
+on one separate encrypted APFS volume (R-260, SEC-290). A small job of root opens it when the Mac starts, since spike E14
+showed that macOS lets no app of a standard account do that (R-561). Where the setup made no volume, the account stays and
+the data lies in its home under FileVault.
 
 **Why.** The design protected secrets, by the Keychain group, and the helper's channel, by a socket pair without a name.
 It did not protect the data at rest from another program of the same user, and file modes cannot. On a host that is
 shared with other work this is the ordinary state, not an attack. A separate account is enforced by the system, costs no
 daily question, and keeps other work out of the files, the keys and the browser. The volume adds what the account
-cannot: a file copied from a running host's start disk is plain, while the volume is closed whenever the account is
-signed out, and it gives one place to keep out of indexing, system backups and sync.
+cannot: room that is kept free for it, a limit, a copy of the volume that says nothing without its secret, and one place to
+keep out of indexing, system backups and sync. It does not close when the account signs out, and it keeps nothing from
+whoever is root there.
 
 **Rejected.**
 
@@ -1686,7 +1697,7 @@ signed out, and it gives one place to keep out of indexing, system backups and s
 **What it costs.** Two sign-ins after a restart. An administrator's password for each update, which is kept on purpose.
 Apple-only data and texts are not in that account: Messages may be signed in there alone, and until spikes E3 and E6
 show that capture, a visible Chrome, the Keychain and Messages work behind another account's screen, a text opens on the
-phone. **Revisit** when E14, E3 or E6 gives a no.
+phone. **Revisit** when E3 or E6 gives a no, or when Apple lets a standard account open such a volume.
 
 ## D91. No second TLS up to the daemon, for now
 
@@ -2079,7 +2090,7 @@ change later were judged, each on evidence and none for taste.
 | One daemon, one SQLite writer, one installation for each person (D03, D80, D90) | **Right** | Every fault journey (OJ14, OJ16, OJ18) ends in a rule that already holds because there is one writer and one log. Two people are two daemons in two accounts, so no code path can mix them; the capacity measurement of 2026-12-23 admits two |
 | The event log with a cursor, and a mirror on each device (D03, R-010) | **Right** | It is what makes the first row cheap: sync is by `seq` and `clientOpId` and knows nothing of the carrier, so the way to the host can change under it. OJ19 to OJ21 pass on it as designed |
 | The policy engine as the only door, with the helper checking signatures again (D13, D45) | **Right** | No journey needed a way round it. Where it nagged the owner's own request (a question for each package, a failure at 50 steps) the repair was a wider signed sheet or a limit read by code, never a second door (R-336, R-338) |
-| Our own model interface and loop, vendors' runtimes on demand (D05, D06) | **Right** | OJ15 is answered by the fallback chain alone. The one weakness, that long building work may need a stronger coding loop, has a named trigger already (a system whose build fails twice opens L32) and now a list that records it (R-339) |
+| Our own model interface and loop, vendors' runtimes on demand, Codex opened early (D05, D06, R-565) | **Right** | OJ15 is answered by the fallback chain alone. The one weakness, that long building work may need a stronger coding loop, has a named trigger already (a system whose build fails twice opens L32) and now a list that records it (R-339) |
 
 **What the first row asks of the lanes in work** is one seam and the pinned key in every installation (R-343, point
 1). Nothing else of the five is touched.
@@ -2109,8 +2120,8 @@ profile, and it now says so.
   is built into no screen.
 - **A root service of ours that holds a password and signs accounts in.** It would be the most valuable secret on the
   machine, held by the least reviewed code.
-- **Running the daemon before anybody signed in.** Its secrets are in the account's Keychain and its data on a volume
-  that the account's sign-in opens (R-260); the helper's grants need the account's session.
+- **Running the daemon before anybody signed in.** Its secrets are in the account's Keychain, and the helper's grants need
+  the account's session. Its data volume alone would be open by then (R-561).
 
 **What it costs.** A restart that nobody planned, far from home, ends the service until somebody signs in. The plan
 makes that rare (the battery, restart after a power failure, no automatic macOS installs), short (the door, if L85a

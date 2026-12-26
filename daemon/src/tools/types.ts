@@ -77,7 +77,10 @@ export interface Tool {
   vendorTool?: { provider: string; type: string };
   operations: Record<string, Operation>;
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
-  /** Subject, target, account, risks. A tool without it cannot have an external effect. */
+  /**
+   * Subject, target, account, risks. A tool without it cannot have an external effect. It throws `CannotDo` for a call that
+   * can never be done, with the row of `notYet` that says why.
+   */
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>;
   /**
    * Arguments that only the call itself needs. They go from its step when it has ended, and from the step of the model once
@@ -172,7 +175,7 @@ export interface ToolResult {
 export interface BotCards {
   /** `also`: what the content of the card brings with it, beside what the conversation has read. */
   create(kind: CardKind, body: CardBody, also?: Labels): string;
-  update(id: string, body: CardBody): void;
+  update(id: string, body: CardBody, also?: Labels): void;
 }
 /** A body, or what makes one inside the transaction of the card, together with rows of its own. */
 export type CardBody = Json | ((t: Tx, labels: Labels) => MadeBody);

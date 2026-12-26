@@ -285,7 +285,9 @@
         "modelChoice": { "const": "writing" },
         "labels": { "$ref": "common.json#/$defs/Labels" },
         "privateTo": { "$ref": "common.json#/$defs/DeviceId" },
-        "archivedAt": { "$ref": "common.json#/$defs/Millis" },
+        "archivedAt": { "description": "It is put away.", "$ref": "common.json#/$defs/Millis" },
+        "pinnedAt": { "$ref": "common.json#/$defs/Millis" },
+        "asleepUntil": { "description": "It sleeps, and comes back by itself at that time.", "$ref": "common.json#/$defs/Millis" },
         "forkedFrom": { "$ref": "#/$defs/ThreadFork" },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
@@ -306,6 +308,7 @@
         "origin": { "$ref": "common.json#/$defs/Origin" },
         "chips": { "description": "One for each item that a range of the blocks names.", "type": "array", "items": { "$ref": "#/$defs/VaultChip" } },
         "answeredBy": { "$ref": "#/$defs/AnsweredBy" },
+        "guest": { "description": "The bot that the owner has called into this talk with @name. With the role peer these are its own words, under its name and face. With the role system code tells of it: that it was called, or why no answer comes. runId is its run, which can be stopped.", "$ref": "common.json#/$defs/Slug" },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
@@ -473,7 +476,12 @@
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "resource": { "type": "string" },
         "pinned": { "type": "boolean" },
-        "expiresAt": { "$ref": "common.json#/$defs/Millis" }
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" },
+        "place": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Of a tab that waits for room: its place in the line, 1 is next. Without it the thing is there."
+        }
       }
     },
     "ProposalRecord": {
@@ -714,7 +722,11 @@
         "room": { "$ref": "common.json#/$defs/RoomId" },
         "link": { "$ref": "common.json#/$defs/HouseLinkId" },
         "runs": { "type": "string", "maxLength": 40 },
-        "asked": { "$ref": "#/$defs/HouseSetting" }
+        "asked": { "$ref": "#/$defs/HouseSetting" },
+        "untried": {
+          "description": "It is reached through a description, and no act of the owner's was confirmed yet. Until then no bot and no rule moves it.",
+          "type": "boolean"
+        }
       }
     },
     "HouseRoom": {

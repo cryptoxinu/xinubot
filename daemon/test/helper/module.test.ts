@@ -8,7 +8,7 @@ import { HOST_MS, type HelperLink, connectHelper, helperModule } from '../../src
 import { type DaemonModule, type Host, type Running, start } from '../../src/host.ts';
 import { FakeHelper, type FakeHelperOptions, type PermissionMap } from '../support/fake-helper.ts';
 import { settle } from '../support/fake-clock.ts';
-import { codeIs, fake, tempStore } from '../support/temp-store.ts';
+import { NO_LABELS, codeIs, fake, tempStore } from '../support/temp-store.ts';
 
 const DEVICE = 'dev_01JZ0000000000000000000000';
 const DAY = 24 * 60 * 60 * 1000;
@@ -329,6 +329,58 @@ void test('the status says what is served, whether it is paused, and what waits'
   assert.equal(d.shutdowns(), 1);
 });
 
+void test('status.backup: Xinu Host hears how the backups, the ledger and a restore are, and no row twice', async (t) => {
+  const backups: DaemonModule = {
+    ...{ name: 'backup', core: true, requires: [] },
+    wire: (h) =>
+      h.extend('healthParts', (parts) =>
+        parts.also(() => [
+          { component: 'backup', state: 'destination_full' },
+          { component: 'ledger', state: 'corrupt' },
+          { component: 'restore_test', state: 'never' },
+          { component: 'restore', state: 'begun' },
+        ]),
+      ),
+  };
+  const d = await daemon(t, { modules: [backups] });
+  const { components = [] } = await d.helper.call('daemon.status', {});
+  assert.deepEqual(
+    components.filter((c) => !c.component.startsWith('module.')).map((c) => `${c.component} ${c.state}`),
+    ['backup destination_full', 'ledger corrupt', 'restore_test never', 'restore begun'],
+  );
+});
+
+void test('status.waiting: Xinu Host counts what waits for the owner, as every other client does', async (t) => {
+  const d = await daemon(t);
+  const threadId = d.thread();
+  const about = { threadId, createdBy: 'engine', labels: NO_LABELS } as const;
+  const waits = async (): Promise<number> =>
+    Object.values((await d.helper.call('daemon.status', {})).counts).reduce<number>(
+      (all, n) => all + Number(n),
+      0,
+    );
+  d.store.tx((tx) =>
+    tx.putCard({
+      ...about,
+      ...{ kind: 'notice', body: { code: 'files_changed', text: 'A file was changed.', actions: ['undo'] } },
+    }),
+  );
+  assert.equal(await waits(), 0, 'what can be taken back asks for nothing');
+  d.store.tx((tx) =>
+    tx.putCard({ ...about, kind: 'question', body: { prompt: 'Which one?', allowFreeText: true } }),
+  );
+  assert.equal(await waits(), 1);
+  d.store.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at)
+         VALUES (?, 'home_edit', 'a file', 'd', 'agent', '{}', 0, 1, 'open', 0)`,
+      )
+      .run([d.newId('prp')]),
+  );
+  assert.equal(await waits(), 2, 'no chat shows this one');
+});
+
 void test('GET /health gets what only Xinu Host knows', async (t) => {
   const d = await daemon(t, {
     wire: (h) =>
@@ -345,6 +397,47 @@ void test('GET /health gets what only Xinu Host knows', async (t) => {
     { component: 'dates.broken', state: 'not_known' },
   ]);
   assert.deepEqual(parts.dates(), []);
+});
+
+void test('health.reported: what any part reports has a row from the first moment, and only its owner says how it is', async (t) => {
+  const say = (h: Host, component: string, state: string): void => {
+    h.store.tx((tx) => tx.append({ type: 'health.changed', payload: { component, state } }));
+  };
+  const early: DaemonModule = {
+    ...{ name: 'early', core: true, requires: [] },
+    wire(h) {
+      h.extend('healthParts', (parts) => {
+        parts.also(() => [{ component: 'live', state: 'critical' }], ['live']);
+        parts.also(() => [], ['many']);
+        parts.also(() => [{ component: 'both', title: 'Both', state: 'degraded' }]);
+      });
+    },
+    reconcile(h) {
+      say(h, 'at-start', 'broken');
+      return Promise.resolve();
+    },
+  };
+  const d = await daemon(t, { modules: [early] });
+  const rows = (): string[] =>
+    d.host
+      .port('healthParts')
+      .components()
+      .filter((c) => c.component !== 'host')
+      .map((c) => `${c.title ?? c.component} ${c.state}`);
+  assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken']);
+  for (const [name, state] of [
+    ['live', 'degraded'],
+    ['many/one', 'degraded'],
+    ['manyfold', 'degraded'],
+    ['both', 'failed'],
+    // The worse of two that speak of one thing.
+    ['at-start', 'critical'],
+    ['at-start', 'ok'],
+  ] as const)
+    say(d.host, name, state);
+  assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken', 'manyfold degraded']);
+  say(d.host, 'manyfold', 'ok');
+  assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken']);
 });
 
 void test('another device sees a change of the Mac within minutes, and an unanswered look as unknown', async (t) => {

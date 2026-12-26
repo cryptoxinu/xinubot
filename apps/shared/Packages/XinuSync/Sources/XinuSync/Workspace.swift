@@ -42,24 +42,38 @@ public final class Workspace {
   public let news: News
   /// What the stream says of the house.
   public let house: HouseFeed
+  /// How far the files of waiting messages are.
+  public let shares: UploadShares
   /// Nil when no restored Mac took over, or when nothing is to be asked about the one before it any more.
   public let earlier: EarlierMacWatch?
   public let deviceId: DeviceId
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
-  /// False when there is no approval key or when the enrolled face changed.
-  public private(set) var canApprove: Bool
+  /// Whether this device can sign what permits something, and if not, why.
+  public private(set) var approving: Approving
+  public var canApprove: Bool { approving == .yes }
+  /// The owner signed that a Mac with Xinu Host on it may approve, as far as this app has heard it.
+  private(set) var hostMayApprove = false
+  /// While the owner is still asked about this device: where they answer.
+  @ObservationIgnored private var sayFirst: String?
+  /// New devices of which the daemon takes no "It was me" from this one, and why. A "no" it always takes.
+  public private(set) var notByMe: [DeviceId: String] = [:]
+  @ObservationIgnored private let hasHost: @MainActor @Sendable () -> Bool
+  @ObservationIgnored private var isLookingForHost = false
   /// The Face ID prompt of a signature is up. It makes the app inactive for a moment.
   @ObservationIgnored private(set) var isAskingOwner = false
 
   @ObservationIgnored public let now: @Sendable () -> Date
   @ObservationIgnored let engine: SyncEngine
+  @ObservationIgnored private let uploads: Uploads
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
   @ObservationIgnored private let daemonPub: String
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let ownNotices: OwnNotices
   @ObservationIgnored private let buildEnds: Date?
+  /// False on a Mac whose disk is not encrypted: what is here goes when the app closes.
+  public let keepsData: Bool
   /// What the daemon has as the address of this device since the app was opened.
   @ObservationIgnored private var registered: PushRegistration?
   @ObservationIgnored private var registering: Task<Void, Never>?
@@ -83,6 +97,12 @@ public final class Workspace {
   private var asked: [DeviceId: CardState] = [:]
   func hasAnswered(_ device: DeviceId) -> Bool { asked[device] == .resolved }
   var arrivals: [DeviceId: Millis]
+  /// The last notice that the owner asked for here, by card.
+  public internal(set) var notified: [CardId: CardNotice] = [:]
+  /// The owner touched the app in the last minute, and it is in front.
+  @ObservationIgnored private(set) var isAttended = false
+  /// The way to the host. Whoever else needs one uses this, as the host knows this device by one key.
+  @ObservationIgnored let way: any Transport
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
   /// The last entry of the log that this device had seen when it was paired or started.
@@ -94,6 +114,7 @@ public final class Workspace {
   @ObservationIgnored var lastTap = ContinuousClock.now
   @ObservationIgnored private var watching: [Task<Void, Never>] = []
   @ObservationIgnored private var idling: Task<Void, Never>?
+  @ObservationIgnored private var talks: [ThreadId: AnyObject] = [:]
 
   init(
     platform: Platform, store: Store, identity: Identity, identities: any IdentityStore,
@@ -102,10 +123,12 @@ public final class Workspace {
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
     onSecret: @escaping @Sendable () async -> Void,
-    onLink: @escaping @Sendable (LinkView) async -> Void
+    onLink: @escaping @Sendable (LinkView) async -> Void,
+    hasHost: @escaping @MainActor @Sendable () -> Bool = { false }
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
+    way = transport
     self.earlier = earlier
     self.now = now
     vault = platform.keys
@@ -113,6 +136,7 @@ public final class Workspace {
     daemonPub = identity.daemonPub
     self.identities = identities
     buildEnds = platform.buildEnds
+    keepsData = platform.mirror.persistent
     showsPreviews = identity.previews == true
     ownNotices = OwnNotices(
       notifier: platform.notifier,
@@ -125,16 +149,20 @@ public final class Workspace {
     notices = platform.notifier
     self.clock = clock
     deviceId = identity.deviceId
-    canApprove = signers.approval != nil
+    self.hasHost = hasHost
+    approving = Approving(platform.keys, identity.keys, isBarred: hasHost())
     live = LiveTexts()
     news = News()
     house = HouseFeed()
+    shares = UploadShares()
+    uploads = Uploads(store: store, shares: shares, clock: clock)
     engine = SyncEngine(
       store: store,
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
-      notifier: platform.notifier, live: live, news: news, house: house, clock: clock,
+      notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
+      clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked)
     connection = Connection(
@@ -167,6 +195,7 @@ public final class Workspace {
       }
       await engine.whenLive { [weak self] in await self?.checkAudit() }
       await engine.whenLive { [weak self] in await self?.checkDevices() }
+      await engine.whenLive { [weak self] in await self?.lookForHost() }
       // So that one can be taken back later without a connection.
       await engine.whenLive { [weak self] in try? await self?.readPermissions() }
       news.onDevices = { [weak self] in Task { await self?.checkDevices() } }
@@ -207,6 +236,10 @@ public final class Workspace {
         for await items in store.observeOutbox() {
           let words = items.filter { $0.state == .kept }
           guard let self else { return }
+          // A message waits until its files are there, and those go by themselves.
+          hasOneOnItsWay = items.contains {
+            $0.state == .sending || ($0.state == .queued && !$0.files.isEmpty)
+          }
           if kept != words { kept = words }
           await followTakenBack(items)
         }
@@ -219,6 +252,7 @@ public final class Workspace {
         for await _ in changes.map({ _ in }) { await engine.clockChanged() }
       },
     ]
+    await uploads.serve(engine)
     if !isInFront { await engine.set(presence: .idle) }
     await engine.start()
     if isInFront { await touched() }
@@ -240,6 +274,16 @@ public final class Workspace {
     }
     defer { watch.cancel() }
     return await waiting.value
+  }
+
+  /// Whether there is a verified link before the limit, and while it is still wanted.
+  func isLive(within limit: Duration, while isWanted: () -> Bool) async -> Bool {
+    let end = ContinuousClock.now + limit
+    while !link.isLive {
+      guard ContinuousClock.now < end, isWanted(), !Task.isCancelled else { return false }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    return isWanted()
   }
 
   /// This pairing, for the one that may take its place after a restore.
@@ -271,30 +315,150 @@ public final class Workspace {
     earlier?.close()
     registering?.cancel()
     await engine.stop()
+    await uploads.stop()
+    talks = [:]
     await engine.daemon.transport.close()
     try? store.close()
   }
 
+  /// What belongs to a talk and to no screen, such as the text that is written and the files that are read for it. There
+  /// is one for each talk, as long as this workspace is open.
+  public func state<State: AnyObject>(of talk: ThreadId, _ make: () -> State) -> State {
+    if let known = talks[talk] as? State { return known }
+    let new = make()
+    talks[talk] = new
+    return new
+  }
+
   func pauseSync() async { await engine.stop() }
+
+  /// Returns when no message waits any more, or after so long, or when nothing can go now.
+  func sendWhatWaits(within limit: Duration) async {
+    let sent = Task { [store] in
+      for await items in store.observeOutbox()
+      where !items.contains(where: { $0.mutation.kind == .message && $0.isOnItsWay }) { return }
+    }
+    let end = Task { [clock] in
+      try? await clock.sleep(for: limit)
+      sent.cancel()
+    }
+    await withTaskCancellationHandler {
+      await sent.value
+    } onCancel: {
+      sent.cancel()
+    }
+    end.cancel()
+  }
+
   /// To send what the owner answered on a notice. Nobody is in front of the app.
   func resumeForAMoment() async {
     await engine.set(presence: .idle)
     await engine.start()
   }
   func resumeSync() async {
-    canApprove = (try? vault.signers(keys).approval) != nil
+    lookAtApproving()
     await engine.start()
+    // Off the way of whoever comes back: it asks the daemon.
+    if hasHost() { Task { await lookForHost() } }
     await lookAtPermission()
+  }
+
+  // MARK: The right to approve
+
+  private func lookAtApproving() {
+    let new = Approving(
+      vault, keys, isBarred: hasHost() && !hostMayApprove, sayFirst: sayFirst)
+    if new != approving { approving = new }
+  }
+
+  func heard(of devices: DeviceList) {
+    sayFirst = devices.sayFirst
+    let others = Dictionary(
+      (devices.notByYou ?? []).map { ($0.deviceId, $0.why) }, uniquingKeysWith: { $1 })
+    if others != notByMe { notByMe = others }
+    lookAtApproving()
+  }
+
+  /// Why the daemon would take no OK of this device to this card.
+  public func whyNoOK(_ card: CardRecord) -> String? {
+    guard case .notice(let notice) = card.body, let device = notice.device else { return nil }
+    return notByMe[device.id]
+  }
+
+  /// Xinu Host may have come to this Mac since the app looked last. Then its approval key ends, here and at the daemon,
+  /// unless the owner signed on another device that this Mac may approve all the same (L35, rule 5). Until the daemon has
+  /// said so, nothing can be signed here.
+  public func lookForHost() async {
+    lookAtApproving()
+    guard hasHost(), !isLookingForHost else { return }
+    isLookingForHost = true
+    defer { isLookingForHost = false }
+    guard let policy = try? await policy() else { return }
+    hostMayApprove = policy.letsHostApprove
+    lookAtApproving()
+    guard !hostMayApprove, let keyId = try? vault.approvalKeyId(keys) else { return }
+    do {
+      try await now(
+        Mutation(
+          kind: .other, route: "POST /devices/\(deviceId)/drop-approval",
+          body: ["keyId": .string(keyId), "hostInstalled": .bool(true)]))
+    } catch DaemonError.refused(let body) where body.code == .notFound {
+      // It never counted there.
+    } catch {
+      // It says so again at the next connection, and signs nothing until then.
+      return
+    }
+    try? vault.destroyApproval(keys)
+    lookAtApproving()
+  }
+
+  /// Whether the daemon counts this key as the one by which this device approves.
+  func counts(approvalKey id: String) async -> Bool {
+    guard let answer: DeviceList = try? await load("/devices") else { return false }
+    return answer.devices.first { $0.id == deviceId }?.approvalKeyId == id
+  }
+
+  // MARK: Watched without a touch
+
+  @ObservationIgnored private var watchers: Set<UUID> = []
+  /// The owner looks at something that goes on without their hands, so the app does not close under their eyes.
+  var isWatched: Bool { !watchers.isEmpty }
+  @ObservationIgnored var onWatched: (@MainActor () -> Void)?
+
+  /// For a bot that answers, a live picture and a talk by voice, each by its own id and for as long as it is on screen.
+  public func keepOpen(_ id: UUID, while isOn: Bool) {
+    let before = isWatched
+    if isOn { watchers.insert(id) } else { watchers.remove(id) }
+    if isWatched != before { onWatched?() }
+  }
+
+  @ObservationIgnored private var hasOneOnItsWay = false
+  /// Something is on its way to the daemon at this moment, as a large file.
+  var isSending: Bool { hasOneOnItsWay && link.isLive }
+
+  /// The daemon does not have all that the owner wrote and tapped here, or has begun to write on a card.
+  var hasUnsent: Bool {
+    get async {
+      let waiting = (try? await store.outbox())?.contains { $0.state != .accepted } ?? false
+      if waiting { return true }
+      if (try? await store.hasHalfWritten()) == true { return true }
+      return (try? await store.threadsWithUnsentText())?.isEmpty == false
+    }
   }
 
   // MARK: Presence
 
   /// The owner touched something, or came back. Without another touch for a while they count as away.
   func touched() async {
+    // The lid is open again.
+    if approving == .resting { lookAtApproving() }
     idling?.cancel()
-    idling = Task { [engine, clock] in
+    isAttended = true
+    idling = Task { [weak self, engine, clock] in
       try? await clock.sleep(for: Self.idleAfter)
-      if !Task.isCancelled { await engine.set(presence: .idle) }
+      guard !Task.isCancelled else { return }
+      self?.isAttended = false
+      await engine.set(presence: .idle)
     }
     await engine.set(presence: .active)
   }
@@ -302,11 +466,17 @@ public final class Workspace {
   /// The app is no longer in front.
   func left() async {
     idling?.cancel()
+    isAttended = false
     await engine.set(presence: .idle)
   }
 
   public func retry() async { await engine.retry() }
   public func browse(_ url: URL) async -> Bool { await links.browse(url) }
+  public var fillsInMessages: Bool { links.fillsInMessages }
+  /// Shows Messages with a text that the owner sends there themself.
+  public func compose(_ request: ComposeRequest) async -> ComposeResult {
+    await links.compose(request)
+  }
 
   // MARK: After a restore
 
@@ -509,20 +679,11 @@ public final class Workspace {
       blob: sha, name: name, mediaType: mediaType, size: data.count, inputKind: "attached")
   }
 
-  /// The same for a file of another app, which is not read when it is too large.
-  @concurrent nonisolated public func attach(
-    contentsOf url: URL, name: String, mediaType: String
-  ) async throws -> AttachmentBlock {
-    let isOpen = url.startAccessingSecurityScopedResource()
-    defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
-    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
-    guard size ?? 0 <= Self.largestFile else { throw WorkspaceError.tooLarge }
-    // It may have grown since. What counts is what was copied.
-    let kept = try store.keepOwnFile(contentsOf: url, atMost: Self.largestFile)
-    guard let kept else { throw WorkspaceError.tooLarge }
-    return AttachmentBlock(
-      blob: kept.sha, name: name, mediaType: mediaType, size: kept.size, inputKind: "attached")
-  }
+  /// A file that is on this device. A large one is read beside the main actor.
+  @concurrent nonisolated public func ownFile(_ sha: Sha256) async -> Data? { store.file(sha) }
+
+  /// Takes the copies of files away that nothing here names any more.
+  public nonisolated func forget(_ files: [Sha256]) async { try? await store.dropUnnamed(files) }
 
   /// `from`: it goes on from this message of another thread, with the same bot in the same space.
   public func newThread(
@@ -555,6 +716,25 @@ public final class Workspace {
     return told != nil
   }
 
+  /// The same from a screen that shows it. A row of the talk and the whole card over it say this both: within a minute
+  /// that is one look, and the Mac is told once. Whoever comes second gets the answer of the first.
+  @discardableResult
+  public func looked(at card: CardRecord) async -> Bool {
+    let now = ContinuousClock.now
+    looks = looks.filter { $0.value.at.duration(to: now) < Self.oneLook }
+    if let look = looks[card.id] { return await look.told.value }
+    let told = Task { await seen(card) }
+    looks[card.id] = (now, told)
+    let isTold = await told.value
+    if !isTold { looks[card.id] = nil }
+    return isTold
+  }
+
+  private static let oneLook: Duration = .seconds(60)
+  /// The cards that the owner has just looked at here, and whether the Mac heard of it.
+  @ObservationIgnored private var looks:
+    [CardId: (at: ContinuousClock.Instant, told: Task<Bool, Never>)] = [:]
+
   /// Older events of a thread. Returns whether there are more.
   public func older(_ thread: ThreadId, before seq: Int?) async throws -> Bool {
     // The engine knows whether the host has proved itself. The screen can still say so while a new greeting is on its way.
@@ -562,28 +742,43 @@ public final class Workspace {
     return try await engine.older(thread, before: seq)
   }
 
-  /// How long a link waits for the connection before it says that the card is not here.
-  static let findLimit: Duration = .seconds(15)
-  private static let findPages = 20
+  /// What came of looking for a card that a link names.
+  public enum Found: Sendable {
+    case here(CardRecord)
+    /// The whole of its talk was read, and it is nowhere.
+    case gone
+    /// The Mac could not be asked, or there is more to read. Looking again goes on from there.
+    case notYet
+  }
+
+  /// How long a link waits for the connection before it says that the card was not found yet.
+  public static let findLimit: Duration = .seconds(15)
+  public static let findPages = 20
 
   /// A card that a link names. When it is not on this device yet, what was missed is read first, then the older events
-  /// of its talk. Nil when it is nowhere.
-  public func find(_ id: CardId, in thread: ThreadId?) async -> CardRecord? {
-    if let card = try? await store.card(id) { return card }
-    let end = ContinuousClock.now + Self.findLimit
+  /// of its talk.
+  public func find(
+    _ id: CardId, in thread: ThreadId?, within limit: Duration = findLimit, pages: Int = findPages
+  ) async -> Found {
+    if let card = try? await store.card(id) { return .here(card) }
+    let end = ContinuousClock.now + limit
     while !link.isLive {
-      guard ContinuousClock.now < end, !Task.isCancelled else { return nil }
+      guard ContinuousClock.now < end, !Task.isCancelled else { return .notYet }
       try? await Task.sleep(for: .milliseconds(50))
     }
-    if let card = try? await store.card(id) { return card }
-    guard let thread else { return nil }
-    for _ in 0..<Self.findPages {
-      let first = try? await store.firstSeq(of: thread)
-      guard let more = try? await older(thread, before: first) else { return nil }
-      if let card = try? await store.card(id) { return card }
-      if !more { return nil }
+    if let card = try? await store.card(id) { return .here(card) }
+    guard let thread else { return .gone }
+    for _ in 0..<pages {
+      do {
+        let more = try await older(thread, before: store.firstSeq(of: thread))
+        if let card = try await store.card(id) { return .here(card) }
+        if !more { return .gone }
+      } catch DaemonError.refused(let body) where body.code == .notFound {
+        // The talk went, and everything in it.
+        return .gone
+      } catch { return .notYet }
     }
-    return nil
+    return .notYet
   }
 
   /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused. They lie on the
@@ -599,13 +794,14 @@ public final class Workspace {
 
   private nonisolated func blob(_ sha: Sha256, isUnasked: Bool) async throws -> Data {
     if let data = store.file(sha) { return data }
+    let purges = store.purges
     let file = try BodyFile(store.newFile())
     defer { try? FileManager.default.removeItem(at: file.url) }
     guard try await engine.fetch("/blobs/\(sha)", to: file, isUnasked: isUnasked) == sha else {
       throw WorkspaceError.wrongBytes
     }
-    let data = try Data(contentsOf: file.url, options: .mappedIfSafe)
-    try? store.keepSeenFile(movedFrom: file.url, as: sha)
+    let data = try store.bytes(ofNew: file.url)
+    try? store.keepSeenFile(movedFrom: file.url, as: sha, since: purges)
     return data
   }
 
@@ -634,6 +830,11 @@ public final class Workspace {
     try await read("/tasks/\(bot)/\(name)")
   }
 
+  /// What was changed in a row of a tracker.
+  public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
+    try await read("/records/\(record)/history" + (after.map { "?after=\($0)" } ?? ""))
+  }
+
   func read<T: Decodable>(_ path: String) async throws -> T {
     let data = try await engine.read(path)
     guard let answer: T = Lenient.decode(try JSONDecoder().decode(JSONValue.self, from: data))
@@ -644,9 +845,10 @@ public final class Workspace {
   // MARK: Signing
 
   private func gate() async throws -> ApprovalGate {
-    let approval = try vault.signers(keys).approval
-    canApprove = approval != nil
-    guard let approval else { throw WorkspaceError.cannotApprove }
+    lookAtApproving()
+    guard canApprove, let approval = try vault.signers(keys).approval else {
+      throw WorkspaceError.cannotApprove
+    }
     let epoch = try await store.link().epoch
     return ApprovalGate(signer: approval, deviceId: deviceId, epoch: epoch, now: now)
   }
@@ -668,7 +870,10 @@ public final class Workspace {
     } catch KeyVaultError.cancelled {
       throw WorkspaceError.notSigned
     } catch KeyVaultError.approvalKeyDead {
-      canApprove = false
+      approving = .changed
+      throw WorkspaceError.cannotApprove
+    } catch KeyVaultError.sensorResting {
+      approving = .resting
       throw WorkspaceError.cannotApprove
     }
   }

@@ -40,6 +40,16 @@ import XinuProtocol
     #expect(house.look("Big lamp").spoken == "Big lamp. On, 62 percent. Living room")
   }
 
+  /// What is reached through a description asks for one act of his, and says so until then.
+  @Test func whatNobodyHasTriedSaysSo() {
+    var house = SampleHouse.design()
+    house.change("Big lamp") { $0.untried = true }
+    let lamp = house.view.parts.first { $0.name == "Big lamp" }
+    #expect(lamp.map(HouseWords.state) == "On · try it")
+    house.change("Big lamp") { $0.untried = nil }
+    #expect(house.view.parts.first { $0.name == "Big lamp" }.map(HouseWords.state) == "On · 62%")
+  }
+
   /// Nothing sees who stands under the door, so nobody is offered to close it. A gate that knows can be closed.
   @Test func whatOnlyTellsHasNoControl() {
     var house = SampleHouse.design()
@@ -88,6 +98,18 @@ import XinuProtocol
     #expect(sum(house).sentence == "Reconnecting to the house")
     house.change { $0.place = .unknown("unknown") }
     #expect(sum(house).sentence == "Reconnecting to the house")
+  }
+
+  /// A lamp that is reached through the account of its maker needs no home that was named.
+  @Test func whatGoesThroughItsMakerIsCountedWithoutAHome() {
+    var house = SampleHouse()
+    house.room("Hall") { $0.part("Cloud lamp", .light, [(.power, .string("on"))]) }
+    house.change { $0.place = .unknown("unknown") }
+    #expect(sum(house).sentence == "1 thing is on.")
+    #expect(sum(house).short == "1 on")
+    house.change("Cloud lamp") { $0.reach = .lost }
+    #expect(sum(house).sentence == "Reconnecting to the house")
+    #expect(sum(house).short == "Reconnecting")
   }
 
   @Test func anEmptyHouseSaysWhatTheServerSays() {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blockOf, fitting, tokensOf } from '../../src/memory/retrieve/block.ts';
+import { LIMITS } from '../../src/memory/retrieve/retriever.ts';
 import type { RecallItem } from '../../src/memory/types.ts';
 import { keepRound } from '../../src/memory/rounds.ts';
 import { digests, keyText, putTombstone } from '../../src/memory/tombstones.ts';
@@ -66,6 +67,29 @@ test('recall.hybrid: vectors find what no word does, a far one is not shown, and
   assert.ok(values(joined).includes('under the blue pot'));
 });
 
+test('recall.late: a turn goes on without a vector that comes late, and a search of the bot waits for it', async (t) => {
+  const s = recallLab(t);
+  filler(s, 20);
+  s.keep({ subject: 'Elmcote', predicate: 'repair', value: 'the boiler man comes on Friday' });
+  await s.embedAll();
+  const after = (ms: number): void => {
+    s.embedder.answer = (texts) =>
+      new Promise((done) => s.clock.setTimer(ms, () => done(texts.map((x) => s.embedder.of(x)))));
+  };
+  const asked = async (purpose: 'auto' | 'tool'): Promise<[string, string[]]> => {
+    const f = await s.find('the heating', { purpose });
+    return [f.by, values(f)];
+  };
+  const there = ['the boiler man comes on Friday'];
+  after(100);
+  assert.deepEqual(await asked('auto'), ['hybrid', there]);
+  after(LIMITS.vectorsMs + 200);
+  assert.deepEqual(await asked('auto'), ['words', []]);
+  assert.deepEqual(await asked('tool'), ['hybrid', there]);
+  after(LIMITS.toolMs + 200);
+  assert.deepEqual(await asked('tool'), ['words', []], 'nor does that wait for ever');
+});
+
 test('recall.own: who asks for something of theirs is shown the nearest, and who only talks is not', async (t) => {
   const s = recallLab(t);
   filler(s, 20);
@@ -81,8 +105,99 @@ test('recall.own: who asks for something of theirs is shown the nearest, and who
   assert.deepEqual(await asked('Who can check this paper for me?', 0.36), ['Sunniva Roe']);
   assert.deepEqual(await asked('I need somebody to check a paper', 0.36), ['Sunniva Roe']);
   assert.deepEqual(await asked('I slept badly last night', 0.36), []);
-  assert.deepEqual(await asked('Who invented paper?', 0.36), []);
   assert.deepEqual(await asked('Who can check this paper for me?', 0.2), [], 'too far for that too');
+});
+
+test('recall.asked: any question is shown the nearest row when it stands out, and never one of a crowd', async (t) => {
+  const s = recallLab(t);
+  filler(s, 20);
+  s.keep({ subject: 'Curlew', predicate: 'berth', value: 'north quay' });
+  // To the embedder of the tests all of these say the same.
+  const alike = ['boiler', 'heating', 'warm', 'plumber'];
+  for (const subject of alike)
+    for (const value of alike) s.keep({ subject, predicate: `crowd_${value}`, value });
+  await s.embedAll();
+  const asked = async (text: string, of: string, share: number): Promise<string[]> => {
+    const [row, else_] = [s.embedder.of(of), s.embedder.of('gravel plum anchor')];
+    s.embedder.answer = () => Promise.resolve([row.map((x, i) => Math.round(x * share + (else_[i] ?? 0)))]);
+    return values(await s.find(text));
+  };
+  const berth = 'Curlew berth: north quay';
+  assert.deepEqual(await asked('Where is the ship moored?', berth, 0.36), ['north quay']);
+  assert.deepEqual(await asked('The ship was moored somewhere', berth, 0.36), [], 'who only talks');
+  assert.deepEqual(await asked('Where is the ship moored?', berth, 0.2), [], 'too far for that too');
+  const crowd = 'boiler crowd boiler: boiler';
+  assert.deepEqual(await asked('Where is the ship moored?', crowd, 0.36), [], 'one of many');
+});
+
+test('recall.crowded: the nearest fact has its place among any number of texts, and a crowd of texts has three', async (t) => {
+  const s = recallLab(t);
+  filler(s, 20);
+  s.keep({ subject: 'Curlew', predicate: 'berth', value: 'north quay' });
+  const rain = 'rain against the window';
+  for (let i = 0; i < 1_100; i++) s.chunk({ text: `${rain} ${i}` });
+  await s.embedAll();
+  const [row, text] = [s.embedder.of('Curlew berth: north quay'), s.embedder.of(rain)];
+  s.embedder.answer = () => Promise.resolve([row.map((x, i) => Math.round(x * 0.4 + (text[i] ?? 0)))]);
+  const ship = 'Where is the ship moored?';
+  const found = values(await s.find(ship, { limit: 6 }));
+  assert.equal(found[0], 'north quay');
+  assert.equal(found.length, 4);
+  // Who looks for more by themselves is given more of them.
+  const more = values(await s.find(ship, { limit: 6, purpose: 'tool' }));
+  assert.deepEqual([more[0], more.length], ['north quay', 6]);
+});
+
+test('recall.same: what many people have in common takes one place of the nearest, and stands out for none', async (t) => {
+  const s = recallLab(t);
+  filler(s, 20);
+  for (let i = 0; i < 60; i++)
+    s.keep({ subject: `Helper ${i}`, predicate: 'role', value: 'sorts letters at the depot' });
+  s.keep({ subject: 'Oda Lind', predicate: 'role', value: 'signs the papers' });
+  await s.embedAll();
+  const [many, one] = [
+    s.embedder.of('role: sorts letters at the depot'),
+    s.embedder.of('Oda Lind role: signs the papers'),
+  ];
+  const mixed = (share: number): Int8Array => many.map((x, i) => Math.round(x * share + (one[i] ?? 0) * 0.3));
+  s.embedder.answer = () => Promise.resolve([mixed(1)]);
+  const found = values(await s.find('Send this to the accountant', { limit: 6 }));
+  assert.ok(found.includes('signs the papers'), found.join());
+  // At 0.35 only a row that stands out counts, and the others that say the same lie just behind it.
+  const row = [...s.embedder.of('Helper 7 role: sorts letters at the depot')];
+  const apart = [...s.embedder.of('gravel plum anchor')];
+  const dot = (a: readonly number[], b: readonly number[]): number =>
+    a.reduce((sum, x, i) => sum + x * (b[i] ?? 0), 0);
+  const share = dot(apart, row) / dot(row, row);
+  const across = apart.map((x, i) => x - share * (row[i] ?? 0));
+  const long = Math.sqrt(dot(row, row) / dot(across, across));
+  const near = Int8Array.from(row, (x, i) => Math.round(0.35 * x + 0.937 * long * (across[i] ?? 0)));
+  s.embedder.answer = () => Promise.resolve([near]);
+  assert.deepEqual(values(await s.find('Where is the ship moored?')), []);
+});
+
+test('recall.meant: a trade or an animal in a message finds who does the work, the nearest few', async (t) => {
+  const s = recallLab(t);
+  filler(s, 20);
+  for (let i = 0; i < 12; i++)
+    s.keep({ subject: `Helper ${i}`, predicate: 'role', value: `sorts letters in room ${i}` });
+  // By the words alone a longer name would come last.
+  const oda = 'Oda Lind of the old mill at the end of the harbour road';
+  s.keep({ subject: oda, predicate: 'role', value: 'does our books' });
+  s.keep({ subject: 'owner', predicate: 'vet', value: 'Dr Moss on Hill Road' });
+  const any = values(await s.find('Send this to the accountant'));
+  assert.equal(any.length, 5, 'without vectors any five');
+  assert.equal(any[0], 'does our books', 'but first who does it for the owner');
+  await s.embedAll();
+  // The nearest of the kind, though it is far from the question.
+  const row = s.embedder.of(`${oda} role: does our books`);
+  const else_ = s.embedder.of('gravel plum anchor');
+  s.embedder.answer = () => Promise.resolve([row.map((x, i) => Math.round(x * 0.2 + (else_[i] ?? 0)))]);
+  const found = values(await s.find('Send this to the accountants'));
+  assert.equal(found[0], 'does our books');
+  assert.equal(found.length, 5);
+  assert.deepEqual(values(await s.find('The puppy is ill')), ['Dr Moss on Hill Road']);
+  assert.deepEqual(values(await s.find('Send this to the countess')), [], 'no trade');
 });
 
 test('recall.common: one common word in two texts says nothing, a rare one or two together do', async (t) => {
@@ -388,6 +503,22 @@ test('recall.dates: a month limits what is found, unless nothing lies in it', as
   });
   assert.deepEqual(values(await s.find(`the roof quote in May ${year}`)), ['4000 for the roof']);
   assert.equal(values(await s.find(`the roof quote in July ${year}`)).length, 2);
+
+  // The month may be in the answer: the nearest fact comes beside what was told in that month.
+  s.keep({ subject: 'Curlew', predicate: 'berth', value: 'north quay' });
+  await s.embedAll();
+  const [roof, ship] = [
+    s.embedder.of('roof quote: 4000 for the roof'),
+    s.embedder.of('Curlew berth: north quay'),
+  ];
+  s.embedder.answer = () => Promise.resolve([roof.map((x, i) => Math.round((x + (ship[i] ?? 0)) * 0.7))]);
+  const asked = `Which roof quote came in May ${year}, and where was the ship?`;
+  assert.deepEqual(values(await s.find(asked)), ['4000 for the roof', 'north quay']);
+  assert.deepEqual(
+    values(await s.find(`the roof quote in May ${year}`)),
+    ['4000 for the roof'],
+    'no question',
+  );
 });
 
 test('vectors.forget: what is forgotten is in no search, nor in what the vectors are compared with', async (t) => {

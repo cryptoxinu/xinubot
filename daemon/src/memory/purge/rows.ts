@@ -5,6 +5,9 @@ import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
 import { houseRows } from '../../house/purge.ts';
+import { pictureRows } from '../../pictures/purge.ts';
+import { sheetLinkRows } from '../../sheet-links/purge.ts';
+import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
@@ -55,6 +58,9 @@ const REFS = '(SELECT value FROM json_each(?1))';
 const READ_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS})`;
 const RUNS = `(SELECT run_id FROM messages WHERE id IN ${REFS}
   UNION SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY})`;
+/** The rows of trackers of which something goes. */
+const ROWS = `(SELECT value FROM json_each(?1) UNION
+  SELECT record_id FROM record_history WHERE 'rch:' || id IN ${REFS})`;
 const ABOUT = `EXISTS (SELECT 1 FROM json_tree(a.after) j WHERE j.atom IN ${REFS})`;
 const own =
   (table: OwnTable) =>
@@ -104,7 +110,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT id AS ref FROM proposals p WHERE contradicts IN ${REFS}
              OR id IN (SELECT source_msg FROM facts WHERE id IN ${REFS})
              OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS}
-               AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*'))`,
+               AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*' OR p.kind = 'tracker_field'))`,
     remove: `UPDATE proposals SET target = '', diff = '', diff_blob = NULL, source = '{}', change = NULL,
                state = iif(state = 'open', 'lapsed', state) WHERE id = :key`,
   },
@@ -143,6 +149,11 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'proposal' AND json_extract(body, '$.proposalId') IN ${REFS})
              OR id IN (SELECT target FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT})
              OR id IN (SELECT card_id FROM views WHERE id IN ${REFS})
+             OR id IN (SELECT q.key FROM meta m, json_each(m.value) q WHERE m.key = 'money_asked'
+               AND (q.value ->> 'said' IN ${ROWS}
+                 OR EXISTS (SELECT 1 FROM json_each(q.value, '$.lines') j WHERE j.value IN ${ROWS})))
+             OR (kind = 'notice' AND run_id IS NULL AND body ->> 'code' = 'tracker_filled'
+               AND id IN (SELECT change_id FROM record_history WHERE record_id IN ${ROWS}))
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
@@ -267,19 +278,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     at: 'x.created_at',
     remove: `UPDATE tasks SET title = '', body = '', state = iif(state = 'done', 'done', 'cancelled') WHERE id = :key`,
   },
-  {
-    ...{ name: 'records.data', table: 'records', kind: 'record', ids: 'rec_', key: 'x.id' },
-    ...{ at: 'x.created_at', remove: 'UPDATE records SET data = :marker WHERE id = :key' },
-  },
-  {
-    ...{
-      name: 'record_history.before record_history.after record_history.evidence',
-      table: 'record_history',
-    },
-    ...{ kind: 'record', ids: 'rch:', key: 'x.id', at: 'x.at' },
-    goes: `SELECT 'rch:' || id AS ref FROM record_history WHERE record_id IN ${REFS}`,
-    remove: 'UPDATE record_history SET before = :marker, after = :marker, evidence = :marker WHERE id = :key',
-  },
+  ...trackerRows,
+  ...sheetLinkRows,
   // What the owner has allowed, and who is known.
   {
     ...{ name: 'grants.subject grants.body grants.errand', table: 'grants', kind: 'permission', ids: 'grt_' },
@@ -371,6 +371,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   ...houseRows,
   ...documentRows,
+  ...pictureRows,
   // Pages about people and matters (L38 brings a place of its own).
   {
     ...{ name: 'wiki_pages.title wiki_pages.aliases', table: 'wiki_pages', kind: 'page', ids: 'wkp_' },
@@ -400,6 +401,12 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT id AS ref FROM occurrences
              WHERE run_id IN ${RUNS}`,
     remove: 'UPDATE occurrences SET event_blob = NULL WHERE id = :key',
+  },
+  // What a source has kept for its next look. Without it that one begins anew.
+  {
+    ...{ name: 'watches.state', table: 'watches', kind: 'log', ids: 'wat:', at: 'x.created_at' },
+    key: "x.bot || '/' || x.automation || '/' || x.member",
+    remove: "UPDATE watches SET state = NULL WHERE bot || '/' || automation || '/' || member = :key",
   },
   {
     ...{ name: 'accounts.label accounts.config', table: 'accounts', kind: 'account', ids: 'acc_' },

@@ -24,10 +24,10 @@ import type { Http } from '../web/http.ts';
 import { isIdOnly, isPlainWord } from './address.ts';
 import { type Beginning, begin, beside } from './begin.ts';
 import { LONGEST_MS, type McpCalls } from './calls.ts';
-import { type HubPart, addressDescriptor, listedDescriptor, listedId } from './descriptors.ts';
+import { type HubPart, type Tried, addressDescriptor, listedDescriptor, listedId } from './descriptors.ts';
 import { isOfAddress } from './config.ts';
 import { discover } from './discovery.ts';
-import { type Listed, isRecent } from './entry.ts';
+import { type Known, type Listed, dayOf, isRecent } from './entry.ts';
 import type { Lists } from './lists.ts';
 import type { LocalServers } from './local.ts';
 import { dropNews, tellOwner } from './notices.ts';
@@ -178,7 +178,9 @@ export class McpHub implements DeferredSource, HubPart {
     return this.#listed().some((l) => l.entry.id === id);
   }
   isOldNews({ entry, toolsBinding }: Server): boolean {
-    return entry !== undefined && toolsBinding === undefined && !isRecent(entry, this.#p.clock.now());
+    // Of one that nobody has tried there is no news, old or new.
+    if (entry?.recorded === undefined || toolsBinding !== undefined) return false;
+    return !isRecent(entry, this.#p.clock.now());
   }
   /** `definition`: null for a service of our own list. */
   async begin(
@@ -190,21 +192,39 @@ export class McpHub implements DeferredSource, HubPart {
       void openOf(t).afterCommit.push(() => this.#begin(() => this.#keep(id, values)));
     const p = { ...this.#p, settle, keep, document: () => this.#p.connections().document };
     if (definition !== null) return begin(p, definition, q, this.#end.signal);
-    const listed = this.#listed().find((l) => listedId(l.entry.id) === q.service);
-    if (listed === undefined)
+    const found = this.#listed().find((l) => listedId(l.entry.id) === q.service);
+    if (found === undefined)
       throw new XinuError('invalid_argument', 'this needs the address of a server', { field: 'definition' });
-    if (listed.isClosed === true) throw new ConnectionError('not_supported');
+    if (found.isClosed === true) throw new ConnectionError('not_supported');
+    const listed = this.#p.store().readTx((r) => ({ ...found, entry: this.#tried(r, found.entry) }));
     const given = { mcpServers: { [listed.entry.id]: listed.server } };
     return begin(p, given, q, this.#end.signal, listed);
   }
-  another(t: Tx, s: Server): Pick<Begun, 'config' | 'made'> {
-    // Who signed in was found out with the tools, and those now stand in the row of the first.
-    if (isAtWork(s))
-      openOf(t).afterCommit.push(() => {
-        this.#p.lists.flag(s.server);
-        this.#begin(() => this.catchUp(s));
+  /**
+   * A service that nobody of ours has tried is tried by the first sign-in of the owner (R-587). While that connector works
+   * as it was signed, the tools which the owner let go on there are what our list knows of the service, so another account
+   * of it takes one signature. That one shows each of them again, and "Always" is not taken along.
+   */
+  #tried<E extends Listed['entry'] | Known>(r: Reader, e: E): E {
+    if (e.recorded !== undefined) return e;
+    for (const s of allServers(r)) {
+      const isThis = s.entry?.id === e.id && s.entry.origin === e.origin && s.signIn?.issuer === e.issuer;
+      const isProven = s.toolsBinding !== undefined && s.toolsBinding === s.account.binding;
+      if (!isThis || !isProven || s.account.state !== 'ok' || !isInForce(r, s)) continue;
+      const tools = (s.tools?.list ?? []).flatMap(({ name, digest, schema }) => {
+        const signed = openTool(r, s, name)?.signed;
+        if (signed === undefined) return [];
+        const { localSummary: summary, description, effect = 'external_effect', readsPrivate } = signed;
+        return [{ name, toolDigest: digest, summary, description, schema, effect, readsPrivate }];
       });
-    return beside({ ...this.#p, settle: (tx, made) => void this.#p.sheets.settle(tx, made) }, t, s);
+      if (tools.length > 0) return { ...e, tools, recorded: dayOf(this.#p.clock.now()) };
+    }
+    return e;
+  }
+  another(t: Tx, s: Server): Pick<Begun, 'config' | 'made'> {
+    const entry = s.entry === undefined ? {} : { entry: this.#tried(t, s.entry) };
+    const settle = (tx: Tx, made: Server): void => void this.#p.sheets.settle(tx, made);
+    return beside({ ...this.#p, settle }, t, { ...s, ...entry });
   }
   /** When the key store is away the form asks for the value, as it does for any other. */
   async #keep(id: string, values: Record<string, string>): Promise<void> {
@@ -226,8 +246,8 @@ export class McpHub implements DeferredSource, HubPart {
     return this.#p.sheets.waiting(r, s);
   }
 
-  /** Asks for the list of tools with what is being tried. Gives how many there are, or why it does not work. */
-  async prove(s: Server, c: Credentials): Promise<number> {
+  /** Asks for the list of tools with what is being tried. Gives what it saw, or why it does not work. */
+  async prove(s: Server, c: Credentials): Promise<Tried> {
     if (!this.mayAsk(s)) throw new ConnectionError('setup_incomplete');
     try {
       return await this.#tries(s, c);
@@ -265,14 +285,24 @@ export class McpHub implements DeferredSource, HubPart {
     this.#p.log().error('mcp.prove', e, { server: s.server });
     return new ConnectionError('bad_answer');
   }
-  async #tries(s: Server, c: Credentials): Promise<number> {
+  async #tries(s: Server, c: Credentials): Promise<Tried> {
     // The owner looks at it now, so whatever kept it from starting is over.
     this.#p.locals.forgive(s.server);
     if (!hasWorked(s)) this.#noteTry(s.id, true);
     try {
-      const now = await this.#refresh(s, c, this.#until(c), true);
-      this.#notePlain(s, c);
-      return now?.tools?.list.length ?? 0;
+      const { reach, lists } = this.#p;
+      const signal = this.#until(c);
+      // The next use of a new account begins from nothing.
+      reach.forget(s.server);
+      const seen = await reach.use(s, c, { signal, isTried: true }, (client) =>
+        lists.look(s, client, { signal }),
+      );
+      const plain = keysOf(s).filter((name) => isPlainWord(c.entry(name) ?? ''));
+      const keep = (t: Tx): void => {
+        seen.keep(t);
+        this.#notePlain(t, s.id, plain);
+      };
+      return { tools: seen.tools, keep };
     } catch (e) {
       if (isForbidden(e) && s.signIn === undefined && keysOf(s).length > 0)
         throw new ConnectionError('key_rejected');
@@ -288,13 +318,10 @@ export class McpHub implements DeferredSource, HubPart {
     }
   }
   /** Which of its keys, that work, are words of everybody: such a one cannot be kept out of answers well. */
-  #notePlain(s: Server, c: Credentials): void {
-    const names = keysOf(s).filter((name) => isPlainWord(c.entry(name) ?? ''));
-    this.#p.store().tx((t) => {
-      const now = serverById(t, s.id);
-      if (now === null || (now.plain ?? []).join() === names.join()) return;
-      changeServer(t, this.#p.clock, s.id, { plain: names.length === 0 ? undefined : names });
-    });
+  #notePlain(t: Tx, accountId: string, names: string[]): void {
+    const now = serverById(t, accountId);
+    if (now === null || (now.plain ?? []).join() === names.join()) return;
+    changeServer(t, this.#p.clock, accountId, { plain: names.length === 0 ? undefined : names });
   }
   /** A server whose answer ends Xinu Bot would else end it again at each start, before the owner can remove it. */
   #noteTry(accountId: string, connecting: true | undefined): void {
@@ -446,11 +473,10 @@ export class McpHub implements DeferredSource, HubPart {
       .connections()
       .use(s.id, s.space, (c, signal) => this.#refresh(s, c, signal), this.#end.signal);
   }
-  async #refresh(s: Server, c: Credentials, signal: AbortSignal, isTried = false): Promise<Server | null> {
+  async #refresh(s: Server, c: Credentials, signal: AbortSignal): Promise<void> {
     const { reach, lists } = this.#p;
-    // The next use of a new account begins from nothing.
     reach.forget(s.server);
-    return reach.use(s, c, { signal, isTried }, (client) => lists.refresh(s, client, { signal }));
+    await reach.use(s, c, { signal }, (client) => lists.refresh(s, client, { signal }));
   }
 
   async stop(server: string, reason: string): Promise<void> {

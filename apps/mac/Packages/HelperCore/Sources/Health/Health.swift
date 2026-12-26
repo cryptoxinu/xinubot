@@ -89,7 +89,8 @@ public struct HealthInputs: Sendable {
 }
 
 public func healthRows(_ i: HealthInputs) -> [HealthRow] {
-  var rows: [HealthRow] = []
+  // Without room on the disk little else works, so it stands before all the rest.
+  var rows = i.reported.filter { $0.component == diskComponent }.map { reportedRow($0, key: "") }
   if i.signatureFault {
     rows.append(
       .init(
@@ -147,9 +148,26 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
   rows += i.dates.notKnown.map { .init("dates.\($0)", "not_known", "\($0): not known.", .notice) }
   // Several may have one name, or that of a row above.
   // Where Xinu Host keeps the link, its own row says it.
-  let reported = i.reported.filter { $0.component != "link" || i.link == nil }
+  let reported = i.reported.filter {
+    $0.component != diskComponent && ($0.component != "link" || i.link == nil)
+  }
+  // While a restore is under way both say so, and one sentence is enough.
+  let daemon = daemonRow(i.daemon).sentence
   rows += reported.enumerated().map { reportedRow($1, key: "reported \($0)") }
+    .filter { $0.component != "restore" || $0.sentence != daemon }
   return rows
+}
+
+private let diskComponent = "disk"
+
+/// The one line of the menu while the disk has no room to spare.
+public func diskLine(_ rows: [HealthRow]) -> String? {
+  guard let row = rows.first(where: { $0.component == diskComponent }), row.weight != .fine else {
+    return nil
+  }
+  return row.weight == .critical
+    ? "The disk of this Mac is full. Health says more."
+    : "The disk of this Mac is nearly full. Health says more."
 }
 
 extension HostMemory {
@@ -192,7 +210,10 @@ private func permissionRow(_ row: HelperNamespace, _ i: HealthInputs) -> HealthR
   // Nothing is missing for a feature that the owner has not turned on.
   guard row.switchOn else { return nil }
   if row.permission == .ok || row.permission == .notNeeded {
-    return .init(component, "ok", "\(name) works.", .fine)
+    // Whether there is a folder, and a backup in it, only the daemon knows. It has a row of its own for that.
+    let sentence =
+      row.name == "backup" ? "Xinu Bot may use the backup folder." : "\(name) works."
+    return .init(component, "ok", sentence, .fine)
   }
   if let last = i.lastGood[row.name], last != i.version {
     return .init(
@@ -274,14 +295,15 @@ private func reportedRow(_ row: HealthComponent, key: String) -> HealthRow {
     switch row.state {
     case "ok": .fine
     case "starting", "unknown", "not_known": .notice
-    case "broken": .critical
+    case "broken", "critical": .critical
     default: .fault
     }
   let sentence =
     row.detail
     ?? {
       switch (row.component, row.state) {
-      case ("disk", "low"): "The disk is nearly full. No new work starts."
+      case ("disk", "degraded"): "The disk is nearly full. Xinu Bot answers your questions only."
+      case ("disk", "critical"): "The disk is full. Xinu Bot starts nothing new."
       case ("audit", "broken"): "The record of actions does not check."
       default: title == nil ? "\(row.component): \(state)" : state
       }

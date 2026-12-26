@@ -1,6 +1,6 @@
 import { visible } from '../../web/fetch/visible.ts';
 import { domainOf, parseHandle } from '../shared/handles.ts';
-import type { Named, Proof } from './types.ts';
+import type { Linked, Named, Proof } from './types.ts';
 
 // What stands above a mail. A stranger writes most of it, so each part is read by its own rules and nothing is guessed.
 
@@ -153,15 +153,41 @@ function bare(value: string): string {
   return out;
 }
 
+/** Google writes its name in front of what it found, and takes away a line of a sender that has it. */
+export const saidByGoogle = (lines: readonly HeaderLine[]): string | undefined =>
+  valuesOf(lines, 'authentication-results').find((v) => /^mx\.google\.com\s*;/i.test(v.trimStart()));
+
+const AT_MICROSOFT = /\.(?:outlook|office365|exchangelabs)\.com$/i;
+/** The servers that take mail in from outside. */
+const DOOR = /\.protection\.outlook\.com$/i;
+/**
+ * Microsoft writes no name in front, so a sender can write the same line. Its own stands above the line of the server that
+ * took the mail in, as each server adds its lines on top; from there on down everything is the sender's.
+ */
+export function saidByMicrosoft(lines: readonly HeaderLine[]): string | undefined {
+  for (const { name, value } of lines) {
+    if (/^authentication-results$/i.test(name)) return value.slice(0, MOST_LINE);
+    if (!/^received$/i.test(name)) continue;
+    // "from … by …", and the name behind "from" is what the other side says of itself.
+    const by = /^\s*(?:from\s+\S+\s+)?by\s+([^\s;]+)/i.exec(bare(value.slice(0, MOST_LINE)))?.[1] ?? '';
+    if (DOOR.test(by) || !AT_MICROSOFT.test(by)) return undefined;
+  }
+  return undefined;
+}
+
 /**
  * Whether the server that took the mail in found it to be of the domain in its From line: a pass of DMARC, or a signature of
- * that very domain (rule 11). `servers`: how that server calls itself at the front of its line; null for one that does
- * not say it. Only the uppermost line counts, for whatever stands below came in with the mail.
+ * that very domain (rule 11). `says` finds the one line that this server wrote: whatever else is there came in with the
+ * mail.
  */
-export function provedBy(lines: readonly HeaderLine[], from: Named | null, servers: RegExp | null): Proof {
+export function provedBy(
+  lines: readonly HeaderLine[],
+  from: Named | null,
+  says: (lines: readonly HeaderLine[]) => string | undefined,
+): Proof {
   if (from === null || valuesOf(lines, 'from').length > 1) return 'fail';
   const domain = domainOf(from.handle.value);
-  const line = valuesOf(lines, 'authentication-results').find((v) => servers?.test(v.trimStart()) ?? true);
+  const line = says(lines);
   if (line === undefined) return 'none';
   const parts = bare(line)
     .split(';')
@@ -205,3 +231,21 @@ export const HEAD_LINES = [
   ...(['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Content-Type', 'Auto-Submitted', 'Precedence'] as const),
   ...(['List-Id', 'List-Unsubscribe', 'X-Autoreply', 'Authentication-Results'] as const),
 ] as const;
+
+/** What a mail program writes between two brackets, and nothing that could be read as more than that. */
+export const MESSAGE_ID = /<([^<>\s"\\\p{Cc}]{1,250})>/gu;
+export const idsIn = (lines: readonly HeaderLine[], name: string): string[] =>
+  valuesOf(lines, name).flatMap((v) => [...v.matchAll(MESSAGE_ID)].map((m) => m[1] ?? ''));
+/** Of our own, beside the `Message-ID`, for a service that writes another one in its place. */
+export const MARK_LINE = 'X-Action-Ref';
+export const LINK_LINES = ['Message-ID', 'References', 'In-Reply-To'] as const;
+/** By which an answer is bound to this mail (RFC 5322, 3.6.4). */
+export function linkedBy(lines: readonly HeaderLine[]): Linked {
+  const [id = null] = idsIn(lines, 'message-id');
+  const all = idsIn(lines, 'references');
+  return { id, references: all.length > 0 ? all : idsIn(lines, 'in-reply-to').slice(0, 1) };
+}
+/** Whether it is the very mail that was sent with this mark. Nothing else of a mail is evidence of that (R-131). */
+export const isMarked = (lines: readonly HeaderLine[], mark: string): boolean =>
+  idsIn(lines, 'message-id').some((id) => id.startsWith(`${mark}@`)) ||
+  valuesOf(lines, MARK_LINE.toLowerCase()).some((v) => v.trim() === mark);

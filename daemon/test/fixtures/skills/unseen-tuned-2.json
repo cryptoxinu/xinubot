@@ -1,0 +1,226 @@
+[
+  {
+    "name": "invoice-chaser",
+    "title": "Chase unpaid invoices",
+    "description": "Finds invoices that customers have not paid and drafts a friendly reminder for each.",
+    "when": "when a customer is late with a payment",
+    "notFor": ["when I have to pay a bill myself"],
+    "body": "1. Read the sheet Open items.\n2. Anything older than thirty days gets a draft.\n3. The second reminder is firmer.",
+    "says": [
+      "who still owes us money",
+      "nudge the clients that haven't paid",
+      "any overdue payments from customers",
+      "write to the ones who are behind on their bills",
+      "get after the late payers"
+    ],
+    "near": ["I owe Tom ten euros", "did the invoice design change"]
+  },
+  {
+    "name": "run-coach",
+    "title": "Training plan for running",
+    "description": "Adjusts the running plan of the week to how I slept and what I ran.",
+    "when": "when I ask what to run today",
+    "notFor": ["when a program has to be run"],
+    "body": "1. Read the last five runs.\n2. Easy day after a hard one.\n3. Give distance and pace.",
+    "says": [
+      "how far should I jog this morning",
+      "make this week's training lighter, my knee hurts",
+      "prepare me for the half marathon",
+      "what's my workout today",
+      "I slept badly, should I still go for my run"
+    ],
+    "near": ["run the backup now", "who ran the city before"]
+  },
+  {
+    "name": "school-letters",
+    "title": "Letters from school",
+    "description": "Reads what the school sends, puts dates into the calendar and says what I must sign.",
+    "when": "when a letter from the school comes",
+    "notFor": [],
+    "body": "1. Read the mail from the school.\n2. Dates go to the family calendar.\n3. What needs a signature is listed.",
+    "says": [
+      "the teacher sent something, what do I have to do",
+      "any forms for the kids' class to fill in",
+      "put the term dates in the calendar",
+      "what does the nursery want from me this time",
+      "is there a parents evening coming up"
+    ],
+    "near": ["I went to school in Leeds", "teach me how to juggle"]
+  },
+  {
+    "name": "wine-notes",
+    "title": "Wine diary",
+    "description": "Writes down a wine I drank with place, price and how I liked it.",
+    "when": "when I tell about a wine",
+    "notFor": ["when I want to buy wine"],
+    "body": "1. Name, year, country.\n2. One line of taste.\n3. Stars from one to five.",
+    "says": [
+      "we had a lovely red last night, note it",
+      "remember this bottle",
+      "add the riesling from dinner, four stars",
+      "log what I just tasted",
+      "that chianti was awful, put it down"
+    ],
+    "near": ["add wine to the shopping list", "he likes to whine a lot"]
+  },
+  {
+    "name": "home-repairs",
+    "title": "Repairs at home",
+    "description": "Finds a craftsman for something broken in the house, asks for two offers and books one.",
+    "when": "when something in the house has to be fixed",
+    "notFor": ["when the car is broken"],
+    "body": "1. Look in the note Craftsmen first.\n2. Ask two for a price.\n3. Offer me the dates.",
+    "says": [
+      "the tap in the bathroom keeps dripping",
+      "get somebody to look at the heating",
+      "our washing machine gave up",
+      "the front door doesn't close properly any more",
+      "I need an electrician"
+    ],
+    "near": ["fix the typo in the second line", "my phone screen is broken"]
+  },
+  {
+    "name": "investor-update",
+    "title": "Update for investors",
+    "description": "Drafts the monthly mail to our investors with numbers, news and what we need.",
+    "when": "at the beginning of the month",
+    "notFor": [],
+    "body": "1. Revenue, cash and team from the sheet Board.\n2. Three good things, one bad.\n3. End with one ask.",
+    "says": [
+      "write the monthly letter to our backers",
+      "shareholders want to know how we're doing",
+      "prepare the numbers mail for the board",
+      "draft what we tell the funds this month",
+      "time to report to the people who put money in"
+    ],
+    "near": ["should I invest in gold", "update the app"]
+  },
+  {
+    "name": "reading-digest",
+    "title": "Digest of saved articles",
+    "description": "Sums up the articles I saved during the week, five lines each.",
+    "when": "on Saturday, or when I ask what I saved",
+    "notFor": ["when I ask for a book"],
+    "body": "1. Open the list Read later.\n2. Five lines each, best first.\n3. Clear what is done.",
+    "says": [
+      "what was in all those links I kept",
+      "give me the short version of my reading list",
+      "I never got round to those articles, boil them down",
+      "go through what I bookmarked",
+      "weekend reading please"
+    ],
+    "near": ["read me the last message", "where did I put my glasses"]
+  },
+  {
+    "name": "budget-check",
+    "title": "Look at the household money",
+    "description": "Compares what we spent this month with the budget and says where it went over.",
+    "when": "when I ask how we are doing with money",
+    "notFor": ["when it is about the money of the company"],
+    "body": "1. Read the bank export.\n2. Sort into rent, food, fun, rest.\n3. Only what is over by a tenth.",
+    "says": [
+      "where did all our money go",
+      "are we spending too much on eating out",
+      "how's the family budget looking",
+      "can we afford another weekend away",
+      "show me what we overspent on"
+    ],
+    "near": ["what's the budget of that film", "change ten dollars to yen"]
+  },
+  {
+    "name": "job-hunt",
+    "title": "Applications for jobs",
+    "description": "Fits my CV and the letter to a job offer and keeps the list of where I applied.",
+    "when": "when I send a job offer",
+    "notFor": [],
+    "body": "1. Read the offer.\n2. Three points of the CV that fit.\n3. Letter of half a page.",
+    "says": [
+      "I found an opening I like, help me get it",
+      "tailor my resume for this one",
+      "write a cover letter for the museum position",
+      "where have I applied so far",
+      "I want to go for that role at the bakery"
+    ],
+    "near": ["good job", "apply the changes"]
+  },
+  {
+    "name": "cat-care",
+    "title": "The cat",
+    "description": "Keeps when the cat ate, got its drops and has to go to the vet.",
+    "when": "when it is about the cat",
+    "notFor": ["when it is about another animal"],
+    "body": "1. Read the note Miso.\n2. Drops every second day.\n3. Vaccination in spring.",
+    "says": [
+      "has Miso had her medicine",
+      "she isn't eating again",
+      "when does the kitty need her next shots",
+      "I just gave her the drops",
+      "book something at the animal doctor"
+    ],
+    "near": ["show me a funny cat video", "it's raining cats and dogs"]
+  },
+  {
+    "name": "trip-diary",
+    "title": "Diary of a trip",
+    "description": "Turns my voice notes and photos of a trip into a page for each day.",
+    "when": "in the evening when I travel",
+    "notFor": ["when I plan a trip"],
+    "body": "1. Notes and photos of the day.\n2. Half a page, first person.\n3. Three photos at most.",
+    "says": [
+      "write up what we did today in lisbon",
+      "put today's voice memos into the journal",
+      "make a page out of our day at the lake",
+      "I want to remember this holiday, here is what happened",
+      "finish the travel log for yesterday"
+    ],
+    "near": ["how long is the trip to the coast", "what happened today in history"]
+  },
+  {
+    "name": "event-guests",
+    "title": "Guests of an event",
+    "description": "Keeps who comes to an event, writes to those who have not answered and tells the caterer the number.",
+    "when": "when I ask who is coming",
+    "notFor": [],
+    "body": "1. Read the list Guests.\n2. One reminder after a week.\n3. Diets go to the caterer.",
+    "says": [
+      "how many people said yes to the party",
+      "remind everyone who hasn't replied to the invitation",
+      "anna can't make it after all",
+      "does anyone not eat meat",
+      "send the final head count to the kitchen"
+    ],
+    "near": ["who is coming up in the polls", "how many people live in Oslo"]
+  },
+  {
+    "name": "press-watch",
+    "title": "What is written about us",
+    "description": "Looks for new articles and posts about our company and says how they sound.",
+    "when": "when I ask what people say about us",
+    "notFor": [],
+    "body": "1. Search the name and the product.\n2. Good, bad or neutral.\n3. Link and one line each.",
+    "says": [
+      "did any newspaper mention us",
+      "what's the buzz around our launch",
+      "are people complaining about us online",
+      "any new reviews of the product",
+      "keep an eye on what the media say about the firm"
+    ],
+    "near": ["what's in the news", "press the green button"]
+  },
+  {
+    "name": "garden-year",
+    "title": "The garden through the year",
+    "description": "Says what to sow, cut and harvest in our garden this month.",
+    "when": "when I ask what to do in the garden",
+    "notFor": ["when it is about plants in the flat"],
+    "body": "1. Read the plan of the beds.\n2. Check for frost.\n3. Three jobs, the most urgent first.",
+    "says": [
+      "is it too early for tomatoes outside",
+      "what should go into the beds now",
+      "do the roses need cutting back",
+      "jobs for the allotment this weekend",
+      "can I pick the pears yet"
+    ],
+    "near": ["we could meet in the beer garden", "a rose is a rose"]
+  }
+]

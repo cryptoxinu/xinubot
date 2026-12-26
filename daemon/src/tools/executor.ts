@@ -24,6 +24,7 @@ import { CallLimits, NeverBegun, Stopped } from './limits.ts';
 import {
   type Outcome,
   brokenOff,
+  CannotDo,
   called,
   cannot,
   fieldsOf,
@@ -334,6 +335,7 @@ export class Executor implements ToolExecutor {
       const intentId = p.intentId ?? this.#intent(run.id);
       if (intentId !== undefined) p = { ...p, intentId };
     } catch (e) {
+      if (e instanceof CannotDo) return cannot(tool, e.row);
       return this.#unprepared(at, e, 'tools.facts');
     }
     let decision: Decision;
@@ -451,10 +453,13 @@ export class Executor implements ToolExecutor {
             level: outside ? ('submitted' as const) : ('read_back' as const),
             ...{ ref: { stepId: at.stepId }, at: clock.now() },
           };
-        // A read that fails has changed nothing. Of anything else only a proof says that.
-        if (ready.effect === 'read') ran = { ...ran, applied: false };
+        // A read that fails has changed nothing, unless what it carries may have arrived. Of anything else only a proof
+        // says that.
+        if (ready.effect === 'read' && ran.unclear !== true) ran = { ...ran, applied: false };
         if (ran.applied === false) throw new EffectNotApplied();
-        throw new XinuError(ran.code ?? 'tool_failed', 'it ended in an error');
+        const { because } = ran;
+        const details = because === undefined ? undefined : { because };
+        throw new XinuError(ran.code ?? 'tool_failed', 'it ended in an error', details);
       });
       return told(a, ran, this.#standing(a));
     } catch (e) {
@@ -701,7 +706,7 @@ export class Executor implements ToolExecutor {
         r
           .prepare(
             `SELECT state, json_extract(body, '$.answer') AS answer FROM cards
-             WHERE run_id = ? AND kind = 'question' ORDER BY id DESC LIMIT 1`,
+             WHERE run_id = ? AND kind = 'question' AND created_by = 'bot' ORDER BY id DESC LIMIT 1`,
           )
           .get([at.ctx.run.id]),
       );
