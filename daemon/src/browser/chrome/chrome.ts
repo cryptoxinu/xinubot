@@ -66,6 +66,8 @@ export class Chrome {
   #recorded: Proc | null = null;
   #look: { cancel(): void } | null = null;
   #closing: Promise<void> | null = null;
+  /** Whoever waits for the library, to be told when no process is left. Null: that is so. */
+  #waiting: Set<() => void> | null = new Set();
   /** By `clock.elapsed`. */
   readonly startedAt: number;
   commandLine = '';
@@ -152,7 +154,7 @@ export class Chrome {
       const c = new Chrome(p, o, context);
       c.#credentials.set(context, credential);
       await context.addInitScript(NO_COPY);
-      await c.#begin(credential);
+      await c.whileOpen(c.#begin(credential));
       return c;
     } catch (e) {
       p.proxy().revoke(credential.id);
@@ -208,6 +210,20 @@ export class Chrome {
     return this.profile.pages()[0] ?? (await this.profile.newPage());
   }
 
+  /**
+   * Settles as `work` does, or fails when this Chrome has ended: the library forgets a page that was under way then, and
+   * whoever waited for it, a pause too, would wait for good.
+   */
+  whileOpen<T>(work: Promise<T>): Promise<T> {
+    const { promise, resolve, reject } = Promise.withResolvers<T>();
+    const free = (): void => reject(new XinuError('tool_failed', 'the browser is gone'));
+    const waiting = this.#waiting;
+    waiting?.add(free);
+    void work.then(resolve, reject).finally(() => waiting?.delete(free));
+    if (waiting === null) free();
+    return promise;
+  }
+
   /** The pages of a run on public sites: no cookie of the profile, and none of another run (rule 38). */
   publicFor(runId: string): Promise<BrowserContext> {
     const there = this.#public.get(runId);
@@ -224,10 +240,11 @@ export class Chrome {
     const credential = await this.#p.proxy().issue({ client: 'chrome', runId, ...refusing(this.#o) });
     let context: BrowserContext | null = null;
     try {
-      context = await browser.newContext({
+      const made = browser.newContext({
         ...{ proxy: { server: `http://${credential.host}:${credential.port}` } },
         ...{ acceptDownloads: true, viewport: null, permissions: [] },
       });
+      context = await this.whileOpen(made);
       this.#credentials.set(context, credential);
       await context.addInitScript(NO_COPY);
       const page = await context.newPage();
@@ -251,14 +268,14 @@ export class Chrome {
     const credential = this.#credentials.get(context);
     this.#credentials.delete(context);
     if (credential !== undefined) this.#p.proxy().revoke(credential.id);
-    await context.close().catch(() => undefined);
+    await this.whileOpen(context.close()).catch(() => undefined);
   }
 
   /** The part of Chrome that knew the credential has died, so it is told once more, from a page of its own (H3). */
   async reopenWay(context: BrowserContext): Promise<void> {
     const credential = this.#credentials.get(context);
     if (credential === undefined) throw new XinuError('tool_failed', 'the browser is gone');
-    const page = await context.newPage();
+    const page = await this.whileOpen(context.newPage());
     try {
       await prime(this.#p.clock, page, credential);
     } finally {
@@ -279,6 +296,15 @@ export class Chrome {
     return this.#closing;
   }
   async #close(atOnce: boolean): Promise<void> {
+    try {
+      await this.#end(atOnce);
+    } finally {
+      const waiting = this.#waiting ?? [];
+      this.#waiting = null;
+      for (const free of waiting) free();
+    }
+  }
+  async #end(atOnce: boolean): Promise<void> {
     this.#look?.cancel();
     if (!atOnce) await within(this.#p.clock, GONE_MS / 2, this.profile.close());
     // The way out ends first, so that nothing goes out while the rest ends.

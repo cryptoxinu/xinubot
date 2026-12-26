@@ -60,15 +60,7 @@ export class ChromePages implements Pages {
     for (let n = 1; ; n++) {
       const chrome = await this.#p.running.need(o.chrome);
       try {
-        await this.#stand(chrome);
-        const context = o.as === 'public' ? await chrome.publicFor(ownerOf(o.runId)) : chrome.profile;
-        this.#watch(context);
-        const page = await this.#own(context, async () => {
-          const made = await context.newPage();
-          this.#tabs.set(made, o);
-          return made;
-        });
-        return await this.#dress(o, page, chrome);
+        return await chrome.whileOpen(this.#opened(o, chrome));
       } catch (e) {
         if (n === 2 || this.#p.running.chrome !== chrome) throw gone(e);
         // An app that was replaced while it runs opens no more tabs. Started anew, it is the new one (H9).
@@ -78,9 +70,21 @@ export class ChromePages implements Pages {
     }
   }
 
+  async #opened(o: OpenTab, chrome: Chrome): Promise<PageView> {
+    await this.#stand(chrome);
+    const context = o.as === 'public' ? await chrome.publicFor(ownerOf(o.runId)) : chrome.profile;
+    this.#watch(context);
+    const page = await this.#own(context, async () => {
+      const made = await context.newPage();
+      this.#tabs.set(made, o);
+      return made;
+    });
+    return this.#dress(o, page, chrome);
+  }
+
   async #dress(o: OpenTab, page: Page, chrome: Chrome): Promise<PageView> {
     page.once('close', () => this.#tabs.delete(page));
-    const tab = await Tab.on(page, {
+    const on = Tab.on(page, {
       ...{ clock: this.#p.clock, isPublic: o.as === 'public' },
       rules: { why: (url) => this.#p.why(o, url) },
       isPlanned: (origin, text) => this.#p.isPlanned(o, origin, text),
@@ -88,6 +92,7 @@ export class ChromePages implements Pages {
       isOfAds: (host) => this.#p.isOfAds(host),
       reopenWay: () => this.#own(page.context(), () => chrome.reopenWay(page.context())),
     });
+    const tab = await chrome.whileOpen(on);
     const { guard } = tab;
     const { frame } = guard;
     this.#ruled.set(frame, { o, guard });
