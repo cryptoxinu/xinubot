@@ -108,6 +108,7 @@ export function mailTool(p: MailToolParts): Tool {
       no_safe_way: {
         kind: 'no_route',
         what: 'This mail has no safe way to leave the list, so I leave it alone. I open no link in a mail for that.',
+        nearest: 'I can archive it.',
       },
       no_account: {
         kind: 'needs_you',
@@ -130,6 +131,8 @@ export function mailTool(p: MailToolParts): Tool {
     summary: (op) => DOING[op] ?? 'Reading a mail',
     lookup: (op, action) =>
       isChange(op) ? changeLookup(p, op, action) : Promise.resolve('unknown' as const),
+    // Nowhere can it be read whether a list has heard that somebody leaves it.
+    looksUp: ['label', 'archive'],
     run,
     async resume(op, args, ctx, { by, wait }) {
       // What changes something never waits for a sign-in, and is done in its own action alone.

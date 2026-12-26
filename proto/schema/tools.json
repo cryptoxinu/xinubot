@@ -256,7 +256,7 @@
         "thread": { "effect": "read" },
         "label": { "effect": "external_effect" },
         "archive": { "effect": "external_effect" },
-        "leave_list": { "effect": "external_effect" }
+        "leave_list": { "effect": "external_effect", "floor": "always" }
       }
     },
     "calendar": {

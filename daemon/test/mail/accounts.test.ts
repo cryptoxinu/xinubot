@@ -321,8 +321,11 @@ test('mail.no_send_path', async (t) => {
     'leave_list',
   ]);
   const outside = Object.values(tool?.operations ?? {}).filter((o) => o.effect === 'external_effect');
-  // Both stay in the owner's own mailbox, and none of them sends or deletes.
-  assert.ok(outside.length === 2 && outside.every((o) => o.reach === 'own'));
+  // Two stay in the owner's own mailbox, and leaving a list asks him each time. None of them sends a mail or deletes one.
+  assert.deepEqual(
+    outside.map((o) => o.reach),
+    ['own', 'own', 'others'],
+  );
   // Nothing that is given to other parts can write, whatever its name.
   const { connector, threads, targets, people } = x.mailPort;
   for (const o of [connector, Object.getPrototypeOf(connector), threads, targets, people] as object[])

@@ -6,7 +6,8 @@ import { MANIFESTS, readManifests } from '../../src/access/manifest.ts';
 import { type HeaderLine, saidByGoogle, saidByMicrosoft } from '../../src/connectors/mail/headers.ts';
 import { listOf } from '../../src/connectors/mail/leave.ts';
 import type { Proof } from '../../src/connectors/mail/types.ts';
-import { setAccessManifest } from '../../src/policy/registries.ts';
+import { LeaseLost } from '../../src/engine/types.ts';
+import { standing } from '../../src/tools/outcome.ts';
 import { readBlob } from '../../src/tools/stored.ts';
 import type { Called } from '../../src/tools/types.ts';
 import type { AtWork } from '../support/engine-start.ts';
@@ -14,7 +15,7 @@ import { sam } from '../support/fake-auth/profiles.ts';
 import type { Mail } from '../support/fake-mail/box.ts';
 import type { MailProvider } from '../support/fake-mail/index.ts';
 import type { Behaviour } from '../support/fixture-web.ts';
-import { turnOn } from '../support/full-access.ts';
+import { turnOn, wireAccess } from '../support/full-access.ts';
 import { type MailTest, factsOf, mailStart, textOf } from '../support/mail-start.ts';
 
 const KEY = 'kept-between-the-list-and-the-owner';
@@ -136,10 +137,12 @@ test('leave.vouched: a signature that the service found to be right has to cover
 
 // -- With the owner, the mail service and the list
 
+/** The list of this build, as the daemon has it. */
+const FULL = new Manifests(readManifests(MANIFESTS));
 const both = (name: string, fn: (x: MailTest, id: string, p: MailProvider) => Promise<void>): void => {
   for (const p of ['google', 'microsoft'] as const)
     test(`${name}: ${p}`, async (t: TestContext) => {
-      const x = await mailStart(t);
+      const x = await mailStart(t, { more: (h) => wireAccess(h, FULL, []) });
       await fn(x, await x.link(p, sam), p);
     });
 };
@@ -175,7 +178,6 @@ both(
   async (x, id, p) => {
     answers(x, {});
     const m = put(x, p);
-    const all = new Manifests(readManifests(MANIFESTS));
     const asked = async (o: Parameters<MailTest['atWork']>[0] = {}): Promise<void> => {
       const w = await x.atWork(o);
       const c = await leave(x, w, id, m);
@@ -189,8 +191,7 @@ both(
     x.grant({ tool: 'mail', operation: 'leave_list', subject: { kind: 'account', account: id } });
     await asked({ mode: 'run_everything' });
     x.item('thing_setting', '*/*/mail.leave_list', 'allow');
-    setAccessManifest(all);
-    turnOn(x, ['known', 'wrote_first', 'new', 'group', 'public', 'site'], all.current().manifest);
+    turnOn(x, ['known', 'wrote_first', 'new', 'group', 'public', 'site'], FULL.current().manifest);
     await asked({ mode: 'run_everything' });
     assert.deepEqual(there(x), []);
     // A yes is for the one time.
@@ -316,10 +317,14 @@ both(
     answers(x, { stall: 'start' });
     const w = await x.atWork();
     const c = await leave(x, w, id, put(x, p));
-    const said = await says(x, w, c);
-    assert.equal(said.isError, true);
-    assert.match(textOf(said), /nobody knows/);
+    // A run ends when nobody knows what became of its work, and that can be before the call has its answer.
+    const from = x.clock.now();
+    await says(x, w, c).catch((e: unknown) => assert.ok(e instanceof LeaseLost, String(e)));
     assert.equal(actionOf(x, c).state, 'unconfirmed');
+    // It is said once the 20 seconds are over: a look-up would take 30 more, and there is nothing to look at.
+    assert.ok(x.clock.now() - from < 45_000);
+    const told = textOf(x.read((r) => standing(r, actionOf(x, c))));
+    assert.match(told, /nobody knows/);
     await x.clock.advance(10 * 60_000);
     assert.equal(there(x).length, 1);
     await w.end();
@@ -350,16 +355,9 @@ both(
     await w.end();
     assert.ok(!told.map(textOf).join('\n').includes(KEY));
     // Nor does anything keep it: no row, no card, no line of a log.
-    const kept = x.read((r) =>
-      r
-        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%'")
-        .all([])
-        .map((t) => JSON.stringify(r.prepare(`SELECT * FROM "${String(t['name'])}"`).all([])))
-        .join('\n'),
-    );
+    const kept = x.written();
     assert.ok(kept.includes('leave_list'));
     assert.ok(!kept.includes(KEY));
-    assert.ok(!x.f.lines.join('').includes(KEY));
     const text = new TextDecoder().decode(await readBlob(x.port('blobs'), actionOf(x, c).payloadBlob));
     assert.ok(!text.includes(KEY));
   },
