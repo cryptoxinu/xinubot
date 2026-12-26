@@ -17,9 +17,9 @@ import { moved, tooLate } from './missed.ts';
 import { advance, begin, foldedIn, move, setNext, takeBack } from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
-import { isImmediate, isOnTime } from './registries.ts';
+import { isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
 import { isExtra } from './reminder-form.ts';
-import { REFUSED, type Refusal, isBotThere, judge } from './right.ts';
+import { type Refusal, isBotThere, judge } from './right.ts';
 import {
   type Occurrence,
   type Stored,
@@ -39,6 +39,9 @@ const MINUTE = 60_000;
 /** The clock of the host may jump, and a sleep stops every timer, so it is looked at this often while anything waits. */
 const LOOK_AGAIN_MS = MINUTE;
 const RETRY_MS = 5000;
+/** For so long it is asked again whether a firing still holds, and at least this often. */
+const KNOWN_WITHIN_MS = 24 * 60 * MINUTE;
+const LONGEST_UNKNOWN_MS = 60 * MINUTE;
 /** After a start the daemon settles before what was missed is made up for, one thing at a time (rule 59). */
 const CATCH_UP_MS = 2 * MINUTE;
 /** So long at most code waits for a quieter host. */
@@ -68,6 +71,14 @@ interface AtWork {
   isScript: boolean;
   ended: PromiseWithResolvers<void>;
 }
+/** A firing of which nobody could say whether it still holds. */
+interface Unknown {
+  since: number;
+  until: number;
+  times: number;
+  /** For so many firings it was asked. One more is asked for at once. */
+  firings: number;
+}
 type Verdict = { go: true; f: Fired } | { go: false; again?: number };
 
 /**
@@ -81,6 +92,8 @@ export class Scheduler {
   readonly #outcomes: Outcomes;
   readonly #wakes: Wakes;
   readonly #work = new Map<string, AtWork>();
+  /** A process that comes after this one asks at once. */
+  readonly #unknown = new Map<string, Unknown>();
   /** When this process began. What was due before that is made up for. */
   #since = 0;
   /** When the next pass was to come. */
@@ -258,7 +271,7 @@ export class Scheduler {
     if (a === null || !isTimed(a.trigger)) {
       // Its file cannot be read any more. A version that can be puts it in order.
       patchStored(t, id, { nextDueAt: null, nextKey: null, zone: null });
-      return this.#refused(t, s, 'digest', 'unreadable');
+      return this.#outcomes.refused(t, s, 'digest', 'unreadable');
     }
     if (s.zone !== null && s.zone !== owner) {
       const waits = { at: s.nextDueAt, key: s.nextKey ?? `t:${s.nextDueAt}` };
@@ -340,7 +353,7 @@ export class Scheduler {
   }
 
   readonly #isCatchUp = (all: readonly Occurrence[]): boolean =>
-    all.every((o) => o.dueAt < this.#since && !o.key.startsWith('n:'));
+    all.every((o) => o.dueAt < this.#since && !isByHand(o.key));
   readonly #startable = (all: readonly Occurrence[]): number =>
     this.#isCatchUp(all) ? this.#since + CATCH_UP_MS : 0;
 
@@ -359,10 +372,13 @@ export class Scheduler {
     const { a } = j;
     // Its words may be some that the owner had removed, and that a restore brought back. It is told when the space opens.
     if (isClosedSpace(a.delivery.space)) return { go: false };
-    const isManual = all.some((x) => x.key.startsWith('n:'));
+    const unknown = this.#unknown.get(o.id);
+    if (unknown !== undefined && now < unknown.until && all.length <= unknown.firings)
+      return { go: false, again: unknown.until };
+    const isManual = all.some((x) => isByHand(x.key));
     const dueAt = Math.max(...all.map((x) => x.dueAt));
     if (isImmediate(a.trigger)) {
-      if (now - dueAt > IMMEDIATE_MS) return skip('missed');
+      if (!isKept(a.trigger) && now - dueAt > IMMEDIATE_MS) return skip('missed');
     } else if (!isManual && !isOnTime(a)) {
       if (this.#isCatchUp(all)) {
         if (now < this.#since + CATCH_UP_MS) return { go: false, again: this.#since + CATCH_UP_MS };
@@ -416,16 +432,8 @@ export class Scheduler {
     // What fired it is kept until the hold ends, or its bot is back (rule 14).
     if (why === 'held' || why === 'archived') return { go: false };
     move(this.#p, t, o.id, 'skipped', { reason: why });
-    if (why === 'expired') this.#versions.disable(t, s, why);
-    else if (why !== 'disabled' && why !== 'unsigned') this.#refused(t, s, why, digest);
+    this.#outcomes.refused(t, s, why, digest);
     return { go: false };
-  }
-  /** One notice for each thing that has changed (rule 4). */
-  #refused(t: Tx, s: Stored, why: Refusal, digest: string = why): void {
-    if (s.toldDigest === digest) return;
-    patchStored(t, s, { toldDigest: digest });
-    const name = inForce(this.#p, t, s)?.name ?? s.slug;
-    this.#outcomes.tell(t, s, 'automation_changed', `“${name}” was not started. ${REFUSED[why]}`);
   }
 
   // -- The work
@@ -464,6 +472,16 @@ export class Scheduler {
     t.prepare("UPDATE occurrences SET started_at = NULL WHERE id = ? AND state = 'due'").run([occurrence]);
   }
 
+  /** Less and less often, for a day. After that it has failed. */
+  #isAskedAgain(occurrence: string, firings: number): boolean {
+    const now = this.#p.clock.now();
+    const { since, times } = this.#unknown.get(occurrence) ?? { since: now, times: 0 };
+    if (now - since >= KNOWN_WITHIN_MS) return false;
+    const until = now + Math.min(MINUTE * 2 ** times, LONGEST_UNKNOWN_MS);
+    this.#unknown.set(occurrence, { since, until, times: times + 1, firings });
+    return true;
+  }
+
   async #do(f: Fired, occurrence: string, signal: AbortSignal): Promise<void> {
     let found: Found | null = null;
     let reason = '';
@@ -477,6 +495,10 @@ export class Scheduler {
     }
     const store = this.#p.store();
     if (signal.aborted) return void store.tx((t) => this.#giveBack(t, occurrence));
+    // It keeps its place, so what comes meanwhile is one with it.
+    if (found?.is === 'unknown' && this.#isAskedAgain(occurrence, f.all.length))
+      return void store.tx((t) => this.#giveBack(t, occurrence));
+    this.#unknown.delete(occurrence);
     FAULT: fault('before_occ_answer');
     const threadId = store.tx((t) => {
       const [o, s] = [readOccurrence(t, occurrence), findAutomation(t, f.s)];

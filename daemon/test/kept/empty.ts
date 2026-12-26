@@ -8,7 +8,6 @@ const PASSING = 'only for a while, and made again when it is needed';
 const OWED = 'no part fills it yet';
 export const EMPTY: Readonly<Record<string, string>> = {
   handoffs: LATER,
-  ...{ drafts: OWED, entities: OWED, style_events: OWED },
   ...{ wiki_pages: LATER, wiki_sources: LATER, wiki_links: LATER, wiki_lines: LATER, wiki_nights: LATER },
   telegram_messages: LATER,
   ...{ leases: PASSING, breakers: PASSING, cache: PASSING, vectors: PASSING },
@@ -17,6 +16,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   device_deeds: 'only until the owner has said whose a new device is',
   commit_map: 'only after a purge has rewritten `home/`',
   ...{ contacts_sent: OWED, outward_text: OWED, told_facts: OWED },
-  ...{ house_names: OWED, imports: OWED, outside_files: OWED, vault_kept: OWED, vault_files: OWED },
+  ...{ watches: OWED },
+  ...{ house_names: OWED, outside_files: OWED, vault_kept: OWED, vault_files: OWED },
 };
 export const isLater = (table: string): boolean => EMPTY[table] === LATER;

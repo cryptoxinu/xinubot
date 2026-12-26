@@ -156,8 +156,9 @@ private let keys = [nil, Data(repeating: 3, count: 32)]
     let seen = folder.appending(path: "seen")
     for (age, letter) in "abc".enumerated() {
       let file = try files.new()
-      try Data(count: 100).write(to: file)
-      try files.keepSeen(movedFrom: file, as: sha(letter))
+      try file.write(Data(count: 100))
+      try file.finish()
+      try files.keepSeen(movedFrom: file.url, as: sha(letter))
       try FileManager.default.setAttributes(
         [.modificationDate: Date(timeIntervalSince1970: Double(1000 + age))],
         ofItemAtPath: seen.appending(path: sha(letter)).path)
