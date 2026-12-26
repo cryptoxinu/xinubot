@@ -34,7 +34,7 @@ if (values.ask) {
   const { cachedRead, cacheWrite, ...rest } = load;
   const uncached = { ...rest, input: load.input + cachedRead + cacheWrite, cachedRead: 0, cacheWrite: 0 };
   const dollars = (n: number | null | undefined): string =>
-    n == null ? 'price not known here' : n.toFixed(2);
+    n == null ? 'an unknown number of' : n.toFixed(2);
   const whole = estimate(uncached);
   for (const [i, e] of estimate(load).entries())
     console.log(

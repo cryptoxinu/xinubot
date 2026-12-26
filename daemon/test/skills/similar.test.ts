@@ -203,7 +203,7 @@ test('similar: beside a message stand the nearest of those that the index has no
   const near: Similar['near'] = (said, texts) =>
     Promise.resolve(
       texts.map((x) =>
-        EVERYDAY.includes(x) ? 0.2 : said.includes('ficus') && /balcony/.test(x) ? 0.3 : 0.1,
+        EVERYDAY.includes(x) ? 0.28 : said.includes('ficus') && /balcony/.test(x) ? 0.3 : 0.1,
       ),
     );
   const x = await skillsStart(t, { similar: { near, know: () => undefined } });

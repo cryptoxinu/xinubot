@@ -49,7 +49,7 @@ test('index-budget: the owner’s first and then by name, however often one is u
   const order = (text: string): string[] => [...text.matchAll(/^([\w-]+): /gm)].map((m) => m[1] ?? '');
   assert.deepEqual(order(indexText(few)), ['a', 'b', 'used', 'ship']);
   assert.equal(indexText(few.map((e) => ({ ...e, uses: 9 - e.uses }))), indexText(few), 'the cache keeps it');
-  const more = [...few, ...Array.from({ length: 80 }, (_, i) => entry(`more-${i + 10}`))];
+  const more = [...few, ...Array.from({ length: 140 }, (_, i) => entry(`more-${i + 100}`))];
   const text = indexText(more);
   assert.ok(order(text).includes('used') && !order(text).includes('ship'));
   assert.match(text, /\nAlso: .*\bship$/, 'each has its name when there is room for that');
