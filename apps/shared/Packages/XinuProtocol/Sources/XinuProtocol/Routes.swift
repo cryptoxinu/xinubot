@@ -652,6 +652,130 @@ public struct StreamPing: Codable, Sendable, Equatable {
   }
 }
 
+/// One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it.
+public struct NoticeShow: Codable, Sendable, Equatable {
+  public let type: String
+  public var id: String
+  public var notice: String
+  public var level: Level
+  public var body: PushBody
+
+  public init(id: String, notice: String, level: Level, body: PushBody) {
+    self.type = "show"
+    self.id = id
+    self.notice = notice
+    self.level = level
+    self.body = body
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type, id, notice, level, body
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.type = try values.decode(String.self, forKey: .type)
+    try decoder.require(self.type == "show", "type")
+    self.id = try values.decode(String.self, forKey: .id)
+    self.notice = try values.decode(String.self, forKey: .notice)
+    self.level = try values.decode(Level.self, forKey: .level)
+    self.body = try values.decode(PushBody.self, forKey: .body)
+  }
+
+  public enum Level: OpenEnum {
+    case passive
+    case active
+    case timeSensitive
+    case unknown(String)
+
+    public static let known: [Self] = [.passive, .active, .timeSensitive]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "passive": self = .passive
+      case "active": self = .active
+      case "time_sensitive": self = .timeSensitive
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .passive: "passive"
+      case .active: "active"
+      case .timeSensitive: "time_sensitive"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// These are not worth reading any more: answered, seen or forgotten.
+public struct NoticeGone: Codable, Sendable, Equatable {
+  public let type: String
+  public var notices: [String]
+
+  public init(notices: [String]) {
+    self.type = "gone"
+    self.notices = notices
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type, notices
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.type = try values.decode(String.self, forKey: .type)
+    try decoder.require(self.type == "gone", "type")
+    self.notices = try values.decode([String].self, forKey: .notices)
+  }
+}
+
+/// The number on the icon of the app.
+public struct NoticeBadge: Codable, Sendable, Equatable {
+  public let type: String
+  public var badge: Int
+
+  public init(badge: Int) {
+    self.type = "badge"
+    self.badge = badge
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type, badge
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.type = try values.decode(String.self, forKey: .type)
+    try decoder.require(self.type == "badge", "type")
+    self.badge = try values.decode(Int.self, forKey: .badge)
+  }
+}
+
+/// The app has given the one with this id to the system.
+public struct NoticeGot: Codable, Sendable, Equatable {
+  public let type: String
+  public var id: String
+
+  public init(id: String) {
+    self.type = "got"
+    self.id = id
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type, id
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.type = try values.decode(String.self, forKey: .type)
+    try decoder.require(self.type == "got", "type")
+    self.id = try values.decode(String.self, forKey: .id)
+  }
+}
+
 public struct ThreadRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var bot: Slug
@@ -881,6 +1005,19 @@ public struct CardNotifyAnswer: Codable, Sendable, Equatable {
 
   public init(sent: [DeviceTime]) {
     self.sent = sent
+  }
+}
+
+/// What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name.
+public struct HandoffAnswer: Codable, Sendable, Equatable {
+  public var id: String
+  public var participants: [String]
+  public var text: String
+
+  public init(id: String, participants: [String], text: String) {
+    self.id = id
+    self.participants = participants
+    self.text = text
   }
 }
 
@@ -6424,6 +6561,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/backup/run", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/backup/test", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "WS", path: "/stream", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "WS", path: "/notices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "WS", path: "/node", auth: .node, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/threads", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/threads/{id}/events", auth: .device, approvalKey: nil, mutation: false, transient: false),

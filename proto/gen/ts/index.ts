@@ -2197,6 +2197,9 @@ export interface Settles {
 /** Why nothing but the owner's own Send may send it (R-119). */
 export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft";
 
+/** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
+export type ByHand = "messages" | "copy";
+
 /** One line for the owner about a flag, with the time, the bot or the figure it is about. */
 export interface DraftNote {
   flag: DraftFlag;
@@ -2243,6 +2246,7 @@ export interface DraftCard {
   settles?: Settles;
   canSend?: CanSend;
   accountName?: string;
+  byHand?: ByHand;
   noGrant?: NoGrant;
   notes?: DraftNote[];
   audience?: DraftAudience;
@@ -2853,6 +2857,33 @@ export interface StreamPing {
   at: Millis;
 }
 
+/** One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it. */
+export interface NoticeShow {
+  type: "show";
+  id: string;
+  notice: string;
+  level: "passive" | "active" | "time_sensitive";
+  body: PushBody;
+}
+
+/** These are not worth reading any more: answered, seen or forgotten. */
+export interface NoticeGone {
+  type: "gone";
+  notices: string[];
+}
+
+/** The number on the icon of the app. */
+export interface NoticeBadge {
+  type: "badge";
+  badge: number;
+}
+
+/** The app has given the one with this id to the system. */
+export interface NoticeGot {
+  type: "got";
+  id: string;
+}
+
 export interface ThreadRequest {
   clientOpId: ClientOpId;
   bot: Slug;
@@ -2952,6 +2983,13 @@ export interface DeviceTime {
 
 export interface CardNotifyAnswer {
   sent: DeviceTime[];
+}
+
+/** What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name. */
+export interface HandoffAnswer {
+  id: string;
+  participants: string[];
+  text: string;
 }
 
 export interface PrepareRequest {
@@ -6010,6 +6048,7 @@ export const ROUTES = {
   "POST /backup/run": {"method":"POST","path":"/backup/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /backup/test": {"method":"POST","path":"/backup/test","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "WS /stream": {"method":"WS","path":"/stream","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "WS /notices": {"method":"WS","path":"/notices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "WS /node": {"method":"WS","path":"/node","auth":"node","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /threads": {"method":"POST","path":"/threads","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /threads/{id}/events": {"method":"GET","path":"/threads/{id}/events","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
