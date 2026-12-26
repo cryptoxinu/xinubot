@@ -25,17 +25,28 @@ private final class FakeSystem: GuestSystem {
 }
 
 /// The host's end of the link: what it says, and the next word that it hears.
-private final class Host {
+private final class Host: Sendable {
   let end: Int32
   init(_ end: Int32) { self.end = end }
   deinit { close(end) }
   func says(_ word: HostWord) throws { try says(JSONEncoder().encode(word)) }
   func says(_ line: Data) { _ = Wire.send(line + [10], to: end) }
-  func hears() throws -> GuestWord {
-    Wire.wait(end, seconds: 20)
-    var (line, one) = (Data(), UInt8(0))
-    while read(end, &one, 1) == 1, one != 10 { line.append(one) }
-    return try #require(GuestWord(line: line))
+  func hears() async throws -> GuestWord {
+    let line = await aside { [self] in
+      Wire.wait(end, seconds: 20)
+      var (line, one) = (Data(), UInt8(0))
+      while read(end, &one, 1) == 1, one != 10 { line.append(one) }
+      return line
+    }
+    return try #require(GuestWord(line: line), "\(String(decoding: line, as: UTF8.self))")
+  }
+  /// The other side has ended it.
+  func isOver() async -> Bool {
+    await aside { [self] in
+      Wire.wait(end, seconds: 20)
+      var one: UInt8 = 0
+      return read(end, &one, 1) == 0
+    }
   }
 }
 
@@ -61,10 +72,10 @@ private final class Host {
   }
 
   @Test("the clock is set from the host before the first word, and the word says so")
-  func setsTheClock() throws {
+  func setsTheClock() async throws {
     let host = meets()
     try host.says(HostWord(now: 1_800_000_000_000))
-    let word = try host.hears()
+    let word = try await host.hears()
     #expect(word.now == 1_800_000_000_000 && word.os == "27.1.0" && !word.isSignedIn)
     #expect(word.helper == GuestHelper.version)
     #expect(word.inside == Inside(level: .normal, swap: 1, diskFree: 2))
@@ -74,7 +85,7 @@ private final class Host {
   func watches() async throws {
     let host = meets()
     try host.says(HostWord(now: 7))
-    _ = try host.hears()
+    _ = try await host.hears()
     let watching = Task { [helper] in await helper.watch() }
     func pass(_ looks: Int) async {
       for _ in 0..<looks {
@@ -88,14 +99,14 @@ private final class Host {
       $0.clock = 8
     }
     await pass(1)
-    let word = try host.hears()
+    let word = try await host.hears()
     #expect(word.hasDesktop && word.now == 8)
     system.state.withLock { $0.clock = 9 }
     await pass(GuestHelper.looks - 1)
     var none = pollfd(fd: host.end, events: Int16(POLLIN), revents: 0)
     #expect(poll(&none, 1, 0) == 0, "nothing has changed")
     await pass(1)
-    #expect(try host.hears().now == 9)
+    #expect(try await host.hears().now == 9)
     watching.cancel()
   }
 
@@ -114,31 +125,28 @@ private final class Host {
   }
 
   @Test("it takes another helper from the disk once, and none when the disk holds the same")
-  func replaces() throws {
+  func replaces() async throws {
     let host = meets()
     for kit in [GuestHelper.version, "7", "7", "8"] {
       try host.says(HostWord(kit: kit))
       // Its answer says that the word before was read.
       try host.says(HostWord(now: 7))
-      _ = try host.hears()
+      _ = try await host.hears()
       #expect(system.state.withLock { $0.replaced } == (kit == GuestHelper.version ? 0 : 1))
     }
   }
 
   @Test("the newest connection counts, and a line that is too long ends one")
-  func newest() throws {
+  func newest() async throws {
     let old = meets()
     try old.says(HostWord(now: 7))
-    _ = try old.hears()
+    _ = try await old.hears()
     let new = meets()
     try new.says(HostWord(now: 8))
-    #expect(try new.hears().now == 8)
-    var one: UInt8 = 0
-    Wire.wait(old.end, seconds: 20)
-    #expect(read(old.end, &one, 1) == 0)
+    #expect(try await new.hears().now == 8)
+    #expect(await old.isOver())
     new.says(Data(repeating: 32, count: GuestWord.longest + 1))
-    Wire.wait(new.end, seconds: 20)
-    #expect(read(new.end, &one, 1) == 0)
+    #expect(await new.isOver())
   }
 }
 

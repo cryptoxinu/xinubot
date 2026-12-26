@@ -20,6 +20,14 @@ final class Scratch {
   }
 }
 
+/// Work that blocks, on a thread of its own. All tests share as many threads as the Mac has cores, so a test that blocks
+/// one keeps the side that should answer it from its turn.
+func aside<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+  await withCheckedContinuation { done in
+    Thread.detachNewThread { done.resume(returning: work()) }
+  }
+}
+
 /// Two connected ends of one connection, as the socket device hands them over.
 func pair() -> (guest: Int32, host: Int32) {
   var ends: [Int32] = [-1, -1]

@@ -66,14 +66,16 @@ import Testing
     proxy = try Listening()
     run = GuestRun(
       .init(
-        make: { [unowned self] set, kit, _, ended in
+        // A guest may still say something when its test is over.
+        make: { [weak self] set, kit, _, ended in
+          guard let self else { throw CancellationError() }
           if let fault { throw fault }
           made.append([set.lastPathComponent, kit?.lastPathComponent ?? "-"])
           machine.end = ended
           return machine
         },
-        clock: clock, report: { [unowned self] in reports.append($0) },
-        leave: { [unowned self] in hasLeft = true }))
+        clock: clock, report: { [weak self] in self?.reports.append($0) },
+        leave: { [weak self] in self?.hasLeft = true }))
   }
 
   func start(kit: String? = "/kit.cdr") {

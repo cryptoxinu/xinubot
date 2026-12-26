@@ -305,14 +305,18 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     for isGone in [false, true] {
       try await b.start(isGone ? 2 : 1)
       let attempt = isGone ? 2 : 1
-      let pause = Task { try await b.call(.vmPause, VmAttempt(attempt: attempt)) }
+      // What is true in the moment of the answer.
+      let pause = Task {
+        try await b.call(.vmPause, VmAttempt(attempt: attempt))
+        return try await b.status().resting
+      }
       #expect(try await b.orders(2).last == .pause(attempt: attempt))
       if isGone {
         b.launcher.last.end(DaemonExit(code: 0))
       } else {
         try b.say(.started, isResting: true)
       }
-      try await pause.value
+      #expect(try await pause.value == (isGone ? nil : true))
       // It goes on only to shut down, and nothing wakes it any more.
       let wake = VmWakeParams(attempt: attempt)
       #expect(await code { try await b.call(.vmWake, wake) } == .notFound)
@@ -328,6 +332,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     _ = try await b.orders()
     await b.keeper.left()
     // The channel is closed, which is how the program knows.
+    try #require(b.launcher.last.channel.ended == .exit)
     var more = 0
     for await _ in b.launcher.last.far.lines { more += 1 }
     #expect(more == 0)

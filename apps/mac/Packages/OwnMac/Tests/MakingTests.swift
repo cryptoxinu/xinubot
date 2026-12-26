@@ -72,8 +72,8 @@ import Testing
       .init(
         tools: tools, clock: clock,
         hostOs: OperatingSystemVersion(majorVersion: 27, minorVersion: 1, patchVersion: 0),
-        report: { [unowned self] in reports.append($0) },
-        leave: { [unowned self] in hasLeft += 1 }))
+        report: { [weak self] in self?.reports.append($0) },
+        leave: { [weak self] in self?.hasLeft += 1 }))
   }
 
   func make() {
@@ -162,7 +162,8 @@ import Testing
 
   @Test(arguments: ["fetch", "install"])
   func aStopOrAPauseInTheMiddleEndsItAtOnce(_ step: String) async throws {
-    lab.tools.within[step] = { [unowned lab] in
+    lab.tools.within[step] = { [weak lab] in
+      guard let lab else { return }
       lab.maker.take(.stop(attempt: 2))
       #expect(lab.hasLeft == 0, "that was another one")
       lab.maker.take(step == "fetch" ? .stop(attempt: 3) : .pause(attempt: 3))
@@ -243,7 +244,7 @@ import Testing
 }
 
 /// A server that a test plays: each request takes the next answer.
-private final class PlayedServer: URLProtocol {
+private final class PlayedServer: URLProtocol, @unchecked Sendable {
   struct Answer: Sendable {
     var code = 200
     var headers: [String: String] = ["ETag": "\"a\""]
@@ -254,6 +255,8 @@ private final class PlayedServer: URLProtocol {
   }
   static let answers = Mutex<[Answer]>([])
   static let asked = Mutex<[[String: String]]>([])
+  /// How often a part has reached the file.
+  static let arrived = Mutex(0)
 
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -269,11 +272,17 @@ private final class PlayedServer: URLProtocol {
       return
     }
     client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    let before = Self.arrived.withLock { $0 }
     client?.urlProtocol(self, didLoad: answer.body)
-    if answer.breaks {
-      client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
-    } else {
+    guard answer.breaks else {
       client?.urlProtocolDidFinishLoading(self)
+      return
+    }
+    // What is still on its way when a connection breaks is lost. So it breaks once the part has reached the file.
+    Thread.detachNewThread { [self] in
+      let latest = ContinuousClock.now + .seconds(5)
+      while Self.arrived.withLock({ $0 }) == before, ContinuousClock.now < latest { usleep(1000) }
+      client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
     }
   }
 }
@@ -292,7 +301,7 @@ private final class PlayedServer: URLProtocol {
     let waits = Mutex<[Int]>([])
     let download = try Download(
       URL(string: "https://apple.com/image")!, to: place, isAllowed: AppleImage.isApples
-    ) { _ in }
+    ) { _ in PlayedServer.arrived.withLock { $0 += 1 } }
     try await download.run(settings) { number in waits.withLock { $0.append(number) } }
     return waits.withLock { $0 }
   }
@@ -300,15 +309,24 @@ private final class PlayedServer: URLProtocol {
     _ body: String, length: Int, code: Int = 200, tag: String = "\"a\"", breaks: Bool = false
   ) -> PlayedServer.Answer {
     .init(
-      code: code, headers: ["ETag": tag, "Content-Length": "\(length)"], body: Data(body.utf8),
-      breaks: breaks)
+      code: code,
+      // With a type that is known nobody holds the first bytes back to guess it.
+      headers: [
+        "ETag": tag, "Content-Length": "\(length)", "Content-Type": "application/x-apple-image",
+      ], body: Data(body.utf8), breaks: breaks)
   }
   private var got: String { (try? String(contentsOf: place, encoding: .utf8)) ?? "nothing" }
 
   @Test func whereTheConnectionBrokeItGoesOn() async throws {
-    let waits = try await fetch([
-      answer("Apple", length: 10, breaks: true), answer("s mac", length: 5, code: 206),
-    ])
+    let waits: [Int]
+    do {
+      waits = try await fetch([
+        answer("Apple", length: 10, breaks: true), answer("s mac", length: 5, code: 206),
+      ])
+    } catch {
+      Issue.record("\(error) after \(PlayedServer.asked.withLock { $0 }), and the file has \(got)")
+      return
+    }
     #expect(got == "Apples mac" && waits == [1])
     let second = PlayedServer.asked.withLock { $0.last }
     #expect(second?["Range"] == "bytes=5-" && second?["If-Range"] == "\"a\"")
