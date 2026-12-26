@@ -779,20 +779,24 @@ const notKept = (): XinuError =>
 const notThere = (): XinuError => new XinuError('not_found', 'this file is not kept any more. Make it again');
 const changedSince = (): XinuError =>
   new XinuError('conflict', 'the file has changed since it was read. Read it again; nothing was changed');
+/** What other code of the daemon hands over comes without a word on who has written it. */
+type MaybeKnown = Partial<Pick<DocFile, 'knownOf'>> & { name?: string };
 /**
  * Why a file was not read or not changed. The words can name what stands in it, as the sheets that there are, so they
  * come with what is known of the file. Of one whose bytes nobody has seen there is nothing to name.
  */
 export async function quoting(
   { fault, tag }: Unread,
-  files: Partial<Record<'input' | 'other', Pick<DocFile, 'knownOf'> | undefined>>,
+  files: Readonly<Record<string, MaybeKnown | undefined>>,
 ): Promise<XinuError> {
   const { code, message } = fault;
   const details = code === 'unsupported' ? { notYet: message === LOCKED ? 'locked' : 'change' } : undefined;
   const e = new XinuError(code, message, details);
-  const all = [files.input, files.other].filter((f) => f !== undefined);
+  const all = Object.values(files).filter((f) => f !== undefined);
   if (tag === '' || all.length === 0) return e;
-  const known = await Promise.all(all.map((f) => f.knownOf(tag)));
+  const known = await Promise.all(all.flatMap((f) => f.knownOf?.(tag) ?? []));
+  // Nobody has said whose words are in one of them.
+  if (known.length < all.length) return new Quoted(e);
   // Words out of a file that only a bot has written are its own.
   return known.every((k) => k.origin !== 'untrusted' && !k.labels.untrusted && !k.labels.private)
     ? e
