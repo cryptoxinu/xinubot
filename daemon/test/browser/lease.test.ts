@@ -14,7 +14,7 @@ const { signal } = new AbortController();
 /** The real engine, its leases and the module of the browser, on a clock that a test moves. No Chrome is started. */
 async function lab(t: TestContext) {
   const x = await webLab(t, {
-    more: (root, web) => [browserModule({ folder: root, ca: web.ca, app: () => null })],
+    more: (root, web) => [browserModule({ folder: root, ca: web.ca, app: () => '/no/Chrome.app' })],
   });
   const browser = x.p.port('browser') as Browser;
   const { tabs } = browser;
