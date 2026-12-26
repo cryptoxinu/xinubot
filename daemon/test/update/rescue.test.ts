@@ -122,8 +122,13 @@ async function gives(mac: UpdateMac): Promise<string> {
   await mac.down();
   return secret;
 }
-/** What a restore does to the devices: their trust ends under a new epoch, and no ledger line says so. */
+/**
+ * What a restore does to the devices: their trust ends under a new epoch, and no ledger line says so. The next start knows
+ * by the note of the restore that it was one, and else writes such a line.
+ */
 function restore(mac: UpdateMac): void {
+  const note = JSON.stringify([{ kind: 'restore', set: 'a set', startedAt: 1, at: 1 }]);
+  mac.change(`INSERT INTO meta (key, value, created_at) VALUES ('restored_from', '${note}', 1)`);
   mac.change("UPDATE devices SET state = 'revoked', revoked_at = 1");
   mac.change("UPDATE approval_keys SET state = 'retired', retired_at = 1, retired_why = 'revoked'");
   mac.change("UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'epoch'");
