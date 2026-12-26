@@ -138,12 +138,11 @@ test("files.parts: a part is nobody's file: not read, not named, not shown to a 
   const look = (words: string) => keptFile({ store: () => store }, shaOf(words), { blobs, threadId: thread });
   assert.throws(() => look('marzipan '), { code: 'not_found' });
   const search = () =>
-    searchBlobs(
-      (fn) => store.readTx(fn),
-      blobs,
-      (text) => (typeof text === 'string' && text.includes('marzipan') ? text : null),
-      (x) => x,
-    );
+    searchBlobs((fn) => store.readTx(fn), blobs, {
+      find: (text) => (typeof text === 'string' && text.includes('marzipan') ? text : null),
+      digest: (x) => x,
+      closed: (path) => assert.fail(path),
+    });
   assert.deepEqual(await search(), []);
   // The same bytes as a file that was sent are found by all of them, so the looks above can see.
   await bring(phone, 'marzipan ', '/blobs');

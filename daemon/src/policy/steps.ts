@@ -40,7 +40,7 @@ export function blockOf(c: Case, o: { dataRoot: string; signed: boolean }): Fire
   if (hard !== null) return fired(1, `hard.${hard}`);
   // A tool that nobody described could forget the very fact that would stop it.
   if (neededFacts(c.where) === undefined) return fired(1, 'hard.facts');
-  return refusalOf(c) ?? settingBlock(c) ?? (o.signed ? null : silence(c));
+  return refusalOf(c) ?? workBlock(c) ?? settingBlock(c) ?? (o.signed ? null : silence(c));
 }
 
 /** Step 2: an action that the owner refused for good. */
@@ -49,6 +49,12 @@ function refusalOf(c: Case): Fired | null {
   const mine = new Set([...c.subjects, exactTarget(a.target)].map((s) => canonicalJson(s as JsonObject)));
   const id = refusalFor(t, { tool: a.tool, operation: a.operation, bot: a.run.bot }, mine);
   return id === null ? null : fired(2, `denial.${id}`);
+}
+
+/** Step 2, too: a rule that the owner gave for this work forbids it. No signature on the action lifts that. */
+function workBlock({ work }: Case): Fired | null {
+  const id = work?.answer === 'block' ? work.ruleIds[0] : undefined;
+  return id === undefined ? null : fired(2, id);
 }
 
 /** Step 3. */

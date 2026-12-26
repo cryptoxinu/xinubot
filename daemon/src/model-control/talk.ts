@@ -9,7 +9,7 @@ import type {
 } from '@xinu/proto';
 import { DECLINED } from '../engine/again.ts';
 import { putNotice } from '../engine/health.ts';
-import { type Reader, findRun } from '../engine/rows.ts';
+import { type Reader, findRun, shownAt } from '../engine/rows.ts';
 import type { EngineSignals, Run, TakenUp } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { CardAnswer, NoticeAct } from '../gateway/ports.ts';
@@ -204,10 +204,9 @@ export class ModelTalk {
   ): HandlerAnswer {
     const row = r
       .prepare(
-        `SELECT * FROM cards c WHERE thread_id = ?1 AND id = (SELECT max(id) FROM cards WHERE thread_id = ?1)
+        `SELECT * FROM cards c WHERE thread_id = ?1 AND rowid = (SELECT max(rowid) FROM cards WHERE thread_id = ?1)
            AND NOT EXISTS (SELECT 1 FROM events m WHERE m.thread_id = ?1 AND m.type = 'message.created'
-             AND json_extract(m.payload, '$.message.role') = 'bot' AND m.seq > ifnull((SELECT k.seq FROM events k
-               WHERE k.thread_id = ?1 AND k.type = 'card.created' AND k.payload ->> '$.card.id' = c.id), 0))`,
+             AND json_extract(m.payload, '$.message.role') = 'bot' AND m.seq > ${shownAt('?1', 'c.id')})`,
       )
       .get([here.threadId]);
     const card = row === undefined ? null : cardRecord(row);
@@ -236,7 +235,7 @@ export class ModelTalk {
   #lastOf(r: Reader, threadId: string): string | null {
     const row = r
       .prepare(
-        "SELECT id FROM model_changes WHERE thread_id = ? AND state = 'applied' ORDER BY id DESC LIMIT 1",
+        "SELECT id FROM model_changes WHERE thread_id = ? AND state = 'applied' ORDER BY rowid DESC LIMIT 1",
       )
       .get([threadId]);
     return row === undefined ? null : String(row['id']);

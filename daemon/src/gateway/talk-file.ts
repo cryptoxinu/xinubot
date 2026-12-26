@@ -99,6 +99,13 @@ function cardWords(card: CardRecord): { title: string; words: string } | null {
       return { title: `A draft, ${DRAFT[card.body.state]}`, words: quoted(card.body.text) };
     case 'file':
       return { title: 'A file', words: `> File: ${inLine(card.body.name)}` };
+    // Of the files that were found only the one that the owner took. The names of the others are no part of the talk.
+    case 'files': {
+      const { request, candidates, chosen } = card.body;
+      const taken = candidates.flatMap((f) => [f, ...f.versions]).find((f) => f.id === chosen);
+      const words = [quoted(request), ...(taken === undefined ? [] : [`> File: ${inLine(taken.name)}`])];
+      return { title: 'A search for a file', words: words.join('\n>\n') };
+    }
     case 'table': {
       const { title = '', columns, rows } = card.body;
       const lines = [rowOf(columns), rowOf(columns.map(() => '---')), ...rows.map(rowOf)];

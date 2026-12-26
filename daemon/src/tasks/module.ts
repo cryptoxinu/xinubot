@@ -6,6 +6,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { modelPicker, modelResolver } from '../runtime/resolve-models.ts';
 import { promptPart } from '../prompt/parts.ts';
+import { setWorkRules } from '../policy/registries.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import type { QuestionPort } from '../tools/cards/ask-owner.ts';
@@ -27,6 +28,7 @@ import { valueIn } from './inputs/values.ts';
 import { taskNote } from './note.ts';
 import { keepNotFor, lastTaskRun, saysNotThis } from './pick/not-this.ts';
 import { askedByName, startTask, taskRunsOf, writeInputs } from './pick/runs.ts';
+import { rulesOfTasks } from './rules/work.ts';
 import { checkTask } from './schema/check.ts';
 import type { Statement } from './schema/types.ts';
 import { taskOf, tasksOf } from './teach/files.ts';
@@ -128,6 +130,7 @@ export function tasksModule(): DaemonModule {
       });
       const ready = (): Promise<unknown> => h.need(NAME);
 
+      setWorkRules(rulesOfTasks((r) => home().view(r)));
       h.extend('homeRepo', (repo) => repo.addCheck('bots/*/skills/*/task.json', checkTask));
       h.extend('memoryService', (m) => m.onTeaching(teacher.heard, teacher.elsewhere));
       // What it said is read by the memory pass now, which hands on what teaches. Its answers on cards wait here.
