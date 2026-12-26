@@ -105,7 +105,7 @@ const TIMES = 'hundred|thousand|million|billion|hundert|tausend|millionen|millia
 const UNITS =
   'usd|dollars?|eur|euros?|gbp|pounds?|jpy|yen|chf|francs?|franken|percent|prozent|(?:hundred|thousand)s?';
 const NUMBER = new RegExp(
-  String.raw`(?<sign>(?<!\p{L})minus\s|(?<![\p{L}\p{N}])[−–-])?(?<before>[$€£¥]|(?<!\p{L})(?:usd|eur|gbp|jpy|chf))?\s?(?<inner>[−-])?(?<number>(?<![\p{L}\p{N}])(?:(?<![\p{L}\p{N}.,])\.)?\d+(?:[.,]\d+)*)(?:(?:k|m|bn)(?![\p{L}\p{N}]))?(?:\s?(?<times>${TIMES})(?!\p{L}))?(?:\s?(?<after>[$€£¥%]|(?:${UNITS})(?!\p{L})))?`,
+  String.raw`(?<sign>(?<!\p{L})minus\s|(?<![\p{L}\p{N}])[−–-])?(?:(?<before>[$€£¥]|(?<!\p{L})(?:usd|eur|gbp|jpy|chf))(?:\s?(?<inner>[−-]))?)?\s?(?<number>(?<![\p{L}\p{N}])(?:(?<![\p{L}\p{N}.,])\.)?\d+(?:[.,]\d+)*)(?:(?:k|m|bn)(?![\p{L}\p{N}]))?(?:\s?(?<times>${TIMES})(?!\p{L}))?(?:\s?(?<after>[$€£¥%]|(?:${UNITS})(?!\p{L})))?`,
   'giu',
 );
 /** A blood group with its sign, or with the word for it. */

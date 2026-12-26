@@ -127,18 +127,17 @@ export const isAside = (r: Reader, threadId: string, runId: string): boolean =>
 
 /** What the bot said last before that and nobody had forgotten, or null where it may have said it to a device in question. */
 export function lastOfBot(r: Reader, threadId: string, before: number): { id: string; text: string } | null {
-  const rows = r
+  const m = r
     .prepare(
-      `SELECT id, run_id, blocks, created_at FROM messages WHERE thread_id = ? AND role = 'bot' AND created_at <= ?
-         AND id NOT IN (${HIDDEN}) ORDER BY created_at DESC, id DESC LIMIT 5`,
+      `SELECT x.* FROM (SELECT id, run_id, blocks, created_at FROM messages WHERE thread_id = ? AND role = 'bot'
+           AND created_at <= ? AND id NOT IN (${HIDDEN}) ORDER BY created_at DESC, id DESC LIMIT 5) x
+         WHERE EXISTS (SELECT 1 FROM json_each(x.blocks) p WHERE p.value ->> 'type' = 'text'
+           AND trim(p.value ->> 'text', char(9, 10, 13, 32)) <> '')
+         ORDER BY x.created_at DESC, x.id DESC LIMIT 1`,
     )
-    .all([threadId, before]);
-  for (const m of rows) {
-    const text = textOf(blocksOf(m));
-    if (text === '') continue;
-    return isTheirs(new Strangers(r), m) ? null : { id: String(m['id']), text: masked(text) };
-  }
-  return null;
+    .get([threadId, before]);
+  if (m === undefined || isTheirs(new Strangers(r), m)) return null;
+  return { id: String(m['id']), text: masked(textOf(blocksOf(m))) };
 }
 
 /** Whether a bot said this where a device in question had a word before. */

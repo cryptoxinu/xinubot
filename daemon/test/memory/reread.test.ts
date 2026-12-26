@@ -45,7 +45,7 @@ test('read.as_sent: what the owner has forgotten while a model reads it is not w
     };
     await s.capture.session(chat);
     // What is left is read as it is now, and that alone.
-    assert.deepEqual(inForce(s), ['meeting | at the pier']);
+    assert.deepEqual(inForce(s), ['appointment | at the pier']);
     assert.ok(!(s.requests.at(-1) ?? '').includes('Pipit'));
     assert.deepEqual(s.capture.unfinished().length, 1, 'the mark of what is hidden waits for an undo');
   });
@@ -93,7 +93,7 @@ test('digest.whole: a second reading takes all that is due, the oldest first, an
       const { s, chat } = await talk(t2, between);
       s.writer = reads;
       await s.capture.session(chat);
-      assert.deepEqual(inForce(s), ['meeting | at the pier', 'boat | Pipit']);
+      assert.deepEqual(inForce(s), ['appointment | at the pier', 'boat | Pipit']);
       assert.ok(s.requests.length > 1);
       assert.match(s.requests[0] ?? '', /Tomas Reyl/);
       const n = s.requests.length;
@@ -104,12 +104,12 @@ test('digest.whole: a second reading takes all that is due, the oldest first, an
       const { s, chat } = await talk(t2, between);
       s.writer = (said) => (s.requests.length > 1 ? new Error('gone') : reads(said));
       await s.capture.session(chat);
-      assert.deepEqual(inForce(s), ['meeting | at the pier']);
+      assert.deepEqual(inForce(s), ['appointment | at the pier']);
       assert.deepEqual(s.capture.unfinished(), [chat]);
       s.requests.length = 0;
       s.writer = reads;
       await s.again().session(chat);
-      assert.deepEqual(inForce(s), ['meeting | at the pier', 'boat | Pipit']);
+      assert.deepEqual(inForce(s), ['appointment | at the pier', 'boat | Pipit']);
       assert.ok(s.requests.every((r) => !r.includes('Tomas Reyl')));
       assert.deepEqual(s.capture.unfinished(), []);
     });

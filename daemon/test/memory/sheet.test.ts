@@ -81,12 +81,12 @@ test('sheet.search: a sentence that was read later is shown as over, and nothing
   await x.tell(thread, 'My vet is Dr Moss.');
   x.writer = () => [item({ predicate: 'vet', value: 'Dr Moss' })];
   await x.wait(16 * 60_000);
-  const { known } = await look(x, {});
+  const { items } = await look(x, {});
   assert.deepEqual(
-    known.filter((r) => /Moss|none/.test(textOf(r['value']))).map((r) => [r['value'], r['closed'] === true]),
+    items.filter((r) => /Moss|none/.test(textOf(r['value']))).map((r) => [r['value'], r['closed'] === true]),
     [
       ['Dr Moss', false],
-      [known.find((r) => textOf(r['value']).startsWith('My vet'))?.['value'], true],
+      [items.find((r) => textOf(r['value']).startsWith('My vet'))?.['value'], true],
     ],
   );
 });

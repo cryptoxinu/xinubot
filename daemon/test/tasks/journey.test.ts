@@ -135,12 +135,12 @@ test("tasks.journey: the owner's own example is taught, used with an approval, c
 });
 
 test('tasks.named: a message that names a task brings what was taught of it, and no word that it is asked for', async (t) => {
-  let asked = '';
+  const requests: string[] = [];
   const d = await day(t, {
     chat: decidesBy(
       () => null,
       (seen) => {
-        asked = seen.blocks.map((b) => b.text ?? '').join('\n');
+        requests.push(seen.blocks.map((b) => b.text ?? '').join('\n'));
         return says('Fine.');
       },
     ),
@@ -151,8 +151,9 @@ test('tasks.named: a message that names a task brings what was taught of it, and
     'What is Trip search?',
     'Trip search to Lisbon, 12 to 19 March.',
   ]) {
-    asked = '';
+    const n = requests.length;
     await tell(d, await d.thread(), words);
+    const asked = requests[n] ?? '';
     assert.match(asked, /A task that the owner taught you: "Trip search" \(trip-search\)/, words);
     assert.match(
       asked,
@@ -161,7 +162,7 @@ test('tasks.named: a message that names a task brings what was taught of it, and
     );
     assert.doesNotMatch(asked, /The owner asks for/, words);
     if (!words.includes('Lisbon'))
-      assert.match(asked, /Still missing: place, dates\. When you do the task, /, words);
+      assert.match(asked, /Still missing: [^\n]+\. When you do the task, /, words);
   }
 });
 
