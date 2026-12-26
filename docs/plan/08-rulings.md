@@ -8027,7 +8027,8 @@ link (L94, parts 1 and 2) had to settle:
    that is missing is told at the second look, one that was written less than five seconds ago waits for the next one, and
    one whose disk is not in the Mac waits in silence.
 8. **What is deleted for good does not come back.** A purge that touches the tracker, a row of a line or the file ends the link,
-   and the owner is told once. A link that a device made which was never the owner's ends with it.
+   and the owner is told once. A link that a device made which was never the owner's ends with it. Each notice about a link names
+   the file, so all of them go with it, open or settled, also when the tracker goes long after its link (CHANGES 1196).
 9. **What starts a step** (CHANGES 1188) is an automation of the link's own, one for each, that names the link by its id.
    Its source is `registered:sheet` and not the kind `file`, for three reasons. The kind `file` writes the owner's path into
    `automation.json`, and so into the history of `home/`, where a purge of the link does not look. It begins with what comes
