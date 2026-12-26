@@ -5,22 +5,29 @@ import { unionLabels } from '../store/tx.ts';
 import type { FileParts, Known } from '../tools/files/parts.ts';
 import { NONE } from '../tools/labels.ts';
 import type { ToolContext } from '../tools/types.ts';
-import { type DocFile, docFile, keptFile } from './files.ts';
+import { type DocFile, type PlainText, docFile, keptFile, textFile } from './files.ts';
 import type { DocFiles, Read, Reading } from './index.ts';
 import type { DocFault } from './limits.ts';
 import type { Ask } from './parse.ts';
+import type { WholeArgs, WholeTable } from './query/whole.ts';
+import type { Separator } from './csv/read.ts';
 import { type Answered, type ParserProcess, type ScansOfFile, Unread } from './parser-process.ts';
 import type { ReadArgs } from './text.ts';
 
 export type SheetAsk = Extract<Ask, { op: 'describe' | 'sample' | 'query' | 'find' }>;
 /** What a file answered, or why it did not, with where it comes from and the labels that this gives it. */
 /** `path`: as `files` names it, so that it begins with `/` for a file outside the workspace and for no other. */
-export type Answer = { known: Known } & ({ path: string; answer: JsonObject } | { fault: DocFault });
+export type Answer = { known: Known } & (
+  { path: string; answer: JsonObject; tag: string } | { fault: DocFault }
+);
 
 /** Tables of workbooks and CSV files, worked out by code (L45). */
 export interface Workbooks {
   ask(path: string, ask: SheetAsk, ctx: ToolContext): Promise<Answer>;
+  /** Every row of one table for code that writes them down. `tag`: the digest of what was read. */
+  rows(from: string | PlainText, o: WholeArgs & { separator?: Separator }, ctx: ToolContext): Promise<Whole>;
 }
+export type Whole = { known: Known } & ({ tag: string; table: WholeTable } | { fault: DocFault });
 /** The text of Word files, decks and PDF files (L45). */
 export interface DocText {
   read(path: string, o: ReadArgs, ctx: ToolContext): Promise<Answer>;
@@ -67,6 +74,16 @@ export class DocumentReader implements Workbooks, DocText {
   ask(path: string, ask: SheetAsk, ctx: ToolContext): Promise<Answer> {
     return this.#answer(path, ask, ctx);
   }
+  async rows(
+    from: string | PlainText,
+    o: WholeArgs & { separator?: Separator },
+    ctx: ToolContext,
+  ): Promise<Whole> {
+    const got = await this.#answer(from, { op: 'rows', ...o }, ctx);
+    return 'fault' in got
+      ? got
+      : { known: got.known, tag: got.tag, table: got.answer as unknown as WholeTable };
+  }
   read(path: string, o: ReadArgs, ctx: ToolContext): Promise<Answer> {
     return this.#answer(path, { op: 'read', ...o }, ctx);
   }
@@ -87,8 +104,8 @@ export class DocumentReader implements Workbooks, DocText {
     return scans === undefined ? {} : { scans: (tag) => scans(tag, at) };
   }
 
-  async #answer(path: string, ask: Ask, ctx: ToolContext): Promise<Answer> {
-    const file = await docFile(this.#p.files(), path, ctx);
+  async #answer(from: string | PlainText, ask: Ask, ctx: ToolContext): Promise<Answer> {
+    const file = typeof from === 'string' ? await docFile(this.#p.files(), from, ctx) : textFile(from);
     const second = await this.#second(ask, ctx);
     const { signal } = ctx;
     // The whole workbook is worked out for a map anyway. The text of a document is read after the answer.
@@ -105,7 +122,7 @@ export class DocumentReader implements Workbooks, DocText {
       const made = this.#note(file, { ...got, known: own }, ctx.space, reading);
       if (ask.op === 'read' && made?.wantsEntries === true)
         this.#p.later((s) => this.#index(file, ctx, s, { id: made.id }));
-      return { known, path: file.name, answer: got.answer };
+      return { known, path: file.name, answer: got.answer, tag: got.tag };
     } catch (e) {
       if (!(e instanceof Unread)) throw e;
       const known = e.tag === '' ? NOTHING : await file.knownOf(e.tag);

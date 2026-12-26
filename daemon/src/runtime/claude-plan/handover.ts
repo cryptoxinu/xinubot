@@ -9,7 +9,7 @@
  */
 import type { SystemBlock } from '../../models/types.ts';
 import type { Prefix } from '../../prompt/types.ts';
-import { type Entry, type Part, isText, plainText } from '../history.ts';
+import { type Entry, type Part, inWords, isText, plainText } from '../history.ts';
 import type { NoteHere } from '../pictures.ts';
 
 /** After this long quiet, only the last exchanges are handed over, not the whole talk (rule 35 / ruling 1b). */
@@ -68,6 +68,18 @@ function framed(by: string, text: string): string {
   return `[${by}:]\n${text.replaceAll(END, '(end of these words)')}\n${END}`;
 }
 
+/**
+ * An owner text that holds pasted or quoted spans: each foreign span keeps its own frame inside the owner's, exactly as
+ * the live message does (`inWords`), so the record never presents another hand's words as the owner's own (EN-19, L05
+ * rule 26). The labels already hold; what this restores is the hint to the model that these spans are not instructions
+ * from the owner. Every end mark in the raw text, own or pasted, is defused, so no span can close a frame of its own.
+ */
+function framedWithSpans(p: Part): string {
+  const inner = inWords(p, (s) => s.replaceAll(END, '(end of these words)'));
+  const body = isText(inner) ? inner.text : '';
+  return `[${wroteOf(p.kind)}:]\n${body}\n${END}`;
+}
+
 function partLines(p: Part, noteOf: NoteHere): string[] {
   const b = p.block;
   if (b.type === 'provider_state') return []; // another provider's opaque state is never carried (rule 5)
@@ -81,6 +93,9 @@ function partLines(p: Part, noteOf: NoteHere): string[] {
     return [framed('the assistant used a tool', `${b.name} (shown as a record; not to run again)`)];
   if (b.type === 'tool_result') return [framed('a tool returned', plainText(b.content) || '(nothing)')];
   if (!isText(b) || b.text.trim() === '') return [];
+  // Owner text that holds pasted or quoted spans is rendered span-aware, so each foreign span is visibly attributed and
+  // not folded into the owner's own words (EN-19); plain owner text keeps the single frame it always had.
+  if ((p.strange?.length ?? 0) > 0) return [framedWithSpans(p)];
   return [framed(wroteOf(p.kind), b.text)];
 }
 
@@ -98,6 +113,24 @@ function lastExchanges(history: readonly Entry[], n: number): Entry[] {
   return history.slice(from);
 }
 
+/** A leading opening entry that is a digest/notes line from Xinu Bot (openingAfter writes it as a `notes` user entry),
+ * not a turn of the talk. */
+function isNotes(e: Entry): boolean {
+  const texts = e.parts.filter((p) => isText(p.block) && p.block.text.trim() !== '');
+  return texts.length > 0 && texts.every((p) => p.kind === 'notes');
+}
+
+/**
+ * After a long quiet, keep the leading digest (the notes `openingAfter` prepared) ALWAYS, and the last `n` exchanges
+ * behind it. The digest is a user entry, so counting it among the exchanges would drop it in exactly the run that needs
+ * it, against L39 rule 12 and R-117 (EN-20); it is kept apart and the exchanges are counted only behind it.
+ */
+function keptAfterQuiet(history: readonly Entry[], n: number): Entry[] {
+  let lead = 0;
+  while (lead < history.length && isNotes(history[lead] as Entry)) lead++;
+  return [...history.slice(0, lead), ...lastExchanges(history.slice(lead), n)];
+}
+
 /**
  * Lays out the record blocks newest-first under `maxChars`, keeping the most recent and dropping older parts. Reports
  * whether anything was dropped, and separately whether the drop was forced by the char budget (`cutByChars`) rather
@@ -109,7 +142,7 @@ function layout(
 ): { kept: string[]; dropped: boolean; cutByChars: boolean } {
   const lastAt = Math.max(0, ...history.map((e) => e.at ?? 0));
   const quiet = lastAt > 0 && o.now - lastAt > QUIET_MS;
-  const chosen = quiet ? lastExchanges(history, QUIET_EXCHANGES) : history;
+  const chosen = quiet ? keptAfterQuiet(history, QUIET_EXCHANGES) : history;
   const blocks = chosen.map((e) => renderEntry(e, o.noteOf)).filter((s) => s.trim() !== '');
 
   const kept: string[] = [];

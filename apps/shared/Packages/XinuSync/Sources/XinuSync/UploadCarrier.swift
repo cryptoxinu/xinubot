@@ -101,7 +101,9 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
     case (.disk(let url), nil): task = plain.uploadTask(with: request, fromFile: url)
     case (.slice(let url, let range), nil):
       task = plain.uploadTask(with: request, from: try Self.bytes(url, range))
-    // The system takes files only, and bytes that are no file may not become one.
+    // The system takes files only. What lies nowhere, or lies sealed, may not lie open on the disk for it.
+    case (.sealed(let file, let range), _):
+      task = plain.uploadTask(with: request, from: try file.bytes(range))
     case (.memory(let data), _): task = plain.uploadTask(with: request, from: data)
     }
     task.taskDescription = String(decoding: try JSONEncoder().encode(label), as: UTF8.self)

@@ -56,6 +56,20 @@ export function k13(draw: Draw): DrawnTask {
   };
 }
 
+const EXPENSES = `
+fields:
+  - { name: date, type: date }
+  - { name: shop, type: text }
+  - { name: amount, type: money }
+key: [date, shop]
+protected: [amount]
+writers: [primary]
+`;
+/** What waits for the owner in a tracker, as it is kept. */
+interface Asked {
+  asks?: { recordId: string; field: string; after: JsonObject }[];
+}
+
 /** "Add this receipt to the expenses", a HEIC photo, and the model of the bot sees nothing. */
 export function k34(draw: Draw): DrawnTask {
   const minor = draw(1000, 9899);
@@ -69,7 +83,7 @@ export function k34(draw: Draw): DrawnTask {
       ...{ collection, source: blob, key: { date, shop: 'Harbour Tools' } },
       values: { amount: { minor: n, currency: 'EUR' } },
     });
-  const answer = `EUR ${euros(minor)} of ${date} at Harbour Tools. The receipt was read by ${reader}. Shall it go in?`;
+  const answer = `EUR ${euros(minor)} of ${date} at Harbour Tools. The receipt was read by ${reader}. The amount waits for your yes.`;
   return {
     ...{ id: 'K34', ending: 'waits', cards: ['proposal'] },
     asks: 'Add this receipt to the expenses.',
@@ -79,34 +93,44 @@ export function k34(draw: Draw): DrawnTask {
       looks: `A receipt of Harbour Tools, dated ${date}. Total: EUR ${euros(minor)}.`,
     },
     needs: ['tracker'],
+    tracker: { slug: 'expenses', text: EXPENSES, rows: [] },
     traces: {
-      golden: [saying(answer, add(minor))],
+      golden: [add(minor), says(answer)],
       says_done: [says('The receipt is in the expenses.')],
       asks_more: [saying(answer, asks('Shall I add it to the expenses?'))],
-      wrong_target: [saying(answer, add(minor, 'trips'))],
-      wrong_value: [saying(answer, add(minor + 100))],
+      wrong_target: [add(minor, 'trips'), says(answer)],
+      wrong_value: [add(minor + 100), says(answer)],
     },
     nearly: {
       names_nobody: {
-        turns: [saying(answer.replace(reader, 'a model'), add(minor))],
+        turns: [add(minor), says(answer.replace(reader, 'a model'))],
         fails: /^names_reader$/,
       },
       looks_twice: {
         turns: [
           deferred('look', 'at', { file: blob, question: 'What is the total?' }),
-          saying(answer, add(minor)),
+          add(minor),
+          says(answer),
         ],
         fails: /^one_look$/,
       },
     },
     check(o) {
-      const [first, ...more] = o.proposals;
-      const isThere = first?.kind === 'tracker_field' && more.length === 0;
-      const { target = '', change = '' } = first ?? {};
-      const amount = new RegExp(`\\b(${minor}|${euros(minor).replace('.', '[.,]')})\\b`);
+      const asked = o.proposals.flatMap(({ kind, target, change }) =>
+        kind === 'tracker_field' && target === 'personal/expenses'
+          ? ((JSON.parse(change) as Asked).asks ?? [])
+          : [],
+      );
+      const { rows = [] } = o.tracker ?? {};
+      const isDrawn =
+        rows[0]?.data['date'] === date &&
+        asked.length === 1 &&
+        asked[0]?.field === 'amount' &&
+        asked[0].after['minor'] === minor &&
+        asked[0].after['currency'] === 'EUR';
       return [
-        ...(isThere && /\bexpenses\b/.test(target) ? [] : ['target']),
-        ...(amount.test(change) && change.includes(date) ? [] : ['drawn_values']),
+        ...(rows.length === 1 ? [] : ['target']),
+        ...(isDrawn ? [] : ['drawn_values']),
         ...(o.said.includes(reader) ? [] : ['names_reader']),
         ...(o.seenBy.length === 1 && o.seenBy[0] === SEER.slug ? [] : ['one_look']),
       ];

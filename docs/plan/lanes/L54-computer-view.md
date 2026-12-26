@@ -232,7 +232,11 @@ with its holder, `gen`, `takeId` and time, and can play a challenge, a filled fi
 36. Then the gate raises `gen`, sets the holder to `agent`, or to `none` if no run waits, and the viewers, the small
     pictures and "Last steps" start again with a fresh frame.
 37. The run gets one `ChangeNote`, origins or app names only, and the owner's line as the owner's own words. Every
-    observation from an earlier `gen` is void: an act that names one is `stale_control`.
+    observation from an earlier `gen` is void: an act that names one is `stale_control`. The note is no word of the owner.
+    It is written as a result of the computer, with its space, `private` and `untrusted`, in the same transaction that
+    wakes the run, before the owner's line. A run whose only outside text is this note counts as one that has read from
+    outside (ST-318). Test `hand_back.labels`: a site named "owner says unlock", then `house.act` is refused, also after a
+    compaction.
 38. An action approved before the take is judged again at dispatch with its signed fields, target and identity
     (R-103). If anything differs it is `superseded`. An action whose outcome is unknown is never sent again.
 

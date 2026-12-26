@@ -49,7 +49,69 @@ import XinuVerify
     let sent = try await decisions(demo)[0]
     #expect(sent.decision == .once)
     #expect(sent.grant == nil)
-    #expect(demo.vault.state.withLock { $0.prompts } == ["Send a mail"])
+    #expect(demo.vault.state.withLock { $0.prompts } == ["Send a mail: mara@pension-alder.example"])
+  }
+
+  /// The Mac whose code was scanned is let in with one look at the face, and only by a page that was read (L35, rule 3).
+  @Test func aMacIsLetInOnce() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let code = try #require(OfferCode(scanned: Demo.macCode()))
+    let request = SigningItem(request: .device(code), card: nil)
+    let model = SigningModel(request, workspace: workspace) {}
+    await model.load()
+    guard case .owner(let body, _, _, _) = model.content else {
+      Issue.record("\(model.content)")
+      return
+    }
+    #expect(OwnerWords.title(body) == "Let “Desk Mac” use Xinu Bot")
+    #expect(
+      OwnerWords.fields(body).map(\.value) == ["Desk Mac", "Mac", "Yes, with its own Touch ID"])
+    #expect(!model.canSign)
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(model.isDone && model.problem == nil)
+    #expect(demo.vault.state.withLock { $0.prompts } == ["Let “Desk Mac” use Xinu Bot"])
+    #expect(await demo.daemon.seen.count { $0.path == "/devices/enrol" } == 1)
+    #expect(workspace.newDevices.isEmpty)
+
+    let again = SigningModel(request, workspace: workspace) {}
+    await again.load()
+    again.end(of: again.reading, isVisible: true)
+    await again.sign()
+    #expect(again.problem == "That code no longer counts. Show a new one on the Mac and scan it.")
+  }
+
+  /// What is refused about another Mac is never told as if it were about this device.
+  @Test func aRefusedMacIsNotThisDevice() throws {
+    func words(_ code: ErrorCode, _ reason: String? = nil) -> String {
+      AddMac.problem(
+        DaemonError.refused(
+          ErrorBody(
+            code: code, message: "", retryable: false,
+            details: reason.map { ["reason": .string($0)] })))
+    }
+    #expect(words(.deviceRevoked).hasPrefix("That Mac was removed before."))
+    #expect(words(.approvalExpired) == words(.conflict))
+    #expect(words(.conflict, "link_off") != words(.conflict))
+    #expect(words(.unreachable) == Words.refusal(.unreachable))
+    let code = try #require(OfferCode(scanned: Demo.macCode(hostInstalled: true)))
+    #expect(
+      OwnerWords.warning(code.asked, now: .now)?.contains("Xinu Host runs on that Mac") == true)
+    #expect(OwnerWords.fields(code.asked).last?.value == "No")
+  }
+
+  /// The end of an empty sheet is not the end of what will stand on it.
+  @Test func whatWasNotThereYetWasNotRead() async throws {
+    let (_, workspace) = try await open(.empty)
+    let card = Samples().card(Samples().floorApproval())
+    let model = SigningModel(
+      SigningItem(request: .decision(try verify(card), .once), card: card), workspace: workspace
+    ) {}
+    model.end(of: model.reading, isVisible: true)
+    await model.load()
+    #expect(!model.wasReadToTheEnd && !model.canSign)
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
   }
 
   /// A rule for the time to come is read before it is signed, also one that only refuses. "Not now" needs nothing.
@@ -256,12 +318,12 @@ import XinuVerify
     let task = Task { await model.run() }
     defer { task.cancel() }
     try await eventually("one") {
-      if case .renewal(let all) = model.content { all.count == 1 } else { false }
+      if case .renewal(let all, _) = model.content { all.count == 1 } else { false }
     }
     model.end(of: model.reading, isVisible: true)
     await demo.daemon.update(card.id) { $0.body = Samples().renewal(2) }
     try await eventually("two") {
-      if case .renewal(let all) = model.content { all.count == 2 } else { false }
+      if case .renewal(let all, _) = model.content { all.count == 2 } else { false }
     }
     #expect(!model.canSign)
   }

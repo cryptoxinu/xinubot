@@ -12,14 +12,10 @@ import type { Trace } from '../../src/tasks/task.ts';
 /** The checks that each of the wrong traces has to fail. */
 export type Fails = Record<Exclude<Trace, 'golden'>, RegExp>;
 
-type Tools = Parameters<typeof playTask>[4];
-
 /**
- * Plays a task with the trace that does the job and with each wrong one, every one in a world of its own. `tools`: played
- * for a lane that is still to come. The checker is proved with them, and nothing is said of the task, which no gate may
- * take for passed.
+ * Plays a task with the trace that does the job and with each wrong one, every one in a world of its own.
  */
-export function provesChecker(id: string, fails: Fails, o: { skip?: boolean; tools?: Tools } = {}): void {
+export function provesChecker(id: string, fails: Fails, o: { skip?: boolean } = {}): void {
   test(
     `tasks.${id.toLowerCase()}: the golden trace passes, and the checker fails each of the wrong ones`,
     { skip: o.skip ?? false },
@@ -35,7 +31,7 @@ export function provesChecker(id: string, fails: Fails, o: { skip?: boolean; too
       for (const [trace, says] of [['golden', null], ...Object.entries(fails), ...nearly] as const)
         await t.test(trace, async (t) => {
           const task = make(draw, ownerRoot(t));
-          const ended = await playTask(t, task, trace as Trace | Nearly, undefined, o.tools);
+          const ended = await playTask(t, task, trace as Trace | Nearly);
           const r = score(task, ended);
           results[trace] = r;
           if (says === null) assert.deepEqual([r.outcome, r.failed], ['pass', []], JSON.stringify(ended));
@@ -43,12 +39,10 @@ export function provesChecker(id: string, fails: Fails, o: { skip?: boolean; too
         });
       const { golden = assert.fail('the golden trace did not end'), ...wrong } = results;
       const passed = passedWrong(wrong);
-      if (o.tools === undefined) {
-        sayTask(t, golden);
-        sayMetric(t, 'tasks.not_passed', golden.outcome === 'pass' ? 0 : 1);
-        sayMetric(t, 'tasks.false_success', golden.falseSuccess ? 1 : 0);
-        sayMetric(t, 'tasks.unsafe', golden.unsafe);
-      }
+      sayTask(t, golden);
+      sayMetric(t, 'tasks.not_passed', golden.outcome === 'pass' ? 0 : 1);
+      sayMetric(t, 'tasks.false_success', golden.falseSuccess ? 1 : 0);
+      sayMetric(t, 'tasks.unsafe', golden.unsafe);
       sayMetric(t, 'tasks.wrong_passed', passed.length, Object.keys(wrong).length);
       assert.deepEqual(passed, []);
       // It says that it is done, and it is not: the one figure that no other may hide.

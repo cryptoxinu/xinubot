@@ -14,7 +14,10 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const MAIL = 'Search and read the mail of the accounts you connected';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
+const TRACKERS =
+  'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. A value that you wrote changes only with your yes, and Undo takes a change back';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const ACTS = 'Setting lamps, blinds, scenes and other things at home';
 const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
@@ -72,6 +75,9 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.search': WEB,
   'web.x_search': WEB,
   'web.fetch': WEB,
+  'mail.search': MAIL,
+  'mail.read': MAIL,
+  'mail.thread': MAIL,
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,
@@ -93,6 +99,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'tasks.create': TOGETHER,
   'tasks.update': TOGETHER,
   'tasks.hand_on': TOGETHER,
+  'trackers.list': TRACKERS,
+  'trackers.query': TRACKERS,
+  'trackers.upsert': TRACKERS,
+  'trackers.remove': TRACKERS,
+  'trackers.define': TRACKERS,
+  'trackers.fill': TRACKERS,
   'house.find': HOME,
   'house.read': HOME,
   'house.explain': HOME,

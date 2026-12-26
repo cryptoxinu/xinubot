@@ -3,6 +3,7 @@ import type { IdPrefix } from '../ids.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Clock, RedactKind } from '../ports.ts';
 import { SWEEP_AGE_MS } from '../store/blobs.ts';
+import { forkOf } from '../store/forks.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
@@ -206,11 +207,16 @@ export class PictureRows {
   find(p: { blob: string; page?: number }, at: Pick<PicturePlace, 'threadId' | 'space'>): PictureRef | null {
     return this.#store().readTx((r) => this.#find(r, p, at));
   }
-  /** As a conversation knows it, by its id alone. */
+  /** As a conversation knows it, by its id alone, or as the one does that it goes on from. */
   findIn(blob: string, threadId: string): PictureRef | null {
     return this.#store().readTx((r) => {
-      const row = r.prepare('SELECT space FROM threads WHERE id = ?').get([threadId]);
-      return row === undefined ? null : this.#find(r, { blob }, { threadId, space: String(row['space']) });
+      for (let at: string | undefined = threadId; at !== undefined; at = forkOf(r, at)?.threadId) {
+        const row = r.prepare('SELECT space FROM threads WHERE id = ?').get([at]);
+        const ref =
+          row === undefined ? null : this.#find(r, { blob }, { threadId: at, space: String(row['space']) });
+        if (ref !== null) return ref;
+      }
+      return null;
     });
   }
   /** What models have said of the pages of a PDF there, by the number of the page. */

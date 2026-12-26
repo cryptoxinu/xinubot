@@ -22,7 +22,7 @@ const golden = task.traces.golden.at(-1)?.events[0] as { text: string };
 const good: Outcome = {
   ...{ state: 'succeeded', tools: ['files', 'files_write'], said: golden.text, waiting: [], effects: 0 },
   ...{ opened: [], read: [], changed: [], now: {}, versions: 0, placed: [], left: '' },
-  ...{ proposals: [], seenBy: [], steps: 4, used: [], costMicro: 1000 },
+  ...{ steps: 4, used: [], answers: [], tables: [], proposals: [], seenBy: [], costMicro: 1000 },
   ...{ notes: [], peers: [], prompts: '' },
 };
 const scored = (over: Partial<Outcome>, of: DrawnTask = task): TaskResult => score(of, { ...good, ...over });

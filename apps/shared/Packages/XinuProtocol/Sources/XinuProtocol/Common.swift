@@ -602,17 +602,19 @@ public struct LinkView: Codable, Sendable, Equatable {
   public var freeOn: Bool
   public var ownOn: Bool?
   public var ownRefused: Bool?
+  public var clockOff: Bool?
   public var spent: Bool
   public var spend: LinkSpend?
   public var billDay: Int?
 
-  public init(choice: LinkChoice, rev: Int, relays: [LinkRelay], freeOn: Bool, ownOn: Bool? = nil, ownRefused: Bool? = nil, spent: Bool, spend: LinkSpend? = nil, billDay: Int? = nil) {
+  public init(choice: LinkChoice, rev: Int, relays: [LinkRelay], freeOn: Bool, ownOn: Bool? = nil, ownRefused: Bool? = nil, clockOff: Bool? = nil, spent: Bool, spend: LinkSpend? = nil, billDay: Int? = nil) {
     self.choice = choice
     self.rev = rev
     self.relays = relays
     self.freeOn = freeOn
     self.ownOn = ownOn
     self.ownRefused = ownRefused
+    self.clockOff = clockOff
     self.spent = spent
     self.spend = spend
     self.billDay = billDay

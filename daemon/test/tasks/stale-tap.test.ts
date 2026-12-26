@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, TaskChangeAnswer, TaskNote } from '@xinu/proto';
 import { stepIds } from '../../src/tasks/teach/keep-parts.ts';
+import { until } from '../support/model-lab.ts';
 import { type TeachDay, decidesBy, proposal, teachDay } from '../support/teach-day.ts';
 
 // A tap on what a device still shows, while the task has changed or another one has its place.
@@ -15,7 +16,11 @@ async function day(t: TestContext) {
         ...{ title: 'Expenses', when: 'Whenever I ask for my expenses' },
         steps: STEPS.map((words) => ({ words, source: null })),
       }),
-    chat: decidesBy(() => ({ as: 'task' })),
+    chat: decidesBy((words) =>
+      words.startsWith('Whenever')
+        ? { as: 'task' }
+        : { as: words.includes('forget the rule') ? 'remove_rule' : 'task_rule', task: 'expenses' },
+    ),
   });
   const change = async (
     method: 'POST' | 'DELETE',
@@ -115,4 +120,49 @@ test('stale.twins: of two lines that say the same, one tap on an older list neve
   assert.equal(new Set(before).size, before.length);
   assert.ok(!after.includes(before[0] ?? ''), 'a second tap on the one that is gone');
   assert.ok(!after.includes(before.at(-1) ?? ''), 'the one that is left is alone now');
+});
+
+test('stale.card: a card from before the update finds its rule by its words, or says that the rule is gone', async (t) => {
+  const { d, change, learn, note } = await day(t);
+  const id = await learn();
+  const thread = await d.thread();
+  const rules = (): string[] => d.task('expenses')?.rules.map((r) => r.words) ?? [];
+  const tell = async (words: string): Promise<void> =>
+    assert.equal(await d.ask(thread, `Change Expenses: ${words}`), 'succeeded', d.lines.slice(-6).join(''));
+  /** A question which rule goes, whose buttons name each rule as they did before, by its number in the task. */
+  const asked = async (): Promise<{ id: string; options: string[] }> => {
+    await tell('forget the rule about the sum.');
+    const card = d.question(thread);
+    assert.equal(card?.prompt, 'Which rule do you mean?');
+    const numbers = new Map(
+      d.task('expenses')?.rules.map((r) => [`${r.words.slice(0, -1)} (Expenses)`, r.id]),
+    );
+    d.store.tx((x) => {
+      const row = x.prepare('SELECT wish FROM taught WHERE card_id = ?').get([card.id]);
+      const wishes = JSON.parse(String(row?.['wish'])) as Record<string, JsonObject>;
+      for (const [option, wish] of Object.entries(wishes))
+        if (wish['do'] === 'drop_rule') wish['rule'] = numbers.get(option) ?? '';
+      x.prepare('UPDATE taught SET wish = ? WHERE card_id = ?').run([JSON.stringify(wishes), card.id]);
+    });
+    return card;
+  };
+  await tell('never round a sum.');
+  await tell('always repeat the sum.');
+  const first = await asked();
+  assert.deepEqual(first.options.slice(0, 2), [
+    'never round a sum (Expenses)',
+    'always repeat the sum (Expenses)',
+  ]);
+  await d.phone.answer(first.id, { option: first.options[1] ?? '' });
+  await until('the rule on the button is gone', () => rules().length === 1);
+  assert.deepEqual(rules(), ['never round a sum.']);
+
+  await tell('always write the sum twice.');
+  const second = await asked();
+  const line = (await note(id)).lines.find((l) => l.text.startsWith('Never round'))?.id ?? '';
+  await change('DELETE', `${id}/lines/${encodeURIComponent(line)}`);
+  await d.phone.answer(second.id, { option: second.options[0] ?? '' });
+  await until('the tap is answered', () => d.said(thread).text.includes('has changed since'));
+  assert.equal(d.said(thread).text, 'This rule has changed since. Look at **Expenses**.');
+  assert.deepEqual(rules(), ['always write the sum twice.']);
 });

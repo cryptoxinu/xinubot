@@ -1,0 +1,165 @@
+import type { Json, JsonObject } from '@xinu/proto';
+import type { FileRecord } from '../../engine/workspace.ts';
+import { XinuError } from '../../errors.ts';
+import { plain } from '../identity.ts';
+import type { Account, ConnectionReason } from '../types.ts';
+import type { Line } from './line.ts';
+
+/** What a search and a look tell of a file. Every text in it is one from outside. */
+export interface CloudFile {
+  fileId: string;
+  name: string;
+  mediaType: string;
+  /** In bytes; 0 for a document that exists at the service alone. */
+  size: number;
+  /** It changes with what is in the file. */
+  version: string;
+  dates: { made: number; changed: number };
+  /** Name and address, as far as the service says them; empty for a file of a shared drive. */
+  owner: string;
+  sharedBy?: string;
+  /** A sheet that exists in the service's own form and not as a file. */
+  nativeSheet: boolean;
+}
+export interface CloudQuery {
+  /** What the service searches for, in names and in texts. All of them have to fit. */
+  words: string[];
+  /** Media types, or the beginning of one with its stroke, as `image/`. */
+  kinds?: string[];
+  /** When the file was changed: a day, or a moment with its zone. `to` belongs to it. */
+  from?: string;
+  to?: string;
+  /** An address, or a piece of a name. */
+  who?: string;
+}
+export type WhoCanOpen = 'only_owner' | 'shared' | 'unknown';
+/** `space`: that of the bot. An account of another one is not there for it. */
+export type CloudAccount = Pick<Account, 'id' | 'space'>;
+
+/** The files of an account in the cloud, which are read and never changed. The port `cloudFiles`. */
+export interface CloudFiles {
+  /** The service's own search: one request, and facts alone. */
+  search(
+    a: CloudAccount,
+    q: CloudQuery,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<{ hits: CloudFile[]; truncated: boolean }>;
+  meta(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<CloudFile>;
+  /** By the service's own list of permissions. It is asked again at each use, for it changes at any time. */
+  access(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<WhoCanOpen>;
+  /** Into the workspace of this run. */
+  download(
+    a: CloudAccount,
+    fileId: string,
+    o: { runId: string; maxBytes: number; signal?: AbortSignal },
+  ): Promise<FileRecord>;
+}
+
+/** One service with files. */
+export interface Drive {
+  /** The id of its descriptor. */
+  id: string;
+  suite: string;
+  /** A piece of the sentence "Xinu Bot reads …". */
+  reads: string;
+  scope: string;
+  /** What this service means by a 403. */
+  meaning(body: Json): Meaning;
+  search(line: Line, q: Asked): Promise<{ hits: CloudFile[]; truncated: boolean }>;
+  meta(line: Line, fileId: string): Promise<CloudFile>;
+  access(line: Line, fileId: string): Promise<WhoCanOpen>;
+  bytes(line: Line, fileId: string, o: Taking): Promise<void>;
+  /** The name of the file that was changed last, for the proof that the sign-in works. */
+  newest(line: Line): Promise<string | null>;
+}
+/** Where the bytes of a file go, and how many of them at most. */
+export interface Taking {
+  maxBytes: number;
+  into: (part: Buffer) => void;
+}
+/** `busy`: later. `null`: only that this is not allowed. */
+export type Meaning = 'busy' | ConnectionReason | null;
+
+/** A query in which everything was looked at. */
+export interface Asked {
+  words: string[];
+  kinds: string[];
+  from?: number;
+  until?: number;
+  who?: string;
+  limit: number;
+}
+
+const MOST_HITS = 20;
+const MOST_WORDS = 10;
+const WORD = 100;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const KIND = /^[a-z]+\/[a-z0-9.+-]*$/;
+const TIME = /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d))?$/;
+const invalid = (field: string): never => {
+  throw new XinuError('invalid_argument', `a search for files cannot use this: ${field}`, { field });
+};
+
+/** Checks what is asked before anything goes out. A search without a word would be a list of everything. */
+export function asked(q: CloudQuery, limit: number): Asked {
+  // A quotation mark has a meaning of its own in the search of both services.
+  const words = q.words.map((w) => plain(w.replaceAll('"', ' '), WORD)).filter((w) => w !== '');
+  if (words.length === 0 || words.length > MOST_WORDS) invalid('words');
+  const kinds = (q.kinds ?? []).map((k) => k.toLowerCase());
+  if (kinds.length > MOST_WORDS || kinds.some((k) => !KIND.test(k))) invalid('kinds');
+  const at = (field: 'from' | 'to'): number | undefined => {
+    const text = q[field];
+    if (text === undefined) return undefined;
+    const ms = TIME.test(text) ? Date.parse(text) : Number.NaN;
+    if (Number.isNaN(ms)) invalid(field);
+    return field === 'to' && !text.includes('T') ? ms + DAY_MS - 1 : ms;
+  };
+  const [from, until] = [at('from'), at('to')];
+  const who = plain(q.who ?? '', WORD);
+  return {
+    ...{ words, kinds, limit: Math.min(Math.max(Math.trunc(limit), 1), MOST_HITS) },
+    ...(from === undefined ? {} : { from }),
+    ...(until === undefined ? {} : { until }),
+    ...(who === '' ? {} : { who }),
+  };
+}
+
+/** The part of a query that a service does not answer itself. */
+export function fits(f: CloudFile, q: Pick<Asked, 'kinds' | 'from' | 'until' | 'who'>): boolean {
+  const { kinds, from = -Infinity, until = Infinity, who } = q;
+  const type = f.mediaType.toLowerCase();
+  const isKind = kinds.length === 0 || kinds.some((k) => (k.endsWith('/') ? type.startsWith(k) : type === k));
+  const isBy = who === undefined || folded(`${f.owner} ${f.sharedBy ?? ''}`).includes(folded(who));
+  return isKind && isBy && f.dates.changed >= from && f.dates.changed <= until;
+}
+const folded = (text: string): string =>
+  text
+    .normalize('NFD')
+    .replaceAll(/\p{Mn}+/gu, '')
+    .toLowerCase();
+
+const FILE_ID = /^[A-Za-z0-9!_-]{1,200}$/;
+export const isFileId = (id: string): boolean => FILE_ID.test(id);
+
+// An answer is from outside: what is not of the kind that is expected counts as missing.
+
+export const objectOf = (v: Json | undefined): JsonObject =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {};
+export const listOf = (v: Json | undefined): JsonObject[] => (Array.isArray(v) ? v.map(objectOf) : []);
+export const textOf = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
+export const sizeOf = (v: Json | undefined): number => {
+  const n = Number(v ?? 0);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+};
+export const timeOf = (v: Json | undefined): number => {
+  const ms = Date.parse(textOf(v));
+  return Number.isNaN(ms) ? 0 : ms;
+};
+const NAME = 255;
+export const nameOf = (v: Json | undefined): string => plain(textOf(v), NAME);
+/** "Sam Example <sam@home.example>", or the one of both that is known. */
+export function personOf(name: Json | undefined, address: Json | undefined): string {
+  const [n, a] = [plain(textOf(name)), plain(textOf(address))];
+  return n === '' || a === '' || n === a ? n || a : `${n} <${a}>`;
+}

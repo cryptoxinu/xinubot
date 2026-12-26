@@ -25,11 +25,12 @@ struct DevicePage: View {
           ),
           line: Text(
             workspace.canApprove
-              ? "What you approve is signed here with your face or finger. The app locks when you have been away for five minutes."
+              ? "What you approve is signed here with \(Compat.isPhone ? "your face or finger" : "Touch ID"). The app locks when you have been away for five minutes."
               : "The face or finger that it knows has changed. You can still read, write and say no. Pair again to approve."
           ))
         if Compat.isPhone { NoticesCard(workspace: workspace, stage: stage) }
         OtherDevices(workspace: workspace, stage: stage, roster: roster)
+        AddMac(workspace: workspace, stage: stage)
       }
     } buttons: {
       if !workspace.canApprove {
@@ -42,32 +43,38 @@ struct DevicePage: View {
   }
 }
 
-/// A page with its name in the header, a head, and buttons at the foot.
-struct SidePage<Content: View, Buttons: View>: View {
+/// A page with its name in the header, a head or a list, and buttons at the foot or in the header.
+struct SidePage<Content: View, Buttons: View, Tools: View>: View {
   private let title: LocalizedStringKey
   private let id: String
+  private let isList: Bool
   private let content: Content
   private let buttons: Buttons
+  private let tools: Tools
   private let isSheet: Bool
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var textSize
 
   /// `isSheet`: it lies over another page, so it is closed and not left.
   init(
-    _ title: LocalizedStringKey, id: String, isSheet: Bool = false,
+    _ title: LocalizedStringKey, id: String, isList: Bool = false, isSheet: Bool = false,
     @ViewBuilder content: () -> Content,
-    @ViewBuilder buttons: () -> Buttons
+    @ViewBuilder buttons: () -> Buttons = { EmptyView() },
+    @ViewBuilder tools: () -> Tools = { EmptyView() }
   ) {
     self.title = title
     self.id = id
+    self.isList = isList
     self.isSheet = isSheet
     self.content = content()
     self.buttons = buttons()
+    self.tools = tools()
   }
 
   var body: some View {
     ScrollView {
-      content.padding(.bottom, Space.xl)
+      content.padding(.top, Compat.isPhone || isList ? 0 : Space.xxl).padding(.bottom, Space.xl)
+        .pageWidth()
       if textSize.isAccessibilitySize { StepButtons { buttons }.padding(.bottom, Space.xl) }
     }
     .safeAreaBar(edge: .top, spacing: 0) {
@@ -77,6 +84,7 @@ struct SidePage<Content: View, Buttons: View>: View {
         }
         TitlePill(title)
       } trailing: {
+        tools
         if isSheet { RoundButton("Close", "xmark", id: "\(id).close") { dismiss() } }
       }
       .padding(.bottom, Space.tight)

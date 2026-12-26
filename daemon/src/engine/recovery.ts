@@ -4,7 +4,7 @@ import { cancelAll, cancelTree } from './cancel.ts';
 import { cancelledBy } from './fence.ts';
 import { noteUnchecked } from './health.ts';
 import { LEASE_MS } from './lease.ts';
-import { RESTORE, isBelow, timeUp } from './links.ts';
+import { RESTORE, begunAt, isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sentByEngine } from './registry.ts';
 import { actionsWhere, isActive, isPaused, readRun, runsWhere } from './rows.ts';
@@ -60,7 +60,7 @@ function stoppedBy(t: Tx, run: Run): string | null {
   const above = isBelow(run) && run.parentId !== undefined ? readRun(t, run.parentId) : null;
   if (above === null) return null;
   const isStopped =
-    stopMessage(t, above.id, above.threadId) !== null || stoppedAllSince(t, above.threadId, run.createdAt);
+    stopMessage(t, above.id, above.threadId) !== null || stoppedAllSince(t, above.threadId, begunAt(t, run));
   return isStopped ? 'parent' : null;
 }
 

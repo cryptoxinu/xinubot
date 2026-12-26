@@ -20,6 +20,8 @@ extension Store {
     case disk(URL)
     /// Some of the bytes of a file.
     case slice(URL, Range<Int>)
+    /// All or some of the bytes of a file that lies sealed. They leave opened, and never lie so on the disk.
+    case sealed(StoredFile, Range<Int>)
     case memory(Data)
   }
 
@@ -34,23 +36,36 @@ extension Store {
   public static let partSize = 5 << 20
 
   public func ownFile(_ sha: Sha256) -> OwnFile? {
-    files.place(of: sha).map(OwnFile.disk) ?? files.read(sha).map(OwnFile.memory)
+    guard let file = files.place(of: sha) else { return files.read(sha).map(OwnFile.memory) }
+    return file.isSealed ? .sealed(file, 0..<file.size) : .disk(file.url)
   }
 
   /// The parts of a large file in their order, or none where it goes as it is.
   @concurrent public func parts(of sha: Sha256) async -> [Part] {
-    let url = files.place(of: sha)
-    guard
-      let all = url.flatMap({ try? Data(contentsOf: $0, options: .alwaysMapped) })
-        ?? files.read(sha), all.count > Self.partSize
-    else { return [] }
-    return stride(from: 0, to: all.count, by: Self.partSize).map { start in
-      let range = start..<min(start + Self.partSize, all.count)
-      let bytes = all[range]
-      return Part(
-        sha: sha256Hex(bytes), size: range.count,
-        file: url.map { .slice($0, range) } ?? .memory(Data(bytes)))
+    let size: Int
+    // One that lies open is mapped once. A sealed one is opened a part at a time.
+    let part: (Range<Int>) throws -> (bytes: Data, file: OwnFile)
+    switch ownFile(sha) {
+    case .disk(let url):
+      guard let all = try? Data(contentsOf: url, options: .alwaysMapped) else { return [] }
+      (size, part) = (all.count, { (all[$0], .slice(url, $0)) })
+    case .sealed(let file, _):
+      (size, part) = (file.size, { (try file.bytes($0), .sealed(file, $0)) })
+    case .memory(let all):
+      size = all.count
+      part = {
+        let bytes = Data(all.dropFirst($0.lowerBound).prefix($0.count))
+        return (bytes, .memory(bytes))
+      }
+    case .slice, nil: return []
     }
+    guard size > Self.partSize else { return [] }
+    let parts = try? stride(from: 0, to: size, by: Self.partSize).map { start in
+      let range = start..<min(start + Self.partSize, size)
+      let (bytes, file) = try part(range)
+      return Part(sha: sha256Hex(bytes), size: range.count, file: file)
+    }
+    return parts ?? []
   }
 
   /// Those of the files that the daemon has from this device.
@@ -118,7 +133,7 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'refused', last_error = ?, max_bytes = ?
-          WHERE kind = 'message' AND state IN ('queued', 'sending') AND instr(body, ?)
+          WHERE kind = 'message' AND state IN ('queued', 'sending') AND instr(opened(body), ?)
           """, arguments: [error.rawValue, maxBytes, sha])
     }
   }
@@ -139,14 +154,16 @@ extension Store {
       arguments: [sha, now - Self.uploadAge]) ?? false
   }
 
-  /// What is too old, and a decision past its approval, goes no more. That a device goes is never too old: after new keys
+  /// What is too old, and a decision past its approval, goes no more. A permission that was taken back never grows too old:
+  /// the owner relies on it, and late is better than not at all. That a device goes is never too old either: after new keys
   /// nobody would say it again, and the old one would stay on the list.
   func expire(at now: Millis, _ db: Database) throws {
     try db.execute(
       sql: """
         UPDATE outbox SET state = 'expired'
         WHERE state IN ('queued', 'sending') AND (expires_at <= ?2
-          OR (created_at < ?1 AND route NOT GLOB 'POST /devices/*/revoke'))
+          OR (created_at < ?1 AND kind != 'revoke'
+            AND opened(route) NOT GLOB 'POST /devices/*/revoke'))
         """, arguments: [now - OutboxLimits.age, now])
     try db.execute(sql: "DELETE FROM uploads WHERE at <= ?", arguments: [now - Self.uploadAge])
   }

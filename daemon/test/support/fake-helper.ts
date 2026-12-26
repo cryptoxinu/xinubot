@@ -114,6 +114,8 @@ export class FakeHelper {
   ownerThinks: Promise<void> = Promise.resolve();
   /** What macOS says of its memory. Until a test sets it this Xinu Host does not know, as an older one. */
   macMemory: HealthResult['memory'];
+  /** What is free on the whole start disk, where the data has a volume of its own. Undefined: it has none. */
+  freeOutside: number | undefined;
   readonly #o: FakeHelperOptions;
   readonly #stream: Duplex;
   readonly #answers = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>();
@@ -231,7 +233,7 @@ export class FakeHelper {
     this.#greeted = true;
     const namespace = name.slice(0, name.lastIndexOf('.'));
     if (
-      !['system', 'system.update', 'media', 'vault'].includes(namespace) &&
+      !['system', 'system.update', 'media', 'vault', 'vm'].includes(namespace) &&
       !(namespace === 'backup' && this.#o.backup) &&
       this.#o.switches?.[namespace] !== true
     )
@@ -442,6 +444,7 @@ export class FakeHelper {
       })),
       ...{ posture: [], dates: [], loadPerCore: 0.1, freeDiskBytes: 100_000_000_000 },
       ...(this.macMemory === undefined ? {} : { memory: { ...this.macMemory } }),
+      ...(this.freeOutside === undefined ? {} : { freeOutsideBytes: this.freeOutside }),
     };
   }
 }

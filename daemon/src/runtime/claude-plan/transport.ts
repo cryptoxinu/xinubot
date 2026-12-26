@@ -142,7 +142,12 @@ export interface SdkAssistantMessage {
 }
 export interface SdkStreamEvent {
   type: 'stream_event';
-  event: { type: string; delta?: { type: string; text?: string }; ttft_ms?: number };
+  /** `message_delta` ends one message of the model, and says why. */
+  event: {
+    type: string;
+    delta?: { type?: string; text?: string; stop_reason?: string | null };
+    ttft_ms?: number;
+  };
 }
 export interface SdkUsage {
   input_tokens: number;
@@ -174,6 +179,8 @@ export interface SdkResultMessage {
   is_error?: boolean;
   /** The HTTP status of the API error that ended the turn, else absent or null. */
   api_error_status?: number | null;
+  /** Why the last message of the model ended. `refusal`: its provider ended it, whatever the other fields say (L42e). */
+  stop_reason?: string | null;
   usage?: SdkUsage;
   modelUsage?: Record<string, SdkModelUsage>;
   total_cost_usd?: number;

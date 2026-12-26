@@ -27,6 +27,9 @@ jobs:
           xcodebuild test -project apps/mac/XinuHost.xcodeproj -scheme XinuHost -destination 'platform=macOS'
           -derivedDataPath "$RUNNER_TEMP/test" CODE_SIGNING_ALLOWED=NO
       - run: pnpm test:area install
+      # A service that is down today holds no release up. What it says stands in the summary.
+      - continue-on-error: true
+        run: pnpm directory:probe
       - id: version
         run: echo "version=${GITHUB_REF_NAME#mac-v}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/host-app

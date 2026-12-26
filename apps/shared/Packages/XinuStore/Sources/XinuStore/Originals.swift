@@ -32,7 +32,7 @@ extension Store {
   public func keepOriginal(_ picked: PickedOriginal) async throws {
     try await db.write { db in
       try db.execute(
-        sql: "INSERT OR REPLACE INTO originals (sha256, copy, json) VALUES (?, ?, ?)",
+        sql: "INSERT OR REPLACE INTO originals (sha256, copy, json) VALUES (?, ?, sealed(?))",
         arguments: [picked.original.blob, picked.copy?.blob, try encoded(picked)])
     }
   }
@@ -43,7 +43,8 @@ extension Store {
       var found: [Sha256: PickedOriginal] = [:]
       for sha in Set(names) {
         found[sha] = try String.fetchOne(
-          db, sql: "SELECT json FROM originals WHERE sha256 = ?1 OR copy = ?1 LIMIT 1",
+          db,
+          sql: "SELECT opened(json) FROM originals WHERE sha256 = ?1 OR copy = ?1 LIMIT 1",
           arguments: [sha]
         ).map { try decoded(PickedOriginal.self, $0) }
       }

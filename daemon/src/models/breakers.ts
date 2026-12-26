@@ -1,5 +1,5 @@
 import type { Clock } from '../ports.ts';
-import type { Store } from '../store/index.ts';
+import type { Store, Tx } from '../store/index.ts';
 import type { Profile } from './profiles.ts';
 
 const FIRST_MS = 60_000;
@@ -46,9 +46,28 @@ export class Breakers {
     return r === undefined ? null : { until: Number(r['until']), opened: Number(r['created_at']) };
   }
 
+  /** Everything that one sign-in is held back by, under whatever name it was billed. The vendor's outage is not its own. */
+  forget(profile: string): void {
+    const own = OWN.map((cause) => (cause === 'limit' ? profile : `${profile}#${cause}`));
+    this.#store().tx((t) => {
+      const drop = t.prepare("DELETE FROM breakers WHERE substr(provider, instr(provider, '/') + 1) = ?");
+      for (const key of own) drop.run([key]);
+    });
+  }
+
+  /** The vendor takes the key that this sign-in has now, so what was said of the one before does not hold. */
+  accepted(t: Tx, profile: string): void {
+    t.prepare("DELETE FROM breakers WHERE substr(provider, instr(provider, '/') + 1) = ?").run([
+      `${profile}#sign_in`,
+    ]);
+  }
+
   /** It is shown and holds nothing back: the next good answer ends it. */
   signInLost(p: Profile): boolean {
-    return this.#row(keyOf(p, 'sign_in')) !== null;
+    return this.signInLostSince(p) !== null;
+  }
+  signInLostSince(p: Profile): number | null {
+    return this.#row(keyOf(p, 'sign_in'))?.opened ?? null;
   }
 
   /** What holds a profile back now; of several the one that ends last, with its own cause. */

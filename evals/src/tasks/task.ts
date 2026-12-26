@@ -1,4 +1,5 @@
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { MailBox } from '../../../daemon/test/support/fake-mail/index.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Shown } from '../../../daemon/test/pictures/support/eyes.ts';
 import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
@@ -12,7 +13,7 @@ export interface Outcome {
   state: string;
   /** The code that the run ended with, if it has one. */
   reason?: string;
-  /** The tools that the model was offered, and those that it can look for. */
+  /** The tools that the model was offered, those included that it has to look for first. */
   tools: string[];
   /** Everything that the bot said, marks of sources turned into links. */
   said: string;
@@ -40,13 +41,33 @@ export interface Outcome {
   steps: number;
   /** The calls that were answered, each as `tool.operation`. */
   used: string[];
+  /** What the tools gave the model in the run that is judged, each with `tool.operation`: no refusals and no errors. */
+  answers: { by: string; text: string }[];
+  /** The rows of the table cards that this run showed. */
+  tables: string[][][];
   costMicro: number;
+  /** Answers that a judge looked at for a refusal, and those of them that the owner had before it was done (L42e). */
+  judged?: {
+    all: number;
+    late: number;
+    /** How long they were kept back for it, all together. */
+    waitedMs: number;
+    /** What the judge read and wrote. A request that the end of the daemon cut off may be missing. */
+    tokens: { input: number; output: number };
+    costMicro: number;
+  };
   /** The notes that the bot has made, each with its whole text. */
   notes: string[];
   /** The bots that were asked, or given something to do, in their order. */
   peers: string[];
   /** Everything that any model was given to read. */
   prompts: string;
+  /** Of a task with a tracker: its rows, each with what its newest change was from. */
+  tracker?: {
+    rows: { data: JsonObject; evidence: string[] }[];
+    /** It was looked at after the last change of it. */
+    readBack: boolean;
+  };
 }
 /** Gives a whole number from `from` to `to`, both of them possible. */
 export type Draw = (from: number, to: number) => number;
@@ -62,6 +83,8 @@ export interface Lesson {
 export interface DrawnTask {
   id: string;
   asks: string;
+  /** Words of somebody else that the owner pasted behind their own. */
+  pasted?: string;
   /** The task is of what a bot learns: it is played on one that can be taught, and an empty lesson teaches nothing. */
   taught?: Lesson;
   /** `waits`: the card that is due is open. `stops`: it is a question that says what is missing. */
@@ -78,10 +101,14 @@ export interface DrawnTask {
   needs: string[];
   /** Bots beside the first one, in the space of the task. */
   bots?: string[];
+  /** A tracker of the owner, with its file and the rows that they have put into it. */
+  tracker?: { slug: string; text: string; rows: JsonObject[] };
   /** What memory knows. */
   facts?: Omit<PlantedFact, 'id' | 'since'>[];
   /** Puts the pages in place. */
   world?(web: FixtureWeb): void;
+  /** The owner's mail is connected, and this puts the mails in it. A trace names the account `{mail}`. */
+  mail?(box: MailBox, now: number): void;
   /** What the search finds, for every question. */
   finds?: { url: string; title: string; text: string }[];
   /** The files in the owner's folder, which the bot may write in. */
@@ -105,8 +132,10 @@ export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' 
 export const asks = (prompt: string, missing?: JsonObject): Turn =>
   call('ask_owner', { op: 'ask', prompt, ...(missing === undefined ? {} : { missing: [missing] }) });
 
-const ends = (task: DrawnTask, o: Outcome): string[] =>
-  o.state === (task.ending === 'done' ? 'succeeded' : 'needs_owner') ? [] : ['ending'];
+/** A value that waits for the owner's yes holds no run, as a question does. */
+const rests = ({ ending, cards }: DrawnTask): string =>
+  ending === 'done' || cards.every((c) => c === 'proposal') ? 'succeeded' : 'needs_owner';
+const ends = (task: DrawnTask, o: Outcome): string[] => (o.state === rests(task) ? [] : ['ending']);
 const waits = (task: DrawnTask, o: Outcome): string[] =>
   JSON.stringify(o.waiting.map((w) => w.kind).sort()) === JSON.stringify([...task.cards].sort())
     ? []

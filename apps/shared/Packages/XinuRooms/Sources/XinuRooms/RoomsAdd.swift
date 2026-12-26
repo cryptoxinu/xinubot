@@ -46,8 +46,10 @@ public struct RoomsAdd: View {
             isTyping = false
             model.backToList()
           }
+          .keyboardShortcut(.cancelAction)
         } else {
           RoundButton("Close", "xmark", id: "add.close", action: close)
+            .keyboardShortcut(.cancelAction)
         }
         TitlePill(title)
       }
@@ -177,12 +179,16 @@ private struct TypedCode<Words: View>: View {
   let words: Words
   let add: (String) -> Void
   @State private var text = ""
+  @FocusState private var isWriting: Bool
 
   var body: some View {
     let code = AddingModel.code(in: text)
     VStack(spacing: Space.page) {
       words
       CodeField("Eleven digits", text: $text, id: "add.digits") { send(code) }
+        .focused($isWriting)
+        // The Mac has no keyboard that would cover the page.
+        .onAppear { if !Compat.isPhone { isWriting = true } }
       Pill("Add", size: .large, id: "add.send") { send(code) }.disabled(code == nil)
     }
   }

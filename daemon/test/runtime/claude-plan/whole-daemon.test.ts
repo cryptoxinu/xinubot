@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { copyFileSync, rmSync } from 'node:fs';
 import { test } from 'node:test';
-import type { ApprovalCard, Json } from '@xinu/proto';
+import type { ApprovalCard, Json, JsonObject } from '@xinu/proto';
 import { dataDir } from '../../../src/store/datadir.ts';
 import { STILL_OPEN } from '../../../src/runtime/claude-plan/message.ts';
 import type { SdkMessage } from '../../../src/runtime/claude-plan/transport.ts';
@@ -28,6 +28,7 @@ import {
   answers,
   callsTool,
   planDaemon,
+  planSignIn,
   resultOk,
   say,
 } from '../../support/plan-daemon.ts';
@@ -48,25 +49,6 @@ test('harness: a plain turn runs on the forced lane and is answered', async (t) 
   assert.equal(d.probe.sessions.length, 1, 'one child session opened for the one turn');
 });
 
-/** Turn the one account into a plan sign-in at the `claude` program, so the planner can select the subscription lane. */
-function makePlanSignIn(d: Awaited<ReturnType<typeof planDaemon>>): string {
-  const account = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
-  d.store.tx((tx) =>
-    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([
-      JSON.stringify({
-        provider: {
-          slug: 'fake',
-          kind: 'plan_login',
-          runtime: 'claude',
-          models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
-        },
-      }),
-      account,
-    ]),
-  );
-  return account;
-}
-
 // audit N1: the planner selects the subscription lane for a bot whose model is a plan sign-in proven plan-safe to bill
 // (plan on, overage off). Here the lane is NOT forced; the real planner gate chooses it, reading the lane's own billing
 // (the default plan-safe reader). What "plan-safe" means for a signed statement is proven in `billing.test.ts`.
@@ -75,7 +57,7 @@ test('audit N1: a plan sign-in proven plan-safe runs on the runtime lane, not na
     force: false,
     native: [{ events: [{ text: 'From an endpoint.' }, { stop: 'end' }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   await d.settled(runId);
   assert.equal(
@@ -95,7 +77,7 @@ test('LN-4: a plan sign-in that is not proven plan-safe runs on the native lane,
     billing: () => ({ planOnly: false, overageEnabled: false }),
     native: [{ events: [{ text: 'From an endpoint.' }, { stop: 'end' }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   await d.settled(runId);
   assert.equal(
@@ -205,7 +187,7 @@ test('LN-6: a plan limit before any output continues the same run on the native 
     signIns: [{ ...SECOND, role: 'primary' }],
     native: [{ expect: { provider: 'other' }, events: [{ text: 'From your next model.' }, { stop: 'end' }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-12).join(''));
   // Exactly one answer, from the native next model — the plan message was neither lost nor answered twice.
@@ -245,7 +227,7 @@ test('LN-38: a run held before the plan starts keeps the owner message on the na
       },
     ],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const thread = await d.thread();
   const run1 = (await d.phone.send(thread, 'First message'))['runId'] as string;
   assert.equal(await d.settled(run1), 'succeeded', d.lines.slice(-12).join(''));
@@ -274,7 +256,7 @@ test('LN-36: a lost sign-in on the next model is shown, not hidden behind the pl
     signIns: [{ ...SECOND, role: 'primary' }],
     native: [{ expect: { provider: 'other' }, events: [{ error: { code: 'provider_auth' } }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   await d.settled(runId);
   // The lost-sign-in sentence is an owner-facing system line, written by `screen.say` (role 'system'), as the plan
@@ -295,7 +277,7 @@ test('BR8-1: a held first model does not stop the plan that the resolver selecte
     force: false,
     signIns: [SECOND],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const thread = await d.thread();
   // The owner's fixed order: the native `other/second` first, the plan `fake/main` second.
   await d.phone.change('POST', '/models/choice', {
@@ -344,7 +326,7 @@ test('BR8-4: a budget refusal on the next model waits for the owner, not fails w
     dayMicro: 1, // a one-micro ceiling: the priced next model cannot reserve its cost
     native: [{ expect: { provider: 'other' }, events: [{ text: 'should never be asked' }, { stop: 'end' }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   const state = await d.settled(runId);
   assert.equal(
@@ -441,6 +423,39 @@ test('BR8-36: when the model chosen for pictures cannot look the plan does, and 
   const told = lines(d, threadOfRun(d, runId));
   assert.equal(told.length, 1);
   assert.match(told[0] ?? '', /^main answers here, because second /);
+});
+
+test('pictures.blind_plan: a plan whose model sees nothing gets the words of one that does, and no picture', async (t) => {
+  const eyes = new Eyes();
+  const signIns = [{ ...SECOND, capabilities: SEES }];
+  const native = [says('other', 'A green door.')];
+  const d = await planDaemon(t, [answers('The door is green.')], { eyes, signIns, native, blind: true });
+  const picture = eyes.picture();
+  const runId = await sendsPicture(d, picture);
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(d.script.seen.map(imagesIn), [[copied(picture.blob)]], 'one that sees looks at it once');
+  assert.deepEqual(shownTo(d), [], 'and the plan is sent none');
+  const [session] = d.probe.sessions;
+  assert.ok(session !== undefined);
+  assert.match(
+    handoverOf(session),
+    /other\/second has looked at it\. Say in your answer that it was read by other\/second\..*A green door\./s,
+  );
+  d.script.check();
+});
+
+test('pictures.blind_plan: when nobody can look the plan is sent no picture, and told what to tell the owner', async (t) => {
+  const eyes = new Eyes();
+  const d = await planDaemon(t, [answers('I cannot see it.')], { eyes, blind: true });
+  const runId = await sendsPicture(d, eyes.picture());
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(shownTo(d), []);
+  const [session] = d.probe.sessions;
+  assert.ok(session !== undefined);
+  assert.match(
+    handoverOf(session),
+    /nobody has looked at it, as no model that can see pictures was available\. The owner can add one in the settings\. Say both in one line/,
+  );
 });
 
 // audit N7: an empty answer must not count as a silent success.
@@ -787,6 +802,46 @@ test('waits.unanswered: the picture of the question is there again after the wai
   assert.equal(await d.settled(await sendsPicture(d, picture)), 'needs_owner', d.lines.slice(-10).join(''));
   assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-10).join(''));
   assert.deepEqual([shownTo(d), shownTo(d, 1)], [[copied(picture.blob)], [copied(picture.blob)]]);
+});
+
+test('one_message: a talk that goes on from another one asks the plan its own question alone, and once', async (t) => {
+  const d = await planDaemon(t, [answers('Pack the tent.'), answers('At eight.')]);
+  const old = await d.thread();
+  await d.ask(old, 'What do I need for the island?');
+  const said = d.rows("SELECT id FROM messages WHERE thread_id = ? AND role = 'bot'", old)[0]?.['id'];
+  const body = { bot: 'primary', space: 'personal', from: String(said) };
+  const { id } = (await d.phone.change('POST', '/threads', body))['thread'] as unknown as { id: string };
+  assert.equal(await d.ask(id, 'When does the ferry leave?'), 'succeeded', d.lines.slice(-10).join(''));
+  const session = d.probe.sessions[1] as ProbeSession;
+  assert.equal(session.pushed.length, 1);
+  assert.match(askedNow(d, 1), /When does the ferry leave\?/);
+  assert.doesNotMatch(askedNow(d, 1), /What do I need/, 'the old question has its answer');
+  const all = handoverOf(session);
+  for (const words of ['What do I need for the island?', 'Pack the tent.', 'When does the ferry leave?'])
+    assert.equal(all.split(words).length, 2, `${words} stands there once`);
+});
+
+test('one_message: a plan that the owner picks in a running talk is asked what they say next, and once', async (t) => {
+  const native = [says('other', 'Pack the tent.')];
+  const d = await planDaemon(t, [answers('At eight.')], { force: false, signIns: [SECOND], native });
+  planSignIn(d);
+  const thread = await d.thread();
+  const picks = (choice: JsonObject): Promise<JsonObject> =>
+    d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id: thread, choice });
+  await picks(fixed(second));
+  assert.equal(await d.ask(thread, 'What do I need for the island?'), 'succeeded');
+  await picks(fixed(main));
+  assert.equal(await d.ask(thread, 'When does the ferry leave?'), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(
+    d.probe.sessions.map((s) => s.pushed.length),
+    [1],
+  );
+  assert.match(askedNow(d), /When does the ferry leave\?/);
+  assert.doesNotMatch(askedNow(d), /What do I need/);
+  const all = handoverOf(d.probe.sessions[0] as ProbeSession);
+  for (const words of ['What do I need for the island?', 'Pack the tent.', 'When does the ferry leave?'])
+    assert.equal(all.split(words).length, 2, `${words} stands there once`);
+  d.script.check();
 });
 
 // EN-18 (b): the daemon dies after a tool ran but before the turn answered. `#persistProgress` had written the tool call

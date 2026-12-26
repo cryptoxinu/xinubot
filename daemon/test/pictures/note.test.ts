@@ -42,6 +42,19 @@ test('note.text: a name cannot end the frame, long words are cut, and unsure one
   );
 });
 
+test('note.able: a picture that nobody could look at names the models of the owner that see', () => {
+  const ref = {
+    ...{ id: 'pic_1', space: 'personal', threadId: null, blob: BLOB, page: 0, at: 0, runId: null },
+    labels: { spaces: [], private: true, untrusted: true, privateSources: [] },
+    ...{ name: 'a.jpg', state: 'no_model' as const, description: null, readBy: null },
+  };
+  assert.match(noteText(BLOB, note(), ref), /The owner can add one in the settings\./);
+  assert.match(
+    noteText(BLOB, note(), ref, ['plan/big', 'eyes/seer', 'eyes/third']),
+    /as no model that can see pictures was available\. The owner can choose plan\/big or eyes\/seer for this talk\./,
+  );
+});
+
 test('reader.parted: each picture gets its own part, and one without a part gets what was said of all', () => {
   assert.deepEqual(parted('Picture 1: a door\n**Picture 2:** a window\nand a wall', 2), [
     'a door',

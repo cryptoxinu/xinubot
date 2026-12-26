@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import GRDB
 import Synchronization
@@ -16,6 +15,8 @@ final class Files: Sendable {
   private let viewer: URL
   /// Files that are not whole yet. None outlives the store.
   private let coming: URL
+  /// A store without a disk has a key that ends with it, for what lies in the last two places.
+  private let seal: Seal
   private struct State {
     /// The own files of a store without a disk.
     var memory: [String: Data] = [:]
@@ -27,8 +28,11 @@ final class Files: Sendable {
   /// So many bytes of pictures and files that can be fetched again. The oldest go first.
   static let mostSeen = 1 << 30
   private let state = Mutex(State())
+  /// So much of a file is in memory at a time.
+  private static let piece = 256 * 1024
 
-  init(_ folder: URL?) throws {
+  init(_ folder: URL?, _ seal: Seal = .none) throws {
+    self.seal = seal
     own = folder?.appending(path: "files", directoryHint: .isDirectory)
     seen = folder?.appending(path: "seen", directoryHint: .isDirectory)
     viewer = (folder ?? FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
@@ -48,20 +52,17 @@ final class Files: Sendable {
     // Each place is asked once, for the file can move from the first to the second meanwhile. A lazy `compactMap` asks
     // twice, and ends the app when the second answer is another one.
     for place in [own, seen] {
-      // Not read in before somebody looks at it, however large it is.
-      if let url = url(sha, in: place),
-        let data = try? Data(contentsOf: url, options: .mappedIfSafe)
-      {
-        return data
-      }
+      if let url = url(sha, in: place), let data = try? bytes(of: url) { return data }
     }
     return nil
   }
 
+  func bytes(of url: URL) throws -> Data { try StoredFile.bytes(of: url, seal) }
+
   /// A place for a file that is on its way.
-  func new() throws -> URL {
+  func new() throws -> FileWriter {
     try FileManager.default.createDirectory(at: coming, withIntermediateDirectories: true)
-    return coming.appending(path: UUID().uuidString)
+    return try FileWriter(coming.appending(path: UUID().uuidString), seal)
   }
 
   func keepSeen(movedFrom source: URL, as sha: String) throws {
@@ -78,8 +79,8 @@ final class Files: Sendable {
   }
 
   /// Where an own file lies, or nil without a disk.
-  func place(of sha: String) -> URL? {
-    url(sha, in: own).flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+  func place(of sha: String) -> StoredFile? {
+    url(sha, in: own).flatMap { StoredFile($0, seal) }
   }
 
   func holds(_ sha: String) -> Bool {
@@ -90,14 +91,20 @@ final class Files: Sendable {
     if own == nil {
       state.withLock { $0.memory[sha] = data }
     } else if let url = url(sha, in: own) {
-      try data.write(to: url, options: .atomic)
+      let copy = try new()
+      defer { try? FileManager.default.removeItem(at: copy.url) }
+      for start in stride(from: 0, to: data.count, by: Self.piece) {
+        try copy.write(data.dropFirst(start).prefix(Self.piece))
+      }
+      try copy.finish()
+      try move(copy.url, to: url)
     }
     state.withLock { _ = $0.fresh.insert(sha) }
   }
 
   /// The message that took it is with the daemon. It stays to be shown, so that it is never fetched again.
   func showSent(_ sha: String) {
-    guard let from = place(of: sha), let to = url(sha, in: seen) else { return dropOwn(sha) }
+    guard let from = place(of: sha)?.url, let to = url(sha, in: seen) else { return dropOwn(sha) }
     if (try? FileManager.default.moveItem(at: from, to: to)) == nil { return dropOwn(sha) }
     try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: to.path)
     boundSeen(to: Self.mostSeen)
@@ -172,6 +179,12 @@ final class Files: Sendable {
     return stem + tail
   }
 
+  /// With the store go the copies of the viewer and the key.
+  func close() {
+    closeViewer()
+    seal.forget()
+  }
+
   func closeViewer() {
     // A store without a disk has a folder of its own for this.
     let isAlone = own == nil
@@ -220,7 +233,10 @@ extension Store {
   public var purges: Int { files.purges }
 
   /// A place for a file that is on its way. Whoever asked removes what is left there.
-  public func newFile() throws -> URL { try files.new() }
+  public func newFile() throws -> FileWriter { try files.new() }
+
+  /// What was written there, once it is whole.
+  public func bytes(ofNew url: URL) throws -> Data { try files.bytes(of: url) }
 
   /// Keeps what was fetched, so that it need not be fetched again. Not when a purge came since `purges` was read.
   public func keepSeenFile(movedFrom url: URL, as sha: Sha256, since purges: Int) throws {
@@ -257,8 +273,8 @@ extension Store {
       try Bool.fetchOne(
         db,
         sql: """
-          SELECT EXISTS (SELECT 1 FROM outbox WHERE instr(body, ?1))
-            OR EXISTS (SELECT 1 FROM composer WHERE instr(json, ?1) OR instr(other, ?1))
+          SELECT EXISTS (SELECT 1 FROM outbox WHERE instr(opened(body), ?1))
+            OR EXISTS (SELECT 1 FROM composer WHERE instr(opened(json), ?1) OR instr(opened(other), ?1))
           """, arguments: [$0]) ?? false
     }
   }

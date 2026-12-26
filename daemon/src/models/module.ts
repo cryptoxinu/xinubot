@@ -4,15 +4,17 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
 import type { AuditSink } from '../ports.ts';
-import type { Store } from '../store/index.ts';
+import { type Store, openOf } from '../store/index.ts';
 import { RELEASED, loadAdapter } from './adapters/index.ts';
 import { Breakers } from './breakers.ts';
 import { Catalogue } from './catalogue.ts';
 import { Chain } from './chain.ts';
 import { FallbackClient } from './client.ts';
 import { control } from './control.ts';
+import { calledInEntry, checkEntry, entryWords, noteKey } from './entry.ts';
+import { Covering } from './every-model.ts';
 import { Health } from './health.ts';
-import { checkPlace, socketPath } from './local-socket.ts';
+import { type ModelFacts, modelFacts } from './facts.ts';
 import { PolicyFilter } from './policy-filter.ts';
 import { PriceBook } from './prices.ts';
 import { Profiles } from './profiles.ts';
@@ -30,6 +32,8 @@ declare module '../host.ts' {
     /** The one filter (R-114). */
     allowedChain: AllowedChain;
     modelControl: ModelControl;
+    /** What kind of model each is, for the part that chooses between them (R-563). */
+    modelFacts: ModelFacts;
     secretSource: SecretSource;
     keptSecret: KeptSecret;
     /** Optional here: without it prices cannot be entered, and redactions are counted in the log alone. */
@@ -45,12 +49,6 @@ export interface ModelsOptions {
   vendorHere?: (address: string) => boolean;
 }
 
-/** The owner is asked for no entry whose socket others could answer at. */
-function checkEntry(value: Json): void {
-  const socket = (value as { socket?: unknown } | null)?.socket;
-  if (socket !== undefined) checkPlace(socketPath(socket));
-}
-
 /** Every bot's way to a model, on any provider. Tests give a loader, a list and a server of their own. */
 export function modelsModule(o: ModelsOptions = {}): DaemonModule {
   let catalogue: Catalogue;
@@ -62,17 +60,23 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       const { clock } = h;
       // The filter reads the entry where it stands, at every request. Without this the owner could sign none.
       onPolicyConfirm('provider_entry', '', () => undefined);
-      onPolicyChange('provider_entry', { check: (_, { value }) => checkEntry(value) });
       const store = (): Store => h.store;
       const log = quietLog(() => h.log);
       const audit = (): AuditSink | null => h.optional('audit');
-      const profiles = new Profiles(store, o.wires ?? RELEASED);
+      const list = o.list ?? SHIPPED;
+      const wires = o.wires ?? RELEASED;
+      const profiles = new Profiles(store, wires, list);
+      onPolicyChange('provider_entry', {
+        check: (_, { value }) => checkEntry(value),
+        words: (r, item) => entryWords(r, item, { profiles, list }),
+        called: (_, key) => calledInEntry(key, { profiles, list }),
+      });
       const breakers = new Breakers(store, clock);
       const prices = new PriceBook(store, clock, profiles.endpoint);
-      const filter = new PolicyFilter(store, profiles, o.vendorHere);
+      const covering = new Covering({ profiles, prices, list });
+      const filter = new PolicyFilter(store, profiles, o.vendorHere, covering);
       const health = new Health(store, log);
       const secrets = (): SecretSource => h.port('secretSource');
-      const list = o.list ?? SHIPPED;
       const parts = { clock, profiles, breakers, prices, filter, health };
       catalogue = new Catalogue({
         ...parts,
@@ -80,8 +84,13 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
         log,
         list,
         key: (p) => chain.key(p),
+        onRead: (p) => (p.signInLost ? noteKey(h.store, p.profile) : undefined),
       });
-      const chain: Chain = new Chain({ ...parts, catalogue, secrets });
+      const chain: Chain = new Chain({
+        ...{ ...parts, catalogue, secrets },
+        // The lane that would run it answers this, by what it holds each turn to.
+        isPlanOnly: (profile) => h.optional('claudePlan')?.billingSafe(profile) ?? true,
+      });
       const client = new FallbackClient({
         ...{ ...parts, list, catalogue, chain, load: o.load ?? loadAdapter, log },
         redactor: () => h.port('redactor'),
@@ -102,12 +111,19 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       h.provide('prices', prices);
       h.provide('allowedChain', filter.allowed);
       h.provide('modelControl', control({ ...parts, catalogue, chain, client }));
+      h.provide('modelFacts', modelFacts({ store, profiles, catalogue, prices, covering, list, wires }));
       const released = o.wires ?? RELEASED;
       h.provide(
         'keptSecret',
         vendorKeys({
           ...{ released, newId: idMaker(clock), now: () => clock.now(), profiles },
           list: (p, key) => catalogue.look(p, key),
+          renewed: (t, ids, found) => {
+            if (found !== null) for (const id of ids) breakers.accepted(t, id);
+            openOf(t).afterCommit.push(() => {
+              for (const id of ids) catalogue.renewed(id, found);
+            });
+          },
         }),
       );
       mountRoutes({ clock, profiles, catalogue, prices, audit });

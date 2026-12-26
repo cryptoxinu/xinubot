@@ -202,6 +202,48 @@ test('pdf.held: a field that shows another number than it holds is named and nev
   });
 });
 
+test('pdf.held: a picture that is off by more than its last place leaves open is another number', async () => {
+  const f = look(2, 0);
+  const sum = { value: '10', shown: '10', f, c: calculation('SUM', ['a', 'b']) };
+  const b = { value: '', f };
+  for (const [value, shown, isRead] of [
+    ['10', '11', false],
+    ['10', '9', false],
+    ['10.5', '10', true],
+    ['10.5', '11', true],
+  ] as const) {
+    const { answer } = await filled(await madeForm(withFields({ a: { value, shown, f }, b, sum })), {
+      b: '2',
+    });
+    assert.equal(isNamed(notesOf(answer), 'sum'), !isRead, `${value} shown as ${shown}`);
+  }
+  // A total that is right already, and is shown as the number beside it.
+  const old = await madeForm(
+    withFields({ a: { value: '10', shown: '10', f }, b, sum: { ...sum, value: '12', shown: '11' } }),
+  );
+  const { next, answer } = await filled(old, { b: '2' });
+  assert.deepEqual((answer['fields'] as object[])[1], {
+    ...{ name: 'sum', beside: 'left: sum', before: '11', after: '12' },
+  });
+  assert.deepEqual((await picturesIn(next)).get('sum'), ['12']);
+});
+test('pdf.held: the least and the most of numbers with many places are proved as they are rounded', async () => {
+  for (const [way, held] of [
+    ['MIN', '1.000001'],
+    ['MAX', '2.000001'],
+  ] as const) {
+    const old = await madeForm(
+      withFields({
+        ...{ a: { value: '1.0000009' }, b: { value: '' }, d: { value: '2.0000009' } },
+        ...{ c: { value: '1.0000006' }, sum: { c: calculation(way, ['a', 'b', 'c', 'd']) } },
+      }),
+    );
+    // Rounded up and down, and in any order.
+    const { next, answer } = await filled(old, { b: '2.0000004' });
+    assert.ok(!isNamed(notesOf(answer), 'sum'), notesOf(answer));
+    assert.equal((await valuesIn(next)).get('sum'), held, way);
+  }
+});
 test('pdf.held: a value that is no text is not taken for nothing', async () => {
   const given = (value: (pdf: PDFDocument) => Parameters<PDFDocument['context']['assign']>[1]) =>
     madeForm((pdf) => {
@@ -386,6 +428,16 @@ test('pdf.shares: a total of shares that makes a whole is worked out, and a save
   const { text = '' } = await readFile(next, { part: 'form' });
   assert.match(text, /"a" .*0\.4, shown as 40,0%/);
   assert.match(text, /"sum" .*1, shown as 100,0%/);
+});
+test('pdf.shares: more than all that is given with its sign is sure, and one that stands there without it is not', async () => {
+  const sum = { f: SHARE, c: calculation('SUM', ['a', 'b']) };
+  const form = (shown: string, value: string): Promise<Buffer> =>
+    madeForm(withFields({ a: { value, shown, f: SHARE }, b: { f: SHARE }, sum }));
+  const { next, answer } = await filled(await form('40,0%', '0.4'), { b: '120%' });
+  assert.equal((await valuesIn(next)).get('sum'), '1.6');
+  assert.equal((answer['fields'] as { after: string }[])[1]?.after, '160,0%');
+  const unsure = await filled(await form('', '19'), { b: '20%' });
+  assert.ok(isNamed(notesOf(unsure.answer), 'sum'));
 });
 test('pdf.parents: what stands over a field says how it is shown and worked out, for the check too', async () => {
   const under = (keys: Record<string, string>, name: string) => (pdf: PDFDocument) => {

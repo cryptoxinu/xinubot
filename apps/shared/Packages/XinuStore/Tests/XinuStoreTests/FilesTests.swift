@@ -5,6 +5,9 @@ import XinuProtocol
 
 @testable import XinuStore
 
+/// A Mac's store is sealed, and an iPhone's lies as it is.
+private let keys = [nil, Data(repeating: 3, count: 32)]
+
 /// The bytes beside the database: they go when what named them goes, and never take more room than they may.
 @Suite struct FilesTests {
   let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -31,14 +34,17 @@ import XinuProtocol
   /// A file that was fetched, whose bytes are its name.
   private func seen(_ sha: String, in store: Store, since purges: Int) throws {
     let file = try store.newFile()
-    try Data(sha.utf8).write(to: file)
-    try store.keepSeenFile(movedFrom: file, as: sha, since: purges)
+    try file.write(Data(sha.utf8))
+    try file.finish()
+    try store.keepSeenFile(movedFrom: file.url, as: sha, since: purges)
   }
 
   /// The daemon names a file in a word of its own, which says nothing to this device. The message says it.
-  @Test func aPurgeTakesThePicturesOfWhatItTakes() async throws {
+  @Test(arguments: keys) func aPurgeTakesThePicturesOfWhatItTakes(
+    key: Data?
+  ) async throws {
     defer { clean() }
-    let store = try Store(StoreLocation(folder: folder), of: "one")
+    let store = try Store(StoreLocation(folder: folder, key: key), of: "one")
     try await store.replace(with: snapshot(threads: [threadRecord(), threadRecord(otherThread)]))
     let (gone, shared, left) = (sha("a"), sha("b"), sha("c"))
     var both = message(1, "")
@@ -72,9 +78,11 @@ import XinuProtocol
   }
 
   /// The whole talk goes: what waits, what is unsent, and the original beside its copy.
-  @Test func aPurgeOfATalkTakesWhatWasNeverSent() async throws {
+  @Test(arguments: keys) func aPurgeOfATalkTakesWhatWasNeverSent(
+    key: Data?
+  ) async throws {
     defer { clean() }
-    let store = try Store(StoreLocation(folder: folder), of: "one")
+    let store = try Store(StoreLocation(folder: folder, key: key), of: "one")
     try await store.replace(with: snapshot())
     let (copy, original, waits) = (sha("a"), sha("b"), sha("c"))
     for name in [copy, original, waits] { try store.keepOwnFile(Data(name.utf8), as: name) }
@@ -101,16 +109,18 @@ import XinuProtocol
   }
 
   /// The mark of an original and the way back to its copy outlive the app, and go with the picture.
-  @Test func whatWasPickedIsKnownAfterARestart() async throws {
+  @Test(arguments: keys) func whatWasPickedIsKnownAfterARestart(
+    key: Data?
+  ) async throws {
     defer { clean() }
-    var store = try Store(StoreLocation(folder: folder), of: "one")
+    var store = try Store(StoreLocation(folder: folder, key: key), of: "one")
     try await store.replace(with: snapshot())
     let picked = PickedOriginal(original: block(sha("b")), copy: block(sha("a")), hasPlace: true)
     for name in [sha("a"), sha("b")] { try store.keepOwnFile(Data(name.utf8), as: name) }
     try await store.keepOriginal(picked)
     try await store.add(picked.original, in: thread)
     try store.close()
-    store = try Store(StoreLocation(folder: folder), of: "one")
+    store = try Store(StoreLocation(folder: folder, key: key), of: "one")
     #expect(try await store.originals(of: [sha("b")])[sha("b")] == picked)
     #expect(try await store.originals(of: [sha("a")])[sha("a")] == picked)
     // Only the original is named, and the other one is still there to be chosen.

@@ -1,4 +1,4 @@
-import { mkdtempSync, renameSync } from 'node:fs';
+import { lstatSync, mkdtempSync, renameSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { putNotice } from '../../engine/health.ts';
 import type { Rescue } from '../../engine/workspace.ts';
@@ -13,6 +13,12 @@ import { digestOf } from './tree.ts';
 export const RESCUED = 'files_rescued';
 
 /**
+ * A file under the old name is the owner's own, also when they have saved it anew since (R-588). A folder or a link there
+ * says nothing about the file that had the name before.
+ */
+const hasOwn = (from: string): boolean => lstatSync(from, { throwIfNoEntry: false })?.isFile() === true;
+
+/**
  * Before a workspace goes: a file of the owner whose only copy lies in it goes to the Trash, and never away (R-535). It
  * is not put back where it was, for it may be the owner who took it away. Whatever fails keeps the workspace.
  */
@@ -23,7 +29,7 @@ export async function rescueCopies(
   const saved: string[] = [];
   for (const { real, from } of copies) {
     // Two files of the owner with the same bytes have one copy.
-    if (isThere(from) || !isThere(real)) continue;
+    if (hasOwn(from) || !isThere(real)) continue;
     if (await p.kept.hasElsewhere(from, await digestOf(real))) continue;
     // Under the name that the owner knows it by, in a folder where nothing else can be.
     const named = join(mkdtempSync(join(dirname(real), 'rescued-')), basename(from));

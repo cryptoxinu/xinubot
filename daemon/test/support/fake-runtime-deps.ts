@@ -24,7 +24,7 @@ import type { RedactPlace, Redactor } from '../../src/ports.ts';
 import type { Prefix } from '../../src/prompt/types.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { AdmitDeps, BillingStatus } from '../../src/runtime/claude-plan/admission.ts';
-import type { StepStore } from '../../src/runtime/claude-plan/runtime.ts';
+import type { RuntimeDeps, StepStore } from '../../src/runtime/claude-plan/runtime.ts';
 import type { StoredStep, Tail } from '../../src/runtime/context.ts';
 import type { LabelStore } from '../../src/policy/types.ts';
 import { type Entry, type Part, part, userEntry } from '../../src/runtime/history.ts';
@@ -70,6 +70,9 @@ export class FakeExecutor implements ToolExecutor {
   describe(c: Pick<ToolCall, 'name' | 'args'>): string {
     return `running ${c.name}`;
   }
+  reads(): boolean {
+    return true;
+  }
 }
 
 /** The real `Budget` recorded. By default it allows; set `refuse` to make every reservation fail. */
@@ -113,6 +116,9 @@ export class FakeStepStore implements StepStore {
   swap(): void {
     // The fake Tx carries nothing; the blob is already recorded by `blob`.
   }
+  takeBack(): boolean {
+    return false;
+  }
   tail(): Promise<Tail | null> {
     return Promise.resolve(this.tailResult);
   }
@@ -125,6 +131,15 @@ export class FakeStepStore implements StepStore {
     return this.written.at(-1)?.step ?? null;
   }
 }
+
+/** A judge that lets every answer stand; what it says otherwise is tried in the whole daemon (`evals/test/told/plan.test.ts`). */
+export const LENIENT: RuntimeDeps['judging'] = {
+  async *look({ held }) {
+    held.keep();
+    yield* held.shows;
+    return Promise.resolve('stands' as const);
+  },
+};
 
 /** A `Tx` that answers every statement with empty results; the runtime's step SQL is a no-op against it. */
 export function fakeTx(): Tx {

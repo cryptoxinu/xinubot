@@ -33,7 +33,12 @@ const PARTS = `(SELECT p.id FROM house_parts p WHERE p.device_id IN ${DEVICES})`
 /** Which rows of a table came from an account, or were made with what came from it. */
 const CAME: Readonly<Record<string, string>> = {
   ...{ facts: NAMES, chunks: NAMES, recall_log: NAMES, views: NAMES, style_events: NAMES, cache: NAMES },
-  ...{ entities: NOT_THEIRS, tasks: NOT_THEIRS, records: NOT_THEIRS, wiki_pages: NAMES },
+  ...{ entities: NOT_THEIRS, tasks: NOT_THEIRS, wiki_pages: NAMES },
+  // A row goes with its last value. What the owner took from a proposal had come from there all the same.
+  record_history: NAMES,
+  records: `(${NAMES} AND NOT EXISTS (SELECT 1 FROM record_history h WHERE h.record_id = x.id
+    AND NOT EXISTS (SELECT 1 FROM json_each(h.labels, '$.privateSources') s, json_each(?1) a
+      WHERE substr(s.value, 1, length(a.value)) = a.value)))`,
   ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
   drafts: of('account_id'),
   // A sheet that waits, the addresses that an automation was given, and what set one off.

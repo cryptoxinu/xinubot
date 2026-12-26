@@ -36,6 +36,13 @@ const FAULTS = {
 } as const;
 export const faultOf = (n: PictureNote): string => FAULTS[n.fault ?? 'invalid_file'];
 
+/** How the owner comes to a model that sees, in the words of one line of the answer. */
+const wayOut = (able: readonly string[]): string =>
+  able.length === 0
+    ? 'The owner can add one in the settings'
+    : `The owner can choose ${able.slice(0, MOST_NAMED).join(' or ')} for this talk`;
+const MOST_NAMED = 2;
+
 /** One line, so that a name cannot pass for more than a name. */
 const oneLine = (s: string): string =>
   s
@@ -45,16 +52,22 @@ const oneLine = (s: string): string =>
 
 const WHY = {
   day_limit: `the ${PER_DAY} pictures that models may look at in a day in this space are used up. It can be looked at tomorrow`,
-  no_model: 'no model that can see pictures was available. The owner can add one in the settings',
+  no_model: 'no model that can see pictures was available',
   not_allowed:
     'no model that can see pictures may get this content under the rules of this space. The owner can change that in the settings',
 } as const;
 
 /**
  * What stands in the place of a picture among the messages. The words in it are data that code has read, and the sentence
- * before them says what a model may believe about them.
+ * before them says what a model may believe about them. `able`: the owner's models that see pictures, for one at which
+ * none could look.
  */
-export function noteText(blob: string, n: PictureNote | null, ref: PictureRef | null): string {
+export function noteText(
+  blob: string,
+  n: PictureNote | null,
+  ref: PictureRef | null,
+  able: readonly string[] = [],
+): string {
   const name = ref === null || ref.name === '' ? '' : ` ${oneLine(ref.name)}`;
   const taken = n?.takenAt === undefined ? '' : `, taken ${oneLine(n.takenAt)}`;
   const about = `Picture${name}${taken}, file ${blob}`;
@@ -70,7 +83,9 @@ export function noteText(blob: string, n: PictureNote | null, ref: PictureRef | 
   const { state, description, readBy } = ref ?? { state: 'new', description: null, readBy: null };
   if (state === 'described' && description !== null)
     return `[${about}: ${readBy} has looked at it. Say in your answer that it was read by ${readBy}. It said:\n${description}${words}]`;
-  if (state === 'day_limit' || state === 'no_model' || state === 'not_allowed')
+  if (state === 'no_model')
+    return `[${about}: nobody has looked at it, as ${WHY[state]}. ${wayOut(able)}. Say both in one line of your answer.${words}]`;
+  if (state === 'day_limit' || state === 'not_allowed')
     return `[${about}: nobody has looked at it, as ${WHY[state]}. Say so when its look matters.${words}]`;
   const looked =
     state === 'words'

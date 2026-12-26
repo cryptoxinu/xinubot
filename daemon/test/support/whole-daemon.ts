@@ -161,6 +161,8 @@ export async function wholeDaemon(
     background?: boolean;
     /** The model `main` can see pictures. */
     sees?: true;
+    /** `turns` answers also what is asked about an answer that may turn the order down. */
+    judge?: true;
     tools?: Tool[];
     rules?: () => void;
     modelClock?: Clock;
@@ -187,6 +189,8 @@ export async function wholeDaemon(
     signIns?: MoreSignIn[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
+    /** The services that the build knows, in the place of its own list. */
+    directory?: unknown;
     secrets?: Record<string, string>;
     /** Who plays Apple's push service. Its key is the secret `push.apns`. */
     apple?: PushOptions;
@@ -235,9 +239,11 @@ export async function wholeDaemon(
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
   const more = o.signIns ?? [];
-  const known = more.map((s) => ({
-    ...{ ...main, provider: s.slug, model: s.model, capabilities: s.capabilities ?? ['cache' as const] },
-  }));
+  const known = more.flatMap((s) =>
+    [s.model, ...(s.others ?? []), ...(s.background === undefined ? [] : [s.background])].map((model) => ({
+      ...{ ...main, provider: s.slug, model, capabilities: s.capabilities ?? ['cache' as const] },
+    })),
+  );
   const own = (o.background === true ? ['main', BACKGROUND] : ['main']).map((model) => ({
     ...{ ...main, provider: 'fake', model },
     capabilities:
@@ -246,6 +252,7 @@ export async function wholeDaemon(
   const script = new ScriptedProvider(
     {
       models: [...own, ...known],
+      ...(o.judge === undefined ? {} : { judge: o.judge }),
       ...(typeof turns === 'function' ? { turns: [], answer: turns } : { turns }),
     },
     clock,
@@ -334,7 +341,13 @@ export async function wholeDaemon(
     entries: [
       ...shipped(
         {
-          ...{ dir, redactor, address, ...(web === undefined ? {} : { web }) },
+          ...{
+            dir,
+            redactor,
+            address,
+            connections: { directory: o.directory },
+            ...(web === undefined ? {} : { web }),
+          },
           ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.update === undefined ? {} : { proves: o.update.proves }),
           ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
@@ -369,16 +382,16 @@ export async function wholeDaemon(
       },
       store: () => {
         store = quickStore({ dir, clock, redactor, log });
-        // The model of this test is elsewhere than the one of the test before.
+        // The models of this test are elsewhere than those of the test before. A plan has no address.
         if (hasSetUp || o.again?.mac !== undefined)
-          store.tx((tx) =>
-            tx
-              .prepare(
+          store.tx((tx) => {
+            for (const { slug, wire } of [{ slug: 'fake', wire: 'anthropic' as const }, ...more])
+              tx.prepare(
                 `UPDATE accounts SET config = json_set(config, '$.provider.baseUrl', ?)
-                 WHERE kind = 'provider' AND json_extract(config, '$.provider.slug') = 'fake'`,
-              )
-              .run([server.baseUrl('anthropic')]),
-          );
+                 WHERE kind = 'provider' AND json_extract(config, '$.provider.slug') = ?
+                   AND json_extract(config, '$.provider.kind') IS NOT 'plan_login'`,
+              ).run([server.baseUrl(wire), slug]);
+          });
         return store;
       },
       serve: (h) => h.port('gateway').listen(),

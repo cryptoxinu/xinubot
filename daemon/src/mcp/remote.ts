@@ -8,11 +8,11 @@ import {
   LIST_BYTES,
   type Line,
   MODERN,
-  NO_ERA,
   NotSent,
   OldServer,
   type Request,
   broken,
+  isOfBefore,
   parsed,
   readMessage,
 } from './client.ts';
@@ -125,8 +125,7 @@ export class RemoteLine implements Line {
       throw new Forgotten('conflict', 'the server has forgotten this conversation');
     }
     if (got.status < 200 || got.status > 299) {
-      if (r.method === 'server/discover' && got.status >= 400 && got.status < 500 && !NO_ERA.has(got.status))
-        throw new OldServer();
+      if (r.method === 'server/discover' && isOfBefore(got.status)) throw new OldServer();
       if (got.status === 429)
         throw new NotSent('tool_failed', 'the server takes no more questions for now', { reason: 'busy' });
       throw new XinuError('tool_failed', `the server answered with the status ${got.status}`, {

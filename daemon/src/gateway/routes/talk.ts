@@ -12,7 +12,7 @@ import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Taken } from '../../vault/intake.ts';
 import { type OwnerWords, isBlind } from '../accept.ts';
-import { openThread } from '../open-thread.ts';
+import { openThread, originAt } from '../open-thread.ts';
 import type { Parts } from '../parts.ts';
 import { Visibility, hidden } from '../private.ts';
 
@@ -40,9 +40,13 @@ export function mountTalk(p: Parts): void {
   const { host: h, words } = p;
 
   mount<RouteInput<ThreadRequest>, ThreadAnswer>('POST /threads', {
-    handle(t, { body }) {
-      const { bot, space, title = '' } = body;
-      const { thread, isCut } = openThread(t, h(), { bot, space, title });
+    handle(t, { body }, c) {
+      const { bot, space, title, from } = body;
+      const { thread, isCut } = openThread(t, h(), {
+        ...{ bot, space },
+        ...(title === undefined ? {} : { title }),
+        ...(from === undefined ? {} : { from: originAt(t, from, c.deviceId) }),
+      });
       return { status: 201, response: { thread }, blind: isCut };
     },
   });
@@ -123,6 +127,9 @@ export function mountTalk(p: Parts): void {
         active &&
         knownSeq !== undefined &&
         joinedSince(t, { runId, threadId, seq: knownSeq, but: c.deviceId });
+      // Stored with the answer: a daemon that dies before `after` does not go on with what the owner has stopped.
+      if (!isNewer && h().port('engine').underWay(runId))
+        h().port('linkedRuns').cancelIn(t, runId, c.deviceId);
       return {
         status: 202,
         response: isNewer ? { runId, stopped: false, reason: 'newer_message' } : { runId, stopped: true },

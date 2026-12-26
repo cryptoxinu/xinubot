@@ -4,13 +4,14 @@ import type { Logger } from '../log.ts';
 import type { ContextPolicy, ModelRef } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore } from '../store/index.ts';
+import { contextPolicy } from '../runtime/provider-check.ts';
 import { unionLabels } from '../store/tx.ts';
 import { readBlob } from '../tools/stored.ts';
 import type { PictureDesk } from './desk.ts';
 import type { PictureIndex } from './index.ts';
 import { faultOf, isBare, isEnough, noteText, secretsOf } from './note.ts';
 import type { PictureRows } from './rows.ts';
-import { type SeeingParts, chosenEyes, seeingModels } from './seeing.ts';
+import { type SeeingParts, ableModels, chosenEyes, seeingModels } from './seeing.ts';
 import type {
   ChosenEyes,
   ModelCopy,
@@ -82,8 +83,13 @@ export class PictureService implements Pictures {
   }
 
   attachmentNote(blob: string, threadId?: string): string {
-    const { rows } = this.#p;
-    return noteText(blob, rows.note(blob), threadId === undefined ? null : rows.findIn(blob, threadId));
+    const { labels, rows } = this.#p;
+    const ref = threadId === undefined ? null : rows.findIn(blob, threadId);
+    const able =
+      ref?.state === 'no_model' && threadId !== undefined
+        ? ableModels(this.#p, contextPolicy(labels(threadId), ref.space)).map(nameOf)
+        : [];
+    return noteText(blob, rows.note(blob), ref, [...new Set(able)]);
   }
 
   async admit(

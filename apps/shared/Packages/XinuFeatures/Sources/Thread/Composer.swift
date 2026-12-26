@@ -11,6 +11,10 @@ struct Composer: View {
   let model: ThreadModel
   @Bindable var composer: ComposerState
   let botName: String
+  /// Files that fell onto the talk.
+  @Binding var dropped: [URL]
+  /// Files that fell onto the talk.
+  @Binding var dropped: [URL]
   /// How much of the screen the system keeps at the bottom: the home bar, or the keyboard. The screen measures it: from
   /// here it would depend on the very gap that is made of it.
   let kept: CGFloat
@@ -19,6 +23,7 @@ struct Composer: View {
   @State private var sent = 0
   @State private var isUnderDrop = false
   @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(Desk.self) private var desk: Desk?
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
@@ -60,6 +65,11 @@ struct Composer: View {
       return !files.isEmpty
     }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
+    .onChange(of: dropped) { _, urls in
+      guard !urls.isEmpty else { return }
+      dropped = []
+      take(urls.map { PickedItem(url: $0) })
+    }
   }
 
   /// The bar stands as far from the lower edge as from the sides, so it reaches into the part of the home bar. Over
@@ -96,21 +106,22 @@ struct Composer: View {
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
           text: $composer.text, label: String(localized: "Ask \(botName)"),
-          maxLines: Size.fieldLines, calls: model.calls, onChange: composer.edited,
-          onSubmit: send, onFiles: take
+          maxLines: Size.fieldLines, focus: desk?.writes, calls: model.calls,
+          onChange: composer.edited, onSubmit: send, onFiles: take
         )
+        .disabled(desk?.isSigning == true)
         .overlay(alignment: .topLeading) {
           if composer.text.isEmpty {
-            Text(exactly: "Ask \(botName)").font(Letters.message).foregroundStyle(Tint.text2)
+            Text(exactly: "Ask \(botName)").font(Letters.entry).foregroundStyle(Tint.text2)
               .allowsHitTesting(false).accessibilityHidden(true).nameLines()
           }
         }
-        .padding(.vertical, Space.ten)
+        .padding(.vertical, Compat.isPhone ? Space.ten : Space.s)
         .frame(minHeight: textSize.isAccessibilitySize ? Size.fieldLargest : Size.field)
         actions
       }
     }
-    .padding(.leading, Corner.menu)
+    .padding(.leading, Compat.isPhone ? Corner.menu : Space.card)
     .padding(.trailing, rim)
     .floating(.field)
     .outlined(.field, isUnderDrop)
@@ -130,7 +141,7 @@ struct Composer: View {
         button(.stop, "Stop", id: "composer.stop", isReady: !model.isStopping) {
           Task { await model.stop() }
         }
-        .keyboardShortcut(".", modifiers: .command)
+        .keyboardShortcut(".", modifiers: .command).help("Stop")
       }
       if model.offersSend {
         button(.send, "Send", id: "composer.send", isReady: composer.canSend, act: send)
@@ -201,8 +212,9 @@ struct Composer: View {
   }
 
   /// Pasted or dropped.
-  private func take(_ providers: [NSItemProvider]) {
-    let items = providers.map { PickedItem($0) }
+  private func take(_ providers: [NSItemProvider]) { take(providers.map { PickedItem($0) }) }
+
+  private func take(_ items: [PickedItem]) {
     guard !items.isEmpty else { return }
     Task { await composer.take(items) }
   }

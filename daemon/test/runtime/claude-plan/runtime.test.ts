@@ -4,6 +4,7 @@
  * truth — a fresh session is handed the conversation once as a record and a purged thread is never resumed (ruling 1);
  * a live session is reused within a run; admission, init checks, the plan limit and redaction hold.
  */
+import '../../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,6 +20,7 @@ import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { type SessionState, sameSession } from '../../../src/runtime/claude-plan/plan.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
+import { signedOut } from '../../../src/runtime/plan-logins.ts';
 import type { Called, Resumed } from '../../../src/tools/types.ts';
 import type {
   SdkAccount,
@@ -46,6 +48,7 @@ import {
   FakeLabels,
   FakeStepStore,
   HOME,
+  LENIENT,
   MarkingRedactor,
   PRIVATE,
   drain,
@@ -100,12 +103,15 @@ function makeRuntime(o: {
   log?: Logger;
   pictures?: Pictures;
   look?: RuntimeDeps['look'];
+  /** Whether its model sees pictures, as it does without this. */
+  sees?: boolean;
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   reportSignInLost?: (p: { provider: string; profile: string }, why: string) => void;
   reportBillingLapsed?: (p: { provider: string; profile: string }, why: string) => void;
   rememberAccount?: (profile: string, account: SdkAccount) => void;
   lastAccount?: (profile: string) => SdkAccount | null;
   planLimited?: (profile: string) => number | null;
+  begins?: RuntimeDeps['begins'];
   idleMs?: number;
   interruptGraceMs?: number;
   startupMs?: number;
@@ -141,6 +147,7 @@ function makeRuntime(o: {
     log: o.log ?? silentLog,
     contexts,
     labels,
+    judging: LENIENT,
     baseEnv: { PATH: '/usr/bin', HOME: '/home/x' },
     maxTurns: 10,
     admit: o.admit ?? fakeAdmit(),
@@ -149,12 +156,14 @@ function makeRuntime(o: {
     trains: () => o.trains ?? 'no',
     pictures: () => o.pictures ?? null,
     look: o.look ?? (() => assert.fail('nobody was chosen for pictures')),
+    sees: () => o.sees ?? true,
     reportLimit: o.reportLimit ?? ((): void => undefined),
     reportSignInLost: o.reportSignInLost ?? ((): void => undefined),
     ...(o.reportBillingLapsed === undefined ? {} : { reportBillingLapsed: o.reportBillingLapsed }),
     ...(o.rememberAccount === undefined ? {} : { rememberAccount: o.rememberAccount }),
     ...(o.lastAccount === undefined ? {} : { lastAccount: o.lastAccount }),
     ...(o.planLimited === undefined ? {} : { planLimited: o.planLimited }),
+    ...(o.begins === undefined ? {} : { begins: o.begins }),
     ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
     ...(o.interruptGraceMs === undefined ? {} : { interruptGraceMs: o.interruptGraceMs }),
     ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
@@ -659,31 +668,33 @@ test('EN-31: a resumed call that still waits takes neither the owner follow-up n
 // finish without opening a child or asking again -- the owner must not be answered twice. The test is the step's
 // `reason`, not its `output`: an ended step is the one to finish on. RED before the resume handling: the plan lane
 // re-asked the model, opening a child and producing a second answer.
-test('EN-18: a last step of this run that ended cleanly finishes without asking again', async () => {
-  const m = makeRuntime({ onTurn: () => [say('this must never reach the model'), resultOk()] });
-  m.contexts.tailResult = {
-    runId: 'run-1',
-    stopped: false,
-    step: {
-      v: 2,
-      sessionId: 'sess-1',
-      ref: { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'anthropic' },
-      input: [],
-      through: 0,
-      output: {
-        role: 'assistant',
-        parts: [part('bot', { type: 'text', text: 'Answered before the restart.' }, HOME)],
-        at: 0,
-        run: 'run-1',
+// A refusal that was judged and kept is an answer too (L42e): the model is not asked a second time for it.
+for (const reason of ['end', 'refused'] as const)
+  test(`EN-18: a last step of this run that ended cleanly (${reason}) finishes without asking again`, async () => {
+    const m = makeRuntime({ onTurn: () => [say('this must never reach the model'), resultOk()] });
+    m.contexts.tailResult = {
+      runId: 'run-1',
+      stopped: false,
+      step: {
+        v: 2,
+        sessionId: 'sess-1',
+        ref: { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'anthropic' },
+        input: [],
+        through: 0,
+        output: {
+          role: 'assistant',
+          parts: [part('bot', { type: 'text', text: 'Answered before the restart.' }, HOME)],
+          at: 0,
+          run: 'run-1',
+        },
+        reason,
       },
-      reason: 'end',
-    },
-    tools: [],
-  };
-  const { events } = await turn(m, { input: [] });
-  assert.equal(done(events).reason, 'end', 'the run finishes cleanly, no error');
-  assert.equal(m.transport.sessions.length, 0, 'no child opened: the stored answer is not asked for again');
-});
+      tools: [],
+    };
+    const { events } = await turn(m, { input: [] });
+    assert.equal(done(events).reason, 'end', 'the run finishes cleanly, no error');
+    assert.equal(m.transport.sessions.length, 0, 'no child opened: the stored answer is not asked for again');
+  });
 
 // EN-18: when this run's own last step never ended (a crash after the owner's message was stored, before any answer),
 // the owner's message would otherwise sit in the handover record marked "do not act on it". The turn must carry the
@@ -1756,9 +1767,10 @@ test('LN-33: a session that never becomes ready holds the sign-in briefly and ha
     'the plan-specific sentence is shown, not the native one',
   );
   assert.equal(limits.length, 1, 'the sign-in is held at the breaker');
-  assert.ok(
-    (limits[0]?.resetsAt ?? 0) > 0,
-    'with a brief hold so the plan is tried again, not asked each start',
+  assert.equal(
+    limits[0]?.resetsAt,
+    undefined,
+    'a plain hung start reports no fixed reset, so the breaker hold backs off on a repeat instead of staying a fixed minute that costs 60 silent seconds again and again (fifth look, point 7)',
   );
 });
 
@@ -1807,6 +1819,74 @@ test('LN-24: an owner stop during initializationResult ends the turn at once', a
   assert.equal(m.transport.sessions[0]?.closed, true, 'the child was closed on the stop');
 });
 
+/** A turn whose sign-in the owner takes away while the child is where `at` keeps it. */
+async function takenAway(at: Partial<Parameters<typeof makeRuntime>[0]>): Promise<{
+  events: RuntimeEvent[];
+  taken: boolean;
+  m: Made;
+  reports: string[];
+}> {
+  const reports: string[] = [];
+  let end = (): Promise<void> => assert.fail('nobody said that the sign-in is in use');
+  let isOver = false;
+  const m = makeRuntime({
+    onTurn: () => new Promise(() => undefined),
+    begins: (_, e) => {
+      end = e;
+      return () => (isOver = true);
+    },
+    reportLimit: () => reports.push('limit'),
+    reportSignInLost: () => reports.push('sign_in'),
+    reportBillingLapsed: () => reports.push('billing'),
+    ...at,
+  });
+  await m.rt.start(fakeSpec({ tools: m.executor, toolNames: TOOLS }));
+  const { ctx } = fakeRunContext({});
+  const w = fakeTurnInput({ ctx });
+  const ran = drain(m.rt.send(w.input));
+  await settle();
+  await end();
+  assert.equal(m.transport.sessions.at(-1)?.closed ?? true, true, 'it comes back when the child is gone');
+  const events = (await ran) as RuntimeEvent[];
+  assert.equal(isOver, false);
+  await m.rt.stop();
+  assert.equal(isOver, true, 'and says that it is over');
+  return { events, taken: w.taken(), m, reports };
+}
+
+test('LN-42: a sign-in that is taken away ends its turn wherever that is, and the next model goes on', async () => {
+  const limited: SdkMessage = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } };
+  const places = {
+    'while it opens': { initHangs: true },
+    'before it is ready': { init: null },
+    'in the middle of an answer': { onTurn: () => [say('Half of')] },
+    // The hold of that limit would stand against a sign-in that is gone.
+    'after a limit that waits for its result': { onTurn: () => [limited] },
+  };
+  for (const [place, at] of Object.entries(places)) {
+    const { events, taken, reports } = await takenAway(at);
+    const d = done(events);
+    assert.deepEqual([d.reason, d.error?.code], ['error', 'provider_quota'], place);
+    assert.equal(d.error?.details?.['ownText'], true, 'only this form hands the message on');
+    assert.deepEqual(reports, [], `${place}: nothing is held against a sign-in that is gone`);
+    assert.equal(taken, place !== 'while it opens', place);
+  }
+});
+
+test('LN-42: a sign-in on its way out opens no child, and the message is left for the next model', async () => {
+  const m = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    begins: () => {
+      throw signedOut();
+    },
+    // What was signed of its bill went with it. As a refusal the message would end here.
+    admit: { ...fakeAdmit(), billing: () => ({ planOnly: false, overageEnabled: false }) },
+  });
+  const { events, taken } = await turn(m);
+  assert.equal(done(events).error?.code, 'provider_quota');
+  assert.deepEqual([m.transport.sessions.length, taken], [0, false]);
+});
+
 test('§5.8: words steered in while a turn is under way are carried to the child, not dropped', async () => {
   const m = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
   m.rt.steer([textPart('owner', 'also check the weather', HOME)]);
@@ -1830,6 +1910,155 @@ test('§5.10: an old session is not kept after a model change — the identity d
     sameSession(base, { ...base, model: 'claude-opus-5-6' }),
     false,
     'a model change makes a new session, so no stale cache is kept',
+  );
+});
+
+// LN-44: a reached limit is reported to the breaker exactly once per turn. A turn can build its terminal twice -- the
+// result frame ends it, then the child exits and `#readLoop` ends it again -- and a second report with no stated reset
+// would double the breaker's hold at once (1 to 2 minutes). RED before the guard: reportLimit fires twice.
+test('LN-44: a reached limit with no reset is reported to the breaker once per turn, not twice', async () => {
+  const limits: { resetsAt: number | undefined }[] = [];
+  const m = makeRuntime({
+    endsAfterTurn: true, // the child exits after the turn's frames, so `#readLoop` ends the turn a second time
+    reportLimit: (_, r) => limits.push({ resetsAt: r }),
+    onTurn: () => [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } }, resultOk()],
+  });
+  await turn(m);
+  assert.equal(limits.length, 1, 'the limit is reported exactly once, not again when the child then exits');
+});
+
+// Fifth look, point 7: a plain start failure before `init` reports NO fixed reset time to the breaker, so the breaker's
+// own hold backs off on a start that keeps hanging (1 min, 2, up to 15) instead of a fixed minute that never grows and
+// costs 60 silent seconds again and again. RED before: it reported a stated time (now + 60s), which the breaker never
+// doubles.
+test('fifth look, point 7: a start that fails before init reports no fixed reset, so the hold can back off', async () => {
+  const limits: { resetsAt: number | undefined }[] = [];
+  const m = makeRuntime({
+    init: null,
+    endsAfterTurn: true,
+    reportLimit: (_, r) => limits.push({ resetsAt: r }),
+    onTurn: () => [],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'a bare start failure still falls to the next model');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+  assert.equal(
+    limits[0]?.resetsAt,
+    undefined,
+    'no fixed reset is reported, so the breaker backs off on a repeat',
+  );
+});
+
+// LN-35: an approved send that already ran this turn, before a limit ended the turn, is finished work; the owner is told
+// so rather than reading only "the plan limit is reached" and asking for it a second time. RED before: the note is absent.
+test('LN-35: an approved action that ran this turn is named when a limit then ends the turn', async () => {
+  const m = makeRuntime({
+    onTurn: async () => {
+      await toolHandler(m, 'files')({ operation: 'send', args: {} });
+      return [
+        { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_800_000_100_000 } },
+        resultOk(),
+      ];
+    },
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota');
+  assert.match(d.error?.message ?? '', /What you approved was done\./, 'the approved send is named as done');
+});
+
+// LN-35, the other way: with no approved action this turn, the limit line is unchanged (no stray note).
+test('LN-35: with nothing approved this turn the limit line carries no "approved" note', async () => {
+  const m = makeRuntime({
+    onTurn: () => [
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_800_000_100_000 } },
+      resultOk(),
+    ],
+  });
+  const d = done((await turn(m)).events);
+  assert.doesNotMatch(d.error?.message ?? '', /What you approved/, 'nothing ran, so nothing is claimed done');
+});
+
+// Fifth look, point 9: a reached limit arming the 5-second wait must not cut off a tool in flight, as the idle deadline
+// does not (LN-11). The wait is held while a tool runs and re-armed when the last one returns, so the turn still ends as
+// the limit. RED before: the wait fires at 5s and ends the turn while the tool is still running.
+test('fifth look, point 9: a reached limit while a tool runs waits for the tool, then ends as the limit', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const executor = new FakeExecutor();
+  executor.call = async (c): Promise<Called> => {
+    executor.calls.push(c);
+    await held;
+    return okCalled('s1', 'sent');
+  };
+  const m = makeRuntime({
+    executor,
+    onTurn: async () => {
+      void toolHandler(m, 'files')({ operation: 'send', args: {} });
+      await settle(); // the tool is dispatched and in flight (#openTools > 0) before the limit frame is read
+      return [
+        { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_800_000_100_000 } },
+      ];
+    },
+  });
+  const { events, done: pump } = await inFlight(m);
+  await m.clock.advance(5_000); // past the 5-second limit-wait, but the tool is still running
+  assert.equal(
+    events.find((e) => e.type === 'done'),
+    undefined,
+    'the limit-wait did not cut off the running tool',
+  );
+  release();
+  await m.clock.advance(5_000); // the wait, re-armed when the tool returned, now fires
+  await pump;
+  const d = done(events);
+  assert.equal(d.error?.code, 'provider_quota', 'once the tool returns the turn ends as the limit');
+});
+
+// LN-45: a frame before `init` that reports paid overage is not dropped: it lapses the signed plan-only billing, so the
+// plan is paused and the next turn uses the owner's next model, as the post-init overage path does. RED before: the
+// pre-init frame was ignored and nothing lapsed.
+test('LN-45: paid overage reported before init lapses the plan billing', async () => {
+  const lapses: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportBillingLapsed: (p) => lapses.push(p),
+    preInit: [{ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', isUsingOverage: true } }],
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(
+    d.error?.code,
+    'provider_not_allowed',
+    'the turn ends rather than spending real dollars at the start',
+  );
+  assert.deepEqual(
+    lapses,
+    [{ provider: 'anthropic', profile: 'anthropic' }],
+    'the plan billing is lapsed once',
+  );
+});
+
+// LN-45: a bought-credits requirement before `init` is paid use too: it pauses the plan (lapses billing), not merely a
+// brief hold, so it is not retried until the owner answers the plan question anew. RED before: it held but did not lapse.
+test('LN-45: credits_required before init pauses the plan, not just a brief hold', async () => {
+  const lapses: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportBillingLapsed: (p) => lapses.push(p),
+    preInit: [
+      { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', errorCode: 'credits_required' } },
+    ],
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(
+    d.error?.code,
+    'provider_quota',
+    'the owner reads a plan limit, told as needing bought credits',
+  );
+  assert.match(d.error?.message ?? '', /bought credits/, 'worded as a credits requirement');
+  assert.deepEqual(
+    lapses,
+    [{ provider: 'anthropic', profile: 'anthropic' }],
+    'the plan is paused, not retried',
   );
 });
 

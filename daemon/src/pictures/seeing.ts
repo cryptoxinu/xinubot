@@ -66,6 +66,19 @@ export async function seeingModels(
   return open.length === 0 ? { none: 'no_model' } : open.slice(0, MOST);
 }
 
+/** Those of the owner's models that see pictures and may get this, whether or not the daemon could ask them itself. */
+export function ableModels(p: Pick<SeeingParts, 'allowed' | 'control'>, policy: ContextPolicy): ModelRef[] {
+  const control = p.control();
+  const all = (control?.profiles() ?? []).flatMap(({ provider, profile, usable }): ModelRef[] =>
+    !usable
+      ? []
+      : (control?.models(profile) ?? [])
+          .filter((m) => m.capabilities.includes('images'))
+          .map(({ model }) => ({ provider, model, profile })),
+  );
+  return p.allowed()(all, policy);
+}
+
 /** Whom the owner chose for pictures before the model that answers, or null when nobody else is meant to look. */
 export function chosenEyes(
   p: Pick<SeeingParts, 'allowed' | 'control' | 'choice'>,

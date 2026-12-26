@@ -10,10 +10,17 @@ import XinuSync
 public struct AppView: View {
   private let client: Client
   private let scanner: CodeScanner
+  private let desk: Desk
+  private let extras: [Registration]
 
-  public init(client: Client, scanner: CodeScanner) {
+  /// `desk` is what the window of the Mac shows, for its menus. `extras` are the screens that only a demo has.
+  public init(
+    client: Client, scanner: CodeScanner, desk: Desk = Desk(), extras: [Registration] = []
+  ) {
     self.client = client
     self.scanner = scanner
+    self.desk = desk
+    self.extras = extras
   }
 
   public var body: some View {
@@ -29,8 +36,13 @@ public struct AppView: View {
         .tint(Tint.ink)
       }
       .task { await client.start() }
+      .onChange(of: isOpen) { if !isOpen { desk.rest() } }
+      .onChange(of: isUnpaired) { if isUnpaired { desk.forget() } }
       .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
   }
+
+  private var isOpen: Bool { if case .open = client.phase { true } else { false } }
+  private var isUnpaired: Bool { if case .unpaired = client.phase { true } else { false } }
 
   private struct PairingItem: Identifiable {
     let pairing: Pairing
@@ -41,14 +53,29 @@ public struct AppView: View {
     Binding(get: { client.pairing.map(PairingItem.init) }, set: { _ in })
   }
 
+  /// The iPhone scans a code. A Mac shows one.
+  private func pair() {
+    if Compat.isPhone {
+      client.beginPairing(.first)
+    } else {
+      client.beginOffer(name: Compat.deviceName)
+    }
+  }
+
   @ViewBuilder private var phase: some View {
     switch client.phase {
     case .starting, .removing: Cover()
     case .unpaired:
-      WelcomeScreen(wasRevoked: client.wasRevoked) { client.beginPairing(.first) }
+      // The whole window of the Mac is free for its code.
+      if let offering = client.offering {
+        OfferScreen(offering: offering) { Task { await client.endOffer() } }
+      } else {
+        WelcomeScreen(wasRevoked: client.wasRevoked, start: pair)
+      }
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
-      WorkspaceView(workspace: workspace, scanner: scanner).environment(client)
+      WorkspaceView(workspace: workspace, scanner: scanner, desk: desk, extras: extras)
+        .environment(client)
         .id(ObjectIdentifier(workspace))
     case .broken:
       Steps {
@@ -110,16 +137,15 @@ struct WorkspaceView: View {
   @State private var stage: Stage
   @State private var roster: RosterModel
   @State private var rooms: RoomsModel
-  @State private var opened: Place?
-  /// Where the window was before a page of a bot opened.
-  @State private var before: Place?
+  private let desk: Desk
   @State private var jump: Place?
   @Environment(Client.self) private var client
 
-  init(workspace: Workspace, scanner: CodeScanner) {
+  init(workspace: Workspace, scanner: CodeScanner, desk: Desk, extras: [Registration]) {
     self.workspace = workspace
     self.scanner = scanner
-    let catalog = Catalog(registrations)
+    self.desk = desk
+    let catalog = Catalog(registrations + extras)
     catalog.check()
     _stage = State(initialValue: Stage(host: workspace, catalog: catalog))
     _roster = State(initialValue: RosterModel(workspace: workspace))
@@ -132,12 +158,13 @@ struct WorkspaceView: View {
         PhoneShell(
           workspace: workspace, stage: stage, roster: roster, rooms: rooms, jump: $jump)
       } else {
-        window
+        MacShell(
+          workspace: workspace, stage: stage, roster: roster, rooms: rooms, desk: desk,
+          jump: $jump)
       }
     }
     .task { await roster.follow() }
     .task { await rooms.follow() }
-    .task { await stage.listen(to: workspace.notices) }
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
@@ -146,6 +173,7 @@ struct WorkspaceView: View {
     .modifier(HouseLayer(rooms: rooms, scanner: scanner))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .environment(rooms)
+    .environment(\.codeScanner, scanner)
   }
 
   /// A notice was tapped, or an address of the app. It opens something and does nothing else. What a sheet asks at that
@@ -164,34 +192,6 @@ struct WorkspaceView: View {
       stage.open(id, in: thread)
     case .device, .phone: jump = .device
     case .mac: jump = .mac
-    }
-    if !Compat.isPhone { opened = jump }
-  }
-
-  /// Bots and talk side by side.
-  private var window: some View {
-    NavigationSplitView {
-      RosterScreen(model: roster, rooms: rooms, stage: stage) { opened = $0 }
-    } detail: {
-      if let opened {
-        PlaceView(
-          place: opened, workspace: workspace, stage: stage, roster: roster, rooms: rooms
-        ) {
-          self.opened = $0
-        } replace: {
-          self.opened = $0
-        } back: {
-          self.opened = before
-        }
-      } else {
-        ContentUnavailableView("Choose a bot", systemImage: "bubble.left.and.text.bubble.right")
-      }
-    }
-    .onChange(of: stage.page) { _, card in
-      guard let card else { return }
-      stage.page = nil
-      before = opened
-      opened = .card(card)
     }
   }
 }
@@ -218,7 +218,8 @@ struct HouseLayer: ViewModifier {
 
   private var held: Binding<Held?> {
     Binding(
-      get: { rooms.opensOnPage ? nil : rooms.opened.map(Held.init) },
+      // The window of the Mac shows it under its tile.
+      get: { Compat.isPhone ? rooms.opened.map(Held.init) : nil },
       set: { rooms.opened = $0?.id })
   }
 
@@ -232,6 +233,7 @@ struct StageLayer: ViewModifier {
   @Bindable var stage: Stage
   let workspace: Workspace
   let roster: RosterModel
+  @Environment(RoomsModel.self) private var rooms: RoomsModel?
 
   func body(content: Content) -> some View {
     content
@@ -243,6 +245,7 @@ struct StageLayer: ViewModifier {
           ) {
             stage.open(nil)
           }
+          .opensUnderTile(rooms)
           .inlineTitle()
           .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -256,7 +259,7 @@ struct StageLayer: ViewModifier {
         stage.catalog.screen(route, stage).sheetLook()
       }
       .sheet(item: $stage.link) { prompt in
-        LinkSheet(prompt.url) {
+        LinkQuestion(url: prompt.url) {
           stage.link = nil
           Task { _ = await workspace.browse(prompt.url) }
         } close: {
@@ -269,7 +272,8 @@ struct StageLayer: ViewModifier {
       } message: { problem in
         Text(problem)
       }
-      .sheet(item: signing) { item in
+      // The window of the Mac draws the sheet itself, in the place of its composer.
+      .sheet(item: Compat.isPhone ? signing : .constant(nil)) { item in
         SigningSheet(
           item, stage: stage, workspace: workspace, bots: roster.faces, close: stage.endSigning
         )
@@ -285,17 +289,42 @@ struct StageLayer: ViewModifier {
       set: { stage.open($0?.id) })
   }
 
-  /// It comes back when the owner has signed or put the signature away.
-  private var surface: Binding<SurfaceRoute?> {
-    Binding(get: { stage.signing == nil ? stage.surface : nil }, set: { stage.surface = $0 })
-  }
-
   private var signing: Binding<SigningItem?> {
     Binding(get: { stage.signing }, set: { if $0 == nil { stage.endSigning() } })
   }
 
+  /// It comes back when the owner has signed or put the signature away. A screen that has its place in the window of the
+  /// Mac is no sheet, not even for a moment.
+  private var surface: Binding<SurfaceRoute?> {
+    Binding(
+      get: {
+        guard stage.signing == nil else { return nil }
+        return stage.surface.flatMap {
+          let hasPlace = !Compat.isPhone && stage.catalog.place(of: $0.surface) != .sheet
+          return hasPlace ? nil : $0
+        }
+      },
+      set: { stage.surface = $0 })
+  }
+
   private var hasProblem: Binding<Bool> {
     Binding(get: { stage.problem != nil }, set: { if !$0 { stage.problem = nil } })
+  }
+}
+
+/// The question before a link opens, and before that the warning when its address can pass for another one.
+struct LinkQuestion: View {
+  let url: URL
+  let open: () -> Void
+  let close: () -> Void
+  @State private var hasInsisted = false
+
+  var body: some View {
+    if !hasInsisted, let site = StrangeAddress(url.host() ?? "") {
+      LookAlikeSheet([site], close: close) { hasInsisted = true }
+    } else {
+      LinkSheet(url, open: open, close: close)
+    }
   }
 }
 

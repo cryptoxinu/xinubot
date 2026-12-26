@@ -458,6 +458,8 @@ interface NewRun {
   automation?: string;
   attended?: boolean;
   source?: string;
+  /** Of the thread; `work` if it is not said. */
+  space?: string;
 }
 /** A run that no message of the owner made. */
 export function queueRun(x: EngineTest, o: NewRun): string {
@@ -466,9 +468,17 @@ export function queueRun(x: EngineTest, o: NewRun): string {
     t.prepare(
       `INSERT INTO runs (id, root_id, parent_id, thread_id, bot, space, source, automation, occurrence_id, mode, attended,
          state, model, lane, budget_micro, spent_micro, generation, created_at)
-       VALUES (?, ?, ?, ?, 'primary', 'work', ?, ?, ?, 'ask', ?, 'queued', '', 'native', 0, 0, 0, ?)`,
+       VALUES (?, ?, ?, ?, 'primary', ?, ?, ?, ?, 'ask', ?, 'queued', '', 'native', 0, 0, 0, ?)`,
     ).run([
-      ...[id, o.parent ?? id, o.parent ?? null, o.thread, o.source ?? 'automation', o.automation ?? null],
+      ...[
+        id,
+        o.parent ?? id,
+        o.parent ?? null,
+        o.thread,
+        o.space ?? 'work',
+        o.source ?? 'automation',
+        o.automation ?? null,
+      ],
       ...[o.automation === undefined ? null : `occ-${id}`, o.attended === true ? 1 : 0, x.clock.now()],
     ]);
     t.append({ type: 'run.state', threadId: o.thread, payload: { runId: id, state: 'queued' } });

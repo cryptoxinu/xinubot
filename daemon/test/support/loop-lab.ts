@@ -57,6 +57,10 @@ const SETTLE_MS = 60_000;
 /** Nothing listens there: it only tells one provider from another. */
 const PORT = 1_001;
 
+/** What the daemon asks about an answer is no request of the test. */
+export const asksJudge = ({ messages }: ModelRequest): boolean =>
+  messages.some((m) => m.content.some((b) => b.type === 'text' && b.text.includes('</answer>')));
+
 /** The id of the n-th sign-in at a provider; the first is the one in use when none is named. */
 export const profileOf = (slug: string, n = 0): string =>
   `acc_${`${slug}${'ABC'[n] ?? 'Z'}`.toUpperCase().padStart(26, '0')}`;
@@ -72,6 +76,8 @@ export interface LoopTest extends EngineTest {
   /** What went to the model layer, whether or not a provider got it. */
   asked: ModelRequest[];
   deltas: { threadId: string; messageId: string; blockIndex: number; text: string }[];
+  /** The messages whose live text was taken back. */
+  restarted: string[];
   /** Sets which providers may see a space, and the role of each model. */
   allow(space: string, provider: string, models: Partial<Record<string, Role | null>>, o?: JsonObject): void;
   price(provider: string, model: string, set?: Partial<PriceSet>): void;
@@ -139,6 +145,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
       ? await wireServer(t, { script, clock, provider: { [wire]: providers[0] ?? '' } })
       : null;
   const deltas: LoopTest['deltas'] = [];
+  const restarted: string[] = [];
   const asked: ModelRequest[] = [];
   let worker: RunWorker | null = null;
   const stand = fakeModule('stand-ins-of-the-loop', {
@@ -146,7 +153,11 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     wire(h) {
       if (o.policy === undefined) h.provide('policy', policy);
       h.provide('secretSource', { get: (name) => Promise.resolve(`key of ${name}`) });
-      h.provide('deltas', { push: (d) => void deltas.push(d), house: () => undefined });
+      h.provide('deltas', {
+        push: (d) => void deltas.push(d),
+        restart: (d) => void restarted.push(d.messageId),
+        house: () => undefined,
+      });
       if (o.pictures !== null) h.provide('pictures', openEyes(h, o.pictures));
       o.extend?.(h);
     },
@@ -172,7 +183,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
       h.extend('modelClient', (c) => {
         const stream = c.stream.bind(c);
         c.stream = (req, signal) => {
-          asked.push(req);
+          if (!asksJudge(req)) asked.push(req);
           return stream(req, signal);
         };
       });
@@ -233,7 +244,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     },
   });
   const y = x as LoopTest;
-  Object.assign(y, { policy, script, asked, deltas, server });
+  Object.assign(y, { policy, script, asked, deltas, restarted, server });
   Object.defineProperty(y, 'h', { get: () => y.f.host });
   Object.defineProperty(y, 'labels', { get: () => y.h.port('labels') });
   const abandon = y.f.abandon.bind(y.f);
