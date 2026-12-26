@@ -57,13 +57,13 @@ test('shelf.away: a talk is put away and brought back, on every device', async (
   await d.ask(thread, 'What do I need?');
   const away = await put(d, thread, { place: 'away' });
   assert.ok(isJustNow(d, away.archivedAt));
-  assert.equal((await inList(d, thread))?.archivedAt, away.archivedAt);
   await d.phone.sync();
   const last = d.phone
     .applied()
     .filter((e) => e.type === 'thread.updated')
     .at(-1);
   assert.deepEqual((last?.payload as { thread: ThreadRecord }).thread, away);
+  assert.equal((await inList(d, thread))?.archivedAt, away.archivedAt);
   await assert.rejects(d.phone.send(thread, 'And how many?'), { code: 'conflict' });
   // Once more changes nothing, and the time stays that of the first.
   d.later(DAY);

@@ -29,13 +29,16 @@ async function kitchen(
     ...more,
   });
   for (const part of ['bots', 'delegation']) assert.equal(await d.host.need(part), 'ready', latest(d));
-  const entries = d.rows("SELECT key, value FROM policy_items WHERE kind = 'provider_entry'");
+  // The model may see both spaces together, or a talk that holds things of both could not go on at all.
+  const entries = d
+    .rows("SELECT key, value FROM policy_items WHERE kind = 'provider_entry'")
+    .map((e) => ({ key: String(e['key']), value: JSON.parse(String(e['value'])) as JsonObject }));
+  const profiles = Object.assign({}, ...entries.map((e) => e.value['profiles'])) as JsonObject;
   const at = Date.now();
   d.store.tx((tx) => {
-    for (const e of entries) {
-      const value = { ...(JSON.parse(String(e['value'])) as JsonObject) };
-      value['dataClasses'] = ['public', 'personal', 'work'];
-      signed(tx, { kind: 'provider_entry', key: String(e['key']), value, at, version: 1 });
+    for (const { key, value: was } of entries) {
+      const value = { ...was, profiles, dataClasses: ['public', 'personal', 'work'] };
+      signed(tx, { kind: 'provider_entry', key, value, at, version: 1 });
     }
     putBot(d.host, tx, { slug: 'chef', spaces: ['personal'], soul: 'Chef cooks.\n', at });
     putBot(d.host, tx, { slug: 'clerk', spaces: ['work'], soul: 'Clerk files.\n', at });
@@ -197,7 +200,7 @@ test('guest.stopped: a guest whom the owner stops, or that fails, leaves a line 
 test('guest.late: an answer that comes while the bot of the talk works is told to it with the next message, once', async (t) => {
   const modelClock = new FakeClock();
   const x = await kitchen(t, {
-    host: [slowly(2000, 'Water.'), says('You are welcome.')],
+    host: [slowly(2000, 'Water.'), says('With ice.'), says('You are welcome.')],
     chef: [slowly(1000, 'Make a risotto.')],
     modelClock,
   });
@@ -210,12 +213,14 @@ test('guest.late: an answer that comes while the bot of the talk works is told t
   await modelClock.advance(1000);
   await until('the guest is done', () => active(d).every((r) => r['bot'] !== 'chef'));
   assert.equal(words((await x.guests()).at(-1)), 'Make a risotto.');
+  // One more word of the owner, so that this work reads on behind the answer of the guest.
+  await d.phone.send(thread, 'With ice?');
   await modelClock.advance(1000);
   assert.equal(await d.settled(second), 'succeeded');
-  assert.equal(x.hosts().length, 1);
+  assert.equal(x.hosts().length, 2);
 
   await d.ask(thread, 'Thanks.');
-  assert.equal(times(textOf(x.hosts()[1]), 'Make a risotto.'), 1);
+  assert.equal(times(textOf(x.hosts()[2]), 'Make a risotto.'), 1);
 });
 
 test('guest.file: the saved talk has the words of a guest under its name', async (t) => {
