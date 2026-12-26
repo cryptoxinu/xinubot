@@ -66,6 +66,7 @@ import {
   tasksLike,
   titled,
   titlesIn,
+  uncheckedIn,
   withoutTitles,
 } from './keep-parts.ts';
 import { type Last, type Receipt, lastOf } from './last.ts';
@@ -350,13 +351,13 @@ export class Keep {
       const info = this.#write(t, w, more, 'edit');
       return {
         ...{ text: `Done. ${learntLine(more).replace(/^Learnt as /u, 'I changed ')}`, home: 'task' as const },
-        ...{ task: old.id, receipt: receiptOf('changed', info, more, notSure) },
+        ...{ task: old.id, receipt: receiptOf('changed', info, more, notSure, uncheckedIn(old, more)) },
       };
     }
     const info = this.#write(t, w, task, 'create');
     return {
       ...{ text: learntLine(task), home: 'task' as const, task: task.id },
-      receipt: receiptOf('learnt', info, task, notSure),
+      receipt: receiptOf('learnt', info, task, notSure, uncheckedIn(null, task)),
     };
   }
 
@@ -378,7 +379,7 @@ export class Keep {
     const { line, task: now } = to;
     return (t) => ({
       ...{ ...about, text: `Done. ${line}` },
-      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now),
+      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now, [], uncheckedIn(task, now)),
     });
   }
 
@@ -447,7 +448,7 @@ export class Keep {
     }
     return (t) => ({
       ...{ ...about, text: `Done. I use ${what}${where} from now on.` },
-      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now),
+      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now, [], uncheckedIn(task, now)),
     });
   }
 
