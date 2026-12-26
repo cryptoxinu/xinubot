@@ -94,6 +94,7 @@ public struct ThreadScreen: View {
         Text(verbatim: $0)
       }
       .task { await model.follow() }
+      .staysOpen(workspace, while: model.isAnswering)
       .onChange(of: stage.wish, initial: true) { _, wish in
         guard let wish, wish.bot == bot.slug else { return }
         stage.wish = nil

@@ -36,8 +36,13 @@ public struct AppView: View {
         .tint(Tint.ink)
       }
       .task { await client.start() }
+      .onChange(of: isOpen) { if !isOpen { desk.rest() } }
+      .onChange(of: isUnpaired) { if isUnpaired { desk.forget() } }
       .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
   }
+
+  private var isOpen: Bool { if case .open = client.phase { true } else { false } }
+  private var isUnpaired: Bool { if case .unpaired = client.phase { true } else { false } }
 
   private struct PairingItem: Identifiable {
     let pairing: Pairing

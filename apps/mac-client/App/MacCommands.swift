@@ -51,10 +51,10 @@ struct MacCommands: Commands {
   }
 
   /// Nothing goes on behind a decision to sign.
-  private var isBusy: Bool { desk.isSigning || desk.spot == nil }
+  private var isBusy: Bool { !desk.isReady || desk.spot == nil }
 
   private var isInTalk: Bool {
-    guard !desk.isSigning, case .thread? = desk.spot else { return false }
+    guard desk.isReady, case .thread? = desk.spot else { return false }
     return true
   }
 }

@@ -87,13 +87,18 @@
     public let events: AsyncStream<SessionEvent>
     private let continuation: AsyncStream<SessionEvent>.Continuation
     private let answer: Mutex<Bool>
+    /// So many times the owner was asked.
+    public let questions = Mutex(0)
     public init(opens: Bool = true) {
       (events, continuation) = AsyncStream.makeStream()
       answer = Mutex(opens)
     }
     public func send(_ event: SessionEvent) { continuation.yield(event) }
     public func set(opens: Bool) { answer.withLock { $0 = opens } }
-    public func authenticateOwner(reason: String) -> Bool { answer.withLock { $0 } }
+    public func authenticateOwner(reason: String) -> Bool {
+      questions.withLock { $0 += 1 }
+      return answer.withLock { $0 }
+    }
   }
 
   public final class TestLinks: LinkOpener {

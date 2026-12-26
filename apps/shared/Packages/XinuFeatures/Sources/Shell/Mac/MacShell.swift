@@ -56,6 +56,8 @@ struct MacShell: View {
       desk.stage = stage
       desk.roster = roster
       desk.rooms = rooms
+      // Back from the lock, the keyboard is where it was.
+      if desk.isInTalk { desk.write() }
     }
     .onChange(of: stage.surface) { _, route in
       if let route, desk.take(route) { stage.surface = nil }

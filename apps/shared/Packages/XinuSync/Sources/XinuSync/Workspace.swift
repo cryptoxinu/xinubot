@@ -210,6 +210,7 @@ public final class Workspace {
         for await items in store.observeOutbox() {
           let words = items.filter { $0.state == .kept }
           guard let self else { return }
+          hasOneOnItsWay = items.contains { $0.state == .sending }
           if kept != words { kept = words }
           await followTakenBack(items)
         }
@@ -288,6 +289,33 @@ public final class Workspace {
     canApprove = (try? vault.signers(keys).approval) != nil
     await engine.start()
     await lookAtPermission()
+  }
+
+  // MARK: Watched without a touch
+
+  @ObservationIgnored private var watchers: Set<UUID> = []
+  /// The owner looks at something that goes on without their hands, so the app does not close under their eyes.
+  var isWatched: Bool { !watchers.isEmpty }
+  @ObservationIgnored var onWatched: (@MainActor () -> Void)?
+
+  /// For a bot that answers, a live picture and a talk by voice, each by its own id and for as long as it is on screen.
+  public func keepOpen(_ id: UUID, while isOn: Bool) {
+    let before = isWatched
+    if isOn { watchers.insert(id) } else { watchers.remove(id) }
+    if isWatched != before { onWatched?() }
+  }
+
+  @ObservationIgnored private var hasOneOnItsWay = false
+  /// Something is on its way to the daemon at this moment, as a large file.
+  var isSending: Bool { hasOneOnItsWay && link.isLive }
+
+  /// The daemon does not have all that the owner wrote and tapped here.
+  var hasUnsent: Bool {
+    get async {
+      let waiting = (try? await store.outbox())?.contains { $0.state != .accepted } ?? false
+      if waiting { return true }
+      return (try? await store.threadsWithUnsentText())?.isEmpty == false
+    }
   }
 
   // MARK: Presence

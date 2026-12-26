@@ -361,6 +361,8 @@ public final class ThreadModel {
   /// Known to run now, or to have run when the link was last there. Without one Stop waits in the outbox.
   var canStop: Bool { content.run?.isActive == true }
   var isRunning: Bool { canStop && workspace.link.isLive }
+  /// It works by itself, and does not wait for the owner.
+  var isAnswering: Bool { isRunning && content.run?.state != .needsOwner }
   var stopWaits: Bool { canStop && isStopping && !workspace.link.takesStop }
 
   func stop() async {
