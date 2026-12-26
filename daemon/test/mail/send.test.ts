@@ -283,9 +283,9 @@ test('imap.send: a server that files its own copy gets no second one, and a lost
 test('imap.send: a service of which nobody knows where it takes mail in cannot send', async (t) => {
   const { x, box } = await cloud(t);
   const { id } = await x.add('imap_mail', { space: 'work' });
-  const own = await startImap(t, x.web, 'mail.own.example');
-  own.users.set('sam@own.example', { password: PASSWORD, box });
-  await x.enter(id, { address: 'sam@own.example', password: PASSWORD, server: 'mail.own.example' });
+  const own = await startImap(t, x.web, 'mail.own.example.com');
+  own.users.set('sam@own.example.com', { password: PASSWORD, box });
+  await x.enter(id, { address: 'sam@own.example.com', password: PASSWORD, server: 'mail.own.example.com' });
   await inTime(x, x.check(id));
   await caughtUp(x, id);
   assert.equal(await inTime(x, x.mailPort.sender.canSend(target(id))), 'unsupported');
