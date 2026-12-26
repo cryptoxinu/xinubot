@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { TaskRecord, TasksQuery } from '@xinu/proto';
 import { setLinkHooks } from '../../engine/registry.ts';
 import { begunBy } from '../../engine/links.ts';
+import type { Reader } from '../../engine/rows.ts';
 import { WORD_WAITS, answerNow } from '../../engine/word-waits.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
 import { mountTasks } from '../../gateway/routes/tasks.ts';
@@ -21,7 +22,7 @@ import { taskTool } from '../../tools/task/index.ts';
 import { Board } from './board.ts';
 import { OwnerCancel } from './cancel.ts';
 import { Consult } from './consult.ts';
-import { GUEST_MS, Guests } from './guests.ts';
+import { type Asking, GUEST_MS, Guests } from './guests.ts';
 import { Handoff } from './handoff.ts';
 import { keepLoops, openLoops } from './loops.ts';
 import { OwnTasks } from './own-tasks.ts';
@@ -36,6 +37,11 @@ export interface Delegation {
   consult: Pick<Consult, 'facts' | 'begin' | 'end' | 'answer'>;
   spawn: Pick<Spawn, 'facts' | 'begin' | 'check' | 'messageFacts' | 'message' | 'stop'>;
   handoff: Pick<Handoff, 'facts' | 'run'>;
+  /**
+   * For a message of the owner that is about to be stored: null, or what begins the run that answers it beside the one at
+   * work. That gives the id of the run, and is called in the same transaction, once the message is there.
+   */
+  beside(r: Reader, m: Asking): ((t: Tx, messageId: string) => string) | null;
   /** Resolves when every run of that root has ended, within two seconds. */
   cancelTree(rootId: string, by: string): Promise<{ runs: number }>;
 }
@@ -96,8 +102,10 @@ function build(h: Host, dir: DataDir) {
   const told = new Told(p, cancel);
   const [consult, spawn, handoff] = [new Consult(p, told), new Spawn(p, told), new Handoff(p, told)];
 
+  const guests = new Guests(p, () => h.ready(NAME));
   h.provide('delegation', {
     ...{ consult, spawn, handoff },
+    beside: (r, m) => guests.beside(r, m),
     cancelTree: (rootId, by) => p.linked().cancelTree(rootId, by),
   });
   setLinkHooks(board);
@@ -112,8 +120,7 @@ function build(h: Host, dir: DataDir) {
   });
   registerLinkedInput(new Words(p, () => h.ready(NAME)));
   // Before all others: what is for another bot is not for the code of this talk either.
-  const guests = new Guests(p, () => h.ready(NAME));
-  registerTurnHandler('guests', 2, (m, ctx) => guests.first(m, ctx), { ms: GUEST_MS });
+  registerTurnHandler('guests', 2, (m, ctx) => guests.first(m, ctx), { ms: GUEST_MS, files: true });
   // What it says of its labels counts beside those of the other parts.
   const loops = (runId: string) => p.store().readTx((r) => openLoops(r, runId));
   promptPart('volatile', ({ runId }) => Promise.try(() => loops(runId)), ['openLoops']);
