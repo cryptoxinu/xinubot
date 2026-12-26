@@ -85,6 +85,41 @@ both('calendar.unclear_answer, what cannot be read is done all the same, and has
   await w.end();
 });
 
+both(
+  'calendar.unclear_answer, one that the look after it cannot read either is not said to be undone',
+  async (x) => {
+    const book = x.book(sam);
+    const w = await x.atWork();
+    book.put({ title: 'Dentist', start: at('08:00') });
+    const target = await named(x, w, 'Dentist');
+    for (const [n, [title, op, args]] of (
+      [
+        ['Gym', 'create', gym],
+        ['Doctor', 'update', { ...target, changes: { title: 'Doctor' } }],
+      ] as const
+    ).entries()) {
+      let isWritten = false;
+      x.calendars.garblesNext = true;
+      // From the change on the service leaves out when this event ends.
+      x.calendars.spoils = (one, body) => {
+        isWritten ||= one.method !== 'GET';
+        const cut = (e: JsonObject): JsonObject =>
+          [e['summary'], e['subject']].includes(title) ? { ...e, end: null } : e;
+        const of = (field: string): JsonObject =>
+          Array.isArray(body[field]) ? { [field]: (body[field] as JsonObject[]).map(cut) } : {};
+        return isWritten ? { ...cut(body), ...of('items'), ...of('value') } : body;
+      };
+      const c = await soon(x, x.begin(w, op, args));
+      x.calendars.spoils = null;
+      assert.equal(x.actionOf(c).state, 'unconfirmed', textOf(c));
+      assert.match(textOf(c), /nobody knows whether it was done/);
+      assert.doesNotMatch(textOf(c), /Nothing was changed/);
+      assert.deepEqual([live(x, title).length, open(x)], [1, n + 1]);
+    }
+    await w.end();
+  },
+);
+
 both('calendar.late_change, one that comes after the look is known then, and is made once', async (x) => {
   const w = await x.atWork();
   x.calendars.holdsNext = true;
