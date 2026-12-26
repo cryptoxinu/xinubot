@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -14,7 +15,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { PATHS } from '../../src/backup/set.ts';
 import { asidesIn } from '../../src/update/aside.ts';
-import { COPIED, HELD, copyFolder, sizeOf } from '../../src/update/folders.ts';
+import { COPIED, HELD, copyFolder, copyOwn, sizeOf } from '../../src/update/folders.ts';
 import { onEnd } from '../support/on-end.ts';
 import { tempRoot, tempStore } from '../support/temp-store.ts';
 import { Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
@@ -96,6 +97,20 @@ test('R-542: a folder that nobody may open counts as nothing, and all beside it 
     chmodSync(join(folder, 'closed'), 0o700);
   });
   assert.equal(sizeOf(folder), 5);
+});
+
+test('R-542: a link that took the place of a file after the list was read is not followed', async (t) => {
+  // On a Mac the folder for temporary files lies behind a link itself.
+  const made = tempRoot(t);
+  mkdirSync(made);
+  const root = realpathSync(made);
+  writeFileSync(join(root, 'private'), 'of the owner', { mode: 0o600 });
+  symlinkSync(join(root, 'private'), join(root, 'matter.json'));
+  assert.equal(await copyOwn(join(root, 'matter.json'), join(root, 'copy')), false);
+  assert.equal(await copyOwn(root, join(root, 'copy')), false, 'nor is a folder a file');
+  assert.equal(existsSync(join(root, 'copy')), false);
+  assert.equal(await copyOwn(join(root, 'private'), join(root, 'copy')), true);
+  assert.equal(readFileSync(join(root, 'copy'), 'utf8'), 'of the owner');
 });
 
 test('R-542: a way back brings the folders of before too, puts the newer ones aside, and no key is ever copied', async (t) => {

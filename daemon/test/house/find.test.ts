@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Socket as UdpSocket } from 'node:dgram';
 import { type AddressInfo, Socket, createServer } from 'node:net';
 import { test } from 'node:test';
 import { DnsCodec, DnsMessageType, DnsRecordClass, DnsRecordType, Seconds, TxtRecord } from '@matter/general';
@@ -7,6 +8,7 @@ import { silentThing } from '../../../fakes/house/index.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { Finder, MOST } from '../../src/house/local/finder.ts';
 import { HouseError } from '../../src/house/local/fault.ts';
+import { homeDialer } from '../../src/house/local/home-dialer.ts';
 import { dialedSigns } from '../../src/house/local/signs.ts';
 import type { Datagram, DatagramSocket, LocalDialer, Sign, SignSource } from '../../src/house/ports.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -255,7 +257,61 @@ test('house.find: when nobody could be asked it says so and gives no empty list,
   isNoWay.add(4);
   await assert.rejects(opened().ask(), isBlocked);
   isNoWay.add(6);
-  await assert.rejects(opened().ask(), (e) => !isBlocked(e) && /could be asked/.test(String(e)));
+  const none = opened();
+  await assert.rejects(none.ask(), (e) => !isBlocked(e) && /could be asked/.test(String(e)));
+  // Whoever asks again tries both once more, for the one of macOS may have been a passing no.
+  broken.clear();
+  isNoWay.delete(6);
+  await none.ask();
+});
+
+test('house.find.where: who looks for a thing tries a group again that could not be opened before', async (t) => {
+  const clock = new FakeClock();
+  let [isNoWay, asked] = [true, 0];
+  const dialer: LocalDialer = {
+    own: () => ['192.0.2.9'],
+    interface: () => 'en7',
+    udp: () =>
+      isNoWay
+        ? Promise.reject(new Error('no socket'))
+        : Promise.resolve({
+            ...{ port: 1, family: 4, close: () => Promise.resolve(), onDatagram: () => () => undefined },
+            send: () => Promise.resolve(void (asked += 1)),
+          } satisfies DatagramSocket),
+  };
+  const source = dialedSigns({ dialer, clock, log: lines() });
+  t.after(source.open([{ name: 'wled', bonjour: '_wled._tcp' }], () => undefined));
+  await clock.advance(1);
+  assert.equal(asked, 0);
+  isNoWay = false;
+  t.after(source.hear('wled', () => undefined));
+  await clock.advance(1);
+  assert.equal(asked, 1);
+});
+
+test('house.find: a group that macOS refuses at the door is told as that, and one group is enough', async (t) => {
+  const no = new Set<string>(['224.0.0.251', 'ff02::fb']);
+  t.mock.method(UdpSocket.prototype, 'setMulticastInterface', () => undefined);
+  t.mock.method(UdpSocket.prototype, 'addMembership', (group: string) => {
+    if (no.has(group)) throw Object.assign(new Error('refused'), { code: 'EPERM' });
+  });
+  t.mock.method(UdpSocket.prototype, 'send', (...a: unknown[]) => void (a[3] as (e: null) => void)(null));
+  const broken: unknown[] = [];
+  const dialer = homeDialer({
+    ...{ log: lines(), clock: { elapsed: () => 0 }, ways: { isOne: () => false } },
+    home: () => ({ prefixes: ['192.0.2.0/24'], interface: 'en7' }),
+    place: { interface: 'en7', v4: '192.0.2.9', v6: 'fe80::9%en7' },
+    broken: (e) => void broken.push(e),
+  });
+  const signs = dialedSigns({ dialer, clock: new FakeClock(), log: lines() });
+  t.after(signs.open(SHELLY, () => undefined));
+  await assert.rejects(signs.ask(), (e) => e instanceof HouseError && e.fault.why === 'not_permitted');
+  assert.deepEqual(broken, [], 'the program goes on');
+  for (const group of ['224.0.0.251', 'ff02::fb']) {
+    no.clear();
+    no.add(group);
+    await signs.ask();
+  }
 });
 
 test('house.find: a no of macOS reaches the owner in words, and nothing is listed as if it had looked', async (t) => {

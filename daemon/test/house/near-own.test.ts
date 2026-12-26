@@ -7,10 +7,11 @@ import type { Where } from '@xinu/proto/house';
 import { sha256Hex } from '@xinu/proto/signing';
 import { ConnectionError } from '../../src/connections/oauth.ts';
 import { descriptorNow } from '../../src/connections/registry.ts';
-import { findRow } from '../../src/connections/rows.ts';
+import { findRow, insertRow } from '../../src/connections/rows.ts';
 import type { ServiceAsk } from '../../src/connections/types.ts';
 import { XinuError } from '../../src/errors.ts';
-import type { NearAsk } from '../../src/house/accounts.ts';
+import { type NearAsk, driverOf } from '../../src/house/accounts.ts';
+import { adoptFrom } from '../../src/house/adopting.ts';
 import { houseCard } from '../../src/house/cards.ts';
 import {
   digestOf,
@@ -24,10 +25,11 @@ import { type Ways, doneAt } from '../../src/house/describe/run.ts';
 import { descriptionForm } from '../../src/house/describing.ts';
 import { ByNear } from '../../src/house/near-way.ts';
 import type { Why } from '../../src/house/near/wire.ts';
-import { type Asked, type Nears, givenUp } from '../../src/house/nears.ts';
+import { type Asked, Nears, givenUp } from '../../src/house/nears.ts';
 import type { NearSide, Sign } from '../../src/house/ports.ts';
 import { hasNearDevices } from '../../src/house/rows.ts';
 import { simulatedNear } from '../../src/house/simulated-host.ts';
+import { idMaker } from '../../src/ids.ts';
 import { app } from '../support/connections-journey.ts';
 import { until } from '../support/model-lab.ts';
 import { tempStore } from '../support/temp-store.ts';
@@ -174,6 +176,61 @@ const NOBODY: NearSide = {
   start: () => assert.fail('nothing is asked before there is a connector'),
   stop: () => Promise.resolve(),
 };
+
+test('house.lifecycle.stands: moving directly between homes tells the connector pool to stop', async (t) => {
+  const h = await fakeHouse(t, { near: NOBODY });
+  h.store.tx((x) => h.house.confirm(x, 'other'));
+  await h.house.find();
+  const { mock } = t.mock.method(Nears.prototype, 'leaveAll');
+  h.host.moves('home');
+  assert.equal(mock.callCount(), 0);
+  h.host.moves('other');
+  await h.house.keeper.settle();
+  assert.equal(h.house.keeper.reach, 'here');
+  assert.equal(mock.callCount(), 1);
+});
+
+test('house.lifecycle.away: a pending connector act survives program loss but ends on leaving home', async (t) => {
+  const h = await fakeHouse(t, {
+    near: NOBODY,
+    connections: () => assert.fail('the account is played here'),
+  });
+  const accounts = h.house.accounts ?? assert.fail('no maker accounts');
+  t.mock.method(accounts, 'act', () =>
+    Promise.resolve({ result: 'sent' as const, also: [], at: h.clock.now() }),
+  );
+  const newId = idMaker(h.clock);
+  const part = h.store.tx((x) => {
+    const account = newId('acc');
+    const now = h.clock.now();
+    const d = ownDescription(LAMP);
+    keepOwn(x, d, { action: newId('act'), now, said: 'Lamp' });
+    insertRow(x, h.clock, {
+      ...{ id: account, space: 'personal', kind: 'house_maker', label: 'Lamp' },
+      ...{ state: 'ok', connection: null, config: {} },
+    });
+    const { added } = adoptFrom(
+      x,
+      { account, driver: driverOf(d), maker: 'Lamp', limits: {}, kind: 'light' },
+      [{ ref: MAC, name: 'Lamp', abilities: ['power'], answers: true, states: [] }],
+      { now, newId },
+    );
+    return added[0] ?? assert.fail('no lamp');
+  });
+  assert.equal(part.via?.isNear, true);
+  await h.house.keeper.settle();
+  const target = { part: part.id, ability: 'power', value: 'on' } as const;
+  const tap = h.store.tx((x) => h.house.start(x, [target], 'you:dev_1'));
+  await h.clock.advance(0);
+  assert.equal(h.house.acts.isAsked(part.id, 'power'), true);
+  h.host.dies();
+  assert.equal(h.house.keeper.reach, 'lost');
+  assert.equal(h.house.acts.isAsked(part.id, 'power'), true);
+  h.host.moves('cafe');
+  assert.equal(h.house.acts.isAsked(part.id, 'power'), false);
+  assert.equal((await h.house.ended(tap))[0]?.result, 'no_answer');
+});
+
 test('house.near.may: no connector is for a hub, a lock, a thing of others or one that is not there alone', async (t) => {
   const h = await fakeHouse(t, { near: NOBODY });
   await h.house.find();
@@ -585,6 +642,14 @@ test('daemon.house_near: a bot describes one lamp at home, the owner signs, type
   await d.phone.change('POST', `/cards/${String(asks[0]?.['id'])}/answer`, yes);
   assert.equal(await tap('off'), 'confirmed');
   assert.equal(lamp.on, false);
+
+  // End the search started by find(). This lamp alone must bring the listener back.
+  const { keeper } = d.host.port('house');
+  await keeper.end();
+  assert.equal(keeper.reach, 'lost');
+  await keeper.begin();
+  await keeper.settle();
+  assert.equal(keeper.reach, 'here', 'a near device alone keeps the house listening');
 
   // Away from home it is as far away as everything else there.
   leaves();

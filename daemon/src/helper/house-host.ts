@@ -16,9 +16,12 @@ export function houseHost(o: {
 }): HostSide {
   const { client, log } = o;
   let tell: (m: Seen) => void = () => undefined;
+  /** What came last, also before anybody listened: Xinu Host takes it for heard and does not say it twice. */
+  let last: Seen | undefined;
   const program = new Handed({ run: o.run, door: HOUSE, what: 'the program of the house' });
   client.handle('daemon.network_moved', (seen) => {
-    tell(seenIn(seen));
+    last = seenIn(seen);
+    tell(last);
     return { ok: true };
   });
 
@@ -34,6 +37,7 @@ export function houseHost(o: {
     },
     onMark(fn) {
       tell = fn;
+      if (last !== undefined) fn(last);
     },
     start: (mark) => program.start((word) => client.call('house.start', { word, mark })),
     async stop() {

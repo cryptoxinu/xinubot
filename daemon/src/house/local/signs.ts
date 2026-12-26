@@ -64,9 +64,9 @@ class Listener {
   readonly #services = new Map<string, Service>();
   readonly #ears = new Set<Ear>();
   /** One for each kind of address that this Mac has at home: some things speak in one of them alone. */
-  readonly #groups = new Set<DatagramSocket>();
-  /** Why nothing is heard, by the kind of address. */
-  readonly #failed: unknown[] = [];
+  readonly #groups = new Map<4 | 6, DatagramSocket>();
+  /** Why nothing is heard, by the kind of address. It is opened again whenever somebody is to be asked. */
+  readonly #failed = new Map<4 | 6, unknown>();
   #opened: Promise<unknown> = Promise.resolve();
   #isClosed = false;
 
@@ -81,38 +81,45 @@ class Listener {
   }
 
   open(): void {
-    const { dialer, log } = this.#o;
-    const families = new Set(dialer.own().flatMap((a) => readAddress(a)?.family ?? []));
-    this.#opened = Promise.all([...families].map((family) => this.#open(family)));
-    void this.#opened.then(() => this.ask()).catch((e: unknown) => log.error('house.ask_failed', e));
+    void this.ask().catch((e: unknown) => this.#o.log.error('house.ask_failed', e));
+  }
+  /** Opens what is not open yet: one after another, so that no group is opened twice. */
+  #openAll(): Promise<unknown> {
+    this.#opened = this.#opened.then(() => {
+      if (this.#isClosed) return;
+      const families = new Set(this.#o.dialer.own().flatMap((a) => readAddress(a)?.family ?? []));
+      return Promise.all([...families].filter((f) => !this.#groups.has(f)).map((f) => this.#open(f)));
+    });
+    return this.#opened;
   }
   async #open(family: 4 | 6): Promise<void> {
     try {
       const group = await this.#o.dialer.udp('mdns', { family });
       if (this.#isClosed) return void (await group.close());
-      this.#groups.add(group);
+      this.#groups.set(family, group);
+      this.#failed.delete(family);
       group.onDatagram((d) => this.#heard(d.data, d.address));
     } catch (e) {
       this.#o.log.error('house.listen_failed', e, { family });
-      this.#failed.push(e);
+      this.#failed.set(family, e);
     }
   }
   async close(): Promise<void> {
     this.#isClosed = true;
-    const groups = [...this.#groups];
+    const groups = [...this.#groups.values()];
     this.#groups.clear();
     await Promise.all(groups.map((g) => g.close()));
   }
 
   /** Asks all at once who is there. When it could be asked in no way, it says why: an empty list would be a lie. */
   async ask(): Promise<void> {
-    await this.#opened;
+    await this.#openAll();
     if (this.#isClosed) return;
     this.#dropOld();
     const asked = await this.#query([...this.#types.keys()], DnsRecordType.PTR);
     if (asked.some((a) => a.status === 'fulfilled')) return;
     const why = [
-      ...this.#failed,
+      ...this.#failed.values(),
       ...asked.flatMap((a): unknown[] => (a.status === 'rejected' ? [a.reason] : [])),
     ];
     if (why.some(isForbidden)) throw new HouseError('not_permitted');
@@ -122,7 +129,7 @@ class Listener {
     const ear: Ear = { type, tell, asked: new Set() };
     this.#ears.add(ear);
     const names = [...this.#types].flatMap(([name, t]) => (t.name === type ? [name] : []));
-    void this.#opened.then(() => this.#query(names, DnsRecordType.PTR));
+    void this.#openAll().then(() => this.#query(names, DnsRecordType.PTR));
     return () => void this.#ears.delete(ear);
   }
   #dropOld(): void {
@@ -144,7 +151,7 @@ class Listener {
         types.map((recordType) => ({ name, recordType, recordClass: DnsRecordClass.IN })),
       ),
     }) as Uint8Array;
-    return Promise.allSettled([...this.#groups].map((g) => g.send(query)));
+    return Promise.allSettled([...this.#groups.values()].map((g) => g.send(query)));
   }
 
   #heard(data: Uint8Array, address: string): void {

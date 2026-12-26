@@ -10,6 +10,11 @@ struct NetworkInterface: Equatable, Sendable {
     var address: NetworkAddress
     var bits: Int
     var network: String { "\(NetworkAddress.text(address.network(bits)))/\(bits)" }
+    /// Whether this route leads to all of this network, or to a part of it.
+    func isTaken(by route: RouteEntry) -> Bool {
+      route.destination.isV4 == address.isV4 && route.bits >= bits
+        && route.destination.network(bits) == address.network(bits)
+    }
     /// What a home may give out itself, as `address.ts` has it: of IPv6 networks of 64 bits alone.
     var isPrivate: Bool {
       let bytes = address.bytes
@@ -129,7 +134,7 @@ public final class SystemNetwork: NetworkReading {
       neighbour: hardware(of: router, on: way.interface, routes), routers: unique(routers),
       networks: prefixes, prefixes: unique(prefixes.map(\.network)),
       waysOut: waysOut(routes, interfaces),
-      home: home(routes, on, way.interface, mine, own(interfaces)))
+      home: home(routes, on, way.interface, mine, interfaces))
   }
 
   /// As the neighbour told it.
@@ -163,9 +168,25 @@ public final class SystemNetwork: NetworkReading {
 
   private static func home(
     _ routes: [RouteEntry], _ on: NetworkInterface, _ interface: Int,
-    _ mine: NetworkInterface.Own?, _ own: [String]
+    _ mine: NetworkInterface.Own?, _ interfaces: [Int: NetworkInterface]
   ) -> HomeFacts? {
+    let own = Self.own(interfaces)
     guard own.count <= HomeFacts.mostOwn else { return nil }
+    // A VPN may lead to the same addresses as the home, and then the system sends there what is meant for the home. A route
+    // that is for one interface alone takes nobody away, and neither does the way to an address of this Mac.
+    let mac = interfaces.values.flatMap(\.own).map(\.address)
+    let elsewhere = routes.filter { route in
+      guard route.interface != interface, !route.isScoped, route.flags & RTF_UP != 0 else {
+        return false
+      }
+      let isLoopback = interfaces[route.interface]?.own.contains { $0.address.isLoopback } == true
+      let isOne = route.bits == route.destination.bytes.count * 8
+      return !isLoopback && !(isOne && mac.contains(route.destination))
+    }
+    func isOurs(_ network: NetworkInterface.Own) -> Bool {
+      !elsewhere.contains { network.isTaken(by: $0) }
+    }
+    if let mine, mine.isPrivate, !isOurs(mine) { return nil }
     let v4 = mine.flatMap { $0.isPrivate ? $0.address.text : nil }
     let v6 = on.own.first { $0.address.isLinkLocal }.map { "\($0.address.text)%\(on.name)" }
     guard v4 != nil || v6 != nil else { return nil }
@@ -173,13 +194,14 @@ public final class SystemNetwork: NetworkReading {
     let behind = routes.compactMap { route -> HomeFacts.Route? in
       let network = NetworkInterface.Own(address: route.destination, bits: route.bits)
       guard route.isWay, route.interface == interface, !route.destination.isV4, network.isPrivate,
+        isOurs(network),
         case .address(let router) = route.gateway, router.isLinkLocal,
         router.scope ?? interface == interface
       else { return nil }
       return .init(prefix: network.network, router: "\(router.text)%\(on.name)")
     }
     // The system gives them in any order it likes. In one of their own the same ones stay when there are too many.
-    let prefixes = Set(on.own.filter(\.isPrivate).map(\.network)).sorted()
+    let prefixes = Set(on.own.filter { $0.isPrivate && isOurs($0) }.map(\.network)).sorted()
     let all = Set(behind).sorted { ($0.prefix, $0.router) < ($1.prefix, $1.router) }
     let most = HomeFacts.most
     return HomeFacts(

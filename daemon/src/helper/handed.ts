@@ -26,9 +26,14 @@ export class Handed {
   async start(call: (word: string) => Promise<unknown>): Promise<Channel> {
     const word = randomBytes(32).toString('base64url');
     const came = Promise.withResolvers<Duplex>();
-    // It may be given up before anybody waits for it.
-    came.promise.catch(() => undefined);
-    this.#giveUp = () => came.reject(this.#away('was given up on its way'));
+    const over = Promise.withResolvers<never>();
+    // Either may fail before anybody waits for it.
+    for (const p of [came.promise, over.promise]) p.catch(() => undefined);
+    let givenUp = false;
+    this.#giveUp = () => {
+      givenUp = true;
+      over.reject(this.#away('was given up on its way'));
+    };
     const callers = new Set<Duplex>();
     const door = await serveAt(
       this.#door,
@@ -38,16 +43,17 @@ export class Handed {
       },
       (e) => came.reject(e),
     );
-    const stream = await Promise.all([came.promise, call(word)])
-      .then(([c]) => {
-        callers.delete(c);
-        return c;
-      })
-      .finally(() => {
-        door.close();
-        // Whoever came and was not the one, and the one too when its program did not start.
-        for (const c of callers) c.destroy();
-      });
+    let stream: Duplex;
+    try {
+      // Given up while the door was opened: then nobody is asked to start it.
+      if (givenUp) await over.promise;
+      [stream] = await Promise.race([over.promise, Promise.all([came.promise, call(word)])]);
+      callers.delete(stream);
+    } finally {
+      door.close();
+      // Whoever came and was not the one, and the one too when its program did not start.
+      for (const c of callers) c.destroy();
+    }
     this.#running = stream;
     const ended = new Promise<void>((resolve) => stream.once('close', resolve));
     if (stream.destroyed) throw this.#away('ended at once');

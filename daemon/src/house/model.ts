@@ -159,9 +159,13 @@ export const stateOf = (states: readonly HouseState[], ability: Ability): HouseS
 /** What a thing says of itself, or said a moment ago: a sensor with a battery sleeps between two words. */
 export const isOfNow = (reach: HousePart['reach']): boolean => reach === 'ok' || reach === 'sleeping';
 
-/** What somebody goes to bed on: a way into the house, an alarm, and a sensor on a door or a window. */
+/** What somebody goes to bed on: a way into the house, an alarm, and what warns of an open window, of smoke or of gas. */
 export const isWatched = ({ kind, state }: Pick<HousePart, 'kind' | 'state'>): boolean =>
-  wayOf(kind) !== undefined || kind === 'alarm' || contactOf(state) !== undefined;
+  wayOf(kind) !== undefined || kind === 'alarm' || contactOf(state) !== undefined || isFireAlarm(state);
+function isFireAlarm(state: readonly HouseState[]): boolean {
+  const told = stateOf(state, 'sensor')?.value;
+  return isObject(told) && (told['smoke'] !== undefined || told['gas'] !== undefined);
+}
 /** What can be on, by what it can do. */
 export const canBeOn = ({ abilities }: Pick<HousePart, 'abilities'>): boolean =>
   (['power', 'media', 'vacuum'] as const).some((a) => abilities.includes(a));

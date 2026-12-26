@@ -247,8 +247,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     one more controller, reads the parts, and subscribes. A wrong or old code answers with the words of R-488.
 11. **Pairing by button** (L92d, with the driver `hue`). The card says "Press the button on the bridge", the driver asks the bridge every 2
     seconds for 30 seconds, and the key goes from the process to the helper's secret store through
-    `HelperPort.secretStore` under `house.link.<link id>`. Nobody types it, and no form and no connection of
-    L36 is part of it.
+    `HelperPort.secretStore` under `house.link.<link id>`, a name that this driver adds to those that Xinu Host
+    takes (`SecretNames.swift`). Nobody types it, and no form and no connection of L36 is part of it.
 12. **One link a bridge.** Each bridge, each hub and the Matter fabric is one row of `house_links`: the driver,
     the kind, a name, the reach, the count of its devices. It is no row of `accounts`. Rooms lists the links
     behind `ellipsis` with "Remove" (rule 14). The fabric's keys are under `house.fabric`.
@@ -280,7 +280,9 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     `no_answer` with the time. A sensor that sleeps is `sleeping` until twice its report interval. The last
     value stays with its `at`.
 23. **The process ends** (L92j). The helper restarts it after 1, 2, 4 and up to 60 seconds. After 5 seconds `GET /house`
-    says `reconnecting`. On its return the drivers resume from stored sessions; no device is paired again.
+    says `reconnecting`. On its return each device makes one whole handshake, a few at a time (R-624); none is
+    paired again. What cannot be read or started then is tried again by itself (R-634).
+    What was asked of it and has no answer stands in `house_doing`, and is finished or told at the next start.
 24. **The tool.** `house.act` and `house.scene` are `external_effect`; their facts hold the parts, kinds and
     classes from the rows. A part id that is not in the house is `invalid_argument`. An act on more than 8 parts,
     or on a part his own message did not name, makes the card of R-475 first unless the mode is `run_everything`.

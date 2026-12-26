@@ -154,7 +154,7 @@ test('house.pair: the program is told which removal is the last one, for with it
   await t.test('all at once', async (own) => {
     const h = await fakeHouse(own, { has });
     await h.house.removeAll();
-    assert.deepEqual(h.driver.lasts, [false, true]);
+    assert.deepEqual([h.driver.asked, h.driver.lasts], [['forget'], []]);
   });
 });
 
@@ -176,7 +176,7 @@ test('house.pair: "Remove the house" leaves no row and no process (rule 34)', as
       )
       .all([]),
   );
-  assert.equal(tables.length, 11);
+  assert.equal(tables.length, 12);
   for (const { name } of tables)
     assert.equal(
       h.store.readTx((r) => r.prepare(`SELECT 1 FROM ${String(name)}`).all([])).length,

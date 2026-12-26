@@ -19,16 +19,16 @@ interface Started {
 }
 
 /** A keeper, and programs that say only what a test lets them say. */
-async function kept(t: TestContext) {
+async function kept(t: TestContext, o: { mark?: () => Promise<Seen> } = {}) {
   const clock = new FakeClock();
   const starts: Started[] = [];
   const [ups, events, downs]: [Described[], unknown[], string[]] = [[], [], []];
   let moved: (m: Seen) => void = () => undefined;
-  let stops = 0;
+  let [stops, gone, fails] = [0, 0, 0];
   const keeper = new Keeper({
     ...{ clock, log: () => lines(), marks: () => ['a', 'b'], hasDevices: () => true },
     host: {
-      mark: () => Promise.resolve(markOf('a')),
+      mark: o.mark ?? (() => Promise.resolve(markOf('a'))),
       onMark: (fn) => void (moved = fn),
       start(mark) {
         const [mine, theirs] = duplexPair();
@@ -37,22 +37,32 @@ async function kept(t: TestContext) {
         starts.push(s);
         return Promise.resolve({ stream: mine, onEnd: (fn) => void mine.once('close', fn) });
       },
-      stop: () => Promise.resolve(void (stops += 1)),
+      stop() {
+        if (fails === 0) return Promise.resolve(void (stops += 1));
+        fails -= 1;
+        return Promise.reject(new Error('Xinu Host does not answer'));
+      },
     },
     onUp: (all) => void ups.push(all),
     onEvent: (e) => void events.push(e),
     onDown: (why) => void downs.push(why),
+    onMoved: () => void (gone += 1),
     onOther: () => undefined,
   });
   t.after(() => {
     for (const { theirs } of starts) theirs.destroy();
   });
-  await keeper.begin();
+  // One that a test answers later is not waited for here.
+  const begun = keeper.begin();
   await clock.advance(1);
+  if (o.mark === undefined) await begun;
   const say = (nth: number, m: object): void => void starts[nth]?.theirs.write(`${JSON.stringify(m)}\n`);
   return {
     ...{ clock, keeper, starts, ups, events, downs, say },
     stops: () => stops,
+    failStops: (n: number) => void (fails = n),
+    /** How often what was heard was forgotten. */
+    gone: () => gone,
     moves: (m: Seen) => moved(m),
     /** All that the program of this start says when it is there. */
     async isUp(nth: number): Promise<void> {
@@ -110,4 +120,75 @@ test('house.keeper: a program that runs says nothing more once the network is an
   k.say(1, STATE);
   await k.clock.advance(1);
   assert.deepEqual([k.ups.length, k.events.length, k.keeper.reach], [2, 1, 'here']);
+});
+
+test('house.keeper: what was asked in one home is answered by nobody once the network is another one', async (t) => {
+  const k = await kept(t);
+  await k.isUp(0);
+  const reading = k.keeper.client.ask('read', { part: prt(1) }, 6_000);
+  const ended = assert.rejects(reading);
+  await k.clock.advance(1);
+  const id = k.starts[0]?.asked.find((a) => a.op === 'read')?.id ?? -1;
+  k.moves(null);
+  k.say(0, { id, ok: { states: [STATE.state] } });
+  await ended;
+  assert.equal(k.gone(), 1, 'what was heard there is forgotten');
+});
+
+test('house.keeper: the end waits for no start that is under way', async (t) => {
+  const k = await kept(t);
+  let hasEnded = false;
+  void k.keeper.end().then(() => (hasEnded = true));
+  await k.clock.advance(1);
+  assert.equal(hasEnded, true);
+  await k.isUp(0);
+  assert.deepEqual(k.ups, []);
+});
+
+test('house.keeper: a network that is told of while it is asked for is newer than the answer', async (t) => {
+  const answer = Promise.withResolvers<Seen>();
+  const k = await kept(t, { mark: () => answer.promise });
+  k.moves(markOf('b'));
+  answer.resolve(markOf('a'));
+  await k.clock.advance(1);
+  assert.equal(k.keeper.mark, 'b');
+  // And one that nobody could name is asked for again, though nothing moves.
+  let asked = 0;
+  const late = await kept(t, { mark: () => Promise.resolve((asked += 1) === 1 ? 'unknown' : markOf('a')) });
+  await late.clock.advance(5_000);
+  assert.deepEqual([late.keeper.place, asked], ['here', 2]);
+});
+
+test('house.keeper: a stop that fails keeps no other home from starting, and is asked for again', async (t) => {
+  const k = await kept(t);
+  await k.isUp(0);
+  k.failStops(1);
+  k.moves(markOf('b'));
+  await k.clock.advance(5_001);
+  assert.deepEqual(
+    k.starts.map((s) => s.mark),
+    ['a', 'b'],
+  );
+  await k.isUp(1);
+  assert.equal(k.keeper.reach, 'here');
+  // With nothing to start it is asked for again until it is done.
+  k.failStops(1);
+  const before = k.stops();
+  k.moves(null);
+  await k.clock.advance(5_001);
+  assert.equal(k.stops(), before);
+  await k.clock.advance(5_001);
+  assert.equal(k.stops(), before + 1);
+});
+
+test('house.keeper: what the program could not read at first is asked for once it can', async (t) => {
+  const k = await kept(t);
+  await k.isUp(0);
+  k.say(0, { event: 'anew' });
+  await k.clock.advance(1);
+  const all = k.starts[0]?.asked.filter((a) => a.op === 'describe') ?? [];
+  assert.equal(all.length, 2);
+  k.say(0, { id: all[1]?.id, ok: { paired: [], states: [], reach: [] } });
+  await k.clock.advance(1);
+  assert.equal(k.ups.length, 2);
 });

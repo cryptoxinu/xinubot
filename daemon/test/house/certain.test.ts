@@ -215,6 +215,8 @@ test('house.certain: "not known" lasts while the server is away and when it is b
   h.host.moves('cafe');
   await h.clock.advance(1_000);
   assert.deepEqual([h.part(1)?.reach, h.part(2)?.reach], ['unconfirmed', 'away']);
+  // The door has said nothing since the program is back.
+  h.driver.awaited.add(1);
   h.host.moves('home');
   await h.clock.advance(5_000);
   assert.deepEqual([h.part(1)?.reach, h.part(1)?.since, h.part(2)?.reach], ['unconfirmed', since, 'ok']);
@@ -363,8 +365,8 @@ test('house.certain: from one home to the other no door is of now, before the pr
   // Nobody waits for a second: who looks at it hears it in the same moment.
   await h.house.keeper.settle();
   await h.clock.advance(1);
-  // The move is told first, while the program is still there, and then that it is not.
-  assert.deepEqual(seen, ['ok', 'lost']);
+  // What the program of the old network says counts for nothing from the first word of the move on.
+  assert.ok(seen.length > 0 && seen.every((x) => x === 'lost'), seen.join());
   assert.deepEqual([h.part(1)?.reach, h.part(2)?.reach], ['lost', 'ok']);
   assert.doesNotMatch(h.view().line, /is locked/);
 });

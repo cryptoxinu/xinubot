@@ -29,6 +29,8 @@ export class HouseClient {
   readonly #waiting = new Map<number, { resolve: (v: never) => void; reject: (e: Error) => void }>();
   #next = 1;
   #hasEnded = false;
+  /** Nothing but its end is asked of it any more. */
+  #isQuiet = false;
 
   constructor(o: {
     channel: Channel;
@@ -67,7 +69,8 @@ export class HouseClient {
 
   /** The deadline is the caller's; the program has its own for the devices, which is a little shorter. */
   ask<O extends HouseOp>(op: O, params: Requests[O]['params'], ms: number): Promise<Requests[O]['result']> {
-    if (this.#hasEnded || !this.#channel.stream.writable) return Promise.reject(away());
+    if (this.#hasEnded || (this.#isQuiet && op !== 'stop') || !this.#channel.stream.writable)
+      return Promise.reject(away());
     const id = this.#next++;
     const answer = new Promise<Requests[O]['result']>((resolve, reject) => {
       this.#waiting.set(id, { resolve, reject });
@@ -79,9 +82,17 @@ export class HouseClient {
     });
   }
 
+  /** The home is another one, or the daemon ends. What waits fails now, and an answer that is on its way counts for nothing. */
+  quiet(): void {
+    this.#isQuiet = true;
+    this.#fail();
+  }
   /** Nothing is asked or heard any more. What waits fails now: nothing is held back for later (rule 3). */
   end(): void {
     this.#hasEnded = true;
+    this.#fail();
+  }
+  #fail(): void {
     for (const { reject } of this.#waiting.values()) reject(away());
     this.#waiting.clear();
   }

@@ -61,6 +61,19 @@ test('house.away: in another network the program is stopped, each thing is out o
   assert.deepEqual(h.driver.asked, [], 'nothing that was asked for meanwhile is done now');
 });
 
+test('house.lifecycle.moved: discoveries disappear as soon as the network becomes unknown', async (t) => {
+  const h = await fakeHouse(t, { has: lamp });
+  h.hears({ host: 'desk' });
+  await h.clock.advance(200);
+  assert.deepEqual(h.view().candidates.map((c) => c.key), ['matter:desk']);
+  h.host.moves('unknown');
+  assert.equal(h.view().place, 'unknown');
+  assert.deepEqual(h.view().candidates, []);
+  h.host.moves('home');
+  await h.house.keeper.settle();
+  assert.deepEqual(h.view().candidates, []);
+});
+
 test('house.away: while it is not known where the server is, that is what is said, and it goes on by itself (R-464)', async (t) => {
   const h = await fakeHouse(t, { has: lamp });
   h.host.moves('unknown');

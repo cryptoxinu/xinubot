@@ -167,6 +167,22 @@ test('house.files: the owner is told of a damaged file in words, once, and not o
   assert.equal(lines().length, 1);
 });
 
+test('house.lifecycle.damaged: the same damage is reported once per program start', async (t) => {
+  const h = await fakeHouse(t, {
+    has: (d) => d.has(1, { name: 'Lamp', kind: 'light', told: { power: 'on' } }),
+  });
+  h.hasThread();
+  h.driver.damaged = 'copy';
+  await h.house.keeper.again();
+  const first = h.said();
+  assert.equal(first.length, 1);
+  await h.house.keeper.again();
+  assert.deepEqual(h.said(), first);
+  h.host.dies();
+  await h.clock.advance(2_000);
+  assert.deepEqual(h.said(), [...first, ...first]);
+});
+
 /** What the helper holds of our keys, by its places: `<namespace> <context>`. */
 function keysIn(held: Uint8Array | undefined): Map<string, number> {
   const all = JSON.parse(Buffer.from(held ?? []).toString()) as Record<string, Record<string, object>>;
@@ -265,4 +281,58 @@ test('house.files: a value too large for the Keychain is not sent there, and wha
   await assert.rejects(storage.flush(), (e) => (e as { fault?: { why?: string } }).fault?.why === 'full');
   assert.deepEqual(held.held.get(FABRIC_SECRET), kept);
   await storage.drop();
+});
+
+test('house.files: what an older build kept of each conversation goes also when nobody knows the devices any more', async (t) => {
+  const r = await runningHouse(t);
+  const lamp = await r.house.lamp('Lamp');
+  await r.ask('pair', { proof: { code: lamp.code } });
+  const spoiled = (): string =>
+    ['house.fabric', 'house.link.lost']
+      .map((n) => Buffer.from(r.secrets.held.get(n) ?? []).toString())
+      .join();
+  await r.restart(() => {
+    const all = JSON.parse(Buffer.from(r.secrets.held.get(FABRIC_SECRET) ?? []).toString()) as Record<
+      string,
+      Record<string, object>
+    >;
+    const name = Object.keys(all).find((space) => 'sessions' in (all[space] ?? {})) ?? 'controller';
+    all[name] = { ...all[name], 'sessions.resumption': { '1:1': { sharedSecret: 'of a conversation' } } };
+    r.secrets.held.set(FABRIC_SECRET, Buffer.from(JSON.stringify(all)));
+    for (const file of readdirSync(r.dir)) writeFileSync(join(r.dir, file), '{"cut');
+  });
+  assert.doesNotMatch(spoiled(), /of a conversation/);
+  const other = await r.house.lamp('Other');
+  await r.ask('pair', { proof: { code: other.code } });
+  assert.ok((r.secrets.held.get('house.link.lost')?.byteLength ?? 0) > 0, 'the keys themselves are kept');
+  assert.doesNotMatch(spoiled(), /of a conversation/);
+});
+
+test('house.files: of two that are added at once each one is either wholly ours or not at all, also with little room', async (t) => {
+  const r = await runningHouse(t);
+  const lamp = await r.house.lamp('Lamp');
+  await r.ask('pair', { proof: { code: lamp.code } });
+  await r.restart(() => {
+    const all = JSON.parse(Buffer.from(r.secrets.held.get(FABRIC_SECRET) ?? []).toString()) as Record<
+      string,
+      object
+    >;
+    const size = JSON.stringify(all).length;
+    // For one more, and not for two.
+    all['later'] = { 'a.context': { of: 'x'.repeat(KEYS_MOST - size - 6_000) } };
+    r.secrets.held.set(FABRIC_SECRET, Buffer.from(JSON.stringify(all)));
+  });
+  const two = [await r.house.lamp('One'), await r.house.lamp('Two')];
+  const ends = await Promise.allSettled(two.map((x) => r.ask('pair', { proof: { code: x.code } })));
+  assert.ok(
+    ends.some((e) => e.status === 'rejected'),
+    'there is no room for both',
+  );
+  assert.deepEqual(
+    two.map((x) => x.controllers),
+    ends.map((e) => (e.status === 'fulfilled' ? 1 : 0)),
+  );
+  const ours = 1 + ends.filter((e) => e.status === 'fulfilled').length;
+  await r.restart();
+  assert.equal((await r.ask('describe', {})).paired.length, ours);
 });

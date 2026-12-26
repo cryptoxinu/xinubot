@@ -136,6 +136,8 @@ export class Acts {
   readonly #taps = new Map<string, number>();
   /** When a thing last said each value, also one that it had before. A state keeps since when it is so. */
   readonly #heard = new Map<string, number>();
+  /** Parts whose device nobody has listened to since: what they told before is old until each of them says it anew. */
+  readonly #awaited = new Set<string>();
   /** When a number of a part was last put in the log, and who moved it. */
   readonly #noted = new Map<string, { at: number; cause: Cause }>();
   readonly #turns: Turns;
@@ -271,6 +273,17 @@ export class Acts {
     return (this.#recent.get(part)?.at ?? -Infinity) >= since - SETTLES_MS;
   }
 
+  /** Whether what a part last said is of before the program began to listen to its device. */
+  isAwaited = (part: string): boolean => this.#awaited.has(part);
+  /** Says of these parts whether that is so. True when it is another than it was. */
+  awaits(parts: readonly string[], isAwaited: boolean): boolean {
+    const others = parts.filter((p) => this.#awaited.has(p) !== isAwaited);
+    for (const p of others) if (!this.#awaited.delete(p)) this.#awaited.add(p);
+    return others.length > 0;
+  }
+  /** Whether an act on this value is under way. */
+  isAsked = (part: string, ability: Ability): boolean => this.#pending.has(key(part, ability));
+
   /** Whether a thing may be another by now: it cannot tell by itself, and has not been asked for a while. */
   isOld = (part: Pick<PartRow, 'id' | 'tells'>, state: HouseState): boolean =>
     !part.tells && this.#heardAt(part, state) <= this.#o.clock.now() - OLD_MS;
@@ -365,6 +378,7 @@ export class Acts {
     if (part !== null) {
       const { ability, to } = p;
       if (result === 'confirmed') this.#noteTried(t, p, part);
+      if (result === 'confirmed') this.#awaited.delete(p.part);
       if (p.isSafer || state?.source === 'assumed') {
         if (result === 'confirmed') this.#write(t, p.part, { ability, value: to, at: now, source: 'set' });
         else if (!p.isSafer) putBack(t, p.part, ability, p.before);
@@ -439,15 +453,29 @@ export class Acts {
 
   // What a device tells.
 
-  /** A device told what it is (rule 20). `isOld`: what the program kept of it, which is no word of the device now. */
-  told(t: Tx, s: State, by?: 'switch' | 'maker', isOld = false): void {
+  /**
+   * What the program kept of a device that it does not listen to yet (R-634). It fills what is not known here and nothing
+   * else: it keeps the time at which the device was last heard, ends no act and is no line of the log.
+   */
+  kept(t: Tx, s: State): void {
+    const part = readPart(t, s.part);
+    if (part === null || s.value === null || !isUsable(s) || !part.abilities.includes(s.ability)) return;
+    if (stateOf(part.state, s.ability) !== undefined || part.unknown.includes(s.ability)) return;
+    writeState(t, s.part, { ability: s.ability, value: s.value, at: s.at, source: s.source });
+    this.#changed(t, s.part);
+  }
+
+  /** A device told what it is (rule 20), a moment ago. */
+  told(t: Tx, s: State, by?: 'switch' | 'maker'): void {
     if (!isUsable(s)) return;
     const part = readPart(t, s.part);
     if (part === null || !part.abilities.includes(s.ability)) return;
     const { ability, at } = s;
-    if (!isOld) this.#heard.set(key(s.part, ability), at);
+    this.#heard.set(key(s.part, ability), at);
+    // That somebody pressed a button says nothing of the rest of the part.
+    if (!isPress(s) && this.#awaited.delete(s.part)) this.#o.moved(s.part);
     const hasSaid = part.reach !== 'unconfirmed' || isAnswerTo(lastSilence(t, part.device), s);
-    if (!isOld && setReach(t, part.device, 'ok', at, hasSaid)) this.#o.moved(s.part);
+    if (setReach(t, part.device, 'ok', at, hasSaid)) this.#o.moved(s.part);
     if (s.value === null && part.unknown.includes(ability)) return;
     const before = stateOf(part.state, ability);
     const value =
@@ -479,7 +507,7 @@ export class Acts {
       pending.before = { ability, value, at, source: s.source };
       return;
     }
-    const late = isOld ? undefined : this.#lateOne(s.part, ability, value);
+    const late = this.#lateOne(s.part, ability, value);
     if (late !== undefined) {
       this.#write(t, s.part, { ability, value, at, source: 'set' });
       if (this.#isDoneBy(late)) this.#noteTried(t, late, part);
@@ -561,6 +589,7 @@ export class Acts {
       if (parts.some((p) => k.startsWith(key(p, '')))) this.#heard.delete(k);
     for (const part of parts) {
       this.#recent.delete(part);
+      this.#awaited.delete(part);
       this.#noted.delete(part);
       this.#turns.forget(part);
     }

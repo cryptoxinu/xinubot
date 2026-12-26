@@ -11,6 +11,7 @@ import type { HelperMethod, HelperParams, HelperResults } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { HelperClient } from '../../src/helper/client.ts';
+import { HOUSE, houseHost } from '../../src/helper/house-host.ts';
 import { nearDoor, nearHost } from '../../src/helper/near-host.ts';
 import { keepOwn, ownDescription } from '../../src/house/describe/own.ts';
 import { sayWaysOut } from '../../src/house/local/ways-out.ts';
@@ -151,6 +152,61 @@ test('house.near.host: who does not say the word gets no way in, and a start tha
   assert.equal(existsSync(door), false);
   waits.resolve();
   await stop;
+});
+
+test('house.handed: a stop gives up a start at every point of its way, for the house and for a thing at home', async (t) => {
+  const run = join(tempRoot(t), 'run');
+  mkdirSync(run, { recursive: true, mode: 0o700 });
+  /** An Xinu Host that says the word and then never answers. */
+  const slow = (name: string) => {
+    const calls: string[] = [];
+    const said = Promise.withResolvers<Duplex>();
+    const call = async (m: string, p: { word?: string }): Promise<unknown> => {
+      calls.push(m);
+      if (p.word === undefined) return { ok: true };
+      const c = createConnection(join(run, name));
+      c.on('error', () => undefined).resume();
+      await once(c, 'connect');
+      c.write(`${p.word}\n`, () => said.resolve(c));
+      return new Promise(() => undefined);
+    };
+    return { calls, said: said.promise, client: { call: call as never, handle: () => undefined } };
+  };
+  const sides = [
+    (x: ReturnType<typeof slow>) => {
+      const side = houseHost({ client: x.client, run, log: () => lines() });
+      return { start: () => side.start(HOME), stop: () => side.stop() };
+    },
+    (x: ReturnType<typeof slow>) => {
+      const side = nearHost({ client: x.client, run });
+      return { start: () => side.start(1, 80, HOME), stop: () => side.stop(1) };
+    },
+  ];
+  for (const [i, name] of [HOUSE, nearDoor(1)].entries()) {
+    const what = i === 0 ? 'house' : 'near';
+    // Before the door is open: nobody is asked to start anything.
+    const first = slow(name);
+    const early = sides[i]?.(first) ?? assert.fail('there are two');
+    const refused = assert.rejects(early.start(), isAway);
+    await early.stop();
+    await refused;
+    assert.deepEqual([first.calls, existsSync(join(run, name))], [[`${what}.stop`], false]);
+
+    // After the word: its connection ends with it.
+    const second = slow(name);
+    const late = sides[i]?.(second) ?? assert.fail('there are two');
+    const over = assert.rejects(late.start(), isAway);
+    const theirs = await second.said;
+    const isShut = once(theirs, 'close');
+    // Whoever comes after it is read after it, so the word is read once this one is sent away.
+    const stranger = createConnection(join(run, name));
+    stranger.on('error', () => undefined).resume();
+    stranger.write(`${'x'.repeat(43)}\n`);
+    await once(stranger, 'close');
+    await late.stop();
+    await Promise.all([over, isShut]);
+    assert.deepEqual([second.calls, existsSync(join(run, name))], [[`${what}.start`, `${what}.stop`], false]);
+  }
 });
 
 test('daemon.house_near: in a release a connector for one thing at home is not open yet, and nobody is asked to sign one', async (t) => {

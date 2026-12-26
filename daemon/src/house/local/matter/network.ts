@@ -17,6 +17,7 @@ import {
 import { XinuError } from '../../../errors.ts';
 import type { DatagramSocket, MatterDialer } from '../../ports.ts';
 import { readAddress } from '../address.ts';
+import { emptyGroup } from '../dialer.ts';
 import type { Given } from './given.ts';
 
 /** The name under which matter.js knows a home whose interface has none of its own. */
@@ -33,6 +34,8 @@ const MOST = { home: 1232, mdns: 1500 } as const;
 export class HouseNetwork extends Network {
   readonly #dialer: MatterDialer;
   readonly #given: Given;
+  /** The groups that could not be joined. With one of them it is heard who is there. */
+  readonly #deaf = new Set<4 | 6>();
 
   constructor(dialer: MatterDialer, given: Given) {
     super();
@@ -59,6 +62,18 @@ export class HouseNetwork extends Network {
     return { mac: '02:00:00:00:00:00', ipV4: of(4), ipV6: of(6) };
   }
 
+  /** One that hears nothing in place of a group that cannot be joined, for as long as there is another. */
+  async #group(family: 4 | 6, own: readonly (4 | 6 | undefined)[]): Promise<DatagramSocket> {
+    try {
+      return await this.#dialer.udp('mdns', { family });
+    } catch (e) {
+      this.#deaf.add(family);
+      const other = family === 4 ? 6 : 4;
+      if (!own.includes(other) || this.#deaf.has(other)) throw e;
+      return emptyGroup(family);
+    }
+  }
+
   async createUdpSocket(o: UdpSocketOptions): Promise<UdpSocket> {
     const family = o.type === 'udp4' ? 4 : 6;
     const own = this.#dialer.own().map((a) => readAddress(a)?.family);
@@ -67,7 +82,7 @@ export class HouseNetwork extends Network {
     if (!own.includes(family) && (family === 4 || own.length === 0))
       throw new NoAddressAvailableError(`the home has no address of ${o.type}`);
     if (o.listeningPort === MDNS_PORT) {
-      const group = await this.#dialer.udp('mdns', { family });
+      const group = await this.#group(family, own);
       const isNear = (address: string): boolean =>
         own.includes(readAddress(address)?.family) && this.#dialer.isNear(address);
       return asMatterSocket(nearOnly(group, isNear), 'mdns', this.#on());

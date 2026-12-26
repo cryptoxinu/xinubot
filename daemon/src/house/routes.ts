@@ -30,7 +30,7 @@ import type { OpAnswer, Store, Tx } from '../store/index.ts';
 import { CONFIRM_MS } from './acts.ts';
 import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
-import { PAIRING, STILL_LISTED } from './words.ts';
+import { KEYS_LEFT, PAIRING, STILL_LISTED, WHY_FAILED, type WhyFailed } from './words.ts';
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
 /**
@@ -47,6 +47,13 @@ const isPairState = (s: string): s is PairState =>
   s === 'pairing' || s === 'added' || Object.hasOwn(PAIRING, s);
 const pairWords = (state: PairState): string =>
   state === 'pairing' ? 'Adding it.' : state === 'added' ? 'Added.' : PAIRING[state];
+
+/** `failed` with its reason, as it stands with the request. */
+const FAILED = 'failed_';
+const whyOf = (status: string): WhyFailed | undefined => {
+  const why = status.startsWith(FAILED) ? status.slice(FAILED.length) : '';
+  return Object.hasOwn(WHY_FAILED, why) ? (why as WhyFailed) : undefined;
+};
 
 /** What an act left in the database: what was known at once, and the rows of the log that say the rest. */
 interface ActStored {
@@ -119,17 +126,18 @@ export function mountHouse(o: {
     async run({ body }, c) {
       const { clientOpId, proof, candidate } = body;
       const key = `${c.deviceId} ${clientOpId}`;
-      const note = (status: PairState): void =>
+      const note = (status: PairState | `${typeof FAILED}${WhyFailed}`): void =>
         store().setOp({ deviceId: c.deviceId, clientOpId, route: 'POST /house/pair' }, { status });
       const work = async (): Promise<HousePairAnswer> => {
-        let state: PairState = 'failed';
+        let status: Parameters<typeof note>[0] = 'failed';
         try {
-          const answer = await house().pair(proof.code === undefined ? {} : { code: proof.code }, candidate);
-          ({ state } = answer);
+          const given = proof.code === undefined ? {} : { code: proof.code };
+          const { why, ...answer } = await house().pair(given, candidate);
+          status = why === undefined ? answer.state : `${FAILED}${why}`;
           return answer;
         } finally {
           pairing.delete(key);
-          note(state);
+          note(status);
         }
       };
       note('pairing');
@@ -152,6 +160,8 @@ export function mountHouse(o: {
     // A repeat, after the app had lost its way or its patience, is told how it stands. It adds nothing twice.
     present(op) {
       const isOver = pairing.size === 0 && op.status === 'pairing';
+      const why = whyOf(op.status);
+      if (why !== undefined) return ok({ state: 'failed', words: WHY_FAILED[why] });
       const state = isPairState(op.status) && !isOver ? op.status : 'failed';
       return ok({ state, words: pairWords(state) });
     },
@@ -209,8 +219,9 @@ export function mountHouse(o: {
   mount<RouteInput<SignedOperation>, HouseGoneAnswer>('POST /house/remove', {
     prepare: () => house().removeAll(),
     handle(_t, _q, _c, gone) {
-      const { unanswered } = gone as { unanswered: number };
-      return ok({ unanswered, ...(unanswered === 0 ? {} : { words: STILL_LISTED }) });
+      const { unanswered, hasKeys } = gone as { unanswered: number; hasKeys?: true };
+      const said = hasKeys === true ? KEYS_LEFT : unanswered === 0 ? undefined : STILL_LISTED;
+      return ok({ unanswered, ...(said === undefined ? {} : { words: said }) });
     },
   });
 }

@@ -9480,3 +9480,36 @@ does not name it. The owner has the sheet in front of them, reads the address an
 
 Tests: `sheet.stage_first`, `stage.fields`, `stage.ends`, `fill.other_signature`, `fill.superseded`, `fill.code_typed`,
 `signins.whole`, `daemon.credentials`.
+
+**R-634. What a word of the house is worth, and who belongs to it after a stop at any point.** On top of R-537, R-614,
+R-624 and R-628. The two second looks at the house at home found faults of these two kinds; one rule for each. Settled:
+
+1. **A value is of now only when that part itself has said it** to a program that listens to it, or was read just now. An
+   act or a reading speaks for its own part alone, and nothing beside it on the same bridge wakes up with it. What a
+   bridge or our own file had stored settles no act.
+2. **What was stored fills only what is missing,** keeps the time at which it was heard, and makes no line in the history.
+   Until a part has said its own word after a start, a way into the house, an alarm, and what warns of an open window, of
+   smoke or of gas count as `lost` with their old time.
+3. **A command that a device does not have is refused.** One that nobody waits for any more is not sent again. While
+   something is still on its way to a part, the next act on it is not sent and says so: of two that contradict each other
+   the later one comes last.
+4. **An adding, a removal and "Remove the house" are written down before the program is asked** (`house_doing`), and the
+   row goes when it is known how they ended. What broke off is finished at the next start, or told in one line: a removal
+   is asked for again, and of an adding the program says whether the device is ours. No row of a device goes before its
+   removal has an answer. The table is in no backup, or an old one would take a house away again.
+5. **"Remove the house" asks the program to forget all that it holds,** whatever the rows say. Where no network is called
+   home the program cannot run: then the rows go at once, the owner reads that the keys are still here, and they go
+   before anything else once there is a home.
+6. **A device whose key could not be kept is taken off again.** Where it does not answer that, the owner is told that it
+   may still list Xinu Bot. A forgetting of the keys that breaks off is finished before anything is started with them.
+7. **A bridge of which only a part was heard takes nothing away,** and one with nothing behind it is a device like any other.
+8. **What fails for a while comes back by itself:** a key that could not be read, a stop that Xinu Host did not answer, a
+   network that nobody could name, one of the two groups of Bonjour.
+9. **Only what is known to be no key lies in the file.** All else that Matter keeps goes to the Keychain, also what a
+   later version adds.
+10. **No home where a VPN covers it.** A prefix or a route of the home to which another interface leads as closely or more
+    closely is left out, and if that is the network of the Mac's own address, there is no home. A link-local address
+    counts in `fe80::/64` alone, for the system takes others for a neighbour under a second name.
+
+Tests: `house.fresh`, `house.unfinished`, `house.keeper`, `house.home_dialer`, `house.network`, `house.find`, `house.host`,
+`house.routes`.

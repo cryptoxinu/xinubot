@@ -13,7 +13,8 @@ public enum SecretName: Equatable, Sendable {
     case "link.host": self = .link
     case "push.apns": self = .push
     case "backup.key": self = .backup
-    case "house.fabric": self = .house
+    // The keys of now, and those of devices that nobody knows any more. A driver with a key of its own adds its name here.
+    case "house.fabric", "house.link.lost": self = .house
     default:
       let parts = name.split(separator: ".", omittingEmptySubsequences: false)
       guard parts.count >= 2, parts.dropFirst().allSatisfy(Self.isId) else { return nil }
@@ -24,7 +25,6 @@ public enum SecretName: Equatable, Sendable {
       case ("connector", 2): self = .connector
       case ("mcp", 2): self = .mcp
       case ("site", 3): self = .site
-      case ("house", 3) where parts[1] == "link": self = .house
       default: return nil
       }
     }

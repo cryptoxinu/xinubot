@@ -136,12 +136,19 @@ export interface HouseDriver {
    * this house, so nothing that is kept outlives it, whether it could be read or not.
    */
   unpair(ref: string, signal: AbortSignal, isLast?: boolean): Promise<boolean>;
+  /**
+   * The owner removes the house: every device, file and key of it goes, also what could not be read. Says how many devices
+   * did not answer, and fails while a key is still there.
+   */
+  forget(signal: AbortSignal): Promise<number>;
   /** Whether the key for this link or device is here, also when what it is cannot be said now. */
   holds(ref: string): boolean;
   paired(): Paired[];
   /** What its files were at the start, when one was damaged. */
   readonly damaged?: Described['damaged'];
-  /** What every part told last, and how each device can be reached, for `xinud` after a start. */
+  /** What it keeps could not be read yet, or it does not know yet what one of its devices is. It tries again by itself. */
+  readonly isUnread?: boolean;
+  /** What every part told last, `isOld` where nobody listens to it, and how each device can be reached, after a start. */
   states(): State[];
   reaches(): Reach[];
   act(
@@ -157,6 +164,7 @@ export interface HouseDriver {
     tell: (s: State, by?: 'switch' | 'maker') => void,
     reach: (r: Reach) => void,
     paired: (p: Paired) => void,
+    anew: () => void,
   ): () => void;
   /** Resumes what was added before. No device is added again. */
   start(): Promise<void>;

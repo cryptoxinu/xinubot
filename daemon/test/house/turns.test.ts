@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { WorkSlot } from '@matter/general';
-import { AT_ONCE, TURN_MS, Turns } from '../../src/house/local/matter/turns.ts';
+import { AT_ONCE, Turns } from '../../src/house/local/matter/turns.ts';
+import { Things } from '../../src/house/local/things.ts';
 import { FakeClock } from '../support/fake-clock.ts';
+import { tempRoot } from '../support/temp-store.ts';
+
+/** As the ruling has it (R-624), and not as the code does. */
+const THREE_S = 3_000;
 
 /** Turns for the devices of `ranks`, and who has had one, in order. */
 function made(ranks: Record<string, number>) {
@@ -48,7 +53,7 @@ test('house.turns: one that is silent keeps its place for three seconds, and one
   const stop = new AbortController();
   const given = assert.rejects(asks('e', stop.signal), /gone/);
   void asks('f');
-  await clock.advance(TURN_MS - 1);
+  await clock.advance(THREE_S - 1);
   assert.equal(began.length, 4);
   stop.abort(new Error('gone'));
   await given;
@@ -75,4 +80,21 @@ test('house.turns: what somebody waits for begins at once, whoever else is under
   assert.equal(began.length, 6, 'after it, it has its turn like all others');
   await asks('new');
   assert.equal(began.at(-1), 'new', 'one that is being added is no part of the queue');
+});
+
+test('house.turns: what was used last is known by the hour of the clock, also after a restart', async (t) => {
+  const clock = new FakeClock();
+  const HOUR = 3_600_000;
+  const dir = tempRoot(t);
+  const things = new Things({ dir, clock });
+  for (const id of ['a', 'b']) things.part(id, 'x');
+  await clock.advance(HOUR - (clock.now() % HOUR) + 55 * 60_000);
+  things.used('a');
+  await clock.advance(10 * 60_000);
+  things.used('b');
+  await clock.advance(15 * 60_000);
+  things.used('a');
+  const again = new Things({ dir, clock });
+  const hour = clock.now() - 20 * 60_000;
+  assert.deepEqual([again.usedAt('a'), again.usedAt('b')], [hour, hour]);
 });

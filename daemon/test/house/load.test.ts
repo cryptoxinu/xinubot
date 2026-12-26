@@ -9,6 +9,7 @@ import { simulatedHouse } from '../../../fakes/house/index.ts';
 import { buildBundles } from '../../../tools/src/build.ts';
 import { systemClock } from '../../src/clock.ts';
 import { HouseClient } from '../../src/house/links.ts';
+import { type DatagramSocket, FABRIC_SECRET, type MatterDialer } from '../../src/house/ports.ts';
 import { startProgram } from '../../src/house/simulated-host.ts';
 import { until } from '../support/model-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -117,19 +118,72 @@ test('house.idle: with 40 devices that rest, nobody asks them anything, and the 
   assert.ok(share <= AT_REST, `${share} percent of a core`);
 });
 
+/** What goes out in the open to begin a conversation: `CASE_Sigma1` of the secure channel. All after it is sealed. */
+function beginning(d: Uint8Array): { exchange: number } | 'sealed' | null {
+  const b = Buffer.from(d);
+  if (b.length < 12) return null;
+  if (b.readUInt16LE(1) !== 0) return 'sealed';
+  const flags = b[0] ?? 0;
+  const at = 8 + ((flags & 4) === 0 ? 0 : 8) + ([0, 8, 2, 0][flags & 3] ?? 0);
+  return b[at + 1] === 0x30 ? { exchange: b.readUInt16LE(at + 2) } : null;
+}
+/** Writes down each whole handshake of the program, by the port of its device. */
+function watched() {
+  const [open, all] = [new Set<number>(), new Map<number, Set<number>>()];
+  const seen = { most: 0, all };
+  const dialer = (d: MatterDialer): MatterDialer => ({
+    ...d,
+    async udp(to, o) {
+      const s = await d.udp(to, o);
+      if (to !== 'home') return s;
+      const send: DatagramSocket['send'] = (data, at) => {
+        const what = beginning(data);
+        if (at === undefined || what === null) return s.send(data, at);
+        if (what === 'sealed') open.delete(at.port);
+        else {
+          all.set(at.port, (all.get(at.port) ?? new Set()).add(what.exchange));
+          open.add(at.port);
+          seen.most = Math.max(seen.most, open.size);
+        }
+        return s.send(data, at);
+      };
+      return {
+        port: s.port,
+        family: s.family,
+        send,
+        close: () => s.close(),
+        onDatagram: (fn) => s.onDatagram(fn),
+      };
+    },
+  });
+  const clear = (): void => {
+    open.clear();
+    all.clear();
+    seen.most = 0;
+  };
+  return { seen, dialer, clear };
+}
+
 test('house.restart: 40 devices come back a few at a time, those that were used last first, and a tap waits for none', async (t) => {
-  const r = await runningHouse(t);
+  const wire = watched();
+  const r = await runningHouse(t, { dialer: wire.dialer });
+  const sizes: number[] = [];
   const lamps = await Promise.all(Array.from({ length: 40 }, (_, i) => r.house.lamp(`Lamp ${i}`)));
   const [ids, parts]: [string[], PartId[]] = [[], []];
   for (const lamp of lamps) {
     const [device] = (await r.ask('pair', { proof: { code: lamp.square } })).devices;
     ids.push(device?.id ?? '');
     parts.push(device?.parts[0]?.id ?? 'prt_0');
+    sizes.push(r.secrets.held.get(FABRIC_SECRET)?.byteLength ?? 0);
     // What a device of a home needs for an answer, with its radio.
     lamp.manners.delayMs = 100;
   }
   const turnOn = (n: number) =>
     r.ask('act', { part: parts[n] ?? 'prt_0', ability: 'power', value: 'on', deadlineMs: 5_000 });
+  // Each takes as much room in the Keychain as the one before it, so what a few take says what many do.
+  const [early, late] = [(sizes[9] ?? 0) - (sizes[0] ?? 0), (sizes[39] ?? 0) - (sizes[30] ?? 0)];
+  t.diagnostic(`9 more devices: ${early} bytes at first, ${late} at the end`);
+  assert.ok(late <= early * 1.1 + 100, `${late} bytes and not ${early}`);
   const USED = [36, 37, 38, 39];
   for (const n of USED) assert.equal((await turnOn(n)).result, 'confirmed');
   const back = (): string[] =>
@@ -138,6 +192,7 @@ test('house.restart: 40 devices come back a few at a time, those that were used 
     let from = 0;
     await r.restart(() => {
       meanwhile();
+      wire.clear();
       from = performance.now();
     });
     return { from, ready: performance.now() - from };
@@ -152,6 +207,13 @@ test('house.restart: 40 devices come back a few at a time, those that were used 
 
   const one = await restart();
   const took = await all(one.from, 40);
+  assert.ok(wire.seen.most > 1 && wire.seen.most <= 4, `${wire.seen.most} handshakes at once`);
+  assert.equal(wire.seen.all.size, 40);
+  assert.deepEqual(
+    [...wire.seen.all.values()].filter((x) => x.size > 1),
+    [],
+    'one for each device',
+  );
   const first = back().slice(0, 4);
   t.diagnostic(`40 devices: ready after ${s(one.ready)}, all back after ${s(took)}`);
 
@@ -163,7 +225,11 @@ test('house.restart: 40 devices come back a few at a time, those that were used 
   t.diagnostic(`a tap right after the start: done after ${s(tap)}`);
 
   const three = await restart(() => lamps.slice(0, 8).forEach((x) => (x.manners.isOff = true)));
-  t.diagnostic(`with 8 of them silent: the other 32 back after ${s(await all(three.from, 32))}`);
+  const some = await all(three.from, 32);
+  t.diagnostic(`with 8 of them silent: the other 32 back after ${s(some)}`);
+  assert.deepEqual(new Set(back()), new Set(ids.slice(8)));
+  // Two rounds of four, three seconds each, are what the silent ones may cost.
+  assert.ok(some < took + 15_000, `${s(some)} and not ${s(took)}`);
 
   assert.deepEqual(new Set(first), new Set(USED.map((n) => ids[n])), 'those that were used');
   assert.ok(took < 30_000, s(took));

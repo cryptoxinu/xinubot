@@ -8,7 +8,7 @@ interface Known {
   /** By what the driver calls a device: a node, or a child of a bridge. */
   devices: Record<string, DeviceId>;
   parts: Record<string, PartId>;
-  /** When it was last told to do something, to the hour. */
+  /** The hour in which it was last told to do something. */
   used?: number;
 }
 /** Nobody needs it closer to know who comes first after a start, and each writing goes to the disk. */
@@ -70,14 +70,18 @@ export class Things {
     const known = this.#known[owner];
     return known !== undefined && (known.link === id || Object.values<string>(known.devices).includes(id));
   }
-  isOurs = (id: string): boolean => Object.keys(this.#known).some((owner) => this.holds(owner, id));
+  /** Whose id it is. */
+  owners = (id: string): string[] => Object.keys(this.#known).filter((owner) => this.holds(owner, id));
+  get all(): string[] {
+    return Object.keys(this.#known);
+  }
   /** A bridge is a link by itself. */
   isBridge = (owner: string): boolean => this.#known[owner]?.link !== undefined;
   used(owner: string): void {
     const known = this.#known[owner];
-    const now = this.#clock.now();
-    if (known === undefined || Math.abs(now - (known.used ?? 0)) < USED_MS) return;
-    known.used = now;
+    const hour = Math.floor(this.#clock.now() / USED_MS) * USED_MS;
+    if (known === undefined || known.used === hour) return;
+    known.used = hour;
     this.#save();
   }
   usedAt = (owner: string): number => this.#known[owner]?.used ?? 0;

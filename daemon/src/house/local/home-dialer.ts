@@ -11,6 +11,9 @@ const GROUP = { 4: '224.0.0.251', 6: 'ff02::fb' } as const;
 const GROUP_PORT = 5353;
 /** The one that Matter has for itself. */
 const MATTER_PORT = 5540;
+/** What the system says of an address or an interface that this Mac has no more. */
+const IS_GONE: ReadonlySet<string> = new Set(['EADDRNOTAVAIL', 'ENODEV', 'ENXIO']);
+
 type To = { address: string; port: number };
 
 /**
@@ -18,8 +21,9 @@ type To = { address: string; port: number };
  * datagram, in both directions, so a network that is gone, a route whose time is over and a word that came too long ago
  * end what an open socket reaches. The place is the one of its start: with another one the program starts again.
  *
- * This Mac's own addresses are refused, and those of the routers, `ways`; while these are not known, every one is (R-626,
- * point 3). A router can be a device too. It is reached at Matter's own port alone, when `given` says that it is his.
+ * This Mac's own addresses are refused, and those of the routers, `ways`; while these are not known, every one is, the
+ * groups too, and nothing is taken in (R-626, point 3; R-628, point 10). A router can be a device too. It is reached at
+ * Matter's own port alone, when `given` says that it is his.
  */
 export function homeDialer(o: {
   log: Logger;
@@ -27,7 +31,7 @@ export function homeDialer(o: {
   place: Place;
   home: () => Home;
   ways: Pick<WaysOut, 'isOne'>;
-  /** A socket could not be made here, as with an address that the Mac has just lost. */
+  /** This place is not there any more, as with an address that the Mac has just lost, or no single socket can be made in it. */
   broken: (e: unknown) => void;
 }): MatterDialer {
   const { log, clock, place, home, ways } = o;
@@ -60,6 +64,8 @@ export function homeDialer(o: {
   const inside =
     (given?: IsGiven) =>
     (d: Datagram): Datagram | null => {
+      // The packet may have come through a router, and nobody could say so.
+      if (ways.isOne(d.address) === null) return null;
       const isGiven = (): boolean =>
         given !== undefined && isBehindHome(d.address, home(), clock.elapsed()) && given(d.address, d.port);
       return isOfHome(d.address, home()) || isGiven() ? d : null;
@@ -80,7 +86,7 @@ export function homeDialer(o: {
         if (to !== undefined) return one(to);
         // The group is no address of the home, so whether there is a home now is asked here.
         if (home().interface !== place.interface) return one();
-        return all;
+        return ways.isOne(all.address) === null ? refuse(log, all.address, 'routers_not_known') : all;
       },
     });
   }
@@ -103,8 +109,10 @@ export function homeDialer(o: {
       try {
         return await (to === 'mdns' ? group(family) : single(family, port, given));
       } catch (e) {
-        // When another program has the number of a single one, matter.js takes the next.
-        if (to === 'mdns' || (e as NodeJS.ErrnoException).code !== 'EADDRINUSE') o.broken(e);
+        // The other group may be heard, and whoever wants this one says what comes of it, or tries again. When another
+        // program has the number of a single one, matter.js takes the next.
+        const { code = '' } = e as NodeJS.ErrnoException;
+        if (to === 'mdns' ? IS_GONE.has(code) : code !== 'EADDRINUSE') o.broken(e);
         throw e;
       }
     },

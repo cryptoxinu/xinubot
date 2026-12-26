@@ -57,6 +57,7 @@ test('house.host: start, fall, another network and stop of the program over the 
     onUp: (all) => void ups.push(all),
     onEvent: (e) => void events.push(e),
     onDown: (why) => void downs.push(why),
+    onMoved: () => undefined,
     onOther: () => undefined,
   });
   onEnd(t, () => keeper.end());
@@ -164,19 +165,25 @@ test('house.host: a start that is refused, or given up, leaves no way in and no 
   xinu.refuses = null;
   await assert.rejects(side.start(markOf('o').mark), { code: 'conflict' });
   assert.deepEqual([existsSync(door), xinu.programs.length], [false, 0]);
-  // Xinu Host does not come.
+  // The previous call was also house.start. Wait for this one to reach the host.
+  const asked = Promise.withResolvers<string>();
   const waits = Promise.withResolvers<void>();
-  xinu.before = () => waits.promise;
+  xinu.before = (path) => {
+    asked.resolve(path);
+    return waits.promise;
+  };
   const start = side.start(HOME.mark);
   const refused = assert.rejects(start, /given up/);
-  await until(() => xinu.calls.at(-1) === 'house.start' && existsSync(door), 'the start is on its way');
+  assert.equal(await asked.promise, door);
+  assert.equal(existsSync(door), true);
   await side.stop();
   await refused;
   assert.equal(existsSync(door), false);
   // It comes after all, and finds nobody.
   waits.resolve();
-  await until(() => xinu.late, 'it was too late');
-  assert.equal(xinu.running, undefined);
+  assert.ok(xinu.lastStart);
+  await assert.rejects(xinu.lastStart, { code: 'ENOENT' });
+  assert.equal(xinu.programs.length, 0);
 });
 
 test('house.host: the started daemon asks Xinu Host for the network, and hears when it is another one', async (t) => {
@@ -201,7 +208,8 @@ test('house.host: Xinu Host starts nothing, so macOS asks nothing, before the ow
   const keeper = new Keeper({
     ...{ host: side, clock: systemClock, log: () => log },
     ...{ marks: () => marks, hasDevices: () => false },
-    ...{ onUp: () => undefined, onEvent: () => undefined, onDown: () => undefined, onOther: () => undefined },
+    ...{ onUp: () => undefined, onEvent: () => undefined, onDown: () => undefined },
+    ...{ onOther: () => undefined, onMoved: () => undefined },
   });
   onEnd(t, () => keeper.end());
   const isQuiet = async (): Promise<void> => {
@@ -285,4 +293,12 @@ test('house.host: Xinu Host asks macOS for every kind of announcement that the h
   const why = /<key>NSLocalNetworkUsageDescription<\/key>\s*<string>(.*?)<\/string>/.exec(plist)?.[1] ?? '';
   for (const part of [/reach this Mac directly/, /things in your home/, /before you have said/, /relay/])
     assert.match(why, part);
+});
+
+test('house.host: a network that is told of before anybody listens is not lost', async (t) => {
+  const { xinu, side } = await host(t);
+  xinu.moveTo(HOME);
+  const seen: unknown[] = [];
+  side.onMark((m) => void seen.push(m));
+  assert.deepEqual(seen, [HOME]);
 });

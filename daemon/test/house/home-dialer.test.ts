@@ -204,11 +204,73 @@ test('house.home_dialer: a home without IPv6 has a socket for it that reaches no
   await (await open('mdns', { family: 6 })).send(ONE);
   assert.deepEqual([sent, broken], [[], []]);
 
+  // Each has its own way to send. Node takes them back oldest first, and the second one would stay for the next test.
+  t.mock.restoreAll();
   const taken = made(t);
   const first = await taken.open('home');
   await assert.rejects(taken.dialer.udp('home', { port: first.port }), { code: 'EADDRINUSE' });
   assert.deepEqual(taken.broken, [], 'another number helps');
+  t.mock.restoreAll();
   const lost = made(t, { place: { v4: '192.0.2.9' } });
   await assert.rejects(lost.dialer.udp('home'), { code: 'EADDRNOTAVAIL' });
   assert.equal(lost.broken.length, 1);
+});
+
+test('house.home_dialer: a second spelling of a link-local address is none, for this Mac, a router or anybody', async (t) => {
+  const { sent, dialer, open } = made(t, { home: { ...HOME, own: ['fe80::9%en7'] } });
+  const s = await open('home', { family: 6 });
+  for (const last of ['fe80:1::1', 'fe80:1::9', 'fe80:0:0:1::7', 'fe80:7::7', 'fe90::7', 'febf::1']) {
+    const address = `${last}%en7`;
+    await assert.rejects(s.send(ONE, { address, port: 5540 }), refused, address);
+    assert.equal(dialer.isNear(address), false, address);
+  }
+  assert.deepEqual(sent, []);
+  await s.send(ONE, { address: 'fe80::7%en7', port: 5540 });
+  assert.equal(sent.length, 1);
+});
+
+test('house.home_dialer: a group that cannot be joined ends no program, for the other one may be heard', async (t) => {
+  let code = 'EHOSTUNREACH';
+  t.mock.method(Socket.prototype, 'addMembership', () => {
+    throw Object.assign(new Error('no way'), { code });
+  });
+  const { dialer, broken } = made(t);
+  for (const family of [4, 6] as const) await assert.rejects(dialer.udp('mdns', { family }), { code });
+  assert.deepEqual(broken, []);
+  // An address that this Mac has lost is another thing: the program starts again with the one of now.
+  code = 'EADDRNOTAVAIL';
+  await assert.rejects(dialer.udp('mdns', { family: 4 }), { code });
+  assert.equal(broken.length, 1);
+});
+
+test('house.home_dialer: while the routers are not known the groups are asked nothing either', async (t) => {
+  for (const name of ['addMembership', 'setMulticastInterface'] as const)
+    t.mock.method(Socket.prototype, name, () => undefined);
+  const { now, sent, open } = made(t, { home: { prefixes: ['127.0.0.0/8'], interface: 'en7' } });
+  const groups = [await open('mdns', { family: 4 }), await open('mdns', { family: 6 })];
+  now.ways = null;
+  for (const g of groups) await assert.rejects(g.send(ONE), refused);
+  assert.deepEqual(sent, []);
+  now.ways = [ROUTER];
+  for (const g of groups) await g.send(ONE);
+  assert.equal(sent.length, 2);
+});
+
+test('house.home_dialer: while the routers are not known nothing is taken in', async (t) => {
+  const { now, open } = made(t, { home: { prefixes: ['127.0.0.0/8'], interface: 'en7' } });
+  t.mock.restoreAll();
+  const s = await open('home');
+  const heard: string[] = [];
+  s.onDatagram((d) => void heard.push(Buffer.from(d.data).toString()));
+  const other = createSocket('udp4');
+  t.after(() => void other.close());
+  const say = (text: string): Promise<void> =>
+    new Promise((resolve) => other.send(text, s.port, '127.0.0.1', () => resolve()));
+  now.ways = null;
+  await say('one');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  now.ways = [ROUTER];
+  await say('two');
+  await until(() => heard.length > 0, 'a word');
+  assert.deepEqual(heard, ['two']);
 });

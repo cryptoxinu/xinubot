@@ -106,6 +106,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   house_parts: { id: HOUSE_PART, device_id: HOUSE_DEVICE, name_by: 'device', kind: 'plug', choice: 'always' },
   house_groups: { kind: 'group' },
   house_names: { part_id: HOUSE_PART },
+  house_doing: { kind: 'add' },
   house_state: { part_id: HOUSE_PART, ability: 'media', source: 'told' },
   house_log: { part_id: HOUSE_PART, ability: 'media', result: 'told' },
   house_days: { part_id: HOUSE_PART, meter_sum: 1 },
