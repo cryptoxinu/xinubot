@@ -136,6 +136,11 @@ export async function soon<T>(x: Pick<CalendarTest, 'clock'>, call: Promise<T>):
   while (!isOver) await pass(x, 1000, 2);
   return call;
 }
+/** So much later that nothing can come of a change any more, and that has been looked at. */
+export async function tooLate(x: Pick<CalendarTest, 'clock'>): Promise<void> {
+  await pass(x, LATE_MS + 1000, 40);
+  await pass(x, 5000);
+}
 /** The daemon has looked up what the last one left, and no action hangs. */
 export async function settled(x: CalendarTest, after: string): Promise<void> {
   await pass(x, 20_000);
@@ -230,7 +235,7 @@ export async function stopEverywhere({ x, of }: Stops, act: Act, { lost = false 
     else {
       // Whether it still comes is known only later, and then it is said and not tried again.
       assert.notEqual(now.state, 'failed', name);
-      if (now.state === 'unconfirmed') await pass(x, LATE_MS + 1000, 40);
+      if (now.state === 'unconfirmed') await tooLate(x);
       const { state, ...rest } = known();
       assert.deepEqual(rest, { done: 0, told: [], receipt: false }, name);
       assert.ok(

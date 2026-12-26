@@ -873,6 +873,8 @@ interface Tool {
                                                          // 'applied', 'in_part', 'not_applied', 'unknown', or
                                                          // { state: 'applied', ref?, keep?(t) }, or
                                                          // { state: 'not_yet', until }: looked at again then (R-633)
+  comesLate?: true;                                      // it may say 'not_yet', so one whose card is out is looked at
+                                                         // again after a start and after a pause too
   summary?(op: string, args: unknown): string;                               // progress line written by code
   forgets?: readonly string[];                           // arguments kept only while they are needed: see below
 }

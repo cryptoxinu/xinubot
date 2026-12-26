@@ -31,6 +31,7 @@ export class Tools implements ToolRegistry {
         ...(t.lookup === undefined || t.looksUp?.includes(operation) === false
           ? {}
           : { lookup: (a) => t.lookup?.(operation, a) ?? Promise.resolve('unknown') }),
+        ...(t.comesLate === undefined ? {} : { comesLate: t.comesLate }),
       } satisfies EffectSpec);
     }
   }

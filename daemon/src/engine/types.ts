@@ -212,6 +212,8 @@ export interface EffectSpec {
   run?(a: Action, key: string, signal: AbortSignal, payload: Uint8Array): Promise<Receipt>;
   /** Reads only. */
   lookup?(a: Action): Promise<LookedUp>;
+  /** Its look-up may say `not_yet`. Then one whose card is out is looked at again after a start and after a pause too. */
+  comesLate?: true;
   costMicro?(a: Action): number;
 }
 

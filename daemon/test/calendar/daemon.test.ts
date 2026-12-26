@@ -170,11 +170,11 @@ test('daemon.calendar_lost: the answer of the service is lost, and the event is 
     d.rows('SELECT state FROM actions').map((a) => a['state']),
     ['confirmed'],
   );
-  // The owner's own calendar, so nobody was asked, and there is a button to take it back.
+  // The owner's own calendar, so nobody was asked. What is there now was perhaps changed since, so there is no Undo.
   assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'approval'").length, 0);
   assert.equal(
     d.rows("SELECT id FROM cards WHERE kind = 'notice' AND body ->> 'code' = 'calendar_changed'").length,
-    1,
+    0,
   );
 });
 

@@ -1,19 +1,23 @@
 import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
-import { noteUnknown, unknownActions } from './health.ts';
+import { noteUnknown, toldActions, unknownActions } from './health.ts';
 import { findSpec } from './registry.ts';
 import { isBlanked, readAction } from './rows.ts';
 import type { Action, Applied, LookedUp } from './types.ts';
 
 /** When the engine asks by itself what became of an effect: at once, and this long after that. */
 const TRIES_MS = [0, 5000, 30_000];
+/** What is older than this is left to the owner, whose card is there. */
+const LATEST_MS = 7 * 24 * 60 * 60_000;
 
 /** Finds out what an effect did whose result was lost, by reading alone (rule 15). Nothing is ever sent again. */
 export class Lookups {
   readonly #e: Engine;
   readonly #asking = new Map<string, Promise<Action>>();
   readonly #settling = new Map<string, Promise<Action>>();
+  /** Those of which this process has the last look before it, or behind it. */
+  readonly #late = new Set<string>();
 
   constructor(e: Engine) {
     this.#e = e;
@@ -51,7 +55,8 @@ export class Lookups {
     if (found === 'unknown' || e.stopping) return this.#read(id);
     if (typeof found === 'object' && found.state === 'not_yet') {
       const { until } = found;
-      // One look more, once nothing can come of it any more. A pause or a stop in between looks at all of them again.
+      // One look more, once nothing can come of it any more. After a pause or a stop in between, `pass` sees to it.
+      this.#late.add(id);
       e.wakes.set(`late:${id}`, Math.max(until, e.clock.now() + 1), () => void this.#later(id));
       return this.#read(id);
     }
@@ -71,7 +76,8 @@ export class Lookups {
 
   async #later(id: string): Promise<void> {
     try {
-      if (!this.#e.barrier) await this.once(id);
+      if (this.#e.barrier) this.#late.delete(id);
+      else await this.once(id);
     } catch (error) {
       this.#e.log.error('engine.lookup', error, { action: id });
     }
@@ -108,7 +114,15 @@ export class Lookups {
 
   /** Every unknown result that was not looked up to the end: at the start, after a resume, and when a run ended in the middle. */
   pass(): void {
-    const open = this.#e.store.readTx((r) => unknownActions(r));
+    const since = this.#e.clock.now() - LATEST_MS;
+    const { open, told } = this.#e.store.readTx((r) => ({
+      ...{ open: unknownActions(r), told: toldActions(r, since) },
+    }));
+    for (const a of told) {
+      if (this.#late.has(a.id) || findSpec(a.tool, a.operation)?.comesLate !== true) continue;
+      this.#late.add(a.id);
+      void this.#later(a.id);
+    }
     for (const a of open) {
       if (this.#settling.has(a.id)) continue;
       this.settle(a.id).catch((error: unknown) => {

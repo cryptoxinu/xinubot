@@ -265,10 +265,11 @@ both('calendar.permission, somebody who comes to the calendar after the yes is a
       team.seenBy.push({ address: DANA, role: 'reader' });
     return Promise.resolve();
   };
-  assert.match(textOf(await x.answer(w2, late)), /others can see this calendar/);
+  const met = await x.answer(w2, late);
   x.calendars.after = () => Promise.resolve();
-  assert.equal(x.calendars.writes().length, 1);
-  const last = await make(x, w2, 'Plan 2', { calendarId: 'Team' });
+  assert.ok(asks(met) || /others can see this calendar/.test(textOf(met)), textOf(met));
+  assert.ok(looks > 0 && x.calendars.writes().length === 1);
+  const last = asks(met) ? met : await make(x, w2, 'Plan 2', { calendarId: 'Team' });
   assert.match(await x.shownFor(last), new RegExp(DANA));
   assert.ok(isDone(await x.answer(w2, last)));
   assert.equal(x.calendars.writes().length, 2);

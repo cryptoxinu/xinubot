@@ -304,6 +304,7 @@ export function calendarTool(p: CalendarParts): Tool {
           'others can see this calendar who could not when it was looked at, so nothing was changed. Make the same call again: who sees it now is read then',
         );
     },
+    comesLate: true,
     /** Only looks, and says what the calendar shows (rule 12). */
     async lookup(_op, action) {
       const aim = action.target as unknown as Aim;

@@ -155,9 +155,10 @@ export function isLookedUp(r: Pick<Tx, 'prepare'>, a: Action): boolean {
 }
 /** Unknown results that are still to be looked up. The card of a purged one is its purger's. */
 export const unknownActions = (t: Pick<Tx, 'prepare'>): Action[] =>
-  actionsWhere(
-    t,
-    `state = 'unconfirmed' AND json_extract(target, '$.purged') IS NULL AND id NOT IN (
-       SELECT action_id FROM cards
-       WHERE action_id IS NOT NULL AND kind = 'notice' AND json_extract(body, '$.code') = 'outcome_unknown')`,
-  );
+  actionsWhere(t, `${OPEN} AND id NOT IN (${TOLD})`);
+/** Those of the time since then whose card says already that nobody knows what became of them. */
+export const toldActions = (t: Pick<Tx, 'prepare'>, since: number): Action[] =>
+  actionsWhere(t, `${OPEN} AND dispatched_at > ? AND id IN (${TOLD})`, [since]);
+const OPEN = "state = 'unconfirmed' AND json_extract(target, '$.purged') IS NULL";
+const TOLD = `SELECT action_id FROM cards
+  WHERE action_id IS NOT NULL AND kind = 'notice' AND json_extract(body, '$.code') = 'outcome_unknown'`;

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { LATE_MS } from '../../src/tools/calendar/change.ts';
 import { type CalendarTest, calendarStart, eventsOf, factsOf, textOf } from '../support/calendar-start.ts';
 import {
   ACTS,
@@ -13,6 +12,7 @@ import {
   stopEverywhere,
   stopsAt,
   stopsAtDav,
+  tooLate,
 } from '../support/calendar-stops.ts';
 import { VIENNA, davStart } from '../support/dav-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
@@ -96,7 +96,7 @@ both('calendar.late_change, one that comes after the look is known then, and is 
   await pass(x, 2 * 60_000);
   assert.equal(x.action(id).state, 'unconfirmed');
   x.calendars.release();
-  await pass(x, LATE_MS, 40);
+  await tooLate(x);
   const { state, receipt } = x.action(id);
   assert.deepEqual([state, live(x).length, open(x)], ['confirmed', 1, 0]);
   assert.match(receipt?.ref['event'] as string, /./);
@@ -116,7 +116,7 @@ both('calendar.late_change, the same once more is the same try, and never a seco
   // The service gets to the first one after all, and knows its number.
   x.calendars.release();
   assert.equal(live(x).length, 1);
-  await pass(x, LATE_MS, 40);
+  await tooLate(x);
   assert.deepEqual([x.actionOf(c).state, x.actionOf(again).state], ['confirmed', 'confirmed']);
   // Once both are known, one more of the same is meant as one more.
   assert.equal(factsOf(await x.tool(later, 'create', gym))['done'], 'create');
@@ -125,21 +125,25 @@ both('calendar.late_change, the same once more is the same try, and never a seco
 });
 
 both('calendar.late_change, what has not come for ten minutes was not done', async (x) => {
-  const w = await x.atWork();
   x.book(sam).put({ title: 'Dentist', start: at('08:00') });
-  const target = await named(x, w, 'Dentist');
+  const before = await x.atWork();
+  const target = await named(x, before, 'Dentist');
+  await before.end();
   for (const [op, args] of [
     ['create', gym],
     ['update', { ...target, changes: { title: 'Doctor' } }],
     ['delete', target],
   ] as const) {
+    // A run ends when nobody knows what became of its work, so each has its own.
+    const w = await x.atWork();
     x.calendars.holdsNext = true;
     const c = await soon(x, x.begin(w, op, args));
     const { id } = x.actionOf(c);
     assert.deepEqual([x.action(id).state, open(x)], ['unconfirmed', 1], `${op}: ${textOf(c)}`);
     // A stop in between forgets nothing of it.
     if (op === 'create') await x.restart();
-    await pass(x, LATE_MS, 40);
+    else await w.end();
+    await tooLate(x);
     assert.deepEqual([x.action(id).state, open(x)], ['failed', 0], op);
   }
   assert.deepEqual([live(x).length, live(x, 'Dentist').length], [0, 1]);
@@ -200,7 +204,7 @@ both('calendar.lost_answer, an event that was put into another calendar meanwhil
   x.calendars.refuse({ status: 403, body: '{}' }, { times: 200, when: /cal1/ });
   const lost = await soon(x, x.begin(w, 'create', { ...gym, title: 'Swim' }));
   const { id } = x.actionOf(lost);
-  await pass(x, LATE_MS + 60_000, 40);
+  await tooLate(x);
   assert.deepEqual([x.action(id).state, open(x)], ['unconfirmed', 1]);
   await w.end();
 });
@@ -210,15 +214,17 @@ both('calendar.lost_answer, an event that was put into another calendar meanwhil
 test('calendar.late_change, a file that comes late is known then, and the same is never put twice: dav', async (t) => {
   const { x, dav, home, connect } = await davStart(t);
   await connect();
-  const w = await x.atWork();
+  const first = await x.atWork();
   dav.holdsNext = true;
-  const c = await soon(x, x.begin(w, 'create', gym));
+  const c = await soon(x, x.begin(first, 'create', gym));
   assert.deepEqual([x.actionOf(c).state, home.files.size], ['unconfirmed', 0], textOf(c));
+  await first.end();
+  const w = await x.atWork();
   const again = await x.tool(w, 'create', gym);
   assert.equal(factsOf(again)['done'], 'create', textOf(again));
   dav.release();
   assert.equal(home.files.size, 1);
-  await pass(x, LATE_MS, 40);
+  await tooLate(x);
   assert.deepEqual([x.actionOf(c).state, home.files.size], ['confirmed', 1]);
   await w.end();
 });
@@ -241,7 +247,7 @@ for (const knowsNumbers of [true, false])
     const w = await x.atWork();
     const c = await soon(x, x.begin(w, 'create', gym));
     dav.after = () => Promise.resolve();
-    await pass(x, LATE_MS + 60_000, 40);
+    await tooLate(x);
     // Where nobody can look for it, nobody says that it was not made.
     assert.equal(x.actionOf(c).state, knowsNumbers ? 'confirmed' : 'unconfirmed', textOf(c));
     assert.deepEqual([home.files.size, other.files.size, x.changes().length], [0, 1, 0]);

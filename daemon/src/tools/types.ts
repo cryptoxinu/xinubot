@@ -104,6 +104,8 @@ export interface Tool {
   precheck?(op: string, action: Action): Promise<void>;
   /** A read-only check of the outcome. */
   lookup?(op: string, action: Action): Promise<LookedUp>;
+  /** `lookup` may say `not_yet`, see `EffectSpec`. */
+  comesLate?: true;
   /** The operations that `lookup` can say something of. Without it: each of them. */
   looksUp?: readonly string[];
   /** The progress line, written by code. */

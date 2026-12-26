@@ -238,7 +238,10 @@ export interface Instance {
 const dateOf = (t: EventTime): string => (t.kind === 'timed' ? t.at.slice(0, 10) : t.date);
 export const keyOf = (t: EventTime): string => (t.kind === 'timed' ? String(utcOf(t, 'UTC')) : t.date);
 
-/** An event that begins at `start` and lasts as long as this one: whole days by the calendar, else by the clock. */
+/**
+ * An event that begins at `start` and lasts as long as this one: whole days by the calendar, else by the clock. Its end stays
+ * in a zone of its own, as that of a flight, and else goes along into the zone of the start.
+ */
 export function lasting(like: Pick<Series, 'start' | 'end'>, start: EventTime): EventTime {
   if (start.kind === 'all_day') {
     const { days } = Temporal.PlainDate.from(dateOf(like.start)).until(dateOf(like.end), {
@@ -250,7 +253,12 @@ export function lasting(like: Pick<Series, 'start' | 'end'>, start: EventTime): 
     like.start.kind === 'timed' && like.end.kind === 'timed'
       ? utcOf(like.end, 'UTC') - utcOf(like.start, 'UTC')
       : 0;
-  return timedAt(utcOf(start, 'UTC') + long, like.end.kind === 'timed' ? like.end.timeZone : start.timeZone);
+  const isApart =
+    like.start.kind === 'timed' && like.end.kind === 'timed' && like.start.timeZone !== like.end.timeZone;
+  return timedAt(
+    utcOf(start, 'UTC') + long,
+    isApart && like.end.kind === 'timed' ? like.end.timeZone : start.timeZone,
+  );
 }
 
 /** Whether a start still lies within `UNTIL`, which counts itself in. */

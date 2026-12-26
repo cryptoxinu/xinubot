@@ -7851,7 +7851,7 @@ to R-608 and R-609. Most of what the two readers found had one cause: something 
 1. *What became of a write.* An event that is not there after a write without a clear answer is "not known", and it is
    looked for until ten minutes after the write went out. A request is given up after 30 seconds, so nothing can come
    later than that, and only then is it "not done". Until then the owner sees the card that says so, and it closes by
-   itself.
+   itself, also when the daemon was stopped or paused in between.
 2. *The same try has the same number.* A new event carries a number of our own at the service. When the same event is asked
    for again within 24 hours, and nobody knows yet what became of the first try, the second one takes the number of the
    first, so the service itself refuses a second event.

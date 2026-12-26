@@ -191,6 +191,14 @@ test('time.recurrence: there are 24 fixtures, and an event lasts as long as the 
   // Two hours are two hours, also in the night in which the clock shows three.
   const night = { start: timed('2027-03-26T23:00', VIENNA), end: timed('2027-03-27T04:00', VIENNA) };
   assert.deepEqual(lasting(night, timed('2027-03-27T23:00', VIENNA)), timed('2027-03-28T05:00', VIENNA));
+  // In another zone the whole of it is there, but for a flight, whose end has a zone of its own.
+  const [begins, ends] = [timed('2027-01-19T08:00', 'UTC'), timed('2027-01-19T13:00', 'UTC')];
+  assert.deepEqual(lasting(night, begins), ends);
+  const flight = {
+    start: timed('2027-01-19T08:00', VIENNA),
+    end: timed('2027-01-19T10:00', 'Europe/London'),
+  };
+  assert.deepEqual(lasting(flight, begins), timed('2027-01-19T11:00', 'Europe/London'));
   const trip = { start: day('2027-03-01'), end: day('2027-03-04') };
   assert.deepEqual(lasting(trip, day('2027-03-27')), day('2027-03-30'));
 });

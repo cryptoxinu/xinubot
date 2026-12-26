@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LATE_MS } from '../../src/tools/calendar/change.ts';
 import { type CalendarTest, calendarStart, factsOf, textOf } from '../support/calendar-start.ts';
 import {
   ACTS,
   DAY,
   OWN_ACTS,
   gym,
-  pass,
   settled,
   soon,
   stopEverywhere,
   stopsAt,
   stopsAtDav,
+  tooLate,
 } from '../support/calendar-stops.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { inTime } from '../support/mcp-start.ts';
@@ -62,9 +61,9 @@ for (const p of ['google', 'microsoft'] as const) {
   test(`calendar.write_once, what the service refuses has changed nothing: ${p}`, async (t) => {
     const x = await calendarStart(t);
     await x.link(p, sam);
-    const w = await x.atWork();
     const open: string[] = [];
     for (const status of [400, 403, 500, 503]) {
+      const w = await x.atWork();
       const body = JSON.stringify({ error: { code: status, errors: [{ reason: 'forbidden' }] } });
       const events = p === 'google' ? /\/events$/ : /\/calendars\/[^/]+\/events$/;
       x.calendars.refuse({ status, type: 'application/json', body }, { when: events });
@@ -73,14 +72,14 @@ for (const p of ['google', 'microsoft'] as const) {
       const { id, state } = x.actionOf(c);
       assert.equal(state, status < 500 ? 'failed' : 'unconfirmed', `${status} ${textOf(c)}`);
       if (state === 'unconfirmed') open.push(id);
+      await w.end();
     }
-    await pass(x, LATE_MS, 40);
+    await tooLate(x);
     assert.deepEqual(
       open.map((id) => x.action(id).state),
       ['failed', 'failed'],
     );
     assert.equal(x.book(sam).entries.length, 0);
-    await w.end();
   });
 }
 

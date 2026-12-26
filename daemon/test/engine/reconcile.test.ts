@@ -105,6 +105,48 @@ test('reconcile.table', async (t) => {
   });
 });
 
+test('reconcile.late: what may still come is looked at once more, also after a stop or a pause in between', async (t) => {
+  for (const between of ['nothing', 'a stop', 'a pause'])
+    await t.test(between, async (t) => {
+      const last = { at: 0, looks: 0 };
+      const x: EngineTest = await engineStart(t, {
+        wire: () =>
+          registerEffect({
+            ...{ tool: 'slow', operation: 'do', timeoutMs: 1000, by: 'run', comesLate: true },
+            lookup: () => {
+              last.looks += 1;
+              const isOver = x.clock.now() >= last.at;
+              return Promise.resolve(isOver ? 'not_applied' : { state: 'not_yet', until: last.at });
+            },
+          }),
+      });
+      last.at = x.clock.now() + 600_000;
+      const w = await atWork(x);
+      const a = await allowed(x, w, { tool: 'slow', operation: 'do', target: { path: '/x' }, binding: 0 });
+      const sent = w.ctx.effects.dispatch(a.id, () => new Promise(() => undefined));
+      await rest();
+      for (const ms of [1000, 5000, 25_000]) await x.clock.advance(ms);
+      assert.equal((await sent).state, 'unconfirmed');
+      await w.end();
+      const card = (): unknown => x.cards('notice').at(-1)?.state;
+      assert.deepEqual([last.looks, card()], [3, 'open']);
+      if (between === 'a stop') await x.crash();
+      if (between === 'a pause') {
+        await x.e.pause('owner');
+        await x.clock.advance(700_000);
+        assert.equal(x.state(a.id), 'unconfirmed', 'nothing is looked up while everything stands still');
+        await x.e.resume('owner');
+      }
+      await rest();
+      await x.clock.advance(600_000);
+      await rest();
+      assert.deepEqual([x.state(a.id), card()], ['failed', 'resolved']);
+      const { looks } = last;
+      await x.clock.advance(3_600_000);
+      assert.equal(last.looks, looks);
+    });
+});
+
 test('race.lookup_resolve', async (t) => {
   for (const first of ['the owner', 'the look-up'])
     await t.test(`${first} first`, async (t) => {
