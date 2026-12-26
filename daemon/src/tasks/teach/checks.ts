@@ -1,4 +1,5 @@
 import type { Act, RuleCheck, TaskSource } from '../schema/types.ts';
+import { COMMA } from './words.ts';
 
 const ACTS: readonly [RegExp, Act][] = [
   [/(?<!\p{L})(?:book|reserve|buche|buchen|reservar?)(?:ing|s)?(?!\p{L})/iu, 'book'],
@@ -126,7 +127,10 @@ const SAID_OF =
 /** A clause that begins like this stands by itself, whatever the one before it refuses. */
 const ALONE =
   /^\s*(?:$|(?:stay|keep|stick|go|only|just|always|must|show|look|find|pick|choose|take|nur|immer)(?!\p{L}))/iu;
-const CLAUSE = /[;:!?\n]|[.,](?!\d)|(?<!\p{L})(?:and|but|unless|und|aber)(?!\p{L})/iu;
+const CLAUSE = new RegExp(
+  String.raw`[;:!?\n]|\.(?!\d)|${COMMA}|(?<!\p{L})(?:and|but|unless|und|aber)(?!\p{L})`,
+  'iu',
+);
 const SENTENCE = /[;!?\n]|\.(?!\d)/u;
 
 /** Which way a bound goes. `either`: it can be read both ways. `none`: it is clear, and no limit can say it. */
