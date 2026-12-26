@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
+import type { JsonObject, NewBotAnswer } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { PROTOCOL } from '@xinu/proto/wire';
+import { until } from '../support/model-lab.ts';
 import type { World } from './part.ts';
 import { tripOf } from './parts/tasks.ts';
+import { CABIN, putsBack } from './parts/vault.ts';
+import { RENAMES } from './parts/views.ts';
 import { type Said, allEvents } from './said.ts';
+import { TOLD } from './talk.ts';
 
 const NEEDS_OTHER = 'needs a service or a device that is not there';
 const NOT_DONE = 'no part does this yet';
@@ -20,7 +26,6 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /cards/{id}/notify': NOT_DONE,
   'POST /drafts/{id}/prepare': NOT_DONE,
   'POST /tasks/{id}/cancel': NOT_DONE,
-  'POST /proposals/{id}/resolve': NOT_DONE,
   'POST /rules/{bot}/undo': NOT_DONE,
   'POST /rules/{bot}/apply': NOT_DONE,
   'POST /memory/purge': NOT_DONE,
@@ -47,7 +52,6 @@ export const UNMADE: Readonly<Record<string, string>> = {
   'device.enrolled': NEEDS_OTHER,
   'update.state': NEEDS_OTHER,
   'link.changed': NEEDS_OTHER,
-  withheld: NOT_DONE,
 };
 
 /** What an owner does and no part needs. It takes things away, so it is done once the installation is packed. */
@@ -90,6 +94,33 @@ async function doesMore(w: World): Promise<void> {
       await phone.change('POST', `${trip}/bring-back`, { version: before as string });
       const { version: gone } = await phone.change('DELETE', trip);
       await phone.change('POST', `${trip}/undo`, { version: gone as string });
+    },
+    async bot() {
+      const wish = {
+        ...{ name: 'Pantry', job: 'Plan dinners for the week.', spaces: ['personal'] },
+        look: { shape: 'bloom', colour: 'honey' },
+      };
+      const { proposal } = (await phone.change('POST', '/bots', wish)) as unknown as NewBotAnswer;
+      const signed = { proposalId: proposal.id, diffDigest: sha256Hex(proposal.diff), confirmReplace: false };
+      const authority = phone.own({ kind: 'proposal', ...signed }) as unknown as JsonObject;
+      await phone.change('POST', `/proposals/${proposal.id}/resolve`, { decision: 'accept', authority });
+    },
+    async talk() {
+      const thread = await w.thread();
+      await phone.change('PUT', `/threads/${thread}/model`, { choice: null });
+      await w.ask(thread, TOLD);
+      const isKept = "SELECT 1 FROM events WHERE type = 'memory.kept'";
+      await until('the memory', () => d.rows(isKept).length > 0);
+    },
+    async view() {
+      await phone.change('POST', `/cards/${only('SELECT card_id AS id FROM views')}/seen`);
+      await w.ask(only('SELECT thread_id AS id FROM views'), RENAMES);
+    },
+    // The vault has it already, so it stays there for the place that said it first.
+    async again() {
+      const thread = await w.thread();
+      await w.ask(thread, CABIN);
+      await putsBack(w, thread);
     },
     secret: () =>
       phone.change('POST', `/vault/items/${only('SELECT item_id AS id FROM vault_takes')}/forget`),
