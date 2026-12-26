@@ -34,6 +34,7 @@ test('R-542: after a way back that returned the data a Mac without a backup disk
     assert.equal((await goesBack(mac)).state?.state, 'went_back', `time ${time}`);
     // Nobody has changed anything by hand, so nothing is said of that.
     assert.equal(await mac.told('update_hand_work'), '');
+    assert.doesNotMatch(await mac.told('update_aside'), /shown here any more/);
     assert.equal(existsSync(journal), false, 'the return of the data is over');
     await mac.settledBack();
     await mac.down();

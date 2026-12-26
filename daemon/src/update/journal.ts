@@ -7,6 +7,7 @@ import { XinuError, diskError } from '../errors.ts';
 import type { RulesFile } from '../policy/file-state.ts';
 import type { AccountNote } from '../restore/journal.ts';
 import type { TakenAway, TakenKind } from './taken.ts';
+import type { Went } from './went.ts';
 
 /** The steps of an update that a test may stop, each before and after it is on the disk. */
 export const UPDATE_STEPS = [
@@ -69,6 +70,8 @@ export interface BackJournal {
   accounts?: AccountNote[] | null;
   /** What came since the copy, counted while the newer data could still be read. */
   added?: UpdateAdded;
+  /** What was sent since. Without it, or with null, nobody can say. */
+  went?: Went | null;
   /** What the owner took away since, which the copy still has. */
   taken?: TakenAway;
   unread?: TakenKind[];

@@ -7407,7 +7407,11 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     made on; otherwise it stays aside and the one of before is laid there, as the file would bring newer rules along. A
     notice names the files, those that cannot be used, and what the owner made with git there, and says where it lies.
 13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
-    aside. What the older build cannot count in a newer database is left out, never shown as none.
+    aside. What the older build cannot count in a newer database is left out, never shown as none. **What was sent after the
+    copy did go out, and the older data cannot know of it.** So the notice after the way back says how many mails and
+    messages went, with the day and with those of which it is not certain, and to look in what was sent before anything is
+    sent again. It names nobody and nothing of what was in them. Where the newer data cannot be read, it says that alone.
+    `daemon/src/update/went.ts` counts.
 
 14. **What the owner took away after the copy was made is taken away again.** `daemon/src/update/taken.ts` finds it by ids,
     never by a value: a device of the home, the whole house, and a message out of which a value went into the vault, which

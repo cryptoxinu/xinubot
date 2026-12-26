@@ -24,6 +24,7 @@ import { knowsAll } from '../store/migrate.ts';
 import { addedSince } from './aside.ts';
 import { HELD, cloneFile, copyFolder, sizeOf } from './folders.ts';
 import { takenAway } from './taken.ts';
+import { type Went, wentSince } from './went.ts';
 
 /** `previous/snapshot/snapshot.json`, written last: without it the copy is not whole and counts as none. */
 export interface SnapshotNote {
@@ -210,6 +211,8 @@ export interface Left extends ReturnType<typeof takenAway>, RulesEdits {
   epoch: number;
   accounts: AccountNote[] | null;
   added: UpdateAdded;
+  /** What was sent since. Null: it cannot be read here. */
+  went: Went | null;
   /** The commits that the files of `home/` were made from. While one takes the place of the other these are two. */
   shown: string[];
 }
@@ -229,6 +232,7 @@ function leftIn(r: Reader, root: string, since: number): Omit<Left, 'epoch' | 'a
   try {
     return {
       added: addedSince(r, since),
+      went: wentSince(r, since),
       shown: shownIn(r),
       ...rulesEdits(r, copy, join(root, 'home')),
       ...takenAway(r, copy, since),

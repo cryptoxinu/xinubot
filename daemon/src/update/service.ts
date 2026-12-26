@@ -17,6 +17,7 @@ import { noticeThread, putNotice } from '../engine/health.ts';
 import { faultAt } from '../engine/fault.ts';
 import { EXPECTED_BACK, OF_AN_UPDATE, PAUSED_BY, isPaused, isPausedForUpdate, meta } from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
+import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import { rulesEdits } from '../policy/rules-files.ts';
@@ -48,6 +49,7 @@ import {
 import * as rows from './state.ts';
 import { ALL, TAKEN_KINDS, type TakenKind } from './taken.ts';
 import { isNewer } from './versions.ts';
+import { wentWords } from './went.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -736,7 +738,7 @@ export class Updates {
     if (known !== null) return known;
     const rules = rulesEdits(null, null, join(waits.root, 'home'));
     return {
-      ...{ epoch: waits.note.epoch, accounts: null, added: {}, shown: [], ...rules },
+      ...{ epoch: waits.note.epoch, accounts: null, added: {}, went: null, shown: [], ...rules },
       ...{ taken: { features: [ALL] }, unread: TAKEN_KINDS },
     };
   }
@@ -796,7 +798,7 @@ export class Updates {
   #isBack(back: BackJournal): void {
     const { root } = this.#p;
     dropSnapshot(root);
-    const { dataFrom, added = {}, taken = {}, unread = [] } = back;
+    const { dataFrom, added = {}, went, taken = {}, unread = [] } = back;
     const id = String(back.startedAt);
     const isAside = dataFrom !== undefined && existsSync(asideOf(root, id));
     // The newer build may have fallen before a purge had gone through its database.
@@ -813,7 +815,7 @@ export class Updates {
       rows.putKept(t, null, now);
       rows.addAgain(t, taken, now);
       if (isAside) {
-        const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.${unread.some((kind) => kind !== 'features') ? UNREAD : ''}${taken.features?.includes(ALL) === true ? ALL_OFF : ''}`;
+        const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.${wentWords(went, ownerZone(t))}${unread.some((kind) => kind !== 'features') ? UNREAD : ''}${taken.features?.includes(ALL) === true ? ALL_OFF : ''}`;
         putNotice(t, { code: 'update_aside', text });
         try {
           t.savepoint(() => this.#tellHandWork(t, back));
