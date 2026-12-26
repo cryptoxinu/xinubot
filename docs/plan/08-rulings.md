@@ -7574,17 +7574,19 @@ Tests: `offer.one_tap`, `offer.no_row`, `offer.existing`, `daemon.connect_by_sen
 1. **An undo is final.** Each forget has an id of its own. Once its undo is done, no copy of the database and no second
    reading of the ledger hides the thing again.
 2. **A fact changes files of its own space only.** The space is the one that the folder, the first lines of a note or the
-   line itself names. A line that names none can be of any space. The owner's own two files hold for every space.
+   line itself names. A line of a journal or a correction that names none is of the only space that the bot has, and of
+   none when it has two; no bot reads it then. The owner's own two files hold for every space.
 3. **What was forgotten is not said again by a tool.** The bot's answer to those words is left out with them, though it may
-   hold something else too; the undo brings both back. The words stay in the thread, where the owner reads them.
+   hold something else too, and so is each message of that space that says them; the undo brings all of it back. The words
+   stay in the thread, where the owner reads them.
 4. **A quotation is of whoever said it,** and a thing that is not settled is never given as certain, by a tool as little as
    in a block.
 5. **A yes is for what stood on the card.** When something else holds by then, nothing is replaced, and the owner is shown
-   the new pair on a new card.
+   the new pair on a new card. The same holds when they choose another place for it. The card says it in words.
 6. **"This was not me" also covers questions.** What a bot came to know through a question of that device, it does not know.
 
 Tests: `forget.undone_copy`, `forget.undone_stays`, `forget.space`, `notes.*`, `session_search.forgotten`,
-`session_search.whose`, `tools.days`, `disowned.asked`, `proposal.pair`, and `restore.replay_order` with an undo from before the set.
+`session_search.whose`, `tools.days`, `disowned.asked`, `proposal.pair`, `proposal.place`, and `restore.replay_order` with an undo from before the set.
 
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.

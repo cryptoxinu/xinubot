@@ -30952,7 +30952,7 @@ validate825.errors = vErrors;
 return errors === 0;
 }
 
-const schema278 = {"type":"object","additionalProperties":false,"required":["proposalId","diff"],"properties":{"proposalId":{"$ref":"#/$defs/ProposalId"},"diff":{"type":"string"},"diffBlob":{"$ref":"#/$defs/Sha256"},"contradicts":{"type":"string"},"oneLine":{"type":"string"},"fullAccess":{"type":"boolean"}}};
+const schema278 = {"type":"object","additionalProperties":false,"required":["proposalId","diff"],"properties":{"proposalId":{"$ref":"#/$defs/ProposalId"},"diff":{"type":"string"},"diffBlob":{"$ref":"#/$defs/Sha256"},"contradicts":{"type":"string"},"known":{"type":"string"},"oneLine":{"type":"string"},"fullAccess":{"type":"boolean"}}};
 
 function validate835(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -30967,7 +30967,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "proposalId") || (key0 === "diff")) || (key0 === "diffBlob")) || (key0 === "contradicts")) || (key0 === "oneLine")) || (key0 === "fullAccess"))){
+if(!(((((((key0 === "proposalId") || (key0 === "diff")) || (key0 === "diffBlob")) || (key0 === "contradicts")) || (key0 === "known")) || (key0 === "oneLine")) || (key0 === "fullAccess"))){
 validate835.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -31022,10 +31022,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.oneLine !== undefined){
+if(data.known !== undefined){
 const _errs8 = errors;
-if(typeof data.oneLine !== "string"){
-validate835.errors = [{instancePath:instancePath+"/oneLine",schemaPath:"#/properties/oneLine/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.known !== "string"){
+validate835.errors = [{instancePath:instancePath+"/known",schemaPath:"#/properties/known/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs8 === errors;
@@ -31034,16 +31034,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.fullAccess !== undefined){
+if(data.oneLine !== undefined){
 const _errs10 = errors;
-if(typeof data.fullAccess !== "boolean"){
-validate835.errors = [{instancePath:instancePath+"/fullAccess",schemaPath:"#/properties/fullAccess/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data.oneLine !== "string"){
+validate835.errors = [{instancePath:instancePath+"/oneLine",schemaPath:"#/properties/oneLine/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs10 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.fullAccess !== undefined){
+const _errs12 = errors;
+if(typeof data.fullAccess !== "boolean"){
+validate835.errors = [{instancePath:instancePath+"/fullAccess",schemaPath:"#/properties/fullAccess/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs12 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -42278,7 +42291,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "proposalId") || (key0 === "diff")) || (key0 === "diffBlob")) || (key0 === "contradicts")) || (key0 === "oneLine")) || (key0 === "fullAccess"))){
+if(!(((((((key0 === "proposalId") || (key0 === "diff")) || (key0 === "diffBlob")) || (key0 === "contradicts")) || (key0 === "known")) || (key0 === "oneLine")) || (key0 === "fullAccess"))){
 validate1125.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -42333,10 +42346,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.oneLine !== undefined){
+if(data.known !== undefined){
 const _errs8 = errors;
-if(typeof data.oneLine !== "string"){
-validate1125.errors = [{instancePath:instancePath+"/oneLine",schemaPath:"#/properties/oneLine/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.known !== "string"){
+validate1125.errors = [{instancePath:instancePath+"/known",schemaPath:"#/properties/known/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs8 === errors;
@@ -42345,16 +42358,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.fullAccess !== undefined){
+if(data.oneLine !== undefined){
 const _errs10 = errors;
-if(typeof data.fullAccess !== "boolean"){
-validate1125.errors = [{instancePath:instancePath+"/fullAccess",schemaPath:"#/properties/fullAccess/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data.oneLine !== "string"){
+validate1125.errors = [{instancePath:instancePath+"/oneLine",schemaPath:"#/properties/oneLine/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs10 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.fullAccess !== undefined){
+const _errs12 = errors;
+if(typeof data.fullAccess !== "boolean"){
+validate1125.errors = [{instancePath:instancePath+"/fullAccess",schemaPath:"#/properties/fullAccess/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs12 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

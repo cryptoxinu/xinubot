@@ -321,8 +321,8 @@ function build(h: Host, o: MemoryOptions) {
   h.extend('healthParts', (parts) =>
     parts.also(() => health.faults('memory').map((row) => ({ ...row, title: 'Memory' }))),
   );
-  const proposalNow = (t: Tx, id: string): string =>
-    upToDate(t, { ledger, proposals: () => h.port('proposals') }, id);
+  const proposalNow = (t: Tx, id: string, scope?: string): string =>
+    upToDate(t, { ledger, proposals: () => h.port('proposals') }, id, scope);
   h.extend('proposals', (q) =>
     q.addApplier(
       applierOfFacts(
@@ -333,10 +333,10 @@ function build(h: Host, o: MemoryOptions) {
           forgetSoon();
         },
         // The answer to the tap is a refusal, which leaves nothing behind. So the new pair comes once it has ended.
-        (id) =>
+        (id, scope) =>
           void clock.setTimer(0, () => {
             try {
-              store().tx((t) => proposalNow(t, id));
+              store().tx((t) => proposalNow(t, id, scope));
             } catch (e) {
               failed('proposal')(e);
             }

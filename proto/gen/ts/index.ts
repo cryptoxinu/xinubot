@@ -2189,6 +2189,7 @@ export interface ProposalCard {
   diff: string;
   diffBlob?: Sha256;
   contradicts?: string;
+  known?: string;
   oneLine?: string;
   fullAccess?: boolean;
 }

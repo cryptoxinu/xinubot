@@ -166,7 +166,7 @@ public enum ProposalModule: CardModule {
       } else {
         content(model)
       }
-      if let old = model.contradicts {
+      if let old = model.known {
         NoteLine(symbol: "arrow.triangle.swap", text: Text("Now believed: \(old)"))
       }
     }
@@ -176,7 +176,7 @@ public enum ProposalModule: CardModule {
     VStack(alignment: .leading, spacing: Space.m) {
       if let line = model.oneLine, !line.isEmpty { Text(MarkedText.attributed(line)) }
       content(model)
-      if let old = model.contradicts { FieldLine("Now believed", old) }
+      if let old = model.known { FieldLine("Now believed", old) }
     }
   }
 
