@@ -15,17 +15,31 @@ import {
 import {
   HEAD_LINES,
   type HeaderLine,
+  LINK_LINES,
+  MARK_LINE,
   decodedAs,
   decodedWords,
   isAutomatic,
+  isMarked,
   lineOf,
+  linkedBy,
   peopleIn,
   provedBy,
   saidByGoogle,
   subjectOf,
   valuesOf,
 } from './headers.ts';
-import type { Body, Changes, Head, MailAttachment, MailBackend, MailQuery, Profile, Whole } from './types.ts';
+import type {
+  Body,
+  Changes,
+  Head,
+  Linked,
+  MailAttachment,
+  MailBackend,
+  MailQuery,
+  Profile,
+  Whole,
+} from './types.ts';
 
 // The Gmail API as Google publishes it. Its reading scope takes in the messages, the history and the addresses to send as.
 
@@ -35,6 +49,8 @@ const PAGE = 100;
 const AT_ONCE = 8;
 const MOST_PAGES = 50;
 const MOST_CHANGES = 2000;
+/** Looked through for one that was sent by a send of ours. */
+const MOST_SENT = 500;
 /** Of the text of one mail. */
 const MOST_TEXT = 3 * 1024 * 1024;
 const SNIPPET = 300;
@@ -76,8 +92,16 @@ export class Gmail implements MailBackend {
       this.#client.json(c, `${ME}/settings/sendAs`),
     ]);
     const address = textIn(me, 'emailAddress');
-    const own = listIn(as, 'sendAs').map((s) => textIn(s, 'sendAsEmail'));
-    return { address, own: [...new Set([address, ...own])].filter(Boolean) };
+    const all = listIn(as, 'sendAs');
+    const own = all.map((s) => textIn(s, 'sendAsEmail'));
+    const name = textIn(
+      all.find((s) => textIn(s, 'sendAsEmail').toLowerCase() === address.toLowerCase()),
+      'displayName',
+    );
+    return {
+      ...{ address, own: [...new Set([address, ...own])].filter(Boolean) },
+      ...(name === '' ? {} : { name }),
+    };
   }
 
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
@@ -198,6 +222,29 @@ export class Gmail implements MailBackend {
     const query = { labelIds: 'SENT', q: `after:${Math.floor(since / 1000)}` };
     for await (const page of this.#pages(c, query, most)) if ((n += page.length) >= most) return most;
     return n;
+  }
+  async linked(c: Credentials, id: string): Promise<Linked> {
+    const query = { format: 'metadata', metadataHeaders: LINK_LINES };
+    return linkedBy(
+      linesIn(objectIn(await this.#client.json(c, `${ME}/messages/${idIn(id)}`, query), 'payload')),
+    );
+  }
+  async sentBy(c: Credentials, mark: string, since: number): Promise<Pick<Head, 'id' | 'threadId'> | null> {
+    const query = { labelIds: 'SENT', q: `after:${Math.floor(since / 1000)}` };
+    const lines = { format: 'metadata', metadataHeaders: ['Message-ID', MARK_LINE] };
+    let left = MOST_SENT;
+    // Google may write a `Message-ID` of its own, by which nothing is found. So the lines of each are looked at.
+    for await (const ids of this.#pages(c, query, PAGE))
+      for (let at = 0; at < ids.length; at += AT_ONCE) {
+        if ((left -= AT_ONCE) < 0) return null;
+        const some = ids.slice(at, at + AT_ONCE);
+        const read = await eachOf(some, AT_ONCE, (id) =>
+          orGone(this.#client.json(c, `${ME}/messages/${idIn(id)}`, lines)),
+        );
+        const m = read.find((x) => x !== null && isMarked(linesIn(objectIn(x, 'payload')), mark));
+        if (m !== undefined && m !== null) return { id: textIn(m, 'id'), threadId: textIn(m, 'threadId') };
+      }
+    return null;
   }
   async newestFrom(c: Credentials, address: string, since: number): Promise<Head | null> {
     const q = `from:${quoted(address)} -in:sent after:${Math.floor(since / 1000)}`;

@@ -41,6 +41,8 @@ export class MailBox {
   aliases: string[] = [];
   /** HTML, where the provider keeps one for programs to read. */
   signature = '';
+  /** What the provider writes before the address of this person. */
+  name = '';
   /** Every change has the next number, as the history of Google does. */
   now = 1000;
   readonly came: { n: number; id: string }[] = [];
@@ -98,6 +100,10 @@ export class MailBox {
 export const json = (body: Json, status = 200, headers: Record<string, string> = {}): Answer => ({
   ...{ status, type: 'application/json; charset=utf-8', headers, body: JSON.stringify(body) },
 });
+
+/** The line that every mail has, for one that names none of its own. */
+export const ownId = (m: Mail): string => `<${m.id}@mail.example>`;
+export const hasId = (m: Mail): boolean => m.headers.some(([n]) => n.toLowerCase() === 'message-id');
 
 /** `Dana Reed <dana@firm.example>` in its two parts, as a program of the provider reads it. */
 export function personIn(line: string): { name: string; address: string } {

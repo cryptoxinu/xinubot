@@ -1,8 +1,18 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Answer } from '../fixture-web.ts';
-import { type Mail, type MailBox, type Query, hasFile, json, personIn, previewOf, wordsOf } from './box.ts';
+import {
+  type Mail,
+  type MailBox,
+  type Query,
+  hasFile,
+  json,
+  ownId,
+  personIn,
+  previewOf,
+  wordsOf,
+} from './box.ts';
 
-// Mail in Microsoft Graph 1.0 as its public reference describes it (24 December 2026), for a program that may only read.
+// Mail in Microsoft Graph 1.0 as its public reference describes it (24 December 2026).
 
 const AT = 'https://graph.microsoft.com';
 export const no = (status: number, code: string): Answer =>
@@ -72,6 +82,7 @@ export class FakeGraph {
     const idOf = (m: Mail): string => (immutable ? m.id : `${m.id}-in-${m.folder}`);
     if (path === '')
       return json({
+        displayName: box.name,
         ...{ mail: box.person.email, userPrincipalName: `upn-${box.person.email}`, otherMails: [] },
         proxyAddresses: [`SMTP:${box.person.email}`, ...box.aliases.map((a) => `smtp:${a}`), 'EUM:100;x=y'],
       });
@@ -190,11 +201,12 @@ export class FakeGraph {
       ...{ subject: m.subject, bodyPreview: previewOf(m), hasAttachments: hasFile(m) },
       ...{ parentFolderId: folderId(m.folder), isDraft: m.folder === 'drafts', categories: m.labels },
       body: { contentType: 'html', content: pageOf(m) },
+      internetMessageId: m.headers.find(([n]) => n.toLowerCase() === 'message-id')?.[1] ?? ownId(m),
       internetMessageHeaders: m.headers.map(([name, value]) => ({ name, value })),
     };
     const wanted = q.get('$select')?.split(',');
     // The lines above a mail are given only to whoever names them.
-    const names = wanted ?? Object.keys(all).filter((k) => k !== 'internetMessageHeaders');
+    const names = wanted ?? Object.keys(all).filter((k) => !k.startsWith('internetMessage'));
     for (const k of names) if (!(k in all)) throw new Error(`Graph has no ${k} of a mail`);
     return { '@odata.etag': 'W/"1"', ...Object.fromEntries(names.map((k) => [k, all[k] ?? null])) };
   }

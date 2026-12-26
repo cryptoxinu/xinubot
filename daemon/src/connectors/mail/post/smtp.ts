@@ -7,7 +7,7 @@ import { XinuError } from '../../../errors.ts';
 import type { SessionParts } from '../imap/session.ts';
 import { type Entered, enteredIn, namesFor } from '../imap/index.ts';
 import { mustBeAddress, writtenOut } from '../letter.ts';
-import type { Poster, Submission, Taken } from './types.ts';
+import { type Poster, type Submission, type Taken, beforeIt } from './types.ts';
 
 /** Where a mail is handed in, by the server at which it is read. */
 export interface Way {
@@ -141,12 +141,17 @@ export class SmtpPoster implements Poster {
   }
 
   async post(c: Credentials, { letter }: Submission, signal: AbortSignal): Promise<Taken> {
-    const entered = enteredIn(c);
-    const way = wayOut(entered.host);
-    if (way === null) throw new EffectNotApplied('nobody knows where this service takes mail in');
-    const readers = [...new Set([...letter.to, ...letter.cc, ...letter.bcc])].map(mustBeAddress);
-    // Who gets it unseen is told to the server alone, and stands in no copy.
-    const raw = dotted(writtenOut(letter, true));
+    const { entered, way, readers, raw } = await beforeIt(() => {
+      const from = enteredIn(c);
+      const to = wayOut(from.host);
+      if (to === null) throw new EffectNotApplied('nobody knows where this service takes mail in');
+      return {
+        ...{ entered: from, way: to },
+        readers: [...new Set([...letter.to, ...letter.cc, ...letter.bcc])].map(mustBeAddress),
+        // Who gets it unseen is told to the server alone, and stands in no line of what the others get.
+        raw: dotted(writtenOut(letter, { leavesOutBcc: true })),
+      };
+    });
     const both = c.signal === undefined ? signal : AbortSignal.any([signal, c.signal]);
     let talk: Talk | null = null;
     // Until the end of the text is said, the server has no whole mail and delivers none.

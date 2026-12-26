@@ -6,7 +6,7 @@ import { XinuError } from '../../../errors.ts';
 import type { Http } from '../../../web/http.ts';
 import { isObject, textIn } from '../client.ts';
 import { writtenOut } from '../letter.ts';
-import type { Poster, Submission, Taken } from './types.ts';
+import { type Poster, type Submission, type Taken, beforeIt } from './types.ts';
 
 // Google and Microsoft take a mail as a whole over HTTPS. This file and `smtp.ts` hold the only ways out of here.
 
@@ -25,7 +25,7 @@ async function askOnce(
   q: Question,
   signal: AbortSignal,
 ): Promise<JsonObject> {
-  const token = await c.token();
+  const token = await beforeIt(() => c.token());
   if (signal.aborted || c.signal?.aborted === true)
     throw new EffectNotApplied('it was stopped before it went out');
   let isThere = false;
@@ -72,7 +72,7 @@ export class GmailPoster implements Poster {
     this.#http = http;
   }
   async post(c: Credentials, { letter, threadId }: Submission, signal: AbortSignal): Promise<Taken> {
-    const raw = writtenOut(letter).toString('latin1');
+    const raw = await beforeIt(() => writtenOut(letter, { isMarked: true }).toString('latin1'));
     if (raw.length > GMAIL_MOST) throw new EffectNotApplied('this mail is too large for Google');
     const border = `=_up_${letter.at}`;
     const about = JSON.stringify(threadId === undefined ? {} : { threadId });
@@ -98,7 +98,7 @@ export class GraphPoster implements Poster {
     this.#http = http;
   }
   async post(c: Credentials, { letter }: Submission, signal: AbortSignal): Promise<Taken> {
-    const body = writtenOut(letter).toString('base64');
+    const body = await beforeIt(() => writtenOut(letter, { isMarked: true }).toString('base64'));
     if (body.length > GRAPH_MOST) throw new EffectNotApplied('this mail is too large for Microsoft');
     await askOnce(this.#http, c, { url: GRAPH_SEND, type: 'text/plain', body }, signal);
     return {};

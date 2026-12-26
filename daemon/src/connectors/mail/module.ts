@@ -2,7 +2,7 @@ import { registerAccountTool } from '../../web/accounts.ts';
 import { registerConnection } from '../../connections/registry.ts';
 import { bringSuites } from '../../connections/suites/bring.ts';
 import type { DaemonModule } from '../../host.ts';
-import { registerFacts } from '../../policy/index.ts';
+import { registerFacts, registerRepliedTo, registerSubjectRule } from '../../policy/index.ts';
 import { registerGate } from '../../scheduler/registries.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
@@ -27,13 +27,20 @@ import { Imap } from './imap/index.ts';
 import { MailConnector } from './index.ts';
 import { linksIn } from './links.ts';
 import { mailGaps } from './gaps.ts';
+import { SmtpPoster } from './post/smtp.ts';
+import { GmailPoster, GraphPoster } from './post/web.ts';
+import { mailFacts, mailRepliedTo, mailSubjects } from './send-facts.ts';
+import { MailSender } from './send.ts';
 import { MailSource } from './source.ts';
 import { mailSamples, mailTargets, mailThreads, peopleWrittenTo } from './voices.ts';
 import { WAITING_GATE, WaitingMail, threadOfRef } from './waiting.ts';
 
-/** What this part gives to others. There is no way to send, here or anywhere below. */
+/** What this part gives to others. */
 export interface MailPort {
   connector: MailConnector;
+  /** For the one way out of the daemon (L13b), and for nobody else: it asks nobody. */
+  sender: MailSender;
+  factsOf: ReturnType<typeof mailFacts>;
   /** For the writer of drafts (L13a): reading a thread, making the target of a mail, and whom the owner writes to. */
   threads: ReturnType<typeof mailThreads>;
   targets: ReturnType<typeof mailTargets>;
@@ -50,11 +57,12 @@ declare module '../../host.ts' {
   }
 }
 
-/** The owner's mail at Google, at Microsoft 365 and at any server of IMAP: read, searched and drafted from, and never changed. */
+/** The owner's mail at Google, at Microsoft 365 and at any server of IMAP: read, searched and drafted from, and sent. */
 export function mailModule(o: {
   /** Only a test gives it: who signed the certificates of its internet. */
   ca?: string;
 }): DaemonModule {
+  let sender: MailSender | null = null;
   return {
     name: 'mail',
     core: false,
@@ -70,13 +78,15 @@ export function mailModule(o: {
         ...(o.ca === undefined ? {} : { ca: o.ca }),
       });
       const mask: MaskSecrets = (text) => masker(h.port('redactor'))(text);
+      const line = {
+        ...{ dialer: () => h.port('guardedDialer'), clock },
+        ...(o.ca === undefined ? {} : { ca: o.ca }),
+      };
+      const imap = new Imap(line);
       const backends = {
         gmail: new Gmail(new MailClient({ http, clock, provider: GMAIL })),
         graph: new Graph(new MailClient({ http, clock, provider: GRAPH }), clock),
-        imap: new Imap({
-          ...{ dialer: () => h.port('guardedDialer'), clock },
-          ...(o.ca === undefined ? {} : { ca: o.ca }),
-        }),
+        imap,
       };
       const connector = new MailConnector({
         ...{ clock, store, backends, mask },
@@ -108,6 +118,15 @@ export function mailModule(o: {
       registerDigestThread('mail', threadOfRef);
       registerDigestGaps(mailGaps({ clock, store }));
 
+      sender = new MailSender({
+        ...{ clock, store, backends, connections: () => h.port('connections') },
+        posters: { gmail: new GmailPoster(http), graph: new GraphPoster(http), imap: new SmtpPoster(line) },
+        ...{ blobs: () => h.port('blobs'), file: (c, raw) => imap.fileSent(c, raw), log: () => h.log },
+      });
+      const facts = { mail: connector, store };
+      registerSubjectRule('draft_message', 'send', 'mail', mailSubjects);
+      registerRepliedTo('mail', mailRepliedTo(facts));
+
       const parts = { mail: connector, store, clock, mask };
       const [threads, targets] = [mailThreads(parts), mailTargets(parts)];
       const [people, samples] = [peopleWrittenTo(parts), mailSamples(parts)];
@@ -116,8 +135,20 @@ export function mailModule(o: {
       registerPeopleSource('mail', people);
       registerSampleSource('mail', samples);
       h.provide('mail', {
-        ...{ connector, sendFacts, grantLimit, checkDigest, threads, targets, people, samples },
+        ...{
+          connector,
+          sender,
+          factsOf: mailFacts(facts),
+          sendFacts,
+          grantLimit,
+          checkDigest,
+          threads,
+          targets,
+          people,
+          samples,
+        },
       });
     },
+    stop: async () => sender?.stop(),
   };
 }

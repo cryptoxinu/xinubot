@@ -1,4 +1,5 @@
 import type { Credentials } from '../../../connections/types.ts';
+import { EffectNotApplied } from '../../../engine/types.ts';
 import type { Letter } from '../letter.ts';
 
 /** One mail to be handed to the service of its account. */
@@ -18,4 +19,13 @@ export interface Taken {
  */
 export interface Poster {
   post(c: Credentials, s: Submission, signal: AbortSignal): Promise<Taken>;
+}
+/** What is done before anything leaves. Whatever fails there is proof that nothing has. */
+export async function beforeIt<T>(work: () => T | Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    if (e instanceof EffectNotApplied) throw e;
+    throw Object.assign(new EffectNotApplied('the mail could not be made ready'), { cause: e });
+  }
 }

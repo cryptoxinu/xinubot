@@ -15,9 +15,10 @@ const MOST_ANSWERS = 200_000;
 
 /**
  * All that is ever said to a server. `EXAMINE` opens a mailbox for reading alone, and what is fetched is only peeked at, so
- * that not even the mark of a read mail is set. There is no way here to say another word (L20 rule 6, E5 rule 6).
+ * that not even the mark of a read mail is set. The one word that adds something is `APPEND`, for the copy of what the owner has
+ * sent. There is no way here to say another word (L20 rules 6 and 28, E5 rule 6).
  */
-type Verb = 'LOGIN' | 'LIST' | 'EXAMINE' | 'UID SEARCH' | 'UID FETCH' | 'LOGOUT';
+type Verb = 'LOGIN' | 'LIST' | 'EXAMINE' | 'UID SEARCH' | 'UID FETCH' | 'APPEND' | 'LOGOUT';
 
 export interface Box {
   /** As the server writes it, for every further question. */
@@ -175,6 +176,10 @@ export class Session {
     });
     return out;
   }
+  /** Adds a mail to the mailbox of what was sent, marked as read. */
+  async addSent(raw: string, mail: Buffer): Promise<void> {
+    await this.#say('APPEND', [{ text: raw }, '(\\Seen)', { bytes: mail }]);
+  }
   /** Says goodbye and does not wait for the answer. */
   end(): void {
     if (this.#tls.writable) this.#tls.end(`x${this.#n + 1} LOGOUT\r\n`);
@@ -183,7 +188,7 @@ export class Session {
 
   async #say(
     verb: Verb,
-    args: readonly Arg[],
+    args: readonly (Arg | { bytes: Buffer })[],
     each: (v: Value[]) => void = () => undefined,
     status: (line: string) => void = () => undefined,
   ): Promise<void> {

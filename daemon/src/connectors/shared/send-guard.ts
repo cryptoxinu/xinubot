@@ -1,4 +1,4 @@
-import type { JsonObject, SendTarget } from '@xinu/proto';
+import type { JsonObject, SendTarget, Subject } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { handleOf, recipientsOf, sendTargetOf } from '../../policy/case.ts';
 import type { ProposedAction, StoredFacts } from '../../policy/types.ts';
@@ -17,6 +17,25 @@ export interface AnsweredThread {
   repliedTo: string[];
   /** Everybody in From, To and Cc of the message that is answered, but for the owner. */
   people: string[];
+}
+
+/**
+ * What a grant can name of this message, narrowest first: the conversation that it answers, with exactly those who get it,
+ * and the one person whom it goes to. A new message to several people has none.
+ */
+export function sendSubjects(target: SendTarget): Subject[] {
+  const { account } = target;
+  const handles = recipientsOf(target, [])
+    .map((r) => r.handle)
+    .toSorted();
+  const [only, ...more] = handles;
+  const replyTo = target.channel === 'mail' ? target.replyTo : undefined;
+  return [
+    ...(replyTo === undefined
+      ? []
+      : [{ kind: 'conversation' as const, account, conversation: replyTo.threadId, recipients: handles }]),
+    ...(only === undefined || more.length > 0 ? [] : [{ kind: 'contact' as const, account, handle: only }]),
+  ];
 }
 
 /**

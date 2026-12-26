@@ -58,7 +58,7 @@ const nobodyKnows = (e: unknown): boolean => e instanceof Error && !(e instanceo
 
 test('mail.post: Google gets the mail and its thread in one question, and Microsoft the mail as it is', async (t) => {
   const { web, send, gmail, graph } = await lab(t);
-  const raw = writtenOut(letter()).toString('latin1');
+  const raw = writtenOut(letter(), { isMarked: true }).toString('latin1');
   web.set('gmail.googleapis.com', { type: 'application/json', body: '{"id":"m-9","threadId":"t-1"}' });
   web.set('graph.microsoft.com', { status: 202, body: '' });
   assert.deepEqual(await send(gmail, letter(), { threadId: 't-1' }), { messageId: 'm-9', threadId: 't-1' });
@@ -112,7 +112,7 @@ test('mail.post: by SMTP all readers get it, the hidden ones stand in no line, a
   const [mail, ...more] = server.taken;
   assert.deepEqual(more, []);
   assert.deepEqual([mail?.from, mail?.to], [ICLOUD, ['dana@firm.example', 'kim@x.example', 'ann@y.example']]);
-  assert.equal(mail?.raw.toString('latin1'), writtenOut(letter(), true).toString('latin1'));
+  assert.equal(mail?.raw.toString('latin1'), writtenOut(letter(), { leavesOutBcc: true }).toString('latin1'));
   assert.doesNotMatch(mail.raw.toString('latin1'), /ann@y\.example/);
   assert.ok(server.said.indexOf('STARTTLS') < server.said.indexOf('AUTH PLAIN'));
   assert.ok(!server.said.join('\n').includes(PASSWORD));

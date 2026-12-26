@@ -60,7 +60,10 @@ both(
     const view = await x.view(id);
     const words = Object.fromEntries((view.parts ?? []).map((y) => [y.service, y.words]));
     assert.deepEqual(words, { [`${p}_mail`]: 'working', [`${p}_calendar`]: 'needs_you' });
-    assert.deepEqual(view.can, { reads: ['your calendar', 'your mail'], asks: ['changes your calendar'] });
+    assert.deepEqual(view.can, {
+      reads: ['your calendar', 'your mail'],
+      asks: ['changes your calendar', 'sends a mail', 'labels or archives a mail'],
+    });
     const mail = view.parts?.find((y) => y.service === `${p}_mail`)?.id ?? '';
     await inTime(
       x,

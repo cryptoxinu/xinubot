@@ -2,7 +2,8 @@ import type { AddressInfo, Socket } from 'node:net';
 import type { TestContext } from 'node:test';
 import { createServer } from 'node:tls';
 import type { FixtureWeb } from '../fixture-web.ts';
-import type { Mail, MailBox } from './box.ts';
+import { arrived, asSent } from './arrived.ts';
+import { type Mail, type MailBox, ownId } from './box.ts';
 
 const ADDRESS = '45.20.0.4';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -33,6 +34,7 @@ export class FakeImap {
   /** Whether it marks its mailboxes, as only newer servers do. */
   marks = false;
   validity = 1_700_000_000;
+  now: () => number = Date.now;
   /** So many connections are open, and were at the most. */
   open = 0;
   most = 0;
@@ -51,7 +53,8 @@ export class FakeImap {
     const isUid = /^uid$/i.test(textOf(rest[0]));
     const [verb = '', ...args] = isUid ? rest.slice(1) : rest;
     const name = `${isUid ? 'UID ' : ''}${textOf(verb).toUpperCase()}`;
-    this.said.push([name, ...(name === 'LOGIN' ? [] : [shown(args)])].join(' ').trim());
+    const told = name === 'LOGIN' ? [] : name === 'APPEND' ? args.slice(0, 2) : args;
+    this.said.push([name, shown(told)].join(' ').trim());
     const t = textOf(tag);
     const other = this.instead.findIndex((x) => x.when.test(this.said.at(-1) ?? ''));
     if (other >= 0) {
@@ -77,6 +80,16 @@ export class FakeImap {
         '* LIST (\\Noselect \\HasChildren) "/" "Folders"\r\n',
         `${t} OK done\r\n`,
       ];
+    if (name === 'APPEND') {
+      const found = Object.entries(NAMES).find(([, [n]]) => n === textOf(args[0]));
+      if (found === undefined) return [`${t} NO [TRYCREATE] no such mailbox\r\n`];
+      const m = box.put({
+        ...asSent(arrived(textOf(args[2]))),
+        folder: found[0] as Mail['folder'],
+        at: this.now(),
+      });
+      return [`${t} OK [APPENDUID ${this.validity} ${this.uidOf(box, m)}] done\r\n`];
+    }
     if (name === 'EXAMINE' || name === 'SELECT') {
       const found = Object.entries(NAMES).find(([, [n]]) => n === textOf(args[0]));
       if (found === undefined) return [`${t} NO [NONEXISTENT] no such mailbox\r\n`];
@@ -275,7 +288,7 @@ function linesOf(m: Mail): [name: string, value: string][] {
     ...(m.cc.length === 0 ? [] : [['Cc', m.cc.join(', ')] as [string, string]]),
     ...(m.replyTo === undefined ? [] : [['Reply-To', m.replyTo] as [string, string]]),
     ['Subject', coded(m.subject)],
-    ['Message-ID', `<${m.id}@mail.example>`],
+    ['Message-ID', ownId(m)],
     ...(m.thread === m.id
       ? []
       : ([

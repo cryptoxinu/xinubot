@@ -1,8 +1,18 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Answer } from '../fixture-web.ts';
-import { type Mail, type MailBox, type Query, hasFile, json, previewOf, wordsOf } from './box.ts';
+import {
+  type Mail,
+  type MailBox,
+  type Query,
+  hasFile,
+  hasId,
+  json,
+  ownId,
+  previewOf,
+  wordsOf,
+} from './box.ts';
 
-// The Gmail API as its public reference describes it (24 December 2026), for a program that may only read.
+// The Gmail API as its public reference describes it (24 December 2026).
 
 const no = (code: number, status: string, reason: string): Answer =>
   json({ error: { code, message: 'words for a person', status, errors: [{ reason }] } }, code);
@@ -69,6 +79,7 @@ export class FakeGmail {
         sendAs: [box.person.email, ...box.aliases].map((sendAsEmail, i) => ({
           ...{ sendAsEmail, isDefault: i === 0, isPrimary: i === 0 },
           signature: i === 0 ? box.signature : '',
+          displayName: i === 0 ? box.name : '',
         })),
       });
     if (path === '/messages') return this.#list(box, q);
@@ -183,6 +194,7 @@ export class FakeGmail {
     const mimeType = isMixed ? 'multipart/mixed' : (text['mimeType'] as string);
     const headers = [
       ...m.headers.map(([name, value]) => ({ name, value })),
+      ...(hasId(m) ? [] : [{ name: 'Message-ID', value: ownId(m) }]),
       { name: 'From', value: m.from },
       { name: 'To', value: m.to.join(', ') },
       ...(m.cc.length === 0 ? [] : [{ name: 'Cc', value: m.cc.join(', ') }]),

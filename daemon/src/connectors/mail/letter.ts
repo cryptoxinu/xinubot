@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { XinuError } from '../../errors.ts';
-import { lineOf } from './headers.ts';
+import { MARK_LINE, lineOf } from './headers.ts';
 
 // A mail as it leaves (rule 26): made of what was approved and of nothing else. The text goes as its very bytes, in letters
 // that no server on the way changes. No line names this product, a model or a program.
@@ -111,9 +111,9 @@ function filePart(f: LetterFile): string {
 
 /**
  * The whole mail. The same letter gives the same bytes, however often it is made. `leavesOutBcc`: for a server that is told
- * by itself who gets it.
+ * by itself who gets it. `isMarked`: with the key in a line of its own, for a service that may write another `Message-ID`.
  */
-export function writtenOut(l: Letter, leavesOutBcc = false): Buffer {
+export function writtenOut(l: Letter, how: { leavesOutBcc?: boolean; isMarked?: boolean } = {}): Buffer {
   if (l.to.length + l.cc.length + l.bcc.length === 0) throw wrong('nobody would get this mail');
   const text = [
     'Content-Type: text/plain; charset=utf-8',
@@ -125,10 +125,11 @@ export function writtenOut(l: Letter, leavesOutBcc = false): Buffer {
     `From: ${namedAs(l.from)}`,
     ...(l.to.length === 0 ? [] : [`To: ${listed(l.to)}`]),
     ...(l.cc.length === 0 ? [] : [`Cc: ${listed(l.cc)}`]),
-    ...(l.bcc.length === 0 || leavesOutBcc ? [] : [`Bcc: ${listed(l.bcc)}`]),
+    ...(l.bcc.length === 0 || how.leavesOutBcc === true ? [] : [`Bcc: ${listed(l.bcc)}`]),
     `Subject: ${codedLine(l.subject)}`,
     `Date: ${dateLine(l.at)}`,
     `Message-ID: <${messageIdOf(l.key, l.from.address)}>`,
+    ...(how.isMarked === true ? [`${MARK_LINE}: ${markOf(l.key)}`] : []),
     ...(l.answers === undefined ? [] : threadLines(l.answers)),
     'MIME-Version: 1.0',
   ].join('\r\n');

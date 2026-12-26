@@ -1,0 +1,293 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject, MailTarget } from '@xinu/proto';
+import { type Action, EffectNotApplied } from '../../src/engine/types.ts';
+import { sam } from '../support/fake-auth/profiles.ts';
+import { lineIn } from '../support/fake-mail/arrived.ts';
+import { MailBox } from '../support/fake-mail/box.ts';
+import { type FakeImap, startImap } from '../support/fake-mail/imap.ts';
+import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
+import { type FakeSmtp, startSmtp } from '../support/fake-mail/smtp.ts';
+import { type MailTest, caughtUp, mailStart, mailsOf } from '../support/mail-start.ts';
+import { inTime } from '../support/mcp-start.ts';
+import { until } from '../support/model-lab.ts';
+
+const DANA = 'dana@firm.example';
+const KEY = 'act_01JZ0000000000000000000000';
+/** With a space at the end, a dot alone and other letters: what a service or a program likes to change. */
+const TEXT = 'Hello Dana,\n.\nit is at the desk — bis später. \n\nSam';
+const bytes = (s: string): Uint8Array => new TextEncoder().encode(s);
+const notSent = (e: unknown): boolean => e instanceof EffectNotApplied;
+const nobodyKnows = (e: unknown): boolean => e instanceof Error && !(e instanceof EffectNotApplied);
+
+const both = (name: string, fn: (x: MailTest, p: MailProvider, id: string) => Promise<void>): void => {
+  for (const p of ['google', 'microsoft'] as const)
+    test(`${name}: ${p}`, async (t: TestContext) => {
+      const x = await mailStart(t);
+      x.box(sam).name = 'Sam Döe';
+      await fn(x, p, await x.link(p, sam));
+    });
+};
+/** One tap of the owner, at the provider's own page. */
+async function allow(x: MailTest, p: MailProvider, id: string, untick: string[] = []): Promise<void> {
+  const { url } = await x.open(id, { use: 'read_write' });
+  await inTime(x, x.finish(id, x.auth[p].consent(url, { as: sam, untick })));
+}
+const target = (account: string, more: Partial<MailTarget> = {}): MailTarget => ({
+  ...{ channel: 'mail', account, to: [DANA], cc: [], bcc: [], subject: 'The key', attachments: [], ...more },
+});
+function actionOf(x: MailTest, t: MailTarget, key = KEY): Action {
+  const { space, binding } = x.account(t.account);
+  const a = {
+    ...{ id: key, account: t.account, space, binding },
+    ...{ target: t as unknown as JsonObject, idempotencyKey: key, createdAt: x.clock.now() },
+  };
+  return a as unknown as Action;
+}
+const send = (x: MailTest, a: Action, text = TEXT, signal = new AbortController().signal) =>
+  inTime(x, x.mailPort.sender.send(a, a.idempotencyKey ?? '', bytes(text), signal));
+const readBack = (x: MailTest, a: Action) => inTime(x, x.mailPort.sender.readBack(a));
+
+both(
+  'mail.send: a reply is what was approved, byte for byte, in its thread, with its file',
+  async (x, p, id) => {
+    await allow(x, p, id);
+    const box = x.box(sam);
+    const line: [string, string] = ['References', '<first@mail.example>'];
+    box.put({ id: 'm-1', thread: 't-1', subject: 'The key', headers: [line] });
+    const data = Buffer.from('a contract');
+    const about = {
+      ...{ mediaType: 'application/pdf', origin: 'owner' as const, maxBytes: 100 },
+      labels: { spaces: ['work'], private: true, untrusted: false, privateSources: [] },
+    };
+    const { sha256, size } = await x.port('blobs').put(
+      // eslint-disable-next-line @typescript-eslint/require-await -- one piece, and nothing to wait for
+      (async function* () {
+        yield data;
+      })(),
+      about,
+    );
+    const replyTo = { threadId: 't-1', messageId: 'm-1' };
+    const file = { name: 'Vertrag für Dana.pdf', sha256, size };
+    const t = target(id, { subject: 'Re: The key', bcc: ['ann@y.example'], replyTo, attachments: [file] });
+    const a = actionOf(x, t);
+    const receipt = await send(x, a);
+    const [mail, ...more] = x.mails.taken;
+    assert.deepEqual([more, mail?.text], [[], TEXT]);
+    assert.deepEqual(
+      ['From', 'To', 'Bcc', 'Subject', 'In-Reply-To', 'References', 'X-Action-Ref'].map((n) =>
+        lineIn(mail?.lines ?? [], n),
+      ),
+      [
+        ...[`=?utf-8?B?${Buffer.from('Sam Döe').toString('base64')}?= <${sam.email}>`, DANA],
+        ...['ann@y.example', 'Re: The key', '<m-1@mail.example>'],
+        ...['<first@mail.example> <m-1@mail.example>', KEY],
+      ],
+    );
+    assert.deepEqual(mail?.files, [
+      { name: 'Vertrag für Dana.pdf', type: 'application/pdf', data: Buffer.from(data) },
+    ]);
+    assert.equal(box.find('sent-1')?.thread, 't-1');
+    const ref = { providerMessageId: 'sent-1', providerThreadId: 't-1' };
+    assert.deepEqual([receipt.level, receipt.ref], ['submitted', p === 'google' ? ref : {}]);
+    // Google has written an id of its own over ours, and it is found all the same.
+    assert.deepEqual((await readBack(x, a))?.ref, ref);
+    // A person of the test reads the thread on, as before.
+    assert.equal(mailsOf(await x.alone('search', { query: { subject: 'The key' } })).length, 2);
+  },
+);
+
+both(
+  'mail.read_back: only the mark counts, and a mail that says the same is no evidence',
+  async (x, p, id) => {
+    await allow(x, p, id);
+    const box = x.box(sam);
+    const a = actionOf(x, target(id));
+    // The owner has sent the very same words by hand, just now.
+    box.sent({ to: [DANA], subject: 'The key', text: TEXT, at: x.clock.now() });
+    // Somebody else knows the mark, and what comes in is nothing that was sent.
+    box.put({ subject: 'The key', at: x.clock.now(), headers: [['X-Action-Ref', KEY]] });
+    assert.equal(await readBack(x, a), null);
+
+    // It was taken, and the service broke before it said so.
+    x.mails.thenSays.push({ status: 503, body: '' });
+    await assert.rejects(send(x, a), nobodyKnows);
+    assert.equal(x.mails.taken.length, 1, 'it is not sent again');
+    const found = await readBack(x, a);
+    assert.deepEqual([found?.level, found?.ref['providerMessageId']], ['read_back', 'sent-1']);
+    // Another send of the same words is another one.
+    assert.equal(await readBack(x, actionOf(x, target(id), 'act_01JZ0000000000000000000001')), null);
+  },
+);
+
+both('mail.send: what was not taken is not said to be sent', async (x, p, id) => {
+  await allow(x, p, id);
+  const a = actionOf(x, target(id));
+  x.mails.refuse({ status: 503, body: '' }, { when: /^\/send$/ });
+  await assert.rejects(send(x, a), nobodyKnows);
+  assert.equal(await readBack(x, a), null);
+  x.mails.refuse({ status: 400, body: '{}' }, { when: /^\/send$/ });
+  await assert.rejects(send(x, a), notSent);
+  // A file that is gone, a mail that is gone, an account of somebody else, and a stop before it.
+  const gone = { name: 'a.pdf', sha256: 'a'.repeat(64), size: 1 };
+  const replyTo = { threadId: 't-9', messageId: 'm-9' };
+  for (const t of [target(id, { attachments: [gone] }), target(id, { replyTo })])
+    await assert.rejects(send(x, actionOf(x, t)), notSent);
+  await assert.rejects(send(x, { ...a, binding: a.binding + 1 }), notSent);
+  await assert.rejects(send(x, a, TEXT, AbortSignal.abort()), notSent);
+  assert.deepEqual(x.mails.taken, []);
+  assert.equal(x.mails.asked.filter((q) => q.path === '/send').length, 2, 'each was asked once');
+});
+
+both(
+  'mail.allow: without the right nothing goes, reading goes on, and one tap gives it',
+  async (x, p, id) => {
+    const t = target(id);
+    const { sender } = x.mailPort;
+    assert.equal(await sender.canSend(t), 'out_of_scope');
+    await assert.rejects(send(x, actionOf(x, t)), notSent);
+    const write =
+      p === 'google'
+        ? 'https://www.googleapis.com/auth/gmail.modify'
+        : 'https://graph.microsoft.com/Mail.Send';
+    // The box for it was left empty at the provider: what worked goes on.
+    await assert.rejects(allow(x, p, id, [write]));
+    assert.equal(await sender.canSend(t), 'out_of_scope');
+    x.box(sam).put({ subject: 'Lunch' });
+    assert.equal(mailsOf(await x.alone('search', { query: { subject: 'lunch' } })).length, 1);
+    assert.deepEqual(x.mails.taken, []);
+
+    await allow(x, p, id);
+    assert.equal(await sender.canSend(t), 'ok');
+    assert.deepEqual(x.mails.taken, [], 'to allow it sends nothing');
+    await send(x, actionOf(x, t));
+    assert.equal(x.mails.taken.length, 1);
+  },
+);
+
+both('mail.pause_during_send: a paused account sends nothing and is asked nothing', async (x, p, id) => {
+  await allow(x, p, id);
+  const a = actionOf(x, target(id));
+  x.mails.before = async (one) => {
+    if (one.path !== '/send') return;
+    x.mails.before = () => Promise.resolve();
+    // It takes the mail while the owner pauses the account.
+    await x.route('POST /accounts/{id}/pause', { params: { id } });
+  };
+  const said = await send(x, a).then(
+    () => 'sent',
+    (e: unknown) => (notSent(e) ? 'not sent' : 'nobody knows'),
+  );
+  assert.notEqual(said, 'not sent');
+  const n = x.mails.asked.length;
+  assert.equal(await readBack(x, a), null);
+  await assert.rejects(send(x, a), notSent);
+  assert.equal(x.mails.asked.length, n);
+});
+
+both('mail.facts: who the thread knows, and who is proved to have written in it', async (x, p, id) => {
+  const box = x.box(sam);
+  const now = x.clock.now();
+  box.put({ id: 'm-1', thread: 't-1', at: now - 3000, headers: proofLines(p, 'firm.example') });
+  box.put({ id: 'm-2', thread: 't-1', at: now - 2000, from: 'Eve <eve@bad.example>' });
+  box.put({
+    ...{ id: 'm-3', thread: 't-1', at: now - 1000, headers: proofLines(p, 'firm.example') },
+    ...{ to: [sam.email, 'kim@x.example'], cc: ['lee@x.example'], replyTo: 'other@bad.example' },
+  });
+  const replyTo = { threadId: 't-1', messageId: 'm-3' };
+  const facts = await inTime(x, x.mailPort.factsOf(target(id, { replyTo })));
+  assert.deepEqual(
+    [facts.repliedTo, facts.threadPeople, facts.destination],
+    [[DANA], [DANA, 'kim@x.example', 'lee@x.example'], `${id}/t-1`],
+  );
+  const fresh = await inTime(x, x.mailPort.factsOf(target(id)));
+  assert.deepEqual([fresh.repliedTo, fresh.threadPeople, fresh.destination], [[], undefined, null]);
+});
+
+// -- A mailbox with a server of its own
+
+const ADDRESS = ['sam.doe', 'icloud.com'].join('@');
+const PASSWORD = 'abcd-efgh-ijkl-mnop';
+interface Cloud {
+  x: MailTest;
+  imap: FakeImap;
+  smtp: FakeSmtp;
+  box: MailBox;
+  id: string;
+}
+async function cloud(t: TestContext): Promise<Cloud> {
+  const x = await mailStart(t);
+  const [imap, smtp] = [await startImap(t, x.web), await startSmtp(t, x.web)];
+  const box = new MailBox({ ...sam, id: 'person-cloud', email: ADDRESS });
+  imap.now = () => x.clock.now();
+  imap.users.set('sam.doe', { password: PASSWORD, box });
+  smtp.users.set(ADDRESS, PASSWORD);
+  const { id } = await x.add('imap_mail', { space: 'work' });
+  await x.enter(id, { address: ADDRESS, password: PASSWORD });
+  await inTime(x, x.check(id));
+  await caughtUp(x, id);
+  return { x, imap, smtp, box, id };
+}
+const appends = (c: Cloud): string[] => c.imap.said.filter((s) => s.startsWith('APPEND'));
+
+test('imap.send: the mail goes out once, and one copy stands where the server keeps none', async (t) => {
+  const c = await cloud(t);
+  const { x, smtp, box, id } = c;
+  box.put({ id: 'm-1', at: x.clock.now() });
+  const [found] = mailsOf(await x.alone('search', { query: { subject: 'offer' } }));
+  const { threadId, messageId } = found?.['ref'] as JsonObject;
+  const replyTo = { threadId: String(threadId), messageId: String(messageId) };
+  const a = actionOf(x, target(id, { bcc: ['ann@y.example'], replyTo }));
+  assert.equal(await inTime(x, x.mailPort.sender.canSend(target(id))), 'ok');
+  assert.equal((await send(x, a)).level, 'submitted');
+  assert.deepEqual([smtp.taken.length, smtp.taken[0]?.to], [1, [DANA, 'ann@y.example']]);
+  assert.equal(appends(c).length, 0, 'the server gets the time to file its own');
+  await inTime(
+    x,
+    until('there is a copy', () => box.mails.some((m) => m.folder === 'sent')),
+  );
+  const copy = box.mails.find((m) => m.folder === 'sent');
+  assert.deepEqual([copy?.text, copy?.subject, appends(c).length], [TEXT, 'The key', 1]);
+  // Who got it unseen stands in the copy of the owner alone.
+  assert.equal(copy === undefined ? undefined : lineIn(copy.headers, 'bcc'), 'ann@y.example');
+  assert.doesNotMatch(smtp.taken[0]?.raw.toString('latin1') ?? '', /ann@y|x-action-ref/i);
+  const back = await readBack(x, a);
+  assert.deepEqual([back?.level, back?.ref['providerThreadId']], ['read_back', replyTo.threadId]);
+  assert.deepEqual(
+    c.imap.writes().filter((s) => !s.startsWith('APPEND')),
+    [],
+  );
+});
+
+test('imap.send: a server that files its own copy gets no second one, and a lost copy is no lost mail', async (t) => {
+  const c = await cloud(t);
+  const { x, smtp, box, id } = c;
+  await send(x, actionOf(x, target(id)));
+  const raw = smtp.taken[0]?.raw.toString('latin1') ?? '';
+  const mark = /^Message-ID: (.*)$/m.exec(raw)?.[1]?.trim() ?? '';
+  box.sent({ at: x.clock.now(), headers: [['Message-ID', mark]] });
+  await inTime(x, new Promise((resolve) => x.clock.setTimer(60_000, () => resolve(null))));
+  assert.deepEqual(appends(c), []);
+
+  c.imap.instead.push({ when: /^APPEND/, say: '{tag} NO [OVERQUOTA] full\r\n' });
+  const second = actionOf(x, target(id), 'act_01JZ0000000000000000000002');
+  assert.equal((await send(x, second)).level, 'submitted');
+  await inTime(
+    x,
+    until('it was tried', () => appends(c).length === 1),
+  );
+  await inTime(x, new Promise((resolve) => x.clock.setTimer(60_000, () => resolve(null))));
+  assert.deepEqual([appends(c).length, smtp.taken.length], [1, 2]);
+});
+
+test('imap.send: a service of which nobody knows where it takes mail in cannot send', async (t) => {
+  const { x, box } = await cloud(t);
+  const { id } = await x.add('imap_mail', { space: 'work' });
+  const own = await startImap(t, x.web, 'mail.own.example');
+  own.users.set('sam@own.example', { password: PASSWORD, box });
+  await x.enter(id, { address: 'sam@own.example', password: PASSWORD, server: 'mail.own.example' });
+  await inTime(x, x.check(id));
+  await caughtUp(x, id);
+  assert.equal(await inTime(x, x.mailPort.sender.canSend(target(id))), 'unsupported');
+  await assert.rejects(send(x, actionOf(x, target(id))), notSent);
+});

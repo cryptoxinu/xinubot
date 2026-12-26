@@ -1,6 +1,6 @@
 import { visible } from '../../web/fetch/visible.ts';
 import { domainOf, parseHandle } from '../shared/handles.ts';
-import type { Named, Proof } from './types.ts';
+import type { Linked, Named, Proof } from './types.ts';
 
 // What stands above a mail. A stranger writes most of it, so each part is read by its own rules and nothing is guessed.
 
@@ -231,3 +231,21 @@ export const HEAD_LINES = [
   ...(['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Content-Type', 'Auto-Submitted', 'Precedence'] as const),
   ...(['List-Id', 'List-Unsubscribe', 'X-Autoreply', 'Authentication-Results'] as const),
 ] as const;
+
+/** What a mail program writes between two brackets, and nothing that could be read as more than that. */
+export const MESSAGE_ID = /<([^<>\s"\\\p{Cc}]{1,250})>/gu;
+export const idsIn = (lines: readonly HeaderLine[], name: string): string[] =>
+  valuesOf(lines, name).flatMap((v) => [...v.matchAll(MESSAGE_ID)].map((m) => m[1] ?? ''));
+/** Of our own, beside the `Message-ID`, for a service that writes another one in its place. */
+export const MARK_LINE = 'X-Action-Ref';
+export const LINK_LINES = ['Message-ID', 'References', 'In-Reply-To'] as const;
+/** By which an answer is bound to this mail (RFC 5322, 3.6.4). */
+export function linkedBy(lines: readonly HeaderLine[]): Linked {
+  const [id = null] = idsIn(lines, 'message-id');
+  const all = idsIn(lines, 'references');
+  return { id, references: all.length > 0 ? all : idsIn(lines, 'in-reply-to').slice(0, 1) };
+}
+/** Whether it is the very mail that was sent with this mark. Nothing else of a mail is evidence of that (R-131). */
+export const isMarked = (lines: readonly HeaderLine[], mark: string): boolean =>
+  idsIn(lines, 'message-id').some((id) => id.startsWith(`${mark}@`)) ||
+  valuesOf(lines, MARK_LINE.toLowerCase()).some((v) => v.trim() === mark);

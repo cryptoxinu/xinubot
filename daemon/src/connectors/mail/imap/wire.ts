@@ -140,13 +140,18 @@ const inQuotes = (text: string): string | null =>
  * The pieces of one command. Between two of them the server has to say that it is ready. No text can end a command and
  * begin another: it stands in quotes without a line break in it, or its length is said before it.
  */
-export function piecesOf(tag: string, verb: string, args: readonly Arg[]): Buffer[] {
+export function piecesOf(tag: string, verb: string, args: readonly (Arg | { bytes: Buffer })[]): Buffer[] {
   const pieces: Buffer[] = [];
   let now = Buffer.from(`${tag} ${verb}`);
   for (const a of args) {
     if (typeof a === 'string') {
       if (!/^[\x21-\x7e][\x20-\x7e]*$/.test(a)) throw new Error('no part of a command');
       now = Buffer.concat([now, Buffer.from(` ${a}`)]);
+      continue;
+    }
+    if ('bytes' in a) {
+      pieces.push(Buffer.concat([now, Buffer.from(` {${a.bytes.length}}\r\n`)]));
+      now = a.bytes;
       continue;
     }
     if (a.text.includes('\0')) throw new XinuError('invalid_argument', 'a text cannot hold this sign');

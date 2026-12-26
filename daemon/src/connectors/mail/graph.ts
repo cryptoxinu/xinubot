@@ -18,7 +18,9 @@ import { nameless, wordsOf } from './gmail.ts';
 import {
   type HeaderLine,
   isAutomatic,
+  isMarked,
   lineOf,
+  linkedBy,
   nameOf,
   provedBy,
   saidByMicrosoft,
@@ -27,6 +29,7 @@ import {
 import type {
   Changes,
   Head,
+  Linked,
   MailAttachment,
   MailBackend,
   MailQuery,
@@ -41,6 +44,8 @@ const ME = '/v1.0/me';
 const PAGE = 100;
 const MOST_PAGES = 100;
 const MOST_CHANGES = 2000;
+/** Looked through for one that was sent by a send of ours. */
+const MOST_SENT = 500;
 const SNIPPET = 300;
 const HEAD = [
   ...([
@@ -101,7 +106,7 @@ export class Graph implements MailBackend {
 
   async profile(c: Credentials): Promise<Profile> {
     const me = await this.#client.json(c, ME, {
-      $select: 'mail,userPrincipalName,proxyAddresses,otherMails',
+      $select: 'mail,userPrincipalName,proxyAddresses,otherMails,displayName',
     });
     const all = me['proxyAddresses'];
     // `SMTP:` in capitals is the main one; the others of its kind are aliases. There are also those of a telephone.
@@ -109,7 +114,11 @@ export class Graph implements MailBackend {
       typeof a === 'string' && /^smtp:/i.test(a) ? [a.slice('smtp:'.length)] : [],
     );
     const address = textIn(me, 'mail') || textIn(me, 'userPrincipalName');
-    return { address, own: [...new Set([address, ...aliases])].filter(Boolean) };
+    const name = textIn(me, 'displayName');
+    return {
+      ...{ address, own: [...new Set([address, ...aliases])].filter(Boolean) },
+      ...(name === '' ? {} : { name }),
+    };
   }
 
   /** The ids of the folders are asked for with each piece of work: nothing of an account is kept between two. */
@@ -261,6 +270,24 @@ export class Graph implements MailBackend {
     const got = await this.#client.json(c, `${ME}/mailFolders/sentitems/messages`, query);
     return Math.min(most, Number(got['@odata.count'] ?? 0) || 0);
   }
+  async linked(c: Credentials, id: string): Promise<Linked> {
+    const query = { $select: 'internetMessageId,internetMessageHeaders' };
+    const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, query);
+    return linkedBy(sentLinesIn(m));
+  }
+  async sentBy(c: Credentials, mark: string, since: number): Promise<Pick<Head, 'id' | 'threadId'> | null> {
+    const query = {
+      ...{ $filter: `sentDateTime ge ${timeOf(since)}`, $orderby: 'sentDateTime desc', $top: PAGE },
+      $select: 'id,conversationId,internetMessageId,internetMessageHeaders',
+    };
+    let left = MOST_SENT;
+    for await (const m of this.#all(c, `${ME}/mailFolders/sentitems/messages`, query)) {
+      if (left-- <= 0) return null;
+      if (isMarked(sentLinesIn(m), mark))
+        return { id: textIn(m, 'id'), threadId: textIn(m, 'conversationId') };
+    }
+    return null;
+  }
   async newestFrom(c: Credentials, address: string, since: number): Promise<Head | null> {
     const found = await this.search(c, { from: address, after: dayOf(since) }, 5);
     return found.find((h) => !h.sent && h.from?.handle.value === address) ?? null;
@@ -369,6 +396,12 @@ function personIn(o: JsonObject | undefined): Named[] {
 }
 const linesIn = (m: JsonObject): HeaderLine[] =>
   listIn(m, 'internetMessageHeaders').map((h) => ({ name: textIn(h, 'name'), value: textIn(h, 'value') }));
+
+/** What was sent has no lines there but its id, which stands beside them. */
+const sentLinesIn = (m: JsonObject): HeaderLine[] => [
+  { name: 'Message-ID', value: textIn(m, 'internetMessageId') },
+  ...linesIn(m).filter((l) => l.name.toLowerCase() !== 'message-id'),
+];
 
 function headOf(m: JsonObject, folders: Folders): Head {
   const lines = linesIn(m);
