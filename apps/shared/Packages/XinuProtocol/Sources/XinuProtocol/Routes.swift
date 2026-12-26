@@ -268,7 +268,7 @@ public struct ContinuityRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// A ClientEntry with its ledger line n; seqs as in purge.applied.
+/// A ClientEntry with its ledger line n; seqs and reworded as in purge.applied.
 public struct MissedEntry: Codable, Sendable, Equatable {
   public var kind: Kind
   public var id: String
@@ -276,14 +276,16 @@ public struct MissedEntry: Codable, Sendable, Equatable {
   public var proof: Proof
   public var n: Int
   public var seqs: [Int]?
+  public var reworded: [String]?
 
-  public init(kind: Kind, id: String, refs: [String], proof: Proof, n: Int, seqs: [Int]? = nil) {
+  public init(kind: Kind, id: String, refs: [String], proof: Proof, n: Int, seqs: [Int]? = nil, reworded: [String]? = nil) {
     self.kind = kind
     self.id = id
     self.refs = refs
     self.proof = proof
     self.n = n
     self.seqs = seqs
+    self.reworded = reworded
   }
 
   public enum Kind: OpenEnum {

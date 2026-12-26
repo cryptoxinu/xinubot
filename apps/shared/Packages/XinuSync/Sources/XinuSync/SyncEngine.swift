@@ -466,6 +466,7 @@ public actor SyncEngine {
       guard next != token else { throw DaemonError.refused(.snapshotNeeded) }
     }
     try await forget(snapshot.missed.flatMap(\.refs))
+    await withdraw(snapshot.missed.flatMap { $0.reworded ?? [] })
     try await store.replace(with: snapshot)
     if snapshot.epoch != daemon.epoch {
       daemon.epoch = snapshot.epoch
@@ -535,7 +536,7 @@ public actor SyncEngine {
   private func take(_ events: [EventFrame]) async throws {
     // A notice goes before the row, so that a crash in between repeats this and never skips it.
     try await forget(events.flatMap(Self.forgotten))
-    await withdraw(events.flatMap(Self.handled))
+    await withdraw(events.flatMap(Self.reworded) + events.flatMap(Self.handled))
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
     await news.take(events)
@@ -577,6 +578,11 @@ public actor SyncEngine {
 
   private static func forgotten(_ event: EventFrame) -> [String] {
     if case .purgeApplied(let purge) = event.payload { purge.refs } else { [] }
+  }
+
+  /// The talks and cards that stay and lost words: a notice of them can still say those.
+  private static func reworded(_ event: EventFrame) -> [String] {
+    if case .purgeApplied(let purge) = event.payload { purge.reworded ?? [] } else { [] }
   }
 
   /// The ids whose notifications have no use any more.

@@ -1360,11 +1360,13 @@ export interface ProposalChanged {
   proposal: ProposalRecord;
 }
 
+/** refs are gone as a whole. reworded are the ids of threads, cards and views that stay and lost some of their words: a device drops its copy of such a view, and the notices of all of them. */
 export interface PurgeApplied {
   n: number;
   tombstoneId: TombstoneId;
   refs: string[];
   seqs: number[];
+  reworded?: string[];
   proof?: Proof;
 }
 
@@ -1957,7 +1959,7 @@ export interface ContinuityRequest {
   secret: Base64Url32;
 }
 
-/** A ClientEntry with its ledger line n; seqs as in purge.applied. */
+/** A ClientEntry with its ledger line n; seqs and reworded as in purge.applied. */
 export interface MissedEntry {
   kind: "purge" | "device" | "key" | "unknown";
   id: string;
@@ -1965,6 +1967,7 @@ export interface MissedEntry {
   proof: Proof;
   n: number;
   seqs?: number[];
+  reworded?: string[];
 }
 
 export interface SnapshotQuery {

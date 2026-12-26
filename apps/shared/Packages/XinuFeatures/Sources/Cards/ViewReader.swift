@@ -43,8 +43,13 @@ final class ViewReader {
     wanted = body.rev
     card = context.card
     stage = context.stage
-    model = KitModel(KitView(id: body.viewId, rev: 0, title: "", blocks: []))
+    model = Self.empty(body.viewId)
+  }
+
+  private static func empty(_ id: ViewId) -> KitModel {
+    let model = KitModel(KitView(id: id, rev: 0, title: "", blocks: []))
     model.freshness = .waiting(nil)
+    return model
   }
 
   /// Shows the copy of this device, then every newer revision, as long as somebody looks.
@@ -57,7 +62,14 @@ final class ViewReader {
     }
     await load()
     for await latest in stage.host.revisions(of: id) {
-      guard let latest, latest > shown else { continue }
+      guard let latest else {
+        // Words went out of it that may stand here, so nothing of it stays on the screen until it is read again.
+        guard shown > 0 else { continue }
+        (model, shown) = (Self.empty(id), 0)
+        await load(again: true)
+        continue
+      }
+      guard latest > shown else { continue }
       wanted = max(wanted, latest)
       await load()
     }

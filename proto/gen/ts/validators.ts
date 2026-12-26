@@ -35724,7 +35724,7 @@ return errors === 0;
 }
 
 const checkPurgeApplied = validate949;
-const schema299 = {"type":"object","additionalProperties":false,"required":["n","tombstoneId","refs","seqs"],"properties":{"n":{"type":"integer","minimum":0,"maximum":9007199254740991},"tombstoneId":{"$ref":"#/$defs/TombstoneId"},"refs":{"type":"array","items":{"type":"string"}},"seqs":{"type":"array","items":{"type":"integer","minimum":0,"maximum":9007199254740991}},"proof":{"$ref":"#/$defs/Proof"}}};
+const schema299 = {"type":"object","additionalProperties":false,"required":["n","tombstoneId","refs","seqs"],"properties":{"n":{"type":"integer","minimum":0,"maximum":9007199254740991},"tombstoneId":{"$ref":"#/$defs/TombstoneId"},"refs":{"type":"array","items":{"type":"string"}},"seqs":{"type":"array","items":{"type":"integer","minimum":0,"maximum":9007199254740991}},"reworded":{"type":"array","items":{"type":"string"}},"proof":{"$ref":"#/$defs/Proof"}}};
 
 function validate949(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -35739,7 +35739,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "n") || (key0 === "tombstoneId")) || (key0 === "refs")) || (key0 === "seqs")) || (key0 === "proof"))){
+if(!((((((key0 === "n") || (key0 === "tombstoneId")) || (key0 === "refs")) || (key0 === "seqs")) || (key0 === "reworded")) || (key0 === "proof"))){
 validate949.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -35860,16 +35860,47 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.proof !== undefined){
+if(data.reworded !== undefined){
+let data6 = data.reworded;
 const _errs13 = errors;
-if(!(validate157(data.proof, {instancePath:instancePath+"/proof",parentData:data,parentDataProperty:"proof",rootData}))){
-vErrors = vErrors === null ? validate157.errors : vErrors.concat(validate157.errors);
-errors = vErrors.length;
+if(errors === _errs13){
+if(Array.isArray(data6)){
+var valid3 = true;
+const len2 = data6.length;
+for(let i2=0; i2<len2; i2++){
+const _errs15 = errors;
+if(typeof data6[i2] !== "string"){
+validate949.errors = [{instancePath:instancePath+"/reworded/" + i2,schemaPath:"#/properties/reworded/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid3 = _errs15 === errors;
+if(!valid3){
+break;
+}
+}
+}
+else {
+validate949.errors = [{instancePath:instancePath+"/reworded",schemaPath:"#/properties/reworded/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+return false;
+}
 }
 var valid0 = _errs13 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.proof !== undefined){
+const _errs17 = errors;
+if(!(validate157(data.proof, {instancePath:instancePath+"/proof",parentData:data,parentDataProperty:"proof",rootData}))){
+vErrors = vErrors === null ? validate157.errors : vErrors.concat(validate157.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs17 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -44199,7 +44230,7 @@ return errors === 0;
 }
 
 const checkMissedEntry = validate1195;
-const schema387 = {"type":"object","additionalProperties":false,"required":["kind","id","refs","proof","n"],"properties":{"kind":{"type":"string","enum":["purge","device","key"]},"id":{"type":"string"},"refs":{"type":"array","items":{"type":"string"}},"proof":{"$ref":"#/$defs/Proof"},"n":{"type":"integer","minimum":0,"maximum":9007199254740991},"seqs":{"type":"array","items":{"type":"integer","minimum":0,"maximum":9007199254740991}}}};
+const schema387 = {"type":"object","additionalProperties":false,"required":["kind","id","refs","proof","n"],"properties":{"kind":{"type":"string","enum":["purge","device","key"]},"id":{"type":"string"},"refs":{"type":"array","items":{"type":"string"}},"proof":{"$ref":"#/$defs/Proof"},"n":{"type":"integer","minimum":0,"maximum":9007199254740991},"seqs":{"type":"array","items":{"type":"integer","minimum":0,"maximum":9007199254740991}},"reworded":{"type":"array","items":{"type":"string"}}}};
 
 function validate1195(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -44214,7 +44245,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "kind") || (key0 === "id")) || (key0 === "refs")) || (key0 === "proof")) || (key0 === "n")) || (key0 === "seqs"))){
+if(!(((((((key0 === "kind") || (key0 === "id")) || (key0 === "refs")) || (key0 === "proof")) || (key0 === "n")) || (key0 === "seqs")) || (key0 === "reworded"))){
 validate1195.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -44362,6 +44393,37 @@ var valid0 = _errs13 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.reworded !== undefined){
+let data8 = data.reworded;
+const _errs17 = errors;
+if(errors === _errs17){
+if(Array.isArray(data8)){
+var valid3 = true;
+const len2 = data8.length;
+for(let i2=0; i2<len2; i2++){
+const _errs19 = errors;
+if(typeof data8[i2] !== "string"){
+validate1195.errors = [{instancePath:instancePath+"/reworded/" + i2,schemaPath:"#/properties/reworded/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid3 = _errs19 === errors;
+if(!valid3){
+break;
+}
+}
+}
+else {
+validate1195.errors = [{instancePath:instancePath+"/reworded",schemaPath:"#/properties/reworded/type",keyword:"type",params:{type: "array"},message:"must be array"}];
+return false;
+}
+}
+var valid0 = _errs17 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

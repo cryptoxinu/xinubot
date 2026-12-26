@@ -69,6 +69,24 @@ import XinuSync
     #expect(reader.model.state == ["most": .integer(80)])
   }
 
+  /// The revision is the same, so without this the old words would stand there until somebody opens the talk anew.
+  @Test func wordsThatWentLeaveAnOpenView() async {
+    var before = Samples.shown()
+    before.title = "Trains to 4471"
+    host.views[id] = before
+    await reader.follow(1)
+    #expect(reader.model.view.title == "Trains to 4471")
+    host.dropped = [id]
+    host.failure = TransportError.hostSilent
+    await reader.follow(1)
+    #expect(reader.isMissing && reader.model.view.title.isEmpty && reader.model.view.blocks.isEmpty)
+    host.failure = nil
+    host.views[id] = Samples.shown()
+    await reader.follow(1)
+    #expect(reader.model.view.title == "Trains to Bergen" && !reader.isMissing)
+    #expect(reader.model.freshness == .fresh)
+  }
+
   @Test func aTapGoesWithItsRevisionAndWhatStandsInTheControls() async throws {
     host.views[id] = Samples.shown()
     await reader.follow(1)

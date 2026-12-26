@@ -664,6 +664,64 @@ import XinuVerify
     await workspace.close()
   }
 
+  /// The talk stays, but its notice can still say the words that went.
+  @Test(arguments: [false, true])
+  func whatLostWordsLosesItsNotice(bySnapshot: Bool) async throws {
+    let daemon = FakeDaemon()
+    let other = "thr_01JZ0000000000000000000002"
+    for id in [thread, other] { await daemon.add(thread: plainThread(id)) }
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    for id in [thread, other, "crd_1"] {
+      device.notifier.show(.init(id: id, title: "", body: ""))
+    }
+    await workspace.pauseSync()
+    await daemon.turn {
+      let (proof, lost) = (Proof(keyId: "k", sig: "s"), [thread, "crd_1", "vw_1"])
+      $0.missed.append(
+        MissedEntry(
+          kind: .purge, id: "tmb_1", refs: [], proof: proof, n: 1, seqs: [], reworded: lost))
+      $0.append(
+        .purgeApplied(
+          PurgeApplied(
+            n: 1, tombstoneId: "tmb_1", refs: [], seqs: [], reworded: lost, proof: proof)),
+        in: nil)
+      if bySnapshot { $0.oldest = $0.log.last!.seq + 1 }
+    }
+    await workspace.resumeSync()
+    try await eventually("one is left") { device.notifier.delivered() == [other] }
+    #expect(try await workspace.store.thread(thread).thread?.id == thread)
+    await workspace.close()
+  }
+
+  /// The answer was made before the words went, and arrives after this device was told.
+  @Test func aViewThatWasOnItsWayIsAskedForAgain() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    let id = "vw_01JZ0000000000000000000001"
+    let titled = { KitView(id: id, rev: 1, title: $0, blocks: []) }
+    await daemon.turn {
+      $0.show(titled("before"), card: "crd_1", in: thread)
+      $0.holdsAnswer = "/views"
+    }
+    let asked = Task { try await workspace.view(id, rev: nil, in: thread) }
+    try await eventually("the answer waits") { await daemon.waiting == 1 }
+    await daemon.turn {
+      $0.show(titled("after"), card: "crd_1", in: thread)
+      $0.append(
+        .purgeApplied(
+          PurgeApplied(
+            n: 1, tombstoneId: "tmb_1", refs: [], seqs: [], reworded: [id],
+            proof: Proof(keyId: "k", sig: "s"))), in: nil)
+    }
+    try await eventually("told") { try await workspace.store.link().ledgerN == 1 }
+    await daemon.letGo()
+    #expect(try await asked.value.view.title == "after")
+    #expect(try await workspace.store.view(id)?.view.title == "after")
+    await workspace.close()
+  }
+
   @Test func afterARestoreTheLedgerGoesFirst() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())

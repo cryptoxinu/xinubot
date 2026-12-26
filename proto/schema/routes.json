@@ -170,7 +170,7 @@
       }
     },
     "MissedEntry": {
-      "description": "A ClientEntry with its ledger line n; seqs as in purge.applied.",
+      "description": "A ClientEntry with its ledger line n; seqs and reworded as in purge.applied.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "id", "refs", "proof", "n"],
@@ -180,7 +180,8 @@
         "refs": { "type": "array", "items": { "type": "string" } },
         "proof": { "$ref": "signing.json#/$defs/Proof" },
         "n": { "type": "integer", "minimum": 0 },
-        "seqs": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+        "seqs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "reworded": { "type": "array", "items": { "type": "string" } }
       }
     },
     "SnapshotQuery": {

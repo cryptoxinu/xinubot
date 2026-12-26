@@ -64,4 +64,36 @@ private func view(_ rev: Int, _ title: String = "Trains") -> KitView {
     #expect(try await store.view(id) == nil)
     #expect(try await !store.everyText().contains("kept-secret"))
   }
+  /// A view loses words under the revision that it has, so the copy goes and is read again.
+  @Test(arguments: [false, true]) func aViewThatLostWordsIsNotKept(bySnapshot: Bool) async throws {
+    let other = ulid("vw", 2)
+    try await store.keepView(view(2, "kept-secret"), of: thread)
+    try await store.keepView(
+      KitView(id: other, rev: 1, title: "Stays", blocks: []), of: thread)
+    var heard = store.observeRevision(of: id).makeAsyncIterator()
+    #expect(await heard.next() == .some(2))
+    if bySnapshot {
+      let missed = MissedEntry(
+        kind: .purge, id: "tmb_1", refs: [], proof: proof, n: 1, seqs: [], reworded: [thread, id])
+      try await store.replace(with: snapshot(seq: 9, ledgerN: 1, missed: [missed]))
+    } else {
+      let purge = XinuProtocol.PurgeApplied(
+        n: 1, tombstoneId: "tmb_1", refs: [], seqs: [], reworded: [thread, id], proof: proof)
+      try await store.apply([event(1, .purgeApplied(purge), in: nil)])
+    }
+    #expect(try await !store.everyText().contains("kept-secret"))
+    #expect(await heard.next() == .some(nil))
+    #expect(try await store.view(other)?.view.title == "Stays")
+    #expect(try await store.thread(thread).thread?.id == thread, "only a few words of it went")
+  }
+
+  @Test func anAnswerFromBeforeARemovalIsNotKept() async throws {
+    let asked = try await store.link().ledgerN
+    let purge = XinuProtocol.PurgeApplied(
+      n: 1, tombstoneId: "tmb_1", refs: [], seqs: [], reworded: [id], proof: proof)
+    try await store.apply([event(1, .purgeApplied(purge), in: nil)])
+    #expect(try await store.keepView(view(1, "kept-secret"), of: thread, asked: asked) == false)
+    #expect(try await !store.everyText().contains("kept-secret"))
+    #expect(try await store.keepView(view(1), of: thread, asked: 1))
+  }
 }
