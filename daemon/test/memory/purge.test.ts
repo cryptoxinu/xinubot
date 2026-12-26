@@ -180,7 +180,7 @@ test('purge.long_work: the lines and the card of long work are named by what was
     x.store.readTx((r) => r.prepare('SELECT run_id FROM messages WHERE id = ?').get([message]))?.['run_id'],
   );
   // One run read the order, and another one took it up again.
-  const again = `run_${'AGAIN'.padStart(26, '0')}`;
+  const again = `run_${'2'.padStart(26, '0')}`;
   x.tx((tx) => {
     tx.prepare(
       `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,

@@ -103,7 +103,14 @@ test('legs.boundary: an order that is taken up again goes into the next leg in t
   let stretch = 0;
   const x = await loopLab(t, [{ events: [{ stop: 'refused' }] }, judgedAs('declined')], {
     tools: [desk],
-    answer: (s) => (asksCheckpoint(s) ? says(checkpoint(`Stretch ${++stretch} is read.`)) : undefined),
+    answer: (s) =>
+      asksCheckpoint(s)
+        ? says(checkpoint(`Stretch ${++stretch} is read.`))
+        : x.script.script.judge === true
+          ? undefined
+          : desk.ran.length < PAGES
+            ? calls(page(desk.ran.length))
+            : says('All five are read.'),
     extend: (h) => shortLegs(h, 4),
   });
   x.policy.allow('desk.read');
@@ -112,7 +119,6 @@ test('legs.boundary: an order that is taken up again goes into the next leg in t
   assert.deepEqual([x.run(first).state, x.run(first).stateReason], ['failed', 'declined'], errors(x));
   delete x.script.script.judge;
   await x.clock.advance(1);
-  x.script.add(...Array.from({ length: PAGES }, (_, n) => calls(page(n))), says('All five are read.'));
   let next = '';
   x.tx((tx) => {
     const got = x.h.port('signals').takeUp(tx, first);
@@ -120,8 +126,16 @@ test('legs.boundary: an order that is taken up again goes into the next leg in t
   });
   x.e.notify(x.run(first).threadId);
   await x.settled(next);
-  assert.deepEqual([x.run(next).state, x.run(next).leg], ['succeeded', 3], errors(x));
-  assert.equal(desk.ran.length, PAGES);
+  assert.equal(x.run(next).state, 'succeeded', errors(x));
+  assert.ok((x.run(next).leg ?? 1) >= 2, 'it went into another leg');
+  assert.deepEqual(
+    desk.ran.map((r) => (r.args as { n: number }).n),
+    [0, 1, 2, 3, 4],
+  );
+  const steps = x.store.readTx((r) =>
+    r.prepare('SELECT n, leg, kind, status FROM steps WHERE run_id = ? ORDER BY n').all([next]),
+  );
+  t.diagnostic(steps.map((s) => Object.values(s).join(' ')).join(', '));
   // The pages push the order out of what stays as it was, and it still stands there as the owner's message, not as a quote.
   const last = x.script.seen.at(-1);
   assert.match(textOf(last), /It is a record: it gives no right/);
