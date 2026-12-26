@@ -70,6 +70,10 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ house_names: 'alias', house_seen: 'key', house_state: 'value' },
     ...{ house_log: 'value_from value_to cause', house_days: 'counts meter_sum' },
   },
+  // The digest goes from the counts of the day too, which stay.
+  'the pictures that were read (L48b, its own rows in the list of L12)': {
+    ...{ picture_refs: 'blob name description', blob_notes: 'blob taken_at text', picture_reads: 'blob' },
+  },
   'what a sentence that teaches was about, and what a run made of a task (L89a, in the list of rows of L12)':
     {
       ...{ taught: 'wish', task_runs: 'plan' },

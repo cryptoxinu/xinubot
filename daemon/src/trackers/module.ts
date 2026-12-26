@@ -167,6 +167,7 @@ function build(h: Host, templates: readonly Template[]): () => void {
         labels: () => h.port('labels'),
         keepers,
         links: () => h.optional('sheetLinks'),
+        pictures: () => h.optional('pictures'),
         // The rows need no reader of files. Without one, a list from a file has to wait.
         workbooks: async () => {
           if ((await h.need('documents')) === 'off') throw switchedOff('documents');

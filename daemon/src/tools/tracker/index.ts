@@ -6,12 +6,13 @@ import { putNotice } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { staysInside } from '../../memory/rounds.ts';
+import type { Pictures } from '../../pictures/types.ts';
 import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { type DefineParts, type Wanted, define } from '../../trackers/define.ts';
 import { isApproved, keepsDrafts } from '../../trackers/drafts.ts';
-import { evidenceFor } from '../../trackers/evidence.ts';
+import { evidenceFor, givenIn } from '../../trackers/evidence.ts';
 import {
   type Filled,
   type List,
@@ -61,6 +62,8 @@ export interface TrackerToolParts extends DefineParts {
   keepers: Pick<Keepers, 'ifThere'>;
   /** Which trackers follow a sheet. Null while that part is off. */
   links: () => SheetLinks | null;
+  /** Null: nothing here reads pictures. */
+  pictures: () => Pick<Pictures, 'attachmentNote'> | null;
   clock: Clock;
 }
 
@@ -192,6 +195,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
     const { labels } = o.labels().read(ctx.threadId);
     const [key, values] = [a['key'] as Values, a['values'] as Values];
     const source = a['source'] as string | undefined;
+    const isPhoto = source !== undefined && read((r) => givenIn(r, ctx.runId, source)) !== null;
+    const photo = isPhoto ? (o.pictures()?.attachmentNote(source, ctx.threadId) ?? null) : null;
     return ctx.commit((t) =>
       t.savepoint(() => {
         const records = o.records();
@@ -204,7 +209,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         requireRight(t, c, ctx.bot);
         const all = checkedValues(c, { ...key, ...values });
         const from = evidenceFor(t, o.blobs(), {
-          ...{ collection: c, values: all, source, runId: ctx.runId, labels, now: ctx.clock.now() },
+          ...{ collection: c, values: all, source, photo, runId: ctx.runId, labels, now: ctx.clock.now() },
         });
         const odd = from.unsaid.find((f) => c.schema.key.includes(f));
         if (odd !== undefined) refuse(odd, 'is a value that the source does not hold');
@@ -410,7 +415,12 @@ export function trackerTool(o: TrackerToolParts): Tool {
           {
             collection: COLLECTION,
             ...{ key: { type: 'object' }, values: { type: 'object', description: 'null clears a field' } },
-            source: { ...TEXT, minLength: 3, maxLength: 500, description: 'id or address from a result' },
+            source: {
+              ...TEXT,
+              minLength: 3,
+              maxLength: 500,
+              description: 'id or address from a result, or the file of a photo',
+            },
           },
           ['collection', 'key', 'values'],
         ),
