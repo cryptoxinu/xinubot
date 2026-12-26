@@ -2471,9 +2471,18 @@ export interface HomeFileQuery {
   path: string;
 }
 
+/** commit is empty for a file that ships with Xinu Bot and that nobody has changed. For a folder text is empty, and files names what lies below it. */
 export interface HomeFile {
   path: string;
   text: string;
+  commit: string;
+  files?: HomeEntry[];
+  data?: Json;
+  cap?: number;
+}
+
+export interface HomeEntry {
+  path: string;
   commit: string;
 }
 
@@ -4935,6 +4944,7 @@ export interface ReceivedTypes {
   "BotRemoveAnswer": BotRemoveAnswer;
   "HomeFileQuery": HomeFileQuery;
   "HomeFile": HomeFile;
+  "HomeEntry": HomeEntry;
   "HomeHistoryQuery": HomeHistoryQuery;
   "HomeHistory": HomeHistory;
   "HomeRevertRequest": HomeRevertRequest;

@@ -406,6 +406,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "BotRemoveAnswer": BotRemoveAnswer.self,
   "HomeFileQuery": HomeFileQuery.self,
   "HomeFile": HomeFile.self,
+  "HomeEntry": HomeEntry.self,
   "HomeHistoryQuery": HomeHistoryQuery.self,
   "HomeHistory": HomeHistory.self,
   "HomeRevertRequest": HomeRevertRequest.self,

@@ -936,12 +936,25 @@
       "properties": { "path": { "type": "string", "maxLength": 1024 } }
     },
     "HomeFile": {
+      "description": "commit is empty for a file that ships with Xinu Bot and that nobody has changed. For a folder text is empty, and files names what lies below it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["path", "text", "commit"],
       "properties": {
         "path": { "type": "string" },
         "text": { "type": "string" },
+        "commit": { "type": "string" },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/HomeEntry" } },
+        "data": { "x-json": true, "description": "What a file of plain data says, or the head of a text." },
+        "cap": { "type": "integer", "description": "The most characters of its text. The head of a voice card does not count." }
+      }
+    },
+    "HomeEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "commit"],
+      "properties": {
+        "path": { "type": "string" },
         "commit": { "type": "string" }
       }
     },

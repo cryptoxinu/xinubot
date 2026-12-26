@@ -68,6 +68,9 @@ export function requirePath(path: string): HomeKind {
   return kind;
 }
 
+/** Null: only the limit that every file has. */
+export const capOf = (path: string): number | null => TABLE.find((k) => k.form.test(path))?.cap ?? null;
+
 /** Too long is refused and never cut. */
 export function requireLength(path: string, text: string): void {
   const cap = TABLE.find((k) => k.form.test(path))?.cap ?? MAX_TEXT;

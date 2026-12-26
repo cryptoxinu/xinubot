@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Json, JsonObject } from '@xinu/proto';
+import type { HomeFile, Json, JsonObject } from '@xinu/proto';
 import { type BotsTest, RECIPE, botsStart } from '../support/bots-start.ts';
 import { rest } from '../support/engine-start.ts';
 import { gitIn } from '../support/real-git.ts';
@@ -142,7 +142,7 @@ test('home.routes: an edit names what it changed, and is taken back', async (t) 
   const was = b.text(SOUL);
   const { commit = '', changeId = '' } = await b.edit(SOUL, 'One.\n');
   assert.deepEqual(await b.route('GET /home/file', { query: { path: SOUL } }), {
-    ...{ path: SOUL, text: 'One.\n', commit },
+    ...{ path: SOUL, text: 'One.\n', commit, cap: 2000 },
   });
   await assert.rejects(b.edit(SOUL, 'Two.\n', old), (e: unknown) => {
     const { code, details } = e as { code: string; details: JsonObject };
@@ -156,13 +156,44 @@ test('home.routes: an edit names what it changed, and is taken back', async (t) 
     history.commits.map((c) => c['commit']),
     [commit, old],
   );
+  // Each says what it changed, and what taking it back would change now, before anybody does that.
+  const [newest, first] = history.commits;
+  assert.match(String(newest?.['diff']), /^\+One\.$/m);
+  assert.equal(String(newest?.['back']).includes('\n-One.\n'), true);
+  assert.deepEqual([newest?.['stays'], first?.['stays']], [undefined, 'first']);
   await b.route('POST /home/revert', { body: { commit: changeId, clientOpId: 'op' } });
   assert.equal(b.text(SOUL), was);
+  const after = await b.route<{ commits: JsonObject[] }>('GET /home/history', { query: { path: SOUL } });
+  const undone = after.commits.find((c) => c['changeId'] === changeId);
+  assert.deepEqual([undone?.['stays'], undone?.['back']], ['done', undefined]);
   for (const path of ['../xinu.db', 'bots/primary/../../x', 'spaces/work/accounts.yaml', 'nothing.txt'])
     await assert.rejects(b.edit(path, 'x'), codeIs('invalid_argument'), path);
   await assert.rejects(b.edit('rules/rules.yaml', 'items: []', ''), codeIs('invalid_argument'));
   await assert.rejects(b.route('GET /home/file', { query: { path: '../xinu.db' } }), codeIs('not_found'));
   await assert.rejects(b.edit('bots/nobody/SOUL.md', 'x', ''), codeIs('not_found'));
+});
+
+test('home.shipped: what nobody has changed yet can be read, listed and changed', async (t) => {
+  const b = await botsStart(t);
+  const file = (path: string) => b.route<HomeFile>('GET /home/file', { query: { path } });
+  const card = 'owner/voices/work-team/CARD.md';
+  const ours = await file(card);
+  assert.deepEqual([ours.commit, ours.cap], ['', 1500]);
+  assert.equal((ours.data as JsonObject)['register'], 'business');
+  const map = (await file('owner/audiences.yaml')).data as JsonObject;
+  assert.ok(Array.isArray(map['audiences']) && Array.isArray(map['map']));
+
+  const { commit = '' } = await b.edit(card, `${ours.text}Say hello first.\n`, '');
+  const mine = await file(card);
+  assert.deepEqual([mine.commit, mine.text.endsWith('Say hello first.\n')], [commit, true]);
+  // A folder names the ones that ship beside his own, each once.
+  const { files = [] } = await file('owner/voices/');
+  assert.deepEqual(
+    files.filter((f) => f.path === card),
+    [{ path: card, commit }],
+  );
+  assert.ok(files.some((f) => f.path === 'owner/voices/owner-chat/CARD.md' && f.commit === ''));
+  await assert.rejects(file('spaces/nowhere'), codeIs('not_found'));
 });
 
 test('bot.archive', async (t) => {

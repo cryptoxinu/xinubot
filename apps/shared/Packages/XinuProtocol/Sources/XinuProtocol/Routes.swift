@@ -1349,14 +1349,31 @@ public struct HomeFileQuery: Codable, Sendable, Equatable {
   }
 }
 
+/// commit is empty for a file that ships with Xinu Bot and that nobody has changed. For a folder text is empty, and files names what lies below it.
 public struct HomeFile: Codable, Sendable, Equatable {
   public var path: String
   public var text: String
   public var commit: String
+  public var files: [HomeEntry]?
+  public var data: JSONValue?
+  public var cap: Int?
 
-  public init(path: String, text: String, commit: String) {
+  public init(path: String, text: String, commit: String, files: [HomeEntry]? = nil, data: JSONValue? = nil, cap: Int? = nil) {
     self.path = path
     self.text = text
+    self.commit = commit
+    self.files = files
+    self.data = data
+    self.cap = cap
+  }
+}
+
+public struct HomeEntry: Codable, Sendable, Equatable {
+  public var path: String
+  public var commit: String
+
+  public init(path: String, commit: String) {
+    self.path = path
     self.commit = commit
   }
 }
