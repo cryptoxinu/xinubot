@@ -288,7 +288,10 @@ export class Follower implements SheetLinks {
       if (got.fault.code !== 'conflict')
         return this.#hold(link, { why: 'unreadable', seen, says: got.fault.message });
       // It is being written. After the second time it is left until its next change (rule 2).
-      if (this.#isOften(`busy:${name}`)) this.#store(link, (t, now) => this.#put(t, { ...now, seen }));
+      if (this.#isOften(`busy:${name}`)) {
+        this.#odd.delete(`busy:${name}`);
+        this.#store(link, (t, now) => this.#put(t, { ...now, seen }));
+      }
       return;
     }
     this.#odd.delete(`busy:${name}`);

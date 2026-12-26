@@ -91,11 +91,18 @@ class Step {
     const own = was?.recordId == null ? undefined : this.#byId.get(was.recordId);
     return this.#byName.get(line.name) ?? own ?? null;
   }
-  /** Whether nobody but this sheet has written in the row. */
+  /**
+   * Whether nobody but this sheet has written in the row. Without a line of the last step to go by, what came in by a list
+   * out of it or by a step before counts: only a step writes as the owner with neither a device nor a run.
+   */
   #isOwn(row: RowOf, was: Entry | undefined): boolean {
     if (was !== undefined) return was.isOwn && was.recordId === row.id && was.rev === row.rev;
     const { fills } = this.#w.link;
-    return revisionsOf(this.#t, row.id).every((x) => fills.includes(x.changeId) && x.undoneBy === null);
+    return revisionsOf(this.#t, row.id).every(
+      (x) =>
+        x.undoneBy === null &&
+        (fills.includes(x.changeId) || (x.origin === 'owner' && x.runId === null && x.deviceId === null)),
+    );
   }
 
   note(line: Line): void {
@@ -127,7 +134,9 @@ class Step {
     const [take, isOwn]: [Values, boolean] = [{}, this.#isOwn(row, was)];
     let replaced = 0;
     for (const [field, sheet] of Object.entries(line.values)) {
-      const base = was === undefined || isFresh ? undefined : (was.data[field] ?? null);
+      // What the sheet alone has written is what it held.
+      const before = isOwn ? (row.data[field] ?? null) : undefined;
+      const base = was === undefined || isFresh ? before : (was.data[field] ?? null);
       const what = decide({ base, sheet, here: row.data[field] });
       if (what === 'leave') continue;
       take[field] = sheet;

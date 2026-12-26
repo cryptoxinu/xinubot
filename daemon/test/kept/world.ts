@@ -100,6 +100,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'web',
     'views',
     'trackers',
+    'sheet-links',
     'backup',
     'push',
     'scheduler',

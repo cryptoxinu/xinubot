@@ -7,9 +7,9 @@ import { DocFault } from '../../src/documents/limits.ts';
 import type { WholeCell, WholeTable } from '../../src/documents/query/whole.ts';
 import type { Whole } from '../../src/documents/reader.ts';
 import { jobs } from '../../src/engine/registry.ts';
-import { noticeActs } from '../../src/gateway/ports.ts';
+import { type OnDisowned, noticeActs } from '../../src/gateway/ports.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
-import type { DaemonModule } from '../../src/host.ts';
+import type { DaemonModule, PortMap } from '../../src/host.ts';
 import { type Link, linkOf } from '../../src/sheet-links/link.ts';
 import { sheetLinksModule } from '../../src/sheet-links/module.ts';
 import type { Values } from '../../src/trackers/types.ts';
@@ -86,6 +86,17 @@ const documents = (sheet: () => FakeSheet): DaemonModule => ({
   },
 });
 
+/** Stands for the list of devices, and tells who listens that some were never the owner's. */
+const devices = (heard: OnDisowned[]): DaemonModule => ({
+  ...{ name: 'devices', core: false, requires: [] },
+  wire(h) {
+    h.provide('devices', {
+      onDisowned: (fn: OnDisowned) => void heard.push(fn),
+      ...{ onRevoked: () => undefined, onVouched: () => undefined, retell: () => [] },
+    } as unknown as PortMap['devices']);
+  },
+});
+
 export interface SheetLab extends TrackerLab {
   sheet: FakeSheet;
   /** The chat in which the owner has asked for the list. */
@@ -101,6 +112,8 @@ export interface SheetLab extends TrackerLab {
   /** The open notices with this code. */
   notices(code: string): { id: string; text: string; actions: string[] }[];
   taps(id: string, action: 'undo' | 'follow' | 'unfollow' | 'use_now'): Promise<void>;
+  /** The owner says that a device was never theirs. What is told of it. */
+  disowns(d: { devices?: string[]; runs?: string[] }): string[];
   /** Somebody else than the sheet writes in a row. */
   hand(firm: string, values: Values): Promise<void>;
 }
@@ -110,8 +123,11 @@ const MINUTE = 60_000;
 
 export async function sheetLab(t: TestContext): Promise<SheetLab> {
   let sheet: FakeSheet | null = null;
+  const heard: OnDisowned[] = [];
   const its = (): FakeSheet => sheet ?? assert.fail('there is no sheet yet');
-  const x = (await trackerLab(t, { modules: [documents(its), sheetLinksModule()] })) as SheetLab;
+  const x = (await trackerLab(t, {
+    modules: [documents(its), devices(heard), sheetLinksModule()],
+  })) as SheetLab;
   sheet = new FakeSheet(() => x.clock.now());
   x.sheet = sheet;
   const isReady = async (): Promise<void> => {
@@ -126,7 +142,8 @@ export async function sheetLab(t: TestContext): Promise<SheetLab> {
   x.tracker('pipeline');
   x.talk = x.chat();
   x.look = async () => {
-    await x.wait(MINUTE);
+    // The time of day alone moves, so that no timer of the engine looks as well.
+    x.clock.set(MINUTE);
     await (jobs.get('sheet-links.look') ?? assert.fail('nobody looks')).fn();
   };
   x.steps = async (lines) => {
@@ -165,6 +182,8 @@ export async function sheetLab(t: TestContext): Promise<SheetLab> {
     });
     await x.wait(1);
   };
+  x.disowns = ({ devices: gone = [], runs = [] }) =>
+    x.tx((tx) => heard.flatMap((fn) => fn(tx, { devices: gone, runs, by: DEVICE, deeds: [] })));
   x.hand = async (firm, values) => {
     const row = x.records().find((r) => r.deletedAt === null && r.data['firm'] === firm);
     assert.ok(row, firm);
