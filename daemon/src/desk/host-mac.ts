@@ -51,10 +51,24 @@ export class HostMac implements MacMachine {
     await this.#helper.call('vm.pause', { attempt });
   }
 
+  async rest(attempt: number): Promise<void> {
+    await this.#helper.call('vm.rest', { attempt });
+  }
+
+  async wake(attempt: number, proxy: MacCredential | null): Promise<void> {
+    const way = proxy === null ? {} : { proxy: { username: proxy.username, password: proxy.password } };
+    await this.#helper.call('vm.wake', { attempt, ...way });
+  }
+
   async status(): Promise<MachineStatus> {
     try {
-      const { attempt, stage, volumeFree } = await this.#helper.call('vm.status', {});
-      return { attempt: attempt ?? null, stage, ...(volumeFree === undefined ? {} : { volumeFree }) };
+      const { attempt, stage, volumeFree, resting, inside } = await this.#helper.call('vm.status', {});
+      return {
+        ...{ attempt: attempt ?? null, stage },
+        ...(volumeFree === undefined ? {} : { volumeFree }),
+        ...(resting === undefined ? {} : { isResting: resting }),
+        ...(inside === undefined ? {} : { inside }),
+      };
     } catch (error) {
       if (isNotHere(error)) return { attempt: null, stage: 'off' };
       throw error;

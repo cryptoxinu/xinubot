@@ -10,6 +10,8 @@ export interface MacAdmission {
     memoryBytes: number;
     diskBytes: number;
     volumeFreeBytes?: number;
+    /** The place stays taken for as long as the owner keeps the guest always ready. */
+    isKept?: boolean;
   }): Promise<{ ok: true; giveBack(): void } | { ok: false; code: ErrorCode; why: string }>;
 }
 
@@ -37,6 +39,16 @@ export interface MachineStatus {
   stage: Stage;
   /** What is free where the guest's files lie. */
   volumeFree?: number;
+  /** Its processors stand still. */
+  isResting?: boolean;
+  /** What its helper last read inside, each minute while it is awake. */
+  inside?: MacInside;
+}
+/** How it stands with memory and disk inside the guest (R-586, point 16). */
+export interface MacInside {
+  level: 'normal' | 'warn' | 'critical';
+  swapBytes: number;
+  diskFreeBytes: number;
 }
 
 /** The namespace `vm` of Xinu Host. Every call answers at once; how far things are says `status`. */
@@ -47,7 +59,27 @@ export interface MacMachine {
   stop(attempt: number, force: boolean): Promise<void>;
   /** The way out and the input are closed and the guest stands still when this answers. Then it shuts down. */
   pause(attempt: number): Promise<void>;
+  /** The same, and then it stays as it is until somebody wakes it. */
+  rest(attempt: number): Promise<void>;
+  /**
+   * The processors go on, the clock is set from the host, and then the relay opens with this credential. Without one it
+   * stays shut. `ready` is said anew after that.
+   */
+  wake(attempt: number, proxy: MacCredential | null): Promise<void>;
   status(): Promise<MachineStatus>;
+}
+
+/** The owner keeps the guest always ready: who holds that decides what the life of an attempt leaves open. */
+export interface MacKeeper {
+  /** The size of the guest that keeps its place now, in MB. Null: spare hours. */
+  readonly memoryMb: number | null;
+  /** Memory is short, so nothing wakes. */
+  readonly isShort: boolean;
+  /** Nobody has needed the guest for a while. */
+  idle(): void;
+  /** Its process has ended. `isFault`: nobody had asked it to. */
+  ended(isFault: boolean): void;
+  heard(said: MachineStatus): void;
 }
 
 /** What outlives the daemon. */

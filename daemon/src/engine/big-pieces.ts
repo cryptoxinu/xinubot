@@ -3,11 +3,14 @@ import { DISK_KEEPS } from './disk.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
 import { MemorySigns } from './memory-signs.ts';
-import type { BigPieces, HostMemory, HostSample, MemoryLevel, Need, Piece } from './types.ts';
+import { RoomLooks } from './room-looks.ts';
+import type { BigPieces, HostMemory, HostSample, MemoryLevel, Need, Piece, Shortage } from './types.ts';
 
 const GB = 1024 ** 3;
 /** What stays free beside a piece when it starts: more than the mark at which the first one has to go again. */
 const BESIDE = { machine: 8 * GB, reader: 8 * GB, browser: 7 * GB, embedder: 7 * GB } as const;
+/** What stays free beside a machine that is there for good: the mark at which it would have to rest. */
+const BESIDE_FOR_GOOD = 7 * GB;
 /** Under this a machine goes: others on this host need so much of the disk. Sizes of a disk are decimal (R-560). */
 export const MACHINE_DISK_FLOOR = 100e9;
 /** What must be free beyond it at a start: others can take so much within minutes, and the machine would go again. */
@@ -33,6 +36,7 @@ interface Held {
   piece: Piece;
   bytes: number;
   since: number;
+  isKept: boolean;
   /** It has heard that the disk is short. */
   isToldOfDisk: boolean;
 }
@@ -44,8 +48,9 @@ const freeForAll = (s: HostSample): number => s.freeOutsideBytes ?? s.freeDiskBy
 export class HostPieces implements BigPieces {
   readonly #e: Engine;
   readonly #held = new Set<Held>();
-  readonly #givers = new Map<Piece, ((level: MemoryLevel) => void | Promise<void>)[]>();
+  readonly #givers = new Map<Piece, ((level: Shortage) => void | Promise<void>)[]>();
   readonly #signs = new MemorySigns();
+  readonly #looks = new RoomLooks();
   #memory: HostMemory | null = null;
   #level: MemoryLevel = 'calm';
 
@@ -56,22 +61,32 @@ export class HostPieces implements BigPieces {
   get level(): MemoryLevel {
     return this.#level;
   }
+  get quietMs(): number {
+    return this.#signs.quietMs(this.#e.clock.elapsed());
+  }
+  get freeBytes(): number | null {
+    return this.#memory?.freeBytes ?? null;
+  }
+  fitsForGood(memoryBytes: number): boolean {
+    return this.#looks.hadFree(this.#e.clock.elapsed(), memoryBytes + BESIDE_FOR_GOOD);
+  }
   /** Something large is up, so the host is looked at more often. */
   get any(): boolean {
     return this.#held.size > 0;
   }
 
-  onShort(piece: Piece, giveUp: (level: MemoryLevel) => void | Promise<void>): void {
+  onShort(piece: Piece, giveUp: (level: Shortage) => void | Promise<void>): void {
     this.#givers.set(piece, [...(this.#givers.get(piece) ?? []), giveUp]);
   }
 
   async take(piece: Piece, need: Need): Promise<() => void> {
     const sample = await this.#e.host.look();
     // From here on without a wait, so that two that ask at once cannot both count on the same memory.
-    this.#refuseOver(piece, need.memoryBytes);
+    this.#refuseOver(piece, need);
     if (piece === 'machine') this.#refuseFull(sample, need);
     const held: Held = {
       ...{ piece, bytes: need.memoryBytes, since: this.#e.clock.elapsed(), isToldOfDisk: false },
+      isKept: need.isKept ?? false,
     };
     this.#held.add(held);
     this.#e.host.hurry();
@@ -90,13 +105,14 @@ export class HostPieces implements BigPieces {
       throw new XinuError('disk_low', "there is not enough free disk on this Mac for a bot's Mac");
   }
 
-  #refuseOver(piece: Piece, bytes: number): void {
+  #refuseOver(piece: Piece, { memoryBytes: bytes, isKept = false }: Need): void {
     const busy = (why: string): never => {
       throw new XinuError('host_busy', `this Mac has no room for ${NAMES[piece]} now: ${why}`);
     };
     const isLarge = piece === 'machine' || piece === 'reader';
-    if (isLarge && [...this.#held].some((h) => h.piece === 'machine' || h.piece === 'reader'))
-      busy('another large part is at work');
+    const isInTheWay = (h: Held): boolean =>
+      h.piece === piece || ((h.piece === 'machine' || h.piece === 'reader') && !h.isKept && !isKept);
+    if (isLarge && [...this.#held].some(isInTheWay)) busy('another large part is at work');
     if (this.#memory === null) {
       // Only a large one needs to know: a development build has nobody to ask.
       if (isLarge) busy('its free memory is not known');
@@ -111,6 +127,8 @@ export class HostPieces implements BigPieces {
   /** What the host has free, at each look. Undefined when nobody could say; then what was known no longer counts. */
   saw(memory: HostMemory | undefined): void {
     this.#memory = memory ?? null;
+    const mine = [...this.#held].reduce((n, h) => n + (h.piece === 'machine' ? h.bytes : 0), 0);
+    this.#looks.saw(this.#e.clock.elapsed(), memory === undefined ? null : memory.freeBytes + mine);
     if (memory === undefined) return;
     const before = this.#level;
     this.#level = this.#signs.level(this.#e.clock.elapsed(), memory);
@@ -130,7 +148,7 @@ export class HostPieces implements BigPieces {
     if (news.length === 0) return;
     for (const held of news) held.isToldOfDisk = true;
     this.#e.log.info('engine.disk_for_others', { freeMb: Math.round(freeForAll(sample) / 1024 ** 2) });
-    this.#call('machine', 'tight');
+    this.#call('machine', 'disk');
   }
 
   /** Each part is told once at each level that concerns it, the first to go first. One that fails holds up no other. */
@@ -143,7 +161,7 @@ export class HostPieces implements BigPieces {
     }
   }
 
-  #call(piece: Piece, level: MemoryLevel): void {
+  #call(piece: Piece, level: Shortage): void {
     for (const giveUp of this.#givers.get(piece) ?? [])
       void Promise.try(() => giveUp(level)).catch((error: unknown) =>
         this.#e.log.error('engine.give_up', error, { piece }),

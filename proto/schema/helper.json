@@ -1703,8 +1703,29 @@
       "required": ["attempt"],
       "properties": { "attempt": { "type": "integer", "minimum": 0 } }
     },
+    "VmWakeParams": {
+      "description": "Without proxy the way out stays shut.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "proxy": { "$ref": "#/$defs/VmProxy" }
+      }
+    },
+    "VmInside": {
+      "description": "What the guest's helper read inside. The guest's own word, so it is only ever shown and counted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "swapBytes", "diskFreeBytes"],
+      "properties": {
+        "level": { "type": "string", "enum": ["normal", "warn", "critical"] },
+        "swapBytes": { "type": "integer", "minimum": 0 },
+        "diskFreeBytes": { "type": "integer", "minimum": 0 }
+      }
+    },
     "VmStatus": {
-      "description": "attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie.",
+      "description": "attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still.",
       "type": "object",
       "additionalProperties": false,
       "required": ["stage"],
@@ -1714,7 +1735,9 @@
           "type": "string",
           "enum": ["making", "started", "hello", "desktop", "ready", "off", "failed"]
         },
-        "volumeFree": { "type": "integer", "minimum": 0 }
+        "volumeFree": { "type": "integer", "minimum": 0 },
+        "resting": { "type": "boolean" },
+        "inside": { "$ref": "#/$defs/VmInside" }
       }
     },
     "MacLookParams": {
@@ -1761,10 +1784,15 @@
       "properties": {
         "state": {
           "type": "string",
-          "enum": ["not_configured", "off", "starting", "awake", "stopping", "failed"]
+          "enum": ["not_configured", "off", "starting", "awake", "resting", "stopping", "failed"]
         },
         "ok": { "type": "boolean" },
-        "checks": { "type": "array", "items": { "$ref": "#/$defs/MacCheckRow" } }
+        "checks": { "type": "array", "items": { "$ref": "#/$defs/MacCheckRow" } },
+        "proposes": {
+          "description": "The size for \"always ready\" that fits this Mac for good, in MB. Absent: none does.",
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "MacStopParams": {
@@ -2277,6 +2305,18 @@
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/VmAttempt" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.rest": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmAttempt" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.wake": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmWakeParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "vm.status": {

@@ -3,7 +3,7 @@ import { SEND_KEY, isAccessKey } from './access-items.ts';
 import { accessText } from './access.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { MAC_KEPT_PLACES, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
+import { MAC_KEPT_PLACES, MAC_LICENCE, spaceOfMacKey, spaceOfReadyKey } from './mac-items.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { visible } from './odd-characters.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
@@ -71,6 +71,20 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
       names.length === 0
         ? "You name no more places that the bot's own Mac never opens. Banks and mail services stay closed to it."
         : `The bot's own Mac never opens ${names.map(quote).join(', ')}. They open in the everyday browser.`,
+    ];
+  }
+  const readySpace = spaceOfReadyKey(key);
+  if (readySpace !== null) {
+    const name = `The bot's own Mac for ${capital(readySpace)}`;
+    const { memoryMb, quietHour } = fields(value);
+    if (typeof memoryMb !== 'number' || typeof quietHour !== 'number')
+      return [
+        `${name} is no longer kept ready. It starts when it is needed, if this Mac has room for it then.`,
+      ];
+    const gb = memoryMb / 1024;
+    return [
+      `${name} is always ready with ${gb} GB. It holds ${gb + 0.5} GB of this Mac's memory all the time, also while it rests.`,
+      `At ${quietHour} o'clock it is awake for a while, for the housekeeping of macOS, and once a week it starts anew.`,
     ];
   }
   const macSpace = spaceOfMacKey(key);

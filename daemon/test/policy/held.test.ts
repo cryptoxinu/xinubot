@@ -172,6 +172,8 @@ test('access.words: every item that the owner can sign is said in a sentence', a
         ['mac:licence_confirmed', { at: 1, text: 'You run one copy of macOS.' }],
         ['mac:work:enabled', true],
         ['mac:work:enabled', false],
+        ['mac:work:always_ready', { memoryMb: 8192, quietHour: 4 }],
+        ['mac:work:always_ready', false],
         ['mac:kept_places', ['bank.example']],
         ['mac:kept_places', null],
         ['local_only.personal', true],

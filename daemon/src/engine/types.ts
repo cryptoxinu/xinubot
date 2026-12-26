@@ -521,9 +521,22 @@ export interface Need {
   memoryBytes: number;
   diskBytes?: number;
   volumeFreeBytes?: number;
+  /** It stays for good, as the owner chose (R-586, point 3): then it is not the one heavy job of this host. */
+  isKept?: boolean;
 }
+/** `disk`: others need the disk. */
+export type Shortage = MemoryLevel | 'disk';
 export interface BigPieces {
   readonly level: MemoryLevel;
+  /** For how long nothing has said that memory is short. */
+  readonly quietMs: number;
+  /** At the last look. Null: nobody could say. */
+  readonly freeBytes: number | null;
+  /**
+   * Whether a machine of this limit fits for good: 7 GB stayed free beside it in 95 of 100 looks of the last hour. What a
+   * machine that is there holds counts as free.
+   */
+  fitsForGood(memoryBytes: number): boolean;
   /**
    * Before a large part starts, with the most it may hold and what its files may still grow by. Throws `host_busy` or
    * `disk_low`, and then nothing may be started. What it returns is called once, when the part has ended.
@@ -531,9 +544,9 @@ export interface BigPieces {
   take(piece: Piece, need: Need): Promise<() => void>;
   /**
    * In `wire`: how the part ends when memory is short. A machine is told at each level, the others at `short`. A machine
-   * also hears `tight` when others need the disk.
+   * also hears `disk` when others need the disk.
    */
-  onShort(piece: Piece, giveUp: (level: MemoryLevel) => void | Promise<void>): void;
+  onShort(piece: Piece, giveUp: (level: Shortage) => void | Promise<void>): void;
 }
 /** `engine`: step results and prefixes. `files`: other blobs. */
 export type RoomKind = 'engine' | 'files' | 'browser' | 'logs';

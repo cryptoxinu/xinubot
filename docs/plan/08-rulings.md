@@ -3115,7 +3115,8 @@ browser L60b.
     plain line says it ("Your bank opens in the everyday browser, not in the bot's Mac."). Code decides which places these are: a
     shipped list of mail services, their account pages and banks; each place of a bank item in the vault; each bank or mail account
     that is connected; and what the owner adds. **It is held at the proxy,** which refuses these names to the guest's two clients, so
-    no browser or program inside can sign in there or keep a session, whatever it is told. "Sign in with" such a mail account does
+    no browser or program inside can sign in there or keep a session, whatever it is told. It refuses the guest every address given
+    as a number for the same reason: a bank asked for like that could not be told from any other place. "Sign in with" such a mail account does
     not work in the guest either, so a site that takes nothing else goes to the everyday browser by itself too, with the same line.
     A bank that is on none of the four is not known as one: that is left over.
 15. **Hands without a second Mac.** The guest is no node: one guest hangs on one link that the host made, so it needs no pairing, no
@@ -7860,7 +7861,8 @@ plus 6 GB, and 30 GB of disk" in R-222, point 4, and the last sentence of its po
 5. Health says it, and a third short day in a week is one notice.
 6. **100 GB of the disk stay for others.** A bot's Mac starts only when 110 GB would stay free after all that its own disk may
    still grow by, and when that growth also fits the volume that it lies on (`volumeFreeBytes` in `take`, where that is not the
-   volume of the data). Under 100 GB one that runs gets the word `tight` and goes as in point 3. What counts is the free room of
+   volume of the data). Under 100 GB one that runs gets the word `disk` and goes as in point 3; one that is always ready is
+   shut down then and does not only rest, for a Mac at rest gives no disk back. What counts is the free room of
    the whole start disk (`freeOutsideBytes`): a volume with a limit (R-561) only knows its own. Sizes of a
    disk are decimal here and in the setup: 1 GB is 1,000,000,000 bytes. Sizes of memory are in units of 1,024 MB.
 7. **A bot's Mac that cannot start is no fault of the task and no question to the owner.** This replaces "the run waits as

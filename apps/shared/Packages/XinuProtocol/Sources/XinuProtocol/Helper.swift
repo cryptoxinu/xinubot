@@ -2878,16 +2878,71 @@ public struct VmAttempt: Codable, Sendable, Equatable {
   }
 }
 
-/// attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie.
+/// Without proxy the way out stays shut.
+public struct VmWakeParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var proxy: VmProxy?
+
+  public init(attempt: Int, proxy: VmProxy? = nil) {
+    self.attempt = attempt
+    self.proxy = proxy
+  }
+}
+
+/// What the guest's helper read inside. The guest's own word, so it is only ever shown and counted.
+public struct VmInside: Codable, Sendable, Equatable {
+  public var level: Level
+  public var swapBytes: Int
+  public var diskFreeBytes: Int
+
+  public init(level: Level, swapBytes: Int, diskFreeBytes: Int) {
+    self.level = level
+    self.swapBytes = swapBytes
+    self.diskFreeBytes = diskFreeBytes
+  }
+
+  public enum Level: OpenEnum {
+    case normal
+    case warn
+    case critical
+    case unknown(String)
+
+    public static let known: [Self] = [.normal, .warn, .critical]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "normal": self = .normal
+      case "warn": self = .warn
+      case "critical": self = .critical
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .normal: "normal"
+      case .warn: "warn"
+      case .critical: "critical"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still.
 public struct VmStatus: Codable, Sendable, Equatable {
   public var attempt: Int?
   public var stage: Stage
   public var volumeFree: Int?
+  public var resting: Bool?
+  public var inside: VmInside?
 
-  public init(attempt: Int? = nil, stage: Stage, volumeFree: Int? = nil) {
+  public init(attempt: Int? = nil, stage: Stage, volumeFree: Int? = nil, resting: Bool? = nil, inside: VmInside? = nil) {
     self.attempt = attempt
     self.stage = stage
     self.volumeFree = volumeFree
+    self.resting = resting
+    self.inside = inside
   }
 
   public enum Stage: OpenEnum {
@@ -3036,11 +3091,13 @@ public struct MacSeen: Codable, Sendable, Equatable {
   public var state: State
   public var ok: Bool
   public var checks: [MacCheckRow]
+  public var proposes: Int?
 
-  public init(state: State, ok: Bool, checks: [MacCheckRow]) {
+  public init(state: State, ok: Bool, checks: [MacCheckRow], proposes: Int? = nil) {
     self.state = state
     self.ok = ok
     self.checks = checks
+    self.proposes = proposes
   }
 
   public enum State: OpenEnum {
@@ -3048,11 +3105,12 @@ public struct MacSeen: Codable, Sendable, Equatable {
     case off
     case starting
     case awake
+    case resting
     case stopping
     case failed
     case unknown(String)
 
-    public static let known: [Self] = [.notConfigured, .off, .starting, .awake, .stopping, .failed]
+    public static let known: [Self] = [.notConfigured, .off, .starting, .awake, .resting, .stopping, .failed]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -3060,6 +3118,7 @@ public struct MacSeen: Codable, Sendable, Equatable {
       case "off": self = .off
       case "starting": self = .starting
       case "awake": self = .awake
+      case "resting": self = .resting
       case "stopping": self = .stopping
       case "failed": self = .failed
       default: self = .unknown(rawValue)
@@ -3072,6 +3131,7 @@ public struct MacSeen: Codable, Sendable, Equatable {
       case .off: "off"
       case .starting: "starting"
       case .awake: "awake"
+      case .resting: "resting"
       case .stopping: "stopping"
       case .failed: "failed"
       case .unknown(let value): value
@@ -3173,6 +3233,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vmStart = "vm.start"
   case vmStop = "vm.stop"
   case vmPause = "vm.pause"
+  case vmRest = "vm.rest"
+  case vmWake = "vm.wake"
   case vmStatus = "vm.status"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"

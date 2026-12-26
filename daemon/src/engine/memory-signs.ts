@@ -23,7 +23,12 @@ export class MemorySigns {
   /** Since when free memory is under each mark; null while it is not. */
   #under: { tight: number | null; short: number | null } = { tight: null, short: null };
   #level: MemoryLevel = 'calm';
-  #lastSign = 0;
+  #lastSign = -Infinity;
+
+  /** For how long nothing has been wrong. */
+  quietMs(at: number): number {
+    return at - this.#lastSign;
+  }
 
   level(at: number, m: HostMemory): MemoryLevel {
     this.#looks = [...this.#looks.filter((l) => at - l.at <= WINDOW_MS), { at, out: m.swappedOutBytes }];

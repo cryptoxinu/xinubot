@@ -7,6 +7,7 @@ import { type TestContext, test } from 'node:test';
 import type { HelperParams, HelperResults, Json, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { macModule } from '../../src/desk/module.ts';
+import { REST_MS } from '../../src/desk/lifecycle.ts';
 import { MOST_MEMORY_BYTES } from '../../src/desk/size.ts';
 import type { FixtureMap } from '../support/fake-helper.ts';
 import { FakeProxy } from '../support/fake-mac.ts';
@@ -24,7 +25,8 @@ const SENTENCE = 'You run one copy of macOS on a Mac that you own.';
 class VmHost {
   readonly orders: string[] = [];
   starts: HelperParams['vm.start'][] = [];
-  run: { attempt: number; stage: HelperResults['vm.status']['stage'] } | null = null;
+  wakes: HelperParams['vm.wake'][] = [];
+  run: (Pick<HelperResults['vm.status'], 'stage' | 'resting' | 'inside'> & { attempt: number }) | null = null;
   about: Partial<HelperResults['vm.precheck']> = { guestSpace: 'work', guestOs: '27.0' };
 
   readonly fixtures: FixtureMap = {
@@ -46,6 +48,15 @@ class VmHost {
     'vm.stop': () => {
       this.run = null;
       return this.#order('stop');
+    },
+    'vm.rest': () => {
+      if (this.run !== null) this.run.resting = true;
+      return this.#order('rest');
+    },
+    'vm.wake': (p) => {
+      this.wakes.push(p as unknown as HelperParams['vm.wake']);
+      if (this.run !== null) this.run = { attempt: this.run.attempt, stage: 'ready' };
+      return this.#order('wake');
     },
     'vm.pause': () => {
       this.run = null;
@@ -281,6 +292,87 @@ test('daemon.mac: while the web is not there, no guest has a way out, so none st
   vm.about = EMPTY;
   await assert.rejects(d.mac.call('daemon.mac_make', { space: 'work' }), refused('tool_failed'));
   assert.deepEqual(vm.orders, []);
+});
+
+test('daemon.mac: one signature keeps it ready: it starts, rests, wakes, takes the other size and comes back with the bot', async (t) => {
+  const x = await lab(t);
+  const { d, vm } = x;
+  await allowed(d);
+  await assert.rejects(set(d, 'mac:work:always_ready', { memoryMb: 6144, quietHour: 4 }), /invalid_argument/);
+  await assert.rejects(
+    set(d, 'mac:work:always_ready', { memoryMb: 4096, quietHour: 24 }),
+    /invalid_argument/,
+  );
+  assert.match(
+    await set(d, 'mac:work:always_ready', { memoryMb: 4096, quietHour: 4 }),
+    /always ready with 4 GB\. It holds 4\.5 GB of this Mac's memory all the time/,
+  );
+  const state = (): string => d.host.port('ownMac').state;
+  /** The guest that starts now gets to its desktop. */
+  const comes = async (n: number): Promise<void> => {
+    await until('it starts by itself', () => vm.starts.length === n && vm.run !== null);
+    if (vm.run !== null) vm.run.stage = 'ready';
+    await until('it is awake', () => state() === 'awake');
+  };
+  await comes(1);
+  assert.deepEqual(vm.starts[0]?.size, { memoryMb: 4096, cpus: 2, diskBytes: 50 * GIB });
+  // It is not the one heavy job of this host.
+  (await d.host.port('bigPieces').take('reader', { memoryBytes: 1 }))();
+
+  await d.waited(REST_MS);
+  await until('it rests', () => state() === 'resting');
+  assert.deepEqual([...x.proxy.open], []);
+  assert.match(JSON.stringify((await row(d))?.['detail']), /It rests/);
+  await d.mac.call('daemon.mac_start', { space: 'work' });
+  await until('it is awake again', () => state() === 'awake');
+  assert.equal(vm.wakes[0]?.proxy?.password, 'made for a test');
+
+  await d.phone.change('POST', '/pause', {});
+  await until('it stands still', () => vm.orders.at(-1) === 'rest');
+  assert.deepEqual([...x.proxy.open], []);
+  await d.phone.change('POST', '/resume', {
+    authority: d.phone.own({ kind: 'resume' }) as unknown as JsonObject,
+  });
+
+  await set(d, 'mac:work:always_ready', { memoryMb: 8192, quietHour: 4 });
+  await comes(2);
+  assert.deepEqual(vm.starts[1]?.size, { memoryMb: 8192, cpus: 4, diskBytes: 50 * GIB });
+  assert.deepEqual(vm.orders, ['start', 'rest', 'wake', 'rest', 'stop', 'start']);
+  assert.deepEqual((await row(d))?.['state'], 'ok');
+  await answers(d);
+
+  await d.stop();
+  const next = await lab(t, { hasWay: true, root: d.root });
+  await until('it comes back with the bot', () => next.vm.starts.length === 1);
+  assert.equal(next.vm.starts[0]?.size.memoryMb, 8192);
+});
+
+test('ready.short_inside: Health says it, and on the third short day of a week the owner gets one sentence', async (t) => {
+  const { d, vm } = await lab(t);
+  await d.thread();
+  await allowed(d);
+  await set(d, 'mac:work:always_ready', { memoryMb: 4096, quietHour: 4 });
+  const short = { level: 'critical' as const, swapBytes: 3 * GIB, diskFreeBytes: 20e9 };
+  const notices = (): Record<string, unknown>[] =>
+    d.rows("SELECT body FROM cards WHERE json_extract(body, '$.code') = 'own_mac_small'");
+  await until('it starts', () => vm.run !== null);
+  for (let day = 0; day < 3; day++) {
+    assert.equal(notices().length, 0, `day ${day}`);
+    if (vm.run !== null) vm.run = { attempt: vm.run.attempt, stage: 'ready', inside: short };
+    const known = (): number =>
+      (
+        JSON.parse(
+          String(d.rows("SELECT value FROM meta WHERE key = 'own_mac_short_days'")[0]?.['value'] ?? '[]'),
+        ) as []
+      ).length;
+    await until('it is short', () => known() === day + 1);
+    if (day === 0) assert.match(JSON.stringify(await row(d)), /short of memory/);
+    if (vm.run !== null) vm.run.inside = { ...short, level: 'normal', swapBytes: 0 };
+    await d.waited(11_000);
+    assert.equal((await row(d))?.['state'], 'ok', 'it is over');
+    d.later(24 * 60 * 60_000);
+  }
+  assert.match(String(notices()[0]?.['body']), /needs more memory .*This Mac has no room for that now/);
 });
 
 test('daemon.mac: without the module, and with a Xinu Host that runs no guest, everything else works', async (t) => {

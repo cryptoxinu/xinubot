@@ -1,11 +1,21 @@
 import { isSpace } from '../bots/names.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { MAC_KEPT_PLACES, MAC_KEYS, MAC_LICENCE, macEnabledKey, spaceOfMacKey } from '../policy/mac-items.ts';
+import {
+  MAC_KEPT_PLACES,
+  MAC_KEYS,
+  MAC_LICENCE,
+  macEnabledKey,
+  macReadyKey,
+  spaceOfMacKey,
+  spaceOfReadyKey,
+} from '../policy/mac-items.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
 import { signedItem } from '../policy/signed-items.ts';
 import { openOf } from '../store/index.ts';
 import { placesIn } from './kept-places.ts';
+import type { AlwaysReady } from './ready.ts';
+import { SIZES } from './size.ts';
 
 export interface MacWord {
   /** When the owner confirmed the sentence of Apple's terms (D72). Null: not yet. */
@@ -28,6 +38,17 @@ export const macWord = (r: Reader, space: string): MacWord => ({
   isEnabled: signedItem(r, 'thing_setting', macEnabledKey(space)) === true,
 });
 
+/** Null: spare hours, or nothing that can be read. */
+function readyIn(v: unknown): AlwaysReady | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const { memoryMb, quietHour } = v as { memoryMb?: unknown; quietHour?: unknown };
+  const isHour = Number.isInteger(quietHour) && Number(quietHour) >= 0 && Number(quietHour) <= 23;
+  return SIZES.some((s) => s.memoryMb === memoryMb) && isHour ? (v as AlwaysReady) : null;
+}
+/** What is signed about keeping it ready. One that is switched off is not kept either. */
+export const readyWord = (r: Reader, space: string): AlwaysReady | null =>
+  macWord(r, space).isEnabled ? readyIn(signedItem(r, 'thing_setting', macReadyKey(space))) : null;
+
 function check({ key, value }: ChangedItem): void {
   if (key === MAC_LICENCE) {
     if (licenceIn(value) === null)
@@ -39,12 +60,18 @@ function check({ key, value }: ChangedItem): void {
       throw new XinuError('invalid_argument', 'it is a list of names of sites, such as bank.example');
     return;
   }
+  const kept = spaceOfReadyKey(key);
+  if (kept !== null && isSpace(kept)) {
+    if (value !== false && value !== null && readyIn(value) === null)
+      throw new XinuError('invalid_argument', 'it is off, or a size of 4 or 8 GB with an hour of the day');
+    return;
+  }
   if (!isSpace(spaceOfMacKey(key))) throw new XinuError('invalid_argument', 'there is no such setting');
   if (typeof value !== 'boolean') throw new XinuError('invalid_argument', 'it is on or off');
 }
 
-/** In `wire`. `onOff`: the owner has switched a Mac off, and what runs of it ends. */
-export function registerMacSettings(onOff: () => void): void {
+/** In `wire`. `onOff`: the owner has switched a Mac off, and what runs of it ends. `onChange`: any of it is another now. */
+export function registerMacSettings({ onOff, onChange }: { onOff: () => void; onChange: () => void }): void {
   onPolicyChange(
     'thing_setting',
     {
@@ -52,6 +79,7 @@ export function registerMacSettings(onOff: () => void): void {
       after(t, items) {
         if (items.some((i) => spaceOfMacKey(i.key) !== null && i.value === false))
           openOf(t).afterCommit.push(onOff);
+        openOf(t).afterCommit.push(onChange);
       },
     },
     MAC_KEYS,

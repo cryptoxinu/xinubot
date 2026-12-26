@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { MOST_MEMORY_BYTES } from '../../src/desk/size.ts';
 import { MACHINE_DISK_FLOOR, MACHINE_DISK_SPARE } from '../../src/engine/big-pieces.ts';
+import { RoomLooks } from '../../src/engine/room-looks.ts';
 import { MemorySigns } from '../../src/engine/memory-signs.ts';
 import type { HostMemory, MemoryLevel, Piece } from '../../src/engine/types.ts';
 import { type EngineTest, GB, engineStart, queueRun, rest } from '../support/engine-start.ts';
@@ -157,7 +158,7 @@ void test('disk.machine: a machine that runs goes once when others need the disk
   assert.deepEqual(x.gone, []);
   x.host.freeOutsideBytes = MACHINE_DISK_FLOOR - 1;
   await x.clock.advance(MINUTE);
-  assert.deepEqual([x.gone, x.e.pieces.level], [['machine tight'], 'calm']);
+  assert.deepEqual([x.gone, x.e.pieces.level], [['machine disk'], 'calm']);
   release();
   // With none up there is nobody to tell.
   await x.clock.advance(5 * MINUTE);
@@ -172,7 +173,7 @@ void test('disk.machine: 110 and 100 GB are decimal, as macOS and the setup coun
   for (const [free, gone] of [
     [106e9, []],
     [100e9, []],
-    [99.9e9, ['machine tight']],
+    [99.9e9, ['machine disk']],
   ] as const) {
     x.host.freeOutsideBytes = free;
     await x.clock.advance(MINUTE);
@@ -187,6 +188,51 @@ void test('memory.room: two that ask at once do not count on the same memory', a
     [1, 2].map(() => x.e.pieces.take('browser', { memoryBytes: 5 * GB })),
   );
   assert.deepEqual(asked.map((a) => a.status).sort(), ['fulfilled', 'rejected']);
+});
+
+void test('memory.kept: a machine that is there for good and a reader stand beside each other, each with room of its own', async (t) => {
+  const x = await lab(t, 30);
+  const { pieces } = x.e;
+  const machine = { memoryBytes: MOST_MEMORY_BYTES, isKept: true };
+  const ended = await pieces.take('machine', machine);
+  await assert.rejects(pieces.take('machine', machine), codeIs('host_busy'));
+  // 25.5 GB are left, and 8 stay free beside the reader.
+  await assert.rejects(pieces.take('reader', { memoryBytes: 17.6 * GB }), codeIs('host_busy'));
+  const read = await pieces.take('reader', { memoryBytes: 17 * GB });
+  ended();
+  x.host.memory = memory(30);
+  await x.clock.advance(3 * MINUTE);
+  (await pieces.take('machine', machine))();
+  await assert.rejects(pieces.take('machine', { memoryBytes: MOST_MEMORY_BYTES }), codeIs('host_busy'));
+  read();
+});
+
+void test('setup.proposes_ready: what fits in 95 looks of 100 of a whole hour, and what the machine holds counts as free', async (t) => {
+  const looks = new RoomLooks();
+  for (let i = 0; i < 100; i++) looks.saw(i * 36_000, i % 20 === 0 ? null : 12 * GB);
+  const at = 99 * 36_000;
+  assert.equal(looks.hadFree(at, 12 * GB), true);
+  assert.equal(looks.hadFree(at, 12 * GB + 1), false);
+  const less = new RoomLooks();
+  for (let i = 0; i < 100; i++) less.saw(i * 36_000, i < 6 ? GB : 12 * GB);
+  assert.equal(less.hadFree(at, 12 * GB), false);
+  // The hour goes on, and what was before it is forgotten.
+  less.saw(100 * 36_000, 12 * GB);
+  assert.equal(less.hadFree(100 * 36_000, 12 * GB), true);
+  const young = new RoomLooks();
+  for (let i = 0; i < 100; i++) young.saw(i * 10_000, 30 * GB);
+  assert.equal(young.hadFree(1_000_000, GB), false, 'a quarter of an hour says nothing');
+
+  // 4.5 GB and 7 beside it are 11.5.
+  const x = await lab(t, 11.5);
+  await x.clock.advance(60 * MINUTE);
+  assert.deepEqual([x.e.pieces.fitsForGood(4.5 * GB), x.e.pieces.fitsForGood(8.5 * GB)], [true, false]);
+  x.host.memory = memory(12.5);
+  await x.clock.advance(MINUTE);
+  await x.e.pieces.take('machine', { memoryBytes: 4.5 * GB, isKept: true });
+  x.host.memory = memory(8);
+  await x.clock.advance(61 * MINUTE);
+  assert.deepEqual([x.e.pieces.fitsForGood(4.5 * GB), x.e.pieces.fitsForGood(8.5 * GB)], [true, false]);
 });
 
 void test('memory.unknown: without an answer about memory nothing large starts, and the small ones do', async (t) => {

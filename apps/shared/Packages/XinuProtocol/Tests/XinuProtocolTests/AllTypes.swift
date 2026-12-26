@@ -727,6 +727,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "VmStartParams": VmStartParams.self,
   "VmStopParams": VmStopParams.self,
   "VmAttempt": VmAttempt.self,
+  "VmWakeParams": VmWakeParams.self,
+  "VmInside": VmInside.self,
   "VmStatus": VmStatus.self,
   "MacLookParams": MacLookParams.self,
   "MacCheckRow": MacCheckRow.self,

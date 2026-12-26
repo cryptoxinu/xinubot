@@ -4484,11 +4484,26 @@ export interface VmAttempt {
   attempt: number;
 }
 
-/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. */
+/** Without proxy the way out stays shut. */
+export interface VmWakeParams {
+  attempt: number;
+  proxy?: VmProxy;
+}
+
+/** What the guest's helper read inside. The guest's own word, so it is only ever shown and counted. */
+export interface VmInside {
+  level: "normal" | "warn" | "critical" | "unknown";
+  swapBytes: number;
+  diskFreeBytes: number;
+}
+
+/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still. */
 export interface VmStatus {
   attempt?: number;
   stage: "making" | "started" | "hello" | "desktop" | "ready" | "off" | "failed" | "unknown";
   volumeFree?: number;
+  resting?: boolean;
+  inside?: VmInside;
 }
 
 export interface MacLookParams {
@@ -4506,9 +4521,10 @@ export interface MacCheckRow {
 }
 
 export interface MacSeen {
-  state: "not_configured" | "off" | "starting" | "awake" | "stopping" | "failed" | "unknown";
+  state: "not_configured" | "off" | "starting" | "awake" | "resting" | "stopping" | "failed" | "unknown";
   ok: boolean;
   checks: MacCheckRow[];
+  proposes?: number;
 }
 
 export interface MacStopParams {
@@ -5378,6 +5394,8 @@ export interface ReceivedTypes {
   "VmStartParams": VmStartParams;
   "VmStopParams": VmStopParams;
   "VmAttempt": VmAttempt;
+  "VmWakeParams": VmWakeParams;
+  "VmInside": VmInside;
   "VmStatus": VmStatus;
   "MacLookParams": MacLookParams;
   "MacCheckRow": MacCheckRow;

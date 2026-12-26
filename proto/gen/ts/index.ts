@@ -4884,11 +4884,26 @@ export interface VmAttempt {
   attempt: number;
 }
 
-/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. */
+/** Without proxy the way out stays shut. */
+export interface VmWakeParams {
+  attempt: number;
+  proxy?: VmProxy;
+}
+
+/** What the guest's helper read inside. The guest's own word, so it is only ever shown and counted. */
+export interface VmInside {
+  level: "normal" | "warn" | "critical";
+  swapBytes: number;
+  diskFreeBytes: number;
+}
+
+/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. resting: its processors stand still. */
 export interface VmStatus {
   attempt?: number;
   stage: "making" | "started" | "hello" | "desktop" | "ready" | "off" | "failed";
   volumeFree?: number;
+  resting?: boolean;
+  inside?: VmInside;
 }
 
 export interface MacLookParams {
@@ -4906,9 +4921,10 @@ export interface MacCheckRow {
 }
 
 export interface MacSeen {
-  state: "not_configured" | "off" | "starting" | "awake" | "stopping" | "failed";
+  state: "not_configured" | "off" | "starting" | "awake" | "resting" | "stopping" | "failed";
   ok: boolean;
   checks: MacCheckRow[];
+  proposes?: number;
 }
 
 export interface MacStopParams {
@@ -5371,6 +5387,8 @@ export interface HelperParams {
   "vm.start": VmStartParams;
   "vm.stop": VmStopParams;
   "vm.pause": VmAttempt;
+  "vm.rest": VmAttempt;
+  "vm.wake": VmWakeParams;
   "vm.status": Nothing;
   "daemon.status": Nothing;
   "daemon.pairing_begin": PairingBeginParams;
@@ -5488,6 +5506,8 @@ export interface HelperResults {
   "vm.start": Done;
   "vm.stop": Done;
   "vm.pause": Done;
+  "vm.rest": Done;
+  "vm.wake": Done;
   "vm.status": VmStatus;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;
