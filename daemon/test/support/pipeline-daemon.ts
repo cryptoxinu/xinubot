@@ -80,6 +80,12 @@ export interface PipelineDaemon extends MailDaemon {
   evidence(recordId: string): { origin: string; fields: string[]; refs: string[] }[];
 }
 
+/** A zone in which it is nine in the morning now, so that no day ends while a test lets hours pass. */
+function morningAt(now: number): string {
+  const behind = new Date(now).getUTCHours() - 9;
+  const n = behind > 12 ? behind - 24 : behind;
+  return n === 0 ? 'Etc/UTC' : `Etc/GMT${n > 0 ? '+' : '-'}${Math.abs(n)}`;
+}
 /** The states of what an automation has done, the oldest first. */
 const statesOf = (d: WholeDaemon, slug: string): string[] =>
   d
@@ -123,6 +129,7 @@ export async function pipelineDaemon(
   const calendars = new FakeCalendars(m.web, systemClock, m.auth);
   for (const name of ['bots', 'trackers', 'scheduler', 'triggers', 'mail', 'calendar-contacts'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
+  d.store.tx((tx) => tx.prepare('UPDATE devices SET time_zone = ?').run([morningAt(d.host.clock.now())]));
   const { mail: account } = await m.connect('google', samAtWork, 'work', ['google_calendar']);
   const calendar = String(d.rows("SELECT id FROM accounts WHERE kind = 'calendar'")[0]?.['id']);
   await knowsWhose(d, calendar);
