@@ -43,6 +43,7 @@ enum ConnectionWords {
   }
 
   static func connect(to space: Slug) -> String { "Connect for \(Words.space(space))" }
+  static let notOffered = "Your bot’s computer has no such service to connect any more."
 
   // MARK: Set-up
 
@@ -96,6 +97,10 @@ enum ConnectionWords {
 
   // MARK: How it is
 
+  static func notAvailable(_ s: String) -> String {
+    "\(s) is not available right now. Nothing was changed."
+  }
+  static let checkedLongAgo = "Checked a while ago. Please look at each tool."
   static let notFinished = "Not finished. Nothing is connected yet."
   static let unreadable =
     "What your Mac wants you to sign does not match its own description. Nothing was signed."
@@ -167,6 +172,9 @@ enum ConnectionWords {
         : "\(s) only accepts that setup for \(x.account). This account needs its own, once."
     case "client_not_accepted": "\(s) did not accept Xinu Bot. Nothing was connected."
     case "not_supported": "\(s) cannot be connected from here yet."
+    case "not_available": notAvailable(s)
+    // Nothing of the owner went there, so there is nothing that could be looked at either.
+    case "issuer_changed" where x.isNew: notAvailable(s)
     case "issuer_changed":
       "\(s) changed where it signs people in. Xinu Bot stopped until you have looked."
     case "server_unreachable" where x.isNew: "\(s) does not answer. Try it again later."
@@ -193,7 +201,7 @@ enum ConnectionWords {
     case "interrupted":
       "Xinu Bot stopped while it was connecting \(s), so it did not try again by itself."
     case "folder_closed":
-      "\(s) needs a folder that Xinu Bot may not open any more. Allow the folder, then try again."
+      "\(s) needs a folder that is not open to it. If you took it back or shared it again, remove \(s) and add it again. If not, try again."
     case "files_changed":
       "The files of \(s) on your Mac are not those that you signed, so it is off. Remove it and add it again."
     default: "\(s) needs a new sign-in."

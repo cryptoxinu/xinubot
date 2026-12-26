@@ -38,6 +38,28 @@ describe('view.figures: a column that adds others', () => {
     assert.deepEqual(faults(check([stay({}, {}, { price: '€100', fee: '$20' })])), mixed);
   });
 
+  it('never adds two kinds of dollars through a "$" that may be either, in whatever order', () => {
+    const cad = { kind: 'money', unit: 'CAD' };
+    const sign = { price: '$100', fee: 20 };
+    assert.deepEqual(faults(check([stay(usd, cad, sign)])), mixed);
+    assert.deepEqual(faults(check([stay(cad, usd, sign)])), mixed);
+    assert.deepEqual(faults(check([stay(usd, cad, { price: '$100', fee: '$20' })])), mixed);
+    // Without a column that names one, each is held against each.
+    const table = stay({}, {}, {});
+    const cells = [
+      { name: 'Inn', price: '$100', fee: '20 USD' },
+      { name: 'Mill', price: '80 USD', fee: '10 CAD' },
+    ];
+    for (const list of [cells, cells.toReversed()])
+      assert.deepEqual(faults(check([{ ...table, rows: list.map((c) => ({ cells: c })) }])), mixed);
+    const last = tableIn(check([stay(usd, cad, { ...sign, all: 120 })], true));
+    assert.deepEqual(
+      last.columns.map((c) => c.key),
+      ['name', 'price', 'fee'],
+    );
+    assert.deepEqual(faults(check([stay(usd, usd, sign)])), []);
+  });
+
   it('nor two that a column before it has added, nor calls the sum by another', () => {
     const table = stay(eur, eur, bare) as { columns: object[]; rows: { cells: object }[] };
     const columns = [

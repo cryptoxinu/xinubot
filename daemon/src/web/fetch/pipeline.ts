@@ -191,10 +191,10 @@ export class PageFetcher {
     const accept = 'text/html, application/xhtml+xml, text/markdown;q=0.9, application/pdf;q=0.8, */*;q=0.5';
     const { got, url } = await this.follow(start, { ...o, accept, maxBytes: MOST_BYTES });
     const { status, headers, body } = got;
+    const key: CacheKey = { kind: 'fetch', space: o.space, url: start.href };
     const type = headers['content-type'];
     const beginning = body.subarray(0, START).toString('latin1');
     if (status === 404 || status === 410) {
-      const key: CacheKey = { kind: 'fetch', space: o.space, url: start.href };
       this.#p.cache.put(key, { value: { gone: status } satisfies Kept, labels: FROM_WEB, ttl: GONE_MS });
       throw gone(status);
     }
@@ -207,6 +207,8 @@ export class PageFetcher {
       };
     if (rest !== null) throw broken(rest);
     if (status < 200 || status >= 300) throw no('tool_failed', `the site answered with the error ${status}`);
+    // The page is there again, whether it can be read or not. What a site shows until it has seen a person says nothing of it.
+    if (!isChallenge(headers, beginning, null)) await this.#notGone(key);
     const kind = kindOf(type, body);
     if (kind === null) {
       if (body.length === 0) return { unread: 'refused' };
@@ -273,6 +275,11 @@ export class PageFetcher {
     if (payers) return { unread: 'paywall' };
     if (size < ENOUGH / 4) return { unread: 'needs_script' };
     return { page: noted(LITTLE), ttl };
+  }
+
+  async #notGone(key: CacheKey): Promise<void> {
+    const kept = await this.#p.cache.get<Kept>(key);
+    if (kept !== null && 'gone' in kept.value) this.#p.cache.forget(key);
   }
 
   /** A site that asked for rest gets it, whichever page is wanted; one page that is out of order rests alone. */

@@ -1,15 +1,10 @@
-import type { GrantBody, Json, JsonObject, Subject } from '@xinu/proto';
+import type { GrantBody, Json, JsonObject } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
 import { SEND_KEY, isAccessKey, isOfAccess } from './access-items.ts';
 import { checkAccess } from './access.ts';
-import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
-import { type Reader, epochOf } from '../engine/rows.ts';
-import { XinuError } from '../errors.ts';
-import type { Tx } from '../store/index.ts';
-import type { Bots } from './bots.ts';
-import { findAccount } from './case.ts';
-import { accountOf, bindingOf, longestGrant, toolDigestOf } from './grants.ts';
 import { wordsOfItem } from './signed-words.ts';
-import { mint } from './minting.ts';
 import { oddCharacters } from './odd-characters.ts';
 import { applierOf, changeRulesOf } from './registries.ts';
 import { SETTING_KEY, TOOLS_KEY, loosenedBy } from './loosens.ts';
@@ -43,18 +38,6 @@ export type FolderItem = {
 } & JsonObject;
 export type FoundPlace = Pick<FolderItem, 'place' | 'copiedBy'>;
 const SPACE = /^[a-z0-9][a-z0-9-]{0,63}$/;
-export interface GrantItem {
-  kind: 'grant';
-  tool: string;
-  operation: string;
-  subject: Subject;
-  bot: string;
-  space: string;
-  codeSource?: string;
-  coversTainted?: boolean;
-  coversDisclosure?: boolean;
-}
-
 const wrong = (why: string): never => {
   throw new XinuError('invalid_argument', why);
 };
@@ -107,7 +90,15 @@ export function wholeEntry(r: Reader, i: SettingItem): SettingItem {
   if (!isObject(before)) return i;
   // Nor does a suggestion that says nothing of what the owner chose for this space take that away.
   const chosen = i.value['chosen'] ?? before['chosen'];
-  const value = { ...i.value, ...(chosen === undefined ? {} : { chosen }) };
+  // Of its own sign-in it can take the yes for every model back with null; that of the others stays (R-563).
+  const { everyModel: every } = i.value;
+  const had = before['everyModel'];
+  const everyModel = { ...(isObject(had) ? had : {}), ...(isObject(every) ? every : {}) };
+  const value = {
+    ...i.value,
+    ...(chosen === undefined ? {} : { chosen }),
+    ...(Object.keys(everyModel).length === 0 ? {} : { everyModel }),
+  };
   const said = before['profiles'];
   if (!isObject(said)) return { ...i, value };
   const { profiles = {} } = i.value;
@@ -166,59 +157,6 @@ export function folderItem(given: readonly Json[], newId: () => string, found?: 
   return { ...v, kind: 'folder', folderId: newId(), path, access, space, ...found };
 }
 
-const GRANT_FIELDS = new Set([
-  ...[
-    'kind',
-    'tool',
-    'operation',
-    'subject',
-    'bot',
-    'space',
-    'codeSource',
-    'coversTainted',
-    'coversDisclosure',
-  ],
-]);
-
-/** Rule 33: the grant that the owner asks for in Settings, as the daemon mints it. */
-export function mintFrom(
-  t: Tx,
-  given: readonly Json[],
-  o: { grantId: string; now: number; bots: Bots },
-): { item: GrantItem; body: GrantBody } {
-  const [v] = given;
-  if (given.length !== 1 || !isObject(v)) return wrong('one grant is one change');
-  if (Object.keys(v).some((k) => !GRANT_FIELDS.has(k))) return wrong('this is no grant');
-  const item = v as unknown as GrantItem;
-  if (!isObject(item.subject)) return wrong('a grant names its subject');
-  const { tool, operation, subject, bot, space, codeSource } = item;
-  if ([tool, operation, bot, space].some((x) => typeof x !== 'string' || x === '' || x.includes('*')))
-    return wrong('a grant names its tool, operation, bot and space');
-  for (const id of [accountOf(subject), codeSource ?? null]) {
-    if (id === null) continue;
-    const account = findAccount(t, id);
-    if (account === null) throw new XinuError('not_found', 'no such account');
-    if (account.space !== space) return wrong('the account is of another space');
-  }
-  o.bots.require(t, bot, space);
-  const kind = accountOf(subject) === null ? null : (findAccount(t, accountOf(subject) ?? '')?.kind ?? null);
-  const toolDigest = toolDigestOf(t, { tool, operation });
-  if (toolDigest === null)
-    throw new XinuError('superseded', 'this tool is not what you have signed, so there is nothing to allow');
-  const minted = mint({
-    ...{ grantId: o.grantId, tool, operation, subject, bot, space, epoch: epochOf(t) },
-    ...{ binding: bindingOf(t, subject), notAfter: o.now + longestGrant({ tool, operation, kind }) },
-    toolDigest,
-    ...(codeSource === undefined ? {} : { codeSource }),
-  });
-  try {
-    // The check of a signed body, so that what the device signs is known to pass it.
-    return { item, body: parseSignedBody(canonicalJson(minted as unknown as Json), ['grant']) };
-  } catch {
-    return wrong('this is no grant');
-  }
-}
-
 /** What each item changes: the line that is signed letter by letter, and what it means in sentences of code. */
 export function itemTexts(r: Reader, items: readonly SettingItem[]): string[][] {
   const loose = loosenedBy(r, items);
@@ -255,10 +193,17 @@ function takenBack(r: Reader, id: string): string {
   return `No longer "Never": ${who} may ask again for ${what} (loosens)`;
 }
 
-export function folderDiff(f: FolderItem): string {
+/** `before`: what the owner had signed for the same folder, which ends with the new signature. */
+export function folderDiff(f: FolderItem, before?: string): string {
   const space = f.space.slice(0, 1).toUpperCase() + f.space.slice(1);
-  const how = f.access === 'read' ? 'to read' : 'to read and to write';
-  return textOf([[`${space} may use the folder ${f.path}, ${how}`, ...placeText(f)]]);
+  const how = (access: string): string => (access === 'read' ? 'to read' : 'to read and to write');
+  return textOf([
+    [
+      `${space} may use the folder ${f.path}, ${how(f.access)}`,
+      ...(before === undefined ? [] : [`Until now: ${how(before)}`]),
+      ...placeText(f),
+    ],
+  ]);
 }
 function placeText({ access, place, copiedBy }: FolderItem): string[] {
   if (access === 'read') return [];
@@ -271,20 +216,6 @@ function placeText({ access, place, copiedBy }: FolderItem): string[] {
 const doing = (b: GrantBody): string =>
   `${b.bot} may do ${b.tool}.${b.operation} in ${b.space} for ${canonicalJson({ ...b.subject })}`;
 export const endedGrantText = (b: GrantBody): string => `No longer without asking: ${doing(b)}`;
-
-/** What a new grant would allow. `covers`: the switches that its sheet shows. */
-export function grantText(body: GrantBody, covers: { tainted: boolean; disclosure: boolean }): string[] {
-  const { subject } = body;
-  return [
-    `Without asking again, ${doing(body)}`,
-    ...(subject.kind === 'contact' ? ['This covers every conversation with this person.'] : []),
-    ...(covers.tainted ? ['Also after reading something from outside, if you turn that on.'] : []),
-    ...(covers.disclosure ? ['Also when it tells something private, if you turn that on.'] : []),
-    ...(body.codeSource === undefined ? [] : [`Codes are read from the account ${body.codeSource}`]),
-    ...(body.toolDigest === undefined ? [] : ['It ends as soon as the tool is another one.']),
-    `It ends on ${new Date(body.notAfter).toISOString().slice(0, 10)}`,
-  ];
-}
 
 /** The parts of a change as one text, and what is odd about its characters. */
 export function textOf(parts: readonly (readonly string[])[]): string {

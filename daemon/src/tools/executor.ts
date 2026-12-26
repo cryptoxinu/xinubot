@@ -138,6 +138,11 @@ export class Executor implements ToolExecutor {
     }
     return `Using ${tool.name}`;
   }
+  reads({ name, args }: Pick<ToolCall, 'name' | 'args'>): boolean {
+    const target = targetOf(name, args);
+    const tool = this.#p.tools.all().find((t) => t.name === target.name);
+    return tool?.operations[target.operation]?.effect === 'read';
+  }
 
   async call(c: ToolCall, ctx: RunContext): Promise<Called> {
     const lane = this.#lane(ctx);
@@ -159,9 +164,18 @@ export class Executor implements ToolExecutor {
       const before = halted();
       if (before !== null) return this.#settle(at, null, before);
       // The call before this one may have put a part of it into the vault.
+      const given = at.args;
       at.args = this.#p
         .redactor()
-        .withoutWithheld(at.args, { thread: ctx.run.threadId, inMemory: true }, 'args');
+        .withoutWithheld(given, { thread: ctx.run.threadId, inMemory: true }, 'args');
+      // Where the tool takes a number there is a word now, with which it cannot work.
+      const fault = at.args === given ? null : argsFault(ready.op.schema, at.args);
+      if (fault !== null)
+        return this.#settle(
+          at,
+          ready.op,
+          refused('invalid_argument', `a part of it is in the vault: ${fault}`),
+        );
       const judged = await this.#judge(at, ready);
       if (!('decision' in judged)) return this.#settle(at, ready.op, judged);
 
@@ -437,10 +451,13 @@ export class Executor implements ToolExecutor {
             level: outside ? ('submitted' as const) : ('read_back' as const),
             ...{ ref: { stepId: at.stepId }, at: clock.now() },
           };
-        // A read that fails has changed nothing. Of anything else only a proof says that.
-        if (ready.effect === 'read') ran = { ...ran, applied: false };
+        // A read that fails has changed nothing, unless what it carries may have arrived. Of anything else only a proof
+        // says that.
+        if (ready.effect === 'read' && ran.unclear !== true) ran = { ...ran, applied: false };
         if (ran.applied === false) throw new EffectNotApplied();
-        throw new XinuError(ran.code ?? 'tool_failed', 'it ended in an error');
+        const { because } = ran;
+        const details = because === undefined ? undefined : { because };
+        throw new XinuError(ran.code ?? 'tool_failed', 'it ended in an error', details);
       });
       return told(a, ran, this.#standing(a));
     } catch (e) {

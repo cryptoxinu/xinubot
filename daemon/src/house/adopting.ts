@@ -1,7 +1,8 @@
-import type { HouseLimits, HouseLink, HouseReach, HouseRoom } from '@xinu/proto';
+import type { DeviceId, HouseKind, HouseLimits, HouseLink, HouseReach, HouseRoom, PartId } from '@xinu/proto';
 import type { Paired, PairedDevice, PairedPart } from '@xinu/proto/house';
 import type { NewId } from '../ids.ts';
 import type { Tx } from '../store/index.ts';
+import type { Thing } from './describe/run.ts';
 import { shownText } from './model.ts';
 import { asWords } from './grammar.ts';
 import { type PartRow, readGroups, readParts, readRooms } from './rows.ts';
@@ -21,7 +22,7 @@ export function adopt(t: Tx, { link, devices }: Paired, o: { now: number; newId:
      VALUES (?1, ?2, ?3, ?4, 'ok', ?5, ?5, ?5) ON CONFLICT (id) DO UPDATE SET name = excluded.name`,
   ).run([link.id, link.driver, link.kind, shownText(link.name), now]);
   const before = new Set(readParts(t).map((p) => p.id));
-  for (const d of devices) putDevice(t, d, link, o);
+  for (const d of devices) putDevice(t, d, { link: link.id, driver: link.driver }, o);
   const parts = readParts(t);
   const own = new Set<string>(devices.map((d) => d.id));
   // A device of no parts is one that has not said yet what it is: it takes away nothing of what was known of it.
@@ -41,12 +42,85 @@ export function adopt(t: Tx, { link, devices }: Paired, o: { now: number; newId:
     for (const row of t.prepare('SELECT id FROM house_devices WHERE link_id = ?').all([link.id]))
       if (!own.has(String(row['id'])))
         t.prepare('DELETE FROM house_devices WHERE id = ?').run([row['id'] as string]);
-  t.prepare('UPDATE house SET first_added_at = COALESCE(first_added_at, ?) WHERE id = 1').run([now]);
+  noteFirst(t, now);
   const added = parts.filter((p) => !before.has(p.id));
   return { link, added, gone: gone.map((p) => p.id) };
 }
 
-function putDevice(t: Tx, d: PairedDevice, link: Paired['link'], o: { now: number; newId: NewId }): void {
+const noteFirst = (t: Tx, now: number): void =>
+  void t.prepare('UPDATE house SET first_added_at = COALESCE(first_added_at, ?) WHERE id = 1').run([now]);
+
+/** A thing that an account of a maker does not name any more is kept for so long: a list can be short by mistake. */
+const MISSED_MS = 24 * 60 * 60_000;
+export interface FromAccount {
+  parts: PartRow[];
+  added: PartRow[];
+  gone: string[];
+}
+/**
+ * Makes the rows what an account of a maker has. A device is one of its maker's and has one part; whichever account
+ * named it first keeps it. What the owner has set himself stays, as with `adopt`.
+ */
+export function adoptFrom(
+  t: Tx,
+  from: { account: string; driver: string; maker: string; limits: HouseLimits; kind: HouseKind },
+  things: readonly Thing[],
+  o: { now: number; newId: NewId },
+): FromAccount {
+  const { account, driver, kind, limits } = from;
+  const before = new Set(readParts(t).map((p) => p.id));
+  for (const x of things) {
+    const row = t
+      .prepare(
+        `SELECT d.id, d.account_id, p.id AS part FROM house_devices d LEFT JOIN house_parts p ON p.device_id = d.id
+         WHERE d.driver = ? AND d.ref = ?`,
+      )
+      .get([driver, x.ref]);
+    if (row !== undefined && row['account_id'] !== account) continue;
+    const [id, part] = [row?.['id'] ?? o.newId('dev'), row?.['part'] ?? o.newId('prt')].map(String) as [
+      DeviceId,
+      PartId,
+    ];
+    const tellsOnly = limits.tellsOnly?.filter((a) => x.abilities.includes(a)) ?? [];
+    const own = { ...limits, tellsOnly };
+    putDevice(
+      t,
+      {
+        ...{ id, kind, maker: from.maker },
+        ...(x.model === undefined ? {} : { model: x.model }),
+        ...(x.room === undefined ? {} : { room: x.room }),
+        parts: [
+          {
+            ...{ id: part, name: x.name, kind, abilities: x.abilities, tells: false },
+            ...(tellsOnly.length === 0 ? {} : { limits: own }),
+          },
+        ],
+      },
+      { account, driver, ref: x.ref },
+      o,
+    );
+  }
+  noteFirst(t, o.now);
+  const parts = readParts(t).filter((p) => p.via?.account === account);
+  const there = new Set(things.map((x) => x.ref));
+  const missed = parts.filter((p) => !there.has(p.via?.ref ?? ''));
+  // An answer without one thing in it is more likely a fault of the maker than an empty house.
+  const gone = missed.filter((p) => things.length > 0 && isLongSilent(p, o.now));
+  for (const p of missed) setReach(t, p.device, 'no_answer', o.now);
+  forgetParts(
+    t,
+    gone.map((p) => p.id),
+  );
+  for (const p of gone) t.prepare('DELETE FROM house_devices WHERE id = ?').run([p.device]);
+  const stay = parts.filter((p) => !gone.includes(p));
+  return { parts: stay, added: stay.filter((p) => !before.has(p.id)), gone: gone.map((p) => p.id) };
+}
+const isLongSilent = (p: PartRow, now: number): boolean =>
+  p.reach === 'no_answer' && now - p.since >= MISSED_MS;
+
+/** Where a device hangs: on a link of the home, or on the account of its maker. */
+type From = { link: HouseLink['id']; driver: string } | { account: string; driver: string; ref: string };
+function putDevice(t: Tx, d: PairedDevice, from: From, o: { now: number; newId: NewId }): void {
   const there = t.prepare('SELECT 1 AS n FROM house_devices WHERE id = ?').get([d.id]) !== undefined;
   const text = (s: string | undefined): string | null => (s === undefined ? null : shownText(s));
   if (there)
@@ -56,11 +130,12 @@ function putDevice(t: Tx, d: PairedDevice, link: Paired['link'], o: { now: numbe
   else
     t.prepare(
       `INSERT INTO house_devices
-         (id, link_id, driver, maker, model, room_id, kind, reach, reach_since, added_at, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'ok', ?8, ?8, ?8)`,
+         (id, link_id, driver, maker, model, room_id, kind, reach, reach_since, added_at, created_at, account_id, ref)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'ok', ?8, ?8, ?8, ?9, ?10)`,
     ).run([
-      ...[d.id, link.id, link.driver, text(d.maker), text(d.model)],
+      ...[d.id, 'link' in from ? from.link : null, from.driver, text(d.maker), text(d.model)],
       ...[roomFor(t, d, o), d.kind, o.now],
+      ...('ref' in from ? [from.account, from.ref] : [null, null]),
     ]);
   for (const p of d.parts) putPart(t, d.id, p, o.now);
 }
@@ -118,10 +193,10 @@ export function forgetParts(t: Tx, ids: readonly string[]): void {
   }
 }
 
-/** A device or a link with all that hangs on it. Returns the devices that went. */
+/** A device, a link or an account with all that hangs on it. Returns the devices that went. */
 export function forget(t: Tx, ref: string): { devices: string[]; parts: string[] } {
   const devices = t
-    .prepare('SELECT id FROM house_devices WHERE id = ?1 OR link_id = ?1')
+    .prepare('SELECT id FROM house_devices WHERE id = ?1 OR link_id = ?1 OR account_id = ?1')
     .all([ref])
     .map((r) => String(r['id']));
   const parts = readParts(t)

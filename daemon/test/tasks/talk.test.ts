@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, MessageBlock } from '@xinu/proto';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import {
@@ -97,6 +97,32 @@ test('one-question: what is missing comes in one card, a second one is refused, 
   bot.next = () => says('A restaurant?');
   await tell('Restaurant, please.');
   assert.equal(d.rows('SELECT 1 FROM task_runs').length, 1, 'the same words do not start it again');
+});
+
+test('one-question: "not this" that was quoted or pasted stops no task and corrects nothing', async (t) => {
+  const { d, thread, bot, tell } = await talk(t);
+  await tell('Whenever I ask for a restaurant, check Tablefinch.');
+  bot.next = (seen) =>
+    lastOf(seen).includes('tool_result')
+      ? says('Booked.')
+      : calls('ask_owner', { op: 'ask', prompt: 'Where?' });
+  await tell('Restaurant, please.', 'needs_owner');
+  const [run] = d.rows('SELECT run_id FROM task_runs');
+  const text = 'Not this.';
+  const all = { start: 0, end: text.length };
+  const block = { type: 'text', text, inputKind: 'typed' } as const;
+  const stops = (blocks: MessageBlock[]): string | null => d.host.port('engine').stopsRun(thread, blocks);
+  for (const kind of ['quoted', 'pasted'] as const)
+    assert.equal(stops([{ ...block, ranges: [{ ...all, kind }] }]), null, kind);
+  assert.equal(stops([block]), run?.['run_id']);
+
+  bot.next = () => says('Which one?');
+  const blocks = [{ ...block, ranges: [{ ...all, kind: 'quoted' }] }];
+  const { runId } = await d.phone.send(thread, text, { blocks });
+  await d.settled(runId as string, 'needs_owner');
+  const state = d.rows('SELECT state FROM runs WHERE id = ?', run?.['run_id'] as string)[0]?.['state'];
+  assert.notEqual(state, 'cancelled');
+  assert.ok(!d.task('restaurant')?.notFor?.length);
 });
 
 test('teach-ids-only: the bot can say which message teaches, and never what', async (t) => {
@@ -266,4 +292,29 @@ test('a code that is given later goes to the place it is for, and the bot asks w
     home.filter((path) => /8821447|5550123/.test(d.file(path) ?? '')),
     [],
   );
+});
+
+test('a limit that can be read two ways says that nothing checks it, and one tap says which way', async (t) => {
+  const { d, thread, tell } = await talk(t);
+  await tell('Whenever I ask for a rental car, check Hertz and Sixt.');
+  await tell('Change Rental car: cars above 4 stars.');
+  const lines = () => d.said(thread).receipts.flatMap((r) => r.lines);
+  assert.deepEqual(lines(), [
+    {
+      text: '"cars above 4 stars" can be read two ways, so it is not checked automatically. At least 4 stars?',
+      ...{ action: 'say', say: 'Change Rental car: at least 4 stars' },
+    },
+    { text: 'Or at most 4 stars?', action: 'say', say: 'Change Rental car: at most 4 stars' },
+  ]);
+  // What the button puts into the composer is sent as it stands.
+  const said = await tell(lines()[0]?.say ?? '');
+  assert.equal(said, 'Done. From now on: at least 4 stars. This holds no more: "cars above 4 stars".');
+  assert.deepEqual(lines(), []);
+  assert.deepEqual(
+    d.task('rental-car')?.rules.map((r) => [r.words, r.check]),
+    [['at least 4 stars', { kind: 'limit', field: 'rating', op: 'min', value: '4' }]],
+  );
+  // One that is clear has no such line, and neither has a later change of something else.
+  await tell('Change Rental car: at most one stop.');
+  assert.deepEqual(lines(), []);
 });

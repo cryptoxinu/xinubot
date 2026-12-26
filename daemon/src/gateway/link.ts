@@ -8,6 +8,8 @@ import type { Host } from '../host.ts';
 import type { Clock } from '../ports.ts';
 import { signProof } from './identity.ts';
 import { type Address, loopback } from './loopback.ts';
+import type { LinkOwn } from '../link/choice.ts';
+import type { SqlDriver } from '../store/index.ts';
 import type { Door, IdentityKey, LinkAdmission, LinkHost, LinkList, Listener } from './ports.ts';
 
 /** The name under which every request of the link comes, whatever carried it. */
@@ -26,6 +28,8 @@ export const NOT_OPEN =
 const LAST_WORDS_MS = 500;
 /** So many revoked devices still hear that they were. */
 const MAX_GONE = 200;
+/** Our relay lets one in for so long, to hear it (R-585). */
+const HEARS_MS = 30 * 86_400_000;
 const RETRY_MS = [100, 250, 500, 1000, 5000];
 const LINK_KEY = /^[0-9a-f]{64}$/;
 
@@ -166,16 +170,22 @@ export const goneWord = (key: IdentityKey, id: string): string =>
 export class Admission implements LinkAdmission {
   readonly #h: () => Host;
   readonly #fault: () => string | null;
+  readonly #own: (r: Pick<SqlDriver, 'prepare'>) => LinkOwn | null;
   readonly #fns: (() => void)[] = [];
   #code: string | null = null;
   #offered: readonly string[] = [];
   /** By device. A signature is made once. */
   readonly #words = new Map<string, string>();
 
-  /** `fault`: why nobody can come in over the link now, or null. */
-  constructor(host: () => Host, fault: () => string | null = () => null) {
+  /** `fault`: why nobody can come in over the link now, or null. `own`: the relay of the owner's own, or null. */
+  constructor(
+    host: () => Host,
+    fault: () => string | null = () => null,
+    own: (r: Pick<SqlDriver, 'prepare'>) => LinkOwn | null = () => null,
+  ) {
     this.#h = host;
     this.#fault = fault;
+    this.#own = own;
   }
 
   /** The gateway serves from now on: whoever is enrolled or revoked changes the list. */
@@ -210,12 +220,14 @@ export class Admission implements LinkAdmission {
     const devices = rows.map((r) => String(r['link_pub']));
     const gone = this.#gone(new Set(devices));
     const off = this.#fault();
+    const own = store.readTx((r) => this.#own(r));
     return {
       devices,
       ...(this.#code === null ? {} : { code: this.#code }),
       ...(this.#offered.length === 0 ? {} : { offered: [...this.#offered] }),
       ...(gone.length === 0 ? {} : { gone }),
       ...(off === null ? {} : { off }),
+      ...(own === null ? {} : { own }),
     };
   }
 
@@ -224,20 +236,24 @@ export class Admission implements LinkAdmission {
    * call is closed with the daemon's own word on it instead. One that only a restore revoked pairs again and keeps what
    * it has.
    */
-  #gone(listed: ReadonlySet<string>): { key: string; word: string }[] {
+  #gone(listed: ReadonlySet<string>): NonNullable<LinkList['gone']> {
     const ledger = this.#h().optional('ledgerPort');
     const rows = this.#h().store.readTx((r) =>
       r
         .prepare(
-          `SELECT id, sign_key_id, link_pub FROM devices WHERE state = 'revoked' AND link_pub IS NOT NULL
+          `SELECT id, sign_key_id, link_pub, revoked_at FROM devices
+           WHERE state = 'revoked' AND link_pub IS NOT NULL
            ORDER BY revoked_at DESC, id LIMIT ${MAX_GONE}`,
         )
         .all(),
     );
     return rows
-      .map((r) => ({ id: String(r['id']), key: String(r['link_pub']), sign: String(r['sign_key_id']) }))
+      .map((r) => ({
+        ...{ id: String(r['id']), key: String(r['link_pub']), sign: String(r['sign_key_id']) },
+        until: Number(r['revoked_at']) + HEARS_MS,
+      }))
       .filter((d) => !listed.has(d.key) && (ledger === null || ledger.revoked(d.id, d.sign)))
-      .map((d) => ({ key: d.key, word: this.#word(d.id) }));
+      .map((d) => ({ key: d.key, word: this.#word(d.id), until: d.until }));
   }
 
   #word(id: string): string {

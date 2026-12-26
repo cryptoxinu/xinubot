@@ -85,12 +85,66 @@ public struct Rules: Codable, Equatable, Sendable {
     }
   }
 
+  /// A folder of the Mac that bots may use, in one space.
+  public struct Folder: Codable, Equatable, Sendable, Identifiable {
+    public let folderId: FolderId
+    public let space: Slug
+    public let label: String
+    public let path: String
+    /// "read" or "write". Any other word is not taken for a yes to changes.
+    public let access: String
+    public var id: FolderId { folderId }
+    public var mayWrite: Bool { access == "write" }
+
+    public init(folderId: FolderId, space: Slug, label: String, path: String, access: String) {
+      (self.folderId, self.space, self.label) = (folderId, space, label)
+      (self.path, self.access) = (path, access)
+    }
+  }
+
+  /// What one bot may do without asking.
+  public struct Grant: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    /// False when it has ended or its signature no longer holds. It then gives nobody anything.
+    public let counts: Bool
+    /// Nil when it is of a talk that stays on another device, or of a kind that nobody here knows.
+    public let body: GrantBody?
+    /// Its folder was taken back or shared again since, so the permission stopped.
+    public let folder: ClosedFolder?
+
+    public struct ClosedFolder: Codable, Equatable, Sendable {
+      public let label: String
+      /// The folder in the same place that bots may use now.
+      public let now: FolderId?
+
+      public init(label: String, now: FolderId?) { (self.label, self.now) = (label, now) }
+    }
+
+    public init(id: String, counts: Bool, body: GrantBody?, folder: ClosedFolder? = nil) {
+      (self.id, self.counts, self.body, self.folder) = (id, counts, body, folder)
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let fields = try decoder.container(keyedBy: CodingKeys.self)
+      id = try fields.decode(String.self, forKey: .id)
+      counts = try fields.decode(Bool.self, forKey: .counts)
+      body = try? fields.decodeIfPresent(GrantBody.self, forKey: .body)
+      folder = try? fields.decodeIfPresent(ClosedFolder.self, forKey: .folder)
+    }
+  }
+
   public let items: [Item]
   public let pending: [Change]
   public let fullAccess: FullAccess?
+  public let folders: [Folder]?
+  public let grants: [Grant]?
 
-  public init(items: [Item], pending: [Change] = [], fullAccess: FullAccess? = nil) {
+  public init(
+    items: [Item], pending: [Change] = [], fullAccess: FullAccess? = nil, folders: [Folder]? = nil,
+    grants: [Grant]? = nil
+  ) {
     (self.items, self.pending, self.fullAccess) = (items, pending, fullAccess)
+    (self.folders, self.grants) = (folders, grants)
   }
 }
 

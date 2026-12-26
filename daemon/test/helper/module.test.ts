@@ -270,6 +270,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
       done.push(`yes ${id} ${key ?? '-'}`);
       return Promise.resolve('active');
     },
+    answer: ({ signature }) => void done.push(`answer ${signature}`),
     confirmOffer: (id, tag) => {
       done.push(`offer ${id} ${tag ?? 'declined'}`);
       return Promise.resolve(tag === null ? 'declined' : 'active');
@@ -280,7 +281,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
     wire: (h) => {
       h.provide('pairing', pairing);
       h.provide('engine', {
-        ...{ notify: no, steer: no, cancel: no, underWay: no, stopsRun: no },
+        ...{ notify: no, steer: no, cancel: no, underWay: no, stopsRun: no, stopRunsOf: no },
         pause: (by, back) => Promise.resolve(void done.push(`pause ${by} ${back ?? '-'}`)),
         resume: (by) => Promise.resolve(void done.push(`resume ${by}`)),
       });
@@ -295,6 +296,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
   });
   for (let i = 0; i < 3; i++) await helper.call('daemon.pairing_offer', { offer: OFFER });
   await helper.call('daemon.pairing_cancel', { pairingId: 'offer-1' });
+  await helper.call('daemon.pairing_answer', { answer: { body: '{}', signature: 'app' } });
   await helper.call('daemon.pairing_confirm', { pairingId: 'offer-2', hostTag: 'tag' });
   await helper.call('daemon.pairing_confirm', { pairingId: 'offer-3' });
   await helper.call('daemon.pairing_cancel', { pairingId: 'code-1' });
@@ -302,7 +304,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
   await helper.call('daemon.pause', { expectedBackAt: 1000 });
   await helper.call('daemon.resume', {});
   assert.deepEqual(done, [
-    ...['yes code-1 k', 'cancel offer-1', 'offer offer-2 tag', 'offer offer-3 declined'],
+    ...['yes code-1 k', 'cancel offer-1', 'answer app', 'offer offer-2 tag', 'offer offer-3 declined'],
     ...['cancel code-1', 'pause host -', 'pause host 1000', 'resume host'],
   ]);
   await assert.rejects(helper.call('daemon.device_list', {}), codeIs('unsupported'));
@@ -343,6 +345,47 @@ void test('GET /health gets what only Xinu Host knows', async (t) => {
     { component: 'dates.broken', state: 'not_known' },
   ]);
   assert.deepEqual(parts.dates(), []);
+});
+
+void test('health.reported: what any part reports has a row from the first moment, and only its owner says how it is', async (t) => {
+  const say = (h: Host, component: string, state: string): void => {
+    h.store.tx((tx) => tx.append({ type: 'health.changed', payload: { component, state } }));
+  };
+  const early: DaemonModule = {
+    ...{ name: 'early', core: true, requires: [] },
+    wire(h) {
+      h.extend('healthParts', (parts) => {
+        parts.also(() => [{ component: 'live', state: 'critical' }], ['live']);
+        parts.also(() => [], ['many']);
+        parts.also(() => [{ component: 'both', title: 'Both', state: 'degraded' }]);
+      });
+    },
+    reconcile(h) {
+      say(h, 'at-start', 'broken');
+      return Promise.resolve();
+    },
+  };
+  const d = await daemon(t, { modules: [early] });
+  const rows = (): string[] =>
+    d.host
+      .port('healthParts')
+      .components()
+      .filter((c) => c.component !== 'host')
+      .map((c) => `${c.title ?? c.component} ${c.state}`);
+  assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken']);
+  for (const [name, state] of [
+    ['live', 'degraded'],
+    ['many/one', 'degraded'],
+    ['manyfold', 'degraded'],
+    ['both', 'failed'],
+    // The worse of two that speak of one thing.
+    ['at-start', 'critical'],
+    ['at-start', 'ok'],
+  ] as const)
+    say(d.host, name, state);
+  assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken', 'manyfold degraded']);
+  say(d.host, 'manyfold', 'ok');
+  assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken']);
 });
 
 void test('another device sees a change of the Mac within minutes, and an unanswered look as unknown', async (t) => {

@@ -11,7 +11,9 @@ export type MetaKey =
   | 'host_calls'
   | 'push_seen'
   | `push_again:${string}`
+  | `notices_heard:${string}`
   | 'device_notices'
+  | 'link'
   | 'successors'
   | `digest_done:${string}`
   | `card_notify:${string}`

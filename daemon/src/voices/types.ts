@@ -1,0 +1,304 @@
+import type { ByHand, Json, Labels, NoGrant, Origin } from '@xinu/proto';
+
+/** `mail`, `slack` and `text` today. A connector adds its own through `registerTargetBuilder`. */
+export type Channel = string;
+/** `mail-new`, `mail-reply`, `slack-post`, `slack-reply`, `text`; the name of any other channel. */
+export type Task = string;
+
+/** From the most formal to the closest: with several recipients the first of them wins. */
+export const REGISTERS = ['formal', 'business', 'neutral', 'casual', 'close'] as const;
+export type Register = (typeof REGISTERS)[number];
+
+export interface Features {
+  sentenceWords: readonly [number, number];
+  contractions: 'always' | 'mixed' | 'never';
+  /** Of a message that opens a thread, with `{first}` for the name of the reader. Empty: none. */
+  greeting: readonly string[];
+  /** With `{owner}` for the first name of the owner. */
+  signOff: readonly string[];
+  exclamations: number;
+  semicolons: boolean;
+  dashes: boolean;
+  ellipses: boolean;
+  lists: boolean;
+  emoji: 'none' | 'rare' | 'ok';
+  /** Whether a message of one line ends with a full stop. */
+  endStop: 'always' | 'mixed' | 'never';
+  capitals: 'standard' | 'lower';
+}
+
+export interface Exemplar {
+  /** The path of its file: `owner/voices/<voice>/exemplars/<task>/<name>.md`. */
+  id: string;
+  task: Task;
+  channel: Channel;
+  audience: string | null;
+  source: 'owner_written' | 'owner_approved';
+  date: string;
+  text: string;
+  language: string;
+}
+
+export interface Voice {
+  slug: string;
+  name: string;
+  /** The one space it belongs to; null for a voice that no map names. */
+  space: string | null;
+  register: Register;
+  features: Features;
+  banned: readonly string[];
+  body: string;
+  corrections: string;
+  exemplars: readonly Exemplar[];
+  /** Of the card, the corrections and the exemplars: the first 48 bits of their hash. */
+  version: number;
+}
+
+export interface MapRow {
+  space: string;
+  /** Or `*` for every channel. */
+  channel: Channel;
+  audience: string;
+  voice: string;
+}
+export interface Audiences {
+  audiences: readonly { slug: string; description: string; words: readonly string[] }[];
+  map: readonly MapRow[];
+  defaults: Readonly<Record<string, string>>;
+}
+export interface PhraseList {
+  id: string;
+  lang: string;
+  registers?: readonly Register[];
+  phrases: readonly string[];
+}
+export interface Construction {
+  id: string;
+  lang: string;
+  max: number;
+  registers?: readonly Register[];
+  pattern: RegExp;
+}
+export interface Antislop {
+  version: number;
+  lists: readonly PhraseList[];
+  constructions: readonly Construction[];
+}
+export interface VoiceSet {
+  audiences: Audiences;
+  voices: ReadonlyMap<string, Voice>;
+  antislop: Antislop;
+}
+
+/** How an audience is known. What is not `confirmed` was worked out by code from the owner's own words. */
+export type KnownBy = 'confirmed' | 'suggested' | 'fact' | 'said' | 'before' | 'guess' | 'domain';
+
+export interface Recipient {
+  kind: 'to' | 'cc' | 'bcc';
+  handle: string;
+  entity?: string;
+  name?: string;
+  audience?: string;
+  knownBy?: KnownBy;
+  /** A voice that the owner pinned to this person. */
+  pin?: string;
+}
+
+export interface Resolved {
+  voice: string;
+  register: Register;
+  reason: 'thread' | 'pinned' | 'bot_override' | 'space_map' | 'neutral';
+  reasonText: string;
+  /** Of so many recipients the most formal one counted. */
+  mostFormalOf: number;
+  flags: ('unknown_audience' | 'same_person')[];
+  each: {
+    handle: string;
+    entity?: string;
+    audience?: string;
+    voice: string;
+    reason: Resolved['reason'];
+  }[];
+}
+
+/** Forms and lengths of the owner's own last messages to somebody; '' is none. */
+export interface Mirror {
+  opens: string[];
+  closes: string[];
+  words: number[];
+}
+
+/** What a message may state as a fact. Exemplars and the owner's last messages are no sources. */
+export interface Sources {
+  brief: string;
+  points: readonly string[];
+  verbatim: readonly string[];
+  subject?: string;
+  thread?: string;
+  /** The newest message of the thread, which the draft must not repeat. */
+  answers?: string;
+  /** Names of the people it goes to, and of the owner. */
+  names: readonly string[];
+}
+
+export interface LintFailure {
+  rule: `LN-${string}`;
+  found: string;
+  at: [number, number];
+  want: string;
+}
+export interface FeatureProfile {
+  words: number;
+  sentences: number;
+  /** Words a sentence. */
+  mean: number;
+  longest: number;
+  contractions: number;
+  /** Full forms that have a contraction. */
+  fullForms: number;
+  exclamations: number;
+  semicolons: number;
+  dashes: number;
+  ellipses: number;
+  emoji: number;
+  opening: string;
+  closing: string;
+  endStop: boolean;
+  /** Most of its sentences begin with a small letter. */
+  lower: boolean;
+}
+/** `drafts.lint`. */
+export interface LintReport {
+  passed: boolean;
+  /** Without a second call of the model. */
+  firstPass: boolean;
+  failures: LintFailure[];
+  features: FeatureProfile;
+  revised: boolean;
+  /** No second text came, or that one has faults too. The owner reads so for as long as it is the model's. */
+  rough: boolean;
+  /** Fewer than three exemplars: it is measured against the card alone. */
+  thinVoice: boolean;
+  version: number;
+  /** What the model wrote, before the owner changed anything. */
+  modelTextBlob: string;
+  mirror: Mirror | null;
+}
+
+/** What a reply answers (R-138). Channels beside the three of the contracts have the fields of `text`. */
+export type ThreadRef = { channel: Channel; account: string } & Record<string, string>;
+
+export interface Attachment {
+  name: string;
+  sha256: string;
+  size?: number;
+}
+export interface Account {
+  id: string;
+  kind: string;
+  label: string;
+}
+
+export interface Excerpt {
+  text: string;
+  origin: Origin;
+  labels: Labels;
+  conversation: string;
+  subject?: string;
+  newest: { id: string; own: boolean; at: number; text: string };
+  /** Of the whole thread, not of the part that fits. Null: everything there is the owner's own. */
+  newestIncomingId: string | null;
+}
+
+export type DraftState = 'open' | 'prepared' | 'handed_off' | 'sending' | 'sent' | 'discarded' | 'expired';
+export type Flag =
+  | 'first_contact'
+  | 'tainted'
+  | 'unknown_audience'
+  | 'cross_space'
+  | 'other_language'
+  | 'same_person'
+  | 'claim_open'
+  | 'you_replied'
+  | 'thread_moved'
+  | 'other_draft'
+  | 'rough'
+  | 'answers_elsewhere';
+export interface SamePerson {
+  handle: string;
+  entity: string;
+  name: string;
+  known: string;
+}
+
+/** `drafts.context`: what a draft must know to be resolved again. */
+export interface DraftContext {
+  recipients: Recipient[];
+  thread?: ThreadRef;
+  conversation?: string;
+  subject?: string;
+  accountName?: string;
+  /** How the owner can send it themself. Of a channel that has no such way there is none. */
+  byHand?: ByHand;
+  flags: Flag[];
+  notes: { flag: Flag; text: string }[];
+  samePerson?: SamePerson;
+  /** Who wrote in the thread that it answers, so none of them is a stranger. */
+  wrote?: string[];
+  /** Where the message that it answers wants its answers, when that is not who wrote it. */
+  answersTo?: string[];
+  /** Facts that the model said it was missing (R-125). */
+  missing: string[];
+  /** Exemplars of the owner that the voice had when it was written. */
+  accepted: number;
+  /** The signature block that follows the text, as it was then. */
+  signature?: string;
+  /** What the model wrote, for what an edit teaches. '' when the text is the owner's from the first word. */
+  modelText: string;
+  /** The addresses that it was written for. The draft can go to others since, and then an edit is no lesson about them. */
+  writtenFor: string[];
+  /** What models wrote for this draft before that, so that none of it is ever taken for the owner's own words. */
+  wroteBefore?: string[];
+  /** The owner has not changed that text. */
+  untouched: boolean;
+  /** The words that were asked for, with which it is written again in another voice. */
+  ask: { brief: string; points: string[]; verbatim: string[]; subject?: string };
+  /** The owner has said who this is, and the text is still in the voice before. */
+  stale?: true;
+  /** The step of the last rewrite, so that one which runs again after a crash finds what it did. */
+  step?: string;
+}
+
+export interface Draft {
+  id: string;
+  cardId: string;
+  threadId: string;
+  runId: string;
+  intentId: string;
+  bot: string;
+  space: string;
+  channel: Channel;
+  accountId: string;
+  target: Json;
+  textBlob: string;
+  withSignature: boolean;
+  language: string;
+  newestMessageId: string | null;
+  claims: Json[];
+  voice: string;
+  voiceVersion: number;
+  voiceReason: string;
+  threadAudience: string | null;
+  exemplarIds: string[];
+  model: string;
+  modelRevision: string;
+  lintVersion: number;
+  lint: LintReport;
+  state: DraftState;
+  actionId: string | null;
+  editedAt: number;
+  rev: number;
+  createdAt: number;
+  context: DraftContext;
+}
+export type { NoGrant };

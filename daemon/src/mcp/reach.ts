@@ -14,7 +14,7 @@ import type { LocalServers, LocalSpec } from './local.ts';
 import { OwnKey } from './own-key.ts';
 import type { PinnedCopies } from './pinned-copy.ts';
 import { Challenge, Forgotten, RemoteLine } from './remote.ts';
-import type { Server } from './rows.ts';
+import { type Server, hasWorked } from './rows.ts';
 
 export interface ReachParts {
   http: Http;
@@ -83,7 +83,9 @@ export class Reach {
     fn: (client: McpClient, isNew: boolean) => Promise<T>,
   ): Promise<T> {
     const key = `${s.digest} ${s.account.binding}`;
-    const known = this.#met.get(s.server);
+    // Access that is tried beside one that works may be that of somebody else: neither goes on where the other was.
+    const isBeside = o.isTried === true && hasWorked(s);
+    const known = isBeside ? undefined : this.#met.get(s.server);
     const before = known?.key === key ? known : undefined;
     const line = new RemoteLine({
       ...{ http: this.#p.http, server: s.server, definition, secrets: headersOf(definition, c) },
@@ -99,7 +101,7 @@ export class Reach {
     const client = new McpClient(line, before?.met);
     await client.connect({ signal: o.signal, timeoutMs: definition.startupTimeoutSec * 1000 });
     const { met } = client;
-    if (met !== null) this.#met.set(s.server, { key, met, session: line.session });
+    if (met !== null && !isBeside) this.#met.set(s.server, { key, met, session: line.session });
     return fn(client, before === undefined);
   }
 
@@ -112,20 +114,36 @@ export class Reach {
         reason: 'files_changed',
       });
     }
-    const open = folders().list(s.space);
+    const [open, layers] = [folders().list(s.space), folders().layers(s.space)];
     const at = ({ folderId, relPath }: Place, access: 'read' | 'write'): string => {
       const folder = open.find((f) => f.id === folderId && (access === 'read' || f.access === 'write'));
       const path = folder === undefined ? null : realPath(join(folder.path, relPath));
-      if (folder === undefined || path === null || !isIn(path, folder.path))
+      // The innermost folder that holds the path decides, as it does for the file tools.
+      const inner = layers.findLast((l) => isIn(path ?? '', l.path))?.folder ?? null;
+      const isShut = inner === null || (access === 'write' && inner.access !== 'write');
+      if (folder === undefined || path === null || !isIn(path, folder.path) || isShut)
         throw new NotSent('not_found', 'a folder that this server needs is not open to it');
       return path;
     };
+    const idsOf = (places: readonly Place[]): string[] => [...new Set(places.map((p) => p.folderId))];
+    const its = idsOf([...definition.readPaths, ...definition.writePaths]);
+    const writeRoots = definition.writePaths.map((p) => at(p, 'write'));
     return {
       ...{ copy: copies.pathOf(s.server, s.digest), space: s.space, definition },
+      hold: () => folders().hold(s.space, its, idsOf(definition.writePaths)),
       secrets: secretsOf(definition, c),
       readRoots: definition.readPaths.map((p) => at(p, 'read')),
-      writeRoots: definition.writePaths.map((p) => at(p, 'write')),
-      owner: { layers: folders().layers(s.space), data },
+      writeRoots,
+      // It gets the paths that were signed for it and no other folder, however many are open to the bots. One for
+      // reading only stays that where it lies in one that the server may write.
+      owner: {
+        layers: layers.filter(
+          (l) =>
+            l.folder === null ||
+            (l.folder.access === 'read' && writeRoots.some((root) => isIn(l.path, root))),
+        ),
+        data,
+      },
     };
   }
 }

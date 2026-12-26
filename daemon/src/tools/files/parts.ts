@@ -6,12 +6,13 @@ import type { KnownFile } from '../../store/file-records.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../labels.ts';
-import type { Folders } from '../paths/folders.ts';
+import type { FolderHold, Folders } from '../paths/folders.ts';
 import type { PathGuard, Resolved } from '../paths/guard.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import type { KeptFiles } from './kept.ts';
 import type { DiskOf } from './local-volume.ts';
 import type { OutsideFiles } from './outside.ts';
+import type { PlaceOf } from './place.ts';
 import type { ToTrash } from './trash.ts';
 
 /** What the file tools, the cards and the shell share. */
@@ -29,6 +30,8 @@ export interface FileParts {
   toTrash: ToTrash;
   kept: KeptFiles;
   diskOf: DiskOf;
+  /** Whether a service or other people have what lies there. */
+  placeOf: PlaceOf;
   outside: OutsideFiles;
 }
 /** The run that a call belongs to. */
@@ -56,7 +59,10 @@ export const wordsOnly = (args: unknown): ActionFacts => ({
 
 /** The name of a path that the model can use again: from the run's `files/`, or the whole of it. */
 export function nameOf({ real, inWorkspace }: Resolved): string {
-  if (inWorkspace === undefined) return real;
+  return inWorkspace === undefined ? real : nameInWorkspace(inWorkspace);
+}
+/** The same for a path from the root of the workspace, as `Workspace.place` gives it. */
+export function nameInWorkspace(inWorkspace: string): string {
   if (inWorkspace === 'files') return '.';
   return inWorkspace.startsWith('files/') ? inWorkspace.slice('files/'.length) : `../${inWorkspace}`;
 }
@@ -150,4 +156,29 @@ export async function provably<T extends ToolResult>(
     const text = `${e.code}: ${e.message}`;
     return { content: [{ type: 'text', text }], origin: 'system', isError: true, applied: false };
   }
+}
+
+/**
+ * For one step with things of the owner. It throws when a folder of theirs is not as open any more as when it was looked
+ * at. Its signal ends when one is closed meanwhile.
+ */
+export function holdOf(p: FileParts, all: readonly Resolved[], ctx: ToolContext): FolderHold {
+  const theirs = all.filter((at) => at.folderId !== undefined);
+  try {
+    const isSame = (at: Resolved): boolean => {
+      const now = p.guard.zoneOf(at.real, ctx.runId);
+      return now.zone === at.zone && now.folderId === at.folderId;
+    };
+    if (theirs.every(isSame))
+      return p.folders.hold(ctx.space, [...new Set(theirs.flatMap((at) => at.folderId ?? []))]);
+  } catch {
+    // It is closed, whatever the words for it are.
+  }
+  throw folderClosed();
+}
+export const folderClosed = (): XinuError =>
+  new XinuError('not_found', 'the folder is not open to you any more, so this was not done');
+/** Asked right before a step. */
+export function requireOpen({ signal }: FolderHold): void {
+  if (signal.aborted) throw folderClosed();
 }

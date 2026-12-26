@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { allowed } from '../../../daemon/test/support/no-network.ts';
 import { PROVIDERS } from '../../live/models/providers.ts';
 import { askProviders, chosen } from '../../live/skills/providers.ts';
 import { runsFor, sharesOf } from '../../live/skills/share.ts';
@@ -123,10 +124,42 @@ test('live.cost_first: the cost is said before the first request, and over the c
   assert.equal(asked, 0);
   assert.equal(process.env['XINU_LIVE_ANTHROPIC_KEY'], undefined, 'a key is read once');
 });
+test('live.reach: a provider can be reached while it is asked, and nobody else, and afterwards nobody', async (t) => {
+  withEnv(t, {
+    ...{ XINU_LIVE_CAP_DOLLARS: '5', XINU_LIVE_ONLY: 'all' },
+    ...{ XINU_LIVE_ANTHROPIC_KEY: 'none', XINU_LIVE_OPENAI_KEY: 'none', XINU_LIVE_AMBIENT_KEY: 'none' },
+  });
+  t.mock.method(console, 'log', () => undefined);
+  const seen = new Set<string>();
+  // Nothing leaves: this stands in for the network, and refuses the key.
+  t.mock.method(globalThis, 'fetch', (url: string | URL) => {
+    seen.add(`${new URL(url).hostname} while open: ${[...allowed].join()}`);
+    return Promise.resolve(new Response('{}', { status: 401 }));
+  });
+  const before = process.exitCode;
+  await askProviders({
+    load: { requests: 1, input: 1_000, cachedRead: 0, cacheWrite: 0, output: 100 },
+    ask: () => Promise.resolve('asked'),
+    ...{ passed: () => true, table: () => '', none: () => 'not asked' },
+  });
+  process.exitCode = before;
+  const open = ['api.anthropic.com', 'api.openai.com', 'api.ambient.xyz'];
+  assert.deepEqual(
+    [...seen],
+    open.map((h) => `${h} while open: ${h}`),
+  );
+  assert.equal(allowed.size, 0);
+});
+test('live.cost_first: of all providers only those with a key are counted, and the others are named', async (t) => {
+  const { said } = await refused(t, { XINU_LIVE_ONLY: 'all', XINU_LIVE_OPENAI_KEY: 'none' });
+  assert.equal(said.length, 2, said.join('\n'));
+  assert.equal(said[0], 'NOT ASKED, for there is no key: anthropic, google, ambient');
+  assert.match(said[1] ?? '', /^openai: 200 requests at most, about \d+\.\d\d dollars$/);
+});
 test('live.cost_first: a provider that is not chosen needs no key, and its key is not kept either', async (t) => {
   const { error, asked } = await refused(t, { XINU_LIVE_CAP_DOLLARS: '5', XINU_LIVE_OPENAI_KEY: 'none' });
   // About 6 dollars, or no key: which of the two is said first does not matter here.
-  assert.match(error, /nothing was sent|has no secret XINU_LIVE_ANTHROPIC_KEY/);
+  assert.match(error, /nothing was sent|has no key of anthropic/);
   assert.equal(asked, 0);
   assert.equal(process.env['XINU_LIVE_OPENAI_KEY'], undefined);
   assert.deepEqual(chosen('all'), PROVIDERS);
@@ -187,6 +220,14 @@ test('live.add_up: a part that was started again counts with its worst try, and 
   const twice = sum([good, bad]);
   assert.deepEqual([twice.right, twice.sureAndWrong, twice.costMicro], [150, 1, 2_000_000]);
   assert.equal(routed(twice), false);
+  const another = run('1/1', [report(first, 200, { model: 'another' })]);
+  for (const runs of [
+    [good, another],
+    [another, good],
+  ]) {
+    assert.match(sum(runs).trouble ?? '', /asked more than one model/);
+    assert.equal(routed(sum(runs)), false);
+  }
   const again = sum([broken, good]);
   assert.deepEqual([again.right, again.costMicro, routed(again)], [200, 2_000_000, true]);
 });

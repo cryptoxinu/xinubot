@@ -8,13 +8,15 @@ import { checkChanges, inOrder } from './charts.ts';
 import { composed, cutToLimits, leftOutText, shown, without, withoutActions } from './compose.ts';
 import { type DeriveFault, derive, isComputed } from './derive.ts';
 import { standsOn } from './operands.ts';
+import { inOwnTime } from './own-time.ts';
 import { KINDS, isObject, nodeOf, readAs } from './form.ts';
 import { checkLabels, checkReferences, checkShape } from './joints.ts';
 import { withRowIds } from './row-ids.ts';
 import { type LeftOut, NO_TITLE, Salvage } from './salvage.ts';
 import { checkSliders } from './readers.ts';
 import { type Fault, type Mend, Report, type Typed, blockOf, isQuestion } from './report.ts';
-import { type Row, isWorked, omit, rowsOf, unfiltered } from './rows.ts';
+import type { SourceAnswer } from './read-sources.ts';
+import { isWorked, omit, rowsOf, unfiltered } from './rows.ts';
 import { withForms, withSources } from './sources.ts';
 import { checkUnits, workedAt } from './sums.ts';
 import { withTotalRows } from './total-rows.ts';
@@ -33,8 +35,8 @@ export interface CheckContext {
   zone: string;
   /** Made in a run that read outside text. */
   untrusted: boolean;
-  /** The rows of a source, or null where no lane has registered it. */
-  rows(source: { name: string; query?: JsonObject | undefined }): readonly Row[] | null;
+  /** What a source of the view gave: its rows, why this bot does not get them, or null where no lane has it yet. */
+  rows(source: { id: string; name: string }): SourceAnswer;
   /** Whether this is a picture that the conversation of the view shows (R-415). */
   picture(blob: string): boolean;
   /** Of a change: the parts that stand left out, which stay as they are. */
@@ -45,6 +47,8 @@ export interface CheckContext {
   last: boolean;
   /** Of a change: the figures that code worked out before, which are none of the bot's. */
   stood?: ReadonlyMap<string, Json>;
+  /** Of a change: the blocks that it leaves alone, as they were drawn. */
+  untouched?: ReadonlyMap<string, Block>;
   /** Whether the bot was asked this before, and sent the view as it was. */
   asked?: (question: Fault) => boolean;
 }
@@ -191,11 +195,13 @@ function pass(sent: JsonObject, ctx: CheckContext, out: LeftOut): Pass {
   if (blocks.gone.size > 0) view = without(view, blocks.gone);
   if (actions.gone.size > 0) view = withoutActions(view, actions.gone);
   const stated = view;
+  // Before anything asks on which day an event is, and again for the rows that come from a source.
+  view = inOwnTime(view, ctx, report);
   view = checkReferences(view, { blocks: bad, actions: actions.bad }, report);
   view = checkLabels(view, ctx, report);
   checkSliders(view, bad, report);
   view = withPictures(view, ctx, report);
-  view = withSources(view, bad, ctx, report);
+  view = inOwnTime(withSources(view, bad, ctx, report), ctx, report);
   const read = cellsRead(view);
   if (read > MOST_READ) {
     const says = `its figures go through ${read} cells and may go through ${MOST_READ} together; send fewer of them, or fewer rows`;

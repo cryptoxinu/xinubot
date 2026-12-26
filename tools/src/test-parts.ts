@@ -1,8 +1,9 @@
 /**
- * These open hundreds of connections or measure a time, so they run after all others and one after another. Side by side
- * they take the ports and the processor from each other, and then a slow computer looks like a fault.
+ * These open hundreds of connections, start a Chrome or measure a time, so they run after all others and one after
+ * another. Side by side they take the ports and the processor from each other, and then a slow computer looks like a
+ * fault.
  */
-export const ALONE = /\/(flood|load|port|reconnect|stream)\.test\.ts$/;
+export const ALONE = /(?:\/(?:flood|load|port|reconnect|stream)|\.chrome)\.test\.ts$/;
 /** How many of the others run at once on a hosted computer. A file that runs alone holds up as many. */
 const AT_ONCE = 3;
 
@@ -33,6 +34,7 @@ const SLOW: Readonly<Record<string, number>> = {
   'daemon/test/house/sleep.test.ts': 53,
   'daemon/test/isolation/life.test.ts': 24,
   'daemon/test/isolation/planted.test.ts': 90,
+  'daemon/test/kept/kept.test.ts': 36,
   'daemon/test/mcp/sign-in.test.ts': 23,
   'daemon/test/memory/ending.test.ts': 57,
   'daemon/test/memory/later.test.ts': 29,

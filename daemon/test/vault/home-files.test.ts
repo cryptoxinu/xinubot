@@ -285,8 +285,64 @@ test('home.no_value: no writer but the owner puts one into a file', async (t) =>
 test('home.settings: a stand-in in a file of settings leaves the file whole', async (t) => {
   const x = await homeLab(t);
   const at = 'spaces/personal/trackers/club.yaml';
-  await x.edit(`name: club\nnote: the wifi password is ${PASSWORD}\n`, at);
-  assert.match((await x.inForce(at)) ?? '', /^name: club\nnote: ".*\[vault: Wi-Fi\]"\n$/);
+  const text = (option: string): string =>
+    `fields:\n  - name: club\n    type: select\n    options:\n      - ${option}\nkey: [club]\nwriters: [primary]\n`;
+  await x.edit(text(`the wifi password is ${PASSWORD}`), at);
+  const now = (await x.inForce(at)) ?? '';
+  const [option = ''] = /(?<=options:\n {6}- ).*/.exec(now) ?? [];
+  assert.match(option, /^".*\[vault: Wi-Fi\]"$/);
+  assert.equal(now, text(option));
+  // The next edit of the owner goes the same way, and leaves the line as it is (GA-30).
+  await x.edit(now.replaceAll('club', 'chess'), at);
+  assert.equal(await x.inForce(at), now.replaceAll('club', 'chess'));
+});
+
+test('home.settings: the form of a tracker is no secret, whatever its fields are called, and a value in it is one', async () => {
+  const { valuesIn } = await import('../../src/vault/file-text.ts');
+  const read = (text: string): string[] =>
+    valuesIn({ isKept: () => false }, 'spaces/personal/trackers/doors.yaml', text).map((f) =>
+      text.slice(f.start, f.end),
+    );
+  const nested = (name: string, more: string): string =>
+    `fields:\n  - name: ${name}\n    type: ${more}\n  - name: place\n    type: text\nkey:\n  - place\nwriters:\n  - primary\n`;
+  const inOneLine = (name: string, more: string): string =>
+    `fields:\n  - { name: ${name}, type: ${more} }\n  - { name: place, type: text }\nkey: [place]\nwriters: [primary]\n`;
+  const listed = 'select\n    options:\n      - blue\n      - red';
+  const plain = [
+    ...['order_no', 'code', 'pin', 'login', 'password', 'wifi_password', 'account'].flatMap((name) => [
+      nested(name, 'text'),
+      inOneLine(name, 'text'),
+    ]),
+    ...['order_no', 'code', 'pin', 'login'].flatMap((name) => [
+      nested(name, listed),
+      inOneLine(name, 'select, options: [blue, red]'),
+    ]),
+  ];
+  assert.deepEqual(
+    plain.flatMap((text) => (read(text).length === 0 ? [] : [[text, read(text)]])),
+    [],
+  );
+  for (const text of [nested('note', listed), inOneLine('note', 'text')])
+    assert.deepEqual(read(`${text}# The wifi password is ${PASSWORD}\n`), [PASSWORD]);
+  // What is offered as a password in the list of a field of passwords may well be one.
+  assert.deepEqual(read(nested('password', listed.replace('blue', PASSWORD))), [PASSWORD]);
+});
+
+test('home.settings: a line with a stand-in goes into quotes once, with its name before them (GA-30)', async () => {
+  const { quoted } = await import('../../src/vault/file-text.ts');
+  for (const [line, once] of [
+    ['note: the code is [vault: Shed]', 'note: "the code is [vault: Shed]"'],
+    ['  - code: [vault: Shed]', '  - code: "[vault: Shed]"'],
+    ['- the code is [vault: Shed]', '- "the code is [vault: Shed]"'],
+    ['the code is [vault: Shed]', '"the code is [vault: Shed]"'],
+    ['Front door: ask for [vault: Shed]', 'Front door: "ask for [vault: Shed]"'],
+    ['"front door": ask for [vault: Shed]', '"front door": "ask for [vault: Shed]"'],
+    ["note: 'the code is [vault: Shed]'", "note: 'the code is [vault: Shed]'"],
+    ['note: he said "[vault: Shed]"', 'note: "he said \\"[vault: Shed]\\""'],
+  ] as const) {
+    assert.equal(quoted('a.yaml', line), once);
+    assert.equal(quoted('a.yaml', once), once);
+  }
 });
 
 test('home.start: what the owner put back is known after a new start', async (t) => {

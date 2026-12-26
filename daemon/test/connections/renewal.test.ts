@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { connectionFaults } from '../../src/connections/faults.ts';
 import { type ConnectionsTest, connectionsStart } from '../support/connections-start.ts';
 import { alex, sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { until } from '../support/model-lab.ts';
@@ -111,6 +112,40 @@ for (const point of ['token_renewed', 'token_stored'])
     assert.deepEqual(openCards(x), []);
   });
 
+for (const what of ['paused', 'removed'] as const)
+  test(`renew.called_off: an account that is ${what} while another one is renewed is not renewed any more`, async (t) => {
+    const x = await connectionsStart(t);
+    x.thread();
+    // The row that was made first is renewed first. A removal renews once by itself, to end an access that ran out.
+    const own = what === 'removed' ? 1 : 0;
+    const [slow, at] = [x.auth.google, x.auth.mcpOpen];
+    await x.connect('google', slow, sam);
+    const { id } = await x.connect('mcp_open', at, sam);
+    const held = Promise.withResolvers<void>();
+    t.after(() => void held.resolve());
+    slow.beforeRenewal = () => held.promise;
+    await x.clock.jump(2 * HOUR);
+    const renewing = x.job('connections.renew');
+    await until('the first is under way', () => slow.count.renewals === 1);
+    if (what === 'paused') await x.route('POST /accounts/{id}/pause', { params: { id } });
+    else {
+      // The service does not let it end the access yet, so the row is still there.
+      at.beforeRevocation = () => new Promise(() => undefined);
+      await x.route('DELETE /accounts/{id}', { params: { id } });
+      await until('its end is under way', () => at.count.revocations === 1);
+    }
+    held.resolve();
+    await renewing;
+    await x.clock.advance(0);
+    assert.deepEqual([slow.count.renewals, at.count.renewals], [1, own]);
+    assert.deepEqual(x.cards('sign_in'), []);
+    assert.equal((await x.view(id)).words, what === 'paused' ? 'paused' : 'removing');
+    if (what === 'removed') return;
+    await x.resume(id);
+    assert.equal((await x.check(id)).status, 'connected');
+    assert.equal(at.count.renewals, 1);
+  });
+
 test('renew.retry: a service that does not answer is asked for an hour and a half before one card comes', async (t) => {
   const x = await connectionsStart(t);
   x.thread();
@@ -207,9 +242,16 @@ test('needs_you.one_card: five accounts at once are one notice', async (t) => {
       )
       .run(),
   );
+  const faults = () => x.tx((tx) => connectionFaults(tx));
+  assert.equal(faults().length, 5);
+  assert.deepEqual(faults()[0], {
+    ...{ component: `connection:${ids[0] ?? ''}`, title: 'Lists', state: 'needs_sign_in' },
+    detail: 'Lists needs you to sign in again. Open Connections.',
+  });
   await x.port('connections').tidy();
   assert.deepEqual([openCards(x), notices(x).map((n) => n.body['text'])], [[], ['5 connections need you.']]);
   for (const id of ids) await x.check(id);
+  assert.deepEqual(faults(), []);
   assert.deepEqual([openCards(x), notices(x)], [[], []]);
 });
 
@@ -229,8 +271,10 @@ test('holds.own_cause, catch_up: a sign-in ends the hold of its own account and 
   assert.deepEqual([...x.holds.on], ['owner']);
   await until('it catches up', () => x.told.filter((y) => y.what === 'catch_up').length === before + 1);
   assert.equal((await x.view(v.id)).reason, 'catching_up');
+  // The end of it is told by a change of the row, after what was held has gone on.
+  const told = x.events('connection.changed').length;
   held.resolve();
-  await until('it has caught up', () => x.told.length > 0);
+  await until('it has caught up', () => x.events('connection.changed').length > told);
   await x.clock.advance(0);
   assert.equal((await x.view(v.id)).reason, undefined);
 });

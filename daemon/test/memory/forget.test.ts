@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { putTombstone } from '../../src/memory/tombstones.ts';
 import { forget, item } from '../support/capture-lab.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import type { MemoryLedgerEntry } from '../../src/ports.ts';
@@ -9,6 +10,7 @@ import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 const SHEET = 'bots/primary/memory/work/MEMORY.md';
 const LINES = '- Orla Quist is a baker in Lund.\n- The office opens at nine.\n';
 const ASKS = 'What does Orla Quist do?';
+const TOMBSTONES = 'SELECT count(*) FROM tombstones';
 async function told(x: MemoryTest): Promise<string> {
   x.put({ [SHEET]: LINES });
   x.writer = (said) =>
@@ -110,4 +112,140 @@ test('forget.not_me: what is forgotten with a stranger touches no file, also not
   // The words of the owner themselves go from the files, as always.
   await x.port('memoryService').forget([id], '');
   assert.equal(x.file(SHEET), '- The office opens at nine.\n');
+});
+
+test('forget.undone_copy: a copy made after an undo hears of both again and hides nothing', async (t) => {
+  const ledger = new FakeLedger();
+  const x = await memoryStart(t, { extend: ledger.extend });
+  const id = await told(x);
+  const service = x.port('memoryService');
+  const { tombstoneId } = await service.forget([id], '');
+  await service.unforget(tombstoneId);
+  const older = x.copy();
+  const [gone, back] = ledger.lines;
+  assert.ok(gone?.kind === 'forget' && back?.kind === 'forget_undone');
+  await older();
+  const marks = () => x.count('SELECT count(*) FROM memory_audit');
+  const before = marks();
+  // A restore reads the ledger from its first line, and after a stop once more.
+  for (const line of [gone, back, gone, back]) await x.port('purger').reapply(line);
+  assert.deepEqual([x.count(TOMBSTONES), marks()], [0, before]);
+  assert.equal(x.file(SHEET), LINES);
+  await x.tell(x.chat(), ASKS);
+  assert.match(x.recalled(), /baker in Lund/);
+});
+
+test('forget.undone_stays: a tombstone left over beside its undo goes, by another undo and by a start', async (t) => {
+  const ledger = new FakeLedger();
+  const x = await memoryStart(t, { extend: ledger.extend });
+  const id = await told(x);
+  const service = x.port('memoryService');
+  const { tombstoneId } = await service.forget([id], '');
+  await service.unforget(tombstoneId);
+  const [line] = ledger.lines;
+  assert.ok(line?.kind === 'forget');
+  const left = (): void =>
+    x.tx((tx) => {
+      const match = { refs: [...line.refs], keyDigests: [], valueDigests: [] };
+      putTombstone(tx, { id: tombstoneId, kind: 'fact', match, reason: '', mode: 'suppress', at: line.at });
+    });
+  left();
+  await service.unforget(tombstoneId);
+  assert.deepEqual([x.count(TOMBSTONES), x.file(SHEET)], [0, LINES], 'by an undo');
+  left();
+  await x.crash();
+  await x.wait(1);
+  assert.deepEqual([x.count(TOMBSTONES), x.file(SHEET)], [0, LINES], 'by a start');
+  await x.tell(x.chat(), ASKS);
+  assert.match(x.recalled(), /baker in Lund/);
+});
+
+test('forget.asked_in: what else the owner says while they ask for it is still found', async (t) => {
+  const x = await memoryStart(t);
+  await told(x);
+  const thread = x.chat();
+  await x.tell(thread, ASKS);
+  x.writer = (said) => (said.startsWith('Forget') ? [forget('Forget that')] : []);
+  await x.tell(thread, 'Forget that baker in Lund. The rent is due on Friday.');
+  assert.equal(x.count(TOMBSTONES), 1);
+  const [asked] = x.messages(thread).filter((m) => JSON.stringify(m).includes('The rent'));
+  assert.ok(asked !== undefined);
+  assert.equal(
+    x.count("SELECT count(*) FROM tombstones t, json_each(t.match, '$.refs') r WHERE r.value = ?", asked.id),
+    0,
+  );
+});
+
+const noteOf = (space: string): string =>
+  `---\nspace: ${space}\norigin: agent\n---\n# The mill\n\nThe order goes to Portland Mill.\n`;
+const linesOf = (...spaces: string[]): string =>
+  spaces.map((s) => `- 09:30 [${s}] Portland Mill called. {src: msg_1; origin: owner}\n`).join('');
+const WORK = 'bots/primary/notes/work-mill.md';
+const HOME = 'bots/primary/notes/home-mill.md';
+const SHARED = 'spaces/work/notes/mill.md';
+const DAY = 'bots/primary/journal/2026-01-02.md';
+const RULES = 'bots/primary/corrections.md';
+
+for (const act of ['correct', 'forget'] as const)
+  test(`forget.space: to ${act} a fact of one space leaves the same words in the files of another`, async (t) => {
+    const x = await memoryStart(t);
+    x.put({
+      ...{ [WORK]: noteOf('work'), [HOME]: noteOf('personal'), [SHARED]: 'Portland Mill opens at nine.\n' },
+      ...{ [DAY]: linesOf('work', 'personal'), [RULES]: linesOf('personal', 'work') },
+    });
+    x.writer = (said) =>
+      said.includes('Quist')
+        ? [item({ subject: 'Orla Quist', predicate: 'works_at', value: 'Portland Mill' })]
+        : [];
+    await x.tell(x.chat({ space: 'personal' }), 'Orla Quist works at Portland Mill.');
+    const [fact] = x.rows();
+    assert.equal(fact?.scope, 'space:personal');
+    const ofWork = () =>
+      x.store.readTx((r) =>
+        r
+          .prepare(
+            "SELECT id, scope, text FROM chunks WHERE scope LIKE '%work' AND kind <> 'round' ORDER BY n",
+          )
+          .all()
+          .map((c) => ({ ...c })),
+      );
+    const before = ofWork();
+    assert.equal(before.length, 3);
+    const about = { space: 'personal', bot: 'primary', text: 'Bend Works', clientOpId: 'op-1' };
+    if (act === 'correct') await x.route('POST /memory/facts', {}, { ...about, instead: fact.id });
+    else await x.port('memoryService').forget([fact.id], '');
+
+    assert.equal(x.file(WORK), noteOf('work'));
+    assert.equal(x.file(SHARED), 'Portland Mill opens at nine.\n');
+    assert.deepEqual(ofWork(), before, 'and what is found in the other space is as it was');
+    if (act === 'correct') {
+      assert.equal(x.file(HOME), noteOf('personal').replace('Portland Mill', 'Bend Works'));
+      assert.equal(x.file(DAY), linesOf('work', 'personal'), 'a journal stays as it was said');
+      return;
+    }
+    assert.doesNotMatch(x.file(HOME), /Portland/);
+    assert.equal(x.file(DAY), linesOf('work'));
+    assert.equal(x.file(RULES), linesOf('work'));
+  });
+
+test('forget.space: a line of a journal or a correction that names no space goes only where its bot has one space', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada', ['personal']);
+  const line = '- Portland Mill called.\n';
+  const of = (bot: string): string[] => [`bots/${bot}/journal/2026-01-02.md`, `bots/${bot}/corrections.md`];
+  const all = [...of('primary'), ...of('ada')];
+  x.put(Object.fromEntries(all.map((path) => [path, `${line}- Eva called.\n`])));
+  x.writer = (said) =>
+    said.includes('Quist')
+      ? [item({ subject: 'Orla Quist', predicate: 'works_at', value: 'Portland Mill' })]
+      : [];
+  await x.tell(x.chat({ space: 'personal' }), 'Orla Quist works at Portland Mill.');
+  const [fact] = x.rows();
+  assert.equal(fact?.scope, 'space:personal');
+  await x.port('memoryService').forget([fact.id], '');
+  const rest = '- Eva called.\n';
+  assert.deepEqual(
+    all.map((path) => x.file(path)),
+    [`${line}${rest}`, `${line}${rest}`, rest, rest],
+  );
 });

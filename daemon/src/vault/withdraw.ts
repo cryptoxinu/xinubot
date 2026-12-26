@@ -7,6 +7,8 @@ import type { DataPurger, Gathered } from '../memory/purge/purger.ts';
 import { exactTarget } from '../policy/steps.ts';
 import { type Finds, type Swap, findsOf, inTheirs, isSaid, swapped } from '../redact/withheld.ts';
 import type { Clock, Redactor } from '../ports.ts';
+import { UPLOADED, replaceFile } from '../store/file-records.ts';
+import { withForks } from '../store/forks.ts';
 import type { BlobStore, EventRow, Row, SqlDriver, Store, Tx } from '../store/index.ts';
 import { heldBy, readBlob } from '../tools/stored.ts';
 import { type Source, sourceId } from './items.ts';
@@ -91,6 +93,8 @@ export interface WithdrawParts {
 export interface Withdrawn {
   /** The events that say something else now. */
   seqs: number[];
+  /** The conversations, cards and views that a device can have with the old words, on its screen or among its notices. */
+  reworded: string[];
   threads: readonly string[];
   /** The first time that the words may have been read. */
   from: number;
@@ -167,17 +171,19 @@ function blobsIn(r: Reader, threads: readonly string[], since: number): Blob[] {
     });
   return [...steps.map(of('steps', 'result_blob')), ...sessions.map(of('sessions', 'observation_blob'))];
 }
+/** Files that nothing names. One that the owner has sent up and not put into a message yet is theirs, whoever had it first. */
 const leftSince = (r: Reader, since: number): string[] =>
   r
     .prepare(
-      "SELECT sha256 FROM blobs WHERE refs = 0 AND origin <> 'owner' AND created_at >= ? ORDER BY sha256",
+      `SELECT sha256 FROM blobs WHERE refs = 0 AND origin <> 'owner' AND created_at >= ?
+         AND sha256 NOT IN (${UPLOADED}) ORDER BY sha256`,
     )
     .all([since])
     .map((x) => String(x['sha256']));
-/** The conversation, and those of its helpers: a helper may have been told. */
+/** The conversation, those that go on from it, and those of its helpers: a helper may have been told. */
 const familyOf = (r: Reader, threadId: string): string[] => [
   ...new Set([
-    threadId,
+    ...withForks(r, [threadId]),
     ...r
       .prepare(
         `SELECT DISTINCT thread_id FROM runs WHERE root_id IN (SELECT root_id FROM runs WHERE thread_id = ?)
@@ -453,6 +459,7 @@ export class Withdrawals {
         blobs().putIn(t, x.data, x.about);
         blobs().addRef(t, x.to);
         blobs().dropNow(t, x.from);
+        replaceFile(t, b.id, x.from, x.to);
       }
       const { sha256 } = blobs().putIn(t, b.data, b.about);
       blobs().addRef(t, sha256);
@@ -477,12 +484,12 @@ export class Withdrawals {
       blobs().dropNow(t, payload);
     }
     const said = [...(o.source === null ? [] : [o.source]), ...o.others];
-    const seqs = new Rows(t, w, { said, since: o.since }, reach).change();
+    const { seqs, reworded } = new Rows(t, w, { said, since: o.since }, reach).change();
     t.prepare(
       "UPDATE recall_log SET query = '', items = '[]' WHERE id IN (SELECT value FROM json_each(?))",
     ).run([JSON.stringify(stands.searches)]);
     if (memory !== null && memory.named.length > 0) purger().begin(t, memory, false);
-    return { seqs, threads: w.threads, from: w.from, tombstone, left: leftIn(t, o.space, reach) };
+    return { seqs, reworded, threads: w.threads, from: w.from, tombstone, left: leftIn(t, o.space, reach) };
   }
 }
 

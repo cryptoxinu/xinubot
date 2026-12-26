@@ -10,27 +10,36 @@ export interface Match {
   valueDigests: string[];
 }
 
-/** A value as it is compared: without case, spaces at the ends or marks around it. */
-export const plain = (text: string): string =>
+/** Without case and quotation marks, whichever way they are written. */
+export const bare = (text: string): string =>
   text
     .normalize('NFKC')
     .toLowerCase()
-    .replace(/[“”„«»"'‘’`]/g, '')
+    .replace(/[“”„«»"'‘’`]/g, '');
+/** A value as it is compared: without case, spaces at the ends or marks around it. */
+export const plain = (text: string): string =>
+  bare(text)
     .replace(/\s+/g, ' ')
     .replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, '');
 
 /** Whether the words of `part` stand in `text` one after another, and not inside other words. */
 export function holds(text: string, part: string): boolean {
-  const words = part.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
-  if (words === '') return false;
-  const all = ` ${text.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')} `;
-  if (!UNSPACED.test(words)) return all.includes(` ${words} `);
+  return placesOf(` ${wordsOnly(text)} `, wordsOnly(part)).length > 0;
+}
+/** The words of a text with one space between two of them. */
+export const wordsOnly = (text: string): string => text.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
+/** Where these words begin in a text of words alone, with a space at each end of it. */
+export function placesOf(all: string, words: string): number[] {
+  const found: number[] = [];
+  if (words === '') return found;
+  const isUnspaced = UNSPACED.test(words);
   // Such a script has no borders of words, so there the place alone counts.
-  const ends = (a: string, b: string): boolean => a === ' ' || UNSPACED.test(a) || UNSPACED.test(b);
+  const ends = (a: string, b: string): boolean =>
+    a === ' ' || (isUnspaced && (UNSPACED.test(a) || UNSPACED.test(b)));
   for (let at = all.indexOf(words); at >= 0; at = all.indexOf(words, at + 1))
     if (ends(all[at - 1] ?? ' ', words[0] ?? '') && ends(all[at + words.length] ?? ' ', words.at(-1) ?? ''))
-      return true;
-  return false;
+      found.push(at);
+  return found;
 }
 /** Scripts that are written without spaces between words. */
 export const UNSPACED =
@@ -48,12 +57,12 @@ export const keyText = (k: Key): string => [k.scope, k.subject, k.predicate].joi
 export const HIDDEN = "SELECT r.value FROM tombstones t, json_each(t.match, '$.refs') r";
 
 /**
- * For a condition: the empty row between a sentence that code kept as it stood and the row that a reading has made of
- * it. It says nothing itself.
+ * For a condition: the empty row between a sentence that code kept as it stood and a row that was made of it. It says
+ * nothing itself.
  */
 export const between = (f: string): string => `(${f}.value = '(none)' AND ${f}.valid_to IS NOT NULL
   AND ${f}.predicate GLOB 'said/*'
-  AND EXISTS (SELECT 1 FROM facts made WHERE made.id = ${f}.superseded_by AND made.predicate NOT GLOB 'said/*'))`;
+  AND EXISTS (SELECT 1 FROM facts made WHERE made.id = ${f}.superseded_by AND made.predicate <> ${f}.predicate))`;
 
 export function putTombstone(
   t: Tx,
@@ -78,15 +87,20 @@ export function putTombstone(
 /**
  * What a tombstone over these ids names: the rows, the messages they come from with the round of talk around each, and
  * the digests by which the same thing is known again. A session that is read later finds none of it. `said`: also every
- * other round of the space in which the same was said, as it would come back from there. With a row goes the sentence
- * that it was made of.
+ * other round and message of the space in which the same was said, as it would come back from there. With a row goes the
+ * sentence that it was made of, also where that one still stands for what else it says. `askedIn`: the message in which
+ * the owner asked for it, which may say something else too.
  */
-export function matchOf(r: Reader, refs: readonly string[], { said = true } = {}): Match {
+export function matchOf(
+  r: Reader,
+  refs: readonly string[],
+  { said = true, askedIn }: { said?: boolean; askedIn?: string | undefined } = {},
+): Match {
   const digest = digests(r);
   const facts = r
     .prepare(
       `SELECT * FROM facts WHERE id IN (SELECT value FROM json_each($refs)) OR id IN (SELECT f.id FROM facts b
-         JOIN facts f ON f.superseded_by = b.id
+         JOIN facts f ON f.source_msg = b.source_msg AND f.predicate = b.predicate AND f.value <> '(none)'
          WHERE b.superseded_by IN (SELECT value FROM json_each($refs)) AND ${between('b')})`,
     )
     .all({ refs: JSON.stringify(refs) });
@@ -98,7 +112,9 @@ export function matchOf(r: Reader, refs: readonly string[], { said = true } = {}
     )
     .all([JSON.stringify([...refs, ...messages])])
     .map((c) => String(c['path']));
-  const again = said ? facts.flatMap((f) => roundsWith(r, f['space'], String(f['value']))) : [];
+  const again = said
+    ? facts.flatMap((f) => saidAgain(r, f['space'], String(f['value']))).filter((id) => id !== askedIn)
+    : [];
   const key = (f: Row): string =>
     keyText({
       ...{ scope: String(f['scope']), subject: String(f['subject']), predicate: String(f['predicate']) },
@@ -111,24 +127,35 @@ export function matchOf(r: Reader, refs: readonly string[], { said = true } = {}
 }
 
 const LEAST = 4;
-/** The rounds of a space that hold the words of a value, by the message that each begins with. */
-function roundsWith(r: Reader, space: Row[string] | undefined, value: string): string[] {
+/**
+ * Where in a space the words of a value stand: the rounds, by the message that each begins with, and the messages. A chat
+ * that has read something from outside has no rounds, and a round holds a long message only in part.
+ */
+function saidAgain(r: Reader, space: Row[string] | undefined, value: string): string[] {
   const words = plain(value);
   const unspaced = UNSPACED.test(words);
   if (words.length < (unspaced ? 2 : LEAST)) return [];
   const phrase = (words.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
   if (phrase === '') return [];
   // The index knows no words of a script without spaces, so there the text itself is looked at.
-  const where = unspaced
-    ? 'instr(c.text, $value) > 0'
-    : 'c.n IN (SELECT rowid >> 1 FROM recall_fts WHERE recall_fts MATCH $phrase AND rowid & 1 = 1)';
+  const [inRound, inMessage] = unspaced
+    ? ['instr(c.text, $value) > 0', 'instr(messages_fts.text, $value) > 0']
+    : [
+        'c.n IN (SELECT rowid >> 1 FROM recall_fts WHERE recall_fts MATCH $phrase AND rowid & 1 = 1)',
+        'messages_fts MATCH $phrase',
+      ];
   return r
     .prepare(
-      `SELECT c.path, c.text FROM chunks c WHERE c.kind = 'round' AND ($space IS NULL OR c.space = $space) AND ${where}`,
+      `SELECT c.path AS id, c.text FROM chunks c
+         WHERE c.kind = 'round' AND ($space IS NULL OR c.space = $space) AND ${inRound}
+       UNION ALL
+       SELECT m.id, messages_fts.text FROM messages_fts JOIN messages m ON m.n = messages_fts.rowid
+         JOIN threads h ON h.id = m.thread_id
+         WHERE m.role IN ('owner', 'bot') AND ($space IS NULL OR h.space = $space) AND ${inMessage}`,
     )
     .all({ space: space ?? null, ...(unspaced ? { value: value.trim() } : { phrase: `text : "${phrase}"` }) })
-    .filter((c) => holds(plain(String(c['text'])), words))
-    .map((c) => String(c['path']));
+    .filter((x) => holds(plain(String(x['text'])), words))
+    .map((x) => String(x['id']));
 }
 
 /**

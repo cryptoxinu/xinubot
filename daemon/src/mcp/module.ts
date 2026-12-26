@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { listedOf, readDirectory } from '../connections/directory.ts';
 import { registerConnectionSource, registerGuide } from '../connections/registry.ts';
+import { registerSystemJob } from '../engine/module.ts';
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { DaemonModule } from '../host.ts';
@@ -35,6 +37,8 @@ export interface McpOptions {
   folder: string;
   /** Only a test gives it: who signed the certificates of its internet. */
   ca?: string;
+  /** Only a test gives it: what stands in the place of the services that this build knows. */
+  directory?: unknown;
 }
 
 /** Servers of the Model Context Protocol: added by the owner, signed by the owner, and looked up only when needed. */
@@ -61,7 +65,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
       const { clock } = h;
       const store = (): Store => h.store;
       const audit = () => h.port('audit');
-      const clean = (text: string): string => h.port('redactor').redact(text, 'store').text;
+      const clean = (text: string): string => h.port('redactor').redact(text, 'store', { thread: null }).text;
       const http = new Http({
         ...{ dialer: () => h.port('guardedDialer'), clock },
         ...(o.ca === undefined ? {} : { ca: o.ca }),
@@ -116,6 +120,12 @@ export function mcpModule(o: McpOptions): DaemonModule {
           return made.begin(definition, q);
         },
       });
+      const { entries, faults } = readDirectory(o.directory);
+      for (const why of faults) h.log.info('directory.dropped', { why });
+      const listed = entries.map(listedOf);
+      made.directory(() => listed);
+      for (const { guide } of entries) if (guide !== undefined) registerGuide(guide);
+      registerSystemJob('connections.directory', 'weekly@sun@04:15', () => made.probeListed());
       registerGuide(OWN_APP);
       registerGuide(OWN_APP_SECRET);
       registerSettings({ bots, after: (t, servers, deviceId) => made.signed(t, servers, deviceId) });

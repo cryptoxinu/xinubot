@@ -228,7 +228,11 @@ export function botAdmin(o: BotAdminParts): Tool {
         deviceId: String(row['device_id']),
         actor: { kind: 'bot', bot: ctx.bot, runId: ctx.runId },
         origin: args.recipeBlob !== undefined ? 'imported' : labels.untrusted ? 'untrusted' : 'agent',
-        told: { actionId: key, ...(args.recipeBlob === undefined ? {} : { recipeBlob: args.recipeBlob }) },
+        told: {
+          actionId: key,
+          ...(args.recipeBlob === undefined ? {} : { recipeBlob: args.recipeBlob }),
+          ...(args.starter === undefined ? {} : { starter: args.starter }),
+        },
       });
     });
     const ignored = ['mode', 'grants'].filter((k) => args[k] !== undefined);
@@ -418,7 +422,7 @@ export function botAdmin(o: BotAdminParts): Tool {
       o.store().readTx((r) => requireNew(r, o, bot));
       const shown = textOfNew(bot);
       // What is signed is what is kept, so nothing may be taken out of it later.
-      if (o.redactor().redact(shown, 'store').text !== shown)
+      if (o.redactor().redact(shown, 'store', { thread: null }).text !== shown)
         throw new XinuError('invalid_argument', 'the texts of a bot hold no secret');
       const payload = new TextEncoder().encode(shown);
       if (payload.byteLength > MAX_SHOWN_BYTES)

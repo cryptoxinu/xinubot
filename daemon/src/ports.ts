@@ -26,13 +26,16 @@ export interface RedactEdit {
   vault?: true;
 }
 export interface Redactor {
-  /** `whose`: the conversation that the words are of, for what is withheld there. */
+  /**
+   * `whose`: the conversation that the words are of, for what is withheld there. It has no default, so that nobody leaves
+   * it out unseen: text of no conversation says `{ thread: null }`.
+   */
   redact(
     text: string,
     place: RedactPlace,
-    whose?: Whose,
+    whose: Whose,
   ): { text: string; hits: RedactHit[]; edits: RedactEdit[] };
-  redactJson(v: Json, place: RedactPlace, whose?: Whose): { value: Json; hits: RedactHit[] };
+  redactJson(v: Json, place: RedactPlace, whose: Whose): { value: Json; hits: RedactHit[] };
   /** Leaves these words alone in this sentence, since the owner has put them back. The answer takes that back. */
   keep(words: KeptWords): () => void;
   /** Whether this part of a text is such a place. With `thread`, only a sentence of that thread counts. */
@@ -61,6 +64,11 @@ export interface EngineControl {
   underWay(runId: string): boolean;
   /** The run that this owner message stops, if it does. */
   stopsRun(threadId: string, blocks: MessageBlock[]): string | null;
+  /**
+   * Stops these runs in the caller's transaction, and what the devices wrote that no run has read yet. It says how many
+   * runs that were.
+   */
+  stopRunsOf(t: Tx, o: { devices: readonly string[]; runs: readonly string[]; by: string }): number;
   /** `expectedBackAt`: when the Mac is expected back, where the pause comes before a planned stop (R-343). */
   pause(by: string, expectedBackAt?: number): Promise<void>;
   resume(by: string): Promise<void>;
@@ -125,7 +133,10 @@ export interface PlaceItem {
   ref: string;
   kind: string;
   at: number;
+  /** What it says, in the words of whoever wrote it. Empty when it holds none. */
   preview: string;
+  /** What it is, in words for the owner: "Draft to Kim". Without it the purge card names its kind. */
+  title?: string;
 }
 /** One place that holds content. The part that adds one registers it, in `wire`, through `Host.extend('purger', …)`. */
 export interface PurgePlace {
@@ -134,8 +145,11 @@ export interface PurgePlace {
   /** How the ids of its own items begin, as `wln_`. */
   ids?: readonly string[];
   find(text: string): Promise<PlaceItem[]>;
-  /** What stands under its own ids, for the card and to look for the same words elsewhere. */
-  read?(refs: string[]): Promise<{ item: PlaceItem; text: string }[]>;
+  /**
+   * What stands under its own ids, for the card and to look for the same words elsewhere, one entry for each text.
+   * `isShort`: the text could be anybody's, so what else holds it is shown to the owner and stays.
+   */
+  read?(refs: string[]): Promise<{ item: PlaceItem; text: string; isShort?: boolean }[]>;
   /** `digests` are those of the entry. Doing it again changes nothing, and it needs no network. */
   remove(refs: string[], tombstoneId: string, digests: string[]): Promise<void>;
   /** It goes only as a whole. */
@@ -155,6 +169,8 @@ export interface PurgePlace {
 
 export interface Purger {
   place(p: PurgePlace): void;
+  /** In `wire`: a place that no purge searches or clears. The card names it as `name` while there is one. */
+  leavesOut(name: string, isThere: () => boolean | Promise<boolean>): void;
   /** All so far, in order. */
   entries(): (PurgeEntry | ForgetEntry)[];
   /** Does again, in a store that may be older, what a line says. Bare `refs` are a purge. */

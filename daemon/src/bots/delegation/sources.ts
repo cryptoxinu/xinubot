@@ -5,7 +5,9 @@ import { startOf } from '../../memory/dates.ts';
 import { fromOwner } from '../../runtime/history.ts';
 import type { Opening } from '../../runtime/session.ts';
 import type { StoredCall } from '../../tools/stored.ts';
-import { holds, plain } from '../../memory/tombstones.ts';
+import { holds, placesOf, plain, wordsOnly } from '../../memory/tombstones.ts';
+import { TALK } from '../../store/forks.ts';
+import type { Row } from '../../store/index.ts';
 import { wordsOfOwner } from './ordered.ts';
 import { MAX_SOURCES, type PeerAnswer } from './peer-block.ts';
 
@@ -73,9 +75,10 @@ export interface KeptFact {
   sourceMsg: string | null;
 }
 /**
- * Whether a fact was shown to this run: it came with its prompt, a tool of it found it, or the owner told it in a
- * message that still stands in its prompt. What was shown to an earlier run of the chat is not: a long chat would come to
- * have been shown everything. A round of another chat shows what was told in it, and a note what stands in it (R-543).
+ * Whether a fact was shown to this run: it came with its prompt, a tool of it found it, the owner told it in a message
+ * that still stands in its prompt, or the notes there say it. What was shown to an earlier run of the chat is not: a long
+ * chat would come to have been shown everything. A round of another chat shows what was told in it, and a note what
+ * stands in it (R-543).
  */
 export function shownTo(
   r: Reader,
@@ -107,23 +110,26 @@ export function shownTo(
     .prepare("SELECT text FROM chunks WHERE id IN (SELECT value FROM json_each(?)) AND kind <> 'round'")
     .all([given])
     .map((c) => plain(String(c['text'])));
-  const stands = standing(r, run.threadId, blob);
+  const { stands, isNoted } = standing(r, run.threadId, blob);
   return (f) =>
     refs.has(f.id) ||
     (f.sourceMsg !== null &&
       (refs.has(f.sourceMsg) || stands(f.sourceMsg) || inRound.get([f.sourceMsg, given]) !== undefined)) ||
+    isNoted(f.value) ||
     texts.some((text) => holds(text, plain(f.value)));
 }
 
 /**
- * Which messages of the owner still stand in what a run of this thread works with: all since the last reset, and of what a
- * summary has replaced only those that were kept word for word.
+ * What a run of this thread works with. `stands`: the messages of the owner that are still in it, all since the last
+ * reset, and of what a summary has replaced only those that it gives word for word. `isNoted`: what its notes say.
+ *
+ * The words that a session keeps beside for its next notes (`Opening.words`) do not count: no model has read them yet.
  */
 function standing(
   r: Reader,
   threadId: string,
   blob: (sha256: string) => Buffer | null,
-): (messageId: string) => boolean {
+): { stands: (messageId: string) => boolean; isNoted: (text: string) => boolean } {
   const session = r
     .prepare(
       `SELECT s.from_seq, s.started_at, s.observation_blob FROM sessions s JOIN threads t ON t.id = s.thread_id
@@ -134,23 +140,39 @@ function standing(
   const shortened = session?.['observation_blob'] ?? null;
   const data = shortened === null ? null : blob(String(shortened));
   const opening = data === null ? null : (JSON.parse(data.toString()) as Partial<Opening>);
-  const runs = new Set(
-    (opening?.entries ?? []).flatMap((e) => (e.run !== undefined && fromOwner(e) ? [e.run] : [])),
+  const entries = opening?.entries ?? [];
+  const runs = new Set(entries.flatMap((e) => (e.run !== undefined && fromOwner(e) ? [e.run] : [])));
+  const noted = entries.flatMap((e) =>
+    e.parts.flatMap((p) => (p.kind === 'notes' && p.block.type === 'text' ? [p.block.text] : [])),
   );
-  const words = (opening?.words ?? []).map((w) => plain(w.text)).filter((w) => w !== '');
-  const find = r.prepare(
-    `SELECT m.run_id, m.created_at, m.blocks, e.seq FROM messages m
-       JOIN events e ON e.thread_id = m.thread_id AND e.type = 'message.created'
-         AND json_extract(e.payload, '$.message.id') = m.id
-     WHERE m.id = ? AND m.thread_id = ?`,
+  const notes = ` ${wordsOnly(plain(noted.join('\n')))} `;
+  const isNoted = (text: string): boolean => placesOf(notes, wordsOnly(plain(text))).length > 0;
+  const find = r.prepare('SELECT thread_id, run_id, created_at, blocks FROM messages WHERE id = ?');
+  // Nothing else of the daemon runs meanwhile, and a chat may be years old. What stands is among its last ones, so this goes
+  // from the newest back.
+  const isSinceReset = r.prepare(
+    `SELECT 1 FROM events WHERE thread_id = ? AND type = 'message.created' AND seq > ?
+       AND json_extract(payload, '$.message.id') = ?
+     ORDER BY seq DESC LIMIT 1`,
   );
-  return (messageId) => {
-    const m = find.get([messageId, threadId]);
-    if (m === undefined || Number(m['seq']) <= fromSeq) return false;
+  // Of the talk that this one goes on from: until a reset, and as far as its session still has it.
+  const isBefore = r.prepare(
+    `${TALK} SELECT 1 FROM talk JOIN messages m ON m.thread_id = talk.thread AND m.n <= talk.last
+     WHERE m.id = ?2 AND talk.thread <> ?1`,
+  );
+  const isKept = (m: Row): boolean => {
     if (shortened === null || Number(m['created_at']) >= Number(session?.['started_at'])) return true;
-    const text = plain(wordsOfOwner(m['blocks']));
-    return runs.has(String(m['run_id'])) || (text !== '' && words.some((w) => w.includes(text)));
+    return runs.has(String(m['run_id'])) || isNoted(wordsOfOwner(m['blocks']));
   };
+  // Of most messages their own row says that they do not stand. Only for the others the events are looked through.
+  const stands = (messageId: string): boolean => {
+    const m = find.get([messageId]);
+    if (m === undefined || !isKept(m)) return false;
+    return m['thread_id'] === threadId
+      ? isSinceReset.get([threadId, fromSeq, messageId]) !== undefined
+      : fromSeq === 0 && shortened !== null && isBefore.get([threadId, messageId]) !== undefined;
+  };
+  return { stands, isNoted };
 }
 
 const dayStart = (day: Json | undefined, zone: string): number =>

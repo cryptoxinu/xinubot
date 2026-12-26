@@ -46,11 +46,13 @@ final class MemoryVault: SecretVault {
 
 final class MemoryStorage: StateStorage {
   let data = Mutex<Data?>(nil)
+  let writes = Mutex(0)
   let fails = Mutex(false)
   func load() throws -> Data? { data.withLock { $0 } }
   func save(_ new: Data) throws {
     if fails.withLock({ $0 }) { throw HelperFailure(.toolFailed, "the Keychain said no") }
     data.withLock { $0 = new }
+    writes.withLock { $0 += 1 }
   }
 }
 

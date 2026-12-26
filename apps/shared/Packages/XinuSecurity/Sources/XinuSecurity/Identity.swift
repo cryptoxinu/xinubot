@@ -12,7 +12,7 @@ public struct Identity: Codable, Sendable, Equatable {
   public var deviceId: DeviceId
   public var epoch: Int
   /// The keys of this device id. They name the pairing too.
-  public let keys: KeyRef
+  public private(set) var keys: KeyRef
   /// The last audit entry this device saw, and the epoch in which it saw it.
   public var auditN: Int?
   public var auditHash: String?
@@ -30,6 +30,8 @@ public struct Identity: Codable, Sendable, Equatable {
   public var hostSignPub: String?
   /// The daemon has the secret by which this device will know it again after a restore.
   public var gaveSecret: Bool?
+  /// What the daemon said last of the relays and the owner's choice between them.
+  public var link: LinkView?
   /// The Mac that this one came back from, for as long as it may wake up and work beside it.
   public var earlier: EarlierPairing?
 
@@ -44,7 +46,7 @@ public struct Identity: Codable, Sendable, Equatable {
   /// A name that is missing here is never written, and nothing else says so.
   private enum CodingKeys: String, CodingKey {
     case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, auditEpoch, auditNote
-    case previews, knownDevices, arrivals, hostSignPub, gaveSecret, earlier
+    case previews, knownDevices, arrivals, hostSignPub, gaveSecret, earlier, link
   }
   private enum OldKeys: String, CodingKey { case host }
 
@@ -70,10 +72,25 @@ public struct Identity: Codable, Sendable, Equatable {
     arrivals = try values.decodeIfPresent([DeviceId: Millis].self, forKey: .arrivals)
     hostSignPub = try values.decodeIfPresent(String.self, forKey: .hostSignPub)
     gaveSecret = try values.decodeIfPresent(Bool.self, forKey: .gaveSecret)
+    link = try values.decodeIfPresent(LinkView.self, forKey: .link)
     earlier = try values.decodeIfPresent(EarlierPairing.self, forKey: .earlier)
   }
 
   public var pairing: PairingId { keys.pairing }
+
+  /// The same device at the same daemon, with its keys under another name.
+  public func with(keys: KeyRef) -> Identity {
+    var new = self
+    new.keys = keys
+    return new
+  }
+
+  /// What this device knows of the log and of the other devices, at a daemon that is the same one.
+  public mutating func keep(of before: Identity) {
+    previews = before.previews
+    (auditN, auditHash, auditEpoch) = (before.auditN, before.auditHash, before.auditEpoch)
+    (auditNote, knownDevices) = (before.auditNote, before.knownDevices)
+  }
 
   /// Every name under which this device keeps keys.
   public var allKeys: [KeyRef] { [keys, earlier?.keys].compactMap(\.self) }
@@ -90,6 +107,8 @@ public struct EarlierPairing: Codable, Sendable, Equatable {
   public let daemonPub: String
   public let deviceId: DeviceId
   public let epoch: Int
+  /// The relay that the owner wanted to that Mac. It holds for the question to it as well.
+  public let choice: LinkChoice?
   /// The key by which the link of that Mac knows this device. Nil where it is found by a name.
   public let linkSecret: Data?
   /// When the restored Mac took over.
@@ -102,6 +121,7 @@ public struct EarlierPairing: Codable, Sendable, Equatable {
     daemonPub = identity.daemonPub
     deviceId = identity.deviceId
     epoch = identity.epoch
+    choice = identity.link?.choice
     self.linkSecret = linkSecret
     self.since = since
   }
@@ -179,6 +199,8 @@ struct KeychainItem: Sendable {
   let service: String
   let account: String
   let group: String?
+  /// From when on it can be read.
+  var access = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
 
   private var query: [String: Any] {
     var query: [String: Any] = [
@@ -204,7 +226,7 @@ struct KeychainItem: Sendable {
   func write(_ data: Data) throws {
     let values: [String: Any] = [
       kSecValueData as String: data,
-      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+      kSecAttrAccessible as String: access,
     ]
     var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
     if status == errSecItemNotFound {

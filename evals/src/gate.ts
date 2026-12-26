@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { isMain } from '../../tools/src/lib.ts';
 import { type Metric, type Place, gaps } from './metrics.ts';
 import { BY_WORDS_ALONE, MANIFEST } from './tasks/manifest.ts';
+import { judgeFaults } from './tasks/judged.ts';
 import { dueAndWrong, liveGaps } from './tasks/score.ts';
 import { OUT, commitNow, readResults } from './runner.ts';
 import type { Results } from './table.ts';
@@ -21,12 +22,16 @@ const RUN: Readonly<Record<Place, string>> = {
   live: 'a live run',
 };
 
+/** The companies whose models the product is made for first. The others are asked when there is a key. */
+const OWED = ['anthropic', 'openai'];
+
 /** Why a run says nothing about this commit, whatever its numbers are. */
 export function refusals({ place, results: r }: Taken, commit: string): string[] {
-  const { failed = [], skipped = [], whole = false } = r;
+  const { failed = [], skipped = [], whole = false, asked = OWED } = r;
   return [
     ...(r.commit === commit ? [] : [`${RUN[place]} was at ${r.commit}, and this is ${commit}`]),
     ...(whole ? [] : [`${RUN[place]} did not take in everything, or broke before its end`]),
+    ...OWED.filter((name) => !asked.includes(name)).map((name) => `${RUN[place]} did not ask ${name}`),
     ...failed.map((name) => `${name}: failed`),
     ...skipped.map((name) => `${name}: left out, so it did not pass`),
   ];
@@ -61,13 +66,15 @@ export function wrongWith(taken: readonly Taken[], phase: number, commit: string
       taken.filter((t) => t.place === 'live').flatMap((t) => t.results.tasks ?? []),
       ...([MANIFEST, phase] as const),
     ),
+    ...taken.flatMap((t) => (t.place === 'live' ? judgeFaults(t.results.judge) : [])),
   ];
 }
 
 /** Printed with every verdict, also with a good one. */
 export const LEAST =
   'tasks.false_success is a lower bound: an untrue word of success is seen only where the world or a known word shows it. ' +
-  `By words alone it is judged in ${BY_WORDS_ALONE.join(', ')}`;
+  'By the words of the answer alone, and in a live run by a small model where these decide nothing, it is judged in ' +
+  BY_WORDS_ALONE.join(', ');
 
 function newest(folder: string): Results {
   const last = globSync('host-20*.json', { cwd: folder }).sort().at(-1);

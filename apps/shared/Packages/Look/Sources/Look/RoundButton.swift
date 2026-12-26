@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// Where a round button stands.
 public enum RoundPlace: Sendable {
@@ -40,17 +41,23 @@ public struct RoundLabel: View {
   private let name: LocalizedStringKey
   private let symbol: String
   private let place: RoundPlace
+  private let drawn: CGFloat
   @Environment(\.dynamicTypeSize) private var textSize
 
-  public init(_ name: LocalizedStringKey, _ symbol: String, place: RoundPlace = .glass) {
+  public init(
+    _ name: LocalizedStringKey, _ symbol: String, place: RoundPlace = .glass,
+    side: CGFloat = Size.header
+  ) {
     self.name = name
     self.symbol = symbol
     self.place = place
+    drawn = side
   }
 
   public var body: some View {
-    let side = textSize.isAccessibilitySize ? Size.headerLargest : Size.header
+    let side = textSize.isAccessibilitySize ? Size.headerLargest : drawn
     let label = Label(name, systemImage: symbol).labelStyle(.iconOnly)
+      .symbolRenderingMode(.monochrome)
       .font(Letters.headerSymbol).dynamicTypeSize(...DynamicTypeSize.accessibility1)
       .foregroundStyle(Tint.ink)
       .frame(width: side, height: side)
@@ -65,6 +72,7 @@ public struct ComposerButton: View {
 
   private let act: Act
   private let isReady: Bool
+  @Environment(\.dynamicTypeSize) private var textSize
 
   public init(_ act: Act, isReady: Bool = true) {
     self.act = act
@@ -72,7 +80,11 @@ public struct ComposerButton: View {
   }
 
   public var body: some View {
-    Circle().fill(isReady ? Tint.ink : Tint.fill)
+    let isLarge = textSize.isAccessibilitySize
+    let side = isLarge ? Size.fieldButtonLargest : Size.fieldButton
+    // The circle is smaller than what a finger hits.
+    let touch = isLarge ? Size.fieldLargest : Size.field
+    return Circle().fill(isReady ? Tint.ink : Tint.fill)
       .overlay {
         Group {
           switch act {
@@ -85,11 +97,31 @@ public struct ComposerButton: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(isReady ? Tint.onInk : Tint.ink)
       }
-      .frame(width: Size.fieldButton, height: Size.fieldButton)
-      .frame(width: Size.field, height: Size.field).contentShape(.circle)
-      .padding(-(Size.field - Size.fieldButton) / 2)
+      .frame(width: side, height: side)
+      .frame(width: touch, height: touch).contentShape(.circle)
+      .padding(-(touch - side) / 2)
   }
 
-  private static let square: CGFloat = 13
-  private static let squareCorner: CGFloat = 3.5
+  private static let square: CGFloat = Compat.isPhone ? 13 : 11
+  private static let squareCorner: CGFloat = Compat.isPhone ? 3.5 : 3
+}
+
+/// The three dots of a page or a talk.
+public struct MoreMenu<Items: View>: View {
+  private let id: String
+  private let items: Items
+
+  public init(id: String, @ViewBuilder items: () -> Items) {
+    self.id = id
+    self.items = items()
+  }
+
+  public var body: some View {
+    Menu {
+      items
+    } label: {
+      RoundLabel("More", "ellipsis")
+    }
+    .menuIndicator(.hidden).buttonStyle(.plain).help("More").accessibilityIdentifier(id)
+  }
 }

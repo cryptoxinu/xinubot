@@ -20,6 +20,21 @@ export function isKnown(r: Reader, account: string, handle: string): boolean {
   return row !== undefined;
 }
 
+/** The one of these addresses that the owner wrote to last, by the same proofs. Null when none of them is known. */
+export function writtenLast(r: Reader, account: string, handles: readonly string[]): string | null {
+  const row = r
+    .prepare(
+      `SELECT h.value AS handle FROM json_each(?) h
+       JOIN contacts_sent c ON c.handle = h.value
+       JOIN accounts a ON a.id = c.account_id AND a.binding = c.binding
+       WHERE c.account_id = ? AND coalesce(c.sent_import_at, c.owner_send_at, c.owner_confirmed_at) IS NOT NULL
+       ORDER BY max(ifnull(c.sent_import_at, 0), ifnull(c.owner_send_at, 0), ifnull(c.owner_confirmed_at, 0)) DESC
+       LIMIT 1`,
+    )
+    .get([JSON.stringify(handles.map(handleOf)), account]);
+  return handles.find((h) => handleOf(h) === row?.['handle']) ?? null;
+}
+
 /** True when the owner never wrote there, unless that address wrote in the thread that this answers (R-024). */
 export function isFirstContact(
   r: Reader,

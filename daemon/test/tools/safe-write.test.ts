@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { getEventListeners, once } from 'node:events';
 import {
   chmodSync,
   existsSync,
@@ -8,21 +8,35 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
+  rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { watchFaults } from '../../src/engine/fault.ts';
+import { XinuError } from '../../src/errors.ts';
 import { applyEdits, diffOf } from '../../src/tools/files/edit.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
-import { countInside, moveTo } from '../../src/tools/files/move.ts';
-import { present, replaceFile, requireUnchanged } from '../../src/tools/files/safe-write.ts';
+import { acrossVolumes, countInside, moveTo } from '../../src/tools/files/move.ts';
+import {
+  type OwnWrite,
+  present,
+  replaceFile,
+  replaceOwn,
+  requireUnchanged,
+  temporaryFor,
+} from '../../src/tools/files/safe-write.ts';
 import { search, walk } from '../../src/tools/files/search.ts';
 import { macTrash } from '../../src/tools/files/trash.ts';
-import { systemClock } from '../../src/clock.ts';
+import { NeverBegun } from '../../src/tools/limits.ts';
+import { pause, systemClock } from '../../src/clock.ts';
+import { FakeClock } from '../support/fake-clock.ts';
 import { ownerRoot } from '../support/folders.ts';
+import { swapFiles } from '../support/swap-files.ts';
 import { codeIs } from '../support/temp-store.ts';
 
 const bytes = (text: string): Buffer => Buffer.from(text);
@@ -68,6 +82,103 @@ test('safe_write.changed_meanwhile', async (t) => {
   await assert.rejects(replaceFile(file, bytes('two'), { old: sha256(bytes('one')) }), codeIs('conflict'));
   assert.equal(readFileSync(file, 'utf8'), 'by the owner');
   assert.deepEqual(readdirSync(root), ['a']);
+});
+
+/** What `replaceOwn` needs, with the step of Xinu Host done by the test. `steps`: how often it was asked for. */
+const ownWrite = (file: string, old: string, o: Partial<OwnWrite> = {}): OwnWrite & { steps: string[] } => {
+  const steps: string[] = [];
+  return {
+    ...{ old: sha256(bytes(old)), temporary: temporaryFor(file), isOut: () => undefined, steps },
+    publish: (p) => {
+      steps.push(p.path);
+      return Promise.try(() => swapFiles(p));
+    },
+    ...o,
+  };
+};
+
+test('safe_write.failed_afterwards: what fails once the file has changed does not say that nothing was done', async (t) => {
+  t.after(() => watchFaults(null));
+  for (const publish of [undefined, () => Promise.reject(new XinuError('unsupported', 'no such step'))]) {
+    const file = join(ownerRoot(t), 'a');
+    writeFileSync(file, 'one');
+    const o = ownWrite(file, 'one', publish === undefined ? {} : { publish });
+    watchFaults((point) => {
+      if (point === 'file_after_rename') throw Object.assign(new Error('no disk'), { code: 'EIO' });
+    });
+    await assert.rejects(replaceOwn(file, bytes('two'), o), codeIs('outcome_unknown'));
+    watchFaults(null);
+    assert.equal(readFileSync(file, 'utf8'), 'two');
+  }
+});
+
+test('safe_write.never_hidden: a save that Xinu Host cannot put back gets a name that the owner sees', async (t) => {
+  t.after(() => watchFaults(null));
+  const root = ownerRoot(t);
+  const file = join(root, 'a.txt');
+  writeFileSync(file, 'one');
+  let asked = 0;
+  const o = ownWrite(file, 'one', {
+    publish: (p) =>
+      asked++ === 0
+        ? Promise.try(() => swapFiles(p))
+        : Promise.reject(new XinuError('tool_failed', 'Xinu Host is gone')),
+  });
+  watchFaults((point) => {
+    if (point === 'file_before_rename') writeFileSync(file, 'by the owner');
+  });
+  await assert.rejects(
+    replaceOwn(file, bytes('two'), o),
+    (e) =>
+      codeIs('outcome_unknown')(e) &&
+      e instanceof XinuError &&
+      e.details?.['savedAs'] === join(root, 'a (saved).txt'),
+  );
+  assert.deepEqual(
+    readdirSync(root)
+      .sort()
+      .map((name) => [name, readFileSync(join(root, name), 'utf8')]),
+    [
+      ['a (saved).txt', 'by the owner'],
+      ['a.txt', 'two'],
+    ],
+  );
+});
+
+test('safe_write.over_by_now: a stop while the bytes are written changes nothing', async (t) => {
+  t.after(() => watchFaults(null));
+  const root = ownerRoot(t);
+  const file = join(root, 'a');
+  writeFileSync(file, 'one');
+  let isOver = false;
+  const o = ownWrite(file, 'one', {
+    mayGo: () => {
+      if (isOver) throw new NeverBegun(null);
+    },
+  });
+  watchFaults((point) => {
+    if (point === 'file_after_temp') isOver = true;
+  });
+  await assert.rejects(replaceOwn(file, bytes('two'), o), NeverBegun);
+  assert.deepEqual([o.steps, readFileSync(file, 'utf8'), readdirSync(root)], [[], 'one', ['a']]);
+});
+
+test('pause.leaves_nothing_on_the_signal', async () => {
+  const clock = new FakeClock();
+  const stop = new AbortController();
+  let turns = 0;
+  const work = (async () => {
+    while (!stop.signal.aborted) {
+      await pause(clock, 1, stop.signal);
+      turns += 1;
+    }
+  })();
+  for (let n = 0; n < 1000; n++) await clock.advance(1);
+  assert.ok(turns >= 1000, `${turns} turns`);
+  assert.ok(getEventListeners(stop.signal, 'abort').length <= 1);
+  stop.abort();
+  await work;
+  await pause(clock, 1000, stop.signal);
 });
 
 test('safe_write.killed', async (t) => {
@@ -126,6 +237,12 @@ test('edit.all_or_none', () => {
       ]),
     /edit 2 is not/,
   );
+  // Two of three bytes each: 5 bytes less 2, and 6 more.
+  assert.equal(applyEdits('a b a', [{ find: 'a', replace: '€', all: true }], 9).text, '€ b €');
+  assert.throws(
+    () => applyEdits('a b a', [{ find: 'a', replace: '€', all: true }], 8),
+    /would have 9 bytes, and at most 8/,
+  );
   const diff = diffOf('1\n2\n3\n4\n5\n6\n7', '1\n2\n3\n4\nfive\n6\n7');
   assert.equal(diff, 'From line 2\n  2\n  3\n  4\n- 5\n+ five\n  6\n  7');
   assert.match(diffOf(null, 'x\n'.repeat(1000)), /more lines are not shown/);
@@ -144,6 +261,142 @@ test('move.never_replaces', async (t) => {
   assert.ok(existsSync(join(root, 'other/.ssh')));
   assert.throws(() => countInside(join(root, 'other')), codeIs('policy_blocked'));
   assert.equal(countInside(root + '/b'), 1);
+});
+
+for (const [name, move] of [
+  ['one_disk', moveTo],
+  ['another_disk', acrossVolumes],
+] as const)
+  test(`move.saved_meanwhile.${name}: what the owner saves under the old name while it is moved stays`, async (t) => {
+    t.after(() => watchFaults(null));
+    const saves = (file: string): void => {
+      writeFileSync(`${file}.by the owner`, 'saved meanwhile');
+      renameSync(`${file}.by the owner`, file);
+    };
+    for (const [when, does, stays] of [
+      ['saved', saves, ['a.txt', 'b.txt']],
+      ['gone', (file: string) => rmSync(file), ['b.txt']],
+    ] as const) {
+      const root = ownerRoot(t);
+      const [from, to] = [join(root, 'a.txt'), join(root, 'b.txt')];
+      writeFileSync(from, 'one');
+      watchFaults((point) => {
+        if (point === 'move_after_name') does(from);
+      });
+      if (when === 'gone') await move(from, to);
+      else await assert.rejects(move(from, to), codeIs('outcome_unknown'));
+      watchFaults(null);
+      assert.deepEqual(readdirSync(root).sort(), stays, when);
+      assert.equal(readFileSync(to, 'utf8'), 'one');
+      if (when === 'saved') assert.equal(readFileSync(from, 'utf8'), 'saved meanwhile');
+    }
+  });
+
+for (const [name, move] of [
+  ['one_disk', moveTo],
+  ['another_disk', acrossVolumes],
+] as const)
+  test(`move.target_gone.${name}: the first name stays when nothing of it is at the new one any more`, async (t) => {
+    t.after(() => watchFaults(null));
+    for (const [when, does, stays] of [
+      ['gone', (to: string) => rmSync(to), ['a.txt']],
+      [
+        'another file',
+        (to: string) => {
+          writeFileSync(`${to}.by the owner`, 'another');
+          renameSync(`${to}.by the owner`, to);
+        },
+        ['a.txt', 'b.txt'],
+      ],
+    ] as const) {
+      const root = ownerRoot(t);
+      const [from, to] = [join(root, 'a.txt'), join(root, 'b.txt')];
+      writeFileSync(from, 'one');
+      watchFaults((point) => {
+        if (point === 'move_after_name') does(to);
+      });
+      await assert.rejects(move(from, to), (e: unknown) => {
+        assert.ok(codeIs('outcome_unknown')(e));
+        assert.match((e as Error).message, /b\.txt does not hold what was moved any more, so .*a\.txt stays/);
+        return true;
+      });
+      watchFaults(null);
+      assert.deepEqual(readdirSync(root).sort(), stays, when);
+      assert.equal(readFileSync(from, 'utf8'), 'one', when);
+      if (when === 'another file') assert.equal(readFileSync(to, 'utf8'), 'another');
+    }
+  });
+
+test('move.same_time: a save of the same size and time is no copy of what went to another disk', async (t) => {
+  t.after(() => watchFaults(null));
+  const AT = 1_700_000_000;
+  const saves = (file: string, text: string): void => {
+    writeFileSync(file, text);
+    utimesSync(file, AT, AT);
+  };
+  const replaces = (file: string, text: string): void => {
+    saves(`${file}.by a program`, text);
+    renameSync(`${file}.by a program`, file);
+  };
+  for (const [when, does, text] of [
+    ['another file', replaces, 'two'],
+    ['the same file', saves, 'two'],
+    ['another file with the same bytes', replaces, 'one'],
+  ] as const) {
+    const root = ownerRoot(t);
+    const [from, to] = [join(root, 'a.txt'), join(root, 'b.txt')];
+    saves(from, 'one');
+    watchFaults((point) => {
+      if (point === 'move_after_name') does(from, text);
+    });
+    const moved = acrossVolumes(from, to);
+    if (text === 'one') await moved;
+    else await assert.rejects(moved, codeIs('outcome_unknown'), when);
+    watchFaults(null);
+    assert.deepEqual(readdirSync(root).sort(), text === 'one' ? ['b.txt'] : ['a.txt', 'b.txt'], when);
+    assert.equal(readFileSync(to, 'utf8'), 'one');
+    if (text === 'two') assert.equal(readFileSync(from, 'utf8'), 'two', when);
+  }
+});
+
+test('move.one_go: a save under the old name never waits under a hidden one, where a kill would leave it', async (t) => {
+  t.after(() => watchFaults(null));
+  const root = ownerRoot(t);
+  const [from, to] = [join(root, 'a.txt'), join(root, 'b.txt')];
+  writeFileSync(from, 'one');
+  const hidden = new Set<string>();
+  let isOver = false;
+  // Whatever is there while others have their turn is what a kill at that moment would leave.
+  const look = (): void => {
+    if (isOver) return;
+    for (const name of readdirSync(root)) if (name.endsWith('.old')) hidden.add(name);
+    setImmediate(look);
+  };
+  watchFaults((point) => {
+    if (point !== 'move_after_name') return;
+    writeFileSync(`${from}.by the owner`, 'saved meanwhile');
+    renameSync(`${from}.by the owner`, from);
+    look();
+  });
+  await assert.rejects(moveTo(from, to), codeIs('outcome_unknown')).finally(() => {
+    isOver = true;
+  });
+  assert.deepEqual([...hidden], []);
+  assert.deepEqual(readdirSync(root).sort(), ['a.txt', 'b.txt']);
+  assert.equal(readFileSync(from, 'utf8'), 'saved meanwhile');
+});
+
+test('move.stopped: a copy to another disk that is stopped while it is read back takes no name', async (t) => {
+  t.after(() => watchFaults(null));
+  const root = ownerRoot(t);
+  writeFileSync(join(root, 'a.txt'), 'one');
+  const end = new AbortController();
+  watchFaults((point) => {
+    if (point === 'move_before_name') end.abort();
+  });
+  const moved = acrossVolumes(join(root, 'a.txt'), join(root, 'b.txt'), end.signal);
+  await assert.rejects(moved, codeIs('conflict'));
+  assert.deepEqual(readdirSync(root), ['a.txt']);
 });
 
 test('trash.missing_program', async (t) => {

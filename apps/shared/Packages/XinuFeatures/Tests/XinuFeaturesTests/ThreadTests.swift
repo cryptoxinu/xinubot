@@ -5,9 +5,9 @@ import XinuCompat
 import XinuDemo
 import XinuProtocol
 import XinuStore
-import XinuSync
 
 @testable import XinuFeatures
+@testable import XinuSync
 
 @MainActor
 func eventually(
@@ -133,10 +133,71 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     try await eventually("sent") {
       await demo.daemon.messages.contains { $0.role == .owner && $0.deviceId != nil }
     }
+    let second = try JSONDecoder().decode(
+      JSONValue.self, from: JSONEncoder().encode(typed("Second")))
     try await eventually("kept on the other side") {
-      await demo.daemon.state["unsent:\(thread)"]?.value != .null
+      await demo.daemon.state["unsent:\(thread)"]?.value == second
     }
     #expect(model.text == "Second")
+  }
+
+  /// In a quiet talk nothing else changes, and what was said before still comes in.
+  @Test func olderWordsComeWithoutAnotherChange() async throws {
+    let (demo, workspace) = try await open()
+    let thread = try #require(try await first("poppy", workspace))
+    let start = Date(timeIntervalSinceNow: -200 * 60)
+    for index in 0..<200 {
+      let date = start + Double(index) * 60
+      let id = await demo.daemon.id("msg", at: date)
+      await demo.daemon.add(
+        message: MessageRecord(
+          id: id, threadId: thread, role: .bot, source: .bot,
+          blocks: [.text(TextBlock(text: "Number \(index)"))], origin: .agent,
+          createdAt: date.millis))
+    }
+    try await eventually("all of them are on this device") {
+      try await workspace.store.thread(thread, limit: 1000).messages.count >= 200
+    }
+    let model = ThreadModel(thread, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") { model.isLoaded }
+    try await Task.sleep(for: .milliseconds(200))
+    for pages in 2...3 {
+      await model.loadOlder()
+      try await eventually("page \(pages)") { model.content.messages.count == pages * 60 }
+    }
+  }
+
+  /// After a snapshot, and with nothing but other events since its last message.
+  @Test func aTalkWithoutANumberCanStillBeRead() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("post", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let task = running(model)
+    defer { task.cancel() }
+    await workspace.pauseSync()
+    let said = await demo.daemon.id("msg")
+    await demo.daemon.add(
+      message: MessageRecord(
+        id: said, threadId: id, role: .bot, source: .bot,
+        blocks: [.text(TextBlock(text: "The last word"))], origin: .agent,
+        createdAt: Int(Date().timeIntervalSince1970 * 1000)))
+    let number = try #require(await demo.daemon.log.last?.seq)
+    let talk = try #require(await demo.daemon.threads.first { $0.id == id })
+    await demo.daemon.turn {
+      for _ in 0..<150 {
+        $0.append(.threadUpdated(ThreadChanged(thread: talk)), in: id)
+      }
+      $0.oldest = $0.log.last!.seq + 1
+    }
+    await workspace.resumeSync()
+    try await eventually("it is here") { model.content.messages.last?.id == said }
+    try await eventually("the Mac hears that it was read") {
+      await model.readToTheEnd()
+      return await demo.daemon.state["read:\(id)"]?.value
+        == .object(["seq": .integer(Int64(number))])
+    }
   }
 
   @Test func aLongRunOffersAnotherThread() async throws {
@@ -164,8 +225,10 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     let model = ThreadModel(
       try #require(try await first("poppy", workspace)), workspace: workspace)
     let before = await demo.daemon.uploads
-    await model.attach(
-      Data(count: 51 * 1024 * 1024), name: "film.mov", mediaType: "video/quicktime")
+    await model.take([
+      PickedItem(
+        PickedFile(data: Data(count: 51 * 1024 * 1024), name: "film.mov", type: .quickTimeMovie))
+    ])
     #expect(model.attachments.isEmpty)
     #expect(model.problem?.contains("50 MB") == true)
     #expect(await demo.daemon.uploads == before)
@@ -185,12 +248,12 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     await model.send()
     try await eventually("the run goes on") { model.canStop }
     model.text = "with it"
-    let reading = Task { await model.attach(contentsOf: file, mediaType: "text/plain") }
+    let reading = Task { await model.take([PickedItem(url: file)]) }
     try await eventually("reads or has read") { !model.canSend || !model.attachments.isEmpty }
     #expect(model.canStop && model.offersSend)
     await reading.value
     #expect(model.canSend && model.attachments.map(\.name) == [file.lastPathComponent])
-    await model.attach(contentsOf: file.appending(path: "missing"), mediaType: "text/plain")
+    await model.take([PickedItem(url: file.appending(path: "missing"))])
     #expect(model.problem == "This file cannot be read." && model.attachments.count == 1)
   }
 
@@ -207,11 +270,11 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     try await eventually("the first text is on its way") {
       await demo.daemon.seen.contains { $0.method == "PUT" && $0.path.hasPrefix("/state/unsent") }
     }
-    async let one: Void = model.send()
+    async let one = model.send()
     await Task.yield()
     try await eventually("the field is empty") { model.text.isEmpty }
     model.text = "two"
-    async let two: Void = model.send()
+    async let two = model.send()
     try await eventually("the field is empty again") { model.text.isEmpty }
     model.text = "three"
     // Neither tap waits for the draft that is still on its way.
@@ -349,6 +412,24 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     #expect(model.ranges == [TextSpan(start: 12, end: 15, kind: .pasted)])
     try await eventually("both are stored") {
       try await workspace.store.composer(id).text.text == "from before\nnew"
+    }
+  }
+
+  /// A file alone adds no words, so the words cannot tell that something came in (SS-23).
+  @Test func aFileFromBeforeIsSeenBeforeItGoes() async throws {
+    let (demo, workspace) = try await open()
+    let id = try #require(try await first("poppy", workspace))
+    let data = Data("from before".utf8)
+    let file = try await workspace.attach(data, name: "lease.txt", mediaType: "text/plain")
+    try await workspace.store.add(file, in: id)
+    let model = ThreadModel(id, workspace: workspace)
+    model.text = "new"
+    await model.send()
+    #expect(try await workspace.store.outbox().isEmpty, "the owner did not see the file yet")
+    #expect(model.text == "new" && model.attachments == [file])
+    await model.send()
+    try await eventually("both go with the next tap") {
+      await demo.daemon.messages.contains { $0.role == .owner && $0.blocks.count == 2 }
     }
   }
 

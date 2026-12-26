@@ -21,6 +21,8 @@ test('under_question.table: each route that changes something has its way while 
   const of = (way: Way): string[] => CHANGING.flatMap(({ id }) => (wayOf(id) === way ? [id] : []));
   assert.deepEqual(of('back').sort(), [
     'POST /blobs',
+    'POST /blobs/join',
+    'POST /blobs/parts',
     'POST /devices/enrol',
     'POST /memory/audience',
     'POST /models/choice',
@@ -29,25 +31,37 @@ test('under_question.table: each route that changes something has its way while 
     'POST /runs/{id}/steer',
     'POST /threads/{id}/messages',
   ]);
-  // What every talk reads later. Of one from Xinu Host, which waits for nothing, the card names it.
+  // What every talk reads later, and what holds for every answer. Of one from Xinu Host, which waits for nothing, the card names it.
   assert.deepEqual(of('kept').sort(), [
     'POST /bots/{slug}/files',
     'POST /home/file',
     'POST /memory/facts',
+    'POST /models/automatic',
+    'POST /reminders/{bot}/{slug}/state',
     'POST /rules/{bot}/apply',
+    'POST /runtime/install/{runtime}',
   ]);
   for (const id of [
     'POST /limits/raise',
     'POST /policy/confirm',
+    'POST /mandates/pending',
+    'POST /mandates/confirm',
+    'PUT /automations/{bot}/{slug}',
+    'POST /automations/enable',
+    'POST /reminders',
+    'POST /folders/{id}/close',
     'POST /memory/purge',
     'POST /resume',
     'DELETE /bots/{slug}',
     'POST /backup/run',
+    'POST /restore/seen',
   ])
     assert.equal(wayOf(id as RouteId), 'refused', id);
   // One that nobody has decided waits, and what only reads never does.
   assert.equal(wayOf('POST /something/new' as RouteId), 'refused');
   assert.equal(wayOf('GET /inbox'), null);
+  // But for what a set held, of which an unknown device is told nothing (R-564).
+  assert.equal(wayOf('GET /restore'), 'refused');
 });
 
 test('under_question.refused: what waits for the word of the owner is refused through the gateway, and nothing else is', async (t) => {
@@ -78,6 +92,9 @@ test('under_question.refused: what waits for the word of the owner is refused th
     refused.map((r) => r.id),
   );
   // The device that let it in is the owner's own, and so is one whose code was read from Xinu Host itself.
+  const told = await mac.raw('GET', '/restore');
+  assert.equal(told.body['code'], 'policy_blocked');
+  assert.match(JSON.stringify(told.body), /"message":"First say on your other device/);
   assert.deepEqual(await waiting(p.phone), []);
   const own = await p.add('phone');
   assert.deepEqual(await waiting(own), []);

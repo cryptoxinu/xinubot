@@ -5,13 +5,13 @@ import XinuCompat
 import XinuProtocol
 import XinuSync
 
-/// Whether this phone tells the owner of something, and how much of it can be read on its lock screen.
+/// Whether this device tells the owner of something, and how much of it others can read on its screen.
 struct NoticesCard: View {
   let workspace: Workspace
   let stage: Stage
   @State private var health = Reading<HealthAnswer>()
 
-  /// Why no notice can come, as the Mac says it. What this phone allows makes no difference then.
+  /// Why no notice can come to a phone, as the Mac says it. What the phone allows makes no difference then.
   static func trouble(_ health: HealthAnswer?) -> String? {
     health?.components.first { $0.component == "push.key" && !HealthLine($0).isFine }
       .map { "Your Mac cannot send notices yet: \($0.detail ?? "its push key is missing")." }
@@ -19,7 +19,9 @@ struct NoticesCard: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
-      if let trouble = Self.trouble(health.value), workspace.noticePermission != .refused {
+      if Compat.isPhone, let trouble = Self.trouble(health.value),
+        workspace.noticePermission != .refused
+      {
         NoteLine(
           symbol: "exclamationmark.triangle", text: Text(verbatim: trouble), tint: Tint.danger
         )
@@ -28,17 +30,27 @@ struct NoticesCard: View {
       switch workspace.noticePermission {
       case .notAsked:
         CardHead(
-          Text("Get notifications on this phone?"),
-          line: Text("When a bot needs you or is done. Only then."))
+          Text("Get notifications on this \(Compat.deviceWord)?"),
+          line: Text(
+            Compat.isPhone
+              ? "When a bot needs you or is done. Only then."
+              : "When a bot needs you or is done, while Xinu Bot is open. Its window may be closed."
+          ))
         Pill("Turn them on", id: "notices.allow") { Task { await workspace.allowNotices() } }
       case .refused:
         CardHead(
-          Text("This phone does not tell you anything"),
-          line: Text("Notices are off in the settings of your phone, under Xinu Bot."))
+          Text("This \(Compat.deviceWord) does not tell you anything"),
+          line: Text(
+            Compat.isPhone
+              ? "Notices are off in the settings of your phone, under Xinu Bot."
+              : "Notices are off in System Settings, under Notifications."))
       case .allowed:
         CardHead(
           Text("What a notice says"),
-          line: Text("Whoever holds your phone can read it while it is locked."))
+          line: Text(
+            Compat.isPhone
+              ? "Whoever holds your phone can read it while it is locked."
+              : "Whoever sees the screen of this Mac can read it."))
         AnswerRow(
           Text("Only that something waits"), isPicked: !workspace.showsPreviews,
           id: "notices.generic"
@@ -76,7 +88,7 @@ struct NewDeviceCard: View {
         title: Text(MarkedText.attributed("“\(device.name)” can use Xinu Bot now")),
         line: Text(verbatim: "\(came)\(rights)"))
       Pill("This was not me", .danger, id: "newdevice.remove") {
-        act { try await workspace.remove(device: device.id) }
+        act { try await workspace.remove(device: device.id, stopping: true) }
       }
       .disabled(!workspace.link.isLive)
       Pill("It was me", .pale, id: "newdevice.know") { act { try workspace.know(device.id) } }

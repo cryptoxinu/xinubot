@@ -143,6 +143,141 @@ private struct Bench {
     await b.stopped()
   }
 
+  @Test("link.relays: the code names both relays, and the daemon hears how each stands")
+  func bothRelays() async throws {
+    let b = try await Bench()
+    let told = Mutex<[LinkSeen]>([])
+    let own = LinkRelay(kind: .own, url: "https://own.example/")
+    await b.keeper.tells { seen in
+      told.withLock { $0.append(seen) }
+      return LinkView(
+        choice: .auto, rev: 7, relays: [own], freeOn: seen.freeOn, ownOn: seen.ownOn, spent: false)
+    }
+    var list = b.list
+    list.own = LinkOwn(url: own.url, month: "2026-12", bytes: 5, limit: 100)
+    try b.state.change { $0.freeRelay = "https://free.example/" }
+    await b.keeper.admit(list)
+    await until { b.launcher.count == 1 }
+    let first = try #require(try await b.orders(1).first)
+    #expect(first.allow == list && first.relays?.map(\.kind) == [.free])
+    let id = LinkKeys.publicKey(of: try #require(b.memory.items.withLock { $0["link.host"] }))!
+    try b.say(LinkReport(ready: .init(id: id), state: .init(own: true, free: false)))
+    await until { b.keeper.health == .on }
+    #expect(
+      try b.keeper.place()?.relays == [LinkRelay(kind: .free, url: "https://free.example/"), own])
+    await until { told.withLock { $0.last?.ownOn } == true }
+    let month = LinkMonth(month: "2026-12", bytes: 60, limit: 200)
+    try b.say(LinkReport(month: month))
+    await until { told.withLock { $0.last?.month } == month }
+    #expect(b.keeper.view?.rev == 7)
+    // Connections come and go, and the daemon needs to hear of none.
+    let count = told.withLock { $0.count }
+    try b.say(LinkReport(state: .init(own: true, free: false, open: 3)))
+    try b.say(
+      LinkReport(state: .init(own: false, free: true, refused: true, clockOff: true)))
+    await until { told.withLock { $0.count } == count + 1 }
+    #expect(
+      told.withLock { $0.last }
+        == LinkSeen(
+          free: "https://free.example/", freeOn: true, ownOn: false, ownRefused: true,
+          clockOff: true, own: own.url, month: month)
+    )
+    // Another daemon knows nothing of it.
+    await b.keeper.admit(list)
+    await until { told.withLock { $0.count } == count + 2 }
+    // What was counted at one relay says nothing of the next.
+    list.own?.url = "https://next.example/"
+    await b.keeper.admit(list)
+    await until { told.withLock { $0.last }.map { $0.month == nil } == true }
+    #expect(told.withLock { $0.last?.own } == "https://next.example/")
+    // And what was on its way for the first one is not taken for the next.
+    try b.say(LinkReport(month: month, monthOf: own.url))
+    let next = LinkMonth(month: "2026-12", bytes: 7, limit: 200)
+    try b.say(LinkReport(month: next, monthOf: "https://next.example/"))
+    await until { told.withLock { $0.last?.month } == next }
+    #expect(told.withLock { all in all.count { $0.own != own.url && $0.month == month } } == 0)
+    // Without the program nobody is on any relay.
+    b.launcher.last.end(DaemonExit(code: nil))
+    await until { told.withLock { $0.last }.map { !$0.freeOn && !$0.ownOn } == true }
+    await until { b.launcher.count == 2 }
+    await b.stopped()
+  }
+
+  @Test("link.relays: what the daemon did not take is told again after a while, and then once")
+  func toldAgain() async throws {
+    let b = try await Bench()
+    let calls = Mutex(0)
+    let fails = Mutex(true)
+    await b.keeper.tells { seen in
+      calls.withLock { $0 += 1 }
+      if fails.withLock({ $0 }) { throw CocoaError(.fileReadUnknown) }
+      return LinkView(choice: .auto, rev: 3, relays: [], freeOn: seen.freeOn, spent: false)
+    }
+    await b.keeper.admit(b.list)
+    await until { calls.withLock { $0 } == 1 && b.clock.waits(LinkKeeper.rest) }
+    #expect(b.keeper.view == nil)
+    fails.withLock { $0 = false }
+    b.clock.advance(LinkKeeper.rest)
+    await until { b.keeper.view?.rev == 3 }
+    #expect(calls.withLock { $0 } == 2 && !b.clock.waits(LinkKeeper.rest))
+    await b.stopped()
+  }
+
+  @Test("link.only: the place that a code names has the owner's choice in it")
+  func choiceInThePlace() async throws {
+    let b = try await Bench()
+    let choice = Mutex(LinkChoice.free)
+    let own = LinkRelay(kind: .own, url: "https://own.example/")
+    await b.keeper.tells { seen in
+      LinkView(
+        choice: choice.withLock { $0 }, rev: 7, relays: [own], freeOn: seen.freeOn,
+        ownOn: seen.ownOn, spent: false)
+    }
+    var list = b.list
+    list.own = LinkOwn(url: own.url, month: "2026-12", bytes: 5, limit: 100, only: true)
+    await b.keeper.admit(list)
+    await until { b.launcher.count == 1 }
+    let id = LinkKeys.publicKey(of: try #require(b.memory.items.withLock { $0["link.host"] }))!
+    try b.say(LinkReport(ready: .init(id: id), state: .init(own: true)))
+    await until { b.keeper.health == .on }
+    #expect(try b.keeper.place() == LinkPlace(id: id, relays: [own], choice: .own))
+    list.own?.only = nil
+    await b.keeper.admit(list)
+    await until { (try? b.keeper.place())?.choice == .free }
+    // The automatic one goes without saying.
+    choice.withLock { $0 = .auto }
+    await b.keeper.admit(list)
+    await until { (try? b.keeper.place()) == LinkPlace(id: id, relays: [own]) }
+    await b.stopped()
+  }
+
+  @Test("link.switch: a relay is tried from outside before it is chosen at the host")
+  func trial() async throws {
+    let b = try await Bench()
+    try b.state.change { $0.freeRelay = "https://free.example/" }
+    #expect(await !b.keeper.leads(over: .free), "nothing runs that could try it")
+    await b.keeper.admit(b.list)
+    await until { b.launcher.count == 1 && !b.run.records().all.isEmpty }
+    #expect(await !b.keeper.leads(over: .own), "there is none")
+    _ = try await b.orders(1)
+    let free = LinkRelay(kind: .free, url: "https://free.example/")
+    for answers in [true, false] {
+      async let leads = b.keeper.leads(over: .free)
+      let order = try #require(try await b.orders(1).first)
+      let probe = try #require(order.probe)
+      #expect(probe.relay == free)
+      try b.say(LinkReport(probed: .init(n: probe.n + 1, answers: !answers)))
+      try b.say(LinkReport(probed: .init(n: probe.n, answers: answers)))
+      let said = await leads
+      #expect(said == answers)
+    }
+    async let silent = b.keeper.leads(over: .free)
+    await b.pass(LinkKeeper.trial)
+    let said = await silent
+    #expect(!said)
+    await b.stopped()
+  }
+
   @Test("link.killed: started again at once, and after five times in ten minutes once a minute")
   func restarts() async throws {
     let b = try await Bench()

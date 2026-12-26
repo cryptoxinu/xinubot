@@ -29,7 +29,7 @@ struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, Ow
   func loadPerCore() -> Double { 0 }
   func freeDiskBytes() -> Int { 1 }
   func freeOutsideBytes() -> Int? { nil }
-  func memory() -> HostMemory? { nil }
+  func memory() -> XinuProtocol.HostMemory? { nil }
   func block(_ name: String, seconds: Int) -> UInt32? { 1 }
   func release(_ id: UInt32) {}
   func show(title: String, text: String) async -> Bool { true }
@@ -115,6 +115,7 @@ struct HostBench {
   let scratch: Scratch
   let run: RunFolder
   let memory = HostMemory()
+  let state: StateBox
   let keeper: LinkKeeper?
 
   init(
@@ -126,7 +127,7 @@ struct HostBench {
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
     let quiet = Quiet(yes: yes)
-    let state = try StateBox(storage: memory)
+    state = try StateBox(storage: memory)
     let posture = Posture(
       commands: quiet, home: scratch.url.path, privateFolders: [], programs: [], browsers: [],
       administrators: { nil })
@@ -138,7 +139,7 @@ struct HostBench {
         state: state, secrets: Secrets(vault: memory), mac: quiet, sleep: quiet, notices: quiet,
         prompts: quiet, permissions: quiet, clock: clock, appVersion: "1",
         posture: { monitor.postureRows() }, dates: { monitor.dateRows() }, wantsEnclave: true))
-    keeper = link.map { [memory, run, clock, scratch] link in
+    keeper = link.map { [memory, run, clock, scratch, state] link in
       var parts = LinkKeeper.Parts(
         program: "/bin/x", data: scratch.url, isOurs: { true }, state: state,
         secrets: Secrets(vault: memory), commands: WithLibrary(), run: run, table: link.table,
@@ -353,6 +354,50 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     b.kill()
   }
 
+  @Test("link.switch: at this Mac too a relay is tried first, and only then the daemon hears of it")
+  func aChoiceAtThisMac() async throws {
+    let (link, log) = (StubLauncher(), Lines())
+    func view(_ choice: String, _ rev: Int) -> String {
+      #"{"choice":"\#(choice)","rev":\#(rev),"relays":[{"kind":"own","url":"https://own.example/"}],"freeOn":false,"ownOn":true,"spent":false}"#
+    }
+    let results = [
+      "daemon.link_seen": view("auto", 4), "daemon.link_choose": view("own", 5),
+    ]
+    let b = try HostBench(daemon(missing: "nothing", results, log), link: link)
+    let (core, keeper) = (b.core, try #require(b.keeper))
+    await core.begin()
+    await b.running()
+    await #expect(throws: HelperFailure.self) { try await core.connect(by: .own) }
+    let own = LinkOwn(url: "https://own.example/", month: "2026-12", bytes: 0, limit: 100)
+    await keeper.admit(LinkAdmitParams(devices: [], own: own))
+    await until {
+      b.run.records().all.contains { $0.role == "link" } && keeper.view?.rev == 4
+    }
+    func probed(_ answers: Bool) async throws {
+      for await line in link.last.far.lines {
+        guard let probe = try JSONDecoder().decode(LinkOrder.self, from: line).probe else {
+          continue
+        }
+        #expect(probe.relay == LinkRelay(kind: .own, url: own.url))
+        let report = LinkReport(probed: .init(n: probe.n, answers: answers))
+        link.last.far.send(try JSONEncoder().encode(report))
+        return
+      }
+    }
+    let first = Task { try await core.connect(by: .own) }
+    try await probed(false)
+    let failure = await #expect(throws: HelperFailure.self) { try await first.value }
+    #expect(failure?.message == "our relay does not answer. Nothing was changed")
+    #expect(keeper.view?.choice == .auto)
+    let second = Task { try await core.connect(by: .own) }
+    try await probed(true)
+    try await second.value
+    #expect(keeper.view?.choice == .own && keeper.view?.rev == 5)
+    await until { log.text.contains("daemon.link_choose") }
+    #expect(log.text.components(separatedBy: "daemon.link_choose").count == 2, "asked once")
+    b.kill()
+  }
+
   @Test func aRevocationWaitsUntilTheDaemonHasSaidThatItKnows() async throws {
     // It misses the first time, as one that falls at that moment does.
     let log = Lines()
@@ -450,6 +495,29 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
       case .failure(let failure):
         #expect((failure as? HelperFailure)?.code == .outcomeUnknown && paused)
       }
+      b.kill()
+    }
+  }
+
+  /// What the owner read after a restore while the daemon was away is said before it is asked to go on (R-564).
+  @Test func aResumeSaysFirstWhichRestoreTheOwnerHasRead() async throws {
+    for read in [nil, 9] {
+      let log = Lines()
+      let results = [
+        "daemon.restore_seen": #"{"ok":true}"#, "daemon.resume": #"{"ok":true}"#,
+        "daemon.status": status(),
+      ]
+      let b = try HostBench(daemon(missing: "nothing.at.all", results, log))
+      try b.state.change { $0.acceptedRestore = read }
+      await b.core.begin()
+      await b.running()
+      #expect(try await b.core.resume())
+      await until { log.text.contains("daemon.resume") }
+      let lines = log.text.split(separator: "\n")
+      let seen = lines.firstIndex { $0.contains("daemon.restore_seen") && $0.contains("9") }
+      let resumed = lines.firstIndex { $0.contains("daemon.resume") }
+      #expect((seen == nil) == (read == nil))
+      if let seen, let resumed { #expect(seen < resumed) }
       b.kill()
     }
   }

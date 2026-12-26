@@ -58,6 +58,22 @@ final class ConnectionsUITests: DemoCase {
     isGone("connection.sheet")
   }
 
+  /// A bot offers a service that the owner has named: the card, the space, and it is connected.
+  func testAnOfferInTheTalkIsConnectedInTwoTaps() {
+    begin(scene: "connections_offer")
+    open("poppy")
+    see("action.open")
+    shot("offer")
+    tap("action.open")
+    comesToRest("connect.work")
+    shot("offer-sheet")
+    tap("connect.work")
+    comesToRest("connection.done")
+    shot("offer-connected")
+    tap("connection.done")
+    isGone("connection.sheet")
+  }
+
   func testPausesAndRemoves() {
     begin(["XINU_OPEN": "connections"])
     tap("connection.acc_home")
@@ -123,6 +139,65 @@ final class ConnectionsUITests: DemoCase {
   func testAddsAServerByItsAddressLargest() {
     look = "largest"
     addsAServer()
+  }
+
+  private func search(_ words: String) {
+    let field = "connections.search"
+    for _ in 0..<12 where !(element(field).exists && element(field).isHittable) { app.swipeUp() }
+    tap(field)
+    app.typeText(words)
+  }
+
+  /// The owner reads what was found while they type.
+  private func isAboveTheKeyboard(_ id: String) {
+    see(id)
+    let keys = app.keyboards.firstMatch
+    XCTAssertTrue(keys.waitForExistence(timeout: 5), "no keyboard is there")
+    for _ in 0..<50 where element(id).frame.maxY > keys.frame.minY {
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    XCTAssertLessThanOrEqual(
+      element(id).frame.maxY, keys.frame.minY, "\(id) is under the keyboard")
+  }
+
+  /// One that lets nobody in is found by another of its names, and says why.
+  private func looksForAService() {
+    begin(["XINU_OPEN": "connections"])
+    search("tresor")
+    see("service.mcp.harbour_bank")
+    shot("search")
+    tap("service.mcp.harbour_bank")
+    comesToRest("connection.ok")
+    shot("closed")
+    tap("connection.ok")
+    isGone("connection.sheet")
+  }
+  func testFindsAServiceThatIsClosedLight() { looksForAService() }
+  func testFindsAServiceThatIsClosedDark() {
+    look = "dark"
+    looksForAService()
+  }
+  func testFindsAServiceThatIsClosedLargest() {
+    look = "largest"
+    looksForAService()
+  }
+
+  /// What no list has is added by its address.
+  func testAServiceThatIsNotInTheList() {
+    begin(["XINU_OPEN": "connections"])
+    search("harbour cat")
+    isAboveTheKeyboard("connections.not_found")
+    isAboveTheKeyboard("service.mcp.address")
+    shot("not-in-the-list")
+    tap("service.mcp.address")
+    comesToRest("address.words")
+  }
+
+  func testAnOldEntryIsLookedAtToolByTool() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_old")
+    tap("repair.acc_tasks")
+    comesToRest("tools.sign")
+    shot("old-tools")
   }
 
   /// The old and the new words of a tool that changed stand below each other, before and on the sheet that signs.

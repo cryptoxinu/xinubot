@@ -56,6 +56,9 @@ print("end")
   writeFileSync(join(lab.files, 'p.py'), program);
   const outside = execFileSync(PY, [join(lab.files, 'p.py'), String(pid)], { encoding: 'utf8' });
   t.diagnostic(`outside: ${outside.replaceAll('\n', ' ')}`);
+  const seen = outside.split('\n');
+  for (const what of ['args', 'environment', 'name', 'path', 'folder', 'handles', 'usage', 'signal 0'])
+    assert.ok(seen.includes(what), `outside the sandbox this look works: ${what}`);
   const r = await lab.run(`python3 p.py ${pid}`);
   t.diagnostic(`inside: ${r.text.replaceAll('\n', ' ')}`);
   assert.equal(r.text, 'end\n');

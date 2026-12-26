@@ -7,6 +7,7 @@ import type { JsonObject } from '@xinu/proto';
 import { FIRST_DRILL_MS, exportPubOf, noteDrill } from '../../src/backup/known.ts';
 import { LossList, STEP, ownLosses } from '../../src/backup/loss-list.ts';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
+import { trouble } from '../../src/backup/destination.ts';
 import { STALE_MS } from '../../src/backup/retention.ts';
 import { metaOf, putMeta } from '../../src/backup/claim.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
@@ -81,6 +82,33 @@ test('gate.first_account: when the only set goes on the word of the owner, nothi
   lab.purge('tmb_3');
   await b.keep(lab.sets().at(-1) ?? '', false);
   assert.deepEqual([lab.sets(), b.status().lastGoodAt], [[older?.name], older?.at]);
+});
+
+test('gate.first_account: a set that went on the word of the owner proves nothing, also when its removal was cut', async (t) => {
+  const lab = await backupLab(t);
+  await lab.say('with a file', 500);
+  const { b } = jobsOf(lab);
+  b.configure({ label: 'Disk', fingerprint: lab.key.fingerprint });
+  await b.idle();
+  const [only = ''] = lab.sets();
+  assert.deepEqual([b.status().state, b.mayConnect()], ['ok', null]);
+  lab.purge('tmb_1');
+  const remove = lab.to.remove.bind(lab.to);
+  lab.to.remove = (name) =>
+    name.startsWith('blobs/') ? Promise.reject(trouble('destination_unreadable')) : remove(name);
+  await assert.rejects(b.keep(only, false));
+  assert.deepEqual(lab.sets(), []);
+
+  // The program starts again before the next hour.
+  await b.close();
+  lab.restart();
+  const later = jobsOf(lab);
+  assert.deepEqual([later.b.status().state, later.b.status().lastGoodAt], ['late', undefined]);
+  assert.equal(later.b.mayConnect(), 'restore_not_proven');
+  lab.to.remove = remove;
+  await later.hour();
+  assert.equal(lab.sets().length, 1, 'a new one is due at once');
+  assert.deepEqual([later.b.status().state, later.b.mayConnect()], ['ok', null]);
 });
 
 test('destination.missing: health says so within the hour, a notice comes after two nights, and its return is enough', async (t) => {
@@ -359,6 +387,8 @@ test('loss.list: accounts, devices and the names of secrets, a suite once, and n
   row(3, 'telegram', 'A bot', {});
   row(4, 'provider', 'A model', { provider: { keyName: 'provider.fake' }, note: 'canary-value' });
   row(5, 'apple_notes', 'Notes', {});
+  // A public service: the owner has no login there that could be ended.
+  row(6, 'site', 'Weather', { connection: {} });
   const list = new LossList();
   list.source(() => ownLosses(lab.store));
   list.source(() => [{ step: 8, kind: 'vendor', name: 'A vendor', where: 'its console' }]);

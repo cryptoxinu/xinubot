@@ -30,6 +30,16 @@ extension Workspace {
     return staged
   }
 
+  /// Holds at once and needs no face: what is at work in the folder loses it.
+  public func close(folder id: FolderId) async throws {
+    try await now(Mutation(kind: .other, route: "POST /folders/\(id)/close"))
+  }
+
+  /// Bots ask first again. It needs no face either.
+  public func revoke(grant id: String) async throws {
+    try await now(Mutation(kind: .other, route: "POST /grants/\(id)/revoke"))
+  }
+
   public func tell(credit micro: Int, at provider: String) async throws {
     try await price([
       "kind": .string("credit"), "provider": .string(provider),
@@ -49,19 +59,13 @@ extension Workspace {
     try await now(Mutation(kind: .other, route: "POST /prices", body: ["entry": .object(entry)]))
   }
 
-  /// The better model for writing answers this talk too, or the usual one again.
-  public func use(stronger: Bool, in thread: ThreadId) async throws -> ModelSwitch {
-    let answer = try await now(
+  /// Ends the trust in another device. `stopping`: what it began ends in the same step, so that this app may be gone
+  /// right after. Otherwise it goes on and asks (R-578).
+  public func remove(device id: DeviceId, stopping: Bool) async throws {
+    try await now(
       Mutation(
-        kind: .other, route: "PUT /threads/\(thread)/model",
-        body: ["choice": stronger ? .string("writing") : .null]))
-    guard let change: ModelSwitch = Lenient.decode(answer) else { throw DaemonError.unreadable }
-    return change
-  }
-
-  /// Ends the trust in a device that the owner does not know.
-  public func remove(device id: DeviceId) async throws {
-    try await now(Mutation(kind: .other, route: "POST /devices/\(id)/revoke"))
+        kind: .other, route: "POST /devices/\(id)/revoke",
+        body: stopping ? ["stop": .bool(true)] : [:]))
     try know(id)
   }
 
@@ -79,6 +83,7 @@ extension Workspace {
   /// The devices that came since this one looked last and that the owner said nothing about yet.
   func checkDevices() async {
     guard let answer: DeviceList = try? await load("/devices") else { return }
+    heard(of: answer)
     let there = answer.devices.filter { $0.state == .enrolled && $0.id != deviceId }
     do {
       guard let known = try knownDevices else {
@@ -125,21 +130,21 @@ extension ErrorBody {
 
 /// The only names that this app gives a secret. A lane that brings another kind of secret adds its case here.
 public enum SecretName: Hashable, Sendable {
-  case provider(Slug)
+  /// The key of one sign-in at the company of a model, by the name that the Mac gave it.
+  case signIn(String)
 
   public var text: String {
     switch self {
-    case .provider(let slug): "provider.\(slug)"
+    case .signIn(let name): name
     }
   }
 }
 
-/// What the other model means for this talk: so much more for each day, or less, as far as the last days tell.
-public struct ModelSwitch: Decodable, Sendable, Equatable {
-  public let extraDayMicro: Int
+struct DeviceList: Decodable, Sendable {
+  let devices: [DeviceRecord]
+  let sayFirst: String?
+  let notByYou: [NotByYou]?
 }
-
-struct DeviceList: Decodable, Sendable { let devices: [DeviceRecord] }
 
 extension Workspace {
   /// Puts words into the composer of a talk, for the owner to finish and send. What stands there already stays.

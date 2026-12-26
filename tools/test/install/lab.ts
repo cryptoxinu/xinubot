@@ -22,6 +22,8 @@ export const APPS = {
 };
 type Kind = keyof typeof APPS;
 const COMMIT = 'a'.repeat(40);
+/** What stands for the reader, which has 2.7 GB. */
+export const READER = 'the reader, all of it';
 
 /**
  * A folder on the disk of macOS, wherever TMPDIR lies. Only the folder that an image is opened in needs it: macOS gives
@@ -49,8 +51,15 @@ export function lab(t: TestContext) {
     'bin',
     'Library/LaunchDaemons',
     'Library/Application Support',
+    'Shared/Xinu Bot/models',
+    'Caches',
   ])
     mkdirSync(at(d), { recursive: true });
+  // It is there already, but for the tests that are about it.
+  writeFileSync(at('the-reader'), READER);
+  const digest = sha256(at('the-reader'));
+  const kept = at('Shared/Xinu Bot/models', `${digest}.gguf`);
+  writeFileSync(kept, READER);
   writeFileSync(
     at('apps/mac/Config/Identity.local.xcconfig'),
     'XINU_TEAM = TEAM\nXINU_PREFIX = dev.example.xinubot\nXINU_REPOSITORY = example/xinubot\n',
@@ -68,7 +77,11 @@ case "$*" in
   *) [ "$bad" != signature ] ;;
 esac`,
   );
-  program('gh', `[ "$(cat '${at('bad')}' 2>/dev/null)" != provenance ] && [[ "$*" == *${COMMIT}* ]]`);
+  program(
+    'gh',
+    `echo "$*" >> '${at('gh.log')}'
+[ "$(cat '${at('bad')}' 2>/dev/null)" != provenance ] && [[ "$*" == *${COMMIT}* ]]`,
+  );
   // What is open on the Mac of a test is not its business.
   program(
     'pgrep',
@@ -78,6 +91,30 @@ esac`,
   reopened) [ -e '${at('sudo.log')}' ]; exit ;;
 esac
 exit 1`,
+  );
+  // It goes on with what is there, as the real one does, and no test asks the network.
+  program(
+    'curl',
+    `echo "$*" >> '${at('curl.log')}'
+while [ $# -gt 0 ]; do [ "$1" != --output ] || out=$2; shift; done
+case "$(cat '${at('bad')}' 2>/dev/null)" in
+  offline) printf 'the ' > "$out"; exit 56 ;;
+  'another reader') printf 'something else, and as long' > "$out"; exit 0 ;;
+esac
+there=$(stat -f %z "$out" 2>/dev/null || echo 0)
+tail -c "+$((there + 1))" '${at('the-reader')}' >> "$out"`,
+  );
+  program(
+    'df',
+    `if [ -f '${at('free')}' ]; then
+  # Two disks, or one: that of macOS, and that of the account.
+  read -r macos account < '${at('free')}'
+  case "\${@: -1}" in *Caches*) [ -z "$account" ] || { macos=$account; two=2; } ;; esac
+  printf 'Filesystem 1024-blocks Used Available\\n/dev/disk%s 9 8 %s\\n' "\${two-}" "$macos"
+  exit
+fi
+[ "$(cat '${at('bad')}' 2>/dev/null)" = full ] || exec /bin/df "$@"
+printf 'Filesystem 1024-blocks Used Available\\n/dev/disk 9 8 1\\n'`,
   );
   // Nothing of a test becomes a job of this Mac.
   program(
@@ -108,6 +145,12 @@ exec "$@"`,
       .replace(/^PGREP=.*$/m, `PGREP='${at('bin/pgrep')}'`)
       .replace(/^LAUNCHCTL=.*$/m, `LAUNCHCTL='${at('bin/launchctl')}'`)
       .replace(/^LIBRARY=.*$/m, `LIBRARY='${at('Library')}'`)
+      .replace(/^CURL=.*$/m, `CURL='${at('bin/curl')}'`)
+      .replace(/^DF=.*$/m, `DF='${at('bin/df')}'`)
+      .replace(/^READER_SHA=.*$/m, `READER_SHA=${digest}`)
+      .replace(/^READER_SIZE=.*$/m, `READER_SIZE=${READER.length}`)
+      .replace(/^MODELS=.*$/m, `MODELS='${at('Shared/Xinu Bot/models')}'`)
+      .replace(/^CACHE=.*$/m, `CACHE='${at('Caches/xinu-install')}'`)
       // It waits for launchd, and nothing here needs time.
       .replace(/^ *sleep .*$/m, '')
       .replace(/^SUDO=.*$/m, `SUDO='${at('bin/sudo')}'`)
@@ -120,6 +163,7 @@ exec "$@"`,
   }
   return {
     at,
+    kept,
     bad: (check: string) => writeFileSync(at('bad'), check),
     image(kind: Kind, o: { id?: string; version?: string; placer?: string } = {}): string {
       const folder = at(`image-${kind}`);

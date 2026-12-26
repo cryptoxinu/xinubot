@@ -23,9 +23,11 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'mode.ask': 'Your mode asks before anything has an effect outside.',
   'mode.computer': 'This app could reach somebody, or what the bot read could have steered it.',
   other_space: 'This looks into an account of another space.',
+  device_gone: 'The device that began this was removed, so this asks.',
   unattended_cap: 'Nobody was there, so this asks.',
   ask_first: 'You chose "Ask first", so this asks whatever its mode is.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
+  'mandate.sheet': 'The mandate of this work does not say that it may do this.',
   'full_access.show.kind.known': 'You want to see messages to people you have written to first.',
   'full_access.show.kind.wrote_first': 'You want to see messages to people who wrote to you first.',
   'full_access.show.kind.new': 'This goes to somebody new, and you want to see that first.',
@@ -34,12 +36,14 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'full_access.show.kind.site': 'This goes to a site, and you want to see that first.',
   'full_access.asks.not_kept': 'This cannot be undone.',
   'full_access.asks.starts': 'Something could start this file by itself.',
+  'full_access.asks.sends': 'Opened in its app, this file hands values to a service.',
   'full_access.asks.new': 'This is new since you turned on full access.',
   'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
   'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
   device_cap:
     'A device that you have not called yours had a word in this chat, so what goes outside or is kept for later asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
+  'errand.site': 'You did not name this site, so this asks once before anything is looked up there.',
   'tight.untrusted': 'This run has read something from outside that you did not write.',
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
   'tight.disclosure': 'This could tell others something private.',
@@ -75,6 +79,9 @@ function toolIn(r: Reader, tool: string): string {
   return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
 }
 
+/** What a file would do that no word given before answers. The card says that, and what the run has read beside it. */
+const OF_THE_FILE = new Set(['full_access.asks.starts', 'full_access.asks.sends']);
+
 /** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
 export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
   // That others can read the place is never left out, whatever else asks.
@@ -86,6 +93,7 @@ export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[
       ...shared,
     ];
   const first =
+    rules.find((r) => OF_THE_FILE.has(r.ruleId)) ??
     rules.find((r) => r.step === 7) ??
     rules.find((r) => r.ruleId === 'grant.limit') ??
     rules.find((r) => r.step === 5);
@@ -141,7 +149,13 @@ const sizeOf = (text: string): string => {
 export function wordsFor(
   r: Reader,
   a: Action,
-  o: { text: string | null; asked: readonly string[]; sources: ReturnType<LabelStore['read']>['sources'] },
+  o: {
+    text: string | null;
+    asked: readonly string[];
+    sources: ReturnType<LabelStore['read']>['sources'];
+    /** As the owner calls it. */
+    botName: string;
+  },
 ): Said {
   const source = broughtBy(o.sources);
   const others = [
@@ -159,17 +173,22 @@ export function wordsFor(
     if (ruleId === 'store.unknown') return `Nobody could tell who else can read ${name}, so this asks.`;
     return OTHER_RULES[ruleId] ?? floorSentence(ruleId);
   };
+  const { subject } = a.facts;
+  const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';
+  const site = isErrand ? (URL.parse(subject.origin)?.host ?? subject.origin) : '';
   return {
     summary: [
       // A tool of a server has the one operation `call`, which says nothing.
-      a.operation === 'call' && mcpServer(a.tool) !== null
-        ? `${toolIn(r, a.tool)}.`
-        : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
+      isErrand
+        ? `Let ${nameOf(o.botName)} search on ${nameOf(site)}? This covers searching, filters and results there. Booking, paying and sending still ask.`
+        : a.operation === 'call' && mcpServer(a.tool) !== null
+          ? `${toolIn(r, a.tool)}.`
+          : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
       ...givenBy(r, a),
       ...crossingOf(a.target),
       ...tellingOf(a.target),
       ...peopleIn(receivers),
-      ...(o.text === null ? [] : [sizeOf(o.text)]),
+      ...(o.text === null || isErrand ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),
     rule: [

@@ -14,9 +14,11 @@ public enum OutboxState: String, Codable, Sendable {
 public struct Mutation: Codable, Sendable, Equatable {
   public enum Kind: String, Codable, Sendable, CaseIterable {
     case message, answer, decision, denial, cancel, seen, other
+    /// A standing permission is taken back.
+    case revoke
 
     /// What ends something. It never waits behind the rest.
-    public static let urgent: Set<Kind> = [.cancel, .denial]
+    public static let urgent: Set<Kind> = [.cancel, .denial, .revoke]
     public var isUrgent: Bool { Self.urgent.contains(self) }
   }
 
@@ -43,6 +45,9 @@ public struct Mutation: Codable, Sendable, Equatable {
 }
 
 extension Mutation {
+  /// The answer to one can be that nothing was started.
+  public var isTapOnView: Bool { route.hasPrefix("POST /views/") && route.hasSuffix("/act") }
+
   var blocks: [MessageBlock] {
     guard let blocks = body["blocks"] else { return [] }
     return (try? decoded([MessageBlock].self, encoded(blocks))) ?? []
@@ -77,10 +82,31 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
       threadId: row["thread_id"], cardId: row["card_id"])
   }
 
+  /// It goes by itself as soon as it can.
+  public var isOnItsWay: Bool { state == .queued || state == .sending }
+
+  /// The outbox adds names of its own to the body.
+  func isOne(of other: Mutation) -> Bool {
+    mutation.kind == other.kind && mutation.route == other.route
+      && other.body.allSatisfy { mutation.body[$0.key] == $0.value }
+  }
+
   /// The blocks of a message that waits.
   public var blocks: [MessageBlock] { mutation.blocks }
   /// The files that it owns, by digest.
   public var files: [Sha256] { mutation.files }
+  /// As it stood in the composer.
+  public var unsent: UnsentText {
+    var words = ComposerText.empty.text
+    for block in blocks {
+      switch block {
+      case .text(let text): (words.text, words.ranges) = (text.text, text.ranges ?? [])
+      case .attachment(let file): words.attachments.append(file)
+      default: break
+      }
+    }
+    return words
+  }
 }
 
 public enum OutboxError: Error, Equatable { case full }
@@ -90,6 +116,8 @@ public enum OutboxLimits {
   /// Stop and Deny have as much room again, which nothing else can fill, and leave before everything else.
   public static let urgent = 50
   public static let age: Millis = 48 * 60 * 60 * 1000
+  /// A message with files is tried for a day (R-182), as long as the daemon knows them.
+  public static let ageWithFiles: Millis = 24 * 60 * 60 * 1000
 }
 
 /// The names of the kinds are the app's own.
@@ -109,14 +137,15 @@ extension Store {
   ) async throws {
     try await db.write { db in
       let isUrgent = mutation.kind.isUrgent
-      if mutation.kind == .cancel {
-        // A new tap on Stop takes the place of one that got nowhere.
+      if [.cancel, .revoke].contains(mutation.kind) {
+        // A new tap on Stop, or on "Take back", takes the place of one that got nowhere.
         try db.execute(
           sql: """
-            DELETE FROM outbox WHERE kind = 'cancel' AND route = ?
+            DELETE FROM outbox WHERE kind = ? AND opened(route) = ?
               AND state IN ('held', 'refused', 'expired')
-            """, arguments: [mutation.route])
+            """, arguments: [mutation.kind.rawValue, mutation.route])
       }
+      try dropRefused(before: mutation, db)
       let waiting = try Int.fetchOne(
         db,
         sql: """
@@ -126,13 +155,28 @@ extension Store {
       guard waiting < (isUrgent ? OutboxLimits.urgent : OutboxLimits.items) else {
         throw OutboxError.full
       }
-      let isCleared = composer != nil && composer?.thread == mutation.threadId
+      // The daemon clears its copy of the text with the message. One that waits for its files can take a day, and until
+      // then another device would offer words that were sent. So this device puts the empty text itself.
+      let isCleared = composer?.thread == mutation.threadId && mutation.files.isEmpty
       try put(mutation, id: id, at: now, namesRevision: isCleared, db)
       if let composer {
         try emptyComposer(composer.thread, of: composer.text, isCleared: isCleared, db)
       }
+      let names = try mutation.files.flatMap { [$0] + (try partners(of: $0, db)) }
+      db.afterNextTransaction { [files] _ in names.forEach(files.settle) }
     }
-    mutation.files.forEach(files.settle)
+  }
+
+  /// A tap on a view that was taken now. The reason why an earlier one was not is of no use any more.
+  public func took(_ tap: Mutation) async throws {
+    try await db.write { try dropRefused(before: tap, $0) }
+  }
+
+  private func dropRefused(before tap: Mutation, _ db: Database) throws {
+    guard tap.isTapOnView else { return }
+    try db.execute(
+      sql: "DELETE FROM outbox WHERE opened(route) = ? AND state IN ('refused', 'expired')",
+      arguments: [tap.route])
   }
 
   private func put(
@@ -146,14 +190,16 @@ extension Store {
       body["knownSeq"] = .integer(Int64(try XinuStore.link(db).lastSeq))
     }
     if namesRevision { body[revisionKey] = .null }
+    let hasFiles = mutation.kind == .message && !mutation.files.isEmpty
+    let end = hasFiles ? now + OutboxLimits.ageWithFiles : mutation.expiresAt
     try db.execute(
       sql: """
         INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at, expires_at, thread_id, card_id)
-        VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)
+        VALUES (?, ?, ?, sealed(?), sealed(?), 'queued', ?, ?, ?, ?)
         """,
       arguments: [
         id.uuidString.lowercased(), epoch, mutation.kind.rawValue, mutation.route,
-        try encoded(body), now, mutation.expiresAt, mutation.threadId, mutation.cardId,
+        try encoded(body), now, end, mutation.threadId, mutation.cardId,
       ])
   }
 
@@ -161,30 +207,41 @@ extension Store {
     try await db.read { try XinuStore.outbox($0) }
   }
 
-  /// The next item to send, marked as being sent. What is too old, and a decision past its approval, expires here.
+  /// The next item to send, marked as being sent. A message waits until the daemon has its files, and later ones of the
+  /// same thread wait behind it. Everything else passes it. A permission that was taken back goes out in every epoch.
   public func nextToSend(
     at now: Millis, only kinds: Set<Mutation.Kind>? = nil
   ) async throws -> OutboxItem? {
-    try await db.write { db in
-      try db.execute(
-        sql: """
-          UPDATE outbox SET state = 'expired'
-          WHERE state IN ('queued', 'sending') AND (created_at < ? OR expires_at <= ?)
-          """, arguments: [now - OutboxLimits.age, now])
+    try await db.write { [files] db in
+      try expire(at: now, db)
       let epoch = try XinuStore.link(db).epoch
       let filter = kinds.map { "AND " + isOne(of: $0) } ?? ""
-      guard
-        let row = try Row.fetchOne(
-          db,
-          sql: """
-            SELECT * FROM outbox WHERE state IN ('queued', 'sending') AND epoch = ? \(filter)
-            ORDER BY \(urgent) DESC, n LIMIT 1
-            """, arguments: [epoch])
-      else { return nil }
+      let rows = try Row.fetchCursor(
+        db,
+        sql: """
+          SELECT \(outboxColumns) FROM outbox WHERE state IN ('queued', 'sending')
+            AND (epoch = ? OR kind = 'revoke') \(filter)
+          ORDER BY \(urgent) DESC, n
+          """, arguments: [epoch])
+      var held: Set<ThreadId?> = []
+      var next: OutboxItem?
+      while next == nil, let row = try rows.next() {
+        let item = try OutboxItem(row)
+        guard item.mutation.kind == .message else {
+          next = item
+          break
+        }
+        guard !held.contains(item.mutation.threadId) else { continue }
+        if try item.files.allSatisfy({ try isUp($0, at: now, db) || !files.holds($0) }) {
+          next = item
+        } else {
+          held.insert(item.mutation.threadId)
+        }
+      }
+      guard let next else { return nil }
       try db.execute(
-        sql: "UPDATE outbox SET state = 'sending' WHERE client_op_id = ?",
-        arguments: [row["client_op_id"] as String])
-      return try nameRevision(OutboxItem(row), db)
+        sql: "UPDATE outbox SET state = 'sending' WHERE client_op_id = ?", arguments: [next.id])
+      return try nameRevision(next, db)
     }
   }
 
@@ -202,9 +259,19 @@ extension Store {
       body[revisionKey] = .integer(Int64(composer.baseRev))
     }
     let row = try Row.fetchOne(
-      db, sql: "UPDATE outbox SET body = ? WHERE client_op_id = ? RETURNING *",
+      db,
+      sql: "UPDATE outbox SET body = sealed(?) WHERE client_op_id = ? RETURNING \(outboxColumns)",
       arguments: [encoded(body), item.id])!
     return try OutboxItem(row)
+  }
+
+  /// What an older daemon does not know is left out before the item goes for the first time, and stays out.
+  public func shorten(_ id: String, to body: JSONObject) async throws {
+    try await db.write { db in
+      try db.execute(
+        sql: "UPDATE outbox SET body = sealed(?) WHERE client_op_id = ?",
+        arguments: [encoded(body), id])
+    }
   }
 
   public func settle(
@@ -226,14 +293,16 @@ extension Store {
   }
 
   /// "Send again" and the tap on a held item: a new time and the present epoch, the same id. A decision is never sent
-  /// again (R-044).
+  /// again (R-044). What may wait only so long may wait as long once more; only an approval ends when it ends.
   public func resend(_ id: String, at now: Millis) async throws {
     try await db.write { db in
       try db.execute(
         sql: """
-          UPDATE outbox SET state = 'queued', created_at = ?, epoch = (SELECT epoch FROM link), last_error = NULL
-          WHERE client_op_id = ? AND kind != 'decision' AND state != 'kept'
-          """, arguments: [now, id])
+          UPDATE outbox SET state = 'queued', created_at = ?1, epoch = (SELECT epoch FROM link), last_error = NULL,
+            expires_at = CASE WHEN expires_at IS NULL THEN NULL WHEN kind = 'message' THEN ?2
+              WHEN kind = 'other' THEN expires_at - created_at + ?1 ELSE expires_at END
+          WHERE client_op_id = ?3 AND kind != 'decision' AND state != 'kept'
+          """, arguments: [now, now + OutboxLimits.ageWithFiles, id])
     }
   }
 
@@ -253,7 +322,7 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'expired' WHERE kind = 'decision' AND state IN ('queued', 'sending', 'held');
-          UPDATE outbox SET state = 'held' WHERE state = 'sending';
+          UPDATE outbox SET state = 'held' WHERE state = 'sending' AND kind != 'revoke';
           UPDATE link SET needs_snapshot = 1;
           """)
       try put(
@@ -269,8 +338,8 @@ extension Store {
   /// Leaves of the pairing before only what the owner wrote and did not send, without a place where it could go. What
   /// was half written comes along.
   func keepOnlyWords(_ db: Database) throws {
-    let drafts = try Row.fetchAll(db, sql: "SELECT json FROM composer").map {
-      try decoded(UnsentText.self, $0["json"])
+    let drafts = try String.fetchAll(db, sql: "SELECT opened(json) FROM composer").map {
+      try decoded(UnsentText.self, $0)
     }
     for draft in drafts where !draft.isEmpty {
       let blocks =
@@ -281,27 +350,49 @@ extension Store {
       try db.execute(
         sql: """
           INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at)
-          VALUES (?, 0, 'message', '', ?, 'queued', 0)
+          VALUES (?, 0, 'message', sealed(''), sealed(?), 'queued', 0)
           """, arguments: [UUID().uuidString.lowercased(), encoded(body)])
     }
     try db.execute(
       sql: """
         DELETE FROM outbox WHERE kind != 'message' OR state = 'accepted';
-        UPDATE outbox SET state = 'kept', route = '', thread_id = NULL, card_id = NULL, last_error = NULL;
+        UPDATE outbox SET state = 'kept', route = sealed(''), thread_id = NULL, card_id = NULL, last_error = NULL;
         DELETE FROM composer;
+        DELETE FROM half_written;
         DELETE FROM ledger;
+        DELETE FROM views;
         """)
   }
 
   public func discard(_ id: String) async throws {
     try await db.write { try removeWaiting(where: "client_op_id = ?", [id], $0) }
   }
+
+  /// Takes a message back that no try has begun to send, and puts it into the composer in the same step, before what is
+  /// there. So it is always in one of the two places. False when it may be with the daemon already.
+  public func takeBack(_ id: String, into thread: ThreadId) async throws -> Bool {
+    try await db.write { db in
+      let filter = "client_op_id = ? AND kind = 'message' AND state = 'queued'"
+      guard let item = try XinuStore.outbox(db, where: filter, [id]).first else { return false }
+      var composer = try XinuStore.composer(thread, db)
+      composer.text = composer.text.after(item.unsent)
+      composer.dirty = true
+      try putComposer(composer, thread, db)
+      try removeWaiting(where: filter, [id], db)
+      return true
+    }
+  }
 }
+
+private let outboxColumns = """
+  client_op_id, epoch, state, created_at, max_bytes, last_error, kind, opened(route) AS route,
+  opened(body) AS body, expires_at, thread_id, card_id
+  """
 
 func outbox(_ db: Database, where filter: String = "1", _ arguments: StatementArguments = [])
   throws -> [OutboxItem]
 {
   try Row.fetchAll(
-    db, sql: "SELECT * FROM outbox WHERE \(filter) ORDER BY n", arguments: arguments
+    db, sql: "SELECT \(outboxColumns) FROM outbox WHERE \(filter) ORDER BY n", arguments: arguments
   ).map(OutboxItem.init)
 }

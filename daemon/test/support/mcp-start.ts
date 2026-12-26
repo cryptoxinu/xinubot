@@ -68,7 +68,7 @@ export interface McpTest extends ConnectionsTest {
 export const words = (c: Pick<Called, 'content'>): string =>
   c.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
 /** Lets time pass in small steps until it is over, for a call that is made again after two seconds and for a program that has to end. */
-export async function inTime<T>(x: McpTest, call: Promise<T>): Promise<T> {
+export async function inTime<T>(x: Pick<ConnectionsTest, 'clock'>, call: Promise<T>): Promise<T> {
   let isOver = false;
   const mark = (): void => void (isOver = true);
   call.then(mark, mark);
@@ -92,10 +92,18 @@ export async function mcpStart(
     wire?: (h: Host) => void;
     /** With the real sandbox, so that servers on this Mac run. */
     runs?: boolean;
+    /** The services that the build knows, in the place of its own list. */
+    directory?: unknown;
+    /** Where the document of this program is published. */
+    document?: string;
+    /** Made-up services that this build does not have. */
+    without?: readonly string[];
   } = {},
 ): Promise<McpTest> {
   let got!: ReturnType<typeof wireTools>;
   const c = await connectionsStart(t, {
+    ...(o.document === undefined ? {} : { document: o.document }),
+    ...(o.without === undefined ? {} : { without: o.without }),
     more(h) {
       got = wireTools(h);
       o.wire?.(h);
@@ -108,7 +116,7 @@ export async function mcpStart(
         quarantined: () => Promise.resolve(false),
       }),
       ...(o.runs === true ? [coreShellModule({ folder: root, canary: () => Promise.resolve([]) })] : []),
-      mcpModule({ folder: root, ca: web.ca }),
+      mcpModule({ folder: root, ca: web.ca, directory: o.directory }),
     ],
   });
   let calls = 0;

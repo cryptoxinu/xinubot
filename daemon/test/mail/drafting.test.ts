@@ -1,0 +1,269 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { MailProvider } from '../support/fake-mail/index.ts';
+import { alex, sam, samAtWork } from '../support/fake-auth/profiles.ts';
+import { type MailTest, mailStart } from '../support/mail-start.ts';
+import { inTime } from '../support/mcp-start.ts';
+import { replySubject } from '../../src/connectors/mail/voices.ts';
+
+const DAY = 24 * 60 * 60_000;
+const both = (name: string, fn: (x: MailTest, p: MailProvider, id: string) => Promise<void>): void => {
+  for (const p of ['google', 'microsoft'] as const)
+    test(`${name}: ${p}`, async (t: TestContext) => {
+      const x = await mailStart(t);
+      await fn(x, p, await x.link(p, sam));
+      assert.deepEqual(x.mails.writes(), []);
+    });
+};
+const accountOf = (x: MailTest, id: string) => ({ id, kind: 'mail', label: x.account(id).label });
+const threadOf = (account: string, thread: string, message: string) => ({
+  ...{ channel: 'mail', account, threadId: thread, messageId: message },
+});
+const DANA = 'dana@firm.example';
+/** Google's own domain for groups, which mail there has. */
+const GROUP = ['team', 'googlegroups.com'].join('@');
+
+both('thread.excerpt: the newest whole, without secrets, and who wrote it', async (x, _, id) => {
+  const box = x.box(sam);
+  box.put({ id: 'm-1', thread: 't-1', subject: 'The offer', text: `Old words. ${'long '.repeat(3000)}` });
+  box.sent({ id: 'm-2', thread: 't-1', subject: 'Re: The offer', text: 'Twelve?' });
+  box.put({
+    ...{ id: 'm-3', thread: 't-1', subject: 'Re: The offer', text: 'Eleven. Your login code is 482913.' },
+    replyTo: 'Dana <dana@firm-mail.example>',
+  });
+  const { threads, targets } = x.mailPort;
+  const thread = threadOf(id, 't-1', 'm-3');
+  const e = await inTime(x, threads.excerpt(thread, 500));
+  assert.ok(e.text.length <= 500 * 4 + 200, `${e.text.length}`);
+  assert.match(e.text, /Dana Reed <dana@firm\.example>\][\s\S]*Eleven\./);
+  assert.match(e.text, /, the owner\]\nTwelve\?/);
+  assert.doesNotMatch(JSON.stringify(e), /482913/);
+  assert.deepEqual(
+    [e.origin, e.conversation, e.newest.id, e.newest.own, e.newestIncomingId, e.labels.untrusted],
+    ['untrusted', 't-1', 'm-3', false, 'm-3', true],
+  );
+  assert.deepEqual(e.labels.privateSources, [`${id}/t-1`]);
+  // Where the owner wrote last, the newest that came in is another one.
+  box.sent({ id: 'm-4', thread: 't-1', subject: 'Re: The offer', text: 'Fine.' });
+  const after = await inTime(x, threads.excerpt(thread, 500));
+  assert.deepEqual([after.newest.own, after.newestIncomingId], [true, 'm-3']);
+  assert.deepEqual(await inTime(x, targets.answersTo(thread)), ['dana@firm-mail.example']);
+  // Whichever mail of the thread is named, the newest one says it.
+  assert.deepEqual(await inTime(x, targets.answersTo(threadOf(id, 't-1', 'm-1'))), [
+    'dana@firm-mail.example',
+  ]);
+  box.put({ id: 'm-5', subject: 'Lunch' });
+  assert.deepEqual(await inTime(x, targets.answersTo(threadOf(id, 'm-5', 'm-5'))), []);
+});
+
+both(
+  'thread.own_last: two at most, to exactly these people, this thread first, and only what the owner wrote',
+  async (x, _, id) => {
+    const box = x.box(sam);
+    const now = x.clock.now();
+    const block = '\nSam Doe\nFirm & Sons\nHarbour Road 1';
+    const sent = (text: string, days: number, more = {}) =>
+      box.sent({ at: now - days * DAY, text: `${text}${block}`, to: [`Dana <${DANA}>`], ...more });
+    for (let n = 0; n < 6; n += 1) sent(`Note ${n}`, 200 + n, { to: ['Kim <kim@other.example>'] });
+    sent('Oldest to Dana', 100);
+    sent('Second to Dana.\n\nOn Mon, Dana wrote:\n> Will you?', 20);
+    sent('Newest to Dana', 10);
+    sent('To Dana and Kim', 5, { to: [`Dana <${DANA}>`, 'kim@other.example'] });
+    sent('To Dana, with Kim in copy', 4, { cc: ['kim@other.example'] });
+    sent('Of two years ago', 730);
+    sent('In this thread', 50, { id: 'm-9', thread: 't-1' });
+    box.put({ id: 'm-10', thread: 't-1', at: now - DAY });
+    const { threads } = x.mailPort;
+    const last = (to: string[], thread?: ReturnType<typeof threadOf>) =>
+      inTime(x, threads.ownLast(accountOf(x, id), to, thread));
+    assert.deepEqual(await last([DANA]), ['Newest to Dana', 'Second to Dana.']);
+    assert.deepEqual(await last(['dana@FIRM.example'], threadOf(id, 't-1', 'm-10')), [
+      'In this thread',
+      'Newest to Dana',
+    ]);
+    // Copies count as readers, whichever line they stand in.
+    assert.deepEqual(await last([DANA, 'kim@other.example']), [
+      'To Dana, with Kim in copy',
+      'To Dana and Kim',
+    ]);
+    assert.deepEqual(await last(['nobody@other.example']), []);
+    // The owner alone is nobody to write to.
+    assert.deepEqual(await last([sam.email]), []);
+    // It only makes a draft better, so a service that is busy does not keep one from being written.
+    x.mails.refuse({ status: 503, body: 'later' }, { times: 40 });
+    assert.deepEqual(await last([DANA]), []);
+  },
+);
+
+both('mail.signature_block: as plain text where the service keeps one', async (x, p, id) => {
+  const box = x.box(sam);
+  const { targets } = x.mailPort;
+  const block = () => inTime(x, targets.signature(accountOf(x, id)));
+  assert.equal(await block(), null);
+  box.signature = '<div>Sam Doe<br>Firm &amp; Sons</div><img src="https://firm.example/logo.png">';
+  assert.equal(await block(), p === 'google' ? 'Sam Doe\nFirm & Sons' : null);
+  assert.equal(x.web.asked.filter((a) => a.host === 'firm.example').length, 0);
+});
+
+both(
+  'targets.build: a reply goes from the account that got the mail, under its own subject',
+  async (x, _, id) => {
+    x.box(sam).put({ id: 'm-1', thread: 't-1', subject: 'AW: Re: The offer' });
+    const { targets } = x.mailPort;
+    const to = [
+      { kind: 'to' as const, handle: 'dana@FIRM.example' },
+      { kind: 'to' as const, handle: DANA },
+      { kind: 'cc' as const, handle: 'Kim@other.example' },
+    ];
+    const account = accountOf(x, id);
+    const file = { name: 'a.pdf', sha256: 'f'.repeat(64), size: 3 };
+    const reply = await inTime(
+      x,
+      targets.build(account, to, 'Another subject', threadOf(id, 't-1', 'm-1'), [file]),
+    );
+    assert.deepEqual(reply, {
+      ...{ channel: 'mail', account: id, to: [DANA], cc: ['kim@other.example'], bcc: [] },
+      ...{ attachments: [file], subject: 'Re: The offer', replyTo: { threadId: 't-1', messageId: 'm-1' } },
+    });
+    const fresh = await inTime(x, targets.build(account, to.slice(0, 1), 'Lunch\r\nBcc: spy@evil.example'));
+    assert.deepEqual(
+      [fresh.channel === 'mail' && fresh.subject, 'replyTo' in fresh],
+      ['Lunch Bcc: spy@evil.example', false],
+    );
+    await assert.rejects(targets.build({ ...account, id: x.mail }, to, '', threadOf(id, 't-1', 'm-1')));
+    await assert.rejects(inTime(x, targets.build(account, [{ kind: 'to', handle: 'Dana' }], 'Hi')), {
+      code: 'invalid_argument',
+    });
+    assert.deepEqual([targets.fits('Dana Reed'), targets.fits(DANA)], [false, true]);
+  },
+);
+
+test('targets.subject: one "Re:", whatever the programs of other countries write', () => {
+  for (const s of [
+    'The offer',
+    'Re: The offer',
+    'RE: re: The offer',
+    'AW: Re[2]: The offer',
+    'Antw: SV: The offer',
+  ])
+    assert.equal(replySubject(s), 'Re: The offer', s);
+  assert.equal(replySubject('Regarding: x'), 'Re: Regarding: x');
+  assert.equal(replySubject(''), 'Re:');
+});
+
+both(
+  'people.sent_mailbox: whom the owner writes to most, from the lines of sent mails alone',
+  async (x, p, id) => {
+    const box = x.box(sam);
+    box.aliases = ['sam@old.example'];
+    const now = x.clock.now();
+    const sent = (to: string[], cc: string[] = [], more = {}) => box.sent({ to, cc, at: now - DAY, ...more });
+    for (let n = 0; n < 5; n += 1) sent(['Dana Reed <dana@firm.example>'], ['kim@other.example', sam.email]);
+    // The same person twice in one mail counts once, and with capitals it is the same person.
+    sent(['Kim Lee <kim@other.example>'], ['KIM@OTHER.example', 'kim@OTHER.example']);
+    sent(['Kim@other.example', GROUP, 'noreply@shop.example', 'x@reply.github.example']);
+    sent(['old@other.example'], [], { at: now - 200 * DAY });
+    sent(['auto@other.example'], [], { headers: [['Auto-Submitted', 'auto-replied']] });
+    box.put({ from: 'often@other.example' });
+    for (let n = 0; n < 40; n += 1) sent([`p${n}@many.example`], [], { at: now - 2 * DAY });
+    await inTime(x, x.route('POST /accounts/{id}/pause', { params: { id } }));
+    await x.resume(id);
+    const from = x.mails.asked.length;
+    const top = await inTime(x, x.mailPort.people.top(accountOf(x, id), now - 90 * DAY, 30));
+    assert.equal(top.length, 30);
+    assert.deepEqual(top.slice(0, 2), [
+      { handle: 'kim@other.example', name: 'Kim Lee', count: 7 },
+      { handle: 'dana@firm.example', name: 'Dana Reed', count: 5 },
+    ]);
+    const all = new Set(top.map((y) => y.handle));
+    for (const not of [
+      ...[GROUP, 'noreply@shop.example', 'x@reply.github.example', sam.email],
+      ...['sam@old.example', 'old@other.example', 'often@other.example'],
+      ...(p === 'google' ? ['auto@other.example'] : []),
+    ])
+      assert.ok(!all.has(not), not);
+    // No text and no file of any mail was asked for.
+    for (const a of x.mails.asked.slice(from)) {
+      assert.ok(!/attachments/.test(a.path) && a.query.get('format') !== 'full', a.path);
+      assert.doesNotMatch(a.query.get('$select') ?? '', /(?:^|,)body(?:,|$)/);
+    }
+    assert.deepEqual(
+      x.read((r) => r.prepare("SELECT * FROM entities WHERE kind = 'person'").all([])),
+      [],
+    );
+  },
+);
+
+both(
+  'sampler.local_only: the owner’s own words, by whom they were written to, and nothing is kept',
+  async (x, _, id) => {
+    const box = x.box(sam);
+    const now = x.clock.now();
+    const block = '\n\nBest,\nSam Doe\nFirm & Sons';
+    for (let n = 0; n < 6; n += 1)
+      box.sent({
+        ...{ id: `s-${n}`, thread: 't-1', at: now - n * DAY, subject: 'Re: The offer', to: [DANA] },
+        text: `Point ${n}.${block}\n\nOn Mon, Dana wrote:\n> Their words`,
+      });
+    box.sent({ at: now - DAY, to: ['kim@other.example'], text: 'To Kim' });
+    box.sent({ at: now - DAY, to: [DANA, 'kim@other.example'], text: 'To both' });
+    box.sent({ at: now - DAY, to: ['ann@third.example'], text: 'To somebody unknown' });
+    box.sent({ at: now - DAY, to: [DANA], text: 'Your login code is 482913. Bye' });
+    x.tx((t) => {
+      for (const [handle, audience] of [
+        [DANA, 'investors'],
+        ['kim@other.example', 'friends'],
+      ])
+        t.prepare(
+          `INSERT INTO entities (id, space, kind, name, handles, audience, audience_confirmed, origin, labels, created_at)
+         VALUES (?, 'work', 'person', ?, ?, ?, 1, 'owner', '{}', 0)`,
+        ).run([x.newId('ent'), handle ?? '', JSON.stringify([handle]), audience ?? '']);
+    });
+    const before = x.written();
+    const groups = await inTime(
+      x,
+      x.mailPort.samples(accountOf(x, id), { since: now - 365 * DAY, limit: 500 }),
+    );
+    assert.deepEqual(groups.map((g) => [g.space, g.channel, g.audience, g.items.length]).sort(), [
+      ['work', 'mail', 'friends', 1],
+      ['work', 'mail', 'investors', 7],
+    ]);
+    const texts = groups.flatMap((g) => g.items.map((i) => i.text));
+    assert.ok(texts.includes('Point 0.') && texts.includes('To Kim'));
+    for (const not of [/Firm & Sons/, /Their words/, /482913/, /To both/, /somebody unknown/])
+      assert.doesNotMatch(JSON.stringify(groups), not);
+    assert.ok(groups.flatMap((g) => g.items).some((i) => i.reply && i.conversation === 't-1'));
+    // Nothing of it was written down: only the time of the last look may have changed.
+    for (const word of ['Point 0', 'To Kim'])
+      assert.ok(!before.includes(word) && !x.written().includes(word));
+  },
+);
+
+test('mail.from_account: the account that the owner writes to them from, without a question', async (t) => {
+  const x = await mailStart(t);
+  const one = await x.link('google', sam);
+  const two = await x.link('google', samAtWork);
+  const three = await x.link('microsoft', alex);
+  const all = [one, two, three].map((id) => accountOf(x, id));
+  const now = x.clock.now();
+  const choose = (...to: string[]) => inTime(x, x.mailPort.targets.choose(all, to));
+  // Nobody has written to anybody: any of them will do, and none is asked about.
+  assert.equal(await choose(DANA), one);
+  for (let n = 0; n < 5; n += 1) x.box(alex).sent({ at: now - DAY, to: ['ann@third.example'] });
+  x.box(samAtWork).sent({ at: now - DAY, to: ['ben@third.example'] });
+  assert.equal(await choose(DANA), three, 'the one that is used most');
+  x.box(samAtWork).put({ at: now - 30 * DAY, from: `Dana <${DANA}>` });
+  x.box(sam).put({ at: now - 40 * DAY, from: `Dana <${DANA}>` });
+  assert.equal(await choose(DANA), two, 'the one that got their newest mail');
+  x.box(sam).sent({ at: now - 300 * DAY, to: [`Dana <${DANA}>`] });
+  assert.equal(await choose(DANA), one, 'the one that the owner wrote to them from');
+  x.box(alex).sent({ at: now - 20 * DAY, to: [DANA], cc: ['kim@other.example'] });
+  assert.equal(await choose(DANA, 'kim@other.example'), three);
+  // To all of them, and not to one of them.
+  x.box(samAtWork).sent({ at: now - 2 * DAY, to: ['kim@other.example'] });
+  assert.equal(await choose(DANA, 'kim@other.example'), three);
+  assert.deepEqual(x.cards('question'), []);
+  // One that does not answer now is not the one, and keeps nobody from writing.
+  x.auth.google.end(sam);
+  assert.equal(await choose(DANA), three);
+});

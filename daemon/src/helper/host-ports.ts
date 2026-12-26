@@ -1,5 +1,6 @@
 import type { DeviceEnrolParams, HealthComponent, HealthResult, Json } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
+import { HealthReports, isPartOf } from '../engine/health.ts';
 import type { HostProbe } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type {
@@ -188,6 +189,10 @@ export function helperModule(o: {
   let next: { cancel(): void } | null = null;
   let stopped = false;
   const others: (() => HealthComponent[])[] = [];
+  const own: string[] = [];
+  /** What any part has reported since the start. */
+  const reported = new HealthReports();
+  let unhear: (() => void) | null = null;
   const refresh = async (client: HostClient): Promise<HealthResult> => {
     try {
       health = await client.call('system.health', { schemaVersion: o.link().health.schemaVersion });
@@ -233,12 +238,20 @@ export function helperModule(o: {
       };
       const hostStatus: HostStatus = { serving: (p) => void (port = p), health: () => health };
       const healthParts: HealthParts = {
-        also: (rows) => void others.push(rows),
-        components: () => [
-          ...others.flatMap((rows) => rows()),
-          ...hostComponents(health),
-          ...dates.read().notKnown.map((name) => ({ component: `dates.${name}`, state: 'not_known' })),
-        ],
+        also(rows, names = []) {
+          others.push(rows);
+          own.push(...names);
+        },
+        components() {
+          const said = [
+            ...others.flatMap((rows) => rows()),
+            ...hostComponents(health),
+            ...dates.read().notKnown.map((name) => ({ component: `dates.${name}`, state: 'not_known' })),
+          ];
+          const isSaid = (c: string): boolean =>
+            own.some((name) => isPartOf(c, name)) || said.some((row) => row.component === c);
+          return [...said, ...reported.faults().filter((row) => !isSaid(row.component))];
+        },
         dates: () => dates.read().rows,
       };
       h.provide('helper', client);
@@ -254,6 +267,8 @@ export function helperModule(o: {
         known: () => client.call('system.policy_known', {}),
         seen: async (rule) => (await client.call('system.policy_seen', rule)).verdict,
         closed: async (what) => (await client.call('system.policy_closed', what)).verdict,
+        told: async (all) =>
+          (await client.call('system.policy_told', { told: [...all] })).verdicts.map((v) => v.verdict),
       };
       h.provide('policyHost', policyHost);
       h.provide('secretCarrier', secretCarrier);
@@ -267,8 +282,9 @@ export function helperModule(o: {
         others: () => others.flatMap((rows) => rows()),
       });
     },
-    /** This part comes before every other that reads what the owner has signed. */
+    /** This part comes before every other that reads what the owner has signed, or that reports how it is. */
     async reconcile(h) {
+      unhear = h.store.onCommit((events) => reported.saw(events));
       await h.optional('hostRules')?.ask();
     },
     work(h) {
@@ -309,12 +325,15 @@ export function helperModule(o: {
     },
     stop() {
       stopped = true;
+      unhear?.();
       daily?.cancel();
       next?.cancel();
       return Promise.resolve();
     },
   };
 }
+
+const TO_HOST: ReadonlySet<string> = new Set(['disk', 'link', 'update']);
 
 /** The calls that Xinu Host makes for what the owner does at the Mac. None carries content of a thread or card. */
 function answer(
@@ -329,7 +348,7 @@ function answer(
   },
 ): void {
   const by = 'host';
-  const need = <K extends 'engine' | 'pairing' | 'devices'>(k: K) => {
+  const need = <K extends 'engine' | 'pairing' | 'devices' | 'linkSwitch'>(k: K) => {
     const port = h.optional(k);
     if (port === null) throw new XinuError('unsupported', `this build has no ${k} yet`);
     return port;
@@ -348,8 +367,8 @@ function answer(
       state: state === 'ready' ? 'ok' : state,
       ...(reason === undefined ? {} : { detail: reason }),
     }));
-    // By the row `update` Xinu Host judges a build that it has just put in place (L86).
-    components.push(...o.others().filter(({ component: c }) => c === 'link' || c === 'update'));
+    // By the row `update` Xinu Host judges a build that it has just put in place (L86). A full disk stands in its menu.
+    components.push(...o.others().filter(({ component: c }) => TO_HOST.has(c)));
     const { paused, atWork } = read;
     return { serving: port !== null, port: port ?? 0, paused, epoch, counts, atWork, components };
   });
@@ -374,6 +393,10 @@ function answer(
     offers.set(opened.pairingId, opened.expiresAt);
     return opened;
   });
+  client.handle('daemon.pairing_answer', ({ answer }) => {
+    need('pairing').answer(answer);
+    return { ok: true };
+  });
   client.handle('daemon.pairing_confirm', async ({ pairingId, keyId, hostTag }) => {
     const pairing = need('pairing');
     const offered = offers.has(pairingId);
@@ -391,6 +414,8 @@ function answer(
     await need('engine').resume(by);
     return { ok: true };
   });
+  client.handle('daemon.link_seen', (seen) => need('linkSwitch').seen(seen));
+  client.handle('daemon.link_choose', ({ choice, rev }) => need('linkSwitch').choose(choice, rev));
   client.handle('daemon.device_list', () => ({ devices: need('devices').list() }));
   client.handle('daemon.device_revoke', ({ deviceId }) => {
     need('devices').revoke(deviceId, by);

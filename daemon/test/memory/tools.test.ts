@@ -3,10 +3,12 @@ import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { toolTokens } from '../../src/prompt/estimate.ts';
 import { modelSchema } from '../../src/tools/schema.ts';
+import { sessionSearch } from '../../src/tools/session-search/index.ts';
 import type { ToolContext, ToolResult } from '../../src/tools/types.ts';
-import { item } from '../support/capture-lab.ts';
+import { item, row } from '../support/capture-lab.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { putFact } from '../support/put-bot.ts';
 import { codeIs } from '../support/temp-store.ts';
 
 const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -225,6 +227,201 @@ test('session_search: this bot finds its chats of this space, word for word, and
   await x.port('memoryService').forget([around.messageId], 'over');
   const after = await call(x, thread, 'session_search', 'search', { query: 'tent flags noon' });
   assert.ok(!JSON.stringify(after.value).includes('comes from quokkatown'));
+});
+
+test('session_search.forgotten: the answer to words that were forgotten is not found either, until the undo', async (t) => {
+  const x = await memoryStart(t);
+  x.writer = (said) =>
+    said.includes('vet') ? [item({ subject: 'the vet', predicate: 'name', value: 'Doctor Numbat' })] : [];
+  const old = x.chat();
+  await x.tell(old, 'My vet is Doctor Numbat.', says('Noted: Doctor Numbat looks after the dog.'));
+  await x.tell(old, 'What time is it?', says('It is noon.'));
+  const thread = x.chat();
+  await x.tell(thread, 'Hello there, plan my day.');
+  const later = x.messages(old).at(-1)?.id ?? '';
+  const seen = async (): Promise<boolean[]> => {
+    const found = await call(x, thread, 'session_search', 'search', { query: 'Numbat' });
+    const beside = await call(x, thread, 'session_search', 'around', { messageId: later, before: 5 });
+    assert.ok(texts(beside.value['messages'], 'text').includes('It is noon.'));
+    return [found, beside].map((r) => JSON.stringify(r.value).includes('Numbat'));
+  };
+  assert.deepEqual(await seen(), [true, true]);
+  const [fact] = x.rows();
+  const { tombstoneId } = await x.port('memoryService').forget([fact?.id ?? ''], '');
+  assert.deepEqual(await seen(), [false, false]);
+  await x.port('memoryService').unforget(tombstoneId);
+  assert.deepEqual(await seen(), [true, true]);
+});
+
+test('session_search.forgotten: nor is it found where a chat has read from outside, or far down in a long answer', async (t) => {
+  const x = await memoryStart(t);
+  x.writer = (said) =>
+    said.includes('vet') ? [item({ subject: 'the vet', predicate: 'name', value: 'Doctor Numbat' })] : [];
+  await x.tell(x.chat(), 'My vet is Doctor Numbat.');
+  const outside = x.chat({ labels: { untrusted: true } });
+  await x.tell(outside, 'Who is on duty?', says('Doctor Numbat is on duty.'));
+  await x.tell(outside, 'Does Doctor Numbat open on Sunday?', says('Until noon.'));
+  await x.tell(outside, 'Thanks.', says('You are welcome.'));
+  const long = x.chat();
+  const list = Array.from({ length: 80 }, (_, i) => `Number ${i} is a street.`).join(' ');
+  await x.tell(long, 'List the streets.', says(`${list} Doctor Numbat lives there.`));
+  assert.equal(x.count("SELECT count(*) FROM chunks WHERE kind = 'round' AND text LIKE '%Numbat%'"), 1);
+  const thread = x.chat();
+  await x.tell(thread, 'Hello there, plan my day.');
+  const last = x.messages(outside).at(-1)?.id ?? '';
+  const seen = async (): Promise<number[]> => {
+    const found = await call(x, thread, 'session_search', 'search', { query: 'Doctor Numbat', limit: 10 });
+    const beside = await call(x, thread, 'session_search', 'around', { messageId: last, before: 6 });
+    assert.ok(texts(beside.value['messages'], 'text').includes('Who is on duty?'));
+    return [
+      texts(found.value['hits'], 'snippet').filter((s) => s.includes('Numbat')).length,
+      texts(beside.value['messages'], 'text').filter((s) => /Numbat|noon/.test(s)).length,
+    ];
+  };
+  assert.deepEqual(await seen(), [4, 3]);
+  const [fact] = x.rows();
+  const { tombstoneId } = await x.port('memoryService').forget([fact?.id ?? ''], '');
+  assert.deepEqual(await seen(), [0, 0]);
+  await x.port('memoryService').unforget(tombstoneId);
+  assert.deepEqual(await seen(), [4, 3]);
+});
+
+test('session_search.whose: a quotation is the message that it names, and one of both says who said which', async (t) => {
+  const x = await memoryStart(t);
+  const old = x.chat();
+  await x.tell(old, 'Where should we meet?', says('At the Numbat Arms.'));
+  const thread = x.chat();
+  await x.tell(thread, 'Hello there, plan my day.');
+  const query = 'Numbat Arms';
+  for (const [role, said] of [
+    ['owner', 'Where should we meet?'],
+    ['bot', 'At the Numbat Arms.'],
+  ] as const) {
+    const { value } = await call(x, thread, 'session_search', 'search', { query, role });
+    assert.deepEqual([texts(value['hits'], 'role'), texts(value['hits'], 'snippet')], [[role], [said]]);
+  }
+  // Found by its meaning alone, in the round of the two.
+  const [asked] = x.messages(old);
+  const items = [{ ref: asked?.id, kind: 'round', value: 'Where should we meet?\nAt the Numbat Arms.' }];
+  const tool = sessionSearch({
+    ...{ clock: x.clock, store: () => x.store, contextOf: (id) => x.port('spaceContext').of(id) },
+    retriever: { find: () => Promise.resolve({ items, asked: [] } as never) },
+  });
+  const ctx = { runId: run(x, thread), threadId: thread, bot: 'primary', space: 'work' };
+  const out = await tool.run('search', { query: 'pub' }, ctx as unknown as ToolContext);
+  const [first] = out.content;
+  const { hits } = JSON.parse(first?.type === 'text' ? first.text : '{}') as { hits: JsonObject[] };
+  assert.deepEqual(texts(hits, 'snippet'), ['owner: Where should we meet?\nbot: At the Numbat Arms.']);
+});
+
+test('session_search.near: the messages beside one are read from it on, however long the talk is', async (t) => {
+  const x = await memoryStart(t);
+  const thread = x.chat();
+  for (const n of [1, 2, 3]) await x.tell(thread, `Numbat ${n}`, says(`Quokka ${n}`));
+  const middle = { messageId: x.messages(thread)[2]?.id ?? '', before: 1, after: 2 };
+  const asked: string[] = [];
+  const readTx = x.store.readTx.bind(x.store);
+  x.store.readTx = (fn) =>
+    readTx((r) =>
+      fn({
+        prepare(sql) {
+          asked.push(sql);
+          return r.prepare(sql);
+        },
+      }),
+    );
+  const { value } = await call(x, thread, 'session_search', 'around', middle);
+  assert.deepEqual(texts(value['messages'], 'text'), ['Quokka 1', 'Numbat 2', 'Quokka 2', 'Numbat 3']);
+
+  const beside = asked.filter((sql) => /ORDER BY m\.n/.test(sql));
+  assert.equal(beside.length, 2);
+  for (const sql of beside) {
+    const plan = readTx((r) => r.prepare(`EXPLAIN QUERY PLAN ${sql}`).all());
+    const steps = plan.map((p) => String(p['detail']));
+    assert.ok(
+      steps.some((d) => /^SEARCH m USING INTEGER PRIMARY KEY/.test(d)),
+      steps.join('\n'),
+    );
+    assert.ok(!steps.some((d) => d.includes('FOR ORDER BY')), steps.join('\n'));
+  }
+});
+
+test('memory.search says of a dose that is not settled that it is not, with each side that this bot may know', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada');
+  const dose = (value: string, more: JsonObject = {}): JsonObject =>
+    item({ predicate: 'medication', value, sensitive: true, ...more });
+  x.writer = (said) =>
+    said.includes('10 mg')
+      ? [dose('10 mg Quokkaril', { updates: row('5 mg Quokkaril') })]
+      : said.includes('5 mg')
+        ? [dose('5 mg Quokkaril')]
+        : [];
+  const thread = x.chat();
+  await x.tell(thread, 'I take 5 mg Quokkaril.');
+  const ask = async (threadId: string, limit: number): Promise<JsonObject[]> => {
+    const { value } = await call(x, threadId, 'memory', 'search', { query: 'Quokkaril dose', limit });
+    return value['items'] as JsonObject[];
+  };
+  assert.deepEqual(
+    (await ask(thread, 5)).map((i) => i['unsettled']),
+    [undefined],
+  );
+  await x.tell(thread, 'My Quokkaril was changed to 10 mg Quokkaril.');
+  const [one, ...more] = await ask(thread, 1);
+  assert.equal(more.length, 0);
+  assert.match(
+    textOf(one?.['unsettled']),
+    /^not settled: "10 mg Quokkaril" since \S+ or "5 mg Quokkaril" since \S+\. Tell each with its day, never one alone/,
+  );
+
+  // Ada was told another one, and learns of the first two only that there is a doubt.
+  x.writer = (said) => (said.includes('30 mg') ? [dose('30 mg Quokkaril')] : []);
+  const other = x.chat({ bot: 'ada' });
+  await x.tell(other, 'Quokkaril is 30 mg Quokkaril now, I changed it.');
+  const [own, ...rest] = await ask(other, 5);
+  assert.equal(rest.length, 0);
+  assert.match(textOf(own?.['text']), /30 mg/);
+  assert.match(textOf(own?.['unsettled']), /^not settled: it may have changed or be over/);
+  assert.doesNotMatch(JSON.stringify(own), /[^3]5 mg|10 mg/);
+});
+
+test('tools.days: a day of the owner ends at its midnight, also when the clocks change on it', async (t) => {
+  const x = await memoryStart(t);
+  const zone = 'America/Los_Angeles';
+  x.tx((tx) => tx.prepare("UPDATE devices SET kind = 'phone', time_zone = ?").run([zone]));
+  const at = (time: string): number =>
+    Temporal.PlainDateTime.from(time).toZonedDateTime(zone).epochMilliseconds;
+  const thread = x.chat();
+  await x.tell(thread, 'Hello there, plan my day.');
+  let n = 0;
+  for (const [name, day, next] of [
+    ['March', '2027-03-14', '2027-03-15'],
+    ['June', '2027-06-14', '2027-06-15'],
+    ['November', '2027-11-07', '2027-11-08'],
+  ] as const) {
+    for (const [word, time] of [
+      ['evening', `${day}T23:30`],
+      ['night', `${next}T00:30`],
+    ] as const) {
+      x.clock.set(at(time) - x.clock.now());
+      const about = { scope: 'space:work', space: 'work', since: at(time) };
+      x.tx((tx) =>
+        putFact(tx, {
+          ...{ id: `fct_${String(++n).padStart(26, '0')}`, subject: `The ${name} ${word}`, ...about },
+          ...{ predicate: 'keeper', value: `${name} numbat ${word}` },
+        }),
+      );
+      await x.tell(x.chat(), `${name} quokka ${word}`);
+    }
+    const facts = await call(x, thread, 'memory', 'search', { query: `${name} numbat`, asOf: day });
+    const known = texts(facts.value['items'], 'text').join();
+    const holds = ['evening', 'night'].map((word) => known.includes(`${name} numbat ${word}`));
+    assert.deepEqual(holds, [true, false], `facts, ${name}`);
+    const query = { query: `${name} quokka`, before: day, after: day };
+    const hits = await call(x, thread, 'session_search', 'search', query);
+    assert.deepEqual(texts(hits.value['hits'], 'snippet'), [`${name} quokka evening`], `chats, ${name}`);
+  }
 });
 
 test('memory.forget_request: nothing goes before the owner says so, and nothing of another space is named', async (t) => {

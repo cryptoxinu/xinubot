@@ -11,12 +11,14 @@ import {
   registerSuite,
 } from '../../src/connections/registry.ts';
 import { consentAddress } from '../../src/connections/oauth.ts';
+import { openDescriptors } from '../../src/lookups/services.ts';
 import { googleSuite } from '../../src/connections/suites/google.ts';
 import type { ConnectionDescriptor } from '../../src/connections/types.ts';
 import { Tools } from '../../src/tools/registry.ts';
 import { connectionsStart, over, refused } from '../support/connections-start.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { fakeModule, fakeStart } from '../support/fake-start.ts';
+import { codeIs } from '../support/temp-store.ts';
 
 const missing = (e: unknown): boolean => (e as { code?: string }).code === 'not_found';
 const bare: ConnectionDescriptor = {
@@ -177,6 +179,48 @@ test('guard.restore: no real account is let in until the backup is proven, and a
   assert.equal(connectionsModule({ isTest: false }).name, 'connections');
 });
 
+test('open_service: it holds no account of the owner, so it is let in before the backup and counts as none', async (t) => {
+  const x = await connectionsStart(t, {
+    isTest: false,
+    more: () => openDescriptors().forEach((d) => registerConnection(d)),
+  });
+  const services = x.port('openServices');
+  assert.equal(
+    x.read((r) => services.state(r, 'weather')),
+    'new',
+  );
+  x.tx((tx) => services.turnOn(tx, 'weather', 'dev_1'));
+  assert.equal(
+    x.read((r) => services.state(r, 'weather')),
+    'on',
+  );
+  // The same by the page, where the owner turns it on without a question of a bot.
+  const places = await x.add('places');
+  assert.equal((await x.check(places.id)).status, 'connected');
+  assert.equal(
+    x.read((r) => services.state(r, 'places')),
+    'on',
+  );
+  assert.deepEqual((await x.list()).accounts.map((a) => a.service).sort(), ['places', 'weather']);
+  assert.deepEqual(
+    x.read((r) => x.port('connections').setupRow(r)),
+    { name: 'accounts', state: 'later', reason: 'restore_not_proven' },
+  );
+  assert.equal(x.web.asked.length, 0, 'to switch it on asks nobody');
+
+  await x.route('POST /accounts/{id}/pause', { params: { id: places.id } });
+  assert.equal(
+    x.read((r) => services.state(r, 'places')),
+    'off',
+  );
+  assert.throws(() => x.tx((tx) => services.turnOn(tx, 'places')), codeIs('paused'), 'only the owner does');
+  await x.resume(places.id);
+  assert.equal(
+    x.read((r) => services.state(r, 'places')),
+    'on',
+  );
+});
+
 test('guard.restore: it is asked again before a new identity is taken in, and not for a sign-in again', async (t) => {
   const x = await connectionsStart(t, {
     guard: (_, d) => (d.group === 'models' ? null : x.guard.reason),
@@ -255,5 +299,8 @@ test('spaces: a bot of another space neither sees nor uses an account', async (t
 
 test('no_model_admin: no tool makes, signs in, pauses, resumes or removes a connection', async (t) => {
   await connectionsStart(t);
-  for (const { name } of new Tools().all()) assert.doesNotMatch(name, /connect|account|sign_in|oauth/);
+  // The tool of rule 57 reads and offers. An operation more would be a way around the owner's tap.
+  for (const { name, operations } of new Tools().all())
+    if (name === 'connections') assert.deepEqual(Object.keys(operations).sort(), ['offer', 'state']);
+    else assert.doesNotMatch(name, /connect|account|sign_in|oauth/);
 });

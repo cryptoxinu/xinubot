@@ -5,12 +5,13 @@ import type { Row } from '../../store/driver.ts';
 import type { Store } from '../../store/index.ts';
 import { type Range, dayIn, endOf, startOf } from '../dates.ts';
 import { CURRENT, NONE_VALUE, factOf } from '../ledger.ts';
+import { bears } from '../pass/evidence.ts';
 import { predicateOf } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Embedder, Fact, Reader, RecallItem, RecallQuery, Retriever } from '../types.ts';
 import { fitting, labelled } from './block.ts';
 import { careWords, caredFor } from './care.ts';
-import { type Question, Visible, namesIn, numbersIn, questionOf, searches } from './question.ts';
+import { type Question, Visible, namesIn, numbersIn, ofKinds, questionOf, searches } from './question.ts';
 import { Stems } from './stems.ts';
 import { marked } from './unsettled.ts';
 import { type Hit, type ShortVectors, isVector } from './vectors.ts';
@@ -29,6 +30,16 @@ const FLOOR = 0.4;
  */
 const OWN_FLOOR = 0.3;
 const OWN_MOST = 3;
+/**
+ * And for the nearest of any other question, "where is the ship moored?", when it stands out: it has to be this much nearer than
+ * the tenth. Among many rows something is always as near as that by chance, and then the ten nearest lie close together.
+ */
+const ASKED_FLOOR = 0.3;
+const STANDS_OUT = 0.1;
+const PEERS = 10;
+/** Who asks for "the accountant" gets the nearest of what people do, for no vector knows that they "do our books". */
+const MEANT_MOST = 5;
+const OF_A_KIND = 1_000;
 const NONE: ReadonlySet<number> = new Set();
 /** A row that only words found, and no name, has to be at least so near when its vector is there. */
 const WORD_FLOOR = 0.25;
@@ -167,6 +178,7 @@ export class HybridRetriever implements Retriever {
     const question = questionOf(r, this.stems, {
       ...{ text: q.text, space, today, more: own, seen: new Visible(mine.codes, mine.documents) },
       ...(q.previous === undefined ? {} : { previous: q.previous }),
+      asks: ASKS.test(q.text),
       own: asksOfOwner(q.text) || (SELF.test(q.text) && WANTS.test(q.text)),
     });
     const search = (over: Reach): { ranked: Candidate[]; kept: Candidate[] } => {
@@ -174,10 +186,11 @@ export class HybridRetriever implements Retriever {
         vector === null
           ? null
           : this.#near(r, over === reach ? mine : this.#rows(r, over), vector, keepsPlaces);
+      const lone = question.asks ? standingOut(near?.all ?? []) : null;
       return {
-        ranked: this.#ranked(r, question, over, near?.all ?? [], vector),
+        ranked: this.#ranked(r, question, over, { hits: near?.all ?? [], lone }, vector),
         kept: keepsPlaces
-          ? this.#ranked(r, question, { ...over, kinds: KEPT }, near?.kept ?? [], vector)
+          ? this.#ranked(r, question, { ...over, kinds: KEPT }, { hits: near?.kept ?? [], lone }, vector)
           : [],
       };
     };
@@ -209,7 +222,7 @@ export class HybridRetriever implements Retriever {
     r: Reader,
     question: Question,
     reach: Reach,
-    near: readonly Hit[],
+    { hits: near, lone }: { hits: readonly Hit[]; lone: number | null },
     vector: Int8Array | null,
   ): Candidate[] {
     const { match } = statements(reach);
@@ -225,14 +238,19 @@ export class HybridRetriever implements Retriever {
       const far = loose && vector !== null ? this.#p.vectors.far(r, vector, found, WORD_FLOOR) : NONE;
       for (const code of found) if (!far.has(code)) words.add(code);
     }
-    const byWords = [...words].slice(0, BY_WORDS);
+    const meant = this.#meant(r, question, match, values, vector);
+    const byWords = [...new Set([...[...words].slice(0, BY_WORDS), ...meant])];
+    for (const code of meant) words.add(code);
     const score = new Map<number, number>();
     for (const list of [byWords, near.map((h) => h.code)])
       for (const [n, code] of list.entries()) score.set(code, (score.get(code) ?? 0) + 1 / (RANK + n + 1));
     const now = this.#p.clock.now();
     const close = new Set(near.slice(0, question.own ? OWN_MOST : 0).map((h) => h.code));
-    const isNear = (code: number): boolean =>
-      (cosines.get(code) ?? 0) >= (close.has(code) ? OWN_FLOOR : FLOOR);
+    const floorOf = (code: number): number => {
+      if (close.has(code)) return OWN_FLOOR;
+      return code === lone ? ASKED_FLOOR : FLOOR;
+    };
+    const isNear = (code: number): boolean => (cosines.get(code) ?? 0) >= floorOf(code);
     return this.#read(r, reach, [...score.keys()])
       .filter((c) => words.has(c.code) || isNear(c.code))
       .map((c) => {
@@ -243,6 +261,21 @@ export class HybridRetriever implements Retriever {
         return { ...c, item: { ...item, score: s } };
       })
       .sort(better);
+  }
+  /** Of the kinds of facts that the message means without a word for them, the nearest few. */
+  #meant(
+    r: Reader,
+    question: Question,
+    match: string,
+    values: ReturnType<typeof valuesOf>,
+    vector: Int8Array | null,
+  ): number[] {
+    if (question.meant.length === 0) return [];
+    const all = r
+      .prepare(match)
+      .all(values(match, { match: ofKinds(question.meant), limit: OF_A_KIND }))
+      .map(codeOf);
+    return vector === null ? all.slice(0, MEANT_MOST) : this.#p.vectors.closest(r, vector, all, MEANT_MOST);
   }
   /** The nearest of all that may be read, and of those that have places of their own. */
   #near(r: Reader, rows: Rows, vector: Int8Array, kept: boolean): { all: Hit[]; kept: Hit[] } {
@@ -371,9 +404,11 @@ export class HybridRetriever implements Retriever {
         .prepare(`SELECT n * 2 AS code, value FROM facts WHERE id = (${CURRENT})`)
         .all([String(closed['id'])])
         .filter(({ value }) => {
-          const now = plain(String(value));
-          // A text that has the new value too tells of the change itself, so it is right as it stands.
-          return now !== plain(String(closed['value'])) && !holds(text, now);
+          const [was, now] = [String(closed['value']), String(value)];
+          if (plain(now) === plain(was)) return false;
+          // A text that has the new value too tells of the change itself, so it is right as it stands. "€500" has the
+          // words of "$500", and is the old one.
+          return !holds(text, plain(now)) || (bears(item.value, was) && !bears(item.value, now));
         });
     const given = (rows: readonly Row[]): Candidate[] =>
       this.#read(r, { ...reach, need: [] }, [...new Set(rows.map(codeOf))]).map((c) => ({
@@ -423,6 +458,10 @@ const WANTS =
 /** Too common a word for the index, and yet it asks for a place. */
 const WHERE = /(?<!\p{L})(?:where|d[oó]nde|où|wo|onde|dove|waar)(?!\p{L})/iu;
 export const asksOfOwner = (text: string): boolean => SELF.test(text) && ASKS.test(text);
+
+/** The nearest of all, when no crowd lies about as near. */
+const standingOut = ([first, ...others]: readonly Hit[]): number | null =>
+  first !== undefined && first.score - (others[PEERS - 2]?.score ?? 0) >= STANDS_OUT ? first.code : null;
 
 const better = (a: Candidate, b: Candidate): number =>
   b.item.score - a.item.score ||

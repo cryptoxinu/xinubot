@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { browserModule } from '../../src/browser/module.ts';
+import type { Browser } from '../../src/browser/service.ts';
+import type { OpenTab, PageView } from '../../src/browser/tabs.ts';
+import type { Helper } from '../../src/helper/client.ts';
+import { words } from '../support/core-tools.ts';
+import { rest } from '../support/engine-start.ts';
+import { codeIs } from '../support/temp-store.ts';
+import { SPACE, webLab } from '../support/web-lab.ts';
+
+const MINUTE = 60_000;
+const { signal } = new AbortController();
+
+/** The real engine, its leases and the module of the browser, on a clock that a test moves. No Chrome is started. */
+async function lab(t: TestContext) {
+  const asked: string[] = [];
+  const call = (what: string): Promise<null> => Promise.resolve(asked.push(what)).then(() => null);
+  const x = await webLab(t, {
+    wire: (h) => h.provide('helper', { call } as unknown as Helper),
+    more: (root, web) => [browserModule({ folder: root, ca: web.ca, app: () => '/no/Chrome.app' })],
+  });
+  const browser = x.p.port('browser') as Browser;
+  const { tabs } = browser;
+  const w = await x.p.atWork();
+  const closed: string[] = [];
+  /** A tab of the run, with a page that says when it is closed. */
+  const lease = async (wait: boolean): Promise<OpenTab> => {
+    const about = { runId: w.run.id, space: SPACE, as: 'public', chrome: SPACE } as const;
+    await browser.begin();
+    const o = await tabs.lease(about, { wait, signal });
+    const page = {
+      isClosed: () => closed.includes(o.id),
+      close: () => Promise.resolve(void closed.push(o.id)),
+      bringToFront: () => Promise.resolve(),
+    };
+    o.page = { page, url: 'https://shop.example.com/tents' } as unknown as PageView;
+    return o;
+  };
+  const pass = async (ms: number): Promise<void> => {
+    await x.p.clock.advance(ms);
+    await rest();
+  };
+  const rows = () => x.p.read((r) => r.prepare("SELECT id FROM leases WHERE kind = 'tab'").all()).length;
+  return { p: x.p, tools: () => x.tools.all(), browser, asked, tabs, w, closed, lease, pass, rows };
+}
+
+test('lifecycle.idle: a tab that nobody uses closes under a run that goes on, and the next one gets its place', async (t) => {
+  const x = await lab(t);
+  const a = await x.lease(false);
+  // Without a list of advertising there is one tab at a time.
+  let b: OpenTab | null = null;
+  const second = x.lease(true).then((o) => (b = o));
+
+  // Something that takes long is no rest, and what waits in the line is not idle either.
+  const gate = Promise.withResolvers<void>();
+  const job = x.tabs.use(a, () => gate.promise);
+  await x.pass(7 * MINUTE);
+  assert.deepEqual([x.tabs.get(a.id), x.closed, b], [a, [], null]);
+  gate.resolve();
+  await job;
+  await x.pass(2 * MINUTE - 1000);
+  assert.deepEqual([x.tabs.get(a.id), b], [a, null]);
+  await x.pass(1000);
+  assert.throws(() => x.tabs.get(a.id), codeIs('not_found'));
+  await assert.rejects(
+    x.tabs.use(a, () => Promise.resolve()),
+    /it was at https:\/\/shop\.example\.com\/tents/,
+  );
+  assert.deepEqual([x.closed, x.rows()], [[a.id], 1]);
+  assert.equal(await second, b);
+
+  // One that is pinned stays until the end of its pin, and no longer.
+  const c = await second;
+  x.tabs.pin(c.id, x.p.clock.now() + 20 * MINUTE, 'challenge');
+  await x.pass(19 * MINUTE);
+  assert.equal(x.tabs.get(c.id), c);
+  await x.pass(MINUTE);
+  assert.throws(() => x.tabs.get(c.id), codeIs('not_found'));
+  assert.deepEqual([x.closed, x.rows(), x.tabs.inUse], [[a.id, c.id], 0, false]);
+  assert.equal(x.p.run(x.w.run.id).state, 'running');
+  await x.w.end();
+});
+
+test('lifecycle.awake: a check that waits for the owner keeps no computer awake, and work in a tab does', async (t) => {
+  const x = await lab(t);
+  const o = await x.lease(false);
+  let looks = 0;
+  const snapshot = () => {
+    looks += 1;
+    return Promise.resolve({ challenge: { kind: 'wall', solved: false } });
+  };
+  Object.assign(o.page ?? {}, { snapshot, isUnsolved: () => Promise.resolve(true) });
+  await x.browser.byOwner(o);
+  const awake = () => x.asked.filter((a) => a === 'system.keep_awake').length;
+  x.asked.length = 0;
+  await x.pass(5 * MINUTE);
+  assert.ok(looks > 10, `${looks} looks`);
+  assert.equal(awake(), 0);
+  await x.browser.isStillUnsolved(o);
+  assert.equal(awake(), 1);
+  await x.w.end();
+});
+
+test('lifecycle.idle: a tab that is taken before the module had its turn keeps its lease, and closes with it', async (t) => {
+  const x = await lab(t);
+  const o = await x.browser.take({ runId: x.w.run.id, space: SPACE, as: 'public' });
+  await x.pass(MINUTE);
+  assert.deepEqual([x.tabs.get(o.id), x.rows()], [o, 1]);
+  await x.pass(MINUTE);
+  assert.throws(() => x.tabs.get(o.id), codeIs('not_found'));
+  assert.equal(x.rows(), 0);
+  await x.w.end();
+});
+
+test('restart.lost_challenge: after a restart a press is told as one that may have been made', async (t) => {
+  const x = await lab(t);
+  const tool = x.tools().find((y) => y.name === 'browser');
+  const told = async (op: string): Promise<string> => {
+    const end = { stepId: 'stp_gone', by: 'answer', wait: { needs: 'challenge', expiresAt: 0 } } as const;
+    return words((await tool?.resume?.(op, {}, {} as never, end)) ?? { content: [] });
+  };
+  assert.match(await told('act'), /^challenge_lost: .*may have been made.*do not press it again/);
+  assert.doesNotMatch(await told('act'), /nothing|open the address again/);
+  assert.match(await told('open'), /^challenge_lost: .*sent nothing; open the address again/);
+  await x.w.end();
+});

@@ -138,14 +138,15 @@ Each is a `Surface` or a pushed view, built once in `XinuFeatures` for both apps
 | Needs you | `Inbox/` | Blocks with avatar, question, line, actions; "Not now" by swipe with an undo line; `Hero` when empty; "Earlier" |
 | A bot's page | `Bot/` | `Hero`, six `PageCard`s |
 | Voice | `Bot/` | It is the chat: a card with three samples, suggestion chips. A card module, no screen |
-| Making a bot | `Bot/Maker` | Avatar at 184, shape row, colour grid; then name and one sentence with suggestions |
+| Making a bot | `Bot/NewBotPage`, `Bot/Maker` | The starters as rows and "Make your own"; avatar at 184, shape row, colour grid; then name and one sentence with suggestions, and where it works |
 | What a bot can do, and its note | `Bot/CanDo` | Two groups, never merged; the note with versions and results; a composer bound to the task. Rules: the lane of branch `t3/taught-tasks` |
 | The run card and the comparison | `Cards/TaskRunModule`, `Cards/ComparisonModule` | `PlaceRow`, `ComparisonRow`; on the Mac the comparison also as a `Surface` in the wide panel |
 | Vault: list, item, shown value | `Vault/` (lane L81) | `VaultFace`, rows, the big card, `Sentence`, `ThreePills`, the count-down bar |
 | Routines, Ideas | `Routines/` | Rows with `EmojiTile` |
 | Memory | `Memory/` | Sentences with their source; correct by saying it; "Forget" |
 | Models | `Models/` | `Sentence` three times, bars by bot |
-| You | `You/` | A sheet of eight `PageCard`s |
+| Without asking | `Mandates/`, `Signing/MandateContent` | One block for each piece of work: avatar, what it is for, its permissions on a `fillSoft` ground, each with a way to take it off, and "Stop". On the signing sheet each permission is such a ground of facts, and the number of the day is a pill |
+| You | `You/` | A sheet of `PageCard`s |
 | Connections; This Mac; This phone | `You/` | Rows with faces; `Hero` with the state and three choices in words |
 | The computer: card, full screen, take over | `Computer/` (L17) | The live picture, `StepRow`s, dark glass controls; on the Mac the panel of 452 |
 | The panel beside the chat (Mac) | `Shell/Panel.swift` | One at a time: computer or comparison |

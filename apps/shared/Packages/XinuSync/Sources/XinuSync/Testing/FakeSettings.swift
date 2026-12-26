@@ -32,12 +32,15 @@
     }
     /// A change of the rules that nobody signed yet.
     public struct Waiting: Sendable {
-      let id: String
+      public let id: String
       let diff: String
       public let words: [String]
-      var spaces: Set<Slug> = []
-      public init(id: String, diff: String, words: [String] = []) {
-        (self.id, self.diff, self.words) = (id, diff, words)
+      /// Where a model may answer once it is signed.
+      let spaces: Set<Slug>
+      /// The version of the rules that it was put down over. Nil: that of today, whatever it is.
+      public var version: Int?
+      public init(id: String, diff: String, words: [String] = [], spaces: Set<Slug> = []) {
+        (self.id, self.diff, self.words, self.spaces) = (id, diff, words, spaces)
       }
     }
 
@@ -46,23 +49,34 @@
       "unattended_day": Limit(2_000_000, spent: 400_000),
     ]
     public var waiting: [Waiting] = []
+    /// The folders that bots may use, and what they may do without asking.
+    public var folders: [Rules.Folder] = []
+    public var grants: [Rules.Grant] = []
+    var shares: [FakeShare] = []
+    /// Which service copies a folder, by its path.
+    public var copiedBy: [String: String] = [:]
     public var policyVersion = 3
     /// The spaces in which a model may answer.
     public var answers: Set<Slug> = ["personal", "work"]
     public var hasAsked = true
     public var hostIsReady = true
+    public var twoCanApprove = true
     /// Pausing takes effect only when the test lets it.
     public var isPaused = false
     /// What was handed over, by its name. A test looks whether it is this and nowhere else.
     public var secrets: [String: String] = [:]
-    /// A key that its company does not take.
-    public var refusedKey: String?
-    /// The vendor does not answer, so no key can be tried.
-    public var silentVendor = false
-    /// The owner is still asked whether this device is theirs, so its keys wait aside.
-    public var keysWait = false
     /// Devices that the owner has still to answer for, and that no other than this one could ask about.
     public var inQuestion: [DeviceId] = []
+    /// The owner is still asked about the device that this fake talks to: what it is told of that.
+    public var sayFirst: String?
+    /// New devices for which it cannot say that they are the owner's.
+    public var notByYou: [NotByYou] = []
+    /// What each device has at work.
+    public var work: [DeviceId: [DeviceWork]] = [:]
+    /// Devices whose approval key is dead or that never had one.
+    public var cannotApprove: Set<DeviceId> = []
+    /// Devices that no notice reaches.
+    public var silent: Set<DeviceId> = []
     public var unpriced: [String] = []
     public var prices: [JSONObject] = []
     /// Parts that do not work, beside the ones that do.
@@ -85,7 +99,7 @@
     public static var fresh: FakeSettings {
       var new = FakeSettings()
       (new.limits, new.answers, new.hasAsked) = ([:], [], false)
-      (new.hasChosen, new.hasPermissions) = (false, false)
+      (new.hasChosen, new.hasPermissions, new.twoCanApprove) = (false, false, false)
       return new
     }
 
@@ -108,10 +122,13 @@
         row(.host, hostIsReady, "Xinu Host on the Mac does not answer. Open it there."),
         row(.pair, true, ""),
         row(.limits, hasLimits, "Say how much Xinu Bot may spend in a day and in a month."),
-        row(.modelKey, canAnswer, "Add the key of a model provider."),
+        row(.modelKey, canAnswer, "Sign in to a model: with a plan, or with a key."),
         hasAsked || canAnswer
           ? row(.ask, hasAsked, "Ask your first question.")
           : SetupRow(name: .ask, state: .later, reason: "After a model can answer."),
+        row(
+          .secondDevice, twoCanApprove,
+          "Add a phone, or a Mac with Touch ID. If you lose one, the other still approves."),
         row(
           .access, hasChosen || choices[FakeAccess.every] != nil,
           "Choose whether bots ask you first, or work with full access."),
@@ -141,10 +158,13 @@
       append(.deviceEnrolled(DeviceEnrolled(device: record(id))), in: nil)
     }
 
-    private func record(_ id: DeviceId) -> DeviceRecord {
+    func record(_ id: DeviceId) -> DeviceRecord {
       DeviceRecord(
-        id: id, name: names[id] ?? "Phone", kind: .phone, state: .enrolled,
-        lastSeenAt: now().millis, canApprove: true, hostInstalled: false, presence: .offline)
+        id: id, name: names[id] ?? "Phone", kind: offered[id] == nil ? .phone : .mac,
+        state: .enrolled,
+        lastSeenAt: now().millis, canApprove: !settings.cannotApprove.contains(id),
+        approvalKeyId: approvalKey(of: id), hostInstalled: besideHost.contains(id),
+        presence: .offline)
     }
 
     /// The pages about the Mac. Nil for every other path.
@@ -166,7 +186,12 @@
         let found = settings.audit.filter { $0.n > after && (kind == nil || $0.kind == kind) }
         return try json(AuditPage(entries: found, more: false))
       case ["devices"]:
-        return try json(["devices": devices.keys.sorted().map(record)])
+        return try json(
+          DevicesAnswer(
+            devices: devices.keys.sorted().map(record), sayFirst: settings.sayFirst,
+            notByYou: settings.notByYou.isEmpty ? nil : settings.notByYou))
+      case _ where words.first == "devices" && words.last == "work":
+        return try json(DeviceWorkAnswer(work: settings.work[words[1]] ?? []))
       case ["policy"]:
         return try plain(rules)
       case ["usage"]: return try plain(usage)
@@ -177,11 +202,6 @@
         ])
       case ["models", "usage"]:
         return try plain(["profiles": settings.answers.isEmpty ? [] : [signIn]])
-      case ["models", "choice"]:
-        return try plain([
-          "resolved": ["why": "Claude Opus 5.6 answers. It is the first that you chose."]
-        ])
-      case ["models"]: return try offer(query("provider") ?? "", query("spaces") ?? "personal")
       default: return nil
       }
     }
@@ -192,11 +212,16 @@
       case ("pause", _):
         guard !settings.isPaused else { break }
         settings.isPaused = true
+        restored?.paused = true
         append(.systemPaused(PausedOrResumed(by: device)), in: nil)
       case ("resume", _):
         _ = try owner(fields, [.resume], device)
+        if restored?.seen == false {
+          throw refusal(.conflict, ["reason": .string("restore_unread")])
+        }
         guard settings.isPaused else { break }
         settings.isPaused = false
+        restored?.paused = false
         append(.systemResumed(PausedOrResumed(by: device)), in: nil)
       case ("limits", "raise"):
         guard case .limit(let body) = try owner(fields, [.limit], device) else { break }
@@ -207,29 +232,37 @@
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("secrets", let name):
         guard case .string(let value)? = fields["value"] else { throw refusal(.invalidArgument) }
-        guard !settings.keysWait else { return try plain(["waits": true]) }
-        // As in the daemon: a good key gives way only to one that works.
-        if settings.secrets[name] != nil {
-          guard value != settings.refusedKey else { throw refusal(.providerAuth) }
-          guard !settings.silentVendor else { throw refusal(.providerError) }
-        }
         settings.secrets[name] = value
+      case ("grants", "revoke"):
+        guard let grant = settings.grants.first(where: { $0.id == words[1] }) else {
+          throw refusal(.notFound)
+        }
+        revoke(grant: grant.id)
+        append(
+          .grantChanged(
+            GrantChanged(grantId: grant.id, state: .revoked, uses: 0, notAfter: end(of: grant))),
+          in: nil)
       case ("prices", _):
         guard case .object(let entry)? = fields["entry"] else { throw refusal(.invalidArgument) }
         settings.prices.append(entry)
         if case .string(let model)? = entry["model"] { settings.unpriced.removeAll { $0 == model } }
       case ("policy", "pending"): return try stage(fields)
       case ("policy", "decline"):
-        if rulesBeside?.drop(words[2]) == true || dropAccess(words[2]) { break }
+        if rulesBeside?.drop(words[2]) == true || dropAccess(words[2]) || dropShare(words[2]) {
+          break
+        }
         guard settings.waiting.contains(where: { $0.id == words[2] }) else {
           throw refusal(.notFound)
         }
         settings.waiting.removeAll { $0.id == words[2] }
       case ("policy", "confirm"):
         guard fields["authority"] != nil else { return nil }
-        guard case .policy(let body) = try owner(fields, [.policy, .folder], device) else {
-          throw refusal(.unsupported)
+        let signed = try owner(fields, [.policy, .folder], device)
+        if case .folder(let folder) = signed {
+          try sign(folder)
+          break
         }
+        guard case .policy(let body) = signed else { throw refusal(.unsupported) }
         if try rulesBeside?.sign(body) == true || signAccess(body, by: device) {
           if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
           break
@@ -237,7 +270,7 @@
         guard let change = settings.waiting.first(where: { $0.id == body.pendingId }),
           sha256Hex(change.diff) == body.diffDigest
         else { throw refusal(.approvalMismatch) }
-        guard body.policyVersion == settings.policyVersion else { throw refusal(.conflict) }
+        try check(body, over: change.version)
         set {
           $0.waiting.removeAll { $0.id == change.id }
           $0.answers.formUnion(change.spaces)
@@ -245,11 +278,8 @@
           $0.note("policy")
         }
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
-      case ("threads", "model"):
-        let isStronger = fields["choice"] == .string("writing")
-        return try plain([
-          "choice": isStronger ? "writing" : "primary", "extraDayMicro": isStronger ? 1_400_000 : 0,
-        ])
+      case ("folders", "close"): close(folder: words[1])
+      case ("grants", "revoke"): revoke(grant: words[1])
       default: return nil
       }
       return Data("{}".utf8)
@@ -257,57 +287,21 @@
 
     // MARK: The rules
 
+    /// As in the daemon: neither what was put down nor what was signed may be of other rules than those of today.
+    func check(_ signed: OwnerPolicy, over version: Int?) throws {
+      let today = settings.policyVersion
+      guard signed.policyVersion == today, version ?? today == today else {
+        throw refusal(.conflict)
+      }
+    }
+
+    /// What the owner allows the bots. An entry of a provider is made by its own page (`FakeModels`).
     private func stage(_ fields: JSONObject) throws -> Data {
       guard case .array(let items)? = fields["items"], !items.isEmpty else {
         throw refusal(.invalidArgument)
       }
-      if let answer = try stageAccess(items) { return answer }
-      let id = id("prp")
-      var lines: [String] = []
-      var words: [String] = []
-      var spaces: Set<Slug> = []
-      for case .object(let item) in items {
-        guard case .string(let kind)? = item["kind"] else { throw refusal(.invalidArgument) }
-        guard kind == "provider_entry", case .string(let key)? = item["key"],
-          let space = key.split(separator: "/").first.map(String.init), let value = item["value"]
-        else { throw refusal(.unsupported) }
-        lines.append("+ \(kind) \(key) = \(try canonicalJson(value))")
-        words.append(
-          Self.sentence(space, key.split(separator: "/").last.map(String.init) ?? "", value))
-        // As in the daemon: what may be trained on gets nothing private, so no bot can answer there.
-        if case .object(let entry) = value, entry["trains"] == .string("no") {
-          spaces.insert(space)
-        }
-      }
-      var change = FakeSettings.Waiting(id: id, diff: lines.joined(separator: "\n"), words: words)
-      change.spaces = spaces
-      settings.waiting.append(change)
-      return try json(
-        PolicyPendingAnswer(
-          pendingId: id, diff: change.diff, diffDigest: sha256Hex(change.diff),
-          policyVersion: settings.policyVersion))
-    }
-
-    /// As the daemon says it: "Anthropic may answer in Personal, with Claude Opus 5.6. You confirm that …".
-    private static func sentence(_ space: String, _ provider: String, _ value: JSONValue) -> String
-    {
-      guard case .object(let entry) = value else { return "" }
-      var models: [String] = []
-      if case .array(let all)? = entry["models"] {
-        for case .object(let model) in all {
-          guard case .string(let id)? = model["model"] else { continue }
-          let name = id.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }
-            .joined(separator: " ").replacing(/(\d) (\d)/) { "\($0.1).\($0.2)" }
-          if !models.contains(name) { models.append(name) }
-        }
-      }
-      let (vendor, place) = (provider.capitalized, space.capitalized)
-      let list = models.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))
-      let privacy =
-        entry["trains"] == .string("no")
-        ? "You confirm that \(vendor) does not train on what you send."
-        : "Nothing private goes to \(vendor)."
-      return "\(vendor) may answer in \(place)\(models.isEmpty ? "" : ", with \(list)"). \(privacy)"
+      if let answer = try stageAccess(items) ?? stageShare(items) { return answer }
+      throw refusal(.unsupported)
     }
 
     private var rules: [String: Any] {
@@ -321,45 +315,38 @@
           "items": try (loose(others?.items ?? []) + loose(accessItems)).map {
             $0.merging(["counts": true]) { given, _ in given }
           },
-          "pending": waiting + asked + accessPending,
+          "pending": waitingChanges + asked + accessPending + (try sharesPending),
           "fullAccess": try loose([fullAccess])[0],
         ]
-        if let folders = others?.folders { all["folders"] = try loose(folders) }
+        all["folders"] =
+          try loose(settings.folders)
+          + loose(others?.folders ?? []).map {
+            $0.merging(["path": "/Shared", "access": "read"]) { given, _ in given }
+          }
+        all["grants"] = try zip(settings.grants, loose(settings.grants)).map { grant, shown in
+          shown.merging(["state": "in_force", "uses": 0, "notAfter": end(of: grant)]) { $1 }
+        }
         return all
       }
+    }
+
+    /// One that nobody can read here has an end all the same.
+    private func end(of grant: Rules.Grant) -> Millis {
+      grant.body?.notAfter ?? now().addingTimeInterval(90 * 86_400).millis
     }
 
     func loose(_ rows: [some Encodable]) throws -> [[String: Any]] {
       try JSONSerialization.jsonObject(with: JSONEncoder().encode(rows)) as? [[String: Any]] ?? []
     }
 
-    private var waiting: [[String: Any]] {
+    private var waitingChanges: [[String: Any]] {
       settings.waiting.map {
         [
           "pendingId": $0.id, "diff": $0.diff, "diffDigest": sha256Hex($0.diff),
-          "createdAt": now().millis, "fromDisk": false, "policyVersion": settings.policyVersion,
-          "words": $0.words,
+          "createdAt": now().millis, "fromDisk": false,
+          "policyVersion": $0.version ?? settings.policyVersion, "words": $0.words,
         ]
       }
-    }
-
-    private func offer(_ provider: String, _ spaces: String) throws -> Data {
-      guard let key = settings.secrets["provider.\(provider)"] else { throw refusal(.notFound) }
-      guard key != settings.refusedKey else { throw refusal(.providerAuth) }
-      guard !settings.silentVendor else { throw refusal(.providerError) }
-      let models = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
-      let roles = [("primary", 0), ("writing", 0), ("background", 2)].map {
-        ["role": $0.0, "model": models[$0.1]]
-      }
-      return try plain([
-        "models": models.map { ["model": $0] },
-        "suggested": spaces.split(separator: ",").map {
-          [
-            "space": String($0),
-            "entry": ["kind": "model", "slug": provider, "models": roles, "trains": "unknown"],
-          ] as [String: Any]
-        },
-      ])
     }
 
     // MARK: What was spent

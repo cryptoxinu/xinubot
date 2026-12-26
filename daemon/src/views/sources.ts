@@ -1,15 +1,20 @@
-import type { Action, Block, JsonObject, Value, View } from '@xinu/proto';
+import type { Action, Block, Value, View } from '@xinu/proto';
 import type { CheckContext } from './check.ts';
 import { leftOutText, without, withoutActions } from './compose.ts';
 import { failed, workOut } from './derive.ts';
 import { momentOf } from './numbers.ts';
 import type { Report } from './report.ts';
-import { type Row, blockRows, fold, isEmpty, isWorked, same, stateOf, textOf, omit } from './rows.ts';
+import { type Row, blockRows, flat, isEmpty, isWorked, same, stateOf, textOf, omit } from './rows.ts';
+import type { SourceRows } from './source-query.ts';
+import { namesSource, withRowsOf } from './source-rows.ts';
 
 /** What a source of the owner holds is taken from there and never from the bot (rules 8 and 9). */
 
+/** What the sources of a view gave, by their names in it: null where nobody has built one yet. */
+type Read = ReadonlyMap<string, SourceRows | { refused: string } | null>;
+
 export function withSources(view: View, bad: ReadonlySet<string>, ctx: CheckContext, report: Report): View {
-  const read = new Map((view.sources ?? []).map((s) => [s.id, ctx.rows(s)]));
+  const read: Read = new Map((view.sources ?? []).map((s) => [s.id, ctx.rows(s)]));
   const closed = new Set([...read].filter(([, rows]) => rows === null).map(([id]) => id));
   const notYet = (b: Block): Block => {
     const title = 'title' in b ? b.title : 'label' in b ? b.label : undefined;
@@ -22,10 +27,18 @@ export function withSources(view: View, bad: ReadonlySet<string>, ctx: CheckCont
       text,
     });
   };
+  const isRefused = (id: string): boolean => {
+    const got = read.get(id);
+    return got !== undefined && got !== null && 'refused' in got;
+  };
   const blocks = view.blocks.map((b): Block => {
-    if (valuesOf(b).some((v) => closed.has(v.from?.source ?? v.of?.source ?? ''))) return notYet(b);
+    if (valuesOf(b).some((v) => closed.has(sourceOf(v)))) return notYet(b);
+    // A change of something else leaves a part as it was drawn, also when its file is not to be had any more.
+    const stood = ctx.untouched?.get(b.id);
+    if (stood !== undefined && [namesSource(b) ? b.source : '', ...valuesOf(b).map(sourceOf)].some(isRefused))
+      return stood;
     let now = b;
-    if ((b.type === 'list' || b.type === 'table') && b.source !== undefined) {
+    if (namesSource(b)) {
       const rows = read.get(b.source);
       if (rows === null) {
         // Its rows stand as the bot read them. A tick that no lane writes down yet is no tick.
@@ -35,17 +48,27 @@ export function withSources(view: View, bad: ReadonlySet<string>, ctx: CheckCont
           'not_yet',
           b.type === 'list' ? omit(b, 'source') : omit(b, 'source'),
         );
-      } else if (rows !== undefined) now = fromRows(b, rows, report);
+      } else if (rows !== undefined && 'refused' in rows)
+        report.fault(`blocks.${b.id}.source`, 'no_such_source', rows.refused);
+      else if (rows !== undefined) now = withRowsOf(b, rows, report);
     }
     return withValues(now, read, report);
   });
   const { sources: all = [], ...rest } = view;
   const sources = all.filter((s) => !closed.has(s.id));
-  const now: View = { ...rest, blocks, ...(sources.length === 0 ? {} : { sources }) };
+  const aside = valueIn(read, report)(view.aside, 'aside');
+  const now: View = {
+    ...{ ...rest, blocks },
+    ...(aside === undefined ? {} : { aside }),
+    ...(sources.length === 0 ? {} : { sources }),
+  };
+  const readOnly = new Set(
+    [...read].filter(([, r]) => r === null || !('writes' in r && r.writes)).map(([id]) => id),
+  );
   const waiting = (view.actions ?? []).filter(
-    // Nothing declares a step of a bot yet (L41), so one that names it goes the same way as a source that nobody holds.
+    // Nothing declares a step of a bot yet (L41), so one that names it goes the same way as a source that no tap changes.
     (a) =>
-      (closed.has(a.does.record?.source ?? '') || (ctx.by === 'bot' && a.does.step !== undefined)) &&
+      (readOnly.has(a.does.record?.source ?? '') || (ctx.by === 'bot' && a.does.step !== undefined)) &&
       !bad.has(a.id),
   );
   if (waiting.length === 0) return now;
@@ -70,28 +93,38 @@ function valuesOf(b: Block): Worked[] {
   return [...own, ...ends].filter(isWorked);
 }
 
-type Read = ReadonlyMap<string, readonly Row[] | null>;
+const sourceOf = (v: Worked): string => v.from?.source ?? v.of?.source ?? '';
 
-/** Fills the values that name a source. */
-function withValues(b: Block, read: Read, report: Report): Block {
-  if (!valuesOf(b).some((v) => v.from !== undefined || v.of?.source !== undefined)) return b;
-  const filled = (v: unknown, path: string): unknown => {
-    if (!isWorked(v)) return v;
+/** Fills one value that names a source. */
+const valueIn =
+  (read: Read, report: Report) =>
+  (v: Value | undefined, path: string): Value | undefined => {
+    const got = isWorked(v) ? read.get(sourceOf(v)) : undefined;
+    if (!isWorked(v) || got === undefined || got === null) return v;
+    if ('refused' in got) return report.fault(path, 'no_such_source', got.refused) ?? v;
+    const rows = got.rows.map(flat);
+    const has = `. Its fields: ${[...new Set([...got.holds, ...got.fields])].join(', ')}`;
     if (v.from !== undefined) {
-      const { source, row, field } = v.from;
-      const rows = read.get(source) ?? [];
-      const found = (row === undefined ? rows[0] : rows.find((r) => textOf(r['id']) === row))?.[field];
+      const { row, field } = v.from;
+      const one = row === undefined ? rows[0] : rows.find((r) => textOf(r['id']) === row);
+      const found = one?.[field];
       if (found === undefined || found === null || typeof found === 'object')
-        return report.fault(path, 'no_such_field', 'the source has no such row or field') ?? v;
+        return report.fault(path, 'no_such_field', `the source has no such row or field${has}`) ?? v;
       return { ...v, result: found };
     }
-    if (v.of?.source === undefined) return v;
-    const got = workOut(v, [...(read.get(v.of.source) ?? [])], {});
-    if (failed(got)) return report.fault(path, got.fault, 'the rows of the source do not hold that') ?? v;
-    return { ...v, ...got };
+    const sum = workOut(v, rows, {});
+    if (failed(sum))
+      return report.fault(path, sum.fault, `the rows of the source do not hold that${has}`) ?? v;
+    return { ...v, ...sum };
   };
+
+/** Fills the values of a block that name a source. */
+function withValues(b: Block, read: Read, report: Report): Block {
+  if (!valuesOf(b).some((v) => sourceOf(v) !== '')) return b;
+  const filled = valueIn(read, report);
   const out: Record<string, unknown> = { ...b };
-  for (const key of KEYS) if (key in out) out[key] = filled(out[key], `blocks.${b.id}.${key}`);
+  for (const key of KEYS)
+    if (key in out) out[key] = filled(out[key] as Value | undefined, `blocks.${b.id}.${key}`);
   if (b.type === 'list')
     out['rows'] = b.rows.map((r, i) => ({
       ...r,
@@ -99,34 +132,6 @@ function withValues(b: Block, read: Read, report: Report): Block {
       ...(r.endNote === undefined ? {} : { endNote: filled(r.endNote, `blocks.${b.id}.rows[${i}].endNote`) }),
     }));
   return out as unknown as Block;
-}
-
-/** The row of the source in the place of the bot's copy, field by field; a row it does not have is not shown. */
-function fromRows<B extends Extract<Block, { type: 'list' | 'table' }>>(
-  b: B,
-  rows: readonly Row[],
-  report: Report,
-): B {
-  const own = b.rows as (JsonObject & { cells?: JsonObject })[];
-  const found = own.flatMap((r, i) => {
-    const name = textOf(r['title'] ?? Object.values(r.cells ?? {})[0]);
-    const row =
-      rows.find((x) => textOf(x['id']) === textOf(r['id'])) ??
-      rows.find((x) => fold(textOf(x['title'])) === fold(name));
-    const path = `blocks.${b.id}.rows[${i}]`;
-    if (row === undefined) return report.mended(path, 'from_source', []);
-    const taken = (o: JsonObject): JsonObject =>
-      Object.fromEntries(
-        Object.entries(o).map(([k, v]) => {
-          const held = row[k];
-          if (held === undefined || k === 'cells' || same(held, v)) return [k, v];
-          return [k, report.mended(`${path}.${k}`, 'from_source', held)];
-        }),
-      );
-    const cells = r.cells === undefined ? {} : { cells: taken(r.cells) };
-    return [{ ...taken(r), ...cells, ...(row['id'] === undefined ? {} : { id: row['id'] }) }];
-  });
-  return { ...b, rows: found } as unknown as B;
 }
 
 const DATE_FIELDS = ['at', 'day', 'date'];
@@ -187,8 +192,9 @@ function rowOf(view: View, record: RecordOp, ctx: CheckContext): Row | undefined
   const shown = view.blocks.filter(
     (b) => b.id === record.block || ((b.type === 'list' || b.type === 'table') && b.source === record.source),
   );
+  const read = source === undefined ? null : ctx.rows(source);
   const rows = [
-    ...((source === undefined ? null : ctx.rows(source)) ?? []),
+    ...(read !== null && 'rows' in read ? read.rows.map(flat) : []),
     ...shown.flatMap((b) => blockRows(view, b) ?? []),
   ].filter((r) => !isEmpty(r['id']));
   if (record.op === 'set' && record.row !== undefined)

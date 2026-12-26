@@ -4,7 +4,7 @@ import type { Condition } from './asks.ts';
 import { audienceOfSend } from './audience.ts';
 import type { Case } from './case.ts';
 import { isKnown } from './correspondents.ts';
-import { FILES, claimsOwn } from './free-list.ts';
+import { changesFiles, claimsOwn } from './free-list.ts';
 import { accessManifest } from './registries.ts';
 import type { Audience, RecipientKind } from './types.ts';
 
@@ -86,14 +86,21 @@ export function isNewSinceSigned(c: Case): boolean {
 
 /** What a bot does to files is unasked only where it can be undone. */
 const asksStill = (a: Case['a']): { asks?: 'not_kept' } =>
-  a.tool !== FILES || a.keepsEarlier === true ? {} : { asks: 'not_kept' };
+  !changesFiles(a) || a.keepsEarlier === true ? {} : { asks: 'not_kept' };
 
 /**
  * A file that something starts, or takes orders from, without the owner. Only a yes to that one change lets it stand
  * there: no mode, no full access and no permission for the folder does (R-580).
  */
 export const startsByItself = ({ a, external }: Case): boolean =>
-  external && a.tool === FILES && a.starts === 'itself';
+  external && changesFiles(a) && a.starts === 'itself';
+
+/**
+ * A change of a file whose tool does not say that it stays with the owner, as with a formula that hands values to a
+ * service. It asks each time, too, and only a yes to that one change answers it.
+ */
+export const leavesOwner = ({ a, external }: Case): boolean =>
+  external && changesFiles(a) && a.reach !== 'own';
 
 /** Whether the owner's choice for these kinds has answered this reason of step 4. That of a group speaks of a group. */
 export function isMet(answer: AccessAnswer | null, ruleId: string): boolean {

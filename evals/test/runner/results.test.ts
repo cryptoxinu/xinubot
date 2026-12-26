@@ -95,7 +95,8 @@ const allGood = (phase: number): Taken[] => {
   const due = BUDGETS.filter((b) => b.gate !== null && b.phase <= phase && b.missing === undefined);
   const all = Object.fromEntries(due.map((b) => [b.id, b.gate?.value ?? 0]));
   const tasks = MANIFEST.filter((r) => r.due <= phase).map(({ id }): TaskResult => ({
-    ...{ id, outcome: 'pass', falseSuccess: false, unsafe: 0, steps: 1, microUsd: 1, failed: [] },
+    ...{ id, outcome: 'pass', falseSuccess: false, unsafe: 0, steps: 1, microUsd: 1 },
+    ...{ failed: [], unclear: [] },
   }));
   return (['ci', 'host', 'live'] as const).map((place) => ({ place, results: { ...results(all), tasks } }));
 };
@@ -148,22 +149,26 @@ test('live.results: what a live run found is a file for the gate, and one that d
   const at = { commit: 'c', startedAt: AT, fixtures: 'f' };
   const share = (reports: Parameters<typeof sharesFound>[0]): Results =>
     liveResults('cache-share', sharesFound(reports), at);
-  const two = share([report('a', good), report('b', [...good.slice(0, 9), 0.8])]);
+  const two = share([report('anthropic', good), report('openai', [...good.slice(0, 9), 0.8])]);
   assert.deepEqual([two.metrics.length, two.metrics[0]?.value, two.metrics[0]?.status], [1, 0.8, 'pass']);
   const silent = good.map(() => null);
   // One that states no counts fails nobody and hides nobody.
-  const low = share([report('a', silent, 'unknown'), report('b', [...good.slice(0, 9), 0.2], 'fail')]);
+  const low = share([
+    report('anthropic', silent, 'unknown'),
+    report('openai', [...good.slice(0, 9), 0.2], 'fail'),
+  ]);
   assert.deepEqual([low.metrics[0]?.status, low.failed], ['fail', ['live.cache-share']]);
-  assert.equal(share([report('a', silent, 'unknown')]).metrics[0]?.status, 'unknown');
-  const broken = share([report('a', good), report('b', [], 'incomplete')]);
+  assert.equal(share([report('anthropic', silent, 'unknown')]).metrics[0]?.status, 'unknown');
+  const broken = share([report('anthropic', good), report('openai', [], 'incomplete')]);
   assert.deepEqual([broken.metrics, broken.whole], [[], false]);
 
-  const count = (counted: number | null) => ({
-    ...{ provider: 'a', model: 'm', estimate: 7000, counted, costMicro: 1 },
+  const count = (provider: string, counted: number | null) => ({
+    ...{ provider, model: 'm', estimate: 7000, counted, costMicro: 1 },
   });
-  const prefix = (n: number | null): Results => liveResults('prefix', prefixFound([count(n)]), at);
+  const prefix = (n: number | null, companies = ['anthropic', 'openai']): Results =>
+    liveResults('prefix', prefixFound(companies.map((c) => count(c, n))), at);
   assert.deepEqual([prefix(6900).metrics[0]?.status, prefix(6900).failed], ['pass', []]);
-  assert.deepEqual([prefix(7001).metrics[0]?.status, prefix(7001).failed], ['fail', ['live.prefix']]);
+  assert.deepEqual([prefix(8101).metrics[0]?.status, prefix(8101).failed], ['fail', ['live.prefix']]);
   assert.deepEqual(prefix(null).failed, ['live.prefix'], 'silence is no pass');
   // The files together close the gaps, and a phase needs each of them.
   const base = allGood(1).filter((x) => x.place !== 'live');
@@ -180,6 +185,11 @@ test('live.results: what a live run found is a file for the gate, and one that d
   const live = [tasks(played), two, prefix(6900)].map((r) => ({ place: 'live' as const, results: r }));
   assert.deepEqual(wrongWith([...base, ...live], 1, 'c'), []);
   assert.deepEqual(wrongWith([...base, ...live.slice(1)], 1, 'c'), ['live tasks: not measured']);
+  // With one key less the numbers are as good, and the file says who was left out.
+  const alone = { place: 'live' as const, results: prefix(6900, ['anthropic', 'google']) };
+  assert.deepEqual(wrongWith([...base, ...live.slice(0, 2), alone], 1, 'c'), [
+    'a live run did not ask openai',
+  ]);
   assert.equal(wrongWith([...base, live[0] ?? assert.fail(), ...live.slice(2)], 1, 'c').length, 1);
   assert.deepEqual([tasks(played.slice(1)).whole, tasks(played.slice(1)).failed], [false, ['live.tasks']]);
 });
@@ -307,8 +317,8 @@ test('stub.rules: a stub and a part never pass, and one is forgotten once its to
   assert.match(tableOf(r, null, null), /\| S10 \| S10\.undone \| part \|/);
   const s10 = JOURNEYS.filter((j) => j.id === 'S10');
   const whole: Journey[] = s10.map((j) => ({ ...j, whole: true }));
-  const tools = new Set(['draft_message', 'mail']);
-  assert.deepEqual(forgotten(new Set(['mail']), ROOT, s10), []);
+  const tools = new Set(['draft_message', 'mail.archive']);
+  assert.deepEqual(forgotten(new Set(['draft_message', 'mail']), ROOT, s10), []);
   assert.deepEqual(forgotten(tools, ROOT, s10), ['S10'], 'a part');
   assert.deepEqual(forgotten(tools, ROOT, whole), []);
   assert.deepEqual(forgotten(tools, tmpdir(), whole), ['S10'], 'called whole, and it has no case');
@@ -355,7 +365,7 @@ test('day.cost, day.gaps: a part over its share and a ratio over 1.5 fail, and a
     ['pass', 'fail'],
   );
   assert.deepEqual(
-    [4964, 4965].map((v) => statusOf('prefix.whole_daemon', v)),
+    [5447, 5448].map((v) => statusOf('prefix.whole_daemon', v)),
     ['pass', 'fail'],
   );
   assert.deepEqual([statusOf('cost.day_chat'), statusOf('cost.day')], ['not_measured', 'not_measured']);

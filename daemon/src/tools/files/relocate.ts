@@ -1,15 +1,16 @@
 import { constants, existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
-import { cp, rm } from 'node:fs/promises';
+import { cp } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { XinuError, diskError } from '../../errors.ts';
+import type { FolderHold } from '../paths/folders.ts';
 import { type Resolved, isIn } from '../paths/guard.ts';
 import { openReal, pathError } from '../paths/open.ts';
 import { folded } from '../paths/sensitive.ts';
 import { isFromOutside } from '../labels.ts';
 import { requireGoing } from '../limits.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
-import { requireNoStop } from './copy-tree.ts';
+import { removeTree, requireNoStop } from './copy-tree.ts';
 import { readWhole, sha256 } from './hash.ts';
 import { type MadeFolder, makeFolders } from './kept-places.ts';
 import { MAX_KEPT_AT_ONCE, type Placing, saysKept } from './kept.ts';
@@ -20,15 +21,19 @@ import {
   type FileParts,
   asNamed,
   facts,
+  folderClosed,
+  holdOf,
   isFree,
   knownAt,
   knownOf,
   nameOf,
   readable,
+  requireOpen,
   writable,
 } from './parts.ts';
 import { isBesideBuild } from './plain-document.ts';
 import { textOf } from './read.ts';
+import { temporaryFor } from './safe-write.ts';
 import { type Starts, startsAfterMove, startsItself, startsOf, strictest } from './starts.ts';
 import { digestOf, requireSame, treeDigest } from './tree.ts';
 
@@ -53,6 +58,9 @@ function movable(p: FileParts, input: string, ctx: ToolContext): Resolved {
       'policy_blocked',
       `${input} holds a folder that the owner has opened by itself, which stays where it is; take the other parts one by one`,
     );
+  // Else the file would go that it leads to, and the link would stay and lead nowhere.
+  if (p.guard.isLink(input, ctx.runId))
+    throw new XinuError('invalid_argument', `${input} is a link; move what it leads to`);
   return at;
 }
 /** Something is there, and nothing in it is closed to the run. */
@@ -229,6 +237,20 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
       const relPath = join(m.to.inWorkspace, real.slice(m.from.real.length));
       p.workspaces.note(ctx.runId, { relPath, sha256: digest, ...known });
     }
+  const hold = holdOf(p, [m.from, m.to], ctx);
+  try {
+    return await carryOut(p, m, args, { ctx, hold });
+  } finally {
+    hold.release();
+  }
+}
+
+async function carryOut(
+  p: FileParts,
+  m: Move,
+  args: MoveArgs,
+  { ctx, hold }: { ctx: ToolContext; hold: FolderHold },
+): Promise<ToolResult> {
   requireGoing(ctx);
   let madeFolders: MadeFolder[];
   try {
@@ -236,10 +258,15 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   } catch (e) {
     throw pathError(e, args.to);
   }
-  if (m.isCopy) return takeCopy(p, m, ctx);
+  if (m.isCopy) return takeCopy(p, m, { ctx, hold });
   await noteOrigins(p, m, ctx);
-  const stop = AbortSignal.any([ctx.signal, ctx.stopping]);
-  const act = (): Promise<void> => moveTo(m.from.real, m.to.real, stop);
+  const stop = AbortSignal.any([ctx.signal, ctx.stopping, hold.signal]);
+  const act = async (): Promise<void> => {
+    // To say where the files come from can take a while.
+    requireGoing(ctx);
+    requireOpen(hold);
+    await moveTo(m.from.real, m.to.real, stop);
+  };
   try {
     const { folderId } = m.from.inWorkspace === undefined ? m.from : m.to;
     if (m.to.inWorkspace !== undefined || folderId === undefined) await act();
@@ -247,7 +274,8 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   } catch (e) {
     const isHere = lstatSync(m.from.real, { throwIfNoEntry: false }) !== undefined;
     const isThere = lstatSync(m.to.real, { throwIfNoEntry: false }) !== undefined;
-    if (isHere && isThere && !(e instanceof XinuError && e.code === 'conflict'))
+    const isClear = e instanceof XinuError && (e.code === 'conflict' || e.code === 'outcome_unknown');
+    if (isHere && isThere && !isClear)
       throw new XinuError('outcome_unknown', `${args.from} may stand at both places now; look at them`);
     throw e;
   }
@@ -264,18 +292,31 @@ const placingOf = (m: Move): Pick<Placing, 'kind' | 'path' | 'movedTo'> =>
     : { kind: 'made', path: m.to.real };
 
 /** The file of the owner stays where it is, and the workspace remembers whose it was before anybody cleans it. */
-async function takeCopy(p: FileParts, m: Move, ctx: ToolContext): Promise<ToolResult> {
+async function takeCopy(
+  p: FileParts,
+  m: Move,
+  { ctx, hold }: { ctx: ToolContext; hold: FolderHold },
+): Promise<ToolResult> {
   const files: { path: string; sha256: string }[] = [];
   for (const path of filesUnder(m.from.real)) files.push({ path, sha256: await digestOf(path) });
   p.workspaces.take(ctx.runId, files);
+  // Something else can have come to stand at the new place, and only what this copy has made may go again.
+  const beside = temporaryFor(m.to.real);
   try {
+    requireOpen(hold);
     // A link in it could lead anywhere.
-    await cp(m.from.real, m.to.real, {
+    await cp(m.from.real, beside, {
       ...{ recursive: true, force: false, errorOnExist: true, preserveTimestamps: true },
-      ...{ mode: constants.COPYFILE_FICLONE, filter: (path) => !lstatSync(path).isSymbolicLink() },
+      ...{
+        mode: constants.COPYFILE_FICLONE,
+        filter: (path) => !hold.signal.aborted && !lstatSync(path).isSymbolicLink(),
+      },
     });
+    // Closed meanwhile: what was copied by then goes, too.
+    requireOpen(hold);
+    await moveTo(beside, m.to.real);
   } catch (e) {
-    await rm(m.to.real, { recursive: true, force: true });
+    await removeTree(beside);
     throw diskError(e);
   }
   const links = thingsUnder(m.from.real).length - files.length;
@@ -407,18 +448,26 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
       // The path was looked at a moment ago; a link put in its place since is not followed.
       await (await openReal(at.real, 0)).close();
       const { runId, signal, stopping } = ctx;
-      const stop = AbortSignal.any([signal, stopping]);
+      const hold = holdOf(p, [at], ctx);
+      const stop = AbortSignal.any([signal, stopping, hold.signal]);
       const [tree = '', bytes = 0] = [plan.trees[n], plan.bytes[n]];
       const act = async (): Promise<void> => {
         // A copy for Undo can take minutes, and so can those before this one.
         await requireSame(at.real, tree);
+        requireOpen(hold);
         requireNoStop(stop);
         await p.toTrash(at.real, signal);
       };
-      if (at.folderId === undefined || !plan.isKept) await act();
-      else {
-        const { folderId } = at;
-        await p.kept.place({ kind: 'trash', runId, folderId, path: at.real, tree, bytes, stop }, act);
+      try {
+        if (at.folderId === undefined || !plan.isKept) await act();
+        else {
+          const { folderId } = at;
+          await p.kept.place({ kind: 'trash', runId, folderId, path: at.real, tree, bytes, stop }, act);
+        }
+      } catch (e) {
+        throw hold.signal.aborted ? folderClosed() : e;
+      } finally {
+        hold.release();
       }
       trashed.push(nameOf(at));
     } catch (given) {

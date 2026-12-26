@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
-import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { sha256Hex } from '@xinu/proto/signing';
+import { WHY } from '../support/automations.ts';
+import { choose, sign, turnOn } from '../support/choice.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { until } from '../support/model-lab.ts';
 import { onOneDisk } from '../support/open-folder.ts';
@@ -18,18 +20,6 @@ const files = (args: JsonObject): Turn => calls('files_write', args);
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 const approvals = (d: WholeDaemon): number => d.rows("SELECT id FROM cards WHERE kind = 'approval'").length;
 
-/** Signs a body as the phone of the owner does and confirms it over HTTP. */
-async function sign(d: WholeDaemon, given: JsonObject): Promise<void> {
-  const key = d.phone.approve ?? assert.fail('this phone cannot approve');
-  const body = canonicalJson({
-    ...{ v: 1, ...given, expiresAt: d.host.clock.now() + 60_000 },
-    ...{ deviceId: d.phone.id, nonce: d.phone.nonce() },
-    epoch: Number(d.rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value'] ?? 0),
-  });
-  await d.phone.change('POST', '/policy/confirm', {
-    authority: { body, keyId: key.keyId, signature: key.sign(body) },
-  });
-}
 async function openFolder(d: WholeDaemon, path: string): Promise<void> {
   const item = { kind: 'folder', path, access: 'write', space: 'personal', label: 'Papers' };
   const said = await d.phone.change('POST', '/policy/pending', { items: [item] });
@@ -38,19 +28,6 @@ async function openFolder(d: WholeDaemon, path: string): Promise<void> {
     said['pendingId'] as string,
   );
   await sign(d, { kind: 'folder', folderId: String(row?.['id']), path, access: 'write', space: 'personal' });
-}
-const choose = (d: WholeDaemon, value: JsonObject | string): Promise<JsonObject> =>
-  d.phone.change('POST', '/policy/pending', {
-    items: [{ kind: 'thing_setting', key: 'full_access', value }],
-  });
-/** The one signature: the sheet is shown, and what is signed is its digest. */
-async function turnOn(d: WholeDaemon): Promise<string> {
-  const { fullAccess } = (await d.phone.call('GET', '/policy')) as { fullAccess: { manifest: string } };
-  const shown = await choose(d, { choice: 'on', manifest: fullAccess.manifest });
-  const { pendingId, diffDigest, policyVersion } = shown as Record<string, string | number>;
-  assert.equal(sha256Hex(shown['diff'] as string), diffDigest);
-  await sign(d, { kind: 'policy', pendingId, diffDigest, policyVersion } as JsonObject);
-  return shown['diff'] as string;
 }
 function folder(t: TestContext): string {
   const path = join(ownerRoot(t), 'papers');
@@ -130,6 +107,41 @@ test('access.daemon: one signature and the bot works without a question; one tap
   );
   await d.approve(JSON.parse(String(open?.['body'])) as ApprovalCard);
   await until('the script is there', () => existsSync(path('three.sh')));
+});
+
+const schedule = (operation: string, args: JsonObject): Turn =>
+  calls('tool_call', { op: 'call', name: 'schedule', operation, args });
+
+test('access.planning: what costs each time it starts by itself is signed for, also under full access', async (t) => {
+  const cron = (expr: string): JsonObject => ({ kind: 'cron', expr, tz: 'owner' });
+  const page = (prompt: string): JsonObject => ({
+    ...{ name: 'Evening page', slug: 'evening', prompt, why: WHY, trigger: cron('0 21 * * *') },
+  });
+  const tide: JsonObject = {
+    ...{ name: 'Tide', slug: 'tide', trigger: cron('0 8 * * *') },
+    script: { language: 'sh', source: 'true' },
+  };
+  const d = await wholeDaemon(t, [
+    schedule('create', { automation: tide }),
+    schedule('create', { automation: page('Write three lines about the day.') }),
+    says('Both are there.'),
+    schedule('disable', { slug: 'evening' }),
+    schedule('enable', { slug: 'evening' }),
+    says('It is on again.'),
+    schedule('update', { slug: 'evening', automation: page('Write thirty lines about the day.') }),
+  ]);
+  assert.equal(await d.host.need('scheduler'), 'ready');
+  await turnOn(d);
+  const isOn = (slug: string): unknown =>
+    d.rows('SELECT enabled FROM automations WHERE slug = ?', slug)[0]?.['enabled'];
+  assert.equal(await d.ask(await d.thread(), 'Set these up.'), 'needs_owner');
+  assert.deepEqual([isOn('tide'), isOn('evening'), approvals(d)], [1, undefined, 1], 'the free one is there');
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded');
+  assert.equal(await d.ask(await d.thread(), 'Off, and on again.'), 'needs_owner');
+  assert.deepEqual([isOn('evening'), approvals(d)], [0, 2]);
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded');
+  assert.equal(await d.ask(await d.thread(), 'Make it longer.'), 'needs_owner');
+  assert.deepEqual([isOn('evening'), approvals(d)], [1, 3]);
 });
 
 // The daemon in a process of its own asks macOS whose disk a folder is on. Elsewhere nobody can say, so it asks the owner.

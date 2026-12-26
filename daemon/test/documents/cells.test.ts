@@ -276,3 +276,106 @@ test('open.limits: a workbook that is damaged or of another kind is refused with
     'unsupported',
   );
 });
+
+/** What is said of each cell below the names of a range, row by row. */
+const statusIn = async (bytes: Buffer, range: string): Promise<string[][]> =>
+  (
+    await sample(await openBook(bytes), { table: { sheet: 'Data', range, headerRows: 1 }, count: 20 })
+  ).rows.map((row) => row.map((c) => c.status));
+
+test('query.status: a sum of sums reads each cell once, also when one further down begins in the same row', async () => {
+  const stored = (b3: number, a4: number): Buffer =>
+    oneSheet([
+      ['A', 'B'],
+      [1, { f: 'SUM(A2:A2)', v: 1 }],
+      [2, { f: 'SUM(A2:A4)', v: b3 }],
+      [{ f: 'SUM(A2:A3)', v: a4 }],
+    ]);
+  const said = async (bytes: Buffer): Promise<(string | undefined)[]> => {
+    const rows = await statusIn(bytes, 'A1:B4');
+    return [rows[1]?.[1], rows[2]?.[0]];
+  };
+  assert.deepEqual(await said(stored(6, 3)), ['cached', 'cached']);
+  assert.deepEqual(await said(stored(10, 5)), ['differs', 'differs']);
+});
+
+test('query.status: the least and the largest are one of the cells, so the size of the others allows them nothing', async () => {
+  const last = async (one: number, other: number, f: string, v: number): Promise<string | undefined> =>
+    (
+      await statusIn(
+        oneSheet([
+          ['K', 'V'],
+          ['a', one],
+          ['b', other],
+          ['c', { f, v }],
+        ]),
+        'A1:B4',
+      )
+    )[2]?.[1];
+  assert.equal(await last(1, 1e14, 'MIN(B2:B3)', 1.1), 'differs');
+  assert.equal(await last(1, 1e14, 'MIN(B2:B3)', 1), 'cached');
+  assert.equal(await last(-1, -1e14, 'MAX(B2:B3)', -1.1), 'differs');
+  assert.equal(await last(-1, -1e14, 'MAX(B2:B3)', -1), 'cached');
+  assert.equal(await last(0.3, 1e14, 'MIN(B2:B3)', 0.1 + 0.2), 'cached', 'the noise of a binary fraction');
+});
+
+test('query.status: a whole number of 16 digits is counted, and no other sum over it is judged', async () => {
+  const last = async (long: Content, f: string, v: number): Promise<string | undefined> =>
+    (
+      await statusIn(
+        oneSheet([
+          ['K', 'V'],
+          ['a', long],
+          ['b', 1],
+          ['c', { f, v }],
+        ]),
+        'A1:B4',
+      )
+    )[2]?.[1];
+  const number = '#raw:1000000000000000';
+  assert.equal(await last(number, 'COUNT(B2:B3)', 2), 'cached');
+  assert.equal(await last(number, 'COUNT(B2:B3)', 1), 'differs');
+  for (const fn of ['SUM', 'MIN', 'MAX', 'AVERAGE'])
+    assert.equal(await last(number, `${fn}(B2:B3)`, 5), 'cached', fn);
+  assert.equal(await last('1000000000000000', 'COUNT(B2:B3)', 1), 'cached', 'the same signs as a text');
+  assert.equal(await last('1000000000000000', 'COUNT(B2:B3)', 2), 'differs');
+});
+
+test('query.status: a narrow question finds the old total that a wide one finds, through cells beside its range', async () => {
+  const bytes = makeBook({
+    sheets: [
+      {
+        name: 'Data',
+        rows: [
+          ['Sum', null, 'Part'],
+          [{ f: 'SUM(C2:C2)', v: 5 }, null, { f: 'SUM(Source!A1:A2)', v: 5 }],
+        ],
+      },
+      { name: 'Source', rows: [[3], [4]] },
+    ],
+  });
+  assert.deepEqual(await statusIn(bytes, 'A1:A2'), [['differs']]);
+  assert.deepEqual((await statusIn(bytes, 'A1:C2'))[0]?.[0], 'differs');
+});
+
+test('query.status: a sum over a sheet that cannot be opened is told as not worked out, one over another file is not', async () => {
+  const over = async (f: string) =>
+    ask(
+      oneSheet([
+        ['K', 'V'],
+        ['a', { f, v: 5 }],
+        ['b', 7],
+      ]),
+      {
+        table: 'Data!A1:B3',
+        measures: [{ fn: 'sum', column: 'V', as: 's' }],
+      },
+    );
+  const gone = await over('SUM(Gone!A1:A2)');
+  assert.deepEqual([gone.rows, gone.exact], [[[{ n: '12' }]], false]);
+  assert.match(
+    gone.notes.join(),
+    /1 sum of cells on a sheet that could not be opened was not worked out again/,
+  );
+  assert.equal((await over("SUM('[1]Other'!A1:A2)")).exact, true);
+});

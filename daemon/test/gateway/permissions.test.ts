@@ -17,15 +17,27 @@ const CLI: RouteId[] = [
     'POST /runs/{id}/steer',
   ] as const),
   ...(['POST /runs/{id}/cancel', 'POST /cards/{id}/seen', 'POST /cards/{id}/answer'] as const),
-  ...(['POST /actions/{id}/decision', 'POST /grants/{id}/revoke', 'POST /pause'] as const),
+  ...([
+    'POST /actions/{id}/decision',
+    'POST /grants/{id}/revoke',
+    'POST /folders/{id}/close',
+    'POST /pause',
+  ] as const),
   ...([
     'POST /accounts/{id}/pause',
     'POST /devices/{id}/revoke',
+    'POST /devices/{id}/stop',
     'POST /devices/{id}/drop-approval',
   ] as const),
-  'POST /policy/pending/{id}/decline',
-  ...(['POST /blobs', 'WS /stream', 'POST /sync/ledger'] as const),
+  ...([
+    'POST /policy/pending/{id}/decline',
+    'POST /mandates/{id}/shrink',
+    'POST /mandates/{id}/stop',
+  ] as const),
+  ...(['POST /blobs', 'POST /blobs/parts', 'POST /blobs/join', 'WS /stream', 'POST /sync/ledger'] as const),
   ...(['POST /backup/run', 'POST /backup/test'] as const),
+  // The plans that the owner pays: the programs of the vendors, and signing in and out there (R-579).
+  ...(['POST /runtime/install/{runtime}', 'POST /models/doors/{id}', 'POST /models/sign-ins/{id}'] as const),
 ];
 const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'node' || id === 'WS /node') return kind === 'node' && id === 'WS /node';
@@ -89,12 +101,12 @@ test('permissions.table: a command line answers questions and notices only, and 
 test('approval_key.k_routes: every route marked K asks for the right signature', async (t) => {
   const done: string[] = [];
   const own = ALL.filter(
-    ({ route }) => route.approvalKey?.some((k) => k !== 'approval' && k !== 'grant') === true,
+    ({ route }) => route.approvalKey?.some((k) => !['approval', 'grant', 'mandate'].includes(k)) === true,
   );
   const { g, phone, add } = await paired(t, {
     wire: () => {
       for (const { id } of own) {
-        if (id === 'POST /resume' || id === 'POST /devices/enrol') continue;
+        if (['POST /resume', 'POST /devices/enrol', 'PUT /link/relay'].includes(id)) continue;
         mount(id, {
           handle: (_t, _q, c) => {
             done.push(`${id} ${c.signed?.kind ?? 'unsigned'}`);
@@ -105,7 +117,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 12);
+  assert.equal(own.length, 13);
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
@@ -158,6 +170,7 @@ const SIGNED: Record<string, JsonObject> = {
   resume: {},
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  link_relay: { url: 'https://relay.example/', billDay: 14 },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   release: { version: '1.1.0', commit: 'ab'.repeat(20), digest: 'ab'.repeat(32) },
   rollback: { version: '1.0.0' },

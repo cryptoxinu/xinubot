@@ -1,3 +1,4 @@
+import type { BrowserOptions } from '../../src/browser/module.ts';
 import type { Address } from '../../src/gateway/loopback.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
 import type { PushOptions } from '../../src/gateway/push/module.ts';
@@ -17,6 +18,9 @@ interface Options {
   redactor: Redactor;
   address?: Address;
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  browser?: Omit<BrowserOptions, 'folder'>;
+  /** The services that the build knows, in the place of its own list. */
+  connections?: { directory?: unknown };
   apple?: PushOptions;
   proves?: ProvenanceCheck;
   freeForUpdate?: () => Promise<number>;

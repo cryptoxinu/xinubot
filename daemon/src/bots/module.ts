@@ -9,6 +9,7 @@ import { XinuError } from '../errors.ts';
 import { mountBots } from '../gateway/routes/bots.ts';
 import { mountHome } from '../gateway/routes/home.ts';
 import { mountImports } from '../gateway/routes/imports.ts';
+import { mountNewBots } from '../gateway/routes/new-bot.ts';
 import { mountProposals } from '../gateway/routes/proposals.ts';
 import type { DaemonModule, Host, Try } from '../host.ts';
 import { idMaker } from '../ids.ts';
@@ -65,6 +66,8 @@ export interface BotsOptions {
   dir: DataDir;
   /** The bytes that are free where a folder is. A test says another number. */
   free?: (folder: string) => number;
+  /** The version of this program, as Xinu Host says it. */
+  version: () => string;
 }
 
 /** The bots, the spaces they work in, and `home/`, where the owner reads and changes both. */
@@ -89,7 +92,7 @@ export function botsModule(o: BotsOptions): DaemonModule {
   };
 }
 
-function build(h: Host, { dir, free = freeAt }: BotsOptions) {
+function build(h: Host, { dir, free = freeAt, version }: BotsOptions) {
   const { clock } = h;
   const store = (): Store => h.store;
   const newId = idMaker(clock);
@@ -110,7 +113,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     inForce: (r, path) => home.view(r)?.read(path) ?? null,
   });
   const proposals = () => h.port('proposals');
-  const makers: Makers = { home: repo, roster, clock, newId };
+  const makers: Makers = { home: repo, roster, clock, newId, version };
   const ends = new Ends({
     ...{ home: repo, roster, edits, policy, clock, newId },
     ...{ grants: () => h.port('grants'), lapse: (t, bot) => queue.lapseBot(t, bot) },
@@ -155,7 +158,8 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   home.addCheck('spaces/*/providers.yaml', readBy(readProviders));
   h.extend('devices', (d) => {
     d.onRevoked((t) => stopRuns(t));
-    d.onDisowned((t, gone) => takeBackBots(t, { clock, log, roster, ends, proposals: queue }, gone));
+    const holds = () => h.port('holds');
+    d.onDisowned((t, gone) => takeBackBots(t, { log, roster, ends, proposals: queue, holds }, gone));
   });
   home.onChange((t, { proposalId }, { commit, paths }) => {
     const again = (x: Tx, file: HomeFile): void => outside.askAgain(x, file);
@@ -168,8 +172,15 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     }
   });
   rights.register();
-  for (const kind of ['soul', 'memory_file', 'home_edit', 'skill', 'automation'] as const)
+  for (const kind of ['soul', 'memory_file', 'home_edit', 'skill'] as const)
     queue.addApplier(applierOfFiles(kind, { home: repo, edits }));
+  const files = applierOfFiles('automation', { home: repo, edits });
+  queue.addApplier({
+    kind: 'automation',
+    // A version with its sheet is the scheduler's. Any other brings a file, which stays switched off.
+    apply: (t, p, accepted) =>
+      h.optional('automationApplier')?.accept(t, p, accepted) ?? files.apply(t, p, accepted),
+  });
   for (const kind of ['bot', 'recipe'] as const) queue.addApplier(applierOfBots(kind, makers));
   imports.register(recipeImporter({ ...makers, store, blobs, repo: home, proposals }));
   h.extend('toolRegistry', (r) =>
@@ -193,6 +204,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     words,
     knowledge: () => h.optional('knowledge'),
   });
+  mountNewBots({ ...makers, repo, queue });
   mountHome({ home: repo, edits, ends, words });
   mountProposals({
     ...{ store, queue, words },
@@ -282,7 +294,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
       follows = true;
       home.show();
       s.tx((t: Tx) => {
-        seed(t, home);
+        seed(t, home, version());
         rights.copy(t, system);
         policy().offerAgain(t);
       });

@@ -2,7 +2,6 @@ import type { ErrorCode } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, RedactHit, Redactor } from '../ports.ts';
-import type { BlobStore } from '../store/index.ts';
 import { type Breakers, profileKey } from './breakers.ts';
 import type { Catalogue, Denial } from './catalogue.ts';
 import { type Chain, type Target, effortFor } from './chain.ts';
@@ -50,6 +49,8 @@ type Outcome =
   | { kind: 'unsettled'; hadOutput: boolean }
   /** The answer had not the shape that was asked for. */
   | { kind: 'shape'; detail: string }
+  /** Its connection broke before any answer, and the caller wants it once more. */
+  | { kind: 'again' }
   | { kind: 'failed'; failure: Failure; hadOutput: boolean };
 type Finish = Extract<WireEvent, { type: 'finish' }>;
 
@@ -59,7 +60,7 @@ interface Job {
   clean: Clean;
   /** Null when no shape was asked for. */
   check: ShapeCheck | null;
-  pictures: Map<string, Uint8Array>;
+  pictures: Map<string, { bytes: Uint8Array; mediaType: string }>;
   signal: AbortSignal;
 }
 
@@ -76,7 +77,8 @@ interface FallbackClientOptions {
   clock: Clock;
   log: () => Logger;
   redactor: () => Redactor;
-  blobs: () => Pick<BlobStore, 'open'>;
+  /** The one place that gives the bytes of a picture: a copy made for models, never what came (L48, rule 14). */
+  picture: (blob: string) => Promise<{ bytes: Uint8Array; mediaType: string }>;
   breakers: Breakers;
   prices: PriceBook;
   catalogue: Catalogue;
@@ -214,6 +216,7 @@ export class FallbackClient implements ModelClient {
         if (out.kind === 'changed' && ++builds < BUILDS) continue;
         attempt += 1;
         if (out.kind === 'done' || out.kind === 'gone') return;
+        if (out.kind === 'again') continue;
         if (out.kind === 'unsettled') {
           yield failed('accounting_failed', UNSETTLED, { ref, hadOutput: out.hadOutput });
           return;
@@ -270,9 +273,7 @@ export class FallbackClient implements ModelClient {
   async #call(t: Target, { req, clean, pictures }: Job, transport: Transport) {
     for (const blob of clean.messages.flatMap((m) => images(m.content))) {
       if (pictures.has(blob)) continue;
-      const chunks: Uint8Array[] = [];
-      for await (const c of this.#o.blobs().open(blob)) chunks.push(c);
-      pictures.set(blob, Buffer.concat(chunks));
+      pictures.set(blob, await this.#o.picture(blob));
     }
     const { profile, entry, key } = t;
     const to = targetOf(profile, entry.model, key);
@@ -301,7 +302,10 @@ export class FallbackClient implements ModelClient {
     maxOutputTokens: number,
   ): Made['size'] {
     const shown = clean.messages.flatMap((m) => images(m.content));
-    const pictureBytes = shown.reduce((n, b) => n + Math.ceil((pictures.get(b)?.length ?? 0) / 3) * 4, 0);
+    const pictureBytes = shown.reduce(
+      (n, b) => n + Math.ceil((pictures.get(b)?.bytes.length ?? 0) / 3) * 4,
+      0,
+    );
     const requestBytes = Math.max(0, bytes - pictureBytes);
     // The plain estimate, not the cautious one of the hold: that would send back requests that fit.
     const tokens = Math.ceil(requestBytes * PLAIN_RATIO) + shown.length * IMAGE_TOKENS;
@@ -431,12 +435,15 @@ export class FallbackClient implements ModelClient {
         hadOutput: hadOutput || held.some((h) => h.type === 'tool_call') || answer !== '',
       });
       // What was learned is written down before the reader gets a word of it: it may never read on.
+      // A connection that broke once says nothing yet about the provider.
+      const repeats = failure !== null && transport.broken && req.repeatsBroken?.() === true;
       if (failure === null) this.#recovered(profile, ref.model, before);
-      else this.#note(profile, ref, failure);
+      else if (!repeats) this.#note(profile, ref, failure);
       if (!(await settle())) return { kind: 'unsettled', hadOutput };
       if (signal.aborted) return { kind: 'gone' };
       const bill = (ticket as Ticket | null)?.bill ?? null;
       if (bill !== null) yield { type: 'usage', ref, ...bill };
+      if (repeats) return { kind: 'again' };
       if (failure !== null) return { kind: 'failed', failure, hadOutput };
       const reason = finish?.reason;
       if (check !== null && reason !== 'tool_calls') {

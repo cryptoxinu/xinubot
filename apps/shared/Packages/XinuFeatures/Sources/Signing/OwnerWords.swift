@@ -20,14 +20,17 @@ enum OwnerWords {
     case .resume: "Let Xinu Bot work again"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
+    case .linkRelay(let relay):
+      relay.url == nil ? "Stop using your own relay" : "Use your own relay"
     case .folder(let folder):
       folder.access == .write
         ? "Let your bots read and change this folder" : "Let your bots read this folder"
     case .resolve(let resolve):
       resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
-    case .device: "Add a device"
+    case .device(let device): "Let “\(device.name)” use Xinu Bot"
     case .release(let release): "Install version \(release.version) on your Mac"
     case .rollback(let rollback): "Go back to version \(rollback.version)"
+    case .mandate(let sheet): "Let \(sheet.bot) work without asking"
     }
   }
 
@@ -44,11 +47,13 @@ enum OwnerWords {
     case .resume: "Let it work"
     case .houseRemove: "Remove the house"
     case .houseNoHeat: "It doesn't heat anything"
+    case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
-    case .device: "Add device"
+    case .device: "Let it in"
     case .release: "Install"
     case .rollback: "Go back"
+    case .mandate: "Let it do this"
     }
   }
 
@@ -66,11 +71,22 @@ enum OwnerWords {
           ? [
             ("What goes", "Everything that was read through it, and what your bots made of that"),
             ("Stays", "What you wrote yourself"), ("Undo", "Not possible"),
-          ] : [("Items", purge.refs.joined(separator: "\n"))]
+          ] : [("What goes", things(purge.refs.count))]
       case .resume: []
       case .houseRemove: []
       case .houseNoHeat(let thing):
         [("Thing", thing.name), ("What you say of it", "What it runs does not heat")]
+      case .linkRelay(let relay):
+        [
+          ("Address", relay.url),
+          (
+            "What it learns",
+            relay.url == nil
+              ? nil
+              : "When your devices and your Mac connect, from which internet addresses, and how much they send. No content"
+          ),
+          ("The bill comes on day", relay.billDay.map(String.init)),
+        ]
       case .folder(let folder):
         [
           ("Folder", folder.path),
@@ -83,6 +99,7 @@ enum OwnerWords {
               : folder.copiedBy == nil
                 ? "Your bots ask when others can read it too" : "Your bots ask each time"
           ),
+          ("Folders inside", "One that you took back stays closed until you share it itself"),
         ]
       case .resolve(let resolve): [("Action", resolve.actionId)]
       case .device(let device):
@@ -96,6 +113,7 @@ enum OwnerWords {
         ]
       case .release(let release):
         [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
+      case .mandate(let sheet): [("What it is for", sheet.purpose)]
       case .rollback(let rollback): [("Version", rollback.version)]
       }
     return pairs.compactMap { name, value in
@@ -114,6 +132,11 @@ enum OwnerWords {
       } else {
         "Your data stays as it is. Your bots stop for a few minutes."
       }
+    case .device(let device):
+      "It will read all your talks and write to your bots as you. Go on only if this is your own Mac and its code is in front of you now."
+        + (device.hostInstalled
+          ? " Xinu Host runs on that Mac too, so it approves nothing. Your other devices keep doing that."
+          : "")
     default: nil
     }
   }
@@ -140,6 +163,13 @@ enum OwnerWords {
     case .automation(let automation): automation.items
     default: []
     }
+  }
+
+  /// Their ids say nothing to anybody. What they are stood on the list that this sheet came from.
+  static func things(_ count: Int) -> String {
+    count == 1
+      ? "The one thing on the list before this"
+      : "The \(count) things you picked on the list before this"
   }
 
   /// A change that waits, one sentence for each thing in it. What gets signed is the exact text.

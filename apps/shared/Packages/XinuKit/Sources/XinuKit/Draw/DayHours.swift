@@ -26,22 +26,32 @@ struct DayPlan: Equatable {
   init(_ events: [CalendarWords.Event], free: Double?, letter: CGFloat = 1) {
     let from = min(KitSize.dayFrom, Rules.whole((events.first?.start ?? 24).rounded(.down)))
     let to = max(KitSize.dayTo, Rules.whole((events.map(\.end).max() ?? 0).rounded(.up)))
-    let rooms = events.map { event in
-      let next = events.map(\.start).filter { $0 >= event.end && $0 > event.start }
-      let ends =
-        next + [Double(to)] + [free].compactMap(\.self).filter { event.hasEnd && $0 >= event.end }
+    let rooms: [CGFloat] = events.map { event in
+      var ends: [Double] = events.map(\.start).filter { $0 >= event.end && $0 > event.start }
+      ends.append(Double(to))
+      if let free, event.hasEnd, free >= event.end { ends.append(free) }
       return CGFloat((ends.min() ?? event.end) - event.start)
     }
     let gap = KitSize.blockGap
-    let wanted = rooms.filter { $0 > 0 }.map { (KitSize.blockTight * letter + gap) / $0 }
+    let tight: CGFloat = KitSize.blockTight * letter
+    let wanted: [CGFloat] = rooms.filter { $0 > 0 }.map { (tight + gap) / $0 }
     let hour = min(max(KitSize.hour, wanted.max() ?? 0), KitSize.hourMost)
-    let lanes = Self.lanes(events)
+    let least = KitSize.blockLeast * letter
+    let heights: [CGFloat] = zip(events, rooms).map { event, room in
+      let own: CGFloat = CGFloat(event.end - event.start) * hour - gap
+      let grown: CGFloat = min(least, room * hour - gap)
+      return max(own, grown, tight)
+    }
+    // Two blocks may touch, so a line of the lower edge does not count.
+    let lanes = Self.lanes(
+      events.map(\.start),
+      until: zip(events, heights).map { event, height in
+        max(event.end, event.start + Double((height - Size.line) / hour))
+      })
     (self.from, self.to, self.hour) = (from, to, hour)
     places = events.indices.map { index in
-      let event = events[index]
+      let (event, height) = (events[index], heights[index])
       let own = CGFloat(event.end - event.start) * hour - gap
-      let least = KitSize.blockLeast * letter
-      let height = max(own, min(least, rooms[index] * hour - gap), KitSize.blockTight * letter)
       return Place(
         lane: lanes[index].place, of: lanes[index].of,
         top: CGFloat(event.start - Double(from)) * hour, height: height,
@@ -49,9 +59,10 @@ struct DayPlan: Equatable {
     }
   }
 
-  /// Blocks at the same time stand beside each other.
-  private static func lanes(_ events: [CalendarWords.Event]) -> [(place: Int, of: Int)] {
-    var lanes = events.map { _ in (place: 0, of: 1) }
+  /// Blocks that would cover each other stand beside each other. What counts is where a block ends as it is drawn: an
+  /// event without an end takes no time, but its words take room.
+  private static func lanes(_ starts: [Double], until drawn: [Double]) -> [(place: Int, of: Int)] {
+    var lanes = starts.map { _ in (place: 0, of: 1) }
     var group: [Int] = []
     var until = 0.0
     var ends: [Double] = []
@@ -59,17 +70,17 @@ struct DayPlan: Equatable {
       for index in group { lanes[index].of = max(ends.count, 1) }
       (group, ends) = ([], [])
     }
-    for (index, event) in events.enumerated() {
-      if event.start >= until { close() }
-      if let free = ends.firstIndex(where: { $0 <= event.start }) {
+    for (index, (start, end)) in zip(starts, drawn).enumerated() {
+      if start >= until { close() }
+      if let free = ends.firstIndex(where: { $0 <= start }) {
         lanes[index].place = free
-        ends[free] = event.end
+        ends[free] = end
       } else {
         lanes[index].place = ends.count
-        ends.append(event.end)
+        ends.append(end)
       }
       group.append(index)
-      until = max(until, event.end)
+      until = max(until, end)
     }
     close()
     return lanes

@@ -7,6 +7,7 @@ import XinuProtocol
 
 private let route = "POST /threads/\(thread)/messages"
 private let hour: Millis = 3_600_000
+private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", blocks: [])
 
 @Suite struct OutboxTests {
   let store: Store
@@ -33,6 +34,16 @@ private let hour: Millis = 3_600_000
     #expect(second.mutation.body["clientOpId"] == .string(id))
   }
 
+  /// After new keys nobody would say it again, and the device before would stay on the list of the Mac.
+  @Test func theDeviceBeforeGoesHoweverLongThereWasNoConnection() async throws {
+    try await store.speak(as: "dev_1", at: 0)
+    try await store.speak(as: "dev_2", at: 0)
+    let message = try await add()
+    let next = try #require(try await store.nextToSend(at: 49 * hour))
+    #expect(next.mutation.route == "POST /devices/dev_1/revoke")
+    #expect(try await store.outbox().first { $0.id == message }?.state == .expired)
+  }
+
   @Test func aRestartKeepsTheList() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -57,6 +68,18 @@ private let hour: Millis = 3_600_000
     try await store.resend(decision, at: 50 * hour)
     #expect(try await store.nextToSend(at: 50 * hour)?.id == id)
     #expect(try await store.outbox().last?.state == .expired)
+  }
+
+  /// The owner taps on a held one: that is a wish of now. A refusal of an approval still ends with the approval.
+  @Test func whatIsSentAgainMayWaitAsLongOnceMore() async throws {
+    let tap = try await add(.other, expiresAt: 24 * hour)
+    let denial = try await add(.denial, expiresAt: 24 * hour)
+    for id in [tap, denial] { try await store.settle(id, .held) }
+    #expect(try await store.nextToSend(at: 30 * hour) == nil)
+    for id in [tap, denial] { try await store.resend(id, at: 30 * hour) }
+    #expect(try await store.nextToSend(at: 53 * hour)?.id == tap)
+    #expect(try await store.nextToSend(at: 54 * hour) == nil)
+    #expect(try await store.outbox().map(\.state) == [.expired, .expired])
   }
 
   @Test func anEpochChangeHoldsMessagesAndEndsDecisions() async throws {
@@ -88,6 +111,37 @@ private let hour: Millis = 3_600_000
     #expect(try await store.outbox().isEmpty)
     try await store.settle(decide("crd_1"), .accepted)
     #expect(try await store.outbox().map(\.state) == [.accepted])
+  }
+
+  /// Another device was first. What was signed here goes nowhere any more; a no still goes, and hears who was first.
+  @Test func aSignedAnswerThatWaitsGoesWithItsCard() async throws {
+    let open = CardRecord(
+      id: "crd_1", threadId: thread, state: .open, createdBy: .bot,
+      body: .text(TextCard(markdown: "Hi")))
+    try await store.replace(with: snapshot(cards: [open]))
+    for kind in [Mutation.Kind.decision, .denial] {
+      try await store.enqueue(
+        Mutation(kind: kind, route: "POST /actions/act_1/\(kind)", cardId: "crd_1"), id: UUID(),
+        at: 0)
+    }
+    var closed = open
+    (closed.state, closed.resolvedBy) = (.resolved, "dev_2")
+    _ = try await store.apply([event(1, .cardUpdated(CardChanged(card: closed)))])
+    #expect(try await store.outbox().map(\.mutation.kind) == [.denial])
+  }
+
+  /// A run can be stopped before its act has left, and not after.
+  @Test func anActCanBeStoppedUntilItLeaves() async throws {
+    var can = store.observeStop(of: "act_1", run: "run_1").makeAsyncIterator()
+    #expect(await can.next() == false)
+    _ = try await store.apply([
+      event(1, .runState(RunStateChanged(runId: "run_1", state: .needsOwner)))
+    ])
+    #expect(await can.next() == true)
+    _ = try await store.apply([
+      event(2, .actionState(ActionStateChanged(actionId: "act_1", state: .dispatched)))
+    ])
+    #expect(await can.next() == false)
   }
 
   /// An answer that waits for the owner after a new pairing is worth nothing once its card is closed or gone.
@@ -124,6 +178,42 @@ private let hour: Millis = 3_600_000
       event(1, .runState(RunStateChanged(runId: "run_1", state: .succeeded)))
     ])
     #expect(try await store.outbox().isEmpty)
+  }
+
+  /// The owner relies on it, so it goes out also after a long time without the Mac. A second tap is one act.
+  @Test func whatWasTakenBackNeverGrowsTooOld() async throws {
+    let revoke = Mutation(kind: .revoke, route: "POST /grants/grt_1/revoke")
+    try await store.enqueue(revoke, id: UUID(), at: 0)
+    let late = OutboxLimits.age * 10
+    let sent = try #require(try await store.nextToSend(at: late))
+    #expect(sent.mutation.kind == .revoke)
+    try await store.settle(sent.id, .refused)
+    try await store.enqueue(revoke, id: UUID(), at: late)
+    #expect(try await store.outbox().map(\.state) == [.queued])
+  }
+
+  /// The page said that the permission ends when the two connect again. So it does, also on a Mac that came back from a
+  /// backup and for a device with new keys.
+  @Test func whatWasTakenBackGoesToARestoredMacToo() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let first = try Store(StoreLocation(folder: folder), of: "one")
+    try await first.speak(as: "dev_1", at: 0)
+    try await first.keepPermissions(.array([]))
+    try await first.enqueue(
+      Mutation(kind: .revoke, route: "POST /grants/grt_1/revoke"), id: UUID(), at: 0)
+    try await first.enqueue(Mutation(kind: .other, route: "POST /threads"), id: UUID(), at: 0)
+    #expect(try await first.nextToSend(at: 1)?.mutation.kind == .revoke)
+    try first.close()
+    let second = try Store(
+      StoreLocation(folder: folder), of: "two",
+      moving: .init(from: "one", device: "dev_2", epoch: 5))
+    #expect(try await second.permissions() == nil)
+    #expect(try await second.nextToSend(at: 1)?.mutation.kind == .revoke)
+    #expect(try await second.outbox().map(\.state) == [.sending, .held])
+    try await second.speak(as: "dev_3", at: 1)
+    #expect(try await second.outbox().first?.state == .sending)
+    try second.close()
   }
 
   @Test func theListHasAnEnd() async throws {
@@ -175,6 +265,7 @@ private let hour: Millis = 3_600_000
     }
     try await first.settle(ids[0], .accepted)
     try await first.type(unsent("canary draft"), in: thread)
+    try await first.keepView(ofBefore, of: thread)
     try first.close()
 
     let move = Store.Move(from: "one", device: "dev_2", epoch: 5)
@@ -184,6 +275,7 @@ private let hour: Millis = 3_600_000
         moving: .init(from: "three", device: "dev_2", epoch: 5))
     }
     let second = try Store(StoreLocation(folder: folder), of: "two", moving: move)
+    #expect(try await second.view(ofBefore.id) == nil)
     #expect(try await second.outbox().map(\.state) == [.held, .held, .expired])
     #expect(try await second.thread(thread, limit: 1).thread == nil)
     #expect(try await second.composer(thread).text.text == "canary draft")
@@ -275,16 +367,22 @@ private let hour: Millis = 3_600_000
     }
     try await first.settle(ids[0], .accepted)
     try await first.type(unsent("canary draft"), in: thread)
+    let part = String(repeating: "a", count: 64)
+    try await first.uploaded(part, at: 0)
+    #expect(try await first.areUp([part], at: 1) == [part])
+    try await first.keepView(ofBefore, of: thread)
     try first.close()
 
     let second = try Store(
       StoreLocation(folder: folder), of: "two",
       moving: .init(from: "one", device: "dev_2", epoch: 5, isProven: false))
+    #expect(try await second.areUp([part], at: 1).isEmpty, "that Mac has none of the files")
     try await second.speak(as: "dev_2", at: 1)
     for id in ids { try await second.resend(id, at: 1) }
     let left = try await second.outbox()
     #expect(left.map(\.state) == [.kept, .kept], "what was not sent, and the draft")
     #expect(left.first?.id == ids[1])
+    #expect(try await second.view(ofBefore.id) == nil)
     #expect(try await second.composer(thread).text.text.isEmpty)
     #expect(try await second.link().needsLedger == false)
     #expect(try await second.link().epoch == 5)

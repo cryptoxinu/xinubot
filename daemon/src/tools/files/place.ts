@@ -1,8 +1,9 @@
 import { lstatSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { FilePlace } from '@xinu/proto';
+import type { FilePlace, JsonObject } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
 import type { StoreAccess } from '../../policy/facts.ts';
-import type { Folder } from '../paths/folders.ts';
+import type { Folder, Folders } from '../paths/folders.ts';
 import { folded, isHome } from '../paths/sensitive.ts';
 import type { DiskOf } from './local-volume.ts';
 
@@ -111,3 +112,12 @@ export function accessAt(place: Place, folder: Folder): StoreAccess {
   const isAllowed = place.by === 'iCloud' && folder.editsCopied === true && folder.copiedBy === place.by;
   return { ref, access: isAllowed ? 'only_owner' : 'unknown', version: `copied:${place.by}` };
 }
+
+/** The same for the target of a change, which names its folder and its real path. */
+export const accessIn =
+  (p: { folders: Pick<Folders, 'list'>; placeOf: PlaceOf }) =>
+  async ({ folderId, path }: JsonObject): Promise<StoreAccess> => {
+    const folder = p.folders.list().find((f) => f.id === folderId);
+    if (folder === undefined) throw new XinuError('not_found', 'the folder is not open');
+    return accessAt(await p.placeOf(typeof path === 'string' ? path : ''), folder);
+  };

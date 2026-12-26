@@ -51,6 +51,46 @@ struct TransportTests {
     #expect(try Data(contentsOf: none.url).isEmpty)
   }
 
+  @Test("link.offered: a Mac that shows its code asks over the connection of whoever called it")
+  func offered() async throws {
+    let secret = LinkKeys.newSecret()
+    let place = try await CalledPlace(
+      secret: secret, carrier: net, relays: [Host.relay.url], clock: FastClock())
+    let relays = [OfferedRelay(kind: .free, url: Host.relay.url)]
+    #expect(place.link == OfferedLink(id: key(secret), relays: relays))
+    // Somebody who calls and says nothing takes the turn of nobody else.
+    let stranger = LinkKeys.newSecret()
+    net.change { $0.silentCallers = [key(stranger)] }
+    let silent = try await net.endpoint(secret: stranger, relay: Host.relay, accepts: false)
+    let calling = Task { _ = try? await silent.dial(key(secret)) }
+    try await eventually("the stranger has called") { net.dials.count == 1 }
+
+    let caller = try await net.endpoint(secret: phone, relay: Host.relay, accepts: false)
+    let serving = Task {
+      let connection = try await caller.dial(key(secret))
+      let stream = try #require(await connection.next())
+      var got = Data()
+      while got.range(of: Data("\r\n\r\n".utf8)) == nil { got += try await stream.read() }
+      try await stream.write(Data("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".utf8))
+      try await stream.finish()
+      let line = String(decoding: got, as: UTF8.self).components(separatedBy: "\r\n")[0]
+      return (line, await connection.ended())
+    }
+    let way = try #require(await place.next())
+    let answer = try await way.send(request("GET", "/v1/pair/status"))
+    #expect(answer.status == 200 && answer.body == Data("ok".utf8))
+    await #expect(throws: TransportError.hostSilent) {
+      _ = try await way.open(request("GET", "/v1/stream"))
+    }
+    way.close()
+    let (line, end) = try await serving.value
+    #expect(line == "GET /v1/pair/status HTTP/1.1" && end == .done)
+    place.close()
+    #expect(await place.next() == nil)
+    await calling.value
+    for one in [silent, caller] { one.close() }
+  }
+
   @Test("link.parts: a part goes from its place in the file, and says how far it is")
   func parts() async throws {
     let host = try await host()
@@ -78,6 +118,24 @@ struct TransportTests {
         WireRequest(
           method: "POST", path: "/sum", headers: [:], body: .slice(source, 299_000..<301_000)))
     }
+  }
+
+  @Test("link.parts: a file of a message goes from the disk, and its share grows on the way")
+  func share() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let file = Server.bytes(8 * LinkLimits.piece)
+    let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: source) }
+    try file.write(to: source)
+    let range = LinkLimits.piece..<file.count
+    let told = Mutex<[Double]>([])
+    let (sum, _) = try await host.phone(phone).upload(
+      request("POST", "/sum"), .slice(source, range), name: "part", nonce: "n"
+    ) { share in told.withLock { $0.append(share) } }
+    #expect(String(decoding: sum.body, as: UTF8.self) == sha256Hex(file[range]))
+    #expect(told.withLock { Set($0.filter { $0 > 0 && $0 < 1 }).count } > 3)
+    #expect(told.withLock { $0.max() } == 1)
   }
 
   @Test("link.parts: more parts than the host has streams leave room for everything else")
@@ -171,7 +229,9 @@ struct TransportTests {
     async let down = way.send(request("GET", "/bytes/\(small)"))
     #expect(try await String(decoding: up.body, as: UTF8.self) == sha256Hex(file))
     #expect(try await down.body == file.prefix(small))
-    #expect(net.dials.count == 1)
+    // So slow a line is asked whether it lives, and another may be dialled beside it (R-355). Nothing is sent twice.
+    let sent = host.gateway.seen.requests.filter { !$0.hasSuffix("/v1/hello") }
+    #expect(sent.sorted() == ["GET /bytes/\(small)", "POST /sum"])
   }
 
   @Test("over a socket of this Mac no first request is cut by the end of the handshake")

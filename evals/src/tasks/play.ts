@@ -9,7 +9,7 @@ import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { decidesBy, says, teachDay } from '../../../daemon/test/support/teach-day.ts';
 import { withoutTools } from '../world/planted.ts';
-import { type Live, type Nearly, leftBehind, liveParts, rests, runTask } from './run.ts';
+import { type Live, type Nearly, leftBehind, liveParts, rests, runTask, shownIn, turnsOf } from './run.ts';
 import type { DrawnTask, Lesson, Outcome, Trace } from './task.ts';
 import type { TaughtOutcome, TaughtTask } from './taught.ts';
 
@@ -39,9 +39,7 @@ export async function runTaught(
   trace: Trace | Nearly,
   live?: Live,
 ): Promise<TaughtOutcome> {
-  if (trace !== 'missing_tool' && !(trace in task.traces))
-    throw new Error(`${task.id} has no trace ${trace}`);
-  const played = (trace === 'missing_tool' ? 'golden' : trace) as Exclude<Trace, 'missing_tool'>;
+  const turns = turnsOf(task, trace);
   const web = await startFixtureWeb(t);
   new FakeSearch(web).answers('tavily', task.finds ?? []);
   task.world?.(web);
@@ -51,7 +49,7 @@ export async function runTaught(
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     ...(trace === 'missing_tool' ? { swap: (m: DaemonModule) => withoutTools(m, OF_THE_WEB) } : {}),
     ...(live === undefined ? {} : liveParts(live, asked)),
-    ...playedBy(task.taught, task.traces[played]),
+    ...playedBy(task.taught, turns),
   });
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));
@@ -104,21 +102,32 @@ export async function runTaught(
     tools: request?.tools ?? [],
     said: d.said(run.threadId).text,
     waiting: d
-      .rows("SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval')")
+      .rows(
+        `SELECT kind, body FROM cards WHERE state = 'open'
+         AND (kind IN ('question', 'approval', 'draft') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
+        run.threadId,
+      )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
-    // The owner has opened no folder, and no command runs.
-    ...{ changed: [], placed: [] },
+    // The owner has opened no folder and attached no picture, no command runs, and nothing is handed over.
+    ...{ changed: [], now: {}, versions: 0, placed: [], files: {}, handed: [], seenBy: [] },
     opened: pages.map((a) => `https://${a.host}${a.path}`),
     read: pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool' AND run_id = ?", runId).length,
+    used: d
+      .rows(
+        "SELECT tool, operation FROM steps WHERE kind = 'tool' AND status = 'done' AND run_id = ? ORDER BY id",
+        runId,
+      )
+      .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),
     costMicro: spent() - since.spent,
     ...{ before: since.tasks, after: tasks(), receipt, changes: changes() - since.changes },
     loaded: d.rows('SELECT task FROM task_runs WHERE run_id = ?', runId).map((x) => String(x['task'])),
     ...leftBehind(d, live === undefined ? undefined : asked),
+    ...(await shownIn(d, runId)),
     known: since.tasks.every((x) => request?.text.includes(x.name) === true),
   };
 }

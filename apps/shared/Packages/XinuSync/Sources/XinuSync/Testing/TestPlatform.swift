@@ -87,13 +87,26 @@
     public let events: AsyncStream<SessionEvent>
     private let continuation: AsyncStream<SessionEvent>.Continuation
     private let answer: Mutex<Bool>
+    /// So often the app has asked for time after it left the screen, and has not given it back.
+    public let awake = Mutex(0)
+    /// So many times the owner was asked.
+    public let questions = Mutex(0)
     public init(opens: Bool = true) {
       (events, continuation) = AsyncStream.makeStream()
       answer = Mutex(opens)
     }
     public func send(_ event: SessionEvent) { continuation.yield(event) }
     public func set(opens: Bool) { answer.withLock { $0 = opens } }
-    public func authenticateOwner(reason: String) -> Bool { answer.withLock { $0 } }
+    public func authenticateOwner(reason: String) -> Bool {
+      questions.withLock { $0 += 1 }
+      return answer.withLock { $0 }
+    }
+    @MainActor public func stayAwake(
+      ended: @escaping @MainActor () -> Void
+    ) -> @MainActor () -> Void {
+      awake.withLock { $0 += 1 }
+      return { self.awake.withLock { $0 -= 1 } }
+    }
   }
 
   public final class TestLinks: LinkOpener {
@@ -109,16 +122,25 @@
       guard let owner = atThePage.withLock({ $0 }) else { throw CancellationError() }
       return try await owner(url)
     }
-    public func compose(_ request: ComposeRequest) -> ComposeResult { .failed }
+    public var fillsInMessages: Bool { true }
+    /// What was shown in Messages, and how the owner closes it.
+    public let composed = Mutex<[ComposeRequest]>([])
+    public let closes = Mutex(ComposeResult.opened)
+    public func compose(_ request: ComposeRequest) -> ComposeResult {
+      composed.withLock { $0.append(request) }
+      return closes.withLock { $0 }
+    }
   }
 
   /// Keeps the store in a folder of its own, so that a test can open it again.
   public struct FolderVault: MirrorVault {
     public let folder: URL
-    public init(folder: URL) { self.folder = folder }
+    /// With one the store is sealed, as on a Mac.
+    private let key: Data?
+    public init(folder: URL, key: Data? = nil) { (self.folder, self.key) = (folder, key) }
     public var persistent: Bool { true }
     public func open(_ pairing: PairingId) -> StoreLocation {
-      StoreLocation(folder: folder.appending(path: pairing))
+      StoreLocation(folder: folder.appending(path: pairing), key: key)
     }
     public func move(_ pairing: PairingId, to other: PairingId) throws {
       try FileManager.default.give(

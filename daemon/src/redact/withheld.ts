@@ -26,7 +26,8 @@ export interface Held {
 }
 /** Whose words are read. Null: the owner's own as they are stored, which the intake has read. */
 export type Whose = {
-  thread?: string | undefined;
+  /** Null: it is of none, and only what is no ordinary word goes. */
+  thread: string | null;
   /** A copy that a run holds, in which also the words of the owner are the old ones. Else those stay. */
   inMemory?: true;
   /** The text is the owner's, in such a copy. */
@@ -89,6 +90,8 @@ export interface Ways {
   chips?: boolean;
   /** The value is content as a whole: the words of a call, or the state of a screen. */
   whole?: 'args' | 'all';
+  /** A number in any field of it can be the value, as in what a bot composed for the screen. */
+  numbers?: boolean;
 }
 
 const OWNERS: ReadonlySet<unknown> = new Set(['owner', 'file', 'described']);
@@ -104,7 +107,7 @@ export function swapped<T>(value: T, swaps: readonly Swap[], o: Ways = {}): T {
   const key = (name: string): string => put(name, marked(name), []).text;
   const visitor = (finds: Finds, isTheirs: boolean): Visitor => {
     const own: Visitor = {
-      key,
+      ...{ key, numbers: o.numbers === true },
       text: (s) => put(s, finds(s), []).text,
       enter(v, name) {
         if (isTheirs || !isOwners(v, name)) return own;
@@ -190,7 +193,7 @@ export class WithheldList {
   #for(whose: NonNullable<Whose>): Held[] {
     const { thread } = whose;
     return [...this.#all].flatMap((h) => {
-      if (thread !== undefined) return h.threads.includes(thread) ? [h] : [];
+      if (thread !== null) return h.threads.includes(thread) ? [h] : [];
       const swaps = h.swaps.filter(isSure);
       return swaps.length === 0 ? [] : [{ ...h, swaps }];
     });

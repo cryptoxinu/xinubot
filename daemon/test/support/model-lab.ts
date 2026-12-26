@@ -24,6 +24,7 @@ import { DevAuditSink } from './dev-audit.ts';
 import { ownerOf } from './engine-start.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
+import { openEyes } from './open-eyes.ts';
 import { type Script, ScriptedProvider } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { putItem, signItem } from './signer.ts';
@@ -35,8 +36,8 @@ const NO_VENDORS: VendorList = { vendors: [] };
 const PUBLIC: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: false };
 
 /** Waits for work that crosses a real socket; the fake clock does not move. */
-export async function until(what: string, done: () => boolean): Promise<void> {
-  const limit = performance.now() + 15_000;
+export async function until(what: string, done: () => boolean, ms = 15_000): Promise<void> {
+  const limit = performance.now() + ms;
   while (!done()) {
     if (performance.now() > limit) assert.fail(`waited in vain for ${what}`);
     await new Promise((resolve) => setImmediate(resolve));
@@ -169,6 +170,7 @@ export async function modelLab(
         },
       });
       if (o.withoutAudit !== true) h.provide('audit', audit);
+      h.provide('pictures', openEyes(h));
     },
   });
   const models = modelsModule({
@@ -245,7 +247,7 @@ export async function modelLab(
       );
     },
     request: (r) => ({
-      ...{ chain: [], policy: PUBLIC, tools: [], system: [], messages: [user('hello')] },
+      ...{ threadId: 'thr_lab', chain: [], policy: PUBLIC, tools: [], system: [], messages: [user('hello')] },
       ...{ maxOutputTokens: 1000, cacheTtl: 'short', attempts: gate },
       ...r,
     }),

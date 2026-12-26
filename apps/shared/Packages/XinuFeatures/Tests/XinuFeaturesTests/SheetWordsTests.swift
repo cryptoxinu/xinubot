@@ -14,11 +14,46 @@ import XinuProtocol
     ("calendar", "create", "Create this event?", "Create event"),
     ("sign_in", "use", "Sign in?", "Sign in once"),
     ("files_write", "trash", "Put this file in the Trash?", "Put in the Trash"),
+    ("sheet", "create", "Make this table?", "Make table"),
+    ("sheet", "edit", "Change this table?", "Change table"),
+    ("sheet", "undo", "Take back this change?", "Take back"),
+    ("doc", "create", "Make this document?", "Make document"),
+    ("doc", "edit", "Change this document?", "Change document"),
+    ("doc", "pdf", "Make this PDF?", "Make PDF"),
     ("mcp:notes:make a note", "call", "Use “make a note” of the add-on “notes”?", "Do this once"),
   ]) func aQuestionAndItsPill(tool: String, operation: String, question: String, pill: String) {
     let content = samples.action(tool: tool, operation: operation)
     #expect(ActionWords.question(content) == question)
     #expect(ActionWords.act(content) == pill)
+  }
+
+  @Test func aPurchaseSaysItsSum() {
+    let content = samples.action(
+      tool: "buy", operation: "checkout",
+      target: ["origin": .string("https://shop.example"), "total": .string("1,218.40 EUR")])
+    #expect(ActionWords.question(content) == "Pay 1,218.40 EUR?")
+    #expect(ActionWords.act(content) == "Pay 1,218.40 EUR")
+    #expect(!ActionWords.fields(content).contains { $0.id == "total" })
+  }
+
+  /// A sum that is no plain number with its currency never gets into the question. It is shown as it is.
+  @Test(arguments: [
+    "18.40", "EUR", "18.40 EUR and more", "about 18 EUR", "1٨.40 EUR", "18.40\nEUR", "",
+  ])
+  func anOddSumIsNotTheQuestion(total: String) {
+    let content = samples.action(
+      tool: "buy", operation: "checkout", target: ["total": .string(total)])
+    #expect(ActionWords.question(content) == "Pay at this shop?")
+    #expect(ActionWords.act(content) == "Pay once")
+    #expect(ActionWords.fields(content).contains { $0.id == "total" } == !total.isEmpty)
+  }
+
+  /// Only a purchase has its sum in the question. Whatever else is signed says a total among its facts.
+  @Test func aTotalThatIsNoPurchaseIsShown() {
+    let content = samples.action(
+      tool: "mcp:shop:order", operation: "order", target: ["total": .string("1,218.40 EUR")])
+    #expect(!ActionWords.question(content).contains("1,218.40"))
+    #expect(ActionWords.fields(content).contains { $0.value == "1,218.40 EUR" })
   }
 
   @Test func thePillsOfTheHouse() {
@@ -30,6 +65,19 @@ import XinuProtocol
         expiresAt: 0, epoch: 1, deviceId: "", nonce: "", part: "", name: "Desk plug"))
     #expect(OwnerWords.title(harmless) == "Let Desk plug go on without your signature")
     #expect(OwnerWords.act(harmless) == "It doesn't heat anything")
+  }
+
+  @Test func thePillsOfARelay() {
+    let relay = { (url: String?) in
+      OwnerBody.linkRelay(
+        OwnerLinkRelay(expiresAt: 0, epoch: 1, deviceId: "", nonce: "", url: url, billDay: 14))
+    }
+    let new = relay("https://relay.example/")
+    #expect(OwnerWords.act(new) == "Use this relay")
+    #expect(OwnerWords.fields(new).first?.value == "https://relay.example/")
+    let seen = OwnerWords.fields(new).first { $0.name == "What it learns" }?.value
+    #expect(seen?.contains("internet addresses") == true && seen?.contains("No content") == true)
+    #expect(OwnerWords.act(relay(nil)) == "Stop using it")
   }
 
   /// What the line below the question leaves out has to stand among the facts.
@@ -73,7 +121,7 @@ import XinuProtocol
     let place = try #require(ActionWords.place(target))
     #expect(place.words == "wiki.example.com" && place.key == "host")
     #expect(ActionWords.account(target) == nil)
-    #expect(ActionWords.hosts(target) == ["wiki.example.com"])
+    #expect(StrangeAddress.all(in: content, payload: nil).isEmpty)
     let shown = ActionWords.fields(target)
     #expect(shown.prefix(3).map(\.name) == ["Service", "Address", "Signed in as"])
     #expect(Set(shown.map(\.id)) == Set(target.keys), "nothing that is signed is left out")

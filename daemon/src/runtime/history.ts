@@ -217,6 +217,10 @@ export const fromOwner = (e: Entry): boolean => e.parts.some(isOwners);
 export const beginsRun = (e: Entry): boolean =>
   e.role === 'user' && !has(e, 'result') && (fromOwner(e) || has(e, 'tapped', 'task', 'volatile'));
 
+const NO_ASK: ReadonlySet<PartKind> = new Set(['result', 'volatile', 'rules']);
+/** An entry that says something new, and not only what calls came to or what stands beside every message. */
+export const isAsk = (e: Entry): boolean => e.role === 'user' && e.parts.some((p) => !NO_ASK.has(p.kind));
+
 /** Kinds that a request too long for every model does not leave behind. What a call came to is no part of a message. */
 const REFUSED: ReadonlySet<PartKind> = new Set([
   ...([
@@ -253,6 +257,12 @@ const isState = (p: Part): boolean => p.block.type === 'provider_state';
 export const hasState = (e: Entry): boolean => e.parts.some(isState);
 export const withoutState = (e: Entry): Entry =>
   hasState(e) ? { ...e, parts: e.parts.filter((p) => !isState(p)) } : e;
+
+/** The calls of an answer and what they brought, without its words. Null: it has none. */
+export function workIn(answer: Entry | null): Entry | null {
+  const parts = answer?.parts.filter((p) => ['tool_call', 'tool_result'].includes(p.block.type)) ?? [];
+  return answer === null || parts.length === 0 ? null : { ...answer, parts };
+}
 
 /**
  * The plan lane writes a turn's tool calls and their results into one assistant entry; the native lane keeps a call's

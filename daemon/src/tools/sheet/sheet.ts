@@ -1,9 +1,15 @@
 import type { Json } from '@xinu/proto';
-import { SEPARATORS } from '../../documents/csv/read.ts';
+import { SEPARATORS, type Separator } from '../../documents/csv/read.ts';
+import { type LocalChange, MOST_CELLS, valuesOf } from '../../documents/edits.ts';
+import type { DocumentEditor } from '../../documents/editor.ts';
+import type { NewSheet } from '../../documents/make/spec.ts';
 import { OPS } from '../../documents/query/conditions.ts';
 import type { SheetAsk, Workbooks } from '../../documents/reader.ts';
+import type { OwnersWord } from '../../documents/signed.ts';
+import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
-import { SOURCE, documentTool } from '../files/document-tool.ts';
+import { type Given, SIGNED, SOURCE, documentTool, localPath } from '../files/document-tool.ts';
+import type { WriteOperation } from '../files/document-writes.ts';
 import type { FileParts } from '../files/parts.ts';
 import type { Tool } from '../types.ts';
 
@@ -59,11 +65,10 @@ const query = object(
     totals: { type: 'string', enum: ['leave_out', 'keep'] },
     groupBy: list(name(), 5),
     measures: list(measure, 20),
-    lookup: object({ table, on: list(name(), 2, 2), take: list(name(), 20), many: flag }, [
-      'table',
-      'on',
-      'take',
-    ]),
+    lookup: object(
+      { source: SOURCE, separator, table, on: list(name(), 2, 2), take: list(name(), 20), many: flag },
+      ['table', 'on', 'take'],
+    ),
     columns: list(name(), 100),
     sort: list(
       object({ field: name(), dir: { type: 'string', enum: ['asc', 'desc'] } }, ['field', 'dir']),
@@ -87,13 +92,145 @@ const query = object(
   ['table'],
 );
 
-/** Answers about the tables of a workbook or a CSV file. Every figure is worked out by code (L45, rules 4 to 10). */
-export const sheetTool = (o: { files: () => FileParts; workbooks: Workbooks }): Tool =>
+const tag: Json = { type: 'string', pattern: '^[0-9a-f]{64}$', description: '`file.tag` in describe' };
+const cell: Json = {
+  description:
+    'a text, true or false, {"n": "12.50"} for a number, {"date": "2027-01-31"} for a day, null to empty it',
+  anyOf: [
+    { type: ['string', 'boolean', 'null'], maxLength: 32_767 },
+    object({ n: { type: 'string', pattern: '^-?\\d+(\\.\\d+)?([eE][+-]?\\d{1,3})?$', maxLength: 60 } }, [
+      'n',
+    ]),
+    object({ date: { type: 'string', pattern: '^\\d{4}-\\d\\d-\\d\\d$' } }, ['date']),
+    object({ datetime: { type: 'string', pattern: '^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d(:\\d\\d)?$' } }, [
+      'datetime',
+    ]),
+  ],
+};
+/** `set` has a sheet and cells, `append` a table and rows. `changesOf` holds them to it: a model follows one flat shape better. */
+const changes = list(
+  object(
+    {
+      ...{ op: { type: 'string', enum: ['set', 'append'] }, sheet: name() },
+      cells: list(object({ ref: name(12), value: cell }, ['ref', 'value']), MOST_CELLS),
+      ...{ table, rows: list({ type: 'object', minProperties: 1, additionalProperties: cell }, MOST_CELLS) },
+    },
+    ['op'],
+  ),
+  50,
+);
+const OF_CHANGE: Record<LocalChange['op'], string[]> = { set: ['sheet', 'cells'], append: ['table', 'rows'] };
+function changesOf(all: readonly LocalChange[]): LocalChange[] {
+  for (const c of all) {
+    const names = Object.keys(c).filter((n) => n !== 'op');
+    if (names.toSorted().join() !== OF_CHANGE[c.op].toSorted().join())
+      throw new XinuError(
+        'invalid_argument',
+        `a change with op "${c.op}" has ${OF_CHANGE[c.op].join(' and ')}`,
+      );
+  }
+  if (all.reduce((n, c) => n + valuesOf(c).length, 0) > MOST_CELLS)
+    throw new XinuError('invalid_argument', `one edit names at most ${MOST_CELLS} cells`);
+  return [...all];
+}
+const newCell: Json = {
+  anyOf: [...(cell['anyOf'] as Json[]), object({ formula: name(4_000) }, ['formula'])],
+};
+const sheets = list(
+  object(
+    {
+      name: name(31),
+      columns: list(
+        object(
+          {
+            ...{ name: name(255), unit: name(20), decimals: { type: 'integer', minimum: 0, maximum: 8 } },
+            type: { type: 'string', enum: ['text', 'number', 'percent', 'date', 'datetime', 'bool'] },
+            total: { type: 'string', enum: ['sum', 'average', 'count', 'min', 'max'] },
+          },
+          ['name'],
+        ),
+        200,
+      ),
+      rows: list(list(newCell, 200, 0), 50_000, 0),
+    },
+    ['name', 'columns', 'rows'],
+  ),
+  50,
+);
+const path: Json = {
+  ...{ type: 'string', minLength: 1, maxLength: 4096 },
+  description: 'of the new file, which must not be there yet',
+};
+
+const WRITES: Record<string, WriteOperation> = {
+  edit: {
+    schema: object(
+      {
+        source: SOURCE,
+        separator,
+        baseTag: tag,
+        changes,
+        to: { type: 'string', enum: ['in_place', 'copy'] },
+        signed: SIGNED,
+      },
+      ['source', 'baseTag', 'changes'],
+    ),
+    ask(args) {
+      const a = args as unknown as {
+        source: Given;
+        baseTag: string;
+        changes: LocalChange[];
+        separator?: Separator;
+        to?: string;
+        signed?: OwnersWord;
+      };
+      const at = localPath(a.source);
+      if (at === null) return null;
+      return {
+        ...{
+          op: 'cells',
+          path: at,
+          baseTag: a.baseTag,
+          changes: changesOf(a.changes),
+          isCopy: a.to === 'copy',
+        },
+        ...(a.separator === undefined ? {} : { separator: a.separator }),
+        ...(a.signed === undefined ? {} : { onSigned: a.signed }),
+      };
+    },
+  },
+  create: {
+    schema: object({ path, kind: { type: 'string', enum: ['xlsx', 'csv'] }, sheets }, [
+      'path',
+      'kind',
+      'sheets',
+    ]),
+    ask(args) {
+      const { path: to, ...file } = args as unknown as {
+        path: string;
+        kind: 'xlsx' | 'csv';
+        sheets: NewSheet[];
+      };
+      return { op: 'make', file, to };
+    },
+  },
+  undo: {
+    schema: object({ editId: { type: 'string', pattern: '^dce_[0-9A-HJKMNP-TV-Z]{26}$' } }, ['editId']),
+    ask: (args) => ({ op: 'undo', editId: (args as { editId: string }).editId }),
+  },
+};
+
+/** Tables of a workbook or a CSV file: every figure is worked out by code, and so is every change (L45, rules 4 to 24). */
+export const sheetTool = (o: {
+  files: () => FileParts;
+  workbooks: Workbooks;
+  editor: DocumentEditor;
+}): Tool =>
   documentTool({
-    files: o.files,
+    ...{ files: o.files, editor: o.editor, writes: WRITES },
     name: 'sheet',
     description:
-      'Read workbooks and CSV files (.xlsx, .xlsm, .csv, .tsv): `describe` for sheets, tables and columns, then `query` to filter, group, join and add up, `find` for a word or value, `sample` for some rows. Never add up yourself: state only figures from a result, with their unit. With `exact: false` say to the owner what `notes` say was left out or guessed. When the owner asks for a total and a note says that a row equals the rows beside it or may hold others, say so with the other figure. Rows that are totals are left out unless `totals` is "keep". In a query fields may end in .year, .quarter, .month, .day or .unit; `lookup` adds columns of a second table; `read` says how a text column is meant. It cannot change a file yet.',
+      'Read workbooks and CSV files (.xlsx, .xlsm, .csv, .tsv): `describe` for sheets, tables and columns, then `query` to filter, group, join and add up, `find` for a word or value, `sample` for some rows. Never add up yourself: state only figures from a result, with their unit. With `exact: false` say to the owner what `notes` say was left out or guessed. When the owner asks for a total and a note says that a row equals the rows beside it or may hold others, say so with the other figure. Rows that are totals are left out unless `totals` is "keep". In a query fields may end in .year, .quarter, .month, .day or .unit; `lookup` adds columns of a second table, also of another file (`source`); `read` says how a text column is meant. `edit` sets values of cells (`set`) or adds rows behind the last one of a table (`append` with `rows` as {"name of a column": value}, alone in its edit; a formula goes on by itself, so leave its column out), and keeps all else: give `file.tag` as `baseTag`, and tell the owner what `why`, `notUpdated`, `stale` and `asText` say, `why` of a copy only with `first: true`; `sends` names formulas that hand values to the outside. With `state: "copy"` the file is unchanged and the change is in `path`: make the next changes there. `create` makes a new .xlsx or .csv, with units, totals and formulas such as {"formula": "=B2*C2"} (row 1 holds the names). `undo` takes back an edit. A changed file keeps no old signature: tell the owner what `notes` say.',
     schemas: {
       describe: object({ source: SOURCE, separator, after }, ['source']),
       sample: object(

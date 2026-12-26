@@ -5,6 +5,7 @@ import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { signProof } from './identity.ts';
 import type { DeviceService, Disowned, OnDisowned, OnRevoked } from './ports.ts';
 import { forgetUploadsOf } from './files.ts';
+import { ownerActed } from './owner-act.ts';
 import type { HostCalls } from './host-calls.ts';
 import type { Newcomers } from './newcomers.ts';
 import type { PresenceBook } from './presence.ts';
@@ -72,6 +73,13 @@ export const RUNS_OF = `WITH RECURSIVE said (id, thread_id, run_id) AS MATERIALI
     UNION SELECT r.id FROM runs r JOIN theirs ON r.parent_id = theirs.id)
   SELECT id FROM theirs ORDER BY id`;
 
+/** Those runs, by their ids. */
+export const runsOf = (r: Reader, devices: readonly string[]): string[] =>
+  r
+    .prepare(RUNS_OF)
+    .all([JSON.stringify(devices)])
+    .map((x) => String(x['id']));
+
 /** What ended, with what each part took back, in words. */
 export type Gone = Disowned & { lines: string[] };
 
@@ -132,8 +140,10 @@ export class Devices implements DeviceService {
     this.#vouched.push(fn);
   }
 
-  vouchedIn(t: Tx, deviceId: string): void {
+  /** The device itself hears it too: from now on what it signs counts. */
+  vouchedIn(t: Tx, deviceId: string, by: string): void {
     for (const fn of this.#vouched) fn(t, deviceId);
+    this.tell(t, deviceId, 'vouched', { kind: 'pairing', by });
   }
 
   find(r: Reader, id: string): Device | null {
@@ -178,8 +188,13 @@ export class Devices implements DeviceService {
 
   /** One that the owner is still asked about lets nobody in for them. */
   someoneCanApprove(r: Reader): boolean {
+    return this.approvers(r) > 0;
+  }
+
+  /** How many devices can approve. One that the owner is still asked about is none of them. */
+  approvers(r: Reader): number {
     const rows = r.prepare("SELECT * FROM devices WHERE state = 'enrolled' AND is_owners = 1").all();
-    return rows.some((row) => this.approvalKey(r, toDevice(row)) !== null);
+    return rows.filter((row) => this.approvalKey(r, toDevice(row)) !== null).length;
   }
 
   /** Whether an approval key id is in the table or in the ledger. Such an id never comes back (R-111). */
@@ -327,11 +342,7 @@ export class Devices implements DeviceService {
       // Nobody goes on under the name of a device that was never the owner's.
       if (d !== null) this.#settleFormer(t, d);
     }
-    const runs = t
-      .prepare(RUNS_OF)
-      .all([all])
-      .map((x) => String(x['id']));
-    const gone = { devices, runs, by, deeds };
+    const gone = { devices, runs: runsOf(t, devices), by, deeds };
     return { ...gone, lines: this.#takers.flatMap((fn) => fn(t, gone)) };
   }
 
@@ -345,6 +356,8 @@ export class Devices implements DeviceService {
     const ledger = this.#h().optional('ledgerPort');
     if (ledger === null) return;
     const isNamed = ledger.revoked(d.id, '');
+    if (!isNamed)
+      t.prepare('UPDATE devices SET revoked_at = ? WHERE id = ?').run([this.#h().clock.now(), d.id]);
     const keyIds = t
       .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND retired_why = 'revoked'")
       .all([d.id])
@@ -365,12 +378,22 @@ export class Devices implements DeviceService {
 
   endAgain(
     t: Tx,
-    o: { deviceId: string; notMe?: readonly string[]; key?: { id: string; why: 'dropped' | 'replaced' } },
+    o: {
+      deviceId: string;
+      at: number;
+      notMe?: readonly string[];
+      key?: { id: string; why: 'dropped' | 'replaced' };
+    },
   ): void {
-    const { deviceId, notMe, key } = o;
-    if (notMe !== undefined) return this.#newcomers().notMeAgain(t, notMe);
+    const { deviceId, at, notMe, key } = o;
+    if (notMe !== undefined) this.#newcomers().notMeAgain(t, notMe);
+    else if (key === undefined && this.find(t, deviceId) !== null) this.revokeIn(t, deviceId, LEDGER);
     if (key === undefined) {
-      if (this.find(t, deviceId) !== null) this.revokeIn(t, deviceId, LEDGER);
+      // Since then, and not since the restore, which revoked every device: these were removed.
+      t.prepare(
+        `UPDATE devices SET revoked_at = min(revoked_at, ?) WHERE state = 'revoked'
+           AND id IN (SELECT value FROM json_each(?))`,
+      ).run([at, JSON.stringify([deviceId, ...(notMe ?? [])])]);
       return;
     }
     const known = t
@@ -622,7 +645,7 @@ export class Devices implements DeviceService {
   }
 
   ownerActed(t: Tx, deviceId: string): void {
-    t.prepare('UPDATE devices SET last_owner_act_at = ? WHERE id = ?').run([this.#h().clock.now(), deviceId]);
+    ownerActed(t, deviceId, this.#h().clock.now());
   }
 
   setTimeZone(deviceId: string, zone: string): void {

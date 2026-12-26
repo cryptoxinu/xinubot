@@ -11,13 +11,15 @@ import type {
   ModelRequest,
   Skipped,
 } from '../models/types.ts';
+import type { Pictures } from '../pictures/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { systemTokens, toolTokens } from '../prompt/estimate.ts';
 import type { Tx } from '../store/index.ts';
 import type { LabelStore } from '../tools/types.ts';
-import type { Contexts, EndReason, StoredStep } from './context.ts';
-import { type Entry, bare, callsOf, forModel, labelsOf, part, tokensOf } from './history.ts';
+import type { Contexts, DeclinedBy, EndReason, StoredStep } from './context.ts';
+import { type Entry, bare, callsOf, forModel, has, labelsOf, part, tokensOf } from './history.ts';
 import { BudgetGate } from './budget-gate.ts';
+import { Curtain, type Held, REFUSED, heldStep } from './held.ts';
 import { checked, contextPolicy } from './provider-check.ts';
 import type { RuntimeEvent } from './types.ts';
 
@@ -34,6 +36,8 @@ export interface AnswerParts {
   allowed: () => AllowedChain;
   labels: LabelStore;
   contexts: Contexts;
+  /** L48: counts the pictures of each request that goes out. */
+  pictures?: () => Pick<Pictures, 'sent'> | null;
 }
 
 export interface Question {
@@ -47,6 +51,8 @@ export interface Question {
    */
   keep(t: Tx, stepId: string): { step: StoredStep; entries: Entry[] };
   request: Pick<ModelRequest, 'tools' | 'system' | 'maxOutputTokens'>;
+  /** How an answer may turn the order down. Then it is held, until the caller has said what it is. */
+  holds?: (output: Entry | null, reason: EndReason) => DeclinedBy | null;
   signal: AbortSignal;
 }
 
@@ -60,6 +66,7 @@ export type Answer =
       size?: NonNullable<StoredStep['size']>;
       /** The entries before it that did not answer. */
       passed: Skipped[];
+      held?: Held;
     }
   | { kind: 'stopped'; output: Entry | null }
   | {
@@ -78,10 +85,12 @@ function gateOf(ctx: RunContext, stepId: string): BudgetGate {
   if (gate === undefined) gates.set(ctx.budget, (gate = new BudgetGate(ctx.budget)));
   gate.step = { runId: ctx.run.id, stepId };
   gate.refusal = null;
+  gate.leaves = null;
   return gate;
 }
 
-const REFUSED = 'The model declined to answer this.';
+/** It was asked to go on once already, so nothing follows, and what stands there must not read as finished. */
+const CUT = '\n\n(Cut off here: the answer reached the longest that this model gives.)';
 
 /** Puts an answer together from its pieces, in the order in which its blocks began. */
 class Pieces {
@@ -147,9 +156,11 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const { step, entries } = kept as { step: StoredStep; entries: Entry[] };
   const estimate = toolTokens(q.request.tools) + systemTokens(q.request.system) + tokensOf(entries);
 
-  const close = (status: 'done' | 'failed', more: Partial<StoredStep> = {}): void => {
+  /** Answers with the blob that the step holds now. */
+  const close = (status: 'done' | 'failed', more: Partial<StoredStep> = {}): string => {
     const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels, run.threadId);
     ctx.endStep(stepId, { status }, (t) => p.contexts.swap(t, stepId, next));
+    return next.sha256;
   };
   const failed = (
     error: ErrorBody,
@@ -170,10 +181,13 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
 
   const gate = gateOf(ctx, stepId);
   const pieces = new Pieces();
+  const curtain = q.holds === undefined ? null : new Curtain();
   let size: StoredStep['size'];
   let end: Pick<Extract<Answer, { kind: 'answer' }>, 'ref' | 'reason' | 'passed'> | null = null;
   try {
     const messages = forModel(entries);
+    const seen = messages.flatMap((m) => m.content.flatMap((b) => (b.type === 'image' ? [b.blob] : [])));
+    if (seen.length > 0) gate.leaves = () => p.pictures?.()?.sent(run.id, seen);
     const left = q.left ?? [];
     const request = {
       ...q.request,
@@ -188,7 +202,8 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     for await (const e of p.client().stream(request, signal)) {
       if (e.type === 'text') {
         pieces.text(e.index, e.text, e.done);
-        yield e;
+        if (curtain === null) yield e;
+        else yield* curtain.pass(e);
       } else if (e.type === 'tool_call') pieces.blocks.push(e);
       else if (e.type === 'opaque') pieces.blocks.push(e.block);
       else if (e.type === 'usage') {
@@ -228,9 +243,14 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   };
   if (end === null) {
     if (!signal.aborted) return failed(body('provider_error', 'the answer had no end'), { hadOutput: true });
-    // What was said so far counts; a call that was never made does not.
-    for (const index of pieces.open()) yield { type: 'text', index, text: '', done: true };
-    const output = said(['text']);
+    // What was said so far counts, but not the beginning of a refusal; and a call that was never made does not.
+    const isRefusal = curtain?.isDown() === true;
+    if (isRefusal) yield { type: 'restart' };
+    else {
+      if (curtain !== null) yield* curtain.lift();
+      for (const index of pieces.open()) yield { type: 'text', index, text: '', done: true };
+    }
+    const output = isRefusal ? null : said(['text']);
     try {
       close('done', { output });
     } catch (e) {
@@ -239,9 +259,17 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     return { kind: 'stopped', output };
   }
   if (end.reason === 'refused') {
-    const index = pieces.next();
+    const [index, told] = [pieces.next(), { type: 'text', text: REFUSED, done: true } as const];
     pieces.text(index, REFUSED, true);
-    yield { type: 'text', index, text: REFUSED, done: true };
+    if (curtain === null) yield { ...told, index };
+    else yield* curtain.pass({ ...told, index });
+  }
+  const asked = entries.findLast((e) => e.role === 'user');
+  const isLast = step.aside === undefined && asked !== undefined && has(asked, 'go_on');
+  if (end.reason === 'length' && isLast && pieces.content(['text']) !== null) {
+    const index = pieces.next();
+    pieces.text(index, CUT, true);
+    yield { type: 'text', index, text: CUT, done: true };
   }
   // A call in an answer that reached its limit may be cut short, so none of that answer is made.
   const kinds =
@@ -250,7 +278,11 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
       : (['text', 'tool_call', 'provider_state'] as const);
   const output = said(kinds);
   FAULT: fault('before_answer_commit');
-  close('done', { ref: end.ref, output, reason: end.reason, ...(size === undefined ? {} : { size }) });
+  const whole = { ref: end.ref, output, reason: end.reason, ...(size === undefined ? {} : { size }) };
+  const by = q.holds?.(output, end.reason) ?? null;
+  const shows = curtain?.lift() ?? [];
+  if (by === null) yield* shows;
+  const blob = close('done', by === null ? whole : {});
   FAULT: fault('after_answer_commit');
   const calls = callsOf(output).length;
   p.log().info('runtime.answer', {
@@ -260,5 +292,6 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   return {
     ...{ kind: 'answer', ref: end.ref, output, reason: end.reason, passed: end.passed },
     ...(size === undefined ? {} : { size }),
+    ...(by === null ? {} : { held: heldStep(p, ctx, { by, stepId, shows, blob, step, whole }) }),
   };
 }

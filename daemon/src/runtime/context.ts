@@ -4,7 +4,17 @@ import type { ModelRef } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { type JsonBlob, type StoredCall, jsonBlob, readJson } from '../tools/stored.ts';
-import { type Entry, bare, has, hasState, withoutRefused, withoutState, withoutVolatile } from './history.ts';
+import {
+  type Entry,
+  bare,
+  has,
+  hasState,
+  isAsk,
+  withoutRefused,
+  withoutState,
+  withoutVolatile,
+  workIn,
+} from './history.ts';
 import { wasStopped } from '../engine/links.ts';
 import { refusedRuns } from './input.ts';
 import { hasPicture, seenOnce } from './pictures.ts';
@@ -28,12 +38,14 @@ export interface StoredStep {
   output: Entry | null;
   /** Why the answer ended. It is kept with it, so that a crash changes nothing of what follows from it. */
   reason?: EndReason;
-  /** No part of the conversation: a turn that saves notes, or one that writes the log of a compaction. */
-  aside?: 'flush' | 'log';
+  /** No part of the conversation: a turn that saves notes, one that writes the log of a compaction, or one that looks at pictures. */
+  aside?: 'flush' | 'log' | 'picture';
   /** What the estimate said of the whole request, and what the provider did. */
   size?: { estimate: number; reported: number };
   /** The whole of each text that was cut in this step, which has a reference to it. */
   holds?: string[];
+  /** A model has turned the order down (R-547). Its words are in no conversation, so the step reads as unanswered. */
+  declined?: { by: DeclinedBy; verdict: Verdict | null };
   /** The detail of this conversation has expired (R-274). Of its steps there is only this one, and `through` of it. */
   expired?: true;
 }
@@ -41,6 +53,10 @@ export const expired = (sessionId: string, through: number): StoredStep => ({
   ...{ v: 2, sessionId, ref: null, input: [], through, output: null, expired: true },
 });
 export type EndReason = 'end' | 'tool_calls' | 'length' | 'refused';
+/** Whether the provider ended the answer as refused, or the words of the answer say so. */
+export type DeclinedBy = 'provider' | 'words';
+/** What a model says about an answer. `harm`: the order is on the one list of what a bot turns down (R-547, point 7). */
+export type Verdict = 'declined' | 'harm' | 'missing' | 'rule' | 'failed' | 'done';
 
 /** A tool step that followed a model step. `stored` is null for one that ended before it could note anything. */
 export interface ToolStep {
@@ -76,6 +92,9 @@ export const sameModel = (a: ModelRef | null, b: ModelRef | null): boolean =>
 /** Each entry once, where it stands first. */
 export const unique = (chain: readonly ModelRef[]): ModelRef[] =>
   chain.filter((r, i) => chain.findIndex((x) => sameModel(x, r)) === i);
+/** It ended its turn: with an answer, or with a refusal that was looked at and kept. One that nobody has judged has no reason. */
+export const isAnswered = ({ reason }: Pick<StoredStep, 'reason'>): boolean =>
+  reason === 'end' || reason === 'refused';
 /** A blob that a purge has taken, or that has expired. */
 export const isGone = (e: unknown): boolean => e instanceof XinuError && e.code === 'not_found';
 /** Its time was over. Whatever else is left of the conversation may still be used. */
@@ -229,6 +248,48 @@ export class Contexts {
     return all;
   }
 
+  /** One step as it is kept now, with its blob. Null: a purge has taken it. */
+  async step(stepId: string): Promise<{ blob: string; step: StoredStep } | null> {
+    const row = this.#store().readTx((r) =>
+      r.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId]),
+    );
+    const blob = row?.['result_blob'];
+    const step = typeof blob === 'string' ? await this.#read(blob) : null;
+    return step === null ? null : { blob: String(blob), step };
+  }
+  /**
+   * Takes back the words of a step that was kept already, so that it reads as unanswered. The calls that a plan's program
+   * made in it stay with what they brought, as that work is done. False: the step is not as it was, as a purge can have
+   * been there, or the vault: what `step` still holds is then not written down again.
+   */
+  takeBack(
+    t: Tx,
+    { stepId, blob, step, thread }: { stepId: string; blob: string; step: StoredStep; thread: string },
+    declined: NonNullable<StoredStep['declined']>,
+    labels: Labels,
+  ): boolean {
+    const now = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];
+    if (now !== blob) return false;
+    const unanswered: StoredStep = { ...step, ref: null, output: workIn(step.output), declined };
+    delete unanswered.reason;
+    delete unanswered.size;
+    this.swap(t, stepId, this.blob(unanswered, labels, thread));
+    return true;
+  }
+
+  /** Every call of a run that is still kept, oldest first. */
+  async calls(runId: string): Promise<{ stepId: string; stored: StoredCall }[]> {
+    const rows = this.#store().readTx((r) =>
+      r
+        .prepare("SELECT id, result_blob FROM steps WHERE run_id = ? AND kind = 'tool' ORDER BY n")
+        .all([runId]),
+    );
+    const all = await Promise.all(
+      rows.map(async (s) => ({ stepId: String(s['id']), stored: await this.#call(s['result_blob']) })),
+    );
+    return all.flatMap(({ stepId, stored }) => (stored === null ? [] : [{ stepId, stored }]));
+  }
+
   /**
    * The newest step of the conversation since the last reset, with the tool steps after it. A compaction may have ended
    * its session since.
@@ -259,6 +320,24 @@ export class Contexts {
         tools.map(async (s) => ({ id: String(s['id']), stored: await this.#call(s['result_blob']) })),
       ),
     };
+  }
+
+  /** How many inputs of a run stand behind its last answer that ended a turn: nobody has answered them yet. */
+  async open(runId: string): Promise<number> {
+    const rows = this.#store().readTx((r) =>
+      r
+        .prepare(
+          'SELECT result_blob FROM steps WHERE run_id = ? AND session_id IS NOT NULL AND result_blob IS NOT NULL ORDER BY n DESC',
+        )
+        .all([runId]),
+    );
+    let open = 0;
+    for (const row of rows) {
+      const step = await this.#read(String(row['result_blob']));
+      if (step !== null && isAnswered(step)) break;
+      open += step?.input.filter(isAsk).length ?? 0;
+    }
+    return open;
   }
 
   /** Null: a purge has taken it. */

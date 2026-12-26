@@ -15,6 +15,8 @@ export interface Predicate {
   same: string[];
   /** Words that name one thing of this kind each. */
   one: string[];
+  /** Whole words of a question that ask for something of this kind without naming it. */
+  meant: ReadonlySet<string>;
   many: boolean;
   /** Of kinds with many: what the second part names has one value at a time. */
   each: boolean;
@@ -27,6 +29,7 @@ interface Written extends Partial<Pick<Predicate, 'one' | 'many' | 'each' | 'sen
   synonyms: string[];
   written?: string[];
   related?: string[];
+  meant?: string;
 }
 export const PREDICATES: readonly Predicate[] = (
   parse(readFileSync(join(import.meta.dirname, 'predicates.yaml'), 'utf8')) as Written[]
@@ -37,13 +40,14 @@ export const PREDICATES: readonly Predicate[] = (
     written = [],
     related = [],
     one = [],
+    meant = '',
     many = false,
     each = false,
     sensitive = null,
     everywhere = false,
   }) => ({
     ...{ slug, same: [...synonyms, ...written], one, words: [...synonyms, ...one, ...related] },
-    ...{ many, each, sensitive, everywhere },
+    ...{ meant: new Set(meant.split(/\s+/).filter((w) => w !== '')), many, each, sensitive, everywhere },
   }),
 );
 const BY_SLUG = new Map(PREDICATES.map((p) => [p.slug, p]));
@@ -86,15 +90,15 @@ export function predicateKey(given: string, value: string): string {
   return qualifier === '' ? key : `${key}/${short(qualifier)}`;
 }
 
-const UNIT = `(?:mg|mcg|µg|g|ml|iu|units?|tablets?|pills?|drops?|k|m|thousand|million|percent|usd|eur|gbp|chf|dollars?|euros?|pounds?|francs?)(?![\\p{L}\\p{N}])|[%$€£¥]`;
+const UNIT = `(?:mg|mcg|µg|g|ml|iu|units?|tablets?|pills?|drops?|k|m|thousand|million|percent|usd|eur|gbp|chf|jpy|dollars?|euros?|pounds?|francs?|yen)(?![\\p{L}\\p{N}])|[%$€£¥]`;
 const NUMBER = `\\d+(?:[.,]\\d+)*`;
 const AMOUNT = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:[$€£¥]\\s?${NUMBER}(?:\\s?(?:${UNIT}))?|${NUMBER}\\s?(?:${UNIT}))`,
+  `(?<![\\p{L}\\p{N}])(?:(?:[$€£¥]|usd|eur|gbp|chf|jpy)\\s?${NUMBER}(?:\\s?(?:${UNIT}))?|${NUMBER}\\s?(?:${UNIT}))`,
   'giu',
 );
 const HOW_OFTEN =
   /(?<!\p{L})(?:once|twice|daily|weekly|(?:a|per|each|every|in the|at) (?:day|week|month|morning|evening|night)|now|instead|only)(?!\p{L})/giu;
-/** The amounts of money and medicine in a value: "5 mg", "€300". */
+/** The amounts of money and medicine in a value: "5 mg", "€300", "EUR 300". */
 export const amountsIn = (value: string): string[] => value.match(AMOUNT) ?? [];
 export const besideAmounts = (value: string): string =>
   value

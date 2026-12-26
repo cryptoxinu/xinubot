@@ -8,7 +8,7 @@ final class GrantSheetUITests: DemoCase {
     review()
   }
 
-  private func signs(_ choice: String) {
+  private func signs(_ choice: String, grants: Int, sheets: Int) {
     sheet("card.approval")
     choose(choice)
     // The usual limits stand there in words. To widen them is a step of its own.
@@ -24,12 +24,14 @@ final class GrantSheetUITests: DemoCase {
     XCTAssertFalse(disclosure.isEnabled)
     approve()
     stays("decisions", 1)
-    XCTAssertEqual(fact("grants"), 1)
+    XCTAssertEqual(fact("grants"), grants)
+    XCTAssertEqual(fact("sheets"), sheets)
     XCTAssertEqual(fact("faces"), 1)
   }
 
-  func testAlways() { signs("always") }
-  func testForTheTask() { signs("task") }
+  /// "Always" signs the whole sheet of what the bot may do alone. A task gets a permission of its own.
+  func testAlways() { signs("always", grants: 0, sheets: 1) }
+  func testForTheTask() { signs("task", grants: 1, sheets: 0) }
 
   func testApproveWaitsForTheEnd() {
     // With these letters the content is longer than the sheet can be.
@@ -39,6 +41,7 @@ final class GrantSheetUITests: DemoCase {
     approve()
     stays("decisions", 1)
     XCTAssertEqual(fact("grants"), 0)
+    XCTAssertEqual(fact("sheets"), 0)
   }
 
   func testARenewalRenewsAllAtOnce() {
@@ -57,6 +60,20 @@ final class GrantSheetUITests: DemoCase {
     tap("signing.drop")
     isGone("signing.sheet")
     XCTAssertEqual(fact("faces"), 0)
+  }
+
+  /// The sheet stays with one line, for the owner would think that the change holds now.
+  func testWhatCountsLaterSaysSo() {
+    start("empty", trouble: "counts-later", ["XINU_OPEN": "sign.rules"])
+    let button = see("signing.approve")
+    if !button.isEnabled { tap("signing.scroll") }
+    XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience))
+    button.tap()
+    XCTAssertEqual(see("signing.note").label, "This counts as soon as Xinu Host answers.")
+    XCTAssertFalse(element("signing.approve").exists)
+    picture("counts later")
+    tap("signing.done")
+    isGone("signing.sheet")
   }
 
   /// Full access is one signature, and one tap takes it back without a face.

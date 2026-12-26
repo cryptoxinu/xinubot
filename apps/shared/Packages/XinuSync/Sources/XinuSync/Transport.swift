@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Synchronization
+import XinuStore
 import XinuVerify
 
 public struct WireRequest: Sendable {
@@ -46,6 +47,19 @@ public struct WireAnswer: Sendable {
   }
 
   public var isGood: Bool { (200..<300).contains(status) }
+}
+
+extension WireAnswer {
+  init(_ response: URLResponse?, _ body: Data) throws {
+    guard let response = response as? HTTPURLResponse else { throw TransportError.hostSilent }
+    var headers: [String: String] = [:]
+    for (name, value) in response.allHeaderFields {
+      if let name = name as? String, let value = value as? String {
+        headers[name.lowercased()] = value
+      }
+    }
+    self.init(status: response.statusCode, headers: headers, body: body)
+  }
 }
 
 public enum TransportError: Error, Equatable {
@@ -101,20 +115,51 @@ public protocol Transport: Sendable {
   var pathChanges: AsyncStream<PathState> { get }
   /// Whether each byte costs the owner something, as over mobile data.
   var isCostly: Bool { get }
+  /// Whether the system goes on with uploads while the app is away.
+  var carriesOn: Bool { get }
   func send(_ request: WireRequest) async throws -> WireAnswer
   /// As `send`, but the body of a good answer goes to the file piece by piece, and the answer comes without it.
   func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer
   func open(_ request: WireRequest) async throws -> any Socket
+  /// Sends a file as the body and tells how far it is. The answer comes with the nonce of the request it belongs to: a
+  /// transfer that the system went on with while the app was away was signed before.
+  func upload(
+    _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
+    share: @escaping @Sendable (Double) -> Void
+  ) async throws -> (answer: WireAnswer, nonce: String)
+  /// Nothing needs the transfers of this name any more, nor those of its parts (`name-3`), nor what became of them.
+  func endUpload(_ name: String) async
   /// The app is in front again. What was open before may be dead without a word.
   func woke()
+  /// The app is not in front any more, and nothing is asked over it until `woke`.
+  func rested()
   /// Nobody uses it any more.
   func close()
 }
 
 extension Transport {
   public var isCostly: Bool { false }
+  public var carriesOn: Bool { false }
   public func woke() {}
+  public func rested() {}
   public func close() {}
+  public func endUpload(_ name: String) async {}
+
+  /// For a way that the system cannot go on with while the app is away. How far a file is says a way that sends it piece
+  /// by piece; any other says only that it is up.
+  public func upload(
+    _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
+    share: @escaping @Sendable (Double) -> Void
+  ) async throws -> (answer: WireAnswer, nonce: String) {
+    var request = WireRequest(
+      method: request.method, path: request.path, headers: request.headers,
+      body: try WireBody(file))
+    let count = Double(max(request.body.count, 1))
+    request.sent = { share(Double($0) / count) }
+    let answer = try await send(request)
+    share(1)
+    return (answer, nonce)
+  }
   public func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
     try await sendAndKeep(request, file)
   }
@@ -145,13 +190,16 @@ struct NoWay: Transport {
 public struct URLSessionTransport: Transport {
   private let base: URL
   private let session: URLSession
+  private let carrier: UploadCarrier
   private let watch = NetworkWatch()
 
   public var path: PathState { watch.path }
   public var pathChanges: AsyncStream<PathState> { watch.changes }
   public var isCostly: Bool { watch.isCostly }
+  public var carriesOn: Bool { carrier.carriesOn }
 
-  public init?(host: String) {
+  /// `carrier` goes on with uploads while the app is not in front. Without one they end with the app.
+  public init?(host: String, carrier: UploadCarrier = UploadCarrier()) {
     var scheme = "https"
     #if DEBUG
       // The scripted server of the tests speaks plain HTTP on this machine.
@@ -159,12 +207,15 @@ public struct URLSessionTransport: Transport {
     #endif
     guard let base = URL(string: "\(scheme)://\(host)") else { return nil }
     self.base = base
+    self.carrier = carrier
     let configuration = URLSessionConfiguration.ephemeral
     configuration.urlCache = nil
     configuration.httpCookieStorage = nil
     configuration.urlCredentialStorage = nil
     configuration.timeoutIntervalForRequest = 20
     configuration.waitsForConnectivity = false
+    // All that may be loaded at once has one, and what the owner does needs some beside it.
+    configuration.httpMaximumConnectionsPerHost = Transfers.Room.system.all + 4
     session = URLSession(
       configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
   }
@@ -194,7 +245,8 @@ public struct URLSessionTransport: Transport {
       switch request.body {
       case .file(let url, _):
         (body, response) = try await session.upload(for: outgoing, fromFile: url)
-      case .slice:
+      // This way takes no stream, and an opened copy may not lie on the disk.
+      case .slice, .sealed:
         (body, response) = try await session.upload(for: outgoing, from: request.body.bytes())
       case .data(let data):
         if !data.isEmpty { outgoing.httpBody = data }
@@ -204,37 +256,36 @@ public struct URLSessionTransport: Transport {
           (body, response) = try await session.data(for: outgoing)
         }
       }
-      return try Self.answer(response, body)
+      return try WireAnswer(response, body)
     } catch let error as URLError {
       throw Self.reason(error)
     }
   }
 
+  public func upload(
+    _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
+    share: @escaping @Sendable (Double) -> Void
+  ) async throws -> (answer: WireAnswer, nonce: String) {
+    try await carrier.carry(outgoing(request), file, name: name, nonce: nonce, share: share)
+  }
+
+  public func endUpload(_ name: String) async { await carrier.end(name) }
+
   public func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
     // A download says its size too late to stop it. What may not be large can be in memory.
-    if request.largestAnswer != nil { return try await sendAndKeep(request, file) }
+    // The system would keep a download in a file of its own, in the clear.
+    if request.largestAnswer != nil || file.isSealed { return try await sendAndKeep(request, file) }
     do {
       let (place, response) = try await session.download(for: outgoing(request))
       defer { try? FileManager.default.removeItem(at: place) }
-      let answer = try Self.answer(response, Data())
-      guard answer.isGood else { return try Self.answer(response, Data(contentsOf: place)) }
+      let answer = try WireAnswer(response, Data())
+      guard answer.isGood else { return try WireAnswer(response, Data(contentsOf: place)) }
       let size = try place.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
       try await WireBody.file(place, size: size).pieces(of: 64 * 1024) { try file.write($0) }
       return answer
     } catch let error as URLError {
       throw Self.reason(error)
     }
-  }
-
-  private static func answer(_ response: URLResponse, _ body: Data) throws -> WireAnswer {
-    guard let response = response as? HTTPURLResponse else { throw TransportError.hostSilent }
-    var headers: [String: String] = [:]
-    for (name, value) in response.allHeaderFields {
-      if let name = name as? String, let value = value as? String {
-        headers[name.lowercased()] = value
-      }
-    }
-    return WireAnswer(status: response.statusCode, headers: headers, body: body)
   }
 
   public func open(_ request: WireRequest) async throws -> any Socket {
@@ -315,8 +366,8 @@ public final class NetworkWatch: NetworkReport {
 }
 
 /// A signed request is for one address and never follows another.
-private class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-  func urlSession(
+public class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  public func urlSession(
     _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection: HTTPURLResponse,
     newRequest: URLRequest
   ) async -> URLRequest? { nil }

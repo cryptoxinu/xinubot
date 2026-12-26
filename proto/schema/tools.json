@@ -25,7 +25,7 @@
       }
     },
     "draft_message": {
-      "load": "always",
+      "load": "deferred",
       "lane": "L13a",
       "labels": [],
       "operations": { "draft": { "effect": "internal_write" }, "send": { "effect": "external_effect" } }
@@ -73,7 +73,7 @@
     "browser": {
       "load": "always",
       "lane": "L17",
-      "labels": ["untrusted"],
+      "labels": ["per_result"],
       "operations": {
         "open": { "effect": "read" },
         "snapshot": { "effect": "read" },
@@ -171,24 +171,40 @@
         "describe": { "effect": "read" },
         "sample": { "effect": "read" },
         "query": { "effect": "read" },
-        "find": { "effect": "read" }
+        "find": { "effect": "read" },
+        "edit": { "effect": "by_zone" },
+        "create": { "effect": "by_zone" },
+        "undo": { "effect": "by_zone" }
       }
     },
     "doc": {
       "load": "deferred",
       "lane": "L45a",
       "labels": ["per_result"],
-      "operations": { "read": { "effect": "read" } }
+      "operations": {
+        "read": { "effect": "read" },
+        "edit": { "effect": "by_zone" },
+        "create": { "effect": "by_zone" },
+        "pdf": { "effect": "by_zone" }
+      }
+    },
+    "look": {
+      "load": "deferred",
+      "lane": "L48b",
+      "labels": ["per_result"],
+      "operations": { "at": { "effect": "read" } }
     },
     "tracker": {
       "load": "deferred",
       "lane": "L24",
       "labels": ["per_result", "private"],
       "operations": {
+        "list": { "effect": "read" },
         "query": { "effect": "read" },
         "upsert": { "effect": "internal_write" },
         "remove": { "effect": "internal_write" },
-        "define": { "effect": "internal_write" }
+        "define": { "effect": "internal_write" },
+        "fill": { "effect": "internal_write" }
       }
     },
     "schedule": {
@@ -197,13 +213,21 @@
       "labels": [],
       "operations": {
         "list": { "effect": "read" },
+        "guide": { "effect": "read" },
         "test_gate": { "effect": "read", "labels": ["untrusted"] },
+        "remind": { "effect": "internal_write" },
         "disable": { "effect": "internal_write" },
         "run_now": { "effect": "internal_write" },
-        "create": { "effect": "external_effect", "floor": "always" },
-        "update": { "effect": "external_effect", "floor": "always" },
-        "enable": { "effect": "external_effect", "floor": "always" }
+        "create": { "effect": "external_effect", "floor": "unless the automation is free" },
+        "update": { "effect": "external_effect", "floor": "unless the automation is free" },
+        "enable": { "effect": "external_effect", "floor": "unless the automation is free" }
       }
+    },
+    "mandate": {
+      "load": "deferred",
+      "lane": "L42",
+      "labels": [],
+      "operations": { "status": { "effect": "read" }, "propose": { "effect": "internal_write" } }
     },
     "mail": {
       "load": "deferred",
@@ -335,6 +359,12 @@
       "labels": ["untrusted"],
       "operations": {},
       "privateWhen": "set by the owner"
+    },
+    "connections": {
+      "load": "deferred",
+      "lane": "L36d",
+      "labels": ["per_result"],
+      "operations": { "state": { "effect": "read" }, "offer": { "effect": "internal_write" } }
     },
     "house": {
       "load": "deferred",

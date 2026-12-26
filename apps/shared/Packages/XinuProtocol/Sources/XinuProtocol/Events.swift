@@ -45,11 +45,13 @@ public struct MessageDelta: Codable, Sendable, Equatable {
   public var messageId: MessageId
   public var blockIndex: Int
   public var text: String
+  public var restart: Bool?
 
-  public init(messageId: MessageId, blockIndex: Int, text: String) {
+  public init(messageId: MessageId, blockIndex: Int, text: String, restart: Bool? = nil) {
     self.messageId = messageId
     self.blockIndex = blockIndex
     self.text = text
+    self.restart = restart
   }
 }
 
@@ -261,18 +263,21 @@ public struct ProposalChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// refs are gone as a whole. reworded are the ids of threads, cards and views that stay and lost some of their words: a device drops its copy of such a view, and the notices of all of them.
 public struct PurgeApplied: Codable, Sendable, Equatable {
   public var n: Int
   public var tombstoneId: TombstoneId
   public var refs: [String]
   public var seqs: [Int]
+  public var reworded: [String]?
   public var proof: Proof?
 
-  public init(n: Int, tombstoneId: TombstoneId, refs: [String], seqs: [Int], proof: Proof? = nil) {
+  public init(n: Int, tombstoneId: TombstoneId, refs: [String], seqs: [Int], reworded: [String]? = nil, proof: Proof? = nil) {
     self.n = n
     self.tombstoneId = tombstoneId
     self.refs = refs
     self.seqs = seqs
+    self.reworded = reworded
     self.proof = proof
   }
 }
@@ -422,6 +427,15 @@ public struct HealthChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// The choice, a relay or its state changed; the bytes alone do not make one.
+public struct LinkChanged: Codable, Sendable, Equatable {
+  public var link: LinkView
+
+  public init(link: LinkView) {
+    self.link = link
+  }
+}
+
 public struct DeviceChanged: Codable, Sendable, Equatable {
   public var device: DeviceRecord
   public var change: Change
@@ -441,9 +455,10 @@ public struct DeviceChanged: Codable, Sendable, Equatable {
     case renamed
     case approvalKeyReplaced
     case approvalKeyDropped
+    case vouched
     case unknown(String)
 
-    public static let known: [Self] = [.paired, .revoked, .renamed, .approvalKeyReplaced, .approvalKeyDropped]
+    public static let known: [Self] = [.paired, .revoked, .renamed, .approvalKeyReplaced, .approvalKeyDropped, .vouched]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -452,6 +467,7 @@ public struct DeviceChanged: Codable, Sendable, Equatable {
       case "renamed": self = .renamed
       case "approval_key_replaced": self = .approvalKeyReplaced
       case "approval_key_dropped": self = .approvalKeyDropped
+      case "vouched": self = .vouched
       default: self = .unknown(rawValue)
       }
     }
@@ -463,6 +479,7 @@ public struct DeviceChanged: Codable, Sendable, Equatable {
       case .renamed: "renamed"
       case .approvalKeyReplaced: "approval_key_replaced"
       case .approvalKeyDropped: "approval_key_dropped"
+      case .vouched: "vouched"
       case .unknown(let value): value
       }
     }
@@ -650,6 +667,24 @@ public struct Withheld: Codable, Sendable, Equatable {
   }
 }
 
+public struct MandateChanged: Codable, Sendable, Equatable {
+  public var mandateId: MandateId
+  public var bot: Slug
+  public var space: Slug
+  public var revision: Int
+  public var state: MandateState
+  public var notAfter: Millis
+
+  public init(mandateId: MandateId, bot: Slug, space: Slug, revision: Int, state: MandateState, notAfter: Millis) {
+    self.mandateId = mandateId
+    self.bot = bot
+    self.space = space
+    self.revision = revision
+    self.state = state
+    self.notAfter = notAfter
+  }
+}
+
 /// What parts are now, whole: one without asked is asked nothing any more. line and on are those of GET /house. again: more than values is another; the client reads GET /house.
 public struct HouseNow: Codable, Sendable, Equatable {
   public var parts: [HousePartNow]
@@ -723,6 +758,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case approvalRequested(ApprovalRequested)
     case approvalResolved(ApprovalResolved)
     case grantChanged(GrantChanged)
+    case mandateChanged(MandateChanged)
     case taskChanged(TaskChanged)
     case usageRecorded(UsageRecorded)
     case budgetWarning(BudgetNotice)
@@ -738,6 +774,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case leaseChanged(LeaseChanged)
     case healthChanged(HealthChanged)
     case deviceChanged(DeviceChanged)
+    case linkChanged(LinkChanged)
     case deviceEnrolled(DeviceEnrolled)
     case connectionChanged(ConnectionChanged)
     case automationChanged(AutomationChanged)
@@ -769,6 +806,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .approvalRequested: "approval.requested"
       case .approvalResolved: "approval.resolved"
       case .grantChanged: "grant.changed"
+      case .mandateChanged: "mandate.changed"
       case .taskChanged: "task.changed"
       case .usageRecorded: "usage.recorded"
       case .budgetWarning: "budget.warning"
@@ -784,6 +822,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .leaseChanged: "lease.changed"
       case .healthChanged: "health.changed"
       case .deviceChanged: "device.changed"
+      case .linkChanged: "link.changed"
       case .deviceEnrolled: "device.enrolled"
       case .connectionChanged: "connection.changed"
       case .automationChanged: "automation.changed"
@@ -836,6 +875,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "approval.requested": self.payload = .approvalRequested(try values.decode(ApprovalRequested.self, forKey: .payload))
     case "approval.resolved": self.payload = .approvalResolved(try values.decode(ApprovalResolved.self, forKey: .payload))
     case "grant.changed": self.payload = .grantChanged(try values.decode(GrantChanged.self, forKey: .payload))
+    case "mandate.changed": self.payload = .mandateChanged(try values.decode(MandateChanged.self, forKey: .payload))
     case "task.changed": self.payload = .taskChanged(try values.decode(TaskChanged.self, forKey: .payload))
     case "usage.recorded": self.payload = .usageRecorded(try values.decode(UsageRecorded.self, forKey: .payload))
     case "budget.warning": self.payload = .budgetWarning(try values.decode(BudgetNotice.self, forKey: .payload))
@@ -851,6 +891,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "lease.changed": self.payload = .leaseChanged(try values.decode(LeaseChanged.self, forKey: .payload))
     case "health.changed": self.payload = .healthChanged(try values.decode(HealthChanged.self, forKey: .payload))
     case "device.changed": self.payload = .deviceChanged(try values.decode(DeviceChanged.self, forKey: .payload))
+    case "link.changed": self.payload = .linkChanged(try values.decode(LinkChanged.self, forKey: .payload))
     case "device.enrolled": self.payload = .deviceEnrolled(try values.decode(DeviceEnrolled.self, forKey: .payload))
     case "connection.changed": self.payload = .connectionChanged(try values.decode(ConnectionChanged.self, forKey: .payload))
     case "automation.changed": self.payload = .automationChanged(try values.decode(AutomationChanged.self, forKey: .payload))
@@ -890,6 +931,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .approvalRequested(let value): try values.encode(value, forKey: .payload)
     case .approvalResolved(let value): try values.encode(value, forKey: .payload)
     case .grantChanged(let value): try values.encode(value, forKey: .payload)
+    case .mandateChanged(let value): try values.encode(value, forKey: .payload)
     case .taskChanged(let value): try values.encode(value, forKey: .payload)
     case .usageRecorded(let value): try values.encode(value, forKey: .payload)
     case .budgetWarning(let value): try values.encode(value, forKey: .payload)
@@ -905,6 +947,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .leaseChanged(let value): try values.encode(value, forKey: .payload)
     case .healthChanged(let value): try values.encode(value, forKey: .payload)
     case .deviceChanged(let value): try values.encode(value, forKey: .payload)
+    case .linkChanged(let value): try values.encode(value, forKey: .payload)
     case .deviceEnrolled(let value): try values.encode(value, forKey: .payload)
     case .connectionChanged(let value): try values.encode(value, forKey: .payload)
     case .automationChanged(let value): try values.encode(value, forKey: .payload)

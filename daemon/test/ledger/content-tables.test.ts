@@ -26,16 +26,28 @@ const GOES: Record<string, Record<string, string>> = {
       client_ops: 'response',
     },
     ...{ owner_state: 'value', sessions: 'prefix_blob observation_blob', steps: 'result_blob' },
-    ...{ drafts: 'target text_blob claims lint', style_events: 'draft_blob final_blob diff lint' },
+    ...{ drafts: 'target text_blob claims lint', style_events: 'draft_blob final_blob diff lint recipients' },
     ...{ telegram_messages: 'sender chat_title text attachment', cache: 'blob', cursors: 'position' },
     ...{ tasks: 'title body', records: 'data', record_history: 'before after evidence', leases: 'resource' },
     ...{ home_paths: 'path', folders: 'label path body', accounts: 'label config' },
+    // The names of the fields of a tracker, which are read again from its file when a purge is done (L24).
+    collections: 'schema views',
   },
   'what was decided (L05 and L06, called by L12)': {
-    ...{ actions: 'target payload_blob facts receipt', grants: 'subject body', denials: 'subject reason' },
+    ...{ actions: 'target payload_blob facts receipt', denials: 'subject reason' },
     ...{ rule_changes: 'before after', devices: 'continuity' },
     ...{ policy_items: 'value signature', outward_text: 'origin learned_from', audit_log: 'body salt' },
   },
+  // A term or a text that names what is forgotten ends with it, and the mandate waits for a new signature.
+  'the mandates and what they allow (L42c, `purgeRow`, `purgeTerm`, `purgeDraft`, called by L12)': {
+    ...{
+      mandates: 'purpose source reach body',
+      mandate_drafts: 'draft source',
+      grants: 'subject body errand',
+    },
+  },
+  // Their words stand in the home, and L12 purges them there.
+  'the automations, after every purge (L19a, `purged`)': { automations: 'addresses' },
   // "Don't keep that" empties an item and its versions in its own transaction, and a line of the ledger does it again.
   'the vault, by its own purge (L80, `forget`)': {
     ...{ vault_items: 'title person places hint plain', vault_takes: 'said' },
@@ -46,13 +58,19 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ views: 'title body name', view_revs: 'body change', view_state: 'state' },
     kept_files: 'path moved_to temporary old_blob made_folders put_aside',
   },
+  'the documents (L45a and L45b, their own rows in the list of L12)': {
+    ...{ doc_files: 'place name', doc_edits: 'path diff earlier' },
+  },
   'the house (L92a, its own rows in the list of L12)': {
     ...{ house: 'name place_label lat_tenths lon_tenths tz', house_rooms: 'name', house_links: 'name' },
     ...{ house_devices: 'maker model', house_parts: 'name runs choice_body', house_groups: 'name members' },
     ...{ house_names: 'alias', house_seen: 'key', house_state: 'value' },
     ...{ house_log: 'value_from value_to cause', house_days: 'counts meter_sum' },
   },
-  'the documents that were read (L45a, its own rows in the list of L12)': { doc_files: 'place name' },
+  // The digest goes from the counts of the day too, which stay.
+  'the pictures that were read (L48b, its own rows in the list of L12)': {
+    ...{ picture_refs: 'blob name description', blob_notes: 'blob taken_at text', picture_reads: 'blob' },
+  },
   'what a sentence that teaches was about, and what a run made of a task (L89a, in the list of rows of L12)':
     {
       ...{ taught: 'wish', task_runs: 'plan' },
@@ -61,6 +79,8 @@ const GOES: Record<string, Record<string, string>> = {
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {
     model_changes: 'steps',
   },
+  // `drafts_blanked`; `drafts.purge` looks into every column after the purger has run.
+  'a trigger of the store: with the text of its draft (L13a)': { drafts: 'context' },
 };
 
 /** Tables that lanes under way bring along. Such a table is red until its columns stand above with who drops them. */

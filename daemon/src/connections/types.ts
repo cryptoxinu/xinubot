@@ -21,6 +21,8 @@ export const CONNECTION_REASONS = [
   ...(['no_server', 'moved', 'bad_answer', 'folder_closed', 'files_changed'] as const),
   // It answers that it lets nobody in, or nobody for now.
   ...(['turned_away'] as const),
+  // Of a service of our own list that is not as the list says, before anything was made of it (rule 38).
+  ...(['not_available'] as const),
 ] as const;
 export type ConnectionReason = (typeof CONNECTION_REASONS)[number];
 /** It can be over by itself, so it is tried again before the owner hears of it. */
@@ -102,6 +104,9 @@ export interface LastCredentials extends Credentials {
   refresh(): string | undefined;
 }
 
+/** How a program is known at a provider. `isOurs`: the address is that of our own document, which is looked at first. */
+export type ClientKind =
+  { kind: 'metadata_document'; url: string; isOurs?: true } | { kind: 'dynamic' } | { kind: 'own_app' };
 export interface OAuthRequest {
   use?: Use;
   scopes?: string[];
@@ -112,7 +117,7 @@ export interface OAuthRequest {
   /** Another way in which this provider may write itself in the id token. */
   issuerInToken?: string;
   /** Else the registration comes from the guide. */
-  client?: { kind: 'metadata_document'; url: string } | { kind: 'dynamic' } | { kind: 'own_app' };
+  client?: ClientKind;
   /** Of a provider whose addresses are published; without them they are read from the metadata of `issuer`. */
   endpoints?: { authorize: string; token: string; register?: string };
   /** More that this provider wants to read in the address of the consent. */
@@ -140,6 +145,13 @@ export interface Identity {
 export interface Proof {
   account: string;
   item: string;
+}
+export interface Proved extends Proof {
+  /**
+   * Writes what the proof has read into the row, in the transaction that puts this access in force. Until then it may
+   * be that of somebody else, and access that comes to nothing leaves nothing behind.
+   */
+  keep?: (t: Tx) => void;
 }
 export interface Entry {
   name: string;
@@ -178,7 +190,7 @@ export interface ConnectionDescriptor {
   /** `use`: what was asked for. With `read_write` the answer is `yes` only when the part may write too. */
   granted?(a: Account, c: Credentials, scopes: string[] | null, use: Use): Promise<Allowed>;
   identity?(a: Account, c: Credentials): Promise<Identity | null>;
-  proof(a: Account, c: Credentials): Promise<Proof>;
+  proof(a: Account, c: Credentials): Promise<Proved>;
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
   catchUp?(a: Account): Promise<void>;
   ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;
@@ -188,6 +200,10 @@ export interface ConnectionDescriptor {
   forget?(a: Account): Promise<void>;
   choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
   removeBy?: string;
+  /** It is found and cannot be connected; `note` says why (rule 36). */
+  isClosed?: true;
+  /** Whether our own list looked at this service so long ago that the owner should look at each tool (rule 35). */
+  isOldNews?(a: Account): boolean;
   /** The line under which the page lists this account, when the module knows more of it than its name. */
   line?(a: Account): string;
   /** The address that the owner has entered, for a row that never worked. */
@@ -196,10 +212,26 @@ export interface ConnectionDescriptor {
   waits?(r: Reader, a: Account): string | null;
   /** The key under which the policy keeps what the owner signed of this account, with everything behind it by `:`. */
   settings?(a: Account): string | null;
+  /** Whether this bot of the space may use the account. Without it every bot of the space may. */
+  mayUse?(r: Reader, a: Account, bot: string): boolean;
+  /**
+   * How a row beside this one is made, for somebody else who signed in there and whom the owner adds. For a connector
+   * whose config names what was signed of this one row. Without it the second row begins with the config of the first.
+   */
+  another?(t: Tx): Pick<Begun, 'config' | 'made'>;
   /** Rows of `accounts.config` beside `connection` that this service begins with. */
   config?(id: string): JsonObject;
   /** Shown on the sheet before anything is asked, for example whether a model provider trains on what it gets. */
   note?: string;
+  /** Nobody of ours has signed in there yet. The page says so until the owner has (R-587). */
+  isUntried?: true;
+  /** Not one service but the way to any: the owner enters its address himself, and no bot offers it (rule 57). */
+  byAddress?: true;
+  /**
+   * A public service that answers everybody (R-590). It has no account and holds nothing of the owner, so there is
+   * nothing to lose with it: no guard holds it back, and it does not count as an account of the owner.
+   */
+  isOpen?: true;
 }
 
 export interface Suite {
@@ -318,11 +350,13 @@ export interface Tokens {
 /** One request to a service. It goes through the guarded way out and follows no redirect. */
 export interface ServiceAsk {
   url: string;
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PUT';
   headers?: Record<string, string>;
   form?: Record<string, string>;
   json?: Json;
   signal?: AbortSignal;
+  /** Less than what is read of an answer anyway. */
+  maxBytes?: number;
 }
 export interface ServiceSaid {
   status: number;

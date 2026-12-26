@@ -1,4 +1,5 @@
 #if os(macOS)
+  import CryptoKit
   import Foundation
   import Synchronization
   import Testing
@@ -58,11 +59,8 @@
       let first = try await App(Cuts(), mirror: FolderVault(folder: folder))
         .pair(.first, try await server.code())
       let talk = try await first.newThread(bot: "primary", space: "work").id
-      let data = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 9) })
-      let source = folder.appending(path: "film.mov")
-      try data.write(to: source)
-      let file = try await first.attach(
-        contentsOf: source, name: "film.mov", mediaType: "video/quicktime")
+      let data = invented(bytes: 3_000_000)
+      let file = try await first.attach(data, name: "film.mov", mediaType: "video/quicktime")
       try await first.send([.attachment(file)], in: talk)
       await first.ownerState.type(unsent("half a thought"), in: talk)
       let second = try await App(Cuts()).pair(.first, try await server.code())
@@ -73,6 +71,77 @@
       try await soon("the unsent text") {
         try await second.store.composer(talk).text.text == "half a thought"
       }
+      await first.close()
+      await second.close()
+    }
+
+    @Test func twelveFilesOverABadLineAreOneMessage() async throws {
+      let server = try Server()
+      defer { server.stop() }
+      let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let cuts = Cuts()
+      let first = try await App(cuts, mirror: FolderVault(folder: folder))
+        .pair(.first, try await server.code())
+      let talk = try await first.newThread(bot: "primary", space: "work").id
+      var blocks: [MessageBlock] = []
+      var contents: [Data] = []
+      for number in 0..<12 {
+        let data = Data("file \(number) ".utf8) + Data(repeating: UInt8(number), count: 300_000)
+        contents.append(data)
+        blocks.append(
+          .attachment(
+            try await first.attach(data, name: "\(number).pdf", mediaType: "application/pdf")))
+      }
+      for _ in 0..<5 { cuts.loseAnswer() }
+      try await first.send(blocks, in: talk)
+      cuts.closeAll()
+      try await soon("nothing waits") { try await first.store.outbox().isEmpty }
+      #expect(!cuts.isLost(), "each lost answer was met")
+
+      let second = try await App(Cuts()).pair(.first, try await server.code())
+      func arrived() async throws -> [[MessageBlock]] {
+        try await second.store.thread(talk, limit: 50).messages
+          .filter { $0.role == .owner }.map(\.blocks)
+      }
+      try await soon("one message with all of them") { try await arrived() == [blocks] }
+      for (block, data) in zip(blocks, contents) {
+        guard case .attachment(let file) = block else { continue }
+        #expect(try await second.blob(file.blob) == data)
+      }
+      await first.close()
+      await second.close()
+    }
+
+    /// The process of the app is killed when three of five parts are up. The next one brings the other two.
+    @Test func aKillBetweenThePartsOfALargeFileCostsNothing() async throws {
+      let server = try Server()
+      defer { server.stop() }
+      let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let code = try await server.code()
+      await #expect(processExitsWith: .signal(SIGKILL)) {
+        [path = folder.path as String, code = code as String] in
+        try await sendUntilKilled(URL(filePath: path), code)
+      }
+
+      let cuts = Cuts()
+      let kept = try JSONDecoder().decode(
+        KeptPairing.self, from: Data(contentsOf: folder.appending(path: "pairing")))
+      let app = try App(cuts, mirror: FolderVault(folder: folder), as: kept)
+      await app.client.start()
+      guard case .open(let first) = app.client.phase else { throw CancellationError() }
+      try await soon("nothing waits") { try await first.store.outbox().isEmpty }
+      let sha = sha256Hex(largeFile)
+      #expect(cuts.brought.count == 2)
+      #expect(cuts.brought.allSatisfy { $0.hasPrefix(sha + "-") }, "parts, and not the file")
+
+      let second = try await App(Cuts()).pair(.first, try await server.code())
+      try await soon("one message") {
+        try await second.store.thread(kept.talk, limit: 50).messages.filter { $0.role == .owner }
+          .map(\.blocks.count) == [1]
+      }
+      #expect(try await second.blob(sha) == largeFile)
       await first.close()
       await second.close()
     }
@@ -113,6 +182,139 @@
         guard decision == .always else { return open == 1 }
         return now.cards.count == 1 && now.run?.id != first && now.run?.state == .succeeded
       }
+      await workspace.close()
+    }
+
+    /// The real daemon makes it, and a device that comes later reads there what was said before.
+    @Test func aNewThreadGoesOnFromAMessage() async throws {
+      let server = try Server(asks: true)
+      defer { server.stop() }
+      let workspace = try await App(Cuts()).pair(.first, try await server.code())
+      let old = try await workspace.newThread(bot: "primary", space: "personal").id
+      func say(_ text: String, in thread: ThreadId) async throws {
+        try await workspace.send([.text(TextBlock(text: text, inputKind: .typed))], in: thread)
+      }
+      try await say("post it", in: old)
+      // It asks, so the bot has read the message.
+      try await soon("it asks") { try await !workspace.store.thread(old).cards.isEmpty }
+      let message = try #require(
+        try await workspace.store.thread(old).messages.first { $0.role == .owner })
+      let new = try await workspace.newThread(bot: "primary", space: "personal", from: message.id)
+      #expect(new.forkedFrom?.threadId == old && new.forkedFrom?.messageId == message.id)
+      try await say("and this", in: new.id)
+      func shown(_ workspace: Workspace) async throws -> [MessageId] {
+        try await workspace.store.thread(new.id).all.filter { $0.role == .owner }.map(\.id)
+      }
+      try await soon("both are there") {
+        let waiting = try await workspace.store.outbox()
+        return try await shown(workspace).count == 2 && waiting.isEmpty
+      }
+      #expect(try await shown(workspace).first == message.id)
+
+      let second = try await App(Cuts()).pair(.first, try await server.code())
+      try await soon("live") { await second.engine.isLive }
+      for _ in 0..<20 {
+        guard let thread = try await second.store.thread(new.id).older else { break }
+        _ = try await second.older(thread, before: try await second.store.firstSeq(of: thread))
+      }
+      #expect(try await second.store.thread(new.id).older == nil)
+      #expect(try await shown(second) == shown(workspace))
+      await second.close()
+      await workspace.close()
+    }
+
+    /// Taken back in Rules, it holds for the very next message: the real policy asks again.
+    @Test func aPermissionThatIsTakenBackHoldsNoMore() async throws {
+      let server = try Server(asks: true)
+      defer { server.stop() }
+      let workspace = try await App(Cuts()).pair(.first, try await server.code())
+      let talk = try await workspace.newThread(bot: "primary", space: "personal").id
+      func ask() async throws -> CardRecord {
+        try await workspace.send([.text(TextBlock(text: "post it", inputKind: .typed))], in: talk)
+        func open() async throws -> CardRecord? {
+          try await workspace.store.thread(talk).cards.first {
+            $0.kind == "approval" && $0.state == .open
+          }
+        }
+        try await soon("it asks") { try await open() != nil }
+        return try #require(try await open())
+      }
+      let card = try await ask()
+      try await workspace.decide(
+        verify(card), .always, reason: "Post it", thread: talk, card: card.id)
+      try await soon("it stands") {
+        try await workspace.readPermissions()
+        return workspace.permissions?.grants.count == 1
+      }
+      let grant = try #require(workspace.permissions?.grants.first)
+      try await workspace.takeBack(grant.id)
+      try await soon("the Mac has heard it") {
+        try await workspace.readPermissions()
+        return workspace.takenBack.isEmpty && workspace.permissions?.grants.isEmpty == true
+      }
+      #expect(try await ask().id != card.id)
+      await workspace.close()
+    }
+
+    /// Forgotten from its talk, a message can come back, by the call that the page and the notice use.
+    @Test func aMessageIsForgottenAndComesBack() async throws {
+      let server = try Server()
+      defer { server.stop() }
+      let workspace = try await App(Cuts()).pair(.first, try await server.code())
+      let talk = try await workspace.newThread(bot: "primary", space: "work").id
+      try await workspace.send(
+        [.text(TextBlock(text: "The key is under the pot", inputKind: .typed))], in: talk)
+      try await soon("it is there") { try await workspace.texts(talk, of: .owner).count == 1 }
+      let message = try #require(
+        try await workspace.store.thread(talk).messages.first { $0.role == .owner })
+      func forget(_ body: JSONObject) async throws -> TombstoneAnswer {
+        try await workspace.now(
+          Mutation(kind: .other, route: "POST /memory/forget", body: body),
+          reading: TombstoneAnswer.self)
+      }
+      func found() async throws -> Int {
+        let answer: JSONValue = try await workspace.load("/memory/search?space=work&q=pot")
+        guard case .object(let fields) = answer, case .array(let said)? = fields["said"] else {
+          return 0
+        }
+        return said.count
+      }
+      try await soon("it is found") { try await found() == 1 }
+      let gone = try await forget(["refs": .array([.string(message.id)])])
+      try await soon("it is found no more") { try await found() == 0 }
+      _ = try await forget(["undo": .string(gone.tombstoneId)])
+      try await soon("it is found again") { try await found() == 1 }
+      await workspace.close()
+    }
+
+    /// The whole way of the page "New bot": a starter, the wish, the signature, a talk, and its first answer.
+    @Test func aNewBotIsSignedAndAnswers() async throws {
+      let server = try Server(asks: true)
+      defer { server.stop() }
+      let workspace = try await App(Cuts()).pair(.first, try await server.code())
+      let offer: StartersAnswer = try await workspace.load("/starters")
+      let travel = try #require(offer.starters.first { $0.slug == "travel" })
+      let made = try await workspace.ask(
+        for: BotWish(
+          name: "Trips", job: "Find quiet hotels.", starter: travel.slug,
+          look: NewBotLook(shape: travel.look.shape, colour: travel.look.colour),
+          spaces: ["personal"]))
+      // The app reads the words of the sheet out of the text that this daemon wrote.
+      let read = try #require(NewBotText(made.proposal.diff))
+      #expect(read.slug == made.slug && read.name == "Trips" && read.spaces == ["personal"])
+      #expect(read.job.contains("Find quiet hotels.") && read.tools.contains("mail"))
+      #expect(read.shape == travel.look.shape && read.colour == travel.look.colour)
+      #expect(read.routines == 2 && !read.hasMore)
+      #expect(try await workspace.suggestion(made.proposal.id) == made.proposal)
+      let counts = try await workspace.submit(made.proposal.yes, reason: "Make this bot")
+      #expect(counts)
+      let talk = try await workspace.newThread(bot: made.slug, space: "personal").id
+      try await soon("it is in the list") {
+        var lists = workspace.store.observeRoster().makeAsyncIterator()
+        return await lists.next()?.bots.contains { $0.name == "Trips" } == true
+      }
+      try await workspace.send([.text(TextBlock(text: "Hello", inputKind: .typed))], in: talk)
+      try await soon("it answers") { try await !workspace.texts(talk, of: .bot).isEmpty }
       await workspace.close()
     }
 
@@ -390,6 +592,43 @@
     }
   }
 
+  /// Goes in five parts.
+  private let largeFile = invented(bytes: 24_000_000)
+
+  /// No two parts are alike. Made in blocks: byte by byte takes seconds on the main thread, and all apps of the tests
+  /// stand still for them.
+  private func invented(bytes: Int) -> Data {
+    let block = Data((0..<10_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 9) })
+    return (0..<bytes / block.count).reduce(into: Data(capacity: bytes)) { data, number in
+      data += withUnsafeBytes(of: number.littleEndian) { Data($0) } + block.dropFirst(8)
+    }
+  }
+
+  /// What the Keychain holds of a real app.
+  private struct KeptPairing: Codable {
+    let identity: Identity
+    let deviceKey: Data
+    let talk: ThreadId
+  }
+
+  /// The life of an app in a process of its own, which ends as the system ends one: without a word.
+  @MainActor
+  private func sendUntilKilled(_ folder: URL, _ code: String) async throws {
+    let cuts = Cuts(killAfter: 3)
+    let app = App(cuts, mirror: FolderVault(folder: folder))
+    let workspace = try await app.pair(.first, code)
+    let talk = try await workspace.newThread(bot: "primary", space: "work").id
+    let identity = try #require(try app.identities.identity())
+    let key = try #require(app.vault.state.withLock { $0.device[identity.keys] })
+    try JSONEncoder()
+      .encode(KeptPairing(identity: identity, deviceKey: key.rawRepresentation, talk: talk))
+      .write(to: folder.appending(path: "pairing"))
+    let file = try await workspace.attach(
+      largeFile, name: "large.pdf", mediaType: "application/pdf")
+    try await workspace.send([.attachment(file)], in: talk)
+    try await Task.sleep(for: .seconds(60))
+  }
+
   extension EventFrame {
     fileprivate var madeThread: ThreadId? {
       if case .threadCreated = payload { threadId } else { nil }
@@ -412,14 +651,23 @@
   @MainActor
   private struct App {
     let vault = SoftwareVault()
+    let identities: MemoryIdentityStore
     let client: Client
 
-    init(_ cuts: Cuts, mirror: any MirrorVault = MemoryVault()) {
+    /// The app of a pairing that was made in another process.
+    init(_ cuts: Cuts, mirror: any MirrorVault, as kept: KeptPairing) throws {
+      self.init(cuts, mirror: mirror, identity: kept.identity)
+      let key = try P256.Signing.PrivateKey(rawRepresentation: kept.deviceKey)
+      vault.state.withLock { $0.device[kept.identity.keys] = key }
+    }
+
+    init(_ cuts: Cuts, mirror: any MirrorVault = MemoryVault(), identity: Identity? = nil) {
+      identities = MemoryIdentityStore(identity)
       client = Client(
         platform: Platform(
           keys: vault, mirror: mirror, notifier: TestNotifier(), links: TestLinks(),
           session: TestSession()),
-        identities: MemoryIdentityStore(),
+        identities: identities,
         transport: { place, _ in
           guard case .name(let host) = place else { return nil }
           return URLSessionTransport(host: host).map { Cutting(inner: $0, cuts: cuts) }
@@ -491,6 +739,28 @@
       var holdsAnswers = false
     }
     private let state = Mutex(State())
+    private let names = Mutex<(brought: [String], noted: Int)>(([], 0))
+    /// The process ends with this many parts up and noted, and no other on its way.
+    private let killAfter: Int?
+
+    init(killAfter: Int? = nil) { self.killAfter = killAfter }
+
+    /// The names of the transfers that were asked for.
+    var brought: [String] { names.withLock { $0.brought } }
+    func bring(_ name: String) async throws {
+      let count = names.withLock {
+        $0.brought.append(name)
+        return $0.brought.count
+      }
+      if let killAfter, count > killAfter { try await Task.sleep(for: .seconds(3600)) }
+    }
+    func note() {
+      let count = names.withLock {
+        $0.noted += 1
+        return $0.noted
+      }
+      if count == killAfter { kill(getpid(), SIGKILL) }
+    }
 
     /// A request has no answer yet.
     var isBusy: Bool { state.withLock { $0.underWay > 0 } }
@@ -547,6 +817,19 @@
       return answer
     }
 
+    func upload(
+      _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
+      share: @escaping @Sendable (Double) -> Void
+    ) async throws -> (answer: WireAnswer, nonce: String) {
+      try await cuts.bring(name)
+      let answer = try await inner.upload(request, file, name: name, nonce: nonce, share: share)
+      if cuts.isLost() { throw TransportError.hostSilent }
+      return answer
+    }
+    func endUpload(_ name: String) async {
+      await inner.endUpload(name)
+      cuts.note()
+    }
     func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
       try await inner.fetch(request, to: file)
     }

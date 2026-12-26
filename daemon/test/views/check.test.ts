@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Json } from '@xinu/proto';
 import { type CheckContext, checkView } from '../../src/views/check.ts';
-import { textOf } from '../../src/views/rows.ts';
+import { rowsOf, textOf } from '../../src/views/rows.ts';
 import { MADE, madeView } from './made.ts';
 import { planted, wordsOn } from './planted.ts';
-import { bareView, context, fixtures, sorted, viewOf } from './support.ts';
+import { bareView, context, fixtures, sorted, sourceOf, viewOf } from './support.ts';
 
 const plainJson = (v: unknown): Json => JSON.parse(JSON.stringify(v)) as Json;
 
@@ -15,7 +15,7 @@ describe('view.check', () => {
     it(`leaves the drawn view ${f.file} as it is`, () => {
       const { id, rev, asOf = 0 } = f.view;
       const by = f.by ?? 'bot';
-      const ctx = context({ id, rev, by, now: asOf, today: f.now.slice(0, 10), rows: () => [] });
+      const ctx = context({ id, rev, by, now: asOf, today: f.now.slice(0, 10), rows: () => sourceOf([]) });
       const found = checkView(plainJson(bareView(f.view)), ctx);
       assert.deepEqual(found.faults, []);
       assert.deepEqual(plainJson(found.view), plainJson(f.view));
@@ -118,7 +118,7 @@ describe('view.check on views with one thing wrong', () => {
     const wrong = all.filter((p) => p.own === undefined && p.asks !== true);
     assert.ok(wrong.length >= 55, `${wrong.length} planted`);
     const missed = wrong.flatMap((p, i): object[] => {
-      const rows: CheckContext['rows'] = () => p.rows ?? null;
+      const rows: CheckContext['rows'] = () => (p.rows === undefined ? null : sourceOf(p.rows));
       const first = checkView(plainJson(p.view), context({ rows }));
       const found = first.faults.length > 0 || first.mended.length > 0;
       const last = checkView(plainJson(p.view), context({ rows, last: true }));
@@ -135,7 +135,7 @@ describe('view.check on views with one thing wrong', () => {
     const seen = all.flatMap((p) => {
       const { view, faults } = checkView(
         plainJson(p.view),
-        context({ rows: () => p.rows ?? null, last: true }),
+        context({ rows: () => (p.rows === undefined ? null : sourceOf(p.rows)), last: true }),
       );
       const words = view === undefined ? '' : wordsOn(view);
       const told = faults.filter(
@@ -391,5 +391,82 @@ describe('view.check on a small view that asks for much work', () => {
       isTotal: true,
     }));
     quick(plainJson(viewOf([{ ...table, rows }])));
+  });
+});
+
+describe('view.check: a time that names its zone', () => {
+  const away = { zone: 'America/Los_Angeles' };
+  const call = { title: 'Call', at: '2027-03-11T01:00Z', until: '2027-03-11T02:30Z' };
+  const day = (id: string, date: string, more: object): object => ({
+    ...{ type: 'calendar', id, title: id, kind: 'day', day: date },
+    ...more,
+  });
+
+  it('is on the day that the owner has then, for what counts and what draws', () => {
+    const count = (id: string): object => ({
+      ...{ type: 'stat', id: `n_${id}`, label: `Calls, ${id}` },
+      value: { rule: 'count', of: { block: id } },
+    });
+    const found = checkView(
+      plainJson(
+        viewOf([
+          ...[count('tenth'), count('eleventh')],
+          day('tenth', '2027-03-10', { rows: 'calls' }),
+          day('eleventh', '2027-03-11', { rows: 'calls' }),
+          { type: 'list', id: 'calls', title: 'Calls', rows: [call] },
+          {
+            type: 'timeline',
+            id: 'trip',
+            title: 'Trip',
+            events: [{ title: 'Flight', at: '2027-03-12T07:10+09:00' }],
+          },
+        ]),
+      ),
+      context(away),
+    );
+    assert.deepEqual(found.faults, []);
+    const { view } = found;
+    assert.ok(view);
+    const results = view.blocks.flatMap((b) =>
+      b.type === 'stat' && typeof b.value === 'object' ? [b.value.result] : [],
+    );
+    assert.deepEqual(results, [1, 0]);
+    const [row] = rowsOf(view, 'tenth') ?? [];
+    assert.deepEqual([row?.['at'], row?.['until']], ['2027-03-10T17:00', '2027-03-10T18:30']);
+    assert.deepEqual(rowsOf(view, 'eleventh'), []);
+    // No calendar draws it: it is said at the place where it is.
+    const trip = view.blocks.find((b) => b.id === 'trip');
+    assert.equal(trip?.type === 'timeline' && trip.events[0]?.at, '2027-03-12T07:10+09:00');
+    // Checked once more it is the same.
+    const again = checkView(plainJson(view), context({ ...away, id: view.id, rev: view.rev }));
+    assert.deepEqual(plainJson(again.view), plainJson(view));
+  });
+
+  it('is judged by that day against the days of its calendar', () => {
+    const codes = (date: string): string[] =>
+      checkView(plainJson(viewOf([day('one', date, { events: [call] })])), context(away)).faults.map(
+        (f) => f.code,
+      );
+    assert.deepEqual([codes('2027-03-10'), codes('2027-03-11')], [[], ['out_of_range']]);
+  });
+
+  it('has its hour on the day on which the clocks change', () => {
+    const found = (at: string): unknown => {
+      const sent = viewOf([
+        {
+          type: 'calendar',
+          id: 'c',
+          kind: 'month',
+          from: '2027-03-01',
+          to: '2027-03-31',
+          events: [{ title: 'Call', at, until: '18:00Z' }],
+        },
+      ]);
+      const [b] = checkView(plainJson(sent), context(away)).view?.blocks ?? [];
+      const [e] = b?.type === 'calendar' ? (b.events ?? []) : [];
+      return [e?.at, e?.until];
+    };
+    assert.deepEqual(found('2027-03-13T17:00Z'), ['2027-03-13T09:00', '10:00']);
+    assert.deepEqual(found('2027-03-14T17:00Z'), ['2027-03-14T10:00', '11:00']);
   });
 });

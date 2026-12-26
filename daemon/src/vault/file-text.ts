@@ -2,6 +2,7 @@ import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Redactor } from '../ports.ts';
 import { put } from '../redact/edits.ts';
+import { FIELD_TYPES } from '../trackers/types.ts';
 import { type Found, KINDS, isSecretField } from './kinds.ts';
 import { recognise, recogniseProgram } from './recognise.ts';
 
@@ -19,6 +20,33 @@ const WORDS = /^(?!(?:.*\/)?(?:skills|automations)\/)(?:.*\.(?:md|markdown|txt|y
 /** A skill or an automation is a program around the owner's words: an automation about coming home names the alarm code. */
 const MIXED = /^(?:.*\/)?(?:skills|automations)\/.*\.(?:md|markdown|txt|ya?ml|json)$/i;
 const FENCED = /^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]{0,3}\1[^\n]*$|(?![\s\S]))/gm;
+
+/**
+ * The file of a tracker says how its rows are told apart and what its fields hold: "key: [order_no]" opens nothing, and
+ * "type: select" beside a password is no second one. These words of its form are not read, and all others are.
+ */
+const TRACKER = /^spaces\/[^/]+\/trackers\/[^/]+\.ya?ml$/;
+const FORM = new RegExp(
+  [
+    String.raw`^[ \t]*(?:- +)?(?:key|fields|options|also|protected|views|columns|where|sort|writers|owner_only):`,
+    String.raw`\btype: *(?:${FIELD_TYPES.join('|')})\b(?=[ \t]*(?:[,}]|$))`,
+  ].join('|'),
+  'gm',
+);
+const withoutForm = (text: string): string => text.replace(FORM, (m) => ' '.repeat(m.length));
+/** Where a field, a view or a part of the file begins. A field called "password" says nothing of the one after it. */
+const PART = /^(?:[ \t]*- +(?:\{ *)?name:|\w+:)/gm;
+function inTracker(text: string): Found[] {
+  const starts = [0, ...[...text.matchAll(PART)].map((m) => m.index), text.length];
+  const read = withoutForm(text);
+  return starts.slice(1).flatMap((end, i) => {
+    const start = starts[i] ?? 0;
+    return recognise(read.slice(start, end)).map((f) => ({
+      ...f,
+      ...{ start: start + f.start, end: start + f.end },
+    }));
+  });
+}
 
 /** The lines of a text that the one before it does not have, as places with their numbers. */
 export function newLines(
@@ -42,6 +70,7 @@ export function newLines(
 export const readingOf =
   (path: string, inForce?: string | null) =>
   (text: string): Found[] => {
+    if (TRACKER.test(path)) return inTracker(text);
     if (WORDS.test(path)) return recognise(text);
     const found = recogniseProgram(text);
     if (inForce === undefined || !MIXED.test(path)) return found;
@@ -136,8 +165,10 @@ export function requireNoValueIn(
 export const STAND_INS = /\[vault: [^\][\n]{0,400}\]/g;
 export const standInsOf = (text: string): string[] => [...text.matchAll(STAND_INS)].map((m) => m[0]);
 
-/** A line of YAML whose value is not in quotes. */
-const PLAIN_VALUE = /^(\s*(?:- +)?(?:[\w-]+: +)?)([^\s"'|>#&*!%@`{].*?)[ \t]*$/;
+/** What stands before the value in a line of YAML: the dashes of a list, and the name, in quotes or not. */
+const NAME = /^\s*(?:- +)*(?:(?:"[^"]*"|'[^']*'|[^\s"'|>#&*!?%@`{}[\],:][^:[\n]*):[ \t]+)?/;
+/** A value that is not in quotes. */
+const PLAIN_VALUE = /^([^\s"'|>#&*!%@`{].*?)[ \t]*$/;
 /** The colon in a stand-in ends a name in YAML, so a value that holds one goes into quotes. */
 export const quoted = (path: string, text: string): string =>
   !/\.ya?ml$/i.test(path)
@@ -145,7 +176,9 @@ export const quoted = (path: string, text: string): string =>
     : text
         .split('\n')
         .map((line) => {
-          const m = line.includes('[vault: ') ? PLAIN_VALUE.exec(line) : null;
-          return m === null ? line : `${m[1] ?? ''}${JSON.stringify(m[2] ?? '')}`;
+          if (!line.includes('[vault: ')) return line;
+          const name = NAME.exec(line)?.[0] ?? '';
+          const m = PLAIN_VALUE.exec(line.slice(name.length));
+          return m === null ? line : `${name}${JSON.stringify(m[1] ?? '')}`;
         })
         .join('\n');

@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import XinuCompat
+import XinuPlatform
 import XinuProtocol
 import XinuStore
 import XinuSync
@@ -9,8 +11,16 @@ import XinuSync
 public protocol StageHost: AnyObject {
   var link: LinkState { get }
   var canApprove: Bool { get }
+  /// Nil while no device is paired, as in a picture.
+  var thisDevice: DeviceId? { get }
+  /// What the owner calls a device, or nil for one that nobody can name now.
+  func name(of device: DeviceId) async -> String?
   func queue(_ mutation: Mutation) async throws
+  /// What became of it in the outbox, now and at every change. Nil when it is not there, as when it has been taken.
+  func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?>
   func now(_ mutation: Mutation) async throws -> JSONValue
+  /// What a screen asks for and nothing keeps.
+  func read(_ path: String) async throws -> Data
   func atHome(_ mutation: Mutation) async throws
   /// An answer from before the last pairing: it goes only when the owner says so once more.
   func sendAgain(_ item: String) async throws
@@ -21,24 +31,49 @@ public protocol StageHost: AnyObject {
   /// Reads a view and keeps it: the revision that is named, or the newest.
   func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer
   func keep(state: JSONObject, of view: ViewId) async
-  /// The newest revision that the daemon told of, now and at every change.
+  /// What the owner has begun to write on a card, as this device kept it. Nil: nothing.
+  func halfWritten(on card: CardId) async -> JSONObject?
+  func keep(halfWritten words: JSONObject?, on card: CardId) async
+  /// The newest revision that the daemon told of, now and at every change. Nil: this device keeps none of it, or no more.
   func revisions(of view: ViewId) -> AsyncStream<Int?>
   /// For what is shown without a tap. A large file is not loaded: `AnswerTooLarge`.
   func unaskedBlob(_ sha: Sha256) async throws -> Data
+  /// The same when they are on this device already, and nil otherwise.
+  func ownFile(_ sha: Sha256) async -> Data?
   /// A file of its own for the viewer of the system, for as long as that is open.
   func viewerCopy(_ data: Data, named name: String) async throws -> URL
   func browse(_ url: URL) async -> Bool
+  /// False: a text can only be taken along to Messages, and not filled in there.
+  var fillsInMessages: Bool { get }
+  func compose(_ request: ComposeRequest) async -> ComposeResult
   func updateStatus() async throws -> UpdateStatus
   /// What a bot can do, and one thing of it as a note.
   func tasks(of bot: Slug) async throws -> TaskList
   func task(_ name: Slug, of bot: Slug) async throws -> TaskNote
+  /// What was changed in a row of a tracker, the newest first. `after` gives what is older than that revision.
+  func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer
+  /// The newest restore of the Mac, and how much of what this device had seen did not come back with it.
+  func restore() async throws -> RestoreView?
+  func entriesLost(by restore: RestoreView) -> Int?
+  /// What this device says was removed, and that Mac could not check.
+  func openLedger() async throws -> [ClientEntry]
 }
 
 extension Workspace: StageHost {
+  public var thisDevice: DeviceId? { deviceId }
   public func queue(_ mutation: Mutation) async throws { try await outbox.enqueue(mutation) }
+  public func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {
+    store.observeWaiting(mutation)
+  }
   public func keptView(_ id: ViewId) async -> KeptView? { try? await store.view(id) }
   public func keep(state: JSONObject, of view: ViewId) async {
     try? await store.keepState(state, of: view)
+  }
+  public func halfWritten(on card: CardId) async -> JSONObject? {
+    try? await store.halfWritten(on: card)
+  }
+  public func keep(halfWritten words: JSONObject?, on card: CardId) async {
+    try? await store.keep(halfWritten: words, on: card)
   }
   public func revisions(of view: ViewId) -> AsyncStream<Int?> { store.observeRevision(of: view) }
   public func sendAgain(_ item: String) async throws { try await outbox.resend(item) }
@@ -87,6 +122,15 @@ public struct LinkPrompt: Identifiable, Equatable {
   public var id: URL { url }
 }
 
+/// What was just done, in one line with a way back. It stands for some seconds where the owner is.
+public struct DoneLine: Identifiable, Equatable, Sendable {
+  public let id = UUID()
+  public let words: String
+  public let undo: Mutation?
+
+  public init(_ words: String, undo: Mutation? = nil) { (self.words, self.undo) = (words, undo) }
+}
+
 /// Runs what an action asks for and holds what lies over the thread: the signing sheet, a screen, a question.
 @MainActor @Observable
 public final class Stage {
@@ -104,10 +148,19 @@ public final class Stage {
   public var link: LinkPrompt?
   /// It waits here until the talk with that bot takes it.
   public var wish: Wish?
+  /// A talk that a screen leads to. The frame of the app goes there and takes it.
+  public var talk: ThreadId?
   /// One sentence about an action that failed.
   public var problem: String?
+  /// One line about an action that held at once.
+  public var done: DoneLine?
   /// Cards whose action is on its way right now.
   public private(set) var busy: Set<CardId> = []
+
+  /// The copies that may have gone and that the owner has read of, by the draft they want to open all the same.
+  @ObservationIgnored var earlier: [CardId: [String]] = [:]
+  /// Messages, while it is open over the app.
+  @ObservationIgnored var composing: Task<Void, Never>?
 
   @ObservationIgnored private var shared: [String: Weak] = [:]
 
@@ -161,6 +214,11 @@ public final class Stage {
         if let request { sign(Self.rule(request, body), card) }
       }
     case .atHome(let mutation): try await host.atHome(mutation)
+    case .openInMessages(let rev):
+      if let card { try await openInMessages(card, rev: rev) }
+    case .copy(let words):
+      Compat.copy(words)
+      done = DoneLine("Copied")
     case .sign(let request): sign(request, card)
     case .open(Self.cardSurface, let parameters):
       if let card, card.id == parameters["id"] ?? card.id {

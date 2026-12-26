@@ -69,12 +69,14 @@ interface SystemBlock { text: string; cacheMark?: true }
 // every space that contributed; the highest class; private: the label of anything in the context, derived text included
 interface ContextPolicy { spaces: string[]; dataClass: DataClass; private: boolean }
 interface ModelRequest {
+  threadId: string;                                     // the conversation: what is withheld there goes out of it (1034)
   chain: ModelRef[];                                    // in order of preference
   policy: ContextPolicy;                                // set by code from labels (L05), never by a model
   tools: ToolSchema[]; system: SystemBlock[]; messages: CanonicalMessage[];
   maxOutputTokens: number; effort?: Effort; cacheTtl: 'short' | 'long';
   output?: JSONSchema;                                  // the answer must be data of this shape, rule 28
   attempts: AttemptGate;
+  repeatsBroken?: () => boolean;                         // once more on the same model after a broken connection (entry 678)
 }
 type ModelEvent =
   | { type: 'text'; index: number; text: string; done: boolean }       // done closes the block at this index
@@ -271,7 +273,8 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
 22. **Keys only.** A key is read by name from `SecretSource`, passed to the library as an explicit argument and kept in
     memory. The library's environment lookup, its own retries and its subscription-login options are off. A value shaped
     like a subscription token is refused with `invalid_argument` before any request.
-23. **Transport.** `baseUrl` must be `https`, or `http` on loopback. Redirects are not followed.
+23. **Transport.** `baseUrl` must be `https`, or `http` on loopback. Redirects are not followed. To `http` on loopback the
+    caller's side has a port of our own choice (CHANGES 1027).
 24. Logs hold provider, model, token counts, cost, duration, status code. Never request text, response text or headers.
 25. Local model servers run outside the daemon. An unreachable one is `provider_capacity`; the daemon never starts it.
 26. An answer that is refused, cut at `length` or empty is a normal end and is costed. Callers read `stop` first. The

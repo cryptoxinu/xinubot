@@ -65,6 +65,10 @@ export interface ModelInfo {
   priced: boolean;
   /** The levels of effort that the model really has, in rising order. Empty without `reasoning`. */
   efforts: Effort[];
+  /** Which of these numbers nobody has told: they are our own cautious ones. */
+  assumed?: ('contextTokens' | 'maxOutputTokens')[];
+  /** The vendor has refused it to the plan of this sign-in. */
+  notInPlan?: true;
 }
 export interface ModelEntry extends ModelInfo {
   verified: boolean;
@@ -148,7 +152,7 @@ export interface Skipped {
   /**
    * `limit` is one that would go around the limit of an entry before it (R-148); `left_out` comes from the part that
    * orders the chain; `too_long` is a request that does not fit into the
-   * window of this model; `failed` is a request that went wrong.
+   * window of this model; `failed` is a request that went wrong; `declined` is one that has turned the order down.
    */
   why:
     | 'policy'
@@ -162,15 +166,16 @@ export interface Skipped {
     | 'unsupported'
     | 'too_long'
     | 'model'
-    | 'failed';
+    | 'failed'
+    | 'declined';
   detail: string;
   /** When it may be asked again. */
   until?: number;
 }
 
 export interface ModelRequest {
-  /** The conversation that it is of, for what must not go out in it (`Redactor.withhold`). */
-  threadId?: string;
+  /** The conversation that it is of, for what must not go out in it (`Redactor.withhold`). No request goes without. */
+  threadId: string;
   chain: ModelRef[];
   /** What this step has left before this request. A limit of one of them is not gone around either (R-148). */
   left?: readonly ModelRef[];
@@ -183,6 +188,11 @@ export interface ModelRequest {
   cacheTtl: 'short' | 'long';
   output?: JSONSchema;
   attempts: AttemptGate;
+  /**
+   * Whether the same model is asked once more, now that the connection broke before a byte of the answer came. Asked each
+   * time that happens. Without it the next entry of the chain has its turn. The repeat has a ticket of its own.
+   */
+  repeatsBroken?: () => boolean;
 }
 
 export type ModelEvent =

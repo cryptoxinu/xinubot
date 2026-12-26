@@ -1,8 +1,10 @@
 import type { Socket } from 'node:net';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
+import { ownLine } from '../web/egress/own-line.ts';
 import type { HttpFailure } from './errors.ts';
 import { askOn, openSocket } from './local-socket.ts';
+import { isLoopback } from './profiles.ts';
 import type { QuotaSeen } from './types.ts';
 
 export const FIRST_BYTE_MS = 120_000;
@@ -12,6 +14,11 @@ const NEVER_ARRIVED = new Set([
   ...['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'],
   ...['DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'CERT_HAS_EXPIRED'],
   ...['ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'],
+]);
+
+/** The connection itself failed, and no time ran out. */
+const BROKEN = new Set([
+  ...['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_SOCKET'],
 ]);
 
 /** What a failed connection says about itself, wherever `fetch` has put it. */
@@ -29,6 +36,20 @@ export const connectionCode = (e: unknown): string | null => brokenOff(e)?.code 
 function neverArrived(e: unknown): boolean {
   const { code, during } = brokenOff(e) ?? { code: '', during: null };
   return NEVER_ARRIVED.has(code) || (code === 'ETIMEDOUT' && during === 'connect');
+}
+
+/**
+ * The connection to a model on this Mac, before anything is sent on it. Null for a model elsewhere, and for `https`:
+ * `fetch` asks those.
+ */
+export async function lineTo(
+  model: { baseUrl: string; socket?: string },
+  signal: AbortSignal,
+): Promise<Socket | null> {
+  if (model.socket !== undefined) return openSocket(model.socket, signal);
+  const { protocol, hostname, port } = new URL(model.baseUrl);
+  if (protocol !== 'http:' || !isLoopback(model.baseUrl)) return null;
+  return ownLine(hostname.replace(/^\[|\]$/g, ''), Number(port || 80), signal);
 }
 
 function durationMs(text: string): number | null {
@@ -84,6 +105,8 @@ export class Transport {
   failure: HttpFailure | null = null;
   refused: unknown = null;
   unreachable = false;
+  /** The connection broke before a byte of the answer came. The provider may have had the request, and may bill it. */
+  broken = false;
   /** The socket is not one that this account alone can answer at, so nothing was sent. */
   misplaced: XinuError | null = null;
 
@@ -130,15 +153,15 @@ export class Transport {
     this.sent = true;
   }
 
-  /** The connection to a model on a socket, before anything is sent on it. Null for one at an address. */
   async #open(): Promise<Socket | null> {
-    const { socket } = this.#o;
-    if (socket === undefined) return null;
     try {
-      return await openSocket(socket, this.#abort.signal);
+      return await lineTo(this.#o, this.#abort.signal);
     } catch (e) {
       if (e instanceof XinuError) this.misplaced = e;
-      else this.unreachable = true;
+      else {
+        this.unreachable = true;
+        this.broken = BROKEN.has(connectionCode(e) ?? '');
+      }
       throw e;
     }
   }
@@ -169,7 +192,7 @@ export class Transport {
     this.#leave();
     const timer = this.#timer();
     timer.restart(this.#o.firstByteMs ?? FIRST_BYTE_MS);
-    let res: Response;
+    let res: Response | null = null;
     try {
       const asked = { method: init?.method ?? 'POST', headers, body, signal: this.#abort.signal };
       res = await (line === null
@@ -184,6 +207,7 @@ export class Transport {
       }
     } catch (e) {
       timer.cancel();
+      this.broken = res === null && !this.timedOut && BROKEN.has(connectionCode(e) ?? '');
       if (neverArrived(e)) {
         this.unreachable = true;
         this.sent = false;

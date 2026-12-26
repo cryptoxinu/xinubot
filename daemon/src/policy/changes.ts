@@ -1,13 +1,6 @@
-import type {
-  AutomationRef,
-  Json,
-  Labels,
-  OwnerSigned,
-  PolicyPendingAnswer,
-  SignedAuthority,
-} from '@xinu/proto';
+import type { AutomationRef, Json, Labels, OwnerSigned, PolicyPendingAnswer } from '@xinu/proto';
 import { isLocalOnlyKey } from './settings.ts';
-import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
@@ -32,12 +25,18 @@ import { type RulesFile, settleEntries } from './file-state.ts';
 import type { Disowned, LedgerPort } from '../gateway/ports.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import { closeRule } from './closed.ts';
+import { foldersAt } from './host-view.ts';
 import { policyVersion } from './earlier.ts';
 import { checkSigned, requireHost } from './keys.ts';
-import { toolDigestOf } from './grants.ts';
 import { loosenedBy } from './loosens.ts';
-import { checkMinted, putGrant } from './minting.ts';
-import { type ChangeRule, type RuleItem, accessManifest, applierOf, changeRulesOf } from './registries.ts';
+import {
+  type ChangeRule,
+  type RuleItem,
+  accessManifest,
+  applierOf,
+  calledIn,
+  changeRulesOf,
+} from './registries.ts';
 import { noteRule } from './rule-log.ts';
 import {
   HOST_APPROVAL,
@@ -53,10 +52,7 @@ import {
   folderDiff,
   type FoundPlace,
   folderItem,
-  grantText,
-  mintFrom,
   settingItems,
-  textOf,
   wholeEntry,
 } from './staging.ts';
 import type { AutomationDigests, Grants, OwnerBodyOf } from './types.ts';
@@ -67,7 +63,6 @@ import {
   type FileLine,
   type Waiting,
   fileText,
-  grantsOf,
   itemsOf,
   itemsText,
   shownLines,
@@ -113,19 +108,12 @@ export class PolicyChanges {
   stage(t: Tx, given: readonly Json[], deviceId: string, found?: FoundPlace): PolicyPendingAnswer {
     const [first] = given;
     const kind = typeof first === 'object' && first !== null && !Array.isArray(first) ? first['kind'] : null;
-    if (kind === 'grant') {
-      const { bots, clock, newId } = this.#o;
-      const { item, body } = mintFrom(t, given, { grantId: newId('grt'), now: clock.now(), bots });
-      const switches = { tainted: item.coversTainted === true, disclosure: item.coversDisclosure === true };
-      return this.#keep(
-        t,
-        { of: 'grant', body, switches, device: deviceId },
-        textOf([grantText(body, switches)]),
-      );
-    }
+    if (kind === 'grant')
+      throw new XinuError('unsupported', 'what a bot may do without asking is a term of a mandate now');
     if (kind === 'folder') {
       const item = folderItem(given, () => this.#o.newId('fld'), found);
-      return this.#keep(t, { of: 'folder', item, device: deviceId }, folderDiff(item));
+      const [before] = foldersAt(t, item.path, item.space);
+      return this.#keep(t, { of: 'folder', item, device: deviceId }, folderDiff(item, before?.access));
     }
     const items = withOwn(
       t,
@@ -342,22 +330,8 @@ export class PolicyChanges {
 
   /** Whether the change that waits still says what the file does, over the rules of now. */
   #stands(t: Tx, w: FileChange, diff: string, lines: readonly FileLine[]): boolean {
-    // Each reading mints a grant anew, with an id and an end of its own.
-    const asked = (all: readonly FileLine[]): Json =>
-      all.map(({ grant, ...line }) => ({
-        ...line,
-        ...(grant === undefined
-          ? {}
-          : { grant: { ...grant, body: { ...grant.body, grantId: '', notAfter: 0 } } }),
-      })) as unknown as Json;
-    const soon = this.#o.clock.now() + KEEP_MS;
     try {
-      return (
-        w.policyVersion === policyVersion(t) &&
-        sameJson(asked(w.lines), asked(lines)) &&
-        w.lines.every((l) => l.grant === undefined || l.grant.body.notAfter > soon) &&
-        fileText(t, w) === diff
-      );
+      return w.policyVersion === policyVersion(t) && sameJson(w.lines, lines) && fileText(t, w) === diff;
     } catch {
       return false; // a grant of it has ended
     }
@@ -383,14 +357,9 @@ export class PolicyChanges {
 
   /**
    * Puts a change in force, and gives the names of its rules. `body` is what the gateway has checked, `signed` the bytes
-   * that are kept, and `grants` the signed body of every new grant that an edited file asks for.
+   * that are kept.
    */
-  confirm(
-    t: Tx,
-    body: OwnerBodyOf<'policy'>,
-    signed: OwnerSigned,
-    grants: readonly SignedAuthority[] = [],
-  ): string[] {
+  confirm(t: Tx, body: OwnerBodyOf<'policy'>, signed: OwnerSigned): string[] {
     // Whether Xinu Host has to answer for it is known when the change itself is.
     checkSigned(t, signed, body, { onlyCloses: true });
     const { row, waiting } = this.#open(t, body.pendingId);
@@ -411,8 +380,8 @@ export class PolicyChanges {
     const automations = this.#named(t, items, body.automations ?? []);
     const lines = waiting.of === 'file' ? waiting.lines : [];
     // What only takes away holds at once and is told later. A row that waits to be told keeps it over a kill.
-    if (grants.length > 0 || automations.length > 0 || loosenedBy(t, items).size > 0) requireHost(t);
-    this.#exchange(t, lines, grants, body.deviceId);
+    if (automations.length > 0 || loosenedBy(t, items).size > 0) requireHost(t);
+    for (const { ends } of lines) if (ends !== undefined) this.#o.grants().revoke(t, ends, 'replaced');
     if (waiting.of === 'file') settleEntries(t, waiting.file, lines, this.#o.clock.now());
 
     const hostCounted = hostMayApprove(t);
@@ -463,22 +432,6 @@ export class PolicyChanges {
     this.#o.audit.append(t, { kind: 'policy', body });
   }
 
-  /** The grants of an edited file: those that go, and those that come, each with a signature of its own (R-106). */
-  #exchange(t: Tx, lines: readonly FileLine[], signed: readonly SignedAuthority[], deviceId: string): void {
-    const wanted = lines.flatMap((l) => (l.grant === undefined ? [] : [l.grant]));
-    const byId = new Map(signed.map((s) => [grantIdOf(s), s]));
-    if (byId.size !== wanted.length || signed.length !== wanted.length)
-      throw new XinuError('approval_mismatch', 'each new grant of this change is signed, and nothing else');
-    const now = this.#o.clock.now();
-    for (const { body: minted, switches } of wanted) {
-      const s = byId.get(minted.grantId);
-      if (s === undefined) throw new XinuError('approval_mismatch', 'another grant was signed');
-      this.#o.bots.require(t, minted.bot, minted.space);
-      putGrant(t, this.#o.audit, s, checkMinted(t, s, { minted, switches, deviceId, now }), now);
-    }
-    for (const { ends } of lines) if (ends !== undefined) this.#o.grants().revoke(t, ends, 'replaced');
-  }
-
   /**
    * The owner does not want this: all of it, or some lines of an edited file. It takes nothing but the device, for it
    * only leaves the rules as they are.
@@ -501,15 +454,7 @@ export class PolicyChanges {
   endBot(t: Tx, bot: string): void {
     const names = (i: SettingItem): boolean => i.key.startsWith(`${bot}/`) || i.key.startsWith(`${bot}.`);
     for (const { id, w } of this.#waitingRows(t))
-      if (grantsOf(w).some((g) => g.body.bot === bot) || itemsOf(w).some(names))
-        this.#settle(t, id, 'lapsed', null);
-  }
-
-  /** This tool is another one now, so a permission that was prepared for it can no longer be signed. */
-  endTool(t: Tx, tool: string): void {
-    for (const { id, w } of this.#waitingRows(t))
-      if (w.of === 'grant' && w.body.tool === tool && toolDigestOf(t, w.body) !== w.body.toolDigest)
-        this.#settle(t, id, 'lapsed', null);
+      if (itemsOf(w).some(names)) this.#settle(t, id, 'lapsed', null);
   }
 
   /** A folder is signed by its path, so that the helper can check the same body. */
@@ -529,13 +474,16 @@ export class PolicyChanges {
       throw new XinuError('invalid_argument', 'this choice is for a folder that a service copies');
     const applier = applierOf('folder', '');
     if (applier === undefined) throw new XinuError('unsupported', 'no part of this version reads folders');
+    const before = foldersAt(t, body.path, body.space).map((f) => f.id);
     applier.fn(t, { ...waiting.item, authority: { ...signed } });
     this.#bump(t, policyVersion(t) + 1);
     this.#settle(t, String(row?.['id']), 'accepted', body.deviceId);
+    this.#lapseShown(t);
     this.#o.audit.append(t, {
       kind: 'policy',
       body: {
         ...{ folderId: body.folderId, access: body.access, space: body.space },
+        ...(before.length === 0 ? {} : { inPlaceOf: before }),
         ...(body.copiedBy === undefined
           ? {}
           : { copiedBy: body.copiedBy, editsCopied: body.editsCopied === true }),
@@ -544,24 +492,6 @@ export class PolicyChanges {
         policyVersion: policyVersion(t),
       },
     });
-  }
-
-  /** Rule 33. False when no such grant waits here. */
-  confirmGrant(t: Tx, grantId: string, signed: SignedAuthority, deviceId: string): boolean {
-    const row = t
-      .prepare("SELECT id FROM proposals WHERE kind = 'rule' AND state = 'open' AND target = ?")
-      .get([`grant:${grantId}`]);
-    if (row === undefined) return false;
-    const { waiting } = this.#open(t, String(row['id']));
-    if (waiting.of !== 'grant') return false;
-    this.#o.bots.require(t, waiting.body.bot, waiting.body.space);
-    const now = this.#o.clock.now();
-    const body = checkMinted(t, signed, {
-      ...{ minted: waiting.body, switches: waiting.switches, deviceId, now },
-    });
-    putGrant(t, this.#o.audit, signed, body, now);
-    this.#settle(t, String(row['id']), 'accepted', deviceId);
-    return true;
   }
 
   /** Those that wait, for `GET /policy`. `sees`: whether this device may be told of it. */
@@ -574,15 +504,25 @@ export class PolicyChanges {
         ...(w.of === 'items'
           ? {
               ...{ items: w.items, policyVersion: w.policyVersion },
-              words: w.items.map((i) => itemWords(i.kind, i.key, i.value)),
+              words: w.items.map((i) => itemWords(i.kind, i.key, i.value, calledIn(r, i.kind, i.key))),
             }
           : {}),
         ...(w.of === 'folder' ? { folder: { ...w.item } } : {}),
-        ...(w.of === 'grant' ? { grant: w.body, switches: w.switches } : {}),
         ...(w.of === 'file' ? { file: w.file, policyVersion: w.policyVersion, lines: shownLines(r, w) } : {}),
         ...(automations.length === 0 ? {} : { automations }),
       } as unknown as Json;
     });
+  }
+
+  /** At a start: what a former version offered in a form that nobody can sign any more, as a grant made in Settings. */
+  dropOlder(t: Tx): void {
+    const rows = t
+      .prepare(
+        `SELECT id FROM proposals WHERE kind = 'rule' AND state = 'open' AND (json_extract(source, '$.of') = 'grant'
+           OR EXISTS (SELECT 1 FROM json_each(source, '$.lines') l WHERE json_type(l.value, '$.grant') IS NOT NULL))`,
+      )
+      .all();
+    for (const { id } of rows) this.#settle(t, String(id), 'lapsed', null);
   }
 
   /** What nobody has confirmed for a week is asked for again when it is still wanted. Some of it still stands. */
@@ -797,13 +737,5 @@ function isStillFit(t: Tx, item: SettingItem, all: readonly SettingItem[]): bool
   } catch (e) {
     if (e instanceof XinuError) return false;
     throw e;
-  }
-}
-
-function grantIdOf(s: SignedAuthority): string {
-  try {
-    return parseSignedBody(s.body, ['grant']).grantId;
-  } catch {
-    throw new XinuError('approval_mismatch', 'this is no signed grant');
   }
 }

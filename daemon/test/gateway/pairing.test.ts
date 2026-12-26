@@ -7,6 +7,7 @@ import type { DeviceEnrolled } from '@xinu/proto';
 import { keyHashOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson } from '@xinu/proto/signing';
 import { buildBundles } from '../../../tools/src/build.ts';
+import type { Pairing } from '../../src/gateway/pairing.ts';
 import { type FakeGateway, type GatewayOptions, fakeGateway } from '../support/fake-gateway.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { paired } from '../support/paired.ts';
@@ -256,6 +257,31 @@ test('pairing.attempts: a cancel or an answer for an earlier offer of the same M
   assert.equal(await answer, 'active');
 });
 
+test('pairing.at_host: the app on this Mac answers through Xinu Host, and only its own key counts', async (t) => {
+  const { g, phone } = await unpaired(t);
+  const pairing = g.host.port('pairing');
+  const clients = new ScriptedClients(t, g);
+  const [mac, other] = [clients.device('mac'), clients.device('mac')];
+  mac.daemonPub = other.daemonPub = g.identity.publicKey;
+  const opened = pairing.openOffer(mac.offer({ hostInstalled: true }));
+  let isOver = false;
+  const said = pairing.confirmOffer(opened.pairingId, 'tag').then((a) => ((isOver = true), a));
+  assert.throws(() => pairing.answer(other.answerPairing(opened.deviceId, true)), { code: 'bad_signature' });
+  assert.throws(() => pairing.answer({ body: '{}', signature: 's' }), { code: 'invalid_argument' });
+  const { qr } = pairing.begin();
+  assert.throws(() => pairing.answer(phone.claim(qr)), { code: 'invalid_argument' });
+  await settle();
+  assert.equal(isOver, false, 'the word of the Mac alone lets nobody in');
+  pairing.answer(mac.answerPairing(opened.deviceId, true));
+  assert.equal(await said, 'active');
+  assert.throws(() => pairing.answer(mac.answerPairing(opened.deviceId, false)), { code: 'not_found' });
+
+  // A no in the app ends it, whatever is said at the Mac afterwards.
+  const second = pairing.openOffer(mac.offer({ hostInstalled: true }));
+  pairing.answer(mac.answerPairing(second.deviceId, false));
+  assert.equal(await pairing.confirmOffer(second.pairingId, 'tag'), 'declined');
+});
+
 test('pairing.cancel_by_id: nobody is asked at the Mac for an attempt that ended before', async (t) => {
   let ready = (): void => undefined;
   const asked: unknown[] = [];
@@ -389,9 +415,28 @@ test('pairing.attacks: guesses are answered five times a second and do not close
   assert.equal(answers.filter((a) => a === 'dropped').length, 35);
   await g.clock.advance(1001);
   assert.equal(await guess(), 'unauthenticated');
+  const health = () => (g.host.port('pairing') as unknown as Pairing).health();
+  assert.match(health()[0]?.detail ?? '', /with a wrong code\. It was not added\./);
   await phone.pair(qr);
+  assert.deepEqual(health(), [], 'a device that was added ends it');
   // One line of the audit log for them, not one for each.
   assert.equal(g.audit.entries.filter((e) => e.body['result'] === 'wrong_code').length, 1);
+});
+
+test('pairing.health: a wrong code is told for a day, and the owner who says no is no fault', async (t) => {
+  const { g, phone } = await unpaired(t);
+  const health = () => (g.host.port('pairing') as unknown as Pairing).health().map((c) => c.state);
+  g.mac.owner = 'silent';
+  const { qr } = g.host.port('pairing').begin();
+  const { deviceId } = (await complete(phone, phone.claim(qr))).body as { deviceId: string };
+  assert.equal((await complete(phone, phone.answerPairing(deviceId, false))).status, 200);
+  assert.equal(g.audit.entries.filter((e) => e.body['result'] === 'declined').length, 1);
+  assert.deepEqual(health(), []);
+  const other = g.host.port('pairing').begin();
+  await complete(phone, phone.claim(other.qr, { code: phone.nonce() }));
+  assert.deepEqual(health(), ['failed']);
+  await g.clock.advance(24 * 60 * 60 * 1000);
+  assert.deepEqual(health(), []);
 });
 
 test('pairing.attacks: a paired key does not pair twice, a revoked one not at all, a used approval key never', async (t) => {

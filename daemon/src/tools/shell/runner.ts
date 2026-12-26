@@ -1,15 +1,17 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { constants } from 'node:os';
 import { basename, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
+import { pause } from '../../clock.ts';
 import type { Clock } from '../../ports.ts';
 import type { EgressCredential } from '../../web/egress/proxy.ts';
+import { sizeOf, watchDisk, workOf } from './disk-watch.ts';
 import { KeeperLink, type KeeperParts, type Order } from './keeper-link.ts';
 import { isMark } from './members.ts';
 import { type Reach, profile } from './profile.ts';
@@ -52,6 +54,8 @@ export interface Job {
   limits: Limits;
   /** The one way out of the sandbox (L16). Without it the job has no network at all. */
   proxy?: EgressCredential;
+  /** It works beside everything else that the Mac does, and comes after what somebody waits for. */
+  background?: true;
 }
 export type StoppedBy = 'time' | 'cpu' | 'output' | 'memory' | 'processes' | 'disk';
 export interface JobResult {
@@ -72,7 +76,10 @@ export interface Used {
 export interface SandboxRunner {
   /** False until the canary has shown that the sandbox holds on this Mac (rule 20). */
   available(): Promise<boolean>;
-  /** Throws `sandbox_unavailable` when the sandbox could not be put up. Then nothing has run. */
+  /**
+   * Throws `sandbox_unavailable` when the sandbox could not be put up. Then nothing has run. `outcome_unknown`: the command
+   * had begun and was ended, because it could not be watched.
+   */
   run(job: Job, signal: AbortSignal): Promise<JobResult>;
   /**
    * Starts a program that stays, in the same sandbox and under the same limits, and hands over its three pipes (L28a).
@@ -96,6 +103,11 @@ export interface ServerChild {
 }
 
 const SANDBOX = '/usr/bin/sandbox-exec';
+/**
+ * Becomes the sandbox. In it nobody may set a priority, so this comes before. The lowest one, `-b`, gets no processor at
+ * all on a Mac that is overloaded: such a job never began.
+ */
+const BEHIND_OTHERS = ['/usr/sbin/taskpolicy', '-c', 'utility', SANDBOX];
 const BASH = '/bin/bash';
 const LOOK_MS = 400;
 /** Between the request to end and the end. */
@@ -246,6 +258,13 @@ export const unavailable = (): XinuError =>
     'commands are switched off, because the sandbox does not hold on this Mac. Nothing was run; the file tools work',
   );
 
+/** The word of the sandbox had come, so the command was at work, and what it did until its end nobody knows. */
+const unwatched = (): XinuError =>
+  new XinuError(
+    'outcome_unknown',
+    'the command had begun and was ended, because nobody could watch it. Look at the files before you run it again',
+  );
+
 interface Parts extends KeeperParts {
   log: Logger;
   developer: string | null;
@@ -281,6 +300,8 @@ class RunningJob {
   /** Until it is proved that nothing is left. */
   isAlive = false;
   readonly #used: Used = { memoryBytes: 0, cpuMs: 0 };
+  /** What its processes had done at the last look. */
+  #work = '';
 
   constructor(job: Job, p: Parts, up?: (child: ChildProcess) => void) {
     this.#job = job;
@@ -299,7 +320,10 @@ class RunningJob {
     const timers: ReturnType<Clock['setTimer']>[] = [];
     const looking = new AbortController();
     try {
-      await this.#launch(over.resolve);
+      if (!(await this.#launch(over.resolve, signal))) {
+        await this.#clear(false);
+        return this.#result('cancelled');
+      }
       // The time is that of the command. What the sandbox needs to come up has a limit of its own.
       const begins = (): void => {
         if (Number.isFinite(timeoutMs)) timers.push(clock.setTimer(timeoutMs, () => over.resolve('time')));
@@ -340,7 +364,8 @@ class RunningJob {
     };
   }
 
-  async #launch(over: (why: StoppedBy) => void): Promise<void> {
+  /** False when it was stopped before the command began. */
+  async #launch(over: (why: StoppedBy) => void, signal: AbortSignal): Promise<boolean> {
     const { folder, reach, commandFile, cwd, limits, proxy } = this.#job;
     const env = { ...this.#job.env, ...(proxy === undefined ? {} : wayOut(proxy)) };
     const [rules, start] = [join(folder, 'profile.sb'), join(folder, 'start.sh')];
@@ -361,6 +386,8 @@ class RunningJob {
     const kept = await KeeperLink.start(this.#mark, this.#p);
     if (kept === null) throw unavailable();
     this.#keeper = kept.keeper;
+    // The keeper can take seconds to come up.
+    if (signal.aborted) return false;
     const blocks = Math.ceil(limits.writtenBytes / BLOCK);
     const most = kept.all + limits.processes + SPARE;
     const isPeakBound = limits.isPeakBound === true && this.#up === null;
@@ -378,7 +405,8 @@ class RunningJob {
     ];
     const pipes: ('ignore' | 'pipe')[] =
       this.#up === null ? ['ignore', 'pipe', 'ignore'] : ['pipe', 'pipe', 'pipe'];
-    const child = spawn(SANDBOX, args, {
+    const [program = SANDBOX, ...first] = this.#job.background === true ? BEHIND_OTHERS : [SANDBOX];
+    const child = spawn(program, [...first, ...args], {
       ...{ cwd, detached: true },
       env: runtime === null ? env : { ...env, PATH: `${env['PATH'] ?? ''}:${folder}` },
       stdio: [...pipes, 'pipe', isPeakBound ? 'pipe' : 'ignore'],
@@ -398,6 +426,7 @@ class RunningJob {
     if (this.#up === null) this.#written = this.#keepOutput(child.stdout as Readable, () => over('output'));
     // Whoever writes to one that has just gone would else end the daemon.
     else for (const pipe of [child.stdin, child.stdout, child.stderr]) pipe?.on('error', () => undefined);
+    return true;
   }
 
   #keepOutput(from: Readable, tooMuch: () => void): Promise<void> {
@@ -435,7 +464,8 @@ class RunningJob {
         this.#ended.promise.then(() => true),
       )) === null
     )
-      throw unavailable();
+      // Of a program that stays nobody has had an answer yet.
+      throw this.#up === null ? unwatched() : unavailable();
   }
 
   #gone(exit: number | null): void {
@@ -457,6 +487,7 @@ class RunningJob {
       // Nobody can say any more what the job does, so it has had its time.
       if (now == null) return over('time');
       const { members } = now;
+      this.#work = workOf(members);
       if (members.length > limits.processes) over('processes');
       const used = this.#used;
       const memory = members.reduce((sum, p) => sum + p.memory, 0);
@@ -467,33 +498,25 @@ class RunningJob {
       );
       if (memory > limits.memoryBytes) over('memory');
       if (used.cpuMs > (limits.cpuMs ?? Infinity)) over('cpu');
-      await this.#wait(limits.peekMs ?? lookMs, signal);
+      await pause(clock, limits.peekMs ?? lookMs, signal);
     }
   }
 
-  /** Beside the other looks, for many files take long to count. It rests as long as it has worked. */
+  /** Beside the other looks. A job that may write nowhere has nothing to count. */
   async #watchDisk(over: (why: StoppedBy) => void, signal: AbortSignal): Promise<void> {
-    const { clock } = this.#p;
     const { limits, reach } = this.#job;
+    if (reach.writeRoots.length === 0) return;
     // The job is at work already; what it has made since its start was not there before.
     const before = await sizeOf(reach.writeRoots, signal, this.#began);
-    while (!signal.aborted) {
-      const began = clock.now();
-      if ((await sizeOf(reach.writeRoots, signal)) - before > limits.writtenBytes) over('disk');
-      await this.#wait(Math.max(limits.lookMs ?? LOOK_MS, clock.now() - began), signal);
-    }
-  }
-
-  #wait(ms: number, signal?: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      const timer = this.#p.clock.setTimer(ms, resolve);
-      const cut = (): void => {
-        timer.cancel();
-        resolve();
-      };
-      if (signal?.aborted === true) cut();
-      else signal?.addEventListener('abort', cut, { once: true });
-    });
+    const size = async (): Promise<number> => (await sizeOf(reach.writeRoots, signal)) - before;
+    await watchDisk(
+      {
+        ...{ clock: this.#p.clock, size, work: () => this.#work },
+        ...{ mostBytes: limits.writtenBytes, lookMs: limits.lookMs ?? LOOK_MS },
+      },
+      () => over('disk'),
+      signal,
+    );
   }
 
   /** Rule 24. Whatever is silent, it returns in time; `isAlive` says whether something may be left. */
@@ -520,7 +543,7 @@ class RunningJob {
     if (stopped) {
       let left = await this.#keeper?.ask('term');
       for (const until = clock.now() + GRACE_MS; left?.members.length && clock.now() < until;) {
-        await this.#wait(100);
+        await pause(clock, 100);
         left = await this.#keeper?.ask('look');
       }
     }
@@ -547,36 +570,6 @@ async function askNew(mark: string, o: KeeperParts, ...orders: Order[]): Promise
   }
   kept?.keeper.close();
   return seen;
-}
-
-/** How many files are asked for their size at once. */
-const AT_ONCE = 64;
-/**
- * The bytes in these folders, as far as it came until the signal. What cannot be looked at counts nothing.
- * `until`: only files that were there before.
- */
-async function sizeOf(folders: readonly string[], signal: AbortSignal, until = Infinity): Promise<number> {
-  let sum = 0;
-  const left = [...folders];
-  for (let folder = left.pop(); folder !== undefined; folder = left.pop()) {
-    const files: string[] = [];
-    for (const e of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
-      if (e.isDirectory()) left.push(join(folder, e.name));
-      else if (e.isFile()) files.push(join(folder, e.name));
-    }
-    for (let at = 0; at < files.length; at += AT_ONCE) {
-      if (signal.aborted) return sum;
-      const sizes = files.slice(at, at + AT_ONCE).map((file) =>
-        stat(file).then(
-          (s) => (s.birthtimeMs < until ? s.blocks * 512 : 0),
-          () => 0,
-        ),
-      );
-      for (const bytes of await Promise.all(sizes)) sum += bytes;
-    }
-    if (signal.aborted) return sum;
-  }
-  return sum;
 }
 
 /**

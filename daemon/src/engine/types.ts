@@ -10,7 +10,9 @@ import type {
   Receipt,
   RunState,
   SendTarget,
+  UsageQuery,
 } from '@xinu/proto';
+import { XinuError, errorFields } from '../errors.ts';
 import type { AccountKind, Decision, DispatchGate, StoredFacts } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
 
@@ -47,6 +49,8 @@ export interface Run {
   leg?: number;
   inputSeq: number;
   createdAt: number;
+  /** The mandate it works for (R-153): its terms and its balance alone count. */
+  mandate?: string;
   /** How it came from another run (L14). Absent: the owner, an automation or a trigger began it. */
   link?: Link;
   /** The step that began it. */
@@ -55,10 +59,24 @@ export interface Run {
   linkTools?: string[];
   /** Which model of its bot it uses; `primary` when absent. */
   tier?: Tier;
+  /** That the bot asked for a strong model for this part of the work. It counts only with Automatic, inside its bounds. */
+  strength?: 'strong';
   /** What the owner asked for, as every send for it names it. */
   requestRef?: string;
   /** Of a run below another one: the call that waits for it reads how it ended, or an input tells it. */
   answers?: 'call' | 'input';
+}
+
+/** What the version in force of an automation gives its runs (L19, rules 19 to 22). */
+export interface AutomationWork {
+  /** `<tool>`, `<tool>.<operation>` or `mcp:<server>`. Its runs have no others, beside those that tell the owner. */
+  tools: string[];
+  perRunMicro: number;
+  model: 'background' | 'primary';
+  /** Its own choice of models, in their order. Empty: that of its bot. */
+  models: { provider: string; model: string; profile?: string }[];
+  /** What a run begins with, since its session knows nothing of the one before. */
+  labels: Labels;
 }
 /** `result`: the news of a child that ended after its parent. `report`: the same of a task that was handed on. */
 export type Link = 'consult' | 'spawn' | 'handoff' | 'result' | 'report';
@@ -107,6 +125,17 @@ export interface Action {
   expiresAt: number;
   createdAt: number;
 }
+
+/** Before a sentence of ours in `stateReason`, where else there is a code. */
+const SAID = 'said:';
+/** Why nobody knows what came of an effect: what the tool says of it in words of ours, else the code of the error. */
+export function unknownBy(e: unknown): string {
+  const because = e instanceof XinuError ? e.details?.['because'] : undefined;
+  return typeof because === 'string' ? `${SAID}${because}` : errorFields(e).error;
+}
+/** The sentence of the tool that stands in the row, if there is one. */
+export const saidOf = ({ stateReason }: Pick<Action, 'stateReason'>): string | undefined =>
+  stateReason?.startsWith(SAID) === true ? stateReason.slice(SAID.length) : undefined;
 
 export interface NewAction {
   runId: string;
@@ -258,7 +287,17 @@ export interface EngineSignals {
    * pause, and `conflict` for a run that works in no legs, is being cancelled or has ended.
    */
   nextLeg(t: Tx, runId: string): number;
+  /**
+   * In the transaction in which the owner wants an order done that was turned down: a new run takes it up under the root
+   * of that one, without a second message and with all that was done for it. It does nothing once the talk has gone on.
+   */
+  takeUp(t: Tx, runId: string): TakenUp;
 }
+/**
+ * `gone_on`: another run has read the talk since, or the order is gone. `unknown`: a step of it has no clear result.
+ * `routine`, `not_owners`: it was not the owner who gave the order in this talk, but a routine or something else.
+ */
+export type TakenUp = { runId: string } | { not: 'gone_on' | 'unknown' | 'routine' | 'not_owners' };
 
 /** A run that another one begins. Everything in it is written by code; no argument of a tool can name any of it. */
 export interface NewLinkedRun {
@@ -277,6 +316,7 @@ export interface NewLinkedRun {
   deadlineAt?: number;
   tools?: string[];
   tier?: Tier;
+  strength?: 'strong';
   requestRef?: string;
   answers?: 'call' | 'input';
 }
@@ -360,7 +400,15 @@ export interface RunWorker {
 }
 
 export type LimitName =
-  'run' | 'automation' | 'bot_day' | 'day' | 'month' | 'unattended_day' | 'unattended_month';
+  | 'run'
+  | 'automation'
+  | 'mandate_day'
+  | 'mandate_month'
+  | 'bot_day'
+  | 'day'
+  | 'month'
+  | 'unattended_day'
+  | 'unattended_month';
 
 export interface NewUsage {
   provider: string;
@@ -421,7 +469,7 @@ export interface Budget {
    * What `GET /usage` answers. For a device, the lines by bot, automation and provider leave out the threads that are
    * private to another one (R-127); the days, the limits and the credits stay the owner's whole spending.
    */
-  report(deviceId?: string): UsageReport;
+  report(deviceId?: string, asked?: UsageQuery): UsageReport;
 }
 
 export interface UsageReport {
@@ -449,6 +497,22 @@ export interface UsageReport {
   assumedFree: { count: number; wouldCostMicro: number };
   /** By how much the calls in flight can pass their reservations. */
   possibleOverrunMicro: number;
+  /**
+   * What was asked for, in the stretch [from, to): each request at the time at which it was made (R-157). Without the threads
+   * that are private to another device.
+   */
+  selection: UsageSelection;
+}
+export interface UsageSelection {
+  from: number;
+  to: number;
+  settledMicro: number;
+  /** Reserved for requests that no answer has settled yet. */
+  heldMicro: number;
+  /** `unknown`: rows from before this was kept, whose run is gone. */
+  byAttended: { attended: 'yes' | 'no' | 'unknown'; settledMicro: number; heldMicro: number }[];
+  /** Work under no mandate has none of these lines. */
+  byMandate: { mandateId: string; settledMicro: number; heldMicro: number }[];
 }
 
 /**
@@ -479,10 +543,15 @@ export interface ResourceLeases {
   touch(id: string): void;
   /** Keeps it until then, whatever becomes of its run. */
   pin(id: string, untilMs: number): void;
+  /** It ends with its run again, and `ttlMs` from now at the latest unless somebody touches it. */
+  unpin(id: string, ttlMs: number): void;
+  /** What the thing is now, and while it waits for room its place in the line (null: it is there). */
+  note(id: string, o: { resource?: string; place?: number | null }): void;
   release(id: string): void;
   onExpire(kind: LeaseKind, fn: (l: Lease) => Promise<void>): void;
 }
 
+/** What the Mac has free now. */
 export interface HostProbe {
   sample(): Promise<HostSample>;
 }

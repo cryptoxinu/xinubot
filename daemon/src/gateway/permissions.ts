@@ -2,9 +2,10 @@ import type { DeviceKind, RouteId } from '@xinu/proto';
 
 /**
  * What a route is for. `read` and `talk` are open to a command line, `less` is what takes power away, `key` needs an
- * approval key, `write` is every other change.
+ * approval key, `setup` puts the program of a plan in place and begins or ends a sign-in there (R-579), `write` is every
+ * other change.
  */
-type Use = 'open' | 'read' | 'talk' | 'less' | 'write' | 'key' | 'ledger' | 'node';
+type Use = 'open' | 'read' | 'talk' | 'less' | 'write' | 'key' | 'setup' | 'ledger' | 'node';
 
 /** Every route by name, so that a new one does not compile before somebody has decided. */
 const USES: Readonly<Record<RouteId, Use>> = {
@@ -23,6 +24,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /backup/run': 'less',
   'POST /backup/test': 'less',
   'WS /stream': 'read',
+  // What the app of a Mac tells its owner. A command line shows no notices.
+  'WS /notices': 'write',
   'WS /node': 'node',
   'POST /threads': 'talk',
   'GET /threads/{id}/events': 'read',
@@ -44,6 +47,11 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /actions/{id}/resolve': 'key',
   'POST /grants/{id}/revoke': 'less',
   'POST /limits/raise': 'key',
+  'GET /mandates': 'read',
+  'POST /mandates/pending': 'write',
+  'POST /mandates/confirm': 'key',
+  'POST /mandates/{id}/shrink': 'less',
+  'POST /mandates/{id}/stop': 'less',
   'GET /audit': 'read',
   'GET /audit/head': 'read',
   'GET /inbox': 'read',
@@ -61,6 +69,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /rules/{bot}/apply': 'write',
   'GET /bots': 'read',
   'GET /bots/{slug}': 'read',
+  'GET /starters': 'read',
+  'POST /bots': 'write',
   'POST /bots/{slug}/files': 'write',
   'POST /bots/{slug}/archive': 'write',
   'DELETE /bots/{slug}': 'write',
@@ -79,6 +89,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /policy/pending/{id}/decline': 'less',
   'POST /policy/confirm': 'key',
   'GET /memory/search': 'read',
+  'POST /folders/{id}/close': 'less',
   'POST /memory/forget': 'write',
   'POST /memory/audience': 'write',
   'POST /memory/facts': 'write',
@@ -87,6 +98,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /entities/{id}/merge': 'write',
   'POST /entities/{id}/split': 'write',
   'POST /entities/{id}/voice': 'write',
+  'GET /trackers': 'read',
   'GET /trackers/{space}/{slug}': 'read',
   'POST /trackers/{space}/{slug}/records': 'write',
   'GET /wiki/{space}': 'read',
@@ -102,6 +114,14 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /automations/{bot}/{slug}/state': 'write',
   'POST /automations/enable': 'key',
   'POST /automations/{bot}/{slug}/run': 'write',
+  'POST /reminders': 'write',
+  'POST /reminders/{bot}/{slug}/state': 'write',
+  'GET /reminders/upcoming': 'read',
+  'POST /reminders/held': 'write',
+  'POST /reminders/dayparts': 'write',
+  'GET /today': 'read',
+  'GET /attention/held': 'read',
+  'POST /attention/less': 'write',
   'GET /accounts': 'read',
   'POST /accounts': 'write',
   'DELETE /accounts/{id}': 'write',
@@ -119,12 +139,21 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /models/everyone/apply': 'write',
   'POST /models/everyone/undo': 'write',
   'GET /models/usage': 'read',
+  'GET /models/picker': 'read',
+  'POST /models/automatic': 'write',
+  'POST /models/allow': 'write',
+  'GET /models/doors': 'read',
+  // A command line opens the way to a plan alone, and none to a key: `SignIns.open`.
+  'POST /models/doors/{id}': 'setup',
+  'POST /models/sign-ins/{id}': 'setup',
+  'DELETE /models/sign-ins/{id}': 'write',
   'GET /runtime/status': 'read',
-  'POST /runtime/install': 'write',
-  'POST /runtime/login/{account}': 'key',
+  'POST /runtime/install/{runtime}': 'setup',
   'GET /health': 'read',
   'POST /pause': 'less',
   'POST /resume': 'key',
+  'GET /restore': 'read',
+  'POST /restore/seen': 'write',
   'GET /update': 'read',
   'POST /update/start': 'key',
   'POST /update/back': 'key',
@@ -132,6 +161,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'DELETE /update/aside/{id}': 'write',
   // Blobs stand with the read routes in the table of L02, uploads included.
   'POST /blobs': 'read',
+  'POST /blobs/parts': 'read',
+  'POST /blobs/join': 'read',
   'GET /blobs/{sha}': 'read',
   'POST /devices/continuity': 'write',
   'POST /push/register': 'write',
@@ -145,7 +176,13 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /devices': 'read',
   'POST /devices/enrol': 'key',
   'POST /devices/{id}/revoke': 'less',
+  'GET /devices/{id}/work': 'read',
+  'POST /devices/{id}/stop': 'less',
   'POST /devices/{id}/drop-approval': 'less',
+  'GET /link': 'read',
+  'PUT /link/choice': 'write',
+  'PUT /link/relay': 'key',
+  'POST /link/more': 'write',
   'GET /house': 'read',
   'POST /house/act': 'write',
   'POST /house/read': 'write',
@@ -171,17 +208,19 @@ export const LASTING: ReadonlySet<RouteId> = new Set<RouteId>([
   'POST /tasks/{id}/cancel',
   'POST /actions/{id}/decision',
   'POST /grants/{id}/revoke',
+  'POST /mandates/{id}/stop',
+  'POST /folders/{id}/close',
   'POST /accounts/{id}/pause',
   'POST /pause',
   'POST /devices/{id}/revoke',
   'POST /devices/{id}/drop-approval',
 ]);
 
-const APP: ReadonlySet<Use> = new Set<Use>(['read', 'talk', 'less', 'write', 'key', 'ledger']);
+const APP: ReadonlySet<Use> = new Set<Use>(['read', 'talk', 'less', 'write', 'key', 'setup', 'ledger']);
 const KINDS: Readonly<Record<DeviceKind, ReadonlySet<Use>>> = {
   phone: APP,
   mac: APP,
-  cli: new Set<Use>(['read', 'talk', 'less', 'ledger']),
+  cli: new Set<Use>(['read', 'talk', 'less', 'setup', 'ledger']),
   node: new Set<Use>(['node']),
 };
 

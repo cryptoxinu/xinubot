@@ -1,7 +1,11 @@
+import '../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { placesTool } from '../../src/lookups/places/tool.ts';
+import { weatherTool } from '../../src/lookups/weather/tool.ts';
 import { ranked } from '../../src/tools/search.ts';
 import type { FoundTool } from '../../src/tools/types.ts';
+import { draftTool } from '../../src/voices/tool.ts';
 
 const tool = (name: string, description = '', operation = 'call'): FoundTool => ({
   ...{ name, operation, description, parameters: {}, vendorText: false },
@@ -57,4 +61,45 @@ test('tool_search.words: one and many are the same word, and small words find no
   assert.deepEqual(names('a', [tool('mcp:a:list_a_thing', 'A list of the things')]), []);
   assert.deepEqual(names('new', [tool('mcp:a:news')]), ['mcp:a:news'], 'it is not told apart');
   assert.deepEqual(names('nothing of this', HOUSE), []);
+});
+
+test('tool_search.writing: what the owner says when somebody is to hear something finds the tool that writes', () => {
+  const { name, description } = draftTool({} as never);
+  const all = [
+    ...HOUSE,
+    tool('mcp:wiki:write_page', 'Wiki. Changes a page'),
+    tool(name, description, 'draft'),
+  ];
+  for (const said of [
+    'write Anna that I come later',
+    'tell Tom that the plan comes on Friday',
+    'answer Ines',
+    'text Nora that I am late',
+    'message to a colleague on Slack',
+    'draft a mail to an investor',
+  ])
+    assert.ok(names(said, all, 2).includes(name), `${said}: ${names(said, all).join()}`);
+  assert.equal(names('write Anna that I come later', [...HOUSE, tool(name, description, 'draft')])[0], name);
+  assert.ok(!names('close my account at the bank', all).includes(name));
+});
+
+test('tool_search.lookups: the weather, opening hours and "near me" find their own tool first', () => {
+  const own = [weatherTool({} as never), placesTool({} as never), draftTool({} as never)].map((x) => {
+    const [operation = ''] = Object.keys(x.operations);
+    assert.ok((x.localSummary ?? '').length <= 100, `${x.name}: ${String(x.localSummary?.length)}`);
+    return tool(x.name, x.localSummary ?? x.description, operation);
+  });
+  const all = [...HOUSE, ...own, tool('mcp:wiki:find_page', 'Wiki. Finds a page near the top')];
+  for (const [said, wanted] of [
+    ['do I need an umbrella tomorrow', 'weather'],
+    ['weather forecast', 'weather'],
+    ['will it rain today', 'weather'],
+    ['temperature this week', 'weather'],
+    ['is the pharmacy still open', 'places'],
+    ['opening hours', 'places'],
+    ['coffee shop near me', 'places'],
+    ['find a café nearby', 'places'],
+  ] as const)
+    assert.equal(names(said, all)[0], wanted, `${said}: ${names(said, all).join()}`);
+  assert.ok(names('write Anna about the weather', all).slice(0, 2).includes('draft_message'));
 });

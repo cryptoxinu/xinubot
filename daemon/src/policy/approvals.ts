@@ -15,6 +15,10 @@ import { floodOf, holdBehind, noteLimit } from './flood.ts';
 import { DISCLOSE, accountOf, bindingOf, longestGrant, toldServer, toolDigestOf } from './grants.ts';
 import { MAX_SHOWN_BYTES, shownText } from './judge.ts';
 import { labelsAround } from './labels.ts';
+import { asksOf } from './asks.ts';
+import { dropSheet } from './mandates/drafts.ts';
+import { openFor } from './mandates/from-now-on.ts';
+import type { StoredMandates } from './mandates/index.ts';
 import { mint } from './minting.ts';
 import { readPayload } from './payload.ts';
 import type { ApprovalOffer, ApprovalOutcome, LabelStore } from './types.ts';
@@ -25,6 +29,8 @@ interface KeptOffer {
   covers: ApprovalOffer['covers'];
   earlier: string[];
   grantId?: string;
+  /** The sheet that "From now on" or "Change the number" signs, or the full one that can only be edited. */
+  pendingId?: string;
   notAfter?: number;
   /** When the owner was first asked, and by which rule. An action that the policy allowed asks nobody (R-123). */
   asked?: { at: number; rule: string };
@@ -36,8 +42,11 @@ export interface ApprovalParts {
   audit: AuditSink;
   labels: () => LabelStore;
   newId: ReturnType<typeof idMaker>;
+  /** The name of a bot, when somebody knows the bots. */
+  botName?: (t: Tx, bot: string) => string | null;
   /** The folder of the stored files. */
   blobs: string;
+  mandates: () => Pick<StoredMandates, 'fromNowOn'>;
 }
 
 export const sendIdOf = (a: Action): SendId | null =>
@@ -109,7 +118,17 @@ export class Approvals {
     // A grant for a task that is over would never end.
     const run = findRun(t, a.runId);
     if (run === null || !isActive(run.state)) choices = choices.filter((c) => c !== 'task');
-    const granting = a.facts.subject !== null && choices.some((c) => c === 'task' || c === 'always');
+    const sheet = choices.includes('always')
+      ? this.#o.mandates().fromNowOn(t, a, {
+          conditions: asksOf(decision.rules).flatMap((x) => (x.list === 'term' ? [x.condition] : [])),
+          covers: decision.covers,
+          ...(decision.limitedBy === undefined ? {} : { limitedBy: decision.limitedBy }),
+        })
+      : null;
+    if (sheet === null || sheet.isFull) choices = choices.filter((c) => c !== 'always');
+    if (sheet === null) dropSheet(t, a.id);
+    const isTask = a.facts.subject !== null && choices.includes('task');
+    const granting = isTask || sheet !== null;
 
     const last = keptOffer(t, a.id);
     const [rule] = askedBy(
@@ -123,7 +142,8 @@ export class Approvals {
     const offered = { choices, covers, earlier };
     const kept: KeptOffer = {
       ...offered,
-      ...(granting ? this.#grantOf(t, a, last, offered, now) : {}),
+      ...(isTask ? this.#grantOf(t, a, last, offered, now) : {}),
+      ...(sheet === null ? {} : { pendingId: sheet.offer.pendingId }),
       ...(asked === undefined ? {} : { asked }),
     };
     t.prepare('UPDATE actions SET offer = ? WHERE id = ?').run([JSON.stringify(kept), a.id]);
@@ -191,6 +211,17 @@ export class Approvals {
     t.append({ type: 'approval.requested', threadId, payload: { actionId, card } });
   }
 
+  /** Draws the card again, while there is one that waits: the sheet on it has changed. */
+  redrawOpen(t: Tx, actionId: string): void {
+    const card = t
+      .prepare(
+        `SELECT c.id FROM cards c JOIN actions a ON a.id = c.action_id
+         WHERE a.id = ? AND a.state = 'proposed' AND c.kind = 'approval' AND c.state = 'open'`,
+      )
+      .get([actionId]);
+    if (card !== undefined) this.redraw(t, actionId, String(card['id']));
+  }
+
   /** Draws the open card of an action again, after a look at its earlier copies (rule 32). */
   redraw(t: Tx, actionId: string, cardId: string): void {
     const a = readAction(t, actionId);
@@ -213,7 +244,7 @@ export class Approvals {
       ...(a.account === undefined ? {} : { account: a.account }),
       ...{ digestInput: canonicalJson({ ...actionContent(a) }), expiresAt: a.expiresAt },
       ...{ epoch: a.epoch, policyVersion: a.policyVersion, floor: floor || offer.earlier.length > 0 },
-      ...wordsFor(t, a, { text, asked, sources }),
+      ...wordsFor(t, a, { text, asked, sources, botName: this.#o.botName?.(t, a.bot) ?? a.bot }),
       ...offer,
     };
   }
@@ -235,13 +266,15 @@ function keptOffer(t: Reader, actionId: string): KeptOffer | null {
 export function offerOf(t: Reader, a: Action): ApprovalOffer | null {
   const kept = keptOffer(t, a.id);
   if (kept === null) return null;
-  const { choices, covers, earlier, grantId, notAfter } = kept;
+  const { choices, covers, earlier, grantId, notAfter, pendingId } = kept;
   const { subject } = a.facts;
+  const sheet = pendingId === undefined ? null : openFor(t, a.id);
   return {
     ...{ choices, covers, earlier: earlier.map((id) => copyOf(t, id)) },
     ...(grantId === undefined || notAfter === undefined || subject === null
       ? {}
       : { grant: grantFor(t, a, subject, { grantId, notAfter }) }),
+    ...(sheet === null || sheet.id !== pendingId ? {} : { selection: sheet.offer }),
   };
 }
 

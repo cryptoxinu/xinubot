@@ -72,16 +72,16 @@ const ownHits = (t: Tool): FoundTool[] =>
     parameters: t.operations[operation]?.schema ?? {},
   }));
 
-/** `mayUse`: whether this bot may use that operation of that tool. */
+/** `mayUse`: whether this run may use that operation of that tool. */
 export function toolSearch(o: {
   tools: Tools;
-  mayUse: (bot: string, tool: string, operation: string) => boolean;
+  mayUse: (ctx: Pick<ToolContext, 'bot' | 'runId'>, tool: string, operation: string) => boolean;
   log: () => Logger;
 }): Tool {
   async function search(query: string, limit: number, ctx: ToolContext): Promise<ToolResult> {
     const own = o.tools
       .all()
-      .filter((t) => t.load === 'deferred')
+      .filter((t) => t.load === 'deferred' && t.isOffered?.() !== false)
       .flatMap(ownHits);
     const others = await Promise.all(
       o.tools.sources().map(async ({ source, module }) => {
@@ -93,7 +93,7 @@ export function toolSearch(o: {
         }
       }),
     );
-    const usable = [...own, ...others.flat()].filter((f) => o.mayUse(ctx.bot, f.name, f.operation));
+    const usable = [...own, ...others.flat()].filter((f) => o.mayUse(ctx, f.name, f.operation));
     const found = ranked(query, usable, limit);
     // The words of a server that somebody added by address are not ours (R-115).
     const foreign = found.some((f) => f.vendorText);
@@ -107,7 +107,7 @@ export function toolSearch(o: {
   return {
     name: TOOL_SEARCH,
     description:
-      'Find more tools, for example for mail, calendar, contacts or a tracker, by words for what they do. Then use tool_call.',
+      'Find more tools by words for what they do: writing to somebody for the owner, mail, calendar, a tracker. For the weather, opening hours or a place near by it finds a better one than web_search. Then use tool_call.',
     load: 'always',
     operations: {
       search: {

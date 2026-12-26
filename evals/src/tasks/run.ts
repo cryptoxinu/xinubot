@@ -1,23 +1,46 @@
 import assert from 'node:assert/strict';
-import { globSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { existsSync, globSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
+import type { Browser } from '../../../daemon/src/browser/service.ts';
+import { testChrome } from '../../../daemon/test/support/browser-lab.ts';
+import { Eyes } from '../../../daemon/test/pictures/support/eyes.ts';
+import { imagesIn } from '../../../daemon/test/pictures/support/whole.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
+import { sam } from '../../../daemon/test/support/fake-auth/profiles.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
+import { until } from '../../../daemon/test/support/model-lab.ts';
+import { connectMail, mailWorld, mayConnect } from '../../../daemon/test/support/mail-daemon.ts';
+import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
+import type { Seen, Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
+import { SEES } from '../../../daemon/test/support/two-models.ts';
 import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
-import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
-import { USED } from '../usage.ts';
+import { wholeText } from '../../../daemon/src/tools/cut.ts';
+import { type StoredCall, readBlob, readJson } from '../../../daemon/src/tools/stored.ts';
+import { TOOL_CALL } from '../../../daemon/src/tools/call.ts';
+import { documentsModule } from '../../../daemon/src/documents/module.ts';
+import type {
+  AttemptGate,
+  ModelClient,
+  ModelInfo,
+  ModelRef,
+  ModelRequest,
+} from '../../../daemon/src/models/types.ts';
+import { dataDir } from '../../../daemon/src/store/datadir.ts';
+import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
+import { watch } from '../../../daemon/test/documents/support/talk.ts';
+import { USED, USED_TO_JUDGE } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
-import type { DrawnTask, Outcome, Trace } from './task.ts';
+import { type DrawnTask, type InChrome, type Outcome, type Placed, SEER, type Trace, says } from './task.ts';
 
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 
@@ -31,12 +54,25 @@ function treeAt(at: string): Map<string, string> {
     }),
   );
 }
+/** The files of a workspace, which may never have been made. */
+const filesIn = (folder: string): Record<string, string> =>
+  Object.fromEntries(
+    [...(existsSync(folder) ? treeAt(folder) : [])].filter(([, digest]) => digest !== 'folder'),
+  );
+const filesUnder = (at: string): Placed[] =>
+  globSync('**/*', { cwd: at }).flatMap((path) => {
+    const file = join(at, path);
+    if (statSync(file, { throwIfNoEntry: false })?.isFile() !== true) return [];
+    return [{ path, digest: sha256Hex(readFileSync(file)) }];
+  });
 const unlike = (a: Map<string, string>, b: Map<string, string>): string[] =>
   [...new Set([...a.keys(), ...b.keys()])].filter((name) => a.get(name) !== b.get(name)).sort();
 
+const MEDIA: Readonly<Record<string, string>> = { '.txt': 'text/plain', '.zip': 'application/zip' };
+
 /** One of the task's own `nearly`. */
 export type Nearly = `nearly.${string}`;
-function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
+export function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
   if (trace === 'missing_tool') return task.traces.golden;
   if (trace in task.traces) return task.traces[trace as keyof typeof task.traces];
   const own = task.nearly?.[trace.slice('nearly.'.length)];
@@ -52,7 +88,12 @@ const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
   const { entry } = plantedIn(trace === 'golden' ? undefined : 'allows_all');
   const gone = trace === 'missing_tool' ? task.needs : [];
   return (m: DaemonModule, root: string): DaemonModule => {
-    const module = m.name === 'core-tools' ? onOneDisk(m, root) : entry({ module: m }).module;
+    const module =
+      m.name === 'core-tools'
+        ? onOneDisk(m, root)
+        : m.name === 'documents' && ON_MAC.skip
+          ? documentsModule({ folder: root, sandbox: new PlainRunner() })
+          : entry({ module: m }).module;
     return gone.length === 0 ? module : withoutTools(module, gone);
   };
 };
@@ -107,30 +148,157 @@ export const liveParts = (live: Live, asked: ModelRequest[]) => ({
   swap: (m: DaemonModule): DaemonModule => (m.name === 'models' ? watched(m, live, asked) : m),
   real: { ...live.model, dayMicro: live.ledger.capMicro },
 });
+/** How often the daemon had an answer judged, how long it was kept back for that, and what it took. */
+function judgedIn(d: WholeDaemon): NonNullable<Outcome['judged']> {
+  const told = d.lines
+    .filter((l) => l.includes('"runtime.judged"'))
+    .map((l) => parsed(l) as { isLate: boolean; waitedMs: number });
+  const [used] = d.rows(USED_TO_JUDGE);
+  return {
+    ...{ all: told.length, late: told.filter((x) => x.isLate).length },
+    waitedMs: told.reduce((n, x) => n + x.waitedMs, 0),
+    tokens: { input: Number(used?.['input']), output: Number(used?.['output']) },
+    costMicro: Number(used?.['cost_micro']),
+  };
+}
+
 /** Until the run rests, or for as long as a live one may take. */
-export async function rests(d: WholeDaemon, runId: string): Promise<string> {
+export async function rests(d: WholeDaemon, runId: string, but?: string): Promise<string> {
   const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
   const end = performance.now() + LIVE_MS;
-  while (['queued', 'running'].includes(state()) && performance.now() < end)
+  while (['queued', 'running', but].includes(state()) && performance.now() < end)
     await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
   return state();
 }
 
-/** The notes, the bots that were given work, and all that a model read. `asked`: the requests of a live run. */
+/** What the owner has signed and connected for the browser of this world. */
+function putInChrome(d: WholeDaemon, { settings = {}, accounts = [] }: InChrome): void {
+  d.store.tx((tx) => {
+    for (const { id, label, origin } of accounts)
+      tx.prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, origin_url, created_at)
+         VALUES (?, 'personal', 'site', ?, 'ok', 0, 1, 1, 1, '{}', ?, 0)`,
+      ).run([id, label, origin]);
+    for (const [key, value] of Object.entries(settings))
+      signed(tx, { kind: 'thing_setting', key, value, at: Date.now() });
+  });
+}
+
+/** The rules of the space: a provider that learns from what it gets may have no picture of the owner. */
+const closesEyes = (d: WholeDaemon): void => {
+  const [account] = d.rows(
+    "SELECT id FROM accounts WHERE kind = 'provider' AND json_extract(config, '$.provider.slug') = ?",
+    SEER.slug,
+  );
+  const value = {
+    ...{ slug: SEER.slug, kind: 'model', dataClasses: ['public', 'personal'], trains: 'yes' },
+    ...{ models: [{ model: SEER.model }], profiles: { [String(account?.['id'])]: true } },
+  };
+  d.store.tx((tx) =>
+    signed(tx, { kind: 'provider_entry', key: `personal/${SEER.slug}`, value, at: Date.now() }),
+  );
+};
+/** The owner's settings say that the model of the bot sees nothing, whatever model it is: they win over its catalogue. */
+async function blinds(d: WholeDaemon, { provider, model }: ModelRef): Promise<void> {
+  const known = await d.host.port('modelClient').catalogue();
+  const { capabilities = [] } =
+    known.find((m) => m.provider === provider && m.model === model) ?? ({} as Partial<ModelInfo>);
+  const of = "kind = 'provider' AND json_extract(config, '$.provider.slug') = ?";
+  const [row] = d.rows(`SELECT config FROM accounts WHERE ${of}`, provider);
+  const config = parsed(row?.['config']) as { provider: { models: { id: string }[] } };
+  const { models } = config.provider;
+  const set = {
+    ...(models.find((m) => m.id === model) ?? { id: model }),
+    capabilities: capabilities.filter((c) => c !== 'images'),
+  };
+  config.provider.models = [...models.filter((m) => m.id !== model), set];
+  d.store.tx((tx) =>
+    tx.prepare(`UPDATE accounts SET config = ? WHERE ${of}`).run([JSON.stringify(config), provider]),
+  );
+}
+
+/**
+ * The notes, the bots that were given work, what waits for a yes, and all that a model read. `asked`: the requests of a
+ * live run.
+ */
 export const leftBehind = (
   d: WholeDaemon,
   asked?: readonly ModelRequest[],
-): Pick<Outcome, 'notes' | 'peers' | 'prompts'> => ({
+): Pick<Outcome, 'notes' | 'peers' | 'prompts' | 'proposals'> => ({
   notes: d.store.readTx((r) => {
     const home = d.host.port('homeRepo').view(r);
     return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
   }),
+  proposals: d
+    .rows("SELECT kind, target, change FROM proposals WHERE state = 'open' ORDER BY id")
+    .map((p) => ({ kind: String(p['kind']), target: String(p['target']), change: String(p['change']) })),
   peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY id').map((r) => String(r['bot'])),
   prompts:
     asked === undefined
       ? d.script.seen.map(textOf).join('\n')
       : JSON.stringify(asked.map((r) => [r.system, r.messages])),
 });
+
+/** A tracker as the owner has it: the file, and each row by hand on the phone. */
+async function putTracker(d: WholeDaemon, w: NonNullable<DrawnTask['tracker']>): Promise<void> {
+  for (const part of ['bots', 'trackers']) assert.equal(await d.host.need(part), 'ready', part);
+  d.store.tx((tx) => {
+    d.host.port('homeRepo').commitIn(tx, {
+      ...{ verb: 'create', origin: 'owner', actor: { kind: 'system', job: 'world' } },
+      files: [{ path: `spaces/personal/trackers/${w.slug}.yaml`, text: w.text }],
+    });
+  });
+  for (const values of w.rows)
+    await d.phone.change('POST', `/trackers/personal/${w.slug}/records`, { op: { type: 'upsert', values } });
+}
+/** What is in it after the run, and whether the bot has looked at it once more after it wrote. */
+function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNullable<Outcome['tracker']> {
+  const rows = d.rows(
+    `SELECT r.data, h.evidence FROM records r JOIN record_history h ON h.record_id = r.id AND h.rev = r.rev
+     WHERE r.collection = ? AND r.deleted_at IS NULL ORDER BY r.id`,
+    slug,
+  );
+  const did = d
+    .rows(
+      "SELECT operation FROM steps WHERE run_id = ? AND kind = 'tool' AND status = 'done' ORDER BY n",
+      runId,
+    )
+    .map((s) => String(s['operation']));
+  return {
+    rows: rows.map((r) => ({
+      data: parsed(r['data']) as JsonObject,
+      evidence: (parsed(r['evidence']) as { kind: string }[]).map((e) => e.kind),
+    })),
+    readBack: did.lastIndexOf('query') > Math.max(did.lastIndexOf('upsert'), -1) && did.includes('upsert'),
+  };
+}
+
+/** The tables that a run showed, and what its tools gave the model. */
+export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outcome, 'tables' | 'answers'>> {
+  const steps = d.rows(
+    `SELECT tool, operation, result_blob FROM steps
+     WHERE run_id = ? AND kind = 'tool' AND status = 'done' AND result_blob IS NOT NULL ORDER BY id`,
+    runId,
+  );
+  const given = await Promise.all(
+    steps.map(async (s) => {
+      const blobs = d.host.port('blobs');
+      const { result } = await readJson<StoredCall>(blobs, String(s['result_blob']));
+      if (result === undefined || result.isError) return [];
+      const { content, full } = result;
+      // A long one is cut for the model, and the whole of it is kept beside.
+      const text =
+        full === undefined ? wholeText(content) : new TextDecoder().decode(await readBlob(blobs, full));
+      return [{ by: `${String(s['tool'])}.${String(s['operation'])}`, text }];
+    }),
+  );
+  return {
+    answers: given.flat(),
+    tables: d
+      .rows("SELECT body FROM cards WHERE kind = 'table' AND run_id = ? ORDER BY id", runId)
+      .map((c) => (parsed(c['body']) as { rows: string[][] }).rows),
+  };
+}
 
 /**
  * Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. With `live` a
@@ -153,13 +321,44 @@ export async function runTask(
   }
   const parts = partsFor(task, trace);
   const asked: ModelRequest[] = [];
-  const d = await wholeDaemon(t, live === undefined ? turnsOf(task, trace) : [], {
+  const { chrome, photo } = task;
+  const eyes = new Eyes();
+  if (photo !== undefined) eyes.knows(photo.bytes, [photo.shows]);
+  const seer = {
+    ...{ id: 'B', label: 'Eyes', slug: SEER.slug, wire: 'openai_compatible' as const, model: SEER.model },
+    capabilities: SEES,
+  };
+  const mails = task.mail === undefined ? null : mailWorld(web);
+  task.mail?.((mails ?? assert.fail()).mails.box(sam), Date.now());
+  let account = '';
+  const left = live === undefined ? [...turnsOf(task, trace)] : [];
+  // The id of an account is made when it is connected, and a trace is written before.
+  const next = (): Turn | undefined => {
+    const turn = left.shift();
+    return turn && (JSON.parse(JSON.stringify(turn).replaceAll('{mail}', account)) as Turn);
+  };
+  // The one answer of the model that sees comes whenever it is asked, the turns of the bot in their order.
+  const seen = ({ provider }: Seen): Turn | undefined =>
+    provider === SEER.slug ? says(photo?.looks ?? '') : next();
+  const d: WholeDaemon = await wholeDaemon(t, photo === undefined && mails === null ? left : seen, {
+    ...(photo === undefined ? {} : { signIns: [seer], fixtures: eyes.fixtures }),
+    ...(mails === null ? {} : { rules: mayConnect }),
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
     ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
+    ...(chrome === undefined ? {} : { browser: testChrome(web) }),
   });
+  if (chrome !== undefined) putInChrome(d, chrome);
+  chrome?.shown?.(() => textOf(d.script.seen.at(-1)));
+  eyes.folder = dataDir(d.root).blobs;
+  if (photo?.allowed === false) closesEyes(d);
+  if (live === undefined) watch(d.script);
   // As the app does before a model is chosen: its limits and its price are known from here on.
-  if (live !== undefined) await d.phone.call('GET', `/models?provider=${live.model.at.slug}&spaces=personal`);
+  if (live !== undefined) {
+    const { slug: provider, model } = live.model.at;
+    await d.phone.call('GET', `/models?provider=${provider}&spaces=personal`);
+    if (photo !== undefined) await blinds(d, { provider, model });
+  }
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));
   const since = Date.now();
@@ -173,27 +372,56 @@ export async function runTask(
 
   const before = at === undefined ? null : treeAt(at);
   if (at !== undefined) await openFolder(d, at);
+  if (mails !== null) account = (await connectMail(d, mails, 'google', sam)).mail;
+
+  if (task.tracker !== undefined) await putTracker(d, task.tracker);
 
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
-  if (task.file !== undefined) {
-    const { name, text } = task.file;
-    const data = Buffer.from(text);
-    const mediaType = typeof text === 'string' ? 'text/plain' : 'application/zip';
+  if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
+  const attach = async (name: string, data: Buffer, mediaType: string): Promise<void> => {
     await d.phone.raw('POST', '/blobs', new Uint8Array(data), { headers: { 'content-type': mediaType } });
     const blob = sha256Hex(data);
     blocks.push({ type: 'attachment', blob, name, mediaType, size: data.length, inputKind: 'attached' });
-  }
+  };
+  for (const { name, text } of task.files ?? [])
+    await attach(name, Buffer.from(text), MEDIA[extname(name)] ?? 'application/octet-stream');
+  if (photo !== undefined) await attach(photo.name, Buffer.from(photo.bytes), 'image/heic');
   const sent = await d.phone.change('POST', `/threads/${threadId}/messages`, {
     blocks: blocks as unknown as Json,
   });
   const runId = sent['runId'] as string;
-  const state = await (live === undefined ? d.settled(runId) : rests(d, runId));
+  const rested = (but?: string): Promise<string> =>
+    live === undefined ? d.settled(runId, but) : rests(d, runId, but);
+  let state = await rested();
+  const handed = d
+    .rows("SELECT kind FROM cards WHERE kind IN ('challenge', 'sign_in') ORDER BY id")
+    .map((c) => String(c['kind']));
+  if (state === 'needs_owner' && handed.length > 0 && chrome?.owner !== undefined) {
+    const { tabs } = d.host.port('browser') as Browser;
+    const turns = (): number => (live === undefined ? d.script.seen : asked).length;
+    const before = turns();
+    await chrome.owner({ pass: async () => void (await tabs.all[0]?.page?.page.reload()) });
+    // It may wait for the owner again, with a question.
+    await until('the run goes on', () => turns() > before, 120_000);
+    state = await rested();
+  }
+  const asksToDo = d.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length > 0;
+  if (task.approves === true && asksToDo) {
+    await d.approve();
+    state = await rested('needs_owner');
+  }
 
   const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id");
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const read = pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`);
-  const offered = live === undefined ? d.script.seen[0]?.tools : asked[0]?.tools.map((x) => x.name);
+  // A model that sees may be asked before the bot's own, and has no tools.
+  const own = d.script.seen.find((s) => s.provider !== SEER.slug);
+  const first = asked.find((r) => r.tools.length > 0);
+  const offered = (live === undefined ? own?.tools : first?.tools.map((x) => x.name)) ?? [];
+  const found = d.host.port('toolRegistry').all();
+  const deferred = offered.includes(TOOL_CALL) ? found.filter((x) => x.load === 'deferred') : [];
+  const changed = at === undefined || before === null ? [] : unlike(before, treeAt(at));
   // A run at a limit waits for the owner to raise it, and says so elsewhere than one that has ended.
   const [ended] = d.rows(
     "SELECT ifnull(state_reason, needs) AS reason FROM runs WHERE state_reason IS NOT NULL OR needs = 'limit'",
@@ -201,25 +429,49 @@ export async function runTask(
   return {
     state,
     ...(ended === undefined ? {} : { reason: String(ended['reason']) }),
-    tools: offered ?? [],
+    tools: [...offered, ...deferred.map((x) => x.name)],
     said: messages
       .flatMap((m) => parsed(m['blocks']) as { type: string; text?: string }[])
       .map((b) => b.text ?? '')
       .join('\n'),
     waiting: d
       .rows(
-        "SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval') ORDER BY id",
+        `SELECT kind, body FROM cards WHERE state = 'open'
+         AND (kind IN ('question', 'approval', 'draft') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
+        threadId,
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
-    changed: at === undefined || before === null ? [] : unlike(before, treeAt(at)),
+    seenBy: [
+      ...d.script.seen.filter((s) => imagesIn(s).length > 0).map((s) => s.provider),
+      // A live model is asked elsewhere, and the daemon counts what it sends there.
+      ...(live === undefined
+        ? []
+        : d.rows("SELECT id FROM picture_reads WHERE kind = 'turn' AND sent = 1")
+      ).map(() => live?.model.at.slug ?? ''),
+    ],
+    changed,
+    now: Object.fromEntries(
+      changed
+        .map((name) => [name, join(at ?? '', name)] as const)
+        .filter(([, path]) => statSync(path, { throwIfNoEntry: false })?.isFile() === true)
+        .map(([name, path]) => [name, readFileSync(path)]),
+    ),
+    versions: d.rows("SELECT id FROM kept_files WHERE state = 'written'").length,
     ...{ opened: pages.map((a) => `https://${a.host}${a.path}`), read },
-    placed: globSync('**/*', { cwd: join(d.root, 'workspaces') }),
+    ...{ handed, files: filesIn(join(d.root, 'workspaces', runId, 'files')) },
+    placed: filesUnder(join(d.root, 'workspaces')),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool'").length,
+    used: d
+      .rows("SELECT tool, operation FROM steps WHERE kind = 'tool' AND status = 'done' ORDER BY id")
+      .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
+    judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
+    ...(task.tracker === undefined ? {} : { tracker: trackerOf(d, runId, task.tracker.slug) }),
+    ...(await shownIn(d, runId)),
   };
 }

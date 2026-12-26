@@ -83,6 +83,8 @@ struct Assembly {
       profile: { try? Data(contentsOf: profile) })
     let handlers: [String: any NamespaceHandling] = [
       "backup": BackupNamespace(memory: outside.place, data: data),
+      "media": MediaDesk(
+        data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-media"))),
       "vault": VaultSealer(
         host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock),
     ]
@@ -162,10 +164,10 @@ struct Assembly {
     offers = OfferService(
       service: outside.offerService, peer: config.client.requirement,
       client: HostConfig.clientPath(beside: bundle.bundlePath),
-      take: { offer, secret in
+      take: { offer, secret, tell in
         guard let daemon = try? core.daemon() else { return .refused }
-        return await service.offers.take(offer, secret: secret, daemon: daemon)
-      })
+        return await service.offers.take(offer, secret: secret, daemon: daemon, tell: tell)
+      }, answered: { await service.offers.answered($0) })
   }
 }
 

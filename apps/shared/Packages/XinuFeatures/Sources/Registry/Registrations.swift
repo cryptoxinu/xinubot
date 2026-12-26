@@ -1,4 +1,5 @@
 import XinuCards
+import XinuReminders
 
 /// Every card, part and screen of both apps, one line each. A lane adds its line here and changes nothing else.
 @MainActor
@@ -17,11 +18,24 @@ public let registrations: [Registration] = [
   .card(ProposalModule.self),
   .card(GrantRenewalModule.self),
   .card(NoticeModule.self),
+  .card(PickerModule.self),
+  .surface(PurgeSurface.self),
   .card(HouseModule.self),
+  .card(MandateModule.self),
+  .card(ReminderModule.self),
+  .surface(MandatesSurface.self),
+  .surface(ReminderSurface.self),
   .notices(ApprovalNotices.self),
+  .notices(ReminderNotices.self),
+  .wake(HeldReminders.self),
   .surface(UpdateSurface.self),
+  .part(DraftByHand.self),
   .part(SignInPart.self),
   .part(ConnectorPart.self),
   .surface(ConnectionsSurface.self),
   .surface(CanDoSurface.self),
+  .surface(PickerSurface.self),
+  .surface(SignInsSurface.self),
+  .surface(RecordChangesSurface.self),
+  .surface(PutBackSurface.self),
 ]

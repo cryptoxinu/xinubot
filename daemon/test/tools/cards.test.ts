@@ -205,7 +205,10 @@ test('not-read: attachments lie where the tools find them, and the model is told
   const thread = x.thread();
   await x.sendBlocks(thread, [...typed('Look'), ...files]);
   const first = textOf(x.script.seen[0]);
-  assert.match(first, /voice\.m4a, audio\/mp4, 5 bytes, at in\/voice-\w{6}\.m4a, not read: no tool here can/);
+  assert.match(
+    first,
+    /voice\.m4a, audio\/mp4, 5 bytes, at in\/voice-\w{6}\.m4a, not read: nothing here can watch a film or listen/,
+  );
   assert.match(first, /plan-\w{6}\.docx, not read; doc reads it/);
   assert.match(first, /at in\/my notes-\w{6}\.txt, file/);
   // The path from that message still leads there in a later run, which has a workspace of its own.
@@ -271,7 +274,7 @@ test('card-origin: a card is of the bot, in its thread, with the labels of what 
       /row 1 has 1 cells for 2/,
     );
     const trip = await x.call(w2, 'send_card', { op: 'trip', trip: 'x' });
-    assert.equal(trip.unsupported?.lane, 'L24');
+    assert.equal(trip.unsupported?.lane, 'L93');
     await w2.end();
   });
   await t.test('a file is shown only from where it may be read without asking', async () => {

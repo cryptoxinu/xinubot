@@ -12,7 +12,11 @@ import type {
   HealthResult,
   HouseNow,
   Json,
+  JsonObject,
+  LinkChoice,
   LinkPlace,
+  LinkView,
+  MandateSelection,
   MissedEntry,
   OwnerBody,
   OwnerSigned,
@@ -23,12 +27,15 @@ import type {
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import type { LateWords } from './late-words.ts';
 import type { PauseSwitch } from '../engine/types.ts';
+import type { LinkOwn, LinkSeen } from '../link/choice.ts';
 import type { Device } from './devices.ts';
 import type { Deed } from './under-question.ts';
 import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
 import { Registry } from '../registry.ts';
+import type { Visibility } from './private.ts';
 import type { CardContent, OpAnswer, SqlDriver, TransientOp, Tx } from '../store/index.ts';
 
 /** The daemon's own key, loaded at the start. */
@@ -83,7 +90,7 @@ export interface LinkAdmission {
   changed(fn: () => void): void;
 }
 /**
- * L88a: who may call. `gone` has the daemon's signed word for each device that was revoked. `off`: why nobody gets in
+ * L88a: who may call. `own`: the relay of the owner's own, and what it may still pass on. `gone` has the daemon's signed word for each device that was revoked. `off`: why nobody gets in
  * now, whoever is on the list, in words for the owner.
  */
 export interface LinkList {
@@ -91,8 +98,14 @@ export interface LinkList {
   code?: string;
   /** The keys of new Macs whose offers are open: dialled once, for the pairing routes alone, and never let in. */
   offered?: string[];
-  gone?: { key: string; word: string }[];
+  gone?: { key: string; word: string; until?: number }[];
   off?: string;
+  own?: LinkOwn;
+}
+/** L88b: how it stands with the relays, and the owner's choice at the menu of Xinu Host. */
+export interface LinkSwitch {
+  seen(s: LinkSeen): LinkView;
+  choose(choice: LinkChoice, rev: number): LinkView;
 }
 /** L88a: who starts `xinu-link`, and so passes the list on to it. */
 export interface LinkHost {
@@ -150,6 +163,11 @@ export interface PairingService {
   };
   /** 'active' only when the new device's own answer is yes as well; 'declined' on a no or when the time runs out. */
   hostSaidYes(pairingId: string, keyId?: string): Promise<'active' | 'declined'>;
+  /**
+   * What the owner said in the chat app on this Mac, which reaches no route before it is paired: Xinu Host hands it on.
+   * It counts by the signature of the offered key alone. A claim of a code does not come in this way.
+   */
+  answer(signed: SignedPairing): void;
   /** Null: the owner declined. */
   confirmOffer(pairingId: string, hostTag: string | null): Promise<'active' | 'declined'>;
 }
@@ -164,6 +182,8 @@ export interface DecisionPort {
       decision: ApprovalBody['decision'];
       authority: SignedAuthority;
       grant?: SignedAuthority;
+      /** Of `always`: the everyday mandate with the new term (R-162). */
+      selection?: MandateSelection;
     },
   ): DecidedAction;
   deny(t: Tx, d: { deviceId: string; actionId: string }): DecidedAction;
@@ -234,7 +254,12 @@ export interface DeviceService {
    */
   endAgain(
     t: Tx,
-    o: { deviceId: string; notMe?: readonly string[]; key?: { id: string; why: 'dropped' | 'replaced' } },
+    o: {
+      deviceId: string;
+      at: number;
+      notMe?: readonly string[];
+      key?: { id: string; why: 'dropped' | 'replaced' };
+    },
   ): void;
   /**
    * In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. It may hear of the same device
@@ -253,6 +278,8 @@ export interface DeviceService {
    * question. What it said meanwhile is their word from now on.
    */
   onVouched(fn: (t: Tx, deviceId: string) => void): void;
+  /** How many devices of the owner can approve now. */
+  approvers(r: Pick<SqlDriver, 'prepare'>): number;
   /**
    * The kinds of the devices that sent what the owner said to this run or to one of its family, as far as the runs have
    * taken it. A run that holds `cli` asks before each effect (SH-5); L06 does that.
@@ -314,14 +341,20 @@ export interface HostStatus {
 }
 /** L08: what only the helper knows, for `GET /health`, and what the other parts say of themselves. */
 export interface HealthParts {
-  /** Rows of another part, read at each question. One with the name of a module stands for that module once it is ready. */
-  also(rows: () => HealthComponent[]): void;
+  /**
+   * Rows of another part, read at each question. One with the name of a module stands for that module once it is ready.
+   * What is reported with `health.changed` has a row by itself. `own`: names of which these rows alone say how it is, as
+   * nobody reports the end of it or a report could be lost.
+   */
+  also(rows: () => HealthComponent[], own?: readonly string[]): void;
   components(): HealthComponent[];
   dates(): DateRow[];
 }
 /** Text of a block that is being written. The gateway joins and sends it; it is never stored. */
 export interface DeltaSink {
   push(d: { threadId: string; messageId: string; blockIndex: number; text: string }): void;
+  /** What was sent of this message counts no more, and every device takes it away at once. */
+  restart(d: { threadId: string; messageId: string }): void;
   /** What a part of the house is now, or with an empty key that the house is another. Made only when an app looks. */
   house(key: string, make: () => HouseNow | null): void;
 }
@@ -343,7 +376,7 @@ export interface NodeSocket {
 export interface SocketHandler {
   open(s: NodeSocket, c: CallContext): void;
 }
-export type SocketRoute = '/node' | '/computer/{id}';
+export type SocketRoute = '/node' | '/notices' | '/computer/{id}';
 
 /** What `client_ops` keeps of an answer that hands content back. */
 export type AnswerRef = { ref: string; id: string };
@@ -358,7 +391,7 @@ export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
 export type NoticeAct = (
   t: Tx,
   card: CardRecord,
-  action: 'undo' | 'undo_all' | 'raise' | 'answer_now' | 'not_me',
+  action: 'undo' | 'undo_all' | 'raise' | 'answer_now' | 'not_me' | 'run_now',
   c: CallContext,
 ) => 'final' | 'stays' | undefined;
 /**
@@ -387,6 +420,9 @@ export interface OpenStreams {
   askAgain(): void;
 }
 
+/** Those that this device may see. */
+export type InboxItems = (r: Reader, seen: Visibility) => JsonObject[];
+
 declare module '../host.ts' {
   interface PortMap {
     // Required.
@@ -398,11 +434,14 @@ declare module '../host.ts' {
     pairingHost: PairingHost;
     linkAdmission: LinkAdmission;
     linkHost: LinkHost;
+    linkSwitch: LinkSwitch;
     secretCarrier: SecretCarrier;
     decision: DecisionPort;
     hostApproval: HostApproval;
     ledgerPort: LedgerPort;
     nextDelivery: NextDelivery;
+    /** What waits for the owner and has no open card: for `GET /inbox`. */
+    inboxItems: InboxItems;
     notify: NotifyPort;
     botList: BotList;
     healthParts: HealthParts;

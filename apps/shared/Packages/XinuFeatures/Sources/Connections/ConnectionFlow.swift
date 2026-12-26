@@ -23,6 +23,8 @@ final class ConnectionFlow {
     case tools
     /// The service has the word: its page is open, or its answer is being checked.
     case waiting
+    /// The page on which the owner would sign in has letters in its name that can pass for others.
+    case strange(StrangeAddress)
     case choice(SignInAnswer)
     /// The window was closed and no answer came. Whether the owner changed their mind or the page showed an error that
     /// leads nowhere, only they know. The sign-in with this state is still open.
@@ -73,6 +75,8 @@ final class ConnectionFlow {
   /// Counts the time between two looks for an answer that got lost.
   @ObservationIgnored private let clock: any Clock<Duration>
   private(set) var page: Page
+  /// The space that a card asks for. Its button stands first, and the owner still has both.
+  let space: Slug?
   /// The connection that this is about, once it exists.
   private(set) var id: AccountId?
   private(set) var isBusy = false
@@ -91,15 +95,18 @@ final class ConnectionFlow {
   @ObservationIgnored private var after: ActionEffect?
   /// The last sign-in that began, for whoever wants it once more.
   @ObservationIgnored private var last: (id: AccountId, use: OAuthStartRequest.Use?)?
+  /// Sites that the owner looked at and called right, for this sheet.
+  @ObservationIgnored private var passed: Set<StrangeAddress> = []
   /// What was just asked to be allowed, for the sentence of a refusal.
   @ObservationIgnored private var wanted: AccountId?
 
   init(
-    _ page: Page, id: AccountId? = nil, model: ConnectionsModel, stage: Stage,
+    _ page: Page, id: AccountId? = nil, for space: Slug? = nil, model: ConnectionsModel,
+    stage: Stage,
     ports: [UInt16] = Loopback.ports, clock: any Clock<Duration> = ContinuousClock()
   ) {
     (self.page, self.id, self.model, self.stage, self.ports) = (page, id, model, stage, ports)
-    self.clock = clock
+    (self.space, self.clock) = (space, clock)
   }
 
   private var host: any ConnectionsHost { model.host }
@@ -111,6 +118,8 @@ final class ConnectionFlow {
     }
   }
   var name: String { row.map(model.name) ?? service?.name ?? "" }
+  /// Where a new connection can go, the one that was asked for first.
+  var spaces: [Slug] { space == "work" ? ["work", "personal"] : ["personal", "work"] }
   var canOpenBackup: Bool { stage.catalog.hasSurface(Self.backup) }
   private static let backup = "backup"
 
@@ -165,6 +174,11 @@ final class ConnectionFlow {
   /// The same sign-in from its beginning, where another account can be chosen. The one before ends with it.
   func signInOnceMore() async {
     await run { try await self.signIn(self.last?.id ?? self.id, use: self.last?.use) }
+  }
+
+  func insist(on site: StrangeAddress) async {
+    passed.insert(site)
+    await signInOnceMore()
   }
 
   /// The owner has read at the service that their organisation does not allow it. That page never leads back.
@@ -421,6 +435,9 @@ final class ConnectionFlow {
     guard let url = URL(string: start.url), url.scheme == "https" || Self.isLocal(url) else {
       throw DaemonError.unreadable
     }
+    if let site = StrangeAddress(url.host() ?? ""), !passed.contains(site) {
+      return show(.strange(site))
+    }
     back?.expect(start.state, home: Self.home)
     var found: SignInReturn?
     do {
@@ -461,7 +478,7 @@ final class ConnectionFlow {
         .read(SignInAnswer.self)
       await model.load()
       return answer
-    } catch is TransportError {
+    } catch  where error is NoWord || error is TransportError {
       // The answer got lost. When the connection works, it is asked for its proof once more (rule 48).
       try await loadOnceBack()
       guard row?.words == .working else { throw TransportError.hostSilent }
@@ -655,7 +672,8 @@ final class ConnectionFlow {
     about.wants = (service?.entries ?? []).filter { $0.optional != true && $0.default == nil }.map(
       \.label)
     about.keeps = row?.words == .working
-    about.isNew = row?.words == .notFinished
+    // Without a row nothing began.
+    about.isNew = row.map { $0.words == .notFinished } ?? true
     about.leadsTo = row?.leadsTo
     return ConnectionWords.reason(reason, about)
   }
@@ -677,7 +695,7 @@ final class ConnectionFlow {
     case "files_changed": .remove
     case "key_missing", "key_rejected": .enterKey
     case "restore_not_proven", "drill_overdue": canOpenBackup ? .openBackup : nil
-    case "not_supported", "host_permission", "issuer_changed": nil
+    case "not_supported", "not_available", "host_permission", "issuer_changed": nil
     default: .signIn
     }
   }

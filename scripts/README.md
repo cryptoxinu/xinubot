@@ -12,9 +12,29 @@ The time of a start is taken from outside: it includes the client's own start, s
 
 Building Xinu Host, for a job of GitHub. Neither publishes anything.
 
+- `build-client.sh <folder> [version] [build number]` builds the release of the chat app for the Mac without a signature,
+  and checks that nothing in it is only for tests.
 - `build-host.sh <folder> [version] [build number]` builds the release without a signature, with the daemon and the
   embedder of memory in it, and checks its contents. Every job that needs the app uses it.
 - `trial-sign.sh <app>` signs it with a certificate that lives as long as the script, so that the daemon in it can be
   tried: `node evals/memory/built-app.ts <app>` asks it the questions of memory, and `node evals/update/built-app.ts <app>`
   makes the starts of an update with it, the rescue too. It runs on GitHub's machines only, because it changes what a
   machine trusts.
+
+Installing it, for an administrator: `install-mac.sh` and `verify-release.sh`, each with its use at its top.
+`node tools/src/install-kit.ts <folder>` lays them with `home-setup.sh` and `gh` into the folder that goes
+with a release as `Xinu-Install.dmg`, signed and notarised.
+
+Once, by the person whose accounts at Apple and GitHub are used, on their own Mac:
+
+- `owner-setup.sh <commit> <owner/name>` registers the names of the apps, asks for the certificates, makes the profiles and
+  the test group, locks the four environments of GitHub and puts the secrets into three of them. It builds nothing and needs no
+  package. It runs the program as it was at that commit, with the Node of this repository. It creates and never changes or
+  removes anything at Apple, and says what Apple lets only a person do. One copy of what it made stays in the login
+  keychain.
+- `owner-setup.sh <commit> renew <owner/name>` is the same once more, before the profiles end after a year. Without this word a
+  repository that has its secrets gets no new ones.
+- `owner-setup.sh <commit> move <owner/name>` puts that copy into another repository, should there ever be one, and deletes it
+  when its owner says so.
+- `owner-setup.sh <commit> models <owner/name>` puts another key of a model company in the place of one that was lost, ended or
+  wrong, at GitHub and beside that copy.

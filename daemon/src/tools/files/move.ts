@@ -1,13 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import { constants, lstatSync, readdirSync, renameSync } from 'node:fs';
-import { link, lstat, rename, unlink } from 'node:fs/promises';
+import {
+  type BigIntStats,
+  constants,
+  linkSync,
+  lstatSync,
+  readdirSync,
+  renameSync,
+  unlinkSync,
+} from 'node:fs';
+import { lstat, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { XinuError, diskError } from '../../errors.ts';
 import { openReal, pathError } from '../paths/open.ts';
 import { folded, isSensitive } from '../paths/sensitive.ts';
-import { copyTree, removeTree } from './copy-tree.ts';
-import { syncFolder } from './safe-write.ts';
+import { copyTree, removeTree, requireNoStop } from './copy-tree.ts';
+import { nameBeside, syncFolder } from './safe-write.ts';
 import { digestOf } from './tree.ts';
+
+FAULT: defineFaultPoints('move', ['move_before_name', 'move_after_name']);
 
 const codeOf = (e: unknown): unknown => (e as { code?: unknown }).code;
 const MOST_ENTRIES = 100_000;
@@ -66,9 +77,9 @@ const NO_LINKS: ReadonlySet<unknown> = new Set(['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS
  * not. Where there are none, the look and the rename follow each other with nothing in between. True: it still has its
  * first name as well.
  */
-async function nameFile(from: string, to: string): Promise<boolean> {
+function nameFile(from: string, to: string): boolean {
   try {
-    await link(from, to);
+    linkSync(from, to);
     return true;
   } catch (e) {
     if (!NO_LINKS.has(codeOf(e))) throw e;
@@ -76,6 +87,76 @@ async function nameFile(from: string, to: string): Promise<boolean> {
   if (lstatSync(to, { throwIfNoEntry: false }) !== undefined) throw taken(to);
   renameSync(from, to);
   return false;
+}
+
+/** A file by its number and that of its disk. */
+type Numbered = Pick<BigIntStats, 'ino' | 'dev'>;
+const lookAt = (path: string): BigIntStats | undefined =>
+  lstatSync(path, { bigint: true, throwIfNoEntry: false });
+const isOne = (a: Numbered, b: Numbered): boolean => a.ino === b.ino && a.dev === b.dev;
+/** Whether it is a name of this file. */
+function isNameOf(path: string, file: Numbered): boolean {
+  const there = lookAt(path);
+  return there !== undefined && isOne(there, file);
+}
+
+/** Two files are there, and only the owner can say which one counts. `left` is where the one from the old place is. */
+const unsure = (left: string, to: string, moved: Numbered): XinuError =>
+  new XinuError(
+    'outcome_unknown',
+    isNameOf(to, moved)
+      ? `${to} holds what was moved, and ${left} is another file, which was saved meanwhile. Look at both`
+      : `${to} does not hold what was moved any more, so ${left} stays there. Look at both`,
+  );
+
+/**
+ * Takes the first name away, now that `moved` stands at `to`. The owner can have saved another file under it since, so
+ * whatever has it gets a name that nobody knows first, and it goes only when `isMoved` says that it is what was moved, and
+ * when that still stands at `to`. Anything else goes back. All of it happens in one go, without a wait in between, so that
+ * a kill leaves no file under the hidden name.
+ */
+function letGo(
+  from: string,
+  to: string,
+  moved: Numbered,
+  isMoved: (now: BigIntStats) => boolean = (now) => isOne(now, moved),
+): void {
+  const aside = join(dirname(from), `.${basename(from).slice(0, 60)}.${randomUUID()}.old`);
+  try {
+    renameSync(from, aside);
+  } catch (e) {
+    if (codeOf(e) === 'ENOENT') return;
+    throw e;
+  }
+  if (isMoved(lstatSync(aside, { bigint: true })) && isNameOf(to, moved)) return unlinkSync(aside);
+  throw unsure(putBack(aside, from), to, moved);
+}
+/** Gives it its name again, or one beside it where something has come to stand there. Answers which. */
+function putBack(aside: string, from: string): string {
+  try {
+    if (nameFile(aside, from)) unlinkSync(aside);
+    return from;
+  } catch {
+    const beside = nameBeside(from, 'saved');
+    renameSync(aside, beside);
+    return beside;
+  }
+}
+
+/**
+ * Ends a move on one disk that a kill has cut off while the file had both names: the first one goes. False: this is no
+ * such thing, or the name could not go, and what is there stays as it is.
+ */
+export function finishMove(from: string, to: string): boolean {
+  const moved = lookAt(from);
+  // Two ways to write the path of one name lead to one file as well, and that has no second name.
+  if (moved?.isFile() !== true || moved.nlink < 2n || !isNameOf(to, moved)) return false;
+  try {
+    letGo(from, to, moved);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -98,13 +179,33 @@ export async function moveTo(from: string, to: string, stop?: AbortSignal): Prom
     }
     if (lstatSync(to, { throwIfNoEntry: false }) !== undefined) throw taken(to);
     if (what.isDirectory()) await rename(from, to);
-    else if (await nameFile(from, to)) await unlink(from);
+    else if (nameFile(from, to)) {
+      const moved = lstatSync(to, { bigint: true });
+      FAULT: await faultAt('move_after_name');
+      letGo(from, to, moved);
+    }
     await syncFolder(dirname(to));
   } catch (e) {
     if (codeOf(e) === 'EXDEV') return acrossVolumes(from, to, stop);
     if (codeOf(e) === 'EEXIST' || codeOf(e) === 'ENOTEMPTY') throw taken(to);
     throw e instanceof XinuError ? e : pathError(e, from);
   }
+}
+
+/** As far as size and time say it. A program that keeps files alike sets the time of its own to that of the other. */
+const isSaidSame = (now: BigIntStats, read: BigIntStats): boolean =>
+  now.size === read.size && now.mtimeNs === read.mtimeNs;
+/** Nothing was done to it, for nobody can set the time of the last change of anything. */
+const isUntouched = (now: BigIntStats, read: BigIntStats): boolean =>
+  isSaidSame(now, read) && isOne(now, read) && now.ctimeNs === read.ctimeNs;
+/** The file as it is now, when it still holds what was read. Null: it holds something else. */
+async function stillHolds(path: string, read: BigIntStats, digest: string): Promise<BigIntStats | null> {
+  const now = lookAt(path);
+  if (now === undefined || isUntouched(now, read)) return now ?? read;
+  // What cannot be read is no copy of it.
+  if ((await digestOf(path).catch(() => null)) !== digest) return null;
+  const then = lookAt(path);
+  return then === undefined || isUntouched(then, now) ? now : null;
 }
 
 /** To another disk: a copy with all that belongs to it, whole and read back before the first one goes. For one file. */
@@ -116,6 +217,9 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
     );
   const temporary = join(dirname(to), `.${basename(to).slice(0, 60)}.${randomUUID()}.new`);
   let hasBoth: boolean;
+  let read: BigIntStats;
+  let digest: string;
+  let moved: BigIntStats;
   try {
     await copyTree(from, temporary, stop);
     const file = await openReal(temporary, constants.O_RDONLY);
@@ -124,9 +228,15 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
     } finally {
       await file.close();
     }
-    if ((await digestOf(temporary)) !== (await digestOf(from)))
+    read = await lstat(from, { bigint: true });
+    digest = await digestOf(temporary);
+    if (digest !== (await digestOf(from)))
       throw new XinuError('tool_failed', 'the copy is not the same; nothing was moved');
-    hasBoth = await nameFile(temporary, to);
+    FAULT: await faultAt('move_before_name');
+    // To read both can take long.
+    requireNoStop(stop);
+    hasBoth = nameFile(temporary, to);
+    moved = lstatSync(to, { bigint: true });
   } catch (e) {
     await removeTree(temporary);
     throw e instanceof XinuError ? e : diskError(e);
@@ -134,5 +244,11 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
   // From here on it is another name of the file that was moved.
   if (hasBoth) await unlink(temporary);
   await syncFolder(dirname(to));
-  await unlink(from);
+  FAULT: await faultAt('move_after_name');
+  const last = await stillHolds(from, read, digest);
+  if (last === null) throw unsure(from, to, moved);
+  // A disk like exFAT can give a file another number with its other name. Then the time when it was made knows it.
+  const isLast = (now: BigIntStats): boolean =>
+    isSaidSame(now, last) && (isOne(now, last) || now.birthtimeNs === last.birthtimeNs);
+  letGo(from, to, moved, isLast);
 }
