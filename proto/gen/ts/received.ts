@@ -2214,6 +2214,40 @@ export interface BotsAnswer {
   bots: BotRecord[];
 }
 
+/** A bot that ships with the daemon. spaces: those that its voices are for; none means either. */
+export interface StarterBot {
+  slug: Slug;
+  name: string;
+  role: string;
+  look: BotLook;
+  spaces: Slug[];
+}
+
+export interface StartersAnswer {
+  starters: StarterBot[];
+}
+
+export interface NewBotLook {
+  shape: string;
+  colour: string;
+}
+
+/** job: what it is for, in the owner's words. It can be left out with a starter only. */
+export interface NewBotRequest {
+  clientOpId: ClientOpId;
+  name: string;
+  job?: string;
+  starter?: Slug;
+  look: NewBotLook;
+  spaces: Slug[];
+}
+
+/** The bot is there when the owner has signed this proposal. */
+export interface NewBotAnswer {
+  slug: Slug;
+  proposal: ProposalRecord;
+}
+
 /** A text of null removes the file. */
 export interface FileEditRequest {
   clientOpId: ClientOpId;
@@ -4528,6 +4562,11 @@ export interface ReceivedTypes {
   "TasksPage": TasksPage;
   "TaskAnswer": TaskAnswer;
   "BotsAnswer": BotsAnswer;
+  "StarterBot": StarterBot;
+  "StartersAnswer": StartersAnswer;
+  "NewBotLook": NewBotLook;
+  "NewBotRequest": NewBotRequest;
+  "NewBotAnswer": NewBotAnswer;
   "FileEditRequest": FileEditRequest;
   "FileEditAnswer": FileEditAnswer;
   "ArchiveRequest": ArchiveRequest;

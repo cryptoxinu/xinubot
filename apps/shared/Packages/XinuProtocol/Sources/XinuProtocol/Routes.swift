@@ -981,6 +981,71 @@ public struct BotsAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// A bot that ships with the daemon. spaces: those that its voices are for; none means either.
+public struct StarterBot: Codable, Sendable, Equatable {
+  public var slug: Slug
+  public var name: String
+  public var role: String
+  public var look: BotLook
+  public var spaces: [Slug]
+
+  public init(slug: Slug, name: String, role: String, look: BotLook, spaces: [Slug]) {
+    self.slug = slug
+    self.name = name
+    self.role = role
+    self.look = look
+    self.spaces = spaces
+  }
+}
+
+public struct StartersAnswer: Codable, Sendable, Equatable {
+  public var starters: [StarterBot]
+
+  public init(starters: [StarterBot]) {
+    self.starters = starters
+  }
+}
+
+public struct NewBotLook: Codable, Sendable, Equatable {
+  public var shape: String
+  public var colour: String
+
+  public init(shape: String, colour: String) {
+    self.shape = shape
+    self.colour = colour
+  }
+}
+
+/// job: what it is for, in the owner's words. It can be left out with a starter only.
+public struct NewBotRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var name: String
+  public var job: String?
+  public var starter: Slug?
+  public var look: NewBotLook
+  public var spaces: [Slug]
+
+  public init(clientOpId: ClientOpId, name: String, job: String? = nil, starter: Slug? = nil, look: NewBotLook, spaces: [Slug]) {
+    self.clientOpId = clientOpId
+    self.name = name
+    self.job = job
+    self.starter = starter
+    self.look = look
+    self.spaces = spaces
+  }
+}
+
+/// The bot is there when the owner has signed this proposal.
+public struct NewBotAnswer: Codable, Sendable, Equatable {
+  public var slug: Slug
+  public var proposal: ProposalRecord
+
+  public init(slug: Slug, proposal: ProposalRecord) {
+    self.slug = slug
+    self.proposal = proposal
+  }
+}
+
 /// A text of null removes the file.
 public struct FileEditRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -4127,6 +4192,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/tasks/{id}/cancel", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/bots", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/bots/{slug}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/starters", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/bots", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots/{slug}/files", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots/{slug}/archive", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/bots/{slug}", auth: .device, approvalKey: nil, mutation: true, transient: false),

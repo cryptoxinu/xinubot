@@ -2577,6 +2577,40 @@ export interface BotsAnswer {
   bots: BotRecord[];
 }
 
+/** A bot that ships with the daemon. spaces: those that its voices are for; none means either. */
+export interface StarterBot {
+  slug: Slug;
+  name: string;
+  role: string;
+  look: BotLook;
+  spaces: Slug[];
+}
+
+export interface StartersAnswer {
+  starters: StarterBot[];
+}
+
+export interface NewBotLook {
+  shape: string;
+  colour: string;
+}
+
+/** job: what it is for, in the owner's words. It can be left out with a starter only. */
+export interface NewBotRequest {
+  clientOpId: ClientOpId;
+  name: string;
+  job?: string;
+  starter?: Slug;
+  look: NewBotLook;
+  spaces: Slug[];
+}
+
+/** The bot is there when the owner has signed this proposal. */
+export interface NewBotAnswer {
+  slug: Slug;
+  proposal: ProposalRecord;
+}
+
 /** A text of null removes the file. */
 export interface FileEditRequest {
   clientOpId: ClientOpId;
@@ -4640,6 +4674,8 @@ export const ROUTES = {
   "POST /tasks/{id}/cancel": {"method":"POST","path":"/tasks/{id}/cancel","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /bots": {"method":"GET","path":"/bots","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /bots/{slug}": {"method":"GET","path":"/bots/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /starters": {"method":"GET","path":"/starters","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /bots": {"method":"POST","path":"/bots","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /bots/{slug}/files": {"method":"POST","path":"/bots/{slug}/files","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /bots/{slug}/archive": {"method":"POST","path":"/bots/{slug}/archive","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /bots/{slug}": {"method":"DELETE","path":"/bots/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
