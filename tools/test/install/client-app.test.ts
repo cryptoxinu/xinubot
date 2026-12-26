@@ -96,7 +96,7 @@ function rights(): Record<string, unknown> {
     [...s.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1] ?? '');
   const each = /<key>([^<]+)<\/key>\s*(<true\/>|<string>[^<]*<\/string>|<array>[^]*?<\/array>)/g;
   return Object.fromEntries(
-    [...text.matchAll(each)].map(([, key = '', value = '']) => {
+    [...text.matchAll(each)].map(([, key = '', value = '']): [string, unknown] => {
       if (value === '<true/>') return [key, true];
       return [key, value.startsWith('<array>') ? strings(value) : strings(value)[0]];
     }),
