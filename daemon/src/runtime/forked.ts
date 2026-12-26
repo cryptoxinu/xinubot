@@ -59,7 +59,7 @@ export function labelsBy(r: Reader, threadId: string, at: number): Labels {
 }
 
 /** The last event before the newest reset that a talk had by then. */
-const resetBefore = (r: Reader, threadId: string, seq: number): number =>
+export const resetBefore = (r: Reader, threadId: string, seq: number): number =>
   Number(
     r
       .prepare('SELECT ifnull(max(from_seq), 0) AS seq FROM sessions WHERE thread_id = ? AND from_seq < ?')

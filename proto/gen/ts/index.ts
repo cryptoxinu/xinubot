@@ -1525,6 +1525,7 @@ export interface MessageRecord {
   origin: Origin;
   chips?: VaultChip[];
   answeredBy?: AnsweredBy;
+  guest?: Slug;
   createdAt: Millis;
 }
 

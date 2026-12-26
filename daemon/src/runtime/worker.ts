@@ -31,6 +31,7 @@ import {
   stoppedNote,
   taskOf,
   unread,
+  workedFrom,
 } from './input.ts';
 import { entriesBefore, openingOfFork } from './forked.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
@@ -671,10 +672,11 @@ class Inbox {
   /** What a run begins with: what was stopped before it, words of the owner that were left over, its task or its order. */
   #first(r: Pick<Tx, 'prepare'>): Part[] {
     const { tail, from } = this.#old;
+    const { threadId } = this.#run;
     const after = Math.max(from, tail?.step.through ?? 0);
     return [
       ...(tail?.stopped === true ? [stoppedNote()] : []),
-      ...leftOver(r, { threadId: this.#run.threadId, after }),
+      ...leftOver(r, { threadId, after, since: Math.max(from, workedFrom(r, threadId, tail?.runId)) }),
       ...(this.#run.source === 'owner' ? [] : taskOf(r, this.#run)),
       ...(takesUp(this.#run) ? [againNote()] : []),
     ];

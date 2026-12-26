@@ -1,4 +1,5 @@
 import type { CardRecord, MessageBlock } from '@xinu/proto';
+import { isGuest } from '../../store/guests.ts';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
 
@@ -72,21 +73,23 @@ export function messageOf(r: Reader, subject: string, nameOf: NameOf): PushMessa
   if (what === 'run') {
     const row = r
       .prepare(
-        `SELECT m.blocks, r.thread_id, r.bot, r.state, r.source FROM runs r LEFT JOIN messages m
+        `SELECT m.blocks, r.thread_id, r.bot, r.state, r.source, r.link, r.link_step, p.thread_id AS talk
+         FROM runs r LEFT JOIN runs p ON p.id = r.parent_id LEFT JOIN messages m
            ON m.run_id = r.id AND m.role = 'bot' WHERE r.id = ? ORDER BY m.rowid DESC LIMIT 1`,
       )
       .get([id]);
     if (row === undefined) return null;
     const blocks = row['blocks'];
     const said = typeof blocks === 'string' ? firstText(JSON.parse(blocks) as MessageBlock[]) : '';
+    const called = isGuest({ link: String(row['link']), linkStep: String(row['link_step']) });
     const whatElse = row['state'] === 'succeeded' ? 'It is done.' : 'It stopped before it was done.';
     return {
       ...{
-        kind: row['source'] === 'owner' ? 'answer' : 'result',
+        kind: called || row['source'] === 'owner' ? 'answer' : 'result',
         title: cut(nameOf(String(row['bot'])), 80),
         body: cut(said === '' ? whatElse : said),
       },
-      url: `xinubot://thread/${String(row['thread_id'])}`,
+      url: `xinubot://thread/${String(row[called ? 'talk' : 'thread_id'])}`,
     };
   }
   const device = r.prepare('SELECT name, kind FROM devices WHERE id = ?').get([id]);

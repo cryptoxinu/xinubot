@@ -1,5 +1,6 @@
 import type { Json, MessageRecord, ProposalRecord, SnapshotRun } from '@xinu/proto';
 import type { Row, SqlDriver } from '../store/index.ts';
+import { guestOf } from '../store/guests.ts';
 import { type AnsweredBy, shownAnsweredBy } from '../store/messages.ts';
 import { chipsIn } from '../vault/chip.ts';
 
@@ -27,6 +28,10 @@ export function messageRecord(rows: Pick<SqlDriver, 'prepare'>, r: Row): Message
     ...(typeof r['answered_by'] === 'string'
       ? shownAnsweredBy(JSON.parse(r['answered_by']) as AnsweredBy)
       : {}),
+    ...guestOf(rows, {
+      ...{ threadId: String(r['thread_id']), role: String(r['role']), source: String(r['source']) },
+      ...(typeof r['run_id'] === 'string' ? { runId: r['run_id'] } : {}),
+    }),
   };
 }
 

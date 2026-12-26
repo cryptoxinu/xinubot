@@ -5,6 +5,7 @@ import { forkOf } from '../store/forks.ts';
 import { type Row, type Tx, cardRecord } from '../store/index.ts';
 import { REMOVED } from '../store/purge.ts';
 import type { Parts } from './parts.ts';
+import { messageRecord } from './records.ts';
 import { Visibility, hidden } from './private.ts';
 
 /*
@@ -185,10 +186,17 @@ const itemsOf = (t: Tx, { threadId, upTo, isOwn }: Stretch, after: number): Item
     }));
 
 /** A device that was never the owner's has said nothing in the name of the owner. */
-const MESSAGE = `SELECT m.role, m.blocks FROM messages m WHERE m.id = ?
+const MESSAGE = `SELECT * FROM messages m WHERE m.id = ?
   AND NOT EXISTS (SELECT 1 FROM devices x WHERE x.id = m.device_id AND x.disowned_at IS NOT NULL)`;
 
-function sectionOf(t: Tx, i: Item, o: { bot: string; zone: string; seen: Visibility }): string | null {
+interface About {
+  bot: string;
+  /** Of any bot, as it stands in a line of ours. */
+  nameOf: (slug: string) => string;
+  zone: string;
+  seen: Visibility;
+}
+function sectionOf(t: Tx, i: Item, o: About): string | null {
   const head = (who: string): string => `## ${who} · ${localWhen(i.at, o.zone)}`;
   if (i.what === 'card.created') {
     const row = t.prepare('SELECT * FROM cards WHERE id = ?').get([i.id]);
@@ -200,7 +208,9 @@ function sectionOf(t: Tx, i: Item, o: { bot: string; zone: string; seen: Visibil
   if (m === undefined) return null;
   const words = (JSON.parse(String(m['blocks'])) as MessageBlock[]).flatMap(blockWords);
   if (words.length === 0) return null;
-  const who = { owner: 'You', bot: o.bot, peer: 'Another bot', system: ME }[String(m['role'])] ?? ME;
+  const { guest } = messageRecord(t, m);
+  const other = guest === undefined ? 'Another bot' : o.nameOf(guest);
+  const who = { owner: 'You', bot: o.bot, peer: other, system: ME }[String(m['role'])] ?? ME;
   return `${head(who)}\n\n${words.join('\n>\n')}`;
 }
 /** Null for one whose content was purged: what is left of it has no form. */
@@ -227,12 +237,9 @@ export function mountTalkFile({ host: h }: Parts): void {
       if (row === undefined || !seen.thread(id)) return hidden('thread');
       const [title, slug] = [String(row['title']), String(row['bot'])];
       const zone = ownerZone(t);
-      const bot = inLine(
-        h()
-          .optional('botList')
-          ?.list(t)
-          .find((b) => b.slug === slug)?.name ?? slug,
-      );
+      const bots = h().optional('botList')?.list(t) ?? [];
+      const nameOf = (of: string): string => inLine(bots.find((b) => b.slug === of)?.name ?? of);
+      const bot = nameOf(slug);
       const parts: string[] =
         after > 0
           ? []
@@ -253,7 +260,7 @@ export function mountTalkFile({ host: h }: Parts): void {
         for (;;) {
           const items = itemsOf(t, stretch, at);
           for (const i of items) {
-            const words = sectionOf(t, i, { bot, zone, seen });
+            const words = sectionOf(t, i, { bot, nameOf, zone, seen });
             at = i.seq;
             if (words === null) continue;
             parts.push(words);

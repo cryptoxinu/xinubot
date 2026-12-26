@@ -1,0 +1,30 @@
+import type { SqlDriver } from './driver.ts';
+
+// A bot that the owner has called into a talk of another one with @name (W44). Its run is a question like any other
+// (`consult`) in a thread of its own; what tells it apart is what began it: a message of the owner, and no step of a bot.
+
+const GUEST = 'guest:';
+/** What began the run, as `runs.link_step` keeps it: so one message never calls the same bot twice. */
+export const guestStep = (messageId: string, bot: string): string => `${GUEST}${messageId}:${bot}`;
+export const isGuest = (run: { link?: string; linkStep?: string }): boolean =>
+  run.link === 'consult' && run.linkStep?.startsWith(GUEST) === true;
+/** The message of the owner that has called it. */
+export const calledBy = (run: { linkStep?: string }): string => run.linkStep?.split(':')[1] ?? '';
+
+/** For a query with a message `m` and its run `r`: the words of a guest in the talk that it was called into. */
+export const GUEST_WORDS = `(m.role = 'peer' AND m.source = 'bot' AND r.link = 'consult' AND r.link_step GLOB '${GUEST}*'
+  AND r.thread_id <> m.thread_id AND NOT EXISTS (
+    SELECT 1 FROM messages q JOIN devices x ON x.id = q.device_id
+    WHERE q.run_id = r.parent_id AND q.role = 'owner' AND x.disowned_at IS NOT NULL))`;
+
+/** The bot that a message in this talk is from, or that code tells of there, when it is a guest. */
+export function guestOf(
+  db: Pick<SqlDriver, 'prepare'>,
+  m: { threadId: string; role: string; source: string; runId?: string },
+): { guest?: string } {
+  if (m.runId === undefined || m.source !== 'bot' || m.role === 'bot') return {};
+  const run = db.prepare('SELECT bot, thread_id, link, link_step FROM runs WHERE id = ?').get([m.runId]);
+  if (run === undefined || run['thread_id'] === m.threadId) return {};
+  const [link, linkStep] = [String(run['link']), String(run['link_step'])];
+  return isGuest({ link, linkStep }) ? { guest: String(run['bot']) } : {};
+}

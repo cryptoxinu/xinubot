@@ -24,8 +24,19 @@ nobody; `openThread` and `forkOf`; notices and the jobs of the engine; the roste
 
 ## W44. Another bot in a talk
 
-`consult_bot` asks another bot today, and its answer comes back to the bot that asked. New is that the owner calls it, by
-`@name`, and hears it under its own name and face. See the rules under entry 1047.
+What was there: `consult_bot`, with which one bot asks another; the links of runs; `Telling`, which finds what only some
+bots were told; the turn handlers, which answer before a model.
+
+1. A turn handler finds `@name` and begins a run of that bot in a thread of its own. It is a `consult` like any other, so
+   it can only read, and it ends with the hard words. `link_step` says that a message has called it.
+2. What the guest is shown is read from the rows when it begins. The talk is not copied into its thread, so what is
+   forgotten later stays in one place.
+3. Its last message is put into the talk with the role `peer`, and the labels of its thread go with it.
+4. The bot of the talk reads those words as they come in the order of events, and once: those that came while it worked
+   it reads with the next message.
+5. No table changes. `guest` in a message is read from the run.
+
+Open: during a job the message with `@name` still goes to the bot at work. That is a question beside a job, so W35 takes it.
 
 ## W35. A question beside a job
 
@@ -36,6 +47,7 @@ A message during a job steers the job. A side question has a run of its own besi
 | Piece | Tests |
 |---|---|
 | W39 | `gateway/shelf.test.ts` (`shelf.*`), `gateway/talk-file.test.ts` (`file.*`), both through the whole daemon |
+| W44 | `delegation/guests.test.ts` (`guest.*`) through the whole daemon; `delegation/mentions.test.ts`, `push/guests.test.ts` |
 
 Without the change each of them is red, as the routes are not there; the rule that a card brings a talk back and the
 quotation of the file are tried once more with only that line taken out.

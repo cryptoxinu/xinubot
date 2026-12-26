@@ -4,6 +4,7 @@ import type { Whose } from '../redact/withheld.ts';
 import { addRef } from './blob-rows.ts';
 import { append } from './events.ts';
 import { mirrorMessage } from './fts.ts';
+import { guestOf } from './guests.ts';
 import { MAX_TEXT, cleanRanged, putState, readState } from './owner-state.ts';
 import { bringBack } from './thread-record.ts';
 import { type Open, cleaned, fail, maybe, requireOrigin, text } from './tx.ts';
@@ -154,6 +155,7 @@ function insert(o: Open, m: Row): number {
     ...maybe('runId', m.runId),
     ...(m.chips === undefined || m.chips.length === 0 ? {} : { chips: m.chips }),
     ...shownAnsweredBy(m.answeredBy),
+    ...guestOf(o.db, m),
   };
   o.inboxTouched = true;
   return append(o, { type: 'message.created', threadId: m.threadId, payload: { message } }).seq;

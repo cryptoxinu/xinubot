@@ -996,9 +996,10 @@ public struct MessageRecord: Codable, Sendable, Equatable {
   public var origin: Origin
   public var chips: [VaultChip]?
   public var answeredBy: AnsweredBy?
+  public var guest: Slug?
   public var createdAt: Millis
 
-  public init(id: MessageId, threadId: ThreadId, role: Role, source: Source, blocks: [MessageBlock], deviceId: DeviceId? = nil, clientOpId: ClientOpId? = nil, runId: RunId? = nil, origin: Origin, chips: [VaultChip]? = nil, answeredBy: AnsweredBy? = nil, createdAt: Millis) {
+  public init(id: MessageId, threadId: ThreadId, role: Role, source: Source, blocks: [MessageBlock], deviceId: DeviceId? = nil, clientOpId: ClientOpId? = nil, runId: RunId? = nil, origin: Origin, chips: [VaultChip]? = nil, answeredBy: AnsweredBy? = nil, guest: Slug? = nil, createdAt: Millis) {
     self.id = id
     self.threadId = threadId
     self.role = role
@@ -1010,6 +1011,7 @@ public struct MessageRecord: Codable, Sendable, Equatable {
     self.origin = origin
     self.chips = chips
     self.answeredBy = answeredBy
+    self.guest = guest
     self.createdAt = createdAt
   }
 

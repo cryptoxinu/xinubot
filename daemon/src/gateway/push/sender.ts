@@ -3,6 +3,7 @@ import type { CardRecord, DeviceRecord, JsonObject, PushBody, RunStateChanged } 
 import { mayPush } from '../../connections/cards.ts';
 import { XinuError } from '../../errors.ts';
 import type { Host } from '../../host.ts';
+import { isGuest } from '../../store/guests.ts';
 import type { EventRow, OwnerStateRow, Row, SqlDriver, Tx } from '../../store/index.ts';
 import { cardRecord } from '../../store/index.ts';
 import { readMeta, writeMeta } from '../meta.ts';
@@ -288,7 +289,7 @@ export class Sender implements PushSender, NotifyPort {
     const isAsked = heard === 'answer';
     // Of work nobody asked for just now, only a result speaks. One without anything to say is `nothing_to_do`.
     if (isAsked ? !ENDED.has(state) : state !== 'succeeded') return;
-    const [bot, space, threadId] = [String(run['bot']), String(run['space']), String(run['thread_id'])];
+    const [bot, space, threadId] = [String(run['bot']), String(run['space']), talkOf(t, run)];
     const item = {
       id: runId,
       bot,
@@ -769,14 +770,31 @@ const OF_INTEREST: ReadonlySet<string> = new Set([
 ]);
 
 const runRow = (r: Reader, id: string): Row | undefined =>
-  r.prepare('SELECT bot, space, source, link, parent_id, thread_id FROM runs WHERE id = ?').get([id]);
+  r
+    .prepare('SELECT id, bot, space, source, link, link_step, parent_id, thread_id FROM runs WHERE id = ?')
+    .get([id]);
+const isCalled = (run: Row): boolean =>
+  isGuest({ link: String(run['link']), linkStep: String(run['link_step']) });
+/** Where the owner reads what this run has said: what a guest says stands in the talk that it was called into. */
+const talkOf = (r: Reader, run: Row): string =>
+  String((isCalled(run) ? runRow(r, String(run['parent_id'])) : run)?.['thread_id']);
+/** The owner has called others with that message, and its own bot has nothing to say to it. */
+const isLeftToGuests = (r: Reader, run: Row): boolean =>
+  r
+    .prepare('SELECT link, link_step FROM runs WHERE parent_id = ?')
+    .all([String(run['id'])])
+    .some(isCalled) &&
+  r.prepare("SELECT 1 FROM messages WHERE run_id = ? AND role = 'bot' LIMIT 1").get([String(run['id'])]) ===
+    undefined;
 
 /**
  * What the end of a run is to the owner: the answer to them, a result that came later, or nothing. What bots say to each
  * other calls nobody. The news of it goes on in the talk of the run that asked, and speaks there; a task in another
- * space speaks for itself, as the one that asked may not tell of it (R-437).
+ * space speaks for itself, as the one that asked may not tell of it (R-437). A guest whom the owner has called answers them.
  */
 function heardAs(r: Reader, run: Row): 'answer' | 'result' | null {
+  if (isCalled(run)) return 'answer';
+  if (isLeftToGuests(r, run)) return null;
   let at = run;
   while (at['link'] === 'result' || at['link'] === 'report') {
     const before = runRow(r, String(at['parent_id']));
