@@ -7,7 +7,7 @@ import { SHOWS_SECRET } from '../pictures/warning.ts';
 import { purgeDraft } from '../policy/mandates/purge.ts';
 import type { RedactKind } from '../ports.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
-import type { Row, Tx } from '../store/index.ts';
+import type { Row } from '../store/index.ts';
 import type { Reach } from './reach.ts';
 import { endLink, forgetLink } from '../sheet-links/purge.ts';
 import { changeRecord, changeRevision, forgetDigests } from './withdraw-records.ts';

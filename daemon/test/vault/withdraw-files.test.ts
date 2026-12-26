@@ -66,7 +66,7 @@ test('files of an automation, an import, a proposal and the web lose it, and oth
     keeps(d, { from: 'club', said: `the club knows me as ${word}` }, (sha256) => [
       `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, event_blob, created_at)
        VALUES (?, 'primary', 'club', ?, 1, 'done', ?, 1)`,
-      [newId('occ'), word, sha256],
+      [newId('occ'), word === VALUE ? 'n:1' : 'n:2', sha256],
     ]);
   d.store.tx((x) =>
     openOf(x)
