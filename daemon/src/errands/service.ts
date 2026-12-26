@@ -5,7 +5,7 @@ import type { ActionFacts, ToolContext } from '../tools/types.ts';
 import { requireGoing } from '../tools/limits.ts';
 import { nameOfFile } from './files.ts';
 import { type Filled, fillPage } from './fill.ts';
-import { end, layOut, requireSigned, set, sourcesIn } from './flow.ts';
+import { end, idOf, layOut, requireSigned, set, sourcesIn } from './flow.ts';
 import { type Said, outcomeOf } from './outcome.ts';
 import { readPages } from './pages.ts';
 import type { ErrandParts } from './parts.ts';
@@ -195,7 +195,7 @@ export class Errands {
   // -- Releases
 
   /** What the policy judges of a release, from what was signed (rule 18). */
-  async facts(op: Release, args: unknown, ctx: ToolContext): Promise<ActionFacts> {
+  facts(op: Release, args: unknown, ctx: ToolContext): ActionFacts {
     const p = this.#p;
     const { errandId } = args as { errandId: string };
     const e = this.mine(errandId, ctx);
@@ -330,7 +330,7 @@ export class Errands {
   async lookup(op: string, a: Action): Promise<'applied' | 'not_applied' | 'unknown'> {
     if (op !== 'submit') return 'unknown';
     const p = this.#p;
-    const e = p.store().readTx((r) => findErrand(r, String(a.target['errandId'])));
+    const e = p.store().readTx((r) => findErrand(r, idOf(a)));
     if (e === null || !this.tabs.has(e)) return 'unknown';
     try {
       const look = await this.tabs.look(e);

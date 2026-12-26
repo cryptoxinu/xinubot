@@ -2,7 +2,7 @@ import type { ErrandRelease, ErrandSource, ErrandState, ErrandStep, Labels } fro
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Row, SqlValue, Tx } from '../store/index.ts';
-import type { Earlier, Errand, Outcome, Plan, Release } from './types.ts';
+import type { Earlier, Errand, ErrandPatch, Outcome, Plan, Release } from './types.ts';
 
 const text = (v: SqlValue | undefined): string | undefined => (typeof v === 'string' ? v : undefined);
 const num = (v: SqlValue | undefined): number | undefined => (typeof v === 'number' ? v : undefined);
@@ -89,9 +89,9 @@ export function putErrand(t: Tx, e: Errand): void {
        .join(', ')}`,
   ).run(row);
 }
-/** Changes some of it. A field that is given as undefined is taken away. */
-export function change(t: Tx, id: string, now: number, set: Partial<Errand>): Errand {
-  const next = { ...readErrand(t, id), ...set, updatedAt: now };
+export function change(t: Tx, id: string, now: number, set: ErrandPatch): Errand {
+  // What is always there is never given as undefined, and a column that must have a value says no to it.
+  const next = { ...readErrand(t, id), ...set, updatedAt: now } as Errand;
   putErrand(t, next);
   return readErrand(t, id);
 }

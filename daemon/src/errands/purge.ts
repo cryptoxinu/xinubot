@@ -20,7 +20,7 @@ export const errandRows: RowPlace[] = [
       const { before, after } = JSON.parse(String(row['proof'])) as { before?: string; after?: string };
       return [before, after].flatMap((x) => (x === undefined ? [] : [x]));
     },
-    remove(t, keys, _tombstoneId) {
+    remove(t, keys) {
       const lines = t.prepare('DELETE FROM errand_lines WHERE errand_id = ?');
       const row = t.prepare(
         `UPDATE errands SET address = '', origin = '', purpose = '', for_id = NULL, by = iif(by IS NULL, NULL, '{}'),

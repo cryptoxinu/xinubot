@@ -166,6 +166,8 @@ export interface Errand {
   createdAt: number;
   updatedAt: number;
 }
+/** A change of some of it. A field that is given as undefined is taken away. */
+export type ErrandPatch = { [K in keyof Errand]?: Errand[K] | undefined };
 export type Earlier = ErrandEarlier;
 
 /** It has ended, one way or the other. */

@@ -162,6 +162,6 @@ export function keepOutcome(p: ErrandParts, t: Tx, e: Errand, said: Said, key?: 
   if (mine !== undefined) endRelease(t, e.id, mine.n, 'done');
   end(p, t, e, {
     ...{ state: 'refused_by_site', step: 'refused' },
-    more: { outcome, proof, pressedAt: undefined, followUpDue: undefined } as Partial<Errand>,
+    more: { outcome, proof, pressedAt: undefined, followUpDue: undefined },
   });
 }

@@ -22,7 +22,7 @@ import {
   stepsGone,
 } from './store.ts';
 import { endTerms, hasTerm, isSigned, stageTerms } from './term.ts';
-import type { Errand, Release } from './types.ts';
+import type { Errand, ErrandPatch, Release } from './types.ts';
 import { OVER } from './types.ts';
 
 const FOLLOW_UP_MS = 14 * 24 * 60 * 60_000;
@@ -36,7 +36,7 @@ export function set(
   e: Errand,
   state: ErrandState,
   step: ErrandStep,
-  more: Partial<Errand> = {},
+  more: ErrandPatch = {},
 ): Errand {
   return drawCard(p, t, change(t, e.id, p.clock.now(), { ...more, state, step }));
 }
@@ -65,11 +65,10 @@ export function layOut(p: ErrandParts, t: Tx, was: Errand): Errand {
   const made = sheetOf(parts, e, rev);
   const changes = plan.signed === undefined ? [] : changesOf(plan.signed, made.record);
   const record = { ...made.record, ...(changes.length === 0 ? {} : { changes }) };
-  const { signedRev: _old, ...rest } = e;
-  const next = { ...rest, rev, record };
+  const next = { ...e, rev, record };
   const byField = new Map(linesFor(parts, plan).map((l) => [l.field, l]));
   const pageOf = new Map(fieldsOf(plan).map((x) => [x.field.id, x]));
-  change(t, was.id, now, { ...next, signedRev: undefined } as unknown as Partial<Errand>);
+  change(t, was.id, now, { ...next, signedRev: undefined });
   putLines(
     t,
     was.id,
@@ -84,7 +83,7 @@ export function layOut(p: ErrandParts, t: Tx, was: Errand): Errand {
   const pendingId = made.isReady ? stageTerms(p, t, next, record) : undefined;
   return set(p, t, readErrand(t, was.id), 'waiting_owner', was.plan.signed === undefined ? 'sheet' : 'more', {
     pendingId,
-  } as Partial<Errand>);
+  });
 }
 
 /** In the transaction that signs a mandate: the errands whose terms were on it go on by what was signed. */
@@ -98,10 +97,9 @@ export function onSigned(p: ErrandParts, t: Tx): void {
     if (signed === null || record === undefined || !hasTerm(t, record)) continue;
     const { mandateId, deviceId } = signed;
     if (deviceId !== null) learn(p, t, e, deviceId);
-    const { pendingId: _done, ...rest } = e;
-    set(p, t, rest, 'running', 'working', {
+    set(p, t, e, 'running', 'working', {
       ...{ mandateId, signedRev: e.rev, pendingId: undefined, plan: { ...e.plan, signed: record } },
-    } as Partial<Errand>);
+    });
     wake(p, t, e);
   }
 }
@@ -149,7 +147,7 @@ export function end(
   p: ErrandParts,
   t: Tx,
   e: Errand,
-  o: { state: ErrandState; step: ErrandStep; more?: Partial<Errand> },
+  o: { state: ErrandState; step: ErrandStep; more?: ErrandPatch },
 ): Errand {
   endTerms(p, t, e.plan.signed, 'the errand is over');
   const next = set(p, t, e, o.state, o.step, o.more ?? {});
@@ -212,7 +210,11 @@ function spentOf(r: Reader, e: Errand): number {
 const KINDS: Readonly<Record<string, Release['kind']>> = {
   ...{ fill: 'fill', operate: 'fill', step: 'step', submit: 'final' },
 };
-const idOf = (a: Action): string => String(a.target['errandId']);
+/** Our own facts put it there. A row without it names no errand. */
+export const idOf = (a: Action): string => {
+  const id = a.target['errandId'];
+  return typeof id === 'string' ? id : '';
+};
 
 /**
  * The ledger of what can reach the site, in the transactions of the engine: a release stands there before its act and
@@ -263,7 +265,7 @@ export const onRelease =
       if (mine.state === 'dispatched') endRelease(t, e.id, mine.n, a.state === 'confirmed' ? 'done' : 'gone');
       if (e.state === 'unconfirmed') settle(p, t, e, a.state === 'confirmed');
       else if (kind === 'final' && e.state === 'pressed' && a.state === 'failed')
-        set(p, t, e, 'running', 'working', { pressId: undefined, pressedAt: undefined } as Partial<Errand>);
+        set(p, t, e, 'running', 'working', { pressId: undefined, pressedAt: undefined });
     } else if (a.state === 'unconfirmed') {
       endRelease(t, e.id, mine.n, 'unknown');
       // Of what only stood in the fields nothing was sent, unless a file was on its way (rule 19).
@@ -281,7 +283,7 @@ function settle(p: ErrandParts, t: Tx, e: Errand, arrived: boolean): void {
   if (e.pressId === undefined) return void set(p, t, e, 'interrupted', 'interrupted');
   set(p, t, e, arrived ? 'accepted' : 'closed', arrived ? 'accepted' : 'closed', {
     resolved: arrived ? 'arrived' : 'not_arrived',
-    ...(arrived ? {} : ({ followUpDue: undefined } as Partial<Errand>)),
+    ...(arrived ? {} : { followUpDue: undefined }),
   });
 }
 

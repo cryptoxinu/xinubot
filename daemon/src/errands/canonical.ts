@@ -75,7 +75,9 @@ function isSame(kind: ErrandFieldKind, planned: string, now: string): boolean {
     case 'password':
     case 'code':
       return false;
-    default:
+    case 'text':
+    case 'long_text':
+    case 'unknown':
       return flat(planned) === flat(now);
   }
 }

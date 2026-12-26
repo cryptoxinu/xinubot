@@ -77,9 +77,7 @@ export function drawCard(p: ErrandParts, t: Tx, e: Errand, by: string | null = n
   if (row?.['state'] !== 'open') return e;
   const isOver = ENDS.has(e.step) || (e.step === 'unconfirmed' && e.resolved !== undefined);
   if (!isOver && sameJson(body, JSON.parse(String(row['body'])))) return e;
-  t.updateCard(e.cardId, {
-    ...{ body, fallback: inWords(e) },
-    ...(isOver ? { state: 'resolved' as const, resolvedBy: by } : {}),
-  });
+  const drawn = { body, fallback: inWords(e) };
+  t.updateCard(e.cardId, isOver ? { ...drawn, state: 'resolved', resolvedBy: by } : drawn);
   return e;
 }

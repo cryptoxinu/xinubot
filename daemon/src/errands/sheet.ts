@@ -1,4 +1,4 @@
-import type { ErrandChange, ErrandConsent, ErrandGap, ErrandLine, ErrandRecord } from '@xinu/proto';
+import type { ErrandChange, ErrandConsent, ErrandGap, ErrandLine, ErrandRecord, Json } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { isEmptyValue } from './canonical.ts';
 import { proposedLine } from './meaning.ts';
@@ -19,7 +19,7 @@ import { isNoChoice } from './words.ts';
 const UNSEEN_PAGES = 10;
 const MOST_CONSENTS = 50;
 
-export const digestOfRecord = (r: ErrandRecord): string => sha256Hex(canonicalJson(r));
+export const digestOfRecord = (r: ErrandRecord): string => sha256Hex(canonicalJson(r as unknown as Json));
 
 export interface Sheet {
   record: ErrandRecord;
@@ -102,7 +102,7 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
             page,
             f,
             ...(line === undefined ? {} : { line }),
-            ...(v === null ? {} : { why: v.why }),
+            ...(v !== null && 'why' in v ? { why: v.why } : {}),
           }),
         );
       continue;

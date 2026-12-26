@@ -89,7 +89,9 @@ function fieldOf({ field: f, group }: Asked, o: { formKey: string; page: number 
     ...(pattern === undefined ? {} : { pattern }),
     ...(f.accept === undefined ? {} : { accept: f.accept }),
     // A box that must be ticked to go on agrees to something. Any other may bring mail, and is cleared.
-    ...(isConsent ? { consent: required && !isOptInLabel(label) ? ('terms' as const) : ('opt_in' as const) } : {}),
+    ...(isConsent
+      ? { consent: required && !isOptInLabel(label) ? ('terms' as const) : ('opt_in' as const) }
+      : {}),
     ...(f.link === undefined ? {} : { link: f.link }),
     ...(f.token === undefined ? {} : { token: f.token }),
     value: isGroup ? (group.find((g) => g.value === 'true')?.choice ?? '') : f.value,
@@ -151,10 +153,13 @@ function wantsOf(facts: FormFacts, fields: readonly Field[]): PageMap['wants'] {
   return facts.signIn === 'form' ? 'sign_in' : undefined;
 }
 
+const without = <T extends object, K extends keyof T>(from: T, ...keys: K[]): Omit<T, K> =>
+  Object.fromEntries(Object.entries(from).filter(([k]) => !keys.includes(k as K))) as Omit<T, K>;
+
 /** What of a page stays for the sheet: no reference to it, for those hold for one look only. */
 export function keptOf(m: PageMap): KeptPage {
-  const { snapshotId: _s, controls: _c, steps: _t, errors: _e, fields, ...rest } = m;
-  return { ...rest, fields: fields.map(({ ref: _r, refs: _q, error: _x, ...f }) => f) };
+  const page = without(m, 'snapshotId', 'controls', 'steps', 'errors');
+  return { ...page, fields: m.fields.map((f) => without(f, 'ref', 'refs', 'error')) };
 }
 
 /** The most that a file for a field may have, where the page does not say it: what the browser carries at once. */

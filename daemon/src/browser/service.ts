@@ -771,12 +771,13 @@ export class Browser implements BrowserService {
   act(l: TabLease, id: string, act: BrowserAct): Promise<ActResult> {
     return this.carry(this.#of(l), { id, act, check: notOwnersAlone });
   }
-  press(l: TabLease, id: string, act: BrowserAct, { check, files, signal }: Press): Promise<ActResult> {
+  press(l: TabLease, id: string, act: BrowserAct, o: Press): Promise<ActResult> {
+    const { files, signal } = o;
     const order: Order = {
       ...{ id, act, ...(files === undefined ? {} : { files }) },
       async check(now, page) {
         if (now.class === 'order' || now.class === 'password_change') notOwnersAlone(now);
-        await check({ class: now.class, form: () => page.formNow(id) });
+        await o.check({ class: now.class, form: () => page.formNow(id) });
       },
     };
     return this.carry(this.#of(l), order, signal);

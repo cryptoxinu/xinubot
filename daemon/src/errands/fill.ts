@@ -41,7 +41,13 @@ function actFor(look: Look, f: Field, l: LineRow): BrowserAct | null {
     case 'choice':
       if (f.refs !== undefined) return isEmptyValue(f.kind, l.value) ? null : click(ref);
       return { kind: 'select', ref, values: [l.value] };
-    default:
+    case 'text':
+    case 'long_text':
+    case 'email':
+    case 'phone':
+    case 'url':
+    case 'number':
+    case 'date':
       return { kind: 'type', ref, text: l.value, replace: true };
   }
 }
