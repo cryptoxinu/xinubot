@@ -184,7 +184,7 @@ export function skillTool(o: SkillToolParts): Tool {
     },
     run(op, args, ctx) {
       if (op === 'teach') return teach(args as TeachAsk, ctx);
-      if (op === 'close') return Promise.try(() => close(args as unknown as GivenUp, ctx));
+      if (op === 'close') return Promise.try(() => close(args as GivenUp, ctx));
       return load((args as Record<string, string>)['name'] ?? '', ctx);
     },
     summary: (op) =>

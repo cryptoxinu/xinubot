@@ -109,7 +109,7 @@ async function day(t: TestContext): Promise<Day> {
     row() {
       const [x, ...others] = d.rows('SELECT end, plan FROM task_runs');
       assert.equal(others.length, 0, 'one row, whichever run works on it');
-      const { steps = [] } = JSON.parse(String(x?.['plan'] ?? '{}')) as { steps?: { state: string }[] };
+      const { steps = [] } = JSON.parse((x?.['plan'] ?? '{}') as string) as { steps?: { state: string }[] };
       return { end: x?.['end'], steps: steps.map((s) => s.state) };
     },
   };
@@ -119,7 +119,7 @@ const ASKS = `Trip, please: ${ORG} ${COM}`;
 test('five-ends: a budget, a deadline, a limit, a fault and a model error each say why, what is missing, and go on', async (t) => {
   const { d, asks, thread } = await day(t);
   const run = await asks(ASKS, fetches(ORG), calls('booker', { op: 'press' }));
-  assert.equal(await d.settled(run, 'needs_owner'), 'needs_owner');
+  assert.equal(d.rows('SELECT state FROM runs WHERE id = ?', run)[0]?.['state'], 'needs_owner');
   const UNDO = new Error('undo');
   /** The end of this very run, in each way that the engine has for one. */
   const endedBy = (over: RunIsOver): { end: unknown; lines: string; options: string[] } => {
@@ -197,7 +197,9 @@ test('five-ends: without the part that is not possible it goes on with the rest,
   assert.deepEqual(d.question(thread)?.options, ['Go on', 'Leave it']);
   web.set('example.com/fares', { body: page('Fares', LONG) });
   await presses('Go on', fetches(COM), says('Now both.'));
-  assert.doesNotMatch(heard.at(-2) ?? '', /Steps so far[^\n]*not possible/);
+  // The notes of the runs before it stand in the talk too.
+  const notes = [...(heard.at(-1) ?? '').matchAll(/Steps so far, by the record: ([^\n]*)/g)];
+  assert.equal(notes.at(-1)?.[1], 'done: 1.');
   assert.deepEqual(row(), { end: 'done', steps: ['done', 'done'] });
 });
 
@@ -258,15 +260,19 @@ test('five-ends: what a part did not do is told where the whole was asked for', 
 test('five-ends: a run that nobody reads along with puts what it did not do on a card', async (t) => {
   const { d, turns } = await day(t);
   const app = automationApp(d.phone);
+  assert.equal(await d.host.need('scheduler'), 'ready');
   turns.talk = [LOADS, fetches(ORG), says('Half of it.')];
   const made = await app.put(
     automation({
       ...{ prompt: `Do the task "trip" for ${ORG} and ${COM}.`, why: WHY, tools: ['skill', 'web_fetch'] },
+      budget: { perRunMicro: 500_000, perDayMicro: 2_500_000 },
       trigger: { kind: 'once', at: d.host.clock.now() + 3000 },
     }),
   );
   await app.enable(made.ref);
-  await until('it is over', () => d.rows("SELECT 1 FROM occurrences WHERE state = 'done'").length === 1);
+  const fired = (): Record<string, unknown> | undefined => d.rows('SELECT state, reason FROM occurrences')[0];
+  await until('it is over', () => !['undefined', 'due', 'running'].includes(String(fired()?.['state'])));
+  assert.equal(fired()?.['state'], 'done', `${JSON.stringify(fired())} ${d.lines.slice(-12).join('')}`);
   const cards = d.rows("SELECT id, body, created_by FROM cards WHERE kind = 'text'");
   assert.equal(cards.length, 1);
   assert.equal(cards[0]?.['created_by'], 'engine');
