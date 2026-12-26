@@ -326,6 +326,51 @@
       "lane": "L16"
     },
     {
+      "rowId": "browse.open",
+      "kind": "operation",
+      "tool": "browser",
+      "operation": "open",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L17"
+    },
+    {
+      "rowId": "browse.read",
+      "kind": "operation",
+      "tool": "browser",
+      "operation": "snapshot",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L17"
+    },
+    {
+      "rowId": "browse.picture",
+      "kind": "operation",
+      "tool": "browser",
+      "operation": "screenshot",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L17"
+    },
+    {
+      "rowId": "browse.save",
+      "kind": "operation",
+      "tool": "browser",
+      "operation": "download",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L17"
+    },
+    {
+      "rowId": "browse.close",
+      "kind": "operation",
+      "tool": "browser",
+      "operation": "close",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L17"
+    },
+    {
       "rowId": "mail.search",
       "kind": "operation",
       "tool": "mail",
@@ -811,6 +856,14 @@
     {
       "what": "house.scene",
       "rule": "R-477"
+    },
+    {
+      "what": "browser.act",
+      "rule": "R-540"
+    },
+    {
+      "what": "sign_in.sign_in",
+      "rule": "R-154"
     },
     {
       "what": "outside_text",

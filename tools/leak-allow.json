@@ -211,10 +211,7 @@
     "rule": "private-ip",
     "path": "daemon/test/web/proxy.test.ts",
     "reason": "Private and local addresses that every network has: the web tools must refuse them",
-    "values": [
-      "34146ce1ba492ed7",
-      "837fb1f784cd2326"
-    ]
+    "values": ["34146ce1ba492ed7", "837fb1f784cd2326"]
   },
   {
     "rule": "private-ip",
