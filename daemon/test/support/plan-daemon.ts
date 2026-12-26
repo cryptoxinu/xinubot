@@ -190,7 +190,10 @@ export class PlanProbe implements SubscriptionTransport {
   }
 }
 
-/** Wraps the agent loop so the planner picks the `runtime` lane, standing in for the selection the audit (N1) wants. */
+/**
+ * Wraps the agent loop so the planner picks the `runtime` lane, standing in for the selection the audit (N1) wants, and
+ * the model of the harness counts as one of that plan.
+ */
 function forceLane(m: DaemonModule): DaemonModule {
   return {
     ...m,
@@ -200,19 +203,28 @@ function forceLane(m: DaemonModule): DaemonModule {
         const original = planner.plan.bind(planner);
         planner.plan = (run: Run): RunPlan => ({ ...original(run), lane: 'runtime' });
       });
+      h.extend('modelControl', (control) => {
+        const original = control.runtimeOf.bind(control);
+        control.runtimeOf = (ref) => (ref.provider === 'fake' ? 'claude' : original(ref));
+      });
     },
   };
 }
 
 /**
- * Makes the first account the owner's plan at the program `claude`, at which the owner has signed in, so that the planner
- * itself chooses the lane.
+ * Makes an account, the first one if none is named, the owner's plan at the program `claude`, at which the owner has
+ * signed in, so that the planner itself chooses the lane.
  */
-export function planSignIn(d: WholeDaemon): string {
-  const account = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
+export function planSignIn(
+  d: WholeDaemon,
+  o: { account: string; slug: string; model: string } = {
+    ...{ account: String(d.rows('SELECT id FROM accounts')[0]?.['id']), slug: 'fake', model: 'main' },
+  },
+): string {
+  const { account, slug, model } = o;
   const provider = {
-    ...{ slug: 'fake', kind: 'plan_login', runtime: 'claude' },
-    models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
+    ...{ slug, kind: 'plan_login', runtime: 'claude' },
+    models: [{ id: model, contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
   };
   d.store.tx((tx) => {
     rememberAccount(tx, account, { email: 'owner@example.test', organization: 'Acme' }, 0);

@@ -20,6 +20,8 @@ import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engin
 import { localWhen } from '../../engine/zone.ts';
 import { XinuError, errorFields } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
+import { modelName } from '../../models/names.ts';
+import { NOT_IN_PLAN } from '../../models/plan-door.ts';
 import type { ContextPolicy, ModelRef, Skipped, TokenUsage } from '../../models/types.ts';
 import type { PicturePlace, Pictures } from '../../pictures/types.ts';
 import type { LabelStore } from '../../policy/types.ts';
@@ -52,6 +54,7 @@ import { noteReader, picturesIn, readAs } from '../pictures.ts';
 import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
 import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
+import { accountDiffers } from './billing.ts';
 import { HANDOVER_MAX_CHARS, buildHandover, systemPromptOf } from './handover.ts';
 import { toolGate } from './gate.ts';
 import { signedOut } from '../plan-logins.ts';
@@ -66,8 +69,10 @@ import { closeSignInCards, openSignInCards } from './sign-in-cards.ts';
 import { TurnSpend } from './spend.ts';
 import { type ToolReport, buildToolServer, mcpName } from './tool-server.ts';
 import type {
+  CanUseTool,
   SdkAccount,
   SdkAssistantMessage,
+  SdkMcpServerConfig,
   SdkMessage,
   SdkResultMessage,
   SubscriptionSession,
@@ -99,8 +104,23 @@ export interface StepStore {
   open(runId: string): Promise<number>;
 }
 
+/** What a session is opened with, whichever vendor's program is behind it. */
+export interface SessionTerms {
+  server: SdkMcpServerConfig;
+  canUseTool: CanUseTool;
+  maxTurns: number;
+}
+
 export interface RuntimeDeps {
-  transport: SubscriptionTransport;
+  /** The Claude Agent SDK. Left out where `openSession` opens another vendor's program. */
+  transport?: SubscriptionTransport;
+  /**
+   * Opens a session of another vendor's program on the owner's plan, locked down in its own way (L32). Its frames are
+   * those of `transport.ts`, and everything this runtime holds a session to holds for it too.
+   */
+  openSession?: (plan: PlanSpec, terms: SessionTerms) => SubscriptionSession;
+  /** The vendor's program, as the owner reads it and as the log names it. Default: Claude's. */
+  names?: { program: string; log: string };
   redactor: Redactor;
   clock: Clock;
   log: Logger;
@@ -149,17 +169,19 @@ export interface RuntimeDeps {
   /**
    * Reports that the login's billing is no longer the plan alone — a frame showed paid overage on, bought credits are
    * required, or the account changed — so the signed "plan-only" statement lapses and the next turn uses the owner's
-   * next model instead (LN-4). Default: a breaker trip, the same lever as a limit.
+   * next model instead (LN-4). Default: the time of the lapse is recorded.
    */
   reportBillingLapsed?: ((p: { provider: string; profile: string }, why: string) => void) | undefined;
+  /** Reports that the vendor has no such model for this plan, so that the next message goes to another one. */
+  reportModelRefused?: ((profile: string, model: string) => void) | undefined;
   /**
-   * Remembers, across runs, the signed-in identity the lane last saw for a sign-in, and reads it back. A new run uses a
+   * Remembers, across runs, the signed-in identity the lane last saw for a sign-in, and compares with it. A new run uses a
    * fresh runtime object, so comparing only the in-memory account catches a login swap within one run but not between
    * runs; persisting it lets a run compare against what the run before saw, so a swap over several runs still lapses the
    * plan-only billing (LN-4). Absent in builds (and tests) that do not wire a store.
    */
   rememberAccount?: ((profile: string, account: SdkAccount) => void) | undefined;
-  lastAccount?: ((profile: string) => SdkAccount | null) | undefined;
+  isOtherAccount?: ((profile: string, account: SdkAccount) => boolean) | undefined;
   /** Until when a reached plan limit of this sign-in holds it back, read before a child starts so a held plan is not
    * asked again on a continued run but handed to the owner's next model at once (LN-31). Absent: no pre-start check. */
   planLimited?: ((profile: string) => number | null) | undefined;
@@ -194,17 +216,6 @@ const RESET_MS_FLOOR = 1_000_000_000_000;
 function normalizeReset(resetsAt: number | undefined): number | undefined {
   if (resetsAt === undefined || resetsAt <= 0) return undefined;
   return resetsAt < RESET_MS_FLOOR ? Math.round(resetsAt * 1000) : resetsAt;
-}
-
-/**
- * Two account blocks name different logins when a field present on BOTH differs (LN-4). Identity is the owner's email
- * and organization together, since the published account carries no stable id. A field blank on either side is not read
- * as a change, so the vendor omitting one does not look like a swap.
- */
-function accountDiffers(a: SdkAccount, b: SdkAccount): boolean {
-  const differs = (x: string | undefined, y: string | undefined): boolean =>
-    x !== undefined && y !== undefined && x !== y;
-  return differs(a.email, b.email) || differs(a.organization, b.organization);
 }
 
 /**
@@ -255,6 +266,7 @@ interface Turn {
 
 export class ClaudePlanRuntime implements AgentRuntime {
   readonly #deps: RuntimeDeps;
+  readonly #log: string;
   readonly #stop = new AbortController();
   /** Aborted when the owner takes the sign-in away: the plan ends here, and the next model goes on (LN-42). */
   readonly #left = new AbortController();
@@ -330,9 +342,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #turnTotalCostUsd: number | null = null;
 
   constructor(deps: RuntimeDeps) {
+    this.#log = deps.names?.log ?? 'claude_plan';
     // What a child still says of a sign-in that is gone would hold it back, or name its owner, once more.
     const { signal } = this.#left;
-    const { rememberAccount, reportBillingLapsed } = deps;
+    const { rememberAccount, reportBillingLapsed, reportModelRefused } = deps;
     this.#deps = {
       ...deps,
       reportLimit: (p, resetsAt) => {
@@ -343,6 +356,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
       },
       reportBillingLapsed: (p, why) => {
         if (!signal.aborted) reportBillingLapsed?.(p, why);
+      },
+      reportModelRefused: (profile, model) => {
+        if (!signal.aborted) reportModelRefused?.(profile, model);
       },
       rememberAccount: (profile, account) => {
         if (!signal.aborted) rememberAccount?.(profile, account);
@@ -453,7 +469,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         yield { type: 'done', reason: 'interrupted' };
         return;
       }
-      this.#deps.log.error('claude_plan.turn', e, { run: input.runId });
+      this.#deps.log.error(`${this.#log}.turn`, e, { run: input.runId });
       // Keep a known code (unsupported for a lockdown/init failure, tool_failed for a bad tool list) so the worker can
       // tell the owner why; an unknown throw becomes provider_error.
       const body =
@@ -682,7 +698,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       if (!this.#alive && this.#session === null) return;
       // A limit is never reached through the idle path: every limit sign arms the short limit-wait (`#armLimitWait`),
       // which ends the turn as a limit well before this 90-second deadline (LN-33).
-      this.#deps.log.error('claude_plan.idle', new XinuError('provider_error', 'the runtime went idle'), {});
+      this.#deps.log.error(`${this.#log}.idle`, new XinuError('provider_error', 'the runtime went idle'), {});
       void this.#session?.interrupt().catch(() => undefined);
       this.#queue.push({
         type: 'done',
@@ -837,6 +853,19 @@ export class ClaudePlanRuntime implements AgentRuntime {
       await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
+  #noStart(e: unknown): string {
+    return `the ${this.#deps.names?.program ?? 'Claude'} runtime did not initialise (${errorFields(e).error})`;
+  }
+
+  #opened(plan: PlanSpec, terms: SessionTerms): SubscriptionSession {
+    const { openSession, transport, baseEnv, executable } = this.#deps;
+    if (openSession !== undefined) return openSession(plan, terms);
+    if (transport === undefined) throw new XinuError('unsupported', 'there is no program for this plan');
+    return transport.open(
+      lockdown(plan, { ...terms, baseEnv, ...(executable === undefined ? {} : { executable }) }),
+    );
+  }
+
   /** The full check the init frame is held to (LN-12): the tool list, the model and the pinned program version. */
   #initExpectation(): InitExpectation {
     const { plan } = this.#here();
@@ -898,14 +927,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const gate = toolGate({ expected: this.#expected, onBypass: (name) => this.#onBypass(name) });
     // It was taken away while the folders were made; the sign-out waits, and removes them.
     if (this.#left.signal.aborted) throw signedOut();
-    const options = lockdown(plan, {
-      server,
-      canUseTool: gate,
-      maxTurns: this.#deps.maxTurns,
-      baseEnv: this.#deps.baseEnv,
-      ...(this.#deps.executable === undefined ? {} : { executable: this.#deps.executable }),
-    });
-    const session = this.#deps.transport.open(options);
+    const session = this.#opened(plan, { server, canUseTool: gate, maxTurns: this.#deps.maxTurns });
     this.#session = session;
     this.#iterator = session.messages()[Symbol.asyncIterator]();
     this.#verified = false;
@@ -934,11 +956,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         if (limit !== null) throw new XinuError('provider_quota', limit.message, limit.details);
         throw e;
       }
-      const asStart = new XinuError(
-        'unsupported',
-        `the Claude runtime did not initialise (${errorFields(e).error})`,
-        { startTimeout: true },
-      );
+      const asStart = new XinuError('unsupported', this.#noStart(e), { startTimeout: true });
       const limit = this.#startLimitBody(asStart);
       if (limit !== null) throw new XinuError('provider_quota', limit.message, limit.details);
       throw asStart;
@@ -952,8 +970,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // to compare against is the one this runtime already saw, or — on a run's first open, when a fresh runtime has none
     // yet — the one a previous run persisted, so a swap between runs lapses too, not only one within a single run.
     const account = result.account;
-    const prior = this.#account ?? this.#deps.lastAccount?.(plan.profile) ?? null;
-    const swapped = account !== null && prior !== null && accountDiffers(prior, account);
+    const swapped =
+      account !== null &&
+      (this.#account === null
+        ? this.#deps.isOtherAccount?.(plan.profile, account) === true
+        : accountDiffers(this.#account, account));
     // Lapse the signed billing BEFORE the new identity is remembered (BR8-2). The lapse and the remember are two
     // separate store transactions, so a crash between them must not leave the new login stored as the one the owner
     // signed plan-only: with the lapse first, a crash leaves the OLD identity and the lapse, so the next turn sees the
@@ -1009,11 +1030,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       // fall. A structured error of our own — a wrong model or tool list from verifyInit, readInit's own `unsupported`,
       // a limit frame — is kept as-is so the owner reads the real reason (or the hold fires through #startLimitBody).
       const start =
-        e instanceof XinuError
-          ? e
-          : new XinuError('unsupported', `the Claude runtime did not initialise (${errorFields(e).error})`, {
-              startTimeout: true,
-            });
+        e instanceof XinuError ? e : new XinuError('unsupported', this.#noStart(e), { startTimeout: true });
       const limit = this.#startLimitBody(start);
       if (limit !== null) return { type: 'done', reason: 'error', error: limit };
       return { type: 'done', reason: 'error', error: bodyOf(start.code, start.message, start.details) };
@@ -1202,7 +1219,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         }
       }
     } catch (e) {
-      this.#deps.log.error('claude_plan.reader', e);
+      this.#deps.log.error(`${this.#log}.reader`, e);
       this.#alive = false;
       // A stream that breaks after a limit was seen ends as that limit, so the next model answers, rather than as a
       // generic stream failure that leaves the message unanswered and repeats on the next one (LN-33).
@@ -1293,7 +1310,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         return;
       default:
         // An unknown frame type (the SDK adds new ones often) is logged and ignored, never treated as a breach (LN-12).
-        this.#deps.log.info('claude_plan.frame', { type: (msg as { type?: string }).type ?? 'unknown' });
+        this.#deps.log.info(`${this.#log}.frame`, { type: (msg as { type?: string }).type ?? 'unknown' });
         return;
     }
   }
@@ -1310,6 +1327,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
       );
     } else if (err === 'billing_error') {
       this.#lapseBilling(plan.profile, 'the model reported a billing error');
+    } else if (err === 'model_not_found') {
+      this.#breakNow(this.#notInPlan());
     } else if (err === 'rate_limit') {
       // A rate-limit error carried on the frame is a reached limit, like a 429 or a "rejected" frame: the turn ends as a
       // limit, the sign-in is held and the next model answers (LN-33). Arm the short wait so that if the stream then
@@ -1333,6 +1352,19 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #breakNow(error: ErrorBody): void {
     this.#broken = true;
     this.#queue.push({ type: 'done', reason: 'error', error });
+  }
+
+  /** The vendor has no such model for this plan. The form is that of a limit, so that the next model answers now. */
+  #notInPlan(): ErrorBody {
+    const { plan } = this.#here();
+    this.#deps.reportModelRefused?.(plan.profile, plan.model);
+    return bodyOf(
+      'provider_quota',
+      `${modelName(plan.model)} is ${NOT_IN_PLAN}, so it is passed over for now`,
+      {
+        ownText: true,
+      },
+    );
   }
 
   #here2ref(): ModelRef {
@@ -1409,6 +1441,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
     // The program may call a refusal an error of the request. It is an answer, and `#drain` has it judged.
     if (this.#isRefused && this.#signInError === null) return { type: 'done', reason: 'end' };
+    // The program asks one address alone, so what is not found there is the model.
+    if (r?.is_error === true && r.api_error_status === 404 && this.#signInError === null)
+      return { type: 'done', reason: 'error', error: this.#notInPlan() };
     // A sign-in error carried on an assistant frame ends the turn as a lost sign-in even when the result has no HTTP
     // status (LN-7); otherwise the HTTP status of the failed request decides the code.
     if (r?.is_error === true || this.#signInError !== null) {
@@ -1794,7 +1829,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (output !== null) this.#history.push(output);
     if (this.#identity !== null) this.#identity = { ...this.#identity, lastStepTold: stepId };
     const spent = this.#spend.turn({ totalCostUsd: this.#turnTotalCostUsd ?? 0 });
-    this.#deps.log.info('claude_plan.answer', {
+    this.#deps.log.info(`${this.#log}.answer`, {
       run: ctx.run.id,
       step: stepId,
       provider: turn.ref.provider,
