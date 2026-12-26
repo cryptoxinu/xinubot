@@ -90,9 +90,9 @@ async function purge(d: WholeDaemon, words: string, more: JsonObject = {}): Prom
   const [row] = d.rows("SELECT id FROM messages WHERE role = 'owner' AND instr(blocks, ?) > 0", words);
   const refs = [String(row?.['id'])];
   const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
-  const { tombstoneId } = await d.phone.change('POST', '/memory/purge', { refs, authority, ...more });
+  const answer = await d.phone.change('POST', '/memory/purge', { refs, authority, ...more });
   const done = "SELECT 1 FROM memory_audit WHERE op = 'purge_done' AND target = ?";
-  await until('the purge', () => d.rows(done, String(tombstoneId)).length === 1);
+  await until('the purge', () => d.rows(done, answer['tombstoneId'] as string).length === 1);
 }
 
 test('the whole daemon: older backups that the owner keeps with a purge, and a new one when they delete all', async (t) => {

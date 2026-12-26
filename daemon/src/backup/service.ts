@@ -469,7 +469,8 @@ export class BackupRunner {
   /**
    * What the owner keeps, before anything is chosen to go. The mark at the destination counts and not the index, as a
    * crash can have come between the two. A purge that was signed with `keepOldSets` marks the sets from before it here,
-   * once: after that it is the owner's word on each set that counts.
+   * once: after that it is the owner's word on each set that counts. Which sets those are their manifests say, and no
+   * clock: the time in a name can lie after the purge.
    */
   async #marks(r: Run, index: BackupIndex): Promise<void> {
     const there = await setsThere(r.place.to);
@@ -480,7 +481,7 @@ export class BackupRunner {
     if (keeps.length === 0) return;
     for (const s of knownSets(index)) {
       if (index.sets.get(s.name)?.installId === '') continue;
-      const its = keeps.filter((p) => s.at <= p.at && !s.purges.includes(p.id)).map((p) => p.id);
+      const its = keeps.filter((p) => !s.purges.includes(p.id)).map((p) => p.id);
       if (its.length > 0) await this.#keepIn(r, index, s.name, [...new Set([...(s.kept ?? []), ...its])]);
     }
     const { store, clock } = this.#p;
