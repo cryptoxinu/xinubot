@@ -62,6 +62,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'skills.load': TOOLS,
   'skills.teach':
     'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
+  'skills.close': 'Note a step of a task you taught it that it could not do, with the reason, and tell you',
   'skills.list': TOOLS,
   'skills.show': TOOLS,
   'skills.propose':
