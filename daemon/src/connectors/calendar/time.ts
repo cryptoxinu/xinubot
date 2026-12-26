@@ -46,6 +46,11 @@ export const instantOf = (local: string, zone: string): number =>
 /** `days`: the zone in which a whole day begins at midnight. */
 export const utcOf = (t: EventTime, days: string): number =>
   t.kind === 'timed' ? instantOf(t.at, t.timeZone) : midnightOf(t.date, days);
+/** The same moment, or the same day: a service may write the zone of it by another name. */
+export const isSameTime = (a: EventTime, b: EventTime): boolean =>
+  a.kind === 'all_day'
+    ? b.kind === 'all_day' && a.date === b.date
+    : b.kind === 'timed' && utcOf(a, 'UTC') === utcOf(b, 'UTC');
 
 /**
  * A time that somebody wants to write into a calendar (rule 3). One that the clocks skip is refused with the next one that

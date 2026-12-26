@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { utcOf } from '../../connectors/calendar/time.ts';
 import type { EventChanges, FoundEvent } from '../../connectors/calendar/index.ts';
 
 // Everything that is read of an event, as one digest. With it a change whose answer was lost is told from one that somebody
@@ -10,7 +11,8 @@ function digest(e: Partial<FoundEvent>, d: EventChanges): string {
   const people = d.attendees ?? (e.attendees ?? []).filter((x) => x.isMe !== true).map((x) => x.address);
   const said = [
     ...TEXTS.map((k) => (d[k] ?? e[k] ?? '').trim()),
-    ...[d.start ?? e.start, d.end ?? e.end].map((t) => (t === undefined ? null : Object.entries(t).sort())),
+    // By the moment, for a service may write the zone of it by another name.
+    ...[d.start ?? e.start, d.end ?? e.end].map((t) => (t?.kind === 'timed' ? utcOf(t, 'UTC') : t?.date)),
     people.map((x) => x.toLowerCase()).sort(),
     [...(e.rooms ?? [])].sort(),
     ...[e.isFree ?? false, e.status ?? 'confirmed', e.attendeesKnown ?? true],

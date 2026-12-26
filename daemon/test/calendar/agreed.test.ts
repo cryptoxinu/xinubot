@@ -56,7 +56,7 @@ const live = (x: CalendarTest, title: string): number =>
     .calendars.flatMap((c) => x.book(sam).between(c.id, 0, 9e15, (e, was) => `${e.id}-${was}`))
     .filter((e) => e.title === title).length;
 
-both('calendar.one_of_series, the id of a whole series never stands for one of it', async (x) => {
+both('calendar.one_of_series, the id of a whole series never stands for one of it', async (x, _, p) => {
   const w = await x.atWork();
   const made = await make(x, w, 'Run', { recurrence: 'FREQ=DAILY;COUNT=15' });
   const { id, version, account } = factsOf(made)['event'] as Record<string, string>;
@@ -69,7 +69,9 @@ both('calendar.one_of_series, the id of a whole series never stands for one of i
   assert.equal(live(x, 'Run'), 15);
   // One that a look has named is that one alone.
   const one = await x.tool(w, 'delete', { ...(await named(x, w, 'Run', '2027-01-22')), scope: 'this' });
-  assert.ok(isDone(one), textOf(one));
+  // At Microsoft no program can bring one of a series back, so the owner is asked.
+  assert.deepEqual(p === 'google' ? [] : ['floor.no_way_back'], floorsOf(x, one));
+  assert.ok(isDone(p === 'google' ? one : await x.answer(w, one)), textOf(one));
   assert.equal(live(x, 'Run'), 14);
   await w.end();
 });
@@ -111,8 +113,6 @@ both(
         guests: guests(sam.email),
       }),
     ];
-    const w = await x.atWork();
-    await x.tool(w, 'list', { from: DAY, to: DAY });
     for (const e of shared) {
       // The mark of the private calendar before the id of an event in the shared one.
       const wrong = { account, eventId: eventId(placeOf(p, sam.email), e.id) };
@@ -121,10 +121,9 @@ both(
         ['delete', { version: 'any', scope: 'all' }],
         ['respond', { response: 'declined', scope: 'all' }],
       ] as const)
-        assert.match(textOf(await x.tool(w, op, { ...wrong, ...more })), /there is no such event/, op);
+        assert.match(textOf(await x.alone(op, { ...wrong, ...more })), /there is no such event/, op);
     }
     assert.deepEqual([x.calendars.writes().length, book.mails.length], [0, 0]);
-    await w.end();
   },
 );
 
@@ -157,11 +156,7 @@ both('calendar.answer_time, the answer is for the meeting as the owner saw it', 
     const facts = factsOf(said);
     assert.match(facts['answeredFor'] as string, /12:00–13:00/);
     assert.match(facts['movedTo'] as string, /07:00–07:30/);
-    assert.deepEqual(x.actionOf(c).receipt?.ref['start'], {
-      kind: 'timed',
-      at: `${DAY}T12:00`,
-      timeZone: ZONE,
-    });
+    assert.equal((x.actionOf(c).receipt?.ref['start'] as { at: string }).at, `${DAY}T12:00`);
   }
 
   // It is moved between the yes and the look: that is a conflict everywhere.
@@ -457,6 +452,12 @@ both(
     const w = await x.atWork();
     const add = async (title: string): Promise<Said> =>
       x.tool(w, 'update', { ...(await named(x, w, title)), changes: { attendees: [DANA, LEE] } });
+    // A permission for these people covers what the card can show.
+    const c = await add('Talk');
+    assert.ok(isDone(c), textOf(c));
+    const card = await x.shownFor(c);
+    assert.match(card, /Whoever is added gets the whole event:[^]*Room 9[^]*The offer is 40,000/);
+    assert.match(card, /the address with which one joins the online meeting/);
     for (const [title, words] of [
       ['Shop', /something that is hidden from bots and from this card, in its notes/],
       ['Files', /the files that hang on it, which this card cannot show/],
@@ -467,14 +468,8 @@ both(
       assert.match(await x.shownFor(c), words);
       await deny(x, w, c);
     }
-    assert.equal(x.calendars.writes().length, 0);
+    assert.equal(x.calendars.writes().length, 1);
     assert.ok(!x.written().includes('only-for-sam'), 'it is written down nowhere');
-    // A permission for these people covers what the card can show.
-    const c = await add('Talk');
-    assert.ok(isDone(c), textOf(c));
-    const card = await x.shownFor(c);
-    assert.match(card, /Whoever is added gets the whole event:[^]*Room 9[^]*The offer is 40,000/);
-    assert.match(card, /the address with which one joins the online meeting/);
     await w.end();
   },
 );
@@ -529,7 +524,7 @@ both(
   },
 );
 
-both('calendar.undo, a sign-in as somebody else between two steps stops it', async (x, account) => {
+both('calendar.undo, a sign-in as somebody else between two steps stops it', async (x) => {
   const book = x.book(sam);
   const e = book.put({ title: 'Dentist', start: at('10:15') });
   const w = await x.atWork();
@@ -540,7 +535,7 @@ both('calendar.undo, a sign-in as somebody else between two steps stops it', asy
   x.calendars.after = (one) => {
     if (!isSwapped && one.path.includes('/events/')) {
       isSwapped = true;
-      x.tx((t) => t.prepare('UPDATE accounts SET binding = binding + 1 WHERE id = ?').run([account]));
+      x.tx((t) => t.prepare('UPDATE accounts SET binding = binding + 1').run([]));
     }
     return Promise.resolve();
   };

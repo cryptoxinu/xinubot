@@ -88,7 +88,9 @@ export function calendarTool(p: CalendarParts): Tool {
   const effectOf = (op: string) => (args: unknown, ctx: ToolContext) =>
     inTheWay(op, args, ctx) === null ? ('external_effect' as const) : ('internal_write' as const);
   const changes = (op: string, schema: JSONSchema): Operation => ({
-    ...{ effect: effectOf(op), reach: 'others', labels: 'per_result', timeoutMs: TIMEOUT_MS, schema },
+    // Each change says itself when somebody else sees or hears of it. An answer always goes to somebody.
+    ...{ effect: effectOf(op), reach: op === 'respond' ? 'others' : 'own' },
+    ...{ labels: 'per_result', timeoutMs: TIMEOUT_MS, schema },
   });
 
   const run = async (op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> => {

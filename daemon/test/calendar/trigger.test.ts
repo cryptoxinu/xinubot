@@ -40,6 +40,7 @@ class Diary {
     const e: CalendarEvent = {
       ...{ id: `00000000.${id}`, seriesId: null, version: '1', title: id, startUtc: start, endUtc: end },
       ...{ start: timed(start), end: timed(end), isMine: true, attendees: [], attendeesKnown: true },
+      rooms: [],
       ...{ status: 'confirmed', isFree: false, hidden: [], accountId: ACCOUNTS.calendar, calendarId: 'c1' },
       ...more,
     };

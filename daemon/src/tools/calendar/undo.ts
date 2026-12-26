@@ -8,6 +8,7 @@ import {
   type EventDraft,
   type FoundEvent,
 } from '../../connectors/calendar/index.ts';
+import { isSameTime } from '../../connectors/calendar/time.ts';
 import { changedNothing } from '../../connectors/shared/api-writer.ts';
 import { putNotice } from '../../engine/health.ts';
 import { XinuError } from '../../errors.ts';
@@ -227,8 +228,8 @@ export function isLike(e: FoundEvent, d: EventChanges): boolean {
   const invited = e.attendees.filter((x) => x.isMe !== true).map((x) => x.address.toLowerCase());
   return (
     texts &&
-    (d.start === undefined || same(e.start, d.start)) &&
-    (d.end === undefined || same(e.end, d.end)) &&
+    (d.start === undefined || isSameTime(e.start, d.start)) &&
+    (d.end === undefined || isSameTime(e.end, d.end)) &&
     (d.attendees === undefined || same([...invited].sort(), d.attendees.map((x) => x.toLowerCase()).sort()))
   );
 }
