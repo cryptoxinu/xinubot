@@ -1,6 +1,6 @@
-// Makes the workbooks of E20 from invented data. The same call gives the same bytes. L45b takes this file over.
+// Makes the workbooks of spike E20 from invented data, one feature a file. The same call gives the same bytes.
 //
-//   node fixtures.ts <folder>      writes the files and `cases.json`: the edits, and what each may change
+//   node edits.ts <folder>      writes the files and `cases.json`: the edits, and what each may change
 //
 // What an edit derives is stated here by hand and by plain arithmetic, never by a candidate.
 import { deflateSync, crc32 } from 'node:zlib';
@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeZip } from './zip.ts';
 
-export type Value = null | string | boolean | { n: string };
+export type Value = null | string | boolean | { n: string } | { date: string };
 export interface Edit {
   sheet: string;
   ref: string;
@@ -33,7 +33,8 @@ const X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
 const XM = 'http://schemas.microsoft.com/office/excel/2006/main';
 const X15 = 'http://schemas.microsoft.com/office/spreadsheetml/2010/11/main';
 const DRAW = 'http://schemas.openxmlformats.org/drawingml/2006';
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const esc = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 interface Link {
   type: string;
@@ -109,7 +110,9 @@ function build(book: Book): Buffer {
       : ([
           ['xl/calcChain.xml', 'application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml'],
         ] as [string, string][])),
-    ...(book.parts ?? []).flatMap(([name, , type]): [string, string][] => (type === undefined ? [] : [[name, type]])),
+    ...(book.parts ?? []).flatMap(([name, , type]): [string, string][] =>
+      type === undefined ? [] : [[name, type]],
+    ),
   ];
   const parts: [string, string | Buffer][] = [
     [
@@ -121,7 +124,9 @@ function build(book: Book): Buffer {
       'xl/workbook.xml',
       `${HEAD}<workbook xmlns="${MAIN}" xmlns:r="${REL}"><workbookPr${book.date1904 === true ? ' date1904="1"' : ''}/><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="16000" windowHeight="9000"/></bookViews><sheets>${book.sheets
         .map((s, i) => `<sheet name="${esc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
-        .join('')}</sheets>${book.external ?? ''}${book.names === undefined ? '' : `<definedNames>${book.names}</definedNames>`}${book.calcPr ?? '<calcPr calcId="191029"/>'}${book.tail ?? ''}</workbook>`,
+        .join(
+          '',
+        )}</sheets>${book.external ?? ''}${book.names === undefined ? '' : `<definedNames>${book.names}</definedNames>`}${book.calcPr ?? '<calcPr calcId="191029"/>'}${book.tail ?? ''}</workbook>`,
     ],
     ['xl/_rels/workbook.xml.rels', rels(links)],
   ];
@@ -138,7 +143,10 @@ function build(book: Book): Buffer {
     `${HEAD}<sst xmlns="${MAIN}" uniqueCount="${book.strings.length}">${book.strings.map((s) => (s.startsWith('<') ? `<si>${s}</si>` : `<si><t xml:space="preserve">${esc(s)}</t></si>`)).join('')}</sst>`,
   ]);
   if (book.chain !== undefined) {
-    parts.push(['xl/calcChain.xml', `${HEAD}<calcChain xmlns="${MAIN}">${book.chain.map((c) => `<c r="${c.split('!')[1]}" i="${c.split('!')[0]}"/>`).join('')}</calcChain>`]);
+    parts.push([
+      'xl/calcChain.xml',
+      `${HEAD}<calcChain xmlns="${MAIN}">${book.chain.map((c) => `<c r="${c.split('!')[1]}" i="${c.split('!')[0]}"/>`).join('')}</calcChain>`,
+    ]);
   }
   for (const [name, content] of book.parts ?? []) parts.push([name, content]);
   return writeZip(parts);
@@ -174,7 +182,19 @@ const fml = (r: string, f: string, v: number | string | boolean, s = 0, attribut
   return `<c r="${r}"${s ? ` s="${s}"` : ''}${t}><f${attributes}>${esc(f)}</f><v>${typeof v === 'string' ? esc(v) : Number(v)}</v></c>`;
 };
 
-const STRINGS = ['Item', 'Qty', 'Price', 'Amount', 'Note', ...new Set(ITEMS), NOTE, 'Total', 'Sum', 'Average', 'Constant'];
+const STRINGS = [
+  'Item',
+  'Qty',
+  'Price',
+  'Amount',
+  'Note',
+  ...new Set(ITEMS),
+  NOTE,
+  'Total',
+  'Sum',
+  'Average',
+  'Constant',
+];
 const at = (s: string) => STRINGS.indexOf(s);
 
 function salesBook(): Book {
@@ -238,7 +258,9 @@ const DRAWING_TYPE = 'application/vnd.openxmlformats-officedocument.drawing+xml'
 const frame = `<a:off x="0" y="0"/><a:ext cx="0" cy="0"/>`;
 
 function chart(b: Book): void {
-  const cache = ITEMS.map((_, i) => `<c:pt idx="${i}"><c:v>${BEFORE[`Data!D${i + 2}`]}</c:v></c:pt>`).join('');
+  const cache = ITEMS.map((_, i) => `<c:pt idx="${i}"><c:v>${BEFORE[`Data!D${i + 2}`]}</c:v></c:pt>`).join(
+    '',
+  );
   const labels = ITEMS.map((x, i) => `<c:pt idx="${i}"><c:v>${x}</c:v></c:pt>`).join('');
   b.sheets[0]!.after = '<drawing r:id="rId1"/>';
   b.sheets[0]!.links = [{ type: 'drawing', target: '../drawings/drawing1.xml' }];
@@ -273,7 +295,10 @@ function pivot(b: Book): void {
     dimension: `A3:B${DISTINCT.length + 4}`,
     rows: [
       `<row r="3">${str('A3', s('Row Labels'))}${str('B3', s('Sum of Qty'))}</row>`,
-      ...order.map((d, i) => `<row r="${i + 4}">${str(`A${i + 4}`, s(DISTINCT[d]!))}${num(`B${i + 4}`, totals[d]!)}</row>`),
+      ...order.map(
+        (d, i) =>
+          `<row r="${i + 4}">${str(`A${i + 4}`, s(DISTINCT[d]!))}${num(`B${i + 4}`, totals[d]!)}</row>`,
+      ),
       `<row r="${DISTINCT.length + 4}">${str(`A${DISTINCT.length + 4}`, s('Grand Total'))}${num(`B${DISTINCT.length + 4}`, 55)}</row>`,
     ],
     links: [{ type: 'pivotTable', target: '../pivotTables/pivotTable1.xml' }],
@@ -287,16 +312,24 @@ function pivot(b: Book): void {
       `${HEAD}<pivotTableDefinition xmlns="${MAIN}" name="PivotTable1" cacheId="1" applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="1" dataCaption="Values" updatedVersion="6" minRefreshableVersion="3" createdVersion="6" indent="0" outline="1" outlineData="1"><location ref="A3:B${DISTINCT.length + 4}" firstHeaderRow="1" firstDataRow="1" firstDataCol="1"/><pivotFields count="3"><pivotField axis="axisRow" showAll="0"><items count="${DISTINCT.length + 1}">${order.map((x) => `<item x="${x}"/>`).join('')}<item t="default"/></items></pivotField><pivotField dataField="1" showAll="0"/><pivotField showAll="0"/></pivotFields><rowFields count="1"><field x="0"/></rowFields><rowItems count="${DISTINCT.length + 1}"><i><x/></i>${order
         .slice(1)
         .map((_, i) => `<i><x v="${i + 1}"/></i>`)
-        .join('')}<i t="grand"><x/></i></rowItems><colItems count="1"><i/></colItems><dataFields count="1"><dataField name="Sum of Qty" fld="1" baseField="0" baseItem="0"/></dataFields><pivotTableStyleInfo name="PivotStyleLight16" showRowHeaders="1" showColHeaders="1" showRowStripes="0" showColStripes="0" showLastColumn="1"/></pivotTableDefinition>`,
+        .join(
+          '',
+        )}<i t="grand"><x/></i></rowItems><colItems count="1"><i/></colItems><dataFields count="1"><dataField name="Sum of Qty" fld="1" baseField="0" baseItem="0"/></dataFields><pivotTableStyleInfo name="PivotStyleLight16" showRowHeaders="1" showColHeaders="1" showRowStripes="0" showColStripes="0" showLastColumn="1"/></pivotTableDefinition>`,
       `${spread}.pivotTable+xml`,
     ],
-    ['xl/pivotTables/_rels/pivotTable1.xml.rels', rels([{ type: 'pivotCacheDefinition', target: '../pivotCache/pivotCacheDefinition1.xml' }])],
+    [
+      'xl/pivotTables/_rels/pivotTable1.xml.rels',
+      rels([{ type: 'pivotCacheDefinition', target: '../pivotCache/pivotCacheDefinition1.xml' }]),
+    ],
     [
       'xl/pivotCache/pivotCacheDefinition1.xml',
       `${HEAD}<pivotCacheDefinition xmlns="${MAIN}" xmlns:r="${REL}" r:id="rId1" refreshedBy="E20" refreshedDate="45000" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="10"><cacheSource type="worksheet"><worksheetSource ref="A1:C11" sheet="Data"/></cacheSource><cacheFields count="3"><cacheField name="Item" numFmtId="0"><sharedItems count="${DISTINCT.length}">${DISTINCT.map((d) => `<s v="${d}"/>`).join('')}</sharedItems></cacheField><cacheField name="Qty" numFmtId="0"><sharedItems containsSemiMixedTypes="0" containsString="0" containsNumber="1" containsInteger="1" minValue="1" maxValue="10"/></cacheField><cacheField name="Price" numFmtId="2"><sharedItems containsSemiMixedTypes="0" containsString="0" containsNumber="1" minValue="12" maxValue="240"/></cacheField></cacheFields></pivotCacheDefinition>`,
       `${spread}.pivotCacheDefinition+xml`,
     ],
-    ['xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels', rels([{ type: 'pivotCacheRecords', target: 'pivotCacheRecords1.xml' }])],
+    [
+      'xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels',
+      rels([{ type: 'pivotCacheRecords', target: 'pivotCacheRecords1.xml' }]),
+    ],
     [
       'xl/pivotCache/pivotCacheRecords1.xml',
       `${HEAD}<pivotCacheRecords xmlns="${MAIN}" count="10">${ITEMS.map((x, i) => `<r><x v="${DISTINCT.indexOf(x)}"/><n v="${QTY[i]}"/><n v="${PRICE[i]}"/></r>`).join('')}</pivotCacheRecords>`,
@@ -308,7 +341,10 @@ function pivot(b: Book): void {
 /** Bytes that stand for a macro project. They are no real project: whether Excel runs one is asked of a real file. */
 function macro(b: Book, size = 4096): void {
   b.main = 'application/vnd.ms-excel.sheet.macroEnabled.main+xml';
-  b.links = [...(b.links ?? []), { type: 'http://schemas.microsoft.com/office/2006/relationships/vbaProject', target: 'vbaProject.bin' }];
+  b.links = [
+    ...(b.links ?? []),
+    { type: 'http://schemas.microsoft.com/office/2006/relationships/vbaProject', target: 'vbaProject.bin' },
+  ];
   b.defaults = [...(b.defaults ?? []), ['bin', 'application/vnd.ms-office.vbaProject']];
   (b.parts ??= []).push(['xl/vbaProject.bin', noise(size, 7)]);
 }
@@ -324,7 +360,8 @@ function noise(size: number, seed: number): Buffer {
 }
 
 function formats(b: Book): void {
-  b.dxfs = '<dxfs count="1"><dxf><font><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf></dxfs>';
+  b.dxfs =
+    '<dxfs count="1"><dxf><font><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf></dxfs>';
   b.sheets[0]!.after =
     '<conditionalFormatting sqref="B2:B11"><cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan"><formula>6</formula></cfRule></conditionalFormatting>' +
     '<conditionalFormatting sqref="D2:D11"><cfRule type="colorScale" priority="2"><colorScale><cfvo type="min"/><cfvo type="max"/><color rgb="FFFFFFFF"/><color rgb="FF63BE7B"/></colorScale></cfRule></conditionalFormatting>';
@@ -356,9 +393,12 @@ function comments(b: Book): void {
 }
 
 function names(b: Book): void {
-  b.names = '<definedName name="_xlnm.Print_Area" localSheetId="0">Data!$A$1:$E$13</definedName><definedName name="Amounts">Data!$D$2:$D$11</definedName><definedName name="Rate" localSheetId="0">Data!$B$3</definedName><definedName name="Rate">Summary!$B$3</definedName><definedName name="Unused">OFFSET(Data!$A$1,1,1)</definedName>';
+  b.names =
+    '<definedName name="_xlnm.Print_Area" localSheetId="0">Data!$A$1:$E$13</definedName><definedName name="Amounts">Data!$D$2:$D$11</definedName><definedName name="Rate" localSheetId="0">Data!$B$3</definedName><definedName name="Rate">Summary!$B$3</definedName><definedName name="Unused">OFFSET(Data!$A$1,1,1)</definedName>';
   // Three names: a sheet of its own hides that of the workbook on that sheet only.
-  b.sheets[0]!.rows.push(`<row r="14" spans="1:5">${fml('B14', 'Rate*2', 4)}${fml('D14', 'MAX(Amounts)', 278.5, 2).replace('278.5', String(Math.max(...QTY.map((q, i) => q * PRICE[i]!))))}</row>`);
+  b.sheets[0]!.rows.push(
+    `<row r="14" spans="1:5">${fml('B14', 'Rate*2', 4)}${fml('D14', 'MAX(Amounts)', 278.5, 2).replace('278.5', String(Math.max(...QTY.map((q, i) => q * PRICE[i]!))))}</row>`,
+  );
   b.sheets[0]!.dimension = 'A1:E14';
   b.sheets[1]!.rows.push(`<row r="4" spans="1:2">${fml('B4', 'Rate*2', 12)}</row>`);
   b.sheets[1]!.dimension = 'A1:B4';
@@ -386,7 +426,9 @@ function outside(b: Book): void {
   const n = b.sheets.length + 4;
   b.links = [{ type: 'externalLink', target: 'externalLinks/externalLink1.xml' }];
   b.external = `<externalReferences><externalReference r:id="rId${n}"/></externalReferences>`;
-  b.sheets[0]!.rows.push(`<row r="14" spans="1:5">${fml('B14', '[1]Prices!$B$2*B3', 3)}${fml('C14', '[1]Prices!$B$2+1', 2.5)}</row>`);
+  b.sheets[0]!.rows.push(
+    `<row r="14" spans="1:5">${fml('B14', '[1]Prices!$B$2*B3', 3)}${fml('C14', '[1]Prices!$B$2+1', 2.5)}</row>`,
+  );
   b.sheets[0]!.dimension = 'A1:E14';
   b.chain!.push('1!B14', '1!C14');
   (b.parts ??= []).push(
@@ -395,7 +437,10 @@ function outside(b: Book): void {
       `${HEAD}<externalLink xmlns="${MAIN}"><externalBook xmlns:r="${REL}" r:id="rId1"><sheetNames><sheetName val="Prices"/></sheetNames><sheetDataSet><sheetData sheetId="0"><row r="2"><cell r="B2"><v>1.5</v></cell></row></sheetData></sheetDataSet></externalBook></externalLink>`,
       'application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml',
     ],
-    ['xl/externalLinks/_rels/externalLink1.xml.rels', rels([{ type: 'externalLinkPath', target: 'prices.xlsx', external: true }])],
+    [
+      'xl/externalLinks/_rels/externalLink1.xml.rels',
+      rels([{ type: 'externalLinkPath', target: 'prices.xlsx', external: true }]),
+    ],
   );
 }
 
@@ -415,13 +460,21 @@ const tablePart = (sheetLink: string) => {
 function slicer(b: Book): void {
   const { after, part } = tablePart('rId2');
   const n = b.sheets.length + 4;
-  b.links = [{ type: 'http://schemas.microsoft.com/office/2007/relationships/slicerCache', target: 'slicerCaches/slicerCache1.xml' }];
+  b.links = [
+    {
+      type: 'http://schemas.microsoft.com/office/2007/relationships/slicerCache',
+      target: 'slicerCaches/slicerCache1.xml',
+    },
+  ];
   b.names = '<definedName name="Slicer_Item">#N/A</definedName>';
   b.tail = `<extLst><ext uri="{46BE6895-7355-4a93-B00E-2C351335B9C9}" xmlns:x15="${X15}"><x15:slicerCaches xmlns:x14="${X14}"><x14:slicerCache r:id="rId${n}"/></x15:slicerCaches></ext></extLst>`;
   b.sheets[0]!.links = [
     { type: 'drawing', target: '../drawings/drawing1.xml' },
     { type: 'table', target: '../tables/table1.xml' },
-    { type: 'http://schemas.microsoft.com/office/2007/relationships/slicer', target: '../slicers/slicer1.xml' },
+    {
+      type: 'http://schemas.microsoft.com/office/2007/relationships/slicer',
+      target: '../slicers/slicer1.xml',
+    },
   ];
   b.sheets[0]!.after = `<drawing r:id="rId1"/>${after}<extLst><ext uri="{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}" xmlns:x15="${X15}"><x14:slicerList xmlns:x14="${X14}"><x14:slicer r:id="rId3"/></x14:slicerList></ext></extLst>`;
   (b.parts ??= []).push(
@@ -465,7 +518,12 @@ function customXml(b: Book): void {
 
 // ---------------------------------------------------------------- small books for one question each
 
-const small = (rows: string[], dimension: string, more: Partial<Book> = {}, sheet: Partial<Sheet> = {}): Book => ({
+const small = (
+  rows: string[],
+  dimension: string,
+  more: Partial<Book> = {},
+  sheet: Partial<Sheet> = {},
+): Book => ({
   sheets: [{ name: 'Data', rows, dimension, ...sheet }],
   strings: ['Name', 'Lamp', 'Chair', '<r><t>two </t></r><r><rPr><b/></rPr><t>runs</t></r>'],
   ...more,
@@ -482,7 +540,9 @@ function big(withMacro: boolean): Book {
   let x = 20;
   const next = () => (x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 100;
   for (let r = 2; r <= 160_001; r++) {
-    const values = Array.from({ length: 12 }, (_, c) => num(`${'BCDEFGHIJKLM'[c]}${r}`, next().toFixed(2), 2));
+    const values = Array.from({ length: 12 }, (_, c) =>
+      num(`${'BCDEFGHIJKLM'[c]}${r}`, next().toFixed(2), 2),
+    );
     const first = Number(values[0]!.match(/<v>(.*)<\/v>/)![1]);
     if (r % 2 === 0) values.push(fml(`N${r}`, `B${r}*2`, first * 2));
     rows.push(`<row r="${r}">${str(`A${r}`, 5 + (r % 9))}${values.join('')}</row>`);
@@ -493,7 +553,9 @@ function big(withMacro: boolean): Book {
 
 const n = (v: number | string): Value => ({ n: String(v) });
 
-export function* files(withBig: boolean): Generator<{ file: string; bytes: Buffer; cases: Omit<Case, 'file'>[] }> {
+export function* files(
+  withBig: boolean,
+): Generator<{ file: string; bytes: Buffer; cases: Omit<Case, 'file'>[] }> {
   const both = (extra: Record<string, number | string> = {}): Omit<Case, 'file'>[] => [
     { edit: 'number', changes: [NUMBER], derived: { ...NUMBER_DERIVED, ...extra }, group: 'feature' },
     { edit: 'text', changes: [TEXT], derived: TEXT_DERIVED, group: 'feature' },
@@ -528,7 +590,14 @@ export function* files(withBig: boolean): Generator<{ file: string; bytes: Buffe
 
   yield one(
     'shared-string.xlsx',
-    small([row(1, str('A1', 3), str('B1', 3)), row(2, str('A2', 1), str('B2', 1), fml('C2', 'A2&B2', 'LampLamp')), row(3, num('A3', 1))], 'A1:C3'),
+    small(
+      [
+        row(1, str('A1', 3), str('B1', 3)),
+        row(2, str('A2', 1), str('B2', 1), fml('C2', 'A2&B2', 'LampLamp')),
+        row(3, num('A3', 1)),
+      ],
+      'A1:C3',
+    ),
     [
       { edit: 'number', changes: [set('A3', n(2))], derived: {} },
       { edit: 'text', changes: [set('A2', 'Sofa')], derived: { 'Data!C2': 'SofaLamp' } },
@@ -544,12 +613,25 @@ export function* files(withBig: boolean): Generator<{ file: string; bytes: Buffe
     yield one(
       file,
       small(
-        [row(1, num('A1', day, 3), fml('B1', 'YEAR(A1)', year), fml('C1', 'A1+1', day + 1, 3), fml('D1', 'TEXT(A1,"yyyy-mm-dd")', '2024-02-29'), num('E1', 1))],
+        [
+          row(
+            1,
+            num('A1', day, 3),
+            fml('B1', 'YEAR(A1)', year),
+            fml('C1', 'A1+1', day + 1, 3),
+            fml('D1', 'TEXT(A1,"yyyy-mm-dd")', '2024-02-29'),
+            num('E1', 1),
+          ),
+        ],
         'A1:E1',
         { date1904 },
       ),
       [
-        { edit: 'number', changes: [set('A1', n(day + 366))], derived: { 'Data!B1': 2025, 'Data!C1': day + 367, 'Data!D1': '2025-03-01' } },
+        {
+          edit: 'number',
+          changes: [set('A1', { date: '2025-03-01' })],
+          derived: { 'Data!B1': 2025, 'Data!C1': day + 367, 'Data!D1': '2025-03-01' },
+        },
         { edit: 'text', changes: [set('E1', 'later')], derived: {} },
       ],
       'fixed',
@@ -558,11 +640,26 @@ export function* files(withBig: boolean): Generator<{ file: string; bytes: Buffe
   yield one(
     'branch.xlsx',
     small(
-      [row(1, num('A1', 5), num('B1', 3), fml('C1', 'IF(A1>10,B1*2,D1)', 1), fml('D1', '1/1', 1), fml('E1', 'IF(A1>10,"high","low")', 'low'), fml('F1', 'IF(A1>10,1/0,A1)', 5), str('G1', 1))],
+      [
+        row(
+          1,
+          num('A1', 5),
+          num('B1', 3),
+          fml('C1', 'IF(A1>10,B1*2,D1)', 1),
+          fml('D1', '1/1', 1),
+          fml('E1', 'IF(A1>10,"high","low")', 'low'),
+          fml('F1', 'IF(A1>10,1/0,A1)', 5),
+          str('G1', 1),
+        ),
+      ],
       'A1:G1',
     ),
     [
-      { edit: 'number', changes: [set('A1', n(12))], derived: { 'Data!C1': 6, 'Data!E1': 'high', 'Data!F1': '#DIV/0!' } },
+      {
+        edit: 'number',
+        changes: [set('A1', n(12))],
+        derived: { 'Data!C1': 6, 'Data!E1': 'high', 'Data!F1': '#DIV/0!' },
+      },
       { edit: 'text', changes: [set('G1', 'other')], derived: {} },
     ],
     'fixed',
@@ -570,22 +667,42 @@ export function* files(withBig: boolean): Generator<{ file: string; bytes: Buffe
   // PHONETIC and an add-in call stand for what a library does not know. Their values are what Excel had stored.
   const unknown = (independent: boolean) =>
     small(
-      [row(1, num('A1', 5), fml('B1', independent ? '_xll.ACME.RATE(7)' : '_xll.ACME.RATE(A1)', 42), fml('C1', 'B1+1', 43), str('D1', 1), fml('E1', 'A1*2', 10))],
+      [
+        row(
+          1,
+          num('A1', 5),
+          fml('B1', independent ? '_xll.ACME.RATE(7)' : '_xll.ACME.RATE(A1)', 42),
+          fml('C1', 'B1+1', 43),
+          str('D1', 1),
+          fml('E1', 'A1*2', 10),
+        ),
+      ],
       'A1:E1',
     );
   yield one(
     'unknown-function.xlsx',
     unknown(false),
     [
-      { edit: 'number', changes: [set('A1', n(6))], derived: { 'Data!B1': '?', 'Data!C1': '?', 'Data!E1': 12 } },
-      { edit: 'text', changes: [set('D1', 'other')], derived: {} },
+      {
+        edit: 'number',
+        changes: [set('A1', n(6))],
+        derived: { 'Data!B1': '?', 'Data!C1': '?', 'Data!E1': 12 },
+      },
+      // Nobody can say what such a function reads, so it hangs on every cell.
+      { edit: 'text', changes: [set('D1', 'other')], derived: { 'Data!B1': '?', 'Data!C1': '?' } },
     ],
     'fixed',
   );
   yield one(
     'unknown-elsewhere.xlsx',
     unknown(true),
-    [{ edit: 'number', changes: [set('A1', n(6))], derived: { 'Data!E1': 12 } }],
+    [
+      {
+        edit: 'number',
+        changes: [set('A1', n(6))],
+        derived: { 'Data!B1': '?', 'Data!C1': '?', 'Data!E1': 12 },
+      },
+    ],
     'extra',
   );
 
@@ -601,7 +718,11 @@ export function* files(withBig: boolean): Generator<{ file: string; bytes: Buffe
   signed.parts = [
     ['_xmlsignatures/origin.sigs', ''],
     ['_xmlsignatures/_rels/origin.sigs.rels', rels([{ type: `${origin}/signature`, target: 'sig1.xml' }])],
-    ['_xmlsignatures/sig1.xml', `${HEAD}<Signature xmlns="http://www.w3.org/2000/09/xmldsig#" Id="idPackageSignature"/>`, 'application/vnd.openxmlformats-package.digital-signature-xmlsignature+xml'],
+    [
+      '_xmlsignatures/sig1.xml',
+      `${HEAD}<Signature xmlns="http://www.w3.org/2000/09/xmldsig#" Id="idPackageSignature"/>`,
+      'application/vnd.openxmlformats-package.digital-signature-xmlsignature+xml',
+    ],
   ];
   yield refuse('signed.xlsx', signed, [NUMBER], 'signed package');
   yield refuse('formula-value.xlsx', plain(), [set('A1', '=1+1')], 'formula as the new value');
@@ -618,7 +739,11 @@ export function* files(withBig: boolean): Generator<{ file: string; bytes: Buffe
   yield refuse('shared-member.xlsx', shared(), [set('B2', n(1))], 'member of a shared formula');
   const array = () =>
     small(
-      [row(1, num('A1', 1), '<c r="B1"><f t="array" ref="B1:B3">A1:A3*2</f><v>2</v></c>', num('C1', 9)), row(2, num('A2', 2), num('B2', 4)), row(3, num('A3', 3), num('B3', 6))],
+      [
+        row(1, num('A1', 1), '<c r="B1"><f t="array" ref="B1:B3">A1:A3*2</f><v>2</v></c>', num('C1', 9)),
+        row(2, num('A2', 2), num('B2', 4)),
+        row(3, num('A3', 3), num('B3', 6)),
+      ],
       'A1:C3',
     );
   yield refuse('array-child.xlsx', array(), [set('B2', n(1))], 'cell of an array formula');
@@ -627,16 +752,42 @@ export function* files(withBig: boolean): Generator<{ file: string; bytes: Buffe
     const b = array();
     b.sheets[0]!.rows[0] = b.sheets[0]!.rows[0]!.replace('<c r="B1">', '<c r="B1" cm="1">');
     b.links = [{ type: 'sheetMetadata', target: 'metadata.xml' }];
-    b.parts = [['xl/metadata.xml', META, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml']];
+    b.parts = [
+      [
+        'xl/metadata.xml',
+        META,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml',
+      ],
+    ];
     return b;
   };
   yield refuse('spill-child.xlsx', spill(), [set('B3', n(1))], 'cell of a spilled formula');
   const piv = salesBook();
   pivot(piv);
   yield refuse('pivot-output.xlsx', piv, [set('B5', n(1), 'Pivot')], 'output of a pivot table');
-  yield refuse('merged.xlsx', small([row(1, num('A1', 5), '<c r="B1"/>', num('C1', 1))], 'A1:C1', {}, { after: '<mergeCells count="1"><mergeCell ref="A1:B1"/></mergeCells>' }), [set('B1', n(1))], 'merged cell, not the first');
+  yield refuse(
+    'merged.xlsx',
+    small(
+      [row(1, num('A1', 5), '<c r="B1"/>', num('C1', 1))],
+      'A1:C1',
+      {},
+      { after: '<mergeCells count="1"><mergeCell ref="A1:B1"/></mergeCells>' },
+    ),
+    [set('B1', n(1))],
+    'merged cell, not the first',
+  );
   yield refuse('outside-used.xlsx', plain(), [set('F9', n(1))], 'cell outside the used range');
-  yield refuse('protected.xlsx', small([row(1, num('A1', 5))], 'A1', {}, { after: '<sheetProtection sheet="1" objects="1" scenarios="1"/>' }), [set('A1', n(1))], 'protected sheet');
+  yield refuse(
+    'protected.xlsx',
+    small(
+      [row(1, num('A1', 5))],
+      'A1',
+      {},
+      { after: '<sheetProtection sheet="1" objects="1" scenarios="1"/>' },
+    ),
+    [set('A1', n(1))],
+    'protected sheet',
+  );
   const table = () => {
     const b = salesBook();
     const { after, part } = tablePart('rId1');
@@ -647,9 +798,37 @@ export function* files(withBig: boolean): Generator<{ file: string; bytes: Buffe
   };
   yield refuse('table-row.xlsx', table(), [set('A12', 'Sofa')], 'row added under a table');
   yield refuse('table-header.xlsx', table(), [set('B1', 'Count')], 'header of a named table');
-  yield refuse('indirect.xlsx', small([row(1, num('A1', 5), str('B1', 1), fml('C1', 'INDIRECT("A"&1)', 5))], 'A1:C1'), [set('A1', n(1))], 'dependant not bounded: INDIRECT');
-  yield refuse('offset.xlsx', small([row(1, num('A1', 5), num('B1', 0), fml('C1', 'OFFSET(A1,0,B1)', 5))], 'A1:C1'), [set('B1', n(1))], 'dependant not bounded: OFFSET');
-  yield refuse('unknown-name.xlsx', small([row(1, num('A1', 5), fml('B1', 'Missing+A1', '#NAME?').replace('t="str"', 't="e"'))], 'A1:B1'), [set('A1', n(1))], 'dependant not bounded: a name');
+  // A formula that nobody can bound counts as one that hangs on the cell, and so does what hangs on it.
+  yield one(
+    'indirect.xlsx',
+    small(
+      [
+        row(
+          1,
+          num('A1', 5),
+          str('B1', 1),
+          fml('C1', 'INDIRECT("A"&1)', 5),
+          fml('D1', 'C1+1', 6),
+          fml('E1', '1+1', 2),
+        ),
+      ],
+      'A1:E1',
+    ),
+    [{ edit: 'number', changes: [set('A1', n(1))], derived: { 'Data!C1': 1, 'Data!D1': 2 } }],
+    'extra',
+  );
+  yield one(
+    'offset.xlsx',
+    small([row(1, num('A1', 5), num('B1', 0), fml('C1', 'OFFSET(A1,0,B1)', 5))], 'A1:C1'),
+    [{ edit: 'number', changes: [set('B1', n(1))], derived: { 'Data!C1': 1 } }],
+    'extra',
+  );
+  yield one(
+    'unknown-name.xlsx',
+    small([row(1, num('A1', 5), fml('B1', 'Missing+A1', '#NAME?').replace('t="str"', 't="e"'))], 'A1:B1'),
+    [{ edit: 'number', changes: [set('A1', n(1))], derived: { 'Data!B1': '#NAME?' } }],
+    'extra',
+  );
 
   // -------------------------------------------------------------- what the brief does not ask, and real files hold
   yield one(
@@ -658,24 +837,53 @@ export function* files(withBig: boolean): Generator<{ file: string; bytes: Buffe
     [{ edit: 'number', changes: [set('A2', n(5))], derived: { 'Data!B1': 2, 'Data!B2': 10, 'Data!B3': 6 } }],
     'extra',
   );
-  yield one('shared-dependant.xlsx', shared(), [{ edit: 'number', changes: [set('A2', n(5))], derived: { 'Data!B2': 10 } }], 'extra');
+  yield one(
+    'shared-dependant.xlsx',
+    shared(),
+    [{ edit: 'number', changes: [set('A2', n(5))], derived: { 'Data!B2': 10 } }],
+    'extra',
+  );
   yield one(
     'volatile.xlsx',
-    small([row(1, num('A1', 5), fml('B1', 'TODAY()', 45000, 3), fml('C1', 'RAND()', 0.25), fml('D1', 'A1*2', 10))], 'A1:D1'),
+    small(
+      [
+        row(
+          1,
+          num('A1', 5),
+          fml('B1', 'TODAY()', 45000, 3),
+          fml('C1', 'RAND()', 0.25),
+          fml('D1', 'A1*2', 10),
+        ),
+      ],
+      'A1:D1',
+    ),
     [{ edit: 'number', changes: [set('A1', n(6))], derived: { 'Data!D1': 12 } }],
     'extra',
   );
-  yield one(
-    'stale-manual.xlsx',
-    small([row(1, num('A1', 5), num('B1', 3), fml('C1', 'B1*2', 999), fml('D1', 'A1*2', 10))], 'A1:D1', { calcPr: '<calcPr calcId="191029" calcMode="manual"/>' }),
-    [{ edit: 'number', changes: [set('A1', n(6))], derived: { 'Data!D1': 12 } }],
-    'extra',
+  yield refuse(
+    'by-hand.xlsx',
+    small([row(1, num('A1', 5), num('B1', 3), fml('C1', 'B1*2', 999), fml('D1', 'A1*2', 10))], 'A1:D1', {
+      calcPr: '<calcPr calcId="191029" calcMode="manual"/>',
+    }),
+    [set('A1', n(6))],
+    'a workbook that calculates by hand, with a dependant',
   );
   const structured = table();
-  structured.sheets[1]!.rows.push(`<row r="4">${fml('B4', 'SUM(Sales[Qty])', 55)}${fml('C4', 'SUM(Sales[Price])', PRICE.reduce((a, c) => a + c, 0))}</row>`);
+  structured.sheets[1]!.rows.push(
+    `<row r="4">${fml('B4', 'SUM(Sales[Qty])', 55)}${fml(
+      'C4',
+      'SUM(Sales[Price])',
+      PRICE.reduce((a, c) => a + c, 0),
+    )}</row>`,
+  );
   structured.sheets[1]!.dimension = 'A1:C4';
   structured.chain!.push('2!B4', '2!C4');
-  yield one('table.xlsx', structured, [{ edit: 'number', changes: [NUMBER], derived: { ...NUMBER_DERIVED, 'Summary!B4': 60.5 } }], 'extra');
+  yield one(
+    'table.xlsx',
+    structured,
+    [{ edit: 'number', changes: [NUMBER], derived: { ...NUMBER_DERIVED, 'Summary!B4': 60.5 } }],
+    'extra',
+  );
   yield one(
     'blank-cell.xlsx',
     small([row(1, num('A1', 5), '<c r="B1" s="2"/>', num('D1', 1), fml('E1', 'SUM(A1:D1)', 6))], 'A1:E1'),
@@ -687,20 +895,49 @@ export function* files(withBig: boolean): Generator<{ file: string; bytes: Buffe
     ],
     'extra',
   );
-  yield one(
+  yield refuse(
     'over-a-formula.xlsx',
-    small([row(1, num('A1', 5), fml('B1', 'A1*2', 10), fml('C1', 'B1+1', 11))], 'A1:C1', { chain: ['1!B1', '1!C1'] }),
-    [{ edit: 'number', changes: [set('B1', n(4))], derived: { 'Data!C1': 5 } }],
-    'extra',
+    small([row(1, num('A1', 5), fml('B1', 'A1*2', 10), fml('C1', 'B1+1', 11))], 'A1:C1', {
+      chain: ['1!B1', '1!C1'],
+    }),
+    [set('B1', n(4))],
+    'cell that holds a formula',
   );
+  yield refuse(
+    'data-table.xlsx',
+    small(
+      [
+        row(
+          1,
+          num('A1', 5),
+          '<c r="B1"><f t="dataTable" ref="B1:B1" dt2D="0" dtr="0" r1="A1"/><v>5</v></c>',
+          num('C1', 1),
+        ),
+      ],
+      'A1:C1',
+    ),
+    [set('C1', n(4))],
+    'a workbook with a data table',
+  );
+  yield refuse(
+    'rich-value.xlsx',
+    small([row(1, num('A1', 5), '<c r="B1" t="e" vm="1"><v>#VALUE!</v></c>')], 'A1:B1'),
+    [set('B1', n(4))],
+    'cell with a rich value',
+  );
+  yield refuse(
+    'missing-row.xlsx',
+    small([row(1, num('A1', 5)), row(3, num('A3', 5))], 'A1:A3'),
+    [set('A2', n(4))],
+    'a row that the file does not hold',
+  );
+  const totals = table();
+  const [totalled] = totals.parts as [[string, string, string]];
+  totalled[1] = totalled[1]
+    .replace('ref="A1:E11" totalsRowShown="0"', 'ref="A1:E13" totalsRowCount="1"')
+    .replace('<autoFilter ref="A1:E11"/>', '<autoFilter ref="A1:E12"/>');
+  yield refuse('table-totals.xlsx', totals, [set('A13', 'Sum of all')], 'totals of a named table');
 
-  // -------------------------------------------------------------- hostile and large
-  const bomb = small([row(1, num('A1', 5))], 'A1');
-  bomb.parts = [['xl/media/zeros.bin', Buffer.alloc(300 * 1024 * 1024), 'application/octet-stream']];
-  yield refuse('bomb.xlsx', bomb, [set('A1', n(1))], 'a part that unpacks to 1,000 times its size');
-  const oversize = small([row(1, num('A1', 5))], 'A1');
-  oversize.parts = [['xl/media/noise.bin', noise(101 * 1024 * 1024, 3), 'application/octet-stream']];
-  yield refuse('oversize.xlsx', oversize, [set('A1', n(1))], 'a file over 100 MB');
   if (withBig) {
     const cases = both().map((c) => ({ ...c, group: 'big' as const }));
     yield { file: 'big.xlsm', bytes: build(big(true)), cases };
@@ -711,7 +948,7 @@ export function* files(withBig: boolean): Generator<{ file: string; bytes: Buffe
 
 if (import.meta.main) {
   const folder = process.argv[2];
-  if (folder === undefined) throw new Error('node fixtures.ts <folder>');
+  if (folder === undefined) throw new Error('node edits.ts <folder>');
   mkdirSync(folder, { recursive: true });
   const cases: Case[] = [];
   for (const f of files(!process.argv.includes('--no-big'))) {

@@ -167,7 +167,7 @@ private final class HeldClock: Clock {
     ),
     (
       "folder_closed",
-      "Google needs a folder that Xinu Bot may not open any more. Allow the folder, then try again."
+      "Google needs a folder that is not open to it. If you took it back or shared it again, remove Google and add it again. If not, try again."
     ),
     (
       "files_changed",

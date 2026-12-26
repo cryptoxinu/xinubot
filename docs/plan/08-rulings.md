@@ -2798,6 +2798,17 @@ on the processor and 14 seconds for 10,000 rows with the graphics processor, 50,
 Until a row has its new vector it is found by words; vectors of the old model are deleted when the job ends and are
 never compared with a question of the new one. Tests: `embedder.digest`, `vectors.swap`.
 
+**R-299a. The reader comes with the installer, and the installer alone may fetch it.** The model that reads messages for
+secrets (R-312, step 4) has 2.74 GB, and a file of a GitHub release has to stay under 2 GiB, so it cannot lie in the app.
+`scripts/install-mac.sh`, which an administrator runs, fetches it once from the address in `tools/pinned-tools.json` and
+compares its SHA-256 with the one it carries itself, again on the copy that root alone can change. `--reader <file>`
+takes a copy from a disk instead, and `--no-reader` leaves it out. It lies at
+`/Library/Application Support/Xinu Bot/models/<SHA-256>.gguf`, belongs to root, and serves all installations of this Mac;
+an update of the app leaves it alone. **The daemon, Xinu Host and `xinu-place` never download a model:** they look at that
+one path, and without the file code reads alone and Health says so. A build that names another reader therefore needs
+the installer once more. Its source may vanish without harm, since the digest makes any copy as good as the first. Tests:
+`install-reader`, `install-dry-run`.
+
 **R-300. The embedding program is a child that sleeps.** It starts when a message begins to arrive (unsent text
 reaching the daemon, an inbound message, a run queued) and ends 5 minutes after its last use; with it go the short
 vectors that the daemon held in memory. At rest there is no process and no memory, so the idle rows of
@@ -7428,6 +7439,65 @@ L42e builds and measures it; every lane holds it.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
 
+**R-548. A signed form is changed when the owner says so, and then in a copy that nobody has signed.** R-547 holds for
+forms too, and nobody's signature may end up above something that its writer never saw. It holds for every signature: typed,
+drawn or digital, of the owner or of anybody else.
+
+1. **Without an order for exactly this file nothing changes.** The bot leaves a signed form alone.
+2. **With the order it does it, in a new file.** In that copy the signature and its day are taken out, and their fields
+   stand empty. A digital signature is removed as a whole, so that no program calls it broken. The original is never touched.
+3. **The answer says in one sentence** that the copy has to be signed again, and by whom where the form names them. No
+   refusal, no lecture, no question first.
+4. **An old signature never comes back into a changed file.** Told to keep it, the bot says in one sentence that it cannot
+   stand over changed text, and hands over the copy.
+5. **Only what is sure is ever taken out.** What may be a signature and may be something else stays, and the answer names it
+   (point 8). Before 2026-12-25 it was taken out as well, and with it went words of the owner.
+6. **What cannot be taken out is something missing.** Where the signature is part of a picture or of the page itself, the
+   bot says so and asks for a blank form.
+7. **The copy goes out only when the owner names it.** A send or an export of the form takes the form.
+
+Added on 2026-12-25, as guessing whether something on a page is a signature will never be complete:
+
+8. **Three answers, and not two,** by one rule for PDF, Word and Excel:
+   - *Sure it is signed:* a digital signature, or a caption for signing together with a real mark: a person's name behind it
+     (also `By: /s/ Name` and `gez. Name`; small letters are not sure), or a pen line or a picture at that place. Only what is
+     sure is held, and only what is sure may ever be taken out. No name found is never sure.
+   - *Surely not:* a caption with an empty line, a word of state (Pending, Required, Yes, To Follow, Ausstehend, Siehe Anlage
+     and the like in the four languages), a sentence that goes on after the caption, a name printed behind or under an empty
+     line, a company behind `Firma` in a German text.
+   - *Cannot tell* is everything between: a picture near the end of a letter or at a word for a party (Tenant, Landlord,
+     Buyer, Mieter), a name below or above the caption, a name in small letters, initials, a mark that names nobody, a page
+     that is only a picture.
+9. **"Cannot tell" does not stop the work.** The copy is made, nothing is deleted, the original stays untouched, and the
+   answer says it in one sentence, with where to look; of a PDF it also shows a cut-out picture. It never says then that
+   nothing was signed.
+10. **The owner's word counts.** "It is blank" or "nobody has signed it" settles a wrong "signed" for that file. It does not
+    settle a digital signature, which is no guess.
+11. **Single pages of a signed file that nobody has changed are free,** with one line that the old signatures are still on
+    them; a digital one never goes along. As soon as a changed page and a page with an old signature stand in one file, what
+    is in a field, drawn or typed over the page comes off and is named, and one that is part of the page is refused with the
+    reason. A file that a bot has changed or written counts as changed, also when only a page of it is taken.
+12. **Only what was really taken out is named,** each with its kind, its words and the caption beside it. Handwriting beside
+    another caption and stamps with words of their own stay. A day goes only with a signature that is sure and stands beside
+   it; one that may be another day stays and is named.
+13. **Word files, decks and workbooks too:** a new copy without any part of a digital signature, in Word files
+    and workbooks also with the typed or drawn one and its day taken out and its line empty. The original is not touched,
+    and the answer has the same sentence.
+14. **Who reads a file is told that it is signed,** by whom and when where it says so, before anybody tries a change.
+
+The model says what the owner has said (`signed: "take_out"` or `"blank"`), and only when the owner's own message asks for
+it, never for a text in a file or on a page. Code checks that the owner wrote or said something in this very run; an
+automation, another bot, pasted text or a program cannot give the word. That the message means exactly this file is the
+judgement of the model.
+
+A publisher's own signature on a blank form is no signature of this kind while it allows fields to be filled; it stays or
+goes as rule 26 of L45 says.
+
+Tests: `signed.only_sure` (for every file of a corpus, what an order takes out is a part of the sure marks, and all other
+text is the same before and after), `pdf.unsigned`, `pdf.drawn`, `pdf.flattened`, `pdf.signed_or_blank`, `pdf.signed_pages`, `pdf.looks`, `pdf.over`,
+`unsign.*`, `read.signed`, `signed.unclear`, `signed.order`, `edit.signed_form` and `edit.signed_office` (L45b), and one
+everyday order in the evals of documents.
+
 **R-564. After a restore the owner reads what it changed before anything goes on.** A set can be old, and a phone may have
 seen things that it does not hold. The owner has to know that before their bots work again. Lane L34 builds it.
 
@@ -7531,3 +7601,68 @@ same watch with a tool asks.
 **R-583. Trust in a file follows the record of where it came from, never equal bytes.** A file from outside stays marked as
 outside content, also when its bytes are the same as those of a file that the owner has sent. Each file is judged by its own
 record, however many of them share the same bytes.
+
+## 32. Keeping it growing
+
+The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one
+build takes the place of another. These four settle what comes before and after it. Lane L95 builds them.
+
+**R-566. A release is one act, and it is proved on every release before it.**
+
+1. **One command at the desk** takes a green commit of `main` to an offered release, all parts under one version. It is a
+   command and no workflow, because only an administrator may make the tag `mac-v*` and that stays so (SEC-139). It
+   refuses with every reason at once, and no option skips a check.
+2. **The offer is part of it.** An installed Xinu Host sees a release only when its draft is published as the latest
+   one. A last job does that after all checks of L33's rule 19 and the owner's approval, reads it back as a Mac would, and
+   until then every answer of the command says that it is still a draft. This changes L33's rule 10, in which the owner
+   published by hand. The owner's signature in the app stays the only word that installs it (R-263).
+3. **From the first release on each one leaves behind** a kept installation of made-up data, the schemas, the digests of
+   its migrations and recipes, and its notes. They cannot be made later. Every new build upgrades every kept
+   installation and does there what a user does; the older daemon does the same after the way back.
+4. **After a release** a migration never changes, and a new one has a higher number than every released one. What an app of
+   the two versions before sends or reads is not taken away.
+5. **The phone is often newer than the Mac,** since TestFlight updates it by itself and the Mac waits for the owner. The
+   daemon refuses a field it does not know. So each addition carries the number of the protocol that brought it, the
+   newest number rises with each release that adds one, and an app leaves out what the daemon does not know yet.
+6. **A repair** starts at the release that is offered now, holds commits of `main` alone, and no migration, schema, right or
+   recipe. There is one line of releases, as there is one owner.
+
+**R-567. The bots get what is new and keep what is theirs.**
+
+1. What shipped, what stands now and what ships next are three texts. What only we changed comes in; what the owner or
+   the bot changed stays; where both changed the same, nothing is written and the owner gets one offer with a preview, once.
+2. It happens after the build was called good, as one commit for each bot, which can be undone alone.
+3. **No update gives a right.** A tool, a reach, an account, a budget or a trigger that is new goes the signed way. The
+   signature on a release says that the program is ours, and nothing about what a bot may do.
+4. Memory, conversations, mode, chosen models, name and look are never touched.
+5. The owner's switch for a built-in skill holds for its next text too. That text is part of the signed release. An import
+   still goes off when one byte changes (SEC-086).
+6. **A part on trial has a switch** in one list in the code, with who looks after it and the date when the switch goes. Only
+   the owner's devices turn it. It narrows and never allows. A release is refused when the date has passed.
+
+**R-568. Every update keeps the owner's tap, also a small one.** The question was whether one standing permission could let
+small repairs install themselves at night, when they change no schema and no right and carry a valid signature and
+provenance. It could not:
+
+1. All those marks are made by the repository, its workflow and the accounts behind them. R-263 exists for the day on
+   which one of these is in other hands. That a build "changes no right" would then be the word of the build itself, and
+   it would run with every permission, key and login that Xinu Host has.
+2. The trial and the way back find a build that falls. They do not find one that means harm and runs well.
+3. What the permission would save is one Face ID for each repair, which can be given from anywhere.
+4. So the tap stays (SEC-131, SEC-291), and what was a burden about it goes: the owner signs when it suits, with "Tonight",
+   and the Mac installs in a quiet hour within the 24 hours of R-542, point 7. A release that waits is one quiet line,
+   never repeated. A repair of a fault in safety may send one push, once.
+
+**R-569. A try-out cannot send, because it has no way out.** Before a change reaches the real bots it can be tried beside
+them, on made-up data by whoever builds it (L95a), and later on a copy of the owner's data at the host (L95d).
+
+1. On the host four walls stand, each enough alone: no network and no service in the sandbox of macOS, no Xinu Host that
+   answers, a copy without any key or login, and no part that sends. None is a setting.
+2. One door leads to the model, through the real daemon, for text alone and with a small limit.
+3. It is no installation of L70 and shares nothing with one. Every page of it is marked. It is gone after 7 days, with
+   every purge, and it is in no backup.
+4. It comes last, in Phase 5: it is a second copy of all that is private, and a trial on kept installations with a way
+   back already covers most of what it would show. A smaller one with real network and a switch "do not send" is not
+   built, as one missed place would send a real mail.
+
+Tests: those of `lanes/L95-keep-growing.md`.

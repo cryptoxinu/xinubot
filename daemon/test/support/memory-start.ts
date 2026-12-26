@@ -107,7 +107,7 @@ export async function memoryStart(
     ...(o.models === undefined ? {} : { models: o.models }),
     ...(o.answer === undefined ? {} : { answer: o.answer }),
     modules: [
-      ...[botsModule({ dir: folder }), purgeModule({ dir: folder }), memory],
+      ...[botsModule({ dir: folder, version: () => '1.0.0' }), purgeModule({ dir: folder }), memory],
       ...(typeof o.modules === 'function' ? o.modules(folder) : (o.modules ?? [])),
     ],
     extend(h) {

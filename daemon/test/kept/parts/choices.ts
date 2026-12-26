@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { pointOf } from '../keys.ts';
+import type { Part } from '../part.ts';
+import { says, uses } from '../talk.ts';
+
+const TELLS = 'Tell the neighbours about the fence.';
+const NEWS = 'said never: the fence';
+const HELD = "Don't tell Ada about the surprise party.";
+const UNSENT = 'Ask about the ferry';
+const TYPED = { text: UNSENT, ranges: [], attachments: [] };
+const CHOICE = { refs: [{ provider: 'fake', model: 'main' }], mode: 'fixed' };
+const FORGOTTEN = 'The piano teacher comes on Fridays.';
+
+/** What the owner has decided with a tap or in passing, and would have to say again if an update lost it. */
+export const choices: Part = {
+  ...{ name: 'choices', letter: 'd' },
+  talk: { [TELLS]: [uses('post', { op: 'tell', text: NEWS }), says('I leave it.')] },
+  async put(w) {
+    const { phone } = w.d;
+    const [asked, chosen] = [await w.thread(), await w.thread()];
+    await w.ask(asked, TELLS, 'needs_owner');
+    await w.decide(asked, 'never');
+    await w.ask(chosen, HELD);
+    await phone.change('POST', '/models/choice', {
+      role: 'talk',
+      scope: 'thread',
+      id: chosen,
+      choice: CHOICE,
+    });
+    await phone.call('PUT', `/state/unsent:${chosen}`, { baseRev: 0, value: TYPED });
+    await phone.change('POST', '/push/register', {
+      ...{
+        kind: 'alert',
+        token: 'abc',
+        environment: 'sandbox',
+        topic: 'app',
+        pushKey: pointOf('any', 'push'),
+      },
+    });
+    const { id } = await phone.change('POST', '/memory/facts', {
+      ...{ space: 'personal', bot: 'primary', text: FORGOTTEN, to: 'all' },
+    });
+    await phone.change('POST', '/memory/forget', { refs: [id as string], reason: '' });
+    return { chosen };
+  },
+  async tries(w, found) {
+    const { d } = w;
+    const chosen = found['chosen'] as string;
+    const before = w.sent.length;
+    await w.ask(await w.thread(), TELLS);
+    assert.deepEqual(w.sent.slice(before), [], 'what the owner refused for good was done');
+    const { entries } = await d.phone.call('GET', '/state?after=0');
+    assert.match(JSON.stringify(entries), new RegExp(UNSENT), 'what was not sent yet is gone');
+    const { current } = await d.phone.call('GET', `/models/choice?role=talk&scope=thread&id=${chosen}`);
+    assert.deepEqual(current, CHOICE, 'the model that was chosen for a talk is another one');
+    assert.deepEqual(
+      d.rows("SELECT bot FROM kept_back WHERE bot <> ''").map((r) => r['bot']),
+      ['ada'],
+      'what was to stay from a bot is not known any more',
+    );
+    assert.equal(d.rows('SELECT 1 FROM push_tokens').length, 1, 'the phone gets no notice any more');
+    const { known } = await d.phone.call('GET', '/memory/search?space=personal&q=piano%20teacher');
+    assert.deepEqual(
+      (known as { forgotten?: boolean }[]).map((f) => f.forgotten),
+      [true],
+      'what was forgotten is known again',
+    );
+  },
+};
