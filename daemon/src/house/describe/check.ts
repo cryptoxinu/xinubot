@@ -102,6 +102,8 @@ const PLACE = /\{([a-z]+)\}/g;
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isPlain = (v: unknown): boolean => ['string', 'number', 'boolean'].includes(typeof v) || v === null;
+/** In bytes, as it is sent. */
+export const sizeOf = (v: Json): number => Buffer.byteLength(JSON.stringify(v));
 /** A plain value as it is written. What is none, or is not there, is written as nothing. */
 export const wordOf = (v: Json | undefined): string =>
   typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
@@ -193,7 +195,7 @@ function request(r: Reader | null, places: readonly string[]): number {
   if (!PATH.test(path) || /(?:^|\/)\.{1,2}(?:\/|$)/.test(path)) r.say('is no path', 'path');
   const body = r.get('body', isObject, 'object', false);
   if (body !== undefined && method === 'GET') r.say('is of no request that reads', 'body');
-  if (JSON.stringify(body ?? {}).length > MOST_BODY) r.say('is larger than 2 KB', 'body');
+  if (sizeOf(body ?? {}) > MOST_BODY) r.say('is larger than 2 KB', 'body');
   for (const p of new Set([...placesIn(path), ...placesIn(body)]))
     if (!places.includes(p)) r.say(`has a place {${p}} that nothing fills`);
   r.done();
