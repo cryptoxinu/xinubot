@@ -159,13 +159,21 @@ const ownersOf = (r: Reader, run: Run): string[] =>
     )
     .all([run.id])
     .map((m) => String(m['id']));
-const unreadOf = (r: Reader, run: Run, since = 0): string[] =>
+const unreadOf = (r: Reader, run: Run): string[] =>
+  r
+    .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY n")
+    .all([run.threadId])
+    .map((m) => String(m['id']));
+/** The owner has written since this run began to wait, which is the last change of its state. */
+const wroteSince = (r: Reader, run: Run): boolean =>
   r
     .prepare(
-      `SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL AND created_at >= ? ORDER BY n`,
+      `SELECT 1 AS n FROM events e JOIN messages m ON m.id = e.payload ->> '$.message.id'
+       WHERE e.thread_id = ?1 AND e.type = 'message.created' AND m.role = 'owner' AND m.run_id IS NULL
+         AND e.seq > (SELECT max(seq) FROM events WHERE thread_id = ?1 AND type = 'run.state'
+           AND payload ->> '$.runId' = ?2) LIMIT 1`,
     )
-    .all([run.threadId, since])
-    .map((m) => String(m['id']));
+    .get([run.threadId, run.id]) !== undefined;
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 const cut = (s: string, chars: number): string => {
@@ -353,11 +361,8 @@ function moreTime(t: Tx, run: Run, now: number): void {
  */
 export function endOfHold(e: Engine, t: Tx, was: Run, w: Wait): { by: ResumedBy } | { end: End } | null {
   const now = e.clock.now();
-  const since = Number(
-    t.prepare('SELECT waiting_since FROM runs WHERE id = ?').get([was.id])?.['waiting_since'],
-  );
   if (w.ref === PROVIDER) {
-    if (unreadOf(t, was, since).length > 0) return { by: 'owner_message' };
+    if (wroteSince(t, was)) return { by: 'owner_message' };
     return w.until !== null && w.until <= now ? { by: 'limit' } : null;
   }
   const unread = unreadOf(t, was);

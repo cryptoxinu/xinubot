@@ -6,6 +6,8 @@ ALTER TABLE told_facts ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
 -- The last run and the last session there were when the owner said that a device was never theirs.
 ALTER TABLE devices ADD COLUMN out_run INTEGER;
 ALTER TABLE devices ADD COLUMN out_session INTEGER;
+-- The last change of a file that there was when Undo was pressed.
+ALTER TABLE kept_files ADD COLUMN asked_after INTEGER;
 
 -- An answer was written right before the event of its action, and the answers stand in the order in which they came.
 UPDATE approvals SET seq = x.seq FROM (
@@ -31,3 +33,5 @@ UPDATE devices SET
   out_run = (SELECT ifnull(max(rowid), 0) FROM runs WHERE created_at <= disowned_at),
   out_session = (SELECT ifnull(max(rowid), 0) FROM sessions WHERE started_at <= disowned_at)
 WHERE disowned_at IS NOT NULL;
+UPDATE kept_files SET asked_after = (SELECT max(k.id) FROM kept_files k WHERE k.created_at <= kept_files.asked_at)
+WHERE asked_at IS NOT NULL;

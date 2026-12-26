@@ -331,6 +331,20 @@ test('legs.provider: when no model answers it goes on by itself, and nobody is a
   assert.equal(x.run(w.run.id).leg, 1);
 });
 
+test('legs.provider: what the owner writes meanwhile wakes it, also when the clock was put back since', async (t) => {
+  for (const by of [0, -HOUR])
+    await t.test(`by ${by} ms`, async (t) => {
+      const x = await legsLab(t);
+      const w = await atWork(x);
+      await w.end({ state: 'needs_owner', needs: 'limit', ref: 'provider', until: x.clock.now() + 3 * HOUR });
+      assert.equal(x.run(w.run.id).state, 'needs_owner');
+      x.clock.set(by);
+      const again = await atWork(x, () => x.say(w.run.threadId, 'Try it once more'));
+      assert.deepEqual([again.run.id, again.ctx.resumed?.by], [w.run.id, 'owner_message']);
+      await again.end();
+    });
+});
+
 test('legs.cost: the day’s limit stops the next leg and not the step under way', async (t) => {
   const x = await legsLab(t, { stepLimit: 3 });
   x.limit('day', 4);

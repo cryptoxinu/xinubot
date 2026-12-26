@@ -1139,6 +1139,7 @@
           "mark": "metadata"
         },
         "asked_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "asked_after": { "type": "integer", "optional": true, "mark": "metadata" },
         "back_card": { "type": "text", "optional": true, "mark": "metadata" },
         "why": {
           "type": "text",

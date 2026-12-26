@@ -73,6 +73,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'ended_at >': 'a span of days, or since that first word of a device',
     'abs(v.created_at - m.created_at) >': 'how far the two lie apart',
   },
+  'daemon/src/memory/purge/files.ts': {
+    'created_at >=': 'beside its number: what goes too much is only a note between two legs',
+  },
   'daemon/src/memory/pass/pointed.ts': {
     'created_at >=': 'how long ago it may have been; which one it is says the number',
   },
@@ -147,7 +150,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/tools/files/kept.ts': {
     'x.createdAt > end': 'of a file',
-    '(r.askedAt ?? 0) >= row.createdAt': 'of a file',
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
   'daemon/src/tools/session-search/index.ts': {

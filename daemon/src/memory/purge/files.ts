@@ -158,7 +158,7 @@ const firstOf = (run: string, more = ''): string =>
 export function conversations(
   r: Reader,
   refs: readonly string[],
-): { threadId: string; since: number; step: number }[] {
+): { threadId: string; since: number; step: number; said: number }[] {
   return r
     .prepare(
       `WITH RECURSIVE named (thread_id, at, run, said, step, was_given) AS (
@@ -187,23 +187,24 @@ export function conversations(
        UNION SELECT t.id, t.created_at, 0, 0 FROM had JOIN threads t ON t.forked_from = had.thread_id
          JOIN events e ON e.seq = t.forked_seq LEFT JOIN messages m ON m.id = t.forked_message
          WHERE e.at >= had.since OR m.n >= had.said)
-       SELECT thread_id, min(since) AS since, min(step) AS step FROM had GROUP BY thread_id`,
+       SELECT thread_id, min(since) AS since, min(step) AS step, min(said) AS said FROM had GROUP BY thread_id`,
     )
     .all([JSON.stringify(refs)])
     .map((x) => ({
-      ...{ threadId: String(x['thread_id']), since: Number(x['since']), step: Number(x['step']) },
+      ...{ threadId: String(x['thread_id']), since: Number(x['since']) },
+      ...{ step: Number(x['step']), said: Number(x['said']) },
     }));
 }
 
 /** What was written down there between two legs of long work since then, as it can say the same in other words. */
 export const checkpointsWith = (r: Reader, refs: readonly string[]): string[] =>
-  conversations(r, refs).flatMap(({ threadId, since }) =>
+  conversations(r, refs).flatMap(({ threadId, since, said }) =>
     r
       .prepare(
-        `SELECT id FROM messages WHERE thread_id = ? AND created_at >= ? AND role = 'system' AND ${IS_CHECKPOINT}
+        `SELECT id FROM messages WHERE thread_id = ? AND (created_at >= ? OR n >= ?) AND role = 'system' AND ${IS_CHECKPOINT}
            AND blocks ->> '$[#-1].text' <> ?`,
       )
-      .all([threadId, since, REMOVED])
+      .all([threadId, since, said, REMOVED])
       .map((x) => String(x['id'])),
   );
 
