@@ -4,6 +4,7 @@ import { undoSeconds } from '../policy/signed-items.ts';
 import type { SqlValue, Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { failPart, fault } from './fault.ts';
+import { tellFound } from './found.ts';
 import { dropUnknown, noteUnknown } from './health.ts';
 import { byOwner, hooksOf, sentByEngine } from './registry.ts';
 import { findRun, isBlanked, isPaused, readAction } from './rows.ts';
@@ -149,7 +150,10 @@ export class StoredActionStates implements ActionStates {
         ...(a.receiptLevel === undefined ? {} : { receiptLevel: a.receiptLevel }),
       },
     });
-    if (from === 'unconfirmed') dropUnknown(t, a.id);
+    if (from === 'unconfirmed') {
+      dropUnknown(t, a.id);
+      tellFound(t, a, run);
+    }
     const engines = sentByEngine(a);
     if (from === 'proposed' && !engines && this.#isAnswer(a))
       pushInput(t, run, { kind: 'decision', actionId: a.id, result: a.state });

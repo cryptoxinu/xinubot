@@ -8,6 +8,18 @@ const NOT_HERE = 'something whose name does not belong in this chat';
 const listed = (all: readonly string[]): string =>
   all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all.at(-1) ?? ''}`;
 
+/** What the owner may not delete of what lay aside (R-542). `mayName`: whether the chat of the notice may show a path. */
+export function leftWords(id: string, left: readonly string[], mayName: (path: string) => boolean): string {
+  const here = left.filter(mayName);
+  const more = here.length - MOST_NAMED;
+  const names = [
+    ...here.slice(0, MOST_NAMED),
+    ...(more > 0 ? [`${more} more`] : []),
+    ...(here.length < left.length ? [NOT_HERE] : []),
+  ];
+  return `Not all of what lay aside could be deleted: Xinu Bot has no right to delete ${listed(names)}. Everything else in it is gone. Delete that in the Finder, in previous/aside/${id} inside the folder of your data, and then on the page "Update" once more.`;
+}
+
 /**
  * What became of the changes that the owner had made by hand, after a way back: a text for each space whose chat has
  * something to read. `first` is the space of the chat that hears of all. The name of a file stands there when it may, and

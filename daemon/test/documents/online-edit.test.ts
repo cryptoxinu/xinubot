@@ -82,7 +82,7 @@ test('online.own: what somebody else has changed since is never overwritten, and
 test('online.own: a value typed after the last look is replaced, and whoever is asked was told so', async (t) => {
   const x = await lab(t, { isShared: true });
   const c = await x.edit(x.w, x.source, PIECES);
-  assert.match(asked(x, c), /What somebody types there in the second in which it goes out is replaced/);
+  assert.match(asked(x, c), /What somebody types there in the seconds until it goes out is replaced/);
   x.sheets.instead = (r, when) => {
     if (r.method === 'POST' && when === 'before') x.s.type('C3', 55);
     return null;

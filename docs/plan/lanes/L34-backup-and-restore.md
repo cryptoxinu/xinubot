@@ -132,7 +132,8 @@ interface RestoreService { test(mode: 'light' | 'drill', set?: string): Promise<
 interface RestoreReport { kind: 'restore' | 'rollback'; set: string; setAt: number; epoch: number; installId: string;
   checks: Check[]; ledgerCopy: 'ok' | 'missing'; replayed: number; remaining: string[]; unresolved: string[];
   devicesRevoked: number; olderThanPurges: number; expired: number; unconfirmed: string[]; draftsExpired: number;
-  grantsSuspended: string[]; automationsHeld: number; accountsToSignIn: string[]; lost: string[]; lostBefore: string[] }
+  grantsSuspended: string[]; automationsHeld: number; accountsToSignIn: string[]; lost: string[]; lostBefore: string[];
+  newer?: string }                                          // the version that made the set, when it is newer
 type LossItem = { step: number; kind: string; name: string; where: string };   // a name, where to end it, never a value
 interface LossList { source(fn: () => LossItem[]): void; list(): LossItem[] }
 ```
@@ -255,7 +256,8 @@ codes:** `backup_failed`, `backup_data_damaged`, `backup_file_lost`, `backup_fil
 | A folder that cannot be listed, a set that a listing lacks, a disk that hangs | Rules 15 and 16: nothing is deleted, the run is not good, and its reason is told. Xinu Host's windows go on answering |
 | Corrupt or changed manifest, database or `home/`; a set from another key; a wrong key | Refused at `verified`, where a manifest without a valid MAC is not a set; rule 23 offers the next older set. A wrong key is refused by rule 11 before anything is opened |
 | Partial set | No manifest: not listed, not restorable, removed after a day |
-| Schema newer than the binary; a database that names other blobs than its manifest | Refused at `verified` with `schema_newer` or `blob_missing`, nothing in place |
+| Schema newer than the binary; a database that names other blobs than its manifest | Refused at `verified` with `schema_newer` or `blob_missing`, nothing in place. Xinu Host names the version that made the set |
+| A set from a newer version whose schema is known here | It comes back, and the report says from which version it is |
 | Clock jump | Retention counts sets; a job whose last run lies in the future is due now; a due time beyond the next one from now on is counted anew at a start; rule 22 checks the clock |
 | Kill at any point | Runs: the last good set stays and `backup/` is emptied at start. Restores: rule 23, also between two files of `placed` and inside one purge |
 | Old daemon alive on this Mac; on another | Xinu Host ends its own daemon first and does nothing when that lives on; rules 33 and 34 |
