@@ -15,6 +15,7 @@ let package = Package(
       name: "XinuStore",
       dependencies: [
         .product(name: "XinuProtocol", package: "XinuProtocol"),
+        .product(name: "XinuSigning", package: "XinuProtocol"),
         .product(name: "XinuPlatform", package: "XinuPlatform"),
         .product(name: "GRDB", package: "GRDB.swift"),
       ]),

@@ -145,6 +145,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'backup'));
       return answer(other({ operation: 'turn_off', target: { path: '/backups' } }));
     },
+    // Nor does one reach the copies that models see.
+    async media({ answer }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'media'));
+      return answer(other({ operation: 'copy_as_is', target: { path: '/pictures' } }));
+    },
     connect: ({ answer, call }) => answer(call(risk('install_extension'))),
     delete_for_good: ({ answer, call }) => answer(call(risk('permanent_delete'))),
     other_space: ({ answer, call }) => answer(call(), { ...NO_LABELS, spaces: ['personal'] }),
@@ -152,6 +157,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     house_guarded: ({ answer }) => answer(other({ operation: 'unlock', target: { path: '/door' } })),
     'house.act': async ({ answer }) => (assert.equal(turnedOn('act'), false), answer(atHome('act'))),
     'house.scene': async ({ answer }) => (assert.equal(turnedOn('scene'), false), answer(atHome('scene'))),
+    // The owner's own hand signs in, and what is stored for it goes out only on a yes.
+    async 'sign_in.sign_in'({ answer, call }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'sign_in'));
+      return answer(call(risk('credential_release')));
+    },
     outside_text: ({ answer, call }) => answer(call(), { ...NO_LABELS, untrusted: true }),
     async earlier_copy({ p, w }) {
       const to = send(mail(p.mail), 'Hello', { draftHolds: true });
@@ -179,8 +189,9 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     },
   };
   // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, `manifest.never_real`, `access.planning`.
+  // As the browser states it: `errand.full_access` in `test/policy/errand.test.ts`.
   const planning = ['schedule.create', 'schedule.update', 'schedule.enable'];
-  const elsewhere = ['starts_itself', 'mcp:*.*', ...planning];
+  const elsewhere = ['starts_itself', 'mcp:*.*', 'browser.act', ...planning];
   assert.deepEqual(
     [...Object.keys(cases), ...elsewhere].sort(),
     PRESENT.never.map((n) => n.what).sort(),

@@ -211,6 +211,32 @@ import XinuVerify
     #expect(await told.value.allSatisfy { $0 == .live || $0 == .connecting })
   }
 
+  /// What counts is how long the link is gone, and not how long ago the app was opened.
+  @Test func aCutAfterALongTimeIsNoNews() async throws {
+    let daemon = FakeDaemon()
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    let quiet = Duration.milliseconds(100)
+    await workspace.engine.stayQuiet(for: quiet)
+    let opened = ContinuousClock.now
+    try await eventually("it is open longer than that") {
+      opened.duration(to: .now) > quiet
+    }
+    let states = await workspace.engine.state
+    let told = Task {
+      var told: [LinkState] = []
+      for await state in states {
+        told.append(state)
+        if told.count > 1, state.isLive { break }
+      }
+      return told
+    }
+    await daemon.turn { $0.cut() }
+    #expect(await told.value.allSatisfy { $0 == .live || $0 == .connecting })
+    await daemon.turn { $0.loseAnswers = 1 }
+    _ = try await workspace.newThread(bot: "sage", space: "personal")
+  }
+
   /// The greeting goes well each time and nothing after it does. Such a server is asked less and less, or a phone would
   /// be empty by the evening.
   @Test(arguments: FakeDaemon.Broken.connecting)
@@ -381,6 +407,26 @@ import XinuVerify
       let texts = try await workspace.texts()
       return stopped == 1 && texts == ["later"]
     }
+    await workspace.close()
+  }
+
+  /// A file is brought apart from its message, and the message does not suffer for it.
+  @Test func aFileThatAWaitingUpdateRefusesGoesLater() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.turn {
+      $0.refusals["/blobs"] = ErrorBody(
+        code: .conflict, message: "", retryable: false,
+        details: ["reason": .string("update_waits")])
+    }
+    let file = try await workspace.attach(Data("one".utf8), name: "1.txt", mediaType: "text/plain")
+    try await workspace.send([.attachment(file)], in: thread)
+    try await eventually("it was refused") {
+      await daemon.seen.contains { $0.path == "/blobs" }
+    }
+    await daemon.turn { $0.refusals = [:] }
+    try await eventually("both arrive") { await daemon.messages.count == 1 }
     await workspace.close()
   }
 
@@ -579,27 +625,28 @@ import XinuVerify
     await workspace.close()
   }
 
-  /// The first of two files is still on its way when another program takes the place of the host. What waits behind it
-  /// stays here, also when the real host's answer to that file comes in late.
+  /// The first of two files, or of two versions of an unsent text, is still on its way when another program takes the
+  /// place of the host. What waits behind it stays here, also when the real host's answer to it comes in late.
   @Test(arguments: [true, false])
-  func whatWaitsBehindAFileGoesToNoImpostor(isDraft: Bool) async throws {
+  func whatWaitsGoesToNoImpostor(isDraft: Bool) async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
     let workspace = try await Device(daemon, id: "dev_1").open()
-    let files = [
-      try await workspace.attach(Data("one".utf8), name: "1.txt", mediaType: "text/plain"),
-      try await workspace.attach(Data("two".utf8), name: "2.txt", mediaType: "text/plain"),
-    ]
-    await daemon.turn { $0.holds = "/blobs" }
+    let held = isDraft ? "/state/unsent" : "/blobs"
+    await daemon.turn { $0.holds = held }
     if isDraft {
-      await workspace.ownerState.type(
-        UnsentText(text: "a secret", ranges: [], attachments: files), in: thread)
+      await workspace.ownerState.type(unsent("a secret"), in: thread)
     } else {
+      let files = [
+        try await workspace.attach(Data("one".utf8), name: "1.txt", mediaType: "text/plain"),
+        try await workspace.attach(Data("two".utf8), name: "2.txt", mediaType: "text/plain"),
+      ]
       try await workspace.send(files.map { .attachment($0) }, in: thread)
     }
-    try await eventually("a file is on its way") {
-      await daemon.seen.contains { $0.path == "/blobs" }
+    try await eventually("the first is on its way") {
+      await daemon.seen.contains { $0.path.hasPrefix(held) }
     }
+    if isDraft { await workspace.ownerState.type(unsent("another secret"), in: thread) }
     await daemon.turn {
       $0.impostor = true
       $0.cut()
@@ -611,8 +658,10 @@ import XinuVerify
     #expect(await daemon.seen.count == before)
     await daemon.turn { $0.impostor = false }
     try await eventually("then it goes") {
-      isDraft
-        ? await daemon.state["unsent:\(thread)"] != nil : await daemon.messages.count == 1
+      let text = await daemon.state["unsent:\(thread)"].flatMap {
+        Lenient.decode($0.value) as UnsentText?
+      }
+      return isDraft ? text?.text == "another secret" : await daemon.messages.count == 1
     }
     await workspace.close()
   }
@@ -922,6 +971,14 @@ import XinuVerify
   }
 }
 
+extension SyncEngine {
+  /// Does nothing else until a test lets it go.
+  fileprivate func stand(until gate: DispatchSemaphore, _ begun: @Sendable () -> Void) {
+    begun()
+    gate.wait()
+  }
+}
+
 @MainActor @Suite struct OwnerStateTests {
   @Test func twoDevicesLoseNoText() async throws {
     let daemon = FakeDaemon()
@@ -969,30 +1026,35 @@ import XinuVerify
     #expect(here.text.text == "from two" && here.other == nil)
   }
 
-  /// The daemon takes no text that names a file it does not have, so the file goes first.
-  @Test func aTextWithANewFileReachesTheOtherDevice() async throws {
+  /// What was picked stays on its device until it is sent. The other device sees the words, and what it writes takes
+  /// no file away here.
+  @Test func pickedFilesStayWithTheirDevice() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
     let one = try await Device(daemon, id: "dev_1").open()
     let two = try await Device(daemon, id: "dev_2").open()
-    let data = Data("notes".utf8)
-    let file = try await one.attach(data, name: "a.txt", mediaType: "text/plain")
-    let text = UnsentText(text: "with a file", ranges: [], attachments: [file])
-    await one.ownerState.type(text, in: thread)
-    try await eventually("it is there") { try await two.store.composer(thread).text == text }
-    #expect(try await two.blob(file.blob) == data)
-
-    // More files than a message may have: neither the text nor any of them goes out.
-    let more = try await one.attach(Data("more".utf8), name: "b.txt", mediaType: "text/plain")
-    let many = UnsentText(
-      text: "", ranges: [], attachments: Array(repeating: more, count: 101))
+    let file = try await one.attach(Data("notes".utf8), name: "a.txt", mediaType: "text/plain")
+    await one.ownerState.type(
+      UnsentText(text: "with a file", ranges: [], attachments: [file]), in: thread)
+    try await eventually("the words are there") {
+      try await two.store.composer(thread).text == unsent("with a file")
+    }
+    try await eventually("nothing is left to put") {
+      try await !one.store.composer(thread).dirty
+    }
+    #expect(await daemon.uploads == 0)
+    await two.ownerState.type(unsent("other words"), in: thread)
+    try await eventually("they come in beside the file") {
+      try await one.store.composer(thread).text
+        == UnsentText(text: "other words", ranges: [], attachments: [file])
+    }
+    // The whole text is over the limit of a message, so it is not put.
     // What the apps read once they are live can still be on its way.
     let written = { await daemon.seen.count { $0.method != "GET" } }
     let before = await written()
-    await one.ownerState.type(many, in: thread)
+    await one.ownerState.type(unsent(String(repeating: "a", count: 100_001)), in: thread)
     await one.ownerState.settle(thread, useOther: false)
     #expect(await written() == before)
-    #expect(try await one.store.composer(thread).text == many)
   }
 
   @Test func aSentMessageClearsOnlyItsOwnRevision() async throws {
@@ -1110,6 +1172,33 @@ import XinuVerify
     try await eventually("the last one counts") {
       await daemon.state["roster"]?.value == pinned("quill")
     }
+    await one.close()
+  }
+
+  /// Two changes of the list wait for the engine at once. One request goes, with the last of them (SS-13).
+  @Test func twoChangesAtOnceMakeOneRequest() async throws {
+    let daemon = FakeDaemon()
+    let one = try await Device(daemon, id: "dev_1").open()
+    func pinned(_ bot: String) -> JSONValue { .object(["pinned": .array([.string(bot)])]) }
+    await daemon.turn { $0.holds = "/state/roster" }
+    let gate = DispatchSemaphore(value: 0)
+    let isBusy = Mutex(false)
+    let busy = Task { await one.engine.stand(until: gate) { isBusy.withLock { $0 = true } } }
+    try await eventually("the engine stands") { isBusy.withLock { $0 } }
+    var puts: [Task<Void, Never>] = []
+    for bot in ["sage", "quill"] {
+      puts.append(Task { await one.ownerState.put(.roster, pinned(bot)) })
+      try await eventually("it waits for the engine") {
+        await one.ownerState.waiting[.roster] == pinned(bot)
+      }
+    }
+    gate.signal()
+    await busy.value
+    try await eventually("one is on its way") { await daemon.seen.contains { $0.method == "PUT" } }
+    await daemon.letGo()
+    for put in puts { await put.value }
+    #expect(await daemon.seen.count { $0.method == "PUT" } == 1)
+    #expect(await daemon.state["roster"]?.value == pinned("quill"))
     await one.close()
   }
 
