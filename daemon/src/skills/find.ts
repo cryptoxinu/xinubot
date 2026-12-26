@@ -369,6 +369,9 @@ function isNotFor(
   k: Known,
 ): boolean {
   if (k.notFor === null) return false;
+  const [mine, other] = [nearest(words, k.when), nearest(words, k.against)];
+  // Nearly a sentence of its own: "connect an account" is meant, though "my bank account" is not.
+  if (mine >= 0.5 && mine > other) return false;
   let [to, against] = [0, 0];
   for (const x of said) {
     // Its own name says neither: it is the subject of both.
@@ -377,6 +380,5 @@ function isNotFor(
     if (m >= SURE) against += m * x.worth;
     else to += x.to * x.worth;
   }
-  const near = nearest(words, k.against);
-  return (against > 0.15 && against >= to) || (near >= 0.5 && near > nearest(words, k.when));
+  return (against > 0.15 && against >= to) || (other >= 0.5 && other > mine);
 }
