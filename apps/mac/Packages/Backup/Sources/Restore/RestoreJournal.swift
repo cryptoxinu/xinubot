@@ -32,13 +32,23 @@ public struct RestoreFiles: Sendable {
     case none
     case underWay(RestoreJournal)
     case damaged
+    /// The same in the way back of an update.
+    case damagedWayBack
 
     /// Not once the daemon has served from the backup: from then on there is something here that no backup has.
     var mayBeGivenUp: Bool {
       switch self {
-      case .none: false
+      case .none, .damagedWayBack: false
       case .damaged: true
       case .underWay(let journal): journal.isRestore && !journal.isPlacedAndServing
+      }
+    }
+    /// The way back of an update. Its owner may be far from this Mac, so what fails in it is tried again by itself (R-542).
+    var isOfUpdate: Bool {
+      switch self {
+      case .none, .damaged: false
+      case .damagedWayBack: true
+      case .underWay(let journal): !journal.isRestore
       }
     }
   }
@@ -50,30 +60,25 @@ public struct RestoreFiles: Sendable {
       bytes = try Data(contentsOf: file)
     } catch CocoaError.fileReadNoSuchFile {
       return .none
-    } catch { return .damaged }
+    } catch { return unreadable }
     guard let journal = try? JSONDecoder().decode(RestoreJournal.self, from: bytes) else {
-      return .damaged
+      return unreadable
     }
     return .underWay(journal)
   }
 
-  /// The way back of an update. Its owner may be far from this Mac, so what fails in it is tried again by itself (R-542).
-  private func isOfUpdate(_ look: Look) -> Bool {
-    switch look {
-    case .none: false
-    case .underWay(let journal): !journal.isRestore
-    case .damaged:
-      FileManager.default.fileExists(
-        atPath: data.appending(path: "update/back.json").path(percentEncoded: false))
-    }
+  /// The notes of an update that goes back say whose journal it was.
+  private var unreadable: Look {
+    let back = data.appending(path: "update/back.json").path(percentEncoded: false)
+    return FileManager.default.fileExists(atPath: back) ? .damagedWayBack : .damaged
   }
 
   /// Why the daemon was stopped in the middle of a restore. It is then not started again by itself.
   public func reasonToStay() -> String? {
     let look = look()
-    if isOfUpdate(look) { return nil }
+    if look.isOfUpdate { return nil }
     return switch look {
-    case .none: nil
+    case .none, .damagedWayBack: nil
     case .damaged: RestoreTrouble.sentence("journal_damaged")
     case .underWay(let journal): journal.error.map(RestoreTrouble.sentence)
     }
@@ -82,7 +87,7 @@ public struct RestoreFiles: Sendable {
   /// No version of Xinu Bot is judged or changed meanwhile.
   public var holdsBuild: Bool {
     let look = look()
-    return look != .none && !isOfUpdate(look)
+    return look != .none && !look.isOfUpdate
   }
 
   /// The files that the backup cannot give back, in the words that the owner knows them by.

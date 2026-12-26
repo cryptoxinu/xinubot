@@ -224,13 +224,13 @@ test('recipe.export_filter', async (t) => {
 
   const out = async (includeNotes: boolean) => {
     const said = await b.admin(w, 'export', { bot: 'ada', includeNotes });
-    const text = readFileSync(join(b.f.dir.root, 'workspaces', w.run.id, said.path), 'utf8');
+    const text = readFileSync(join(b.f.dir.root, 'workspaces', w.run.id, 'files', said.path), 'utf8');
     return { said, text };
   };
   const all = await out(true);
-  // It stands where the file tools of the bot find it, with what is known of it.
-  assert.equal(all.said.path, 'files/ada.xinu-recipe.json');
-  const known = b.port('workspace').labelsOf(w.run.id, all.said.path);
+  // It stands where the file tools of the bot find it (`copies.export_read`), with what is known of it.
+  assert.equal(all.said.path, 'ada.xinu-recipe.json');
+  const known = b.port('workspace').labelsOf(w.run.id, `files/${all.said.path}`);
   assert.deepEqual([known.origin, known.labels.spaces, known.labels.untrusted], ['agent', ['work'], true]);
   assert.deepEqual(all.text.match(/CANARY[^\\"]*/g), ['CANARY open']);
   assert.ok(!/canary@|acc_|run_everything|grant/i.test(all.text));

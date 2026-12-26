@@ -190,6 +190,7 @@ export class FakeGraph {
       ...{ subject: m.subject, bodyPreview: previewOf(m), hasAttachments: hasFile(m) },
       ...{ parentFolderId: folderId(m.folder), isDraft: m.folder === 'drafts', categories: m.labels },
       body: { contentType: 'html', content: pageOf(m) },
+      webLink: `https://outlook.example/owa/?ItemID=${encodeURIComponent(idOf(m))}&exvsurl=1`,
       internetMessageHeaders: m.headers.map(([name, value]) => ({ name, value })),
     };
     const wanted = q.get('$select')?.split(',');

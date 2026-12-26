@@ -96,6 +96,8 @@ export async function schedulerLab(
     modules?: (dir: DataDir) => DaemonModule[];
     /** The real tools, for a test that provides their registry in `wire`. */
     tools?: (dir: DataDir) => DaemonModule[];
+    /** Those of `modules` that have begun before the test goes on. */
+    needs?: string[];
   } = {},
 ): Promise<SchedulerLab> {
   const scripts = new FakeScripts();
@@ -178,7 +180,8 @@ export async function schedulerLab(
   // The tests count from nine in the morning.
   b.clock.set(NINE - b.clock.now());
   const isReady = async (): Promise<void> => {
-    if ((await b.f.host?.need('scheduler')) !== 'ready') throw new Error(b.f.lines.join(''));
+    for (const name of ['scheduler', ...(o.needs ?? [])])
+      if ((await b.f.host?.need(name)) !== 'ready') throw new Error(b.f.lines.join(''));
     pushes.follow(b.f.host);
     await rest();
   };

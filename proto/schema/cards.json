@@ -402,6 +402,7 @@
       "properties": { "kind": { "type": "string" }, "ref": { "type": "string" } }
     },
     "DigestItem": {
+      "description": "sender, link (https, where the service itself opens it) and done are said by code alone, never by a model.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "title", "summary", "source", "asksOwner", "actions"],
@@ -411,8 +412,11 @@
         "summary": { "type": "string" },
         "source": { "$ref": "#/$defs/DigestSource" },
         "section": { "type": "string" },
+        "sender": { "type": "string" },
+        "link": { "type": "string" },
         "asksOwner": { "type": "boolean" },
-        "actions": { "type": "array", "items": { "$ref": "#/$defs/DigestAction" } }
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/DigestAction" } },
+        "done": { "type": "boolean" }
       }
     },
     "DigestAction": { "type": "string", "enum": ["draft_reply", "open", "dismiss"] },
