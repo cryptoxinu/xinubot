@@ -20,8 +20,8 @@ const hostsIn = (words: string): string[] =>
 
 export interface Place {
   host: string;
-  /** A page or a site itself, a service that is connected, or a place that a search only names. */
-  by: 'page' | 'connection' | 'search';
+  /** A page or a site itself, a part of another page, a service that is connected, or a place that a search only names. */
+  by: 'page' | 'frame' | 'connection' | 'search';
 }
 /**
  * The places that a call goes to. A search goes to the service that the owner chose for searching, which is no place of a
@@ -42,7 +42,7 @@ export function placesOf(p: Proposed, sources: readonly TaskSource[]): Place[] {
     [s.connection, s.account].some((c) => c !== undefined && accounts.includes(c));
   const connected = [target['resource'], ...sources.filter(isConnected).map((s) => s.origin)].flatMap(hostOf);
   return [
-    ...placed('page', pages),
+    ...placed(target['frame'] === true ? 'frame' : 'page', pages),
     ...placed(
       'connection',
       connected.filter((h) => !pages.includes(h)),

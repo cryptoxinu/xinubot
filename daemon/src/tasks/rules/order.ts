@@ -26,7 +26,7 @@ export const isSeen = (task: Ordered, step: TaskStep): boolean => {
 };
 /** The steps that a call can belong to, by where it goes and what it does. */
 export function stepsOf(task: Ordered, p: Proposed): TaskStep[] {
-  const places = placesOf(p, task.sources).filter(({ by }) => by !== 'search');
+  const places = placesOf(p, task.sources).filter(({ by }) => by !== 'search' && by !== 'frame');
   const { is } = doingOf(p);
   return task.steps.filter((step) => {
     const origin = placeOf(task, step)?.origin;

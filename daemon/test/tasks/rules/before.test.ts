@@ -64,6 +64,11 @@ const open = (url: string): Proposed => {
     target,
   });
 };
+/** What another page shows as a part of itself. */
+const inFrame = (url: string): Proposed => {
+  const p = open(url);
+  return { ...p, tool: 'browser', operation: 'open', target: { url, frame: true } };
+};
 const press = (control: string, o: Partial<Proposed> = {}): Proposed =>
   call({ target: { origin: KESTREL, control }, ...o });
 const ofServer = (name: string, account = 'acc_1'): Proposed =>
@@ -140,6 +145,8 @@ test('before: a place that is banned is not even read, and one with an exception
     [open('https://notkestrel.example/'), 'ok'],
     [open('https://kestrel.example.org/'), 'ok'],
     [press('More', { effect: 'read' }), 'refused r1'],
+    [inFrame(`${KESTREL}/fares`), 'refused r1'],
+    [inFrame('https://pay.example/'), 'ok'],
     [search('hotels site:kestrel.example'), 'refused r1'],
     [search('hotels in Lisbon'), 'ok'],
     [ofServer('list_cars', 'acc_rondo'), 'refused r2'],
@@ -149,6 +156,8 @@ test('before: a place that is banned is not even read, and one with an exception
   ]);
   const asks = taskOf(['Never use Kestrel or Wayline for hotels.']);
   assert.equal(says(asks, open(KESTREL)), 'asks r1');
+  assert.equal(says(asks, inFrame(KESTREL)), 'asks r1');
+  assert.equal(says(asks, inFrame(KESTREL), { asked: [KESTREL] }), 'ok');
   assert.equal(says(asks, open(KESTREL), { asked: [KESTREL] }), 'ok');
   // A yes for one place is none for the other.
   assert.equal(says(asks, open('https://wayline.example/'), { asked: [KESTREL] }), 'asks r1');
@@ -158,6 +167,8 @@ test('before: "only" these sites refuses every other page, and neither a search 
   table(taskOf([['Only use Kestrel.', { kind: 'only_sites', origins: [KESTREL] }]]), [
     [open(`${KESTREL}/fares`), 'ok'],
     [open('https://m.kestrel.example/'), 'ok'],
+    // The bot has not gone there: Kestrel shows it, as a page shows its check or its payment.
+    [inFrame('https://pay.example/'), 'ok'],
     [open('https://wayline.example/'), 'refused r1'],
     [search('fares at kestrel.example and wayline.example'), 'ok'],
     [ofServer('list_cars', 'acc_rondo'), 'ok'],

@@ -1,9 +1,11 @@
 import type { BrowserContext, CDPSession, Page } from 'playwright-core';
+import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { PRIME_HOST } from '../web/egress/proxy.ts';
 import type { Chrome } from './chrome/chrome.ts';
 import type { SiteRule } from './classify.ts';
+import { frameIdsOf } from './page/frame-ids.ts';
 import type { Guard } from './page/guard.ts';
 import { Tab } from './page/tab.ts';
 import type { Running } from './running.ts';
@@ -12,6 +14,8 @@ import type { OpenTab, PageView, Pages } from './tabs.ts';
 export interface PageRules {
   /** Why this tab may not go to this address; null when it may. */
   why(o: OpenTab, url: URL): string | null;
+  /** Why no page of this tab may show this address in a frame; null when it may. */
+  whyFrame(o: OpenTab, url: URL): string | null;
   isPlanned(o: OpenTab, origin: string, text: string): boolean;
   siteRule(o: OpenTab, origin: string): SiteRule | null;
   isOfAds(host: string): boolean;
@@ -26,6 +30,9 @@ export interface ChromePagesParts extends PageRules {
   /** Every page there is, before anything is loaded in it. `opener`: the page of ours that it belongs to, if it is a window. */
   born(page: Page, opener: Promise<Page | null>): void;
 }
+
+/** So long may a page take to say which frames it has. */
+const FRAMES_MS = 3000;
 
 /** The pages of the real Chrome, each with its rules on it before it goes anywhere. */
 export class ChromePages implements Pages {
@@ -126,10 +133,32 @@ export class ChromePages implements Pages {
     if (url?.hostname === PRIME_HOST) return true;
     const { targetInfos } = await cdp.send('Target.getTargets');
     const window = targetInfos.find((t) => t.targetId === frame);
-    // It is a frame inside a page, and rule 25 is about the page.
-    if (window === undefined ? !windows.has(frame) : window.type !== 'page') return true;
+    // It is a frame inside a page. Rule 25 is about the page, and only what the owner bans for the work holds here too.
+    if (window === undefined ? !windows.has(frame) : window.type !== 'page')
+      return url !== null && this.#mayShow(frame, url);
     const from = this.#ruled.get(window?.openerId ?? '')?.o;
     return from !== undefined && url !== null && this.#p.why(from, url) === null;
+  }
+
+  /**
+   * Whether the page around this frame may show the address. Chrome does not say whose a frame is, so this is asked only
+   * where some tab may not, and a frame that is found in no other tab counts as one of its own.
+   */
+  async #mayShow(frame: string, url: URL): Promise<boolean> {
+    if (!/^https?:$/.test(url.protocol)) return true;
+    const isFree = ([, o]: [Page, OpenTab]): boolean => this.#p.whyFrame(o, url) === null;
+    const free = [...this.#tabs].filter(isFree);
+    if (free.length === this.#tabs.size) return true;
+    const late = (): Error => new XinuError('timeout', 'the page does not say which frames it has');
+    const found = await Promise.all(
+      free.map(([page]) =>
+        withDeadline(this.#p.clock, FRAMES_MS, frameIdsOf(page), late).then(
+          (ids) => ids.has(frame),
+          () => false,
+        ),
+      ),
+    );
+    return found.includes(true);
   }
 
   #own<T>(context: BrowserContext, make: () => Promise<T>): Promise<T> {

@@ -14,12 +14,14 @@ export const isRuled = (r: Reader, runId: string, now: number): boolean =>
 /**
  * What a rule of the owner says to an address that a page leads on to: by a redirect, a link or a script (R-606). Null: it
  * may go on. Whether the owner would say yes cannot be asked in the middle of a call, so that address needs one of its own.
+ * `frame`: another page shows it as a part of itself, so the bot has not gone there.
  */
 export function onwardOf(
   r: Reader,
   by: Goer,
   next: URL,
   now: number,
+  o: { frame?: true } = {},
 ): { code: Extract<ErrorCode, 'policy_blocked' | 'needs_approval'>; why: string } | null {
   const rules = workRules();
   const says =
@@ -27,7 +29,7 @@ export function onwardOf(
       r,
       {
         ...{ ...by, effect: 'read', risks: [], account: null, machine: 'host' },
-        ...{ subject: { kind: 'site', origin: next.origin }, target: { url: next.href } },
+        ...{ subject: { kind: 'site', origin: next.origin }, target: { url: next.href, ...o } },
         payload: new TextEncoder().encode(`Open ${next.href}`),
       },
       now,

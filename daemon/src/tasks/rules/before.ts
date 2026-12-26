@@ -54,7 +54,7 @@ function said(
     case 'ask_site':
       return isHere(c.origin) && !isAsked(c.origin) ? 'asks_once' : 'nothing';
     case 'only_sites':
-      // A service that is connected is no site to look at, and a search opens none.
+      // A service that is connected is no site to look at, a search opens none, and a page may need the frames it has.
       return places.some((x) => x.by === 'page' && !c.origins.some((o) => isAt(x, o)))
         ? 'forbids'
         : 'nothing';
