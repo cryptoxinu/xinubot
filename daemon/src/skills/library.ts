@@ -429,7 +429,7 @@ function findable(s: ListedSkill, settings: SkillSettings): Findable {
   if (s.trusted) return s;
   const line = lineOf(s, settings);
   const about = { ...s.about, description: line };
-  return { name: s.name, about, line: line === s.line ? '' : line };
+  return { name: s.name, about, ownersLine: line === s.line ? '' : line };
 }
 const isNamed = ({ skill, whole }: Seen, wanted: string): boolean =>
   skill.qualifiedName === wanted || (!whole && skill.name === wanted);

@@ -36,7 +36,10 @@ export const SIMILAR_MS = 50;
  * The sentences that tell what a skill is for, and what it is not for. Of one that a stranger wrote only the owner's own
  * line counts: its author chose its name, and could choose one that is near to everything.
  */
-export function sentencesOf({ name, about, line }: Findable): { to: string[]; against: readonly string[] } {
+export function sentencesOf({ name, about, ownersLine: line }: Findable): {
+  to: string[];
+  against: readonly string[];
+} {
   if (line !== undefined) return { to: line === '' ? [] : [line], against: [] };
   return {
     to: [about.title || name.replaceAll('-', ' '), about.description, ...about.when],

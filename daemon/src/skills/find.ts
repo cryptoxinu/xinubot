@@ -5,7 +5,7 @@ export interface Findable {
   name: string;
   about: About;
   /** Of a skill with the words of a stranger: the line that the owner wrote for it, or nothing. */
-  line?: string;
+  ownersLine?: string;
 }
 export interface Finding {
   name: string;
@@ -240,10 +240,8 @@ export function findSkills(
   });
   if (named.length > 0) return named.slice(0, MOST).map(({ name }) => ({ name, named: true }));
 
-  const all = skills.map(knownOf);
-  const scores = scoresOf(wordsIn(text).map(repaired), all, ASKS.test(words) ? ASKED : 1);
-  const found = scores
-    .map((score, i) => ({ name: all[i]?.name ?? '', score: joined(score, similar?.[i]) }))
+  const found = scoresByWords(said, skills)
+    .map((score, i) => ({ name: skills[i]?.name ?? '', score: joined(score, similar?.[i]) }))
     .filter(({ score }) => score >= ENOUGH)
     .sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : 1));
   const best = found[0]?.score ?? 0;
@@ -251,6 +249,12 @@ export function findSkills(
     .filter((f) => f.score >= best * NEARLY)
     .slice(0, MOST)
     .map(({ name }) => ({ name, named: false }));
+}
+
+/** For each skill how much its words are asked for, from 0; below 0 when they say that it is not meant. */
+export function scoresByWords(said: string, skills: readonly Findable[]): number[] {
+  const text = said.slice(0, MAX_SAID);
+  return scoresOf(wordsIn(text).map(repaired), skills.map(knownOf), ASKS.test(plain(text)) ? ASKED : 1);
 }
 
 /** How near two meanings are, from 0 to 1; from `ENOUGH` on, it is the same wish. */

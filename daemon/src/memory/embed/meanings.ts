@@ -68,6 +68,7 @@ export class Meanings implements Similar {
     signal: AbortSignal,
   ): Promise<readonly (number | null)[] | null> {
     if (!this.#isUp || isAcknowledgement(said)) return null;
+    this.asked();
     let question: Int8Array | undefined;
     try {
       // The same text that recall asks for, so that it is made once.

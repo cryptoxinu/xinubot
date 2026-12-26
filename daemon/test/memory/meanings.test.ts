@@ -37,7 +37,7 @@ test('meanings: what a skill says is made behind the question, and only the ques
   assert.equal(await m.near('the animal is ill', [VET, HEAT], signal), null, 'asleep');
   m.woken();
   await quiet();
-  assert.ok([VET, HEAT].every((x) => embedder.asked.includes(x)));
+  assert.deepEqual([...embedder.asked].sort(), [HEAT, VET]);
   embedder.asked = [];
   const near = await m.near('biscuit is an animal', [VET, HEAT], signal);
   assert.deepEqual(embedder.asked, ['biscuit is an animal']);
@@ -94,7 +94,7 @@ test('meanings: a question stops what is being made, and that goes on when it is
   embedder.answer = answer;
   embedder.asked = [];
   await clock.advance(1_000);
-  assert.deepEqual(embedder.asked, [], 'not yet');
+  assert.equal(embedder.asked.length, 0, 'not yet');
   await quiet();
   assert.ok(embedder.asked.includes(VET));
 });
@@ -132,4 +132,11 @@ test('meanings: the question that memory asks too is made once', async () => {
   embedder.asked = [];
   await question.embed(['a bird'], signal);
   assert.deepEqual(embedder.asked, ['a bird'], 'held for the turn alone');
+  let stopped = false;
+  embedder.answer = (_, s) => new Promise(() => s.addEventListener('abort', () => void (stopped = true)));
+  void question.embed(['a fish'], signal);
+  await clock.advance(1_000);
+  embedder.answer = (texts) => Promise.resolve(texts.map((x) => embedder.of(x)));
+  assert.equal((await question.embed(['a fish'], signal)).length, 1, 'one that hangs is not handed on');
+  assert.ok(stopped);
 });
