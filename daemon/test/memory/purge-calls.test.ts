@@ -7,7 +7,9 @@ import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 import { says } from '../support/used-daemon.ts';
-import { wholeDaemon } from '../support/whole-daemon.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+
+const HOUR = 60 * 60_000;
 
 const looks = (text: string): Turn => ({
   events: [{ tool_call: { name: 'atlas', args: { op: 'find', text } } }, { stop: 'tool_calls' }],
@@ -33,6 +35,40 @@ test('purge.calls: what a bot asked of a tool after it had read a message goes w
   const [message] = d.rows(
     "SELECT id FROM messages WHERE role = 'owner' ORDER BY created_at DESC, rowid DESC LIMIT 1",
   );
+  const refs = [message?.['id'] as string];
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await until('the purge', () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'").length === 1);
+  assert.deepEqual([inFiles('ferry timetable'), inFiles('quokkas')], [true, false]);
+});
+
+test('purge.calls: it goes with the message as well when the clock was put back before the call', async (t) => {
+  const atlas = fakeTool('atlas', { find: {} });
+  const turns = [
+    ...[looks('ferry timetable'), says('At noon.')],
+    ...[looks('hotel near the quokkas'), says('There is one.')],
+  ];
+  let asked = 0;
+  const d: WholeDaemon = await wholeDaemon(
+    t,
+    () => {
+      // The model has read the message by now, and what it asks for is written down an hour earlier.
+      if (asked === 2) d.setClock(-HOUR);
+      return turns[asked++];
+    },
+    { tools: [atlas] },
+  );
+  // No request may be older than the daemon.
+  d.setClock(3 * HOUR);
+  const thread = await d.thread();
+  await d.ask(thread, 'When does it leave?');
+  await d.ask(thread, 'I am off to see small marsupials.');
+  const inFiles = (words: string): boolean => {
+    const folder = join(d.root, 'blobs');
+    return readdirSync(folder).some((f) => readFileSync(join(folder, f), 'latin1').includes(words));
+  };
+  assert.deepEqual([inFiles('ferry timetable'), inFiles('quokkas')], [true, true]);
+  const [message] = d.rows("SELECT id FROM messages WHERE role = 'owner' ORDER BY n DESC LIMIT 1");
   const refs = [message?.['id'] as string];
   const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
   await d.phone.change('POST', '/memory/purge', { refs, authority });
