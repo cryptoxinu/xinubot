@@ -674,7 +674,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...(why === undefined || why === '' || !isCopy || journal.hasCopyLike(at.real, ctx.threadId, id)
         ? {}
         : { first: true }),
-      ...(plan.lines.length === 0 ? {} : { diff: shown(plan.lines) }),
+      ...(plan.lines.length === 0 ? {} : { diff: shown(plan) }),
       ...plan.told,
     };
     const { tag, labels, origin, pictures } = plan;
@@ -819,7 +819,11 @@ const filled = (o: Record<string, Json | undefined>): JsonObject =>
   );
 /** Lines that a model reads back. The counts say how many there are. */
 const MOST_SHOWN = 40;
-const shown = (lines: readonly DiffLine[]): Json => lines.slice(0, MOST_SHOWN) as unknown as Json;
+/** Rows that went stand first, and each of them is shown: under full access nobody has seen them before (rule 15b). */
+function shown({ lines, told }: Pick<Plan, 'lines' | 'told'>): Json {
+  const { removed = 0 } = (told['counts'] ?? {}) as { removed?: number };
+  return lines.slice(0, Math.max(MOST_SHOWN, removed)) as unknown as Json;
+}
 
 const isThere = (real: string): boolean => lstatSync(real, { throwIfNoEntry: false }) !== undefined;
 /** What stands at the place of an edit: its digest, null for nothing, and undefined when nobody can say it. */

@@ -7,10 +7,10 @@ import type { OwnersWord } from '../signed.ts';
 import { Unsigned } from '../unsign/unsign.ts';
 import { BY_PLACE } from '../xlsx/formula.ts';
 import { Around, tagsIn, torn, valueIn } from './around.ts';
+import { type RowsMoved, drawAnew } from './drawn.ts';
 import { Follow, filled } from './follow.ts';
 import { type Area, type Formula, areaOf, dependants, meets, placed } from './references.ts';
 import { type Scanned, cellKey, scan } from './scan.ts';
-import { chartsIn, notUpdatedOf, pivotsIn, sourceOf } from './shown-elsewhere.ts';
 import { formatsIn, is1904 } from './styles.ts';
 import {
   type Main,
@@ -129,8 +129,15 @@ export function patchRows(
     const areas = [...found].filter((f) => f.sheet === sheet.index).map((f) => f.out);
     if (areas.length > 0) clear(sheet, areas, put, derived);
   }
-  const data: Area = { ...area, top: plan.first, bottom: plan.end };
-  const notUpdated = notUpdatedOf(parts, main, [...fresh, ...[...found].map((f) => f.out)], data);
+  const drawn = drawAnew(
+    w,
+    movedIn(
+      w,
+      fresh,
+      [...found].map((f) => f.out),
+    ),
+  );
+  const { notUpdated } = drawn;
   if (found.size + carried.length > 0 || notUpdated.length > 0)
     flag(main, calc, (span) => put(main.part, span));
 
@@ -157,7 +164,7 @@ export function patchRows(
       .concat(
         carried.flatMap((c) => c.waysOut.map((way) => `${nameOf(w, { sheet: index, ...c })} (${way})`)),
       ),
-    notes: [...notes, ...notesOf(w, { short, unknown, rules: around.short })],
+    notes: [...notes, ...drawn.notes, ...notesOf(w, { short, unknown, rules: around.short })],
     asText: plan.cells.flatMap((c) =>
       typeof c.value === 'string' && c.value.startsWith('=')
         ? [`${plan.sheet}!${letterOf(c.column)}${c.row}`]
@@ -225,14 +232,27 @@ function checkRoom(w: Work): void {
   for (const tag of tagsIn(text, 'brk', text.indexOf(`</${p}sheetData>`)))
     if (Number(attribute(tag.attributes, 'id')) >= last && isRowBreak(text, tag.from))
       throw needsApp(torn(plan, 'the pages of the sheet'));
-  for (const { reads, says, sheet } of chartsIn(parts, main))
-    if (reads.some((f) => w.follow.of(f, sheet).goesDown)) throw needsApp(torn(plan, `the cells of ${says}`));
-  for (const { source, says } of pivotsIn(parts, main)) {
-    const areas =
-      source === undefined || attribute(source, 'ref') === undefined ? null : sourceOf(source, main);
-    if (areas?.some((a) => a.sheet === index && a.bottom > last) === true)
-      throw needsApp(torn(plan, `the cells of ${says}`));
-  }
+}
+/** What the new rows do to the cells of charts and pivot tables. `fresh`: their place. `open`: formulas whose result went. */
+function movedIn({ plan, index, follow }: Work, fresh: readonly Area[], open: readonly Area[]): RowsMoved {
+  const { last, left, right, carried } = plan;
+  const isOurs = (a: Area): boolean => a.sheet === index && a.left <= right && a.right >= left;
+  const rows = (a: Area): [number, number] =>
+    a.sheet === index ? reachAfter(plan, { ...a, isRange: true, isFixed: true }, null) : [a.top, a.bottom];
+  const isAcross = (a: Area): boolean => isBetween(plan) && isOurs(a) && a.top <= last && a.bottom > last;
+  const grows = (a: Area): boolean =>
+    isAcross(a) || (a.sheet === index && rows(a)[1] !== rowAfter(plan, a.bottom));
+  return {
+    text: (f, sheet, what) => follow.cell(f, { sheet, row: 0, column: 0 }, what),
+    rows,
+    isTorn: (a) => (a === null ? plan.isMoved : a.sheet === index && rowAfter(plan, a.bottom) !== a.bottom),
+    isShuffled: isAcross,
+    isRecounted: (a) => grows(a) || fresh.some((x) => meets(a, x)),
+    isShort: (a) => !isBetween(plan) && isOurs(a) && a.bottom === last && a.top < last && !grows(a),
+    isOpen: (a) =>
+      open.some((x) => meets(a, x)) || (grows(a) && carried.some((c) => c >= a.left && c <= a.right)),
+    torn: (what) => torn(plan, what),
+  };
 }
 const isRowBreak = (text: string, at: number): boolean =>
   text.lastIndexOf('rowBreaks', at) > text.lastIndexOf('colBreaks', at);
@@ -469,7 +489,7 @@ function notesOf(
   w: Work,
   { short, unknown, rules }: Pick<Moved, 'short' | 'unknown'> & { rules: readonly string[] },
 ): string[] {
-  const { parts, main, plan, index, ours, follow } = w;
+  const { parts, plan, ours } = w;
   const out: string[] = [];
   if (short.length > 0)
     out.push(
@@ -480,16 +500,6 @@ function notesOf(
       `rows went down, and these formulas say their cells by a text or a count, so look at them: ${named(unknown)}`,
     );
   if (rules.length > 0) out.push(`${named([...new Set(rules)])} does not hold for the new rows`);
-  const charts = chartsIn(parts, main).filter((c) => c.reads.some((f) => follow.of(f, c.sheet).isShort));
-  const pivots = pivotsIn(parts, main).filter(
-    ({ source }) =>
-      source !== undefined &&
-      !isBetween(plan) &&
-      attribute(source, 'ref') !== undefined &&
-      sourceOf(source, main)?.some((a) => a.sheet === index && a.bottom === plan.last) === true,
-  );
-  const old = [...charts, ...pivots].map((x) => x.says);
-  if (old.length > 0) out.push(`the new rows are not in ${named(old)}: its cells end with the old rows`);
   const tables = parts.links(ours.part).filter((l) => l.type === 'table');
   const isFiltered = [ours.text, ...tables.map((t) => parts.text(t.part))].some(
     (text) => [...tagsIn(text, 'filterColumn')].length > 0,
