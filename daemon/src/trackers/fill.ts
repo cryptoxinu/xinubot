@@ -3,6 +3,7 @@ import { SEPARATORS, type Separator, shapeOf } from '../documents/csv/read.ts';
 import type { WholeCell, WholeTable } from '../documents/query/whole.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
+import { findRow } from './rows.ts';
 import { refuse } from './schema.ts';
 import { Keys, type RecordStore } from './store.ts';
 import { type Ask, type Collection, type Evidence, type FieldDef, type Values, isEmpty } from './types.ts';
@@ -182,6 +183,28 @@ export function fillRows(
     }
   }
   return out;
+}
+
+/** Takes away the rows that a list does not have any more. One that the owner wrote in stays. Gives how many went. */
+export function dropRows(
+  t: Tx,
+  store: RecordStore,
+  c: Collection,
+  w: { gone: readonly Values[]; tag: string; labels: Labels; runId: string; changeId: string; now: number },
+): number {
+  if (w.gone.length === 0) return 0;
+  const keys = new Keys(t, c);
+  let dropped = 0;
+  for (const key of w.gone) {
+    const recordId = keys.find(key);
+    if (recordId === null || findRow(t, recordId)?.data['source'] === 'owner') continue;
+    store.remove(t, c, {
+      ...{ recordId, origin: 'imported', labels: w.labels, runId: w.runId, changeId: w.changeId },
+      evidence: [{ kind: 'file', ref: w.tag, digest: w.tag, observedAt: w.now }],
+    });
+    dropped++;
+  }
+  return dropped;
 }
 
 /** The longest text that the owner pasted into one of these messages: the list that they mean. */

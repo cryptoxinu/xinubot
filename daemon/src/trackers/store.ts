@@ -118,6 +118,8 @@ interface Way {
   isList?: boolean;
   /** Out of the list that the owner keeps themselves and has the tracker follow: its values are theirs (L94). */
   isTheirSheet?: boolean;
+  /** Code says something about a row beside what it holds, wherever it has it from. */
+  isNote?: boolean;
 }
 
 const isByHand = (how: WrittenBy): boolean => how === 'hand' || how === 'taken';
@@ -246,7 +248,8 @@ export class RecordStore {
         continue;
       }
       const theirs = by.get(field)?.origin === 'owner';
-      const fromOutside = w.origin === 'untrusted' || w.origin === 'imported' || w.labels.untrusted;
+      const fromOutside =
+        way.isNote !== true && (w.origin === 'untrusted' || w.origin === 'imported' || w.labels.untrusted);
       const waits =
         !isOwner(w.origin) &&
         !isKey &&
@@ -379,6 +382,14 @@ export class RecordStore {
       },
     });
     return { id: row.id, rev, change: 'removed' };
+  }
+
+  /** Code brings back a row that it had removed itself. Its values keep the places that they are from. */
+  back(t: Tx, id: string, changeId: string): void {
+    const row = findRow(t, id);
+    if (row === null || row.deletedAt === null) return;
+    const { data, labels } = row;
+    this.revise(t, { id, data, before: null, after: {}, origin: 'system', labels, evidence: [], changeId });
   }
 
   #byId(t: Tx, c: Collection, id: string): RowOf {
