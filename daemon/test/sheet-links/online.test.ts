@@ -535,6 +535,19 @@ for (const what of ['a row', 'the tracker', 'the account'] as const)
     assert.deepEqual(x.since(), []);
   });
 
+test('step.online: a list that nobody follows is forgotten with the account that it was from', async (t) => {
+  const x = await onlineSheetLab(t);
+  x.types(list());
+  await x.tell(x.talk, 'Put this list into the pipeline.');
+  await x.use(x.talk, 'fill', {
+    collection: 'pipeline',
+    source: { fileId: FILE, account: x.account },
+  });
+  assert.equal(x.link()?.state, 'known');
+  await purges(x, `from:${x.account}`);
+  assert.deepEqual([x.link(), holds(x, FILE), x.notices('sheet_held')], [null, [], []]);
+});
+
 test('step.online: what went into the vault does not come back, and the sheet goes on once it is out of it', async (t) => {
   const x = await onlineSheetLab(t);
   await x.goesOnline(list());

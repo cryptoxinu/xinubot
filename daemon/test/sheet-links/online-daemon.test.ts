@@ -52,7 +52,7 @@ test('daemon.sheet_online: an account that only reads is enough, and what others
   assert.equal(d.told()['says'], 'Pipeline now follows Orchard pipeline. The sheet wins.');
   const asked = d.script.seen.length;
 
-  const link = () => d.rows('SELECT state, why FROM sheet_links')[0] ?? {};
+  const link = () => ({ ...d.rows('SELECT state, why FROM sheet_links')[0] });
   const stages = async (): Promise<Map<unknown, unknown>> =>
     new Map((await d.page('pipeline')).rows.map((r) => [r.data['firm'], r.data['stage']]));
   const lines = (): number => d.rows('SELECT 1 FROM sheet_base').length;
