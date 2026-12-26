@@ -14,12 +14,22 @@ enum PutBackSurface: Surface {
     PutBackScreen(model: PutBackModel(stage: context.stage), stage: context.stage)
   }
 
-  /// Nothing is shown over what the owner has open already. A resume before it was read brings them here.
-  @MainActor static func openIfUnread(_ stage: Stage) async {
-    guard stage.host.link.isLive, let restore = try? await stage.host.restore(), !restore.seen,
-      stage.surface == nil, stage.signing == nil
-    else { return }
-    open(stage)
+  /// Nothing is shown over what the owner has open already. A resume before it was read brings them here. An answer that
+  /// is lost on the way is asked for again, as nothing else tells this device that the Mac came back from a backup.
+  @MainActor static func openIfUnread(
+    _ stage: Stage, waits: [Duration] = [.seconds(2), .seconds(10), .seconds(60)]
+  ) async {
+    var waits = waits[...]
+    while stage.host.link.isLive {
+      do {
+        guard let restore = try await stage.host.restore(), !restore.seen,
+          stage.surface == nil, stage.signing == nil
+        else { return }
+        return open(stage)
+      } catch {
+        guard let wait = waits.popFirst(), (try? await Task.sleep(for: wait)) != nil else { return }
+      }
+    }
   }
 
   @MainActor static func open(_ stage: Stage) { stage.surface = SurfaceRoute(surface: id) }
@@ -54,7 +64,8 @@ struct PutBackScreen: View {
     }
     .safeAreaInset(edge: .bottom) { if !textSize.isAccessibilitySize { foot } }
     .background(Tint.canvas)
-    .task(id: stage.host.link.isLive) { await model.read() }
+    // Also when the bots are paused or go on, here or from elsewhere.
+    .task(id: stage.host.link) { await model.read() }
     .accessibilityElement(children: .contain).accessibilityIdentifier("put_back")
   }
 
@@ -80,6 +91,11 @@ struct PutBackScreen: View {
           Text(PutBackWords.goOn)
         }
         .disabled(model.isBusy || !stage.host.link.isLive)
+      }
+      .padding(.bottom, Space.s)
+    } else if model.restore == nil, model.problem != nil {
+      StepButtons {
+        Pill("Try again", size: .large, id: "put_back.again") { Task { await model.read() } }
       }
       .padding(.bottom, Space.s)
     }
@@ -109,6 +125,7 @@ struct PutBackPage: View {
       }
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Space.page).padding(.top, Space.l)
+      group(PutBackWords.first, "exclamationmark.circle", PutBackWords.firstRows(restore))
       group(
         PutBackWords.unchecked, "questionmark.circle",
         PutBackWords.uncheckedRows(unchecked, now: now))
@@ -136,7 +153,7 @@ struct PutBackPage: View {
       GroupLabel("\(title)")
       ForEach(rows) { row in
         TileRow(
-          symbol, title: Text(MarkedText.attributed(row.title)),
+          row.symbol ?? symbol, title: Text(MarkedText.attributed(row.title)),
           line: row.line.map { Text(MarkedText.attributed($0)) }
         )
         .padding(.horizontal, Space.page).padding(.vertical, Space.ten)

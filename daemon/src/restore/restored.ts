@@ -25,6 +25,9 @@ export interface Restored {
   setAt: number;
   /** The last row of the audit log that came back. */
   auditN: number;
+  /** By name: the files that its set should have had and that did not open, and those that the set itself lacked. */
+  lost: string[];
+  lostBefore: string[];
   /** When the owner has read what it changed, and where. Until then nothing goes on (R-564). */
   seen?: { at: number; by: string };
 }
@@ -61,6 +64,20 @@ export const restoreToRead = (r: Reader): Restored | undefined => {
   const last = readable(restoresIn(r));
   return last?.seen === undefined ? last : undefined;
 };
+/** Why nothing goes on until then. The apps open the page `put-back` for the reason. */
+export const UNREAD = {
+  reason: 'restore_unread',
+  text: 'this Mac came back from a backup. First read what that changed, on your phone or in Xinu Host',
+};
+/**
+ * This one, and before it each restore that nobody had read when the next one came, the oldest first: that one's set was
+ * made after it and holds what it changed. So the gap that the owner reads of begins with the first of them.
+ */
+export function readWith(r: Reader, last: Restored): Restored[] {
+  if (last.kind === 'rollback') return [last];
+  const all = restoresIn(r).filter((one) => one.kind === 'restore');
+  return all.slice(all.slice(0, -1).findLastIndex((one) => one.seen !== undefined) + 1);
+}
 /** The owner has read what this restore changed. False: they had said so before. */
 export function noteSeen(t: Tx, epoch: number, by: string, now: number): boolean {
   const all = restoresIn(t);

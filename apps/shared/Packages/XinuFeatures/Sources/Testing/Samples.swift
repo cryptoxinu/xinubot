@@ -212,6 +212,7 @@
       return RestoreView(
         id: id, kind: .restore, setAt: at(minutes: -60 * 9), restoredAt: at(minutes: -4),
         auditN: Self.auditBefore - 7, seen: seen, paused: paused,
+        unconfirmed: 1, lost: 2,
         signIn: [
           WaitingSignIn(
             id: "acc_01JZ0000000000000000000001", kind: "mail", name: "Post at example.org",

@@ -234,7 +234,10 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
   const lacks = [...gone, ...before];
   const names: Whereabouts[] =
     lacks.length === 0 ? [] : await worker.do('whereabouts', { path: parts.database, files: lacks });
-  writeNew(parts.lost, JSON.stringify(names));
+  // Xinu Host says which of them another try may bring.
+  const unread = new Set(lost.flatMap((l) => (l.unread === true ? [l.plain] : [])));
+  const said = names.map((one) => (unread.has(one.sha256) ? { ...one, unread: true as const } : one));
+  writeNew(parts.lost, JSON.stringify(said));
   rmSync(parts.home, { recursive: true, force: true });
   await worker.do('unpack', { pack: parts.pack, to: parts.home, commit: wanted.homeCommit });
   const database = (await worker.do('digest', { path: parts.database })) ?? damaged('database');

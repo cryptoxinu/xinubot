@@ -54308,7 +54308,7 @@ return errors === 0;
 }
 
 const checkRestoreView = validate1428;
-const schema428 = {"type":"object","additionalProperties":false,"required":["id","kind","setAt","restoredAt","auditN","seen","paused","signIn","grants","automations","settings"],"properties":{"id":{"type":"integer","minimum":1,"maximum":9007199254740991},"kind":{"type":"string","enum":["restore","rollback"]},"setAt":{"$ref":"#/$defs/Millis"},"restoredAt":{"$ref":"#/$defs/Millis"},"auditN":{"type":"integer","minimum":0,"maximum":9007199254740991},"seen":{"type":"boolean"},"paused":{"type":"boolean"},"signIn":{"type":"array","items":{"$ref":"#/$defs/WaitingSignIn"}},"grants":{"type":"array","items":{"$ref":"#/$defs/GrantBody"}},"automations":{"type":"array","items":{"$ref":"#/$defs/WaitingAutomation"}},"settings":{"type":"array","items":{"$ref":"#/$defs/WaitingSetting"}}}};
+const schema428 = {"type":"object","additionalProperties":false,"required":["id","kind","setAt","restoredAt","auditN","seen","paused","unconfirmed","lost","signIn","grants","automations","settings"],"properties":{"id":{"type":"integer","minimum":1,"maximum":9007199254740991},"kind":{"type":"string","enum":["restore","rollback"]},"setAt":{"$ref":"#/$defs/Millis"},"restoredAt":{"$ref":"#/$defs/Millis"},"auditN":{"type":"integer","minimum":0,"maximum":9007199254740991},"seen":{"type":"boolean"},"paused":{"type":"boolean"},"unconfirmed":{"type":"integer","minimum":0,"maximum":9007199254740991},"lost":{"type":"integer","minimum":0,"maximum":9007199254740991},"signIn":{"type":"array","items":{"$ref":"#/$defs/WaitingSignIn"}},"grants":{"type":"array","items":{"$ref":"#/$defs/GrantBody"}},"automations":{"type":"array","items":{"$ref":"#/$defs/WaitingAutomation"}},"settings":{"type":"array","items":{"$ref":"#/$defs/WaitingSetting"}}}};
 
 function validate1428(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -54316,7 +54316,7 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((((((((((data.id === undefined) && (missing0 = "id")) || ((data.kind === undefined) && (missing0 = "kind"))) || ((data.setAt === undefined) && (missing0 = "setAt"))) || ((data.restoredAt === undefined) && (missing0 = "restoredAt"))) || ((data.auditN === undefined) && (missing0 = "auditN"))) || ((data.seen === undefined) && (missing0 = "seen"))) || ((data.paused === undefined) && (missing0 = "paused"))) || ((data.signIn === undefined) && (missing0 = "signIn"))) || ((data.grants === undefined) && (missing0 = "grants"))) || ((data.automations === undefined) && (missing0 = "automations"))) || ((data.settings === undefined) && (missing0 = "settings"))){
+if((((((((((((((data.id === undefined) && (missing0 = "id")) || ((data.kind === undefined) && (missing0 = "kind"))) || ((data.setAt === undefined) && (missing0 = "setAt"))) || ((data.restoredAt === undefined) && (missing0 = "restoredAt"))) || ((data.auditN === undefined) && (missing0 = "auditN"))) || ((data.seen === undefined) && (missing0 = "seen"))) || ((data.paused === undefined) && (missing0 = "paused"))) || ((data.unconfirmed === undefined) && (missing0 = "unconfirmed"))) || ((data.lost === undefined) && (missing0 = "lost"))) || ((data.signIn === undefined) && (missing0 = "signIn"))) || ((data.grants === undefined) && (missing0 = "grants"))) || ((data.automations === undefined) && (missing0 = "automations"))) || ((data.settings === undefined) && (missing0 = "settings"))){
 validate1428.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
@@ -54449,20 +54449,74 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.signIn !== undefined){
-let data7 = data.signIn;
+if(data.unconfirmed !== undefined){
+let data7 = data.unconfirmed;
 const _errs14 = errors;
+if(!(((typeof data7 == "number") && (!(data7 % 1) && !isNaN(data7))) && (isFinite(data7)))){
+validate1428.errors = [{instancePath:instancePath+"/unconfirmed",schemaPath:"#/properties/unconfirmed/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
 if(errors === _errs14){
-if(Array.isArray(data7)){
-var valid1 = true;
-const len0 = data7.length;
-for(let i0=0; i0<len0; i0++){
+if((typeof data7 == "number") && (isFinite(data7))){
+if(data7 > 9007199254740991 || isNaN(data7)){
+validate1428.errors = [{instancePath:instancePath+"/unconfirmed",schemaPath:"#/properties/unconfirmed/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data7 < 0 || isNaN(data7)){
+validate1428.errors = [{instancePath:instancePath+"/unconfirmed",schemaPath:"#/properties/unconfirmed/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
+}
+}
+var valid0 = _errs14 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.lost !== undefined){
+let data8 = data.lost;
 const _errs16 = errors;
-if(!(validate1422(data7[i0], {instancePath:instancePath+"/signIn/" + i0,parentData:data7,parentDataProperty:i0,rootData}))){
+if(!(((typeof data8 == "number") && (!(data8 % 1) && !isNaN(data8))) && (isFinite(data8)))){
+validate1428.errors = [{instancePath:instancePath+"/lost",schemaPath:"#/properties/lost/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(errors === _errs16){
+if((typeof data8 == "number") && (isFinite(data8))){
+if(data8 > 9007199254740991 || isNaN(data8)){
+validate1428.errors = [{instancePath:instancePath+"/lost",schemaPath:"#/properties/lost/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data8 < 0 || isNaN(data8)){
+validate1428.errors = [{instancePath:instancePath+"/lost",schemaPath:"#/properties/lost/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
+}
+}
+var valid0 = _errs16 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.signIn !== undefined){
+let data9 = data.signIn;
+const _errs18 = errors;
+if(errors === _errs18){
+if(Array.isArray(data9)){
+var valid1 = true;
+const len0 = data9.length;
+for(let i0=0; i0<len0; i0++){
+const _errs20 = errors;
+if(!(validate1422(data9[i0], {instancePath:instancePath+"/signIn/" + i0,parentData:data9,parentDataProperty:i0,rootData}))){
 vErrors = vErrors === null ? validate1422.errors : vErrors.concat(validate1422.errors);
 errors = vErrors.length;
 }
-var valid1 = _errs16 === errors;
+var valid1 = _errs20 === errors;
 if(!valid1){
 break;
 }
@@ -54473,26 +54527,26 @@ validate1428.errors = [{instancePath:instancePath+"/signIn",schemaPath:"#/proper
 return false;
 }
 }
-var valid0 = _errs14 === errors;
+var valid0 = _errs18 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.grants !== undefined){
-let data9 = data.grants;
-const _errs17 = errors;
-if(errors === _errs17){
-if(Array.isArray(data9)){
+let data11 = data.grants;
+const _errs21 = errors;
+if(errors === _errs21){
+if(Array.isArray(data11)){
 var valid2 = true;
-const len1 = data9.length;
+const len1 = data11.length;
 for(let i1=0; i1<len1; i1++){
-const _errs19 = errors;
-if(!(validate109(data9[i1], {instancePath:instancePath+"/grants/" + i1,parentData:data9,parentDataProperty:i1,rootData}))){
+const _errs23 = errors;
+if(!(validate109(data11[i1], {instancePath:instancePath+"/grants/" + i1,parentData:data11,parentDataProperty:i1,rootData}))){
 vErrors = vErrors === null ? validate109.errors : vErrors.concat(validate109.errors);
 errors = vErrors.length;
 }
-var valid2 = _errs19 === errors;
+var valid2 = _errs23 === errors;
 if(!valid2){
 break;
 }
@@ -54503,26 +54557,26 @@ validate1428.errors = [{instancePath:instancePath+"/grants",schemaPath:"#/proper
 return false;
 }
 }
-var valid0 = _errs17 === errors;
+var valid0 = _errs21 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.automations !== undefined){
-let data11 = data.automations;
-const _errs20 = errors;
-if(errors === _errs20){
-if(Array.isArray(data11)){
+let data13 = data.automations;
+const _errs24 = errors;
+if(errors === _errs24){
+if(Array.isArray(data13)){
 var valid3 = true;
-const len2 = data11.length;
+const len2 = data13.length;
 for(let i2=0; i2<len2; i2++){
-const _errs22 = errors;
-if(!(validate1424(data11[i2], {instancePath:instancePath+"/automations/" + i2,parentData:data11,parentDataProperty:i2,rootData}))){
+const _errs26 = errors;
+if(!(validate1424(data13[i2], {instancePath:instancePath+"/automations/" + i2,parentData:data13,parentDataProperty:i2,rootData}))){
 vErrors = vErrors === null ? validate1424.errors : vErrors.concat(validate1424.errors);
 errors = vErrors.length;
 }
-var valid3 = _errs22 === errors;
+var valid3 = _errs26 === errors;
 if(!valid3){
 break;
 }
@@ -54533,26 +54587,26 @@ validate1428.errors = [{instancePath:instancePath+"/automations",schemaPath:"#/p
 return false;
 }
 }
-var valid0 = _errs20 === errors;
+var valid0 = _errs24 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.settings !== undefined){
-let data13 = data.settings;
-const _errs23 = errors;
-if(errors === _errs23){
-if(Array.isArray(data13)){
+let data15 = data.settings;
+const _errs27 = errors;
+if(errors === _errs27){
+if(Array.isArray(data15)){
 var valid4 = true;
-const len3 = data13.length;
+const len3 = data15.length;
 for(let i3=0; i3<len3; i3++){
-const _errs25 = errors;
-if(!(validate1427(data13[i3], {instancePath:instancePath+"/settings/" + i3,parentData:data13,parentDataProperty:i3,rootData}))){
+const _errs29 = errors;
+if(!(validate1427(data15[i3], {instancePath:instancePath+"/settings/" + i3,parentData:data15,parentDataProperty:i3,rootData}))){
 vErrors = vErrors === null ? validate1427.errors : vErrors.concat(validate1427.errors);
 errors = vErrors.length;
 }
-var valid4 = _errs25 === errors;
+var valid4 = _errs29 === errors;
 if(!valid4){
 break;
 }
@@ -54563,10 +54617,12 @@ validate1428.errors = [{instancePath:instancePath+"/settings",schemaPath:"#/prop
 return false;
 }
 }
-var valid0 = _errs23 === errors;
+var valid0 = _errs27 === errors;
 }
 else {
 var valid0 = true;
+}
+}
 }
 }
 }

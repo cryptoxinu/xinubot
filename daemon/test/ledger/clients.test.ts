@@ -41,7 +41,7 @@ async function restored(x: LedgerLab, former: IdentityKey): Promise<IdentityKey>
     ).run([at]);
     putMeta(t, 'former_identity_keys', JSON.stringify([former.publicKey()]), at);
     const from = { kind: 'restore' as const, set: 'x', startedAt: 1, epoch: 2, setAt: 1, auditN: 0 };
-    noteRestored(t, { ...from, at }, nothingEnded);
+    noteRestored(t, { ...from, at, lost: [], lostBefore: [] }, nothingEnded);
   });
   await x.p.crash();
   return now;

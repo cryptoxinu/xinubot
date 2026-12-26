@@ -12,7 +12,7 @@ import XinuStore
   private func view(_ id: Int, auditN: Int = 13) -> RestoreView {
     RestoreView(
       id: id, kind: .restore, setAt: 1, restoredAt: 2, auditN: auditN, seen: false, paused: true,
-      signIn: [], grants: [], automations: [], settings: [])
+      unconfirmed: 0, lost: 0, signIn: [], grants: [], automations: [], settings: [])
   }
 
   private func open(auditN: Int? = nil) async throws -> Workspace {

@@ -2638,7 +2638,7 @@ export interface WaitingSetting {
   value: Json;
 }
 
-/** The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time. */
+/** The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. setAt and auditN are those of the first restore in a row that nobody had read. unconfirmed: actions that may have gone out though nobody can say so. lost: files that did not come back. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time. */
 export interface RestoreView {
   id: number;
   kind: "restore" | "rollback";
@@ -2647,6 +2647,8 @@ export interface RestoreView {
   auditN: number;
   seen: boolean;
   paused: boolean;
+  unconfirmed: number;
+  lost: number;
   signIn: WaitingSignIn[];
   grants: GrantBody[];
   automations: WaitingAutomation[];

@@ -8,6 +8,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import { flip, openSet } from './backup-lab.ts';
 import { startDaemon } from './daemon-process.ts';
 import { Gone } from './fake-helper.ts';
 import { until } from './model-lab.ts';
@@ -98,6 +99,13 @@ export async function usedDaemon(
   await d.host.port('backupService').idle();
   await d.stop();
   return { d, key, disk, set, thread, post, stolen };
+}
+
+/** Damages every file of the set at the destination, and says by which names a restore would lack them. */
+export async function spoilFiles(t: TestContext, { disk, key, set }: UsedDaemon): Promise<string[]> {
+  const { manifest } = await openSet(t, disk, key, set);
+  for (const { stored } of manifest.blobs) flip(join(disk, 'blobs', `${stored}.age`), -5);
+  return manifest.blobs.map((b) => b.plain);
 }
 
 export interface Tried {

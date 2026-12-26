@@ -14,6 +14,7 @@ import {
   rested,
   resume,
   says,
+  spoilFiles,
   usedDaemon,
 } from '../support/used-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
@@ -40,7 +41,9 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   });
   const { disk, key, set } = used;
   const post = postTool();
-  const d = await onNewMac(t, newMac(t, { disk, key, set }), [says('Hello again.')], [post]);
+  const without = await spoilFiles(t, used);
+  assert.ok(without.length > 0);
+  const d = await onNewMac(t, newMac(t, { disk, key, set, without }), [says('Hello again.')], [post]);
   const { report } = await status(d);
   const check = (): void => {
     assert.deepEqual(rows(d, 'SELECT state, count(*) FROM actions GROUP BY state ORDER BY state'), [
@@ -85,6 +88,7 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   check();
   assert.equal(report.expired, 2);
   assert.equal(report.unconfirmed.length, 1);
+  assert.deepEqual(new Set(report.lost), new Set(without));
   assert.deepEqual([report.draftsExpired, report.automationsHeld, report.grantsSuspended.length], [2, 2, 1]);
   // A suite once, without its parts, and the key of the model.
   assert.equal(report.accountsToSignIn.length, 4);
@@ -97,6 +101,8 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   const phone = await pairAgain(d, used.d.phone);
   // The page on the phone lists what waits for the owner, from the rows.
   const waits = await readRestore(phone);
+  // Only there can the owner let everything go on, so it names what may have gone out and what is missing.
+  assert.deepEqual([waits.unconfirmed, waits.lost], [1, without.length]);
   assert.deepEqual(new Set(waits.signIn.map((a) => a.id)), new Set(report.accountsToSignIn));
   assert.ok(waits.signIn.every((a) => a.name !== '' && a.line !== ''));
   assert.deepEqual(

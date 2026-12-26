@@ -459,20 +459,20 @@ private let older = "20261223T033000Z-e7-s1100"
   @Test func filesThatCannotBeReadAreNotCalledDamaged() async throws {
     try await ready()
     await flow.begin()
+    // What the daemon writes: its own test compares the two.
     try bench.scratch.write(
       "data/restore/staging/lost.json",
-      #"[{"sha256":"\#(String(repeating: "a", count: 64))","kind":"file","at":1798083000000,"talk":null,"name":"a.pdf","unread":true}]"#
-    )
+      String(decoding: repoFile("daemon/test/helper/lost-files.json"), as: UTF8.self))
     try fails("files_unread")
     await flow.look()
-    #expect(stop?.files.map(\.unread) == [true])
+    #expect(stop?.files.map(\.unread) == [true, nil])
     #expect(stop?.line == "Some files in this backup cannot be read right now.")
     for reason in ["destination_unreadable", "destination_silent", "files_unread"] {
       #expect(!RestoreTrouble.sentence(reason).contains("damaged"))
     }
     // The owner may still go on without them.
     await flow.goOn(without: try #require(stop?.files))
-    #expect(journal?.without?.count == 1 && journal?.error == nil)
+    #expect(journal?.without?.count == 2 && journal?.error == nil)
   }
 
   @Test func onceFilesAreInTheirPlaceNoOtherSetIsTaken() async throws {
@@ -584,7 +584,7 @@ private let older = "20261223T033000Z-e7-s1100"
     try bench.control.says(.daemonRestoreStatus, Self.report())
     await flow.look()
     guard case .report(let before) = flow.stage else { return #expect(Bool(false)) }
-    #expect(before.pause == "It is paused, and nothing was sent.")
+    #expect(before.pause == "It is paused. Putting it back sent nothing.")
     try bench.control.says(.daemonRestoreStatus, Self.report(resumedAt: 1_798_100_500_000))
     await flow.look()
     guard case .report(let late) = flow.stage else { return #expect(Bool(false)) }

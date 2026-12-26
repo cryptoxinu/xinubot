@@ -1010,7 +1010,7 @@ public struct WaitingSetting: Codable, Sendable, Equatable {
   }
 }
 
-/// The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time.
+/// The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. setAt and auditN are those of the first restore in a row that nobody had read. unconfirmed: actions that may have gone out though nobody can say so. lost: files that did not come back. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time.
 public struct RestoreView: Codable, Sendable, Equatable {
   public var id: Int
   public var kind: Kind
@@ -1019,12 +1019,14 @@ public struct RestoreView: Codable, Sendable, Equatable {
   public var auditN: Int
   public var seen: Bool
   public var paused: Bool
+  public var unconfirmed: Int
+  public var lost: Int
   public var signIn: [WaitingSignIn]
   public var grants: [GrantBody]
   public var automations: [WaitingAutomation]
   public var settings: [WaitingSetting]
 
-  public init(id: Int, kind: Kind, setAt: Millis, restoredAt: Millis, auditN: Int, seen: Bool, paused: Bool, signIn: [WaitingSignIn], grants: [GrantBody], automations: [WaitingAutomation], settings: [WaitingSetting]) {
+  public init(id: Int, kind: Kind, setAt: Millis, restoredAt: Millis, auditN: Int, seen: Bool, paused: Bool, unconfirmed: Int, lost: Int, signIn: [WaitingSignIn], grants: [GrantBody], automations: [WaitingAutomation], settings: [WaitingSetting]) {
     self.id = id
     self.kind = kind
     self.setAt = setAt
@@ -1032,6 +1034,8 @@ public struct RestoreView: Codable, Sendable, Equatable {
     self.auditN = auditN
     self.seen = seen
     self.paused = paused
+    self.unconfirmed = unconfirmed
+    self.lost = lost
     self.signIn = signIn
     self.grants = grants
     self.automations = automations
