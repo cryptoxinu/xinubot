@@ -2800,6 +2800,71 @@ public struct HeldBackAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// Without time the part has the one of the table again.
+public struct DayPartRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var part: Part
+  public var time: String?
+
+  public init(clientOpId: ClientOpId, part: Part, time: String? = nil) {
+    self.clientOpId = clientOpId
+    self.part = part
+    self.time = time
+  }
+
+  public enum Part: OpenEnum {
+    case morning
+    case noon
+    case afterLunch
+    case afternoon
+    case endOfDay
+    case evening
+    case tonight
+    case night
+    case unknown(String)
+
+    public static let known: [Self] = [.morning, .noon, .afterLunch, .afternoon, .endOfDay, .evening, .tonight, .night]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "morning": self = .morning
+      case "noon": self = .noon
+      case "after_lunch": self = .afterLunch
+      case "afternoon": self = .afternoon
+      case "end_of_day": self = .endOfDay
+      case "evening": self = .evening
+      case "tonight": self = .tonight
+      case "night": self = .night
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .morning: "morning"
+      case .noon: "noon"
+      case .afterLunch: "after_lunch"
+      case .afternoon: "afternoon"
+      case .endOfDay: "end_of_day"
+      case .evening: "evening"
+      case .tonight: "tonight"
+      case .night: "night"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct DayPartAnswer: Codable, Sendable, Equatable {
+  public var part: String
+  public var time: String
+
+  public init(part: String, time: String) {
+    self.part = part
+    self.time = time
+  }
+}
+
 /// The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will.
 public struct Today: Codable, Sendable, Equatable {
   public var asOf: Millis
@@ -5297,6 +5362,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/reminders/{bot}/{slug}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/reminders/upcoming", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/reminders/held", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/reminders/dayparts", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/today", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/attention/held", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/attention/less", auth: .device, approvalKey: nil, mutation: true, transient: false),

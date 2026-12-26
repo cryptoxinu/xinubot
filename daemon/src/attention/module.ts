@@ -2,9 +2,12 @@ import type { Reader } from '../engine/rows.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import type { DaemonModule } from '../host.ts';
+import { registerKnownLines } from '../memory/known-lines.ts';
+import { knownParts, mountDayParts } from '../reminders/known.ts';
 import { PART_CHANGED, ReminderTalk } from '../reminders/talk.ts';
 import { REMINDER_CHANGED } from '../reminders/which.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
+import { knownWords } from './known.ts';
 import { ownersWord } from './less.ts';
 import { Decisions } from './log.ts';
 import { mountAttention } from './routes.ts';
@@ -38,6 +41,9 @@ export function attentionModule(): DaemonModule {
       const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
       const decisions = new Decisions({ store: () => h.store, log: () => h.log });
       h.extend('attention', (at) => at.lower(ownersWord({ read, decisions })));
+      registerKnownLines('attention', knownWords);
+      registerKnownLines('dayparts', () => knownParts(h.store));
+      mountDayParts({ clock: h.clock, store: () => h.store });
       mountAttention({
         ...{ clock: h.clock, talk: attention },
         brief: () => h.port('brief'),

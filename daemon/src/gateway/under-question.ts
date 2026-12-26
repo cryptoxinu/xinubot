@@ -140,6 +140,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /reminders/{bot}/{slug}/state': 'kept',
   // Which firings this device says itself while Xinu Host cannot be reached.
   'POST /reminders/held': 'own',
+  // When every later "in the morning" of the owner is.
+  'POST /reminders/dayparts': 'refused',
   // What makes no sound any more, the owner would not hear of.
   'POST /attention/less': 'refused',
   // Which build runs, and with which data. What a way back has put aside is there once.

@@ -6,6 +6,7 @@ import { heldBack, heldWords } from '../../src/attention/held.ts';
 import { setWord } from '../../src/attention/less.ts';
 import { attentionModule } from '../../src/attention/module.ts';
 import { Visibility } from '../../src/gateway/private.ts';
+import type { KnownLine } from '../../src/memory/known-lines.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation, every } from '../support/automations.ts';
 import { calls, says } from '../support/loop-lab.ts';
@@ -102,6 +103,14 @@ test('attention.daemon: said in the talk or by a button, it holds at once, with 
     (await x.phone.change('POST', '/attention/less', { itemId, word })) as unknown as AttentionLessAnswer;
   assert.deepEqual(await less(item, 'never'), { word: 'never' });
   assert.deepEqual(words(), ['never']);
+  const lines = async () =>
+    ((await x.phone.call('GET', '/memory/search?space=personal'))['lines'] ?? []) as unknown as KnownLine[];
+  const [known] = await lines();
+  assert.equal(known?.text, 'Results of “shop” never come with a notification.');
+  const [method, path] = (known?.undo.route ?? '').split(' ');
+  await x.phone.change(method as 'POST', path ?? '', known?.undo.body ?? {});
+  assert.deepEqual([words(), await lines()], [[], []], 'the line takes it back');
+  await less(item, 'never');
   assert.deepEqual(await less(item, 'more'), { word: 'more' });
   assert.deepEqual(words(), []);
   await assert.rejects(less(line().id, 'less'), /unsupported/, 'a line of ours is no such thing');

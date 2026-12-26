@@ -235,7 +235,7 @@ const lastAct = (t: Tx, { bot, slug }: { bot: string; slug: string }): string =>
       .get([`aut:${bot}/${slug}`])?.['position'] ?? '',
   );
 
-const putTime = (t: Tx, now: DayParts, o: { part: DayPart; time: string }, deviceId: string): void =>
+export const putTime = (t: Tx, now: DayParts, o: { part: DayPart; time: string }, deviceId: string): void =>
   void t.putState({
     ...{ key: DAYPARTS, deviceId },
     value: { ...now, times: { ...now.times, [o.part]: o.time } } as unknown as JsonObject,

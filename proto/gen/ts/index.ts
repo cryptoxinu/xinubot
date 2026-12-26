@@ -3542,6 +3542,18 @@ export interface HeldBackAnswer {
   rows: HeldBackRow[];
 }
 
+/** Without time the part has the one of the table again. */
+export interface DayPartRequest {
+  clientOpId: ClientOpId;
+  part: "morning" | "noon" | "after_lunch" | "afternoon" | "end_of_day" | "evening" | "tonight" | "night";
+  time?: string;
+}
+
+export interface DayPartAnswer {
+  part: string;
+  time: string;
+}
+
 /** The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will. */
 export interface Today {
   asOf: Millis;
@@ -5537,6 +5549,7 @@ export const ROUTES = {
   "POST /reminders/{bot}/{slug}/state": {"method":"POST","path":"/reminders/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /reminders/upcoming": {"method":"GET","path":"/reminders/upcoming","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /reminders/held": {"method":"POST","path":"/reminders/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /reminders/dayparts": {"method":"POST","path":"/reminders/dayparts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /today": {"method":"GET","path":"/today","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /attention/held": {"method":"GET","path":"/attention/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /attention/less": {"method":"POST","path":"/attention/less","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

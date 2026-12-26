@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { NoticeCard } from '@xinu/proto';
+import type { KnownLine } from '../../src/memory/known-lines.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
@@ -113,6 +114,20 @@ test('reminders.dayparts: "morning means 7 for me" holds from then on, and Undo 
     "SELECT json_extract(value, '$.times.morning') AS at FROM owner_state WHERE key = 'dayparts'",
   );
   assert.equal(row?.['at'], '08:00');
+
+  const lines = async () =>
+    ((await x.phone.call('GET', '/memory/search?space=work'))['lines'] ?? []) as unknown as KnownLine[];
+  assert.deepEqual(await lines(), [], 'the hours of the table are nothing to know');
+  const set = await x.phone.change('POST', '/reminders/dayparts', { part: 'evening', time: '20:30' });
+  assert.deepEqual(set, { part: 'evening', time: '20:30' });
+  const [known] = await lines();
+  assert.equal(known?.text, '“evening” means 20:30 for you.');
+  await x.phone.change('POST', '/reminders/dayparts', known?.undo.body ?? {});
+  assert.deepEqual(await lines(), []);
+  await assert.rejects(
+    x.phone.change('POST', '/reminders/dayparts', { part: 'evening', time: '25:00' }),
+    /invalid_argument/,
+  );
   assert.equal(x.script.seen.length, 0);
 });
 

@@ -2977,6 +2977,18 @@ export interface HeldBackAnswer {
   rows: HeldBackRow[];
 }
 
+/** Without time the part has the one of the table again. */
+export interface DayPartRequest {
+  clientOpId: ClientOpId;
+  part: "morning" | "noon" | "after_lunch" | "afternoon" | "end_of_day" | "evening" | "tonight" | "night" | "unknown";
+  time?: string;
+}
+
+export interface DayPartAnswer {
+  part: string;
+  time: string;
+}
+
 /** The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will. */
 export interface Today {
   asOf: Millis;
@@ -5295,6 +5307,8 @@ export interface ReceivedTypes {
   "HeldBackQuery": HeldBackQuery;
   "HeldBackRow": HeldBackRow;
   "HeldBackAnswer": HeldBackAnswer;
+  "DayPartRequest": DayPartRequest;
+  "DayPartAnswer": DayPartAnswer;
   "Today": Today;
   "TodayPart": TodayPart;
   "TodayRow": TodayRow;

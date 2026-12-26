@@ -500,6 +500,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "HeldBackQuery": HeldBackQuery.self,
   "HeldBackRow": HeldBackRow.self,
   "HeldBackAnswer": HeldBackAnswer.self,
+  "DayPartRequest": DayPartRequest.self,
+  "DayPartAnswer": DayPartAnswer.self,
   "Today": Today.self,
   "TodayPart": TodayPart.self,
   "TodayRow": TodayRow.self,

@@ -13,7 +13,7 @@ import type { Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Brief, Composed } from '../scheduler/brief.ts';
 import type { Reminders } from '../scheduler/reminders.ts';
-import { classOf } from './classes.ts';
+import { classOf, threadOfItem } from './classes.ts';
 import { setWord } from './less.ts';
 import type { AttentionTalk } from './talk.ts';
 import { todayOf } from './today.ts';
@@ -47,12 +47,8 @@ export function mountAttention({ clock, talk, ...o }: AttentionParts): void {
   mount<RouteInput<AttentionLessRequest>, AttentionLessAnswer>('POST /attention/less', {
     handle(t, { body }, c) {
       const { itemId, word } = body;
-      const row = t
-        .prepare(
-          'SELECT thread_id FROM cards WHERE id = ?1 UNION ALL SELECT thread_id FROM runs WHERE id = ?1',
-        )
-        .get([itemId]);
-      if (row === undefined || !new Visibility(t, c.deviceId).thread(String(row['thread_id'])))
+      const threadId = threadOfItem(t, itemId);
+      if (threadId === undefined || (threadId !== null && !new Visibility(t, c.deviceId).thread(threadId)))
         return hidden('item');
       const found = classOf(t, itemId);
       if (found === null)

@@ -1725,6 +1725,31 @@
         "rows": { "type": "array", "items": { "$ref": "#/$defs/HeldBackRow" }, "maxItems": 200 }
       }
     },
+    "DayPartRequest": {
+      "description": "Without time the part has the one of the table again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "part"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "part": {
+          "type": "string",
+          "enum": ["morning", "noon", "after_lunch", "afternoon", "end_of_day", "evening", "tonight", "night"]
+        },
+        "time": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "examples": ["07:30"]
+        }
+      }
+    },
+    "DayPartAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part", "time"],
+      "properties": { "part": { "type": "string" }, "time": { "type": "string" } }
+    },
     "Today": {
       "description": "The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will.",
       "type": "object",
@@ -1794,7 +1819,11 @@
       "required": ["clientOpId", "itemId", "word"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "itemId": { "type": "string", "maxLength": 40 },
+        "itemId": {
+          "description": "A card, the run that answered, or the class itself as the lines of what the bots know name it.",
+          "type": "string",
+          "maxLength": 40
+        },
         "word": { "$ref": "#/$defs/AttentionWord" }
       }
     },
@@ -3407,6 +3436,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/HeldRequest" },
       "response": { "x-json": true }
+    },
+    "POST /reminders/dayparts": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/DayPartRequest" },
+      "response": { "$ref": "#/$defs/DayPartAnswer" }
     },
     "GET /today": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/Today" } },
     "GET /attention/held": {
