@@ -13,7 +13,14 @@ import {
   until,
 } from '../support/engine-start.ts';
 import { startService } from '../support/counting-service.ts';
-import { type KillCase, inLanes, killAndCheck, left, runDaemon } from '../support/fault-harness.ts';
+import {
+  type KillCase,
+  inLanes,
+  killAndCheck,
+  left,
+  notReadAsSaid,
+  runDaemon,
+} from '../support/fault-harness.ts';
 import { at } from '../support/race.ts';
 import { sayMetric } from '../../../evals/src/say.ts';
 import { codeIs, randomFrom, tempRoot } from '../support/temp-store.ts';
@@ -21,6 +28,17 @@ import { codeIs, randomFrom, tempRoot } from '../support/temp-store.ts';
 /** The daemons mostly wait, so there may be more of them than processors are free. */
 const LANES = 12;
 const RANDOM_KILLS = 100;
+
+test('recovery.checker: a message that another run has read counts as lost', () => {
+  const said = ['points 3', 'accepted one run_1', 'accepted two run_2', 'accepted one run_1'];
+  const read = (one: string | null, two: string | null) => [
+    { client_op_id: 'one', run_id: one },
+    { client_op_id: 'two', run_id: two },
+  ];
+  assert.deepEqual(notReadAsSaid(read('run_1', 'run_2'), said), []);
+  assert.deepEqual(notReadAsSaid(read('run_2', 'run_1'), said), ['one', 'two']);
+  assert.deepEqual(notReadAsSaid(read('run_1', null), said), ['two']);
+});
 
 test('recovery.kill_matrix', async (t) => {
   const parent = dirname(tempRoot(t));

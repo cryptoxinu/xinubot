@@ -1,5 +1,6 @@
 import type { TaskJson } from '../schema/types.ts';
-import { type Unclear, openLimits, unclearIn } from './checks.ts';
+import { stricterThan } from './change.ts';
+import { type Unclear, openLimits, unclearIn, withLimitOf } from './checks.ts';
 import type { Doubted } from './proposal.ts';
 import { listed } from './receipt.ts';
 import { voiced } from './voice.ts';
@@ -50,6 +51,13 @@ const line = (what: string, say?: string): Doubted => ({
   ...{ what, isLine: true },
   ...(say === undefined ? {} : { say }),
 });
+/** The older rules that are stricter than what was said now, each with the words that change it in one step. */
+export const stricterIn = (was: TaskJson, is: TaskJson): Doubted[] =>
+  stricterThan(was, is).map(({ old, now }) => {
+    const next = withLimitOf(old, now, is.sources);
+    const what = `"${quoted(old.words, 90)}" is stricter and still stands.`;
+    return next === null ? line(what) : line(`${what} Change it to "${quoted(next, 90)}"?`, next);
+  });
 /** All of them in so many lines, however many they are: none goes without being said. */
 export function linesOf(unchecked: readonly Unchecked[], room: number): Doubted[] {
   if (unchecked.length === 0) return [];
