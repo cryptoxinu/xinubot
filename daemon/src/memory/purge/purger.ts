@@ -1,4 +1,6 @@
+import { lstatSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import type { HomeRepo } from '../../bots/home-repo.ts';
 import { defineFaultPoints, fault, faultAt } from '../../engine/fault.ts';
@@ -21,6 +23,7 @@ import type {
 } from '../../ports.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import type { BlobStore, EventRow, Store, Tx } from '../../store/index.ts';
+import { isAway } from '../../store/datadir.ts';
 import { STATE, clearState, sharedState } from '../../store/purge.ts';
 import { sentence } from '../../host.ts';
 import { isFewWords, speaksOfTask, taughtBy } from '../../tasks/purge.ts';
@@ -64,7 +67,7 @@ import {
   type Narrow,
   searchRows,
 } from './rows.ts';
-import { askedAbout, shownTo } from './shown.ts';
+import { askedAbout, pathShownTo, shownTo } from './shown.ts';
 import { finderOf, isOwnText, isShown, preview, soughtIn } from './texts.ts';
 import { PURGE, filesUndone, undoneBy } from './undo.ts';
 
@@ -499,12 +502,19 @@ export class DataPurger implements Purger {
     for (const p of this.#mine()) add(p.table, await searchRows(read, p, find, digest, breath, narrow));
     for (const p of this.#given)
       for (const text of new Set(texts)) add(p.name, p.clearOnly === true ? [] : await p.find(text));
-    const files = await searchBlobs(read, blobs(), find, digest, narrow?.find);
+    const [notOpened, closed, links]: [string[], string[], string[]] = [[], [], []];
+    const files = await searchBlobs(read, blobs(), {
+      ...{ find, inSessions: narrow?.find, digest },
+      closed: (path, e) => {
+        this.#cannot('blobs/', e);
+        notOpened.push(path);
+        closed.push(path);
+      },
+    });
     add(
       'blobs/',
       files.flatMap((f) => (f.session ? [] : [f.item])),
     );
-    const [notOpened, closed, links]: [string[], string[], string[]] = [[], [], []];
     for (const f of FOLDERS) {
       const items = await searchFolder(root, f, find, digest, {
         closed: (path, e) => {
@@ -566,10 +576,12 @@ export class DataPurger implements Purger {
 
   /** `deviceId`: who asks. What is kept from that device is not on the card either. */
   async card(refs: readonly string[], deviceId: string): Promise<PurgeCard> {
-    const { store, clock } = this.#p;
+    const { store, clock, root } = this.#p;
     const shown = <T extends { ref: string }>(items: readonly T[]): T[] =>
       store().readTx((r) => {
-        const isShown = shownTo(r, { store: store(), deviceId, now: clock.now(), digest: digests(r) });
+        const isShown = shownTo(r, {
+          ...{ store: store(), root, deviceId, now: clock.now(), digest: digests(r) },
+        });
         return items.filter((i) => isShown(i.ref));
       });
     const g = await this.gather(shown(refs.map((ref) => ({ ref }))).map((i) => i.ref));
@@ -588,7 +600,11 @@ export class DataPurger implements Purger {
         ...['sent_copies', 'sent_folder', 'provider_logs'],
         ...(await this.#outOfReach()),
       ],
-      notOpened: g.notOpened,
+      notOpened: store().readTx((r) => {
+        const isShown = pathShownTo(r, { deviceId });
+        // Of what is kept from this device it hears the place alone.
+        return [...new Set(g.notOpened.map((path) => (isShown(path) ? path : `${path.split(sep)[0]}/`)))];
+      }),
       mayHold: shown(g.mayHold).map(named),
     };
   }
@@ -748,10 +764,13 @@ export class DataPurger implements Purger {
     store().compact();
     FAULT: await faultAt('purge_after_compact');
     const [left, few] = [match.left, match.mayHold ?? []].map((refs) => this.#stillThere(refs));
+    // What could not be opened and has gone all the same holds nothing, and its name is not kept either.
+    const closed = (match.closed ?? []).filter((path) => this.#isThere(path));
     store().tx((t) => {
+      this.#setMatch(t, id, { closed });
       putNotice(t, {
         code: 'purge_done',
-        text: said(match, { left: left ?? [], few: few ?? [], unresolved }),
+        text: said({ ...match, closed }, { left: left ?? [], few: few ?? [], unresolved }),
       });
       this.#note(t, 'purge_done', id);
     });
@@ -956,6 +975,15 @@ export class DataPurger implements Purger {
     const seen = new Set(rows);
     const byRow = (ref: string): boolean => this.#mine().some((p) => ref.startsWith(p.ids));
     return left.filter((ref) => seen.has(ref) || !byRow(ref));
+  }
+
+  #isThere(path: string): boolean {
+    try {
+      lstatSync(join(this.#p.root, path));
+      return true;
+    } catch (e) {
+      return !isAway(e);
+    }
   }
 
   // -- The ledger
