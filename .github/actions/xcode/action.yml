@@ -1,5 +1,5 @@
 name: Xcode
-description: Prints the toolchain, stops when the pinned one is missing, checks the Swift format and writes the projects
+description: Prints the toolchain, stops when the pinned one is missing, and writes the projects
 runs:
   using: composite
   steps:
@@ -19,7 +19,5 @@ runs:
           xcrun simctl list devices available
           exit 1
         fi
-    - run: xcrun swift-format lint --strict --recursive apps
-      shell: bash
     - run: pnpm xcode:generate
       shell: bash

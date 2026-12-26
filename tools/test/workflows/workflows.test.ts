@@ -853,10 +853,37 @@ test(
     }
     assert.deepEqual(several, [
       ...['ci.yml/static', 'ci.yml/supply'],
-      ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared'],
+      ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared', 'lane.yml/phone', 'lane.yml/mac_client'],
       ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures'],
       ...['mac.yml/mac_client', 'mac.yml/daemon'],
     ]);
+  },
+);
+
+test(
+  'workflows.checks: the style of Swift is asked once and stops no other check',
+  { skip: NO_LANE_FILE },
+  () => {
+    const jobsOf = (file: string) =>
+      (
+        parsed(readFileSync(join(ROOT, '.github', file), 'utf8')) as {
+          jobs: Record<string, { steps: { run?: string; uses?: string }[] }>;
+        }
+      ).jobs;
+    const style = 'xcrun swift-format lint --strict --recursive --parallel apps';
+    // In the set-up one line that is too long would leave every job without a single test.
+    assert.doesNotMatch(readFileSync(join(ROOT, '.github/actions/xcode/action.yml'), 'utf8'), /swift-format/);
+    const asks = (file: string): string[] =>
+      Object.entries(jobsOf(file)).flatMap(([name, { steps = [] }]) =>
+        steps.filter((s) => s.run === style).map(() => name),
+      );
+    assert.deepEqual(asks('workflows/mac.yml'), ['host']);
+    // A lane tries only the parts that it changed, so each of its Mac jobs asks.
+    const onMac = Object.entries(jobsOf('workflows/lane.yml')).flatMap(([name, { steps = [] }]) =>
+      steps.some((s) => s.uses === './.github/actions/xcode') ? [name] : [],
+    );
+    assert.deepEqual(asks('workflows/lane.yml'), onMac);
+    assert.ok(onMac.length >= 4);
   },
 );
 
