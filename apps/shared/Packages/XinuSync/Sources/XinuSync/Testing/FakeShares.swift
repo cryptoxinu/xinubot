@@ -4,49 +4,28 @@
   import XinuSigning
   import XinuVerify
 
-  /// A folder or a permission that waits for its signature.
+  /// A folder that waits for its signature.
   struct FakeShare: Sendable {
-    enum Kind: Sendable {
-      case folder(Rules.Folder)
-      case grant(GrantBody, covers: [GrantSwitch])
-    }
     let id: ProposalId
-    let kind: Kind
-    let diff: String
+    let folder: Rules.Folder
+    var diff: String { "Folder \(folder.path): \(folder.access)" }
   }
 
   extension FakeDaemon {
     /// Nil when it is about something else.
     func stageShare(_ items: [JSONValue]) throws -> Data? {
       guard items.count == 1, case .object(let item) = items[0],
-        case .string(let kind)? = item["kind"], kind == "folder" || kind == "grant"
+        item["kind"] == .string("folder")
       else { return nil }
       func text(_ name: String) throws -> String {
         guard case .string(let value)? = item[name] else { throw refusal(.invalidArgument) }
         return value
       }
-      let share: FakeShare
-      if kind == "folder" {
-        let folder = Rules.Folder(
+      let share = FakeShare(
+        id: id("prp"),
+        folder: Rules.Folder(
           folderId: id("fld"), space: try text("space"), label: try text("label"),
-          path: try text("path"), access: try text("access"))
-        share = FakeShare(
-          id: id("prp"), kind: .folder(folder), diff: "Folder \(folder.path): \(folder.access)")
-      } else {
-        let covers: [GrantSwitch] =
-          (item["coversTainted"] == .bool(true) ? [.tainted] : [])
-          + (item["coversDisclosure"] == .bool(true) ? [.disclosure] : [])
-        let body = GrantBody(
-          grantId: id("grt"), tool: try text("tool"), operation: try text("operation"),
-          subject: try read(Subject.self, json(item["subject"] ?? .null)), binding: 1,
-          bot: try text("bot"), space: try text("space"), coversTainted: false,
-          coversDisclosure: false, scope: .standing, issuedAt: now().millis,
-          notAfter: now().addingTimeInterval(180 * 86_400).millis, epoch: epoch, deviceId: "",
-          nonce: "")
-        share = FakeShare(
-          id: id("prp"), kind: .grant(body, covers: covers),
-          diff: "Without asking again, \(body.tool)")
-      }
+          path: try text("path"), access: try text("access")))
       settings.shares.append(share)
       return try json(
         PolicyPendingAnswer(
@@ -63,10 +42,8 @@
 
     /// The newer signature takes the place of the one before for the same folder and space.
     func sign(_ body: OwnerFolder) throws {
-      for share in settings.shares {
-        guard case .folder(let folder) = share.kind, folder.folderId == body.folderId else {
-          continue
-        }
+      for share in settings.shares where share.folder.folderId == body.folderId {
+        let folder = share.folder
         guard folder.path == body.path, folder.space == body.space,
           folder.access == body.access.rawValue,
           settings.copiedBy[folder.path] == body.copiedBy
@@ -86,32 +63,102 @@
       throw refusal(.notFound)
     }
 
-    /// The permission as it was offered. Nil when it does not wait here.
-    func minted(_ grant: String) -> (body: GrantBody, covers: [GrantSwitch])? {
-      for case .grant(let body, let covers) in settings.shares.map(\.kind)
-      where body.grantId == grant { return (body, covers) }
-      return nil
-    }
-
-    func put(_ signed: GrantBody) {
+    /// What the rules say of a sheet that they list already: its new terms, each in the place of the one before.
+    func list(_ sheet: MandateBody, _ offer: MandateOffer) {
+      let isListed = settings.grants.contains { $0.body?.mandateId == sheet.mandateId }
+      guard isListed || lists.contains(sheet.pendingId) else { return }
       set {
-        $0.shares.removeAll {
-          if case .grant(let body, _) = $0.kind { body.grantId == signed.grantId } else { false }
+        for term in offer.terms where term.digest == nil {
+          $0.grants.removeAll { old in
+            guard var body = old.body else { return false }
+            // The folder that has taken the place of its own.
+            if let now = old.folder?.now { body.subject = .folder(FolderSubject(folderId: now)) }
+            return term.grant.isSameAct(body)
+          }
+          $0.grants.append(Rules.Grant(id: term.grant.grantId, counts: true, body: term.grant))
         }
-        $0.grants.removeAll {
-          guard let old = $0.body else { return false }
-          let isSamePlace =
-            if case .folder(let folder) = signed.subject { $0.folder?.now == folder.folderId } else
-            {
-              false
-            }
-          return old.tool == signed.tool && old.operation == signed.operation
-            && (old.subject == signed.subject || isSamePlace) && old.bot == signed.bot
-            && old.space == signed.space
-        }
-        $0.grants.append(Rules.Grant(id: signed.grantId, counts: true, body: signed))
         $0.note("policy")
       }
+    }
+
+    /// What the owner allows on a page, without a question of a bot. It goes on the list of that bot, or starts one.
+    func newList(_ draft: MandateDraft) throws -> MandateOffer {
+      let old = settings.grants.filter(\.counts).compactMap(\.body).filter { grant in
+        grant.mandateId != nil && grant.bot == draft.bot && grant.space == draft.space
+          && draft.add?.contains {
+            $0.tool == grant.tool && $0.operation == grant.operation && $0.subject == grant.subject
+          } != true
+      }
+      let terms = try old.map { MandateTerm(grant: $0, digest: sha256Hex(try canonicalJson($0))) }
+      let (pending, mandate) = (
+        draft.pendingId ?? id("prp"), old.first?.mandateId ?? id("mnd")
+      )
+      let fresh = (draft.add ?? []).map { wish in
+        let covers: [GrantSwitch] =
+          (wish.coversTainted == true ? [.tainted] : [])
+          + (wish.coversDisclosure == true ? [.disclosure] : [])
+        let grant = GrantBody(
+          grantId: id("grt"), tool: wish.tool, operation: wish.operation, subject: wish.subject,
+          binding: 1, bot: draft.bot, space: draft.space,
+          coversTainted: wish.coversTainted == true,
+          coversDisclosure: wish.coversDisclosure == true,
+          scope: .standing, issuedAt: now().millis,
+          notAfter: now().addingTimeInterval(180 * 86_400).millis, epoch: epoch,
+          mandateId: mandate, covers: wish.covers, perDay: wish.perDay, sameText: wish.sameText,
+          deviceId: "", nonce: "")
+        return MandateTerm(grant: grant, switches: covers)
+      }
+      guard !fresh.isEmpty else { throw refusal(.invalidArgument) }
+      lists.insert(pending)
+      return offer(draft, terms + fresh, pending, mandate, base: old.isEmpty ? 0 : 1)
+    }
+
+    /// An edit of a sheet that is in force, as `mandates/draw.ts` draws it.
+    func drawn(_ draft: MandateDraft, over mandate: MandateId) throws -> MandateOffer {
+      let all = settings.grants.filter {
+        $0.body?.mandateId == mandate && $0.body?.bot == draft.bot && $0.body?.space == draft.space
+      }
+      guard !all.isEmpty else { throw refusal(.notFound) }
+      let stays = try all.filter { $0.counts && draft.remove?.contains($0.id) != true }
+        .compactMap(\.body).map {
+          MandateTerm(grant: $0, digest: sha256Hex(try canonicalJson($0)))
+        }
+      let fresh = try (draft.add ?? []).map { wish in
+        guard
+          var grant = all.compactMap(\.body).first(where: {
+            $0.tool == wish.tool && $0.operation == wish.operation
+              && ($0.subject == wish.subject || draft.remove?.contains($0.grantId) == true)
+          })
+        else { throw refusal(.invalidArgument) }
+        grant.subject = wish.subject
+        (grant.grantId, grant.epoch) = (id("grt"), epoch)
+        (grant.coversTainted, grant.coversDisclosure) = (
+          wish.coversTainted == true, wish.coversDisclosure == true
+        )
+        return MandateTerm(
+          grant: grant,
+          switches: (grant.coversTainted ? [.tainted] : [])
+            + (grant.coversDisclosure ? [.disclosure] : []))
+      }
+      return offer(draft, stays + fresh, id("prp"), mandate, base: 1)
+    }
+
+    private func offer(
+      _ draft: MandateDraft, _ terms: [MandateTerm], _ pending: ProposalId, _ mandate: MandateId,
+      base: Int
+    ) -> MandateOffer {
+      let sheet = MandateBody(
+        expiresAt: 0, epoch: epoch, deviceId: "", nonce: "", pendingId: pending,
+        mandateId: mandate, version: base + 1, baseRevision: base, bot: draft.bot,
+        space: draft.space,
+        everyday: true, purpose: "What you allowed from now on.", purposeBy: .owner,
+        grants: terms.map { $0.digest ?? "" },
+        reach: MandateReach(uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0),
+        balance: MandateBalance(modelDayMicro: 0, modelMonthMicro: 0), report: .brief, awayDays: 3,
+        notAfter: now().addingTimeInterval(90 * 86_400).millis)
+      return MandateOffer(
+        pendingId: pending, why: .new, baseRevision: base, sheet: sheet, terms: terms, changes: [],
+        bounds: [])
     }
 
     /// One tap, which may come twice.
@@ -145,24 +192,21 @@
     var sharesPending: [[String: Any]] {
       get throws {
         try settings.shares.map { share in
-          var all: [String: Any] = [
+          var folder = try loose([share.folder])[0]
+          folder["copiedBy"] = settings.copiedBy[share.folder.path]
+          return [
             "pendingId": share.id, "diff": share.diff, "diffDigest": sha256Hex(share.diff),
-            "createdAt": now().millis, "fromDisk": false,
+            "createdAt": now().millis, "fromDisk": false, "folder": folder,
           ]
-          switch share.kind {
-          case .folder(let folder):
-            var shown = try loose([folder])[0]
-            shown["copiedBy"] = settings.copiedBy[folder.path]
-            all["folder"] = shown
-          case .grant(let body, let covers):
-            all["grant"] = try loose([body])[0]
-            all["switches"] = [
-              "tainted": covers.contains(.tainted), "disclosure": covers.contains(.disclosure),
-            ]
-          }
-          return all
         }
       }
+    }
+  }
+
+  extension GrantBody {
+    fileprivate func isSameAct(_ other: GrantBody) -> Bool {
+      tool == other.tool && operation == other.operation && subject == other.subject
+        && bot == other.bot && space == other.space
     }
   }
 #endif

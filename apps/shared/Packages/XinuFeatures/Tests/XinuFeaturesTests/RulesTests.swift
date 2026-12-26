@@ -203,16 +203,15 @@ import XinuSync
 
   @Test func aNewPermissionNamesOnePersonOrOneSite() {
     var wish = Allowance(bot: "mara", space: "personal")
-    #expect(!wish.tainted && !wish.disclosure && wish.item == nil)
+    #expect(!wish.tainted && !wish.disclosure && wish.draft == nil)
     wish.person = " Lena@Example.com "
-    #expect(wish.item == nil, "from which account is not said")
+    #expect(wish.draft == nil, "from which account is not said")
     wish.account = "acc_1"
+    let person = wish.draft?.add?.first
     #expect(
-      wish.item?["subject"]
-        == .object([
-          "kind": .string("contact"), "account": .string("acc_1"),
-          "handle": .string("lena@example.com"),
-        ]))
+      person?.subject
+        == .contact(ContactSubject(account: "acc_1", handle: "lena@example.com")))
+    #expect(person?.covers == [.firstContact], "a new conversation is part of what is said")
     #expect(
       wish.reach
         == "This covers every conversation with lena@example.com, also new ones, and nobody else.")
@@ -221,11 +220,10 @@ import XinuSync
     }
     wish.whom = .site
     wish.site = "Shop.example/cart?x=1"
-    #expect(
-      wish.item?["subject"]
-        == .object(["kind": .string("site"), "origin": .string("https://shop.example")]))
-    #expect(wish.item?["coversTainted"] == .bool(false))
-    #expect(wish.item?["coversDisclosure"] == .bool(false))
+    let site = wish.draft?.add?.first
+    #expect(site?.subject == .site(SiteSubject(origin: "https://shop.example")))
+    #expect(site?.coversTainted == false && site?.coversDisclosure == false)
+    #expect(wish.draft?.everyday == true && wish.draft?.bot == "mara")
     #expect(Allowance.origin("https://shop.example:8443/a") == "https://shop.example:8443")
     for bad in ["", "shop", "http://shop.example", "https://me@shop.example", "a b.example"] {
       #expect(Allowance.origin(bad) == nil, "\(bad)")
@@ -237,13 +235,18 @@ import XinuSync
     var wish = Allowance(whom: .site, bot: "mara", space: "personal")
     wish.site = "shop.example"
     wish.tainted = true
-    let ask = try await OwnerAsk.share(try #require(wish.item), open.workspace)
-    guard case .grant(let grant, _) = ask.request else {
-      Issue.record("another request")
-      return
-    }
+    let first = try await open.workspace.draw(try #require(wish.draft))
+    // The same list, looked at a second time after a change: it is one that waits, not two.
+    wish.site = "books.example"
+    var again = try #require(wish.draft)
+    again.pendingId = first.id
+    let drawn = try await open.workspace.draw(again)
+    #expect(drawn.id == first.id)
+    #expect(await open.daemon.drafts.count == 1)
+    let grant = try #require(drawn.fresh.first?.grant)
     #expect(grant.coversTainted && !grant.coversDisclosure)
-    await open.stage.perform(.sign(ask.request), card: nil)
+    #expect(grant.subject == .site(SiteSubject(origin: "https://books.example")))
+    await open.stage.perform(.sign(.mandate([drawn])), card: nil)
     let sheet = try await signing(in: open)
     await sheet.sign()
     #expect(sheet.isDone && sheet.problem == nil)

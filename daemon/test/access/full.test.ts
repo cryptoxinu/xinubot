@@ -178,8 +178,9 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       return await answer(call());
     },
   };
-  // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, and `manifest.never_real`.
-  const elsewhere = ['starts_itself', 'mcp:*.*'];
+  // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, `manifest.never_real`, `access.planning`.
+  const planning = ['schedule.create', 'schedule.update', 'schedule.enable'];
+  const elsewhere = ['starts_itself', 'mcp:*.*', ...planning];
   assert.deepEqual(
     [...Object.keys(cases), ...elsewhere].sort(),
     PRESENT.never.map((n) => n.what).sort(),

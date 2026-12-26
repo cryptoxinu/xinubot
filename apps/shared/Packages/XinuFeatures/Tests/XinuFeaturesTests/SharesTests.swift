@@ -60,17 +60,21 @@ import XinuSync
     #expect(faces(demo) == 1)
   }
 
+  /// A permission is a term of a sheet, so that sheet is read and signed.
   @Test func oneSignatureChangesAPermission() async throws {
     let (demo, workspace, access) = try await opened()
     let old = try #require(access.grants(of: "poppy").first?.body)
-    let request = try #require(try await access.change(old, tainted: true))
-    guard case .grant(let asked, _) = request else {
+    let more = try #require(try await access.change(old, tainted: true))
+    guard case .mandate(let sheets) = more, let asked = sheets.first?.fresh.first?.grant else {
       Issue.record("another request")
       return
     }
+    #expect(sheets.count == 1 && sheets[0].sheet.mandateId == old.mandateId)
     #expect(
       asked.coversTainted && !asked.coversDisclosure, "what the sheet shows is what is signed")
-    let model = await sheet(request, workspace)
+    await access.load()
+    #expect(access.grants(of: "poppy").first?.body == old, "asked for is not signed")
+    let model = await sheet(more, workspace)
     await model.sign()
     #expect(model.problem == nil && model.isDone)
     await access.load()
@@ -78,6 +82,14 @@ import XinuSync
     #expect(now.count == 1 && now.first?.coversTainted == true)
     #expect(now.first?.grantId == asked.grantId && now.first?.subject == old.subject)
     #expect(faces(demo) == 1)
+
+    // The same way back: it covers less then, and not both.
+    let less = try #require(try await access.change(try #require(now.first), tainted: false))
+    guard case .mandate(let next) = less else {
+      Issue.record("another request")
+      return
+    }
+    #expect(next.first?.fresh.map(\.grant.coversTainted) == [false])
   }
 
   @Test func aPermissionOfAFolderThatWasSharedAgain() async throws {
@@ -99,25 +111,6 @@ import XinuSync
     let stopped = try #require(access.grants(of: nil).first { !$0.counts })
     #expect(stopped.folder?.label == "Plans" && stopped.folder?.now == nil)
     #expect(SharesView.why(stopped).contains("Share it again"))
-  }
-
-  /// One that is put away on its sheet does not wait on the page of the rules.
-  @Test func aPermissionIsDeclinedOnItsSheet() async throws {
-    let (_, workspace, access) = try await opened()
-    let old = try #require(access.grants(of: nil).first?.body)
-    let request = try #require(try await access.change(old, disclosure: true))
-    let waiting: WaitingChanges = try await workspace.load("/policy")
-    let change = try #require(waiting.pending.first { $0.grant != nil })
-    // The page of the rules leads to the same sheet.
-    guard case .grant(let same, let id)? = OwnerAsk.request(change, version: 3) else {
-      Issue.record("it cannot be signed there")
-      return
-    }
-    #expect(same.coversDisclosure && id == change.pendingId)
-    let model = await sheet(request, workspace)
-    await model.decline()
-    let after: WaitingChanges = try await workspace.load("/policy")
-    #expect(!after.pending.contains { $0.grant != nil })
   }
 
   @Test func oneTapMakesItAskAgain() async throws {

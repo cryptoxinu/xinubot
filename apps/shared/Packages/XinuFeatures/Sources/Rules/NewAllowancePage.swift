@@ -45,26 +45,27 @@ struct Allowance: Equatable {
     return plain.lowercased()
   }
 
-  /// Nil until everything is said.
-  var item: JSONObject? {
-    let subject: JSONObject
+  /// The list of what the bot may do from now on, with this on it. Nil until everything is said.
+  var draft: MandateDraft? {
+    term.map { MandateDraft(bot: bot, space: space, everyday: true, add: [$0]) }
+  }
+
+  private var term: TermDraft? {
     switch whom {
     case .person:
       guard let account, let handle = Self.handle(person) else { return nil }
-      subject = [
-        "kind": .string("contact"), "account": .string(account), "handle": .string(handle),
-      ]
+      // It is for new conversations too, so the first message to them is part of it. A number gets text messages.
+      let covers: [Condition] = handle.contains("@") ? [.firstContact] : [.firstContact, .text]
+      return TermDraft(
+        tool: "draft_message", operation: "send",
+        subject: .contact(ContactSubject(account: account, handle: handle)), covers: covers,
+        coversTainted: tainted, coversDisclosure: disclosure)
     case .site:
       guard let origin = Self.origin(site) else { return nil }
-      subject = ["kind": .string("site"), "origin": .string(origin)]
+      return TermDraft(
+        tool: "web_fetch", operation: "fetch", subject: .site(SiteSubject(origin: origin)),
+        coversTainted: tainted, coversDisclosure: disclosure)
     }
-    let (tool, operation) =
-      whom == .person ? ("draft_message", "send") : ("web_fetch", "fetch")
-    return [
-      "kind": .string("grant"), "tool": .string(tool), "operation": .string(operation),
-      "subject": .object(subject), "bot": .string(bot), "space": .string(space),
-      "coversTainted": .bool(tainted), "coversDisclosure": .bool(disclosure),
-    ]
   }
 
   /// How far it reaches, in words.
@@ -89,7 +90,8 @@ struct NewAllowancePage: View {
   @State private var wish: Allowance?
   @State private var accounts: [ConnectionView]?
   @State private var isBusy = false
-  @State private var staged: ProposalId?
+  /// Drawn from this page, and not signed yet.
+  @State private var drawn: VerifiedOffer?
   @Environment(\.leave) private var leave
   private let bot: Slug?
 
@@ -115,7 +117,7 @@ struct NewAllowancePage: View {
       .padding(.horizontal, Space.page).padding(.top, Space.l)
     } buttons: {
       Pill("Look at it", size: .large, id: "allow.sign") { ask() }
-        .disabled(isBusy || wish?.item == nil || !workspace.link.isLive)
+        .disabled(isBusy || wish?.draft == nil || !workspace.link.isLive)
     }
     .task(id: bots.map(\.id)) { begin() }
     .rereads(workspace, stage) { await read() }
@@ -131,11 +133,11 @@ struct NewAllowancePage: View {
 
   private func read() async {
     if let answer = try? await workspace.connections() { accounts = answer.accounts }
-    // It was signed, or put away: either way it waits no longer.
-    guard let staged, let rules: WaitingChanges = try? await workspace.load("/policy"),
-      self.staged == staged, !rules.pending.contains(where: { $0.pendingId == staged })
+    // Once it was signed it waits no longer.
+    guard let drawn, let now: MandatesAnswer = try? await workspace.load("/mandates"),
+      self.drawn?.id == drawn.id, !now.waiting.contains(where: { $0.pendingId == drawn.id })
     else { return }
-    self.staged = nil
+    self.drawn = nil
     leave()
   }
 
@@ -263,13 +265,17 @@ struct NewAllowancePage: View {
   }
 
   private func ask() {
-    guard let item = wish?.item, !isBusy else { return }
+    guard var draft = wish?.draft, !isBusy else { return }
+    // Another look at the same list changes the one that waits.
+    if let drawn, drawn.sheet.bot == draft.bot, drawn.sheet.space == draft.space {
+      draft.pendingId = drawn.id
+    }
     isBusy = true
     Task {
       do {
-        let ask = try await OwnerAsk.share(item, workspace)
-        staged = ask.change
-        await stage.perform(.sign(ask.request), card: nil)
+        let sheet = try await workspace.draw(draft)
+        drawn = sheet
+        await stage.perform(.sign(.mandate([sheet])), card: nil)
       } catch { stage.problem = Words.problem(error) }
       isBusy = false
     }

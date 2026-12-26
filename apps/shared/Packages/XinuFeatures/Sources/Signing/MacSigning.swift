@@ -173,7 +173,7 @@ private struct MacSigningFoot: View {
 
   @ViewBuilder private var notNow: some View {
     if model.approval == nil {
-      word("Not now", id: "signing.not_now") { model.dismiss() }
+      word(model.isMandate ? "Back" : "Not now", id: "signing.not_now") { model.dismiss() }
     } else if model.choice == .once {
       word("Not now", id: "signing.deny") { Task { await model.deny() } }
     } else {

@@ -686,6 +686,7 @@ public final class Workspace {
       "decision": .string(decision.rawValue), "authority": try json(signed.authority),
     ]
     if let grant = signed.grant { body["grant"] = try json(grant) }
+    if let selection = signed.selection { body["selection"] = try json(selection) }
     try await outbox.enqueue(
       Mutation(
         kind: .decision, route: "POST /actions/\(approval.actionId)/decision", body: body,
@@ -710,19 +711,34 @@ public final class Workspace {
     guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
       throw VerifyError.wrongCreator
     }
-    try await sign(
-      body.grants.filter(shown.contains).map(\.body), reason: reason, ifStill: isAsked)
-  }
-
-  /// Permissions as the daemon made them, under one look at the face.
-  public func sign(
-    _ bodies: [GrantBody], reason: String, ifStill isAsked: StillAsked = { true }
-  ) async throws {
+    let bodies = body.grants.filter(shown.contains).map(\.body)
     let grants = try await signing(ifStill: isAsked) {
       try await $0.renew(bodies, reason: reason)
     }
     try await now(
       Mutation(kind: .other, route: "POST /policy/confirm", body: ["grants": try json(grants)]))
+  }
+
+  /// A sheet as the daemon draws it for this wish. It gives nothing until it is signed.
+  public func draw(_ draft: MandateDraft) async throws -> VerifiedOffer {
+    let answer = try await now(
+      Mutation(
+        kind: .other, route: "POST /mandates/pending", body: ["draft": try json(draft)]))
+    let offer = try JSONDecoder().decode(MandateOffer.self, from: JSONEncoder().encode(answer))
+    return try verify(offer)
+  }
+
+  /// The sheets of what a bot may do alone, all of them or none, under one Face ID (L42c, rule 19).
+  public func confirm(
+    _ sheets: [VerifiedOffer], covering: [String: Set<GrantSwitch>], reason: String,
+    ifStill isAsked: StillAsked = { true }
+  ) async throws {
+    let selections = try await signing(ifStill: isAsked) {
+      try await $0.select(sheets, covering: covering, reason: reason)
+    }
+    try await now(
+      Mutation(
+        kind: .other, route: "POST /mandates/confirm", body: ["selections": try json(selections)]))
   }
 
   /// Puts a change of the rules away. It leaves the rules as they are, so the device alone is enough.
@@ -815,6 +831,8 @@ public final class Workspace {
         "POST /proposals/\(proposal.proposalId)/resolve",
         ["decision": .string("accept"), "confirmReplace": .bool(proposal.confirmReplace)]
       )
+    // It goes with its terms (`confirm`).
+    case .mandate: throw GateError.notOffered
     // `letIn` sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
     case .release: ("POST /update/start", [:])

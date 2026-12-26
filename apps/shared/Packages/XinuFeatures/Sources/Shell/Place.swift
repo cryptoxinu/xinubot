@@ -18,6 +18,7 @@ public enum Place: Hashable, Sendable {
   /// The owner's devices at home.
   case rooms
   case you
+  case mandates
   case mac
   case connection
   case ownRelay
@@ -184,6 +185,7 @@ struct PhoneShell: View {
       case "inbox": return .inbox
       case "rooms": return .rooms
       case "you": return showsYou ? nil : .you
+      case "mandates": return .mandates
       case "mac": return .mac
       case "connection": return .connection
       case "relay": return .ownRelay
@@ -225,8 +227,8 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "new_bot", "inbox", "rooms",
-    /// "you", "mac", "log", "connection", "relay", "device", "setup", "key", "limits", "models", "waiting", "folder",
-    /// "kept", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
+    /// "you", "mandates", "mac", "log", "connection", "relay", "device", "setup", "key", "limits", "models", "waiting",
+    /// "folder", "kept", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
     /// "memory.<slug>", "suggestions", "voices", "voice.<slug>", "audiences", "file.<path>", "history.<path>", the name
     /// of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change
     /// of the rules.
@@ -275,6 +277,7 @@ struct PlaceView: View {
     case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
     case .botEdit(let bot): BotEditPage(bot, workspace: workspace, stage: stage, go: go).id(bot)
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
+    case .mandates: MandatesScreen(stage: stage, bots: roster.faces)
     case .leftOver: LeftOverPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .connection: ConnectionPage(workspace: workspace, stage: stage, go: go)

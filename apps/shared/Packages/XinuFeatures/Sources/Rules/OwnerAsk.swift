@@ -28,10 +28,8 @@ enum OwnerAsk {
     policy(staged.pendingId, staged.diffDigest, staged.policyVersion, staged.automations)
   }
 
-  /// A folder is signed with its own words, everything else with the change itself. Nil for a permission, which has a
-  /// sheet of its own.
-  static func confirm(_ change: WaitingChanges.Change, version: Int) -> OwnerBody? {
-    if change.grant != nil { return nil }
+  /// A folder is signed with its own words, everything else with the change itself.
+  static func confirm(_ change: WaitingChanges.Change, version: Int) -> OwnerBody {
     guard let folder = change.folder else {
       return policy(
         change.pendingId, change.diffDigest, change.policyVersion ?? version, change.automations)
@@ -43,22 +41,16 @@ enum OwnerAsk {
         copiedBy: folder.copiedBy))
   }
 
-  /// What the signing sheet gets for a change that waits.
-  static func request(_ change: WaitingChanges.Change, version: Int) -> SigningRequest? {
-    if let grant = change.permission { return .grant(grant, change: change.pendingId) }
-    return confirm(change, version: version).map(SigningRequest.owner)
-  }
-
-  /// Asks for a folder or a permission, and gives what the owner has to sign for it.
-  static func share(_ item: JSONObject, _ workspace: Workspace) async throws
-    -> (change: ProposalId, request: SigningRequest)
+  /// Asks for a folder, and gives what the owner has to sign for it.
+  static func folder(_ item: JSONObject, _ workspace: Workspace) async throws
+    -> (change: ProposalId, body: OwnerBody)
   {
     let answer = try await workspace.stage([.object(item)])
     let rules: WaitingChanges = try await workspace.load("/policy")
-    guard let change = rules.pending.first(where: { $0.pendingId == answer.pendingId }),
-      let request = request(change, version: rules.policyVersion)
-    else { throw DaemonError.unreadable }
-    return (answer.pendingId, request)
+    guard let change = rules.pending.first(where: { $0.pendingId == answer.pendingId }) else {
+      throw DaemonError.unreadable
+    }
+    return (answer.pendingId, confirm(change, version: rules.policyVersion))
   }
 
   private static func policy(

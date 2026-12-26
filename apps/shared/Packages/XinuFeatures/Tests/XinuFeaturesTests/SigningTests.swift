@@ -154,8 +154,12 @@ import XinuVerify
     await model.sign()
     #expect(model.problem == nil)
     try await eventually("one decision") { try await decisions(demo).count == 1 }
-    let grant = try #require(try await decisions(demo)[0].grant)
-    guard case .grant(let body) = try parseSignedBody(grant.body, expected: [.grant]) else {
+    let sent = try await decisions(demo)[0]
+    #expect(sent.grant == nil)
+    let selection = try #require(sent.selection)
+    #expect(selection.terms.count == 1)
+    guard case .grant(let body) = try parseSignedBody(selection.terms[0].body, expected: [.grant])
+    else {
       Issue.record("no grant")
       return
     }
@@ -163,6 +167,8 @@ import XinuVerify
     #expect(!body.coversDisclosure)
     #expect(body.scope == .standing)
     #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
+    // The daemon took the sheet, with what was on it before.
+    #expect(await demo.daemon.mandates.first?.terms.count == 2)
   }
 
   @Test func forThisTaskNamesTheTask() async throws {
@@ -350,8 +356,8 @@ import XinuVerify
     let diff = "bot_permission poppy.mode: ask -> run_everything (loosens)"
     await demo.daemon.set { $0.waiting = [.init(id: "prp_1", diff: diff, automations: refs)] }
     let rules: WaitingChanges = try await workspace.load("/policy")
-    let ask = try #require(
-      rules.pending.first.flatMap { OwnerAsk.request($0, version: rules.policyVersion) })
+    let ask = SigningRequest.owner(
+      OwnerAsk.confirm(try #require(rules.pending.first), version: rules.policyVersion))
     let model = SigningModel(SigningItem(request: ask, card: nil), workspace: workspace) {}
     await model.load()
     guard case .owner(let body, _, _, _) = model.content else {

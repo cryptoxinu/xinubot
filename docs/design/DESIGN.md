@@ -427,8 +427,8 @@ What follows says how those two look.
 
 ### iPhone
 
-- **Home is the roster.** No tab bar. "You" (top left) opens a sheet of eight cards: Needs you, Vault, Routines,
-  Ideas, Models, Connections, This Mac, This phone.
+- **Home is the roster.** No tab bar. "You" (top left) opens a sheet of cards: Needs you, Without asking, Vault,
+  Routines, Ideas, Models, Connections, This Mac, This phone.
 - **Where the rest lives:** people and voices in "Memory" (a bot's page, or "…" in the chat); standing rules and what
   bots may do in a bot's page under "May use", and for items in "Vault"; tasks and automations in "Routines"; trackers
   on the bot that keeps them and in search; the log of what was done, and health, in "This Mac"; usage in "Models". A

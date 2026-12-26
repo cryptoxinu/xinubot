@@ -119,7 +119,6 @@ struct SigningPage: View {
       RenewalPage(
         model: model, grants: grants, leftOut: leftOut, bots: bots, now: workspace.now())
     case .limits(let limits): LimitsToSign(limits: limits, before: model.before)
-    case .grant(let grant, _): AllowPage(grant: grant, bots: bots, now: workspace.now())
     case .owner(let body, let change, let words, let connector):
       StrangeWarnings(strange: model.strange)
       if let bot = model.newBot, let change {
@@ -132,6 +131,9 @@ struct SigningPage: View {
       ForEach(OwnerWords.automations(body), id: \.digest) {
         AutomationTick(model: model, item: $0, isOffered: OwnerWords.offersTicks(body))
       }
+    case .mandate(let sheets, let leftOut):
+      MandatePage(
+        model: model, sheets: sheets, leftOut: leftOut, bots: bots, now: workspace.now())
     }
   }
 }
@@ -220,6 +222,26 @@ private struct ActPage: View {
     ForEach(Array(files.enumerated()), id: \.offset) { _, file in
       FileRow(file: ShownFile(file), stage: stage).padding(.top, Space.m)
     }
+    if let sheet = approval.selection, !approval.choices.contains(.always) { full(sheet) }
+  }
+
+  /// Why "Always" is not offered, and what helps.
+  private func full(_ sheet: VerifiedOffer) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(
+        MarkedText.attributed(
+          sheet.sheet.everyday
+            ? "The list of what \(bot?.name ?? approval.content.bot) may do without asking is full."
+            : "The sheet of this work is full.")
+      )
+      .exactly().font(Letters.small).foregroundStyle(Tint.text2)
+      QuietAction(to: Text("Take something off"), id: "signing.mandates") {
+        model.dismiss()
+        Task { await stage.perform(.open(surface: MandatesSurface.id, [:]), card: nil) }
+      }
+      .frame(minHeight: Size.touch)
+    }
+    .padding(.top, Space.l)
   }
 
   @ViewBuilder private var payload: some View {
@@ -298,10 +320,7 @@ private struct GrantPage: View {
 
   var body: some View {
     let act = ActionWords.title(approval.content)
-    SheetQuestion(
-      question: model.choice == .task
-        ? "Allow this for the rest of the task?"
-        : GrantWords.question(approval.content, grant))
+    SheetQuestion(question: question)
     Facts {
       SignedFact(
         "Now",
@@ -312,30 +331,61 @@ private struct GrantPage: View {
         GrantWords.fields(
           grant, target: approval.content.target, bot: bot?.name, now: now,
           saysCovers: !model.changesLimits)
-      ) {
-        SignedFact($0.name, $0.value, bot: $0.id == "Who" ? bot : nil)
+      ) { field in
+        if field.id == GrantWords.often, let term, sheet?.takesNumber(on: term) == true {
+          MostADay(term: term, model: model)
+        } else {
+          SignedFact(field.name, field.value, bot: field.id == "Who" ? bot : nil)
+        }
       }
-      if model.changesLimits { ForEach(Self.limits, id: \.self) { covers($0) } }
+      if model.changesLimits { ForEach(CoverSwitch.all, id: \.self) { covers($0) } }
     }
     .padding(.top, Space.l)
     // The usual permission keeps both limits. To widen it is a step of its own.
-    if !model.changesLimits, Self.limits.contains(where: model.isOffered) {
+    if !model.changesLimits, CoverSwitch.all.contains(where: model.isOffered) {
       QuietAction(to: Text("Change the limits"), id: "signing.limits") { model.changeLimits() }
         .frame(minHeight: Size.touch)
     }
+    if let sheet {
+      SheetHeading(MandateWords.place(sheet, bot: name))
+      MandateContent(sheet: sheet, bot: name, now: now, shownAbove: term?.grant.grantId)
+    }
   }
 
-  private static let limits: [GrantSwitch] = [.tainted, .disclosure]
+  private var name: String { bot?.name ?? approval.content.bot }
+  /// What "Always" adds to, and the term that it adds.
+  private var sheet: VerifiedOffer? { model.choice == .always ? approval.selection : nil }
+  private var term: MandateTerm? { model.choice == .always ? approval.term : nil }
+
+  private var question: String {
+    if model.choice == .task { return "Allow this for the rest of the task?" }
+    if let sheet, sheet.offer.why == .number {
+      return MandateWords.title(sheet.offer, bot: name, now: now) + "?"
+    }
+    return GrantWords.question(approval.content, grant)
+  }
 
   private func covers(_ kind: GrantSwitch) -> some View {
+    CoverSwitch(
+      kind: kind, isOffered: model.isOffered(kind), id: "signing.covers.\(kind.rawValue)",
+      isOn: Binding(get: { model.covering.contains(kind) }, set: { model.set(kind, $0) }))
+  }
+}
+
+/// One thing that a permission leaves out, and that the owner may let in.
+struct CoverSwitch: View {
+  static let all: [GrantSwitch] = [.tainted, .disclosure]
+
+  let kind: GrantSwitch
+  let isOffered: Bool
+  let id: String
+  let isOn: Binding<Bool>
+
+  var body: some View {
     VStack(alignment: .leading, spacing: Space.xs) {
-      Toggle(
-        GrantWords.sentence(kind),
-        isOn: Binding(get: { model.covering.contains(kind) }, set: { model.set(kind, $0) })
-      )
-      .disabled(!model.isOffered(kind))
-      .accessibilityIdentifier("signing.covers.\(kind.rawValue)")
-      if !model.isOffered(kind) {
+      Toggle(GrantWords.sentence(kind), isOn: isOn).disabled(!isOffered)
+        .accessibilityIdentifier(id)
+      if !isOffered {
         Text("Your rules do not offer this here.").font(Letters.small).foregroundStyle(Tint.text2)
       }
     }
@@ -349,26 +399,6 @@ private struct StrangeWarnings: View {
 
   var body: some View {
     ForEach(strange) { SheetWarning("\($0.legible): \($0.why)") }
-  }
-}
-
-/// A permission that the owner asked for or changed on a page, whole.
-struct AllowPage: View {
-  let grant: GrantBody
-  let bots: [BotFace]
-  let now: Date
-
-  var body: some View {
-    let bot = bots.first { $0.slug == grant.bot }
-    SheetQuestion(question: "Allow this without asking?")
-    Text("It takes the place of what you signed for the same thing before.")
-      .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
-    Facts {
-      ForEach(GrantWords.fields(grant, bot: bot?.name, now: now, saysCovers: true)) {
-        SignedFact($0.name, $0.value, bot: $0.id == "Who" ? bot : nil)
-      }
-    }
-    .padding(.top, Space.s)
   }
 }
 
@@ -534,7 +564,8 @@ struct SigningFoot: View {
       }
     } else {
       pair {
-        SheetWord("Not now", id: "signing.not_now") { model.dismiss() }
+        // Sheets of what a bot does alone go on waiting. Only on their card does "Not now" end them.
+        SheetWord(model.isMandate ? "Back" : "Not now", id: "signing.not_now") { model.dismiss() }
         if model.change != nil {
           SheetWord("Decline", .danger, id: "signing.drop") { Task { await model.decline() } }
         }
@@ -604,8 +635,8 @@ struct SignPill: View {
         approval.earlier.isEmpty ? ActionWords.act(approval.content) : "Send anyway"
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
+    case .mandate(let sheets, _): return MandateWords.act(sheets.map(\.offer))
     case .limits: return "Allow these amounts"
-    case .grant: return "Allow it"
     case .owner(let body, let change, _, _):
       return model.newBot == nil ? OwnerWords.act(body, change) : NewBotWords.button
     case .loading, .refused: return "One moment"
@@ -635,7 +666,9 @@ struct StandingChoices: View {
             MarkedText.attributed(
               choice == .task
                 ? "For the rest of this task"
-                : GrantWords.always(grant, target: approval.content.target))
+                : approval.selection?.offer.why == .number
+                  ? "Change the number"
+                  : GrantWords.always(grant, target: approval.content.target))
           ).exactly(),
           id: "signing.choice.\(choice.rawValue)"
         ) { turn(choice) }

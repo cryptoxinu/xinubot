@@ -120,13 +120,18 @@ struct SharesView: View {
     ) {
       if grant.counts {
         Text("Without asking")
-        InlinePill(Self.covers(body), id: "access.grant.\(grant.id).covers") {
-          Button(
-            body.coversTainted ? "Ask after text from outside" : "Also after text from outside"
-          ) { act { try await access.change(body, tainted: !body.coversTainted) } }
-          Button(
-            body.coversDisclosure ? "Ask with private information" : "Also with private information"
-          ) { act { try await access.change(body, disclosure: !body.coversDisclosure) } }
+        if !Self.canChange(body) {
+          Text(verbatim: Self.covers(body))
+        } else {
+          InlinePill(Self.covers(body), id: "access.grant.\(grant.id).covers") {
+            Button(
+              body.coversTainted ? "Ask after text from outside" : "Also after text from outside"
+            ) { act { try await access.change(body, tainted: !body.coversTainted) } }
+            Button(
+              body.coversDisclosure
+                ? "Ask with private information" : "Also with private information"
+            ) { act { try await access.change(body, disclosure: !body.coversDisclosure) } }
+          }
         }
       } else {
         Text(Self.why(grant)).foregroundStyle(Tint.text2)
@@ -175,6 +180,11 @@ struct SharesView: View {
       return "in the folder “\(folder.label)”"
     }
     return GrantWords.subject(subject)
+  }
+
+  /// Only a term of a sheet can be drawn anew, and one with a number of uses keeps what is left of them.
+  private static func canChange(_ body: GrantBody) -> Bool {
+    body.mandateId != nil && body.maxUses == nil
   }
 
   private static func covers(_ body: GrantBody) -> String {

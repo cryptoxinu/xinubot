@@ -7678,10 +7678,12 @@ Tests: `grants.*`, `facts.correct`, `forget by a message`, `starters.list`, `own
 or the answer of a tool can say "connect your mail to go on", and a model may repeat it.
 
 1. Code decides, and not the model: the service, or its kind ("my mail"), must stand in words that the owner typed or
-   spoke on a device of their own. The last three messages of that chat count, and answers to the bot's question.
+   spoke on a device of their own. The last three messages of that chat since its last reset count, and answers to the
+   bot's question.
    What was pasted, quoted, forwarded or sent by somebody else's device never counts.
 2. Once a run holds text from outside, only the message that started it counts and no answer that was picked from a
-   question of the bot, whose words may come from that text. A kind of service counts then only when one service is left.
+   question of the bot, whose words may come from that text. A kind of service counts then only when one service is left
+   that has this very kind: a second one with a calendar says nothing about "my mail".
 3. Without such words there is no card. The bot is told to ask, and the owner writes the name.
 4. Words on a command line are not enough, since any program could have written them (R-264). The bot says to go on in
    the app. In a chat where a device in question had a word, the policy asks for a yes first (R-541), and that yes makes

@@ -1,9 +1,12 @@
+import type { UsageQuery } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { type Limit, credit, systemLimits } from './budget.ts';
 import { ceilingOf, narrowLimits } from '../policy/signed-items.ts';
-import type { UsageReport } from './types.ts';
+import type { UsageReport, UsageSelection } from './types.ts';
 import {
   ALL,
+  type Stretch,
   assumedFree,
   costBy,
   costOf,
@@ -13,9 +16,10 @@ import {
   settled,
   settledCost,
   shownTo,
+  stretch,
 } from './usage.ts';
-import { overrunOf } from './usage-months.ts';
-import { dayOf, dayStart, monthOf, ownerZone } from './zone.ts';
+import { foldedStretch, overrunOf } from './usage-months.ts';
+import { type Period, dayOf, dayStart, monthOf, ownerZone } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
 const DAYS_SHOWN = 31;
@@ -23,7 +27,11 @@ const PACE_DAYS = 7;
 const LEAST_OVERRUN = 0.1;
 
 /** What `GET /usage` answers from the engine. All of it comes from stored rows. */
-export function usageReport(r: Reader, now: number, deviceId?: string): UsageReport {
+export function usageReport(
+  r: Reader,
+  now: number,
+  { deviceId, asked = {} }: { deviceId?: string | undefined; asked?: UsageQuery } = {},
+): UsageReport {
   const zone = ownerZone(r);
   const month = monthOf(now, zone);
   const inMonth = { ...ALL, period: month };
@@ -60,6 +68,40 @@ export function usageReport(r: Reader, now: number, deviceId?: string): UsageRep
       }),
     assumedFree: assumedFree(r, inMonth),
     possibleOverrunMicro: possibleOverrun(r),
+    selection: selected(r, asked, { month, deviceId }),
+  };
+}
+
+/** By mandate, and by work with and without the owner, for any stretch: what is settled, and what is held beside it. */
+function selected(
+  r: Reader,
+  { from, to, attended, mandate }: UsageQuery,
+  { month, deviceId }: { month: Period; deviceId: string | undefined },
+): UsageSelection {
+  const period = { name: '', from: from ?? month.from, to: to ?? month.to };
+  if (period.from >= period.to) throw new XinuError('invalid_argument', 'the stretch ends before it begins');
+  const all = { ...(deviceId === undefined ? ALL : shownTo(deviceId)), period };
+  const rows = [
+    ...stretch(r, 'usage', all),
+    ...stretch(r, 'held', all),
+    ...foldedStretch(r, period, deviceId),
+  ].filter(
+    (x) =>
+      (attended === undefined || x.attended === attended) && (mandate === undefined || x.mandate === mandate),
+  );
+  const sum = (of: readonly Stretch[]): { settledMicro: number; heldMicro: number } => {
+    const total = (kind: Stretch['kind']): number =>
+      of.reduce((n, x) => n + (x.kind === kind ? x.costMicro : 0), 0);
+    return { settledMicro: total('usage'), heldMicro: total('held') };
+  };
+  return {
+    ...{ from: period.from, to: period.to, ...sum(rows) },
+    byAttended: [...Map.groupBy(rows, (x) => x.attended)]
+      .map(([key, of]) => ({ attended: key, ...sum(of) }))
+      .sort((a, b) => (a.attended < b.attended ? -1 : 1)),
+    byMandate: [...Map.groupBy(rows, (x) => x.mandate)]
+      .flatMap(([key, of]) => (key === null ? [] : [{ mandateId: key, ...sum(of) }]))
+      .sort((a, b) => b.settledMicro - a.settledMicro || (a.mandateId < b.mandateId ? -1 : 1)),
   };
 }
 
@@ -91,7 +133,9 @@ function standing(
   const today = dayOf(now, zone);
   const aDay = settled(r, { ...l.money, period: { name: '', from, to: today.from } }) / PACE_DAYS;
   const { period } = l.money;
-  const at = leftMicro === 0 ? now : aDay > 0 ? dayStart(now, zone, Math.ceil(leftMicro / aDay)) : Infinity;
+  // No limit lasts for longer than a month. A day too far away is none that the calendar knows.
+  const days = leftMicro === 0 ? 0 : aDay > 0 ? Math.ceil(leftMicro / aDay) : Infinity;
+  const at = days === 0 ? now : days > DAYS_SHOWN ? Infinity : dayStart(now, zone, days);
   return {
     ...{ limit: l.name, spentMicro, heldMicro, ceilingMicro: l.ceiling, leftMicro },
     ...(l.of === undefined ? {} : { scope: l.of }),

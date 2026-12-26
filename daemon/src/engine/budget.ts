@@ -1,7 +1,8 @@
-import type { NoticeAction } from '@xinu/proto';
+import type { MandateLeft, NoticeAction, UsageQuery } from '@xinu/proto';
 import { randomUUID } from 'node:crypto';
 import { XinuError } from '../errors.ts';
 import { isSilent } from '../policy/host-view.ts';
+import { inForce, readMandate } from '../policy/mandates/rows.ts';
 import { ceilingOf, findItem } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
@@ -11,10 +12,34 @@ import { isBelow, isNews } from './links.ts';
 import { findRun, isActive, readRun } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
 import type { Budget, LimitName, NewUsage, Refusal, Reservation, Run, UsageReport } from './types.ts';
-import { ALL, QUIET, type Scope, UNATTENDED, ofAutomation, ofBot, ofTree, settled, spent } from './usage.ts';
+import {
+  ALL,
+  QUIET,
+  type Scope,
+  UNATTENDED,
+  ofAutomation,
+  held,
+  ofBot,
+  ofMandate,
+  ofTree,
+  settled,
+  spent,
+} from './usage.ts';
 import { usageReport } from './report.ts';
 import { ratioOf, usedSince } from './usage-months.ts';
-import { type Period, dayOf, monthOf, ownerZone } from './zone.ts';
+import { limitHooks } from './registry.ts';
+import {
+  type Doubt,
+  type StoredPeriod,
+  attendedTime,
+  countingTime,
+  isSetBack,
+  openPeriods,
+  periodAt,
+  timeFor,
+} from './periods.ts';
+import { noteWrongClock } from './wrong-clock.ts';
+import type { Period } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
 
@@ -32,12 +57,16 @@ export interface Limit {
   scope: string;
   money: Scope;
   ceiling: number;
+  /** Nobody knows what was spent in its time, so it counts as used up for work that nobody attends. */
+  unsure?: Doubt;
   /** Of a limit of one run: what is told of it stays with those who may see that thread (R-127). */
   threadId?: string;
   /** What a run below another one was given: that one hears of its end, and the owner is not asked to raise it. */
   isPart?: boolean;
 }
 
+type InTime = Period & Partial<Pick<StoredPeriod, 'unsure'>>;
+const doubted = ({ unsure }: InTime): Pick<Limit, 'unsure'> => (unsure == null ? {} : { unsure });
 /** What this run may spend: what it was given, or what the owner has raised that to. */
 export const runLimit = (r: Reader, run: Run): number =>
   Math.max(run.budgetMicro, ceilingOf(r, `run:${run.id}`) ?? 0);
@@ -45,10 +74,17 @@ const above = (r: Reader, run: Run): Run | null =>
   run.id === run.rootId || run.parentId === undefined ? null : findRun(r, run.parentId);
 
 /** The limits of the whole system, as far as the owner has set them. */
-export function systemLimits(r: Reader, day: Period, month: Period): Limit[] {
+export function systemLimits(r: Reader, day: InTime, month: InTime): Limit[] {
   const monthly = ceilingOf(r, 'month');
-  const of = (name: LimitName, period: Period, money: Scope, ceiling: number | null): Limit[] =>
-    ceiling === null ? [] : [{ name, scope: `${name}:${period.name}`, money: { ...money, period }, ceiling }];
+  const of = (name: LimitName, period: InTime, money: Scope, ceiling: number | null): Limit[] =>
+    ceiling === null
+      ? []
+      : [
+          {
+            ...{ name, scope: `${name}:${period.name}`, money: { ...money, period }, ceiling },
+            ...doubted(period),
+          },
+        ];
   return [
     ...of('day', day, ALL, ceilingOf(r, 'day')),
     ...of('month', month, ALL, monthly),
@@ -58,6 +94,91 @@ export function systemLimits(r: Reader, day: Period, month: Period): Limit[] {
       monthly === null ? null : Math.floor((monthly * UNATTENDED_SHARE) / 100),
     ),
   ];
+}
+
+/** The balance of a mandate: a limit of its own, inside those of the system and never above them (R-157). */
+export function mandateLimits(r: Reader, id: string, day: StoredPeriod, month: StoredPeriod): Limit[] {
+  const { modelDayMicro, modelMonthMicro } = readMandate(r, id).balance;
+  const of = (name: LimitName, period: StoredPeriod, ceiling: number): Limit => ({
+    ...{ name, scope: `${name}:${id}:${period.name}`, money: { ...ofMandate(id), period }, ceiling },
+    ...doubted(period),
+  });
+  return [of('mandate_day', day, modelDayMicro), of('mandate_month', month, modelMonthMicro)];
+}
+
+/** What is left under a mandate: less what is settled and held, under whichever limit is the tightest (rule 28). */
+export function mandateLeft(r: Reader, id: string, now: number): MandateLeft & { decides: LimitName } {
+  const at = attendedTime(r, now);
+  const [day, month] = [periodAt(r, 'day', at), periodAt(r, 'month', at)];
+  const { bot, everyday } = readMandate(r, id);
+  const all = [
+    // The everyday one has no amount of its own.
+    ...(everyday ? [] : mandateLimits(r, id, day, month)),
+    ...botLimit(r, bot, day),
+    // What the owner began in a talk is no work without them, and only that stands under the everyday one.
+    ...systemLimits(r, day, month).filter((l) => !everyday || !isUnattended(l.name)),
+  ];
+  const left = (l: Limit): number => Math.max(0, l.ceiling - usedOf(r, l, everyday));
+  const least = (from: readonly Limit[]): Limit | undefined =>
+    from.reduce<Limit | undefined>((a, l) => (a === undefined || left(l) < left(a) ? l : a), undefined);
+  const isDay = (l: Limit): boolean => l.name === 'bot_day' || l.name.endsWith('day');
+  const [days, months] = [least(all.filter(isDay)), least(all.filter((l) => !isDay(l)))];
+  // Until the owner has set both limits of the system, nothing that costs money goes out.
+  const isSet = ceilingOf(r, 'day') !== null && ceilingOf(r, 'month') !== null;
+  const monthMicro = !isSet || months === undefined ? 0 : left(months);
+  return {
+    ...{ dayMicro: !isSet || days === undefined ? 0 : Math.min(left(days), monthMicro), monthMicro },
+    heldMicro: held(r, ofMandate(id)),
+    decides: isSet ? (least(all)?.name ?? 'day') : ceilingOf(r, 'day') === null ? 'day' : 'month',
+  };
+}
+/** `isKnown`: what is known counts, for the owner is there. */
+const usedOf = (r: Reader, l: Limit, isKnown = false): number =>
+  l.unsure !== undefined && !isKnown ? Math.max(l.ceiling, spent(r, l.money)) : spent(r, l.money);
+const botLimit = (r: Reader, bot: string, day: InTime): Limit[] => {
+  const ceiling = ceilingOf(r, `bot_day:${bot}`);
+  if (ceiling === null) return [];
+  return [
+    {
+      ...{ name: 'bot_day', scope: `bot_day:${bot}:${day.name}`, ceiling },
+      money: { ...ofBot(bot), period: day },
+      ...doubted(day),
+    },
+  ];
+};
+
+/** What an automation may spend in a day: what its version says, unless the owner signed another limit for it. */
+function automationLimit(r: Reader, bot: string, slug: string, day: InTime): Limit[] {
+  const row = r.prepare('SELECT per_day_micro FROM automations WHERE bot = ? AND slug = ?').get([bot, slug]);
+  const name = `automation:${bot}/${slug}`;
+  const ceiling = ceilingOf(r, name) ?? (row === undefined ? null : Number(row['per_day_micro']));
+  if (ceiling === null) return [];
+  const money = { ...ofAutomation(bot, slug), period: day };
+  return [{ name: 'automation', scope: `${name}:${day.name}`, money, ceiling, ...doubted(day) }];
+}
+const markOf = (priority: unknown): 80 | 90 | 100 =>
+  priority === 'low' || priority === 'normal' ? PRIORITY_MARK[priority] : 100;
+/**
+ * The limit for which work of an automation waits before it begins: one that is reached, or stands at the mark of its
+ * priority (rule 23 of L19). Null: it may begin.
+ */
+export function waitsFor(
+  r: Reader,
+  a: { bot: string; slug: string; mandateId: string | null; priority: string },
+  now: number,
+): LimitName | 'clock' | null {
+  if (isSetBack(r, now)) return 'clock';
+  const at = countingTime(r, now);
+  const [day, month] = [periodAt(r, 'day', at), periodAt(r, 'month', at)];
+  for (const name of ['day', 'month'] as const) if (ceilingOf(r, name) === null) return name;
+  const all = [
+    ...automationLimit(r, a.bot, a.slug, day),
+    ...(a.mandateId === null ? [] : mandateLimits(r, a.mandateId, day, month)),
+    ...botLimit(r, a.bot, day),
+    ...systemLimits(r, day, month),
+  ];
+  const mark = markOf(a.priority);
+  return all.find((l) => l.unsure !== undefined || usedOf(r, l) * 100 >= l.ceiling * mark)?.name ?? null;
 }
 
 /**
@@ -74,9 +195,12 @@ export class Budgets implements Budget {
     this.#e = e;
   }
 
-  #periods(r: Reader, at: number): { day: Period; month: Period } {
-    const zone = ownerZone(r);
-    return { day: dayOf(at, zone), month: monthOf(at, zone) };
+  #periods(r: Reader, at: number): { day: StoredPeriod; month: StoredPeriod } {
+    return { day: periodAt(r, 'day', at), month: periodAt(r, 'month', at) };
+  }
+  /** The time by which the money of this run counts: that of the clock, unless it was set back. */
+  #now(r: Reader, run: Run): number {
+    return timeFor(r, this.#e.clock.now(), run.attended);
   }
 
   /** Every limit that a request of this run at that time counts under, the narrowest first. */
@@ -92,19 +216,11 @@ export class Budgets implements Budget {
       });
     }
     const root = readRun(r, run.rootId);
-    if (root.automation !== undefined && !quiet) {
-      const name = `${root.bot}/${root.automation}`;
-      const ceiling = ceilingOf(r, `automation:${name}`);
-      const money = { ...ofAutomation(root.bot, root.automation), period: day };
-      if (ceiling !== null)
-        found.push({ name: 'automation', scope: `automation:${name}:${day.name}`, money, ceiling });
-    }
-    const bots = ceilingOf(r, `bot_day:${run.bot}`);
-    if (bots !== null)
-      found.push({
-        ...{ name: 'bot_day', scope: `bot_day:${run.bot}:${day.name}`, ceiling: bots },
-        money: { ...ofBot(run.bot), period: day },
-      });
+    // Quiet work is learning, not the work that an automation or a mandate has its money for.
+    if (root.automation !== undefined && !quiet)
+      found.push(...automationLimit(r, root.bot, root.automation, day));
+    if (run.mandate !== undefined && !quiet) found.push(...mandateLimits(r, run.mandate, day, month));
+    found.push(...botLimit(r, run.bot, day));
     return [
       ...found,
       ...systemLimits(r, day, month).filter((l) => quiet || !run.attended || !isUnattended(l.name)),
@@ -118,12 +234,20 @@ export class Budgets implements Budget {
     const row = r
       .prepare('SELECT priority FROM automations WHERE bot = ? AND slug = ?')
       .get([root.bot, root.automation]);
-    const priority = row === undefined ? 'normal' : row['priority'];
-    return priority === 'low' || priority === 'normal' ? PRIORITY_MARK[priority] : 100;
+    return markOf(row === undefined ? 'normal' : row['priority']);
   }
 
   /** Why a request of this size may not go out at that time; null when it may. */
   #refusal(r: Reader, run: Run, amount: number, at: number, quiet = false): Refused | null {
+    // Quiet work of a talk has the money of unattended work, but is as sure as the talk: what the owner says is read on
+    // the day they say it, or never as well.
+    const here = run.attended;
+    // What depends on the time waits until it is known (rule 26 of L42).
+    if (!here && isSetBack(r, this.#e.clock.now()))
+      return { ok: false, limit: 'unattended_day', scope: CLOCK, spent: 0, ceiling: 0 };
+    // Work of a mandate that was stopped, or has ended, asks nobody for anything more, free or not.
+    if (run.mandate !== undefined && !quiet && !inForce(r, run.mandate, at))
+      return { ok: false, limit: 'mandate_day', scope: `${OVER}:${run.mandate}`, spent: 0, ceiling: 0 };
     if (amount === 0) return null;
     // Until the owner has set both, nothing that costs money goes out.
     for (const name of ['day', 'month'] as const) {
@@ -135,12 +259,14 @@ export class Budgets implements Budget {
     }
     const mark = quiet ? 100 : this.#mark(r, run);
     for (const l of this.#limits(r, run, at, quiet)) {
-      const now = spent(r, l.money);
+      const now = usedOf(r, l, here);
       const refused = {
         ...{ ok: false as const, limit: l.name, scope: l.scope, spent: now, ceiling: l.ceiling },
         ...(l.threadId === undefined ? {} : { threadId: l.threadId }),
         ...(l.isPart === undefined ? {} : { isPart: true }),
       };
+      if (l.unsure !== undefined && !here)
+        return { ...refused, scope: `${l.scope}:unsure`, unsure: l.unsure };
       const most = quiet && !isUnattended(l.name) ? l.ceiling * (1 - LEFT_BY_QUIET) : l.ceiling;
       if (now + amount > most) return refused;
       if (mark !== 100 && now * 100 >= l.ceiling * mark) return { ...refused, mark };
@@ -149,7 +275,8 @@ export class Budgets implements Budget {
   }
 
   hasRoom(r: Reader, runId: string, amount: number): boolean {
-    return this.#refusal(r, readRun(r, runId), amount, this.#e.clock.now()) === null;
+    const run = readRun(r, runId);
+    return this.#refusal(r, run, amount, this.#now(r, run)) === null;
   }
 
   /** As a run's `state_reason`: only a refusal after a request has gone out counts as reaching a budget (L19a). */
@@ -173,7 +300,7 @@ export class Budgets implements Budget {
           if (usage !== null) this.#e.fence.run(t, runId, gen, { ending: true });
         }),
       ratio: (p, m) => this.ratio(p, m),
-      report: (deviceId) => this.report(deviceId),
+      report: (deviceId, asked) => this.report(deviceId, asked),
       quiet: () => this.quiet(),
     };
   }
@@ -211,8 +338,9 @@ export class Budgets implements Budget {
     if (!isAmount(q.amountMicro) || !Number.isInteger(q.priceVersion))
       throw new XinuError('price_unknown', 'a request without a price is not made');
     const run = readRun(t, q.runId);
-    const now = this.#e.clock.now();
     const quiet = isQuiet(q.stepId);
+    const open = openPeriods(t, this.#e.clock.now(), run.attended);
+    const { at: now } = open;
     const no = this.#refusal(t, run, q.amountMicro, now, quiet);
     if (no !== null) {
       this.#reached(t, run, no);
@@ -227,6 +355,7 @@ export class Budgets implements Budget {
       const { ok, limit, spent: gone, ceiling, mark } = no;
       return { ok, limit, spent: gone, ceiling, ...(mark === undefined ? {} : { mark }) };
     }
+    if (run.attended && q.amountMicro > 0) this.#doubted(t, run, open);
     const id = `rsv_${randomUUID()}`;
     t.prepare(
       `INSERT INTO reservations (id, run_id, step_id, attempt, limits, amount_micro, price_version, provider, model,
@@ -275,11 +404,14 @@ export class Budgets implements Budget {
     ]);
     if (usage === null) return;
     const run = readRun(t, String(row['run_id']));
+    const quiet = isQuiet(String(row['step_id']));
+    // Counted where the request began, whenever its answer came.
+    const { day, month } = this.#periods(t, Number(row['created_at']));
     t.prepare(
       `INSERT INTO usage (id, run_id, step_id, attempt, reservation_id, bot, space, source, automation, provider, model,
          profile, input, cached_read, cache_write, output, units, request_bytes, cost_micro, estimated,
-         assumed_free_micro, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         assumed_free_micro, created_at, mandate, attended, period_day, period_month)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
       ...[`use_${randomUUID()}`, run.id, String(row['step_id']), Number(row['attempt']), id],
       ...[run.bot, run.space, run.source, run.automation ?? null, usage.provider, usage.model],
@@ -293,8 +425,8 @@ export class Budgets implements Budget {
       ],
       ...[usage.requestBytes, usage.costMicro, usage.estimated ? 1 : 0],
       ...[usage.assumedFreeMicro ?? null, Number(row['created_at'])],
+      ...[quiet ? null : (run.mandate ?? null), run.attended && !quiet ? 'yes' : 'no', day.name, month.name],
     ]);
-    const quiet = isQuiet(String(row['step_id']));
     if (!quiet)
       t.prepare('UPDATE runs SET spent_micro = spent_micro + ? WHERE id = ?').run([usage.costMicro, run.id]);
     this.#ratios.delete(`${usage.provider} ${usage.model}`);
@@ -319,7 +451,7 @@ export class Budgets implements Budget {
   }
 
   #recorded(t: Tx, run: Run, costMicro: number): void {
-    const { day, month } = this.#periods(t, this.#e.clock.now());
+    const { day, month } = this.#periods(t, this.#now(t, run));
     t.append({
       ...{ type: 'usage.recorded', threadId: run.threadId },
       payload: {
@@ -366,35 +498,61 @@ export class Budgets implements Budget {
     return found;
   }
 
-  report(deviceId?: string): UsageReport {
-    return this.#e.store.readTx((r) => usageReport(r, this.#e.clock.now(), deviceId));
+  report(deviceId?: string, asked: UsageQuery = {}): UsageReport {
+    return this.#e.store.readTx((r) =>
+      usageReport(r, attendedTime(r, this.#e.clock.now()), { deviceId, asked }),
+    );
   }
 
   #warn(t: Tx, run: Run, quiet: boolean): void {
-    for (const l of this.#limits(t, run, this.#e.clock.now(), quiet)) {
-      const now = spent(t, l.money);
+    for (const l of this.#limits(t, run, this.#now(t, run), quiet)) {
+      const now = usedOf(t, l, true);
       if (l.isPart === true || l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;
       this.#tell(t, 'budget.warning', { ...l, limit: l.name, spent: now });
     }
   }
 
+  /** The owner is there, so what is known counts, and once for such a day or month they are told of it. */
+  #doubted(t: Tx, run: Run, { day, month }: { day: StoredPeriod; month: StoredPeriod }): void {
+    const [of, what] = day.unsure === null ? [month, 'this month'] : [day, 'today'];
+    if (of.unsure === null) return;
+    const told = t
+      .prepare(
+        "SELECT 1 AS n FROM cards WHERE kind = 'notice' AND created_at >= ? AND json_extract(body, '$.code') = ?",
+      )
+      .get([of.from, UNSURE]);
+    if (told !== undefined) return;
+    putNotice(t, {
+      ...{ code: UNSURE, threadId: run.threadId, runId: run.id },
+      text: `${SINCE[of.unsure]} nobody knows what was spent before it ${what}. Your limits count what is known, and work that goes on without you waits.`,
+    });
+  }
+
   #reached(t: Tx, run: Run, no: Refused): void {
+    if (no.scope === CLOCK) return noteWrongClock(t, this.#e.clock.now());
     if (no.isPart === true || !this.#tell(t, 'budget.reached', no)) return;
     const what = WORDS[no.limit];
+    const ofMandate = no.limit === 'mandate_day' || no.limit === 'mandate_month';
+    // More of a mandate is a sheet to sign, which comes with this (rule 28).
+    if (ofMandate && run.mandate !== undefined && no.unsure === undefined)
+      for (const fn of limitHooks()) fn(t, run.mandate, no.limit);
+    const isAckOnly = ofMandate || no.unsure !== undefined || no.scope.startsWith(UNREAD);
     // A limit is raised with a signature, which no answer to a card brings. So the button leads to where it is signed.
-    const isKnown = !no.scope.startsWith(UNREAD);
-    const actions: NoticeAction[] = isKnown ? ['open', 'ack'] : ['ack'];
+    const actions: NoticeAction[] = isAckOnly ? ['ack'] : ['open', 'ack'];
     putNotice(t, {
       ...{ code: 'budget_reached', threadId: run.threadId, runId: run.id, actions },
-      ...(isKnown ? { opens: { place: 'editor_at' as const, values: whichLimit(no) } } : {}),
-      text:
-        no.ceiling === 0 && no.scope === no.limit
+      ...(isAckOnly ? {} : { opens: { place: 'editor_at' as const, values: whichLimit(no) } }),
+      text: no.scope.startsWith(OVER)
+        ? 'The mandate of this work does not count any more, so the work has stopped.'
+        : no.ceiling === 0 && no.scope === no.limit
           ? 'Set a daily and a monthly spending limit first. Until then nothing that costs money is done.'
           : no.scope.startsWith(UNREAD)
             ? 'Xinu Host is not answering, so nobody can check your spending limits. Work goes on when it answers.'
-            : no.mark === undefined
-              ? `${what} is reached: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`
-              : `${what} stands at ${no.mark} percent, where work of this priority stops.`,
+            : no.unsure !== undefined
+              ? `${SINCE[no.unsure]} nobody knows what was spent, so work that goes on without you waits${no.unsure === 'clock' ? ' until tomorrow' : ''}.`
+              : no.mark === undefined
+                ? `${what} is reached: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`
+                : `${what} stands at ${no.mark} percent, where work of this priority stops.`,
     });
   }
 
@@ -451,7 +609,7 @@ export function credit(
   };
 }
 
-type Refused = Refusal & Pick<Limit, 'scope' | 'threadId' | 'isPart'>;
+type Refused = Refusal & Pick<Limit, 'scope' | 'threadId' | 'unsure' | 'isPart'>;
 /** As `POST /limits/raise` names it. The share for work without the owner follows the limit of the month. */
 function whichLimit({ limit, scope, ceiling }: Refused): Record<string, string | number> {
   if (limit === 'run') return { limit, run: scope.slice('run:'.length), ceilingMicro: ceiling };
@@ -461,13 +619,24 @@ function whichLimit({ limit, scope, ceiling }: Refused): Record<string, string |
     limit: limit === 'automation' || limit === 'bot_day' ? scope.slice(0, scope.lastIndexOf(':')) : limit,
   };
 }
+/** What a refusal is about when the clock is behind the latest time that was written down. */
+const CLOCK = 'clock';
+const UNSURE = 'spend_unsure';
+const SINCE: Readonly<Record<Doubt, string>> = {
+  restore: 'Since the restore',
+  clock: 'Since the clock of this Mac was wrong',
+};
 const isQuiet = (stepId: string): boolean => stepId.startsWith(QUIET);
 const isAmount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
+/** What a refusal is about when the mandate itself no longer holds. */
+const OVER = 'mandate_over';
 const isUnattended = (l: LimitName): boolean => l === 'unattended_day' || l === 'unattended_month';
 const dollars = (micro: number): string => `$${(micro / 1_000_000).toFixed(2)}`;
 const WORDS: Readonly<Record<LimitName, string>> = {
   run: 'The spending limit of this task',
   automation: 'The daily limit of this automation',
+  mandate_day: 'The daily balance of this mandate',
+  mandate_month: 'The monthly balance of this mandate',
   bot_day: 'The daily limit of this bot',
   day: 'The daily spending limit',
   month: 'The monthly spending limit',
