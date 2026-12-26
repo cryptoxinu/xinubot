@@ -1,5 +1,5 @@
 import type { Effect, JsonObject } from '@xinu/proto';
-import { type DocumentEditor, type EditAsk, type Plan, textsIn } from '../../documents/editor.ts';
+import { type DocumentEditor, type EditAsk, type Plan, reachesOut, textsIn } from '../../documents/editor.ts';
 import type { NewCell, NewFile } from '../../documents/make/spec.ts';
 import { MOST_LINES } from '../../documents/verify.ts';
 import type { JSONSchema } from '../../models/types.ts';
@@ -40,8 +40,8 @@ export async function writeFacts(
   return {
     ...{ risks: [], account: null, machine: 'host', target, subject: folderSubjects(target)[0] ?? null },
     payload: bytes(wordsOf(plan, ask, keeps)),
-    // Formulas that hand its values to a service reach more than the owner as soon as somebody opens the file.
-    ...(at.folderId === undefined || plan.told['sends'] !== undefined ? {} : { reach: 'own' as const }),
+    // A file that hands its values on or loads something reaches more than the owner as soon as somebody opens it.
+    ...(at.folderId === undefined || reachesOut(plan.told) ? {} : { reach: 'own' as const }),
     ...(isKept ? { keepsEarlier: true } : {}),
     ...(isPlain ? { plain: true } : {}),
     ...(starts === undefined ? {} : { starts }),
@@ -85,6 +85,7 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
       : ['', 'Addresses in it:', ...addresses.slice(0, 50).map((x) => `- ${shownAs(x)}`)]),
     ...list('notUpdated', 'These show old numbers until the app refreshes them:'),
     ...list('sends', 'When the file is opened, these formulas hand the new values to the outside:'),
+    ...list('leadsOut', 'When the file is opened, this in it leads outside by itself:'),
     ...list('stale', 'Typed numbers that may not fit any more:'),
     ...list('notes', 'Note:'),
     ...(kind === 'in_place'
@@ -136,6 +137,8 @@ const cellText = (v: NewCell): string => {
 
 type Content = ToolResult['content'];
 const PNG = 'image/png';
+const notShown = (n: number): string =>
+  `The file is written. ${n === 1 ? 'A picture' : `${n} pictures`} of what is unclear in it could not be kept, so tell the owner the place in words.`;
 export const writeOnce = (editor: DocumentEditor, ask: EditAsk, ctx: ToolContext): Promise<ToolResult> =>
   provably(ctx, async () => {
     const { answer, path, tag, labels, origin, isSeen, pictures } = await editor.run(ask, ctx);
@@ -147,11 +150,18 @@ export const writeOnce = (editor: DocumentEditor, ask: EditAsk, ctx: ToolContext
       })();
       // What a page shows is out of the file, whatever the change was made of.
       const kept = { maxBytes: png.length, mediaType: PNG, origin: 'untrusted', labels } as const;
-      const { sha256: blob } = await ctx.blobs.put(stream, kept);
-      shown.push({ type: 'image', blob, mediaType: PNG });
+      try {
+        const { sha256: blob } = await ctx.blobs.put(stream, kept);
+        shown.push({ type: 'image', blob, mediaType: PNG });
+      } catch {
+        // The file is there already, so nothing here may say that it is not. The answer says what is missing.
+      }
     }
+    const missing = pictures.length - shown.length;
+    const notes = Array.isArray(answer['notes']) ? answer['notes'] : [];
+    const whole = missing === 0 ? answer : { ...answer, notes: [...notes, notShown(missing)] };
     return {
-      ...{ origin, labels, content: [...facts(answer), ...shown] },
+      ...{ origin, labels, content: [...facts(whole), ...shown] },
       receipt: {
         ...{ level: isSeen ? 'read_back' : 'submitted', at: ctx.clock.now() },
         ref: { path, sha256: tag },

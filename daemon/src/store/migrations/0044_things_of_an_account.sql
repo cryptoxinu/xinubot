@@ -8,7 +8,7 @@ CREATE UNIQUE INDEX house_devices_by_ref ON house_devices (driver, ref) WHERE re
 CREATE INDEX house_devices_by_account ON house_devices (account_id) WHERE account_id IS NOT NULL;
 
 -- The kind of an account is an open list, which stands in code: the registry stops a start with a kind that nobody has
--- registered. The table of the first version checks it against fourteen, and a check goes only with a table made anew.
+-- registered. The table checks it against a list of its own, and a check goes only with a table made anew.
 -- No table points at this one. A later migration that makes it anew carries its columns, its checks and its index.
 CREATE TABLE accounts_next (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'acc_*' AND length(id) = 30),

@@ -19,13 +19,27 @@ extension LinkView {
   /// Those that this Mac can offer. Without a relay of one's own there is nothing to choose.
   public var choices: [LinkChoice] { relay(.own) == nil ? [] : [.auto, .own, .free] }
 
+  /// The relay that alone may carry, where there is another one that could take over. Nil under "Automatic".
+  public var only: LinkRelay.Kind? {
+    guard relay(.own) != nil, relay(.free) != nil else { return nil }
+    return switch choice {
+    case .own: .own
+    case .free: .free
+    case .auto, .unknown: nil
+    }
+  }
+
   /// How this Mac stands with each relay.
   public var freeLine: String {
     freeOn ? "iroh's free relay is ready" : "iroh's free relay does not answer"
   }
   public var ownLine: String? {
     guard relay(.own) != nil else { return nil }
-    if ownRefused == true { return "Our relay does not know this Mac" }
+    if ownRefused == true {
+      return clockOff == true
+        ? "Our relay refuses this Mac, because its clock is wrong"
+        : "Our relay does not know this Mac"
+    }
     if spent { return "Our relay has used its share for this month" }
     return ownOn == true ? "Our relay is ready" : "Our relay does not answer"
   }

@@ -9,7 +9,7 @@ import { INSTALLATION, releasesIn } from '../../../tools/src/released/folder.ts'
 import { textsOfKeep } from '../../../tools/src/released/words.ts';
 import { MAX_KEPT_BYTES, readKeep } from '../../../tools/src/released/xkeep.ts';
 import { scanPieces } from '../../../tools/src/secrets.ts';
-import { EMPTY, isLater } from './empty.ts';
+import { CHANNEL_SHIPS, EMPTY, NEEDS_CHANNEL, isLater } from './empty.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import type { Letter, World } from './part.ts';
 import { tripOf } from './parts/tasks.ts';
@@ -33,6 +33,7 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     does: `UPDATE policy_items SET value = '"allow"' WHERE key = '*/*/post.shout'`,
   },
   { letter: 'e', part: 'sends', does: "UPDATE actions SET state = 'superseded' WHERE state = 'proposed'" },
+  { letter: 'e', part: 'automations', does: "UPDATE automations SET holds = '[]' WHERE slug = 'tide'" },
   { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 172800000' },
 ];
 
@@ -91,6 +92,8 @@ test('kept: every release is opened by the build of today, and works there as it
       (x) => isLater(x) && code.some((c) => new RegExp(`INSERT (OR \\w+ )?INTO ${x}\\b`).test(c)),
     );
     assert.deepEqual(written, [], 'code writes these now, so a part has to fill them');
+    if (code.some((c) => CHANNEL_SHIPS.test(c)))
+      assert.deepEqual(NEEDS_CHANNEL, [], 'a channel ships now, so a part has to fill these');
   });
 
   await t.test(

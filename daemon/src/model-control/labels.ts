@@ -1,4 +1,5 @@
 import type { Reader } from '../engine/rows.ts';
+import { EXTRA_USE_OPEN, NOT_IN_PLAN } from '../models/plan-door.ts';
 import type { ModelRef, Skipped } from '../models/types.ts';
 import { sameModel as sameRef } from '../runtime/context.ts';
 import type { From, Role } from './types.ts';
@@ -52,21 +53,30 @@ const REASONS: Readonly<Record<Skipped['why'], string>> = {
   too_long: 'is too small for this talk',
   model: 'is not offered any more',
   failed: 'did not answer',
+  declined: 'turned this down',
 };
 export const reasonOf = (s: Pick<Skipped, 'why' | 'detail'>): string =>
-  s.why === 'unsupported' && s.detail.includes('pictures')
-    ? 'cannot see pictures'
-    : s.why === 'unsupported' && s.detail.includes('program of its vendor')
-      ? 'cannot be used in this kind of work'
-      : REASONS[s.why];
+  s.why === 'model' && s.detail === NOT_IN_PLAN
+    ? `is ${NOT_IN_PLAN}`
+    : s.detail === EXTRA_USE_OPEN
+      ? EXTRA_USE_OPEN
+      : s.why === 'unsupported' && s.detail.includes('pictures')
+        ? 'cannot see pictures'
+        : s.why === 'unsupported' && s.detail.includes('program of its vendor')
+          ? 'cannot be used in this kind of work'
+          : REASONS[s.why];
 
 /** `at 14:05`, with the day when it is another one. */
-export function timeWords(at: number, now: number, zone: string): string {
-  const day = (n: number): string => new Date(n).toLocaleDateString('en-CA', { timeZone: zone });
+export const timeWords = (at: number, now: number, zone: string): string =>
+  `${dayOf(at, zone) === dayOf(now, zone) ? 'at' : 'on'} ${clockWords(at, now, zone)}`;
+const dayOf = (at: number, zone: string): string =>
+  new Date(at).toLocaleDateString('en-CA', { timeZone: zone });
+/** `14:05`, or `3 May at 14:05`. */
+export function clockWords(at: number, now: number, zone: string): string {
   const time = new Date(at).toLocaleTimeString('en-GB', {
     ...{ timeZone: zone, hour: '2-digit', minute: '2-digit' },
   });
-  if (day(at) === day(now)) return `at ${time}`;
+  if (dayOf(at, zone) === dayOf(now, zone)) return time;
   const date = new Date(at).toLocaleDateString('en-GB', { timeZone: zone, day: 'numeric', month: 'long' });
-  return `on ${date} at ${time}`;
+  return `${date} at ${time}`;
 }

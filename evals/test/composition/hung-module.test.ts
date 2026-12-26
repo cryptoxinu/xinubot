@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import { isJudge, judgedAs } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { calls, says } from '../../src/world/story.ts';
 import { newWorld } from '../../src/world/world.ts';
 
@@ -19,7 +20,7 @@ test('composition.hung_module: the rest serves, its tools say so, and a send tha
   w.provider.add(says('Noon.'));
   await w.runIs(await w.ask('When is lunch?'), 'succeeded');
 
-  w.provider.add(calls('web_search', { query: 'lunch' }), says('I could not look.'));
+  w.provider.add(calls('web_search', { query: 'lunch' }), says('I could not look.'), judgedAs('failed'));
   const asked = await w.ask('Search for a place.');
   await w.sees(
     'the call',
@@ -29,7 +30,7 @@ test('composition.hung_module: the rest serves, its tools say so, and a send tha
   await w.runIs(asked, 'succeeded');
   const { components } = (await w.phone.call('GET', '/health')) as { components: JsonObject[] };
   assert.equal(components.find((c) => c['component'] === 'web')?.['state'], 'degraded');
-  const last = w.provider.seen.at(-1)?.blocks.at(-1);
+  const last = w.provider.seen.findLast((s) => !isJudge(s))?.blocks.at(-1);
   assert.match(last?.body ?? '', /web is off/);
 
   await w.passes(60_000);

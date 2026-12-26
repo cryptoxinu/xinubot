@@ -143,6 +143,9 @@ export class Http {
     // Without an `agent`: with one, `false` included, Node makes a connection of its own that nobody has checked.
     const req = request(a.url, {
       ...{ method: a.method ?? 'GET', createConnection: () => line },
+      // With a connection of ours and no agent, Node takes port 80 for the usual one and writes it into `Host`, where some
+      // sites then answer as another site, or name themselves with it.
+      defaultPort: HTTPS,
       headers: {
         'user-agent': USER_AGENT,
         'accept-encoding': 'gzip, deflate, br, zstd',

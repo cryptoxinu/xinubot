@@ -91,12 +91,15 @@ function draftEnd(t: Pick<Tx, 'prepare'>, run: Run, draftId: string): ResumedBy 
   return ['sent', 'discarded', 'expired'].includes(String(draft?.['state'])) ? 'draft' : null;
 }
 
-/** A card of this run that somebody settled since the run last looked. */
+/**
+ * A card of this run that somebody settled since the run last looked. By `seq` and not by the thread (`+`), so that the age
+ * of the thread does not matter.
+ */
 function cardAnswer(t: Pick<Tx, 'prepare'>, run: Run, kinds: readonly CardKind[]): ResumedBy | null {
   const row = t
     .prepare(
       `SELECT json_extract(payload, '$.card.state') AS state FROM events
-       WHERE thread_id = ? AND seq > ? AND type = 'card.updated' AND json_extract(payload, '$.card.runId') = ?
+       WHERE +thread_id = ? AND seq > ? AND type = 'card.updated' AND json_extract(payload, '$.card.runId') = ?
          AND json_extract(payload, '$.card.kind') IN (SELECT value FROM json_each(?))
          AND json_extract(payload, '$.card.state') <> 'open'
        ORDER BY seq DESC LIMIT 1`,

@@ -48,8 +48,8 @@ const cpuMs = (): number => {
 };
 const isBlank = (text: string): boolean => text.trim() === '';
 
-const line = (u: Unit, text: string): string =>
-  `[${u.at}] ${u.level === undefined ? '' : `${'#'.repeat(u.level)} `}${text}`;
+/** What stands before the text of a piece, on each answer that has some of it. */
+const headOf = (u: Unit): string => `[${u.at}] ${u.level === undefined ? '' : `${'#'.repeat(u.level)} `}`;
 /** How many signs of a text fit, cut at the end of a word where there is one. */
 function cutAt(text: string, tokens: number): number {
   let [low, high] = [0, text.length];
@@ -62,6 +62,33 @@ function cutAt(text: string, tokens: number): number {
   const at = low < text.length && space > low / 2 ? space + 1 : low;
   // A sign outside the first plane is two units, which stay together.
   return at > 0 && at < text.length && /[\ud800-\udbff]/.test(text[at - 1] ?? '') ? at - 1 : at;
+}
+
+/** The pieces of one answer, and the room that is left in it. */
+interface Page {
+  lines: string[];
+  places: string[];
+  left: number;
+}
+/** Adds a piece from this sign on. Null when all of it had room, else the sign at which the next answer goes on. */
+function put(page: Page, o: { at: string; head: string; text: string }, inside: number): number | null {
+  const { at, head, text } = o;
+  const rest = text.slice(inside);
+  const cost = tokensOf(head + rest);
+  if (cost <= page.left) {
+    page.left -= cost;
+    page.lines.push(head + rest);
+    page.places.push(at);
+    return null;
+  }
+  // A piece begins on the next answer unless it alone is longer than one.
+  if (page.lines.length > 0 && cost <= ANSWER_TOKENS / 2) return inside;
+  const cut = cutAt(rest, page.left - tokensOf(head) - 20);
+  if (cut > 0) {
+    page.lines.push(head + rest.slice(0, cut));
+    page.places.push(at);
+  }
+  return inside + cut;
 }
 
 const range = (places: readonly string[]): string[] =>
@@ -102,6 +129,8 @@ async function fieldsOf(doc: Doc, base: DocResult, o: ReadArgs): Promise<DocResu
   const [from, to] = o.n === undefined ? [0, doc.count] : [o.n - 1, o.n];
   const found = await pieces(doc, base, { ...o, from, to, unit: form });
   if (found.text !== '' || found.nextOffset !== undefined) return found;
+  // A search that finds nothing, and the end of a long form, say nothing of whether there are fields.
+  if (o.query !== undefined || o.offset !== undefined) return found;
   return { ...found, notes: [...(found.notes ?? []), 'There are no fields to fill here.'] };
 }
 
@@ -115,11 +144,11 @@ async function pieces(
   const offset = o.offset ?? o.from * STEP;
   let [i, inside] = [Math.floor(offset / STEP), offset % STEP];
   if (i < o.from || i >= Math.max(o.to, 1)) throw wrong('offset is the number that nextOffset gave');
-  const [lines, places, scanned]: [string[], string[], number[]] = [[], [], []];
+  const scanned: number[] = [];
   let bare = 0;
   const began = cpuMs();
   // Room for the places, the empty pages and the notes.
-  let left = ANSWER_TOKENS - NOTE_TOKENS;
+  const page: Page = { lines: [], places: [], left: ANSWER_TOKENS - NOTE_TOKENS };
   let next: number | undefined;
   for (; i < o.to; i++, inside = 0) {
     if (cpuMs() - began > REST_MS && i > Math.floor(offset / STEP)) {
@@ -135,27 +164,12 @@ async function pieces(
       continue;
     }
     if (sought !== null && !folded(u.text).includes(sought)) continue;
-    const rest = u.text.slice(inside);
-    const whole = line(u, rest);
-    const cost = tokensOf(whole);
-    if (cost <= left) {
-      left -= cost;
-      lines.push(whole);
-      places.push(u.at);
-      continue;
-    }
-    // A piece begins on the next answer unless it alone is longer than one.
-    if (lines.length > 0 && cost <= ANSWER_TOKENS / 2) next = i * STEP + inside;
-    else {
-      const cut = cutAt(rest, left - 20);
-      if (cut > 0) {
-        lines.push(line(u, rest.slice(0, cut)));
-        places.push(u.at);
-      }
-      next = i * STEP + inside + cut;
-    }
+    const to = put(page, { at: u.at, head: headOf(u), text: u.text }, inside);
+    if (to === null) continue;
+    next = i * STEP + to;
     break;
   }
+  const { lines, places } = page;
   const looked = next === undefined ? o.to : Math.floor(next / STEP);
   const telling = tellingOf(doc);
   telling.settle('cells', [
@@ -230,25 +244,29 @@ async function outline(doc: Doc, base: DocResult, o: ReadArgs): Promise<DocResul
 const FIRST_PAGES = 30;
 
 function remarks(doc: Doc, base: DocResult, o: ReadArgs): DocResult {
-  const from = o.offset ?? 0;
   const sought = o.query === undefined ? null : folded(o.query);
   const found = doc.comments.filter((c) => sought === null || folded(`${c.by} ${c.text}`).includes(sought));
-  let left = ANSWER_TOKENS - 500;
-  const [lines, places]: [string[], string[]] = [[], []];
-  for (const c of found.slice(from)) {
-    const text = `[${c.at}] ${short(c.by, 80)}: ${short(c.text, 2_000)}`;
-    if ((left -= tokensOf(text)) < 0) break;
-    lines.push(text);
-    places.push(c.at);
+  // The same kind of place as in the text: the comment, and the sign in it.
+  const offset = o.offset ?? 0;
+  const from = Math.floor(offset / STEP);
+  if (from > 0 && from >= found.length) throw wrong('offset is the number that nextOffset gave');
+  const page: Page = { lines: [], places: [], left: ANSWER_TOKENS - 500 };
+  let next: number | undefined;
+  for (const [i, c] of found.slice(from).entries()) {
+    const piece = { at: c.at, head: `[${c.at}] ${short(c.by, 80)}: `, text: c.text };
+    const to = put(page, piece, i === 0 ? offset % STEP : 0);
+    if (to === null) continue;
+    next = (from + i) * STEP + to;
+    break;
   }
-  const next = from + lines.length;
   const isPdf = doc.kind === 'pdf';
   const telling = new Telling(['cells']);
   telling.settle('cells', isPdf ? ['Comments of a PDF are not read, so 0 of them are told here.'] : []);
   if (!isPdf && found.length === 0) telling.note('There are no comments.');
   return {
-    ...{ ...base, total: found.length, text: lines.join('\n'), locators: [...new Set(places)] },
-    ...(next < found.length ? { nextOffset: next } : {}),
+    ...{ ...base, total: found.length, text: page.lines.join('\n') },
+    locators: [...new Set(page.places)],
+    ...(next === undefined ? {} : { nextOffset: next }),
     ...said(telling),
   };
 }

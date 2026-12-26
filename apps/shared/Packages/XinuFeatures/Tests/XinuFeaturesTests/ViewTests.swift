@@ -326,9 +326,10 @@ import XinuSync
 
     // The Mac comes back from a backup of before that change, and has another view under the first revision.
     let earlier = Samples.shown(rev: 1, first: "6:10, direct")
+    let device = workspace.deviceId
     await demo.daemon.turn {
       $0.show(earlier, card: card.id, in: card.threadId)
-      $0.restore(for: workspace.deviceId)
+      $0.restore(for: device)
     }
     try await eventually("the earlier one is there") { reader.model.view.rev == 1 }
     #expect(reader.model.freshness == .fresh)

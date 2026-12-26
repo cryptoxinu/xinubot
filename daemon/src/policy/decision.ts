@@ -11,6 +11,7 @@ import { offerOf } from './approvals.ts';
 import type { DecidedAction, DecisionPort } from '../gateway/ports.ts';
 import { checkSigned } from './keys.ts';
 import { assertNewNonce, checkMinted, putGrant } from './minting.ts';
+import type { StoredMandates } from './mandates/index.ts';
 import { exactTarget } from './steps.ts';
 import type { ApprovalOffer } from './types.ts';
 import { checkFields } from './verify.ts';
@@ -22,6 +23,7 @@ export interface DecisionParts {
   audit: AuditSink;
   states: () => ActionStates;
   newId: ReturnType<typeof idMaker>;
+  mandates: Pick<StoredMandates, 'commit'>;
 }
 
 const mismatch = (why: string): never => {
@@ -45,6 +47,8 @@ export class Decisions implements DecisionPort {
     const offer = offerOf(t, a) ?? mismatch('nothing was offered for this action');
     const body = this.#check(t, a, offer, d, now);
     const grant = this.#grant(t, a, offer, d, now);
+    if (body.decision === 'always') this.#fromNowOn(t, offer, d);
+    else if (d.selection !== undefined) mismatch('this decision signs no sheet');
 
     const id = this.#o.newId('apr');
     t.prepare(
@@ -107,7 +111,15 @@ export class Decisions implements DecisionPort {
     return body;
   }
 
-  /** For `task` and `always`, the grant that was signed on the same sheet (R-106). */
+  /** `always` is one gesture for this act and for the sheet of its work with one term more (L42, rule 23). */
+  #fromNowOn(t: Tx, offer: ApprovalOffer, d: Decide): void {
+    const { selection, authority, deviceId } = d;
+    if (selection === undefined) return mismatch('the sheet is missing');
+    if (offer.selection?.pendingId !== selection.pendingId) mismatch('another sheet was shown');
+    this.#o.mandates.commit(t, selection, deviceId, { keyId: authority.keyId });
+  }
+
+  /** For `task`, the grant that was signed with it (R-106). */
   #grant(
     t: Tx,
     a: Action,
@@ -116,12 +128,10 @@ export class Decisions implements DecisionPort {
     now: number,
   ): { signed: SignedAuthority; body: GrantBody } | null {
     const { decision, grant: signed } = d;
-    if (decision !== 'task' && decision !== 'always')
-      return signed === undefined ? null : mismatch('this decision makes no grant');
+    if (decision !== 'task') return signed === undefined ? null : mismatch('this decision makes no grant');
     if (signed === undefined || offer.grant === undefined) return mismatch('the grant is missing');
     if (signed.keyId !== d.authority.keyId) return mismatch('the grant was signed with another key');
-    const minted: GrantBody =
-      decision === 'task' ? { ...offer.grant, scope: 'task', runId: a.runId } : offer.grant;
+    const minted: GrantBody = { ...offer.grant, scope: 'task', runId: a.runId };
     const switches = {
       tainted: offer.covers.includes('tainted'),
       disclosure: offer.covers.includes('disclosure'),

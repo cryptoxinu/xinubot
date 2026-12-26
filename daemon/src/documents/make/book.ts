@@ -1,5 +1,6 @@
 import { isRun } from '../../tools/files/formulas.ts';
 import { type Decimal, ZERO, add, average, compare, format, parse, scaled } from '../decimal.ts';
+import { isMoment } from '../dates.ts';
 import { wrong } from '../limits.ts';
 import { checkText, digitsOf, serialOf } from '../patch/workbook.ts';
 import { escaped, writeZip } from '../patch/zip.ts';
@@ -76,6 +77,10 @@ function columnOf(c: NewColumn, cells: readonly NewCell[], at: string): Made {
   const isNumber = type === 'number' || type === 'percent';
   for (const v of plain) {
     const kind = kindOf(v);
+    if (typeof v === 'object' && v !== null && !('n' in v) && !isMoment(v))
+      throw wrong(
+        `${at}: the column "${c.name}" has a day or a time that there is not (${JSON.stringify(v)})`,
+      );
     const fits = isNumber
       ? kind === 'number'
       : type === 'datetime'
@@ -289,7 +294,7 @@ export function makeBook(sheets: readonly NewSheet[], o: { formulasAsText: boole
       }
       if (typeof v === 'boolean') return `<c r="${ref}" s="${id}" t="b"><v>${v ? 1 : 0}</v></c>`;
       if ('n' in v) return `<c r="${ref}" s="${id}"><v>${digitsOf(v.n, at)}</v></c>`;
-      const serial = serialOf('date' in v ? v.date : v.datetime, false);
+      const serial = serialOf(v, false);
       if (serial === null) throw wrong(`${at}: there is no such day in a workbook`);
       return `<c r="${ref}" s="${id}"><v>${serial}</v></c>`;
     };
@@ -406,6 +411,11 @@ export function makeCsv(sheets: readonly NewSheet[], o: { isUntrusted: boolean }
   checkSheets(sheets);
   const [sheet, second] = sheets;
   if (sheet === undefined || second !== undefined) throw wrong('a CSV file holds one sheet');
+  const lost = sheet.columns.find((c) => c.unit !== undefined || c.total !== undefined);
+  if (lost !== undefined)
+    throw wrong(
+      `"${lost.name}" has a ${lost.unit !== undefined ? 'unit' : 'total'}, and a CSV file holds names and values alone. Put the unit into the name of the column and the total into a row of its own, or make an .xlsx`,
+    );
   sheet.columns.forEach((c, i) =>
     columnOf(
       c,

@@ -1,5 +1,6 @@
 import type { PDFArray, PDFDict, PDFDocument, PDFObject, PDFRef } from '@cantoo/pdf-lib';
 import { DocFault, failed } from '../limits.ts';
+import { waysOut } from './by-itself.ts';
 import { type FieldValues, stoodIn } from './change.ts';
 import { type Told, numbersIn, totalsIn } from './check-totals.ts';
 import { leavable } from './leave-out.ts';
@@ -9,7 +10,7 @@ import { ownersPart, picturesIn } from './read.ts';
 import { holds, isSigned, signaturesIn } from './signatures.ts';
 import type { OwnersWord } from '../signed.ts';
 import { signsAnew } from '../signing.ts';
-import { closedBy, goesWith, standingIn } from './take-out.ts';
+import { goesWith, openedIn, standingIn } from './take-out.ts';
 
 /** What filling a field may touch: its value, its picture and which of its pictures is shown. */
 const OF_FIELD = ['V', 'AP', 'AS', 'I'];
@@ -54,6 +55,10 @@ export async function checkFilled(
   )
     throw failed('the old file does not stand in it as it was');
   const free = new Map<PDFDict, readonly string[]>(isAdded ? [] : leavable(l, a, was));
+  if (!isKept) {
+    for (const { dict, key } of waysOut(l, a).spare) free.set(dict, [...(free.get(dict) ?? []), key]);
+    if (waysOut(l, b).spare.length > 0) throw failed('something in it would start by itself');
+  }
   const out = goesWith(l, a, standing);
   for (const [d, keys] of out.keys) free.set(d, [...(free.get(d) ?? []), ...keys, 'DA']);
   if (!isAdded) {
@@ -86,14 +91,17 @@ export async function checkFilled(
     for (const { dict } of [acroField, ...acroField.getWidgets()])
       free.set(dict, [...(free.get(dict) ?? []), ...OF_FIELD, ...(isKept ? [] : ['DA'])]);
   }
-  for (const name of Object.keys(fields)) {
-    const [x, y] = [a, b].map((pdf) => pdf.getForm().getField(name));
-    if (isAdded || x === undefined || !x.isReadOnly()) continue;
-    // Closed by a signature that is gone, it may be open now, and nothing else of its kind may be another one.
-    if (!closedBy(l, was, name) || y === undefined) throw failed(`"${name}" was closed by the form`);
-    if (x.acroField.getFlags() !== (y.acroField.getFlags() | 1)) throw failed(`"${name}" is another field`);
+  // Closed by a signature that is gone, a field is open now, and nothing else of its kind may be another one.
+  const opened = isAdded ? [] : openedIn(l, a, was, Object.keys(fields));
+  for (const x of opened) {
+    const y = b.getForm().getFieldMaybe(x.getName());
+    if (y?.isReadOnly() !== false || x.acroField.getFlags() !== (y.acroField.getFlags() | 1))
+      throw failed(`"${x.getName()}" is still closed, or another field`);
     free.set(x.acroField.dict, [...(free.get(x.acroField.dict) ?? []), 'Ff']);
   }
+  for (const name of Object.keys(fields))
+    if (!isAdded && form.getField(name).isReadOnly() && !opened.some((x) => x.getName() === name))
+      throw failed(`"${name}" was closed by the form`);
   same(l, a, b, free, out.whole);
   return all;
 }

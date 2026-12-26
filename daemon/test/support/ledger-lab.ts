@@ -96,13 +96,14 @@ export async function ledgerLab(
       h.provide('identity', identity.now);
       // A thing of its own that the owner can stop, kept in `meta`.
       h.extend('revocationLedger', (l) =>
-        l.onStopped('mandate', (t, id) => putMeta(t, `fake_mandate:${id}`, 'stopped', h.clock.now())),
+        l.onStopped('lamp', (t, id) => putMeta(t, `fake_lamp:${id}`, 'stopped', h.clock.now())),
       );
       h.provide('pairingHost', new FakePairingHost(() => h));
     },
   });
   const labels = new FakeLabels();
   const p = await policyStart(t, {
+    signed: 'by the gateway',
     ...(o.dir === undefined ? {} : { dir: o.dir }),
     wire: (h) => h.provide('labels', labels),
     tools: (dir) => [

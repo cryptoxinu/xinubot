@@ -61,12 +61,12 @@ export function noteStandIn(ctx: Pick<RunContext, 'run' | 'commit'>, o: Parts, a
     for (const { runId, all } of waiting) {
       for (const s of all)
         // One line is enough when the same model is out for both.
-        if (s.told === false && (found === null || !speaksFor(found.wanted, s.wanted)))
+        if (isWaiting(s) && (found === null || !speaksFor(found.wanted, s.wanted)))
           tell(t, o.clock, run, STAND_IN_BESIDE, s);
       put(
         t,
         runId,
-        all.map((s) => (s.told === false ? { ...s, told: true } : s)),
+        all.map((s) => (isWaiting(s) ? { ...s, told: true } : s)),
       );
     }
   });
@@ -96,15 +96,22 @@ function standInOf(o: Parts, space: string, { role, ref, wanted, passed }: Answe
 
 // -- In the row of the run
 
+const isStandIn = (x: object): x is StandIn => 'wanted' in x;
+const isWaiting = (s: object): s is StandIn => isStandIn(s) && s.told === false;
+/** Beside them stand notes of the runtime on orders that were turned down, which nothing here tells or changes. */
+const kept = (row: Record<string, unknown> | undefined): object[] =>
+  typeof row?.['stand_ins'] === 'string' ? (JSON.parse(row['stand_ins']) as object[]) : [];
+/** Who worked in whose place, without the other notes. */
 export const standInsOf = (row: Record<string, unknown> | undefined): StandIn[] =>
-  typeof row?.['stand_ins'] === 'string' ? (JSON.parse(row['stand_ins']) as StandIn[]) : [];
-const put = (t: Tx, runId: string, all: readonly StandIn[]): void =>
+  kept(row).filter(isStandIn);
+const put = (t: Tx, runId: string, all: readonly object[]): void =>
   void t.prepare('UPDATE runs SET stand_ins = ? WHERE id = ?').run([JSON.stringify(all), runId]);
 /** Once for each reason, however many steps the run has. */
 function keep(t: Tx, runId: string, s: StandIn): void {
-  const all = standInsOf(t.prepare('SELECT stand_ins FROM runs WHERE id = ?').get([runId]));
+  const all = kept(t.prepare('SELECT stand_ins FROM runs WHERE id = ?').get([runId]));
   const isThere = all.some(
     (x) =>
+      isStandIn(x) &&
       x.role === s.role &&
       sameRef(x.ref, s.ref) &&
       sameRef(x.wanted, s.wanted) &&
@@ -113,12 +120,12 @@ function keep(t: Tx, runId: string, s: StandIn): void {
   );
   if (!isThere) put(t, runId, [...all, s]);
 }
-const waitingIn = (r: Reader, threadId: string): { runId: string; all: StandIn[] }[] =>
+const waitingIn = (r: Reader, threadId: string): { runId: string; all: object[] }[] =>
   r
     .prepare('SELECT id, stand_ins FROM runs WHERE thread_id = ? AND stand_ins IS NOT NULL ORDER BY id')
     .all([threadId])
-    .map((row) => ({ runId: String(row['id']), all: standInsOf(row) }))
-    .filter(({ all }) => all.some((s) => s.told === false));
+    .map((row) => ({ runId: String(row['id']), all: kept(row) }))
+    .filter(({ all }) => all.some(isWaiting));
 
 // -- In the talk
 

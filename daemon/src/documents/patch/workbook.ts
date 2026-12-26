@@ -1,6 +1,7 @@
 import { DocFault, broken, needsApp, tooLarge, wrong } from '../limits.ts';
 import { type OneCell, mayName } from '../edits.ts';
 import type { OwnersWord } from '../signed.ts';
+import { type Moment, instantOf } from '../dates.ts';
 import type { CellValue } from '../types.ts';
 import type { Format } from '../formats.ts';
 import { letterOf } from '../refs.ts';
@@ -44,6 +45,8 @@ export interface Patched {
   /** Cells that a signature or its day has filled, with what is left of them, and one line for each signature. */
   emptied: OneCell[];
   takenOut: string[];
+  /** Something in it may be a signature, and nobody can tell. */
+  isUnsure: boolean;
 }
 
 /** What the workbook says of its sheets, names and tables. */
@@ -146,8 +149,8 @@ function readPivot(text: string, index: number, { blocked }: Main): void {
 
 const DAY_MS = 86_400_000;
 /** The number of a day in one of the two systems. The system of 1900 has a 29 February in that year. */
-export function serialOf(text: string, from1904: boolean): string | null {
-  const ms = Date.parse(text.includes('T') ? `${text}Z` : `${text}T00:00:00Z`);
+export function serialOf(moment: Moment, from1904: boolean): string | null {
+  const ms = instantOf(moment);
   if (Number.isNaN(ms)) return null;
   const day = Math.floor(ms / DAY_MS);
   const number = from1904 ? day + 24_107 : day + 25_569 - (day + 25_569 < 61 ? 1 : 0);
@@ -185,8 +188,8 @@ function contentOf(
       return number(digitsOf(value.n, ref));
     }
     if (!isDay) throw needsApp(`${ref} has no format for a day, so a day would be seen there as a number`);
-    const serial = serialOf('date' in value ? value.date : value.datetime, o.from1904);
-    if (serial === null) throw wrong(`${ref}: there is no such day in this workbook`);
+    const serial = serialOf(value, o.from1904);
+    if (serial === null) throw wrong(`${ref}: there is no such day or time in this workbook`);
     return number(serial);
   }
   if (value.startsWith('=') && !o.formulasAsText)
@@ -308,12 +311,12 @@ export function patchWorkbook(
     next.set(part, made.bytes);
   }
   const made = replaceParts(parts.zip, next, unsigned.parts);
-  const { notes, takenOut } = unsigned.done(
+  const { notes, takenOut, isUnsure } = unsigned.done(
     made,
     cells.some((c) => mayName(c.value)),
   );
   return {
-    ...{ bytes: made, manifest, derived, emptied: all.slice(cells.length), takenOut },
+    ...{ bytes: made, manifest, derived, emptied: all.slice(cells.length), takenOut, isUnsure },
     notUpdated,
     sends: [...found]
       .sort((a, b) => a.sheet - b.sheet || a.row - b.row || a.column - b.column)

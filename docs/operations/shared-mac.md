@@ -8,7 +8,7 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
 
 | | |
 |---|---|
-| Memory | About half a gigabyte all the time. Large parts come on top for minutes: a browser 1.2 GB, a computer of the bot's own 6 GB |
+| Memory | About half a gigabyte all the time. Large parts come on top for minutes: a browser 1.2 GB, a computer of the bot's own 4.5 GB |
 | Disk | 40 GB for all that Xinu Bot knows and makes, 20 of them kept free for it. The setup needs 140 GB free, because 100 GB stay for the other work after Xinu Bot has used all of its room; with less it stops. A computer of the bot's own takes 64 GB more. It is optional |
 | Processor | Next to nothing at rest |
 | Network | No open port and no router setting |
@@ -41,11 +41,12 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
 
 ## Set it up
 
-In your administrator account, at the Mac:
+In your administrator account, at the Mac, download the release and look who made it, as `set-up-once.md` says under "The
+steps". What you start here gets your administrator password. Then:
 
 ```
-scripts/home-setup.sh --dry-run <image of Xinu Host>
-scripts/home-setup.sh <image of Xinu Host>
+bash kit/scripts/home-setup.sh --dry-run Xinu-Host.dmg
+bash kit/scripts/home-setup.sh Xinu-Host.dmg
 ```
 
 The first line shows every step and changes nothing. The second makes:
@@ -57,8 +58,7 @@ The first line shows every step and changes nothing. The second makes:
 3. a small job that opens them when the Mac starts, and ends;
 4. the app, and the program that puts later versions in place after you confirmed them on your phone.
 
-If something interrupts it, run it again. It goes on where it stopped. Take both lines from the page of the release, and compare
-`shasum -a 256 scripts/home-setup.sh` with the number there right before the second: it runs with your administrator rights.
+If something interrupts it, run it again. It goes on where it stopped.
 
 Then sign in as Xinu Bot and go on with step 4 of `set-up-once.md`. **After every restart somebody has to sign in at that
 Mac.** The same page says how.
@@ -69,10 +69,10 @@ key of its own, and a new Mac gets a new volume.
 
 ## Take it away
 
-Sign Xinu Bot's account out, then:
+Sign Xinu Bot's account out. Open the installer again with the same look at who made it, then:
 
 ```
-scripts/home-setup.sh --remove
+bash kit/scripts/home-setup.sh --remove
 ```
 
 Everything that was made stands in `/Library/Application Support/XinuHome/xinubot/installed.txt`. The command takes away what

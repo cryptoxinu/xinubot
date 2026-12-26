@@ -49,7 +49,10 @@ test('modules.real: the list that ships starts with no stand-in, every extension
   for (const h of off) assert.match(h.reason ?? '', OFF[h.module] ?? /^$/);
 
   const all = d.host.port('toolRegistry').all();
-  const tools = all.flatMap((x) => [x.name, ...Object.keys(x.operations).map((op) => `${x.name}.${op}`)]);
+  const tools = all.flatMap((x) => [
+    x.name,
+    ...Object.entries(x.operations).flatMap(([op, how]) => ('notYet' in how ? [] : [`${x.name}.${op}`])),
+  ]);
   assert.ok(tools.includes('files.read'));
   assert.deepEqual(
     forgotten(new Set(tools), ROOT),

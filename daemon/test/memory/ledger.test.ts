@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Origin } from '@xinu/proto';
 import { absolute, firstDay, rangeIn, withIsoDays } from '../../src/memory/dates.ts';
@@ -111,7 +112,17 @@ test('audience.sticky: what the owner said of a row holds until the owner says o
     return [f?.knownTo, f?.knownBy];
   };
   const change = <T>(fn: (tx: Parameters<Parameters<typeof s.store.tx>[0]>[0]) => T): T => s.store.tx(fn);
-  s.keep({ predicate: 'salary', value: '900 a WEEK', knownTo: ['two'] });
+  s.keep({
+    predicate: 'salary',
+    value: '900 a WEEK',
+    knownTo: ['two'],
+    source: 'msg_again',
+    runId: 'run_again',
+  });
+  const by = s.store.readTx((r) =>
+    r.prepare("SELECT run_id, target ->> 'messageId' AS said FROM memory_audit WHERE op = 'audience'").get(),
+  );
+  assert.deepEqual({ ...by }, { run_id: 'run_again', said: 'msg_again' }, 'with whose words');
   assert.deepEqual(known(), [['one', 'two'], 'told_again']);
   const { auditId } = change((tx) => s.ledger.audience(tx, [id], { to: 'bot', bot: 'one' }, 'owner'));
   assert.deepEqual(known(), [['one'], 'owner']);
@@ -131,10 +142,11 @@ test('audience.sticky: what the owner said of a row holds until the owner says o
 
 test('audience.one_writer: no code but the ledger names the column', async () => {
   const { globSync, readFileSync } = await import('node:fs');
-  const writers = globSync('daemon/src/**/*.ts').filter((f) =>
-    /SET[^;`'"]*known_(?:to|by) *=/.test(readFileSync(f, 'utf8')),
+  const cwd = join(import.meta.dirname, '../../src');
+  const writers = globSync('**/*.ts', { cwd }).filter((f) =>
+    /SET[^;`'"]*known_(?:to|by) *=/.test(readFileSync(join(cwd, f), 'utf8')),
   );
-  assert.deepEqual(writers, ['daemon/src/memory/ledger.ts']);
+  assert.deepEqual(writers, ['memory/ledger.ts']);
 });
 
 test('dates: code reads the days in what people say', () => {

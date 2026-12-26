@@ -5,6 +5,7 @@ import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
 import { houseRows } from '../../house/purge.ts';
+import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
@@ -43,13 +44,18 @@ export interface Others {
   action(t: Tx, id: string, tombstoneId: string): void;
   audit(t: Tx, rows: number[], tombstoneId: string): void;
   contact(t: Tx, account: string, handle: string): void;
-  grant(t: Tx, id: string): void;
+  grant(t: Tx, id: string, tombstoneId: string): void;
   denial(t: Tx, id: string): void;
   rule(t: Tx, id: string): void;
   vaultItem(t: Tx, id: string): void;
+  mandate(t: Tx, what: 'mandate' | 'draft', id: string, tombstoneId: string): void;
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
+/** The runs that worked on a message: the one that read it, and those that took its order up again. */
+const READ_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS})`;
+const RUNS = `(SELECT run_id FROM messages WHERE id IN ${REFS}
+  UNION SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY})`;
 const ABOUT = `EXISTS (SELECT 1 FROM json_tree(a.after) j WHERE j.atom IN ${REFS})`;
 const own =
   (table: OwnTable) =>
@@ -72,13 +78,13 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ ids: 'chk_', key: 'x.id', at: 'x.created_at', says: 'x.text' },
     title: "iif(x.kind = 'round', 'Part of a chat', NULL)",
     goes: `SELECT id AS ref FROM chunks WHERE kind = 'round' AND (path IN ${REFS}
-             OR file_sha IN (SELECT run_id FROM messages WHERE id IN ${REFS}))`,
+             OR file_sha IN ${RUNS})`,
     remove: 'DELETE FROM chunks WHERE id = :key',
   },
   {
     ...{ name: 'recall_log.query recall_log.items', table: 'recall_log', kind: 'search' },
     ...{ ids: 'rcl_', key: 'x.id', at: 'x.created_at' },
-    goes: `SELECT id AS ref FROM recall_log WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+    goes: `SELECT id AS ref FROM recall_log WHERE run_id IN ${RUNS}`,
     remove: "UPDATE recall_log SET query = '', items = '[]' WHERE id = :key",
   },
   {
@@ -99,7 +105,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT id AS ref FROM proposals p WHERE contradicts IN ${REFS}
              OR id IN (SELECT source_msg FROM facts WHERE id IN ${REFS})
              OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS}
-               AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*'))`,
+               AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*' OR p.kind = 'tracker_field'))`,
     remove: `UPDATE proposals SET target = '', diff = '', diff_blob = NULL, source = '{}', change = NULL,
                state = iif(state = 'open', 'lapsed', state) WHERE id = :key`,
   },
@@ -138,6 +144,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'proposal' AND json_extract(body, '$.proposalId') IN ${REFS})
              OR id IN (SELECT target FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT})
              OR id IN (SELECT card_id FROM views WHERE id IN ${REFS})
+             OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
@@ -151,7 +158,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     },
     ...{ kind: 'file', ids: 'kpt:', key: 'x.id', at: 'x.created_at', blobs: ['old_blob'] },
     goes: `SELECT 'kpt:' || id AS ref FROM kept_files WHERE card_id IN ${REFS} OR back_card IN ${REFS}
-             OR run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+             OR run_id IN ${RUNS}`,
     remove: 'DELETE FROM kept_files WHERE id = :key',
   },
   // The vault: an item goes by itself, with all of its versions, and never with the talk it was given in. What stands in
@@ -261,32 +268,40 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     at: 'x.created_at',
     remove: `UPDATE tasks SET title = '', body = '', state = iif(state = 'done', 'done', 'cancelled') WHERE id = :key`,
   },
-  {
-    ...{ name: 'records.data', table: 'records', kind: 'record', ids: 'rec_', key: 'x.id' },
-    ...{ at: 'x.created_at', remove: 'UPDATE records SET data = :marker WHERE id = :key' },
-  },
-  {
-    ...{
-      name: 'record_history.before record_history.after record_history.evidence',
-      table: 'record_history',
-    },
-    ...{ kind: 'record', ids: 'rch:', key: 'x.id', at: 'x.at' },
-    goes: `SELECT 'rch:' || id AS ref FROM record_history WHERE record_id IN ${REFS}`,
-    remove: 'UPDATE record_history SET before = :marker, after = :marker, evidence = :marker WHERE id = :key',
-  },
+  ...trackerRows,
   // What the owner has allowed, and who is known.
   {
-    ...{ name: 'grants.subject grants.body', table: 'grants', kind: 'permission', ids: 'grt_' },
+    ...{ name: 'grants.subject grants.body grants.errand', table: 'grants', kind: 'permission', ids: 'grt_' },
     ...{ key: 'x.id', at: 'x.created_at' },
     remove: (t, keys, id) => {
       const blank = t.prepare(
-        "UPDATE grants SET subject = json_object('purged', ?1), body = json_object('purged', ?1) WHERE id = ?2",
+        "UPDATE grants SET subject = json_object('purged', ?1), body = json_object('purged', ?1), errand = NULL WHERE id = ?2",
       );
       for (const k of keys) {
-        o.grant(t, k);
+        o.grant(t, k, id);
         blank.run([id, k]);
       }
     },
+  },
+  {
+    // It ends with its text: the owner signed those words. Its numbers stay, as what was spent is counted by them.
+    name: 'mandates.purpose mandates.source mandates.reach mandates.body',
+    ...{ table: 'mandates', kind: 'permission', ids: 'mnd_', key: 'x.id', at: 'x.created_at' },
+    remove: (t, keys, id) => keys.forEach((k) => o.mandate(t, 'mandate', k, id)),
+  },
+  {
+    ...{ name: 'mandate_drafts.draft mandate_drafts.source', table: 'mandate_drafts' },
+    ...{ kind: 'permission', ids: 'mdr:', key: 'x.id', at: 'x.created_at' },
+    goes: `SELECT 'mdr:' || id AS ref FROM mandate_drafts WHERE mandate_id IN ${REFS} OR card_id IN ${REFS}`,
+    remove: (t, keys, id) => keys.forEach((k) => o.mandate(t, 'draft', k, id)),
+  },
+  // Without the address that somebody gave, an automation that reads it asks again.
+  {
+    ...{ name: 'automations.addresses', table: 'automations', kind: 'automation', ids: 'aut:' },
+    ...{ key: "x.bot || '/' || x.slug", at: 'x.created_at' },
+    goes: `SELECT 'aut:' || bot || '/' || slug AS ref FROM automations a WHERE EXISTS (
+             SELECT 1 FROM json_each(a.addresses) j WHERE j.value ->> 'from' IN ${REFS})`,
+    remove: "UPDATE automations SET addresses = '[]' WHERE bot || '/' || slug = :key",
   },
   {
     ...{ name: 'denials.subject denials.reason', table: 'denials', kind: 'permission', ids: 'den:' },
@@ -372,7 +387,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'occurrences.event_blob', table: 'occurrences', kind: 'event', ids: 'occ_', key: 'x.id' },
     ...{ at: 'x.created_at', blobs: ['event_blob'] },
     goes: `SELECT id AS ref FROM occurrences
-             WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+             WHERE run_id IN ${RUNS}`,
     remove: 'UPDATE occurrences SET event_blob = NULL WHERE id = :key',
   },
   {
@@ -394,8 +409,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'folders.label folders.path folders.body', table: 'folders', kind: 'permission' },
     ...{ ids: 'fld_', key: 'x.id', at: 'x.created_at' },
-    remove: `UPDATE folders SET label = '', path = '', body = :marker, revoked_at = ifnull(revoked_at, :now)
-             WHERE id = :key`,
+    remove: `UPDATE folders SET label = '', path = '', body = :marker, file_no = NULL,
+               revoked_at = ifnull(revoked_at, :now) WHERE id = :key`,
   },
   {
     ...{ name: 'cursors.position', table: 'cursors', kind: 'log', ids: 'cur:' },

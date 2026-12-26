@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { type KeyObject, generateKeyPairSync, sign } from 'node:crypto';
 import { test } from 'node:test';
-import { Admission, LIST_PREFIX, MAX_KEYS, MAX_SKEW_MS, readHostKeys } from '../../src/keys.ts';
+import { FAREWELL_BYTES } from '../../src/farewells.ts';
+import {
+  Admission,
+  type KeyList,
+  LIST_PREFIX,
+  MAX_KEYS,
+  MAX_REMOVED,
+  MAX_SKEW_MS,
+  type Refusal,
+  readHostKeys,
+} from '../../src/keys.ts';
 
 const RELAY = 'https://relay.example/';
 const NOW = 1_800_000_000_000;
@@ -24,6 +34,7 @@ function listed(keys: string[], over: object = {}, by = host.secret): [string, s
   return [host.hex, signature, body];
 }
 
+const isTaken = (answer: KeyList | Refusal): boolean => typeof answer !== 'string';
 const fresh = (): Admission => new Admission({ hosts: [host.hex], relay: RELAY, now: () => NOW });
 
 test('a relay that has just started admits its hosts and nobody else', () => {
@@ -35,9 +46,9 @@ test('a relay that has just started admits its hosts and nobody else', () => {
 
 test('a list admits its keys, and the next list takes its place as a whole', () => {
   const a = fresh();
-  assert.ok(a.take(...listed([phone, tablet])));
+  assert.ok(isTaken(a.take(...listed([phone, tablet]))));
   assert.equal(a.admits(phone) && a.admits(tablet), true);
-  assert.ok(a.take(...listed([phone], { at: NOW + 1 })));
+  assert.ok(isTaken(a.take(...listed([phone], { at: NOW + 1 }))));
   assert.equal(a.admits(phone), true);
   assert.equal(a.admits(tablet), false, 'a lost device is out at once');
 });
@@ -45,22 +56,24 @@ test('a list admits its keys, and the next list takes its place as a whole', () 
 test('one host cannot remove what another host listed', () => {
   const other = newKey();
   const a = new Admission({ hosts: [host.hex, other.hex], relay: RELAY, now: () => NOW });
-  assert.ok(a.take(...listed([phone])));
+  assert.ok(isTaken(a.take(...listed([phone]))));
   const [, signature, body] = listed([], { at: NOW + 1 }, other.secret);
-  assert.ok(a.take(other.hex, signature, body));
+  assert.ok(isTaken(a.take(other.hex, signature, body)));
   assert.equal(a.admits(phone), true);
 });
 
 test('a list that is not from the host, not for this relay or not of now changes nothing', () => {
   const [id, signature, body] = listed([phone]);
   const cases: Record<string, [string, string, Buffer]> = {
+    'with too many removed keys': listed([phone], {
+      removed: Array.from({ length: MAX_REMOVED + 1 }, () => tablet),
+    }),
+    'with a removed one that is not a key': listed([phone], { removed: [7] }),
     'signed by another key': listed([phone], {}, newKey().secret),
     'sent under an unknown host': [newKey().hex, signature, body],
     'changed after signing': [id, signature, Buffer.from(body.toString().replace(phone, tablet))],
     'without a signature': [id, '', body],
     'for another relay': listed([phone], { relay: 'https://other.example/' }),
-    'too old': listed([phone], { at: NOW - MAX_SKEW_MS - 1 }),
-    'too far ahead': listed([phone], { at: NOW + MAX_SKEW_MS + 1 }),
     'of another kind': listed([phone], { kind: 'hello' }),
     'with a figure of the month that is none': listed([phone], { used: { month: '2026-12', bytes: -1 } }),
     'with something that is not a key': listed(['true']),
@@ -68,18 +81,42 @@ test('a list that is not from the host, not for this relay or not of now changes
   };
   for (const [name, args] of Object.entries(cases)) {
     const a = fresh();
-    assert.equal(a.take(...args), null, name);
+    assert.equal(a.take(...args), 'unknown', name);
     assert.equal(a.admits(phone), false, name);
+  }
+  // The host hears that it is the time, since the owner can set a clock.
+  for (const at of [NOW - MAX_SKEW_MS - 1, NOW + MAX_SKEW_MS + 1]) {
+    const a = fresh();
+    assert.equal(a.take(...listed([phone], { at })), 'untimely');
+    assert.equal(a.admits(phone), false);
   }
 });
 
 test('a list cannot be sent a second time', () => {
   const a = fresh();
   const first = listed([phone]);
-  assert.ok(a.take(...first));
-  assert.ok(a.take(...listed([], { at: NOW + 1 })));
-  assert.equal(a.take(...first), null);
+  assert.ok(isTaken(a.take(...first)));
+  assert.ok(isTaken(a.take(...listed([], { at: NOW + 1 }))));
+  assert.equal(a.take(...first), 'untimely');
   assert.equal(a.admits(phone), false);
+});
+
+test('a removed device comes in for a few KB a day, until the host has told it', () => {
+  let now = NOW;
+  const a = new Admission({ hosts: [host.hex], relay: RELAY, now: () => now });
+  assert.ok(isTaken(a.take(...listed([tablet], { removed: [phone, tablet] }))));
+  assert.deepEqual([a.standing(phone), a.standing(tablet)], ['removed', 'listed']);
+  assert.equal(a.admits(phone), true);
+  assert.equal(a.moves(phone, FAREWELL_BYTES), true);
+  assert.equal(a.admits(phone), false, 'its share of the day is used');
+  assert.equal(a.moves(phone, 1), false);
+  // The list that comes each minute gives it nothing new.
+  assert.ok(isTaken(a.take(...listed([], { at: NOW + 1, removed: [phone] }))));
+  assert.equal(a.admits(phone), false);
+  now += 86_400_000;
+  assert.equal(a.admits(phone), true, 'the next day it may ask again');
+  assert.ok(isTaken(a.take(...listed([], { at: now }))));
+  assert.deepEqual([a.standing(phone), a.admits(phone)], ['unknown', false]);
 });
 
 test('the setting of the hosts is refused when any part of it is not a key', () => {

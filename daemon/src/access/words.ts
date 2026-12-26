@@ -13,13 +13,19 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const MAIL = 'Search and read the mail of the accounts you connected';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
+const TRACKERS =
+  'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. A value that you wrote changes only with your yes, and Undo takes a change back';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const ACTS = 'Setting lamps, blinds, scenes and other things at home';
 const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
 const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
 const BOTS = 'Read and export your bots, and suggest changes to them';
+const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
+const SHEETS = 'See what you signed for it to do alone, and suggest changes that you then sign';
+const PLANNING = 'Planning new work that begins by itself, except a reminder or a check that costs nothing';
 
 /**
  * What the sheet says of each row, by its `rowId`. A row of a manifest that was shipped keeps its sentence for good.
@@ -67,6 +73,9 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.search': WEB,
   'web.x_search': WEB,
   'web.fetch': WEB,
+  'mail.search': MAIL,
+  'mail.read': MAIL,
+  'mail.thread': MAIL,
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,
@@ -88,6 +97,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'tasks.create': TOGETHER,
   'tasks.update': TOGETHER,
   'tasks.hand_on': TOGETHER,
+  'trackers.list': TRACKERS,
+  'trackers.query': TRACKERS,
+  'trackers.upsert': TRACKERS,
+  'trackers.remove': TRACKERS,
+  'trackers.define': TRACKERS,
+  'trackers.fill': TRACKERS,
   'house.find': HOME,
   'house.read': HOME,
   'house.explain': HOME,
@@ -96,6 +111,14 @@ const ROWS: Readonly<Record<string, string>> = {
   'house.group': HOME,
   'house.runs': HOME,
   'house.save': HOME,
+  'schedule.list': PLANS,
+  'schedule.guide': PLANS,
+  'schedule.try': PLANS,
+  'schedule.remind': PLANS,
+  'schedule.stop': PLANS,
+  'schedule.start': PLANS,
+  'mandate.see': SHEETS,
+  'mandate.propose': SHEETS,
 };
 
 const NEVER: Readonly<Record<string, string>> = {
@@ -118,6 +141,9 @@ const NEVER: Readonly<Record<string, string>> = {
   failed_check: 'Sending a draft that failed its check twice',
   authority: 'Giving a bot more rights, or raising a limit',
   'bot_admin.create': 'Making a new bot. You sign its page once',
+  'schedule.create': PLANNING,
+  'schedule.update': PLANNING,
+  'schedule.enable': PLANNING,
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask" or "Never"',
 };

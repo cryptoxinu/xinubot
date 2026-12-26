@@ -19,6 +19,7 @@ export interface VolatileText {
 export function volatileTexts(o: {
   now: string;
   task: string;
+  mandate?: string;
   skills?: string;
   recall: string;
   openLoops: string;
@@ -27,6 +28,7 @@ export function volatileTexts(o: {
     text.trim() === '' ? [] : ['', `${title}:`, text.trim()];
   const head = `${NOTES}, for this message only.`;
   const more = [
+    ...part('Your mandate', o.mandate ?? ''),
     ...part('Your skills', o.skills ?? ''),
     ...part('Remembered, and perhaps of use', o.recall),
     ...part('Still open', o.openLoops),

@@ -1,19 +1,21 @@
+import type { Labels } from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
-import type { ModelControl, ModelInfo, ModelRef } from '../models/types.ts';
+import type { ContextPolicy, ModelControl, ModelInfo, ModelRef } from '../models/types.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import { NONE } from '../tools/labels.ts';
 import { HEADROOM_PCT } from './balanced.ts';
 import { sameRef } from './labels.ts';
-import type { Place, Role, Scope, Selection } from './types.ts';
+import { AUTOMATIC, type Place, type Role, type Scope, type Selection } from './types.ts';
 
 /** As many as the file of a bot takes. */
 const MAX_REFS = 10;
 
 /** The same choice in one form, so that two that say the same are the same. */
 export function tidy({ refs, mode, headroomPct = HEADROOM_PCT }: Selection): Selection {
+  if (mode === 'automatic' && refs.length === 0) return AUTOMATIC;
   return {
     refs: refs.map(({ provider, model, profile }) => ({
       ...{ provider, model },
@@ -38,7 +40,9 @@ export function placeOf(
 ): Place {
   const { scope, id = '', role } = q;
   if (scope === 'automation')
-    throw new XinuError('unsupported', 'an automation cannot have a model of its own yet');
+    throw new XinuError(
+      ...(['unsupported', 'the model of an automation is part of it: change the automation'] as const),
+    );
   if (scope === 'everyone') return { scope, id: '', role };
   if (id === '') throw new XinuError('invalid_argument', `a choice for a ${scope} names it`, { field: 'id' });
   if (scope === 'thread') {
@@ -70,6 +74,16 @@ export function threadAt(r: Reader, id: string): { bot: string; space: string } 
   return row === undefined ? null : { bot: String(row['bot']), space: String(row['space']) };
 }
 
+/** What a talk holds by now. */
+export function labelsOf(r: Reader, threadId: string | undefined): Labels {
+  const row =
+    threadId === undefined ? undefined : r.prepare('SELECT labels FROM threads WHERE id = ?').get([threadId]);
+  return row === undefined ? NONE : (JSON.parse(String(row['labels'])) as Labels);
+}
+/** What a model has to be allowed to see here: the content of the space, and in a talk all that this one holds. */
+export const policyAt = (r: Reader, w: { threadId?: string; space: string }): ContextPolicy =>
+  contextPolicy(labelsOf(r, w.threadId), w.space);
+
 /** The spaces in which a choice at this place would count. Empty: nobody can say yet. */
 function spacesOf(r: Reader, o: Checks, { scope, id }: Place): string[] {
   const roster = o.roster();
@@ -88,25 +102,43 @@ function spacesOf(r: Reader, o: Checks, { scope, id }: Place): string[] {
 }
 
 /** Refuses what nobody could use there. What only cannot be used now is a choice like any other. */
-export function checkChoice(r: Reader, o: Checks, place: Place, { refs }: Selection): void {
+export function checkChoice(r: Reader, o: Checks, place: Place, { refs, mode }: Selection): void {
+  if (mode === 'automatic') {
+    if (refs.length > 0)
+      throw new XinuError('invalid_argument', 'Automatic chooses itself, so nothing is named', {
+        field: 'refs',
+      });
+    return;
+  }
   if (refs.length === 0 || refs.length > MAX_REFS)
     throw new XinuError('invalid_argument', `a choice names 1 to ${MAX_REFS} models`, { field: 'refs' });
   if (refs.some((x, i) => refs.findIndex((y) => sameRef(x, y)) < i))
     throw new XinuError('invalid_argument', 'a choice names each model once', { field: 'refs' });
   const spaces = spacesOf(r, o, place);
+  const threadId =
+    place.scope === 'thread'
+      ? place.id
+      : place.scope === 'message'
+        ? messageAt(r, place.id)?.threadId
+        : undefined;
   for (const ref of refs) {
     const found = offered(o.control(), ref);
     if (found.length === 0)
       throw new XinuError('invalid_argument', `no sign-in of yours offers ${ref.model}`, { field: 'refs' });
     if (place.role === 'vision' && !found.some((m) => m.capabilities.includes('images')))
       throw new XinuError('invalid_argument', `${ref.model} cannot see pictures`, { field: 'refs' });
-    const mayBeUsed = (space: string): boolean =>
+    const may = (policy: ContextPolicy): boolean =>
       o
         .control()
-        .choices([ref], contextPolicy(NONE, space))
+        .choices([ref], policy)
         .some((c) => c.skipped?.why !== 'policy');
+    const mayBeUsed = (space: string): boolean => may(contextPolicy(NONE, space));
     if (spaces.length > 0 && !spaces.some(mayBeUsed))
       throw new XinuError('provider_not_allowed', `${spaces.join(' and ')} may not use ${ref.model}`, {
+        spaces,
+      });
+    if (threadId !== undefined && !spaces.every((space) => may(policyAt(r, { threadId, space }))))
+      throw new XinuError('provider_not_allowed', `what is in this talk may not go to ${ref.model}`, {
         spaces,
       });
   }

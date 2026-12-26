@@ -1,16 +1,13 @@
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
-import type { Clock } from '../ports.ts';
-import type { GuardedDialer } from '../web/egress/dialer.ts';
-import { Http } from '../web/http.ts';
+import type { Http } from '../web/http.ts';
 import type { AskService } from './types.ts';
 
 const ANSWER_MS = 30_000;
 const MOST_BYTES = 512 * 1024;
 
-/** Requests of Connections, through the guarded way out that everything else takes. `ca` is for tests alone. */
-export function serviceAsker(o: { dialer: () => GuardedDialer; clock: Clock; ca?: string }): AskService {
-  const http = new Http({ dialer: o.dialer, clock: o.clock, ...(o.ca === undefined ? {} : { ca: o.ca }) });
+/** Requests of Connections, through the guarded way out that everything else takes. */
+export function serviceAsker(http: Http): AskService {
   return async ({ url, method, headers = {}, form, json, signal, maxBytes = MOST_BYTES }) => {
     const at = URL.parse(url);
     if (at === null) throw new XinuError('invalid_argument', 'this is no address');

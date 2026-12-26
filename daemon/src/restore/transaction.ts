@@ -54,7 +54,8 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       accountsToSignIn: j.kind === 'restore' ? endAccounts(t) : settleAccounts(t, j.accounts ?? null, at),
     };
     closeCards(t);
-    t.prepare('DELETE FROM cursors').run();
+    // What an automation has saved for its next look is no place in a stream of somebody else.
+    t.prepare("DELETE FROM cursors WHERE account_id NOT LIKE 'aut:%'").run();
     t.prepare('DELETE FROM breakers').run();
     emptyCache(t);
     putMeta(t, EXPECTED_BACK, null, at);

@@ -63,8 +63,43 @@ test('file_labels.placed', async (t) => {
   const script = await ws.place(RUN, { quarantine: 'one' }, 'run.sh');
   assert.equal(ws.labelsOf(RUN, script).origin, 'untrusted');
   assert.deepEqual(ws.untrusted(RUN), [script]);
+  // What is known of where a download came from stays with it, and no label makes it a trusted one.
+  const from = { spaces: ['work'], private: true, untrusted: false, privateSources: ['acc_1/f1'] };
+  const known = await ws.place(RUN, { quarantine: 'one', labels: from }, 'known.txt');
+  const { origin, labels: noted } = ws.labelsOf(RUN, known);
+  assert.deepEqual([origin, noted], ['untrusted', { ...from, untrusted: true }]);
   assert.equal(statSync(join(root, script)).mode & 0o111, 0, 'a download cannot be started');
   await assert.rejects(ws.place(RUN, { quarantine: '../xinu.db' }, 'a'), codeIs('invalid_argument'));
+});
+
+test('file_labels.placed_at_once: two files of one name that come at the same moment both stay', async (t) => {
+  const { s, root } = lab(t);
+  const threadId = s.thread();
+  const texts = new Map<string, string>();
+  for (const text of ['one', 'two']) {
+    const as = { origin: 'owner' as const, labels: { ...NO_LABELS, privateSources: [text] } };
+    const { sha256: blob } = await s.blobs.put(chunks(text), {
+      ...{ mediaType: 'text/plain', maxBytes: 100, ...as },
+    });
+    s.store.tx((tx) => noteFiles(tx, { holder: `step ${text}`, threadId, files: [blob], ...as }));
+    texts.set(blob, text);
+  }
+  // Both are there after the same number of turns. With files of a disk it would be chance.
+  const atOnce = Object.create(s.blobs, {
+    open: { value: (blob: string) => chunks(texts.get(blob) ?? '') },
+  }) as typeof s.blobs;
+  const ws = new RunWorkspaces({ dataRoot: s.dir.root, blobs: () => atOnce, store: () => s.store });
+  const paths = await Promise.all(
+    [...texts.keys()].map((blob) => ws.place(RUN, { blob, threadId }, 'letter.txt')),
+  );
+  assert.deepEqual(paths.toSorted(), ['files/in/letter-2.txt', 'files/in/letter.txt']);
+  assert.deepEqual(
+    paths.map((path) => [
+      readFileSync(join(root, path), 'utf8'),
+      ws.labelsOf(RUN, path).labels.privateSources,
+    ]),
+    [...texts.values()].map((text) => [text, [text]]),
+  );
 });
 
 test('file_labels.unknown_and_job', async (t) => {

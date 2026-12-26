@@ -127,7 +127,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L21b | Calendars and address books over DAV | todo | | | | | | | | After L21 and E5's question Q18. His iCloud calendar and people (R-520) |
 | L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when it is there (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |
-| L24 | Trackers: rows | open | | t3/trackers | | | | | | L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |
+| L24 | Trackers: rows | in_audit | | t3/trackers | | | | | | First in the phase, after L12 and L45a (R-508). Rows, history, undo, the tool with `fill`, routes, `Answers`, the list of changes in both apps. L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |
 | L93 | Trackers: the three that fill themselves | todo | | | | | | | | After L24, L13b, L19b, L20b and L21 |
 | L94 | A tracker in step with a sheet | todo | | | | | | | | After L24, L19b and L45a. Second gate after L45c; both ways after L45b (R-517) |
 | L91b | What is noticed | todo | | | | | | | | After L93. Its gate is the simulated month on a set the auditor writes and the builder never sees (R-459) |
@@ -225,7 +225,8 @@ failed without it, and becomes `dropped` at the phase gate if none was named.
 | E4 | Desktop engine | todo | | | | | | n/a | | Phase 6 prerequisite: must be `done` before L29 |
 | L29 | Desktop control | todo | | | | | | | | |
 | L30 | Nodes | todo | | | | | | | | |
-| L60b | The bot's Mac: its screen and hands | todo | | | | | | | | After L60a, L29, L30 and L54 |
+| L60b | The bot's Mac: its screen and hands | todo | | | | | | | | The view after L60a and L54; the hands after E4 and the guest's part of L29, not L30 (R-586) |
+| L60c | The bot's Mac: a shell and foreign code | todo | | | | | | | | After L60a. Takes the place of L31 where a guest is always ready (R-586) |
 | L92g | The house: a house elsewhere | todo | | | | | | | | After L92j and L30: the house process on a node at home, for a host that stands elsewhere |
 | L33 | Hardening and release | open | | t3/owner-setup | | | First half: full suite on GitHub's Linux, 2026-12-25 | | | First half is in: an app with everything in it. In work: the owner's set-up at Apple and GitHub. The rest, the drills and the soak, needs every lane that is not `dropped`, `blocked`, waiting on demand or on the owner's word; L70c comes after it |
 | L43c | Money: purchases | dropped | | | | | | | | Replaced by L83 (R-325, CHANGES 174) |

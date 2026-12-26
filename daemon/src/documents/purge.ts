@@ -1,4 +1,5 @@
 import type { RowPlace } from '../memory/purge/rows.ts';
+import type { Tx } from '../store/index.ts';
 import { NOTHING_LEFT } from '../store/purge.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
@@ -23,6 +24,14 @@ export const FILES_THAT_GO = `
     WHERE instr(m.blocks, w.blob) > 0 AND b.value ->> 'blob' = w.blob AND t.space = w.space AND ${OWN} = w.own
       AND m.id NOT IN ${REFS} AND t.id NOT IN ${REFS})`;
 
+/**
+ * Whether a message still says these bytes (?1) in this space (?2), and in this conversation (?3) or an open one ('').
+ * `which`: the messages that are looked at.
+ */
+export const stillSaid = (which: string): string => `
+  SELECT 1 AS n FROM messages m JOIN threads t ON t.id = m.thread_id, json_each(m.blocks) b
+  WHERE ${which} AND b.value ->> 'blob' = ?1 AND t.space = ?2 AND ${OWN} = ?3 LIMIT 1`;
+
 /** The messages beside an edit: those of its conversation, or all where that has none. */
 const NEAR = `(m.thread_id = e.thread_id OR NOT EXISTS (SELECT 1 FROM messages o WHERE o.thread_id = e.thread_id))`;
 /**
@@ -39,6 +48,15 @@ const EDITS_THAT_GO = `
       SELECT 1 FROM messages m WHERE m.id NOT IN ${REFS} AND m.thread_id NOT IN ${REFS} AND ${NEAR}
         AND m.blocks <> '${NOTHING_LEFT}')`;
 
+/** Forgets files. The entries for the search hold the words of the file, and nobody else takes them out. */
+export function forgetFiles(t: Tx, ids: readonly string[]): void {
+  const entries = t.prepare(
+    "DELETE FROM chunks WHERE path >= ?1 || '#' AND path < ?1 || '$' AND kind IN ('document', 'pending')",
+  );
+  const file = t.prepare('DELETE FROM doc_files WHERE id = ?');
+  for (const id of ids) for (const s of [entries, file]) s.run([id]);
+}
+
 /**
  * What a purge takes out of the documents, also while this module is off (L45, rule 14). While it is on, its own place for
  * `doc_files` takes the turn of this one, as it also stops a file that is being read just then.
@@ -47,14 +65,7 @@ export const documentRows: RowPlace[] = [
   {
     ...{ name: 'doc_files.place doc_files.name', table: 'doc_files', kind: 'document', ids: 'dfl_' },
     ...{ key: 'x.id', at: 'x.created_at', goes: FILES_THAT_GO },
-    // The entries for the search hold the words of the file, and nobody else takes them out.
-    remove: (t, keys) => {
-      const entries = t.prepare(
-        "DELETE FROM chunks WHERE path >= ?1 || '#' AND path < ?1 || '$' AND kind IN ('document', 'pending')",
-      );
-      const file = t.prepare('DELETE FROM doc_files WHERE id = ?');
-      for (const key of keys) for (const s of [entries, file]) s.run([key]);
-    },
+    remove: forgetFiles,
   },
   {
     // The lines of an edit say what stood in a file of the owner, before it and after it.

@@ -8,6 +8,7 @@ import type {
   GrantSwitch,
   JsonObject,
   Labels,
+  MandateOffer,
   Mode,
   OwnerBody,
   OwnerSigned,
@@ -134,6 +135,8 @@ export interface Decision {
   /** The actions and hand-offs that the duplicate check found. */
   earlier: string[];
   grantId?: string;
+  /** The term whose number of the day alone stopped it: "From now on" changes that number. */
+  limitedBy?: string;
   choices: ApprovalDecision[];
   /** What was read of the place it writes to. The engine keeps it in the facts of the action, not in the decision. */
   store?: StoreAccess;
@@ -150,8 +153,13 @@ export interface ApprovalOffer {
   covers: GrantSwitch[];
   /** What `ApprovalBody.despite` must name. */
   earlier: EarlierCopy[];
-  /** With `deviceId` and `nonce` empty and `issuedAt` 0: the device sets these three when it signs. */
+  /** For "This task". With `deviceId` and `nonce` empty and `issuedAt` 0: the device sets these three when it signs. */
   grant?: GrantBody;
+  /**
+   * For "From now on": the sheet that this work stands under with this act as one term more, or, with `why` `number`, with
+   * a higher number for the day. Without the choice, the sheet that is full.
+   */
+  selection?: MandateOffer;
 }
 
 /** What a judgement at dispatch leaves for the transaction that ends the action, since its own is taken back. */
@@ -298,6 +306,8 @@ export interface Grants {
   suspendAll(t: Tx): void;
   /** In the transaction that removes a bot: its grants end, and so does every change that waits for it. */
   endBot(t: Tx, bot: string): void;
+  /** In the transaction in which the tool of a server becomes another one: what was allowed of it, and what waits. */
+  endTool(t: Tx, tool: string, reason: string): void;
 }
 
 export type OwnerKind = OwnerBody['kind'];

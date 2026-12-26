@@ -11,7 +11,8 @@ import { DEARER, PRICES, editTools, isDearer, made } from './support/edits.ts';
 import { asks, placeOf } from './support/hands.ts';
 import { certificate, signedBy } from './support/signed-office.ts';
 import { officeForm, signer } from './support/signed.ts';
-import { madeForm } from './support/made.ts';
+import { readFile } from './support/books.ts';
+import { madeFile, madeForm } from './support/made.ts';
 
 test('edit.workspace: a file of the run changes in its place and goes back, one that came with a message stays', async (t) => {
   const x = await editTools(t);
@@ -73,6 +74,28 @@ test('edit.status: after an edit the emptied sum has no value, and every other f
   );
   assert.match(JSON.stringify(q), /no_value/);
   assert.doesNotMatch(JSON.stringify(q), /unverified/);
+});
+
+test('edit.status: where the file itself says that its figures are not worked out, an edit makes none of them sure', async (t) => {
+  const x = await editTools(t);
+  const w = await x.p.atWork();
+  const rows = [
+    ['Item', 'Price', 'Twice'],
+    ['Tea', 4, { v: 8, f: 'B2*2' }],
+    ['Bread', 6, { v: 99, f: 'B3*2' }],
+  ];
+  for (const [name, more] of [
+    ['open', 'calcCompleted="0"'],
+    ['forced', 'forceFullCalc="1"'],
+  ] as const) {
+    const path = x.path(`${name}.xlsx`);
+    x.put(`papers/${name}.xlsx`, oneSheet(rows, { book: { calc: `<calcPr ${more}/>` } }));
+    made(await x.edit(w, path));
+    const query = { table: 'Data!A1:C3', measures: [{ fn: 'max', column: 'Twice', as: 'most' }] };
+    const q = said(await x.call(w, 'sheet', { op: 'query', source: { path }, query }));
+    assert.equal(q['exact'], false);
+    assert.match(JSON.stringify(q), /unverified/, name);
+  }
 });
 
 test('edit.refused: what cannot be kept stops the edit with one sentence, and nothing is written', async (t) => {
@@ -203,6 +226,22 @@ test('create: new files go into a folder of the owner without a question, are re
   assert.deepEqual(x.names(), []);
 });
 
+test('create.csv: a unit or a total that a CSV cannot hold is refused, and nothing is written', async (t) => {
+  const x = await editTools(t);
+  const w = await x.p.atWork();
+  const path = x.path('costs.csv');
+  const create = (more: JsonObject) => {
+    const columns = [{ name: 'Item' }, { name: 'Amount', type: 'number', ...more }];
+    const sheets = [{ name: 'Costs', columns, rows: [['Tea', { n: '4.5' }]] }];
+    return x.call(w, 'sheet', { op: 'create', path, kind: 'csv', sheets });
+  };
+  refusedWith(await create({ unit: 'EUR' }), 'invalid_argument', /"Amount" has a unit/);
+  refusedWith(await create({ total: 'sum' }), 'invalid_argument', /"Amount" has a total/);
+  assert.deepEqual(x.names(), []);
+  made(await create({}));
+  assert.match(x.bytes('costs.csv').toString(), /^Item,Amount\r\nTea,4\.5\r\n$/);
+});
+
 test('create.asks: after private and outside words, an address that nobody gave brings a question', async (t) => {
   const x = await editTools(t);
   for (const [name, link, isAsked] of [
@@ -304,6 +343,16 @@ test('pdf: a form of an office is filled into a new file beside it, and the answ
   assert.match(below(read), new RegExp(`${RegExp.escape(name)}" text: Robin Q\\. Example`));
 });
 
+test('form.search: a search that finds no field does not say that the form has none', async () => {
+  const none = /There are no fields to fill here/;
+  const notes = async (bytes: Buffer, o: { query?: string }): Promise<string> =>
+    ((await readFile(bytes, { part: 'form', ...o })).notes ?? []).join('\n');
+  const form = await madeForm();
+  assert.equal((await readFile(form, { part: 'form', query: 'zebra' })).text, '');
+  assert.doesNotMatch(await notes(form, { query: 'zebra' }), none);
+  assert.match(await notes(await madeFile({ kind: 'pdf', markdown: 'Words.' }), {}), none);
+});
+
 test('signed.unclear: what nobody can judge is shown to the bot as a picture beside the answer', async (t) => {
   const x = await editTools(t);
   const [left = 0, bottom = 0] = placeOf(1);
@@ -324,6 +373,31 @@ test('signed.unclear: what nobody can judge is shown to the bot as a picture bes
   const pictures = c.content.filter((b) => b.type === 'image');
   assert.equal(pictures.length, 1);
   assert.deepEqual([pictures[0]?.mediaType, 'pictures' in made(c)], ['image/png', false]);
+});
+
+test('signed.unclear: a picture that cannot be kept is named, and the file that is there is not called missing', async (t) => {
+  const x = await editTools(t);
+  const [left = 0, bottom = 0] = placeOf(1);
+  const form = await asks(['Rent', 'Signature of tenant'], {}, (pdf) => {
+    pdf.getForm().removeField(pdf.getForm().getTextField('q1'));
+    pdf.getPage(0).drawText('Robin Example', { x: left, y: bottom + 4, size: 10 });
+  });
+  x.put('papers/form.pdf', form);
+  const w = await x.p.atWork();
+  await x.call(w, 'doc', { op: 'read', source: { path: x.path('form.pdf') } });
+  const blobs = x.p.port('blobs');
+  const put = blobs.put.bind(blobs);
+  t.mock.method(blobs, 'put', (...given: Parameters<typeof put>) =>
+    given[1].mediaType === 'image/png' ? Promise.reject(new Error('the disk is full')) : put(...given),
+  );
+  const c = await x.call(w, 'doc', {
+    ...{ op: 'pdf', source: { path: x.path('form.pdf') }, to: x.path('new.pdf'), fields: { q0: '9' } },
+  });
+  assert.match(
+    (made(c)['notes'] as string[]).join('\n'),
+    /The file is written\. A picture .* could not be kept/,
+  );
+  assert.deepEqual([x.names(), x.actionOf(c).state], [['form.pdf', 'new.pdf'], 'confirmed']);
 });
 
 test('signed.order: only words of the owner in this run order the change of a signed file', async (t) => {

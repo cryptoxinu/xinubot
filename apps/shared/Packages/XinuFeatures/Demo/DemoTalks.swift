@@ -74,6 +74,25 @@
       await daemon.keep(Samples.fileData)
     }
 
+    /// What the bots know. The first of it was said in a talk that is there.
+    func know() async {
+      await daemon.turn { [now] daemon in
+        daemon.memory.things = Samples.known(now: now)
+        guard let trip = daemon.threads.first(where: { $0.bot == "atlas" }),
+          let said = daemon.messages.first(where: { $0.threadId == trip.id && $0.role == .owner })
+        else { return }
+        (daemon.memory.things[0].source, daemon.memory.things[0].threadId) = (said.id, trip.id)
+        daemon.memory.said = [
+          [
+            "ref": .string(said.id), "threadId": .string(trip.id), "bot": .string(trip.bot),
+            "title": .string(trip.title),
+            "text": .string("Four days in Lisbon in May. No peanuts on the plane, please."),
+            "at": .integer(Int64(said.createdAt)),
+          ]
+        ]
+      }
+    }
+
     /// The first bot, before anybody said a word to it.
     func begin() async { await daemon.turn { $0.bots = [Self.bots[0]] } }
 
@@ -204,6 +223,21 @@
         2.1, .bot, "Done. For every bot from now on: answer in Spanish. Mara keeps its own rule.",
         ReceiptBlock(change: .rule, version: "rule-1", lines: []),
         ReceiptBlock(change: .keptOwn, version: "rule-1", messageId: rule, lines: []))
+    }
+
+    /// The table is shown in one talk, and the owner said the last change in another.
+    func tracker() async {
+      await prepare()
+      let said = await talk("atlas", "The call with Alder", hoursAgo: 2)
+      await said.say(0, .owner, "Alder wants to meet. Send them the deck.")
+      let shown = await talk("poppy", "Deals", hoursAgo: 0.5)
+      await shown.say(0, .owner, "Show me the deals.")
+      let samples = Samples(now: now)
+      await shown.show(1, samples, Samples.pipeline)
+      await shown.show(2, samples, Samples.offered())
+      for record in Samples.records {
+        await daemon.keep(Samples.history(record, said: said.id, at: said.start.millis))
+      }
     }
 
     func show(_ kind: CardKind, all: Bool) async {

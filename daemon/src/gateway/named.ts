@@ -42,6 +42,12 @@ export function whatItDid(t: Tx, d: Disowned, states: readonly OwnerStateRow[]):
     all,
   );
   const ended = how('POST /grants/{id}/revoke').length;
+  const lessened = many(
+    `SELECT count(*) AS n FROM mandates WHERE id IN (SELECT value FROM json_each(?1))
+       AND device_id NOT IN (SELECT value FROM json_each(?2))`,
+    JSON.stringify([...how('POST /mandates/{id}/shrink'), ...how('POST /mandates/{id}/stop')]),
+    all,
+  );
   const declined = how('POST /policy/pending/{id}/decline').length;
   const proposals = how('POST /proposals/{id}/resolve').length;
   const screens = how('POST /views/{id}/act').length;
@@ -90,6 +96,11 @@ export function whatItDid(t: Tx, d: Disowned, states: readonly OwnerStateRow[]):
       ended,
       () =>
         `It ended ${count(ended, 'thing', 'things')} that you had allowed without asking. You are asked again.`,
+    ),
+    ...said(
+      lessened,
+      () =>
+        `It stopped ${count(lessened, 'mandate', 'mandates')} of yours, or took something out. Sign again what you want back.`,
     ),
     ...said(
       declined,
