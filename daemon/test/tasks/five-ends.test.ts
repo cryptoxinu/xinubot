@@ -196,6 +196,8 @@ test('five-ends: without the part that is not possible it goes on with the rest,
   // There is nothing else to do beside it now.
   assert.deepEqual(d.question(thread)?.options, ['Go on', 'Leave it']);
   web.set('example.com/fares', { body: page('Fares', LONG) });
+  // For ten minutes a page that was gone is not asked for again.
+  d.later(11 * 60_000);
   await presses('Go on', fetches(COM), says('Now both.'));
   // The notes of the runs before it stand in the talk too.
   const notes = [...(heard.at(-1) ?? '').matchAll(/Steps so far, by the record: ([^\n]*)/g)];

@@ -160,9 +160,6 @@ export function closeRunOf(t: Tx, view: View, runId: string, over: RunIsOver, no
     if (isPart || !run.attended) {
       // Nobody waits here for a word that all is well, and whoever stopped it knows.
       if (end === 'done' || isStopped) continue;
-      // It found nothing to do, so the steps behind that were not wanted.
-      const isBroken = closing.rules.some((r) => r.state === 'broken');
-      if (over.state === 'nothing_to_do' && !isBroken && !hasReason(x, closing)) continue;
     }
     const words = wordsAtEnd(
       x.task,
