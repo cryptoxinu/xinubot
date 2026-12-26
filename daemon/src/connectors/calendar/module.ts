@@ -7,6 +7,7 @@ import type { Store } from '../../store/index.ts';
 import { CALENDAR_TOOL, calendarTool } from '../../tools/calendar/index.ts';
 import { registerCalendarPolicy } from '../../tools/calendar/policy.ts';
 import { CALENDAR_CHANGED, CalendarUndo } from '../../tools/calendar/undo.ts';
+import { registerBriefSection } from '../../scheduler/brief.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
@@ -20,6 +21,7 @@ import { GOOGLE_CALENDAR, GoogleCalendar } from './google.ts';
 import { GRAPH_CALENDAR, GraphCalendar } from './graph.ts';
 import { CalendarConnector } from './index.ts';
 import { linksIn } from './links.ts';
+import { todaySection } from './today.ts';
 
 /** What this part gives to others. */
 export interface CalendarPort {
@@ -83,6 +85,7 @@ export function calendarModule(o: {
       // An address in an invitation is one that a stranger chose, so no page is opened by itself to show it.
       registerLinks(CALENDAR_TOOL, linksIn, { opens: false });
       registerAccountTool('calendar', CALENDAR_TOOL);
+      registerBriefSection('Today', todaySection({ calendar }));
       onNoticeAction(
         CALENDAR_CHANGED,
         (t, card, action) => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { AccountsAnswer, ConnectionView, OAuthStart, SignInAnswer } from '@xinu/proto';
+import type { AccountsAnswer, ConnectionView, JsonObject, OAuthStart, SignInAnswer } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { GOOGLE_CLIENT, MICROSOFT_CLIENT } from './connections-start.ts';
@@ -25,13 +25,18 @@ export interface MailWorld {
   mails: FakeMail;
 }
 export function mailWorld(web: FixtureWeb): MailWorld {
+  const auth = signInsOf(web);
+  return { auth, mails: new FakeMail(web, systemClock, auth) };
+}
+/** Where people sign in at Google and at Microsoft, with the owner's own program at each. */
+export function signInsOf(web: FixtureWeb): Record<MailProvider, FakeAuth> {
   const auth = {
     google: startAuth(web, systemClock, PROFILES.google),
     microsoft: startAuth(web, systemClock, PROFILES.microsoft),
   };
   auth.google.clients.set(GOOGLE_CLIENT, SECRET);
   auth.microsoft.clients.set(MICROSOFT_CLIENT, null);
-  return { auth, mails: new FakeMail(web, systemClock, auth) };
+  return auth;
 }
 /** For the `rules` of a daemon: that a backup was proven is a matter of other tests. */
 export const mayConnect = (): void => registerConnectGuard('test', () => null);
@@ -51,19 +56,37 @@ export async function connectMail(
 /** The same at a daemon that is a program of its own, of which only the phone and the rows are seen. */
 export async function connectOn(
   d: Pick<WholeDaemon, 'phone' | 'rows'>,
-  { auth }: MailWorld,
+  { auth }: Pick<MailWorld, 'auth'>,
   provider: MailProvider,
   person: Person,
   space = 'personal',
 ): Promise<{ suite: string; mail: string }> {
-  const { phone } = d;
+  const { suite, part } = await connectPart(d, auth, provider, person, { space, part: 'mail' });
+  return { suite, mail: part };
+}
+/** One part of a suite, as the owner connects it on the phone. `writes`: it may be changed from here too. */
+export async function connectPart(
+  { phone, rows }: Pick<WholeDaemon, 'phone' | 'rows'>,
+  auth: Record<MailProvider, FakeAuth>,
+  provider: MailProvider,
+  person: Person,
+  o: { space: string; part: 'mail' | 'calendar' | 'contacts'; writes?: true },
+): Promise<{ suite: string; part: string }> {
+  const service = `${provider}_${o.part}`;
   const view = async (id: string): Promise<ConnectionView> => {
     const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
     return accounts.find((a) => a.id === id) ?? assert.fail('the list has no such account');
   };
+  const consent = async (id: string, use: JsonObject): Promise<void> => {
+    const redirect = { kind: 'loopback', port: 49391 };
+    const start = await phone.change('POST', `/accounts/${id}/oauth/start`, { redirect, ...use });
+    const back = auth[provider].consent((start as unknown as OAuthStart).url, { as: person });
+    const done = await phone.change('POST', `/accounts/${id}/oauth/finish`, back);
+    assert.equal((done as unknown as SignInAnswer).status, 'connected', JSON.stringify(done));
+  };
   // The daemon as it ships has their files too, for which nothing stands in here.
   const made = await phone.change('POST', '/accounts', {
-    ...{ service: provider, space, parts: [`${provider}_mail`] },
+    ...{ service: provider, space: o.space, parts: [service] },
   });
   const id = (made as unknown as AccountsAnswer).accounts[0]?.id ?? assert.fail('nothing was made');
   for (let n = 0; n < 20 && (await view(id)).next === 'guide'; n += 1) {
@@ -71,16 +94,13 @@ export async function connectOn(
       await phone.change('POST', `/secrets/connector.${id}`, { entry, value });
     await phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' });
   }
-  const redirect = { kind: 'loopback', port: 49391 };
-  const start = await phone.change('POST', `/accounts/${id}/oauth/start`, { redirect });
-  const back = auth[provider].consent((start as unknown as OAuthStart).url, { as: person });
-  const done = await phone.change('POST', `/accounts/${id}/oauth/finish`, back);
-  assert.equal((done as unknown as SignInAnswer).status, 'connected', JSON.stringify(done));
-  const mail = (await view(id)).parts?.find((p) => p.service === `${provider}_mail`)?.id;
-  if (mail === undefined) return assert.fail('there is no mail in it');
+  await consent(id, {});
+  const part = (await view(id)).parts?.find((p) => p.service === service)?.id;
+  if (part === undefined) return assert.fail(`there is no ${service} in it`);
   const address = "SELECT 1 FROM accounts WHERE id = ? AND json_extract(config, '$.address') IS NOT NULL";
-  await until('it knows whose mail it is', () => d.rows(address, mail).length > 0);
-  return { suite: id, mail };
+  await until('it knows whose it is', () => rows(address, part).length > 0);
+  if (o.writes === true) await consent(part, { use: 'read_write' });
+  return { suite: id, part };
 }
 
 export interface MailDaemon extends MailWorld {

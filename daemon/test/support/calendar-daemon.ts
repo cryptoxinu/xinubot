@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import { systemClock } from '../../src/clock.ts';
+import type { FakeAuth, Person } from './fake-auth/server.ts';
+import { type CalendarProvider, FakeCalendars } from './fake-calendar/index.ts';
+import { startFixtureWeb } from './fixture-web.ts';
+import { connectPart, mayConnect, signInsOf } from './mail-daemon.ts';
+import type { Seen, Turn } from './scripted-provider/script.ts';
+import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
+
+export interface CalendarDaemon {
+  d: WholeDaemon;
+  auth: Record<CalendarProvider, FakeAuth>;
+  calendars: FakeCalendars;
+  /** Connects the calendar of this person, which may be changed from here, and gives its id. */
+  calendar(provider: CalendarProvider, person: Person, space?: string): Promise<string>;
+  /** The same for their address book. */
+  book(provider: CalendarProvider, person: Person, space?: string): Promise<string>;
+}
+/** The daemon as it ships, with made-up people whose calendars and address books lie at a stand-in for the two services. */
+export async function calendarDaemon(
+  t: TestContext,
+  turns: (seen: Seen) => Turn | undefined,
+  o: { spaces?: string[]; zone: string },
+): Promise<CalendarDaemon> {
+  const web = await startFixtureWeb(t);
+  const auth = signInsOf(web);
+  const calendars = new FakeCalendars(web, systemClock, auth);
+  const d = await wholeDaemon(t, turns, {
+    ...{ web, rules: mayConnect },
+    ...(o.spaces === undefined ? {} : { spaces: o.spaces }),
+  });
+  for (const name of ['connections', 'calendar-contacts'])
+    assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
+  d.store.tx((tx) => tx.prepare('UPDATE devices SET time_zone = ?').run([o.zone]));
+  const connect =
+    (part: 'calendar' | 'contacts') =>
+    async (provider: CalendarProvider, person: Person, space = 'personal'): Promise<string> => {
+      const how = { space, part, ...(part === 'calendar' ? { writes: true as const } : {}) };
+      return (await connectPart(d, auth, provider, person, how)).part;
+    };
+  return { d, auth, calendars, calendar: connect('calendar'), book: connect('contacts') };
+}

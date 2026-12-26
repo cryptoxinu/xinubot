@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { type CalendarDaemon, calendarDaemon } from '../support/calendar-daemon.ts';
+import { alex, sam } from '../support/fake-auth/profiles.ts';
+import { textOf } from '../support/loop-lab.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+
+const ZONE = 'Europe/Vienna';
+const mia = { ...sam, id: 'person-9', email: 'mia@home.example' };
+const zoe = { ...sam, id: 'person-8', email: 'zoe@home.example' };
+/** Tomorrow on the clock of the owner. */
+const DAY = Temporal.Now.zonedDateTimeISO(ZONE).toPlainDate().add({ days: 1 }).toString();
+const at = (time: string) => ({ at: `${DAY}T${time}`, zone: ZONE });
+const DANA = { address: 'dana@firm.example', name: 'Dana', answer: 'accepted' as const };
+
+const use = (name: string, operation: string, args: JsonObject): Turn => ({
+  events: [
+    { tool_call: { name: 'tool_call', args: { op: 'call', name, operation, args } } },
+    { stop: 'tool_calls' },
+  ],
+});
+const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+
+async function played(t: TestContext, o: { spaces?: string[] } = {}) {
+  const next: (() => Turn)[] = [];
+  const x = await calendarDaemon(t, () => next.shift()?.(), { ...o, zone: ZONE });
+  const heard = (): string => textOf(x.d.script.seen.at(-1));
+  /** The first event of what the bot has just read, by its names. */
+  const read = (): JsonObject => {
+    const text = heard();
+    const part = (k: string): string =>
+      new RegExp(`\\\\*"${k}\\\\*":\\\\*"([^"\\\\]+)`).exec(text.slice(text.lastIndexOf('events')))?.[1] ??
+      '';
+    return { account: part('account'), eventId: part('id'), version: part('version') };
+  };
+  return { ...x, next, heard, read };
+}
+const waiting = (x: CalendarDaemon): JsonObject[] =>
+  x.d
+    .rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'")
+    .map((c) => JSON.parse(String(c['body'])) as JsonObject);
+
+test('daemon.calendar_free: two calendars say when there is time, and the third that is silent is named', async (t) => {
+  const x = await played(t);
+  const { d, calendars, auth, next } = x;
+  await x.calendar('google', sam);
+  await x.calendar('microsoft', mia);
+  await x.calendar('google', zoe);
+  calendars.book(sam).put({ title: 'Plans', start: at('13:00'), end: at('14:00') });
+  calendars.book(mia).put({ title: 'Dentist', start: at('15:00'), end: at('16:00') });
+  for (const g of auth.google.grants) if (g.person.id === zoe.id) g.alive = false;
+  next.push(
+    () => use('calendar', 'free_busy', { from: `${DAY}T12:00`, to: `${DAY}T18:00` }),
+    () => says('You are free at noon, at two and from four, as far as two of your calendars say.'),
+  );
+  const state = await d.ask(await d.thread(), 'Am I free tomorrow afternoon?');
+  assert.equal(state, 'succeeded', d.lines.slice(-8).join(''));
+  const facts = x.heard();
+  for (const free of ['12:00–13:00', '14:00–15:00', '16:00–18:00']) assert.ok(facts.includes(free), free);
+  assert.match(facts, /freeIsCertain\\*":false/);
+  assert.match(facts, /zoe@home\.example|Google/);
+  assert.deepEqual(calendars.writes(), []);
+  assert.deepEqual(d.rows('SELECT id FROM actions'), []);
+});
+
+test('daemon.calendar_move: moving a meeting asks with before, after and who is told, and does it once', async (t) => {
+  const x = await played(t);
+  const { d, calendars, next } = x;
+  await x.calendar('google', sam);
+  const book = calendars.book(sam);
+  const own = { address: sam.email, answer: 'accepted' as const };
+  const event = book.put({ title: 'Offer', start: at('15:00'), end: at('15:30'), guests: [own, DANA] });
+  const ask = (time: string): void =>
+    void next.push(
+      () => use('calendar', 'list', { from: DAY, to: DAY }),
+      () => use('calendar', 'update', { ...x.read(), changes: { start: { at: `${DAY}T${time}` } } }),
+    );
+  ask('16:00');
+  assert.equal(
+    await d.ask(await d.thread(), 'Move my 3 pm with Dana to four.'),
+    'needs_owner',
+    d.lines.slice(-8).join(''),
+  );
+  const [card] = waiting(x);
+  const shown = JSON.stringify(card);
+  for (const part of ['15:00', '16:00', 'dana@firm.example']) assert.ok(shown.includes(part), part);
+  assert.deepEqual(calendars.writes(), []);
+  next.push(() => says('It is at four now, and Dana was told.'));
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.deepEqual(
+    [calendars.writes().length, event.start.at, event.end.at],
+    [1, `${DAY}T16:00`, `${DAY}T16:30`],
+  );
+  assert.deepEqual(
+    book.mails.map((m) => m.to),
+    [DANA.address],
+  );
+
+  // Somebody else changes it while the owner reads the card: nothing is written, and the bot is told so.
+  ask('17:00');
+  assert.equal(await d.ask(await d.thread(), 'Make it five.'), 'needs_owner');
+  book.change(book.shown(event), { place: 'Side street' });
+  next.push(() => says('It was changed meanwhile, so I left it.'));
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded');
+  assert.match(x.heard(), /changed (?:meanwhile|since)/);
+  assert.deepEqual([event.start.at, event.place], [`${DAY}T16:00`, 'Side street']);
+  assert.equal(calendars.writes().filter((w) => w.status < 300).length, 1);
+});
+
+test('daemon.calendar_killed: stopped right after the service took it, the next daemon finds the event and makes no other', async (t) => {
+  const x = await played(t);
+  const { d, calendars, next } = x;
+  await x.calendar('google', sam);
+  // The answer never comes back whole, so only a look at the calendar can say what became of it.
+  calendars.losesNext = true;
+  next.push(
+    () => use('calendar', 'create', { title: 'Gym', start: { at: `${DAY}T18:00` } }),
+    () => says('Done.'),
+  );
+  assert.equal(
+    await d.ask(await d.thread(), 'Put the gym in at six.'),
+    'succeeded',
+    d.lines.slice(-8).join(''),
+  );
+  const made = calendars.book(sam).entries.filter((e) => e.title === 'Gym');
+  assert.equal(made.length, 1);
+  assert.deepEqual(
+    d.rows('SELECT state FROM actions').map((a) => a['state']),
+    ['confirmed'],
+  );
+  // The owner's own calendar, so nobody was asked, and there is a button to take it back.
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'approval'").length, 0);
+  assert.equal(
+    d.rows("SELECT id FROM cards WHERE kind = 'notice' AND body ->> 'code' = 'calendar_changed'").length,
+    1,
+  );
+});
+
+test('daemon.calendar_people: Dana is found in the address book, and the owner joins and parts people on the phone', async (t) => {
+  const x = await played(t, { spaces: ['personal', 'work'] });
+  const { d, calendars, next } = x;
+  await x.book('google', alex);
+  calendars
+    .book(dana)
+    .people.push(
+      { name: 'Kim Vale', mails: ['kim@firm.example'] },
+      { name: 'K. Vale', phones: ['+12125550101'] },
+    );
+  next.push(
+    () => use('contacts', 'search', { query: 'vale' }),
+    () => says('Kim is at kim@firm.example.'),
+  );
+  assert.equal(await d.ask(await d.thread(), 'How do I reach Kim?'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.match(x.heard(), /kim@firm\.example/);
+
+  const { phone } = d;
+  type One = { entityId: string; name: string; handles: { value: string }[] };
+  const people = async (space: string): Promise<One[]> =>
+    (await phone.call('GET', `/entities?space=${space}`))['people'] as unknown as One[];
+  const all = await people('personal');
+  assert.deepEqual(
+    all.map((p) => p.name),
+    ['K. Vale', 'Kim Vale'],
+  );
+  assert.deepEqual(await people('work'), []);
+  const [other, kim] = all.map((p) => p.entityId) as [string, string];
+  const body = { clientOpId: randomUUID(), from: other };
+  const one = await phone.call('POST', `/entities/${kim}/merge`, body);
+  assert.deepEqual(await phone.call('POST', `/entities/${kim}/merge`, body), one, 'the same tap again');
+  assert.deepEqual(
+    (await people('personal')).map((p) => p.handles.length),
+    [2],
+  );
+  await phone.change('POST', `/entities/${kim}/voice`, { voice: null });
+  await phone.change('POST', `/entities/${kim}/split`, { handles: ['+12125550101'] });
+  assert.equal((await people('personal')).length, 2);
+});
