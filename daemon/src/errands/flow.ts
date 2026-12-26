@@ -15,6 +15,7 @@ import {
   endRelease,
   errandsWhere,
   findErrand,
+  linesOf,
   planRelease,
   putLines,
   readErrand,
@@ -178,12 +179,14 @@ export function requireSigned(
   if (e.mandateId === undefined || !p.mandates().inForce(e.mandateId, r) || !hasTerm(r, record))
     no('what the owner has signed for this form was taken back');
   const digest = digestOfRecord(record);
-  const { changes, ...now } = {
-    ...sheetOf(sourcesIn(p, r, e), e, e.rev, { isLaidOut: true }).record,
-    changes: record.changes,
-  };
+  const made = sheetOf(sourcesIn(p, r, e), e, e.rev, { isLaidOut: true });
+  const { changes, ...now } = { ...made.record, changes: record.changes };
   if (!sameJson({ ...now, ...(changes === undefined ? {} : { changes }) }, record))
     no('something on the sheet is not what it was when the owner signed it: use `ask` again');
+  // What was kept of the lines is a second witness: one that says something else stops it, whichever of the two is right.
+  const kept = linesOf(r, e.id, e.rev);
+  if (kept.length !== made.values.size || kept.some((l) => made.values.get(l.field) !== l.value))
+    no('the kept lines are not those that the owner signed: use `ask` again');
   if (target['digest'] !== digest || target['formKey'] !== e.formKey || target['origin'] !== e.origin)
     no('this is for another sheet');
   if (spentOf(r, e) >= record.limit.microUsd) no('the amount that the owner has signed for is used up');

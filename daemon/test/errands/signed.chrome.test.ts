@@ -15,6 +15,7 @@ const change =
 
 for (const [what, before] of [
   ['a line has another value', change("UPDATE errand_lines SET value = 'Rob' WHERE value = 'Robin Lark'")],
+  ['a line is gone from what was kept', change("DELETE FROM errand_lines WHERE value = 'Robin Lark'")],
   ['a line has other words', change("UPDATE errands SET plan = replace(plan, 'Robin Lark', 'Rob')")],
   [
     'it goes to somebody else',
@@ -75,7 +76,7 @@ test(
       place.remove(x, [String(first['id'])], 'tmb_1', []);
     });
     const row = d.rows('SELECT address, purpose, record, app_key FROM errands')[0];
-    assert.deepEqual(row, { address: '', purpose: '', record: null, app_key: first['app_key'] });
+    assert.deepEqual({ ...row }, { address: '', purpose: '', record: null, app_key: first['app_key'] });
     assert.equal(d.rows('SELECT 1 FROM errand_lines').length, 0);
 
     await asks();
