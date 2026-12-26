@@ -4,6 +4,7 @@ import { attentionModule } from '../attention/module.ts';
 import { delegationModule } from '../bots/delegation/module.ts';
 import { botsModule } from '../bots/module.ts';
 import { BUILD_KIND } from '../build-info.ts';
+import { captureModule } from '../capture/module.ts';
 import { GRACE_MS } from '../engine/lease.ts';
 import { engineModule } from '../engine/module.ts';
 import { XinuError } from '../errors.ts';
@@ -68,6 +69,7 @@ export const tryModules = (o: {
     { module: skillsModule({ folder }) },
     { module: trackersModule() },
     { module: moneyModule() },
+    { module: captureModule() },
     { module: tasksModule() },
     { module: voicesModule() },
     { module: policyModule({ dir }), ...always },
