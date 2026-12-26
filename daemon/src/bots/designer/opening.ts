@@ -52,7 +52,7 @@ export function requireFirstWords(r: Reader, runId: string): void {
 export function openTalk(t: Tx, o: OpeningParts, e: BotCreated): void {
   if (e.actionId === undefined) return;
   const signed = openingOf(o.home().view(t), e.slug);
-  const text = signed ?? (e.starter === undefined ? '' : starter(e.starter).gettingStarted);
+  const text = signed ?? (e.starter === undefined ? '' : starter(e.starter.slug).gettingStarted);
   if (text.trim() === '') return;
   const from = readRun(t, readAction(t, e.actionId).runId);
   const [first = from.space] = e.spaces;

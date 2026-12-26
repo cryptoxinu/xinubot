@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MailTarget } from '@xinu/proto';
 import { type Action, EffectNotApplied } from '../../src/engine/types.ts';
+import { holdBytes } from '../../src/outbound/senders.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
 import { MailBox } from '../support/fake-mail/box.ts';
@@ -44,8 +47,10 @@ function actionOf(x: MailTest, t: MailTarget, key = KEY): Action {
   };
   return a as unknown as Action;
 }
-const send = (x: MailTest, a: Action, text = TEXT, signal = new AbortController().signal) =>
-  inTime(x, x.mailPort.sender.send(a, a.idempotencyKey ?? '', bytes(text), signal));
+function send(x: MailTest, a: Action, text = TEXT, signal = new AbortController().signal) {
+  holdBytes(a, bytes(text));
+  return inTime(x, x.mailPort.sender.send(a, a.idempotencyKey ?? '', null, signal));
+}
 const readBack = (x: MailTest, a: Action) => inTime(x, x.mailPort.sender.readBack(a));
 
 both(
@@ -137,6 +142,57 @@ both('mail.send: what was not taken is not said to be sent', async (x, p, id) =>
   await assert.rejects(send(x, a, TEXT, AbortSignal.abort()), notSent);
   assert.deepEqual(x.mails.taken, []);
   assert.equal(x.mails.asked.filter((q) => q.path === '/send').length, 2, 'each was asked once');
+});
+
+both('mail.send: whoever signs in while the mail is made ready gets nothing of it', async (x, p, id) => {
+  await allow(x, p, id);
+  x.box(sam).put({ id: 'm-1', thread: 't-1' });
+  const a = actionOf(x, target(id, { replyTo: { threadId: 't-1', messageId: 'm-1' } }));
+  const suite = x.account(id).connection?.suite ?? '';
+  let n = 0;
+  // The mail that is answered is read once more, and in that moment it is somebody else's mailbox.
+  x.mails.before = () => {
+    n += 1;
+    x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1 WHERE id = ?').run([suite]));
+    return Promise.resolve();
+  };
+  await assert.rejects(send(x, a), notSent);
+  assert.deepEqual([n > 0, x.mails.writes(), x.mails.taken], [true, [], []]);
+});
+
+both('mail.send: after another sign-in the address of the one before is in no mail', async (x, p, id) => {
+  // Its address is read anew beside this sign-in, and that has to be over before another one is written there.
+  const forget = "UPDATE accounts SET config = json_remove(config, '$.address') WHERE id = ?";
+  x.tx((tx) => tx.prepare(forget).run([id]));
+  await allow(x, p, id);
+  await caughtUp(x, id);
+  const old = JSON.stringify({ address: 'old@acorn.example', ownAddresses: [], name: 'Old', readUnder: 1 });
+  x.tx((tx) =>
+    tx
+      .prepare('UPDATE accounts SET binding = binding + 1, config = json_patch(config, ?) WHERE id = ?')
+      .run([old, id]),
+  );
+  await send(x, actionOf(x, target(id)));
+  assert.match(lineIn(x.mails.taken[0]?.lines ?? [], 'From') ?? '', new RegExp(`<${sam.email}>$`));
+});
+
+both('mail.send: a file that is not the one that was approved stays here', async (x, p, id) => {
+  await allow(x, p, id);
+  const about = {
+    ...{ mediaType: 'text/plain', origin: 'owner' as const, maxBytes: 100 },
+    labels: { spaces: ['work'], private: true, untrusted: false, privateSources: [] },
+  };
+  const { sha256, size } = await x.port('blobs').put(
+    // eslint-disable-next-line @typescript-eslint/require-await -- one piece, and nothing to wait for
+    (async function* () {
+      yield Buffer.from('ten a month');
+    })(),
+    about,
+  );
+  const a = actionOf(x, target(id, { attachments: [{ name: 'a.txt', sha256, size }] }));
+  writeFileSync(join(x.f.dir.blobs, sha256), 'two a month');
+  await assert.rejects(send(x, a), notSent);
+  assert.deepEqual([x.mails.writes(), x.mails.taken], [[], []]);
 });
 
 both(

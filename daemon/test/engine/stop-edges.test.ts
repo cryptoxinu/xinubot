@@ -454,7 +454,7 @@ test('stop.no_new_dispatch: from the signal on nothing begins, however long anot
     [x.state(action.id), x.action(action.id).undoUntil, x.service.done],
     ['approved', undefined, []],
   );
-  x.e.signals.sendNow(action.id);
+  x.tx((tx) => x.e.signals.sendNow(tx, action.id));
   await rest();
   assert.deepEqual([x.state(action.id), x.service.done.length], ['confirmed', 1]);
 });

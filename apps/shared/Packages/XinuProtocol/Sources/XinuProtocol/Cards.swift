@@ -338,9 +338,10 @@ public enum NoGrant: OpenEnum {
   case claim
   case samePerson
   case otherDraft
+  case answersElsewhere
   case unknown(String)
 
-  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft]
+  public static let known: [Self] = [.lint, .exemplars, .language, .claim, .samePerson, .otherDraft, .answersElsewhere]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -350,6 +351,7 @@ public enum NoGrant: OpenEnum {
     case "claim": self = .claim
     case "same_person": self = .samePerson
     case "other_draft": self = .otherDraft
+    case "answers_elsewhere": self = .answersElsewhere
     default: self = .unknown(rawValue)
     }
   }
@@ -362,6 +364,7 @@ public enum NoGrant: OpenEnum {
     case .claim: "claim"
     case .samePerson: "same_person"
     case .otherDraft: "other_draft"
+    case .answersElsewhere: "answers_elsewhere"
     case .unknown(let value): value
     }
   }
@@ -457,6 +460,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var handoff: Handoff?
   public var settles: Settles?
   public var canSend: CanSend?
+  public var notSent: String?
   public var accountName: String?
   public var byHand: ByHand?
   public var noGrant: NoGrant?
@@ -465,7 +469,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -487,6 +491,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.handoff = handoff
     self.settles = settles
     self.canSend = canSend
+    self.notSent = notSent
     self.accountName = accountName
     self.byHand = byHand
     self.noGrant = noGrant

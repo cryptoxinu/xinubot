@@ -234,10 +234,7 @@ function answerOf(h: () => Host): CardAnswer {
       const a = readAction(t, actionId);
       if (a.state !== 'approved' || a.undoUntil !== undefined)
         throw new XinuError('conflict', 'this is not a send that waits for you');
-      // `sendNow` writes for itself, so it follows the commit of this answer.
-      void Promise.resolve().then(() => {
-        h().port('signals').sendNow(actionId);
-      });
+      h().port('signals').sendNow(t, actionId);
     } else throw new XinuError('invalid_argument', 'the answer does not fit the card');
     return 'stays';
   };

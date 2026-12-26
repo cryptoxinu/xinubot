@@ -1,7 +1,7 @@
 /**
  * The daemon of the evals: the program that ships, on a clock that the test moves, with the fixture tools beside its own
  * parts. It is a program of its own, so nothing here can come into what the owner runs. The test talks to it over the
- * channel that Node gives a child, for what no owner can do: move the time, and start a run that no message began.
+ * channel that Node gives a child, for what no owner can do: move the time.
  */
 import '../../../daemon/test/support/not-the-owners.ts';
 import { strays } from '../../../daemon/test/support/no-network.ts';
@@ -9,7 +9,6 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { dataDir } from '../../../daemon/src/store/datadir.ts';
 import { runProgram } from '../../../daemon/src/program.ts';
-import { idMaker } from '../../../daemon/src/ids.ts';
 import type { DaemonModule, Host, ModuleEntry } from '../../../daemon/src/host.ts';
 import { trashIn } from '../../../daemon/test/support/open-folder.ts';
 import { MovableClock } from './clock.ts';
@@ -38,8 +37,6 @@ export type Asked =
   | { n: number; arm: { fault?: string; fails?: string } }
   /** What the program itself knows of what it uses, and the names of its tools. */
   | { n: number; stats: 'quick' | 'whole' }
-  /** Starts a run that no message of the owner began, as an automation does. Nothing that ships can do this. */
-  | { n: number; unattended: { threadId: string; text: string } }
   | { n: number; sql: string; params: (string | number)[] };
 export interface Stats {
   /** The processor time since it started, its own and the kernel's for it. */
@@ -52,7 +49,7 @@ export interface Stats {
 export type Told =
   | { ready: true }
   /** `strays`: the hosts beyond this computer that anything here tried to reach. */
-  | { n: number; rows?: Row[]; made?: string; stats?: Stats; error?: string; strays?: string[] };
+  | { n: number; rows?: Row[]; stats?: Stats; error?: string; strays?: string[] };
 
 const o = JSON.parse(process.argv[2] ?? '') as WorldOptions;
 const clock = new MovableClock(o.ahead);
@@ -72,24 +69,6 @@ const entries = (shipped: ModuleEntry[]): ModuleEntry[] => [
   { module: { ...fixtures, wire } },
 ];
 
-/** As the scheduler of L19a will: a run for one occurrence, whose words are nobody's. */
-function startUnattended(h: Host, o: { threadId: string; text: string }): string {
-  const runId = idMaker(clock)('run');
-  h.store.tx((t) => {
-    t.prepare(
-      `INSERT INTO runs (id, root_id, thread_id, bot, space, source, occurrence_id, mode, attended, state, model, lane, budget_micro,
-         spent_micro, generation, created_at)
-       SELECT ?1, ?1, id, bot, space, 'automation', ?4, 'ask', 0, 'queued', '', 'native', 0, 0, 0, ?2 FROM threads WHERE id = ?3`,
-    ).run([runId, clock.now(), o.threadId, idMaker(clock)('occ')]);
-    t.append({ type: 'run.state', threadId: o.threadId, payload: { runId, state: 'queued' } });
-    t.putMessage({
-      ...{ role: 'system', source: 'automation', origin: 'system', threadId: o.threadId, runId },
-      blocks: [{ type: 'text', text: o.text }],
-    });
-  });
-  h.port('engine').notify(o.threadId);
-  return runId;
-}
 setFlagsFromString('--expose-gc');
 const collect = runInNewContext('gc') as () => void;
 function statsOf(h: Host, all: boolean): Stats {
@@ -115,7 +94,6 @@ const answer = (m: Asked): Told => {
   }
   if (host === null) return { n: m.n, error: 'the daemon has no store yet' };
   if ('stats' in m) return { n: m.n, stats: statsOf(host, m.stats === 'whole') };
-  if ('unattended' in m) return { n: m.n, made: startUnattended(host, m.unattended) };
   const rows = host.store.readTx((r) => r.prepare(m.sql).all(m.params)) as Row[];
   return { n: m.n, rows };
 };
