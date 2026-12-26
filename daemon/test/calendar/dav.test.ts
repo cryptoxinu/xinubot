@@ -221,8 +221,9 @@ davTest(
     const made = await x.tool(w, 'create', {
       ...{ title: 'Gym; legs', start: { at: '2027-01-19T18:00' }, notes: 'Bring shoes\nand water' },
     });
-    const event = factsOf(made)['event'] as JsonObject;
-    assert.equal(event['when'], 'Tue 2027-01-19 18:00–19:00 (Europe/Vienna)', textOf(made));
+    assert.equal(x.actionOf(made).state, 'confirmed', textOf(made));
+    const [event] = await list(d, '2027-01-19', '2027-01-19');
+    assert.equal(event?.['when'], 'Tue 2027-01-19 18:00–19:00 (Europe/Vienna)');
     assert.equal(home.files.size, 1);
     const [name = '', file] = [...home.files][0] ?? [];
     const lines = linesOf(file?.body);

@@ -66,12 +66,13 @@ export async function connectOn(
 }
 /** One part of a suite, as the owner connects it on the phone. `writes`: it may be changed from here too. */
 export async function connectPart(
-  { phone, rows }: Pick<WholeDaemon, 'phone' | 'rows'>,
+  d: Pick<WholeDaemon, 'phone' | 'rows'>,
   auth: Record<MailProvider, FakeAuth>,
   provider: MailProvider,
   person: Person,
   o: { space: string; part: 'mail' | 'calendar' | 'contacts'; writes?: true },
 ): Promise<{ suite: string; part: string }> {
+  const { phone } = d;
   const service = `${provider}_${o.part}`;
   const view = async (id: string): Promise<ConnectionView> => {
     const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
@@ -98,7 +99,7 @@ export async function connectPart(
   const part = (await view(id)).parts?.find((p) => p.service === service)?.id;
   if (part === undefined) return assert.fail(`there is no ${service} in it`);
   const address = "SELECT 1 FROM accounts WHERE id = ? AND json_extract(config, '$.address') IS NOT NULL";
-  await until('it knows whose it is', () => rows(address, part).length > 0);
+  await until('it knows whose it is', () => d.rows(address, part).length > 0);
   if (o.writes === true) await consent(part, { use: 'read_write' });
   return { suite: id, part };
 }

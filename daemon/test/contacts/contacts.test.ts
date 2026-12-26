@@ -244,9 +244,9 @@ test('contacts.suite: the book of one and the calendar of another stand side by 
 
 test('people.ambiguous: a name that two people have invites neither of them, and the bot is told whom to ask about', async (t) => {
   const x = await calendarStart(t);
-  await x.linkBook('google', sam);
-  await x.link('google', sam);
-  x.book(sam).people.push(
+  await x.linkBook('google', alex);
+  await x.link('microsoft', sam);
+  x.book(alex).people.push(
     { name: 'Anna Lee', mails: ['anna@acorn.example'] },
     { name: 'Anna Holt', mails: ['anna.holt@post.example'] },
   );

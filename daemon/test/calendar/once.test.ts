@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { type CalendarTest, calendarStart, factsOf, textOf } from '../support/calendar-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
+import { inTime } from '../support/mcp-start.ts';
 
 const DAY = '2027-01-19';
 const gym = { title: 'Gym', start: { at: `${DAY}T18:00` } };
@@ -91,8 +92,8 @@ test('calendar.write_once, the daemon is stopped at every step, and there is one
     x.calendars.before = x.calendars.after = meet;
     watchFaults(meet);
     const w = await x.atWork();
-    const call = x.tool(w, 'create', gym).catch(() => undefined);
-    await Promise.race([over.promise, call]);
+    const call = x.begin(w, 'create', gym).catch(() => undefined);
+    await inTime(x, Promise.race([over.promise, call]));
     watchFaults(null);
     x.calendars.before = x.calendars.after = () => Promise.resolve();
     await x.restart();
@@ -125,7 +126,7 @@ test('calendar.write_once, the daemon is stopped at a hundred moments that nobod
     x.book(sam).entries.length = 0;
     const turns = upTo(60);
     const w = await x.atWork();
-    void x.tool(w, 'create', gym).catch(() => undefined);
+    void x.begin(w, 'create', gym).catch(() => undefined);
     for (let turn = 0; turn < turns; turn += 1) await new Promise((resolve) => setImmediate(resolve));
     await x.restart();
     await settled(x, `a stop after ${turns} turns (${n})`);

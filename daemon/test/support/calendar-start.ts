@@ -32,6 +32,8 @@ export interface CalendarTest extends ConnectionsTest {
   account(id: string): Account;
   /** A call of the tool, as a model makes it. Time goes on until it is over. Without a name it is `calendar`. */
   tool(w: At, op: string, args: JsonObject, name?: string): Promise<Called>;
+  /** Only begins it: for a call that is held for good, which no time brings to its end. */
+  begin(w: At, op: string, args: JsonObject, name?: string): Promise<Called>;
   /** The same in a run of its own. */
   alone(op: string, args: JsonObject, name?: string): Promise<Called>;
   /** What a call that waited gives. */
@@ -118,17 +120,16 @@ export async function calendarStart(
     },
     book: (p: Person) => x.calendars.book(p),
     account: (id: string) => c.read((r) => rowOf(r, id)),
-    tool: (w: At, operation: string, args: JsonObject, name = 'calendar') =>
-      inTime(
-        c,
-        got.executor.call(
-          {
-            ...{ id: `call_${++calls}`, name: 'tool_call' },
-            args: { op: 'call', name, operation, args },
-          },
-          w.ctx,
-        ),
+    begin: (w: At, operation: string, args: JsonObject, name = 'calendar') =>
+      got.executor.call(
+        {
+          ...{ id: `call_${++calls}`, name: 'tool_call' },
+          args: { op: 'call', name, operation, args },
+        },
+        w.ctx,
       ),
+    tool: (w: At, operation: string, args: JsonObject, name?: string) =>
+      inTime(c, x.begin(w, operation, args, name)),
     async alone(operation: string, args: JsonObject, name?: string) {
       const w = await x.atWork();
       const called = await x.tool(w, operation, args, name);

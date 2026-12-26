@@ -1,6 +1,6 @@
 import type { JsonObject, Labels, Receipt } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
-import type { CalendarEvent } from '../../connectors/calendar/index.ts';
+import { type CalendarEvent, type FoundEvent, ownId } from '../../connectors/calendar/index.ts';
 import { checkedTime } from '../../connectors/calendar/time.ts';
 import { ChangedMeanwhile, changedNothing } from '../../connectors/shared/api-writer.ts';
 import { findRun } from '../../engine/rows.ts';
@@ -13,7 +13,7 @@ import { argsText } from '../schema.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
 import { type Aim, Planner, accountFor, mayWrite } from './change.ts';
 import { type CalendarToolParts, type FreeBusyArgs, type ListArgs, freeBusy, list } from './read.ts';
-import { type CalendarUndo, isLike } from './undo.ts';
+import { type CalendarUndo, type Made, isLike } from './undo.ts';
 import { eventFacts } from './words.ts';
 
 export const CALENDAR_TOOL = 'calendar';
@@ -112,7 +112,8 @@ export function calendarTool(p: CalendarParts): Tool {
       return { ...ours(`${e.message}. Nothing was changed`), applied: false };
     }
     return ctx.commit((t) => {
-      p.undo.offer(t, aim, made, {
+      const left = made === null ? null : { eventId: ownId(made), version: made.version };
+      p.undo.offer(t, aim, left, {
         ...{ binding: under.binding, action: key, runId: ctx.runId, threadId: ctx.threadId },
         labels: labelsOf(aim, a),
       });
@@ -270,12 +271,12 @@ export function calendarTool(p: CalendarParts): Tool {
     action: Action,
   ): Promise<{
     state: 'applied' | 'not_applied' | 'unknown';
-    made: Pick<CalendarEvent, 'id' | 'version'> | null;
+    made: Made | null;
   }> {
     const { calendar } = p;
     if (aim.act === 'create') {
       const made = await calendar.made(a, aim.calendarId, wholeOf(aim), action.id);
-      return { state: made === null ? 'not_applied' : 'applied', made };
+      return made === null ? { state: 'not_applied', made } : { state: 'applied', made: leftAs(made) };
     }
     const now = await calendar.now(a, aim.calendarId, aim.eventId ?? '');
     if (now === null) return { state: aim.act === 'delete' ? 'applied' : 'unknown', made: null };
@@ -284,15 +285,10 @@ export function calendarTool(p: CalendarParts): Tool {
       aim.act === 'update'
         ? isLike(now, aim.after ?? {})
         : aim.act === 'respond' && now.myResponse === aim.response;
-    return { state: isDone ? 'applied' : 'unknown', made: isDone && aim.act === 'update' ? now : null };
+    return { state: isDone ? 'applied' : 'unknown', made: isDone ? leftAs(now) : null };
   }
   /** The answer was lost, or the daemon ended before it was kept: the owner still gets the button. */
-  function offerLate(
-    aim: Aim,
-    a: Account,
-    made: Pick<CalendarEvent, 'id' | 'version'> | null,
-    action: Action,
-  ): void {
+  function offerLate(aim: Aim, a: Account, made: Made | null, action: Action): void {
     p.store().tx((t) => {
       const threadId = findRun(t, action.runId)?.threadId;
       p.undo.offer(t, aim, made, {
@@ -302,6 +298,8 @@ export function calendarTool(p: CalendarParts): Tool {
     });
   }
 }
+
+const leftAs = (e: FoundEvent): Made => ({ eventId: e.id, version: e.version });
 
 const SUMMARIES: Readonly<Record<string, string>> = {
   ...{ list: 'Looking at your calendar', free_busy: 'Looking for free time' },

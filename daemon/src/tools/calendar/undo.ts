@@ -1,15 +1,13 @@
 import type { CardRecord, Labels } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import { findRow } from '../../connections/rows.ts';
+import { bindingIn, reasonIn } from '../../connectors/shared/account-work.ts';
 import {
   type CalendarConnector,
-  type CalendarEvent,
   type EventChanges,
   type EventDraft,
   type FoundEvent,
-  ownId,
 } from '../../connectors/calendar/index.ts';
-import { reasonIn } from '../../connectors/shared/account-work.ts';
 import { changedNothing } from '../../connectors/shared/api-writer.ts';
 import { putNotice } from '../../engine/health.ts';
 import { XinuError } from '../../errors.ts';
@@ -46,6 +44,12 @@ const stream = (cardId: string): string => `card:${cardId}`;
 const TRIES = 5;
 const AGAIN_MS = 20_000;
 
+/** The event as the change left it. `eventId`: of the service, and not as a bot names it. */
+export interface Made {
+  eventId: string;
+  version: string;
+}
+
 export interface UndoParts {
   clock: Clock;
   store: () => Store;
@@ -69,11 +73,11 @@ export class CalendarUndo {
   offer(
     t: Tx,
     aim: Aim,
-    made: Pick<CalendarEvent, 'id' | 'version'> | null,
+    made: Made | null,
     o: { action: string; binding: number; threadId?: string; runId: string; labels: Labels },
   ): void {
     if (!aim.canUndo || aim.act === 'respond') return;
-    const eventId = made === null ? aim.eventId : ownId(made);
+    const eventId = aim.eventId ?? made?.eventId ?? null;
     if (eventId === null || isOffered(t, o.action)) return;
     const card = putNotice(t, {
       ...{ code: CALENDAR_CHANGED, text: t.clean(doneText(aim, this.#p.calendar.zone())) },
@@ -101,7 +105,7 @@ export class CalendarUndo {
     const kept = JSON.parse(String(row['position'])) as Kept;
     if (kept.asked === true) throw new XinuError('conflict', 'it is being taken back already');
     const a = findRow(t, kept.account);
-    if (a === null || a.binding !== kept.binding)
+    if (a === null || bindingIn(t, a) !== kept.binding)
       throw new XinuError('conflict', 'this calendar is that of another account since');
     this.#keep(t, card.id, { ...kept, asked: true });
     openOf(t).afterCommit.push(() => void this.resume());
@@ -141,8 +145,11 @@ export class CalendarUndo {
   }
   /** Null: it is tried again soon, or when this starts the next time. */
   async #one(card: string, kept: Kept): Promise<Ended | null> {
-    const a = this.#p.store().readTx((r) => findRow(r, kept.account));
-    if (a === null || a.state === 'removing' || a.binding !== kept.binding) return 'gone';
+    const a = this.#p.store().readTx((r) => {
+      const row = findRow(r, kept.account);
+      return row === null || bindingIn(r, row) !== kept.binding ? null : row;
+    });
+    if (a === null || a.state === 'removing') return 'gone';
     try {
       const ended = await this.#putBack(a, card, kept);
       this.#tries.delete(card);
