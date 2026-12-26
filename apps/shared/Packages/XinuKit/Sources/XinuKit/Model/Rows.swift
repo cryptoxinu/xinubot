@@ -178,6 +178,17 @@ extension KitView {
     }
   }
 
+  /// The rows that this rule reads. The nights and the days of a date range are there without an event. A filter asks
+  /// for events, as a range has nothing that it could judge.
+  func ruled(_ block: Block, by worked: Worked, state: KitState) -> [KitRow]? {
+    if case .calendar(let b) = block, worked.rule == .nights || worked.rule == .days,
+      worked.where == nil, let from = b.from
+    {
+      return [["at": .string(from), "until": .string(b.to ?? from)]]
+    }
+    return counted(block, state: state)
+  }
+
   /// Every row of a block as it is drawn; nil for a block that has none.
   public func rows(of block: Block, state: KitState) -> [KitRow]? {
     switch block {

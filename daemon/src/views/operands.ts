@@ -1,15 +1,15 @@
 import type { Block, Json, Operand, Part, Scalar, View, Worked } from '@xinu/proto';
-import { type Outcome, failed, unitOf, workOut } from './derive.ts';
+import { type Outcome, failed, toldIn, unitOf, workOut } from './derive.ts';
 import { type Amount, amountOf, canonical, dayIn, holds, isTooLarge, tidy } from './numbers.ts';
 import {
   type Row,
   type State,
   Lacks,
   blockRows,
-  countedRows,
   isEmpty,
   isWorked,
   omit,
+  ruledRows,
   textOf,
   unfiltered,
 } from './rows.ts';
@@ -94,8 +94,8 @@ function ofRows(view: View, p: Part, state: State): Found {
   if (isOfTwo(p)) return NO_VALUE;
   const block = view.blocks.find((b) => b.id === p.of.block);
   if (block === undefined) return { fault: 'no_such_rows' };
-  // A total row is no row that a rule counts, here as in a figure of its own.
-  const rows = countedRows(view, block, state);
+  // The rows are those of a figure of its own: no total among them, and a date range without an event.
+  const rows = ruledRows(view, block, p, state);
   if (rows === null) return { fault: 'no_such_rows' };
   const got = workOut(p, rows, state, block);
   if (failed(got)) return got;
@@ -138,15 +138,14 @@ export function ofTwo(view: View, w: Worked, state: State, today: string | undef
   if (w.rule === 'per') {
     if (y.n === 0) return { ...asked, ...missing };
     if (!holds(x.n / y.n)) return { side: 'b', fault: 'too_large' };
-    return { ...asked, result: tidy(x.n / y.n), ...missing, ...inUnit(w.unit ?? perUnit(x, y)) };
+    return { ...asked, result: tidy(x.n / y.n), ...missing, ...toldIn(w.unit, { unit: perUnit(x, y) }) };
   }
   if (x.unit !== '' && y.unit !== '' && canonical(x.unit) !== canonical(y.unit))
     return { side: 'b', fault: 'mixed_units' };
   if (!holds(x.n - y.n)) return { side: 'b', fault: 'too_large' };
-  return { ...asked, result: tidy(x.n - y.n), ...missing, ...inUnit(w.unit ?? (x.unit || y.unit)) };
+  return { ...asked, result: tidy(x.n - y.n), ...missing, ...toldIn(w.unit, { unit: x.unit || y.unit }) };
 }
 const lacking = (missing: number): { missing?: number } => (missing === 0 ? {} : { missing });
-const inUnit = (unit: string): { unit?: string } => (unit === '' ? {} : { unit });
 
 const EACH = /^(\S+?)\s?(?:\/|\s(?:an?|per|each)\s)\s?(\S+)$/;
 
