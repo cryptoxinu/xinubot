@@ -77,6 +77,8 @@
       public static let twoMacs = Trouble(rawValue: 4096)
       /// The backup of which the other one was made has no talk with the first bot yet.
       public static let oldBackup = Trouble(rawValue: 8192)
+      /// Xinu Bot did not come up on the first Mac, and it says so.
+      public static let earlierDown = Trouble(rawValue: 16384)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -85,6 +87,7 @@
         "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
         "slow-list": .slowList, "replaced-mac": .replacedMac,
         "two-macs": .twoMacs, "old-backup": .oldBackup,
+        "earlier-down": .earlierDown,
       ]
 
       public init(_ text: String) {
@@ -176,6 +179,11 @@
           }
         }
         daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
+        if trouble.contains(.earlierDown) {
+          daemon.refusals["/pause"] = ErrorBody(
+            code: .conflict, message: "", retryable: false,
+            details: ["reason": .string("update_waits")])
+        }
       }
       if !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
         let young =

@@ -178,12 +178,10 @@ public struct PairingScreen: View {
   @ViewBuilder private var earlier: some View {
     switch pairing.earlier {
     case .quiet: EmptyView()
-    case .answers, .pausing, .notPaused:
+    case .answers, .pausing, .notPaused, .down:
       Text("Your earlier Mac still answers. With both at work, things can happen twice.")
         .foregroundStyle(Tint.ink)
-      if pairing.earlier == .notPaused {
-        Text("It did not take the pause.").foregroundStyle(Tint.danger)
-      }
+      EarlierMacRefusal(state: pairing.earlier)
       WordButton("Pause the earlier Mac", .ink, id: "pairing.pause_earlier") {
         Task { await pairing.pauseEarlier() }
       }
