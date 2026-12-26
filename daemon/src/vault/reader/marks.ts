@@ -1,6 +1,7 @@
 import { isColumn } from '../clauses.ts';
 import { cueOf } from '../cues.ts';
 import type { Found, Kind } from '../kinds.ts';
+import { isListed } from '../listed.ts';
 import { isMoment } from '../moment.ts';
 import { isNumberOfAThing, isThing } from '../reference.ts';
 import { NAMES_A_SERVICE } from '../suspect.ts';
@@ -147,7 +148,7 @@ export function marks(
       if (own.some((x) => x.start <= p.start && p.end <= x.end) || holds(closed, p)) continue;
       if (taken.some((x) => x.start <= p.start && p.end <= x.end)) continue;
       // "Everybody gets into the room with walnut tree": a reference is a number.
-      if (isNumberOfAThing(text, p, list)) continue;
+      if (isNumberOfAThing(text, p, list) || isListed(text, { ...p, kind: 'code' })) continue;
       own.push(p);
     }
   }
