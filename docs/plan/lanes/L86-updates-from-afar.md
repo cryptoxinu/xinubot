@@ -56,7 +56,8 @@ approval key. `POST /update/again` needs none. Events `update.state` with `check
 
 **Helper.** `system.update.order`, `system.update.verify`, `system.update.install`, `system.update.back`: the helper checks
 the signed body itself (SEC-291), when the update is ordered, and takes nothing else as leave to install (R-542).
-`system.update.again` brings back the newer build that gave way to the one that waits.
+`system.update.again` brings back the newer build that gave way to the one that waits. `system.update.forget` takes an
+order away once the owner has said "Not tonight" (L95c).
 
 ## Behaviour
 

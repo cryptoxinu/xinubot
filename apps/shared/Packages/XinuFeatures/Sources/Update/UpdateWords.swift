@@ -69,7 +69,9 @@ struct UpdateLook: Equatable {
 
   private static func page(_ status: UpdateStatus, _ link: LinkState, at time: Date) -> UpdateLook {
     if link == .updateWaits || status.state?.state == .waitsForOwner { return waiting(status) }
-    if let state = status.state, state.state == .trial { return trial(state, status) }
+    if let state = status.state, state.state == .trial {
+      return trial(state, status, isPaused: link == .paused)
+    }
     if let state = status.state, state.state == .tonight { return night(state, status, at: time) }
     return resting(status, at: time)
   }
@@ -161,11 +163,14 @@ struct UpdateLook: Equatable {
   }
 
   /// The bots work on it. It stays when they have done so for ten minutes.
-  private static func trial(_ state: UpdateState, _ status: UpdateStatus) -> UpdateLook {
+  private static func trial(_ state: UpdateState, _ status: UpdateStatus, isPaused: Bool)
+    -> UpdateLook
+  {
     UpdateLook(
       title: "\(state.version.map { "Version \($0)" } ?? "The new version") is being tried",
-      text:
-        "Your bots are at work on it. After ten minutes without a fault it stays. If it falls before that, the version before returns by itself.",
+      text: isPaused
+        ? "Your bots are paused, so the trial waits for them. Once you let them go on, it stays after ten minutes without a fault. If it falls before that, the version before returns by itself."
+        : "Your bots are at work on it. After ten minutes without a fault it stays. If it falls before that, the version before returns by itself.",
       other: status.previous)
   }
 
@@ -316,7 +321,7 @@ struct UpdateLook: Equatable {
       "The copy of your data from before the update is not whole, and the version before cannot read what is there now."
     case "not_restored": "Your data from before the update could not be put back yet."
     case "falls": "It falls each time it starts."
-    case "no_quiet": "Your bots were at work all night."
+    case "no_quiet": "There was no quiet hour in the night."
     case "order_gone": "Xinu Host was started again in between, so it no longer had your signature."
     case "power": "Your Mac went off in the middle of it."
     default: ""

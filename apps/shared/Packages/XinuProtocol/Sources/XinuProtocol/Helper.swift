@@ -3501,6 +3501,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemUpdateInstall = "system.update.install"
   case systemUpdateBack = "system.update.back"
   case systemUpdateAgain = "system.update.again"
+  case systemUpdateForget = "system.update.forget"
   case systemPolicyKnown = "system.policy_known"
   case systemPolicySeen = "system.policy_seen"
   case systemPolicyClosed = "system.policy_closed"

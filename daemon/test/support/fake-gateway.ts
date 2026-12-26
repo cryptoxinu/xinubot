@@ -29,6 +29,7 @@ import type { Tx } from '../../src/store/index.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
+import { quickStore } from './quick-store.ts';
 import { shipped } from './shipped.ts';
 import { NO_LABELS } from './temp-store.ts';
 
@@ -358,7 +359,7 @@ const REAL: ReadonlySet<string> = new Set([...['models', 'agent-loop', 'policy',
 
 /** The gateway in a daemon with the real store, on a port of its own, with fakes for the lanes beside it. */
 export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promise<FakeGateway> {
-  const f = fakeStart(t);
+  const f = fakeStart(t, { open: quickStore });
   const identity = newKey();
   const { without = [], address = { port: 0 } } = o;
   const g = { f, clock: f.clock, dir: f.dir, identity } as FakeGateway;

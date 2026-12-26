@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { LookedUp } from '../../src/engine/types.ts';
 import type { SheetMade } from '../fixtures/workbooks/book.ts';
 import { refusedWith, words } from '../support/core-tools.ts';
 import type { Typed } from '../support/fake-sheets.ts';
@@ -37,7 +38,7 @@ async function nextRun(x: Lab | ExcelLab): Promise<void> {
   x.w = await x.p.atWork({ mode: 'ask', thread: x.w.ctx.run.threadId });
 }
 /** What the engine hears that asks after a stop. */
-async function lookedUp(x: OnlineLab, id: string): Promise<string | undefined> {
+async function lookedUp(x: OnlineLab, id: string): Promise<LookedUp | undefined> {
   const tool = (await x.tools.find('sheet', {} as never)) ?? assert.fail('no tool');
   return tool.lookup?.('edit', { id } as never);
 }

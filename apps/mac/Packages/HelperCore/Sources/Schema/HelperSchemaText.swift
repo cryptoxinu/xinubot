@@ -33,6 +33,7 @@ let helperSchemaText = #"""
   "system.update.install":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/UpdateBuildParams"},"result":{"$ref":"#/$defs/Done"}},
   "system.update.back":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/UpdateBackParams"},"result":{"$ref":"#/$defs/Done"}},
   "system.update.again":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/Done"}},
+  "system.update.forget":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/Done"}},
   "system.policy_known":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/PolicyKnown"}},
   "system.policy_seen":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/PolicyRule"},"result":{"$ref":"#/$defs/PolicyVerdict"}},
   "system.policy_closed":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/PolicyClosed"},"result":{"$ref":"#/$defs/PolicyVerdict"}},
