@@ -202,7 +202,7 @@ test('arrange.follows: formulas go with their rows, and totals, other sheets and
   assert.deepEqual(order, ['F8', 'F6', 'D6', 'F4', 'F2', 'F3', 'F5', 'A1', 'A2', 'A3', 'A4']);
   assert.deepEqual(x.seen.counts, { removed: 2, moved: 3, derived: 6 });
   assert.deepEqual(
-    x.seen.diff.slice(6).map((d) => `${d.sheet}!${d.ref}: ${d.before} > ${d.after}${d.derived ?? ''}`),
+    x.seen.diff.slice(5).map((d) => `${d.sheet}!${d.ref}: ${d.before} > ${d.after}${d.derived ?? ''}`),
     [
       'Data!D6: =SUM(D2:D7) > =SUM(D2:D5)',
       'Data!F6: =SUM(F2:F7) > =SUM(F2:F5)',
@@ -252,7 +252,8 @@ test('arrange.named: a named table keeps its total, and formulas that name its c
     ...['Order|Sum', `A-4|=${own}`, `A-3|=${own}`, `A-6|=${own}`, `A-1|=${own}`],
     ...['Total|=SUBTOTAL(109,Orders[Sum])', '=Orders[[#Headers],[Sum]]|'],
   ]);
-  assert.deepEqual(x.seen.counts, { removed: 2, moved: 3, derived: 1 });
+  // A formula that names a part of the table counts as one that reads it, so that of the heading is worked out again too.
+  assert.deepEqual(x.seen.counts, { removed: 2, moved: 3, derived: 2 });
 });
 
 const LINK = '<hyperlinks><hyperlink ref="A3" location="Data!A1" display="x"/></hyperlinks>';
