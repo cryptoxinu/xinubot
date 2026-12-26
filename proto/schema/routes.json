@@ -1438,6 +1438,10 @@
         "noteWhere": {
           "description": "How the owner gets to what the note is about, as one sentence. The page shows it when the owner asks for it.",
           "type": "string"
+        },
+        "stays": {
+          "description": "Only where the service is not asked to end the access when this connection is removed: one sentence that says so, and where the owner ends it. The app shows it before the removal.",
+          "type": "string"
         }
       }
     },
