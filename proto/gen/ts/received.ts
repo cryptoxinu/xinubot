@@ -124,7 +124,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device" | "unknown";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device" | "unknown";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -1396,11 +1396,13 @@ export interface ProposalChanged {
   proposal: ProposalRecord;
 }
 
+/** refs are gone as a whole. reworded are the ids of threads, cards and views that stay and lost some of their words: a device drops its copy of such a view, and the notices of all of them. */
 export interface PurgeApplied {
   n: number;
   tombstoneId: TombstoneId;
   refs: string[];
   seqs: number[];
+  reworded?: string[];
   proof?: Proof;
 }
 
@@ -2043,7 +2045,7 @@ export interface ContinuityRequest {
   secret: Base64Url32;
 }
 
-/** A ClientEntry with its ledger line n; seqs as in purge.applied. */
+/** A ClientEntry with its ledger line n; seqs and reworded as in purge.applied. */
 export interface MissedEntry {
   kind: "purge" | "device" | "key" | "unknown";
   id: string;
@@ -2051,6 +2053,7 @@ export interface MissedEntry {
   proof: Proof;
   n: number;
   seqs?: number[];
+  reworded?: string[];
 }
 
 export interface SnapshotQuery {
@@ -3415,6 +3418,15 @@ export interface HealthResult {
   dates: DateRow[];
   loadPerCore: Json;
   freeDiskBytes: number;
+  freeOutsideBytes?: number;
+  memory?: HostMemory;
+}
+
+/** freeBytes: free pages with the file cache. pressure: the sign of macOS, 1 is normal. swappedOutBytes: since the Mac started. */
+export interface HostMemory {
+  freeBytes: number;
+  pressure: number;
+  swappedOutBytes: number;
 }
 
 export interface SessionState {
@@ -4087,6 +4099,17 @@ export interface LinkPlace {
   relays: LinkRelay[];
 }
 
+export interface AlarmDevice {
+  token: string;
+  environment: string;
+  topic: string;
+}
+
+/** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
+export interface AlarmDevicesParams {
+  devices: AlarmDevice[];
+}
+
 /** The whole list of who may call over the link. `code` is the key of the open pairing code. */
 export interface LinkAdmitParams {
   devices: LinkKey[];
@@ -4327,6 +4350,7 @@ export interface DaemonStatus {
   paused: boolean;
   epoch: number;
   counts: JsonObject;
+  atWork?: number;
   components?: HealthComponent[];
 }
 
@@ -5056,6 +5080,7 @@ export interface ReceivedTypes {
   "PostureCheck": PostureCheck;
   "HealthParams": HealthParams;
   "HealthResult": HealthResult;
+  "HostMemory": HostMemory;
   "SessionState": SessionState;
   "FilePlaceParams": FilePlaceParams;
   "FilePlace": FilePlace;
@@ -5172,6 +5197,8 @@ export interface ReceivedTypes {
   "NodeCapabilities": NodeCapabilities;
   "LinkKey": LinkKey;
   "LinkPlace": LinkPlace;
+  "AlarmDevice": AlarmDevice;
+  "AlarmDevicesParams": AlarmDevicesParams;
   "LinkAdmitParams": LinkAdmitParams;
   "LinkOwn": LinkOwn;
   "LinkMonth": LinkMonth;

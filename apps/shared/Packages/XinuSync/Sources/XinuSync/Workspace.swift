@@ -249,7 +249,7 @@ public final class Workspace {
         return (left ?? 0) + ((try? await store.unsentTexts()) ?? 0)
       },
       answers: { [engine] in await engine.daemon.isThere() },
-      pause: { [engine] in try await engine.daemon.pauseEverything($0) })
+      pause: { [engine] in try await engine.daemon.pauseEverything() })
   }
 
   func close() async {
@@ -596,13 +596,18 @@ public final class Workspace {
   }
 
   /// One revision of a view, or the newest where none is named, checked and as the daemon stored it. It is kept for the
-  /// times without a connection.
+  /// times without a connection. What was removed or restored while the answer was on its way is not in it: then it is
+  /// asked for again.
   public func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer {
-    let answer: ViewAnswer = try await engine.daemon.get(
-      "/views/\(id)\(rev.map { "?rev=\($0)" } ?? "")")
-    guard answer.view.id == id else { throw DaemonError.unreadable }
-    try? await store.keepView(answer.view, of: thread)
-    return answer
+    while true {
+      let link = try? await store.link()
+      let answer: ViewAnswer = try await engine.daemon.get(
+        "/views/\(id)\(rev.map { "?rev=\($0)" } ?? "")")
+      guard answer.view.id == id else { throw DaemonError.unreadable }
+      if (try? await store.keepView(answer.view, of: thread, asked: link)) != false {
+        return answer
+      }
+    }
   }
 
   /// Which build runs at the Mac, what is there, and how an update goes.

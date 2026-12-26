@@ -78,6 +78,10 @@
     public var countsLater = false
     /// A request whose path begins like this waits for `letGo`, as a large file on a slow line does.
     public var holds: String?
+    /// The same, but the answer is made before it waits.
+    public var holdsAnswer: String?
+    /// How many wait.
+    public var waiting: Int { held.count }
     private var held: [CheckedContinuation<Void, Never>] = []
     /// No stream hears of a change of the owner's state.
     public var keepsStateQuiet = false
@@ -281,7 +285,7 @@
     public private(set) var cuts = 0
 
     public func letGo() {
-      holds = nil
+      (holds, holdsAnswer) = (nil, nil)
       for waiting in held { waiting.resume() }
       held = []
     }
@@ -491,6 +495,9 @@
       do {
         try check(request, path, nonce, device)
         let body = try await answer(request.method, path, request.body.whole(), device)
+        if let holdsAnswer, path.hasPrefix(holdsAnswer) {
+          await withCheckedContinuation { held.append($0) }
+        }
         if loseAnswers > 0 {
           loseAnswers -= 1
           throw TransportError.hostSilent
@@ -718,7 +725,8 @@
       }
       switch (words[0], words.last ?? "") {
       case ("pause", _):
-        pauses += 1
+        if !settings.isPaused { pauses += 1 }
+        _ = try change(words, fields, by: device)
         return try json(["paused": JSONValue.bool(true)])
       case ("devices", "continuity"):
         let secret = try read(ContinuityRequest.self, body).secret

@@ -141,6 +141,8 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery, second?: 
     [
       ...usedNames.map((n) => ({ ...fields.get(n), isMeasured: isPutTogether(q, n) })),
       ...(isGrouped ? [] : out.columns).map((n) => ({ ...fields.get(n), isMeasured: true })),
+      // The order says which row comes first, also by a column that is not shown.
+      ...(isGrouped ? [] : (q.sort ?? [])).map((s) => fields.get(s.field)),
     ],
     telling,
     { table, rows: new Set(kept.map((r) => r.at)) },
@@ -151,9 +153,8 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery, second?: 
       : [
           `${plural(skipped.count, 'cell')} could not be used as ${skipped.count === 1 ? 'it stands' : 'they stand'}. leftOut lists ${skipped.count === 1 ? 'it' : 'them'}.`,
         ]),
-    ...(check.isWhole && checkThere.isWhole
-      ? []
-      : ['1 check was not finished: there are more sums than one call works out again.']),
+    ...check.doubts,
+    ...(checkThere === check ? [] : checkThere.doubts),
     ...(q.visibleOnly === true && grid.hidesRows
       ? [
           `The sheet hides every row that does not say otherwise, and ${plural(kept.length, 'row')} here ${kept.length === 1 ? 'says' : 'say'} nothing.`,

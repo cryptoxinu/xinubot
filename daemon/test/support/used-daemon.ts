@@ -102,13 +102,6 @@ export async function usedDaemon(
   return { d, key, disk, set, thread, post, stolen };
 }
 
-/** Damages every file of the set at the destination, and says by which names a restore would lack them. */
-export async function spoilFiles(t: TestContext, { disk, key, set }: UsedDaemon): Promise<string[]> {
-  const { manifest } = await openSet(t, disk, key, set);
-  for (const { stored } of manifest.blobs) flip(join(disk, 'blobs', `${stored}.age`), -5);
-  return manifest.blobs.map((b) => b.plain);
-}
-
 /** The owner has a relay of their own, and chose that nothing else carries. */
 export async function onlyOurRelay(d: WholeDaemon): Promise<void> {
   const authority = d.phone.own({
@@ -118,6 +111,13 @@ export async function onlyOurRelay(d: WholeDaemon): Promise<void> {
   const { rev } = await d.phone.change('PUT', '/link/relay', { authority });
   d.host.port('linkSwitch').seen({ free: 'https://free.example/', freeOn: true, ownOn: true });
   await d.phone.change('PUT', '/link/choice', { choice: 'own', rev: rev as number });
+}
+
+/** Damages every file of the set at the destination, and says by which names a restore would lack them. */
+export async function spoilFiles(t: TestContext, { disk, key, set }: UsedDaemon): Promise<string[]> {
+  const { manifest } = await openSet(t, disk, key, set);
+  for (const { stored } of manifest.blobs) flip(join(disk, 'blobs', `${stored}.age`), -5);
+  return manifest.blobs.map((b) => b.plain);
 }
 
 export interface Tried {

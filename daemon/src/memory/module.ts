@@ -79,7 +79,7 @@ declare module '../host.ts' {
 export interface MemoryOptions {
   dir: DataDir;
   /** A test gives its own. */
-  embedder?: (o: { woken: () => void; slept: () => void }) => Embedder & { stop?(): void };
+  embedder?: (o: { woken: () => void; slept: () => void }) => Embedder & { rest?(): void; stop?(): void };
 }
 
 const ENDED = new Set([
@@ -169,7 +169,7 @@ function build(h: Host, o: MemoryOptions) {
   // -- What is known, and how it is found
 
   const vectors = new ShortVectors({ store, clock });
-  const embedder: () => Embedder & { stop?(): void } = once(() => {
+  const embedder: () => Embedder & { rest?(): void; stop?(): void } = once(() => {
     const told = { woken: () => void keeper.woken().catch(failed('vectors')), slept: () => keeper.slept() };
     return (
       o.embedder?.(told) ??
@@ -185,9 +185,12 @@ function build(h: Host, o: MemoryOptions) {
     host: () => h.optional('hostProbe'),
   });
   const wake = (): void => {
+    // While memory is very short the words alone have to do.
+    if (h.optional('bigPieces')?.level === 'short') return;
     keeper.asked();
     embedder().wake();
   };
+  h.extend('bigPieces', (p) => p.onShort('embedder', () => embedder().rest?.()));
   const ledger = new Ledger({
     ...{ clock, redactor, newId, zone: ownerZone },
     arrived: (_, id) => keeper.arrived(id),

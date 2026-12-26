@@ -48,6 +48,8 @@ public struct HostView: Sendable {
   public var state: HostState
   /// The answer of the daemon that runs now. Nil when it gave none.
   public var status: DaemonStatus?
+  /// The daemon that runs now answered at least once.
+  public var hasAnswered = false
   public var inputs: HealthInputs
   /// Revoked here, and the daemon has not said that it knows. It is told apart from this look.
   public var pendingRevocations: Set<String> = []
@@ -396,7 +398,8 @@ public final class HostCore: Sendable {
     inputs.link = parts.link?.health
     inputs.relays = parts.link?.view
     return HostView(
-      state: state, status: status, inputs: inputs,
+      state: state, status: status,
+      hasAnswered: line.now.withLock { $0?.hasAnswered == true }, inputs: inputs,
       pendingRevocations: service.enrolment.pendingRevocations)
   }
 
