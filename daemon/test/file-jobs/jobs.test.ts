@@ -404,7 +404,7 @@ test('an encrypted file is refused by every kind, with a password and without', 
       [locked, /password/],
     ] as const) {
       const c = await x.job(w, files(bytes), options);
-      assert.match(words(c), why, String(options['kind']));
+      assert.match(words(c), why, JSON.stringify(options));
     }
   assert.deepEqual(
     x.rows().map((row) => row['state']),
@@ -461,8 +461,8 @@ test('a link that a worker has left in the place of a file is not followed', asy
     };
     const answer = answerOf(await x.job(w, [file], options));
     assert.ok(
-      ['failed', 'declined'].includes(String(answer['state'])),
-      `${name}: ${String(answer['state'])}`,
+      ['failed', 'declined'].includes(answer['state'] as string),
+      `${name}: ${JSON.stringify(answer['state'])}`,
     );
     nothingOut(x, before);
   }
@@ -559,17 +559,17 @@ describe('stop.fence', () => {
     assert.equal(b['state'], 'queued');
     const c = answerOf(await x.call(w, 'file_job', { op: 'cancel', jobId: b['jobId'] ?? '' }));
     assert.equal(c['state'], 'cancelled');
-    await until('the first is done', () => x.jobs.rows.read(String(a['jobId']))?.state === 'done');
+    await until('the first is done', () => x.jobs.rows.read(a['jobId'] as string)?.state === 'done');
   });
   it('the end of its run and the pause stop it as well', async (t) => {
     const x = await jobLab(t, { holdMs: { start: 20 } });
     x.desk.isStuck = true;
     const w = await x.p.atWork();
     const file = await textPdf(['one', 'two']);
-    const first = String(answerOf(await x.job(w, [file], PAGES(FIRST)))['jobId']);
+    const first = answerOf(await x.job(w, [file], PAGES(FIRST)))['jobId'] as string;
     x.p.tx((tx) => tx.append({ type: 'system.paused', payload: { by: 'owner' } }));
     await until('it is over', () => x.jobs.rows.read(first)?.state === 'cancelled');
-    const second = String(answerOf(await x.job(w, [file], PAGES(FIRST)))['jobId']);
+    const second = answerOf(await x.job(w, [file], PAGES(FIRST)))['jobId'] as string;
     const { id: runId, threadId } = w.run;
     x.p.tx((tx) => tx.append({ type: 'run.state', threadId, payload: { runId, state: 'cancelled' } }));
     await until('it is over', () => x.jobs.rows.read(second)?.state === 'cancelled');

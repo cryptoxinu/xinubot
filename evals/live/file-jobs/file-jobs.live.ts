@@ -24,7 +24,7 @@ type Case = {
   /** Vision reads the pictures. Its careful reader waits for a part that a virtual Mac does not have. */
   isReading?: true;
   /** What has to be true beside every check of the job. */
-  holds: (answer: JsonObject, bytes: (blob: string) => Promise<Buffer>) => Promise<void> | void;
+  holds: (this: void, answer: JsonObject, bytes: (blob: string) => Promise<Buffer>) => Promise<void> | void;
 };
 type Out = { blob: string; pages?: number }[];
 const outputs = (answer: JsonObject): Out => (answer['outputs'] ?? []) as unknown as Out;

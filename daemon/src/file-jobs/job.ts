@@ -358,7 +358,7 @@ export class FileJobs {
       write: async (asked) => {
         this.#says(job, 'Making the new file');
         const change: Change = asked.op === 'take' && isAltered ? { ...asked, isAltered } : asked;
-        const files = change.op === 'words' ? { input: inputs[0] as Source } : sources;
+        const files = change.op === 'words' ? { input: inputs[0] } : sources;
         const done = await parsed(files, { is: 'write', change });
         const { made } = done;
         if (made === undefined) throw new XinuError('tool_failed', 'no file came of it');

@@ -68,7 +68,7 @@ export class Desk {
     call: async (m, p) => {
       const { params, result } = helperMethods[m];
       if (!params(p)) throw new XinuError('invalid_argument', `${m} got a wrong argument`);
-      const answer = await this.#noted(m, p as unknown as Json);
+      const answer = await this.#noted(m, p);
       if (!result(answer)) throw new XinuError('tool_failed', `${m} gave another form`);
       return answer as never;
     },
