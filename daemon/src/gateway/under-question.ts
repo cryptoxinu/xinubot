@@ -41,6 +41,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /actions/{id}/decision': 'named',
   'POST /actions/{id}/resolve': 'refused',
   'POST /grants/{id}/revoke': 'named',
+  // Nothing of it could be put back: to open a folder again takes the owner's signature.
+  'POST /folders/{id}/close': 'refused',
   'POST /limits/raise': 'refused',
   'POST /policy/pending': 'back',
   'POST /policy/pending/{id}/decline': 'named',
@@ -82,6 +84,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /devices/enrol': 'back',
   // Of itself and of what came in through it alone: `Newcomers.mayEnd`.
   'POST /devices/{id}/revoke': 'own',
+  'POST /devices/{id}/stop': 'own',
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',
@@ -116,6 +119,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PATCH /house/rooms/{id}': 'refused',
   'PATCH /house/groups/{id}': 'refused',
   'PATCH /house/candidates/{id}': 'refused',
+  // The way to this Mac for every device, and what it costs. How it stands can be read.
+  'PUT /link/choice': 'refused',
+  'PUT /link/relay': 'refused',
+  'POST /link/more': 'refused',
   // A new set can push an older one out.
   'POST /backup/run': 'refused',
   'POST /backup/test': 'refused',

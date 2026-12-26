@@ -158,6 +158,7 @@ export function startOf(
   if (startsByItself(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.starts')] };
   const free = freeRule(c);
   if (free !== null) return { answer: 'allow', rules: [fired(5, free)] };
+  if (c.isLeftBehind) return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'device_gone')] };
   if (access !== null) return byAccess(c, access);
   if (run.mode === 'run_everything') {
     if (isHeldToAsk(c.t, run)) return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'ask_first')] };

@@ -130,6 +130,20 @@ test('grants.thread', async (t) => {
       await confirm();
       assert.equal(p.grantRow(body.grantId).state, 'in_force');
       await assert.rejects(confirm(), { code: 'not_found' });
+
+      // Signed anew for the same thing, it takes the place of the one before.
+      await p.route('POST /policy/pending', { body: { items: [{ ...item, coversTainted: true }] } });
+      const wider = { ...waitingGrant(p), deviceId: p.phone.deviceId, issuedAt: p.clock.now() };
+      const nonce = `nonce-of-the-change-${wider.grantId}`;
+      const changed = p.phone.authority('grant', { ...wider, nonce, coversTainted: true });
+      await p.route('POST /policy/confirm', { body: { grants: [changed] } });
+      assert.deepEqual(
+        [body.grantId, wider.grantId].map((id) => [p.grantRow(id).state, p.grantRow(id).reason]),
+        [
+          ['revoked', 'replaced'],
+          ['in_force', null],
+        ],
+      );
     }
     const inAnyThread = await p.judge(w.ctx, send(reply(p.mail, 'th-9'), 'Yes'));
     assert.equal(inAnyThread.answer, 'allow');

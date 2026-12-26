@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import XinuCards
 import XinuProtocol
 import XinuSync
 
@@ -83,6 +84,16 @@ public final class AccessModel {
     item(kind.key).map { $0.counts && $0.value == .string("send") } ?? false
   }
 
+  /// The folders of the Mac that bots may use.
+  var folders: [Rules.Folder] { rules?.folders ?? [] }
+
+  /// What one bot, or any of them, may do without asking for good. One for a single task ends with it.
+  func grants(of bot: Slug?) -> [Rules.Grant] {
+    (rules?.grants ?? []).filter { grant in
+      grant.body.map { $0.scope == .standing && (bot == nil || $0.bot == bot) } ?? false
+    }
+  }
+
   // MARK: Changing it
 
   /// Turns it on for one bot or for every bot. The first time, mail to people the owner knows goes with it, and the same
@@ -120,6 +131,42 @@ public final class AccessModel {
 
   func set(_ kind: PeopleKind, sends: Bool) async throws -> OwnerBody? {
     try await change([(key: kind.key, value: .string(sends ? "send" : "show"))])
+  }
+
+  /// The newer signature takes the place of the one before.
+  func change(_ folder: Rules.Folder, mayWrite: Bool) async throws -> SigningRequest? {
+    try await OwnerAsk.share(
+      [
+        "kind": .string("folder"), "path": .string(folder.path), "label": .string(folder.label),
+        "access": .string(mayWrite ? "write" : "read"), "space": .string(folder.space),
+      ], workspace
+    ).request
+  }
+
+  func change(_ grant: GrantBody, tainted: Bool? = nil, disclosure: Bool? = nil) async throws
+    -> SigningRequest?
+  {
+    var item: JSONObject = [
+      "kind": .string("grant"), "tool": .string(grant.tool), "operation": .string(grant.operation),
+      "subject": try workspace.json(grant.subject), "bot": .string(grant.bot),
+      "space": .string(grant.space), "coversTainted": .bool(tainted ?? grant.coversTainted),
+      "coversDisclosure": .bool(disclosure ?? grant.coversDisclosure),
+    ]
+    if let source = grant.codeSource { item["codeSource"] = .string(source) }
+    return try await OwnerAsk.share(item, workspace).request
+  }
+
+  /// Both hold at once and need no face.
+  func close(_ folder: Rules.Folder) async throws -> SigningRequest? {
+    try await workspace.close(folder: folder.id)
+    await load()
+    return nil
+  }
+
+  func end(_ grant: Rules.Grant) async throws -> SigningRequest? {
+    try await workspace.revoke(grant: grant.id)
+    await load()
+    return nil
   }
 
   /// What the owner has to sign for this change, or nil when it holds already.

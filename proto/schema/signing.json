@@ -395,6 +395,22 @@
         "name": { "type": "string", "maxLength": 64 }
       }
     },
+    "OwnerLinkRelay": {
+      "description": "A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "link_relay" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "url": { "type": "string", "maxLength": 256 },
+        "billDay": { "type": "integer", "minimum": 1, "maximum": 31 }
+      }
+    },
     "OwnerResume": {
       "type": "object",
       "additionalProperties": false,
@@ -537,7 +553,8 @@
         { "$ref": "#/$defs/OwnerRollback" },
         { "$ref": "#/$defs/OwnerDevice" },
         { "$ref": "#/$defs/OwnerHouseRemove" },
-        { "$ref": "#/$defs/OwnerHouseNoHeat" }
+        { "$ref": "#/$defs/OwnerHouseNoHeat" },
+        { "$ref": "#/$defs/OwnerLinkRelay" }
       ]
     },
     "OfferedRelay": {

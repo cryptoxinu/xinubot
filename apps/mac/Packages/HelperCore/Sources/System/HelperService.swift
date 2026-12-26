@@ -330,6 +330,10 @@ final class HelperSession: Sendable {
       let closed = try fromJSON(PolicyClosed.self, params)
       return try jsonValue(
         PolicyVerdict(verdict: try service.policy.closed(closed, now: parts.clock.now())))
+    case .systemPolicyTold:
+      let told = try fromJSON(PolicyTold.self, params).told
+      let verdicts = try service.policy.told(told, now: parts.clock.now())
+      return try jsonValue(PolicyVerdicts(verdicts: verdicts.map { PolicyVerdict(verdict: $0) }))
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
   }

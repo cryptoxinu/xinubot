@@ -17,6 +17,10 @@ public enum LinkKeys {
     }.joined()
   }
 
+  public static func sign(_ data: Data, with secret: Data) -> Data? {
+    try? Curve25519.Signing.PrivateKey(rawRepresentation: secret).signature(for: data)
+  }
+
   public static func isPublicKey(_ text: String) -> Bool {
     text.utf8.count == 64
       && text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }

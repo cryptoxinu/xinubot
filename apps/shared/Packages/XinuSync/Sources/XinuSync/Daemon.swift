@@ -37,6 +37,13 @@ struct Daemon: Sendable {
   var epoch: Int?
   var now: @Sendable () -> Date = { Date() }
 
+  /// The same daemon by another way.
+  func over(_ other: any Transport) -> Daemon {
+    Daemon(
+      transport: other, signer: signer, deviceId: deviceId, daemonPub: daemonPub, epoch: epoch,
+      now: now)
+  }
+
   static let prefix = "/v1"
 
   /// Sends nothing but a random number and the versions of this app. Throws unless the pinned key signed it, and then
