@@ -100,11 +100,8 @@ export function updateModule(o: UpdateOptions): DaemonModule {
       );
       registerResumeGuard('update', (r) => {
         if (o.waits !== null) return { reason: 'update_waits', text: 'an update waits for your word' };
-        if (updates.owesRest(r))
-          return {
-            reason: 'update_settles',
-            text: 'what you had switched off after the update is being switched off again; try it in a moment',
-          };
+        const text = updates.restHoldsUp(r);
+        if (text !== null) return { reason: 'update_settles', text };
         return stateIn(r)?.state === 'installing'
           ? { reason: 'update_running', text: 'a new build is being put in place' }
           : null;

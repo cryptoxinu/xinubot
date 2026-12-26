@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { awayAt } from '../../src/bots/put-away.ts';
-import type { TakeAgain, Updates } from '../../src/update/service.ts';
+import type { Updates } from '../../src/update/service.ts';
+import type { TakeAgain } from '../../src/update/take-again.ts';
 import { type BotsTest, botsStart } from '../support/bots-start.ts';
 import { fakeModule } from '../support/fake-start.ts';
 

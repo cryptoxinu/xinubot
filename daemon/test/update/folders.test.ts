@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {
+import fs, {
   chmodSync,
   existsSync,
   mkdirSync,
@@ -9,11 +9,12 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { PATHS } from '../../src/backup/set.ts';
-import { asidesIn } from '../../src/update/aside.ts';
+import { asideOf, asidesIn } from '../../src/update/aside.ts';
 import { COPIED, HELD, copyFolder, sizeOf } from '../../src/update/folders.ts';
 import { onEnd } from '../support/on-end.ts';
 import { tempRoot, tempStore } from '../support/temp-store.ts';
@@ -180,6 +181,22 @@ test('R-542: a way back brings the folders of before too, puts the newer ones as
   assert.match(await mac.told('update_holds_aside'), /Nothing deletes that but you/);
   await assert.rejects(mac.phone.change('DELETE', '/update/aside/1'), { code: 'not_found' });
   assert.deepEqual(mac.left(), ['previous/aside']);
+  const closed = join(asideOf(mac.root, String(aside?.id)), 'house', 'closed');
+  mkdirSync(join(closed, 'in'), { recursive: true });
+  const real = fs.rmdirSync;
+  fs.rmdirSync = (path) => {
+    if (String(path).endsWith('/house/closed')) throw new Error('not yours');
+    real(path);
+  };
+  syncBuiltinESMExports();
+  try {
+    await mac.phone.change('DELETE', `/update/aside/${String(aside?.id)}`);
+  } finally {
+    fs.rmdirSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.match(await mac.told('update_aside_left'), /no right to delete house\/closed\./);
+  assert.equal((await mac.status()).aside?.length, 1, 'it can be deleted once more');
   await mac.phone.change('DELETE', `/update/aside/${String(aside?.id)}`);
   assert.equal((await mac.status()).aside, undefined);
   await mac.down();

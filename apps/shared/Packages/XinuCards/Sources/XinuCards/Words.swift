@@ -135,7 +135,8 @@ public enum Words {
       && !MarkedText.hasMarks(body.message):
       body.message
     case DaemonError.refused(let body)
-    where body.isNotYoursYet && !body.message.isEmpty && !MarkedText.hasMarks(body.message):
+    where (body.isNotYoursYet || body.restsFirst) && !body.message.isEmpty
+      && !MarkedText.hasMarks(body.message):
       body.message + "."
     case DaemonError.refused(let body) where body.countsLater: countsLater
     case DaemonError.refused(let body) where body.asksToReadRestore:

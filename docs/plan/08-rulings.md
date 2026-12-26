@@ -7399,6 +7399,7 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 12. **A way back that returns the older data loses nothing of the newer.** The database, the files, `home/` and each held folder
     go whole to `previous/aside/<id>/`, and stay until the owner deletes them on the page. No time, no update and no purge
     does that. A purge marks them, and a notice says that they may still hold what was removed. They are not in a backup.
+    What this user of the Mac may not delete of one stays on the page and is named in a notice. All else in it goes.
     **What the owner changed by hand in `home/` and has not answered waits for their answer again,** also what nobody had looked
     at yet: `home/` is looked at before the copy is made, and the copy takes such changes along. After the way back they stand
     beside the history as a commit made by hand, so the next look asks. No file is written over. Where the older data has other
@@ -7426,10 +7427,12 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
     the automations go on. A bot that was put away since is put away again. If it is the first bot of the older data it
     works, as there has to be one, and a notice says so. **What works by itself comes first:** parts, bots and automations,
     then the house and the vault. While something of the first three is not done, "Resume" is refused with the reason
-    `update_settles`, and it is tried each minute. The part that owns the kind does it. The house and the vault hold
-    nothing up and are asked each hour, as a device can be out of reach. The newer build writes the list once more when it
-    ends, so what the owner takes away between their signature and that moment is on it. What could not be read in the newer
-    data is said in the notice.
+    `update_settles`, and it is tried each minute. The refusal says which of the three it is and what helps, such as room on
+    the disk, and after 10 minutes a notice says it once, which goes when it is done. It names no bot and no automation, as
+    these may belong to another space. The part that owns the kind does it. The house and the vault hold nothing up, not
+    even the next try, and are asked each hour, as a device can be out of reach. The newer build writes the list once more
+    when it ends, so what the owner takes away between their signature and that moment is on it. What could not be read in
+    the newer data is said in the notice.
 15. **A way back that costs the owner data is the last step, never the first.** Where the build before cannot read the data of
     now, a build that was good stays, says what is wrong (point 3) and is started as usual again after 10 minutes. It gives way
     only when that has failed too. While the one before then waits for the owner's word, the page offers "Try [version] again"

@@ -25,6 +25,10 @@ extension ErrorBody {
   /// After a restore without its list of what was deleted: a device that could still know it has not come back.
   public var waitsForDevices: Bool { isRefusedResume("ledger_missing") }
 
+  /// After a way back to older data: what the owner had switched off or put away is put to rest first. The message says
+  /// what, and how to go on.
+  public var restsFirst: Bool { isRefusedResume("update_settles") }
+
   private func isRefusedResume(_ reason: String) -> Bool {
     code == .conflict && details?["reason"] == .string(reason)
   }

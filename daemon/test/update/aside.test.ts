@@ -1,17 +1,29 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { WorkerLink } from '../../src/backup/worker-link.ts';
 import { Repository } from '../../src/bots/git/branch.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
 import { place } from '../../src/restore/place.ts';
+import { leftWords } from '../../src/update/hand-words.ts';
 import { asideOf, asidesIn, dropAside, handWorkIn, notePurge, writeAside } from '../../src/update/aside.ts';
 import { UpdateFiles } from '../../src/update/journal.ts';
 import { makeSnapshot, snapshotNote } from '../../src/update/snapshot.ts';
+import { onEnd } from '../support/on-end.ts';
 import { gitIn } from '../support/real-git.ts';
 import { says } from '../support/used-daemon.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -151,8 +163,59 @@ test('R-542: what lies aside is told also without a readable note, is marked by 
     [true, true],
   );
   for (const id of ['..', '', '7/..', '../../home']) assert.throws(() => dropAside(root, id), TypeError);
-  assert.deepEqual([dropAside(root, '8'), dropAside(root, '7'), dropAside(root, '12')], [false, true, true]);
+  assert.deepEqual([dropAside(root, '8'), dropAside(root, '7'), dropAside(root, '12')], [null, [], []]);
   assert.equal(existsSync(join(root, 'previous', 'aside')), false);
+});
+
+/** As a folder of another user of the Mac: nobody here may open it, and nobody may change that. */
+function ofAnother(t: TestContext, folder: string): () => void {
+  const real = fs.chmodSync;
+  real(folder, 0o000);
+  fs.chmodSync = (path, mode) => {
+    if (path === folder) throw Object.assign(new Error('not yours'), { code: 'EPERM' });
+    real(path, mode);
+  };
+  syncBuiltinESMExports();
+  const isOurs = (): void => {
+    fs.chmodSync = real;
+    syncBuiltinESMExports();
+    if (existsSync(folder)) real(folder, 0o700);
+  };
+  onEnd(t, isOurs);
+  return isOurs;
+}
+
+test('R-542: what lies aside goes with a folder that nobody may open, and what must stay is named and holds up nothing', (t) => {
+  const root = tempRoot(t);
+  const outside = join(dirname(root), 'outside.txt');
+  const folder = asideOf(root, '7');
+  const closed = join(folder, 'home', 'bots', 'ada', 'closed');
+  const fill = (): void => {
+    writeAside(root, { v: 1, id: '7', from: '2.0.0', added: { messages: 4 }, size: 900 });
+    mkdirSync(closed, { recursive: true });
+    writeFileSync(join(closed, 'a'), 'text');
+    writeFileSync(join(folder, 'xinu.db'), 'rows');
+    symlinkSync(outside, join(folder, 'home', 'link'));
+  };
+  writeFileSync(outside, 'mine');
+  fill();
+  fs.chmodSync(closed, 0o000);
+  assert.deepEqual([dropAside(root, '7'), existsSync(folder)], [[], false]);
+
+  fill();
+  const isOurs = ofAnother(t, closed);
+  const left = ['home/bots/ada/closed'];
+  assert.deepEqual(dropAside(root, '7'), left);
+  assert.deepEqual(readdirSync(folder).sort(), ['aside.json', 'home']);
+  const [stays] = asidesIn(root);
+  assert.deepEqual([stays?.added, stays?.from, stays?.size], [{}, '2.0.0', 0], 'it stays on the page');
+  isOurs();
+  assert.deepEqual([dropAside(root, '7'), existsSync(folder)], [[], false]);
+  assert.equal(readFileSync(outside, 'utf8'), 'mine');
+
+  const words = (may: boolean): string => leftWords('7', left, () => may);
+  assert.match(words(true), /no right to delete home\/bots\/ada\/closed\. .* previous\/aside\/7 /);
+  assert.doesNotMatch(words(false), /ada/);
 });
 
 test('R-542: a purge in the very moment in which an update ends still takes the copy with it', async (t) => {
