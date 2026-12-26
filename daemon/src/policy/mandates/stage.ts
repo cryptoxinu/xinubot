@@ -5,6 +5,7 @@ import { sameJson } from '../case.ts';
 import { type Draft, closeDraft, draftsWhere, openDraft, putDraft, settleCard } from './drafts.ts';
 import { type Want, type Why, drawOffer } from './draw.ts';
 import type { MandateParts } from './parts.ts';
+import { noteDrawn, withGroups } from './groups.ts';
 import { type Mandate, everydayOf, findMandate } from './rows.ts';
 
 /** Who asks for a sheet, and what stood around it. A bot asks; only the owner gives (R-156, point 1). */
@@ -38,7 +39,7 @@ function baseOf(t: Tx, want: Want): Mandate | null {
  * edit goes the same way, under the id of the draft that it changes, and never changes where that came from.
  */
 export function stage(p: MandateParts, t: Tx, draft: Want, from: StagedFrom): MandateOffer {
-  const { pendingId, ...rest } = draft;
+  const { pendingId, ...rest } = groupsNamed(t, draft);
   const before = pendingId === undefined ? null : openDraft(t, pendingId);
   const isSameWork = before === null || (before.bot === rest.bot && before.space === rest.space);
   if (!isSameWork) throw new XinuError('invalid_argument', 'a sheet stays with its bot and its space');
@@ -77,6 +78,10 @@ function edited(before: Draft, { mandateId: named, ...rest }: MandateDraft): Wan
   };
 }
 
+/** A term about a group stands on a sheet only while the address book says who is in it. */
+export const groupsNamed = <W extends Want>(t: Tx, want: W): W =>
+  want.add === undefined ? want : { ...want, add: withGroups(t, want.add) };
+
 type ToDraw = Omit<Draft, 'offer' | 'state' | 'mandateId' | 'baseRevision'> & { offer?: MandateOffer };
 /** Draws a draft over the mandate of now and writes it. */
 export function draw(p: MandateParts, t: Tx, d: ToDraw): Omit<Draft, 'state'> {
@@ -94,6 +99,7 @@ export function draw(p: MandateParts, t: Tx, d: ToDraw): Omit<Draft, 'state'> {
   });
   const made = { ...d, mandateId, baseRevision: offer.baseRevision, offer };
   putDraft(t, made, now);
+  noteDrawn(t, offer, now);
   return made;
 }
 

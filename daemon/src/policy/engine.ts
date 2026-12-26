@@ -28,6 +28,7 @@ import type {
   ProposedAction,
   StoreAccess,
 } from './types.ts';
+import { readGroups } from './mandates/groups.ts';
 import { readAccess } from './store-access.ts';
 import { record } from './trace.ts';
 import { type Verify, authorityOf } from './verify.ts';
@@ -82,9 +83,12 @@ export class StoredPolicy implements Policy {
 
   /** What must be read before the transaction. The send keys are those by which the engine will store the action. */
   async #prepare(given: ProposedAction): Promise<{ p: ProposedAction; keys: SendKeys | null }> {
-    const access = await readAccess(this.#o, given);
-    const p = access === undefined ? given : { ...given, store: access };
     const store = this.#o.store();
+    const [access] = await Promise.all([
+      readAccess(this.#o, given),
+      readGroups({ ...this.#o, store }, given),
+    ]);
+    const p = access === undefined ? given : { ...given, store: access };
     const send = sendTargetOf(p.target);
     if (send === null) {
       if (!p.risks.includes('desktop_commit') || (p.recipients ?? []).length === 0) return { p, keys: null };

@@ -153,7 +153,9 @@ test('kept: every release is opened by the build of today, and works there as it
     assert.deepEqual(hits, []);
     assert.deepEqual(scanKeep('kept', today, { file: 'kept' }), []);
     assert.deepEqual(
-      scanPieces(texts.map(({ path, text }) => ({ content: text, at: { file: path }, lines: false }))),
+      scanPieces(
+        texts.map(({ path, text }) => ({ content: text, at: { file: path }, lines: false, isMadeUp: true })),
+      ),
       [],
     );
   });

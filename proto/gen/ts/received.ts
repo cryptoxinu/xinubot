@@ -932,7 +932,7 @@ export interface Receipt {
   at: Millis;
 }
 
-export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only" | "switched_off" | "unknown";
+export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only" | "switched_off" | "too_large" | "unknown";
 
 /** The talk that this one goes on from, up to and with that message. `seq`: the event of the message. */
 export interface ThreadFork {
@@ -1663,6 +1663,7 @@ export interface EarlierCopy {
   state: string;
   at: Millis;
   to?: string;
+  count?: number;
 }
 
 /** One of the two: what this card settles (R-144). */
@@ -2010,6 +2011,12 @@ export interface MandateChange {
   to: Json;
 }
 
+/** Who is in a group of contacts at the moment at which a sheet is drawn. unreached: people of the group whom the permission does not reach, for they have no address that is theirs alone. */
+export interface GroupCount {
+  people: number;
+  unreached?: number;
+}
+
 /** digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed. */
 export interface MandateTerm {
   grant: GrantBody;
@@ -2018,6 +2025,7 @@ export interface MandateTerm {
   replaces?: string;
   usedToday?: number;
   helperChecks?: boolean;
+  group?: GroupCount;
 }
 
 /** What counts when another limit is tighter than a number on the sheet. */
@@ -5357,14 +5365,16 @@ export interface NetworkMark {
   since: number;
 }
 
-/** Without a mark this Mac is in no network, or Xinu Host cannot tell which. */
+/** Without a mark this Mac is in no network. unknown: Xinu Host cannot tell yet which one it is, as while the Keychain is locked. It tries again by itself, and there is no mark then. */
 export interface NetworkSeen {
   mark?: NetworkMark;
+  unknown?: boolean;
 }
 
-/** Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. */
+/** Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. mark: the home that the owner has confirmed. In any other network Xinu Host starts nothing and answers `conflict`, and it ends the program when the network becomes another one. */
 export interface HouseStartParams {
   word: Base64Url32;
+  mark: Base64Url32;
 }
 
 /** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
@@ -6251,6 +6261,7 @@ export interface ReceivedTypes {
   "ModelPickerChange": ModelPickerChange;
   "ModelPickerCard": ModelPickerCard;
   "MandateChange": MandateChange;
+  "GroupCount": GroupCount;
   "MandateTerm": MandateTerm;
   "MandateBound": MandateBound;
   "MandateOffer": MandateOffer;

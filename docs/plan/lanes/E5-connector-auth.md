@@ -290,4 +290,5 @@ account before the parts count as proven:
 | Google | A repeated event id answers 409. Bringing a deleted event back, and reading its guests while it is deleted. A change with an offset in the hour that comes twice. The pages of the People API |
 | iCloud | The hosts, an app password, `If-Match`, how it says who else sees a calendar, its change tag, and whether it expands a rule |
 | Other servers | Fastmail, GMX, WEB.DE, Yahoo and mailbox.org: the hosts that code knows by name |
+| All | Groups of contacts (R-630): that a label of Google, a folder and a category of Microsoft, and a list of iCloud come as the stand-ins give them, that somebody taken out is out within a minute, and what an address book of an organisation or a shared one says of itself |
 | All | A calendar that was published as a link and whose service does not say so. The guide tells the owner of it |

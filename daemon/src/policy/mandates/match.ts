@@ -5,12 +5,13 @@ import { type Case, handleOf, sameJson } from '../case.ts';
 import { peopleReached } from '../duplicates.ts';
 import { type GrantRow, checkGrant, readGrant } from '../grants.ts';
 import { seesNoMore } from '../readers.ts';
-import { contactsGroup, repliedToRule } from '../registries.ts';
+import { repliedToRule } from '../registries.ts';
 import { perDayOf, submitsOf, usedToday, usesOf } from './counts.ts';
+import { reachedBy } from './groups.ts';
 import { checkMandate, digestOf, everydayOf, findMandate, type Mandate } from './rows.ts';
 
-/** Whether everybody whom this act reaches belongs to what the subject names. Equal, or a class that code resolves. */
-export function subjectFits(c: Case, s: Subject): boolean {
+/** Whether everybody whom this act reaches belongs to what the subject of this grant names. Equal, or a class that code resolves. */
+export function subjectFits(c: Case, grant: string, s: Subject): boolean {
   if (s.kind === 'calendar') {
     const isThis = c.subjects.some(
       (x) => x.kind === 'calendar' && x.account === s.account && x.calendar === s.calendar,
@@ -34,8 +35,8 @@ export function subjectFits(c: Case, s: Subject): boolean {
     case 'domain':
       return all((h) => h.slice(h.lastIndexOf('@') + 1) === s.domain.toLowerCase() && h.includes('@'));
     case 'contacts_group': {
-      const isIn = contactsGroup();
-      return isIn !== undefined && all((h) => isIn(c.t, s.group, { account: s.account, handle: h }));
+      const known = reachedBy(c.t, grant, s);
+      return all((h) => known.has(h));
     }
     case 'wrote_first': {
       // Only where a connector has checked who wrote; what a tool says of it alone is nothing.
@@ -109,8 +110,9 @@ export function answers(c: Case, g: GrantRow, conditions: readonly Condition[]):
   if (errand !== undefined && errand.notAfter <= timeOf(c)) return false;
   if (conditions.includes('errand') && submitsOf(c.t, g.line) >= (errand?.submits ?? 0)) return false;
   if (!conditions.includes('same_text')) return true;
+  const { keys, send, a } = c;
   const id =
-    c.keys === null ? null : { ...c.keys, intentId: c.a.intentId ?? '', actionId: c.a.actionId ?? null };
+    keys === null ? null : { ...keys, send, intentId: a.intentId ?? '', actionId: a.actionId ?? null };
   return id !== null && peopleReached(c.t, id, c.recipients, c.now) <= (g.sameText ?? 0);
 }
 

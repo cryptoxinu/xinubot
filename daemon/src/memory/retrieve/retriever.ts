@@ -133,7 +133,7 @@ export class HybridRetriever implements Retriever {
       .map(codeOf);
     const { ctx, onBehalfOf } = q;
     const reach: Reach = {
-      ...{ ctx, auto: false, named: [], need: [] },
+      ...{ ctx, auto: false, named: [], need: [], withheld: ctx.withheld() },
       rounds: { threads: [ctx.threadId], before: Number.MAX_SAFE_INTEGER },
       ...(onBehalfOf === undefined ? {} : { onBehalfOf }),
     };
@@ -184,6 +184,8 @@ export class HybridRetriever implements Retriever {
     };
     const reach: Reach = {
       ...{ ctx: q.ctx, auto, named: named(q.text) },
+      // The block of a turn has no document.
+      withheld: auto ? [] : q.ctx.withheld(),
       need: auto && q.ownWords !== undefined ? named(q.ownWords.text) : [],
       ...(q.onBehalfOf === undefined ? {} : { onBehalfOf: q.onBehalfOf }),
       ...(q.kinds === undefined ? {} : { kinds: q.kinds }),

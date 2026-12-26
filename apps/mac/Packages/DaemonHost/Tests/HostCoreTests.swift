@@ -405,6 +405,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     "house.keeper: with the daemon the house ends too, and the next daemon hears of the network")
   func theHouseLivesWithItsDaemon() async throws {
     let (houses, log) = (StubLauncher(), Lines())
+    let mark = String(repeating: "m", count: 43)
     let keeper = Mutex<HouseKeeper?>(nil)
     let network = NetworkWatch(NoNetwork(), key: { Data() }, clock: TestClock())
     let results = ["daemon.network_moved": #"{"ok":true}"#]
@@ -414,7 +415,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
         var parts = HouseKeeper.Parts(
           plan: { LaunchPlan(house: ["/bin/x"], profile: "(version 1)", data: data) },
           isOurs: { true }, secrets: Secrets(vault: HostMemory()), run: run, table: houses.table,
-          clock: clock, home: { nil }, log: { _ in })
+          clock: clock, network: { NetworkNow(mark: mark) }, log: { _ in })
         parts.launcher = houses
         let made = HouseKeeper(parts)
         keeper.withLock { $0 = made }
@@ -426,8 +427,15 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     // The network was looked at and the daemon told, and still nothing runs that macOS would ask the owner about.
     #expect(houses.count == 0)
     let door = try Door(b.run)
-    let word = JSONValue.object(["word": .string(String(repeating: "w", count: 43))])
-    _ = try await #require(keeper.withLock { $0 }).handle(.houseStart, word)
+    let word = JSONValue.object([
+      "word": .string(String(repeating: "w", count: 43)), "mark": .string(mark),
+    ])
+    let house = try #require(keeper.withLock { $0 })
+    // The daemon is a program of its own here, and the socket belongs to this test.
+    await #expect(throws: HelperFailure.self) { try await house.handle(.houseStart, word) }
+    #expect(houses.count == 0)
+    await house.serves(getpid())
+    _ = try await house.handle(.houseStart, word)
     #expect(houses.count == 1 && houses.last.signals.isEmpty)
     b.kill()
     await until { houses.last.signals == [SIGTERM] }

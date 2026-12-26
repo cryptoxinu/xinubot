@@ -101,11 +101,24 @@ export interface Card {
   phones?: string[];
   /** Microsoft has folders below the first one. */
   folder?: string;
+  /** The ids of the groups that it is in at Google, and its categories at Microsoft. */
+  groups?: string[];
+  /** What its owner says of themselves in their profile, which Google adds. */
+  inProfile?: string[];
+}
+/** A group at Google, or a folder at Microsoft, which can lie in another one. */
+export interface CardGroup {
+  id: string;
+  name: string;
+  /** Google's own, into which it puts people by itself. */
+  system?: true;
+  within?: string;
 }
 
 export class Book {
   /** Whoever the owner has saved. */
   readonly people: Card[] = [];
+  readonly cardGroups: CardGroup[] = [];
   readonly person: Person;
   readonly calendars: Cal[] = [];
   readonly entries: Entry[] = [];

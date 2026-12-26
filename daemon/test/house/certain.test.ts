@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { toldBy } from '../../src/house/local/matter/map.ts';
 import { sentence } from '../../src/house/sentence.ts';
 import { chatHouse, jsonOf } from './support/chat.ts';
@@ -68,6 +69,42 @@ test('house.certain: after a restart no door is of now before the program has sa
   await h.clock.advance(5_000);
   assert.deepEqual([view().parts[1]?.reach, view().line], ['lost', 'Reconnecting to the house']);
   await again.end();
+});
+
+test('house.certain: a sensor that sleeps through a start is waited for, and its window is not called shut', async (t) => {
+  const contact = (name: string, sensor: JsonObject): FakePart => ({
+    name,
+    kind: 'sensor',
+    told: { sensor },
+  });
+  const h = await fakeHouse(t, {
+    named: true,
+    has: (d) => d.has(1, contact('Window', { contact: true })).has(2, contact('Hall', { temperature: 210 })),
+  });
+  const reaches = () => h.view().parts.map((p) => p.reach);
+  const told = h.part(1)?.state[0]?.at;
+  await h.clock.advance(3_600_000);
+  h.driver.awaited.add(1).add(2);
+  h.host.dies();
+  await h.clock.advance(61_000);
+  // What somebody goes to bed on is as it was then. A temperature of an hour ago is what a sleeping sensor always has.
+  assert.deepEqual(reaches(), ['lost', 'sleeping']);
+  assert.equal(h.part(1)?.since, told);
+  assert.doesNotMatch(h.view().line, /answer|closed|locked/);
+  h.live.last.clear();
+  h.driver.tells(1, 'sensor', { contact: true });
+  await h.clock.advance(1);
+  assert.deepEqual(reaches(), ['ok', 'sleeping']);
+  // It sleeps again, and this time it has said something since the start.
+  h.driver.isNow(1, 'sleeping');
+  await h.clock.advance(1);
+  assert.deepEqual(reaches(), ['sleeping', 'sleeping']);
+  // The end of the wait is told also to who looks at the page.
+  h.live.last.clear();
+  h.driver.isNow(2, 'no_answer');
+  await h.clock.advance(1);
+  assert.deepEqual(reaches(), ['sleeping', 'no_answer']);
+  assert.ok(h.live.last.size > 0);
 });
 
 test('house.certain: a bot reads no old word as one of now either', async (t) => {

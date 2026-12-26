@@ -1,11 +1,13 @@
 import {
   closeSync,
+  existsSync,
   fsyncSync,
   linkSync,
   openSync,
   readFileSync,
   renameSync,
   rmSync,
+  writeFileSync,
   writeSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -39,6 +41,27 @@ export class KeptFile {
     return { value: null, found: now.isThere || before.isThere ? 'gone' : 'whole' };
   }
 
+  /**
+   * What cannot be read is put beside, and is there until the owner removes the house. That it is there also says that he
+   * was told of it: nothing says it a second time.
+   */
+  setAside(): void {
+    let isMoved = false;
+    for (const path of [this.#last, this.#path]) {
+      try {
+        renameSync(path, `${path}.lost`);
+        isMoved = true;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+      }
+    }
+    if (!isMoved && ownFolder(dirname(this.#path))) writeFileSync(`${this.#path}.lost`, '', { mode: 0o600 });
+    this.#isGood = false;
+  }
+  get hasLost(): boolean {
+    return existsSync(`${this.#path}.lost`) || existsSync(`${this.#last}.lost`);
+  }
+
   /** False when the folder is gone: the house is being taken away. */
   write(text: string): boolean {
     const dir = dirname(this.#path);
@@ -66,7 +89,8 @@ export class KeptFile {
   }
 
   remove(): void {
-    for (const path of [this.#path, this.#last, `${this.#path}.new`]) rmSync(path, { force: true });
+    for (const path of [this.#path, this.#last])
+      for (const end of ['', '.new', '.lost']) rmSync(`${path}${end}`, { force: true });
     this.#isGood = false;
   }
 }
