@@ -10,7 +10,7 @@ import { type TestContext, test } from 'node:test';
 import { EmbedderChild, type PinnedModel, SLEEP_MS } from '../../src/memory/embed/child.ts';
 import { LOAD_MARK, VectorKeeper } from '../../src/memory/embed/keeper.ts';
 import { CachedVectors } from '../../src/memory/embed/text-vectors.ts';
-import { profileFor, tied } from '../../src/memory/embed/sandbox.ts';
+import { FLAGS, profileFor, tied } from '../../src/memory/embed/sandbox.ts';
 import { ShortVectors } from '../../src/memory/retrieve/vectors.ts';
 import type { Clock } from '../../src/ports.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
@@ -168,6 +168,11 @@ test('embedder.sandbox: no network, and nothing to read or write but its own', (
   assert.match(p, /\(deny network\*\)/);
   assert.deepEqual(p.match(/file-write\*[^\n]*/g), ['file-write* (literal "/d/run/embed.sock"))']);
   assert.match(profileFor({ program: '/a"b', file: '', socket: '' }), /"\/a\\"b"/);
+});
+
+test('embedder.threads: two and no more, or on a busy Mac a question waits for its vector in vain (R-300)', () => {
+  const at = (flag: string): string | undefined => FLAGS[FLAGS.indexOf(flag) + 1];
+  assert.deepEqual([at('-t'), FLAGS.includes('-tb'), FLAGS.includes('--threads-batch')], ['2', false, false]);
 });
 
 test('embedder.busy_host and vectors.swap: the catch-up waits for a busy host and for a question, and leaves one model', async (t) => {
