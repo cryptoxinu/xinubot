@@ -265,7 +265,16 @@ const HOLDS: { what: string; at: (c: Cloud, m: Mail) => void; stays: boolean; to
       c.imap.shut.add('Folder 7');
       c.box.move(m, 'bin');
     },
-    ...{ stays: false, told: 0 },
+    ...{ stays: false, told: 1 },
+  },
+  {
+    what: 'the bin is visible but the live copy is in a closed folder',
+    at(c, m) {
+      c.imap.shut.add('Folder 7');
+      c.box.copy(m, 'archive', 'Folder 7');
+      c.box.move(m, 'bin');
+    },
+    ...{ stays: false, told: 1 },
   },
 ];
 for (const { what, at, stays, told } of HOLDS)
@@ -333,3 +342,71 @@ cloudTest('news.search: one that does not end keeps no other mail waiting, and i
   for (let n = 0; n < 100 && imap.open > 0; n += 1) await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual([imap.open, toldOf(x).length], [0, 1]);
 });
+
+cloudTest('news.confirm: a slow original leaves completed answers in order', async ({ x, box, imap }, id) => {
+  x.thread();
+  const w = new MailWatch(x, id);
+  await w.look();
+  box.put({ at: x.clock.now() });
+  const slow = box.put({ at: x.clock.now() });
+  await w.look();
+  assert.equal(w.got.length, 2);
+  const before = imap.said.length;
+  const start = x.clock.now();
+  imap.instead.push({ when: new RegExp(`^UID FETCH ${imap.uidOf(box, slow)} `), say: '' });
+  assert.deepEqual(
+    (await w.confirm()).keys,
+    w.got.slice(0, 1).map((f) => f.key),
+  );
+  assert.ok(x.clock.now() - start < 30_000);
+  assert.equal(toldOf(x).length, 1);
+  assert.equal(imap.said.slice(before).filter((s) => s === 'LOGIN').length, 1);
+});
+
+for (const bodies of [['FAIL'], ['PASS', 'PASS'], ['FAIL', 'PASS']])
+  cloudTest(
+    `news.confirm: without an id, copies say ${bodies.join(' and ')}`,
+    async ({ x, box, imap }, id) => {
+      x.thread();
+      const w = new MailWatch(x, id);
+      await w.look();
+      const at = x.clock.now();
+      const original = box.put({ at, headers: NO_ID, text: 'PASS' });
+      await w.look();
+      assert.equal(w.got.length, 1);
+      box.remove(original.id);
+      const copies = bodies.map((text) => box.put({ at, headers: NO_ID, text, folder: 'archive' }));
+      const answer = await w.confirm();
+      const [key = ''] = w.got.map((f) => f.key);
+      if (bodies.filter((b) => b === 'PASS').length === 1) {
+        assert.deepEqual(answer.keys, [key]);
+        const chosen = copies.find((m) => m.text === 'PASS');
+        const uid = imap.uidOf(box, chosen);
+        assert.ok(imap.said.some((s) => s.startsWith(`UID FETCH ${uid} `) && s.includes('BODY.PEEK[1]')));
+        assert.equal(
+          answer.as?.[key]?.['itemId'],
+          `${Buffer.from('Archive').toString('base64url')}.${imap.validity}.${uid}`,
+        );
+        assert.equal(toldOf(x).length, 0);
+      } else {
+        assert.deepEqual(answer.keys, []);
+        assert.equal(toldOf(x).length, 1);
+      }
+    },
+  );
+
+cloudTest(
+  'news.confirm: a legacy key without a body cannot identify a moved report',
+  async ({ x, box }, id) => {
+    x.thread();
+    const w = new MailWatch(x, id);
+    await w.look();
+    const original = box.put({ at: x.clock.now(), headers: NO_ID });
+    await w.look();
+    box.move(original, 'archive');
+    const key = w.got[0]?.key ?? assert.fail('no firing');
+    const legacy = key.replace(/\.[\w-]{16}:/, ':');
+    assert.deepEqual((await w.confirm([legacy])).keys, []);
+    assert.equal(toldOf(x).length, 1);
+  },
+);

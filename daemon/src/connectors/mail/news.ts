@@ -19,7 +19,7 @@ export const SEEN_MS = HOUR;
 const MOST_OFF_MS = DAY;
 
 /** Why nobody can tell. `time`: when it came. `alike`: whether it is another one. `moved`: whether it is still there. */
-export type Why = 'time' | 'alike' | 'moved';
+export type Why = 'time' | 'alike' | 'moved' | 'unread' | 'replacement';
 export type Verdict =
   | { is: 'news' }
   /** It came before new mail started work here, or it lay in another folder and was moved here. */

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { threadRecord } from '../../src/store/thread-record.ts';
+import { tellMissed } from '../../src/connectors/mail/gaps.ts';
 import { MOST_BACK_MS } from '../../src/connectors/mail/source.ts';
 import { signInOf } from '../../src/connections/rows.ts';
 import { endSwitches, isOn } from '../../src/connectors/mail/switches.ts';
@@ -137,7 +139,7 @@ both('source.positions: what came before one of them began is no news for it', a
   }
 });
 
-both('source.positions: after more than a week the owner is told once what was not looked at', async (o) => {
+both('source.positions: a later recovery extends the missed interval', async (o) => {
   const { x, id, w } = o;
   const box = x.box(sam);
   const other = new MailWatch(x, id, ANY, 'another');
@@ -155,7 +157,7 @@ both('source.positions: after more than a week the owner is told once what was n
     assert.deepEqual(each.ids(), ['new']);
   }
   const [notice, ...more] = x.cards('notice').filter((c) => c.body['code'] === 'mail_gap');
-  assert.deepEqual(more, []);
+  assert.equal(more.length, 1, 'the second watch looked two minutes later and missed two minutes more');
   const text = notice?.body['text'] as string;
   assert.match(
     text,
@@ -592,3 +594,88 @@ both(
     assert.deepEqual(w.ids(), [mail.id], p);
   },
 );
+
+both('source.gaps: both limits and overlapping recoveries keep their full extent', async ({ x, id, w }) => {
+  x.thread();
+  const a = x.account(id);
+  const start = (w.state as JsonObject)['at'] as number;
+  await x.clock.jump(10 * DAY);
+  const box = x.box(sam);
+  box.put({ at: start + DAY });
+  box.knownFrom = box.now;
+  await x.mailPort.connector.at(a, (backend) => {
+    backend.inboxSince = () => Promise.resolve({ ids: [], all: false });
+    return Promise.resolve();
+  });
+  await w.look();
+  const end = (w.state as JsonObject)['at'] as number;
+  const gaps = (): unknown =>
+    JSON.parse(
+      String(
+        x.read(
+          (r) =>
+            r
+              .prepare("SELECT position FROM cursors WHERE account_id = ? AND stream = 'mail.gaps'")
+              .get([id])?.['position'],
+        ),
+      ),
+    ) as unknown;
+  const first = gaps();
+  const store = x.f.store;
+  assert.ok(store);
+  const extension = { from: start + DAY, to: end + DAY };
+  tellMissed({ clock: x.clock, store: () => store }, a, w.watch, { gap: extension, doubtful: [] });
+  assert.deepEqual([first, gaps()], [[{ from: start, to: end }], [{ from: start, to: end + DAY }]]);
+  tellMissed({ clock: x.clock, store: () => store }, a, w.watch, { gap: extension, doubtful: [] });
+  assert.equal(toldOf(x, 'mail_gap').length, 2, 'a fully covered interval is quiet');
+});
+
+both('source.owed: another watch can pay the whole backlog under its original name', async ({ x, id, w }) => {
+  const store = x.f.store;
+  assert.ok(store);
+  const doubtful = Array.from({ length: 1001 }, (_, n) => ({
+    name: String(n),
+    at: x.clock.now(),
+    why: 'moved' as const,
+  }));
+  tellMissed({ clock: x.clock, store: () => store }, x.account(id), w.watch, { gap: null, doubtful });
+  x.thread();
+  const other = new MailWatch(x, id, ANY, 'other');
+  await other.look();
+  await other.look();
+  assert.equal(toldOf(x).length, 1);
+  assert.match(toldOf(x)[0] ?? '', /“The on-mail” started nothing for 1001 mails/);
+});
+
+both('source.owed: a switch notice waits for the first conversation', async ({ x, id }) => {
+  const a = x.account(id);
+  x.tx((tx) => endSwitches(tx, a, 'person'));
+  assert.deepEqual(toldOf(x, 'mail_switched_off'), []);
+  const threadId = x.thread();
+  x.tx((tx) => {
+    const thread = threadRecord(tx.prepare('SELECT * FROM threads WHERE id = ?').get([threadId]) ?? {});
+    tx.append({ type: 'thread.created', threadId, payload: { thread } });
+  });
+  assert.equal(toldOf(x, 'mail_switched_off').length, 1);
+});
+
+both('source.confirm: cancellation reaches the address lookup', async ({ x, id, w }) => {
+  x.box(sam).put({ at: x.clock.now() });
+  await w.look();
+  const stop = new AbortController();
+  let cancelled = false;
+  await x.mailPort.connector.at(x.account(id), (backend) => {
+    const profile = backend.profile.bind(backend);
+    backend.profile = (credentials) => {
+      stop.abort();
+      cancelled = credentials.signal?.aborted === true;
+      return profile(credentials);
+    };
+    return Promise.resolve();
+  });
+  x.tx((tx) =>
+    tx.prepare("UPDATE accounts SET config = json_remove(config, '$.readUnder') WHERE id = ?").run([id]),
+  );
+  await assert.rejects(w.confirm(undefined, stop.signal));
+  assert.ok(cancelled);
+});

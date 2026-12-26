@@ -153,6 +153,12 @@ export interface MailBackend {
   filed(c: Credentials, id: string): Promise<Filed>;
   /** `not_found` for an id that this mailbox does not hold. */
   message(c: Credentials, id: string): Promise<Whole>;
+  /** Confirm a batch on one connection, reporting each answer as it arrives. */
+  originals?(
+    c: Credentials,
+    ids: readonly string[],
+    found: (id: string, m: Whole | null) => void,
+  ): Promise<void>;
   /** All of a thread, oldest first, but for drafts; at most `limit` of the newest. */
   thread(c: Credentials, id: string, limit: number): Promise<Whole[]>;
   attachment(c: Credentials, messageId: string, attachmentId: string, maxBytes: number): Promise<Uint8Array>;
@@ -181,7 +187,7 @@ export interface MailBackend {
   inboxSince(c: Credentials, since: number, limit: number): Promise<{ ids: string[]; all: boolean }>;
   /**
    * For a provider that gives a mail a new id when it is moved: goes through all folders once and says of each of these where
-   * it lies now, null for one in the bin, of which a copy can still be found after that. What it finds before it breaks off is
+   * it lies now. Without a Message-ID every live candidate counts. What it finds before it breaks off is
    * said as well. False when it could not see every folder: then nobody knows of the others whether they are gone.
    */
   moved?(c: Credentials, all: readonly Lost[], found: Found): Promise<boolean>;
@@ -191,7 +197,7 @@ export interface Lost {
   date: number;
   isIt: (h: Head) => boolean;
 }
-export type Found = (which: Lost, m: Whole | null) => void;
+export type Found = (which: Lost, m: Whole) => void;
 
 /** `accounts.config` of a mail account, beside `connection`. */
 export interface MailConfig {

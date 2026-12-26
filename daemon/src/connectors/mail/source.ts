@@ -1,4 +1,5 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
+import { during } from '../../connections/calls.ts';
 import { mustBeSignIn, rootOf, signInOf } from '../../connections/rows.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -160,8 +161,8 @@ export class MailSource implements TriggerSource<ByMessage> {
    * Whose mail it is and under which switching on, once the service has said so to the sign-in in force. Null: new mail
    * starts no work, as after another address. Throws while nobody can say it.
    */
-  async #whoseNow(w: Watch<ByMessage>): Promise<Under | null> {
-    await this.#knowsWhose(w);
+  async #whoseNow(w: Watch<ByMessage>, signal?: AbortSignal): Promise<Under | null> {
+    await this.#knowsWhose(w, signal);
     return this.#p.store().readTx((r) => {
       const activation = activationIn(r, w);
       if (activation === null) return null;
@@ -182,7 +183,7 @@ export class MailSource implements TriggerSource<ByMessage> {
    * After another sign-in the service has to say first whose mailbox it is, as the owner has switched it on for one address.
    * With another one it is off from here on.
    */
-  async #knowsWhose({ trigger }: Watch<ByMessage>): Promise<void> {
+  async #knowsWhose({ trigger }: Watch<ByMessage>, signal?: AbortSignal): Promise<void> {
     const unread = (): Account | null =>
       this.#p.store().readTx((r) => {
         const a = mailBehind(r, trigger.account);
@@ -190,7 +191,7 @@ export class MailSource implements TriggerSource<ByMessage> {
       });
     const a = unread();
     // Its place stays, and where it is not read by then it is looked at a little later.
-    if (a !== null) await readAddress(this.#p, a);
+    if (a !== null) await readAddress(this.#p, a, signal);
   }
   async #look(w: Watch<ByMessage>, { a, signIn }: Under, known: State, at: number): Promise<Look> {
     const { activation } = known;
@@ -284,18 +285,21 @@ export class MailSource implements TriggerSource<ByMessage> {
     const over = new AbortController();
     const timer = this.#p.clock.setTimer(SEARCH_MS, () => over.abort());
     try {
-      const now = await this.#whoseNow(w);
+      const deadline = AbortSignal.any([signal, over.signal]);
+      const now = await this.#whoseNow(w, deadline);
       if (now === null) return { keys: [] };
       const { a, signIn, activation } = now;
       const asked = keys.flatMap((key) => (isOf(key, a.id, activation) ? (namedIn(key) ?? []) : []));
+      if (asked.length === 0) return { keys: [] };
       const { here, unsure } = await this.#p.mail.at(a, (b, c) => whereNow(b, c, asked, over.signal), {
         ...{ signIn, signal },
       });
       // Right before the end: whoever has asked is told nothing any more, and asks again.
       signal.throwIfAborted();
-      // Nobody has seen them in the bin, and nobody has found them.
-      const doubtful = unsure.map(({ mark, id }) => ({
-        ...{ name: mark?.name ?? short(id), at: mark?.date ?? this.#p.clock.now(), why: 'moved' as const },
+      // A change of sign-in invalidates even a partial answer.
+      this.#p.store().readTx((r) => mustBeSignIn(r, a, signIn));
+      const doubtful = unsure.map(({ mark, id, why }) => ({
+        ...{ name: short(id), at: mark?.date ?? this.#p.clock.now(), why },
       }));
       if (doubtful.length > 0) tellMissed(this.#p, a, w, { doubtful, gap: null });
       const as = this.#p
@@ -344,7 +348,8 @@ async function anew(b: MailBackend, c: Credentials, known: State, now: number): 
   const wanted = listedFrom({ began: known.began, at: known.at, isFirst: known.position === null });
   const since = Math.max(wanted, now - MOST_BACK_MS);
   const { ids, all } = await b.inboxSince(c, since, MOST_FOUND);
-  const gap = wanted < since ? { from: known.at, to: since } : all ? null : { from: known.at, to: now };
+  const to = all ? since : now;
+  const gap = to > known.at ? { from: known.at, to } : null;
   return { ids: ids.toReversed(), position, since, gap };
 }
 async function orGone(work: Promise<Whole>): Promise<Whole | null> {
@@ -371,39 +376,64 @@ function placeIn(
 /**
  * The mails that firings are about, wherever they lie now: one that was moved can have another id, and is the same (rule 39).
  * One that stands where it was and is marked as deleted there can have been moved as well, by a program that makes a copy
- * first. `unsure`: not found, and not every folder was seen before `over`. The others are gone.
+ * first. Unfinished reads, incomplete searches and ambiguous replacements are reported separately from deletions.
  */
 async function whereNow(
   b: MailBackend,
   c: Credentials,
   all: readonly Named[],
   over: AbortSignal,
-): Promise<{ here: Map<Named, Whole>; unsure: Named[] }> {
+): Promise<{ here: Map<Named, Whole>; unsure: (Named & { why: Why })[] }> {
   const here = new Map<Named, Whole>();
+  const signal = AbortSignal.any([over, ...(c.signal === undefined ? [] : [c.signal])]);
+  const under = during(signal, c);
+  const left = new Map(all.map((n) => [n.id, n]));
   const lost = new Map<Lost, Named>();
-  for (const named of all) {
-    const { id, mark } = named;
-    const m = await orGone(b.message(c, id));
+  // No entry means no live candidate. Null means that headers matched but no complete body did.
+  const candidates = new Map<Named, Whole | null>();
+  const ambiguous = new Set<Named>();
+  const original = (id: string, m: Whole | null): void => {
+    const named = left.get(id);
+    if (named === undefined) return;
+    left.delete(id);
+    const { mark } = named;
     if (m !== null && !m.away) here.set(named, m);
     else if (mark !== null) lost.set({ date: mark.date, isIt: (h) => markOf(h) === mark.name }, named);
-  }
-  if (lost.size === 0 || b.moved === undefined) return { here, unsure: [] };
-  const binned = new Set<Named>();
-  const found = (which: Lost, m: Whole | null): void => {
+  };
+  const found = (which: Lost, m: Whole): void => {
     const named = lost.get(which);
     if (named === undefined) return;
-    if (m === null) binned.add(named);
-    else here.set(named, m);
+    if (m.alike === undefined) {
+      here.set(named, m);
+      return;
+    }
+    const previous = candidates.get(named) ?? null;
+    if (m.body.cut || !named.mark?.body) ambiguous.add(named);
+    else if (bodyOf(m) === named.mark.body) {
+      if (previous !== null && previous.id !== m.id) ambiguous.add(named);
+      candidates.set(named, m);
+      return;
+    }
+    candidates.set(named, previous);
   };
-  const signal = AbortSignal.any([over, ...(c.signal === undefined ? [] : [c.signal])]);
-  let isWhole = false;
+  let complete = false;
   try {
-    isWhole = await b.moved({ ...c, signal }, [...lost.keys()], found);
+    if (b.originals !== undefined) await b.originals(under, [...left.keys()], original);
+    else {
+      for (const id of left.keys()) original(id, await orGone(b.message(under, id)));
+    }
+    complete = lost.size === 0 || b.moved === undefined || (await b.moved(under, [...lost.keys()], found));
   } catch (e) {
-    // Its own time was over, or the line broke: what it has found counts. An end from outside ends all of it.
     if (c.signal?.aborted === true || (!over.aborted && reasonIn(e) !== 'server_unreachable')) throw e;
   }
-  const unsure = isWhole ? [] : [...lost.values()].filter((n) => !here.has(n) && !binned.has(n));
+  const unsure: (Named & { why: Why })[] = [...left.values()].map((n) => ({ ...n, why: 'unread' as const }));
+  for (const named of lost.values()) {
+    if (here.has(named)) continue;
+    const match = candidates.get(named);
+    if (complete && match === undefined) continue;
+    if (complete && match && !ambiguous.has(named)) here.set(named, match);
+    else unsure.push({ ...named, why: complete ? 'replacement' : 'moved' });
+  }
   return { here, unsure };
 }
 
@@ -411,7 +441,10 @@ async function whereNow(
 interface Named {
   key: string;
   id: string;
-  mark: { name: string; date: number } | null;
+  mark: { name: string; date: number; body: string | null } | null;
+}
+function bodyOf(m: Whole): string {
+  return short(JSON.stringify([m.body.text, m.body.html]));
 }
 /**
  * Made of the id of the provider, as a sender chooses the `Message-ID` (rule 10), and of the switching on under which it was
@@ -419,15 +452,17 @@ interface Named {
  */
 function keyOf(account: string, activation: string, m: Whole): string {
   const mark = markOf(m);
-  return `${prefixOf(account, activation)}${mark === null ? '' : `~${mark}.${m.date}:`}${m.id}`;
+  const body = m.alike === undefined || m.body.cut ? '' : `.${bodyOf(m)}`;
+  return `${prefixOf(account, activation)}${mark === null ? '' : `~${mark}.${m.date}${body}:`}${m.id}`;
 }
 const prefixOf = (account: string, activation: string): string => `mail:${account}:${activation}:`;
 const isOf = (key: string, account: string, activation: string): boolean =>
   key.startsWith(prefixOf(account, activation));
 function namedIn(key: string): Named | null {
-  const [, name, date, id] = /^mail:[^:]+:[^:]+:(?:~([\w-]{16})\.(\d{1,16}):)?(.+)$/s.exec(key) ?? [];
+  const [, name, date, body, id] =
+    /^mail:[^:]+:[^:]+:(?:~([\w-]{16})\.(\d{1,16})(?:\.([\w-]{16}))?:)?(.+)$/s.exec(key) ?? [];
   if (id === undefined) return null;
-  return { key, id, mark: name === undefined ? null : { name, date: Number(date) } };
+  return { key, id, mark: name === undefined ? null : { name, date: Number(date), body: body ?? null } };
 }
 const doubtOf = (m: Whole, why: Why): InDoubt => ({ name: markOf(m) ?? short(m.id), at: m.date, why });
 const stateOf = (s: State): Json => ({ ...s });

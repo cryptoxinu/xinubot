@@ -50,7 +50,7 @@ export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
        FROM actions
        WHERE target_key IS NOT NULL AND id <> :self
          AND (state IN ('dispatched', 'unconfirmed')
-           OR ((intent_id = :intent OR text_digest IN (:text, :bare) OR facts ->> 'bare' = :bare)
+           OR ((intent_id = :intent OR text_digest IN (:text, :bare) OR facts ->> 'bare' IN (:text, :bare))
              AND (${MAY_HAVE_GONE} OR (state = 'confirmed' AND ifnull(confirmed_at, created_at) > :since))))
        UNION ALL
        SELECT id, state, '{}', target_key, text_digest, NULL, intent_id, state IN ('reported', 'seen') AS done,

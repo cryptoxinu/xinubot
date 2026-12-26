@@ -385,6 +385,19 @@ export class Imap implements MailBackend {
     const place = placeIn(id);
     return this.#at(c, (s, boxes) => this.#whole(s, boxes, place));
   }
+  originals(
+    c: Credentials,
+    ids: readonly string[],
+    found: (id: string, m: Whole | null) => void,
+  ): Promise<void> {
+    const left = new Set(ids);
+    return this.#at(c, async (s, boxes) => {
+      for (const id of left) {
+        found(id, await orGone(this.#whole(s, boxes, placeIn(id))));
+        left.delete(id);
+      }
+    });
+  }
   async #whole(s: Session, boxes: readonly Placed[], place: Place): Promise<Whole> {
     const { box, f, validity } = await this.#one(s, boxes, place, HEAD);
     const parts = partsOf(f.get('bodystructure'));
@@ -634,14 +647,20 @@ export class Imap implements MailBackend {
         // One that the server does not show can hold any of them.
         if (heads === null) isWhole = false;
         for (const which of left) {
-          const h = heads?.find((x) => !x.draft && x.date === which.date && which.isIt(x));
-          if (h === undefined) continue;
-          const m = h.away ? null : await orGone(this.#whole(s, boxes, placeIn(h.id)));
-          // Moved on in this very moment, maybe to a folder that was looked at already.
-          if (m === null && !h.away) isWhole = false;
-          else found(which, m);
-          // Of one in the bin a copy can lie in another folder, and then it is the copy that counts.
-          if (m !== null) left.delete(which);
+          for (const h of heads ?? []) {
+            if (h.draft || h.date !== which.date || !which.isIt(h)) continue;
+            if (h.away) continue;
+            const m = await orGone(this.#whole(s, boxes, placeIn(h.id)));
+            if (m === null) isWhole = false;
+            else if (!m.away && !m.draft) {
+              found(which, m);
+              // Without an id another candidate in this very folder can be the better match.
+              if (h.sameAs !== undefined) {
+                left.delete(which);
+                break;
+              }
+            }
+          }
         }
       }
       return isWhole;

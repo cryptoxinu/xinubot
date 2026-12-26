@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { CardRecord } from '@xinu/proto';
 import { meta } from '../../src/engine/rows.ts';
-import { placesUnder } from '../../src/engine/send-keys.ts';
+import { mailFromDesktop } from '../../src/connectors/mail/send-facts.ts';
+import { registerDesktopTarget } from '../../src/engine/registry.ts';
+import { keysUnder, placesUnder } from '../../src/engine/send-keys.ts';
 import type { RunContext } from '../../src/engine/types.ts';
 import { cardAnswers } from '../../src/gateway/ports.ts';
 import { type Call, mail, post, reply, send } from '../fakes/fixture-tools.ts';
@@ -531,4 +533,55 @@ test('race.two_decisions', async (t) => {
     if (firstIs === 'deny') assert.equal(reasonOf(await settled(() => p.send(w.ctx, id))), 'conflict');
     await w.end();
   }
+});
+
+test('duplicate.signature: a restored approval counts on the desktop and after purge', async (t) => {
+  const p = await policyStart(t, {
+    wire: () => registerDesktopTarget('mail', (a, to) => Promise.resolve(mailFromDesktop(a, to))),
+  });
+  const target = mail(p.mail);
+  p.known(p.mail, 'sam@known.example');
+  const { ctx } = await p.atWork();
+  const bare = p.read((r) => keysUnder(meta(r, 'digest_key') ?? '', target, TEXT).textDigest);
+  const old = await p.propose(ctx, send(target, `${TEXT}\nFirst block`, { intentId: 'i1', bare }));
+  const id = old.action?.id ?? assert.fail('no action');
+  p.tx((tx) =>
+    tx
+      .prepare(
+        "UPDATE actions SET state = 'expired', state_reason = 'restore', authorised_by = 'approval:one' WHERE id = ?",
+      )
+      .run([id]),
+  );
+  const desktop = await p.judge(
+    ctx,
+    send(target, TEXT, {
+      tool: 'desktop',
+      operation: 'commit',
+      subject: null,
+      intentId: 'i2',
+      risks: ['desktop_commit'],
+      recipients: target.to.map((handle) => ({ account: p.mail, handle })),
+      target: {
+        app: 'Mail',
+        nodeId: 'node',
+        account: p.mail,
+        recipients: target.to,
+        text: TEXT,
+        attachments: [],
+        deletes: [],
+        control: 'Send',
+      },
+    }),
+  );
+  p.tx((tx) => p.port('actionPurge').blank(tx, id, 'tmb_1'));
+  const next = await p.judge(ctx, send(target, `${TEXT}\nSecond block`, { intentId: 'i3', bare }));
+  assert.deepEqual([desktop.earlier, next.earlier], [[id], [id]]);
+  p.tx((tx) =>
+    tx
+      .prepare("UPDATE actions SET state = 'confirmed', confirmed_at = ? WHERE id = ?")
+      .run([p.clock.now(), id]),
+  );
+  const recent = await p.judge(ctx, send(target, `${TEXT}\nThird block`, { intentId: 'i4', bare }));
+  assert.deepEqual(recent.earlier, [id]);
+  assert.ok(ruleIds(recent).includes('dup.recent'));
 });

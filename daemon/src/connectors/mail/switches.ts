@@ -65,7 +65,7 @@ export function endSwitches(t: Tx, { id, label, space }: Account, other: 'person
   const text = (name: string): string => `${name} ${why}, so ${what} until you switch that on again.`;
   const threadId = noticeThread(t, [space]);
   // In a talk of another space it says no more than that there is one.
-  putNotice(
+  const card = putNotice(
     t,
     threadId === null
       ? { code: 'mail_switched_off', text: text('A mail account of another space') }
@@ -74,6 +74,28 @@ export function endSwitches(t: Tx, { id, label, space }: Account, other: 'person
           labels: { spaces: [space], private: true, untrusted: false, privateSources: [id] },
         },
   );
+  if (card !== null) return;
+  // No conversation anywhere. Retain only the generic wording, even if this account changes space.
+  t.prepare(
+    `INSERT INTO cursors (account_id, stream, position, created_at)
+     SELECT id, ?, json_array(?), created_at FROM accounts WHERE id = ?
+     ON CONFLICT (account_id, stream) DO UPDATE SET position = json_insert(position, '$[#]', ?)`,
+  ).run([OFF, text('A mail account'), id, text('A mail account')]);
+}
+const OFF = 'mail.switched_off';
+
+export function resumeSwitches(t: Tx): void {
+  const threadId = noticeThread(t);
+  if (threadId === null) return;
+  const rows = t.prepare('SELECT account_id, position FROM cursors WHERE stream = ?').all([OFF]);
+  for (const row of rows) {
+    const texts = JSON.parse(String(row['position'])) as string[];
+    for (const text of texts) putNotice(t, { code: 'mail_switched_off', text, threadId });
+    t.prepare('DELETE FROM cursors WHERE account_id = ? AND stream = ?').run([
+      String(row['account_id']),
+      OFF,
+    ]);
+  }
 }
 
 /** In `wire`. */

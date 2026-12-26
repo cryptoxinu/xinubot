@@ -411,6 +411,7 @@ private struct DraftEditor: View {
       fields["target"] = value
       if mail != nil { fields["subject"] = .string(typing.now.subject) }
     }
+    typing.submitting(rev: model.draft.rev)
     context.perform(model.card.answer("edit", fields))
   }
 }

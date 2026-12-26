@@ -135,6 +135,41 @@ import XinuProtocol
     #expect(!typing.isBehind)
   }
 
+  @Test func savedReadersFollowTheCardUnlessEditedAgain() throws {
+    let original = draft(rev: 3)
+    var typing = DraftTyping(original)
+    typing.now.to = "Sam@Bücher.example"
+    typing.now.copies = "Ann@Firm.example"
+    typing.now.hidden = "Kim@Firm.example"
+    typing.submitting(rev: original.rev)
+    let kept = try #require(typing.kept)
+    var saved = draft(rev: 4)
+    var mail = Samples.mail
+    mail.to = ["sam@xn--bcher-kva.example"]
+    mail.cc = ["ann@firm.example"]
+    mail.bcc = ["kim@firm.example"]
+    saved.target = .mail(mail)
+
+    var more = typing
+    more.now.to = "next@firm.example"
+    more.meet(saved)
+    #expect(more.now.to == "next@firm.example" && more.kept != nil && !more.isBehind)
+    var reopened = DraftTyping(saved)
+    reopened.goOn(from: kept)
+    #expect(reopened.kept == nil && !reopened.isBehind)
+    var concurrent = typing
+    mail.to = ["another@firm.example"]
+    var other = saved
+    other.target = .mail(mail)
+    concurrent.meet(other)
+    #expect(concurrent.isBehind && concurrent.now.to == typing.now.to)
+    typing.meet(saved)
+    #expect(typing.now == typing.card && typing.kept == nil && !typing.isBehind)
+    typing.now.to = "SAM@Bücher.example"
+    typing.submitting(rev: saved.rev)
+    #expect(typing.kept == nil, "a change of spelling alone needs no new revision")
+  }
+
   // MARK: Files
 
   private func file(_ name: String, _ letter: String = "a") -> SignedAttachment {

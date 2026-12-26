@@ -98,9 +98,30 @@ struct DraftTyping: Equatable {
 
   /// `files`: those of the card then, as a file that is there no more can have been taken out by saving this.
   private struct Kept: Codable {
+    var submitted: Submission?
     var now: Fields
     var card: Fields
     var files: [SignedAttachment]
+  }
+
+  private struct Submission: Codable, Equatable {
+    var rev: Int
+    var to: String
+    var copies: String
+    var hidden: String
+  }
+
+  private var submitted: Submission?
+  private var revision: Int
+
+  mutating func submitting(rev: Int) {
+    // A spelling change alone produces no new revision on the daemon.
+    for field in [\Fields.to, \Fields.copies, \Fields.hidden] {
+      if Self.readers(now[keyPath: field]) == Self.list(card[keyPath: field]) {
+        now[keyPath: field] = card[keyPath: field]
+      }
+    }
+    submitted = Submission(rev: rev, to: now.to, copies: now.copies, hidden: now.hidden)
   }
 
   static var behind: LocalizedStringKey {
@@ -115,6 +136,7 @@ struct DraftTyping: Equatable {
   private(set) var isBehind = false
 
   init(_ draft: DraftCard) {
+    revision = draft.rev
     now = Fields(draft)
     card = now
     files = Addressed(draft.target).attachments
@@ -169,7 +191,8 @@ struct DraftTyping: Equatable {
     var before = card
     before.withSignature = now.withSignature
     guard now != before,
-      let data = try? JSONEncoder().encode(Kept(now: now, card: before, files: files))
+      let data = try? JSONEncoder().encode(
+        Kept(submitted: submitted, now: now, card: before, files: files))
     else { return nil }
     return try? JSONDecoder().decode(JSONObject.self, from: data)
   }
@@ -184,11 +207,13 @@ struct DraftTyping: Equatable {
     (now, card, files) = (then.now, then.card, then.files)
     now.withSignature = next.withSignature
     card.withSignature = next.withSignature
+    submitted = then.submitted
     meet(there)
     meet(next)
   }
 
   mutating func meet(_ draft: DraftCard) {
+    revision = draft.rev
     meet(Addressed(draft.target).attachments)
     meet(Fields(draft))
   }
@@ -213,8 +238,35 @@ struct DraftTyping: Equatable {
     }
   }
 
+  /// The daemon folds case, writes international domains in ASCII and keeps each reader once.
+  private static func readers(_ text: String) -> [String] {
+    var seen = Set<String>()
+    return list(text).map { raw in
+      let parts = raw.split(separator: "@", omittingEmptySubsequences: false)
+      guard parts.count == 2,
+        String(parts[1]).rangeOfCharacter(from: CharacterSet(charactersIn: "/?#%:\\")) == nil,
+        let host = URL(string: "https://\(parts[1])")?.host()
+      else { return raw }
+      return "\(parts[0])@\(host)".lowercased()
+    }.filter { seen.insert($0).inserted }
+  }
+
   private mutating func meet(_ next: Fields) {
-    guard next != card else { return }
+    if let sent = submitted, revision > sent.rev {
+      submitted = nil
+      if revision == sent.rev + 1 {
+        for (field, typed) in [
+          (\Fields.to, sent.to), (\Fields.copies, sent.copies), (\Fields.hidden, sent.hidden),
+        ] {
+          guard typed != card[keyPath: field],
+            Self.readers(typed) == Self.list(next[keyPath: field])
+          else { continue }
+          if now[keyPath: field] == typed { now[keyPath: field] = next[keyPath: field] }
+          card[keyPath: field] = next[keyPath: field]
+        }
+      }
+    }
+
     var isLost = false
     func follow<Value: Equatable>(_ field: WritableKeyPath<Fields, Value>) {
       if now[keyPath: field] == card[keyPath: field] {

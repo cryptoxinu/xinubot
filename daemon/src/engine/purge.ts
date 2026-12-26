@@ -20,7 +20,11 @@ export class Purges implements ActionPurge {
     const marker = JSON.stringify({ purged: tombstoneId });
     // It still counts for each person whom it reached, under the term that allowed it (R-156).
     const uses = usesOf(a.target as Record<string, never>, a.facts);
-    const facts = uses === 1 ? marker : JSON.stringify({ purged: tombstoneId, uses });
+    const facts = JSON.stringify({
+      purged: tombstoneId,
+      ...(uses === 1 ? {} : { uses }),
+      ...(a.facts.bare === undefined ? {} : { bare: a.facts.bare }),
+    });
     t.prepare(
       `UPDATE actions SET target = ?, facts = ?, payload_blob = ?, receipt = CASE WHEN receipt IS NULL THEN NULL ELSE ? END
        WHERE id = ?`,
