@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Json, Labels } from '@xinu/proto';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { findRow, rootOf } from '../../connections/rows.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -50,6 +50,7 @@ interface News {
   /** What lies too far back to be read. */
   gap: { from: number; to: number } | null;
 }
+type Shared<T> = Map<string, { until: number; work: Promise<T> }>;
 export interface MailSourceParts {
   clock: Clock;
   store: () => Store;
@@ -73,8 +74,8 @@ const works = (a: Account): boolean => a.state === 'ok' && !a.paused;
 /** New mail as something that starts work: looked for once a minute while an automation waits for it (rules 9 and 32). */
 export class MailSource implements TriggerSource<ByMessage> {
   readonly #p: MailSourceParts;
-  readonly #news = new Map<string, { until: number; news: Promise<News> }>();
-  readonly #wholes = new Map<string, { until: number; whole: Promise<Whole | null> }>();
+  readonly #news: Shared<News> = new Map();
+  readonly #wholes: Shared<Whole | null> = new Map();
 
   constructor(p: MailSourceParts) {
     this.#p = p;
@@ -146,30 +147,29 @@ export class MailSource implements TriggerSource<ByMessage> {
   }
 
   #newsOf(a: Account, known: State, now: number): Promise<News> {
-    const key = JSON.stringify([a.id, known.binding, known.position]);
-    return this.#shared(this.#news, key, (until) => ({
-      until,
-      news: this.#p.mail.at(a, (b, c) => newsOf(b, c, known, now), { binding: known.binding }),
-    })).news;
+    const { binding, position } = known;
+    return this.#shared(this.#news, [a.id, binding, position], () =>
+      this.#p.mail.at(a, (b, c) => newsOf(b, c, known, now), { binding }),
+    );
   }
   /** Null for one that was deleted since it was found. */
   #wholeOf(a: Account, binding: number, id: string): Promise<Whole | null> {
-    return this.#shared(this.#wholes, JSON.stringify([a.id, binding, id]), (until) => ({
-      until,
-      whole: this.#p.mail.at(a, (b, c) => orGone(b.message(c, id)), { binding }),
-    })).whole;
+    return this.#shared(this.#wholes, [a.id, binding, id], () =>
+      this.#p.mail.at(a, (b, c) => orGone(b.message(c, id)), { binding }),
+    );
   }
   /** For a moment, in memory alone. What failed is asked again. */
-  #shared<T extends { until: number }>(all: Map<string, T>, key: string, make: (until: number) => T): T {
-    const now = this.#p.clock.elapsed();
+  #shared<T>(all: Shared<T>, of: readonly (string | number)[], ask: () => Promise<T>): Promise<T> {
+    const [key, now] = [JSON.stringify(of), this.#p.clock.elapsed()];
     for (const [k, x] of all) if (x.until <= now) all.delete(k);
     const there = all.get(key);
-    if (there !== undefined) return there;
-    const made = make(now + SHARED_MS);
+    if (there !== undefined) return there.work;
+    const made = { until: now + SHARED_MS, work: ask() };
     all.set(key, made);
-    for (const work of Object.values(made))
-      if (work instanceof Promise) work.catch(() => all.get(key) === made && all.delete(key));
-    return made;
+    made.work.catch(() => {
+      if (all.get(key) === made) all.delete(key);
+    });
+    return made.work;
   }
 
   /** Right before the work: whoever has deleted a mail, or put it in the bin, wants nothing done about it (rule 39). */
@@ -244,5 +244,5 @@ function firingOf(a: Account, item: NewItem): FoundFiring {
     ...{ spaces: [a.space], private: true, untrusted: true },
     privateSources: [sourceRef(a.id, item.conversation)],
   };
-  return { key: item.dedupeKey, event: { ...eventOf('mail', item) }, labels };
+  return { key: item.dedupeKey, event: eventOf('mail', item) as unknown as JsonObject, labels };
 }
