@@ -34,6 +34,7 @@ struct MacShell: View {
         }
         // On the page of the rooms and beside a card in a talk.
         .opensUnderTile(rooms)
+        .landmark(desk.isInTalk ? "Talk" : "Page")
         .outOfReach(desk.isTalkBehind)
       if let panel = desk.panel, !desk.isFull, !plan.coversTalk {
         beside(panel).frame(width: plan.panel).besideTheTalk()
@@ -152,6 +153,7 @@ struct MacShell: View {
 
   private var sidebar: some View {
     Sidebar(model: roster, stage: stage, desk: desk)
+      .landmark("Bots")
       .outOfReach(desk.isSidebarBehind)
   }
 
@@ -260,9 +262,9 @@ struct MacShell: View {
   @ViewBuilder private func beside(_ route: SurfaceRoute) -> some View {
     if route.surface == Stage.cardSurface {
       CardPanel(route: route, stage: stage, workspace: workspace, roster: roster)
-        .opensUnderTile(rooms).id(route).outOfReach(desk.isSigning)
+        .opensUnderTile(rooms).id(route).landmark("Panel").outOfReach(desk.isSigning)
     } else {
-      surface(route).outOfReach(desk.isSigning)
+      surface(route).landmark("Panel").outOfReach(desk.isSigning)
     }
   }
 

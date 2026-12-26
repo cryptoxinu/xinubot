@@ -341,7 +341,8 @@ private struct DraftEditor: View {
   private func entry(_ name: LocalizedStringKey, _ value: Binding<String>) -> some View {
     VStack(alignment: .leading, spacing: Space.xs) {
       Text(name).font(Letters.small).foregroundStyle(Tint.text2).accessibilityHidden(true)
-      TextField(name, text: value, prompt: Text("None"), axis: .vertical).textFieldStyle(.plain)
+      TextField(name, text: value, prompt: Text("None"), axis: .vertical)
+        .takesClicks(down: Space.xs).textFieldStyle(.plain)
       Hairline()
     }
   }

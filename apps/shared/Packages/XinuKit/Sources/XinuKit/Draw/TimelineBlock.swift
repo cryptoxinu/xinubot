@@ -129,6 +129,7 @@ private struct EventRow: View {
     }
     .fixedSize(horizontal: false, vertical: true)
     .accessibilityElement(children: event.action == nil ? .ignore : .contain)
+    .accessibilityAddTraits(event.action == nil ? .words : [])
     .accessibilityLabel(Text(verbatim: event.spoken))
   }
 }

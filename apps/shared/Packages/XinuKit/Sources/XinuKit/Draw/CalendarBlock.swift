@@ -350,7 +350,7 @@ private struct MonthGrid: View {
       }
     }
     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-    .accessibilityElement(children: .ignore)
+    .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
     .accessibilityLabel(Text(verbatim: words.spoken(month)))
   }
 

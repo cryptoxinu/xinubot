@@ -49,7 +49,7 @@ struct StatView: View {
       if let share = said.share { Meter(share: share) }
     }
     .padding(.top, form == .card && block.label != nil ? KitSpace.workLift : 0)
-    .accessibilityElement(children: .ignore)
+    .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
     .accessibilityLabel(Text(verbatim: said.spoken))
   }
 
@@ -68,7 +68,7 @@ struct StatView: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .accessibilityElement(children: .ignore)
+      .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
       .accessibilityLabel(Text(verbatim: said.spoken))
     }
   }

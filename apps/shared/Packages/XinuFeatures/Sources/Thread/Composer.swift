@@ -123,6 +123,7 @@ struct Composer: View {
         }
         .padding(.vertical, Compat.isPhone ? Space.ten : Space.s)
         .frame(minHeight: textSize.isAccessibilitySize ? Size.fieldLargest : Size.field)
+        .background { if let desk { ClickArea { desk.write() }.padding(.leading, -Space.card) } }
         actions
       }
     }

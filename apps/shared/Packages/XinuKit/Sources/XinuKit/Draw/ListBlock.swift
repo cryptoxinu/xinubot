@@ -314,6 +314,7 @@ struct RowView: View {
         .accessibilityAddTraits(isTick && row.isDone ? .isSelected : [])
       } else {
         line(action).accessibilityElement(children: action == nil ? .ignore : .contain)
+          .accessibilityAddTraits(action == nil ? .words : [])
           .accessibilityLabel(Text(verbatim: row.spoken(clock)))
       }
     }

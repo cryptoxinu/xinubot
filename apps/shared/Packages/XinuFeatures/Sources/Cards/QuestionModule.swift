@@ -60,7 +60,8 @@ private struct QuestionView: View {
                 key: ChoiceRow.key(index), text: Text(verbatim: option).exactly(),
                 state: option == answer ? .picked : .passedOver, id: "answered.\(index)"
               ) {}
-              .allowsHitTesting(false).accessibilityRemoveTraits(.isButton)
+              .allowsHitTesting(false)
+              .accessibilityRemoveTraits(.isButton).accessibilityAddTraits(.words)
             }
           }
         } else {

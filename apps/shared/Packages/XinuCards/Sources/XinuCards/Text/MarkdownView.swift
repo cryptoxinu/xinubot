@@ -189,7 +189,7 @@ public struct TableGrid: View {
         .foregroundStyle(Tint.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, Self.edge)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
         .accessibilityLabel(label(row, index))
       }
     }
@@ -210,7 +210,7 @@ public struct TableGrid: View {
             }
           }
           .padding(.top, index == 0 ? Space.hair : Self.edge).padding(.bottom, Self.edge)
-          .accessibilityElement(children: .ignore)
+          .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
           .accessibilityLabel(label(row, index))
         }
       }

@@ -308,6 +308,13 @@ public final class Desk {
       else { return }
       stage?.open(card.id)
     }
+
+    /// Nothing lies beside the place or over it, for a look at the next one.
+    public func clear() {
+      stage?.endSigning()
+      rooms?.opened = nil
+      (isSigning, isSearching, sidebarFloats, isFull, panel) = (false, false, false, false, nil)
+    }
   #endif
 
   // MARK: The bots

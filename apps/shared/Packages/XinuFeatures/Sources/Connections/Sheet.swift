@@ -171,7 +171,7 @@ private struct ConnectedPage: View {
         HeroWords(title: Text("Connected"), line: Text(verbatim: account).exactly())
         if !item.isEmpty { Say("Latest: \(item)", colour: Tint.ink) }
       }
-      .accessibilityElement(children: .ignore)
+      .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
       .accessibilityLabel(Text(verbatim: ConnectionWords.connected(account, item)))
       ForEach(PartTrouble.all(flow), id: \.part.id) { trouble in
         Say(trouble.sentence, font: Letters.second)
