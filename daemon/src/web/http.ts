@@ -15,7 +15,7 @@ const HTTPS = 443;
 
 export interface Ask {
   url: URL;
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE' | 'PROPFIND' | 'REPORT';
   headers?: Record<string, string>;
   body?: string;
   signal: AbortSignal;
