@@ -96,7 +96,7 @@ test('days.count: the phone asks for the days, and gets them', async (t) => {
           /const steps: Record<[^\n]*\{\n/,
           "    days: () => phone.change('POST', '/days/count', { from: '2027-03-01', to: '2027-05-01' }),\n",
         ),
-      ...{ check: 'kept.said', red: /a new route needs a call/ },
+      ...{ check: 'kept.said', red: /POST \/days\/count/ },
     },
   ],
 };

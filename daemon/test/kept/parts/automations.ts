@@ -15,7 +15,7 @@ const partOf = ({ enabled, approvedVersion, holds, next, last, unread }: Automat
   ...{ next, last: last?.state ?? null, unread },
 });
 /** When it comes next is counted anew after a rest. */
-const lasting = ({ next: _, ...rest }: JsonObject): JsonObject => rest;
+const lasting = (part: JsonObject): JsonObject => ({ ...part, next: null });
 const reminded = ({ d }: World): ReminderCard[] =>
   d
     .rows("SELECT body FROM cards WHERE kind = 'reminder'")

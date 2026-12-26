@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import type { JsonObject, NewBotAnswer } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { PROTOCOL } from '@xinu/proto/wire';
+import { automationApp } from '../support/automation-app.ts';
+import { mandateApp } from '../support/mandate-app.ts';
 import { until } from '../support/model-lab.ts';
 import type { World } from './part.ts';
 import { tripOf } from './parts/tasks.ts';
@@ -20,6 +22,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /devices/{id}/stop': 'only for a device that was removed, and here there is one',
   'POST /accounts/{id}/oauth/start': NEEDS_OTHER,
   'POST /accounts/{id}/oauth/finish': NEEDS_OTHER,
+  'POST /models/sign-ins/{id}': NEEDS_OTHER,
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,
@@ -41,8 +44,6 @@ export const UNDONE: Readonly<Record<string, string>> = {
 };
 /** The events that do not come about here, each with its reason. */
 export const UNMADE: Readonly<Record<string, string>> = {
-  'automation.changed': NOT_DONE,
-  'record.changed': NOT_DONE,
   'draft.changed': NOT_DONE,
   'budget.warning': NOT_DONE,
   'budget.reached': NOT_DONE,
@@ -121,6 +122,22 @@ async function doesMore(w: World): Promise<void> {
       const thread = await w.thread();
       await w.ask(thread, CABIN);
       await putsBack(w, thread);
+    },
+    async sheets() {
+      const app = mandateApp(d, phone);
+      const { mandates } = await app.all();
+      const errand = mandates.find((m) => !m.everyday) ?? assert.fail('there is no sheet for one errand');
+      await app.stop(await app.shrink(errand, { modelDayMicro: 500_000 }));
+    },
+    async reminder() {
+      const app = automationApp(phone);
+      const { slug } = await app.remind({ text: 'Water the fern', at: '30m' });
+      await app.reminder(slug, { state: 'remove' });
+    },
+    async models() {
+      const profile = only("SELECT id FROM accounts WHERE kind = 'provider'");
+      await phone.change('POST', '/models/allow', { profile, spaces: ['personal'], every: true });
+      await phone.change('POST', '/models/doors/openai-key');
     },
     secret: () =>
       phone.change('POST', `/vault/items/${only('SELECT item_id AS id FROM vault_takes')}/forget`),

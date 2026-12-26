@@ -293,6 +293,9 @@ public final class ThreadModel {
     _ = await fetchOlder()
   }
 
+  /// Whether it was said in a thread that this one goes on from.
+  func isEarlier(_ message: MessageRecord) -> Bool { message.threadId != id }
+
   /// A new thread that begins with what was said up to this message. Nil when there is none.
   func goOn(from message: MessageId) async -> ThreadId? {
     guard !isAsking, let thread = content.thread else { return nil }
@@ -426,6 +429,8 @@ public final class ThreadModel {
   /// Known to run now, or to have run when the link was last there. Without one Stop waits in the outbox.
   var canStop: Bool { content.run?.isActive == true }
   var isRunning: Bool { canStop && workspace.link.isLive }
+  /// It works by itself, and does not wait for the owner.
+  var isAnswering: Bool { isRunning && content.run?.state != .needsOwner }
   var stopWaits: Bool { canStop && isStopping && !workspace.link.takesStop }
 
   func stop() async {

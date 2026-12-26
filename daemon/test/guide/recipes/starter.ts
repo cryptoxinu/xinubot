@@ -1,6 +1,7 @@
 import type { Recipe } from '../recipe.ts';
 
 const NAME = 'yard-work';
+const OURS = `recipes/bots/${NAME}.xinu-recipe.json`;
 const [TEST, COMES_IN] = ['daemon/test/bots/starters.test.ts', 'daemon/test/bots/recipes.test.ts'];
 
 export const starter: Recipe = {
@@ -10,12 +11,18 @@ export const starter: Recipe = {
       says: 'recipes/bots/<name>.xinu-recipe.json',
       does(tree) {
         const like = tree.read('recipes/bots/research.xinu-recipe.json');
-        tree.put(
-          `recipes/bots/${NAME}.xinu-recipe.json`,
-          like.replace('"name": "Research"', '"name": "Yard work"'),
-        );
+        tree.put(OURS, like.replace('"name": "Research"', '"name": "Yard work"'));
       },
       ...{ check: 'recipe.starters', red: /yard-work/ },
+    },
+    {
+      says: 'recipes/bots/<name>.xinu-recipe.json',
+      does(tree) {
+        if (!tree.has(OURS)) return;
+        const look = '"look": { "shape": "tent", "colour": "lime" }';
+        tree.put(OURS, tree.read(OURS).replace(/"look": \{[^}]*\}/, look));
+      },
+      ...{ check: 'bot.look', red: /each starter has a look of its own/ },
     },
     {
       says: TEST,

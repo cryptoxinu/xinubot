@@ -3,7 +3,14 @@ import { test } from 'node:test';
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import { documentAt } from '../../../daemon/src/connections/client-metadata.ts';
 import { readDirectory, readEntry } from '../../../daemon/src/connections/directory.ts';
-import { digestOf, httpOn, keyEntry, rawEntry, vendorTools } from '../../../daemon/test/support/directory.ts';
+import {
+  digestOf,
+  httpOn,
+  keyEntry,
+  rawEntry,
+  untriedEntry,
+  vendorTools,
+} from '../../../daemon/test/support/directory.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { probeAll, tableOf } from '../../directory/probe.ts';
 import { refusal, withTools } from '../../directory/record.ts';
@@ -23,6 +30,11 @@ test('directory.record: a tool that did not change keeps our words, and the day 
   const { entry, toWrite, leftOut } = withTools(before, offered(), '2027-01-15');
   assert.deepEqual([toWrite, leftOut], [[], []]);
   assert.deepEqual(entry, { ...before, recorded: '2027-01-15' });
+});
+
+test('directory.record: one that nobody had tried gets its tools and its day', () => {
+  const { entry, toWrite } = withTools(untriedEntry(NOW), offered(), '2027-01-15');
+  assert.deepEqual([entry['recorded'], toWrite], ['2027-01-15', ['find_tasks', 'make_task']]);
 });
 
 test('directory.record: no word of a vendor gets into the list, and one that nobody has read is no entry', () => {
@@ -73,5 +85,5 @@ test('directory.probe: the weekly look says of each service what is not as recor
     after.map((r) => r.faults.length),
     [1],
   );
-  assert.match(tableOf(await probeAll(readDirectory(), httpOn(t, web))), /the list is empty/);
+  assert.match(tableOf(await probeAll(readDirectory([]), httpOn(t, web))), /the list is empty/);
 });

@@ -1,4 +1,4 @@
-import { OWN, type Recipe, runs } from '../recipe.ts';
+import { type Recipe, runs } from '../recipe.ts';
 
 const [STORE, CONTRACTS] = ['proto/schema/store.json', 'docs/plan/07-contracts.md'];
 const [SET, GOES] = ['daemon/src/backup/set.ts', 'daemon/test/ledger/content-tables.test.ts'];
@@ -21,33 +21,13 @@ const COLUMNS = `    "day_counts": {
     },
 `;
 const PLACE = `  {
-    ...{ name: 'day_counts.label', table: 'day_counts', kind: 'log', ids: 'dct_', key: 'x.id' },
+    ...{ name: 'day_counts.label', table: 'day_counts', kind: 'log', ids: 'dct:', key: 'x.id' },
     ...{ at: 'x.created_at', remove: 'DELETE FROM day_counts WHERE id = :key' },
   },
 `;
 
 export const migration: Recipe = {
   name: 'migration',
-  own: {
-    path: 'daemon/test/days/purge.test.ts',
-    text: `import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { removeRows, rowPlaces } from '../../src/memory/purge/rows.ts';
-import { tempStore } from '../support/temp-store.ts';
-
-test('day_counts.purge: what the owner counts to goes when they want it gone', (t) => {
-  tempStore(t).store.tx((x) => {
-    x.prepare('INSERT INTO day_counts (id, label, days, created_at) VALUES (?, ?, ?, ?)').run([
-      ...['dct_1', 'A week at the lake', 61, 1],
-    ]);
-    const place = rowPlaces({} as never).find((p) => p.table === 'day_counts');
-    assert.ok(place !== undefined, 'a purge does not know the table');
-    removeRows(x, place, { refs: ['dct_1'], tombstoneId: 'tmb_1', now: 1, digest: (s) => s });
-    assert.equal(x.prepare('SELECT count(*) AS n FROM day_counts').get()?.['n'], 0);
-  });
-});
-`,
-  },
   steps: [
     {
       says: 'daemon/src/store/migrations/<number>_<name>.sql',
@@ -90,7 +70,7 @@ test('day_counts.purge: what the owner counts to goes when they want it gone', (
     {
       says: PURGE,
       does: (tree) => tree.behind(PURGE, /export const rowPlaces = [^\n]*\[\n/, PLACE),
-      ...{ check: OWN, red: /a purge does not know the table/ },
+      ...{ check: 'purge.inventory', red: /day_counts\.label/ },
     },
     {
       says: EMPTY,
