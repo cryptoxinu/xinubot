@@ -295,7 +295,7 @@ export class Rows {
     )) {
       const swaps = this.#reach.at(String(f['thread_id']), Infinity);
       const said = [f['request'], ...['words', 'candidates', 'picked'].map((c) => parsed(f[c] ?? 'null'))];
-      if (!isSame(swapped(said as Json, swaps, { whole: 'all' }), said as Json))
+      if (!isSame(swapped(said as Json, swaps, { whole: 'all' }), said))
         this.#t.prepare('DELETE FROM find_picks WHERE id = ?').run([String(f['id'])]);
     }
   }

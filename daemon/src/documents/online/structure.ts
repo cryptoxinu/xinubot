@@ -1,22 +1,30 @@
 import { short } from '../answer.ts';
 import { type Structure, rowsIn } from '../edits.ts';
 import { DocFault, needsApp, wrong } from '../limits.ts';
-import { type Names, references } from '../patch/references.ts';
-import { letterOf, placeText, rangeText } from '../refs.ts';
-import { indexOf, tableBy, unknown } from '../tables.ts';
-import { SumCheck } from '../xlsx/check.ts';
+import { endsOf, inOrder, joined } from '../patch/follow.ts';
+import { type Names, type Reference, references, rewritten } from '../patch/references.ts';
+import { letterOf, rangeText } from '../refs.ts';
+import { MOST_LINES } from '../verify.ts';
 import type { Book } from '../xlsx/workbook.ts';
 import { changedMeanwhile } from './cells.ts';
 import { sendsOf } from './outward.ts';
-import { type Page, type Pages, nameOf, pagesOf } from './spots.ts';
-import { type KeptCell, type OnlinePlan, type SortStep, type Watched, checkOpen } from './steps.ts';
+import { type Page, type Pages, lonelySpot, nameOf, pagesOf } from './spots.ts';
+import {
+  type KeptCell,
+  type OnlinePlan,
+  type Run,
+  type Shorter,
+  type Step,
+  type Watched,
+  checkOpen,
+} from './steps.ts';
 
 /** Cells of rows that are kept for undo, and their letters in all. */
 const [MOST_KEPT, MOST_LETTERS] = [2_000, 1_000_000];
 /** So many rows around the place say later whether it was done. */
 const AROUND = 20;
 
-/** What only a service does: empty rows between others, rows that go, and rows in another order (rule 31). */
+/** What only a service does: empty rows between others, and rows that go by their numbers (rule 31). */
 export async function planStructure(now: Book, base: Book, change: Structure): Promise<OnlinePlan> {
   const [was, pages] = [await pagesOf(base), await pagesOf(now)];
   const old = [...was.values()].find((p) => p.name.toLowerCase() === change.sheet.toLowerCase());
@@ -27,19 +35,11 @@ export async function planStructure(now: Book, base: Book, change: Structure): P
     );
   const page = pages.get(old.online.id);
   if (page === undefined) throw changedMeanwhile([`the sheet "${change.sheet}" is gone`]);
-  const both = { now, base, page, old, pages };
-  switch (change.kind) {
-    case 'insert_rows':
-      return putIn(both, rowsIn(change.at));
-    case 'delete_rows':
-      return takeOut(both, rowsIn(change.at));
-    case 'sort':
-      return sort(both, change);
-  }
+  const [both, rows] = [{ now, page, old, pages }, rowsIn(change.at)];
+  return change.kind === 'insert_rows' ? putIn(both, rows) : takeOut(both, rows);
 }
 interface Both {
   now: Book;
-  base: Book;
   page: Page;
   old: Page;
   pages: Pages;
@@ -52,11 +52,79 @@ export const printsOf = (
   of?: { left: number; right: number },
 ): string[] =>
   Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => page.print(from + i, undefined, of));
-const plain = (o: { pages: Pages }): Pick<OnlinePlan, 'asText' | 'stale' | 'sends'> => ({
+export const plain = (o: { pages: Pages }): Pick<OnlinePlan, 'asText' | 'stale' | 'sends'> => ({
   ...{ asText: [], stale: [], sends: sendsOf(o.pages) },
 });
 export const inRows = (from: number, count: number): string =>
   count === 1 ? `${from}:${from}` : `${from}:${from + count - 1}`;
+export const namesOf = (runs: readonly Run[]): string =>
+  `${runs
+    .slice(0, 10)
+    .map((r) => inRows(r.row, r.count))
+    .join(', ')}${runs.length > 10 ? ' and more' : ''}`;
+
+/** What rows hold, without what the formula of another cell fills. */
+export function cellsOf(page: Page, runs: readonly Run[]): KeptCell[] {
+  const out: KeptCell[] = [];
+  const [{ used }, first] = [page.grid, runs[0]?.row ?? 1];
+  if (used !== null)
+    for (const { row, count } of runs)
+      page.grid.each({ ...used, top: row, bottom: row + count - 1 }, (_, r, column) => {
+        const holds = page.at(r, column);
+        if (holds !== '' && !holds.startsWith('w:')) out.push({ row: r - first, column, holds });
+      });
+  return out;
+}
+/** Rows that go: from the bottom up, so that none of them has another number when its turn comes. */
+export const deletesOf = (runs: readonly Run[], sheetId: number): Step[] =>
+  runs.toReversed().map(({ row, count }) => ({ step: 'delete', sheetId, row, count }));
+export const canKeep = (cells: readonly KeptCell[]): boolean =>
+  cells.length <= MOST_KEPT && cells.reduce((n, c) => n + c.holds.length, 0) <= MOST_LETTERS;
+
+type Block = Extract<Watched, { is: 'block' }>;
+/**
+ * Rows that go, with all that undo needs to bring them back. It cannot where a formula reads nothing else (`broken`), or
+ * where a name or a table ends in one of them (`ends`), for the service never makes those longer again.
+ */
+export function taken(
+  now: Book,
+  pages: Pages,
+  page: Page,
+  runs: Run[],
+): { watched: Block; cells: KeptCell[]; broken: string[]; ends: string[] } {
+  const [first, last] = [runs[0], runs.at(-1)];
+  const top = Math.max(1, (first?.row ?? 1) - 1);
+  const end = (last?.row ?? 1) + (last?.count ?? 1) - 1;
+  const before = printsOf(page, top, Math.max(end, Math.min(page.bottom, end + AROUND)));
+  const gone = new Set(runs.flatMap((r) => Array.from({ length: r.count }, (_, i) => r.row + i)));
+  const cells = cellsOf(page, runs);
+  const { broken, shorter } = readersOf(now, pages, page, gone);
+  const isEnd = ({ top: a, bottom: b }: { top: number; bottom: number }): boolean =>
+    gone.has(a) || gone.has(b);
+  const ends = [
+    ...(now.ranges ?? []).filter((r) => r.sheetId === page.online.id && isEnd(r.at)),
+    ...now.tables.filter((t) => t.sheet === page.name && isEnd(t.range)),
+  ].map((x) => x.name);
+  const canUndo = canKeep(cells) && broken.length === 0 && ends.length === 0;
+  const watched: Block = {
+    ...{ is: 'block', name: `${page.name}!${namesOf(runs)}`, sheetId: page.online.id, top, before },
+    ...{ after: before.filter((_, i) => !gone.has(top + i)), back: { put: 'in', runs } },
+    ...(canUndo ? { gone: cells, shorter } : {}),
+  };
+  return { watched, cells, broken, ends };
+}
+export const toldOf = ({ broken, ends, watched }: ReturnType<typeof taken>): string[] => [
+  ...(broken.length === 0
+    ? []
+    : [`These formulas read only cells that go, and will show an error: ${broken.slice(0, 20).join(', ')}`]),
+  ...(ends.length === 0
+    ? []
+    : [
+        `These names or tables end in a row that goes, so undo cannot bring it back: ${ends.slice(0, 20).join(', ')}`,
+      ]),
+  ...(watched.gone === undefined ? [] : [VALUES_ONLY]),
+];
+const VALUES_ONLY = 'Undo puts back what the rows held, without their colours and borders';
 
 /** Refuses to move or part what holds together over the line between two rows. */
 export function checkMerges(page: Page, from: number, to: number): void {
@@ -102,7 +170,7 @@ function putIn(o: Both, { from, count }: { from: number; count: number }): Onlin
     watched: [
       {
         ...{ is: 'block', name: `${page.name}!${rows}`, sheetId: page.online.id, top },
-        ...{ before, after, back: { put: 'out', row, count } },
+        ...{ before, after, back: { put: 'out', runs: [{ row, count }] } },
       },
     ],
     diff: [
@@ -135,136 +203,89 @@ function takeOut(o: Both, { from, count }: { from: number; count: number }): Onl
   checkRows(page, row, last);
   if (count >= page.online.rows) throw needsApp('a sheet keeps at least one row');
 
-  const gone: KeptCell[] = [];
-  const diff: OnlinePlan['diff'] = [];
-  let [letters, cells] = [0, 0];
-  const { used } = page.grid;
-  if (used !== null)
-    page.grid.each({ ...used, top: row, bottom: last }, (cell, r, column) => {
-      const holds = page.at(r, column);
-      if (holds === '' || holds.startsWith('w:')) return;
-      cells += 1;
-      letters += holds.length;
-      if (cells <= MOST_KEPT) gone.push({ row: r - row, column, holds });
-      if (diff.length < MOST_SHOWN)
-        diff.push({
-          ...{ sheet: page.name, ref: `${letterOf(column)}${r}` },
-          ...{ before: short(page.grid.shown(cell), 200), after: '(gone)' },
-        });
-    });
+  const goes = taken(now, pages, page, [{ row, count }]);
+  const { cells, watched } = goes;
+  const diff = cells.slice(0, MOST_LINES).map((c) => ({
+    ...{ sheet: page.name, ref: `${letterOf(c.column)}${row + c.row}` },
+    ...{ before: short(page.grid.shown(page.grid.find(row + c.row, c.column)), 200), after: '(gone)' },
+  }));
   if (diff.length === 0)
     diff.push({ sheet: page.name, ref: inRows(row, count), before: 'empty rows', after: '(gone)' });
-  const broken = readersOf(now, pages, page, row, last);
-  const canUndo = cells <= MOST_KEPT && letters <= MOST_LETTERS && broken.length === 0;
-  const top = Math.max(1, row - 1);
-  const before = printsOf(page, top, Math.min(Math.max(page.bottom, last), last + AROUND));
-  const after = [...before.slice(0, row - top), ...before.slice(last - top + 1)];
-  const watched: Watched = {
-    ...{ is: 'block', name: `${page.name}!${inRows(row, count)}`, sheetId: page.online.id, top },
-    ...{ before, after, back: { put: 'in', row, count } },
-    ...(canUndo ? { gone } : {}),
-  };
   return {
-    ...{ steps: [{ step: 'delete', sheetId: page.online.id, row, count }], watched: [watched], diff },
-    ...{ counts: { cells: Math.max(1, cells) }, guard: ['delete', page.online.id, wanted] },
-    ...{ ...plain(o), canUndo },
-    notes: [
-      ...(broken.length === 0
-        ? []
-        : [
-            `These formulas read only cells that go, and will show an error: ${broken.slice(0, 20).join(', ')}`,
-          ]),
-      ...(canUndo ? ['Undo puts back what the rows held, without their colours and borders'] : []),
-    ],
+    ...{ steps: deletesOf(watched.back.runs, page.online.id), watched: [watched], diff },
+    ...{ counts: { cells: Math.max(1, cells.length) }, guard: ['delete', page.online.id, wanted] },
+    ...{ ...plain(o), canUndo: watched.gone !== undefined, notes: toldOf(goes) },
   };
 }
-const MOST_SHOWN = 200;
 
-/** Formulas outside of these rows that read a reference which lies in them as a whole. */
-function readersOf(now: Book, pages: Pages, on: Page, from: number, to: number): string[] {
+interface Reader {
+  page: Page;
+  row: number;
+  column: number;
+  sheet: number;
+  formula: string;
+  known: Names;
+  /** What it reads of our sheet. */
+  reads: Reference[];
+}
+/** The formulas that read our sheet, for as far as they can be read. */
+export function* readersOn(now: Book, pages: Pages, on: Page): Generator<Reader> {
   const known: Names = {
     ...{ sheets: now.entries.map((e) => e.name.toLowerCase()), names: new Map(), tables: new Map() },
   };
   const index = known.sheets.indexOf(on.name.toLowerCase());
-  const out: string[] = [];
   for (const page of pages.values()) {
     const sheet = known.sheets.indexOf(page.name.toLowerCase());
     for (const [cell, formula] of page.grid.formulas) {
-      const place = page.grid.refOf(cell);
-      const row = Number(/\d+$/.exec(place)?.[0]);
-      if (page === on && row >= from && row <= to) continue;
+      let all: Reference[];
       try {
-        const reads = references(formula, sheet, known);
-        if (reads.some((r) => r.sheet === index && r.top >= from && r.bottom <= to))
-          out.push(placeText(page.name, place));
+        all = references(formula, sheet, known);
       } catch {
         // Nobody can say what it reads. The service moves its references as it does for whoever edits by hand.
+        continue;
       }
+      const reads = all.filter((r) => r.sheet === index);
+      if (reads.length === 0) continue;
+      const row = Number(/\d+$/.exec(page.grid.refOf(cell))?.[0]);
+      yield { page, row, column: page.grid.columnOf(cell), sheet, formula, known, reads };
     }
   }
-  return out;
 }
-
-async function sort(o: Both, { at, by }: Structure): Promise<OnlinePlan> {
-  const { base, page, old } = o;
-  if (at === undefined || by === undefined)
-    throw wrong(
-      'to sort, give the id of the table in `at` and the name of a column in `by`, with " desc" behind it for the largest first',
-    );
-  const table = await tableBy(base, at, new SumCheck(base));
-  if (table.grid.name !== old.name) throw wrong(`the table ${table.id} is on another sheet`);
-  const { name, isDown } = orderOf(table.names, by);
-  const i = indexOf(table, name);
-  if (i < 0) throw unknown(table, name);
-  const rows = table.rows.map((r) => table.grid.rowNumber(r));
-  const [top, bottom] = [rows[0] ?? 0, rows.at(-1) ?? 0];
-  if (table.unsure.length > 0 || table.maybeRows.length > 0 || rows.length !== bottom - top + 1)
-    throw needsApp(
-      `${table.id} has totals, remarks or blank rows among its data, or it is not sure that it has none, so nobody can say here which rows to sort`,
-    );
-  if (rows.length < 2) throw wrong(`${table.id} has no two rows to sort`);
-  if (rows.length > LIMIT_SORTED) throw needsApp(`${table.id} has more than ${LIMIT_SORTED} rows`);
-  const { left, right } = table.range;
-  // Somebody may have added a row or changed one: then these are not the rows that were looked at.
-  const before = printsOf(old, top, bottom, { left, right });
-  if (printsOf(page, top - 1, bottom + 1).join() !== printsOf(old, top - 1, bottom + 1).join())
-    throw changedMeanwhile([`${table.id} does not hold what it held`]);
-  checkMerges(page, top, bottom);
-  checkRows(page, top, bottom);
-  const column = left + i;
-  const step: SortStep = { step: 'sort', sheetId: page.online.id, top, bottom, left, right, column, isDown };
-  const cells: KeptCell[] = [];
-  let [isPlain, letters] = [true, 0];
-  page.grid.each({ top, bottom, left, right }, (_, row, c) => {
-    const holds = page.at(row, c);
-    if (holds.startsWith('f:') || holds.startsWith('w:')) isPlain = false;
-    letters += holds.length;
-    if (holds !== '') cells.push({ row: row - top, column: c, holds });
-  });
-  const canUndo = isPlain && letters <= MOST_LETTERS && (bottom - top + 1) * (right - left + 1) <= MOST_KEPT;
-  const range = `${nameOf(page, top, left)}:${letterOf(right)}${bottom}`;
-  return {
-    steps: [step],
-    watched: [{ is: 'sorted', name: range, step, before, ...(canUndo ? { cells } : {}) }],
-    diff: [
-      {
-        ...{ sheet: page.name, ref: `${letterOf(left)}${top}:${letterOf(right)}${bottom}`, before: '' },
-        after: `sorted by "${short(name, 80)}", ${isDown ? 'the largest or last' : 'the smallest or first'} on top`,
-      },
-    ],
-    ...{ counts: { cells: 1 }, guard: ['sort', page.online.id, column, isDown, before] },
-    ...{ ...plain(o), canUndo },
-    notes: canUndo
-      ? []
-      : ['Undo cannot bring the old order back. The history of versions at the service has it'],
+/** What becomes of the formulas in other rows once these are gone. `broken`: all of a reference lay in them. */
+function readersOf(
+  now: Book,
+  pages: Pages,
+  on: Page,
+  gone: ReadonlySet<number>,
+): { broken: string[]; shorter: Shorter[] } {
+  const out: { broken: string[]; shorter: Shorter[] } = { broken: [], shorter: [] };
+  const rows = [...gone].sort((a, b) => a - b);
+  const up = (row: number): number => row - rows.filter((r) => r < row).length;
+  const stays = (row: number, by: 1 | -1): number => {
+    let at = row;
+    while (gone.has(at)) at += by;
+    return at;
   };
-}
-const LIMIT_SORTED = 20_000;
-
-/** A column may itself be called "Price desc". */
-function orderOf(names: readonly string[], by: string): { name: string; isDown: boolean } {
-  const has = (n: string): boolean => names.some((x) => x.toLowerCase() === n.trim().toLowerCase());
-  const m = /^(.*\S)\s+(asc|desc|ascending|descending)$/i.exec(by.trim());
-  if (has(by) || m === null) return { name: by.trim(), isDown: false };
-  return { name: m[1] ?? '', isDown: /^desc/i.test(m[2] ?? '') };
+  for (const { page, row, column, sheet, formula, known, reads } of readersOn(now, pages, on)) {
+    if (page === on && gone.has(row)) continue;
+    const name = nameOf(page, row, column);
+    if (reads.some((r) => gone.has(r.top) && stays(r.top, 1) > r.bottom)) {
+      out.broken.push(name);
+      continue;
+    }
+    if (!reads.some((r) => gone.has(r.top) || gone.has(r.bottom))) continue;
+    const index = known.sheets.indexOf(on.name.toLowerCase());
+    const next = rewritten(formula, sheet, known, (cells, sheets) => {
+      const found = sheets === 'outside' || !sheets.includes(index) ? null : endsOf(cells);
+      if (found === null) return cells;
+      const { top, bottom } = found.reach;
+      return joined(found.ends, inOrder(found.ends, [up(stays(top, 1)), up(stays(bottom, -1))]));
+    });
+    if (next === formula) continue;
+    out.shorter.push({
+      ...{ name, before: `f:=${formula}`, after: `f:=${next}` },
+      spot: { ...lonelySpot(page, row, column), row: page === on ? up(row) : row },
+    });
+  }
+  return out;
 }

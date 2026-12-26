@@ -26,8 +26,8 @@ export interface SortStep {
   bottom: number;
   left: number;
   right: number;
-  column: number;
-  isDown: boolean;
+  /** The first column counts most. */
+  by: { column: number; isDown: boolean }[];
 }
 /** Rows at the end of a table that the workbook names, which grows by them. */
 export interface AddStep {

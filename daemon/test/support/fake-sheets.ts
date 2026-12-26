@@ -98,17 +98,17 @@ export class FakeSheet {
     cells[column] = { ...(cells[column] ?? { v: null }), ...cell };
   }
   /** Formulas of all pages that read this one follow. */
-  #follow(page: Page, row: (n: number) => number | null, end: (n: number) => number | null): void {
+  #follow(page: Page, row: (n: number, isRange: boolean) => number | null, end: (n: number) => number): void {
     for (const p of this.pages)
       for (const cells of p.rows)
         for (const c of cells) {
           if (!isFormula(c) || p !== page) continue;
           c.v = c.v.replace(REF, (...m: (string | undefined)[]) => {
             const [, a = '', from = '', b = '', top = '', x, to, y, bottom] = m;
-            const first = row(Number(top) - 1);
+            const first = row(Number(top) - 1, bottom !== undefined);
             if (bottom === undefined) return first === null ? '#REF!' : `${a}${from}${b}${first + 1}`;
             const last = end(Number(bottom) - 1);
-            if (first === null || last === null) return '#REF!';
+            if (first === null || first > last) return '#REF!';
             return `${a}${from}${b}${first + 1}:${x ?? ''}${to ?? ''}${y ?? ''}${last + 1}`;
           });
         }
@@ -130,7 +130,7 @@ export class FakeSheet {
     const isGone = (n: number): boolean => n >= at && n < at + count;
     this.#follow(
       page,
-      (n) => (isGone(n) ? null : n >= at + count ? n - count : n),
+      (n, isRange) => (isGone(n) ? (isRange ? at : null) : n >= at + count ? n - count : n),
       (n) => (isGone(n) ? at - 1 : n >= at + count ? n - count : n),
     );
   }
@@ -153,6 +153,8 @@ export class FakeSheet {
     }
     const product = /^=\$?([A-Z]+)\$?(\d+)\*\$?([A-Z]+)\$?(\d+)$/.exec(v);
     if (product !== null) return of(product[2], product[1]) * of(product[4], product[3]);
+    const balance = /^=\$?([A-Z]+)\$?(\d+)\+\$?([A-Z]+)\$?(\d+)$/.exec(v);
+    if (balance !== null) return of(balance[2], balance[1]) + of(balance[4], balance[3]);
     return v === '=1+1' ? 2 : '#NAME?';
   }
 
@@ -249,17 +251,29 @@ export class FakeSheet {
         return null;
       case 'sortRange': {
         const [top, bottom] = [Number(range['startRowIndex']), Number(range['endRowIndex'])];
-        const [spec] = list(o['sortSpecs']);
-        const by = Number(spec?.['dimensionIndex']);
-        const sign = spec?.['sortOrder'] === 'DESCENDING' ? -1 : 1;
-        const rows = page.rows
-          .slice(top, bottom)
-          .map((cells, i) => ({ cells, key: this.#value(page, top + i, by) }));
+        const specs = list(o['sortSpecs']).map((s) => ({
+          ...{ by: Number(s['dimensionIndex']), sign: s['sortOrder'] === 'DESCENDING' ? -1 : 1 },
+        }));
+        const rows = page.rows.slice(top, bottom).map((cells, i) => ({
+          ...{ cells, from: top + i + 1 },
+          keys: specs.map(({ by }) => this.#value(page, top + i, by)),
+        }));
         rows.sort((a, b) => {
-          if (a.key === null || b.key === null) return a.key === b.key ? 0 : a.key === null ? 1 : -1;
-          return a.key < b.key ? -sign : a.key > b.key ? sign : 0;
+          for (const [i, { sign }] of specs.entries()) {
+            const [x, y] = [a.keys[i] ?? null, b.keys[i] ?? null];
+            if (x === y) continue;
+            if (x === null || y === null) return x === null ? 1 : -1;
+            return x < y ? -sign : sign;
+          }
+          return 0;
         });
-        page.rows.splice(top, bottom - top, ...rows.map((x) => x.cells));
+        // A formula of a row that moves goes on to read its own row.
+        const moved = (c: Cell, from: number, to: number): Cell =>
+          isFormula(c) ? { ...c, v: c.v.replaceAll(new RegExp(`(?<=[A-Z])${from}\\b`, 'g'), String(to)) } : c;
+        page.rows.splice(
+          ...([top, bottom - top] as const),
+          ...rows.map(({ cells, from }, i) => cells.map((c) => moved(c, from, top + i + 1))),
+        );
         return null;
       }
       default:

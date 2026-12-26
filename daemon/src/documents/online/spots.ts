@@ -126,7 +126,7 @@ export interface Spot {
   header?: Holds;
   key?: { column: number; holds: Holds; header?: Holds };
   /** Of a row without a key: what else it holds, but for the columns that the edit changes. */
-  print?: { text: string; but: number[] };
+  print?: { text: string; but: number[]; isAlone?: true };
 }
 
 /** What names a row best is a word or a mark; two rows have one price sooner than one name. */
@@ -161,6 +161,11 @@ export function spotAt(
   const print = { text: around(page, row, edited.near), but: [...edited.near] };
   return { ...spot, ...header(column), print };
 }
+/** The place of a formula that rows are put in or taken out above, so nothing is said of the rows beside its own. */
+export const lonelySpot = (page: Page, row: number, column: number): Spot => ({
+  ...{ sheetId: page.online.id, row, column },
+  print: { text: page.print(row), but: [], isAlone: true },
+});
 /** All else in the row, or in the rows beside it when there is nothing. */
 const around = (page: Page, row: number, but: ReadonlySet<number>): string => {
   const own = page.print(row, but);
@@ -173,8 +178,10 @@ export function rowOf(page: Page | undefined, s: Spot): number | null {
   const isUnder = (row: number, column: number, header: Holds | undefined): boolean =>
     header === undefined || page.rowsWith(column, header).some((r) => r < row);
   const row = ((): number | null => {
-    if (s.key === undefined)
-      return around(page, s.row, new Set(s.print?.but)) === s.print?.text ? s.row : null;
+    if (s.key === undefined) {
+      const is = s.print?.isAlone ? page.print(s.row) : around(page, s.row, new Set(s.print?.but));
+      return is === s.print?.text ? s.row : null;
+    }
     const rows = page.rowsWith(s.key.column, s.key.holds);
     return rows.length === 1 && isUnder(rows[0] ?? 0, s.key.column, s.key.header) ? (rows[0] ?? null) : null;
   })();

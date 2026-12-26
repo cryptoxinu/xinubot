@@ -175,7 +175,12 @@ export const valueOf = (grid: Grid, cell: number): string => {
 };
 
 /** No cell differs but the named ones and those whose stored value was taken away. */
-function checkCells(old: Grid, next: Grid, named: ReadonlySet<string>, derived: ReadonlySet<string>): void {
+export function checkCells(
+  old: Grid,
+  next: Grid,
+  named: ReadonlySet<string>,
+  derived: ReadonlySet<string>,
+): void {
   const [a, b] = [cellsOf(old), cellsOf(next)];
   let [x, y] = [a.next(), b.next()];
   while (x.done !== true || y.done !== true) {
@@ -221,7 +226,8 @@ export const isAsked = (v: Value, given: OneCell['value'], isText: boolean, was:
 
 export interface Verified {
   diff: DiffLine[];
-  counts: { cells: number; derived: number };
+  /** Cells and stored values that were changed, or rows that went or moved. */
+  counts: { derived: number } & ({ cells: number } | { removed: number; moved: number });
   /** Numbers that somebody typed and that fitted the old values: nothing works them out again. */
   stale: string[];
 }

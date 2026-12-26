@@ -82,7 +82,7 @@ function requestOf(p: Part, sheet: string): { method: string; url: string; body:
       return post(`${at(rowsOf(p.row, p.count))}/delete`, { shift: 'Up' });
     case 'sort':
       return post(`${at(addressOf(p))}/sort/apply`, {
-        fields: [{ key: p.column - p.left, sortOn: 'Value', ascending: !p.isDown }],
+        fields: p.by.map((b) => ({ key: b.column - p.left, sortOn: 'Value', ascending: !b.isDown })),
         ...{ matchCase: false, hasHeaders: false, orientation: 'Rows' },
       });
     case 'add':

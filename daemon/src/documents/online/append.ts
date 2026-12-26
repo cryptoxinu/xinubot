@@ -1,4 +1,4 @@
-import { type RowsPlan, checkBeside, planRows, rowAfter, staleTotals } from '../append.ts';
+import { type RowsPlan, checkBeside, isBetween, planRows, rowAfter, staleTotals } from '../append.ts';
 import { short } from '../answer.ts';
 import type { AppendRows, DiffLine } from '../edits.ts';
 import { DocFault, needsApp, wrong } from '../limits.ts';
@@ -11,14 +11,14 @@ import { MOST_LINES } from '../verify.ts';
 import type { Book } from '../xlsx/workbook.ts';
 import { changedMeanwhile } from './cells.ts';
 import { handsOut, sendsOf } from './outward.ts';
-import { type Holds, type Page, holdsOf, nameOf, pagesOf, spotAt } from './spots.ts';
+import { type Holds, type Page, holdsOf, lonelySpot, nameOf, pagesOf } from './spots.ts';
 import { NotInPlace, isExcel } from './excel.ts';
 import { type OnlinePlan, type Step, type Watched, checkOpen, formatIn, lookFor, seenAs } from './steps.ts';
 
 /**
- * Adds rows behind the last one of a table. New rows are put in and nothing is written into rows that are there, so
- * whatever others add at the same time stays (R-611). The formulas of the last row go on, and those that read all of the
- * data read the new rows too.
+ * Adds rows behind the last one of a table, or behind another one of it. New rows are put in and nothing is written into
+ * rows that are there, so whatever others add at the same time stays (R-611). The formulas of the row above go on, and
+ * those that read all of the data read the new rows too.
  */
 export async function planAppend(now: Book, base: Book, change: AppendRows): Promise<OnlinePlan> {
   const first = await planRows(base, change);
@@ -29,7 +29,10 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
   const found =
     now === base
       ? first
-      : await planRows(now, { ...change, table: await sameTable(now, page, old, first, change.table) });
+      : await planRows(now, {
+          ...{ ...change, table: await sameTable(now, page, old, first, change.table) },
+          ...(change.after === undefined ? {} : { after: sameRow(page, old, first.last) }),
+        });
   // A table that the workbook names grows by its own rows, and only so its sums and its look go on.
   const own = isExcel(now) ? namedIn(found) : null;
   const plan = own === null ? withRoom(found, page) : found;
@@ -73,7 +76,8 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
   const carried = plan.carried.map((column) => {
     const what = nameOf(page, last, column);
     try {
-      const text = follow.cell(page.at(last, column).slice(3), { sheet: index, row: last, column }, what);
+      const [own, at] = [page.at(last, column).slice(3), { sheet: index, row: last, column }];
+      const text = follow.isParted(own, at) ? follow.apart(own, at, what) : follow.cell(own, at, what);
       return { column, own: text };
     } catch (e) {
       if (!(e instanceof DocFault)) throw e;
@@ -98,7 +102,9 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
     steps.splice(0, steps.length, { step: 'add', sheetId: id, table: own, row: top, left, rows: cells });
   }
 
-  const longer = longerIn(pages, known, plan, follow);
+  const longer = isBetween(plan)
+    ? partedBy(page, index, known, plan, follow)
+    : longerIn(pages, known, plan, follow);
   for (const x of longer) {
     steps.push({
       step: 'put',
@@ -128,10 +134,10 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
       ...{ rows: kinds.map((k) => k.row), wanted: kinds.map((k) => k.n) },
       had: kinds.map((k) => countRows(page, k.row)),
     },
-    ...longer.map(({ page: at, from, row, column, own, next }): Watched => ({
+    ...longer.map(({ page: at, from, row, column, own, next, back }): Watched => ({
       ...{ is: 'cell', name: nameOf(at, row, column), before: `f:=${own}`, after: `f:=${next}` },
-      spot: { ...spotAt(at, { row: from, column }, undefined, { row: NONE, near: NONE, names: NONE }), row },
-      follows: true,
+      spot: { ...lonelySpot(at, from, column), row },
+      ...(back === undefined ? { follows: true } : { back: { holds: `f:=${back}`, row: from } }),
     })),
   ];
   const sends = new Set(sendsOf(pages));
@@ -144,7 +150,6 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
     notes: notesOf(now, page, plan, right),
   };
 }
-const NONE: ReadonlySet<number> = new Set();
 /** The text of a formula has the number of its row, which is another one when somebody has added rows before. */
 const plainHolds = (h: Holds): Holds => (h.startsWith('f:') ? 'f:' : h);
 
@@ -162,7 +167,7 @@ async function sameTable(
   now: Book,
   page: Page,
   old: Page,
-  { table, last }: RowsPlan,
+  { table, end: last }: RowsPlan,
   ref: TableRef,
 ): Promise<TableRef> {
   if (typeof ref === 'string') {
@@ -187,6 +192,13 @@ async function sameTable(
   return { ...ref, sheet: page.name, range: `${letterOf(left)}${top + by}:${letterOf(right)}${bottom + by}` };
 }
 
+/** The row behind which new ones go, as it stands now. */
+function sameRow(page: Page, old: Page, after: number): number {
+  const row = page.follows(old, after);
+  if (row === null) throw changedMeanwhile([`row ${after} of "${old.name}" is not where it was`]);
+  return row;
+}
+
 /** New rows are put in, unless that tears apart what stands beside the table and there is room under it. */
 function withRoom(plan: RowsPlan, page: Page): RowsPlan {
   if (plan.isMoved) return plan;
@@ -200,8 +212,10 @@ function withRoom(plan: RowsPlan, page: Page): RowsPlan {
   return { ...plan, isMoved: true };
 }
 /** The name of the table, where new rows can be added at its end and nothing else moves. Null: it has none. */
-function namedIn({ table, last, isMoved }: RowsPlan): string | null {
-  if (table.kind !== 'named') return null;
+function namedIn(plan: RowsPlan): string | null {
+  const { table, last, isMoved } = plan;
+  // Rows that are put in between its own ones belong to it by that.
+  if (table.kind !== 'named' || isBetween(plan)) return null;
   if (isMoved || table.range.bottom !== last)
     throw new NotInPlace('a total, or something else, stands right under the rows of the table');
   return table.id;
@@ -222,6 +236,36 @@ interface Longer {
   column: number;
   own: string;
   next: string;
+  /** What undo writes: what the service has made of `own` while the new rows are there. */
+  back?: string;
+}
+/**
+ * Formulas of the table that read a row by how far away it is, across the new ones, as a balance reads the row above. The
+ * service lets them read the old row. They go on through the new ones where that is sure, as in a file here (rule 15a).
+ */
+function partedBy(page: Page, sheet: number, known: Names, plan: RowsPlan, follow: Follow): Longer[] {
+  const out: Longer[] = [];
+  for (const [cell, own] of page.grid.formulas) {
+    const [column, from] = [page.grid.columnOf(cell), Number(/\d+$/.exec(page.grid.refOf(cell))?.[0])];
+    const [at, what] = [{ sheet, row: from, column }, nameOf(page, from, column)];
+    let isParted: boolean;
+    try {
+      isParted = follow.isParted(own, at);
+    } catch (e) {
+      if (e instanceof DocFault) continue;
+      throw e;
+    }
+    if (!isParted) continue;
+    const above = page.at(plan.last, column);
+    if (!above.startsWith('f:') || filled(above.slice(3), sheet, known, from - plan.last, 0) !== own)
+      throw needsApp(
+        `the new rows would stand between ${what} and a row that its formula reads, and nobody can say whether it should read them instead`,
+      );
+    checkOpen(page, from, column);
+    const next = follow.apart(own, at, what);
+    out.push({ page, from, row: rowAfter(plan, from), column, own, next, back: follow.cell(own, at, what) });
+  }
+  return out;
 }
 /** Formulas that read all of the data and have to read the new rows. What only goes down, the service does by itself. */
 function longerIn(pages: ReadonlyMap<number, Page>, known: Names, plan: RowsPlan, follow: Follow): Longer[] {
@@ -250,8 +294,11 @@ function longerIn(pages: ReadonlyMap<number, Page>, known: Names, plan: RowsPlan
   return out;
 }
 
-function notesOf(now: Book, page: Page, { last, table, isMoved }: RowsPlan, right: number): string[] {
+function notesOf(now: Book, page: Page, plan: RowsPlan, right: number): string[] {
+  const { last, table, isMoved } = plan;
   const out: string[] = [];
+  // What holds the row above and the row below holds the new ones, too.
+  if (isBetween(plan)) return out;
   if (!isMoved) out.push('Something stands beside the table, so the rows go into the empty ones under it');
   if (table.kind === 'named')
     out.push(`Look whether the table "${table.id}" at the service goes on to the new rows`);

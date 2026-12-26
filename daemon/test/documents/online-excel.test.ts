@@ -12,10 +12,7 @@ const append = (...rows: JsonObject[]): JsonObject => ({ op: 'append', table: 'O
 const order = (name: string, pieces: string): JsonObject => ({
   ...{ Order: name, Day: { date: '2026-05-04' }, Pieces: { n: pieces }, Price: { n: '1.5' } },
 });
-const structure = (kind: string, at: string, by?: string): JsonObject => ({
-  ...{ op: 'structure', kind, sheet: 'Data', at },
-  ...(by === undefined ? {} : { by }),
-});
+const structure = (kind: string, at: string): JsonObject => ({ op: 'structure', kind, sheet: 'Data', at });
 const column = (x: ExcelLab, name: string, count: number): unknown[] =>
   Array.from({ length: count }, (_, i) => x.book.at(`${name}${i + 1}`));
 
@@ -148,6 +145,17 @@ test('online.excel: rows go behind the last one of the table, which grows by the
   );
 });
 
+test('online.excel: a row goes in between two of a table, which holds it by that, and out again', async (t) => {
+  const x = await excelLab(t);
+  const answer = done(await x.edit(x.w, x.source, { ...append(order('B-1', '5')), after: 2 }));
+  assert.equal(answer['state'], 'done', JSON.stringify(answer));
+  assert.deepEqual(column(x, 'A', 5), ['Order', 'A-1', 'B-1', 'A-2', 'A-3']);
+  const bottom = (): unknown => x.book.pages[0]?.tables[0]?.bottom;
+  assert.deepEqual([x.book.at('E3'), x.book.at('E4'), bottom()], ['=C3*D3', '=C4*D4', 5]);
+  assert.equal(done(await x.undo(x.w, answer))['state'], 'done');
+  assert.deepEqual([column(x, 'A', 4), bottom()], [['Order', 'A-1', 'A-2', 'A-3'], 4]);
+});
+
 test('online.excel: where the table has a total, the rows go into a copy, and the answer says why', async (t) => {
   const [data] = STOCK;
   const total = ['Total', null, { f: 'SUM(C2:C4)', v: 17 }, null, null];
@@ -178,7 +186,9 @@ test('online.excel: rows are put in, taken out and sorted by the service, and un
   assert.equal(gone['state'], 'done', JSON.stringify(gone));
   assert.deepEqual(column(x, 'A', 4), ['Order', 'A-1', 'A-3', null]);
   // Nobody can put rows with formulas back into their old order, so the owner is asked first.
-  const c = await x.edit(x.w, x.source, structure('sort', 'Orders', 'Pieces desc'));
+  const c = await x.edit(x.w, x.source, {
+    ...{ op: 'arrange', table: 'Orders', sort: [{ field: 'Pieces', dir: 'desc' }] },
+  });
   assert.equal(c.wait?.needs, 'approval', words(c));
   const sorted = done(await x.answer(x.w, c));
   assert.equal(sorted['state'], 'done', JSON.stringify(sorted));
@@ -224,7 +234,6 @@ test('online.excel: a lost answer is looked up, a part that was not taken is tol
     x.excel.refuses = () => 400;
     const c = await x.edit(x.w, x.source, PIECES);
     refusedWith(c, 'unsupported', /nothing was changed/);
-    assert.equal(c.unsupported?.what, 'The service did not take this change, and nothing was changed.');
     assert.deepEqual([x.book.at('C3'), x.book.batches, x.edits()], [10, 0, []]);
   });
 });

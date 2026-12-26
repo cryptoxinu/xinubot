@@ -1,5 +1,5 @@
 import { type Holds, type Step, writtenBy } from '../../connections/files/steps.ts';
-import { type CellChange, rowsIn, valuesOf } from '../edits.ts';
+import { type CellChange, arrangedOf, rowsIn, valuesOf } from '../edits.ts';
 import { failed } from '../limits.ts';
 import { holdsOf } from './holds.ts';
 import { handsOut } from './outward.ts';
@@ -22,6 +22,8 @@ interface Allowed {
   /** All of `others` have to come. */
   isWhole: boolean;
   mayEmpty: boolean;
+  /** Rows go that only the planner knows. Then as many are told as go, beside so many other lines. */
+  goes?: { besides: number };
 }
 const counted = (all: readonly Holds[]): Map<Holds, number> => {
   const out = new Map<Holds, number>();
@@ -34,15 +36,27 @@ function ofChanges(changes: readonly CellChange[]): Allowed {
   const none = { holds: counted([]), hasFormulas: false, mayEmpty: false };
   if (structure !== undefined) {
     const { kind, at } = structure;
-    const count = kind === 'sort' ? 0 : rowsIn(at).count;
-    const wanted = { insert_rows: 'insert', delete_rows: 'delete', sort: 'sort' }[kind];
-    const countOf = (s: Step): number => (s.step === 'insert' || s.step === 'delete' ? s.count : 0);
+    const { count } = rowsIn(at);
+    const wanted = kind === 'insert_rows' ? 'insert' : 'delete';
     return {
       ...{ ...none, isWhole: true },
-      others: [(s) => s.step === wanted && countOf(s) === count],
+      others: [(s) => s.step === wanted && s.count === count],
     };
   }
   const local = changes.filter((c) => c.op !== 'structure');
+  const arranged = arrangedOf(local);
+  if (arranged !== null) {
+    const { remove, sort = [] } = arranged;
+    const isOrder = (s: Step): boolean =>
+      s.step === 'sort' &&
+      s.by.length === sort.length &&
+      s.by.every((b, i) => b.isDown === (sort[i]?.dir === 'desc'));
+    const others = sort.length === 0 ? [] : [isOrder];
+    return {
+      ...{ ...none, isWhole: true, others },
+      ...(remove === undefined || remove.length === 0 ? {} : { goes: { besides: others.length } }),
+    };
+  }
   const holds = counted(local.flatMap(valuesOf).map((v) => holdsOf(v, 'a cell')));
   const rows = local.find((c) => c.op === 'append')?.rows.length;
   return {
@@ -57,15 +71,16 @@ function ofBack(watched: readonly Watched[]): Allowed {
   const holds: Holds[] = [];
   const others: Allowed['others'] = [];
   for (const w of watched)
-    if (w.is === 'cell') holds.push(w.before);
+    if (w.is === 'cell') holds.push(w.back?.holds ?? w.before);
     else if (w.is === 'sorted') holds.push(...(w.cells ?? []).map((c) => c.holds));
     else if (w.is === 'rows') {
       const count = w.wanted.reduce((a, b) => a + b, 0);
       others.push((s) => s.step === 'delete' && s.count === count);
     } else {
-      const { put, count } = w.back;
-      holds.push(...(w.gone ?? []).map((c) => c.holds));
-      others.push((s) => s.step === (put === 'in' ? 'insert' : 'delete') && s.count === count);
+      const { put, runs } = w.back;
+      holds.push(...(w.gone ?? []).map((c) => c.holds), ...(w.shorter ?? []).map((c) => c.before));
+      for (const { count } of runs)
+        others.push((s) => s.step === (put === 'in' ? 'insert' : 'delete') && s.count === count);
     }
   return { ...{ holds: counted(holds), others, mayEmpty: true }, ...{ hasFormulas: false, isWhole: false } };
 }
@@ -77,7 +92,7 @@ function placesOf(s: Step): unknown[] {
     case 'add':
       return [s.row, s.left];
     case 'sort':
-      return [s.top, s.bottom, s.left, s.right, s.column];
+      return [s.top, s.bottom, s.left, s.right, ...s.by.map((b) => b.column)];
     case 'insert':
     case 'delete':
       return [s.row, s.count];
@@ -89,16 +104,18 @@ function placesOf(s: Step): unknown[] {
  * out, and only as many rows are put in or taken out. Gives what of its formulas hands values to the outside.
  */
 export function checkSteps(
-  { steps }: Pick<OnlinePlan, 'steps'>,
+  { steps, counts }: Pick<OnlinePlan, 'steps'> & Partial<Pick<OnlinePlan, 'counts'>>,
   ask: Exclude<OnlineAsk, { do: 'look' }>,
 ): string[] {
   if (!Array.isArray(steps) || steps.length === 0) throw other();
   const may = ask.do === 'plan' ? ofChanges(ask.changes) : ofBack(ask.watched);
   const sends = new Set<string>();
+  let gone = 0;
   for (const s of steps) {
     if (!isSheet(s.sheetId)) throw other();
     if (!placesOf(s).every(isPlace)) throw other();
-    if (s.step !== 'put') {
+    if (s.step === 'delete' && may.goes !== undefined) gone += s.count;
+    else if (s.step !== 'put') {
       const at = may.others.findIndex((is) => is(s));
       if (at < 0) throw other();
       may.others.splice(at, 1);
@@ -114,5 +131,6 @@ export function checkSteps(
     }
   }
   if (may.isWhole && may.others.length > 0) throw other();
+  if (may.goes !== undefined && (gone === 0 || counts?.cells !== gone + may.goes.besides)) throw other();
   return [...sends];
 }

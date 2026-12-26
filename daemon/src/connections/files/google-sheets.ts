@@ -91,7 +91,10 @@ function structureRequest(s: Exclude<Step, Put>): JsonObject {
           ...{ sheetId: s.sheetId, startRowIndex: s.top - 1, endRowIndex: s.bottom },
           ...{ startColumnIndex: s.left - 1, endColumnIndex: s.right },
         },
-        sortSpecs: [{ dimensionIndex: s.column - 1, sortOrder: s.isDown ? 'DESCENDING' : 'ASCENDING' }],
+        sortSpecs: s.by.map((b) => ({
+          dimensionIndex: b.column - 1,
+          sortOrder: b.isDown ? 'DESCENDING' : 'ASCENDING',
+        })),
       },
     };
   const range = {

@@ -150,21 +150,21 @@ export class FakeWorkbook {
     const up = (n: number): number => (n >= at + count ? n - count : n);
     this.#follow(
       p,
-      (n) => (isGone(n) ? null : up(n)),
+      (n, isRange) => (isGone(n) ? (isRange ? at : null) : up(n)),
       (n) => (isGone(n) ? at - 1 : up(n)),
     );
     for (const t of p.tables) t.bottom = isGone(t.bottom) ? at - 1 : up(t.bottom);
   }
-  #follow(page: Page, row: (n: number) => number | null, end: (n: number) => number | null): void {
+  #follow(page: Page, row: (n: number, isRange: boolean) => number | null, end: (n: number) => number): void {
     for (const cells of page.rows)
       for (const c of cells)
         if (c.f !== undefined)
           c.f = c.f.replace(REF, (...m: (string | undefined)[]) => {
             const [, a = '', from = '', b = '', top = '', x, to, y, bottom] = m;
-            const first = row(Number(top));
+            const first = row(Number(top), bottom !== undefined);
             if (bottom === undefined) return first === null ? '#REF!' : `${a}${from}${b}${first}`;
             const last = end(Number(bottom));
-            if (first === null || last === null) return '#REF!';
+            if (first === null || first > last) return '#REF!';
             return `${a}${from}${b}${first}:${x ?? ''}${to ?? ''}${y ?? ''}${last}`;
           });
   }
@@ -277,17 +277,20 @@ export class FakeWorkbook {
     return json({}, 201);
   }
   #sort(page: Page, a: Area, body: JsonObject): void {
-    const [field] = body['fields'] as { key: number; ascending: boolean }[];
-    if (field === undefined) return;
-    const sign = field.ascending ? 1 : -1;
+    const fields = body['fields'] as { key: number; ascending: boolean }[];
     const rows = Array.from({ length: a.bottom - a.top + 1 }, (_, i) => ({
       cells: page.rows[a.top + i] ?? [],
-      key: this.#value(page, a.top + i, a.left + field.key),
+      keys: fields.map((f) => this.#value(page, a.top + i, a.left + f.key)),
       from: a.top + i,
     }));
     rows.sort((x, y) => {
-      if (x.key === null || y.key === null) return x.key === y.key ? 0 : x.key === null ? 1 : -1;
-      return x.key < y.key ? -sign : x.key > y.key ? sign : 0;
+      for (const [i, { ascending }] of fields.entries()) {
+        const [p, q] = [x.keys[i] ?? null, y.keys[i] ?? null];
+        if (p === q) continue;
+        if (p === null || q === null) return p === null ? 1 : -1;
+        return p < q === ascending ? -1 : 1;
+      }
+      return 0;
     });
     rows.forEach(({ cells, from }, i) => {
       const to = a.top + i;

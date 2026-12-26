@@ -11,19 +11,42 @@ import { type Page, type Spot, nameOf } from './spots.ts';
 
 export type { SortStep, Step } from '../../connections/files/steps.ts';
 
-/** A cell of rows that are gone, by the number of its row among them. */
+/** Rows side by side. */
+export interface Run {
+  row: number;
+  count: number;
+}
+/** A cell of rows that are gone or were sorted, by how far its row stood below the first of them. */
 export interface KeptCell {
   row: number;
   column: number;
   holds: Holds;
+}
+/** `spot`: where it stands without the rows. */
+export interface Shorter {
+  name: string;
+  spot: Spot;
+  before: Holds;
+  after: Holds;
 }
 /**
  * What an edit leaves behind, so that a later look at the sheet says whether it is there, and undo knows what to put
  * back. A `block` is a stretch of rows by their prints.
  */
 export type Watched =
-  /** `follows`: a formula that was made longer for new rows. It goes back by itself when they go. */
-  | { is: 'cell'; name: string; spot: Spot; before: Holds; after: Holds; follows?: true }
+  /**
+   * `follows`: a formula that was made longer for new rows. It goes back by itself when they go. `back`: one that is put
+   * back before they go, while the rows that it reads have other numbers. It stands in `row` once they are gone.
+   */
+  | {
+      is: 'cell';
+      name: string;
+      spot: Spot;
+      before: Holds;
+      after: Holds;
+      follows?: true;
+      back?: { holds: Holds; row: number };
+    }
   /** New rows. `had`: so many such rows stood there before, `wanted`: so many more are to be there. */
   | {
       is: 'rows';
@@ -41,11 +64,17 @@ export type Watched =
       top: number;
       before: string[];
       after: string[];
-      back: { put: 'out'; row: number; count: number } | { put: 'in'; row: number; count: number };
+      /** The rows that undo takes out or puts in, from the top down, by their numbers while all of them are there. */
+      back: { put: 'out' | 'in'; runs: Run[] };
       gone?: KeptCell[];
+      /** Formulas that the service makes shorter as a range of theirs ends in one of these rows, and never longer again. */
+      shorter?: Shorter[];
     }
-  /** Sorted rows. `cells`: what each held before, when that can be put back. */
-  | { is: 'sorted'; name: string; step: SortStep; before: string[]; cells?: KeptCell[] };
+  /**
+   * Sorted rows. `cells`: what each held before, when that can be put back. `stay`: the rows that are there afterwards,
+   * where others went in the same edit.
+   */
+  | { is: 'sorted'; name: string; step: SortStep; before: string[]; cells?: KeptCell[]; stay?: string[] };
 
 export interface OnlinePlan {
   steps: Step[];

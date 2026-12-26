@@ -127,7 +127,8 @@ export async function cellsBack(
 ): Promise<Pick<OnlinePlan, 'steps' | 'watched' | 'diff'> & { guard: Json[]; left: string[] }> {
   const [steps, watched, guard, left]: [Step[], Watched[], Json[], string[]] = [[], [], [], []];
   const found: { page: Page; row: number; column: number; before: Holds }[] = [];
-  for (const { spot, before, after, name: was } of all) {
+  for (const { spot, before: old, after, back, name: was } of all) {
+    const before = back?.holds ?? old;
     const page = pages.get(spot.sheetId);
     const row = rowOf(page, spot);
     if (page === undefined || row === null) {
@@ -143,7 +144,9 @@ export async function cellsBack(
     }
     checkFree(page, now, row, column);
     steps.push({ step: 'put', sheetId, row, column, holds: before });
-    watched.push({ is: 'cell', name, spot: { ...spot, row }, before: after, after: before });
+    // The rows that go after it take it along, and it reads what it did.
+    const ends = back === undefined ? row : row - spot.row + back.row;
+    watched.push({ is: 'cell', name, spot: { ...spot, row: ends }, before: after, after: old });
     guard.push(guardOf(spot, after, before));
     found.push({ page, row, column, before });
   }

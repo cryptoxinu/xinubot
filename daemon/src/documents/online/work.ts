@@ -1,8 +1,8 @@
-import type { CellChange, LocalChange } from '../edits.ts';
-import { rowsOf, setsOf } from '../edits.ts';
+import { type CellChange, type LocalChange, arrangedOf, rowsOf, setsOf } from '../edits.ts';
 import { DocFault, wrong } from '../limits.ts';
 import type { Book } from '../xlsx/workbook.ts';
 import { planAppend } from './append.ts';
+import { planArrange } from './arrange.ts';
 import { planCells } from './cells.ts';
 import { inBook, isExcel, onlineBook } from './excel.ts';
 import { lookAt, planBack } from './look.ts';
@@ -50,11 +50,12 @@ async function worked(ask: OnlineAsk, now: Book, base: Book): Promise<OnlineAnsw
 function planOf(changes: readonly CellChange[], now: Book, base: Book): Promise<OnlinePlan> {
   const structure = changes.find((c) => c.op === 'structure');
   const local = changes.filter((c): c is LocalChange => c.op !== 'structure');
-  const rows = rowsOf(local);
-  if ((structure !== undefined || rows !== null) && changes.length > 1)
+  const [rows, arranged] = [rowsOf(local), arrangedOf(local)];
+  if ((structure !== undefined || rows !== null || arranged !== null) && changes.length > 1)
     throw wrong(
-      'new rows, and a change of the structure, are an edit of their own. Give one alone in `changes`',
+      'new rows, rows that go and an order are each an edit of their own. Give one alone in `changes`',
     );
   if (structure !== undefined) return planStructure(now, base, structure);
+  if (arranged !== null) return planArrange(now, base, arranged);
   return rows === null ? planCells(now, base, setsOf(local)) : planAppend(now, base, rows);
 }

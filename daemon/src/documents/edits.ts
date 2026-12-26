@@ -1,4 +1,5 @@
 import { wrong } from './limits.ts';
+import type { Condition } from './query/conditions.ts';
 import type { CellValue, TableRef } from './types.ts';
 
 /** Sets cells of one sheet to literal values. */
@@ -7,31 +8,42 @@ export interface SetCells {
   sheet: string;
   cells: { ref: string; value: CellValue }[];
 }
-/** Adds rows behind the last one of a table, each by the names of its columns. It stands alone in its edit. */
+/**
+ * Adds rows behind the last one of a table, each by the names of its columns, or behind row `after` of the sheet, between
+ * two rows of data. It stands alone in its edit.
+ */
 export interface AppendRows {
   op: 'append';
   table: TableRef;
   rows: Record<string, CellValue>[];
+  after?: number;
+}
+/**
+ * Takes the rows out of a table that meet all conditions of `remove`, and puts those that stay in the order of `sort`. It
+ * stands alone in its edit.
+ */
+export interface ArrangeRows {
+  op: 'arrange';
+  table: TableRef;
+  remove?: Condition[];
+  sort?: { field: string; dir: 'asc' | 'desc' }[];
 }
 /** What can be done to a file on the disk. */
-export type LocalChange = SetCells | AppendRows;
-/**
- * What a service online does by itself: empty rows between others, rows that go, and the rows of a table in another
- * order. `at`: the rows as "12:14", or the id of the table. `by`: the name of a column, with " desc" for the other way.
- */
+/** What can be done to a file on the disk, and to a sheet at a service. */
+export type LocalChange = SetCells | AppendRows | ArrangeRows;
+/** What a service online does beside them: empty rows between others, and rows that go by their numbers ("12:14"). */
 export interface Structure {
   op: 'structure';
-  kind: 'insert_rows' | 'delete_rows' | 'sort';
+  kind: 'insert_rows' | 'delete_rows';
   sheet: string;
-  at?: string;
-  by?: string;
+  at: string;
 }
 export type CellChange = LocalChange | Structure;
 
 /** Rows that one edit puts in or takes out. */
-const MOST_ROWS = 1_000;
-export function rowsIn(at: string | undefined): { from: number; count: number } {
-  const m = /^\s*(\d{1,7})(?:\s*[:-]\s*(\d{1,7}))?\s*$/.exec(at ?? '');
+export const MOST_ROWS = 1_000;
+export function rowsIn(at: string): { from: number; count: number } {
+  const m = /^\s*(\d{1,7})(?:\s*[:-]\s*(\d{1,7}))?\s*$/.exec(at);
   const [from, to] = [Number(m?.[1] ?? 0), Number(m?.[2] ?? m?.[1] ?? 0)];
   if (from < 1 || to < from) throw wrong('give the rows in `at` as "12" or "12:14"');
   if (to - from + 1 > MOST_ROWS) throw wrong(`one edit speaks of at most ${MOST_ROWS} rows`);
@@ -41,11 +53,18 @@ export function rowsIn(at: string | undefined): { from: number; count: number } 
 /** The rows that an edit adds. Null for one that sets cells. */
 export const rowsOf = (changes: readonly LocalChange[]): AppendRows | null =>
   changes.find((c) => c.op === 'append') ?? null;
+/** The rows that an edit takes out or puts in order. Null for any other one. */
+export const arrangedOf = (changes: readonly LocalChange[]): ArrangeRows | null =>
+  changes.find((c) => c.op === 'arrange') ?? null;
 export const setsOf = (changes: readonly LocalChange[]): SetCells[] => changes.filter((c) => c.op === 'set');
 
-/** Every value that a change brings. */
+/** Every value that a change brings. Rows that go or move bring none. */
 export const valuesOf = (c: LocalChange): CellValue[] =>
-  c.op === 'set' ? c.cells.map((x) => x.value) : c.rows.flatMap((r) => Object.values(r));
+  c.op === 'set'
+    ? c.cells.map((x) => x.value)
+    : c.op === 'append'
+      ? c.rows.flatMap((r) => Object.values(r))
+      : [];
 
 /** Cells that one edit may name (L45, "Interfaces"). */
 export const MOST_CELLS = 2_000;

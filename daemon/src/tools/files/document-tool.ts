@@ -24,12 +24,12 @@ export const SOURCE: JSONSchema = {
   type: 'object',
   properties: {
     path: { type: 'string', minLength: 1, maxLength: 4096 },
-    fileId: { type: 'string', minLength: 1, maxLength: 2048 },
-    account: { type: 'string', minLength: 1, maxLength: 200 },
+    fileId: { type: 'string', maxLength: 2048 },
+    account: { type: 'string' },
   },
   additionalProperties: false,
   description:
-    'path: as in `files`, or the digest of an attachment. fileId: link or id of a file at Google Drive or OneDrive, with account if several can open it',
+    'path: as in `files`, or the digest of an attachment. fileId: link or id at Google Drive or OneDrive',
 };
 /** For its turn, as one file is read at a time, and for the reading itself. */
 const CALL_MS = 150_000;

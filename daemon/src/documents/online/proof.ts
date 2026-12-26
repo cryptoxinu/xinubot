@@ -80,7 +80,7 @@ const EDITS: readonly CellChange[][] = [
   ],
   [{ op: 'structure', kind: 'insert_rows', sheet: SHEET, at: '3:4' }],
   [{ op: 'structure', kind: 'delete_rows', sheet: SHEET, at: '3:4' }],
-  [{ op: 'structure', kind: 'sort', sheet: SHEET, at: 'Table1', by: 'Pieces desc' }],
+  [{ op: 'arrange', table: 'Table1', sort: [{ field: 'Pieces', dir: 'desc' }] }],
 ];
 
 /**

@@ -37,8 +37,11 @@ export async function onlineBook(book: Book): Promise<Book> {
   return { ...book, online };
 }
 
-/** The rows that a step is about, and those around it, as they are before the first one that moves any. */
-function touched(s: Step): number[] {
+/**
+ * The rows that a step is about, and those around it, as they are before any of them moves. `gone`: so many went before,
+ * out of those that are sorted now.
+ */
+function touched(s: Step, gone: number): number[] {
   const all = (from: number, to: number): number[] =>
     Array.from({ length: Math.max(0, to - Math.max(1, from) + 1) }, (_, i) => Math.max(1, from) + i);
   switch (s.step) {
@@ -49,7 +52,7 @@ function touched(s: Step): number[] {
     case 'delete':
       return all(s.row - 1, s.row + s.count);
     case 'sort':
-      return all(s.top - 1, s.bottom + 1);
+      return all(s.top - 1, s.bottom + 1 + gone);
     case 'add':
       return all(s.row - 1, s.row + s.rows.length - 1);
   }
@@ -60,15 +63,18 @@ function touched(s: Step): number[] {
  */
 function rowsFor(pages: Pages, steps: readonly Step[]): RowHolds[] {
   const out = new Map<string, RowHolds>();
+  let gone = 0;
   for (const s of steps) {
     const page = pages.get(s.sheetId);
-    for (const row of page === undefined ? [] : touched(s)) {
+    for (const row of page === undefined ? [] : touched(s, gone)) {
       const key = `${s.sheetId}/${row}`;
       if (page !== undefined && !out.has(key))
         out.set(key, { sheetId: s.sheetId, row, ...cellsIn(page, row) });
     }
+    // Rows that go do so from the bottom up, so those above still have their numbers.
+    if (s.step === 'delete') gone += s.count;
     // Rows have other numbers from here on, and what follows belongs to the same change.
-    if (s.step !== 'put') break;
+    else if (s.step !== 'put') break;
   }
   return [...out.values()];
 }

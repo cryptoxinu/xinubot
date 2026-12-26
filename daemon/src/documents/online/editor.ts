@@ -210,10 +210,12 @@ export class OnlineEditor {
     const labels = joined([context, known.labels]);
     // Who can open it is asked last, so that as little time as can be lies between this and the answer to the owner.
     const who = (): Promise<WhoCanOpen> => cloud.access(at.account, fileId, signal);
+    // Whoever has rows taken out or moved sees which ones before it happens (rule 15b).
+    const isArranged = ask.op === 'online' && ask.changes.some((c) => c.op === 'arrange');
     if ('copy' in got) {
       const { copy, why } = got;
       const name = await this.#beside.nameFor(cloud, file, ctx.approved?.target['newName'], signal);
-      const isPlain = !reachesOut(copy.told) && (await this.#isPlain(textsOf(ask), threadId));
+      const isPlain = !isArranged && !reachesOut(copy.told) && (await this.#isPlain(textsOf(ask), threadId));
       return {
         ...{
           file,
@@ -230,7 +232,7 @@ export class OnlineEditor {
     const written = writtenBy(plan.steps).map((h) => h.slice(2));
     return {
       ...{ file, plan, labels, guard: guardOf([account, fileId, ask.op, plan.guard]) },
-      isPlain: ask.op === 'undo' || (await this.#isPlain(written, threadId)),
+      isPlain: ask.op === 'undo' || (!isArranged && (await this.#isPlain(written, threadId))),
       ...(ask.op === 'undo' ? { undoes: ask.editId } : {}),
       who: await who(),
     };
@@ -265,7 +267,7 @@ export class OnlineEditor {
       if (isInPlace && !isCopy) return inPlace();
       throw new XinuError(
         'unsupported',
-        'rows are put in, taken out and sorted only in a sheet of Google, or in a workbook that Excel for the web can change where it is. In this file, add rows behind a table with append',
+        'empty rows are put in, and rows deleted by their number, only in a sheet of Google, or in a workbook that Excel for the web can change where it is. In this file, use append with after, or arrange',
       );
     }
     const base = isInPlace && !isCopy ? this.#baseOf(ask.baseTag, file) : null;

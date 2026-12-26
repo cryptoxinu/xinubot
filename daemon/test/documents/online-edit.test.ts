@@ -281,9 +281,9 @@ test('online.refuse: what is not changed there is said, and nothing goes out', a
       /of their own/,
     ],
     [
-      [{ op: 'structure', kind: 'sort', sheet: 'Data', at: 'x' }],
+      [{ op: 'structure', kind: 'insert_rows', sheet: 'Data' }],
       'invalid_argument',
-      /has kind and sheet and at and by/,
+      /has kind and sheet and at/,
     ],
   ] as [JsonObject[], string, RegExp][])
     refusedWith(await edit({ changes }), code, why);
