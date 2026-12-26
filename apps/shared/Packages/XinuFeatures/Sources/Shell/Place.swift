@@ -88,6 +88,11 @@ struct PhoneShell: View {
           .withoutBars()
         }
     }
+    .onChange(of: stage.talk) { _, talk in
+      guard let talk else { return }
+      stage.talk = nil
+      if path.last != .thread(talk) { go(.thread(talk)) }
+    }
     .onChange(of: stage.page) { _, card in
       guard let card else { return }
       stage.page = nil

@@ -2179,6 +2179,307 @@ public struct TrackerQuery: Codable, Sendable, Equatable {
   }
 }
 
+public struct TrackersQuery: Codable, Sendable, Equatable {
+  public var space: Slug?
+
+  public init(space: Slug? = nil) {
+    self.space = space
+  }
+}
+
+/// A tracker with a row. private: only its writers and the first bot know of it.
+public struct TrackerListed: Codable, Sendable, Equatable {
+  public var space: Slug
+  public var slug: Slug
+  public var rows: Int
+  public var `private`: Bool
+  public var updatedAt: Millis
+
+  public init(space: Slug, slug: Slug, rows: Int, `private`: Bool, updatedAt: Millis) {
+    self.space = space
+    self.slug = slug
+    self.rows = rows
+    self.`private` = `private`
+    self.updatedAt = updatedAt
+  }
+}
+
+public struct TrackersAnswer: Codable, Sendable, Equatable {
+  public var trackers: [TrackerListed]
+
+  public init(trackers: [TrackerListed]) {
+    self.trackers = trackers
+  }
+}
+
+public struct TrackerField: Codable, Sendable, Equatable {
+  public var name: String
+  public var type: Type
+  public var options: [String]?
+
+  public init(name: String, type: Type, options: [String]? = nil) {
+    self.name = name
+    self.type = type
+    self.options = options
+  }
+
+  public enum Type: OpenEnum {
+    case text
+    case number
+    case date
+    case datetime
+    case select
+    case money
+    case person
+    case url
+    case unknown(String)
+
+    public static let known: [Self] = [.text, .number, .date, .datetime, .select, .money, .person, .url]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "text": self = .text
+      case "number": self = .number
+      case "date": self = .date
+      case "datetime": self = .datetime
+      case "select": self = .select
+      case "money": self = .money
+      case "person": self = .person
+      case "url": self = .url
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .text: "text"
+      case .number: "number"
+      case .date: "date"
+      case .datetime: "datetime"
+      case .select: "select"
+      case .money: "money"
+      case .person: "person"
+      case .url: "url"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// shown: each value in words, by its field. origin says whose word the row is.
+public struct TrackerRow: Codable, Sendable, Equatable {
+  public var id: RecordId
+  public var rev: Int
+  public var data: JSONObject
+  public var shown: JSONObject
+  public var origin: Origin
+  public var updatedAt: Millis
+
+  public init(id: RecordId, rev: Int, data: JSONObject, shown: JSONObject, origin: Origin, updatedAt: Millis) {
+    self.id = id
+    self.rev = rev
+    self.data = data
+    self.shown = shown
+    self.origin = origin
+    self.updatedAt = updatedAt
+  }
+}
+
+/// columns: those of the view that was asked for, else every field.
+public struct TrackerPage: Codable, Sendable, Equatable {
+  public var space: Slug
+  public var slug: Slug
+  public var fields: [TrackerField]
+  public var key: [String]
+  public var protected: [String]
+  public var ownerOnly: [String]
+  public var writers: [String]
+  public var `private`: Bool
+  public var views: [String]
+  public var columns: [String]
+  public var rows: [TrackerRow]
+  public var total: Int
+  public var next: String?
+
+  public init(space: Slug, slug: Slug, fields: [TrackerField], key: [String], protected: [String], ownerOnly: [String], writers: [String], `private`: Bool, views: [String], columns: [String], rows: [TrackerRow], total: Int, next: String? = nil) {
+    self.space = space
+    self.slug = slug
+    self.fields = fields
+    self.key = key
+    self.protected = protected
+    self.ownerOnly = ownerOnly
+    self.writers = writers
+    self.`private` = `private`
+    self.views = views
+    self.columns = columns
+    self.rows = rows
+    self.total = total
+    self.next = next
+  }
+}
+
+public struct RecordWritten: Codable, Sendable, Equatable {
+  public var id: RecordId
+  public var rev: Int
+  public var change: Change
+
+  public init(id: RecordId, rev: Int, change: Change) {
+    self.id = id
+    self.rev = rev
+    self.change = change
+  }
+
+  public enum Change: OpenEnum {
+    case added
+    case changed
+    case unchanged
+    case removed
+    case unknown(String)
+
+    public static let known: [Self] = [.added, .changed, .unchanged, .removed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "added": self = .added
+      case "changed": self = .changed
+      case "unchanged": self = .unchanged
+      case "removed": self = .removed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .added: "added"
+      case .changed: "changed"
+      case .unchanged: "unchanged"
+      case .removed: "removed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// was and now: the two values in words.
+public struct RecordChange: Codable, Sendable, Equatable {
+  public var field: String
+  public var before: JSONValue
+  public var after: JSONValue
+  public var was: String
+  public var now: String
+
+  public init(field: String, before: JSONValue, after: JSONValue, was: String, now: String) {
+    self.field = field
+    self.before = before
+    self.after = after
+    self.was = was
+    self.now = now
+  }
+}
+
+/// Where a value stood. says is that in words, and threadId and messageId lead to a message of the owner.
+public struct RecordEvidence: Codable, Sendable, Equatable {
+  public var kind: String
+  public var ref: String
+  public var says: String
+  public var field: String?
+  public var observedAt: Millis
+  public var threadId: ThreadId?
+  public var messageId: MessageId?
+
+  public init(kind: String, ref: String, says: String, field: String? = nil, observedAt: Millis, threadId: ThreadId? = nil, messageId: MessageId? = nil) {
+    self.kind = kind
+    self.ref = ref
+    self.says = says
+    self.field = field
+    self.observedAt = observedAt
+    self.threadId = threadId
+    self.messageId = messageId
+  }
+}
+
+/// by names who made it, in words. undoes: the revision that it took back. gone: what it held was deleted.
+public struct RecordRevision: Codable, Sendable, Equatable {
+  public var rev: Int
+  public var at: Millis
+  public var by: String
+  public var origin: Origin
+  public var change: Change
+  public var changes: [RecordChange]
+  public var evidence: [RecordEvidence]
+  public var undone: Bool
+  public var undoes: Int?
+  public var gone: Bool?
+
+  public init(rev: Int, at: Millis, by: String, origin: Origin, change: Change, changes: [RecordChange], evidence: [RecordEvidence], undone: Bool, undoes: Int? = nil, gone: Bool? = nil) {
+    self.rev = rev
+    self.at = at
+    self.by = by
+    self.origin = origin
+    self.change = change
+    self.changes = changes
+    self.evidence = evidence
+    self.undone = undone
+    self.undoes = undoes
+    self.gone = gone
+  }
+
+  public enum Change: OpenEnum {
+    case added
+    case changed
+    case removed
+    case undone
+    case unknown(String)
+
+    public static let known: [Self] = [.added, .changed, .removed, .undone]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "added": self = .added
+      case "changed": self = .changed
+      case "removed": self = .removed
+      case "undone": self = .undone
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .added: "added"
+      case .changed: "changed"
+      case .removed: "removed"
+      case .undone: "undone"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// The newest first. canUndo: the revision that Undo would take back now.
+public struct RecordHistoryAnswer: Codable, Sendable, Equatable {
+  public var id: RecordId
+  public var space: Slug
+  public var tracker: Slug
+  public var title: String
+  public var rev: Int
+  public var removed: Bool
+  public var canUndo: Int?
+  public var revisions: [RecordRevision]
+  public var next: Int?
+
+  public init(id: RecordId, space: Slug, tracker: Slug, title: String, rev: Int, removed: Bool, canUndo: Int? = nil, revisions: [RecordRevision], next: Int? = nil) {
+    self.id = id
+    self.space = space
+    self.tracker = tracker
+    self.title = title
+    self.rev = rev
+    self.removed = removed
+    self.canUndo = canUndo
+    self.revisions = revisions
+    self.next = next
+  }
+}
+
 public struct RecordUpsert: Codable, Sendable, Equatable {
   public let type: String
   public var recordId: RecordId?
@@ -5788,6 +6089,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/entities/{id}/merge", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/entities/{id}/split", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/entities/{id}/voice", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/trackers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/trackers/{space}/{slug}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/trackers/{space}/{slug}/records", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/wiki/{space}", auth: .device, approvalKey: nil, mutation: false, transient: false),

@@ -201,6 +201,7 @@
     /// The taps on views that were taken.
     public private(set) var taps: [ViewActRequest] = []
     private var tasks = FakeTasks()
+    private var records = FakeRecords()
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
     private var runs: [RunId: ThreadId] = [:]
@@ -441,6 +442,9 @@
     public func keep(_ task: TaskNote, _ what: String, at: Date? = nil) -> String {
       tasks.keep(task, what, at: (at ?? now()).millis)
     }
+
+    /// A row of a tracker, by what was changed in it.
+    public func keep(_ history: RecordHistoryAnswer) { records.keep(history) }
 
     /// A file that a card or a message names.
     public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
@@ -734,6 +738,11 @@
       case ("GET", "tasks", 3):
         guard let note = tasks.note(words[1], words[2]) else { throw refusal(.notFound) }
         return try json(note)
+      case ("GET", "records", 3):
+        guard let page = records.page(words[1], after: number("after")) else {
+          throw refusal(.notFound)
+        }
+        return try json(page)
       case ("GET", "threads", 3):
         if broken == .emptyHistory { return try json(ThreadEventsPage(events: [], more: true)) }
         let before = number("before") ?? .max
@@ -794,6 +803,12 @@
         return try json(answer)
       }
       switch (words[0], words.last ?? "") {
+      case ("records", "undo"):
+        let request = try read(RecordUndoRequest.self, body)
+        let written = records.undo(
+          words[1], rev: request.rev, by: "You, on this device", at: now().millis)
+        guard let written else { throw refusal(.conflict) }
+        return try json(written)
       case ("pause", _):
         if !settings.isPaused { pauses += 1 }
         _ = try change(words, fields, by: device)

@@ -634,6 +634,11 @@ public final class Workspace {
     try await read("/tasks/\(bot)/\(name)")
   }
 
+  /// What was changed in a row of a tracker.
+  public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
+    try await read("/records/\(record)/history" + (after.map { "?after=\($0)" } ?? ""))
+  }
+
   func read<T: Decodable>(_ path: String) async throws -> T {
     let data = try await engine.read(path)
     guard let answer: T = Lenient.decode(try JSONDecoder().decode(JSONValue.self, from: data))

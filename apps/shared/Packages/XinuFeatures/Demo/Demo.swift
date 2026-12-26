@@ -27,6 +27,8 @@
       case tasks
       /// Under an answer: a newer password, one in other people's words, and a rule that one bot has of its own.
       case receipts
+      /// Rows of a tracker behind a table, with what was changed in them, and values to tick.
+      case tracker
       /// A screen of the design with its own talk.
       case scene(String)
       /// One thread with the first sample of a kind, or with all of them, the hostile ones included.
@@ -43,6 +45,7 @@
         case "new": self = .new
         case "tasks": self = .tasks
         case "receipts": self = .receipts
+        case "tracker": self = .tracker
         case _ where name.hasPrefix("scene."): self = .scene(String(name.dropFirst(6)))
         case _ where name.hasPrefix("card."):
           self = .card(CardKind(rawValue: String(name.dropFirst(5))))
@@ -209,6 +212,7 @@
       case .fresh, .new: await DemoTalks(daemon).begin()
       case .tasks: await DemoTalks(daemon).teach()
       case .receipts: await DemoTalks(daemon).receipts()
+      case .tracker: await DemoTalks(daemon).tracker()
       case .scene(let name): await DemoScenes(daemon).fill(name)
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)

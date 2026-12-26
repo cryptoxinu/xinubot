@@ -1521,8 +1521,14 @@
       "columns": {
         "space": { "type": "text", "mark": "metadata" },
         "slug": { "type": "text", "mark": "metadata" },
-        "schema": { "type": "json", "mark": "metadata" },
-        "views": { "type": "json", "mark": "metadata" },
+        "schema": { "type": "json", "mark": "content" },
+        "views": { "type": "json", "mark": "content" },
+        "origin": {
+          "type": "text",
+          "values": ["owner", "agent", "untrusted", "imported", "system"],
+          "mark": "metadata"
+        },
+        "made_by": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       }
     },
@@ -1540,6 +1546,7 @@
         },
         "labels": { "type": "json", "mark": "metadata" },
         "updated_by_run": { "type": "text", "optional": true, "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" },
         "deleted_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
@@ -1601,6 +1608,9 @@
           "values": ["owner", "agent", "untrusted", "imported", "system"],
           "mark": "metadata"
         },
+        "labels": { "type": "json", "mark": "metadata" },
+        "device_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "change_id": { "type": "text", "mark": "metadata" },
         "at": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },

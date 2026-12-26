@@ -66,6 +66,11 @@ struct MacShell: View {
       desk.isSigning = id != nil
       if id == nil, desk.isInTalk { desk.write() }
     }
+    .onChange(of: stage.talk) { _, talk in
+      guard let talk else { return }
+      stage.talk = nil
+      desk.go(to: .thread(talk))
+    }
     .onChange(of: stage.page) { _, card in
       guard let card else { return }
       stage.page = nil
