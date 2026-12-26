@@ -40,6 +40,8 @@ test('for_bots: a wish that reaches the bot becomes the card, marked, and only t
   assert.equal(card?.body['title'], 'Which model should everyone use?');
   assert.deepEqual([card.body['wish'], card.body['actions']], [second, ['automatic', 'set']]);
   assert.equal((card.body['options'] as unknown[]).length, 2);
+  // Code has written all of it. The app shows none that says it is a bot's.
+  assert.equal(d.rows('SELECT created_by FROM cards WHERE id = ?', card.id)[0]?.['created_by'], 'engine');
   assert.match(told(d), /Nothing has changed yet/);
   assert.deepEqual([choices(d), lines(d, id)], [[], []]);
   // The bot has put up this card, so a word that may be meant for the bot is no answer to it.

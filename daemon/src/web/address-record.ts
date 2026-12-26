@@ -1,5 +1,5 @@
 import type { Json, MessageBlock } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, atReset } from '../engine/rows.ts';
 import { addressIn, ownParts, ownWords } from '../policy/named-sites.ts';
 import type { AddressFacts } from '../policy/types.ts';
 import { plainWords } from '../browser/write-words.ts';
@@ -260,7 +260,7 @@ function threadsAbove(r: Reader, threadId: string): string[] {
     const above = r
       .prepare(
         `SELECT p.thread_id FROM runs c JOIN runs p ON p.id = c.parent_id
-         WHERE c.thread_id = ? ORDER BY c.id DESC LIMIT 1`,
+         WHERE c.thread_id = ? ORDER BY c.rowid DESC LIMIT 1`,
       )
       .get([all.at(-1) ?? '']);
     const id = above === undefined ? null : String(above['thread_id']);
@@ -270,17 +270,20 @@ function threadsAbove(r: Reader, threadId: string): string[] {
   return all;
 }
 
-/** A pause and a compaction go on with what there was; only a reset begins with nothing (rule 27). */
+/**
+ * A pause and a compaction go on with what there was; only a reset begins with nothing (rule 27). For the steps, which
+ * share no number with a session: the messages go by `atReset`.
+ */
 const SINCE = `ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ? AND reason = 'reset'), 0)`;
 
 function messagesIn(r: Reader, id: string): { id: string; blocks: MessageBlock[]; own: boolean }[] {
   return r
     .prepare(
       `SELECT m.id, m.blocks, m.source, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.created_at > ${SINCE}
-       ORDER BY m.id DESC LIMIT ?`,
+       WHERE m.thread_id = ? AND m.role = 'owner' AND m.n > ${atReset('?1')}
+       ORDER BY m.n DESC LIMIT ?2`,
     )
-    .all([id, id, MAX_MESSAGES])
+    .all([id, MAX_MESSAGES])
     .map((m) => ({
       ...{ id: String(m['id']), blocks: JSON.parse(String(m['blocks'])) as MessageBlock[] },
       // A program can write as a `cli` device, so its words are a source like any other. So are those of a
@@ -295,7 +298,7 @@ export function ownMessages(r: Reader, where: { threadId: string } | { space: st
     .prepare(
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id JOIN threads t ON t.id = m.thread_id
        WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1
-       ORDER BY m.id DESC LIMIT ?`,
+       ORDER BY m.n DESC LIMIT ?`,
     )
     .all([where.space, MAX_MESSAGES])
     .map((m) => JSON.parse(String(m['blocks'])) as MessageBlock[]);

@@ -1,7 +1,7 @@
 import type { Labels } from '@xinu/proto';
 import { type Reader, meta } from '../engine/rows.ts';
 import { threadRecord } from '../gateway/records.ts';
-import type { CardContent, EventRow, OwnerStateRow, Tx } from '../store/index.ts';
+import type { EngineContent, EventRow, OwnerStateRow, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { titleInShort } from '../vault/short.ts';
@@ -74,7 +74,7 @@ export function deliver(
   p: Parts,
   t: Tx,
   { s, a, all }: { s: Stored; a: Automation; all: readonly Occurrence[] },
-  cards: readonly CardContent[],
+  cards: readonly EngineContent[],
   more: { labels?: Labels; key?: string } = {},
 ): string[] {
   const [o] = all;
@@ -92,16 +92,23 @@ export function deliver(
     });
   });
 }
-/** What a run has shown the owner, by the cards. */
-export function deliveredBy(p: Parts, t: Tx, o: Occurrence, runId: string): string[] {
-  const cards = t
+const resultsOf = (r: Reader, runId: string): { id: string; state: string }[] =>
+  r
     .prepare(
-      `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
+      `SELECT c.id, c.state FROM cards c JOIN runs r ON r.id = c.run_id
        WHERE r.root_id = ? AND c.kind IN (SELECT value FROM json_each(?)) ORDER BY c.id`,
     )
-    .all([runId, JSON.stringify(RESULTS)]);
-  cards.forEach((c, i) => insertDelivery(p, t, `${o.id}:${i}`, o.id, String(c['id'])));
-  return cards.map((c) => String(c['id']));
+    .all([runId, JSON.stringify(RESULTS)])
+    .map((c) => ({ id: String(c['id']), state: String(c['state']) }));
+export const openResults = (r: Reader, runId: string): string[] =>
+  resultsOf(r, runId)
+    .filter((c) => c.state === 'open')
+    .map((c) => c.id);
+/** What a run has shown the owner, by the cards. */
+export function deliveredBy(p: Parts, t: Tx, o: Occurrence, runId: string): string[] {
+  const cards = resultsOf(t, runId);
+  cards.forEach((c, i) => insertDelivery(p, t, `${o.id}:${i}`, o.id, c.id));
+  return cards.map((c) => c.id);
 }
 
 /** After results went out: they count until the owner opens one, and towards the number after which it stops. */
