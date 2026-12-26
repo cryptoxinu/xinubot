@@ -257,5 +257,5 @@ daemon/src/try/  apps/shared/Packages/XinuFeatures/Sources/Update/
 |---|---|
 | How many kept installations | All of them. Over 40 MB together the oldest with the same schema as its neighbour goes |
 | Notes that a lane forgot | The act lists the merged branches that touched an app or `recipes/` and brought no note, and refuses until each has one or the word `none` with a reason |
-| Two approvals for one signing job, as the job `sentinel` asks too | L33 moves its check into the first step of the job that signs, so the owner approves the Mac, the phone and the offer once each |
+| Two approvals for one signing job, as the job `sentinel` asks too | Done by L33: its check is the first step of the job that signs, so the owner approves the Mac, the phone and the offer once each |
 | A part that has no kept data yet, since its lane is not merged | It joins with its lane. The list of tables says which are missing |

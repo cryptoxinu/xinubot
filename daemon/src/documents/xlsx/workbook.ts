@@ -125,11 +125,20 @@ interface Main {
   sheets: { name: string; state: string; rel: string }[];
   from1904: boolean;
   manual: boolean;
+  /** It asks for a full calculation when it is opened. */
+  onLoad: boolean;
   recalculate: boolean;
   names: number;
 }
 async function readMain(p: Package, part: string): Promise<Main> {
-  const main: Main = { sheets: [], from1904: false, manual: false, recalculate: false, names: 0 };
+  const main: Main = {
+    sheets: [],
+    from1904: false,
+    manual: false,
+    onLoad: false,
+    recalculate: false,
+    names: 0,
+  };
   let first = true;
   await p.xml(part, {
     open: (tag, a) => {
@@ -141,7 +150,8 @@ async function readMain(p: Package, part: string): Promise<Main> {
       else if (tag === 'calcPr') {
         main.manual = a['calcMode'] === 'manual';
         const isDone = a['calcCompleted'] === undefined || isTrue(a['calcCompleted']);
-        main.recalculate = isTrue(a['fullCalcOnLoad']) || isTrue(a['forceFullCalc']) || !isDone;
+        main.onLoad = isTrue(a['fullCalcOnLoad']);
+        main.recalculate = isTrue(a['forceFullCalc']) || !isDone;
       } else if (tag === 'definedName' && !(a['name'] ?? '').startsWith('_xlnm.')) main.names++;
     },
   });
@@ -164,14 +174,14 @@ async function readTable(p: Package, part: string, sheet: string): Promise<Named
   return made;
 }
 
-/** `hasOwnFlag`: an edit of ours asked for the full calculation, so what the app stored before it holds still (rule 9). */
+/** `hasOwnFlag`: an edit of ours asked for the full calculation, so what the app stored before it holds still, unless the file gives another reason to doubt it (rule 9). */
 export async function openWorkbook(
   p: Package,
   main: string,
   { today, hasOwnFlag }: { today: string; hasOwnFlag: boolean },
 ): Promise<Book> {
   const said = await readMain(p, main);
-  const facts = { ...said, recalculate: said.recalculate && !hasOwnFlag };
+  const facts = { ...said, recalculate: said.recalculate || (said.onLoad && !hasOwnFlag) };
   if (facts.sheets.length === 0) throw broken('it has no sheet');
   const parts = new Map(p.relations(main).map((r) => [r.id, r]));
   const entries = facts.sheets.map(({ name, state, rel }): SheetEntry => {

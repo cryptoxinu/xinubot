@@ -16,6 +16,8 @@ export interface Area {
 export interface Reference extends Area {
   moves: readonly [top: boolean, left: boolean, bottom: boolean, right: boolean];
   ownRow?: boolean;
+  /** The range whose shape it takes on, once both stand where the cell puts them. */
+  shape?: Reference;
 }
 export interface NamedTable extends Area {
   header: number;
@@ -218,8 +220,7 @@ function stretch(tokens: readonly Token[], at: number): void {
     more.length === 0 && t?.is === 'references' && t.all.length === 1 ? t.all[0] : undefined;
   const [test, sum] = [single(first), single(third)];
   if (test === undefined || sum === undefined) return unbounded();
-  sum.bottom = Math.max(sum.bottom, Math.min(MAX_ROW, sum.top + test.bottom - test.top));
-  sum.right = Math.max(sum.right, Math.min(MAX_COLUMN, sum.left + test.right - test.left));
+  sum.shape = test;
 }
 
 /** A formula with what it reads, as it stands in its cell. */
@@ -238,8 +239,19 @@ export interface Formula {
   out: Area;
 }
 
+type Cell = Pick<Formula, 'row' | 'down' | 'along'>;
 /** The place of a reference for one cell. Null for one that goes over the edge of the sheet and comes in again. */
-function placed(f: Formula, r: Reference): Area | null {
+export function placed(f: Cell, r: Reference): Area | null {
+  const [area, shape] = [shifted(f, r), r.shape === undefined ? undefined : shifted(f, r.shape)];
+  if (area === null || shape === undefined) return area;
+  if (shape === null) return null;
+  return {
+    ...area,
+    bottom: Math.max(area.bottom, Math.min(MAX_ROW, area.top + shape.bottom - shape.top)),
+    right: Math.max(area.right, Math.min(MAX_COLUMN, area.left + shape.right - shape.left)),
+  };
+}
+function shifted(f: Cell, r: Reference): Area | null {
   if (r.ownRow === true) return { ...r, top: f.row, bottom: f.row };
   const [a, b, c, d] = r.moves;
   const rows = [r.top + (a ? f.down : 0), r.bottom + (c ? f.down : 0)];
