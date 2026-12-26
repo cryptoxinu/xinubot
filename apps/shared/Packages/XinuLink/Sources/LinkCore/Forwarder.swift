@@ -276,6 +276,8 @@ public final class Slots: Sendable {
 
   public init(_ count: Int) { state = Mutex((count, [])) }
 
+  public var inLine: Int { state.withLock { $0.waiting.count } }
+
   /// Throws when the caller is cancelled while it waits. It holds nothing then and gives nothing back.
   public func take() async throws {
     let id = UUID()
