@@ -133,7 +133,7 @@ struct RulesPage: View {
           "sparkles", Text(MarkedText.attributed(entry.words ?? entry.key)),
           entry.counts ? nil : RuleWords.why(notCounting: entry.why), id: "rules.provider",
           isLong: true
-        ) { go(.key) }
+        ) { go(.surface(SignInsSurface.list)) }
       }
       lead(
         "link", Text("Connections"), "Accounts, and what is read there", id: "rules.connections"

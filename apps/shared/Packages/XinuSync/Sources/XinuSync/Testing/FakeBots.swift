@@ -208,7 +208,7 @@
       return try json(page)
     }
 
-    func choose(model fields: JSONObject) throws -> Data {
+    public func choose(model fields: JSONObject) throws -> Data {
       guard fields["scope"] == .string("bot"), case .string(let slug)? = fields["id"] else {
         throw refusal(.unsupported)
       }

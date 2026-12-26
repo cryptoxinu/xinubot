@@ -136,6 +136,9 @@ public struct Prices: Decodable, Sendable, Equatable {
   public struct Missing: Decodable, Sendable, Hashable {
     public let provider: String
     public let model: String
+    public init(provider: String, model: String) {
+      (self.provider, self.model) = (provider, model)
+    }
   }
   public let missing: [Missing]
 }
@@ -194,15 +197,4 @@ extension Workspace {
     }
     return answer
   }
-}
-
-/// What `GET /models` answers: the models that a key opens, and an entry for each space that the owner may sign.
-public struct ModelOffer: Decodable, Sendable {
-  public struct Model: Decodable, Sendable { public let model: String }
-  public struct Suggestion: Decodable, Sendable {
-    public let space: Slug
-    public let entry: JSONObject
-  }
-  public let models: [Model]
-  public let suggested: [Suggestion]
 }

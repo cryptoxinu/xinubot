@@ -47,14 +47,16 @@ public enum SignInModule: CardModule {
     return body
   }
 
-  /// A connection is signed in from here (`SignInPart`). Any other account is at the Mac.
+  /// A connection is signed in from here (`SignInPart`). One without a name is the plan of a company of models, whose
+  /// sheet does all of it.
   public static func actions(_ model: SignInCard, _ status: CardStatus) -> [CardAction] {
-    let done = CardAction(
-      id: "done", title: "Done at the Mac", style: .main,
-      effect: .answer(CardAnswerBody(action: "done_at_mac")))
+    let sheet = SignInsSurface.route(to: model.accountId)
+    let again = CardAction(
+      id: "sign_in", title: "Sign in again", style: .main,
+      effect: .open(surface: sheet.surface, sheet.parameters))
     let later = CardAction(
       id: "give_up", title: "Not now", effect: .answer(CardAnswerBody(action: "give_up")))
-    return model.name == nil ? [done, later] : [later]
+    return model.name == nil ? [again, later] : [later]
   }
 
   @ViewBuilder public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
@@ -72,10 +74,7 @@ public enum SignInModule: CardModule {
       }
       .accessibilityElement(children: .combine)
     } else {
-      AtTheMac(
-        symbol: "person.badge.key",
-        what: Text("Sign in to \(Text(MarkedText.attributed(model.accountId)).exactly())"),
-        why: Text(words(model.reason)))
+      ModelSignInRow(id: model.accountId, why: words(model.reason), stage: context.stage)
     }
   }
 
@@ -97,6 +96,27 @@ public enum SignInModule: CardModule {
     case "setup_incomplete": "The set-up of this account is not finished."
     case "host_permission": "Your Mac has to give a permission first."
     default: "This account needs a new sign-in."
+    }
+  }
+}
+
+/// The card has nothing but the id of this sign-in, which says nothing to the owner, so the Mac is asked for its name.
+private struct ModelSignInRow: View {
+  let id: AccountId
+  let why: String
+  let stage: Stage
+  @State private var name: String?
+
+  var body: some View {
+    TileRow(
+      "person.badge.key",
+      title: name.map { Text(verbatim: $0).exactly() } ?? Text("The sign-in of a model"),
+      line: Text(why)
+    )
+    .task {
+      // Without an answer the words above stay, which are true of each of them.
+      let doors = try? await (stage.host as? any PickerHost)?.modelDoors()
+      name = doors?.signIns.first { $0.id == id }?.label
     }
   }
 }

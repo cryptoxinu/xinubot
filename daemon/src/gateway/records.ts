@@ -1,5 +1,6 @@
 import type { Json, Labels, MessageRecord, ProposalRecord, SnapshotRun, ThreadRecord } from '@xinu/proto';
 import type { Row, SqlDriver } from '../store/index.ts';
+import { type AnsweredBy, shownAnsweredBy } from '../store/messages.ts';
 import { chipsIn } from '../vault/chip.ts';
 
 const maybe = <K extends string>(name: K, v: unknown): Record<K, never> | object =>
@@ -30,6 +31,9 @@ export function messageRecord(rows: Pick<SqlDriver, 'prepare'>, r: Row): Message
     ...maybe('clientOpId', r['client_op_id']),
     ...maybe('runId', r['run_id']),
     ...(chips.length === 0 ? {} : { chips }),
+    ...(typeof r['answered_by'] === 'string'
+      ? shownAnsweredBy(JSON.parse(r['answered_by']) as AnsweredBy)
+      : {}),
   };
 }
 

@@ -207,9 +207,9 @@ extension RosterModel {
   func spaces(of bot: Slug?) -> [Slug] {
     let all = bot.flatMap { entry($0).map { [$0] } } ?? pinned + others + hidden
     let there = Set(all.flatMap(\.bot.spaces))
-    let known = KeyModel.spaces.filter(there.contains)
+    let known = SignInFlow.usualSpaces.filter(there.contains)
     let found = known + there.subtracting(known).sorted()
-    return found.isEmpty ? KeyModel.spaces : found
+    return found.isEmpty ? SignInFlow.usualSpaces : found
   }
 }
 

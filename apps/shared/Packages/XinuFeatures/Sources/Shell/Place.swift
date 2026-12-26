@@ -43,7 +43,6 @@ public enum Place: Hashable, Sendable {
   /// What was written in talks that a backup did not have.
   case leftOver
   case setUp
-  case key
   case limits
   case models
   /// Standing permissions, changes of the rules that wait for a signature, and a folder to share.
@@ -207,7 +206,6 @@ struct PhoneShell: View {
       case _ where name.hasPrefix("file."): return .file(String(name.dropFirst(5)))
       case _ where name.hasPrefix("history."): return .history(String(name.dropFirst(8)))
       case "setup": return .setUp
-      case "key": return .key
       case "limits": return .limits
       case "models": return .models
       case "waiting": return .waiting
@@ -227,8 +225,8 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "new_bot", "inbox", "rooms",
-    /// "you", "mandates", "mac", "log", "connection", "relay", "device", "setup", "key", "limits", "models", "waiting",
-    /// "folder", "kept", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
+    /// "you", "mandates", "mac", "log", "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder",
+    /// "kept", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
     /// "memory.<slug>", "suggestions", "voices", "voice.<slug>", "audiences", "file.<path>", "history.<path>", the name
     /// of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change
     /// of the rules.
@@ -284,7 +282,6 @@ struct PlaceView: View {
     case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
     case .device: DevicePage(workspace: workspace, stage: stage, roster: roster)
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
-    case .key: ModelKeyPage(workspace: workspace, roster: roster, stage: stage)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
     case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .waiting:

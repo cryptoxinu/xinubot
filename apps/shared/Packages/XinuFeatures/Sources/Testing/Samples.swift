@@ -516,6 +516,24 @@
           oneLine: oneLine, fullAccess: fullAccess))
     }
 
+    public static func picker(
+      _ title: String = "Which model for this chat?",
+      options: [String] = ["Opus 5.6", "Haiku 5.5"],
+      wish: Int? = nil, change: [String]? = nil
+    ) -> CardRecord.Body {
+      let all = options.map {
+        PickerOption(ref: ModelRef(provider: "claude", model: $0.lowercased()), label: $0)
+      }
+      return .modelPicker(
+        ModelPickerCard(
+          role: .talk, scope: .thread, title: title,
+          current: "Now: Sonnet 5.6, because this is an ordinary question.", options: all,
+          actions: [.automatic, .set, .changeForEveryone], wish: wish.map { all[$0].ref },
+          change: change.map {
+            ModelPickerChange(id: "chg_1", digest: sha256Hex("lines"), lines: $0)
+          }))
+    }
+
     public func renewal(_ count: Int = 2) -> CardRecord.Body {
       let subjects: [Subject] = [
         .account(AccountSubject(account: "me@example.com")),
@@ -869,6 +887,12 @@
           Self.notice(
             "The phone “Kitchen” can talk to your bots now. It was added on the Mac “Desk”.",
             code: "device_enrolled", [.ack, .notMe]),
+        ]
+      case .modelPicker:
+        return [
+          Self.picker(), Self.picker(wish: 1), Self.picker(long, wish: 0),
+          Self.picker(trick, change: [long, trick, "Poppy: Sonnet 5.6 → Opus 5.6"]),
+          Self.picker("", options: []),
         ]
       default: return []
       }

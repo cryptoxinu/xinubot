@@ -1,21 +1,32 @@
 import { onBotRemoved } from '../bots/ends.ts';
+import { registerConnectionSource } from '../connections/registry.ts';
 import type { Run, RunContext } from '../engine/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { onCardAnswer, onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
-import type { ContextPolicy, ModelControl, ModelRef } from '../models/types.ts';
+import type { ModelFacts } from '../models/facts.ts';
+import { planDoors } from '../models/plan-door.ts';
+import type { ContextPolicy, ModelControl, ModelRef, Skipped } from '../models/types.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
+import type { AnsweredBy } from '../store/messages.ts';
+import { answeredBy } from './automatic-words.ts';
+import { takeBackBounds } from './bounds.ts';
 import { Changes } from './changes.ts';
 import { chosenAt } from './chosen-at.ts';
 import { registerModelCard } from './for-bots.ts';
+import { namedOfSignIns } from './disowned.ts';
 import { Places } from './places.ts';
 import { Resolver } from './resolver.ts';
+import { mountPickerRoutes } from './picker-routes.ts';
+import { mountProgramRoutes } from './program-routes.ts';
 import { mountRoutes } from './routes.ts';
+import { signInSource } from './sign-in-source.ts';
+import { SignIns } from './sign-ins.ts';
 import { type Answered, noteStandIn } from './stand-in.ts';
 import { CHANGED, ModelTalk } from './talk.ts';
-import type { Resolved, Role, Where } from './types.ts';
+import type { ByAutomatic, Resolved, Role, Where } from './types.ts';
 
 /** What the lane gives to the rest of the daemon. */
 export interface ModelChoice {
@@ -23,6 +34,13 @@ export interface ModelChoice {
   resolve(role: Role, where: Where, policy?: ContextPolicy): Resolved;
   /** Tells the owner of a talk, or keeps with the run, when another model answered than the one that was chosen. */
   answered(ctx: Pick<RunContext, 'run' | 'commit'>, a: Answered): void;
+  /** What a talk keeps with an answer: who gave it, and for one of Automatic's the line under it (R-563). */
+  answeredBy(a: {
+    ref: ModelRef;
+    passed: readonly Skipped[];
+    chain: readonly ModelRef[];
+    automatic?: ByAutomatic;
+  }): AnsweredBy;
   /** Tells the owner in one line which models turned their order down, with the others to try it with (R-547). Once for a run. */
   turnedDown(t: Tx, run: Run, by: readonly ModelRef[]): void;
   /** When the owner last chose the model that this run begins with; 0 when they never did. */
@@ -48,9 +66,10 @@ export function modelControlModule(): DaemonModule {
       const control = (): ModelControl => h.port('modelControl');
       const maybeControl = (): ModelControl | null => h.optional('modelControl');
       const roster = () => h.optional('roster');
+      const facts = (): ModelFacts | null => h.optional('modelFacts');
       const policy = () => h.port('policyChanges');
       const places = new Places({ clock, home: () => h.optional('homeRepo'), roster });
-      const resolver = new Resolver({ clock, places, roster, control: maybeControl });
+      const resolver = new Resolver({ clock, places, roster, control: maybeControl, facts });
       const changes = new Changes({
         clock,
         newId: idMaker(clock),
@@ -62,13 +81,7 @@ export function modelControlModule(): DaemonModule {
       });
       const signals = () => h.port('signals');
       const talk = new ModelTalk({
-        clock,
-        control: maybeControl,
-        changes,
-        places,
-        resolver,
-        policy,
-        signals,
+        ...{ clock, control: maybeControl, facts, changes, places, resolver, policy, signals },
       });
 
       h.provide('modelChoice', {
@@ -77,6 +90,7 @@ export function modelControlModule(): DaemonModule {
             resolver.resolve(r, role, where, given === undefined ? {} : { policy: given }),
           ),
         answered: (ctx, a) => noteStandIn(ctx, { clock, control: maybeControl, store: () => h.store }, a),
+        answeredBy: (a) => answeredBy(facts()?.all() ?? [], a),
         turnedDown: (t, run, by) => talk.turnedDown(t, run, by),
         chosenAt: (r, run) => chosenAt(r, resolver, run),
         askForWriting: (t, a) => talk.askForWriting(t, a),
@@ -86,12 +100,42 @@ export function modelControlModule(): DaemonModule {
         ...{ clock, control, roster, places, resolver, changes },
         prices: () => h.optional('prices'),
       });
+      const need = (): ModelFacts => h.port('modelFacts');
+      // One that is off or paused says so itself, at its door.
+      const plansKnown = async (): Promise<void> => {
+        const modules = new Set(planDoors.keys().flatMap((runtime) => planDoors.moduleOf(runtime) ?? []));
+        await Promise.allSettled([...modules].map((name) => h.need(name)));
+      };
+      const signIns = new SignIns({
+        ...{ clock, newId: idMaker(clock), control, facts: need, roster, places },
+        connections: () => h.port('connections'),
+        audit: () => h.optional('audit'),
+        isPlanOnly: (id) => h.optional('claudePlan')?.billingSafe(id) ?? false,
+      });
+      mountPickerRoutes({
+        ...{ clock, control, facts: need, resolver, signIns, policy },
+        checks: { control, roster },
+        store: () => h.store,
+        log: () => h.log,
+        plansKnown,
+      });
+      mountProgramRoutes({ plansKnown, audit: () => h.optional('audit') });
+      registerConnectionSource(
+        'provider',
+        signInSource({ store: () => h.store, helper: () => h.port('helper') }),
+      );
       registerTurnHandler('model-control', 10, talk.answer);
       onCardAnswer('model_picker', talk.onCard);
       registerModelCard({ store: () => h.store, talk });
       onNoticeAction(CHANGED, talk.onUndo);
       onBotRemoved((t, { slug }) => changes.removed(t, slug));
-      h.extend('devices', (d) => d.onDisowned((t, gone) => changes.takeBack(t, gone)));
+      h.extend('devices', (d) =>
+        d.onDisowned((t, gone) => [
+          ...changes.takeBack(t, gone),
+          ...takeBackBounds(t, gone, clock.now()),
+          ...namedOfSignIns(t, gone.devices),
+        ]),
+      );
     },
   };
 }

@@ -14,19 +14,20 @@ struct ModelsPage: View {
   @State private var usage = Reading<Usage>()
   @State private var signIns = Reading<SignIns>()
   @State private var prices = Reading<Prices>()
-  @State private var choice = Reading<ModelChoice>()
+  @State private var models: ModelPickerAnswer?
   /// The amounts of the days in words, below their picture.
   @State private var showsDays = false
 
   var body: some View {
     SidePage("Models", id: "models") {
       VStack(alignment: .leading, spacing: Space.ten) {
-        if let why = choice.value?.resolved.why {
-          Text(MarkedText.attributed(why)).font(Letters.lead).foregroundStyle(Tint.ink)
+        if let now = models?.now {
+          Text(verbatim: now).exactly().font(Letters.lead).foregroundStyle(Tint.ink)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Space.s).padding(.bottom, Space.s)
             .accessibilityIdentifier("models.who")
         }
+        ways.padding(.horizontal, -Space.l).padding(.bottom, Space.s)
         ForEach(prices.value?.missing ?? [], id: \.self) { model in
           PriceCard(model: model, workspace: workspace, stage: stage) { await read() }
         }
@@ -40,6 +41,8 @@ struct ModelsPage: View {
         Pill("Change the limits", .pale, size: .large, id: "models.limits") { go(.limits) }
       }
     }
+    .saysDone(stage)
+    .readsModels(for: .everyone, workspace, stage, into: $models)
     .rereads(workspace, stage, on: workspace.news.spending) { await read() }
   }
 
@@ -47,9 +50,20 @@ struct ModelsPage: View {
     async let one: Void = usage.read("/usage", of: workspace)
     async let two: Void = signIns.read("/models/usage", of: workspace)
     async let three: Void = prices.read("/prices", of: workspace)
-    async let four: Void = choice.read("/models/choice?role=talk&scope=everyone", of: workspace)
-    async let five: Void = roster.access.load()
-    _ = await (one, two, three, four, five)
+    async let four: Void = roster.access.load()
+    _ = await (one, two, three, four)
+  }
+
+  private var ways: some View {
+    PageCards {
+      PageCard("brain", "Who answers", line: PickerWords.short(models), id: "models.choose") {
+        let opens = PickerSurface.route()
+        Task { await stage.perform(.open(surface: opens.surface, opens.parameters), card: nil) }
+      }
+      PageCard("key", "Sign-ins", line: "Your plans and keys", id: "models.sign_ins") {
+        go(.surface(SignInsSurface.list))
+      }
+    }
   }
 
   @ViewBuilder private var waiting: some View {
@@ -290,31 +304,46 @@ private struct PriceCard: View {
   let workspace: Workspace
   let stage: Stage
   let done: () async -> Void
-  @State private var input = ""
-  @State private var output = ""
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
       CardHead(
         Text("What does \(ModelName.words(model.model)) cost?"),
-        line: Text(
-          "\(SpendingWords.provider(model.provider)) does not say, so your bots cannot use it. The price list there has two numbers for a million tokens."
-        ))
-      TextField("What goes in, in dollars", text: $input).amountEntry().entryLook()
-        .accessibilityIdentifier("price.in")
-      AmountEntry("What comes out, in dollars", text: $output, id: "price.out") {
-        Task {
-          guard let input = Money.micro(input), let output = Money.micro(output) else { return }
-          do {
-            try await workspace.tell(price: input, output, of: model)
-            await done()
-          } catch { stage.problem = Words.problem(error) }
-        }
+        line: Text(PriceFields.why(SpendingWords.provider(model.provider))))
+      PriceFields { input, output in
+        do {
+          try await workspace.tell(price: input, output, of: model)
+          await done()
+        } catch { stage.problem = Words.problem(error) }
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(Space.l).ground(.card)
     .accessibilityElement(children: .contain).accessibilityIdentifier("price.missing")
+  }
+}
+
+/// The two numbers of a price list, in millionths of a dollar for a million tokens.
+struct PriceFields: View {
+  let tell: (_ input: Int, _ output: Int) async -> Void
+  @State private var input = ""
+  @State private var output = ""
+
+  init(tell: @escaping (_ input: Int, _ output: Int) async -> Void) { self.tell = tell }
+
+  static func why(_ company: String) -> LocalizedStringKey {
+    "\(company) does not say, so your bots cannot use it. The price list there has two numbers for a million tokens."
+  }
+
+  var body: some View {
+    TextField("What goes in, in dollars", text: $input).amountEntry().entryLook()
+      .accessibilityIdentifier("price.in")
+    AmountEntry("What comes out, in dollars", text: $output, id: "price.out") {
+      Task {
+        guard let input = Money.micro(input), let output = Money.micro(output) else { return }
+        await tell(input, output)
+      }
+    }
   }
 }
 

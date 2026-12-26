@@ -3903,7 +3903,7 @@ public enum ModelScope: OpenEnum {
   }
 }
 
-/// An ordered chain of refs and the switching mode for it (L40). An absent choice means clear.
+/// An ordered chain of refs and the switching mode for it (L40). automatic: the daemon chooses by the task, and refs is empty (R-563). An absent choice means clear.
 public struct Selection: Codable, Sendable, Equatable {
   public var refs: [ModelRef]
   public var mode: Mode
@@ -3918,14 +3918,16 @@ public struct Selection: Codable, Sendable, Equatable {
   public enum Mode: OpenEnum {
     case fixed
     case balanced
+    case automatic
     case unknown(String)
 
-    public static let known: [Self] = [.fixed, .balanced]
+    public static let known: [Self] = [.fixed, .balanced, .automatic]
 
     public init(rawValue: String) {
       switch rawValue {
       case "fixed": self = .fixed
       case "balanced": self = .balanced
+      case "automatic": self = .automatic
       default: self = .unknown(rawValue)
       }
     }
@@ -3934,6 +3936,7 @@ public struct Selection: Codable, Sendable, Equatable {
       switch self {
       case .fixed: "fixed"
       case .balanced: "balanced"
+      case .automatic: "automatic"
       case .unknown(let value): value
       }
     }
@@ -3968,6 +3971,607 @@ public struct ModelChoiceRequest: Codable, Sendable, Equatable {
     self.scope = scope
     self.id = id
     self.choice = choice
+  }
+}
+
+/// Which models there are for a chat, a bot, a space or everyone, and which answers now.
+public struct ModelPickerQuery: Codable, Sendable, Equatable {
+  public var scope: Scope
+  public var id: String?
+  public var space: String?
+
+  public init(scope: Scope, id: String? = nil, space: String? = nil) {
+    self.scope = scope
+    self.id = id
+    self.space = space
+  }
+
+  public enum Scope: OpenEnum {
+    case thread
+    case bot
+    case space
+    case everyone
+    case unknown(String)
+
+    public static let known: [Self] = [.thread, .bot, .space, .everyone]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "thread": self = .thread
+      case "bot": self = .bot
+      case "space": self = .space
+      case "everyone": self = .everyone
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .thread: "thread"
+      case .bot: "bot"
+      case .space: "space"
+      case .everyone: "everyone"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// One model of one sign-in. answerMicro: about what a usual answer costs, in micro-dollars. isNewest: false for an older version of its family.
+public struct PickerModel: Codable, Sendable, Equatable {
+  public var ref: ModelRef
+  public var name: String
+  public var goodFor: String?
+  public var strength: Strength?
+  public var paid: Paid
+  public var signIn: String?
+  public var answerMicro: Int?
+  public var isNewest: Bool
+  public var isChosen: Bool
+  public var answersNow: Bool
+  public var seesPictures: Bool
+  public var not: PickerModelNot?
+
+  public init(ref: ModelRef, name: String, goodFor: String? = nil, strength: Strength? = nil, paid: Paid, signIn: String? = nil, answerMicro: Int? = nil, isNewest: Bool, isChosen: Bool, answersNow: Bool, seesPictures: Bool, not: PickerModelNot? = nil) {
+    self.ref = ref
+    self.name = name
+    self.goodFor = goodFor
+    self.strength = strength
+    self.paid = paid
+    self.signIn = signIn
+    self.answerMicro = answerMicro
+    self.isNewest = isNewest
+    self.isChosen = isChosen
+    self.answersNow = answersNow
+    self.seesPictures = seesPictures
+    self.not = not
+  }
+
+  public enum Strength: OpenEnum {
+    case small
+    case middle
+    case strong
+    case top
+    case unknown(String)
+
+    public static let known: [Self] = [.small, .middle, .strong, .top]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "small": self = .small
+      case "middle": self = .middle
+      case "strong": self = .strong
+      case "top": self = .top
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .small: "small"
+      case .middle: "middle"
+      case .strong: "strong"
+      case .top: "top"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Paid: OpenEnum {
+    case plan
+    case use
+    case unknown(String)
+
+    public static let known: [Self] = [.plan, .use]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "plan": self = .plan
+      case "use": self = .use
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .plan: "plan"
+      case .use: "use"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Why it cannot be used now, as a sentence, and what the owner can do about it.
+public struct PickerModelNot: Codable, Sendable, Equatable {
+  public var text: String
+  public var until: Millis?
+  public var help: Help?
+
+  public init(text: String, until: Millis? = nil, help: Help? = nil) {
+    self.text = text
+    self.until = until
+    self.help = help
+  }
+
+  public enum Help: OpenEnum {
+    case allow
+    case signIn
+    case price
+    case unknown(String)
+
+    public static let known: [Self] = [.allow, .signIn, .price]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "allow": self = .allow
+      case "sign_in": self = .signIn
+      case "price": self = .price
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .allow: "allow"
+      case .signIn: "sign_in"
+      case .price: "price"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct PickerGroup: Codable, Sendable, Equatable {
+  public var vendor: String
+  public var name: String
+  public var paid: [Paid]
+  public var models: [PickerModel]
+
+  public init(vendor: String, name: String, paid: [Paid], models: [PickerModel]) {
+    self.vendor = vendor
+    self.name = name
+    self.paid = paid
+    self.models = models
+  }
+
+  public enum Paid: OpenEnum {
+    case plan
+    case use
+    case unknown(String)
+
+    public static let known: [Self] = [.plan, .use]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "plan": self = .plan
+      case "use": self = .use
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .plan: "plan"
+      case .use: "use"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Models that Automatic may take or not. needsSignature: turning it on is signed for the space, as it is of the dearest class.
+public struct AutomaticFamily: Codable, Sendable, Equatable {
+  public var id: String
+  public var vendor: String
+  public var name: String
+  public var strength: Strength
+  public var goodFor: String?
+  public var answerMicro: Int?
+  public var isOn: Bool
+  public var needsSignature: Bool
+  public var ref: ModelRef?
+
+  public init(id: String, vendor: String, name: String, strength: Strength, goodFor: String? = nil, answerMicro: Int? = nil, isOn: Bool, needsSignature: Bool, ref: ModelRef? = nil) {
+    self.id = id
+    self.vendor = vendor
+    self.name = name
+    self.strength = strength
+    self.goodFor = goodFor
+    self.answerMicro = answerMicro
+    self.isOn = isOn
+    self.needsSignature = needsSignature
+    self.ref = ref
+  }
+
+  public enum Strength: OpenEnum {
+    case small
+    case middle
+    case strong
+    case top
+    case unknown(String)
+
+    public static let known: [Self] = [.small, .middle, .strong, .top]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "small": self = .small
+      case "middle": self = .middle
+      case "strong": self = .strong
+      case "top": self = .top
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .small: "small"
+      case .middle: "middle"
+      case .strong: "strong"
+      case .top: "top"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Automatic and its bounds (R-563). carefulFromMicro: from this spending of the day on only small models and plans; missing without a limit of the day and without an amount of the owner's.
+public struct AutomaticState: Codable, Sendable, Equatable {
+  public var isChosen: Bool
+  public var words: String
+  public var families: [AutomaticFamily]
+  public var askFirst: String?
+  public var carefulFromMicro: Int?
+  public var carefulIsPreset: Bool
+  public var dayLimitMicro: Int?
+  public var isCareful: Bool
+  public var strongToday: Bool
+
+  public init(isChosen: Bool, words: String, families: [AutomaticFamily], askFirst: String? = nil, carefulFromMicro: Int? = nil, carefulIsPreset: Bool, dayLimitMicro: Int? = nil, isCareful: Bool, strongToday: Bool) {
+    self.isChosen = isChosen
+    self.words = words
+    self.families = families
+    self.askFirst = askFirst
+    self.carefulFromMicro = carefulFromMicro
+    self.carefulIsPreset = carefulIsPreset
+    self.dayLimitMicro = dayLimitMicro
+    self.isCareful = isCareful
+    self.strongToday = strongToday
+  }
+}
+
+/// now: the sentence of who would answer and why, or why nobody can.
+public struct ModelPickerAnswer: Codable, Sendable, Equatable {
+  public var now: String
+  public var space: String
+  public var automatic: AutomaticState
+  public var groups: [PickerGroup]
+
+  public init(now: String, space: String, automatic: AutomaticState, groups: [PickerGroup]) {
+    self.now = now
+    self.space = space
+    self.automatic = automatic
+    self.groups = groups
+  }
+}
+
+/// Changes the bounds of Automatic; what is left out stays. off and on: ids of families. One of the dearest class is not turned on here but signed (`ModelAllowRequest`). strongToday lifts carefulFrom until the day ends.
+public struct ModelAutomaticRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var on: [String]?
+  public var off: [String]?
+  public var askFirst: Nullable<String>?
+  public var carefulFromMicro: Nullable<Int>?
+  public var strongToday: Bool?
+
+  public init(clientOpId: ClientOpId, on: [String]? = nil, off: [String]? = nil, askFirst: Nullable<String>? = nil, carefulFromMicro: Nullable<Int>? = nil, strongToday: Bool? = nil) {
+    self.clientOpId = clientOpId
+    self.on = on
+    self.off = off
+    self.askFirst = askFirst
+    self.carefulFromMicro = carefulFromMicro
+    self.strongToday = strongToday
+  }
+}
+
+/// Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the dearest class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.
+public struct ModelAllowRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var profile: AccountId
+  public var spaces: [Slug]
+  public var without: [Slug]?
+  public var every: Bool?
+  public var models: [String]?
+  public var automatic: Bool?
+  public var trainsNot: Bool?
+  public var noExtraUse: Bool?
+
+  public init(clientOpId: ClientOpId, profile: AccountId, spaces: [Slug], without: [Slug]? = nil, every: Bool? = nil, models: [String]? = nil, automatic: Bool? = nil, trainsNot: Bool? = nil, noExtraUse: Bool? = nil) {
+    self.clientOpId = clientOpId
+    self.profile = profile
+    self.spaces = spaces
+    self.without = without
+    self.every = every
+    self.models = models
+    self.automatic = automatic
+    self.trainsNot = trainsNot
+    self.noExtraUse = noExtraUse
+  }
+}
+
+/// Without pendingId nothing had to change.
+public struct ModelAllowAnswer: Codable, Sendable, Equatable {
+  public var pendingId: String?
+
+  public init(pendingId: String? = nil) {
+    self.pendingId = pendingId
+  }
+}
+
+/// One sign-in at a provider and where it stands. usedPct and fullAgainAt: what the program of a plan says of its allowance. userCode is typed at verificationUrl on any device.
+public struct ModelSignIn: Codable, Sendable, Equatable {
+  public var id: AccountId
+  public var label: String
+  public var vendor: String
+  public var vendorName: String
+  public var paid: Paid
+  public var state: State
+  public var text: String
+  public var models: Int?
+  public var monthMicro: Int?
+  public var usedPct: Int?
+  public var fullAgainAt: Millis?
+  public var plan: String?
+  public var email: String?
+  public var verificationUrl: String?
+  public var userCode: String?
+  public var takesCode: Bool?
+  public var trainingAsk: String?
+  public var trainingWhere: String?
+  public var extraUseAsk: String?
+  public var spaces: [String]?
+  public var trainsNot: Bool?
+  public var noExtraUse: Bool?
+  public var address: String?
+  public var usedBy: [String]?
+  public var keyName: String?
+
+  public init(id: AccountId, label: String, vendor: String, vendorName: String, paid: Paid, state: State, text: String, models: Int? = nil, monthMicro: Int? = nil, usedPct: Int? = nil, fullAgainAt: Millis? = nil, plan: String? = nil, email: String? = nil, verificationUrl: String? = nil, userCode: String? = nil, takesCode: Bool? = nil, trainingAsk: String? = nil, trainingWhere: String? = nil, extraUseAsk: String? = nil, spaces: [String]? = nil, trainsNot: Bool? = nil, noExtraUse: Bool? = nil, address: String? = nil, usedBy: [String]? = nil, keyName: String? = nil) {
+    self.id = id
+    self.label = label
+    self.vendor = vendor
+    self.vendorName = vendorName
+    self.paid = paid
+    self.state = state
+    self.text = text
+    self.models = models
+    self.monthMicro = monthMicro
+    self.usedPct = usedPct
+    self.fullAgainAt = fullAgainAt
+    self.plan = plan
+    self.email = email
+    self.verificationUrl = verificationUrl
+    self.userCode = userCode
+    self.takesCode = takesCode
+    self.trainingAsk = trainingAsk
+    self.trainingWhere = trainingWhere
+    self.extraUseAsk = extraUseAsk
+    self.spaces = spaces
+    self.trainsNot = trainsNot
+    self.noExtraUse = noExtraUse
+    self.address = address
+    self.usedBy = usedBy
+    self.keyName = keyName
+  }
+
+  public enum Paid: OpenEnum {
+    case plan
+    case use
+    case unknown(String)
+
+    public static let known: [Self] = [.plan, .use]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "plan": self = .plan
+      case "use": self = .use
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .plan: "plan"
+      case .use: "use"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum State: OpenEnum {
+    case works
+    case needsKey
+    case gettingReady
+    case signedOut
+    case waiting
+    case lost
+    case failed
+    case limit
+    case paused
+    case unknown(String)
+
+    public static let known: [Self] = [.works, .needsKey, .gettingReady, .signedOut, .waiting, .lost, .failed, .limit, .paused]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "works": self = .works
+      case "needs_key": self = .needsKey
+      case "getting_ready": self = .gettingReady
+      case "signed_out": self = .signedOut
+      case "waiting": self = .waiting
+      case "lost": self = .lost
+      case "failed": self = .failed
+      case "limit": self = .limit
+      case "paused": self = .paused
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .works: "works"
+      case .needsKey: "needs_key"
+      case .gettingReady: "getting_ready"
+      case .signedOut: "signed_out"
+      case .waiting: "waiting"
+      case .lost: "lost"
+      case .failed: "failed"
+      case .limit: "limit"
+      case .paused: "paused"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A way to a new sign-in. asks: what the owner gives for it.
+public struct ModelDoor: Codable, Sendable, Equatable {
+  public var id: String
+  public var name: String
+  public var asks: [Asks]
+  public var address: String?
+
+  public init(id: String, name: String, asks: [Asks], address: String? = nil) {
+    self.id = id
+    self.name = name
+    self.asks = asks
+    self.address = address
+  }
+
+  public enum Asks: OpenEnum {
+    case key
+    case address
+    case name
+    case plan
+    case unknown(String)
+
+    public static let known: [Self] = [.key, .address, .name, .plan]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "key": self = .key
+      case "address": self = .address
+      case "name": self = .name
+      case "plan": self = .plan
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .key: "key"
+      case .address: "address"
+      case .name: "name"
+      case .plan: "plan"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ModelDoorsAnswer: Codable, Sendable, Equatable {
+  public var signIns: [ModelSignIn]
+  public var doors: [ModelDoor]
+
+  public init(signIns: [ModelSignIn], doors: [ModelDoor]) {
+    self.signIns = signIns
+    self.doors = doors
+  }
+}
+
+/// Opens a door: makes the sign-in, which waits for its key or for the sign-in at the vendor. No key is ever in it.
+public struct ModelDoorRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var label: String?
+  public var address: String?
+  public var withoutKey: Bool?
+
+  public init(clientOpId: ClientOpId, label: String? = nil, address: String? = nil, withoutKey: Bool? = nil) {
+    self.clientOpId = clientOpId
+    self.label = label
+    self.address = address
+    self.withoutKey = withoutKey
+  }
+}
+
+/// start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it.
+public struct ModelSignInRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var act: Act
+  public var code: String?
+
+  public init(clientOpId: ClientOpId, act: Act, code: String? = nil) {
+    self.clientOpId = clientOpId
+    self.act = act
+    self.code = code
+  }
+
+  public enum Act: OpenEnum {
+    case start
+    case code
+    case cancel
+    case signOut
+    case unknown(String)
+
+    public static let known: [Self] = [.start, .code, .cancel, .signOut]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "start": self = .start
+      case "code": self = .code
+      case "cancel": self = .cancel
+      case "sign_out": self = .signOut
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .start: "start"
+      case .code: "code"
+      case .cancel: "cancel"
+      case .signOut: "sign_out"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ModelSignInAnswer: Codable, Sendable, Equatable {
+  public var signIn: ModelSignIn
+
+  public init(signIn: ModelSignIn) {
+    self.signIn = signIn
   }
 }
 
@@ -4018,8 +4622,9 @@ public struct ModelInfo: Codable, Sendable, Equatable {
   public var capabilities: [String]
   public var priced: Bool
   public var efforts: [Efforts]?
+  public var assumed: [Assumed]?
 
-  public init(provider: String, model: String, contextTokens: Int, maxOutputTokens: Int, capabilities: [String], priced: Bool, efforts: [Efforts]? = nil) {
+  public init(provider: String, model: String, contextTokens: Int, maxOutputTokens: Int, capabilities: [String], priced: Bool, efforts: [Efforts]? = nil, assumed: [Assumed]? = nil) {
     self.provider = provider
     self.model = model
     self.contextTokens = contextTokens
@@ -4027,6 +4632,7 @@ public struct ModelInfo: Codable, Sendable, Equatable {
     self.capabilities = capabilities
     self.priced = priced
     self.efforts = efforts
+    self.assumed = assumed
   }
 
   public enum Efforts: OpenEnum {
@@ -4060,6 +4666,30 @@ public struct ModelInfo: Codable, Sendable, Equatable {
       case .high: "high"
       case .xhigh: "xhigh"
       case .max: "max"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Assumed: OpenEnum {
+    case contextTokens
+    case maxOutputTokens
+    case unknown(String)
+
+    public static let known: [Self] = [.contextTokens, .maxOutputTokens]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "contextTokens": self = .contextTokens
+      case "maxOutputTokens": self = .maxOutputTokens
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .contextTokens: "contextTokens"
+      case .maxOutputTokens: "maxOutputTokens"
       case .unknown(let value): value
       }
     }
@@ -5209,9 +5839,15 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/models/everyone/apply", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/models/everyone/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/models/usage", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/models/picker", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/models/automatic", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/models/allow", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/models/doors", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/models/doors/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/models/sign-ins/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "DELETE", path: "/models/sign-ins/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/runtime/status", auth: .device, approvalKey: nil, mutation: false, transient: false),
-    Route(method: "POST", path: "/runtime/install", auth: .device, approvalKey: nil, mutation: false, transient: false),
-    Route(method: "POST", path: "/runtime/login/{account}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/runtime/install/{runtime}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/health", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/link", auth: .device, approvalKey: nil, mutation: false, transient: false),

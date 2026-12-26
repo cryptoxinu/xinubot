@@ -31,6 +31,7 @@ import XinuSync
   @Test func signIn() { #expect(check(SignInModule.self) == []) }
   @Test func proposal() { #expect(check(ProposalModule.self) == []) }
   @Test func grantRenewal() { #expect(check(GrantRenewalModule.self) == []) }
+  @Test func modelPicker() { #expect(check(PickerModule.self) == []) }
   @Test func house() { #expect(check(HouseModule.self) == []) }
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
   @Test func mandate() { #expect(check(MandateModule.self) == []) }
@@ -54,7 +55,7 @@ import XinuSync
     #expect(catalog.actions(real, CardStatus()).isEmpty == false)
     for kind in [
       CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice, .mandate,
-      .reminder,
+      .reminder, .modelPicker,
     ] {
       let body = samples.fixtures(kind)[0].card.body
       #expect(catalog.actions(samples.card(body, by: .bot), CardStatus()).isEmpty, "\(kind)")
@@ -106,6 +107,19 @@ import XinuSync
     let status = CardStatus(state: .expired)
     #expect(ids(samples.approval(expiresIn: -60), status) == ["ask_again"])
     #expect(ids(samples.approval(expiresIn: -60 * 25), status) == [])
+  }
+
+  /// A sign-in of a model is repaired where the owner is, in its own sheet, and nobody is sent to the Mac.
+  @Test func aLostModelSignInOpensItsSheet() async {
+    let card = samples.card(.signIn(SignInCard(accountId: "acc_plan", reason: "expired")))
+    let actions = catalog.actions(card, CardStatus())
+    #expect(actions.map(\.id) == ["sign_in", "give_up"])
+    let stage = Stage(host: HarnessHost(), catalog: catalog)
+    await stage.perform(actions[0].effect, card: card)
+    #expect(stage.surface == SignInsSurface.route(to: "acc_plan"))
+    // A connection has its own way.
+    let named = catalog.actions(samples.card(Samples.lostConnection), CardStatus())
+    #expect(Set(named.map(\.id)) == ["sign_in", "give_up"] && named.count == 2)
   }
 
   @Test func aNewDeviceCanBeDenied() {

@@ -19,6 +19,7 @@ import {
   twoModels,
 } from '../support/two-models.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
+import { NONE } from '../../src/tools/labels.ts';
 
 const TALK = { role: 'talk' } as const;
 const preview = (by: ScriptedDevice, more: JsonObject = {}): Promise<JsonObject> =>
@@ -121,6 +122,19 @@ test('choice: for one message, sent with it, and the next one has what it had be
   d.script.check();
 });
 
+test('choice: one for a message that a phone could not send for two days is still there when it comes', async (t) => {
+  const d = await twoModels(t, [says('other')]);
+  const id = await d.thread();
+  const clientOpId = randomUUID();
+  await choose(d.phone, { scope: 'message', id: clientOpId, choice: fixed(second) });
+  const hours = 47 * 60 * 60_000;
+  d.store.tx((tx) => tx.prepare('UPDATE model_choices SET updated_at = updated_at - ?').run([hours]));
+  await choose(d.phone, { scope: 'thread', id: await d.thread(), choice: fixed(second) });
+  const { runId } = await d.phone.send(id, 'Only this one', { clientOpId });
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  d.script.check();
+});
+
 test('choice: for a space it waits for the signature, and is gone again the same way', async (t) => {
   const d = await twoModels(t, [says('fake'), says('other'), says('fake')]);
   const id = await d.thread();
@@ -182,6 +196,29 @@ test('choice: only what works is offered, and the rest is refused by its name', 
   assert.equal(d.rows('SELECT 1 FROM model_choices').length, 0);
 });
 
+test('choice: a talk that holds something of another space offers no model that only its own space may use', async (t) => {
+  const d = await twoModels(t, []);
+  const id = await d.thread();
+  await choose(d.phone, { scope: 'thread', id, choice: fixed(second) });
+  const shown = async () => {
+    const a = await read(d.phone, `role=talk&scope=thread&id=${id}`);
+    const { can, resolved } = a as unknown as {
+      can: { models: { label: string; not?: unknown }[] };
+      resolved: { now?: { model: string } };
+    };
+    return [can.models.map((m) => m.label), resolved.now?.model];
+  };
+  assert.deepEqual(await shown(), [['main', 'second'], 'second']);
+  // Only what Work has signed for may see this from now on, and that is no model at all.
+  d.store.tx((tx) => d.host.port('labels').add(tx, id, { ...NONE, spaces: ['work'] }, ''));
+  assert.deepEqual(await shown(), [[], undefined]);
+  await choose(d.phone, { scope: 'thread', id });
+  await assert.rejects(
+    choose(d.phone, { scope: 'thread', id, choice: fixed(second) }),
+    refused('provider_not_allowed'),
+  );
+});
+
 test('everyone: all spaces of all bots are shown, it holds as shown, and one undo gives all of it back', async (t) => {
   const d = await twoModels(t, [...MAKES_ADA, says('other'), says('fake')]);
   await madeAda(d);
@@ -193,7 +230,7 @@ test('everyone: all spaces of all bots are shown, it holds as shown, and one und
   assert.deepEqual(
     (shown['lines'] as JsonObject[]).map((l) => [l['bot'], l['space'], l['from'], l['to'], l['blocked']]),
     [
-      ['primary', 'work', null, 'second', 'this space may not use it'],
+      ['primary', 'work', null, null, 'this space may not use it'],
       ['primary', 'personal', 'main', 'second', undefined],
       ['ada', 'personal', 'main', 'second', undefined],
     ],
@@ -206,6 +243,22 @@ test('everyone: all spaces of all bots are shown, it holds as shown, and one und
   await d.ask(atAda, 'Two');
   await assert.rejects(undo(d.phone, changeId), refused('conflict'));
   d.script.check();
+});
+
+test('everyone: the same model through another sign-in is a change, and each side says which one it is', async (t) => {
+  const third = { id: 'C', label: 'Key three', slug: 'third', wire: 'openai', model: 'second' } as const;
+  const d = await twoModels(t, [], [SECOND, third]);
+  const personal = async (provider: string): Promise<unknown[]> => {
+    const shown = await preview(d.phone, { choice: fixed({ provider, model: 'second' }) });
+    await apply(d.phone, shown);
+    const line = (shown['lines'] as JsonObject[]).find((l) => l['space'] === 'personal');
+    return [line?.['from'], line?.['to']];
+  };
+  assert.deepEqual(await personal('other'), ['main', 'second']);
+  const [one, two] = ['second (Another key)', 'second (Key three)'];
+  assert.deepEqual(await personal('third'), [one, two]);
+  assert.deepEqual(await personal('other'), [two, one]);
+  assert.deepEqual(await personal('other'), ['second', 'second'], 'nothing changes');
 });
 
 test('undo: a bot has its spare models back, with what the owner wrote beside them', async (t) => {
@@ -234,6 +287,34 @@ test('undo: a bot has its spare models back, with what the owner wrote beside th
   assert.deepEqual((await undo(d.phone, all['changeId']))['left'], []);
   assert.equal((await file()).text, chosen.replace('name: Ada', 'name: Ada B'));
   d.script.check();
+});
+
+test('undo: spare models that were added since stay, and the bot is named as one that keeps its own', async (t) => {
+  const d = await twoModels(t, MAKES_ADA);
+  await madeAda(d);
+  const path = 'bots/ada/BOT.yaml';
+  const file = async (): Promise<{ text: string; commit: string }> =>
+    (await d.phone.call('GET', `/home/file?path=${encodeURIComponent(path)}`)) as never;
+  /** Without a first model, so for a choice of one nothing has changed. */
+  const addSpare = async (): Promise<string> => {
+    const { text, commit } = await file();
+    const added = `${text.trimEnd()}\nmodel:\n  fallback: [other/second]\n`;
+    await d.phone.change('POST', '/home/file', { path, text: added, baseCommit: commit });
+    return (await file()).text;
+  };
+  await choose(d.phone, { scope: 'bot', id: 'ada', choice: fixed(main) });
+  const all = await apply(d.phone, await preview(d.phone));
+  const own = await addSpare();
+  assert.deepEqual((await undo(d.phone, all['changeId']))['left'], ['ada']);
+  assert.equal((await file()).text, own);
+
+  // The same for a change of this bot alone.
+  await choose(d.phone, { scope: 'bot', id: 'ada', choice: fixed(main) });
+  const { changeId } = await choose(d.phone, { scope: 'bot', id: 'ada' });
+  assert.doesNotMatch((await file()).text, /fallback/);
+  const again = await addSpare();
+  await assert.rejects(undo(d.phone, changeId), refused('conflict'));
+  assert.equal((await file()).text, again);
 });
 
 test('everyone: bots that keep their own are shown to keep it, and an undo leaves what was chosen since', async (t) => {

@@ -271,7 +271,7 @@
       case ("setup", _): go(to: .setUp)
       case ("models", _): go(to: .models)
       case ("limits", _): go(to: .limits)
-      case ("key", _): go(to: .key)
+      case ("key", _): go(to: .surface(SurfaceRoute(surface: "sign_ins")))
       case ("waiting", _): go(to: .waiting)
       case ("folder", _): go(to: .folder)
       case ("kept", _): go(to: .kept)

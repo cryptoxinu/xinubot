@@ -134,8 +134,10 @@ enum SpendingWords {
     return "on \(date.formatted(.dateTime.day().month(.abbreviated))) at \(time)"
   }
 
+  private static let companies = ["anthropic": "Anthropic", "google": "Google", "openai": "OpenAI"]
+
   static func provider(_ slug: String) -> String {
-    Vendor(rawValue: slug)?.name ?? Words.space(slug)
+    companies[slug] ?? Words.space(slug)
   }
 
   static func date(_ day: String) -> Date? {
