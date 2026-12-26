@@ -7,7 +7,7 @@ import type { CalendarEvent, Look } from '../../src/connectors/calendar/index.ts
 import { calendarSource } from '../../src/connectors/calendar/trigger.ts';
 import type { Reader } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
-import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
+import type { Trigger } from '../../src/scheduler/automation.ts';
 import { type Watch, registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
 import { automation } from '../support/automations.ts';
 import { calendarStart } from '../support/calendar-start.ts';
@@ -192,14 +192,30 @@ test('trigger.calendar: a calendar that does not answer keeps no other from its 
 });
 
 test('trigger.calendar: once somebody else has signed in, what is near in their calendars already starts nothing', async (t) => {
-  const { diary, lab, from, fired } = await start(t);
-  await lab.make(watches('soon', before(10)));
-  await lab.pass(20 * MINUTE, MINUTE);
+  // Asked directly: an automation that names this very row waits for a new signature by then, and one that names a part of a
+  // connection does not.
+  const { diary, lab, from } = await start(t);
+  const { clock } = lab.b;
+  const source = calendarSource({
+    clock,
+    store: () => lab.b.f.host?.store ?? assert.fail(),
+    calendar: diary,
+  });
+  const trigger = before(10);
+  const w: Watch<Of> = {
+    ...{ bot: 'primary', slug: 'soon', member: 0, space: 'personal', trigger },
+    a: watches('soon', trigger),
+  };
+  const look = (state: Json | null) => source.poll(w, state, new AbortController().signal);
+  const first = await look(null);
+  diary.put('near', from + 5 * MINUTE);
+  const told = (found: Awaited<ReturnType<typeof look>>) => found.firings.length;
+  assert.equal(told(await look(first.state)), 1);
   lab.b.tx((x) => x.prepare('UPDATE accounts SET binding = 2 WHERE id = ?').run([ACCOUNTS.calendar]));
-  diary.put('near', from + 25 * MINUTE);
-  diary.put('dentist', from + HOUR);
-  await lab.pass(HOUR, MINUTE);
-  assert.deepEqual(fired('soon'), ['dentist 50']);
+  const second = await look(first.state);
+  assert.equal(told(second), 0);
+  diary.put('new', from + 6 * MINUTE);
+  assert.equal(told(await look(second.state)), 1);
 });
 
 test('trigger.calendar: a trigger that says neither before nor after is refused', async (t) => {
@@ -224,7 +240,7 @@ for (const provider of ['google', 'microsoft'] as const)
     const trigger: Of = { kind: 'calendar', account: named ?? '', before: true, offset: 10 };
     const w: Watch<Of> = {
       ...{ bot: 'primary', slug: 'soon', member: 0, space: 'work', trigger },
-      a: automation({ slug: 'soon', trigger }) as Automation,
+      a: automation({ slug: 'soon', trigger }),
     };
     const look = async (state: Json | null) => source.poll(w, state, new AbortController().signal);
     const first = await look(null);
