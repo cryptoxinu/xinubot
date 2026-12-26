@@ -4,6 +4,7 @@ import type { CanSend, JsonObject } from '@xinu/proto';
 import { rest } from '../support/engine-start.ts';
 import {
   type OutboundTest,
+  MIRA,
   OTHER,
   UNDO_MS,
   codeOf,
@@ -123,6 +124,69 @@ for (const [what, act] of Object.entries(between))
       assert.ok(!x.f.lines.join('').includes(MINE));
     }
   });
+
+/** A mail of Mira that the owner answers. */
+const asked = (x: OutboundTest): object =>
+  x.channel.thread('mail', 'work', {
+    ...{ conversation: 't-1', subject: 'The plan', people: [MIRA] },
+    messages: [{ id: 'm-1', from: MIRA, at: x.clock.now(), text: 'When does the plan come?' }],
+  });
+test('prepare.same_account: whoever signs in while the thread is read gets nothing of what the owner sent before', async (t) => {
+  const x = await outboundStart(t);
+  const thread = asked(x);
+  for (const sql of [
+    'UPDATE accounts SET binding = binding + 1',
+    "UPDATE meta SET value = CAST(value + 1 AS TEXT) WHERE key = 'epoch'",
+  ]) {
+    const d = await x.mail({ thread });
+    let isOn = true;
+    x.channel.during = (what) => {
+      if (what !== 'excerpt' || !isOn) return;
+      isOn = false;
+      x.tx((tx) => tx.prepare(sql).run());
+    };
+    assert.equal(await codeOf(x.prepare(d, { text: MINE })), 'superseded', sql);
+    x.channel.during = null;
+    assert.equal(isOn, false, 'the thread was read');
+    const { text, state } = x.card(d).body;
+    assert.deepEqual([actions(x), text, state], [0, x.shown(d), 'open'], sql);
+  }
+});
+
+test('prepare.odd_characters: what a reader does not see for what it is stands on the card and in the answer', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  assert.equal(x.card(d).body.warnings, undefined);
+  // A sign without a width, words in tags that only a program reads, and a link with a letter of another alphabet.
+  const tags = [...'pay'].map((c) => String.fromCodePoint(0xe0000 + (c.codePointAt(0) ?? 0))).join('');
+  const text = `The pl\u200ban${tags} is at https://\u0430corn.example/plan now.`;
+  const p = await x.prepare(d, { text });
+  const { warnings = [] } = x.card(d).body;
+  assert.deepEqual(p.warnings, warnings);
+  assert.match(warnings.join('\n'), /hidden characters: .*200B.*E0070[\s\S]*Mixes alphabets/i);
+});
+
+/** The same with its fields in another order, all the way down, as an app writes them. */
+const turned = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(turned)
+    : typeof v === 'object' && v !== null
+      ? Object.fromEntries(
+          Object.entries(v)
+            .toReversed()
+            .map(([k, w]) => [k, turned(w)]),
+        )
+      : v;
+test('prepare.field_order: an answer goes out in whatever order an app writes its fields', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail({ thread: asked(x) });
+  const target = turned(x.card(d).body.target) as JsonObject;
+  assert.ok(target['replyTo'] !== undefined);
+  assert.notEqual(JSON.stringify(target), JSON.stringify(x.card(d).body.target));
+  const e = await x.tap(d, { action: 'edit', rev: 1, text: MINE, target });
+  await x.send(e, { target });
+  assert.deepEqual(x.service.texts(), [`${MINE}\n\n${x.channel.block}`]);
+});
 
 test('edit_during_prepare: a deleted draft keeps nothing of what was typed meanwhile', async (t) => {
   const x = await outboundStart(t);

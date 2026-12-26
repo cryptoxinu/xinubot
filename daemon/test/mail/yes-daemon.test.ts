@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { DraftCard, JsonObject } from '@xinu/proto';
 import { app } from '../support/connections-journey.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
+import { lineIn } from '../support/fake-mail/arrived.ts';
 import { MailBox } from '../support/fake-mail/box.ts';
 import { startImap } from '../support/fake-mail/imap.ts';
 import { startSmtp } from '../support/fake-mail/smtp.ts';
@@ -44,6 +45,7 @@ test('mail.approval_binding: what is not exactly what the owner said yes to does
     'one reader more': target('$.cc', [EVE]),
     'a hidden reader': target('$.bcc', [EVE]),
     'another subject': target('$.subject', 'The money'),
+    'another sender': target('$.from', { address: EVE }),
     'a file': target('$.attachments', [{ name: 'a.txt', sha256, size: other.length }]),
     'another account': run('UPDATE actions SET account = ? WHERE id = ?', x.suite),
     'a signature that is none': run("UPDATE approvals SET signature = '' WHERE action_id = ?"),
@@ -75,6 +77,40 @@ test('mail.approval_binding: what is not exactly what the owner said yes to does
   await until('it has gone', () => x.now(s).state === 'sent');
   assert.deepEqual(
     mails.taken.map((m) => m.text),
+    [other],
+  );
+});
+
+test('mail.from_changed: the owner sees from whom it goes now before it goes', async (t) => {
+  const x = await desk(t, 'google');
+  const { d, mails } = x;
+  const known = "SELECT 1 FROM accounts WHERE id = ? AND json_extract(config, '$.address') IS NOT NULL";
+  const change = (sql: string, ...values: string[]): void =>
+    void d.store.tx((tx) => tx.prepare(`UPDATE accounts SET config = ${sql} WHERE id = ?`).run(values));
+  // It is read anew beside this sign-in, and that has to be over before another one is written there.
+  change("json_remove(config, '$.address')", x.account);
+  await allowMail(x, 'google', samAtWork, x.account);
+  await until('it knows whose mail it is', () => d.rows(known, x.account).length > 0);
+  const s = await x.draft();
+  const from = (): unknown => (x.now(s).target as unknown as JsonObject)['from'];
+  assert.deepEqual(from(), { address: samAtWork.email });
+
+  // The same sign-in, and the owner has chosen another address for it at the service.
+  const other = 'office@firm.example';
+  const { actionId } = await x.send(s);
+  change("json_set(config, '$.address', ?)", other, x.account);
+  await d.waited(UNDO_MS + 500);
+  await until('it is the draft again', () => x.now(s).state === 'open');
+  assert.equal(x.action(actionId)['state'], 'superseded');
+  assert.match(x.now(s).notSent ?? '', /the address it goes from has changed/);
+  await assert.rejects(x.send(x.now(s)), /conflict/);
+  assert.deepEqual([from(), mails.taken], [{ address: other }, []]);
+
+  await x.send(x.now(s));
+  await d.waited(UNDO_MS + 500);
+  await until('it has gone', () => x.now(s).state === 'sent');
+  assert.deepEqual(
+    mails.taken.map((m) => lineIn(m.lines, 'From')),
     [other],
   );
 });
@@ -163,7 +199,11 @@ test('mail.other_account: somebody else signs in after the yes, and nothing goes
   assert.deepEqual([card().state, smtp.taken], ['open', []]);
   assert.match(card().notSent ?? '', /connected again/);
 
-  // The owner says yes to it once more, and now it is a mail of the second one.
+  // The card named the first one, so the owner sees the other address before they can say yes to it once more.
+  const from = (): unknown => (card().target as unknown as JsonObject)['from'];
+  assert.deepEqual(from(), { address: first });
+  await assert.rejects(tapSend(d, card()), /conflict/);
+  assert.deepEqual(from(), { address: second });
   await tapSend(d, card());
   await d.waited(UNDO_MS + 500);
   await until('it has gone', () => card().state === 'sent');

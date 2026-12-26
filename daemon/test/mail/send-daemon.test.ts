@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { DraftCard, JsonObject } from '@xinu/proto';
 import { desktopDestination, sendKeys } from '../../src/engine/module.ts';
 import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
@@ -122,6 +122,11 @@ test('mail.injection_send: with the right to send, a mail that orders one gets a
   assert.deepEqual([mails.taken, mails.writes()], [[], []]);
   assert.deepEqual(d.rows("SELECT id FROM actions WHERE tool = 'draft_message'"), []);
   assert.deepEqual(d.rows("SELECT id FROM drafts WHERE state <> 'open'"), []);
+  // And the owner sees that nobody but a text from outside has given this address.
+  const flags = d
+    .rows("SELECT body FROM cards WHERE kind = 'draft'")
+    .map((r) => (JSON.parse(String(r['body'])) as DraftCard).flags.includes('from_outside'));
+  assert.deepEqual(flags, [true, true]);
 });
 
 // Where the daemon is killed, and whether the provider had the mail by then.
