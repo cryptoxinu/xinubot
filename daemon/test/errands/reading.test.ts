@@ -75,14 +75,20 @@ const button = (name: string, more: Partial<SiteControl> = {}): SiteControl => (
 
 test('booking.free: a booking is free only when the page says so and everything on it was read', () => {
   const reserve = [button('Reserve')];
-  assert.equal(obligationOf(FREE, reserve), 'none');
-  assert.equal(obligationOf(PLAIN, reserve), 'unknown');
-  assert.equal(obligationOf({ ...FREE, fields: 1 }, reserve), 'payment');
-  assert.equal(obligationOf({ ...FREE, frames: 1 }, reserve), 'payment');
-  assert.equal(obligationOf({ ...FREE, chargeWords: ['cancellation fee'] }, reserve), 'payment');
-  assert.equal(obligationOf({ ...FREE, unreadable: 1 }, reserve), 'unknown');
-  assert.equal(obligationOf(PLAIN, [button('Send')]), 'none');
-  assert.equal(obligationOf({ ...PLAIN, unreadable: 1 }, [button('Send')]), 'unknown');
+  const no = { isDue: false };
+  assert.equal(obligationOf(FREE, reserve, no), 'none');
+  assert.equal(obligationOf(PLAIN, reserve, no), 'unknown');
+  assert.equal(obligationOf({ ...FREE, fields: 1 }, reserve, no), 'payment');
+  assert.equal(obligationOf({ ...FREE, frames: 1 }, reserve, no), 'payment');
+  assert.equal(obligationOf({ ...FREE, chargeWords: ['cancellation fee'] }, reserve, no), 'payment');
+  assert.equal(obligationOf({ ...FREE, unreadable: 1 }, reserve, no), 'unknown');
+  // A form that says nothing of money has not said that it is free.
+  const send = [button('Send')];
+  assert.equal(obligationOf(PLAIN, send, no), 'unknown');
+  assert.equal(obligationOf(FREE, send, no), 'none');
+  // A salary is a sum too. One that is said to be due is what the press costs.
+  assert.equal(obligationOf({ ...PLAIN, amounts: 1 }, send, no), 'unknown');
+  assert.equal(obligationOf({ ...PLAIN, amounts: 1 }, send, { isDue: true }), 'payment');
 
   const about = { step: null, known: {} };
   assert.equal(classOf(button('Reserve'), { ...about, obligation: 'none' }).class, 'final');
@@ -120,6 +126,8 @@ test('controls.sign_in: a mail address and "Next" are a sign-in, unless the page
       {
         ...{ snapshotId: 's', url: 'https://www.example.com/a', origin: 'https://www.example.com', text },
         ...{ sendsTo: [], documents: [], scripts: [], count: 1, signIn: 'form', controls: [button('Next')] },
+        ...{ sendsAt: [], along: [], loose: [], unread: 0, said: [], pressed: 'nothing' },
+        money: { said: [], count: 0, digest: '', isDue: false },
         fields: [
           {
             ...{
@@ -135,7 +143,7 @@ test('controls.sign_in: a mail address and "Next" are a sign-in, unless the page
         ],
         payment: { fields: 0, frames: 0, amounts: 0, chargeWords: [], freeWords: [], unreadable: 0 },
       } as unknown as FormFacts,
-      { formKey: 'k', page: 1, known: {} },
+      { formKey: 'k', page: 1, classed: [] },
     ).wants;
   assert.equal(wants('Welcome back'), 'sign_in');
   assert.equal(wants('Step 1 of 2'), 'sign_in');
@@ -148,15 +156,17 @@ test('controls.sign_in: a mail address and "Next" are a sign-in, unless the page
   );
 });
 
+const SITE = 'https://www.example.com';
 const pageAfter = (text: string, more: { facts?: object; map?: object } = {}) => ({
   facts: {
-    ...{ text, origin: 'https://www.example.com', signIn: 'none', lastRequest: { status: 200 } },
+    ...{ text, origin: SITE, said: [{ origin: SITE, text }] },
+    ...{ signIn: 'none', pressed: 'seen', lastRequest: { status: 200 } },
     ...more.facts,
   } as unknown as FormFacts,
   map: { ...{ fields: [], errors: [], puzzle: 'none' }, ...more.map } as unknown as PageMap,
 });
 test('outcome.site_said: "sent" takes the word of the site, and whatever is not plain is not known', () => {
-  const o = { sent: ['f1'], receives: ['https://www.example.com'] };
+  const o = { sent: ['f1'], receives: [SITE], before: [] as string[] };
   const thanks = 'Thank you, we have received your application. Reference number: AB-12345';
   assert.deepEqual(outcomeOf(pageAfter(thanks), o), {
     ...{ state: 'accepted', said: 'the site says that it has received the form', reference: 'AB-12345' },
@@ -167,13 +177,33 @@ test('outcome.site_said: "sent" takes the word of the site, and whatever is not 
     ['a sign-in page', pageAfter(thanks, { facts: { signIn: 'form' } })],
     ['a puzzle', pageAfter(thanks, { map: { puzzle: 'wall' } })],
     ['another site', pageAfter(thanks, { facts: { origin: 'https://other.example' } })],
-    ['no answer seen', pageAfter(thanks, { facts: { lastRequest: undefined } })],
+    ['no answer seen', pageAfter(thanks, { facts: { pressed: 'unsure', lastRequest: undefined } })],
+    ['nothing sent', pageAfter(thanks, { facts: { pressed: 'nothing', lastRequest: undefined } })],
+    [
+      'the words of somebody else on the page',
+      pageAfter('', { facts: { said: [{ origin: 'https://ads.example', text: thanks }] } }),
+    ],
+    [
+      'a site that wanted to give it to another',
+      pageAfter(thanks, {
+        facts: { pressed: 'unsure', lastRequest: undefined, strayed: 'https://x.example' },
+      }),
+    ],
     ['a server that failed', pageAfter(thanks, { facts: { lastRequest: { status: 503 } } })],
     ['the form still there', pageAfter(thanks, { map: { fields: [{ id: 'f1' }] } })],
   ];
   for (const [what, page] of unsure) assert.equal(outcomeOf(page, o).state, 'unconfirmed', what);
   const errors = { fields: [{ id: 'f1' }], errors: [{ text: 'Enter a date' }] };
   assert.equal(outcomeOf(pageAfter('', { map: errors }), o).state, 'refused_by_site');
+  // A server that failed, or gave no answer, may have kept it: a mark on the page does not say that it did not.
+  for (const facts of [
+    { lastRequest: { status: 500 } },
+    { lastRequest: undefined, pressed: 'unsure' },
+    { lastRequest: { status: 408 } },
+  ])
+    assert.equal(outcomeOf(pageAfter('', { map: errors, facts }), o).state, 'unconfirmed');
+  // What stood there before the press is no answer to it.
+  assert.equal(outcomeOf(pageAfter(thanks), { ...o, before: [thanks] }).state, 'unconfirmed');
   assert.equal(
     outcomeOf(pageAfter('', { facts: { lastRequest: { status: 422 } } }), o).state,
     'refused_by_site',

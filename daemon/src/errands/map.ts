@@ -3,9 +3,10 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { FormFacts, FormField } from '../browser/types.ts';
 import { plainWords } from '../browser/write-words.ts';
 import { type About, classOf, obligationOf } from './controls.ts';
-import type { Control, Field, KeptPage, PageMap } from './types.ts';
-import { MOST_FIELDS, MOST_PAGES } from './types.ts';
-import { isOptInLabel, isTermsLabel, stepIn, stepSaid, wantsAccount } from './words.ts';
+import { isEmptyValue } from './canonical.ts';
+import type { Classed, Control, Field, KeptPage, PageMap } from './types.ts';
+import { MOST_FIELDS } from './types.ts';
+import { isNoChoice, isOptInLabel, isTermsLabel, stepIn, stepSaid, wantsAccount } from './words.ts';
 
 const BY_TYPE: Readonly<Record<string, ErrandFieldKind>> = {
   ...{ email: 'email', tel: 'phone', url: 'url', number: 'number', range: 'number', date: 'date' },
@@ -28,7 +29,9 @@ function kindOf(f: FormField): ErrandFieldKind {
   if (isCode(f)) return 'code';
   if ((f.token ?? '').split(/\s+/).some((t) => CARD.test(t))) return 'unknown';
   if (f.tag === 'textarea') return 'long_text';
-  if (f.tag === 'select') return 'choice';
+  if (f.tag === 'select') return f.takesSeveral === true ? 'multi_choice' : 'choice';
+  // A box that the page draws is ticked by a click, as any other.
+  if (f.inputType === 'checkbox') return 'check';
   // Everything that a page draws itself is worked by hand, with the gestures of rule 15.
   if (f.tag !== 'input') return 'unknown';
   return BY_TYPE[f.inputType ?? ''] ?? 'unknown';
@@ -64,9 +67,30 @@ const nameOfChoice = (f: FormField): string =>
     ? f.label.slice(f.legend.length + 2)
     : f.label;
 
+/** Why nothing can be said truly of this question on a sheet. */
+function refusalOf(
+  group: readonly FormField[],
+  options: readonly { value: string; text: string }[],
+): string | undefined {
+  if (group.some((f) => f.isCut === true))
+    return 'its words or what stands in it are too long to be shown whole';
+  if (group.some((f) => f.takesSeveral === true))
+    return 'it takes several answers at once, which no line can say yet';
+  const byValue = new Map<string, string>();
+  for (const { value, text } of options) {
+    // A line between the choices and "Please choose" send nothing.
+    if (value === '' && group.length === 1) continue;
+    const there = byValue.get(value);
+    if (there !== undefined && (there !== text || group.length > 1))
+      return 'two of its choices send the same, so nobody can say which one is meant';
+    byValue.set(value, text);
+  }
+  return undefined;
+}
+
 function fieldOf({ field: f, group }: Asked, o: { formKey: string; page: number }): Field {
   const isGroup = f.group !== undefined;
-  const label = cut(isGroup && (f.legend ?? '') !== '' ? (f.legend ?? '') : f.label, 500);
+  const label = cut(isGroup && (f.legend ?? '') !== '' ? (f.legend ?? '') : f.label, 2000);
   const kind = isGroup ? 'choice' : kindOf(f);
   const options = isGroup
     ? group.map((g) => ({ value: g.choice ?? '', text: cut(nameOfChoice(g), 500) }))
@@ -76,6 +100,11 @@ function fieldOf({ field: f, group }: Asked, o: { formKey: string; page: number 
   const own = isGroup ? f.group : f.key;
   const pattern = f.pattern ?? PATTERNS[f.inputType ?? ''];
   const error = group.map((g) => g.error).find((e) => e !== undefined);
+  const refused = refusalOf(group, options ?? []);
+  const invalid = group.map((g) => g.invalid).find((e) => e !== undefined);
+  const value = isGroup ? (group.find((g) => g.value === 'true')?.choice ?? '') : f.value;
+  // "Please choose" on a list that the page draws is no choice, and stands there as its text.
+  const isOpen = kind === 'unknown' && f.tag !== 'input' && isNoChoice(value);
   const isConsent = kind === 'check' && (isTermsLabel(label) || isOptInLabel(label));
   return {
     id: `f${sha256Hex(
@@ -84,7 +113,7 @@ function fieldOf({ field: f, group }: Asked, o: { formKey: string; page: number 
     ...{ ref: f.ref, label, required, kind, origin: f.frameOrigin },
     ...(isGroup ? { refs: Object.fromEntries(group.map((g) => [g.choice ?? '', g.ref])) } : {}),
     ...(f.help === undefined ? {} : { help: cut(f.help, 1000) }),
-    ...(options === undefined ? {} : { options: options.slice(0, 500) }),
+    ...(options === undefined ? {} : { options }),
     ...(f.maxLength === undefined ? {} : { maxChars: f.maxLength }),
     ...(pattern === undefined ? {} : { pattern }),
     ...(f.accept === undefined ? {} : { accept: f.accept }),
@@ -94,50 +123,62 @@ function fieldOf({ field: f, group }: Asked, o: { formKey: string; page: number 
       : {}),
     ...(f.link === undefined ? {} : { link: f.link }),
     ...(f.token === undefined ? {} : { token: f.token }),
-    value: isGroup ? (group.find((g) => g.value === 'true')?.choice ?? '') : f.value,
+    ...(kind !== 'check' || f.choice === undefined ? {} : { mark: f.choice }),
+    ...(refused === undefined ? {} : { refused }),
+    ...(invalid === undefined ? {} : { invalid }),
+    value: isOpen ? '' : value,
     ...(error === undefined ? {} : { error }),
   };
 }
 
-/** Two fields with one identity cannot be told apart on the next look, so neither of them is filled in. */
+/** Two fields with one identity cannot be told apart on the next look, so no line is said of either. */
 function withoutTwins(fields: readonly Field[]): Field[] {
   const count = new Map<string, number>();
   for (const f of fields) count.set(f.id, (count.get(f.id) ?? 0) + 1);
   return fields.map((f, i) =>
-    (count.get(f.id) ?? 0) > 1 ? { ...f, id: `${f.id}-${i}`, kind: 'unknown' as const } : f,
+    (count.get(f.id) ?? 0) > 1
+      ? { ...f, id: `${f.id}-${i}`, refused: 'there are two of it, and nobody can tell which is which' }
+      : f,
   );
 }
 
 /** One page of the form as code reads it (rule 4). Nothing on it is believed, and all of it is shown as the page's word. */
 export function mapOf(
   facts: FormFacts,
-  o: { formKey: string; page: number; known: Readonly<Record<string, 'step' | 'final'>> },
+  o: { formKey: string; page: number; classed: readonly Classed[] },
 ): PageMap {
   const open = facts.fields.filter((f) => f.isOff !== true);
   // Of a group that somebody sees, the button that is not to be seen is none of its choices.
   const seen = open.filter((f) => f.visible);
   const step = stepIn(facts.stepText ?? '') ?? stepSaid(facts.text);
   const page = step?.at ?? o.page;
-  const obligation = obligationOf(facts.payment, facts.controls);
+  const obligation = obligationOf(facts.payment, facts.controls, facts.money);
+  const questions = questionsOf(seen);
   const fields = withoutTwins(
-    questionsOf(seen)
-      .slice(0, MOST_FIELDS)
-      .map((q) => fieldOf(q, { formKey: o.formKey, page })),
+    questions.slice(0, MOST_FIELDS).map((q) => fieldOf(q, { formKey: o.formKey, page })),
   );
+  // What the owner said holds while the fields that stood beside the control are still there.
+  const said = o.classed.filter(
+    (c) => c.page === page && c.fields.every((id) => fields.some((f) => f.id === id)),
+  );
+  const known = Object.fromEntries(said.map((c) => [c.word, c.is]));
   // A box to tick is a question of the page and no button that leads on.
   const asked = new Set(facts.fields.map((f) => f.ref));
   const controls = facts.controls
     .filter((c) => !asked.has(c.ref) && (c.submits || c.class !== 'read'))
     .map((c): Control => ({
       ...{ ref: c.ref, label: cut(c.name, 500) },
-      ...classOf(c, { obligation, step, known: o.known }),
+      ...classOf(c, { obligation, step, known }),
     }));
   const wants = wantsOf(facts, fields, step);
   return {
     page,
     ...(step === null ? {} : { pagesKnown: step.of }),
     ...{ url: facts.url, origin: facts.origin, snapshotId: facts.snapshotId },
-    receives: [...new Set([facts.origin, ...facts.documents, ...facts.sendsTo])].sort().slice(0, MOST_PAGES),
+    receives: [...new Set([facts.origin, ...facts.documents, ...facts.sendsTo])].sort(),
+    ...{ to: [...facts.sendsAt].sort(), along: facts.along, loose: facts.loose, money: facts.money },
+    // A page with more questions than a sheet holds is one that was not read to its end.
+    unread: facts.unread + Math.max(0, questions.length - MOST_FIELDS),
     scripts: { count: facts.scripts.length, origins: facts.scripts.slice(0, 8) },
     ...{ fields, controls, obligation },
     skippedHidden: Math.max(0, facts.count - open.filter((f) => f.visible).length),
@@ -165,8 +206,21 @@ const without = <T extends object, K extends keyof T>(from: T, ...keys: K[]): Om
 
 /** What of a page stays for the sheet: no reference to it, for those hold for one look only. */
 export function keptOf(m: PageMap): KeptPage {
-  const page = without(m, 'snapshotId', 'controls', 'steps', 'errors');
-  return { ...page, fields: m.fields.map((f) => without(f, 'ref', 'refs', 'error')) };
+  const page = without(m, 'snapshotId', 'controls', 'steps', 'errors', 'along', 'loose', 'unread');
+  return {
+    ...page,
+    fields: m.fields.map((f) => without(f, 'ref', 'refs', 'error', 'invalid')),
+    names: [...new Set(m.along.map((a) => a.name))].sort(),
+  };
+}
+/** Why no sheet can say truly what this page would send. Null: one can. */
+export function untold(m: PageMap): string | null {
+  if (m.unread > 0) return 'a part of this page cannot be read, so nobody can say what it sends';
+  const [loose] = m.loose;
+  if (loose !== undefined)
+    return `the page would send something that nobody can see on it: “${cut(loose, 100)}”`;
+  const f = m.fields.find((x) => x.refused !== undefined && (x.required || !isEmptyValue(x.kind, x.value)));
+  return f === undefined ? null : `“${cut(f.label, 100)}”: ${f.refused ?? ''}`;
 }
 
 /** The most that a file for a field may have, where the page does not say it: what the browser carries at once. */

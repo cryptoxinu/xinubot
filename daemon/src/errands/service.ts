@@ -1,24 +1,26 @@
 import type { JsonObject } from '@xinu/proto';
+import type { BrowserAct } from '../browser/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Action } from '../engine/types.ts';
 import type { ActionFacts, ToolContext } from '../tools/types.ts';
 import { requireGoing } from '../tools/limits.ts';
 import { nameOfFile } from './files.ts';
 import { type Filled, fillPage } from './fill.ts';
-import { end, idOf, layOut, requireSigned, set, sourcesIn } from './flow.ts';
+import { end, expire, idOf, isLapsed, layOut, requireSigned, set, sourcesIn } from './flow.ts';
 import { type Said, outcomeOf } from './outcome.ts';
-import { readPages } from './pages.ts';
+import { untold } from './map.ts';
+import { readPages, withNew } from './pages.ts';
 import type { ErrandParts } from './parts.ts';
 import { type Stepped, type Submitted, controlFor, keepOutcome, step, submit } from './press.ts';
-import { digestOfRecord, fieldsOf } from './sheet.ts';
-import { answerWith, fileIn, ownLine, valueOf } from './sources.ts';
+import { digestOfRecord, fieldsOf, tooMuch } from './sheet.ts';
+import { answerWith, draftLine, fileIn, shownOf, valueOf } from './sources.ts';
 import { type Asked, type Who, begin } from './start.ts';
-import { change, errandFor, findErrand, readErrand, releasesOf } from './store.ts';
+import { addToRelease, change, errandFor, findErrand, readErrand, releasesOf } from './store.ts';
 import { ErrandTabs, type Look, click, refOf } from './tab.ts';
-import { digestsOf, linesNow } from './typed.ts';
-import type { Errand, KeptField, PlanLine } from './types.ts';
+import { digestsOf, linesNow, signedLines } from './typed.ts';
+import type { Errand, KeptField, PageMap, PlanLine } from './types.ts';
 import { lineFrom } from './meaning.ts';
-import { stateOf } from './verify.ts';
+import { keptOn, requireSamePlace, stateOf } from './verify.ts';
 import { payloadOf } from './words-of.ts';
 
 /** What a bot may say of one field. There is no way to give text that goes out unread: a draft waits for a signature. */
@@ -52,6 +54,17 @@ export interface PressArgs {
 }
 export type Release = 'fill' | 'operate' | 'step' | 'submit';
 
+/** So often an answer may bring questions that bring further ones. */
+const MOST_ROUNDS = 4;
+const isWaiting = (e: Errand): boolean => e.state === 'waiting_owner' || e.state === 'proposed';
+/** What on this page is for the owner's own hands, whatever its buttons are. */
+function theirs(map: PageMap): string | null {
+  if (map.wants === 'account') return 'the site wants a new account, and only the owner makes one';
+  if (map.wants !== undefined) return 'the site wants the owner to sign in first';
+  if (map.obligation === 'payment') return 'the page asks for money, so the last press is the owner’s';
+  return untold(map);
+}
+
 /** The work on the forms, for the tool. Every rule of what may go out is in the parts that it calls. */
 export class Errands {
   readonly #p: ErrandParts;
@@ -71,26 +84,27 @@ export class Errands {
     return this.#p.store().tx((t) => begin(this.#p, t, a, who, from));
   }
   /** Reads the form, once the owner has named its address. Nothing is typed (rules 4 and 5). */
-  async read(id: string, ctx: ToolContext): Promise<{ e: Errand; look: Look }> {
+  async read(id: string, ctx: ToolContext): Promise<{ e: Errand; look: Look; why: string | null }> {
     const p = this.#p;
     const e = this.mine(id, ctx);
     if (e.by === null || e.state !== 'planning')
       throw new XinuError('conflict', 'this form waits for something else', { state: e.state });
     const lease = await this.tabs.open(e, ctx.signal);
-    const { look, pages, isWhole } = await readPages(p, this.tabs, e, ctx.signal);
+    const { look, pages, isWhole, maps } = await readPages(p, this.tabs, e, ctx.signal);
     const next = p.store().tx((t) => {
       const now = readErrand(t, id);
       if (now.state !== 'planning') throw new XinuError('conflict', 'the owner has closed it');
       const plan = { ...now.plan, pages, isWhole, at: look.map.page };
       return change(t, id, p.clock.now(), { plan, leaseId: lease.id });
     });
-    return { e: next, look };
+    const why = this.ownersPart(look) ?? maps.map(theirs).find((x) => x !== null) ?? tooMuch(next.plan);
+    return { e: next, look, why };
   }
   /** What nobody but the owner can do on this page, in words; null: the bot can go on. */
-  ownersPart(look: Look): string | null {
-    const { wants, puzzle, controls } = look.map;
-    if (wants === 'account') return 'the site wants a new account, and only the owner makes one';
-    if (wants !== undefined) return 'the site wants the owner to sign in first';
+  ownersPart(look: Look, plan?: Errand['plan']): string | null {
+    const { puzzle, controls } = look.map;
+    const why = theirs(look.map) ?? (plan === undefined ? null : tooMuch(plan));
+    if (why !== null) return why;
     if (puzzle !== 'none') return 'the page has a check that only the owner can do';
     const goesOn = controls.some((c) => c.class !== 'order');
     if (!goesOn && controls.length > 0) return 'the last press here orders or pays, so it is the owner’s';
@@ -145,15 +159,15 @@ export class Errands {
     });
   }
   #isOwners(l: PlanLine | undefined): boolean {
-    return l?.source.kind === 'owner' && l.draft !== true;
+    return l?.source.kind === 'owner' || (l?.source.kind === 'option' && l.source.bot !== true);
   }
   #lineOf(r: Parameters<typeof fileIn>[0], e: Errand, f: KeptField, a: LineArgs): PlanLine | null {
     const given = [a.answer, a.file, a.option, a.blank, a.draft].filter((x) => x !== undefined).length;
     if (given !== 1) return null;
     if (a.blank !== undefined) return { field: f.id, source: { kind: 'blank', field: f.id } };
     if (a.option !== undefined)
-      return { field: f.id, source: { kind: 'option', field: f.id, value: a.option } };
-    if (a.draft !== undefined) return { ...ownLine(f.id, a.draft), draft: true };
+      return { field: f.id, source: { kind: 'option', field: f.id, value: a.option, bot: true } };
+    if (a.draft !== undefined) return draftLine(f.id, a.draft);
     if (a.file !== undefined)
       return {
         field: f.id,
@@ -178,7 +192,11 @@ export class Errands {
         if (c.class !== 'unknown') throw new XinuError('invalid_argument', `it is known: ${c.why}`);
         if (e.state !== 'running' && e.state !== 'planning')
           throw new XinuError('conflict', 'nothing can be asked now', { state: e.state });
-        const unclear = { ref: c.ref, label: c.label, why: c.why };
+        const map = this.tabs.last(e)?.map;
+        const unclear = {
+          ...{ ref: c.ref, label: c.label, why: c.why, page: map?.page ?? e.plan.at },
+          fields: map?.fields.map((f) => f.id) ?? [],
+        };
         return set(p, t, e, 'waiting_owner', 'class', { plan: { ...e.plan, unclear } });
       }
       if (
@@ -186,9 +204,17 @@ export class Errands {
         e.step === 'class'
       )
         throw new XinuError('conflict', 'there is nothing to sign now', { state: e.state });
-      if (e.plan.limit.until <= p.clock.now())
-        throw new XinuError('conflict', 'the time for this form is over: open it anew');
+      if (isLapsed(p, e)) throw new XinuError('conflict', 'the time for this form is over: open it anew');
       return layOut(p, t, e);
+    });
+  }
+
+  /** The time of its sheet is over and nobody has signed. Null: it is not over. */
+  lapse(id: string): Errand | null {
+    const p = this.#p;
+    return p.store().tx((t) => {
+      const e = readErrand(t, id);
+      return isWaiting(e) && isLapsed(p, e) ? expire(p, t, e) : null;
     });
   }
 
@@ -251,21 +277,44 @@ export class Errands {
     });
   }
 
-  async fill(id: string, ctx: ToolContext): Promise<{ e: Errand; done: Filled }> {
+  /**
+   * Types the lines of this page. An answer can bring further questions: those that are covered by what was signed are
+   * answered as well, and `asks` says that the owner has to see one first (rule 14).
+   */
+  async fill(id: string, ctx: ToolContext): Promise<{ e: Errand; done: Filled; asks: boolean }> {
     const p = this.#p;
     requireGoing(ctx);
     const e = await this.#page(this.mine(id, ctx), ctx);
-    const lines = p.store().readTx((r) => linesNow(p, r, e));
-    const done = await fillPage(p, this.tabs, { e, lines, ctx, started: () => undefined });
-    return { e: this.mine(id, ctx), done };
+    for (let round = 1; ; round++) {
+      const lines = p.store().readTx((r) => linesNow(p, r, this.mine(id, ctx)));
+      const done = await fillPage(p, this.tabs, { e, lines, ctx, started: () => undefined });
+      const more = p.store().tx((t) => {
+        const now = readErrand(t, id);
+        if (now.state !== 'running') return null;
+        const found = withNew(sourcesIn(p, t, now), now, done.look.map);
+        if (found === null) return null;
+        const next = change(t, id, p.clock.now(), { plan: found.plan });
+        const added = linesNow(p, t, next).filter((l) => found.fields.includes(l.field));
+        if (found.is === 'covered') addToRelease(t, id, ctx.key, digestsOf(added));
+        return found.is;
+      });
+      if (more !== 'covered' || round === MOST_ROUNDS)
+        return { e: this.mine(id, ctx), done, asks: more === 'new' };
+    }
   }
 
-  /** One gesture on a field that the page draws itself. It types the line or nothing (rule 15). */
+  /**
+   * One gesture on a field that the page draws itself. It types the line or nothing (rule 15). A list that has come up is
+   * worked by the look that showed it, so the page is not read anew before a choice in it is clicked.
+   */
   async operate(a: OperateArgs, ctx: ToolContext): Promise<{ look: Look; outline: string; now: string }> {
     const p = this.#p;
     const e = this.mine(a.errandId, ctx);
     const lease = this.tabs.lease(e);
-    const { map } = await this.tabs.look(e);
+    const isInList = a.gesture === 'click' && a.ref !== undefined;
+    const look = isInList ? this.tabs.at(e, a.snapshotId) : await this.tabs.look(e);
+    const { map } = look;
+    const snapshotId = isInList ? a.snapshotId : map.snapshotId;
     const f = map.fields.find((x) => x.id === a.field);
     const line = p
       .store()
@@ -273,41 +322,49 @@ export class Errands {
       .find((l) => l.field === a.field);
     if (f === undefined || line === undefined)
       throw new XinuError('invalid_argument', 'this field has no line on the sheet', { applied: false });
-    if (e.record?.receives.includes(f.origin) !== true)
+    const { record } = e;
+    if (record?.receives.includes(f.origin) !== true)
       throw new XinuError('policy_blocked', 'it is of a site that is not on the sheet', { applied: false });
-    const ref = refOf(map, f.id, line.value);
-    let act: Parameters<ReturnType<ErrandParts['browser']>['press']>[2];
-    let { snapshotId } = map;
+    const own = refOf(map, f.id, line.value);
+    const ref = isInList ? (a.ref ?? own) : own;
+    if (ref !== own && ref !== f.ref)
+      await this.#requireChoice(e, { ref, snapshotId }, shownOf(f, line.value));
+    let act: BrowserAct;
     if (a.gesture === 'type_line') act = { kind: 'type', ref, text: line.value, replace: true };
     else if (a.gesture === 'scroll') act = { kind: 'scroll', ref, direction: a.direction ?? 'down' };
     else if (a.gesture === 'key') act = { kind: 'key', ref, key: a.key ?? 'ArrowDown' };
-    else if (a.ref === undefined || a.ref === f.ref) act = click(f.ref);
-    else {
-      // Beside the field itself only the choice that says what the line says can be clicked.
-      snapshotId = a.snapshotId;
-      const said = await p.browser().text(lease, { snapshotId, ref: a.ref });
-      if (said.text.replace(/\s+/g, ' ').trim() !== line.value.replace(/\s+/g, ' ').trim())
-        throw new XinuError('policy_blocked', 'this is not the choice on the sheet', { applied: false });
-      act = click(a.ref);
-    }
+    else act = click(ref);
     await p.browser().press(lease, snapshotId, act, {
-      check(now) {
+      check: async (now) => {
         requireGoing(ctx);
-        if (map.controls.some((c) => c.ref === ref) || now.class === 'sign')
+        p.store().readTx((r) => signedLines(p, r, e.id, ctx.approved?.target ?? {}));
+        const is = await this.tabs.again(e, now);
+        requireSamePlace(e, record, is);
+        if (is.controls.some((c) => c.ref === ref) || now.class === 'sign')
           throw new XinuError('policy_blocked', 'this would send something');
-        return Promise.resolve();
       },
+      to: record.receives,
       signal: ctx.signal,
     });
-    const look = await this.tabs.look(e);
-    const state = stateOf({ ...look.map, fields: look.map.fields.filter((x) => x.id === f.id) }, [line]);
+    const next = await this.tabs.look(e);
+    const state = stateOf({ ...next.map, fields: next.map.fields.filter((x) => x.id === f.id) }, [line]);
     // Taken last, since the references of the choices that have come up are those of this look.
-    const { outline, snapshotId: seen } = await p.browser().snapshot(lease);
+    const { outline, snapshotId: seen } = await this.tabs.choices(e);
     return {
-      look: { ...look, map: { ...look.map, snapshotId: seen } },
+      look: { ...next, map: { ...next.map, snapshotId: seen } },
       outline,
       now: state[0]?.now ?? 'empty',
     };
+  }
+  /** Beside the field itself only the choice of an open list that says what the line says can be clicked. */
+  async #requireChoice(e: Errand, at: { ref: string; snapshotId: string }, wanted: string): Promise<void> {
+    const no = (why: string): never => {
+      throw new XinuError('policy_blocked', why, { applied: false });
+    };
+    if (!this.tabs.isChoice(e, at.ref)) no('this is no choice of a list that is open');
+    const said = await this.#p.browser().text(this.tabs.lease(e), at);
+    const plain = (s: string): string => s.replace(/\s+/g, ' ').trim();
+    if (plain(said.text) !== plain(wanted)) no('this is not the choice on the sheet');
   }
 
   step(a: PressArgs, ctx: ToolContext): Promise<Stepped> {
@@ -319,24 +376,30 @@ export class Errands {
     return submit(this.#p, this.tabs, { e, snapshotId: a.snapshotId, ref: a.ref, is: 'final', ctx });
   }
   /** What was to lead on has sent the form, and the site says so. */
-  keep(id: string, said: Said): void {
+  keep(id: string, said: Said, key: string): void {
     const p = this.#p;
     p.store().tx((t) => {
       const at = p.clock.now();
-      keepOutcome(p, t, { ...change(t, id, at, { pressedAt: at }) }, said);
+      keepOutcome(p, t, { ...change(t, id, at, { pressedAt: at }) }, said, key);
     });
   }
   /** Reads the tab as it stands, and never loads it again: a page that is asked for once more can send once more. */
   async lookup(op: string, a: Action): Promise<'applied' | 'not_applied' | 'unknown'> {
-    if (op !== 'submit') return 'unknown';
     const p = this.#p;
     const e = p.store().readTx((r) => findErrand(r, idOf(a)));
-    if (e === null || !this.tabs.has(e)) return 'unknown';
+    if (e === null) return 'unknown';
+    // The site had answered before the daemon ended.
+    if (e.pressId === a.id && e.state === 'accepted') return 'applied';
+    if (e.pressId === a.id && e.state === 'refused_by_site') return 'not_applied';
+    if (op !== 'submit' || !this.tabs.has(e)) return 'unknown';
     try {
       const look = await this.tabs.look(e);
-      const page = e.plan.pages.concat(e.plan.more).find((x) => x.page === e.plan.at);
       const said = outcomeOf(look, {
-        ...{ sent: page?.fields.map((f) => f.id) ?? [], receives: e.record?.receives ?? [] },
+        ...{
+          sent: keptOn(e.plan, e.plan.at).flatMap((x) => x.fields.map((f) => f.id)),
+          receives: e.record?.receives ?? [],
+        },
+        before: this.tabs.before(e),
       });
       if (said.state !== 'accepted') return 'unknown';
       const { reference } = said;

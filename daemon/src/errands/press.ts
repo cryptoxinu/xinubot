@@ -9,7 +9,7 @@ import { withPage } from './pages.ts';
 import type { ErrandParts } from './parts.ts';
 import { change, endRelease, readErrand, releasesOf } from './store.ts';
 import type { Tx } from '../store/index.ts';
-import { type ErrandTabs, type Look, click, knownOf, wordOf } from './tab.ts';
+import { type ErrandTabs, type Look, click } from './tab.ts';
 import { signedLines } from './typed.ts';
 import type { Control, Errand } from './types.ts';
 import { isSamePage } from './pages.ts';
@@ -42,23 +42,30 @@ export function controlFor(look: Look, ref: string, is: 'step' | 'final'): Contr
  * Presses once. All that was signed is checked against the page twice: before the page is touched, and when the pointer is
  * there (rule 20). What differs ends it with the proof that nothing was sent.
  */
-async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): Promise<ActResult> {
-  const { e, snapshotId, ref, is, ctx } = o;
+async function pressOnce(
+  p: ErrandParts,
+  tabs: ErrandTabs,
+  o: PressOrder & { was: Look },
+): Promise<ActResult> {
+  const { e, snapshotId, ref, is, ctx, was } = o;
+  tabs.mark(e, was);
   const target = ctx.approved?.target ?? {};
   return p.browser().press(tabs.lease(e), snapshotId, click(ref), {
     async check(now) {
-      const known = p.store().readTx((r) => knownOf(r, e));
-      const map = await tabs.again(e, now, known);
-      const { lines } = p.store().readTx((r) => {
+      const map = await tabs.again(e, now);
+      const { lines, e: got } = p.store().readTx((r) => {
         // The row says `pressed` since its dispatch, and that was allowed by what was signed.
-        const got = signedLines(p, r, e.id, target);
-        if (is === 'final') requireFirst(p, r, got.e);
-        return got;
+        const found = signedLines(p, r, e.id, target);
+        // A page that goes on can turn out to be the last one.
+        requireFirst(p, r, found.e);
+        return found;
       });
       if (e.record === undefined) throw new XinuError('approval_mismatch', 'there is no sheet');
-      requireAsSigned(e, { record: e.record, map, lines, ref, is });
+      requireAsSigned(got, { record: e.record, map, was: was.map, lines, ref, is });
       requireGoing(ctx);
     },
+    // While it is sent, what stands in it leaves for nobody else, wherever the page or the site leads it.
+    to: e.record?.receives ?? [],
     signal: ctx.signal,
   });
 }
@@ -89,14 +96,15 @@ export interface Stepped {
 export async function step(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): Promise<Stepped> {
   const { e } = o;
   const before = tabs.at(e, o.snapshotId);
-  const control = controlFor(before, o.ref, 'step');
-  await pressOnce(p, tabs, o);
+  controlFor(before, o.ref, 'step');
+  await pressOnce(p, tabs, { ...o, was: before });
   let look = await lookAfter(tabs, e);
   if (look === null) return { look, is: 'unclear' };
   if (isSamePage(keptOf(look.map), keptOf(before.map))) return { look, is: 'stays' };
   const said = outcomeOf(look, {
     sent: before.map.fields.map((f) => f.id),
     receives: e.record?.receives ?? [],
+    before: tabs.before(e),
   });
   if (look.map.fields.length === 0 && said.state === 'accepted') return { look, is: 'sent', said };
   // Without a word of the site for it, the page after this one is the next.
@@ -106,8 +114,7 @@ export async function step(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): Pro
   const is = p.store().tx((t) => {
     const now = readErrand(t, e.id);
     const { plan, is: how } = withPage({ r: t, space: e.space, answers: p.answers() }, now, map);
-    const classed = { ...plan.classed, [wordOf(control.label)]: 'step' as const };
-    change(t, e.id, p.clock.now(), { plan: { ...plan, classed } });
+    change(t, e.id, p.clock.now(), { plan });
     return how;
   });
   return { look, is };
@@ -124,7 +131,7 @@ export async function submit(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): P
   controlFor(before, o.ref, 'final');
   const shot = await printOf(p, tabs, e);
   try {
-    await pressOnce(p, tabs, o);
+    await pressOnce(p, tabs, { ...o, was: before });
   } catch (error) {
     if (isProvedUndone(error)) throw error;
     // It may be out. What the page says now decides, and nothing is pressed again.
@@ -134,6 +141,7 @@ export async function submit(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): P
   const said = outcomeOf(look, {
     sent: before.map.fields.map((f) => f.id),
     receives: e.record?.receives ?? [],
+    before: tabs.before(e),
   });
   const after = look === null ? undefined : await printOf(p, tabs, e);
   p.store().tx((t) => {
@@ -149,19 +157,25 @@ export async function submit(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): P
 }
 
 /** Writes down what the site has said. What nobody knows is left to the engine, whose row says it. */
-export function keepOutcome(p: ErrandParts, t: Tx, e: Errand, said: Said, key?: string): void {
+export function keepOutcome(p: ErrandParts, t: Tx, e: Errand, said: Said, key: string): void {
   const { proof } = e;
+  // A purge has taken it away meanwhile, and nothing of it comes back.
+  if (e.address === '') return;
   const outcome = { said: said.said };
   if (said.state === 'unconfirmed') return void change(t, e.id, p.clock.now(), { outcome, proof });
   if (said.state === 'accepted') {
     const reference = said.reference === undefined ? {} : { reference: said.reference };
-    return void end(p, t, e, { state: 'accepted', step: 'accepted', more: { outcome, proof, ...reference } });
+    return void end(p, t, e, {
+      state: 'accepted',
+      step: 'accepted',
+      more: { outcome, proof, pressId: key, ...reference },
+    });
   }
   // The request was made, whatever the site thought of it: the ledger counts it, and a new one needs a new signature.
   const mine = releasesOf(t, e.id).find((x) => x.actionId === key && x.state === 'dispatched');
   if (mine !== undefined) endRelease(t, e.id, mine.n, 'done');
   end(p, t, e, {
     ...{ state: 'refused_by_site', step: 'refused' },
-    more: { outcome, proof, pressedAt: undefined, followUpDue: undefined },
+    more: { outcome, proof, pressId: key, pressedAt: undefined, followUpDue: undefined },
   });
 }

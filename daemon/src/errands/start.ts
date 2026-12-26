@@ -57,7 +57,7 @@ export function begin(p: ErrandParts, t: Tx, a: Asked, who: Who, from: string | 
     ...{ state: by === null ? 'proposed' : 'planning', step: by === null ? 'proposed' : 'working' },
     rev: 0,
     plan: {
-      ...{ pages: [], isWhole: false, lines: [], submit: false, classed: {}, files: [], more: [], at: 1 },
+      ...{ pages: [], isWhole: false, lines: [], submit: false, classed: [], files: [], more: [], at: 1 },
       limit: { microUsd: MOST_MICRO, until: now + LONGEST_MS },
     },
     ...{

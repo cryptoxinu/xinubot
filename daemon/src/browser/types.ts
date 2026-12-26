@@ -1,6 +1,6 @@
 import type { Labels } from '@xinu/proto';
 
-import type { BrowserAct, ControlClass, PaymentFacts, SiteRule } from './classify.ts';
+import type { BrowserAct, ControlClass, MoneyLines, PaymentFacts, SiteRule } from './classify.ts';
 import type { RefusalSeen } from './page/refusals.ts';
 
 export type { BrowserAct, ControlClass, SiteRule };
@@ -100,10 +100,17 @@ export interface FormField {
   accept?: string[];
   /** What the page had set. Empty for a secret. */
   value: string;
-  /** Of a round button: its group, what that is called, and what this one stands for. */
+  /** Of a round button: its group, and what that is called. */
   group?: string;
   legend?: string;
+  /** What a round button or a box sends when it is ticked. */
   choice?: string;
+  /** Its words, its choices or its value are longer than what is told here. */
+  isCut?: true;
+  /** Several of its choices can go out at once. */
+  takesSeveral?: true;
+  /** Why Chrome would not let the form go with what stands in it. */
+  invalid?: string;
   /** What the page says is wrong with it. */
   error?: string;
   /** Where its label leads. */
@@ -117,6 +124,14 @@ export interface FormFacts {
   url: string;
   origin: string;
   sendsTo: string[];
+  /** How and to which address each button that sends one sends its form. */
+  sendsAt: string[];
+  /** What the page sends along by fields that nobody was ever to see. `digest`: of the value. */
+  along: { name: string; digest: string }[];
+  /** Fields that hold something, or that have to, and that nobody can look at or answer here. */
+  loose: string[];
+  /** Parts and fields that did not say what they are. */
+  unread: number;
   stepText?: string;
   /** Pages of the other steps, where they are links of this site. */
   steps?: string[];
@@ -127,15 +142,23 @@ export interface FormFacts {
   fields: FormField[];
   controls: { ref: string; name: string; class: ControlClass; submits: boolean }[];
   payment: PaymentFacts;
+  /** What stands there about money. */
+  money: MoneyLines;
   /** Every field of its documents that is not hidden by its kind, seen or not. */
   count: number;
   /** What a person reads on it, at most 20,000 characters. */
   text: string;
+  /** The same by the document that says it. */
+  said: { origin: string; text: string }[];
   challenge?: ChallengeSeen;
   /** A page to sign in at, or one that leads there. */
   signIn?: 'form' | 'link';
-  /** The form's own request after a press. */
+  /** After a press: `nothing` was asked of any site, the answer to the form was `seen`, or nobody can say what came of it. */
+  pressed: 'nothing' | 'seen' | 'unsure';
+  /** The answer to the very request that took the form along. */
   lastRequest?: { status: number; method: string };
+  /** Whoever the page wanted to send it to, and was not let. */
+  strayed?: string;
 }
 export type HoldReason = 'fill' | 'owner_sign_in' | 'owner';
 /** `owner`: the owner has taken the browser over. */
@@ -151,6 +174,8 @@ export interface PageNow {
 }
 export interface Press {
   files?: readonly { name: string; data: Uint8Array }[];
+  /** The origins that what stands in the form may go to. Until the page is left it goes to no other. */
+  to?: readonly string[];
   /**
    * Called before the page is touched at all, and again when the pointer is there and nothing has been given to the page
    * yet. What it throws ends the act with the proof that nothing was done.

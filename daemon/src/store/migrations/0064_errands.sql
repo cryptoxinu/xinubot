@@ -96,9 +96,10 @@ CREATE TABLE cards_next (
   resolved_at INTEGER,
   created_at INTEGER NOT NULL
 ) STRICT;
-INSERT INTO cards_next (id, thread_id, run_id, kind, state, body, created_by, action_id, labels, fallback,
+INSERT INTO cards_next (rowid, id, thread_id, run_id, kind, state, body, created_by, action_id, labels, fallback,
   resolved_by, resolved_at, created_at)
-SELECT id, thread_id, run_id, kind, state, body, created_by, action_id, labels, fallback, resolved_by, resolved_at, created_at
+SELECT rowid, id, thread_id, run_id, kind, state, body, created_by, action_id, labels, fallback, resolved_by,
+  resolved_at, created_at
 FROM cards ORDER BY rowid;
 DROP TABLE cards;
 ALTER TABLE cards_next RENAME TO cards;

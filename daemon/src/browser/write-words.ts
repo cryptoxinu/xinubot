@@ -183,10 +183,11 @@ const FREE = list(`
 /** Something may be charged, held or due after all, whatever else the page says. */
 const CHARGE = list(`
   deposit*, prepay*, prepayment, fee, fees, charge, charged, charges, surcharge, no show, card details, credit card, debit card, card number, card guarantee, guarantee*, hold on your card, cancellation policy applies, late cancellation
+  subscription*, renews, renewal, auto renew, auto renews, membership fee, trial ends, free trial, trial period, per month, per year, recurring
   payable, payment*, price*, total, per person, per night, from only, billed, non refundable, nonrefundable, penalty, minimum spend, cost, costs
-  anzahlung*, kaution*, gebuhr*, stornogebuhr*, stornokosten, ausfallgebuhr*, kreditkarte*, kartendaten, garantie*, belastet, berechnet, zahlung*, preis*, pro person, pro nacht, gesamt*, nicht erstattbar, mindestverzehr, kosten, zu zahlen, nichterscheinen
-  acompte*, arrhes, caution*, frais, carte bancaire, carte de credit, garantie*, debite*, facture*, paiement*, prix, tarif*, par personne, par nuit, total, non remboursable, penalite*, empreinte bancaire, non presentation, montant
-  deposito*, fianza*, cargo*, tarifa*, tarjeta*, garantia*, cobra*, cobro*, pago*, precio*, por persona, por noche, total, no reembolsable, penalizacion*, senal, consumo minimo, importe
+  anzahlung*, kaution*, gebuhr*, stornogebuhr*, stornokosten, ausfallgebuhr*, kreditkarte*, kartendaten, garantie*, belastet, berechnet, zahlung*, preis*, pro person, pro nacht, gesamt*, abo, abonnement*, verlangert sich, probezeitraum, probemonat, pro monat, pro jahr, testzeitraum, testphase, mitgliedsbeitrag*, nicht erstattbar, mindestverzehr, kosten, zu zahlen, nichterscheinen
+  acompte*, arrhes, caution*, frais, carte bancaire, carte de credit, garantie*, debite*, facture*, paiement*, prix, tarif*, par personne, par nuit, par mois, par an, abonnement*, essai, renouvellement, renouvele, cotisation*, total, non remboursable, penalite*, empreinte bancaire, non presentation, montant
+  deposito*, fianza*, cargo*, tarifa*, tarjeta*, garantia*, cobra*, cobro*, pago*, precio*, por persona, por noche, al mes, por mes, al ano, suscripcion*, prueba, renovacion, se renueva, cuota*, total, no reembolsable, penalizacion*, senal, consumo minimo, importe
 `);
 
 /** Small letters without accents or marks, words with one space between them. Null when two scripts stand in one word. */
@@ -346,6 +347,15 @@ export function mayDoByOpening(url: URL): boolean {
 export const isSearch = (words: readonly string[]): boolean =>
   beginsOrEnds(SEARCH, words) &&
   ![isOrder, isBooking, isSignature, isPasswordChange, isJoin, isWrite].some((on) => on(words));
+
+/** Whoever sends the form owes it. A price or a sum alone says that of nobody. */
+const DUE = list(`
+  charged, deposit, deposits, prepayment, payable, billed, fee, fees, surcharge, due today, subscription, renews, trial ends
+  anzahlung, kaution, gebuhr, gebuhren, belastet, zu zahlen, abonnement, verlangert sich
+  acompte, arrhes, caution, debite, facture, a payer, abonnement
+  deposito, fianza, cargo, a pagar, suscripcion, cuota, se renueva
+`);
+export const isDue = (words: readonly string[]): boolean => holds(DUE, without(FREE, words).rest);
 
 /** What a page says about money beside a booking. */
 export function moneyWords(text: string): { free: string[]; charges: string[] } {

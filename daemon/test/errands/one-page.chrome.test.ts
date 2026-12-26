@@ -40,7 +40,7 @@ test(
         ['Full name', 'Robin Lark', 'owner'],
         ['Email', 'robin@example.net', 'owner'],
         ['Why do you want to work here?', 'I like birds.', 'owner'],
-        ['I accept the terms', 'Yes', 'owner'],
+        ['I accept the terms', 'Yes', 'terms'],
         ['Send me the newsletter', '', 'blank'],
       ],
     );

@@ -89,6 +89,7 @@ export interface Order {
   id: string;
   act: BrowserAct;
   files?: readonly { name: string; data: Uint8Array }[];
+  to?: readonly string[];
   /** Called with what the control is at this moment. It throws when that is not what was allowed. */
   check(now: Judged, page: PageView): void | Promise<void>;
 }
@@ -486,6 +487,8 @@ export class Browser implements BrowserService {
           const now = await page.judgedNow(id, act);
           this.#requireFree(o);
           await order.check(now, page);
+          // The owner can have taken over while it was looked at.
+          this.#requireFree(o);
         };
         // Whatever says no here says it before the page was given anything, and its error carries that proof.
         const paths = await check()
@@ -495,7 +498,7 @@ export class Browser implements BrowserService {
               ? new XinuError(e.code, e.message, { ...e.details, applied: false })
               : e;
           });
-        const done = await page.act(id, act, paths, check);
+        const done = await page.act(id, act, paths, check, order.to);
         if (this.siteOf(o) !== null && done.outcome === 'navigated' && (await page.asksForPassword()))
           this.#endedSession(o);
         const seen = done.outcome === 'navigated' || page.mayAsk ? { seen: await this.#seen(o, page) } : {};
@@ -517,6 +520,7 @@ export class Browser implements BrowserService {
           const now = await page.judgedNow(order.id, order.act);
           this.#requireFree(o);
           await order.check(now, page);
+          this.#requireFree(o);
         };
         await check();
         return this.files.take(page, o.runId ?? 'owner', () => page.act(order.id, order.act, [], check));
@@ -795,9 +799,9 @@ export class Browser implements BrowserService {
     return this.carry(this.#of(l), { id, act, check: notOwnersAlone });
   }
   press(l: TabLease, id: string, act: BrowserAct, o: Press): Promise<ActResult> {
-    const { files, signal } = o;
+    const { files, to, signal } = o;
     const order: Order = {
-      ...{ id, act, ...(files === undefined ? {} : { files }) },
+      ...{ id, act, ...(files === undefined ? {} : { files }), ...(to === undefined ? {} : { to }) },
       async check(now, page) {
         if (now.class === 'order' || now.class === 'password_change') notOwnersAlone(now);
         await o.check({ class: now.class, form: () => page.formNow(id) });

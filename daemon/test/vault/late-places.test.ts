@@ -63,6 +63,11 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   house_parts: ['name', 'runs', 'choice_body'],
   house_groups: ['name', 'members'],
   house_names: ['alias'],
+  errands: [
+    ...['address', 'purpose', 'for_id', 'origin', 'proposed_by', 'plan', 'record', 'outcome', 'reference'],
+    'proof',
+  ],
+  errand_lines: ['label', 'value', 'source'],
 };
 
 const VAULT = 'the vault itself: sealed, or only what may be shown of an item';
@@ -148,6 +153,7 @@ test('late.places: the code of the late catch names each table of the first list
     'withdraw-drafts.ts',
     'withdraw-space.ts',
     'withdraw-house.ts',
+    'withdraw-errands.ts',
     'space-scan.ts',
   ]
     .map((name) => readFileSync(join(import.meta.dirname, '../../src/vault', name), 'utf8'))

@@ -16,12 +16,17 @@ import type {
   ErrandStep,
   Labels,
 } from '@xinu/proto';
+import type { MoneyLines } from '../browser/classify.ts';
 
 export type { ErrandRecord, ErrandSource, ErrandState, ErrandStep };
 
 /** An errand asks for at most so many pages, and stands under so many hours and dollars (rule 13). */
 export const MOST_PAGES = 20;
 export const MOST_FIELDS = 300;
+/** Whom a form may reach, by how many addresses, and what a page may send along, for a sheet that somebody reads. */
+export const MOST_RECIPIENTS = 20;
+export const MOST_TARGETS = 40;
+export const MOST_NAMES = 100;
 export const LONGEST_MS = 24 * 60 * 60_000;
 export const MOST_MICRO = 500_000;
 
@@ -42,12 +47,18 @@ export interface Field {
   pattern?: string;
   accept?: string[];
   consent?: 'terms' | 'opt_in';
+  /** What a box sends when it is ticked. */
+  mark?: string;
+  /** Why no line can be said truly of it. It is never filled in, and one that holds something or has to stops the form. */
+  refused?: string;
   link?: string;
   /** The page's own word for a detail of a person (`autocomplete`). */
   token?: string;
   /** What stands in it now. Of a box `true` or `false`, of a file field its name. */
   value: string;
   error?: string;
+  /** Why Chrome would not let the form go with what stands in it. */
+  invalid?: string;
 }
 export type ControlKind = 'step' | 'final' | 'order' | 'unknown';
 export interface Control {
@@ -64,6 +75,15 @@ export interface PageMap {
   origin: string;
   snapshotId: string;
   receives: string[];
+  /** How and to which address its buttons send it. */
+  to: string[];
+  /** What it sends along by itself, which nobody was ever to see. */
+  along: { name: string; digest: string }[];
+  /** What holds something and cannot be shown to anybody. */
+  loose: string[];
+  /** Parts of it that did not say what they are. */
+  unread: number;
+  money: MoneyLines;
   scripts: ErrandScripts;
   fields: Field[];
   /** Fields that nobody can see. They are never filled in. */
@@ -77,8 +97,15 @@ export interface PageMap {
   steps: string[];
 }
 /** What is kept of a page for the sheet. References hold for one look at the page only, so none is here. */
-export type KeptPage = Omit<PageMap, 'snapshotId' | 'controls' | 'steps' | 'errors' | 'fields'> & {
-  fields: Omit<Field, 'ref' | 'refs' | 'error'>[];
+export type KeptPage = Omit<
+  PageMap,
+  'snapshotId' | 'controls' | 'steps' | 'errors' | 'fields' | 'along' | 'loose' | 'unread'
+> & {
+  fields: Omit<Field, 'ref' | 'refs' | 'error' | 'invalid'>[];
+  /** What the page sends along, by its names. */
+  names: string[];
+  /** Only what has come up on a page that is on the sheet already. */
+  isPart?: true;
 };
 export type KeptField = KeptPage['fields'][number];
 
@@ -86,10 +113,17 @@ export type KeptField = KeptPage['fields'][number];
 export interface PlanLine {
   field: string;
   source: ErrandSource;
-  /** Of a source of the owner's own words: the words. */
+  /** Of a source of the owner's own words, or of a draft of the bot: the words. */
   text?: string;
-  /** A bot wrote it for a question that nothing answers. It is typed only once the owner has signed it. */
-  draft?: true;
+}
+/** What the owner said of a control of one page. On another page the same word can do something else. */
+export interface Classed {
+  /** One spelling of the word on it. */
+  word: string;
+  page: number;
+  /** The fields that stood beside it. */
+  fields: string[];
+  is: 'step' | 'final';
 }
 /** What the owner is still to decide of the errand, and what was read for it. Kept in one column. */
 export interface Plan {
@@ -101,9 +135,9 @@ export interface Plan {
   /** An earlier one with the same request, and whether the owner has ticked "Send again". */
   again?: ErrandAgain;
   limit: ErrandLimit;
-  /** Of controls that code could not place: what the owner said. By the page's word on them. */
-  classed: Record<string, 'step' | 'final'>;
-  unclear?: { ref: string; label: string; why: string };
+  /** Of controls that code could not place: what the owner said, for this page alone. */
+  classed: Classed[];
+  unclear?: { ref: string; label: string; why: string; page: number; fields: string[] };
   /** Files that a page nobody has seen yet may ask for. */
   files: ErrandFile[];
   /** The record that the owner signed last, by which a new one says what has changed. */

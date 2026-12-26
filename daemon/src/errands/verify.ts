@@ -1,9 +1,10 @@
 import { XinuError } from '../errors.ts';
 import { compare, isEmptyValue, type Now } from './canonical.ts';
+import { untold } from './map.ts';
 import type { LineRow } from './store.ts';
-import type { ErrandRecord, Errand, Field, PageMap } from './types.ts';
+import type { ErrandRecord, Errand, Field, KeptField, KeptPage, PageMap, Plan } from './types.ts';
 
-const RANK = { none: 0, unknown: 1, payment: 2 } as const;
+export const RANK = { none: 0, unknown: 1, payment: 2 } as const;
 export interface FieldNow {
   field: string;
   now: Now;
@@ -36,24 +37,72 @@ export function requireSamePlace(e: Errand, record: ErrandRecord, map: PageMap):
     stop('the page speaks of money now, and it did not when the owner signed');
 }
 
+/** What is kept of one page: as it was read, and what has come up on it since. */
+export const keptOn = (plan: Pick<Plan, 'pages' | 'more'>, page: number): KeptPage[] =>
+  [...plan.pages, ...plan.more].filter((x) => x.page === page);
+
+const quoted = (s: string): string => `"${s.slice(0, 200)}"`;
+const choiceIn = (f: KeptField, value: string): string | undefined =>
+  f.options?.find((o) => o.value === value)?.text;
+/** The words by which the owner knew this field, and what stands in it, are those of the page that they signed for. */
+function requireSameWords(f: Field, was: KeptField): void {
+  const words = (x: KeptField): unknown[] => [
+    ...[x.label, x.kind, x.consent, x.link, x.mark, choiceIn(x, f.value)],
+  ];
+  const then = words(was);
+  // Its help is left out, for a page counts there how many letters are left.
+  if (words(f).some((w, i) => w !== then[i]))
+    stop(`the field ${quoted(was.label)} says something else than when the owner signed`);
+}
+
 /**
- * The last look before something goes out, with nothing given to the page yet (rules 10, 17 and 20): each line stands in
- * its field, no other field holds anything, and the control does what it did.
+ * The last look before something goes out, with nothing given to the page yet (rules 10, 17 and 20). The whole page as it
+ * would go out is held against the sheet: whom it goes to, what the page sends along, what it says of money, every field
+ * with its words and what stands in it, and the control. Whatever is on the page and not on the sheet stops it.
+ * `was`: the page at the last look, on which the bot has decided.
  */
 export function requireAsSigned(
   e: Errand,
-  o: { record: ErrandRecord; map: PageMap; lines: readonly LineRow[]; ref: string; is: 'step' | 'final' },
+  o: {
+    record: ErrandRecord;
+    map: PageMap;
+    was: PageMap;
+    lines: readonly LineRow[];
+    ref: string;
+    is: 'step' | 'final';
+  },
 ): void {
-  const { map, record } = o;
+  const { map, record, was } = o;
   requireSamePlace(e, record, map);
   if (map.puzzle !== 'none') stop('the page has a check that only the owner can do');
+  const hidden = untold(map);
+  if (hidden !== null) stop(hidden);
   const control = map.controls.find((c) => c.ref === o.ref);
   if (control?.class !== o.is) stop('this control is not what it was when the owner signed');
-  const wrong = stateOf(map, o.lines).find((x) => x.now !== 'matches');
-  if (wrong !== undefined) {
-    const label = map.fields.find((f) => f.id === wrong.field)?.label ?? wrong.field;
-    stop(`the field "${label.slice(0, 200)}" does not hold what is on the sheet`);
+
+  const kept = keptOn(e.plan, map.page);
+  if (map.to.some((x) => !kept.some((k) => k.to.includes(x))))
+    stop('the form would go to another address than the one on the sheet');
+  if (map.along.some((a) => !kept.some((k) => k.names.includes(a.name))))
+    stop('the page would send something along that is not on the sheet');
+  const values = (m: PageMap): string => m.along.map((a) => `${a.name} ${a.digest}`).join('\n');
+  if (values(map) !== values(was)) stop('what the page sends along has changed since the last look');
+  if (map.money.count > 0 && !kept.some((k) => k.money.digest === map.money.digest))
+    stop('the page says something else of money than when the owner signed');
+
+  const states = new Map(stateOf(map, o.lines).map((x) => [x.field, x.now]));
+  for (const f of map.fields) {
+    // Of a page with something new on it, the last word counts.
+    const then = kept.flatMap((k) => k.fields).findLast((x) => x.id === f.id);
+    if (then === undefined) return stop(`the page has a new field, ${quoted(f.label)}`);
+    requireSameWords(f, then);
+    if (states.get(f.id) !== 'matches')
+      stop(`the field ${quoted(f.label)} does not hold what is on the sheet`);
+    if (f.required && isEmptyValue(f.kind, f.value)) stop(`the page wants something in ${quoted(f.label)}`);
+    if (f.invalid !== undefined && !isEmptyValue(f.kind, f.value))
+      stop(`the page does not take what stands in ${quoted(f.label)}: ${f.invalid}`);
   }
   const gone = o.lines.find((l) => l.page === map.page && !map.fields.some((f) => f.id === l.field));
-  if (gone !== undefined && gone.value !== '') stop(`the field "${gone.label}" is not on the page any more`);
+  if (gone !== undefined && gone.value !== '')
+    stop(`the field ${quoted(gone.label)} is not on the page any more`);
 }

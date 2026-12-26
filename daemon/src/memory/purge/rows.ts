@@ -175,6 +175,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
                AND id IN (SELECT change_id FROM record_history WHERE record_id IN ${ROWS}))
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
+             OR (kind = 'errand' AND body ->> 'errandId' IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
     remove: own('cards'),
@@ -287,6 +288,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'actions.target actions.payload_blob actions.facts actions.receipt', table: 'actions' },
     ...{ kind: 'action', ids: 'act_', key: 'x.id', at: 'x.created_at', blobs: ['payload_blob'] },
+    // What was typed into a form stands in them, and digests of it.
+    goes: `SELECT id AS ref FROM actions WHERE target ->> 'errandId' IN ${REFS}`,
     remove: (t, keys, id) => keys.forEach((k) => o.action(t, k, id)),
   },
   {

@@ -3,7 +3,6 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
-import { NONE } from '../tools/labels.ts';
 import { isApproved } from './drafts.ts';
 import { findCollection, findRow, liveRows, revisionsOf } from './rows.ts';
 import type { RecordStore } from './store.ts';
@@ -66,7 +65,7 @@ export interface Answers {
     a: { space: string; label: string; text: string; errandId: string; labels: Labels },
   ): AnswerRef;
   /** The owner has signed this answer for this question on a device. */
-  pair(t: Tx, ref: AnswerRef, q: AnswerQuestion, signedBy: string): void;
+  pair(t: Tx, ref: AnswerRef, q: AnswerQuestion, by: { signedBy: string; labels: Labels }): void;
 }
 
 const plain = (text: string): string =>
@@ -183,7 +182,7 @@ export function answersOf(o: { store: RecordStore; clock: Clock }): Answers {
       return { recordId: record.id, rev: record.rev };
     },
 
-    pair(t, ref, q, signedBy) {
+    pair(t, ref, q, { signedBy, labels }) {
       const space = findRow(t, ref.recordId)?.space ?? '';
       const row = rowOf(t, space, ref.recordId);
       if (row === null) throw new XinuError('not_found', 'there is no such answer');
@@ -192,7 +191,8 @@ export function answersOf(o: { store: RecordStore; clock: Clock }): Answers {
       const now = o.clock.now();
       o.store.write(t, {
         ...{ space, collection: ANSWERS, key: {}, recordId: row.id, origin: 'owner', deviceId: signedBy },
-        ...{ labels: NONE, values: { asked_as: [...linesOf(row), line].join('\n') } },
+        // The owner has signed the pair, and the words of the question stay those of a page.
+        ...{ labels, values: { asked_as: [...linesOf(row), line].join('\n') } },
         evidence: [{ kind: 'owner', ref: signedBy, digest: '', observedAt: now }],
       });
     },

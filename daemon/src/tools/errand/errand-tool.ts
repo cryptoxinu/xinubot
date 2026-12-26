@@ -64,8 +64,7 @@ export function errandTool(o: ErrandToolParts): Tool {
   });
 
   const readForm = async (errandId: string, ctx: ToolContext): Promise<ToolResult> => {
-    const { e, look } = await errands.read(errandId, ctx);
-    const why = errands.ownersPart(look);
+    const { e, look, why } = await errands.read(errandId, ctx);
     if (why !== null) {
       const over = errands.handOver(e.id, why);
       return say(ctx, { errandId: e.id, state: over.state, note: why, map: shownMap(look.map) });
@@ -106,10 +105,14 @@ export function errandTool(o: ErrandToolParts): Tool {
   };
 
   const fill = async ({ errandId }: IdArgs, ctx: ToolContext): Promise<ToolResult> => {
-    const { e, done } = await errands.fill(errandId, ctx);
-    const why = errands.ownersPart(done.look);
+    const { e, done, asks } = await errands.fill(errandId, ctx);
+    const why = errands.ownersPart(done.look, e.plan);
     const isFull = done.fields.every((x) => x.now === 'matches');
-    const facts = { errandId, map: shownMap(done.look.map, done.fields), problems: done.problems };
+    const facts = {
+      ...{ errandId, map: shownMap(done.look.map, done.fields), problems: done.problems },
+      ...(done.stopped === undefined ? {} : { stopped: done.stopped }),
+      ...(asks ? { ...p.store().readTx((r) => shownPlan(p, r, e)), note: NEXT['new'] ?? '' } : {}),
+    };
     if (why === null || !isFull) return { ...say(ctx, facts), ...receipt(ctx, e) };
     const over = errands.handOver(e.id, why);
     return { ...say(ctx, { ...facts, state: over.state, note: why }), ...receipt(ctx, e) };
@@ -137,7 +140,7 @@ export function errandTool(o: ErrandToolParts): Tool {
         ...{ applied: 'unknown', because: 'the page after it could not be read' },
       });
     if (is === 'sent' && said !== undefined) return sent(e, said, ctx);
-    const why = look === null ? null : errands.ownersPart(look);
+    const why = look === null ? null : errands.ownersPart(look, e.plan);
     const map = look === null ? {} : { map: shownMap(look.map) };
     if (why !== null && look?.map.puzzle === 'none') {
       const over = errands.handOver(e.id, why);
@@ -147,7 +150,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     return { ...say(ctx, { errandId: e.id, ...map, ...plan, note: NEXT[is] ?? '' }), ...receipt(ctx, e) };
   };
   const sent = (e: Errand, said: Said, ctx: ToolContext): ToolResult => {
-    errands.keep(e.id, said);
+    errands.keep(e.id, said, ctx.key);
     return { ...status(e, ctx, { note: 'this control has sent the form' }), ...receipt(ctx, e) };
   };
   const submit = async (a: PressArgs, ctx: ToolContext): Promise<ToolResult> => {
@@ -269,7 +272,7 @@ export function errandTool(o: ErrandToolParts): Tool {
 
     async resume(op, args, ctx, end) {
       const draftId = end.wait.needs === 'draft_review' ? end.wait.draftId : (args as IdArgs).errandId;
-      const e = errands.mine(draftId, ctx);
+      const e = errands.lapse(draftId) ?? errands.mine(draftId, ctx);
       if (e.state === 'waiting_owner' || e.state === 'proposed')
         return say(ctx, {
           ...{ errandId: e.id, state: e.state },

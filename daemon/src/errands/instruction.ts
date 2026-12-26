@@ -21,7 +21,7 @@ function saidIn(r: Reader, threadId: string): Said[] {
     .prepare(
       `SELECT m.id, m.device_id, m.blocks, m.created_at FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ? AND m.role = 'owner' AND m.source = 'owner' AND ${own}
-       ORDER BY m.created_at DESC, m.id DESC LIMIT ${MOST_MESSAGES}`,
+       ORDER BY m.n DESC LIMIT ${MOST_MESSAGES}`,
     )
     .all([threadId])
     .map((row): Said => ({

@@ -8,9 +8,10 @@ import { isEmptyValue } from './canonical.ts';
 import type { ErrandParts } from './parts.ts';
 import type { ErrandTabs, Look } from './tab.ts';
 import { click, refOf } from './tab.ts';
-import { type LineRow, endRelease, markLines, planRelease } from './store.ts';
-import type { Errand, Field } from './types.ts';
-import { type FieldNow, stateOf } from './verify.ts';
+import { type LineRow, endRelease, markLines, planRelease, releasesOf } from './store.ts';
+import { signedLines } from './typed.ts';
+import type { Errand, ErrandRecord, Field } from './types.ts';
+import { type FieldNow, requireSamePlace, stateOf } from './verify.ts';
 
 /** A choice can bring further fields, so the page is read again after each round. */
 const ROUNDS = 4;
@@ -19,6 +20,8 @@ export interface Filled {
   fields: FieldNow[];
   problems: { field: string; why: string }[];
   touched: boolean;
+  /** Why nothing more was typed. */
+  stopped?: string;
 }
 
 /** The page was given nothing at all. */
@@ -67,8 +70,13 @@ export async function fillPage(
   const problems = new Map<string, string>();
   const done = new Set<string>();
   let touched = false;
+  let stopped: string | undefined;
   let look = await tabs.look(e);
+  const { record } = e;
+  if (record === undefined) throw new XinuError('approval_mismatch', 'there is no sheet');
   for (let round = 0; round < ROUNDS; round++) {
+    stopped = otherPlace(e, record, look) ?? undefined;
+    if (stopped !== undefined) break;
     const open = look.map.fields.filter((f) => {
       const l = lines.find((x) => x.field === f.id);
       return (
@@ -82,8 +90,12 @@ export async function fillPage(
       const l = lines.find((x) => x.field === f.id);
       if (l === undefined) continue;
       done.add(f.id);
-      if (!(e.record?.receives.includes(f.origin) ?? false)) {
+      if (!record.receives.includes(f.origin)) {
         problems.set(f.id, 'it stands in a document of a site that is not on the sheet');
+        continue;
+      }
+      if (f.kind === 'file' && isGone(p, e, f, l)) {
+        problems.set(f.id, 'the site has this file already and does not show it: it is not sent once more');
         continue;
       }
       const act = actFor(look, f, l);
@@ -96,6 +108,11 @@ export async function fillPage(
         touched = true;
       } catch (error) {
         if (!(error instanceof XinuError) || ctx.signal.aborted || ctx.stopping.aborted) throw error;
+        // Nothing more is typed for a sheet that is not in force.
+        if (error.code === 'approval_mismatch') {
+          stopped = error.message;
+          break;
+        }
         if (error.details?.['applied'] !== false) touched = true;
         // Whether a file has reached the site is for the ledger, and nobody knows it now.
         if (f.kind === 'file' && error.details?.['applied'] !== false) throw error;
@@ -104,6 +121,7 @@ export async function fillPage(
       }
     }
     look = await tabs.look(e);
+    if (stopped !== undefined) break;
   }
   const fields = stateOf(look.map, lines);
   const [typed, read] = [fields.map((x) => x.field), fields.filter((x) => x.now === 'matches')];
@@ -111,8 +129,29 @@ export async function fillPage(
     markLines(t, { id: e.id, rev: e.rev, fields: typed, state: 'typed' });
     markLines(t, { id: e.id, rev: e.rev, fields: read.map((x) => x.field), state: 'read_back' });
   });
-  return { look, fields, touched, problems: [...problems].map(([field, why]) => ({ field, why })) };
+  return {
+    ...{ look, fields, touched, problems: [...problems].map(([field, why]) => ({ field, why })) },
+    ...(stopped === undefined ? {} : { stopped }),
+  };
 }
+
+/** A page that has become another one since the signature gets nothing more typed into it. */
+function otherPlace(e: Errand, record: ErrandRecord, look: Look): string | null {
+  try {
+    requireSamePlace(e, record, look.map);
+    return null;
+  } catch (error) {
+    if (error instanceof XinuError) return error.message;
+    throw error;
+  }
+}
+/** The file went out for this very sheet, or nobody knows whether it did. Many a page sends one at once and empties its field. */
+const isGone = (p: ErrandParts, e: Errand, f: Field, l: LineRow): boolean =>
+  p
+    .store()
+    .readTx((r) =>
+      releasesOf(r, e.id).some((x) => x.kind === 'file' && x.rev === e.rev && x.fields[f.id] === l.value),
+    );
 
 interface Put {
   e: Errand;
@@ -132,6 +171,8 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<void> {
     ? p.store().tx((t) =>
         planRelease(t, e.id, {
           ...{ rev: e.rev, kind: 'file', page: e.plan.at, fields: { [f.id]: l.value }, at: p.clock.now() },
+          // It ends with the act that it is a part of, also when that is cut off.
+          actionId: `${ctx.key}/${f.id}`,
         }),
       )
     : null;
@@ -143,9 +184,14 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<void> {
       ...(files === undefined ? {} : { files }),
       check() {
         requireGoing(ctx);
+        // The owner can have stopped the sheet since the field before this one.
+        const { lines } = p.store().readTx((r) => signedLines(p, r, e.id, ctx.approved?.target ?? {}));
+        if (lines.find((x) => x.field === f.id)?.value !== l.value)
+          throw new XinuError('approval_mismatch', 'this line is not what the owner has signed any more');
         o.started();
         return Promise.resolve();
       },
+      to: e.record?.receives ?? [],
       signal: ctx.signal,
     });
   } catch (error) {

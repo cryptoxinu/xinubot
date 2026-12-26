@@ -1,10 +1,11 @@
 import type { BrowserAct, FormFacts, PageNow, TabLease } from '../browser/types.ts';
 import { XinuError } from '../errors.ts';
-import type { Reader } from '../engine/rows.ts';
+import { parseOutline } from '../browser/page/outline.ts';
 import { labelKey } from './controls.ts';
 import { mapOf } from './map.ts';
 import type { ErrandParts } from './parts.ts';
-import { errandsWhere } from './store.ts';
+import { saidOn } from './outcome.ts';
+import { readErrand } from './store.ts';
 import type { Errand, PageMap } from './types.ts';
 
 /** One look at the page of an errand. Its references hold until the next one. */
@@ -13,21 +14,23 @@ export interface Look {
   map: PageMap;
 }
 
-/** What the last errands on this form taught of its controls, and what the owner has said in this one (rule 6). */
-export function knownOf(r: Reader, e: Errand): Record<string, 'step' | 'final'> {
-  const before = errandsWhere(r, 'form_key = ? AND space = ? AND id <> ? ORDER BY created_at LIMIT 50', [
-    ...[e.formKey, e.space, e.id],
-  ]);
-  return Object.assign({}, ...before.map((x) => x.plan.classed), e.plan.classed) as Record<
-    string,
-    'step' | 'final'
-  >;
+interface Open {
+  lease: TabLease;
+  look: Look | null;
+  /** The newest look at the page, when it was one for its outline. The references are those of `look`. */
+  seen?: string;
+  /** Of a list that has come up in the page: each choice in it. */
+  choices: ReadonlySet<string>;
+  /** What stood there before the last press that sent something. */
+  before: string[];
 }
+
+const MOST_PIECES = 6;
 
 /** The tabs that errands hold, and the last look at each. A restart loses them with their pages. */
 export class ErrandTabs {
   readonly #p: ErrandParts;
-  readonly #open = new Map<string, { lease: TabLease; look: Look | null }>();
+  readonly #open = new Map<string, Open>();
 
   constructor(p: ErrandParts) {
     this.#p = p;
@@ -45,10 +48,45 @@ export class ErrandTabs {
   }
   /** The last look, when the model speaks of that one. */
   at(e: Errand, snapshotId: string): Look {
-    const look = this.last(e);
-    if (look?.map.snapshotId !== snapshotId)
+    const there = this.#open.get(e.id);
+    if (there?.look == null || (there.seen ?? there.look.map.snapshotId) !== snapshotId)
       throw new XinuError('stale_reference', 'the page was read anew since: use the newest `snapshotId`');
-    return look;
+    return there.look;
+  }
+  /** What stood on the page when it was sent. */
+  before(e: Errand): readonly string[] {
+    return this.#open.get(e.id)?.before ?? [];
+  }
+  /** Keeps what stands there now, so that a word which was there before is no answer of the site. */
+  mark(e: Errand, look: Look): void {
+    const there = this.#open.get(e.id);
+    if (there !== undefined) there.before = saidOn(look.facts, e.record?.receives ?? []);
+  }
+  isChoice(e: Errand, ref: string): boolean {
+    return this.#open.get(e.id)?.choices.has(ref) ?? false;
+  }
+  /** The lists that are open in the page, choice by choice, and nothing else of it: the rest holds what was typed. */
+  async choices(e: Errand): Promise<{ snapshotId: string; outline: string }> {
+    const there = this.#open.get(e.id);
+    let page = await this.#p.browser().snapshot(this.lease(e));
+    const parts = [page.outline];
+    // A list of countries can be longer than one piece of an outline.
+    while (page.nextOffset !== undefined && parts.length < MOST_PIECES) {
+      page = await this.#p.browser().snapshot(this.lease(e), { offset: page.nextOffset });
+      parts.push(page.outline);
+    }
+    const { snapshotId } = page;
+    const all = parts
+      .join('\n')
+      .split('\n')
+      .flatMap((row) => {
+        const [line] = parseOutline(row);
+        return line !== undefined && line.ref !== null && CHOICES.has(line.role)
+          ? [{ row, ref: line.ref }]
+          : [];
+      });
+    if (there !== undefined) [there.seen, there.choices] = [snapshotId, new Set(all.map((x) => x.ref))];
+    return { snapshotId, outline: all.map((x) => x.row.trim()).join('\n') };
   }
 
   /** Opens the address of the errand in a tab that nobody else touches (rule 15). */
@@ -63,20 +101,26 @@ export class ErrandTabs {
       await browser.release(lease.id).catch(() => undefined);
       throw error;
     }
-    this.#open.set(e.id, { lease, look: null });
+    this.#open.set(e.id, { lease, look: null, choices: new Set(), before: [] });
     return lease;
   }
   async look(e: Errand, page = e.plan.at): Promise<Look> {
     const lease = this.lease(e);
-    const facts = await this.#p.browser().form(lease);
-    const known = this.#p.store().readTx((r) => knownOf(r, e));
-    const look = { facts, map: mapOf(facts, { formKey: e.formKey, page, known }) };
-    this.#open.set(e.id, { lease, look });
+    let facts = await this.#p.browser().form(lease);
+    // A part that was busy may tell what it is the second time.
+    if (facts.unread > 0) facts = await this.#p.browser().form(lease);
+    const look = { facts, map: this.#mapOf(e, facts, page) };
+    const before = this.#open.get(e.id)?.before ?? [];
+    this.#open.set(e.id, { lease, look, choices: new Set(), before });
     return look;
   }
   /** The same page a moment before something goes out, under the references of the last look. */
-  async again(e: Errand, now: PageNow, known: Record<string, 'step' | 'final'>): Promise<PageMap> {
-    return mapOf(await now.form(), { formKey: e.formKey, page: e.plan.at, known });
+  async again(e: Errand, now: PageNow): Promise<PageMap> {
+    return this.#mapOf(e, await now.form(), e.plan.at);
+  }
+  #mapOf(e: Errand, facts: FormFacts, page: number): PageMap {
+    const { classed } = this.#p.store().readTx((r) => readErrand(r, e.id)).plan;
+    return mapOf(facts, { formKey: e.formKey, page, classed });
   }
   async close(e: Errand): Promise<void> {
     const there = this.#open.get(e.id);
@@ -91,6 +135,10 @@ export class ErrandTabs {
   }
 }
 
+/** What stands in a list that a page draws. A button is none, for it can send. */
+const CHOICES: ReadonlySet<string> = new Set([
+  ...['option', 'radio', 'menuitemradio', 'menuitemcheckbox', 'menuitem', 'treeitem', 'gridcell'],
+]);
 export const refOf = (map: PageMap, field: string, value: string): string => {
   const f = map.fields.find((x) => x.id === field);
   if (f === undefined) throw new XinuError('stale_reference', 'this field is not on the page any more');

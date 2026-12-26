@@ -1,9 +1,12 @@
+import { sha256Hex } from '@xinu/proto/signing';
+
 import type { Place } from './dialog-words.ts';
 import { type FormAsks, type PageFacts, isSearching, lookupOf } from './lookup.ts';
 import type { AskKind } from './lookup-words.ts';
 import {
   isBooking,
   isDoing,
+  isDue,
   isJoin,
   isMoreOfNotice,
   isOrder,
@@ -373,5 +376,27 @@ export function paymentFacts(o: {
     ...{ amounts: text.match(AMOUNT)?.length ?? 0, freeWords: free, chargeWords: charges },
   };
 }
+/** What a page says of money, by the lines in which it does. */
+export interface MoneyLines {
+  /** The first ones, as they stand there. */
+  said: string[];
+  count: number;
+  /** Of all of them, so that another sum is another page. */
+  digest: string;
+  /** One of them names a sum and says that whoever sends the form owes it. */
+  isDue: boolean;
+}
+export function moneyLines(texts: readonly string[]): MoneyLines {
+  const lines = unique(texts.flatMap((t) => t.split('\n')).map((l) => l.replace(/\s+/g, ' ').trim()))
+    .filter((l) => l !== '')
+    .map((text) => ({ text, hasSum: text.match(AMOUNT) !== null, words: moneyWords(text) }))
+    .filter((l) => l.hasSum || l.words.charges.length > 0);
+  return {
+    ...{ said: lines.slice(0, 10).map((l) => l.text.slice(0, 300)), count: lines.length },
+    digest: sha256Hex(lines.map((l) => l.text).join('\n')),
+    isDue: lines.some((l) => l.hasSum && isDue(plainWords(l.text) ?? [])),
+  };
+}
+const unique = (all: readonly string[]): string[] => [...new Set(all)];
 const AMOUNT =
   /(?:[$€£¥₹]|\b(?:usd|eur|gbp|chf|cad|aud|jpy)\b)\s*\d|\d(?:[\d.,\s]*\d)?\s*(?:[$€£¥₹%]|\b(?:usd|eur|gbp|chf|cad|aud|jpy|euros?|dollars?|dolares|pounds?|franken|francs?|pesos?)\b)/giu;

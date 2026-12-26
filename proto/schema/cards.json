@@ -929,15 +929,37 @@
         "digest": { "type": "string", "maxLength": 64 }
       }
     },
+    "ErrandFromDraft": {
+      "description": "Words that a bot wrote for this question. They are the owner's once this sheet is signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "field", "digest"],
+      "properties": {
+        "kind": { "const": "draft" },
+        "field": { "type": "string", "maxLength": 40 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ErrandFromTerms": {
+      "description": "A box that the page wants ticked before it goes on. The signature agrees to it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "field"],
+      "properties": {
+        "kind": { "const": "terms" },
+        "field": { "type": "string", "maxLength": 40 }
+      }
+    },
     "ErrandFromOption": {
-      "description": "value: of the option, not its text.",
+      "description": "value: of the option, not its text. bot: a bot chose it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "field", "value"],
       "properties": {
         "kind": { "const": "option" },
         "field": { "type": "string", "maxLength": 40 },
-        "value": { "type": "string", "maxLength": 500 }
+        "value": { "type": "string", "maxLength": 500 },
+        "bot": { "type": "boolean" }
       }
     },
     "ErrandFromDefault": {
@@ -974,6 +996,8 @@
         { "$ref": "#/$defs/ErrandFromFigure" },
         { "$ref": "#/$defs/ErrandFromFile" },
         { "$ref": "#/$defs/ErrandFromOwner" },
+        { "$ref": "#/$defs/ErrandFromDraft" },
+        { "$ref": "#/$defs/ErrandFromTerms" },
         { "$ref": "#/$defs/ErrandFromOption" },
         { "$ref": "#/$defs/ErrandFromDefault" },
         { "$ref": "#/$defs/ErrandFromBlank" },
@@ -1000,7 +1024,7 @@
       ]
     },
     "ErrandObligation": {
-      "description": "none: everything was read and nothing of money is there. A booking says so in words, too.",
+      "description": "none: the page says in words that nothing is charged, and everything on it was read. Else unknown.",
       "type": "string",
       "enum": ["none", "unknown", "payment"]
     },
@@ -1056,7 +1080,7 @@
       "properties": {
         "field": { "type": "string", "maxLength": 40 },
         "page": { "type": "integer", "minimum": 1, "maximum": 20 },
-        "label": { "type": "string", "maxLength": 500 },
+        "label": { "type": "string", "maxLength": 2000 },
         "shown": { "type": "string", "maxLength": 20000 },
         "source": { "$ref": "#/$defs/ErrandSource" },
         "held": { "description": "It is typed only because it stands here.", "type": "boolean" },
@@ -1069,7 +1093,7 @@
       "required": ["field", "label"],
       "properties": {
         "field": { "type": "string", "maxLength": 40 },
-        "label": { "type": "string", "maxLength": 500 },
+        "label": { "type": "string", "maxLength": 2000 },
         "link": { "type": "string", "maxLength": 2000 },
         "termsDigest": { "type": "string", "maxLength": 64 }
       }
@@ -1125,7 +1149,7 @@
       "additionalProperties": false,
       "required": ["what", "to"],
       "properties": {
-        "what": { "type": "string", "maxLength": 500 },
+        "what": { "type": "string", "maxLength": 2000 },
         "from": { "type": "string", "maxLength": 20000 },
         "to": { "type": "string", "maxLength": 20000 }
       }
@@ -1138,6 +1162,27 @@
       "properties": {
         "errandId": { "$ref": "common.json#/$defs/ErrandId" },
         "ticked": { "type": "boolean" }
+      }
+    },
+    "ErrandCarries": {
+      "description": "to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["to", "names"],
+      "properties": {
+        "to": { "type": "array", "items": { "type": "string", "maxLength": 2100 }, "maxItems": 40 },
+        "names": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 100 }
+      }
+    },
+    "ErrandMoney": {
+      "description": "What the pages say of money. said: the first lines, as they stand there. digest: of all of them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["said", "count", "digest"],
+      "properties": {
+        "said": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 10 },
+        "count": { "type": "integer", "minimum": 1 },
+        "digest": { "type": "string", "maxLength": 64 }
       }
     },
     "ErrandRecord": {
@@ -1179,6 +1224,8 @@
         "releases": { "$ref": "#/$defs/ErrandReleaseCount" },
         "obligation": { "$ref": "#/$defs/ErrandObligation" },
         "puzzle": { "type": "boolean" },
+        "carries": { "$ref": "#/$defs/ErrandCarries" },
+        "money": { "$ref": "#/$defs/ErrandMoney" },
         "again": { "$ref": "#/$defs/ErrandAgain" },
         "limit": { "$ref": "#/$defs/ErrandLimit" },
         "changes": { "type": "array", "items": { "$ref": "#/$defs/ErrandChange" }, "maxItems": 300 }
@@ -1201,11 +1248,11 @@
       "properties": {
         "field": { "type": "string", "maxLength": 40 },
         "page": { "type": "integer", "minimum": 1, "maximum": 20 },
-        "label": { "type": "string", "maxLength": 500 },
+        "label": { "type": "string", "maxLength": 2000 },
         "help": { "type": "string", "maxLength": 1000 },
         "kind": { "$ref": "#/$defs/ErrandFieldKind" },
         "required": { "type": "boolean" },
-        "options": { "type": "array", "items": { "$ref": "#/$defs/ErrandChoice" }, "maxItems": 500 },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/ErrandChoice" }, "maxItems": 1000 },
         "maxChars": { "type": "integer", "minimum": 1 },
         "why": { "description": "Why what was there does not fit.", "type": "string", "maxLength": 300 },
         "draft": {
@@ -1252,7 +1299,7 @@
       "required": ["ref", "label", "why"],
       "properties": {
         "ref": { "type": "string", "maxLength": 100 },
-        "label": { "type": "string", "maxLength": 500 },
+        "label": { "type": "string", "maxLength": 2000 },
         "why": { "type": "string", "maxLength": 300 }
       }
     },

@@ -11,24 +11,26 @@ const books = (label: string): boolean => {
 };
 
 /**
- * What the form binds the owner to (rule 6). A field for a card or a frame of a payment is `payment`, and so is a booking
- * beside an amount or a word of a charge. `none` for a booking takes the page's own words that nothing is charged, with
- * everything read. A form that books nothing and says nothing of money is `none` as well; one that does is `unknown`, and
- * the owner sees its last press.
+ * What the form binds the owner to (rule 6). `none` takes the page's own words that nothing is charged, with everything on
+ * it read and no word against it. A field for a card, a frame of a payment, a sum that is said to be due and a booking
+ * beside any word of money are `payment`. All else is `unknown`, and the owner sees its last press.
  */
-export function obligationOf(p: PaymentFacts, controls: readonly { name: string }[]): ErrandObligation {
+export function obligationOf(
+  p: PaymentFacts,
+  controls: readonly { name: string }[],
+  o: { isDue: boolean },
+): ErrandObligation {
   if (p.fields > 0 || p.frames > 0) return 'payment';
   if (isFree(p)) return 'none';
   const saysMoney = p.amounts > 0 || p.chargeWords.length > 0;
-  if (controls.some((c) => books(c.name))) return saysMoney ? 'payment' : 'unknown';
-  return p.unreadable > 0 || saysMoney ? 'unknown' : 'none';
+  return o.isDue || (saysMoney && controls.some((c) => books(c.name))) ? 'payment' : 'unknown';
 }
 
 export interface About {
   obligation: ErrandObligation;
   /** The step that the page says it is at. */
   step: { at: number; of: number } | null;
-  /** By the page's word on a control: what the owner said of it, or where it led the last time. */
+  /** By the word on a control of this very page: what the owner said of it. */
   known: Readonly<Record<string, 'step' | 'final'>>;
 }
 const say = (kind: ControlKind, why: string): Pick<Control, 'class' | 'why'> => ({ class: kind, why });
@@ -44,13 +46,15 @@ export function classOf(c: FormFacts['controls'][number], o: About): Pick<Contro
     return o.obligation === 'none' && c.submits
       ? say('final', 'it books, and the page says that nothing is charged')
       : say('order', 'it books, and nothing proves that it is free');
+  if (o.obligation === 'payment' && c.submits) return say('order', 'it sends a page that asks for money');
   const told = Object.hasOwn(o.known, labelKey(name)) ? o.known[labelKey(name)] : undefined;
-  if (told !== undefined) return say(told, 'you said what it does, or it did so the last time');
   const [isStep, isFinal] = [isStepWord(name), isFinalWord(name)];
   const follows = o.step !== null && o.step.at < o.step.of;
-  if (isStep && follows) return say('step', `the page says that step ${o.step?.at} of ${o.step?.of} is open`);
-  if (o.step !== null && !follows && c.submits && (isStep || isFinal))
+  // What the page says of its last step counts more than what was said of the button.
+  if (o.step !== null && !follows && c.submits && (isStep || isFinal || told !== undefined))
     return say('final', 'it sends the last step');
+  if (told !== undefined) return say(told, 'the owner said what it does');
+  if (isStep && follows) return say('step', `the page says that step ${o.step?.at} of ${o.step?.of} is open`);
   // With more to follow, a word of sending contradicts what the page says.
   if (isFinal && c.submits && !follows) return say('final', 'its word says that it sends the form');
   return say(

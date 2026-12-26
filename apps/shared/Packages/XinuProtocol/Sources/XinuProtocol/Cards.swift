@@ -1918,20 +1918,69 @@ public struct ErrandFromOwner: Codable, Sendable, Equatable {
   }
 }
 
-/// value: of the option, not its text.
+/// Words that a bot wrote for this question. They are the owner's once this sheet is signed.
+public struct ErrandFromDraft: Codable, Sendable, Equatable {
+  public let kind: String
+  public var field: String
+  public var digest: String
+
+  public init(field: String, digest: String) {
+    self.kind = "draft"
+    self.field = field
+    self.digest = digest
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, field, digest
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "draft", "kind")
+    self.field = try values.decode(String.self, forKey: .field)
+    self.digest = try values.decode(String.self, forKey: .digest)
+  }
+}
+
+/// A box that the page wants ticked before it goes on. The signature agrees to it.
+public struct ErrandFromTerms: Codable, Sendable, Equatable {
+  public let kind: String
+  public var field: String
+
+  public init(field: String) {
+    self.kind = "terms"
+    self.field = field
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, field
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "terms", "kind")
+    self.field = try values.decode(String.self, forKey: .field)
+  }
+}
+
+/// value: of the option, not its text. bot: a bot chose it.
 public struct ErrandFromOption: Codable, Sendable, Equatable {
   public let kind: String
   public var field: String
   public var value: String
+  public var bot: Bool?
 
-  public init(field: String, value: String) {
+  public init(field: String, value: String, bot: Bool? = nil) {
     self.kind = "option"
     self.field = field
     self.value = value
+    self.bot = bot
   }
 
   private enum CodingKeys: String, CodingKey {
-    case kind, field, value
+    case kind, field, value, bot
   }
 
   public init(from decoder: any Decoder) throws {
@@ -1940,6 +1989,7 @@ public struct ErrandFromOption: Codable, Sendable, Equatable {
     try decoder.require(self.kind == "option", "kind")
     self.field = try values.decode(String.self, forKey: .field)
     self.value = try values.decode(String.self, forKey: .value)
+    self.bot = try values.decodeIfPresent(Bool.self, forKey: .bot)
   }
 }
 
@@ -2014,6 +2064,8 @@ public indirect enum ErrandSource: Codable, Sendable, Equatable {
   case figure(ErrandFromFigure)
   case file(ErrandFromFile)
   case owner(ErrandFromOwner)
+  case draft(ErrandFromDraft)
+  case terms(ErrandFromTerms)
   case option(ErrandFromOption)
   case `default`(ErrandFromDefault)
   case blank(ErrandFromBlank)
@@ -2027,6 +2079,8 @@ public indirect enum ErrandSource: Codable, Sendable, Equatable {
     case "figure": self = .figure(try ErrandFromFigure(from: decoder))
     case "file": self = .file(try ErrandFromFile(from: decoder))
     case "owner": self = .owner(try ErrandFromOwner(from: decoder))
+    case "draft": self = .draft(try ErrandFromDraft(from: decoder))
+    case "terms": self = .terms(try ErrandFromTerms(from: decoder))
     case "option": self = .option(try ErrandFromOption(from: decoder))
     case "default": self = .`default`(try ErrandFromDefault(from: decoder))
     case "blank": self = .blank(try ErrandFromBlank(from: decoder))
@@ -2041,6 +2095,8 @@ public indirect enum ErrandSource: Codable, Sendable, Equatable {
     case .figure(let value): try value.encode(to: encoder)
     case .file(let value): try value.encode(to: encoder)
     case .owner(let value): try value.encode(to: encoder)
+    case .draft(let value): try value.encode(to: encoder)
+    case .terms(let value): try value.encode(to: encoder)
     case .option(let value): try value.encode(to: encoder)
     case .`default`(let value): try value.encode(to: encoder)
     case .blank(let value): try value.encode(to: encoder)
@@ -2107,7 +2163,7 @@ public enum ErrandFieldKind: OpenEnum {
   }
 }
 
-/// none: everything was read and nothing of money is there. A booking says so in words, too.
+/// none: the page says in words that nothing is charged, and everything on it was read. Else unknown.
 public enum ErrandObligation: OpenEnum {
   case none
   case payment
@@ -2323,6 +2379,30 @@ public struct ErrandAgain: Codable, Sendable, Equatable {
   }
 }
 
+/// to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there.
+public struct ErrandCarries: Codable, Sendable, Equatable {
+  public var to: [String]
+  public var names: [String]
+
+  public init(to: [String], names: [String]) {
+    self.to = to
+    self.names = names
+  }
+}
+
+/// What the pages say of money. said: the first lines, as they stand there. digest: of all of them.
+public struct ErrandMoney: Codable, Sendable, Equatable {
+  public var said: [String]
+  public var count: Int
+  public var digest: String
+
+  public init(said: [String], count: Int, digest: String) {
+    self.said = said
+    self.count = count
+    self.digest = digest
+  }
+}
+
 /// One revision, never changed. SHA-256 of its canonical form is the digest in the term that the owner signs (R-616).
 public struct ErrandRecord: Codable, Sendable, Equatable {
   public let v: Int
@@ -2338,11 +2418,13 @@ public struct ErrandRecord: Codable, Sendable, Equatable {
   public var releases: ErrandReleaseCount
   public var obligation: ErrandObligation
   public var puzzle: Bool
+  public var carries: ErrandCarries?
+  public var money: ErrandMoney?
   public var again: ErrandAgain?
   public var limit: ErrandLimit
   public var changes: [ErrandChange]?
 
-  public init(errandId: ErrandId, rev: Int, instruction: ErrandInstruction, formKey: String, receives: [String], scripts: ErrandScripts, lines: [ErrandLine], consents: [ErrandConsent], later: ErrandLater, releases: ErrandReleaseCount, obligation: ErrandObligation, puzzle: Bool, again: ErrandAgain? = nil, limit: ErrandLimit, changes: [ErrandChange]? = nil) {
+  public init(errandId: ErrandId, rev: Int, instruction: ErrandInstruction, formKey: String, receives: [String], scripts: ErrandScripts, lines: [ErrandLine], consents: [ErrandConsent], later: ErrandLater, releases: ErrandReleaseCount, obligation: ErrandObligation, puzzle: Bool, carries: ErrandCarries? = nil, money: ErrandMoney? = nil, again: ErrandAgain? = nil, limit: ErrandLimit, changes: [ErrandChange]? = nil) {
     self.v = 1
     self.errandId = errandId
     self.rev = rev
@@ -2356,13 +2438,15 @@ public struct ErrandRecord: Codable, Sendable, Equatable {
     self.releases = releases
     self.obligation = obligation
     self.puzzle = puzzle
+    self.carries = carries
+    self.money = money
     self.again = again
     self.limit = limit
     self.changes = changes
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, errandId, rev, instruction, formKey, receives, scripts, lines, consents, later, releases, obligation, puzzle, again, limit, changes
+    case v, errandId, rev, instruction, formKey, receives, scripts, lines, consents, later, releases, obligation, puzzle, carries, money, again, limit, changes
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2381,6 +2465,8 @@ public struct ErrandRecord: Codable, Sendable, Equatable {
     self.releases = try values.decode(ErrandReleaseCount.self, forKey: .releases)
     self.obligation = try values.decode(ErrandObligation.self, forKey: .obligation)
     self.puzzle = try values.decode(Bool.self, forKey: .puzzle)
+    self.carries = try values.decodeIfPresent(ErrandCarries.self, forKey: .carries)
+    self.money = try values.decodeIfPresent(ErrandMoney.self, forKey: .money)
     self.again = try values.decodeIfPresent(ErrandAgain.self, forKey: .again)
     self.limit = try values.decode(ErrandLimit.self, forKey: .limit)
     self.changes = try values.decodeIfPresent([ErrandChange].self, forKey: .changes)

@@ -6,10 +6,11 @@ import { registerFacts, registerFloor, registerSubjectRule } from '../policy/ind
 import { term } from '../policy/asks.ts';
 import { errandTool } from '../tools/errand/errand-tool.ts';
 import { answered } from './card-answers.ts';
-import { onRelease, onRunEnd as runEnded, onSigned, onStop, redraw } from './flow.ts';
+import { onRelease, onRunEnd as runEnded, onSigned, onStop, redraw, takesOut } from './flow.ts';
 import { type ErrandParts, TOOL } from './parts.ts';
 import { mountErrands } from './routes.ts';
 import { Errands } from './service.ts';
+import { registerTakesOut } from './withdraw.ts';
 
 /** What the owner signs for one form names the digest of its record and nothing else (R-616). */
 const SHA = /^[0-9a-f]{64}$/;
@@ -48,6 +49,7 @@ export function errandsModule(): DaemonModule {
       registerFloor(TOOL, 'submit', null, () => [term('errand')]);
       for (const op of ['fill', 'operate', 'step', 'submit']) onActionState(TOOL, op, onRelease(p));
       onRunEnd((t, runId) => runEnded(p, t, runId));
+      registerTakesOut(takesOut(p));
       onCardAnswer('errand', (t, card, answer, c) => answered(p, t, card, answer, c));
       h.extend('mandates', (m) => {
         m.onSigned((t) => onSigned(p, t));

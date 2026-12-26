@@ -2696,11 +2696,25 @@ export interface ErrandFromOwner {
   digest: string;
 }
 
-/** value: of the option, not its text. */
+/** Words that a bot wrote for this question. They are the owner's once this sheet is signed. */
+export interface ErrandFromDraft {
+  kind: "draft";
+  field: string;
+  digest: string;
+}
+
+/** A box that the page wants ticked before it goes on. The signature agrees to it. */
+export interface ErrandFromTerms {
+  kind: "terms";
+  field: string;
+}
+
+/** value: of the option, not its text. bot: a bot chose it. */
 export interface ErrandFromOption {
   kind: "option";
   field: string;
   value: string;
+  bot?: boolean;
 }
 
 /** What the page itself had set. */
@@ -2721,11 +2735,11 @@ export interface ErrandFromKnown {
   kind: "known";
 }
 
-export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown;
+export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromDraft | ErrandFromTerms | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown;
 
 export type ErrandFieldKind = "text" | "long_text" | "email" | "phone" | "url" | "number" | "date" | "choice" | "multi_choice" | "check" | "file" | "password" | "code" | "unknown";
 
-/** none: everything was read and nothing of money is there. A booking says so in words, too. */
+/** none: the page says in words that nothing is charged, and everything on it was read. Else unknown. */
 export type ErrandObligation = "none" | "unknown" | "payment";
 
 export type ErrandState = "proposed" | "planning" | "waiting_owner" | "running" | "puzzle" | "pressed" | "accepted" | "refused_by_site" | "unconfirmed" | "interrupted" | "handed_over" | "closed";
@@ -2801,6 +2815,19 @@ export interface ErrandAgain {
   ticked: boolean;
 }
 
+/** to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. */
+export interface ErrandCarries {
+  to: string[];
+  names: string[];
+}
+
+/** What the pages say of money. said: the first lines, as they stand there. digest: of all of them. */
+export interface ErrandMoney {
+  said: string[];
+  count: number;
+  digest: string;
+}
+
 /** One revision, never changed. SHA-256 of its canonical form is the digest in the term that the owner signs (R-616). */
 export interface ErrandRecord {
   v: 1;
@@ -2816,6 +2843,8 @@ export interface ErrandRecord {
   releases: ErrandReleaseCount;
   obligation: ErrandObligation;
   puzzle: boolean;
+  carries?: ErrandCarries;
+  money?: ErrandMoney;
   again?: ErrandAgain;
   limit: ErrandLimit;
   changes?: ErrandChange[];
@@ -4946,6 +4975,7 @@ export interface DropApprovalRequest {
 export interface ErrandsQuery {
   space?: Slug;
   before?: Millis;
+  beforeId?: ErrandId;
   limit?: number;
 }
 

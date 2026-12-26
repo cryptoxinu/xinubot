@@ -18,9 +18,9 @@ const FINAL = list(`
 `);
 /** The site says that it has it. */
 const RECEIPT = list(`
-  thank you for*, thanks for*, thank you, we have received, we received, has been received, have been received, was received, successfully submitted, submitted successfully, has been submitted, has been sent, was sent
+  thank you for*, thanks for*, we have received, we received, has been received, have been received, was received, successfully submitted, submitted successfully, has been submitted, has been sent, was sent
   application received, request received, submission received, message received, message sent, registration complete, registration confirmed, you are registered, you re registered, you are on the list, you re on the list, booking confirmed, reservation confirmed, is confirmed
-  vielen dank*, danke fur*, haben wir erhalten, wir haben ihre*, wir haben deine*, erfolgreich gesendet, erfolgreich ubermittelt, erfolgreich eingereicht, wurde gesendet, wurde ubermittelt, wurde eingereicht, ist eingegangen, eingangsbestatigung, reservierung bestatigt, buchung bestatigt, ist bestatigt
+  vielen dank fur*, danke fur*, haben wir erhalten, wir haben ihre*, wir haben deine*, erfolgreich gesendet, erfolgreich ubermittelt, erfolgreich eingereicht, wurde gesendet, wurde ubermittelt, wurde eingereicht, ist eingegangen, eingangsbestatigung, reservierung bestatigt, buchung bestatigt, ist bestatigt
   merci pour*, merci de*, nous avons bien recu, nous avons recu, a bien ete envoye, a bien ete envoyee, a ete envoye, a ete envoyee, a bien ete recu, a bien ete recue, reservation confirmee, est confirmee, inscription confirmee
   gracias por*, hemos recibido, se ha enviado, ha sido enviado, ha sido enviada, enviado correctamente, enviada correctamente, ha sido recibida, ha sido recibido, reserva confirmada, esta confirmada, registro completado
 `);

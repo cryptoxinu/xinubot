@@ -81,9 +81,30 @@ const FIXTURES: Fixture[] = [
        <label><input type=checkbox name=news checked>Send me news</label>`,
     ),
     fields: [
-      { label: 'Size of the team: Up to 10', inputType: 'radio', value: 'false' },
-      { label: 'Size of the team: More', inputType: 'radio', value: 'true' },
-      { label: 'Send me news', inputType: 'checkbox', value: 'true' },
+      { label: 'Size of the team: Up to 10', inputType: 'radio', value: 'false', choice: '1' },
+      { label: 'Size of the team: More', inputType: 'radio', value: 'true', choice: '2' },
+      { label: 'Send me news', inputType: 'checkbox', value: 'true', choice: 'on' },
+    ],
+  },
+  {
+    what: 'boxes that the page draws, and a list that takes several answers',
+    body: form(
+      `<div role=checkbox tabindex=0 aria-checked=true>Share my details</div>
+       <label>Topics <select name=t multiple><option value=a selected>Birds<option value=b selected>Trees<option value=c>Rocks</select></label>`,
+    ),
+    fields: [
+      { label: 'Share my details', inputType: 'checkbox', value: 'true' },
+      { label: 'Topics', tag: 'select', value: 'a\nb', takesSeveral: true },
+    ],
+  },
+  {
+    what: 'words that are too long to be shown whole, and a value that Chrome does not take',
+    body: form(
+      `<label for=l>${'long '.repeat(500)}</label><input id=l name=l><label>Mail <input type=email name=m value="no mail"></label>`,
+    ),
+    fields: [
+      { label: 'long '.repeat(400), isCut: true },
+      { label: 'Mail', value: 'no mail' },
     ],
   },
   {
@@ -210,28 +231,102 @@ describe('what a form asks', { skip: noChrome }, () => {
       });
   });
 
+  const named = (more: string, attrs = ''): string =>
+    form(`<label>Name <input name=n value="Robin Lark"></label><button>Send</button>${more}`, attrs);
+  /** Presses "Send" on this page, as for a form whose sheet names these origins. */
+  const press = async (path: string, to?: readonly string[]): Promise<Tab> => {
+    const tab = await opened(path);
+    assert.equal((await tab.form()).pressed, 'nothing');
+    const s = await tab.snapshot();
+    const ref = tab.locate({ role: 'button', name: 'Send' })[0]?.ref ?? assert.fail('no button');
+    await tab.judgedNow(s.snapshotId, { kind: 'click', ref });
+    await tab.act(s.snapshotId, { kind: 'click', ref }, [], undefined, to);
+    return tab;
+  };
+  /** A page that sends its form itself: `(body)` runs with all that stands in it. */
+  const byScript = (does: string): string =>
+    named(
+      '',
+      `onsubmit="event.preventDefault(); const body = new URLSearchParams(new FormData(this)); ${does}"`,
+    );
+
+  test('form.facts: what a page sends along, what nobody can see in it, and what cannot be read', async () => {
+    x.web.set('/carries', {
+      body: `${named(
+        `<input type=hidden name=campaign value=spring><input name=trap value=kept style="display:none">
+         <input name=empty style="display:none">`,
+      )}<form action="/found"><input type=search name=q value=owls></form>`,
+    });
+    const got = await (await opened('/carries')).form();
+    assert.deepEqual(
+      got.along.map((a) => a.name),
+      ['campaign'],
+    );
+    assert.doesNotMatch(JSON.stringify(got), /spring/, 'its value is told by its digest alone');
+    assert.deepEqual(got.loose, ['trap']);
+    assert.deepEqual([got.sendsAt[0], got.unread], [`POST ${SITE}/send`, 0]);
+
+    x.web.set('/closed', {
+      body: `${named('')}<x-more></x-more><script>customElements.define('x-more', class extends HTMLElement {
+        constructor() { super(); this.attachShadow({ mode: 'closed' }).innerHTML = '<input name=c value=1>' } })</script>`,
+    });
+    assert.ok((await (await opened('/closed')).form()).unread > 0);
+  });
+
+  test('form.facts: only the answer to the very request that took the form along is its answer', async () => {
+    x.web.set('/thanks', { body: '<title>Thanks</title><h1>We have it</h1>' });
+    x.web.set('/refuses', { status: 422, body: 'no' });
+    x.web.set('/fails', { status: 500, body: 'no' });
+    x.web.set('/counts', { body: 'ok' });
+    const answers: [string, string, object][] = [
+      ['the form', "fetch('/refuses', { method: 'POST', body })", { pressed: 'seen', status: 422 }],
+      [
+        'a form that failed, beside a count that did not',
+        "fetch('/fails', { method: 'POST', body }).then(() => fetch('/counts', { method: 'POST', body: '1' }))",
+        { pressed: 'seen', status: 500 },
+      ],
+      [
+        'a count alone',
+        "fetch('/counts', { method: 'POST', body: '1' })",
+        { pressed: 'unsure', status: undefined },
+      ],
+      ['nothing at all', 'void body', { pressed: 'nothing', status: undefined }],
+    ];
+    for (const [n, [what, does, want]] of answers.entries()) {
+      x.web.set(`/script/${n}`, { body: byScript(does) });
+      const { pressed, lastRequest } = await (await press(`/script/${n}`)).form();
+      assert.deepEqual({ pressed, status: lastRequest?.status }, want, what);
+    }
+  });
+
+  test('press.to: while a form is sent, what stands in it reaches nobody who is not on the sheet', async () => {
+    const elsewhere = `${OTHER}/take`;
+    x.web.set('shop.example.net/take', { body: 'taken', headers: { 'access-control-allow-origin': '*' } });
+    x.web.set('/leads', { status: 307, headers: { location: elsewhere } });
+    x.web.set('/kept', { body: '<title>Thanks</title><h1>We have it</h1>' });
+    const ways: [string, string][] = [
+      ['a redirect that repeats the form', named('').replace('/send', '/leads')],
+      ['an address that is changed at the press', named('', `onsubmit="this.action = '${elsewhere}'"`)],
+      ['a request of the page', byScript(`fetch('${elsewhere}', { method: 'POST', body, mode: 'no-cors' })`)],
+      ['a beacon', byScript(`navigator.sendBeacon('${elsewhere}', body)`)],
+      ['an address with it in', byScript(`location.href = '${elsewhere}?' + body`)],
+    ];
+    for (const [n, [what, body]] of ways.entries()) {
+      x.web.set(`/way/${n}`, { body });
+      const got = await (await press(`/way/${n}`, [SITE])).form();
+      assert.equal(x.web.hits('/take'), 0, what);
+      assert.deepEqual([got.pressed, got.strayed], ['unsure', 'shop.example.net'], what);
+    }
+    // To those who are on the sheet it goes as ever.
+    x.web.set('/way/on', { body: named('').replace('/send', '/leads') });
+    await press('/way/on', [SITE, OTHER]);
+    assert.equal(x.web.hits('/take'), 1);
+  });
+
   test('form.facts: what the form itself has sent, and a print of the page', async () => {
-    x.web.set('/apply', { body: form('<label>Name <input name=n></label><button>Send</button>') });
+    x.web.set('/apply', { body: named('') });
     x.web.set('/thanks', { body: '<title>Thanks</title><h1>We have it</h1>' });
     x.web.set('/send', { status: 303, headers: { location: `${SITE}/thanks` } });
-    x.web.set('/refuses', {
-      status: 422,
-      body: `<title>Again</title>${form('<label>Name <input></label>')}`,
-    });
-    const own = "event.preventDefault(); fetch('/refuses', { method: 'POST', body: 'x' })";
-    x.web.set('/by-script', {
-      body: form('<label>Name <input name=n></label><button>Send</button>', `onsubmit="${own}"`),
-    });
-    const press = async (path: string): Promise<Tab> => {
-      const tab = await opened(path);
-      assert.equal((await tab.form()).lastRequest, undefined);
-      const s = await tab.snapshot();
-      const ref = tab.locate({ role: 'button', name: 'Send' })[0]?.ref ?? assert.fail('no button');
-      await tab.judgedNow(s.snapshotId, { kind: 'click', ref });
-      await tab.act(s.snapshotId, { kind: 'click', ref });
-      return tab;
-    };
-    assert.deepEqual((await (await press('/by-script')).form()).lastRequest, { status: 422, method: 'POST' });
     const tab = await press('/apply');
     // Led on to a page of its own: the request is still the one that was sent.
     assert.equal(tab.url, `${SITE}/thanks`);

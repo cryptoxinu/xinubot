@@ -30,14 +30,15 @@ const offerOf = (p: ErrandParts, r: Reader, id: string | undefined): MandateOffe
         .mandates()
         .waiting(r)
         .find((d) => d.id === id)?.offer;
-/** The last press while it waits for the owner, or when nobody knows what came of it. */
+/** The last press while it waits for the owner, or whichever act it is of which nobody knows what came of it. */
 function pressOf(r: Reader, e: Errand): string | undefined {
   const row = r
     .prepare(
-      `SELECT id FROM actions WHERE intent_id = ? AND state IN ('proposed', 'approved', 'unconfirmed')
+      `SELECT id FROM actions WHERE (intent_id = ? AND state IN ('proposed', 'approved', 'unconfirmed'))
+         OR (id = ? AND state = 'unconfirmed')
        ORDER BY id DESC LIMIT 1`,
     )
-    .get([`errand:${e.id}:final`]);
+    .get([`errand:${e.id}:final`, e.pressId ?? '']);
   return row === undefined ? undefined : String(row['id']);
 }
 
@@ -53,7 +54,9 @@ export function bodyOf(p: ErrandParts, r: Reader, e: Errand): ErrandCard {
     ...(e.record === undefined ? {} : { record: e.record }),
     ...(offer === undefined ? {} : { offer }),
     ...{ sending: 'ask_me', gaps, releases: releasesOf(r, e.id).slice(-MOST_SHOWN).map(shownRelease) },
-    ...(unclear === undefined ? {} : { unclear }),
+    ...(unclear === undefined
+      ? {}
+      : { unclear: { ref: unclear.ref, label: unclear.label, why: unclear.why } }),
     ...(press === undefined ? {} : { actionId: press }),
     ...(e.outcome === undefined ? {} : { said: e.outcome.said.slice(0, 1000) }),
     ...(e.reference === undefined ? {} : { reference: e.reference.slice(0, 100) }),

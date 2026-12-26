@@ -7,6 +7,7 @@ import { errandsWhere } from './store.ts';
 import type { Errand } from './types.ts';
 
 const PAGE = 50;
+const AT = 'ifnull(pressed_at, created_at)';
 
 function entryOf(e: Errand): ErrandEntry {
   const files = (e.record?.lines ?? []).flatMap(({ source: s }) =>
@@ -36,17 +37,25 @@ export function mountErrands(): void {
         values.push(q.space);
       }
       if (q.before !== undefined) {
-        where.push('ifnull(pressed_at, created_at) < ?');
-        values.push(q.before);
+        // Two of one moment: the id says which of them was shown already.
+        where.push(`(${AT} < ? OR (${AT} = ? AND id < ?))`);
+        values.push(q.before, q.before, q.beforeId ?? '');
       }
-      const seen = new Visibility(t, c.deviceId);
-      const all = errandsWhere(
-        t,
-        `${where.join(' AND ')} ORDER BY ifnull(pressed_at, created_at) DESC, id DESC LIMIT ?`,
-        [...values, limit + 1],
-      );
-      const errands = all.slice(0, limit).filter((e) => seen.thread(e.threadId));
-      return { status: 200, response: { errands: errands.map(entryOf), more: all.length > limit } };
+      // Before the pages are counted, so that none of them is empty while more are to come.
+      if (!new Visibility(t, c.deviceId).all) {
+        where.push(
+          'thread_id NOT IN (SELECT id FROM threads WHERE private_to IS NOT NULL AND private_to <> ?)',
+        );
+        values.push(c.deviceId);
+      }
+      const all = errandsWhere(t, `${where.join(' AND ')} ORDER BY ${AT} DESC, id DESC LIMIT ?`, [
+        ...values,
+        limit + 1,
+      ]);
+      return {
+        status: 200,
+        response: { errands: all.slice(0, limit).map(entryOf), more: all.length > limit },
+      };
     },
   });
 }

@@ -49,6 +49,8 @@ export interface RawControl {
   visibleText: string;
   /** What it says of itself to a reader of the screen. */
   ownLabel: string;
+  /** What the page calls it for itself. */
+  name: string;
   href: string;
   submits: boolean;
   opensMenu: boolean;
@@ -369,6 +371,7 @@ export function readControl(el: Dom): RawControl {
     isSecret: secret(pressed),
     isFilled: filled !== '',
     value: secret(pressed) ? '' : filled.slice(0, 2000),
+    name: pressed.name ?? '',
     isChecked: pressed.checked === true || el.getAttribute('aria-checked') === 'true',
     around: stands,
     filter: panel === null ? null : (panel.innerText ?? '').slice(0, 8000),
@@ -500,17 +503,36 @@ export interface RawField {
   link: string;
   /** Nothing can be put into it now. */
   isOff: boolean;
+  /** All that stands in it, when it was asked for. Of several choices or files each on a line. */
+  value: string;
+  /** Some of its words, its choices or its value are longer than what is read here. */
+  isCut: boolean;
+  /** Several of its choices can go out at once. */
+  takesSeveral: boolean;
+  /** Why Chrome itself would not let the form go with what stands in it. */
+  invalid: string;
 }
-/** What a person who fills it in can see of one field, beside its value. */
-export function readField(el: Dom): RawField {
+/** What a person who fills it in can see of one field. Its value is told only when `keeps` is true. */
+export function readField(el: Dom, keeps?: boolean): RawField {
+  let isCut = false;
   const cut = (s: unknown, n: number): string =>
     typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '';
+  /** What the owner reads and what is compared: when it does not fit, that is said. */
+  const whole = (s: unknown, n: number): string => {
+    if (typeof s === 'string' && s.replace(/\s+/g, ' ').trim().length > n) isCut = true;
+    return cut(s, n);
+  };
   const list = (x: ArrayLike<Dom>): Dom[] => Array.prototype.slice.call(x) as Dom[];
   const by = (name: string): string =>
     (el.getAttribute(name) ?? '')
       .split(/\s+/)
       .map((id) => (id === '' ? '' : (el.ownerDocument.getElementById(id)?.innerText ?? '')))
       .join(' ');
+  const isPlain = ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable === true;
+  /** A box or a round button that the page draws itself says what it is by its role. */
+  const role = isPlain ? '' : (el.getAttribute('role') ?? '');
+  const drawn = role === 'switch' ? 'checkbox' : ['checkbox', 'radio'].includes(role) ? role : '';
+  const type = drawn !== '' ? drawn : el.tagName === 'INPUT' ? (el.type ?? '') : '';
   const own = el.labels == null ? [] : list(el.labels);
   /** Its words without those of the field itself: a list inside its label would add every choice. */
   const wordsOf = (l: Dom): string => {
@@ -520,53 +542,184 @@ export function readField(el: Dom): RawField {
     return copy.textContent ?? '';
   };
   const labels = own.map(wordsOf);
-  const group = el.type === 'radio' ? (el.closest('fieldset')?.querySelectorAll('legend')[0] ?? null) : null;
-  const names = [el.getAttribute('aria-label'), by('aria-labelledby'), labels.join(' ')];
-  const label = [...names, el.getAttribute('placeholder'), el.name]
-    .map((x) => cut(x, 200))
-    .find((x) => x !== '');
+  const circle = drawn === 'radio' ? el.closest('[role=radiogroup]') : null;
+  const group = type === 'radio' ? (el.closest('fieldset')?.querySelectorAll('legend')[0] ?? null) : null;
+  const names = [
+    ...[el.getAttribute('aria-label'), by('aria-labelledby'), labels.join(' ')],
+    drawn === '' ? '' : (el.innerText ?? ''),
+  ];
+  const label = whole(
+    [...names, el.getAttribute('placeholder'), el.name].find((x) => cut(x, 200) !== ''),
+    2000,
+  );
+  /** As good as not to be seen through is not to be seen: nobody would find it there. */
+  const isClear = (x: Dom): boolean => {
+    let left = 1;
+    for (let at: Dom | null = x; at !== null; at = at.parentElement ?? at.getRootNode().host ?? null)
+      left *= Number(getComputedStyle(at).opacity);
+    return left < 0.1;
+  };
   /** A trap for programs is as small as nothing, beside the page or not to be seen through. */
   const isSeen = (x: Dom): boolean => {
     const box = x.getBoundingClientRect();
     const [right, bottom] = [box.left + box.width + scrollX, box.top + box.height + scrollY];
     const isThere = box.width > 1 && box.height > 1 && right > 0 && bottom > 0;
-    return isThere && x.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    return isThere && x.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !isClear(x);
   };
-  const place = list(el.ownerDocument.querySelectorAll('input, select, textarea, [contenteditable]')).indexOf(
-    el,
-  );
-  const legend = cut(group?.innerText, 200);
+  const every =
+    'input, select, textarea, [contenteditable], [role=checkbox], [role=switch], [role=radio], [role=radiogroup]';
+  const all = list((el.getRootNode().querySelectorAll?.(every) ?? []) as ArrayLike<Dom>);
+  /** Its place among those of the same name, so that a question which comes up beside it does not make it another one. */
+  const nameOf = (x: Dom): string => `${x.form?.id ?? ''}/${x.name ?? ''}/${x.id}`;
+  const place = all.filter((x) => nameOf(x) === nameOf(el)).indexOf(el);
+  const legend =
+    circle === null
+      ? whole(group?.innerText, 1000)
+      : whole(circle.getAttribute('aria-label') ?? group?.innerText, 1000);
   const isWrong = el.getAttribute('aria-invalid') === 'true';
   const says = [by('aria-errormessage'), by('aria-describedby')]
     .map((x) => cut(x, 300))
     .find((x) => x !== '');
   const link = own.flatMap((l) => list(l.querySelectorAll('a[href]')))[0]?.href;
+  const entries = el.options === undefined ? null : list(el.options as ArrayLike<Dom>);
+  const chosen = (entries ?? []) as (Dom & { text: string; selected: boolean })[];
+  if (chosen.length > 1000) isCut = true;
+  const options =
+    entries === null
+      ? null
+      : chosen.slice(0, 1000).map((x) => ({ value: whole(x.value, 500), text: whole(x.text, 500) }));
+  const valueOf = (): string => {
+    if (drawn !== '') return '';
+    if (el.isContentEditable === true) return el.innerText ?? '';
+    if (entries !== null)
+      return chosen
+        .filter((x) => x.selected)
+        .map((x) => x.value ?? '')
+        .join('\n');
+    if (el.files != null)
+      return (Array.prototype.slice.call(el.files) as { name: string }[]).map((f) => f.name).join('\n');
+    return isPlain ? (el.value ?? '') : (el.getAttribute('aria-valuetext') ?? el.innerText ?? '').trim();
+  };
+  const value = keeps === true ? valueOf() : '';
+  if (value.length > 100_000) isCut = true;
+  const form = el.form ?? null;
   return {
-    label: legend === '' ? (label ?? '') : `${legend}: ${label ?? ''}`,
+    label: legend === '' ? label : `${legend}: ${label}`,
     help: cut(by('aria-describedby'), 500),
     tag: el.tagName.toLowerCase(),
-    inputType: el.tagName.toLowerCase() === 'input' ? (el.type ?? '') : '',
+    inputType: type,
     token: cut(el.getAttribute('autocomplete'), 80),
     required: el.required === true || el.getAttribute('aria-required') === 'true',
     // A box or a button that the site draws itself shows by its label.
     visible: isSeen(el) || own.some(isSeen),
-    options:
-      el.options === undefined
-        ? null
-        : (Array.prototype.slice.call(el.options) as { value?: string; text: string }[])
-            .slice(0, 300)
-            .map((x) => ({ value: (x.value ?? '').slice(0, 200), text: cut(x.text, 200) })),
+    options,
     maxLength: el.maxLength ?? -1,
     pattern: el.pattern ?? '',
     accept: el.accept ?? '',
-    key: `${el.form?.id ?? ''}/${el.name ?? ''}/${el.id}/${place}`,
-    group: el.type === 'radio' ? `${el.form?.id ?? ''}/${el.name ?? ''}` : '',
+    key: `${nameOf(el)}/${place}`,
+    group:
+      type !== 'radio'
+        ? ''
+        : drawn === ''
+          ? `${el.form?.id ?? ''}/${el.name ?? ''}`
+          : `drawn/${all.filter((x) => x.getAttribute('role') === 'radiogroup').indexOf(circle ?? el)}`,
     legend,
-    choice: el.type === 'radio' ? cut(el.value, 200) : '',
+    choice:
+      drawn === 'radio'
+        ? cut(label, 200)
+        : ['radio', 'checkbox'].includes(type)
+          ? whole(el.value ?? '', 500)
+          : '',
     error: isWrong ? (says ?? 'it does not take this') : '',
     link: typeof link === 'string' ? link.slice(0, 2000) : '',
     isOff: el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true',
+    value: value.slice(0, 100_000),
+    isCut,
+    takesSeveral: el.tagName === 'SELECT' && el.multiple === true,
+    invalid:
+      isPlain && form?.noValidate !== true && el.matches(':invalid')
+        ? cut(el.validationMessage, 300) || 'it does not take this'
+        : '',
   };
+}
+
+/** One thing that would go out with a form as it stands. */
+export interface RawCarried {
+  /** As in `RawField`, by which it is known whether somebody has looked at it already. */
+  key: string;
+  name: string;
+  /** Its kind is `hidden`: the page sends it along, and nobody was ever to see it. */
+  isKept: boolean;
+  /** Something stands in it, or it is ticked. */
+  isFilled: boolean;
+  required: boolean;
+  /** Only of one whose kind is `hidden`. */
+  value: string;
+}
+/**
+ * Everything that this document would send with a form that a person sees, whatever the outline holds of it. Read by the
+ * document alone, so that a field which came a moment ago is there as well.
+ */
+export function readCarried(): RawCarried[] {
+  const list = (x: ArrayLike<Dom>): Dom[] => Array.prototype.slice.call(x) as Dom[];
+  const trees: (DomDocument | DomTree)[] = [document];
+  for (let i = 0; i < trees.length && i < 2000; i++)
+    for (const e of list(trees[i]?.querySelectorAll('*') ?? []))
+      if (e.shadowRoot !== null) trees.push(e.shadowRoot);
+  const every =
+    'input, select, textarea, [contenteditable], [role=checkbox], [role=switch], [role=radio], [role=radiogroup]';
+  const isDrawn = (e: Dom): boolean =>
+    !['INPUT', 'SELECT', 'TEXTAREA'].includes(e.tagName) && e.isContentEditable !== true;
+  const isSeen = (e: Dom): boolean =>
+    e.getBoundingClientRect().width > 1 &&
+    e.getBoundingClientRect().height > 1 &&
+    e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const ofCheck = /^(?:cf-turnstile-response|g-recaptcha-response.*|h-captcha-response|fc-token)$/;
+  const all = trees.flatMap((t) => {
+    const count = new Map<string, number>();
+    return list(t.querySelectorAll(every)).map((e) => {
+      const name = `${e.form?.id ?? ''}/${e.name ?? ''}/${e.id}`;
+      const place = count.get(name) ?? 0;
+      count.set(name, place + 1);
+      return { e, key: `${name}/${place}` };
+    });
+  });
+  const sends = all.filter(
+    ({ e }) =>
+      !['submit', 'button', 'image', 'reset'].includes(e.type ?? '') &&
+      e.getAttribute('role') !== 'radiogroup' &&
+      (!isDrawn(e) || ['checkbox', 'switch', 'radio'].includes(e.getAttribute('role') ?? '')) &&
+      !ofCheck.test(e.name ?? '') &&
+      !e.matches(':disabled'),
+  );
+  // What belongs to a form of which nobody sees anything goes nowhere with the one that is filled in.
+  const shown = sends.filter(({ e }) => e.type !== 'hidden' && isSeen(e));
+  const size = (form: Dom | null): number => shown.filter(({ e }) => (e.form ?? null) === form).length;
+  const most = Math.max(0, ...shown.map(({ e }) => size(e.form ?? null)));
+  /** The one field at the top of many sites, by which they are searched. */
+  const isSearch = (form: Dom | null): boolean =>
+    form !== null &&
+    most > 1 &&
+    size(form) === 1 &&
+    shown.some(({ e }) => e.form === form && (e.type === 'search' || form.getAttribute('role') === 'search'));
+  return sends
+    .filter(({ e }) => size(e.form ?? null) > 0 && !isSearch(e.form ?? null))
+    .flatMap(({ e, key }): RawCarried[] => {
+      const isKept = e.tagName === 'INPUT' && e.type === 'hidden';
+      const name = (e.name ?? '') === '' ? e.id : (e.name ?? '');
+      // Chrome sends none that has no name.
+      if (isKept && (e.name ?? '') === '') return [];
+      const isTick = isDrawn(e) || ['checkbox', 'radio'].includes(e.type ?? '');
+      const isTicked = e.checked === true || (isDrawn(e) && e.getAttribute('aria-checked') === 'true');
+      const text = e.isContentEditable === true ? (e.innerText ?? '').trim() : (e.value ?? '');
+      return [
+        {
+          ...{ key, name: name.slice(0, 200), isKept, isFilled: isTick ? isTicked : text !== '' },
+          required: e.required === true || e.getAttribute('aria-required') === 'true',
+          value: isKept ? text : '',
+        },
+      ];
+    });
 }
 /** The step that a form of several pages says it is at, and what else runs in its document. */
 export function readAround(): {
@@ -597,6 +750,7 @@ export function readAround(): {
 }
 
 export interface RawMoney {
+  origin: string;
   text: string;
   /** Fields for a card or a bank account. */
   fields: number;
@@ -665,6 +819,7 @@ export function readMoney(): RawMoney {
       isSeen(e),
   );
   return {
+    origin: doc.location.origin,
     text: text.join('\n').slice(0, 300_000),
     fields: inputs.filter((e) =>
       card.test([e.name, e.id, e.getAttribute('autocomplete'), e.getAttribute('aria-label')].join(' ')),

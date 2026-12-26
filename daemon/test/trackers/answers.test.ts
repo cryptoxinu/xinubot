@@ -139,7 +139,7 @@ test('answers.paired: a question gets the answer that was signed for it, and one
   assert.equal(paired(), null);
   assert.equal(read(x, (r) => answers.find(r, 'work', q))[0]?.ref.recordId, id);
 
-  x.tx((tx) => answers.pair(tx, ref, q, DEVICE));
+  x.tx((tx) => answers.pair(tx, ref, q, { signedBy: DEVICE, labels: NO_LABELS }));
   assert.equal(paired()?.recordId, id);
   // Case and signs do not count; another question, another kind and other options do.
   assert.equal(paired({ label: ' what does YOUR company do ' })?.recordId, id);
@@ -147,7 +147,7 @@ test('answers.paired: a question gets the answer that was signed for it, and one
   assert.equal(paired({ kind: 'textarea' }), null);
   assert.equal(paired({ options: ['Yes', 'No'] }), null);
   // Signed twice is signed once, and neither made another answer of it.
-  x.tx((tx) => answers.pair(tx, ref, q, DEVICE));
+  x.tx((tx) => answers.pair(tx, ref, q, { signedBy: DEVICE, labels: NO_LABELS }));
   assert.equal((x.row(id).data['asked_as'] as string).split('\n').length, 1);
   assert.equal(
     (read(x, (r) => answers.value(r, 'work', { recordId: id, rev: 2 })) as { text: string }).text,

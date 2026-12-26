@@ -24,6 +24,7 @@ export function shownMap(map: PageMap, now: readonly FieldNow[] = []): JsonObjec
       ...(f.options === undefined ? {} : { options: f.options.slice(0, 60) }),
       ...(f.maxChars === undefined ? {} : { maxChars: f.maxChars }),
       ...(f.consent === undefined ? {} : { consent: f.consent }),
+      ...(f.refused === undefined ? {} : { closed: f.refused }),
       ...(states.has(f.id) ? { now: states.get(f.id) ?? '' } : {}),
     })),
   };
@@ -72,11 +73,20 @@ export function payloadOf(
     lines: readonly { label: string; value: string; source: { kind: string; name?: string } }[];
   },
 ): Uint8Array {
+  const { record } = e;
+  const elsewhere = (record?.receives ?? []).filter((x) => x !== e.origin);
+  const more = [
+    ...(elsewhere.length === 0 ? [] : [`It also reaches: ${elsewhere.join(', ')}`]),
+    ...(record?.money?.said ?? []).map((l) => `The page says of money: ${quoted(l)}`),
+    ...(record?.consents ?? []).map((c) => `You agree to: ${quoted(c.label)}`),
+  ];
   const lines = o.lines.map((l) => {
     const shown = l.source.kind === 'file' ? `the file ${quoted(l.source.name ?? '')}` : quoted(l.value);
     return `${quoted(l.label)}: ${shown}`;
   });
   return new TextEncoder().encode(
-    [`${o.does} on ${e.origin}`, `For: ${quoted(e.purpose)}`, `Page: ${e.address}`, ...lines].join('\n'),
+    [`${o.does} on ${e.origin}`, `For: ${quoted(e.purpose)}`, `Page: ${e.address}`, ...more, ...lines].join(
+      '\n',
+    ),
   );
 }

@@ -6059,11 +6059,13 @@ public struct DropApprovalRequest: Codable, Sendable, Equatable {
 public struct ErrandsQuery: Codable, Sendable, Equatable {
   public var space: Slug?
   public var before: Millis?
+  public var beforeId: ErrandId?
   public var limit: Int?
 
-  public init(space: Slug? = nil, before: Millis? = nil, limit: Int? = nil) {
+  public init(space: Slug? = nil, before: Millis? = nil, beforeId: ErrandId? = nil, limit: Int? = nil) {
     self.space = space
     self.before = before
+    self.beforeId = beforeId
     self.limit = limit
   }
 }

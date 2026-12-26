@@ -5,7 +5,7 @@ import type { CallContext } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { drawCard } from './card.ts';
-import { end, layOut, set, sourcesIn, wake } from './flow.ts';
+import { end, isLapsed, layOut, set, sourcesIn, wake } from './flow.ts';
 import type { ErrandParts } from './parts.ts';
 import { fieldsOf } from './sheet.ts';
 import { fileIn, ownLine, valueOf } from './sources.ts';
@@ -43,6 +43,7 @@ function lineOf(t: Tx, e: Errand, f: KeptField, v: ErrandValue): PlanLine {
 }
 
 function edit(p: ErrandParts, t: Tx, e: Errand, a: ErrandEdit): void {
+  if (isLapsed(p, e)) late('the time for this form is over: it has to be opened anew');
   if (e.state !== 'waiting_owner' || (e.step !== 'sheet' && e.step !== 'more'))
     late('there is no open sheet to change');
   if (a.rev !== e.rev) late('the sheet has changed since: look at it once more');
@@ -78,7 +79,11 @@ function edit(p: ErrandParts, t: Tx, e: Errand, a: ErrandEdit): void {
 function classify(p: ErrandParts, t: Tx, e: Errand, a: Extract<ErrandAnswer, { kind: 'class' }>): void {
   const { unclear, ...plan } = e.plan;
   if (e.step !== 'class' || unclear?.ref !== a.ref) return late('nobody asks about this control any more');
-  const classed = { ...plan.classed, [wordOf(unclear.label)]: a.is === 'sends' ? 'final' : 'step' } as const;
+  const { page, fields } = unclear;
+  const word = wordOf(unclear.label);
+  const is = a.is === 'sends' ? ('final' as const) : ('step' as const);
+  const others = plan.classed.filter((c) => c.page !== page || c.word !== word);
+  const classed = [...others, { word, page, fields, is }];
   const isSigned = e.signedRev !== undefined && e.signedRev === e.rev;
   wake(p, t, set(p, t, e, isSigned ? 'running' : 'planning', 'working', { plan: { ...plan, classed } }));
 }

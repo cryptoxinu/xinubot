@@ -56,7 +56,7 @@ export function rewrite(
 }
 const JSONS: ReadonlySet<string> = new Set([
   ...['wiki_pages.aliases', 'wiki_sources.ref', 'telegram_messages.attachment', 'house_groups.members'],
-  'imports.report',
+  ...['imports.report', 'errands.outcome', 'errand_lines.source'],
 ]);
 
 export const KIND: RedactKind = 'password';

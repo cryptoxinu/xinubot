@@ -1,18 +1,11 @@
 import type { ErrandChange, ErrandConsent, ErrandGap, ErrandLine, ErrandRecord, Json } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import type { MoneyLines } from '../browser/classify.ts';
 import { isEmptyValue } from './canonical.ts';
 import { proposedLine } from './meaning.ts';
-import {
-  type SourceParts,
-  type Value,
-  digestOfValue,
-  ownLine,
-  questionOf,
-  shownOf,
-  valueOf,
-} from './sources.ts';
-import type { Errand, KeptField, Plan, PlanLine } from './types.ts';
-import { MOST_PAGES } from './types.ts';
+import { type SourceParts, type Value, digestOfValue, questionOf, shownOf, valueOf } from './sources.ts';
+import type { Errand, KeptField, KeptPage, Plan, PlanLine } from './types.ts';
+import { MOST_FIELDS, MOST_NAMES, MOST_PAGES, MOST_RECIPIENTS, MOST_TARGETS } from './types.ts';
 import { isNoChoice } from './words.ts';
 
 /** Of a form whose end nobody has seen: it goes on for at most so many pages. */
@@ -32,8 +25,10 @@ export interface Sheet {
 
 /** What a page brings with it: its own answer to a field, a box that is cleared, terms that the owner agrees to. */
 function ownOfPage(f: KeptField): PlanLine | null {
-  if (f.consent === 'terms') return ownLine(f.id, 'true');
-  if (f.consent === 'opt_in')
+  if (f.refused !== undefined) return null;
+  if (f.consent === 'terms') return { field: f.id, source: { kind: 'terms', field: f.id } };
+  // What the page has ticked and does not need is cleared, whatever its words are (rule 10).
+  if (f.kind === 'check' && !f.required)
     return f.value === 'true' ? { field: f.id, source: { kind: 'blank', field: f.id } } : null;
   if (isEmptyValue(f.kind, f.value) || f.kind === 'password' || f.kind === 'code') return null;
   // "Please choose" is no choice.
@@ -56,6 +51,7 @@ export function linesFor(p: SourceParts, plan: Pick<Plan, 'pages' | 'lines'>): P
 const cut = (s: string, n: number): string => s.slice(0, n);
 function gapOf(p: SourceParts, o: { page: number; f: KeptField; line?: PlanLine; why?: string }): ErrandGap {
   const { f, line, why } = o;
+  const isDraft = line?.source.kind === 'draft';
   // What they typed there the last time, also before they said that it may be used again.
   const last = p.answers.find(p.r, p.space, questionOf(f))[0]?.text;
   return {
@@ -64,15 +60,18 @@ function gapOf(p: SourceParts, o: { page: number; f: KeptField; line?: PlanLine;
     ...(f.options === undefined ? {} : { options: f.options }),
     ...(f.maxChars === undefined || f.maxChars < 1 ? {} : { maxChars: f.maxChars }),
     ...(why === undefined ? {} : { why: cut(why, 300) }),
-    ...(line?.draft === true ? { draft: cut(line.text ?? '', 20_000) } : {}),
-    ...(last === undefined || last === '' || line?.draft === true ? {} : { last: cut(last, 20_000) }),
+    ...(isDraft ? { draft: cut(line?.text ?? '', 20_000) } : {}),
+    ...(last === undefined || last === '' || isDraft ? {} : { last: cut(last, 20_000) }),
     ...(line === undefined ? {} : { source: line.source }),
   };
 }
 
 /** The pages after this one: how many the sheet lets the form be sent on for. */
 function stepsOf({ pages, isWhole }: Plan): number {
-  const known = Math.max(pages.length, ...pages.map((x) => x.pagesKnown ?? 0));
+  const known = Math.max(
+    pages.filter((x) => x.isPart !== true).length,
+    ...pages.map((x) => x.pagesKnown ?? 0),
+  );
   const isToldAll = isWhole || pages.some((x) => x.pagesKnown !== undefined);
   return Math.min(MOST_PAGES, isToldAll ? Math.max(0, known - 1) : UNSEEN_PAGES);
 }
@@ -107,24 +106,26 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
         );
       continue;
     }
-    if (line.draft === true) gaps.push(gapOf(p, { page, f, line }));
+    if (line.source.kind === 'draft') gaps.push(gapOf(p, { page, f, line }));
     values.set(f.id, v.value);
     lines.push({
-      ...{ field: f.id, page, label: cut(f.label, 500), shown: cut(v.shown, 20_000), source: v.source },
+      ...{ field: f.id, page, label: cut(f.label, 2000), shown: cut(v.shown, 20_000), source: v.source },
       ...{ held: v.held, digest: digestOfValue(f.kind, v.value) },
     });
     if (f.consent === 'terms' && v.value === 'true' && consents.length < MOST_CONSENTS)
       consents.push({
-        ...{ field: f.id, label: cut(f.label, 500) },
+        ...{ field: f.id, label: cut(f.label, 2000) },
         ...(f.link === undefined ? {} : { link: cut(f.link, 2000) }),
       });
   }
   const { pages, files, submit, again } = plan;
   const steps = stepsOf(plan);
+  const whole = pages.filter((x) => x.isPart !== true).length;
+  const { said, count, digest } = moneyIn(pages);
   const scripts = [...new Set(pages.flatMap((x) => x.scripts.origins))];
   const record: ErrandRecord = {
     ...{ v: 1 as const, errandId: e.id, rev, instruction: instructionOf(e, e.by), formKey: e.formKey },
-    receives: [...new Set(pages.flatMap((x) => x.receives))].sort().slice(0, 20),
+    receives: [...new Set(pages.flatMap((x) => x.receives))].sort(),
     scripts: {
       count: Math.max(scripts.length, ...pages.map((x) => x.scripts.count)),
       origins: scripts.slice(0, 8),
@@ -133,16 +134,42 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
     later: {
       known: plan.isWhole,
       files: files.map(({ name, sha256 }) => ({ name, sha256 })),
-      pages: plan.isWhole ? 0 : Math.max(0, steps + 1 - pages.length),
+      pages: plan.isWhole ? 0 : Math.max(0, steps + 1 - whole),
     },
     releases: { steps, submit },
     obligation: worstOf(pages.map((x) => x.obligation)),
     puzzle: pages.some((x) => x.puzzle !== 'none'),
+    carries: {
+      to: [...new Set(pages.flatMap((x) => x.to))].sort(),
+      names: [...new Set(pages.flatMap((x) => x.names))].sort(),
+    },
+    ...(count === 0 ? {} : { money: { said, count, digest } }),
     ...(again === undefined ? {} : { again }),
     limit: plan.limit,
   };
   const isOpen = gaps.some((g) => g.draft === undefined && g.required);
   return { record, gaps, values, isReady: !isOpen && again?.ticked !== false };
+}
+/** What the pages say of money. Of a page that has changed since only what it says now. */
+function moneyIn(pages: readonly KeptPage[]): MoneyLines {
+  const now = [...new Map(pages.map((x) => [x.page, x.money])).values()].filter((m) => m.count > 0);
+  return {
+    said: now.flatMap((m) => m.said).slice(0, 10),
+    count: now.reduce((n, m) => n + m.count, 0),
+    digest: sha256Hex(now.map((m) => m.digest).join(' ')),
+    isDue: now.some((m) => m.isDue),
+  };
+}
+/** More than a person reads on one sheet. Null: it fits. */
+export function tooMuch({ pages }: Pick<Plan, 'pages'>): string | null {
+  const count = (of: (x: KeptPage) => readonly string[]): number => new Set(pages.flatMap(of)).size;
+  if (count((x) => x.receives) > MOST_RECIPIENTS)
+    return `the form reaches more than ${MOST_RECIPIENTS} addresses, which is more than a sheet can name`;
+  if (count((x) => x.to) > MOST_TARGETS || count((x) => x.names) > MOST_NAMES)
+    return 'the form sends along more than a sheet can name';
+  if (count((x) => x.fields.map((f) => f.id)) > MOST_FIELDS)
+    return `the form asks more than ${MOST_FIELDS} questions, which is more than a sheet holds`;
+  return null;
 }
 const worstOf = (all: readonly ErrandRecord['obligation'][]): ErrandRecord['obligation'] =>
   all.includes('payment') ? 'payment' : all.includes('unknown') || all.length === 0 ? 'unknown' : 'none';
@@ -169,6 +196,11 @@ export function changesOf(before: ErrandRecord, now: ErrandRecord): ErrandChange
   const names = (r: ErrandRecord): string[] => r.later.files.map((f) => f.name);
   return [
     ...added('Typed into', before.receives, now.receives),
+    ...added('Sent to', before.carries?.to ?? [], now.carries?.to ?? []),
+    ...added('Sent along by the page', before.carries?.names ?? [], now.carries?.names ?? []),
+    ...(before.money?.digest === now.money?.digest
+      ? []
+      : [{ what: 'What the page says of money', to: (now.money?.said ?? []).join('\n') }]),
     ...lines,
     ...gone,
     ...added('File', names(before), names(now)),

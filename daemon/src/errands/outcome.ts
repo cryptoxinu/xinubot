@@ -9,35 +9,56 @@ export type Said =
 
 const unsure = (said: string): Said => ({ state: 'unconfirmed', said });
 
+/** What stands on the page by documents that are on the sheet, line by line. */
+export const saidOn = (facts: FormFacts, receives: readonly string[]): string[] =>
+  facts.said
+    .filter((d) => receives.includes(d.origin))
+    .flatMap((d) => d.text.split('\n'))
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter((l) => l !== '');
+
 /**
- * What came of the last press, from what the site said and nothing else (rule 21). `sent`: the fields of the page that was
+ * What came of the last press, from what the site said and nothing else (rule 21). Only the answer to the very request that
+ * took the form along counts, and only words that were not there before the press. `sent`: the fields of the page that was
  * sent. Whatever is not plain is `unconfirmed`, for "sent" is said only when the site has said so.
  */
 export function outcomeOf(
   after: { facts: FormFacts; map: PageMap } | null,
-  o: { sent: readonly string[]; receives: readonly string[] },
+  o: { sent: readonly string[]; receives: readonly string[]; before: readonly string[] },
 ): Said {
   if (after === null) return unsure('the page could not be read after the press');
   const { facts, map } = after;
-  const status = facts.lastRequest?.status;
+  if (facts.pressed === 'unsure' && facts.strayed !== undefined)
+    return unsure(
+      `the page wanted to send it to ${facts.strayed}, which is not on the sheet, and was not let`,
+    );
   const isStillThere = map.fields.some((f) => o.sent.includes(f.id));
-  if (isStillThere && map.errors.length > 0)
-    return { state: 'refused_by_site', said: `the site did not take it: ${map.errors[0]?.text ?? ''}` };
-  if (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429)
-    return { state: 'refused_by_site', said: `the site refused the request (${status})` };
-  if (status === undefined) return unsure('no answer of the site to the request was seen');
-  // A server that failed may have kept it all the same.
-  if (status >= 400) return unsure(`the site answered with an error (${status})`);
+  const refusal = isStillThere ? map.errors[0]?.text : undefined;
+  if (facts.pressed === 'nothing')
+    return refusal === undefined
+      ? unsure('the press has sent nothing that could be seen')
+      : { state: 'refused_by_site', said: `the page did not let it go: ${refusal}` };
+  const status = facts.pressed === 'seen' ? facts.lastRequest?.status : undefined;
+  // Before any mark on the page: whoever gave no answer, or failed, may have kept it all the same.
+  if (status === undefined) return unsure('no answer of the site to the form was seen');
+  if (status >= 500 || status === 408 || status === 429)
+    return unsure(`the site answered with an error (${status})`);
+  if (status >= 400) return { state: 'refused_by_site', said: `the site refused the request (${status})` };
+  if (refusal !== undefined)
+    return { state: 'refused_by_site', said: `the site did not take it: ${refusal}` };
   if (!o.receives.includes(facts.origin)) return unsure('the site led to another address');
   if (facts.signIn === 'form') return unsure('the site asks to sign in');
   if (map.wants !== undefined) return unsure('the site asks for something else first');
   if (map.puzzle !== 'none') return unsure('the site shows a check that only you can pass');
   if (isStillThere) return unsure('the form is still there, and nothing says that it was taken');
   if (map.errors.length > 0) return unsure('the page after it shows an error');
+  const text = saidOn(facts, o.receives)
+    .filter((l) => !o.before.includes(l))
+    .join('\n');
   // A number of a case beside words of failure is that of the failure.
-  if (saysFailed(facts.text)) return unsure('the page after it says that something is missing or went wrong');
-  const reference = referenceIn(facts.text);
-  if (!saysReceived(facts.text) && reference === null)
+  if (saysFailed(text)) return unsure('the page after it says that something is missing or went wrong');
+  const reference = referenceIn(text);
+  if (!saysReceived(text) && reference === null)
     return unsure('the page after it does not say that the form arrived');
   return {
     ...{ state: 'accepted', said: 'the site says that it has received the form' },

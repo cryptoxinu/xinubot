@@ -175,6 +175,13 @@ export function endRelease(t: Tx, id: string, n: number, as: 'done' | 'unknown' 
       "UPDATE errand_releases SET state = ? WHERE errand_id = ? AND n = ? AND state = 'dispatched'",
     ).run([as, id, n]);
 }
+/** What a later round of the same act has typed belongs to its release. */
+export function addToRelease(t: Tx, id: string, actionId: string, fields: Record<string, string>): void {
+  t.prepare(
+    `UPDATE errand_releases SET fields = json_patch(fields, ?)
+     WHERE errand_id = ? AND action_id = ? AND state = 'dispatched'`,
+  ).run([JSON.stringify(fields), id, actionId]);
+}
 /** How many times the form was sent on already. */
 export const stepsGone = (all: readonly Release[]): number =>
   all.filter((x) => x.kind === 'step' && x.state !== 'planned').length;

@@ -1,5 +1,6 @@
 import type { ErrandState, ErrandStep } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, findRun } from '../engine/rows.ts';
+import { pushInput } from '../engine/run-states.ts';
 import { type TransitionHook, byOwner } from '../engine/registry.ts';
 import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -25,6 +26,7 @@ import {
 import { endTerms, hasTerm, isSigned, stageTerms } from './term.ts';
 import type { Errand, ErrandPatch, Release } from './types.ts';
 import { OVER } from './types.ts';
+import type { TakesOut } from './withdraw.ts';
 
 const FOLLOW_UP_MS = 14 * 24 * 60 * 60_000;
 
@@ -42,8 +44,12 @@ export function set(
   return drawCard(p, t, change(t, e.id, p.clock.now(), { ...more, state, step }));
 }
 /** The run that waits for this errand goes on. */
-export const wake = (p: ErrandParts, t: Tx, e: Errand, state: 'sent' | 'discarded' = 'sent'): void =>
+export function wake(p: ErrandParts, t: Tx, e: Errand, state: 'sent' | 'discarded' = 'sent'): void {
   p.signals().reviewEnded(t, { ref: e.id, state });
+  // The card stands there a moment before the run waits for it. An answer from that moment is kept for the run.
+  const run = findRun(t, e.runId);
+  if (run?.state === 'running') pushInput(t, run, { kind: 'draft', ref: e.id, state });
+}
 
 /**
  * Lays a new revision before the owner: its record, its lines and the terms for it. What was signed for the one before
@@ -118,7 +124,9 @@ function learn(p: ErrandParts, t: Tx, e: Errand, deviceId: string): void {
     try {
       t.savepoint(() => {
         if (source.kind === 'answer' || source.kind === 'figure')
-          answers.pair(t, { recordId: source.record, rev: source.rev }, questionOf(f), deviceId);
+          answers.pair(t, { recordId: source.record, rev: source.rev }, questionOf(f), {
+            ...{ signedBy: deviceId, labels: e.labels },
+          });
         else if (source.kind === 'owner' && f.kind !== 'check' && line.shown !== '')
           answers.learn(t, {
             ...{ space: e.space, label: f.label, text: line.shown, errandId: e.id, labels: e.labels },
@@ -234,8 +242,9 @@ export const onRelease =
       const all = releasesOf(t, e.id);
       if (all.some((x) => x.state === 'unknown' || (x.kind === 'final' && x.rev === e.rev)))
         throw new XinuError('approval_mismatch', 'a press of this form is out already');
+      // Also before a page that goes on: it can turn out to be the last one.
+      if (kind !== 'fill') requireFirst(p, t, e);
       if (kind === 'final') {
-        requireFirst(p, t, e);
         // No mode lets this pass: a tick that covers exactly this record, or the owner's yes to this very press.
         const isTicked = e.record?.releases.submit === true && e.record.obligation === 'none';
         if (!byOwner(a) && !(isTicked && a.authorisedBy?.startsWith('grant:') === true))
@@ -258,7 +267,10 @@ export const onRelease =
     }
     const e = findErrand(t, idOf(a));
     if (e === null) return;
-    const mine = releasesOf(t, e.id).find((x) => x.actionId === a.id);
+    const all = releasesOf(t, e.id);
+    // The files that a fill has attached end with it when it is cut off.
+    const files = all.filter((x) => x.actionId?.startsWith(`${a.id}/`) === true && x.state === 'dispatched');
+    const mine = all.find((x) => x.actionId === a.id);
     if (mine === undefined) {
       // The owner said no to the last press, or nobody answered: the errand goes on or ends by what the bot does next.
       if (kind === 'final') drawCard(p, t, e);
@@ -266,28 +278,41 @@ export const onRelease =
     }
     if (a.state === 'confirmed' || a.state === 'failed') {
       if (mine.state === 'dispatched') endRelease(t, e.id, mine.n, a.state === 'confirmed' ? 'done' : 'gone');
-      if (e.state === 'unconfirmed') settle(p, t, e, a.state === 'confirmed');
+      if (e.state === 'unconfirmed') settle(p, t, e, { arrived: a.state === 'confirmed', kind });
       else if (kind === 'final' && e.state === 'pressed' && a.state === 'failed')
         set(p, t, e, 'running', 'working', { pressId: undefined, pressedAt: undefined });
     } else if (a.state === 'unconfirmed') {
-      endRelease(t, e.id, mine.n, 'unknown');
+      // The site had answered, and that was written down before the daemon ended: its word stays.
+      if (e.pressId === a.id && (e.state === 'accepted' || e.state === 'refused_by_site'))
+        return void endRelease(t, e.id, mine.n, 'done');
+      for (const x of [mine, ...files]) endRelease(t, e.id, x.n, 'unknown');
       // Of what only stood in the fields nothing was sent, unless a file was on its way (rule 19).
       const isDoubt =
-        kind !== 'fill' || releasesOf(t, e.id).some((x) => x.kind === 'file' && x.state !== 'done');
+        kind !== 'fill' || releasesOf(t, e.id).some((x) => x.kind === 'file' && x.state === 'unknown');
       if (!isDoubt) return void end(p, t, e, { state: 'interrupted', step: 'interrupted' });
       end(p, t, e, {
         ...{ state: 'unconfirmed', step: 'unconfirmed' },
-        more: e.outcome === undefined ? { outcome: { said: 'nobody saw what came of it' } } : {},
+        more: {
+          // The owner answers for this very act, whichever it was.
+          ...{ pressId: a.id, pressedAt: e.pressedAt ?? mine.at },
+          ...(e.outcome === undefined ? { outcome: { said: 'nobody saw what came of it' } } : {}),
+        },
       });
     }
   };
 /** The owner, or a look that proves it, has said how an unknown press ended (rule 22). */
-function settle(p: ErrandParts, t: Tx, e: Errand, arrived: boolean): void {
-  if (e.pressId === undefined) return void set(p, t, e, 'interrupted', 'interrupted');
-  set(p, t, e, arrived ? 'accepted' : 'closed', arrived ? 'accepted' : 'closed', {
-    resolved: arrived ? 'arrived' : 'not_arrived',
-    ...(arrived ? {} : { followUpDue: undefined }),
-  });
+function settle(
+  p: ErrandParts,
+  t: Tx,
+  e: Errand,
+  { arrived, kind }: { arrived: boolean; kind: Release['kind'] },
+): void {
+  const resolved = arrived ? ('arrived' as const) : ('not_arrived' as const);
+  // A page or a file of a form that was never sent to its end. That something of it is there is not forgotten.
+  if (kind !== 'final')
+    return void set(p, t, e, 'interrupted', 'interrupted', { resolved, followUpDue: undefined });
+  const state = arrived ? 'accepted' : 'closed';
+  set(p, t, e, state, state, { resolved, ...(arrived ? {} : { followUpDue: undefined }) });
 }
 
 /** Its run is over, so nobody goes on with it (rule 19). What is out keeps its own end. */
@@ -305,6 +330,34 @@ export function onStop(p: ErrandParts, t: Tx, mandateId: string): void {
     end(p, t, e, { state: 'interrupted', step: 'interrupted' });
 }
 /**
+ * A value of it was noticed late and goes into the vault. A form that was still to be sent is closed, for its sheet is not
+ * what the owner has read any more. One that went out stays on the list without the value.
+ */
+export const takesOut =
+  (p: ErrandParts): TakesOut =>
+  (t, id, rewrite) => {
+    // The terms are found by the digest of the record, which is another one once a word of it has changed.
+    endTerms(p, t, readErrand(t, id).plan.signed, 'a part of it went into the vault');
+    rewrite();
+    const e = readErrand(t, id);
+    // A press that is on its way finds its terms gone, and keeps the end that the engine learns of.
+    if (OVER.has(e.state) || e.state === 'interrupted' || e.state === 'pressed')
+      return void drawCard(p, t, e);
+    wake(
+      p,
+      t,
+      end(p, t, e, { state: 'closed', step: 'closed', more: { pendingId: undefined } }),
+      'discarded',
+    );
+  };
+/** The time that its sheet gives it is over. */
+export const isLapsed = (p: ErrandParts, e: Errand): boolean => e.plan.limit.until <= p.clock.now();
+export const expire = (p: ErrandParts, t: Tx, e: Errand): Errand =>
+  end(p, t, e, {
+    ...{ state: 'interrupted', step: 'interrupted' },
+    more: { pendingId: undefined, outcome: { said: 'nobody signed it before its time was over' } },
+  });
+/**
  * Something else was signed since, so the offer on an open card is not the one that a signature would fit any more. One
  * that has lapsed is made anew for the same record.
  */
@@ -315,6 +368,10 @@ export function redraw(p: ErrandParts, t: Tx): void {
   )) {
     const { record, pendingId = '' } = e;
     if (record === undefined || isSigned(t, pendingId) !== null) continue;
+    if (isLapsed(p, e)) {
+      expire(p, t, e);
+      continue;
+    }
     const isThere = p
       .mandates()
       .waiting(t)

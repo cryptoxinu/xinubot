@@ -22,15 +22,21 @@ export const errandRows: RowPlace[] = [
     },
     remove(t, keys) {
       const lines = t.prepare('DELETE FROM errand_lines WHERE errand_id = ?');
+      // What became of each release stays, without the digests of what was typed.
+      const releases = t.prepare(
+        `UPDATE errand_releases SET fields = (SELECT json_group_object(key, '') FROM json_each(fields))
+         WHERE errand_id = ?`,
+      );
       const row = t.prepare(
         `UPDATE errands SET address = '', origin = '', purpose = '', for_id = NULL, by = iif(by IS NULL, NULL, '{}'),
-           proposed_by = NULL, plan = '{"pages":[],"more":[],"lines":[],"files":[],"classed":{}}', record = NULL,
+           proposed_by = NULL, plan = '{"pages":[],"more":[],"lines":[],"files":[],"classed":[],"submit":false,"isWhole":true,"at":1,"limit":{"microUsd":0,"until":0}}', record = NULL,
            outcome = NULL, reference = NULL, proof = '{}', follow_up_due = NULL,
            state = iif(state IN ('proposed', 'planning', 'waiting_owner', 'running', 'puzzle'), 'closed', state)
          WHERE id = ?`,
       );
       for (const id of keys) {
         lines.run([id]);
+        releases.run([id]);
         row.run([id]);
       }
     },

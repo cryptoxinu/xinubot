@@ -9,8 +9,10 @@ const html = (title: string, body: string): Answer => ({
 });
 export const THANKS = html('Received', '<p>Thank you for your application. Reference number: AB-20417</p>');
 
-/** One page with what most of them ask for: known details, a question of its own, a box of terms and one of mail. */
-export const JOB = `<form method=post action="/apply/sent">
+/** Without a word of this nobody knows what a press binds to, and the owner sees the last one. */
+export const FREE = '<p>Applying is free of charge.</p>';
+/** One page with what most of them ask for, on one signature because it says what it costs: known details, a question of its own, a box of terms and one of mail. */
+export const JOB = `<form method=post action="/apply/sent">${FREE}
   <label>Full name <input name=who autocomplete=name required></label>
   <label>Email <input name=mail type=email autocomplete=email required></label>
   <label>Why do you want to work here? <textarea name=why required maxlength=300></textarea></label>
@@ -22,7 +24,7 @@ export const JOB = `<form method=post action="/apply/sent">
 const stepPage = (n: number, fields: string, next: string, word: string): Answer =>
   html(
     `Step ${n} of 3`,
-    `<p>Step ${n} of 3</p><form method=post action="${next}">${fields}<button>${word}</button></form>`,
+    `<p>Step ${n} of 3</p>${FREE}<form method=post action="${next}">${fields}<button>${word}</button></form>`,
   );
 const field = (label: string, name: string, more = ''): string =>
   `<label>${label} <input name=${name} ${more} required></label>`;
@@ -113,7 +115,7 @@ export function laysForms(web: FixtureWeb): void {
     '/deck',
     html(
       'Apply with a deck',
-      `<form method=post enctype="multipart/form-data" action="/deck/sent">${deck}<button>Submit application</button></form>`,
+      `<form method=post enctype="multipart/form-data" action="/deck/sent">${FREE}${deck}<button>Submit application</button></form>`,
     ),
   );
   at('/deck/sent', THANKS);

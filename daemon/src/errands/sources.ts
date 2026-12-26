@@ -61,7 +61,11 @@ const FORMS: Partial<Record<ErrandFieldKind, [(v: string) => boolean, string]>> 
 export function misfit(f: Omit<KeptField, 'value'>, value: string): string | null {
   if (f.kind === 'password' || f.kind === 'code') return 'only you can put this in';
   if (isEmptyValue(f.kind, value))
-    return f.required && f.kind !== 'check' ? 'the page wants something here' : null;
+    return !f.required
+      ? null
+      : f.kind === 'check'
+        ? 'the page goes on only when this is ticked'
+        : 'the page wants something here';
   if (f.options !== undefined && !f.options.some((o) => o.value === value))
     return 'the page does not offer this';
   if (f.kind === 'text' && /[\r\n]/.test(value)) return 'the page takes one line here';
@@ -161,6 +165,7 @@ function fromAnswer(
 
 /** What stands in the field when this line is typed now, and whether the field takes it. */
 export function valueOf(p: SourceParts, f: KeptField, line: PlanLine): Value {
+  if (f.refused !== undefined) return { why: f.refused };
   const got = fromSource(p, f, line);
   if ('why' in got || got.source.kind === 'file' || got.source.kind === 'blank') return got;
   const why = misfit(f, got.value);
@@ -175,11 +180,16 @@ function fromSource(p: SourceParts, f: KeptField, line: PlanLine): Value {
       return fromAnswer(p, f, s);
     case 'file':
       return fileFor(p, f, s);
-    case 'owner': {
+    case 'owner':
+    case 'draft': {
       if (sha256Hex(text) !== s.digest) return { why: 'these are not the words that were given' };
-      const held = line.draft === true || f.consent !== undefined;
+      const held = s.kind === 'draft' || f.consent !== undefined;
       return { value: text, shown: shownOf(f, text), source: s, held };
     }
+    case 'terms':
+      return f.consent === 'terms'
+        ? { value: 'true', shown: shownOf(f, 'true'), source: s, held: true }
+        : { why: 'the page does not ask for this' };
     case 'option':
       return f.options === undefined
         ? { why: 'the page has no choices here' }
@@ -195,6 +205,10 @@ function fromSource(p: SourceParts, f: KeptField, line: PlanLine): Value {
       return { why: 'this page is there to be read' };
   }
 }
+/** A line with words that a bot wrote for the owner to sign. */
+export const draftLine = (field: string, text: string): PlanLine => ({
+  ...{ field, text, source: { kind: 'draft', field, digest: sha256Hex(text) } },
+});
 /** A line whose words are the owner's own. */
 export const ownLine = (field: string, text: string): PlanLine => ({
   ...{ field, text, source: { kind: 'owner', field, digest: sha256Hex(text) } },
