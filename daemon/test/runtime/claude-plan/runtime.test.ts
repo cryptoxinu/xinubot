@@ -1899,7 +1899,7 @@ test('LN-24: an owner stop during initializationResult ends the turn at once', a
 
 test('LN-42: sign-out joins a timed-out Claude close and retries only after failure', async (t) => {
   const s = tempStore(t);
-  const account = 'acc_1';
+  const account = 'acc_00000000000000000000000001';
   s.store.tx((x) => {
     x.prepare(
       `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
