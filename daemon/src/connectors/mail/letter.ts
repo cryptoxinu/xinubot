@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { XinuError } from '../../errors.ts';
 import { fileNameAsSent, oneLine } from './as-sent.ts';
-import { MARK_LINE } from './headers.ts';
+import { MARK_LINE, isMessageId } from './headers.ts';
 
 // A mail as it leaves (rule 26): made of what was approved and of nothing else. The text goes as its very bytes, in letters
 // that no server on the way changes. No line names this product, a model or a program.
@@ -92,11 +92,13 @@ const inLines = (data: Uint8Array): string =>
   Buffer.from(data)
     .toString('base64')
     .replaceAll(/.{76}(?=.)/g, '$&\r\n');
-const ID = /^[^<>\s\p{Cc}]{1,250}$/u;
-/** `References` of the answered mail and that mail itself. Of a very long thread the first one and the last ones. */
+/**
+ * `References` of the answered mail and that mail itself. Of a very long thread the first one and the last ones. An id that
+ * does not fit is a stranger's own making and is left out.
+ */
 function threadLines({ id, references }: NonNullable<Letter['answers']>): string[] {
-  if (!ID.test(id)) return [];
-  const all = [...new Set([...references.filter((r) => ID.test(r)), id])];
+  if (!isMessageId(id)) return [];
+  const all = [...new Set([...references.filter(isMessageId), id])];
   const some = all.length <= MOST_REFERENCES ? all : [...all.slice(0, 1), ...all.slice(1 - MOST_REFERENCES)];
   return [`In-Reply-To: <${id}>`, `References: ${some.map((r) => `<${r}>`).join('\r\n ')}`];
 }
@@ -132,6 +134,15 @@ function filePart(f: LetterFile): string {
 }
 
 /**
+ * Text as it goes out on a line. One byte is all that a letter gets there, and one that needs two would arrive as another:
+ * `č` as the end of the line. So whatever is made here is of plain letters alone, or nothing goes.
+ */
+export function onTheLine(text: string): Buffer {
+  if (!/^(?:[\x20-\x7e]|\r\n)*$/.test(text)) throw new Error('not all of this is plain letters');
+  return Buffer.from(text, 'latin1');
+}
+
+/**
  * The whole mail. The same letter gives the same bytes, however often it is made. `leavesOutBcc`: for a server that is told
  * by itself who gets it. `isMarked`: with the key in a line of its own, for a service that may write another `Message-ID`.
  */
@@ -155,12 +166,11 @@ export function writtenOut(l: Letter, how: { leavesOutBcc?: boolean; isMarked?: 
     ...(l.answers === undefined ? [] : threadLines(l.answers)),
     'MIME-Version: 1.0',
   ].join('\r\n');
-  if (l.files.length === 0) return Buffer.from(`${head}\r\n${text}\r\n`, 'latin1');
+  if (l.files.length === 0) return onTheLine(`${head}\r\n${text}\r\n`);
   // Nothing in letters of Base64 holds two dashes and a sign of equality.
   const border = `=_${markOf(l.key)}`;
   const parts = [text, ...l.files.map(filePart)].map((p) => `--${border}\r\n${p}\r\n`);
-  return Buffer.from(
+  return onTheLine(
     `${head}\r\nContent-Type: multipart/mixed; boundary="${border}"\r\n\r\n${parts.join('')}--${border}--\r\n`,
-    'latin1',
   );
 }
