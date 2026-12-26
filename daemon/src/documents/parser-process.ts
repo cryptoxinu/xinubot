@@ -176,6 +176,8 @@ export class ParserProcess {
       const request: Request = { name: source.name, tag, withEntries: o.withEntries, today, ask: o.ask };
       writeFileSync(join(folder, REQUEST), JSON.stringify(request), { mode: 0o600 });
       const result = await this.#run(sandbox, folder, o.signal);
+      // The stop can come once it has ended. Nobody asks for it any more then, and nothing is noted of it.
+      if (o.signal.aborted) throw stopped();
       try {
         return { tag, size, ...said(result, this.#limits()), used: result.used };
       } catch (e) {
