@@ -714,7 +714,9 @@ function takeInputs(t: Tx, runId: string): InputEvent[] {
   const run = readRun(t, runId);
   const messages = hearsOwner(run) ? takeMessages(t, run) : [];
   const others = storedInputs(t, runId).filter(forWorker);
-  writeInputs(t, runId, []);
+  // "Go on" is about the way to the next leg. While that is not taken yet, reading does not use the word up.
+  const isBetween = presentLeg(t, run)?.endedBy !== undefined;
+  writeInputs(t, runId, isBetween ? storedInputs(t, runId).filter((i) => i.kind === 'go_on') : []);
   t.prepare('UPDATE runs SET input_seq = ? WHERE id = ?').run([headOf(t), runId]);
   return [...others, ...messages.map((messageId) => ({ kind: 'owner_message' as const, messageId }))];
 }

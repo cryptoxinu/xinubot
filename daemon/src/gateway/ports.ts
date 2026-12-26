@@ -228,6 +228,8 @@ export interface DeviceService {
    * ended, in the order in which the modules were wired.
    */
   onDisowned(fn: OnDisowned): void;
+  /** Writes the cards about devices that ended again, line by line. Gives the ids of those that have changed. */
+  retell(t: Tx, line: (was: string) => string): string[];
   /**
    * In `wire`, through `Host.extend`: runs in the transaction in which the owner calls a device theirs that was in
    * question. What it said meanwhile is their word from now on.

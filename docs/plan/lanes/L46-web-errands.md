@@ -23,7 +23,7 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 4. **Until L82a is merged** no line has the source `vault` (R-503, point 2): `plan` lists such a field as a gap,
    and the owner types it on the card. Nothing else of this lane waits for the vault. Test: `sources.vault_absent`.
 
-## Added by the owner's word on orders (R-547)
+## A support chat (R-547)
 
 A support chat is an errand of L46b. The owner says what is wanted ("get my money back for order 4711"), and the bot writes
 in the chat as the owner, in the first person, from the facts it has, and adds nothing about a program. What the desk asks for

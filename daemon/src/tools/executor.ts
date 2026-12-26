@@ -212,7 +212,7 @@ export class Executor implements ToolExecutor {
       !this.#p.store().readTx((r) => isAskedAgain(r, at.ctx.run.threadId, asked));
     const text = wordsFor(why, { offers, ...(out.thrown === undefined ? {} : { said: out.thrown.message }) });
     const content: Outcome['content'] = [
-      ...(why.kind === 'no_route' ? out.content : []),
+      ...(why.kind === 'no_route' && out.code === undefined ? out.content : []),
       { type: 'text', text },
     ];
     return { ...out, content, unsupported: why };

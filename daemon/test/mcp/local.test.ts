@@ -132,6 +132,13 @@ for (const mode of ['legacy', 'mute', 'greets'])
     assert.equal(await evaluate('s', 'return 1 + 1', spec({ args: ['server.js', mode] })), '2');
   });
 
+test('local.lifecycle: what a server says beside its messages gets into none of them', ON_MAC, async (t) => {
+  const { evaluate, told } = lab(t);
+  assert.equal(await evaluate('s', "process.stderr.write('a note\\n{\\n'); return 1 + 1"), '2');
+  assert.equal(await evaluate('s', 'return 2 + 2'), '4');
+  assert.deepEqual(told, ['start s']);
+});
+
 test('local.lifecycle: a crash, a hang and a flood leave no process and no folder', ON_MAC, async (t) => {
   const { servers, evaluate, spec, told, left } = lab(t);
   const call = (tool: string, ms?: number) =>

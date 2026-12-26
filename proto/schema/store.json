@@ -1024,6 +1024,25 @@
       },
       "primaryKey": ["id"]
     },
+    "doc_files": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["xlsx", "xlsm", "csv", "tsv", "docx", "pptx", "pdf", "html", "text"],
+          "mark": "metadata"
+        },
+        "place": { "type": "text", "mark": "content" },
+        "name": { "type": "text", "mark": "content" },
+        "tag": { "type": "text", "mark": "metadata" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "indexed_tag": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "imports": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -1915,6 +1934,7 @@
     "vm/": { "mark": "content", "tools": "none" },
     "run/": { "mark": "metadata", "tools": "none" },
     "previous/": { "mark": "content", "tools": "none" },
+    "update/": { "mark": "content", "tools": "none" },
     "backup/": { "mark": "content", "tools": "none" },
     "restore/": { "mark": "content", "tools": "none" },
     "backup-index.json": { "mark": "metadata", "tools": "none" },

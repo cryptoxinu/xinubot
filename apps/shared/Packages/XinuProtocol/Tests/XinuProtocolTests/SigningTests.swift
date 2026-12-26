@@ -32,6 +32,12 @@ private struct TagInput: Decodable {
   let offerId: String
 }
 
+private struct ProofInput: Decodable {
+  let secret: String
+  let daemonKeyHash: String
+  let nonce: String
+}
+
 /// The keys by which the daemon finds another copy of a send.
 private struct SendKeys: Decodable {
   struct Case: Decodable {
@@ -60,7 +66,7 @@ struct SigningTests {
   private func canonical(_ v: Vector) throws -> String {
     switch v.type {
     case "PairingOffer": try offerProofText(decode(PairingOffer.self, v.value))
-    case "HostTag":
+    case "HostTag", "SuccessorProof":
       try canonicalJson(
         .object(try decode(JSONObject.self, v.value).filter { $0.key != "secret" }))
     default: try canonicalJson(v.value)
@@ -80,6 +86,11 @@ struct SigningTests {
       let input = try decode(TagInput.self, v.value)
       let secret = try #require(bytes(ofBase64url: input.secret))
       return try hostTag(secret, input.daemonKeyHash, input.offerId) == signature
+    case "SuccessorProof":
+      let input = try decode(ProofInput.self, v.value)
+      let secret = try #require(bytes(ofBase64url: input.secret))
+      return try successorProof(secret, nonce: input.nonce, daemonKeyHash: input.daemonKeyHash)
+        == signature
     case "PairingOffer":
       let offer = try decode(PairingOffer.self, v.value)
       #expect(offer.proof == signature)

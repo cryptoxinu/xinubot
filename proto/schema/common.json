@@ -170,6 +170,12 @@
       "maxLength": 30,
       "examples": ["fld_01JZ0000000000000000000000"]
     },
+    "DocFileId": {
+      "type": "string",
+      "pattern": "^dfl_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["dfl_01JZ0000000000000000000000"]
+    },
     "RoomId": {
       "type": "string",
       "pattern": "^rm_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -316,6 +322,9 @@
         "disk_low",
         "sandbox_unavailable",
         "unsupported",
+        "invalid_file",
+        "too_large",
+        "needs_app",
         "client_too_old",
         "daemon_too_old",
         "house_away",
