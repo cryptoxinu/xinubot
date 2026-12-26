@@ -18,15 +18,28 @@ export const isAmong = (all: Iterable<string>, handle: string): boolean =>
 /** Whatever can stand in an address before the @, or would hide there that it is a longer one. */
 const LOCAL_END = /[\p{L}\p{N}\p{M}\p{Cf}!#$%&'*+/=?^_`{|}~.@-]{1,80}$/u;
 const DOMAIN = /^[\p{L}\p{N}\p{M}\p{Cf}._@-]{1,260}/u;
-/** Signs that people put around an address. In front of it they are no part of it; behind a letter they are. */
+/**
+ * Signs that people put around an address, and that can begin one as well: `~sam@firm.example` is somebody else than Sam.
+ * They are no part of it when the same ones close it behind.
+ */
 const AROUND = /^['*`~|{]+/;
+const closing = (signs: string): string => [...signs].toReversed().join('').replaceAll('{', '}');
+function withoutPair(local: string, behind: string): string {
+  const signs = AROUND.exec(local)?.[0] ?? '';
+  // A sentence can end before the signs do: `**Write to sam@firm.example.**`.
+  const next = behind.replace(/^[.,;:!?-]{1,5}/, '');
+  for (let n = signs.length; n > 0; n -= 1)
+    if (next.startsWith(closing(signs.slice(0, n)))) return local.slice(n);
+  return local;
+}
 /** Every mail address in a text, whole: "max@firm.example" names nobody at "x@firm.example". */
 function mailsIn(text: string): Set<string> {
   const all = new Set<string>();
   for (const { index: at } of text.matchAll(/@/g)) {
-    const local = LOCAL_END.exec(text.slice(Math.max(0, at - 80), at))?.[0].replace(AROUND, '') ?? '';
+    const before = LOCAL_END.exec(text.slice(Math.max(0, at - 80), at))?.[0] ?? '';
     const domain = DOMAIN.exec(text.slice(at + 1, at + 261))?.[0].replace(/[.-]+$/, '') ?? '';
-    const found = parseHandle('email', `${local}@${domain}`);
+    const behind = text.slice(at + 1 + domain.length, at + 1 + domain.length + 90);
+    const found = parseHandle('email', `${withoutPair(before, behind)}@${domain}`);
     if (found !== null) all.add(found.value);
   }
   return all;

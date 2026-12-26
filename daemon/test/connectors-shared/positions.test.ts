@@ -10,6 +10,8 @@ import { inTime } from '../support/mcp-start.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+/** A key without the short name of the switching on under which it was found. */
+const named = (key: string): string => key.replace(/^(mail:[^:]+):[\w-]{16}:/, '$1:');
 interface Waiting {
   x: MailTest;
   id: string;
@@ -47,8 +49,8 @@ both('source.positions: each new mail once, with who and when and no word of it'
   await w.look();
   assert.deepEqual(w.ids(), [mail.id]);
   const [firing] = w.got;
-  assert.equal(firing?.key, `mail:${id}:${mail.id}`);
-  assert.deepEqual(firing.event?.['ref'], {
+  assert.equal(named(firing?.key ?? ''), `mail:${id}:${mail.id}`);
+  assert.deepEqual(firing?.event?.['ref'], {
     ...{ channel: 'mail', account: id, threadId: mail.thread, messageId: mail.id },
   });
   assert.match(JSON.stringify(firing.event), /dana@firm\.example/);
@@ -161,6 +163,56 @@ both('source.positions: after more than a week the owner is told once what was n
   assert.ok(Date.parse(`${to.replace(' ', 'T')}Z`) >= start + 10 * DAY - MOST_BACK_MS - MINUTE, text);
 });
 
+both(
+  'source.switched: a mail from between off and on starts nothing, and the next one does, once',
+  async (o) => {
+    const { x, id } = o;
+    const box = x.box(sam);
+    const whole = new MailWatch(x, x.account(id).connection?.suite ?? '');
+    await whole.look();
+    for (const w of [o.w, whole]) {
+      const before = w.ids();
+      x.may(id, 'starts_work', false);
+      box.put({ at: x.clock.now() });
+      // The daemon ends as well before anybody has looked.
+      await x.restart();
+      x.may(id, 'starts_work');
+      await w.look();
+      await w.look();
+      assert.deepEqual(w.ids(), before);
+      const next = box.put({ at: x.clock.now() });
+      await w.look();
+      await w.look();
+      assert.deepEqual(w.ids(), [...before, next.id]);
+    }
+  },
+);
+
+both('source.switched: what a look brings that began before off and on is nothing any more', async (o) => {
+  const { x, id, w } = o;
+  const mail = x.box(sam).put({ at: x.clock.now() });
+  const held = Promise.withResolvers<void>();
+  const asked = Promise.withResolvers<void>();
+  x.mails.before = (one) => {
+    if (one.path !== `/messages/${mail.id}`) return Promise.resolve();
+    asked.resolve();
+    return held.promise;
+  };
+  const look = w.ask();
+  await inTime(x, asked.promise);
+  x.may(id, 'starts_work', false);
+  x.may(id, 'starts_work');
+  held.resolve();
+  w.keep(await look);
+  assert.deepEqual([w.ids(), w.state], [[], null]);
+  x.mails.before = () => Promise.resolve();
+  await w.look();
+  const next = x.box(sam).put({ at: x.clock.now() });
+  await w.look();
+  await w.look();
+  assert.deepEqual(w.ids(), [next.id]);
+});
+
 both('mail.paused: a pause during a look keeps the place, and after it nothing is missed', async (o) => {
   const { x, id, w } = o;
   const mail = x.box(sam).put({ at: x.clock.now() });
@@ -256,12 +308,15 @@ both(
       w.source.confirm?.(w.watch, keys, new AbortController().signal) ??
         Promise.reject(new Error('it looks at nothing before the work')),
     );
-    assert.deepEqual(now.keys, [`mail:${id}:${stays?.id}`]);
+    assert.deepEqual(now.keys.map(named), [`mail:${id}:${stays?.id}`]);
     // The owner switches off that mail starts work, after it was found: nothing begins, and what is done comes out.
     const still = (when: 'start' | 'delivery') =>
       x.read((r) => w.source.recheck?.(r, w.watch, now.keys, when).keys);
     assert.deepEqual(still('start'), now.keys);
     x.may(id, 'starts_work', false);
+    assert.deepEqual([still('start'), still('delivery')], [[], now.keys]);
+    // On again is another time: what waited from before does not begin with it.
+    x.may(id, 'starts_work');
     assert.deepEqual([still('start'), still('delivery')], [[], now.keys]);
   },
 );
@@ -275,7 +330,7 @@ both(
     await w.look();
     const mail = x.box(sam).put({ at: x.clock.now() });
     await w.look();
-    assert.deepEqual([w.ids(), w.got[0]?.key], [[mail.id], `mail:${id}:${mail.id}`]);
+    assert.deepEqual([w.ids(), named(w.got[0]?.key ?? '')], [[mail.id], `mail:${id}:${mail.id}`]);
     // Another person signs in there: what lies in that mailbox is no news.
     x.box(samAtWork).put({ at: x.clock.now() });
     const state = w.state as { binding: number };

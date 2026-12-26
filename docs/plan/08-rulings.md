@@ -8898,29 +8898,39 @@ under another one. Adds to R-105 and R-601.
 5. **What may have gone is never told as "not sent".** After a restore, a mail that had its yes in the backup may have gone after
    that backup was made. The owner reads so, and a draft that waited in the backup says it too, on its card and in the answer of
    prepare, also after it was opened again and changed, until it goes (`mayHaveGone`). A second one with the same purpose or the same text is held as an earlier copy,
-   without a limit of time. A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
+   without a limit of time. That holds after a way back to the copy from before an update as well, and for a draft that had no
+   yes in the older data: it names itself, or the new one with the same words to the same people, as an earlier copy
+   (`earlier`, by the id of the draft, `dup.unresolved`), the owner's signature has to name it (`despite`), and no permission
+   covers it. What the card said of a try from before the restore goes, and a later one that fails says "This time it was not sent". A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
 6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
    and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
    the owner named it, has it on the card, or knows somebody with it. The owner's word counts from a device that is theirs, and
    only when it names the whole address. What was read is every answer of a tool in this talk, those of its sub-agents too, and
-   a long one is searched whole. When that cannot be looked up, nobody writes a new mail. Two addresses are the same by one
+   a long one is searched whole. When that cannot be looked up, nobody writes a new mail: not when a result or its whole text is
+   lost or broken, and not when more was read than is looked through. Only what was purged on purpose counts as nothing. A sign
+   at the beginning of an address, as in `~sam@`, is a part of it unless the same sign closes it behind. Two addresses are the same by one
    rule everywhere (`voices/addresses.ts`).
 7. **Mail leaves, and starts work, only once the owner has switched that on.** Both are off for each account until the owner signs
    the setting for it (`mail:<account id>:sends`, `mail:<account id>:starts_work`), whatever the service allows and whatever
-   the app shows. Sending is asked for in prepare, right before the dispatch and once more before the mail is handed over, so
-   a yes of earlier does not go either. Work by new mail is asked for when an automation is saved, at each look and right
-   before the work begins; mail that comes while it is off never starts any. A restore ends both. What was dispatched can
+   the app shows. Sending is asked for in prepare, right before the dispatch, in the very transaction that dispatches, and once
+   more when the line to the service stands and before the first byte of the mail (over SMTP after `DATA`), so a yes of earlier
+   does not go either. From that byte on the rules for a receipt and for "not known" hold, whatever is switched. Work by new mail is asked for when an automation is saved, at each look and right
+   before the work begins; mail that comes while it is off never starts any. The place in the mailbox and all that was found
+   belong to one switching on, so this holds as well when it goes off and on again between two looks, over a restart, and while
+   the service is still being asked. A restore ends both. What was dispatched can
    still be looked up, and reading, drafting and the morning card ask for neither. An automation that is there already says
    in its own row that it waits, and nobody is told of it in another way.
 8. **Another person or another address ends both settings.** The owner signed them for one mailbox, and the text they sign names
    its address. When after a sign-in nobody can tell that it is the same person, or the same person has another address there,
-   both end without a signature as in a restore, and a card says so (`mail_switched_off`).
+   both end without a signature as in a restore, and a card says so (`mail_switched_off`). Neither can be switched on before the
+   address was read under the present sign-in (`conflict`; asking for it has it read again), and no sheet names an address from
+   an earlier one. Switching off always works.
 9. **Only signs that a mail can carry become bytes.** A check on letters and a conversion that then changes them made a line of
    a mail out of the id of a stranger's mail. An id with anything but printable ASCII is left out, and a finished mail or a line
    for a mail server with anything else in it goes nowhere.
 
 *Tests:* `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
-`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
+`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.last_look`, `mail.switch_during_send`, `source.switched`, `mail.switches_unread`, `restore.mail_switches`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
 `outbound.nameless_missed`, `source.positions`, `kept.older_mail`.
 
 ## 37. Signing in without the bot seeing it

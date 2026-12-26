@@ -70,3 +70,6 @@ export function cameBack(
     rules.came(t, call, one, now);
   }
 }
+/** Where the work stands after a call, for the model that made it; null where nobody was taught any. */
+export const workStands = (t: Tx, runId: string, now: number): string | null =>
+  workRules()?.stands(t, runId, now) ?? null;

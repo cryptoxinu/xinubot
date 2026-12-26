@@ -66,6 +66,8 @@ export class FakeWorkbook {
   readonly sessions = new Set<string>();
   /** The file gets what was changed only when `catchUp` is called, as the real one does after some seconds. */
   isLate = false;
+  /** The names that it defines, as its file has them. */
+  names?: string;
   #n = 0;
 
   private constructor(file: Stored) {
@@ -203,6 +205,7 @@ export class FakeWorkbook {
   /** What stands in the workbook goes into its file. */
   catchUp(): void {
     this.file.body = makeBook({
+      ...(this.names === undefined ? {} : { names: this.names }),
       sheets: this.pages.map((p) => ({
         name: p.name,
         rows: p.rows.slice(1).map((cells, i) =>

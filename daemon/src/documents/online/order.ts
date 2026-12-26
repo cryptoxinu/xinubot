@@ -31,12 +31,12 @@ function compared(a: string | number, b: string | number): { by: number; isSure:
   return { by: (x ?? '') < (y ?? '') ? -1 : 1, isSure: false };
 }
 
-/** Whether rows stand in the order that a service was asked for. `isOld`: they stand as they did before. */
-export function isInOrder(page: Page, { top, bottom, by }: SortStep, isOld: boolean): boolean {
+/** Whether these rows, from the top down, stand in the order that was asked for. `isOld`: they stand as before. */
+export function isInOrder(page: Page, rows: readonly number[], by: SortStep['by'], isOld: boolean): boolean {
   let [fine, wrong] = [0, 0];
-  for (let row = top; row < bottom; row++)
+  for (const [i, next] of rows.slice(1).entries())
     for (const { column, isDown } of by) {
-      const [a, b] = [keyAt(page, row, column), keyAt(page, row + 1, column)];
+      const [a, b] = [keyAt(page, rows[i] ?? next, column), keyAt(page, next, column)];
       if (a === undefined || b === undefined) break;
       if (a === null && b === null) continue;
       // What is empty comes last, whichever way the order goes.

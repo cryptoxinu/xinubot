@@ -226,6 +226,8 @@ final class ConnectionFlow {
     wanted = part
     await run {
       if isOn { return try await self.signIn(part, use: .readWrite) }
+      // "Allow" would otherwise ask for it once more.
+      if self.last?.id == part { self.last = nil }
       _ = try await self.host.now(
         .connection(part, "reauth", ["mode": .string("check"), "use": .string("read")]))
       await self.model.load()
