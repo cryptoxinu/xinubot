@@ -124,7 +124,8 @@ export class SignIns {
       throw e;
     }
     under.resolve(started);
-    if (stop.signal.aborted) {
+    // Sign-out marks the account before it waits for a pending login to stop.
+    if (stop.signal.aborted || (!o.isFarewell && logins.isLeaving(o.account))) {
       await end();
       throw this.#isOver ? stopping() : signedOut();
     }
