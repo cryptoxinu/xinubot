@@ -13,16 +13,20 @@ public enum Approving: Sendable, Equatable {
   case noSensor
   /// It could approve and has no key for that.
   case noKey
+  /// Another device let it in, and the owner has not said yet that it is theirs. What it signs counts for nothing until
+  /// then (R-541). The daemon says where they answer.
+  case inQuestion(String)
 
-  /// `isBarred`: Xinu Host is here, and the owner did not sign that this Mac may approve beside it.
-  init(_ vault: any KeyVault, _ keys: KeyRef, isBarred: Bool) {
+  /// `isBarred`: Xinu Host is here, and the owner did not sign that this Mac may approve beside it. `sayFirst`: the
+  /// words of the daemon while the owner is asked about this device.
+  init(_ vault: any KeyVault, _ keys: KeyRef, isBarred: Bool, sayFirst: String? = nil) {
     if isBarred {
       self = .hostHere
       return
     }
     self =
       switch try? vault.approvalState(keys) {
-      case .usable: .yes
+      case .usable: sayFirst.map(Self.inQuestion) ?? .yes
       case .changed: .changed
       case .resting: .resting
       case .missing, nil: vault.biometry == .none ? .noSensor : .noKey

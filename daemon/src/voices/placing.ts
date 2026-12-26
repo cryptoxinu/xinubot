@@ -108,6 +108,8 @@ export function withPeople(
 ): DraftContext {
   const isNew = rememberedAs(target, c.recipients).some((h) => isFirstContact(r, account, h, c.wrote ?? []));
   const same = c.samePerson;
+  const elsewhere = c.answersTo ?? [];
+  const goes = elsewhere.some((h) => c.recipients.some((p) => sameHandle(p.handle, h)));
   return (
     [
       ['unknown_audience', resolved.flags.includes('unknown_audience')],
@@ -122,6 +124,13 @@ export function withPeople(
                 ? `No address of ${same.name} is known yet`
                 : `${same.name} is known by ${same.known}`
             }`,
+      ],
+      [
+        'answers_elsewhere',
+        elsewhere.length > 0,
+        `This message asks for answers to ${elsewhere.join(', ')}, which is not who wrote it. ${
+          goes ? 'This draft goes there.' : 'This draft does not go there.'
+        }`,
       ],
     ] as const
   ).reduce((all, [flag, on, text]) => flagged(all, flag, on, text), c);

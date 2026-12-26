@@ -361,7 +361,11 @@ import XinuVerify
     // After it, one thing at a time, and each has a name and a button of its own.
     await demo.daemon.set { $0.hasAsked = true }
     await setUp.read(from: workspace)
-    #expect(!setUp.isUnfinished && setUp.next?.name == .access)
+    #expect(!setUp.isUnfinished && setUp.next?.name == .secondDevice)
+    #expect(SetUpWords(try #require(setUp.next)).title == "A second device that approves")
+    await demo.daemon.set { $0.twoCanApprove = true }
+    await setUp.read(from: workspace)
+    #expect(setUp.next?.name == .access)
     #expect(SetUpWords(try #require(setUp.next)).title == "What bots may do")
     await demo.daemon.set { $0.choices["full_access"] = .string("ask_first") }
     await setUp.read(from: workspace)

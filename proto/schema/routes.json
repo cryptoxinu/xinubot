@@ -839,6 +839,7 @@
             "limits",
             "model_key",
             "ask",
+            "second_device",
             "access",
             "permissions",
             "backup",
@@ -1776,12 +1777,19 @@
       "required": ["ref", "automation", "cost", "when", "next", "addresses", "text"],
       "properties": {
         "ref": { "$ref": "signing.json#/$defs/AutomationRef" },
-        "automation": { "description": "The automation.json.", "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 },
+        "automation": {
+          "description": "The automation.json.",
+          "$ref": "common.json#/$defs/JsonObject",
+          "x-maxSize": 200000
+        },
         "cost": { "$ref": "#/$defs/CostLine" },
         "when": { "description": "When it runs, in words.", "type": "string" },
         "next": { "type": "array", "items": { "$ref": "common.json#/$defs/Millis" }, "maxItems": 3 },
         "addresses": { "type": "array", "items": { "type": "string" }, "maxItems": 50 },
-        "text": { "description": "All of it in words, as the owner reads it before signing.", "type": "string" }
+        "text": {
+          "description": "All of it in words, as the owner reads it before signing.",
+          "type": "string"
+        }
       }
     },
     "AutomationLast": {
@@ -1829,7 +1837,11 @@
         "approvedVersion": { "type": "integer", "minimum": 0 },
         "enabled": { "type": "boolean" },
         "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } },
-        "holdWords": { "description": "Why it stands still, one line for each hold.", "type": "array", "items": { "type": "string" } },
+        "holdWords": {
+          "description": "Why it stands still, one line for each hold.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "provenance": { "type": "string" },
         "priority": { "type": "string" },
         "notify": { "type": "string" },
@@ -1845,8 +1857,14 @@
         "waitsFor": { "description": "The limit that a firing waits for, in words.", "type": "string" },
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "last": { "$ref": "#/$defs/AutomationLast" },
-        "waiting": { "description": "A version that waits for a signature.", "$ref": "#/$defs/AutomationSheet" },
-        "again": { "description": "What to sign so that the approved version goes on.", "$ref": "#/$defs/AutomationSheet" }
+        "waiting": {
+          "description": "A version that waits for a signature.",
+          "$ref": "#/$defs/AutomationSheet"
+        },
+        "again": {
+          "description": "What to sign so that the approved version goes on.",
+          "$ref": "#/$defs/AutomationSheet"
+        }
       }
     },
     "AutomationsAnswer": {
@@ -1940,8 +1958,16 @@
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "slug": { "$ref": "common.json#/$defs/Slug" },
         "at": { "$ref": "common.json#/$defs/Millis" },
-        "local": { "description": "What a clock shows then, as 2027-03-14T09:00.", "type": "string", "maxLength": 16 },
-        "zone": { "description": "The rule: owner, or the name of a zone.", "type": "string", "maxLength": 64 },
+        "local": {
+          "description": "What a clock shows then, as 2027-03-14T09:00.",
+          "type": "string",
+          "maxLength": 16
+        },
+        "zone": {
+          "description": "The rule: owner, or the name of a zone.",
+          "type": "string",
+          "maxLength": 64
+        },
         "text": { "type": "string", "maxLength": 500 },
         "actions": { "type": "array", "items": { "type": "string" }, "maxItems": 4 }
       }
@@ -1950,7 +1976,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["firings"],
-      "properties": { "firings": { "type": "array", "items": { "$ref": "#/$defs/UpcomingFiring" }, "maxItems": 200 } }
+      "properties": {
+        "firings": { "type": "array", "items": { "$ref": "#/$defs/UpcomingFiring" }, "maxItems": 200 }
+      }
     },
     "HeldFiring": {
       "type": "object",
@@ -2870,7 +2898,25 @@
       "additionalProperties": false,
       "required": ["devices"],
       "properties": {
-        "devices": { "type": "array", "items": { "$ref": "entities.json#/$defs/DeviceRecord" } }
+        "devices": { "type": "array", "items": { "$ref": "entities.json#/$defs/DeviceRecord" } },
+        "sayFirst": {
+          "type": "string",
+          "description": "Only while the owner is still asked whether the asking device is theirs: where they answer. Until then nothing that it signs counts."
+        },
+        "notByYou": {
+          "description": "New devices for which the asking device cannot say \"It was me\", each with the reason. It can always say no.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/NotByYou" }
+        }
+      }
+    },
+    "NotByYou": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "why"],
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "why": { "type": "string", "description": "One sentence for the owner." }
       }
     },
     "EnrolRequest": {
@@ -3903,7 +3949,12 @@
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
-    "GET /usage": { "auth": "device", "mutation": false, "query": { "$ref": "#/$defs/UsageQuery" }, "response": { "x-json": true } },
+    "GET /usage": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/UsageQuery" },
+      "response": { "x-json": true }
+    },
     "GET /models": {
       "auth": "device",
       "mutation": false,
@@ -3990,7 +4041,11 @@
       "response": { "x-json": true }
     },
     "GET /runtime/status": { "auth": "device", "mutation": false, "response": { "x-json": true } },
-    "POST /runtime/install/{runtime}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "POST /runtime/install/{runtime}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "x-json": true }
+    },
     "GET /health": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/HealthAnswer" } },
     "POST /pause": {
       "auth": "device",

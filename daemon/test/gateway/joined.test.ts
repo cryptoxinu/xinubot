@@ -45,6 +45,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'memory',
       'delegation',
       'backup',
+      'mac',
       'scheduler',
       'vault',
       'views',
