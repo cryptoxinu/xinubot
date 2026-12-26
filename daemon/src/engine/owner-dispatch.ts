@@ -2,7 +2,7 @@ import type { Tx } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
 import { faultAt } from './fault.ts';
-import { findSpec, sentByEngine } from './registry.ts';
+import { findSpec, isClosedSpace, sentByEngine } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, findRun, isActive, readAction } from './rows.ts';
 import type { Action } from './types.ts';
@@ -27,7 +27,7 @@ export class OwnerDispatch {
     const now = e.clock.now();
     let next: number | null = null;
     for (const a of e.store.readTx((r) => approvedByOwner(r).filter((x) => this.#isOurs(r, x)))) {
-      if (this.#now.has(a.id)) continue;
+      if (this.#now.has(a.id) || this.#isClosed(a)) continue;
       if (sentByEngine(a)) {
         if (a.undoUntil === undefined) continue; // held, until "Send now"
         if (a.undoUntil > now) {
@@ -72,6 +72,10 @@ export class OwnerDispatch {
     }
   }
 
+  #isClosed(a: Action): boolean {
+    const run = this.#e.store.readTx((r) => findRun(r, a.runId));
+    return run !== null && isClosedSpace(run.space);
+  }
   #isOurs(r: Pick<Tx, 'prepare'>, a: Action): boolean {
     if (sentByEngine(a)) return true;
     const run = findRun(r, a.runId);

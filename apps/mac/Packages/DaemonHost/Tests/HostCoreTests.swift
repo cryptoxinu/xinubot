@@ -423,7 +423,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
 
   @Test func whatToEndIsKnownOnlyWhileTheDaemonSaysIt() async throws {
     let item = #"{"step":4,"kind":"suite","name":"Mail","where":"its security page"}"#
-    let b = try Bench(daemon([answer(1, #"{"items":[\#(item)]}"#)]))
+    let b = try HostBench(daemon([answer(1, #"{"items":[\#(item)]}"#)]))
     await #expect(throws: (any Error).self) { try await b.core.losses() }
     await b.core.begin()
     await b.running()
@@ -559,6 +559,74 @@ private final class ToolInside: StopTool {
     await finish(b.clock) { await host.stopEverything { throw CancellationError() } }
     #expect(b.core.stopMark == .incomplete)
     #expect(launcher.table.rows.withLock { $0.isEmpty })
+  }
+
+  /// guide.restart: the app ends in good order and comes back.
+  @Test func aNewStartOfTheAppEndsTheDaemonFirst() async throws {
+    let launcher = StubLauncher()
+    let b = try HostBench(launcher, table: launcher.table)
+    await b.core.begin()
+    await until { launcher.count == 1 }
+    let host = b.core
+    #expect(await finish(b.clock) { await host.endForNewStart() })
+    #expect(launcher.count == 1 && launcher.table.rows.withLock { $0.isEmpty })
+    // Until the very end Stop finds the app.
+    #expect(b.run.records().all.map(\.role) == ["host"] && b.run.mark == .none)
+  }
+
+  /// An app that ends like a fall while its build changes would be started in the middle of that.
+  @Test func noNewStartWhileTheBuildChanges() async throws {
+    let launcher = StubLauncher()
+    let b = try HostBench(launcher, table: launcher.table)
+    await b.core.begin()
+    await until { launcher.count == 1 }
+    let host = b.core
+    let wasHeld = await finish(b.clock) {
+      try? await host.supervisor.whileHeld { #expect(await host.endForNewStart() == false) }
+    }
+    #expect(wasHeld == true)
+    #expect(await host.endForNewStart(), "and afterwards it may")
+  }
+
+  /// The app goes without the usual end, so nothing else would end this one.
+  @Test func theLinkEndsBeforeTheNewStart() async throws {
+    let (launcher, link) = (StubLauncher(), StubLauncher())
+    let b = try HostBench(launcher, table: launcher.table, link: link)
+    await b.core.begin()
+    await b.keeper?.admit(LinkAdmitParams(devices: []))
+    await until { launcher.count == 1 && link.count == 1 }
+    let host = b.core
+    #expect(await finish(b.clock) { await host.endForNewStart() })
+    #expect(link.table.rows.withLock { $0.isEmpty })
+    #expect(b.run.records().all.map(\.role) == ["host"])
+  }
+
+  /// guide.stop_in_restart: a Stop during the offered new start leaves everything stopped, a job of a node included.
+  @Test func aStopDuringTheNewStartWins() async throws {
+    let launcher = StubLauncher(obeys: [SIGKILL])
+    let b = try HostBench(launcher, table: launcher.table)
+    await b.core.begin()
+    await until { launcher.count == 1 && !b.run.records().all.isEmpty }
+    launcher.table.rows.withLock { $0[9] = .init(start: 3, group: 9, obeys: [SIGTERM, SIGKILL]) }
+    try b.run.add(
+      ProcessRecord(
+        pid: 9, .init(seconds: 3, micros: 0, account: getuid()), role: "node", group: true,
+        boot: launcher.table.boot()))
+    let host = b.core
+    let anew = Task { await host.endForNewStart() }
+    // It waits for the daemon, which does not end when it is asked.
+    await until { b.clock.sleepers > 0 }
+    let core = StopCore(
+      run: b.run, labels: ["our.job"], app: "/A.app", launchd: b.launchd, table: launcher.table,
+      clock: b.clock)
+    await finish(b.clock) { await host.stopEverything { ToolInside(core) } }
+    #expect(await finish(b.clock) { await anew.value } == false)
+    #expect(!b.core.mayStartAnew && b.run.mark == .stopped)
+    #expect(launcher.table.rows.withLock { $0.isEmpty })
+    await b.core.supervisor.start()
+    #expect(launcher.count == 1)
+    #expect(await b.core.supervisor.condition == .stopped)
+    #expect(await host.endForNewStart() == false)
   }
 
   @Test func theToolIsFollowedToItsEnd() async throws {

@@ -27,4 +27,15 @@ import Testing
     path.replace(.newBot, with: new)
     #expect(path.isEmpty)
   }
+
+  @Test func aPageClosesItselfOnceAndNoOther() {
+    let page = Place.card("crd_1")
+    var path = [old, page]
+    path.leave(page)
+    path.leave(page)
+    #expect(path == [old])
+    path.leave(old)
+    path.leave(old)
+    #expect(path.isEmpty)
+  }
 }

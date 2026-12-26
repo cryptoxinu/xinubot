@@ -137,6 +137,13 @@ public enum ProposalModule: CardModule {
                 diffDigest: sha256Hex(model.diff), confirmReplace: model.contradicts != nil)))
           : nil)
     }
+    // The daemon says so, and no text that a bot wrote.
+    if model.fullAccess == true {
+      return [
+        CardAction(id: "keep", title: "Turn on", style: .main, effect: decide("accept")),
+        CardAction(id: "drop", title: "Not now", effect: decide("reject")),
+      ]
+    }
     let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
       let title: LocalizedStringResource = NewBotText.begins(model.diff) ? "Make it" : "Keep"

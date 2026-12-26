@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { profileFor } from '../../src/memory/embed/sandbox.ts';
+import { profileFor } from '../../src/local-model/sandbox.ts';
 import { canary } from '../../src/tools/shell/canary.ts';
 import { developerTools } from '../../src/tools/shell/developer.ts';
 import { profile } from '../../src/tools/shell/profile.ts';

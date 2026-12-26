@@ -42,7 +42,12 @@ He said "use that one".
 Use my own password.
 Use point.me.
 Go with Point.
-Take point.me for the flights.`.split('\n');
+Take point.me for the flights.
+Use the other password. Actually, don't.
+Use the other one. No, don't.
+Take that one. Please do not.
+Use that one. Never mind.
+Nimm das andere. Doch nicht.`.split('\n');
 
 test('use_by_word: a clause that says it and nothing more is sure, and a refusal or other work never is', () => {
   for (const words of TAKES) assert.equal(saysUse(words, ['point.me', 'point'])?.says, 'sure', words);
@@ -98,6 +103,19 @@ test('use_by_word: right after the offer "take that one" does what the tap does,
   // It is offered again, so the word works again.
   await send('Use the other one.');
   assert.notEqual(version(), first);
+});
+
+test('use_by_word: what is taken back in the same message puts nothing in force', async (t) => {
+  const { d, thread, send, offers, version, first } = await day(t, () => 'All right.');
+  for (const words of ["Use the other password. Actually, don't.", 'Use the other one. Never mind.']) {
+    await offers();
+    const chats = d.chats().length;
+    await send(words);
+    assert.equal(version(), first, words);
+    assert.equal(d.question(thread), null, words);
+    assert.doesNotMatch(d.said(thread).text, /was replaced/, words);
+    assert.ok(d.chats().length > chats, 'the model reads it like any other message');
+  }
 });
 
 test("use_by_word: only the owner's own words, right after it, take a password of somebody else", async (t) => {

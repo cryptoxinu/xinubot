@@ -75,7 +75,6 @@ function suspect(text: string): boolean;                      // hand this messa
 | `vault.seal` | `op`, `space`, items as kind, title, places and typed fields | For each: id, version, hint, envelope. Keeps the item's key for `put_back` for 10 minutes, in memory |
 | `vault.put_back` | item, version | The fields, once, while the 10 minutes run; afterwards `needs_device` |
 | `vault.forget` | item | Drops what it holds of it |
-| `vault.read` (L80b) | the text of one message | The parts to take out, as offsets. Nothing is kept |
 
 Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Module: `vault`, core from L80a.
 
@@ -115,7 +114,8 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     afterwards the device opens the item (L81).
 14. A span kept plain is not taken again by this lane, and the redactor leaves it; it is the owner's word that it is
     no secret.
-15. "Save this" takes the whole message as a `note` when nothing was found. "Don't keep that" removes the item and
+15. "Save this" takes the whole message as a `note` when nothing was found, and what is left of it when a part is in the
+    vault already. Words that say nothing by themselves stay. "Don't keep that" removes the item and
     leaves a marker; it is a purge of that item with a ledger line (SEC-147).
 16. A model may change an item's title and person and nothing else, and only from the owner's own message.
 
@@ -137,20 +137,71 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     time alone.
 
 ### L80b: the reader and the late catch
-25. A message goes to `vault.read` when code found something in it or `suspect` says so. No other message waits. When
-    `earlier` names an open message before it, the reader is given both (R-312, step 4).
-26. The reader adds parts and removes none. A part it names that is not in the text word for word is dropped.
-27. It answers within 2 seconds or is not waited for: the message goes on as code left it.
+25. A message goes to the reader when code found something in it or `suspect` says so. No other message waits. A short
+    message after one about a secret is read with what was said just before (`saidBefore`): at most three messages of the
+    owner's and the question of the bot when that came last, within five minutes, with stand-ins (R-312, step 4).
+26. The reader names parts, and is then asked how sure it is of each, and of each place where code would have held words
+    back. A part that is not in the text word for word is dropped, and so is the word that names a secret, an address, the
+    number of an order, a time, and anything inside a stand-in. Nothing else that it writes has an effect, so a text from
+    outside can at most have a word marked that stands in the message. **It can take back what code took by a word beside it
+    alone**, and never what has the form of a secret or what the redactor finds.
+27. It answers within 2 seconds or is not waited for: the message goes on **without its open parts** (`CHANGES.md`, 511).
+    What could be a value, and up to six words behind "is" in a sentence that names a secret, lies in the vault as "Held
+    back" until the answer comes. Then the message says what it would have said in time: the value has its item, the
+    other words are back, and a run reads the message once more when words came back. An answer on a card cannot be read
+    again, so less of it is held.
+27a. When nobody reads (no program, another file, too little memory, three failed starts in ten minutes), only what looks
+    like a value in one sentence with the name of a secret stays in the vault, with Undo, and Health says why, once.
+27b. Messages of one thread are stored in the order in which they came, also when one waits for the reader. Two that are
+    under way are read at the same time. A word that stops a run waits for none.
+27c. **Where an unquoted password ends.** Before a job ("and check …", "then …", a comma and a verb) it ends for sure, in
+    English, German, Spanish and French. Behind an "and" that begins no job nobody can know, so all of it leaves the text:
+    the field `password` has the shorter reading, which is tried first, and `longer` the longer one. Several words without
+    quotes are marked `doubtful` in the hint, and the stand-in says "end in doubt", so that the bot can ask whether the
+    password ended before, without the words. Marks around it are no doubt.
 28. The reader is macOS's on-device model where it meets the gate on the auditor's set; where it is not there or
     misses the gate, it is the local model E15 chose, as a job under R-168, started when the owner begins to type or
     speak and kept for ten minutes after its last use. Where neither can run, step 4 is left out and Health says so.
-29. `vault_catch(message, quote)` is a tool of every bot. It works only on a message of the owner's in the bot's own
+    **Built: the local model alone** (`CHANGES.md`, 510), as a child of the daemon: `llama-server` with Qwen3.5-4B, in a
+    sandbox without network, on a socket in the folder of the daemon. The digest of the file of the model is compared before
+    its first start; that of `llama-server` is not, as it is a part of the signed app. The memory pressure is asked right
+    before each start, and it starts only when that is normal. It keeps no past prompts (`--cache-ram 0`), is ended above
+    4 GB, which the log says, and ends with the daemon.
+29. `vault_catch(quote, message?)` is a deferred tool of every bot; one line of the prompt says how to call it. It works only on a message of the owner's in the bot's own
     thread, only on a quote that stands in it word for word, and does what step 5 of R-312 says.
 30. An item made by `vault_catch` records the provider and the time. Its page shows them once.
 31. The purge of rule 29 reaches the message, the index, the session and what memory drew from it, and rebuilds the
-    session (SEC-101).
+    session (SEC-101). A run that has read the value still holds it in its memory. Until the runs of that conversation
+    have ended, the redactor writes the stand-in in its place in all that is stored or sent (`CHANGES.md`, 513).
 32. A model's text that repeats a value is caught by the redactor on its way into the store, as before.
 33. Step 4 and step 5 are counted apart in health, so the owner and the designer see how often each was needed.
+33a. **The number of a parcel or an order is no secret,** also behind "code" or "number", unless the sentence says what it
+    opens. The same holds for the number of a customer, an account or a subscription (R-551). A bare answer is taken only
+    after a question of the bot that asked for a secret. When it did ask for one, the whole short answer stays back with
+    Undo, also when nobody reads.
+33b. A list of recovery words goes as a whole, also behind its short name alone ("seed:", "the seed is") when it has 12, 15,
+    18, 21 or 24 words. Four of them or more behind such a name, and twelve plain words in a row anywhere, go to the reader.
+    No title is made of a word such as "says" or "wait".
+33c. **What is taken goes out of the whole space** (R-545), by the one withdrawal of `vault/withdraw.ts`, however many
+    messages of the owner have it: the helper gets their words 199 messages at a time (`vault.seal`, then `vault.seal_more`).
+    The tasks that bots note or hand to each other lose it as well, and stay; so do the plans of a taught task's runs and
+    the questions on its cards. The sentence that taught something is known by its place in the message, and that place
+    moves with the words when a value goes into the vault or comes back (`store/taught-places.ts`).
+33d. While a message is held back, the next one that says a word of it is held as well, and settled after it (`vault/holding.ts`,
+    in memory alone). Words that nobody could read are known for five more minutes.
+33e. A late find that is longer takes the place of the shorter one, in the item and in the chat. Whose a value is and what it
+    puts right is asked of a late find as of one in time (`vault/belongs.ts`): what stands in the words of somebody else
+    is offered and replaces nothing (R-529), and what replaces something is told, with Undo.
+33f. A message that fails, is undone or is read once more keeps its place in line, so none that came later passes it.
+33g. **An order behind a password is none of it:** "with the password … and find me a flight", in seven languages, also after
+    "you can get in", after the end of a German verb ("… an und such mir …") and after a comma. An order is no second secret
+    either. Where the words can be both, the shorter reading is `password` and the longer one `longer` (rule 27c).
+33h. **The value may stand in the next sentence, or in the next message:** "I have a new password for the airline. It is …".
+    The first one has to name a secret and say that it is new or was changed; the second one begins with "it is" or the like.
+    One word that is made up, or that is no word of every day, is taken by code alone. Several words wait for the reader.
+33i. **Asked as yes or no** ("Do you have the PIN?") a question that names a secret counts like one that asks for it: a short
+    answer stays back and is read, and only a plain yes or no gives nothing. When something else about a secret is asked
+    ("Where is the code printed?"), the reader sees a bare answer and nothing is held.
 34. The reader is scored at the load that `suspect` gives it now: up to 25 in 100 everyday messages, and nearly every near
     miss. What it takes wrongly there counts against the 3 in 100 of the gate together with the code's own wrong takes.
 
@@ -161,10 +212,10 @@ provisioning profile, as the Keychain group of the host key needs it (E15). Unti
 
 ```
 daemon/src/vault/{kinds,recognise,intake,items,chip,module}.ts          daemon/test/vault/
-daemon/src/vault/{reader,catch}.ts                                      (L80b)
+daemon/src/vault/{catch,withdraw,space-scan,holding,rest,moment}.ts, daemon/src/vault/reader/    (L80b)
+daemon/src/gateway/late-words.ts, daemon/src/redact/withheld.ts         (L80b)
 daemon/src/redact/                                                      (rule 18)
 apps/mac/Packages/HelperCore/Sources/Vault/{Seal,Envelope,Undo}.swift   HelperCore/Tests/VaultTests/
-apps/mac/Packages/HelperCore/Sources/Vault/Reader.swift                 (L80b)
 proto/schema/{store,helper,routes}.json
 ```
 
@@ -199,9 +250,11 @@ L82 and L84 each add their ways in and out to the same test.
 | Test | Level | Proves |
 |---|---|---|
 | `reader.adds_only` | unit | A reader that names nothing, something wrong, or text that is not there changes nothing code found |
-| `reader.late` | integration | A reader that takes 5 seconds holds the message 2 seconds and no longer |
+| `reader.late` | integration | A reader that takes 5 seconds holds the message 2 seconds and no longer; what is open stays back, and comes back or gets its item with the answer |
+| `reader.child`, `reader.sandbox` | integration | A stand-in program: it starts for the first message, ends after ten minutes, with another file, too little memory or three failures it is not asked; in the sandbox it reaches no network and no file of the owner |
 | `catch.quote` | integration | A quote that is in the message is taken and purged everywhere rule 31 names; one that is not, a message of another thread and a message that is not the owner's do nothing |
 | `catch.seen_once` | integration | The item names the provider and the time, and the canary of that value is in no store afterwards |
+| `catch.purge`, `catch.kill` | journey | A question, an approved action and a long result lose the value too; a kill before and after the write leaves it in one place or the other, never in both |
 
 ## Gate
 
@@ -258,4 +311,15 @@ What L80a leaves to others, each with the lane that takes it.
 | After a kill right after the database was written, with a stash or a tag made before the next start, the old history stays with the value in it, and it is not proved that a line follows | L11 |
 | A clock of the Mac set forward an hour empties the count of comparisons (`vault.guesses`): count by the time since the start as well, or accept it, as whoever sets the clock is an administrator | L81 |
 | What the owner types into a field of a composed screen (`POST /views/{id}/act`) passes the redactor alone. It goes through `Intake.take` before it is stored or sent | L90b |
-| "send Kim the wifi password marmaladejar" is missed by the code, and "send the wifi password marmaladejar to Kim" takes "to Kim" along. `suspect` hands both to the reader | L80b |
+
+What L80b leaves to others:
+
+| What | Lane |
+|---|---|
+| The model (2.74 GB) and `llama-server` in the signed app, beside the daemon in `reader/` and `embedder/`. Until then an installation has no reader, and Health says so | L33 |
+| A catch also takes the value out of drafts and trackers and of what the web cache kept, each when its lane has its table: `Withdrawals` in `vault/withdraw.ts` is the one place. What memory made of the message goes by memory's own purge (`daemon.caught`) | L13, L16, L24 |
+| Words that a bot wrote into a file under `home/` before the catch stay in that file | L11 |
+| Undo of a caught item puts the words back into the message alone; answers and results keep the stand-in | L81 |
+| `text_digest` and `target_key` of an action, and the digest in the audit row of an approval, stay after a catch, as they stop the same thing from being sent twice. Made with a key of the host, nobody could try guesses against them | L05, L06 |
+| A login with the field `longer` tries `password` first and `longer` after it; a hint with `doubtful` lets the bot ask where the password ends. No route or tool reads either yet | L18a, L81 |
+| The page of an item says once which providers saw it (`seen_by`), and an item "Held back" has a line that says why | L81 |

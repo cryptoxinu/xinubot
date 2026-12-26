@@ -38,6 +38,7 @@ export type FaultCode =
   | 'unclear_total'
   | 'two_copies'
   | 'same_name'
+  | 'word_in_sum'
   | 'not_checkable';
 
 export type MendCode =
@@ -76,8 +77,13 @@ export interface Fault {
 }
 
 /** The faults that ask about something and do not say that it is wrong. Sent again as it was, it stands. */
-export type Question = 'wrong_number' | 'two_copies' | 'same_name';
-const QUESTIONS: ReadonlySet<FaultCode> = new Set<Question>(['wrong_number', 'two_copies', 'same_name']);
+export type Question = 'wrong_number' | 'two_copies' | 'same_name' | 'word_in_sum';
+const QUESTIONS: ReadonlySet<FaultCode> = new Set<Question>([
+  'wrong_number',
+  'two_copies',
+  'same_name',
+  'word_in_sum',
+]);
 export const isQuestion = (f: Fault): boolean => QUESTIONS.has(f.code);
 
 /** A figure that the bot typed though code can work it out: where it is, and both numbers where they are not the same. */

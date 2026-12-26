@@ -210,7 +210,7 @@ import XinuProtocol
       [
         HouseState(
           ability: .cover,
-          value: .object(["position": .integer(position), "moving": .bool(isMoving)]), at: 0,
+          value: .object(["position": .integer(Int64(position)), "moving": .bool(isMoving)]), at: 0,
           source: .told)
       ]
     }
@@ -375,5 +375,22 @@ import XinuProtocol
     #expect(evening.words(SampleHouse.evening - day) == "yesterday")
     #expect(evening.at(SampleHouse.evening - 3 * day) == "on Monday")
     #expect(evening.words(SampleHouse.evening - 40 * day) == "16 Jan")
+  }
+
+  /// What a card holds of a gate is what the gate told. Its words and its sign say the same.
+  @Test(arguments: [
+    (0, false, "Was closed at 19:10", "closed"), (100, false, "Was open at 19:10", "open"),
+    (40, false, "Was 40% open at 19:10", "open"), (0, true, "Was moving at 19:10", "open"),
+  ])
+  func aCardOfAGateSaysHowItStood(position: Int, isMoving: Bool, line: String, sign: String) {
+    let look = TileLook(
+      HouseCardPart(
+        id: "prt_01JZ0000000000000000000001", name: "Gate", kind: .gate, icon: "gate",
+        state: HouseSetting(
+          ability: .cover,
+          value: .object(["position": .integer(Int64(position)), "moving": .bool(isMoving)])),
+        at: SampleHouse.evening, source: .told), time: evening)
+    #expect(look.line == line)
+    #expect(look.symbol == "door.sliding.left.hand.\(sign)")
   }
 }

@@ -46,7 +46,8 @@ export function timeOf(text: string, { now, zone }: Clock): number | null {
       : new Temporal.PlainDate(1970, 1, 1).add({ days: m.day });
   const minutes = m.minute ?? 0;
   if (m.offset !== null) return Date.UTC(days.year, days.month - 1, days.day, 0, minutes - m.offset);
-  return days.toZonedDateTime(zone).add({ minutes }).epochMilliseconds;
+  // What a clock on the wall shows: on the day the clocks change, 9:00 is not nine hours after midnight.
+  return days.toPlainDateTime().add({ minutes }).toZonedDateTime(zone).epochMilliseconds;
 }
 
 /** The time that a text in the head says the view was read at, or null where it says something else. */
@@ -71,7 +72,9 @@ export function ageIn(text: string, clock: Clock): number | null {
   const hours = half === undefined ? Number(hour) : (Number(hour) % 12) + (/pm/i.test(half) ? 12 : 0);
   const at = timeOf(`${hours}:${minute ?? '00'}`, clock);
   // A clock that is ahead of now is that of the evening before.
-  return at !== null && at > now ? at - (UNITS['d'] ?? 0) : at;
+  if (at === null || at <= now) return at;
+  return Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone).subtract({ days: 1 })
+    .epochMilliseconds;
 }
 const two = (n: number | string): string => String(n).padStart(2, '0');
 

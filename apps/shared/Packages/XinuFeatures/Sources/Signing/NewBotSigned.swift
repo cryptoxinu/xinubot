@@ -88,7 +88,7 @@ struct ProposalText: View {
         }
       }
     } else {
-      DiffView(diff: text)
+      WholeChange(text: text)
     }
   }
 }

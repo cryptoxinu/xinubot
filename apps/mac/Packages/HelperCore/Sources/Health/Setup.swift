@@ -14,6 +14,8 @@ public struct SetupStep: Sendable, Equatable, Identifiable {
   /// What to do, or what is not known. Empty when it is done.
   public let sentence: String
   public var isDone: Bool { state == .done }
+  /// Its button stays when it is done, as there is more to choose there.
+  public var isAlwaysOpen: Bool { id == "address" || id == "permissions" }
 }
 
 /// The checks of the Mac that stand in the setup, in the order in which an owner does them.
@@ -38,6 +40,16 @@ public func setupSteps(_ i: HealthInputs, startsAtLogin: Bool) -> [SetupStep] {
     state: startsAtLogin ? .done : .open,
     sentence: startsAtLogin
       ? "" : "Allow Xinu Host in System Settings, General, Login Items & Extensions.")
+  let missing = i.permissions.filter {
+    $0.switchOn && $0.permission != .ok && $0.permission != .notNeeded
+  }
+  let permissions = SetupStep(
+    id: "permissions", title: "macOS allows what you switched on",
+    state: missing.isEmpty && !i.permissions.isEmpty ? .done : .open,
+    sentence: i.permissions.isEmpty
+      ? "This was not looked at yet."
+      : missing.isEmpty
+        ? "" : "Still missing: \(missing.map { namespaceTitle($0.name) }.joined(separator: ", ")).")
   let address = addressRow(i)
   let way: SetupStep.State =
     switch address.state {
@@ -48,7 +60,7 @@ public func setupSteps(_ i: HealthInputs, startsAtLogin: Bool) -> [SetupStep] {
   let service = daemonRow(i.daemon)
   let isServing = i.daemon == .running
   return checked + [
-    login,
+    login, permissions,
     SetupStep(
       id: "address",
       title: i.link == nil

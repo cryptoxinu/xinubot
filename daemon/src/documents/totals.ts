@@ -8,7 +8,7 @@ import { addsOwnColumn } from './xlsx/formula.ts';
 
 /** Any of these somewhere in a text, so that most texts are not looked at twice. */
 const MAYBE_WORD =
-  /tot[aàe]|totaux|sum|som[am]|gesamt|ergebnis|razem|ogółem|итог|всего|сумма|[計计總总]|總和|合|[∑Σ]|av(?:g|er)|m(?:ean|edian|[ei]tt?el|oyen|[íi]n|ax|edia|édia)|schnitt|count|anzahl|nombre|lowest|highest|std/iu;
+  /tot[aàe]|totaux|sum|som[am]|gesamt|ergebnis|razem|ogółem|итог|всего|сумма|[計计總总]|總和|合|합계|소계|총계|^\s*계\s*$|[∑Σ]|av(?:g|er)|m(?:ean|edian|[ei]tt?el|oyen|[íi]n|ax|edia|édia)|schnitt|count|anzahl|nombre|lowest|highest|std/iu;
 const TOTAL =
   /^(?:(?:sub|grand)?totals?|(?:sub)?tota(?:le[sn]?|li|is|ux|al|lt)|(?:zwischen|gesamt|end|teil|haupt)?summen?|summa|gesamt|insgesamt|(?:zwischen|gesamt|end|teil)?ergebnis|gesamt(?:betrag|wert|zahl|kosten|umsatz|preis|menge)|sums?|suma|soma|somma|razem|ogółem|итого|всего|сумма|итог)$/u;
 /** Also the name of a place. */
