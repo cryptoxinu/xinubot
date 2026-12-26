@@ -95,7 +95,7 @@ export class Beside {
   async run(cloud: CloudFiles, planned: PlannedCopy, ctx: ToolContext): Promise<Copied> {
     const { journal } = this.#p;
     const { file, copy, labels } = planned;
-    const { account, fileId } = file.place;
+    const { account, fileId } = file.online;
     const id = journal.stage(
       {
         ...{ threadId: ctx.threadId, runId: ctx.runId, actionId: ctx.key ?? null, kind: 'copy' },

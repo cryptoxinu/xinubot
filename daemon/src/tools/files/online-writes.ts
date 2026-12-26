@@ -19,12 +19,12 @@ export async function onlineFacts(
   const isCopy = 'copy' in planned;
   const keepsEarlier = isCopy || planned.plan.canUndo;
   const target: JsonObject = {
-    ...{ online: true, ...file.place, space: ctx.space, name: file.name, change: guard, access: who },
+    ...{ online: true, ...file.online, space: ctx.space, name: file.name, change: guard, access: who },
     ...{ keepsEarlier, plain: isPlain, ...(isCopy ? { newName: planned.copy.name } : {}) },
   };
   const sends = isCopy ? reachesOut(planned.copy.told) : planned.plan.sends.length > 0;
   return {
-    ...{ risks: [], machine: 'host', target, subject: null, account: file.place.account },
+    ...{ risks: [], machine: 'host', target, subject: null, account: file.online.account },
     payload: bytes(isCopy ? wordsOfCopy(planned, ask) : wordsOf(planned)),
     // A formula that hands its values on reaches more than whoever can open the sheet.
     ...(sends ? {} : { reach: 'own' as const }),
