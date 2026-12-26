@@ -552,18 +552,20 @@ test('duplicate.signature: a restored approval counts on the desktop and after p
       )
       .run([id]),
   );
+  const app = 'com.apple.mail';
   const desktop = await p.judge(
     ctx,
     send(target, TEXT, {
-      tool: 'desktop',
-      operation: 'commit',
-      subject: null,
+      tool: 'computer',
+      operation: 'act',
+      subject: { kind: 'app', bundleId: app, nodeId: 'host' },
+      apps: [app],
       intentId: 'i2',
       risks: ['desktop_commit'],
       recipients: target.to.map((handle) => ({ account: p.mail, handle })),
       target: {
-        app: 'Mail',
-        nodeId: 'node',
+        app,
+        nodeId: 'host',
         account: p.mail,
         recipients: target.to,
         text: TEXT,
@@ -573,9 +575,11 @@ test('duplicate.signature: a restored approval counts on the desktop and after p
       },
     }),
   );
+  assert.deepEqual(desktop.earlier, [id]);
+  assert.ok(ruleIds(desktop).includes('dup.unresolved'));
   p.tx((tx) => p.port('actionPurge').blank(tx, id, 'tmb_1'));
   const next = await p.judge(ctx, send(target, `${TEXT}\nSecond block`, { intentId: 'i3', bare }));
-  assert.deepEqual([desktop.earlier, next.earlier], [[id], [id]]);
+  assert.deepEqual(next.earlier, [id]);
   p.tx((tx) =>
     tx
       .prepare("UPDATE actions SET state = 'confirmed', confirmed_at = ? WHERE id = ?")

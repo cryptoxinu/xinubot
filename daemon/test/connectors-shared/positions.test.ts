@@ -22,7 +22,7 @@ interface Waiting {
   w: MailWatch;
 }
 /** Something waits for the mail of Sam at work, and has looked once. */
-const both = (name: string, fn: (o: Waiting, p: MailProvider) => Promise<void>): void => {
+const both = (name: string, fn: (o: Waiting, p: MailProvider) => void | Promise<void>): void => {
   for (const p of ['google', 'microsoft'] as const)
     test(`${name}: ${p}`, async (t: TestContext) => {
       const x = await mailStart(t);
@@ -647,7 +647,7 @@ both('source.owed: another watch can pay the whole backlog under its original na
   assert.match(toldOf(x)[0] ?? '', /“The on-mail” started nothing for 1001 mails/);
 });
 
-both('source.owed: a delayed switch notice describes the past after reactivation', async ({ x, id }) => {
+both('source.owed: a delayed switch notice describes the past after reactivation', ({ x, id }) => {
   const a = x.account(id);
   x.tx((tx) => endSwitches(tx, a, 'person'));
   assert.deepEqual(toldOf(x, 'mail_switched_off'), []);
