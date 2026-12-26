@@ -95,6 +95,21 @@ import XinuProtocol
     #expect(plan.hour == KitSize.hour)
   }
 
+  /// The lower one of two at 9:00 could not be read or tapped.
+  @Test func noEventCoversAnother() {
+    func lanes(_ events: [CalendarWords.Event]) -> [[Int]] {
+      DayPlan(events, free: nil).places.map { [$0.lane, $0.of] }
+    }
+    #expect(lanes([event(9, nil), event(9, nil)]) == [[0, 2], [1, 2]])
+    #expect(lanes([event(9, nil), event(9, 10)]) == [[0, 2], [1, 2]])
+    #expect(lanes([event(9, 10), event(9, nil)]) == [[0, 2], [1, 2]])
+    // Two of them inside a long one.
+    #expect(lanes([event(9, 12), event(10, nil), event(10, nil)]) == [[0, 3], [1, 3], [2, 3]])
+    // One after the other needs no place beside it.
+    #expect(lanes([event(9, nil), event(10, nil)]) == [[0, 1], [0, 1]])
+    #expect(lanes([event(13, 13.25), event(13.25, 14)]) == [[0, 1], [0, 1]])
+  }
+
   /// The next ones in the order of the day, however they were sent, and the rest in one line.
   @Test func aCardShowsTheNextOnesWithNoHole() throws {
     let today = Drawn.id(2)
@@ -179,6 +194,62 @@ import XinuProtocol
     plain.sort = nil
     let unsorted = TableWords(plain, Drawn.clock).row(table.rows[0], number: 1, isNarrow: true)
     #expect(unsorted.end == "610 EUR")
+    // What does not stand at the right is said with its name.
+    #expect(unsorted.facts.contains("68 fit") && unsorted.score == nil)
+  }
+
+  /// The table of a plain card, where the second column stands at the right and the third is the last with numbers.
+  @Test func aCardDropsNoColumnWithoutAWord() {
+    let names = ["Place", "Night", "Walk", "Breakfast"]
+    let places = [
+      ["Pension Alder", "\u{20AC}94", "6 min", "Yes"],
+      ["Hotel Lantern", "\u{20AC}128", "2 min", "Yes"],
+      ["The Old Mill", "\u{20AC}81", "19 min", "No"],
+    ]
+    let block = TableBlock(
+      id: "t",
+      columns: names.enumerated().map { place, name in
+        Column(
+          key: name, title: name, kind: [1, 2].contains(place) ? .number : .text,
+          decides: place == 1 ? true : nil)
+      },
+      rows: places.map { cells in
+        TableRow(
+          cells: Dictionary(uniqueKeysWithValues: zip(names, cells).map { ($0, .string($1)) }))
+      })
+    let words = TableWords(block, Drawn.clock)
+    for (row, cells) in zip(block.rows, places) {
+      let said = words.row(row, number: nil, isNarrow: true)
+      #expect(said.end == cells[1])
+      #expect(said.detail?.contains(cells[2]) == true, "\(cells[2]) in \(said.detail ?? "")")
+    }
+  }
+
+  /// The same number in another currency is another price.
+  @Test func twentyDollarsAreNotTwentyEuros() throws {
+    func table(_ unit: String) -> TableBlock {
+      TableBlock(
+        id: "t",
+        columns: [
+          Column(key: "n", title: "Name"),
+          Column(key: "fee", title: "Fee", kind: .money, unit: unit),
+          Column(key: "cost", title: "Cost", kind: .money, unit: "EUR"),
+        ],
+        rows: [TableRow(cells: ["n": .string("Visa"), "fee": .number(20), "cost": .number(20)])])
+    }
+    for isNarrow in [true, false] {
+      func detail(_ unit: String) -> String? {
+        let block = table(unit)
+        return TableWords(block, Drawn.clock).row(block.rows[0], number: nil, isNarrow: isNarrow)
+          .detail
+      }
+      #expect(detail("USD")?.contains("20 USD") == true)
+      // A price without fees is the total, whichever way its currency is written.
+      #expect(detail("EUR") == nil && detail("\u{20AC}") == nil)
+    }
+    let words = TableWords(table("USD"), Drawn.clock)
+    let spoken = words.row(words.block.rows[0], number: nil, isNarrow: true).spoken(Drawn.clock)
+    #expect(spoken.contains("20 USD") && spoken.contains("20 EUR"))
   }
 
   @Test func aWordThatAllRowsShareIsSaidOnce() {
