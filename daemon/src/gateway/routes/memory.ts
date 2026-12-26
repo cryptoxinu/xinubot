@@ -14,6 +14,7 @@ import type { Forgetter } from '../../memory/forget.ts';
 import type { Ledger } from '../../memory/ledger.ts';
 import type { ByHand } from '../../memory/pass/capture.ts';
 import type { Result } from '../../memory/pass/apply.ts';
+import type { Kept } from '../../memory/types.ts';
 import type { DataPurger, Gathered } from '../../memory/purge/purger.ts';
 import type { SheetQuery } from '../../memory/sheet.ts';
 import type { OwnerAuthority } from '../../policy/types.ts';
@@ -95,14 +96,15 @@ export function mountMemory(o: MemoryRoutes): void {
     prepare: async ({ body: { space, bot, text, to, instead, clientOpId } }, c) => {
       const said = { at: o.clock.now(), source: `op:${c.deviceId}:${clientOpId}` };
       // What is right in the place of a row is about the same thing: nobody has to read what it is about.
-      if (instead !== undefined) return (t: Tx) => [o.ledger.correct(t, instead, text, said)];
-      return await o.read({ ...{ space, bot, text }, ...said, ...(to === undefined ? {} : { to }) });
+      if (instead !== undefined)
+        return (t: Tx): AddFactAnswer[] => [kept(o.ledger.correct(t, instead, text, said))];
+      const read = await o.read({ ...{ space, bot, text }, ...said, ...(to === undefined ? {} : { to }) });
+      return (t: Tx): AddFactAnswer[] => read(t).map(({ status, id }) => ({ status: STATUS[status], id }));
     },
     handle(t, { body: { space, bot } }, _, write) {
       if (!o.hasBot(t, bot, space)) return wrong('bot', 'is not in this space');
-      const [first] = (write as (t: Tx) => Result[])(t);
-      if (first === undefined) return wrong('text', 'holds nothing that is kept here');
-      return ok({ status: STATUS[first.status], id: first.id });
+      const [first] = (write as (t: Tx) => AddFactAnswer[])(t);
+      return first === undefined ? wrong('text', 'holds nothing that is kept here') : ok(first);
     },
   });
 }
@@ -110,6 +112,7 @@ const STATUS = {
   ...{ saved: 'applied', closed: 'applied', known: 'duplicate' },
   ...{ asked: 'queued', waiting: 'queued' },
 } as const satisfies Record<Result['status'], AddFactAnswer['status']>;
+const kept = ({ status, id }: Kept): AddFactAnswer => ({ status, id });
 const refsIn = (refs = ''): string[] => refs.split(',').filter((ref) => ref !== '');
 
 /** Purging, with the owner's signature over the very same ids. */
