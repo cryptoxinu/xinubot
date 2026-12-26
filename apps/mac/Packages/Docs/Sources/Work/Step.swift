@@ -1,15 +1,14 @@
 import DocsAsk
 import Foundation
-import XinuProtocol
 
 /// One step on files of a job: where they are, where what is made goes, and how many pages are ready.
 public struct Step: Sendable {
-  public let ask: DocsStartParams
+  public let ask: StepAsk
   let job: URL
   let out: URL
   private let count: FileHandle
 
-  public init(_ ask: DocsStartParams, job: URL, out: URL) throws {
+  public init(_ ask: StepAsk, job: URL, out: URL) throws {
     (self.ask, self.job, self.out) = (ask, job, out)
     let place = out.appending(path: docsCount)
     try Data().write(to: place)
@@ -22,7 +21,6 @@ public struct Step: Sendable {
     case .read: try read(self)
     case .ocr: try recognise(self)
     case .print: try MainActor.assumeIsolated { try printed(self) }
-    case .unknown: throw DocsEnd.usage
     }
   }
 

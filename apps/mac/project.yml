@@ -145,7 +145,6 @@ targets:
     dependencies:
       - package: Docs
         product: DocsWork
-      - package: XinuProtocol
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).docs

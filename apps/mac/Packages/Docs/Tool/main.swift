@@ -2,7 +2,6 @@ import Darwin
 import DocsAsk
 import DocsWork
 import Foundation
-import XinuProtocol
 
 // xinu-docs <step as JSON> <folder of the job> <folder of the step>: does one step of a job on files and ends. A file can be
 // made to break whoever opens it, and Xinu Host holds the keys, so Xinu Host never opens one itself. It starts this in a
@@ -10,7 +9,7 @@ import XinuProtocol
 
 let arguments = CommandLine.arguments
 guard arguments.count == 4,
-  let ask = try? JSONDecoder().decode(DocsStartParams.self, from: Data(arguments[1].utf8))
+  let ask = try? JSONDecoder().decode(StepAsk.self, from: Data(arguments[1].utf8))
 else { exit(DocsEnd.usage.rawValue) }
 // Seconds of the processor. Whatever takes more was made to.
 var room = rlimit(rlim_cur: 900, rlim_max: 900)
