@@ -1,4 +1,5 @@
 import { gunzipSync, inflateSync } from 'node:zlib';
+import { longValuesIn } from './long-values.ts';
 import { type KeptFile, readKeep } from './xkeep.ts';
 import { membersOf } from './zip.ts';
 
@@ -103,10 +104,13 @@ export function wordsIn(content: Buffer, deep = DEEP): Words {
         ...zip.members.map((m) => wordsIn(m, deep - 1)),
       ]);
   }
-  const inside = deep === 0 ? [] : [...streamsIn(content)].flatMap((s) => wordsIn(s, deep - 1).texts);
+  const { rest, values } = longValuesIn(content);
+  const parts = [rest, ...values];
+  const inside =
+    deep === 0 ? [] : parts.flatMap((p) => [...streamsIn(p)].flatMap((s) => wordsIn(s, deep - 1).texts));
   const isKnown = KINDS.some((k) => content.subarray(0, k.length).equals(k));
   return {
-    texts: [runsIn(content), ...inside],
+    texts: [...parts.map(runsIn), ...inside],
     isRead: isKnown || isBareJournal(content) || content.every((x) => x === 0),
   };
 }
