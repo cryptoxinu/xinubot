@@ -332,6 +332,7 @@ extension Store {
         DELETE FROM composer;
         DELETE FROM ledger;
         DELETE FROM views;
+        DELETE FROM kept_views;
         """)
   }
 

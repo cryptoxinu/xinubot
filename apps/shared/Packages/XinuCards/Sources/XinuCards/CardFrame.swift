@@ -379,18 +379,24 @@ extension View {
 }
 
 /// A card on its own screen: a sheet with the name of its kind, or a page with the header that every page has.
-public struct CardScreen: View {
+public struct CardScreen<Menu: View>: View {
   private let frame: CardFrame
   private let kind: String
   private let isPage: Bool
   private let close: () -> Void
+  private let menu: Menu
   @State private var title: PageTitle?
 
-  public init(_ frame: CardFrame, kind: String, isPage: Bool, close: @escaping () -> Void) {
+  /// `menu` stands at the end of the header of a page.
+  public init(
+    _ frame: CardFrame, kind: String, isPage: Bool, close: @escaping () -> Void,
+    @ViewBuilder menu: () -> Menu = { EmptyView() }
+  ) {
     self.frame = frame
     self.kind = kind
     self.isPage = isPage
     self.close = close
+    self.menu = menu()
   }
 
   public var body: some View {
@@ -409,6 +415,8 @@ public struct CardScreen: View {
           }
         } middle: {
           TitlePill(frame.bot, title: title?.title ?? kind, note: title?.note)
+        } trailing: {
+          menu
         }
         .padding(.bottom, Space.s)
       }

@@ -35,6 +35,15 @@ func threadRecord(_ id: String = thread, title: String = "Plans") -> ThreadRecor
     labels: Labels(spaces: [], private: false, untrusted: false, privateSources: []), createdAt: 1)
 }
 
+func keptView(
+  _ n: Int, _ name: String = "Trains", in id: String = thread, changedAt: Int = 1
+) -> KeptView {
+  KeptView(
+    id: ulid("vw", n), bot: "sage", space: "personal", threadId: id, cardId: ulid("crd", n),
+    name: name, title: "Trains", rev: 1, keptAt: 1, changedAt: changedAt,
+    places: ViewPlaces(pin: false, home: false, widget: false))
+}
+
 func snapshot(
   epoch: Int = 1, seq: Int = 0, ledgerN: Int = 0, missed: [MissedEntry] = [],
   threads: [ThreadRecord] = [threadRecord()], messages: [MessageRecord] = [],

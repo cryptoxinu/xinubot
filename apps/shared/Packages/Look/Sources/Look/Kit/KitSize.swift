@@ -192,6 +192,11 @@ public enum KitSize {
   public static var pictureLarge: CGFloat { Compat.grown(300) }
   public static var pictureInRow: CGFloat { Compat.grown(132) }
   public static var emptyAvatar: CGFloat { Compat.grown(44) }
+  /// A kept view on Home.
+  public static var tile: CGSize { CGSize(width: Compat.grown(150), height: Compat.grown(132)) }
+  public static var tileAvatar: CGFloat { Compat.grown(22) }
+  public static let tileMost: CGFloat = 1.2
+  public static let tileShrink: CGFloat = 0.75
   public static var waitingAvatar: CGFloat { Compat.grown(24) }
   public static var waitingChart: CGFloat { Compat.grown(96) }
   public static var waitingLabel: CGSize {

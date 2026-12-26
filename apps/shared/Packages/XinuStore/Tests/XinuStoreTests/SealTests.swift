@@ -58,6 +58,7 @@ import XinuProtocol
         candidates: [], names: [],
         counts: HouseCounts(on: 0, noAnswer: 0, candidates: 0, hubs: 0, speakers: 0)))
     try await store.keepPermissions(.array([.string(canary)]))
+    try await store.setKeptViews([keptView(1, canary)], asked: store.link())
   }
 
   /// Whether the word lies open in any file of the folder.
@@ -95,7 +96,8 @@ import XinuProtocol
     let cards: [CardRecord]
     let run: RunStatus?
     let composer: ComposerText
-    let view: KeptView?
+    let view: ViewCopy?
+    let kept: [KeptView]?
     let house: HouseView?
     let permissions: JSONValue?
     let routes: [String]
@@ -118,13 +120,15 @@ import XinuProtocol
       #expect(composer.other == unsent(canary + " theirs"))
       let view = try await store.view(ulid("vw", 1))
       #expect(view?.state == ["day": .string(canary)])
+      #expect(try await store.keptViews()?.map(\.name) == [canary])
       let talks = try await store.talks(of: ["run_1", ulid("msg", 1)])
       #expect(talks.found == [thread] && talks.isWhole)
       let (house, permissions) = (try await store.house(), try await store.permissions())
       said.append(
         Said(
           roster: roster, messages: content.messages, cards: content.cards, run: content.run,
-          composer: composer, view: view, house: house, permissions: permissions,
+          composer: composer, view: view, kept: try await store.keptViews(), house: house,
+          permissions: permissions,
           routes: content.outbox.map(\.mutation.route),
           texts: content.outbox.map { $0.mutation.body["text"] }))
     }

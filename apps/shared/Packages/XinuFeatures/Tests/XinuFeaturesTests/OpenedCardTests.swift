@@ -53,5 +53,43 @@
         heard.words.contains { $0.contains("no longer here") }
       }
     }
+
+    /// A view that the owner keeps opens from the list alone, before the talk that it was made in is read.
+    @Test func aKeptViewOpensFromTheListAndSaysWhenItGoes() async throws {
+      let (demo, workspace) = try await open()
+      let thread = try #require(
+        await demo.daemon.threads.first { $0.bot == "poppy" && $0.archivedAt == nil }?.id)
+      let (card, view) = (await demo.daemon.id("crd"), await demo.daemon.id("vw"))
+      await demo.daemon.add(
+        card: CardRecord(
+          id: card, threadId: thread, state: .open, createdBy: .bot,
+          body: .view(ViewCard(viewId: view, rev: 1))))
+      let shown = KitView(
+        id: view, rev: 1, title: "Boats to Bergen",
+        blocks: [.text(ProseBlock(id: "words", text: "The boat leaves at noon"))])
+      await demo.daemon.show(shown, card: card, in: thread)
+      try await eventually("the list is here") { try await workspace.store.keptViews() != nil }
+
+      let stage = Stage(host: workspace, catalog: Catalog(registrations))
+      let model = KeptViewsModel(stage: stage)
+      let following = Task { await model.follow() }
+      defer { following.cancel() }
+      try await eventually("the model has it") { model.views != nil }
+      await model.keep(view, bot: "Poppy")
+      try await eventually("it is kept") { model.view(view) != nil }
+      let heard = Heard(
+        KeptViewPage(
+          id: view, workspace: workspace, stage: stage, roster: RosterModel(workspace: workspace)
+        ) {}.environment(model))
+      try await eventually("the page shows the view") {
+        heard.words.contains { $0.contains("The boat leaves at noon") }
+      }
+      let kept = try #require(model.view(view))
+      #expect(await model.remove(kept))
+      try await eventually("the page says that it is gone") {
+        heard.words.contains { $0.contains("not kept any more") }
+      }
+      #expect(try await workspace.store.view(view) == nil, "nor is its copy")
+    }
   }
 #endif

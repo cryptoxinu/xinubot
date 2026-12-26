@@ -12,6 +12,7 @@ struct Sidebar: View {
   @Bindable var desk: Desk
   @State private var search = ""
   @FocusState private var isTyping: Bool
+  @Environment(KeptViewsModel.self) private var kept: KeptViewsModel?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
@@ -21,12 +22,20 @@ struct Sidebar: View {
         LazyVStack(spacing: 0) {
           if desk.isSearching {
             rows(found)
-            if found.isEmpty {
-              Text("No bot matches").font(Letters.second).foregroundStyle(Tint.text2)
+            if let kept {
+              KeptSideRows(
+                model: kept, views: foundKept, roster: model, stage: stage, desk: desk)
+            }
+            if found.isEmpty, foundKept.isEmpty {
+              Text("Nothing matches").font(Letters.second).foregroundStyle(Tint.text2)
                 .padding(.top, Space.xl)
             }
           } else {
             if !model.pinned.isEmpty { pins }
+            if let kept {
+              KeptSideRows(
+                model: kept, views: kept.onHome, roster: model, stage: stage, desk: desk)
+            }
             rows(model.others)
           }
         }
@@ -116,6 +125,8 @@ struct Sidebar: View {
         || model.line($0).words.localizedStandardContains(words)
     }
   }
+
+  private var foundKept: [KeptView] { kept?.found(search) ?? [] }
 
   // MARK: The bots
 

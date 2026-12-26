@@ -12,6 +12,8 @@ public enum Place: Hashable, Sendable {
   case bot(Slug)
   /// A page that a bot made.
   case card(CardId)
+  /// A view that the owner keeps.
+  case view(ViewId)
   case inbox
   /// The owner's devices at home.
   case rooms
@@ -226,6 +228,8 @@ struct PlaceView: View {
         id: id, stage: stage, workspace: workspace, roster: roster, isPage: true, close: back
       )
       .id(id)
+    case .view(let id):
+      KeptViewPage(id: id, workspace: workspace, stage: stage, roster: roster, close: back).id(id)
     case .inbox: InboxScreen(model: roster, stage: stage, go: go)
     case .rooms:
       let keeper = roster.keeper

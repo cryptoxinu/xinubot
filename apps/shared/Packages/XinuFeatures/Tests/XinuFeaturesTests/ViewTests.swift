@@ -35,7 +35,7 @@ import XinuSync
   }
 
   @Test func theCopyOnTheDeviceIsShownWithoutTheDaemon() async {
-    host.kept[id] = KeptView(view: Samples.shown(), state: ["most": .integer(80)])
+    host.kept[id] = ViewCopy(view: Samples.shown(), state: ["most": .integer(80)])
     host.failure = TransportError.hostSilent
     await reader.follow(2)
     #expect(reader.model.view.title == "Trains to Bergen")
@@ -45,7 +45,7 @@ import XinuSync
   }
 
   @Test func theCopyIsNotReadAgainWhenItIsTheNewest() async {
-    host.kept[id] = KeptView(view: Samples.shown())
+    host.kept[id] = ViewCopy(view: Samples.shown())
     host.failure = TransportError.hostSilent
     await reader.follow(1)
     #expect(reader.model.freshness == .fresh)
@@ -62,7 +62,7 @@ import XinuSync
   }
 
   @Test func aNewerRevisionLeavesWhatTheOwnerChose() async {
-    host.kept[id] = KeptView(view: Samples.shown(), state: ["most": .integer(80)])
+    host.kept[id] = ViewCopy(view: Samples.shown(), state: ["most": .integer(80)])
     host.views[id] = Samples.shown(rev: 2, first: "7:58, direct")
     await reader.follow(2)
     #expect(reader.model.view.rev == 2)
@@ -269,7 +269,7 @@ import XinuSync
   }
 
   @Test func theControlsAreKeptOnTheDevice() async throws {
-    host.kept[id] = KeptView(view: Samples.shown())
+    host.kept[id] = ViewCopy(view: Samples.shown())
     reader.keep(["most": .integer(60)])
     reader.keep(["most": .integer(55)])
     try await settle("kept") { host.kept[id]?.state == ["most": .integer(55)] }

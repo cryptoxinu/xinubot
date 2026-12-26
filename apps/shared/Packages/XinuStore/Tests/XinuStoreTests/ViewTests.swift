@@ -24,10 +24,10 @@ private func view(_ rev: Int, _ title: String = "Trains") -> KitView {
     #expect(try await store.view(id) == nil)
     try await store.keepView(view(1), of: thread)
     try await store.keepState(["most": .integer(80)], of: id)
-    #expect(try await store.view(id) == KeptView(view: view(1), state: ["most": .integer(80)]))
+    #expect(try await store.view(id) == ViewCopy(view: view(1), state: ["most": .integer(80)]))
     // A newer revision does not move what the owner chose.
     try await store.keepView(view(2), of: thread)
-    #expect(try await store.view(id) == KeptView(view: view(2), state: ["most": .integer(80)]))
+    #expect(try await store.view(id) == ViewCopy(view: view(2), state: ["most": .integer(80)]))
   }
 
   @Test func aLateAnswerReplacesNothingNewer() async throws {

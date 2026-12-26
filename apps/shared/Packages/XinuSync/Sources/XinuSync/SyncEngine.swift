@@ -363,6 +363,7 @@ public actor SyncEngine {
     for work in onLive { Task { await work() } }
     Task { await flush() }
     Task { await fillOtherNumbers() }
+    Task { await readKeptViews() }
     // What was read elsewhere while nobody listened.
     Task { await withdrawRead(shownTalks()) }
     while true {
@@ -619,6 +620,7 @@ public actor SyncEngine {
     if events.contains(where: { if case .botChanged = $0.payload { true } else { false } }) {
       await readBots()
     }
+    if events.contains(where: Self.changesKeptViews) { await readKeptViews() }
   }
 
   private func setPaused(_ value: Bool) {
@@ -629,6 +631,27 @@ public actor SyncEngine {
   private func readBots() async {
     guard let answer: BotsAnswer = try? await proven(for: .urgent).get("/bots") else { return }
     try? await store.setBots(answer.bots)
+  }
+
+  /// Whole, as what a snapshot jumped over did not come as events. A daemon without such views says that it knows no
+  /// such list, and then this device has none.
+  private func readKeptViews() async {
+    for _ in 0..<Self.keptTries {
+      guard let link = try? await store.link(),
+        let answer: KeptViewsAnswer = try? await proven(for: .urgent).get("/views"),
+        let isTaken = try? await store.setKeptViews(answer.views, asked: link)
+      else { return }
+      if isTaken { return }
+    }
+  }
+
+  /// A list that a change overtook this often is left to the events and the next connection.
+  private static let keptTries = 3
+
+  /// What was forgotten or lost words has left the list of this device, and only the daemon knows whether it is kept.
+  private static func changesKeptViews(_ event: EventFrame) -> Bool {
+    guard case .purgeApplied(let purge) = event.payload else { return false }
+    return (purge.reworded ?? []).contains { $0.hasPrefix("vw_") }
   }
 
   private static func forgotten(_ event: EventFrame) -> [String] {

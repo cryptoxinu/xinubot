@@ -21,12 +21,14 @@ public protocol StageHost: AnyObject {
   func discard(_ item: String) async throws
   func blob(_ sha: Sha256) async throws -> Data
   /// A view as it was read last, without asking the daemon.
-  func keptView(_ id: ViewId) async -> KeptView?
+  func keptView(_ id: ViewId) async -> ViewCopy?
   /// Reads a view and keeps it: the revision that is named, or the newest.
   func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer
   func keep(state: JSONObject, of view: ViewId) async
   /// The newest revision that the daemon told of, now and at every change. Nil: this device keeps none of it, or no more.
   func revisions(of view: ViewId) -> AsyncStream<Int?>
+  /// The views that the owner keeps, now and at every change. Nil: the daemon never gave a list of them.
+  func keptViews() -> AsyncStream<[KeptView]?>
   /// For what is shown without a tap. A large file is not loaded: `AnswerTooLarge`.
   func unaskedBlob(_ sha: Sha256) async throws -> Data
   /// A file of its own for the viewer of the system, for as long as that is open.
@@ -50,11 +52,12 @@ extension Workspace: StageHost {
   public func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {
     store.observeWaiting(mutation)
   }
-  public func keptView(_ id: ViewId) async -> KeptView? { try? await store.view(id) }
+  public func keptView(_ id: ViewId) async -> ViewCopy? { try? await store.view(id) }
   public func keep(state: JSONObject, of view: ViewId) async {
     try? await store.keepState(state, of: view)
   }
   public func revisions(of view: ViewId) -> AsyncStream<Int?> { store.observeRevision(of: view) }
+  public func keptViews() -> AsyncStream<[KeptView]?> { store.observeKeptViews() }
   public func sendAgain(_ item: String) async throws { try await outbox.resend(item) }
   public func discard(_ item: String) async throws { try await outbox.discard(item) }
   /// A large file takes a while to write, so it is done beside the main actor.

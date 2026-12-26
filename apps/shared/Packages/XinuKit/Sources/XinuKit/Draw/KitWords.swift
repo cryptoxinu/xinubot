@@ -93,6 +93,7 @@ enum KitWords {
   static var holds: String { String(localized: "Kept") }
   static var less: String { String(localized: "Less") }
   static var more: String { String(localized: "More") }
+  static var theRest: String { String(localized: "Show the rest") }
   static var edit: String { String(localized: "Edit") }
   static var choose: String { String(localized: "Choose") }
 

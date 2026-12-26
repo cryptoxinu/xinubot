@@ -3,7 +3,7 @@ import GRDB
 import XinuProtocol
 
 /// A view as this device read it last, and what the owner chose in its controls.
-public struct KeptView: Sendable, Equatable {
+public struct ViewCopy: Sendable, Equatable {
   public let view: KitView
   /// Which day, tab or weight stands. It never leaves the device by itself.
   public let state: JSONObject
@@ -15,7 +15,7 @@ public struct KeptView: Sendable, Equatable {
 }
 
 extension Store {
-  public func view(_ id: ViewId) async throws -> KeptView? {
+  public func view(_ id: ViewId) async throws -> ViewCopy? {
     try await db.read { db in
       guard
         let row = try Row.fetchOne(
@@ -25,7 +25,7 @@ extension Store {
             """,
           arguments: [id])
       else { return nil }
-      return KeptView(
+      return ViewCopy(
         view: try decoded(KitView.self, row["json"]),
         state: try decoded(JSONObject.self, row["state"]))
     }

@@ -194,6 +194,8 @@
     private var blobs: [Sha256: Data] = [:]
     private var memoryPages: [String: Data] = [:]
     private var views: [ViewId: ViewAnswer] = [:]
+    /// The views that the owner keeps, and those that they removed.
+    public private(set) var keptViews = FakeKeptViews()
     /// The bot is still at an earlier tap, so the next ones start nothing.
     public var holdsTaps: ViewHeld?
     /// So many are taken before that.
@@ -467,6 +469,32 @@
           .viewChanged(
             ViewChanged(viewId: view.id, rev: view.rev, blocks: blocks)),
           in: thread)
+      }
+    }
+
+    /// A purge took words out of the name of one. No event of its own says so.
+    public func reword(kept id: ViewId, to name: String) { keptViews.reword(id, to: name) }
+
+    /// What the owner does with a view that they keep.
+    private func change(view id: ViewId, _ step: String, _ fields: JSONObject) throws -> Data {
+      guard let shown = views[id], let card = cards.first(where: { $0.id == shown.cardId }),
+        let bot = threads.first(where: { $0.id == card.threadId })
+      else { throw refusal(.notFound) }
+      let before = shown.view
+      switch step {
+      case "bring-back", "simpler":
+        var next = before
+        next.simple = step == "simpler" ? true : nil
+        next.rev += 1
+        show(next, card: card.id, in: card.threadId)
+        return try json(ViewMovedAnswer(rev: next.rev))
+      default:
+        let view = keptViews.change(before, of: bot, card: card.id, step, fields, at: now().millis)
+        guard let view else { throw refusal(.conflict) }
+        append(
+          .viewKept(ViewKept(viewId: id, view: view.removedAt == nil ? view : nil)),
+          in: card.threadId)
+        return try json(KeptViewAnswer(view: view))
       }
     }
 
@@ -759,6 +787,14 @@
       case ("GET", "memory", _):
         if let data = memoryPages[path] { return data }
         return try known { name in query?.queryItems?.first { $0.name == name }?.value }
+      case ("GET", "views", 1):
+        guard settings.keepsViews else { throw refusal(.notFound) }
+        let isRemoved = query?.queryItems?.contains { $0.name == "removed" && $0.value == "true" }
+        return try json(
+          KeptViewsAnswer(views: isRemoved == true ? keptViews.removed : keptViews.all))
+      case ("GET", "views", 3):
+        guard let shown = views[words[1]]?.view else { throw refusal(.notFound) }
+        return try json(keptViews.revisions(of: shown))
       case ("GET", "views", 2):
         guard let answer = views[words[1]] else { throw refusal(.notFound) }
         return try json(answer)
@@ -870,6 +906,7 @@
         }
         taps.append(request)
         return try json(ViewActAnswer(messageId: id("msg"), runId: id("run"), seq: log.last?.seq))
+      case ("views", let step): return try change(view: words[1], step, fields)
       case ("runs", "cancel"):
         guard let thread = runs[words[1]] else { throw refusal(.notFound) }
         if case .integer(let seen)? = fields["knownSeq"],

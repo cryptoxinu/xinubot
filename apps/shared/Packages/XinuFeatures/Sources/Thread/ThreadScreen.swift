@@ -33,6 +33,7 @@ public struct ThreadScreen: View {
   @Environment(\.dismiss) private var dismiss
   /// The window of the Mac.
   @Environment(Desk.self) private var desk: Desk?
+  @Environment(KeptViewsModel.self) private var keptViews: KeptViewsModel?
   @State private var dropped: [URL] = []
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -62,6 +63,11 @@ public struct ThreadScreen: View {
           header
           LinkBanner(workspace: workspace, stage: stage)
           if !isBlocked { modelPill }
+          if let keptViews, let space = model.content.thread?.space {
+            KeptPins(
+              views: keptViews.pinned(to: bot.slug, in: space), bot: bot, model: keptViews,
+              stage: stage, go: go)
+          }
         }
         .padding(.bottom, Space.s)
       }

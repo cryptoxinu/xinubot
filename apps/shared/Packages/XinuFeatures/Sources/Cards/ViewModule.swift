@@ -41,6 +41,7 @@ struct ShownView: View {
   /// Asked for in full size.
   @State private var picture: Sha256?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(KeptViewsModel.self) private var kept: KeptViewsModel?
 
   init(body: ViewCard, context: CardContext, place: Place) {
     self.context = context
@@ -60,7 +61,11 @@ struct ShownView: View {
       } else {
         switch place {
         case .card:
-          KitCard(model, bot: context.bot, act: act).modifier(Ground(isCard: true))
+          VStack(alignment: .leading, spacing: 0) {
+            KitCard(model, bot: context.bot, act: act)
+            KeptViewFoot(id: sent.viewId, bot: context.bot, stage: context.stage)
+          }
+          .modifier(Ground(isCard: true))
         case .page:
           KitRead(model) { read in
             KitPage(model, bot: context.bot, act: act).pageTitle(model.view.title, note: read)
@@ -74,7 +79,15 @@ struct ShownView: View {
     .environment(\.kitPictures, reader.pictures)
     .modifier(PictureViewer(shown: $picture, stage: context.stage))
     .onChange(of: model.state) { reader.keep($1) }
-    .task(id: sent.rev) { await reader.follow(sent.rev) }
+    .task(id: Moment(rev: sent.rev, isKept: kept?.view(sent.viewId) != nil)) {
+      await reader.follow(sent.rev)
+    }
+  }
+
+  /// One that was removed is on this device no more, and one that is brought back is read again.
+  private struct Moment: Equatable {
+    let rev: Int
+    let isKept: Bool
   }
 
   private func act(_ outgoing: KitOutgoing) {

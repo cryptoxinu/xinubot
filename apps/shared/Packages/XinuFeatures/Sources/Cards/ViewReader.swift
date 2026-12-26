@@ -40,6 +40,13 @@ final class ViewReader {
     context.stage.one("view.\(body.viewId)") { ViewReader(body, context) }
   }
 
+  /// The same one for a place that has no card, such as a tile.
+  static func of(_ view: KeptView, bot: BotFace, _ stage: Stage) -> ViewReader {
+    of(
+      ViewCard(viewId: view.id, rev: view.rev),
+      CardContext(card: view.card, status: CardStatus(), bot: bot, stage: stage))
+  }
+
   init(_ body: ViewCard, _ context: CardContext) {
     id = body.viewId
     wanted = body.rev

@@ -137,6 +137,7 @@ struct WorkspaceView: View {
   @State private var stage: Stage
   @State private var roster: RosterModel
   @State private var rooms: RoomsModel
+  @State private var kept: KeptViewsModel
   private let desk: Desk
   @State private var jump: Place?
   @Environment(Client.self) private var client
@@ -147,7 +148,9 @@ struct WorkspaceView: View {
     self.desk = desk
     let catalog = Catalog(registrations + extras)
     catalog.check()
-    _stage = State(initialValue: Stage(host: workspace, catalog: catalog))
+    let stage = Stage(host: workspace, catalog: catalog)
+    _stage = State(initialValue: stage)
+    _kept = State(initialValue: KeptViewsModel(stage: stage))
     _roster = State(initialValue: RosterModel(workspace: workspace))
     _rooms = State(initialValue: RoomsModel(host: workspace))
   }
@@ -165,6 +168,7 @@ struct WorkspaceView: View {
     }
     .task { await roster.follow() }
     .task { await rooms.follow() }
+    .task { await kept.follow() }
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
@@ -172,7 +176,9 @@ struct WorkspaceView: View {
     .onChange(of: client.destination, initial: true) { follow(client.destination) }
     .modifier(HouseLayer(rooms: rooms, scanner: scanner))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
+    .modifier(KeptViewNaming(model: kept))
     .environment(rooms)
+    .environment(kept)
     .environment(\.codeScanner, scanner)
   }
 
@@ -337,20 +343,31 @@ struct OpenedCard: View {
   let workspace: Workspace
   let roster: RosterModel
   var isPage = false
+  /// The kept view that is opened. Its card can be shown before the talk of it is here, and when that never comes.
+  var known: KeptView?
   let close: () -> Void
   @State private var model: ThreadModel?
   @State private var isGone = false
 
   var body: some View {
     Group {
-      if let model, let card = model.content.cards.first(where: { $0.id == id }) {
+      if let card = model?.content.cards.first(where: { $0.id == id }) ?? known?.card {
         CardScreen(
           CardFrame(
-            card: card, status: model.status(of: card, now: workspace.now()),
-            bot: roster.face(of: card.threadId), stage: stage,
-            labels: model.content.thread?.labels, thisDevice: workspace.deviceId,
+            card: card, status: status(of: card),
+            bot: known.map { roster.face(of: $0) } ?? roster.face(of: card.threadId), stage: stage,
+            labels: model?.content.thread?.labels, thisDevice: workspace.deviceId,
             fullScreen: true),
-          kind: Words.kind(card.kind), isPage: isPage, close: close)
+          kind: Words.kind(card.kind), isPage: isPage, close: close
+        ) {
+          if case .view(let body) = card.body {
+            KeptViewButton(
+              id: body.viewId,
+              bot: known.map { roster.face(of: $0) } ?? roster.face(of: card.threadId),
+              stage: stage, close: close)
+          }
+        }
+        .saysDone(stage)
       } else if isGone || model?.isLoaded == true {
         VStack {
           Hero(
@@ -379,5 +396,12 @@ struct OpenedCard: View {
       self.model = model
       await model.follow()
     }
+  }
+
+  private func status(of card: CardRecord) -> CardStatus {
+    model?.status(of: card, now: workspace.now())
+      ?? CardStatus(
+        state: card.state, link: workspace.link, canApprove: workspace.canApprove,
+        now: workspace.now())
   }
 }
