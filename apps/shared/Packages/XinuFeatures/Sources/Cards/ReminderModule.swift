@@ -16,13 +16,21 @@ public enum ReminderModule: CardModule {
     var route: String { "POST /reminders/\(body.bot)/\(body.slug)/state" }
 
     func answer(_ state: ReminderStateRequest.State, until: String? = nil) -> ActionEffect {
-      var fields: JSONObject = [
-        "state": .string(state.rawValue), "firingId": .string(body.firingId),
-      ]
-      if let until { fields["until"] = .string(until) }
-      return .queue(
-        Mutation(kind: .answer, route: route, body: fields, threadId: thread, cardId: card))
+      .queue(
+        ReminderModule.said(
+          state, until: until, route: route, firing: body.firingId, thread: thread, card: card))
     }
+  }
+
+  /// The same from a card and from a row of the day.
+  static func said(
+    _ state: ReminderStateRequest.State, until: String? = nil, route: String, firing: String?,
+    thread: ThreadId?, card: CardId?
+  ) -> Mutation {
+    var fields: JSONObject = ["state": .string(state.rawValue)]
+    fields["firingId"] = firing.map(JSONValue.string)
+    fields["until"] = until.map(JSONValue.string)
+    return Mutation(kind: .answer, route: route, body: fields, threadId: thread, cardId: card)
   }
 
   public static func model(_ card: CardRecord) throws -> Model {
@@ -106,6 +114,10 @@ struct ReminderScreen: View {
         QuietAction(to: Text("Another time"), id: "reminder.other_time") { newTime = true }
           .frame(minHeight: Size.touch)
       }
+      if hasNotCome, !stage.host.link.isLive {
+        Text("Until your Mac hears of this, it still comes as it was.")
+          .font(Letters.small).foregroundStyle(Tint.text2)
+      }
     } buttons: {
       Pill("Save", size: .large, id: "reminder.save") {
         let effect = ActionEffect.queue(change)
@@ -113,7 +125,21 @@ struct ReminderScreen: View {
         Task { await stage.perform(effect, card: nil) }
       }
       .disabled(!canSave)
+      if hasNotCome { SheetWord("Remove it", .danger, id: "reminder.remove") { remove() } }
       SheetWord("Not now", id: "reminder.cancel") { stage.surface = nil }
+    }
+  }
+
+  /// One that the day shows ahead of its time. It has no card yet, and no firing.
+  private var hasNotCome: Bool { firing.isEmpty }
+
+  private func remove() {
+    stage.surface = nil
+    let gone = Mutation(kind: .other, route: route, body: ["state": .string("remove")])
+    let undo = Mutation(kind: .other, route: route, body: ["state": .string("undo")])
+    Task {
+      await stage.perform(.queue(gone), card: nil)
+      await stage.say(DoneLine("The reminder is removed.", undo: undo), whenHeard: gone)
     }
   }
 
@@ -121,9 +147,8 @@ struct ReminderScreen: View {
   private var canSave: Bool { !words.isEmpty && words.count <= Self.longestText }
 
   private var change: Mutation {
-    var fields: JSONObject = [
-      "state": .string("edit"), "firingId": .string(firing), "text": .string(words),
-    ]
+    var fields: JSONObject = ["state": .string("edit"), "text": .string(words)]
+    if !hasNotCome { fields["firingId"] = .string(firing) }
     if newTime {
       fields["at"] = .string(Self.local(date, in: .current))
       fields["tz"] = .string(TimeZone.current.identifier)

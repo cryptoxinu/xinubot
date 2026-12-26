@@ -98,6 +98,25 @@ struct DoneBanner: View {
   private static let stays: Duration = .seconds(8)
 }
 
+extension Stage {
+  /// Says what was done once the Mac has it, and not while it waits: only then is there something to take back. False
+  /// when it was refused, or when there is no way to the Mac.
+  @discardableResult
+  func say(_ line: DoneLine, whenHeard mutation: Mutation) async -> Bool {
+    guard host.link.isLive else { return false }
+    for await item in host.waiting(mutation) {
+      switch item?.state {
+      case .queued, .sending: continue
+      case nil, .accepted:
+        done = line
+        return true
+      default: return false
+      }
+    }
+    return false
+  }
+}
+
 extension View {
   /// The line about what was just done, at the foot of a page that leads to such things.
   func saysDone(_ stage: Stage) -> some View {

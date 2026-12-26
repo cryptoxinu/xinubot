@@ -185,6 +185,7 @@ struct WorkspaceView: View {
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
     }
+    .rereads(workspace, stage, on: workspace.news.today) { await roster.today.load() }
     .onChange(of: client.destination, initial: true) { follow(client.destination) }
     .modifier(HouseLayer(rooms: rooms, scanner: scanner))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))

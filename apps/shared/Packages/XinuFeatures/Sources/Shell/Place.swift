@@ -15,6 +15,9 @@ public enum Place: Hashable, Sendable {
   /// A page that a bot made.
   case card(CardId)
   case inbox
+  /// The day on one screen, and what made no sound.
+  case today
+  case heldBack
   /// The owner's devices at home.
   case rooms
   case you
@@ -187,6 +190,8 @@ struct PhoneShell: View {
       let name = Self.signs(asked) ?? asked
       switch name {
       case "inbox": return .inbox
+      case "today": return .today
+      case "held_back": return .heldBack
       case "rooms": return .rooms
       case "you": return showsYou ? nil : .you
       case "mandates": return .mandates
@@ -230,11 +235,11 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "new_bot", "inbox", "rooms",
-    /// "you", "mandates", "mac", "log", "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder",
-    /// "kept", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
-    /// "memory.<slug>", "suggestions", "voices", "voice.<slug>", "audiences", "file.<path>", "history.<path>", the name
-    /// of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change
-    /// of the rules.
+    /// "today", "held_back", "you", "mandates", "mac", "log", "connection", "relay", "device", "setup", "limits",
+    /// "models", "waiting", "folder", "kept", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a
+    /// rule>", "allow", "memory", "memory.<slug>", "suggestions", "voices", "voice.<slug>", "audiences", "file.<path>",
+    /// "history.<path>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet.
+    /// "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -267,6 +272,8 @@ struct PlaceView: View {
       )
       .id(id)
     case .inbox: InboxScreen(model: roster, stage: stage, go: go)
+    case .today: TodayPage(roster: roster, stage: stage, go: go)
+    case .heldBack: HeldBackPage(roster: roster, stage: stage, go: go)
     case .rooms:
       let keeper = roster.keeper
       RoomsPage(model: rooms, bot: keeper?.face.name) {

@@ -146,6 +146,24 @@ final class AccessibilityUITests: DemoCase {
     }
   }
 
+  func testToday() throws { try today(without: [.dynamicType, .textClipped]) }
+
+  func testTodayWithLargeLetters() throws {
+    app.launchArguments = Self.largeText
+    try today(without: .textClipped)
+  }
+
+  private func today(without left: XCUIAccessibilityAuditType) throws {
+    for (scene, place, part) in [
+      ("scene.day", "today", "today.rem:poppy/r-bins"),
+      ("scene.day", "held_back", "held.crd_01JZ0000000000000000000092"),
+      ("scene.still", "today", "today.quiet"),
+    ] {
+      start(scene, ["XINU_FACTS": "0", "XINU_OPEN": place])
+      try audit(place, with: part, without: left)
+    }
+  }
+
   /// Pages with little on them show every word at the largest letters. The audit names whole words on these pages too, so
   /// the height of a text is measured against what its words need.
   func testEmptyPagesWithTheLargestLetters() {

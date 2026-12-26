@@ -27,6 +27,11 @@ struct Sidebar: View {
             }
           } else {
             if !model.pinned.isEmpty { pins }
+            if !model.entries.isEmpty, model.today.today != nil {
+              TodaySideRow(roster: model, isOpen: desk.spot == .page(.today)) {
+                desk.go(to: .today)
+              }
+            }
             rows(model.others)
           }
         }

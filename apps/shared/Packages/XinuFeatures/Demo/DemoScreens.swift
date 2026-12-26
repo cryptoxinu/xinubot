@@ -264,6 +264,8 @@
       case ("bot", let bot?): open(bot)
       case ("inbox", _): go(.inbox)
       case ("page", let bot?): go(to: .bot(bot))
+      case ("today", _): go(to: .today)
+      case ("held_back", _): go(to: .heldBack)
       case ("rooms", _): go(to: .rooms)
       case ("you", _): go(to: .you)
       case ("mac", _): go(to: .mac)
