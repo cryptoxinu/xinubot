@@ -80,6 +80,16 @@ private func params(
 ) -> FileFindParams {
   FileFindParams(path: path, words: words, from: from, who: who, limit: limit, timeoutMs: ms)
 }
+/// The answer, and after how long it was given. A test that waits hears of it later, when one of the few threads that all
+/// tests share is free.
+private func timed(
+  _ search: FileSearch, _ p: FileFindParams
+) async -> (Result<FileFindResult, any Error>, Duration) {
+  let began = ContinuousClock.now
+  return await withCheckedContinuation { waits in
+    search.begin(p) { waits.resume(returning: ($0, ContinuousClock.now - began)) }
+  }
+}
 private let isAnything = FileSearch.Questions.anything
 
 @Suite("file-find") struct FileFindTests {
@@ -142,12 +152,9 @@ private let isAnything = FileSearch.Questions.anything
   func hangs() async {
     let index = HangingIndex()
     defer { index.letGo() }
-    let began = ContinuousClock.now
-    let late = await lateCode {
-      try await index.search(onTime: true).answer(params(["lease"], ms: 200))
-    }
-    #expect(late == .timeout)
-    #expect(ContinuousClock.now - began < .seconds(20))
+    let (late, took) = await timed(index.search(onTime: true), params(["lease"], ms: 200))
+    #expect(code { try late.get() } == .timeout)
+    #expect(took < .seconds(5))
   }
 
   @Test("what was found before the time was over is told as a part")
@@ -232,15 +239,16 @@ private let isAnything = FileSearch.Questions.anything
     let path = place.resolvingSymlinksInPath().path(percentEncoded: false)
       .replacing(/\/$/, with: "")
     try Data("the lease".utf8).write(to: URL(filePath: "\(path)/Lease.txt"))
-    let began = ContinuousClock.now
+    let (answer, took) = await timed(
+      FileSearch(), params(["lease"], who: nil, from: 1, path: path))
+    #expect(took < .seconds(5))
     do {
-      let found = try await FileSearch().answer(params(["lease"], who: nil, from: 1, path: path))
+      let found = try answer.get()
       #expect(found.hits.allSatisfy { $0.path == "\(path)/Lease.txt" })
       #expect(found.covered || found.hits.isEmpty)
     } catch let e as HelperFailure {
       #expect(e.code == .timeout)
     }
-    #expect(ContinuousClock.now - began < .seconds(5))
   }
 
   @Test("the daemon asks through the channel, with no switch")

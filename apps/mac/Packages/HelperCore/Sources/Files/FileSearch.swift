@@ -39,6 +39,8 @@ public struct FileSearch: Sendable {
   /// Does something after so many milliseconds.
   typealias Later = @Sendable (_ millis: Int, _ work: @escaping @Sendable () -> Void) -> Void
 
+  typealias Done = @Sendable (Result<FileFindResult, any Error>) -> Void
+
   let ask: Index
   private let later: Later
   private let places = Places(free: FileSearch.most)
@@ -57,21 +59,23 @@ public struct FileSearch: Sendable {
   /// It has a thread of its own, so that no search that hangs holds it up.
   private static let clock = DispatchQueue(label: "file-search.clock", qos: .userInitiated)
 
-  /// The calls of the system can take minutes, and none of them can be stopped. So the search has a thread, and the answer
-  /// is given when its time is over, with what was found until then.
   func answer(_ p: FileFindParams) async throws -> FileFindResult {
+    try await withCheckedThrowingContinuation { waits in begin(p) { waits.resume(with: $0) } }
+  }
+
+  /// The calls of the system can take minutes, and none of them can be stopped. So the search has a thread, and `done` hears
+  /// the answer once: when it is there, or when the time is over, with what was found until then.
+  func begin(_ p: FileFindParams, done: @escaping Done) {
     let reading = min(Self.reading, p.timeoutMs / 10)
     let last = ContinuousClock.now + .milliseconds(p.timeoutMs - reading)
-    return try await withCheckedThrowingContinuation { waits in
-      let asking = Asking(waits)
-      let place = places.enter {
-        let result = Result { try find(p, until: last) { asking.note($0) } }
-        asking.end { _ in result }
-      }
-      later(p.timeoutMs) {
-        places.leave(place)
-        asking.end { rows in Result { try Self.cut(rows, p.limit) } }
-      }
+    let asking = Asking(done)
+    let place = places.enter {
+      let result = Result { try find(p, until: last) { asking.note($0) } }
+      asking.end { _ in result }
+    }
+    later(p.timeoutMs) {
+      places.leave(place)
+      asking.end { rows in Result { try Self.cut(rows, p.limit) } }
     }
   }
 
@@ -161,20 +165,18 @@ public struct FileSearch: Sendable {
   private final class Asking: Sendable {
     private struct State {
       var rows: [Row] = []
-      var waits: CheckedContinuation<FileFindResult, any Error>?
+      var done: Done?
     }
     private let state: Mutex<State>
-    init(_ waits: CheckedContinuation<FileFindResult, any Error>) {
-      state = Mutex(State(waits: waits))
-    }
+    init(_ done: @escaping Done) { state = Mutex(State(done: done)) }
 
     func note(_ rows: [Row]) { state.withLock { $0.rows = rows } }
     func end(_ result: ([Row]) -> Result<FileFindResult, any Error>) {
-      let (waits, rows) = state.withLock { now in
-        defer { now.waits = nil }
-        return (now.waits, now.rows)
+      let (done, rows) = state.withLock { now in
+        defer { now.done = nil }
+        return (now.done, now.rows)
       }
-      waits?.resume(with: result(rows))
+      done?(result(rows))
     }
   }
 
