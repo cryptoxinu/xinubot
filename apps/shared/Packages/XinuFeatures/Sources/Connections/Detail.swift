@@ -13,7 +13,7 @@ struct DetailPage: View {
       if let row = flow.row {
         VaultFace(service: flow.name)
         HeroWords(
-          title: Text(verbatim: row.label).exactly(),
+          title: Text(address: row.label),
           line: Text(verbatim: "\(flow.name) · \(Words.space(row.space))").exactly())
         Say(ConnectionWords.state(row, flow), colour: Tint.ink)
         if row.pendingId != nil, row.words == .working {

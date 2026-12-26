@@ -160,7 +160,7 @@ struct SignInParts {
     if !facts.isEmpty {
       Facts {
         ForEach(facts, id: \.name) { fact in
-          FactRow(Text(verbatim: fact.name)) { Text(verbatim: fact.value).exactly() }
+          FactRow(Text(verbatim: fact.name)) { Text(address: fact.value) }
         }
       }
     }

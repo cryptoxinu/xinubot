@@ -157,7 +157,7 @@ private struct ConnectedRow: View {
   let open: (ConnectionFlow.Page, AccountId?, _ repairs: Bool) -> Void
 
   var body: some View {
-    let look = ListRow(Text(verbatim: row.label).exactly(), line: Text(verbatim: line).exactly()) {
+    let look = ListRow(Text(address: row.label), line: Text(verbatim: line).exactly()) {
       VaultFace(service: model.name(row))
     } end: {
       end

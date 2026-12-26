@@ -2753,6 +2753,25 @@ public struct LossList: Codable, Sendable, Equatable {
   }
 }
 
+/// name: of a stored key, or `site.<account id>` for every field of that sign-in. label: what the owner calls the sign-in or the connection that it belongs to. Never a value.
+public struct SecretLabel: Codable, Sendable, Equatable {
+  public var name: String
+  public var label: String
+
+  public init(name: String, label: String) {
+    self.name = name
+    self.label = label
+  }
+}
+
+public struct SecretLabels: Codable, Sendable, Equatable {
+  public var items: [SecretLabel]
+
+  public init(items: [SecretLabel]) {
+    self.items = items
+  }
+}
+
 public struct BackupConfigureParams: Codable, Sendable, Equatable {
   public var label: String
   public var fingerprint: String
@@ -3341,5 +3360,6 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonMacStop = "daemon.mac_stop"
   case daemonMacChanged = "daemon.mac_changed"
   case daemonSecretTyped = "daemon.secret_typed"
+  case daemonSecretLabels = "daemon.secret_labels"
   case daemonShutdown = "daemon.shutdown"
 }

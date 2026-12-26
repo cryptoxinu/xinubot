@@ -12,6 +12,7 @@ import { connectionFaults } from './faults.ts';
 import { Flow } from './flow.ts';
 import { Guides } from './guides.ts';
 import { Health } from './health.ts';
+import { keyNames } from './key-names.ts';
 import { TokenAddress } from './oauth.ts';
 import { OpenServices } from './open-services.ts';
 import { serviceAsker } from './outside.ts';
@@ -96,6 +97,9 @@ export function connectionsModule(o: {
       mountAccounts({ connections: () => port, store });
       pauses.register();
       h.extend('devices', (d) => d.onDisowned(namedOfConnections));
+      h.extend('hostAnswers', (host) =>
+        host.handle('daemon.secret_labels', () => ({ items: store().readTx(keyNames) })),
+      );
       h.extend('healthParts', (parts) => parts.also(() => store().readTx(connectionFaults), ['connection']));
       h.extend('purger', (p) =>
         p.onAccounts((t, ids) => h.optional('devices')?.retell(t, withoutNames(t, ids)) ?? []),
