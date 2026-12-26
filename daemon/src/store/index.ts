@@ -56,7 +56,12 @@ export type { EventRow, OwnerStateRow } from './tx.ts';
 export interface Tx {
   /** For the lane that owns a table. The tables of the store itself are refused; text goes through `clean`. */
   prepare(sql: string): Statement;
-  clean(text: string): string;
+  /**
+   * The words of a conversation as they may be stored; null: they are of none. A text that is JSON goes through
+   * `cleanJson`, which leaves what holds a record together.
+   */
+  clean(text: string, thread: string | null): string;
+  cleanJson(value: Json, thread: string | null): Json;
   append(e: NewEvent): EventRow;
   acceptOwnerMessage(m: OwnerMessage): { messageId: string; runId: string; seq: number };
   /** A tap on a view that asks the bot: the word of a program, and a run that the owner has started. */
@@ -229,7 +234,8 @@ function txOf(o: Open): Tx {
     live((_, ...a: A): R => whole(o, () => fn(o, ...a)));
   const t: Tx = {
     prepare: live((_, sql: string) => bound(o, o.db.prepareFor(MODULE_ACCESS, sql))),
-    clean: (words) => o.redactor.redact(words, 'store', { thread: null }).text,
+    clean: (words, thread) => o.redactor.redact(words, 'store', { thread }).text,
+    cleanJson: (value, thread) => cleaned(o, value, { thread }),
     append: live(append),
     acceptOwnerMessage: operation(acceptOwnerMessage),
     acceptViewTap: operation(acceptViewTap),

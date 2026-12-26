@@ -216,5 +216,5 @@ export function saveState(p: Parts, t: Tx, id: AutomationId, state: unknown): vo
   t.prepare(
     `INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (account_id, stream) DO UPDATE SET position = excluded.position`,
-  ).run([stateAccount(id), STATE_STREAM, t.clean(JSON.stringify(state)), p.clock.now()]);
+  ).run([stateAccount(id), STATE_STREAM, t.clean(JSON.stringify(state), null), p.clock.now()]);
 }

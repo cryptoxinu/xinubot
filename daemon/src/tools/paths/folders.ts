@@ -187,7 +187,7 @@ export class StoredFolders implements Folders {
          file_no)
        VALUES (?, ?, ?, ?, 'daemon', ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
-      ...[folderId, space, t.clean(label), path, access, deviceId],
+      ...[folderId, space, t.clean(label, null), path, access, deviceId],
       ...[authority.body, authority.keyId, authority.signature, this.#clock.now(), numberOf(path)],
     ]);
     // It can lie in one that somebody has, and give less than that one.

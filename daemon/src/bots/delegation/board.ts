@@ -52,7 +52,7 @@ export class Board implements LinkHooks {
     if (task.state !== 'open') return task.state === 'claimed' ? 'task_taken' : 'task_over';
     FAULT: fault('before_claim');
     const leaseUntil = this.#p.clock.now() + LEASE_MS;
-    writeTask(t, { ...task, state: 'claimed', claimedBy: run.id, leaseUntil });
+    writeTask(t, { ...task, state: 'claimed', claimedBy: run.id, leaseUntil }, run.threadId);
     return null;
   }
 
@@ -81,7 +81,7 @@ export class Board implements LinkHooks {
       },
       labelsOfRun(t, run),
     );
-    writeTask(t, over);
+    writeTask(t, over, run.threadId);
     FAULT: fault('after_report');
     this.#report(t, over, stopped);
   }
@@ -106,7 +106,7 @@ export class Board implements LinkHooks {
       ...without(task, 'leaseUntil'),
       ...{ state: 'cancelled', body: { ...task.body, report: { state, runId: run.id, text: '' } } },
     };
-    writeTask(t, over);
+    writeTask(t, over, run.threadId);
     this.tellState(t, over, undefined, how);
   }
 
@@ -178,14 +178,14 @@ export class Board implements LinkHooks {
   #lapsed(t: Tx, task: Task, run: Run | null): void {
     if (run?.stateReason === BROKEN) return this.#stuck(t, task, run);
     const open = tried(t, task, run, task.body.attempts + 1);
-    writeTask(t, open);
+    writeTask(t, open, open.threadId ?? null);
     if (isGivenUp(open)) return this.#givenUp(t, open);
     this.wake(t, open);
   }
   /** How far that run came is not known, so nobody does it a second time unless the owner says so. */
   #stuck(t: Tx, task: Task, run: Run): void {
     const open = tried(t, task, run, Math.max(task.body.attempts + 1, MOST_ATTEMPTS));
-    writeTask(t, open);
+    writeTask(t, open, open.threadId ?? null);
     this.#givenUp(t, open, true);
   }
   #givenUp(t: Tx, task: Task, isUnclear = false): void {

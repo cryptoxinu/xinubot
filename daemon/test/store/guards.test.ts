@@ -21,7 +21,7 @@ test('accept.limits: text that grows past the limit when it is cleaned is refuse
   const s = tempStore(t);
   const threadId = s.thread();
   const secret = ' login code 4821 and 5678';
-  const grown = s.store.tx((tx) => tx.clean(secret)).length;
+  const grown = s.store.tx((tx) => tx.clean(secret, null)).length;
   assert.ok(grown > secret.length);
   const text = (cleanLength: number): string => 'x'.repeat(cleanLength - grown) + secret;
   let n = 0;

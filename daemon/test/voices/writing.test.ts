@@ -312,6 +312,24 @@ test('pipeline.no_budget: a call that may not be made is not made twice', async 
   assert.ok(roughIn(x.card(d).body).flag);
 });
 
+test('store.of_a_talk: the file of a draft has a word as the vault left the conversation that asked for it', async (t) => {
+  const x = await voicesStart(t);
+  const [here, there] = [x.chat(), x.chat()];
+  x.port('redactor').withhold({
+    threads: [here],
+    swaps: [{ words: 'summer', standIn: '[vault: Know]', item: 'itm_1' }],
+  });
+  x.writes("The plan's coming tomorrow, and not in summer.");
+  for (const [thread, stands] of [
+    [here, '[vault: Know]'],
+    [there, 'summer'],
+  ] as const) {
+    const { textBlob } = await x.draft(plan, { thread });
+    const bytes = x.port('blobs').readNow(textBlob) ?? assert.fail();
+    assert.equal(new TextDecoder().decode(bytes), `The plan's coming tomorrow, and not in ${stands}.`);
+  }
+});
+
 test('pipeline.model_fails: no model, no draft, and the bot is told why', async (t) => {
   const x = await voicesStart(t);
   x.writes(new Error('gone'));

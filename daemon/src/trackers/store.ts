@@ -6,6 +6,7 @@ import type { NewId } from '../ids.ts';
 import { modeOf } from '../policy/settings.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import { threadOfMessage, threadOfRun } from '../store/talks.ts';
 import {
   type Revision,
   deciders,
@@ -183,7 +184,8 @@ export class RecordStore {
     const key = checkedValues(c, w.key);
     const odd = Object.keys(key).find((k) => !schema.key.includes(k));
     if (odd !== undefined) refuse(odd, 'is no field of the key');
-    const values = cleaned(t, checkedValues(c, w.values));
+    const thread = threadOfRun(t, w.runId) ?? threadOfMessage(t, w.said);
+    const values = cleaned(t, checkedValues(c, w.values), thread);
     this.#requirePeople(t, c, { ...key, ...values });
 
     const row = w.recordId === undefined ? this.#byKey(t, c, key, way) : this.#byId(t, c, w.recordId);
@@ -193,7 +195,7 @@ export class RecordStore {
     // A new row by hand, and there is one: the owner has not seen what they would write over.
     if (row !== null && w.recordId === undefined && w.deviceId !== undefined && w.said === undefined)
       throw inTheWay(row, 'exists');
-    const wanted = row === null ? { ...cleaned(t, key), ...values } : values;
+    const wanted = row === null ? { ...cleaned(t, key, thread), ...values } : values;
     if (row === null && schema.key.every((k) => isEmpty(wanted[k])))
       refuse(schema.key[0] ?? 'key', 'has to say which row it is');
 
@@ -368,11 +370,11 @@ export const withValues = (data: Values, values: Values): Values =>
   Object.fromEntries(Object.entries({ ...data, ...values }).filter(([, v]) => !isEmpty(v)));
 
 /** No secret is kept in a row. An amount or a day holds none. */
-const cleaned = (t: Tx, values: Values): Values =>
+const cleaned = (t: Tx, values: Values, thread: string | null): Values =>
   Object.fromEntries(
     Object.entries(values).map(([k, v]): [string, Json] => [
       k,
-      typeof v === 'string' ? t.clean(v) : (v ?? null),
+      typeof v === 'string' ? t.clean(v, thread) : (v ?? null),
     ]),
   );
 

@@ -194,7 +194,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       : { ...NONE, spaces: [voice.space ?? q.space], private: true, privateSources: [`voice:${voice.slug}`] },
   ].reduce(unionLabels, q.labels);
   const policy = contextPolicy(labels, q.space);
-  const clean = (t: string): string => p.redactor().redact(t, 'store', { thread: null }).text;
+  const clean = (t: string): string => p.redactor().redact(t, 'store', { thread: q.threadId }).text;
 
   const input: Omit<LintInput, 'text'> = {
     ...{ voice: taught, exemplars, ownLast: own, mirror, language, opensThread, task, length },

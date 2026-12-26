@@ -6,6 +6,7 @@ import { XinuError } from '../errors.ts';
 import type { AuditLog } from '../policy/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Row, Store, Tx } from '../store/index.ts';
+import { threadOfRun } from '../store/talks.ts';
 import { type Checked, GENESIS, type Head, bodyDigest, checkChain, rowHash } from './chain.ts';
 import { purgeRows } from './purge.ts';
 
@@ -55,7 +56,7 @@ export class StoredAuditLog implements AuditLog {
       throw new XinuError('tool_failed', 'the audit log is not whole');
     const at = this.#clock.now();
     const n = prev.n + 1;
-    const body = canonicalJson(cleaned(t, e.body));
+    const body = canonicalJson(cleaned(t, e.body, talkOf(t, e.body)));
     const salt = randomBytes(16).toString('hex');
     const digest = bodyDigest(salt, body);
     const hash = rowHash({ prevHash: prev.hash, n, kind: e.kind, at, bodyDigest: digest });
@@ -106,14 +107,17 @@ export class StoredAuditLog implements AuditLog {
   }
 }
 
+/** A row is never written again, so what the vault takes out of a talk must not come into it. */
+const talkOf = (t: Tx, { threadId, runId }: JsonObject): string | null =>
+  typeof threadId === 'string' ? threadId : threadOfRun(t, typeof runId === 'string' ? runId : null);
 /** Each text by itself, so that what is left is still JSON. */
-const cleaned = (t: Tx, v: Json): Json =>
+const cleaned = (t: Tx, v: Json, thread: string | null): Json =>
   typeof v === 'string'
-    ? t.clean(v)
+    ? t.clean(v, thread)
     : Array.isArray(v)
-      ? v.map((x) => cleaned(t, x))
+      ? v.map((x) => cleaned(t, x, thread))
       : typeof v === 'object' && v !== null
-        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleaned(t, x)]))
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleaned(t, x, thread)]))
         : v;
 const headOf = (row: Row): Head => ({ n: Number(row['n']), hash: String(row['hash']) });
 const entryOf = (row: Row): AuditEntry => ({

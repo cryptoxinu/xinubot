@@ -284,7 +284,7 @@ export function writeItems(
   for (const s of items) {
     const { title, hint, plain, places } = learnt(t, s);
     const shows = [JSON.stringify(hint), JSON.stringify(plain)];
-    const clean = t.clean(title);
+    const clean = t.clean(title, null);
     if (s.how === 'new') {
       t.prepare(
         `INSERT INTO vault_items (id, space, kind, title, person, places, bots, hint, plain, version, choice, state,
@@ -733,9 +733,9 @@ export function rename(t: Tx, o: Rename & { clock: Clock; audit: AuditSink }): V
   for (const name of [o.title, o.person])
     for (const word of (name ?? '').toLowerCase().match(/[\p{L}\d]+/gu) ?? [])
       if (!words.has(word)) throw new XinuError('invalid_argument', 'the owner did not say this name');
-  const title = o.title === undefined ? null : t.clean(atMost(o.title.trim(), 200));
+  const title = o.title === undefined ? null : t.clean(atMost(o.title.trim(), 200), o.threadId);
   if (title === '') throw new XinuError('invalid_argument', 'an item has a name');
-  const person = o.person === undefined ? null : t.clean(atMost(o.person.trim(), 200));
+  const person = o.person === undefined ? null : t.clean(atMost(o.person.trim(), 200), o.threadId);
   t.prepare(
     `UPDATE vault_items SET title_by = iif(?1 IS NULL, title_by, 'model'), title = ifnull(?1, title),
        person = ifnull(?2, person), updated_at = ?3 WHERE id = ?4`,

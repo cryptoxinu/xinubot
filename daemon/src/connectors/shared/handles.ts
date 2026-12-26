@@ -111,7 +111,7 @@ export function ensurePerson(
     `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
      VALUES (?, ?, 'person', ?, ?, 0, ?, ?, ?)`,
   ).run([
-    ...[id, ctx.space, t.clean(name ?? h.value), JSON.stringify([h.value]), origin],
+    ...[id, ctx.space, t.clean(name ?? h.value, null), JSON.stringify([h.value]), origin],
     ...[JSON.stringify(labels), ctx.clock.now()],
   ]);
   return id;

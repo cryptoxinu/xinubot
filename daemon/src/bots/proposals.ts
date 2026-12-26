@@ -20,6 +20,7 @@ import type { OwnerAuthority } from '../policy/types.ts';
 import type { CallContext, Clock, Redactor } from '../ports.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Row, Tx } from '../store/index.ts';
+import { saysWithheld } from '../store/talks.ts';
 import { requireNoValueIn } from '../vault/file-text.ts';
 import { shownDiff } from './long-diff.ts';
 import { needsKey } from './needs-proposal.ts';
@@ -129,7 +130,11 @@ export class ProposalQueue implements Proposals {
 
   queue(t: Tx, d: ProposalDraft): string {
     const { kind, target, source, change } = d;
-    if ([target, d.diff, JSON.stringify(source), JSON.stringify(change)].some((x) => t.clean(x) !== x))
+    const thread = source.threadId ?? null;
+    const holds = [target, JSON.stringify(source), JSON.stringify(change)].some(
+      (x) => t.clean(x, null) !== x,
+    );
+    if (holds || t.clean(d.diff, thread) !== d.diff || saysWithheld(t, change, thread))
       throw new XinuError('invalid_argument', 'a proposal holds no secret', { reason: 'secret' });
     requireNoValueIn(this.#o.redactor(), change, target, (path) => this.#o.inForce(t, path));
     const digest = sha256Hex(canonicalJson({ kind, target, change: d.same ?? change }));

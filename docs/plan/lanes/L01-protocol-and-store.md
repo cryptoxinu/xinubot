@@ -144,7 +144,8 @@ interface Store {
 }
 interface Tx {
   prepare: SqlDriver['prepare'];                        // for the lane that owns a table; text goes through clean()
-  clean(text: string): string;                          // the redactor, place 'store'
+  clean(text: string, thread: string | null): string;   // the redactor, place 'store'; null: words of no conversation
+  cleanJson(value: Json, thread: string | null): Json;  // the same for JSON: what holds a record together stays
   append(e: { type: EventType; threadId?: string; payload: Json }): EventRow;
   acceptOwnerMessage(m: { deviceId: string; clientOpId: string; threadId: string; blocks: MessageBlock[];
     composerRev?: number; stops?: string }): { messageId: string; runId: string; seq: number };   // rules 5 and 23

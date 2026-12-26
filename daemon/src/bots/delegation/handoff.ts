@@ -114,7 +114,7 @@ export class Handoff {
           ...(requestRef === undefined ? {} : { requestRef }),
         },
       };
-      writeTask(t, task);
+      writeTask(t, task, run.threadId);
       const runId = p.linked().begin(t, {
         ...{ link: 'handoff', from: run.id, stepId: ctx.stepId, threadId, bot: a.bot, space: parcel.space },
         // Nobody watches it, whoever watched the one that gave it away.

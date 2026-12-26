@@ -25,7 +25,7 @@ export function noteReader(p: {
   return (blob) => {
     try {
       const note = p.pictures()?.attachmentNote(blob).trim() ?? '';
-      // It goes to the disk with the step.
+      // It goes to the disk with the step, and `Contexts.blob` cleans that with its conversation.
       return note === '' ? undefined : p.redactor().redact(note, 'store', { thread: null }).text;
     } catch (e) {
       p.log().error('runtime.picture', e, { blob });

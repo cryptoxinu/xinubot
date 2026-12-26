@@ -57,7 +57,9 @@ const pendingKey = (occurrenceId: string): string => `pending:${occurrenceId}`;
 function keepPending(p: Parts, t: Tx, id: AutomationId, occurrenceId: string, state: Json): void {
   t.prepare(
     'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
-  ).run([...[stateAccount(id), pendingKey(occurrenceId), t.clean(JSON.stringify(state)), p.clock.now()]]);
+  ).run([
+    ...[stateAccount(id), pendingKey(occurrenceId), t.clean(JSON.stringify(state), null), p.clock.now()],
+  ]);
 }
 /** What was to be saved when that run ended well, and takes it away. */
 export function takePending(t: Tx, id: AutomationId, occurrenceId: string): Json | undefined {

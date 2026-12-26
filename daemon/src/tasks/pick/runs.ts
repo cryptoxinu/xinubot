@@ -1,8 +1,9 @@
-import type { JsonObject } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import type { HomeView } from '../../bots/home-repo.ts';
 import { lastChangeOf } from '../../bots/home-log.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
+import { threadOfRun } from '../../store/talks.ts';
 import { type InputValue, type Resolved, resolveInputs } from '../inputs/resolve.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import type { TaskJson } from '../schema/types.ts';
@@ -91,7 +92,7 @@ export function startTask(
   const version = lastChangeOf(t, taskFile(o.bot, o.task))?.changeId ?? '';
   t.prepare(
     'INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
-  ).run([o.id, o.runId, o.bot, json.id, version, t.clean(JSON.stringify(plan)), o.at]);
+  ).run([o.id, o.runId, o.bot, json.id, version, JSON.stringify(cleaned(t, plan, o.threadId)), o.at]);
   return {
     id: o.id,
     runId: o.runId,
@@ -109,9 +110,13 @@ export function writeInputs(
   row: TaskRun,
   now: { inputs: InputValue[]; missing: string[]; asked: boolean },
 ): void {
-  const old = JSON.parse(
-    String(t.prepare('SELECT plan FROM task_runs WHERE id = ?').get([row.id])?.['plan'] ?? '{}'),
-  ) as JsonObject;
+  const there = t.prepare('SELECT plan FROM task_runs WHERE id = ?').get([row.id]);
+  const old = JSON.parse(String(there?.['plan'] ?? '{}')) as JsonObject;
   const plan = { ...old, inputs: now.inputs, missing: now.missing, ...(now.asked ? { asked: true } : {}) };
-  t.prepare('UPDATE task_runs SET plan = ? WHERE id = ?').run([t.clean(JSON.stringify(plan)), row.id]);
+  t.prepare('UPDATE task_runs SET plan = ? WHERE id = ?').run([
+    JSON.stringify(cleaned(t, plan, threadOfRun(t, row.runId))),
+    row.id,
+  ]);
 }
+const cleaned = (t: Tx, plan: object, thread: string | null): Json =>
+  t.cleanJson(plan as unknown as JsonObject, thread);

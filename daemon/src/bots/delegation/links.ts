@@ -47,7 +47,7 @@ export function openThread(
     `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, private_to, created_at)
      VALUES (?, ?, ?, ?, 1, ?, '[]', ?, ?)`,
   ).run([
-    ...[id, o.bot, o.space, t.clean(o.title).slice(0, 120)],
+    ...[id, o.bot, o.space, t.clean(o.title, o.caller.threadId).slice(0, 120)],
     ...[JSON.stringify({ spaces: [], private: false, untrusted: false, privateSources: [] })],
     // What only one device may see stays with it, whoever goes on with it.
     ...[above?.['private_to'] ?? null, p.clock.now()],

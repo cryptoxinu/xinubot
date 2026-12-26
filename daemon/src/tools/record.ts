@@ -6,6 +6,7 @@ import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { noteFiles } from '../store/file-records.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
+import { threadOfRun } from '../store/talks.ts';
 import { unionLabels } from '../store/tx.ts';
 import { TOOL_CALL } from './call.ts';
 import { MAX_RESULT_CHARS, cutResult, textLength, wholeText } from './cut.ts';
@@ -68,15 +69,18 @@ export class StepRecords {
   over(at: At): StoredCall {
     const whole = this.of(at);
     // The model has read that it still waits, and it does.
-    return at.late === 'waiting' ? whole : { ...whole, call: this.#spent(whole.call, at.stepId) };
+    return at.late === 'waiting'
+      ? whole
+      : { ...whole, call: this.#spent(whole.call, at.stepId, at.ctx.run.threadId) };
   }
-  #spent(call: StoredCall['call'], stepId: string): StoredCall['call'] {
+  #spent(call: StoredCall['call'], stepId: string, thread: string | null): StoredCall['call'] {
     const { tools, redactor, log } = this.#p;
     const { args } = call;
     try {
       const { rest, left } = without(args, forgottenBy(tools)(call.name));
-      const { value } = redactor().redactJson(rest, 'store', { thread: null });
-      return { ...call, args: value, ...(left.length === 0 ? {} : { left }) };
+      // Under their own name, so that every field of them is looked at.
+      const { value } = redactor().redactJson({ args: rest }, 'store', { thread, inMemory: true });
+      return { ...call, ...(value as { args: Json }), ...(left.length === 0 ? {} : { left }) };
     } catch (e) {
       log().error('tools.redact', e, { step: stepId });
       return { ...call, args: {}, left: isObject(args) ? Object.keys(args) : [] };
@@ -91,6 +95,7 @@ export class StepRecords {
            AND (status IN ('started', 'interrupted') OR EXISTS (SELECT 1 FROM actions a WHERE a.step_id = s.id))`,
       )
       .all([runId]);
+    const thread = threadOfRun(t, runId);
     for (const row of rows) {
       const [stepId, blob] = [String(row['id']), String(row['result_blob'])];
       const bytes = this.#p.blobs().readNow(blob);
@@ -98,7 +103,7 @@ export class StepRecords {
       const stored = JSON.parse(new TextDecoder().decode(bytes)) as StoredCall;
       if (stored.result !== undefined && stored.late !== 'waiting') continue;
       const labels = JSON.parse(String(row['labels'])) as Labels;
-      this.replace(t, { stepId }, { ...stored, call: this.#spent(stored.call, stepId) }, labels);
+      this.replace(t, { stepId }, { ...stored, call: this.#spent(stored.call, stepId, thread) }, labels);
     }
   }
 

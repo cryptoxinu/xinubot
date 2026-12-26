@@ -199,7 +199,7 @@ export class Rows {
             : { report: { ...report, text: swapped(report.text, at(Infinity)) } }),
         },
       };
-      if (!isSame(next, task)) writeTask(this.#t, next);
+      if (!isSame(next, task)) writeTask(this.#t, next, task.threadId ?? null);
     }
   }
 

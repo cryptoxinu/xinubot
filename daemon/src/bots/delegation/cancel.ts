@@ -23,7 +23,7 @@ export class OwnerCancel {
     if (task.state === 'done') throw new XinuError('conflict', 'this task is done');
     // First the task, so that the end of its run finds it cancelled and wakes nobody.
     const over: Task = { ...without(task, 'leaseUntil'), state: 'cancelled' };
-    writeTask(t, over);
+    writeTask(t, over, over.threadId ?? null);
     for (const run of runsFor(t, task)) if (isActive(run.state)) this.#p.linked().cancelIn(t, run.id, by);
     if (isHandedOn(over) && by !== 'sender') this.#board.tellState(t, over);
     return findTask(t, id) ?? over;
