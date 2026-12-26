@@ -246,6 +246,13 @@ both('calendar.permission, somebody who comes to the calendar after the yes is a
   const said = await x.goOn(w, c, 'decision');
   assert.ok(asks(said) || /others can see this calendar/.test(textOf(said)), textOf(said));
   assert.equal(x.calendars.writes().length, 0);
+  // The next card is not the old one once more: it names whoever came, and the yes to it is one write.
+  const anew = asks(said) ? said : await make(x, w, 'Plan', { calendarId: 'Team' });
+  assert.ok(asks(anew), textOf(anew));
+  assert.deepEqual((x.actionOf(anew).facts.subject as { readers?: string[] }).readers, [KIM, LEE]);
+  for (const who of [KIM, LEE]) assert.ok((await x.shownFor(anew)).includes(who), who);
+  assert.ok(isDone(await x.answer(w, anew)));
+  assert.deepEqual([x.calendars.writes().length, live(x, 'Plan')], [1, 1]);
   await w.end();
 
   // And right before the write, when everybody has judged already.
@@ -258,10 +265,125 @@ both('calendar.permission, somebody who comes to the calendar after the yes is a
       team.seenBy.push({ address: DANA, role: 'reader' });
     return Promise.resolve();
   };
-  assert.match(textOf(await x.answer(w2, late)), /others can see this calendar.*Nothing was changed/);
-  assert.equal(x.calendars.writes().length, 0);
+  assert.match(textOf(await x.answer(w2, late)), /others can see this calendar/);
+  x.calendars.after = () => Promise.resolve();
+  assert.equal(x.calendars.writes().length, 1);
+  const last = await make(x, w2, 'Plan 2', { calendarId: 'Team' });
+  assert.match(await x.shownFor(last), new RegExp(DANA));
+  assert.ok(isDone(await x.answer(w2, last)));
+  assert.equal(x.calendars.writes().length, 2);
   await w2.end();
 });
+
+both(
+  'calendar.permission, an answer is given in a calendar that nobody else has come to since',
+  async (x) => {
+    const book = x.book(sam);
+    book.put({ title: 'Lunch', start: at('12:00'), by: DANA, guests: guests(sam.email) });
+    const w = await x.atWork();
+    const { account = '', eventId: id = '' } = await named(x, w, 'Lunch');
+    const ask = (): Promise<Said> => x.tool(w, 'respond', { account, eventId: id, response: 'declined' });
+    const c = await ask();
+    book.calendars[0]?.seenBy.push({ address: KIM, role: 'reader' });
+    assert.match(textOf(await x.answer(w, c)), /others can see this calendar/);
+    assert.deepEqual([x.calendars.writes().length, book.mails.length], [0, 0]);
+    const again = await ask();
+    assert.ok(isDone(await x.answer(w, again)), 'the owner was asked with those who see it now');
+    assert.deepEqual([x.calendars.writes().length, book.mails.length], [1, 1]);
+    await w.end();
+  },
+);
+
+both(
+  'calendar.permission, where nobody says who sees a calendar only this once is offered',
+  async (x, account, p) => {
+    const book = x.book(sam);
+    const theirs = book.calendar({ name: 'Theirs', role: 'writer', owner: KIM });
+    book.calendar({ name: 'Silent' });
+    // Nobody says it of this one either.
+    const list = p === 'google' ? /cal2.*acl$/ : /cal2.*calendarPermissions$/;
+    x.calendars.refuse({ status: 403, body: '{}' }, { times: 50, when: list });
+    const w = await x.atWork();
+    for (const name of ['Theirs', 'Silent']) {
+      const c = await make(x, w, `In ${name}`, { calendarId: name });
+      assert.ok(asks(c), textOf(c));
+      assert.deepEqual(floorsOf(x, c), ['floor.shared_calendar']);
+      assert.deepEqual(x.actionOf(c).decision.choices, ['once', 'deny'], name);
+      assert.equal(x.actionOf(c).facts.subject, null);
+      assert.ok(isDone(await x.answer(w, c)), name);
+    }
+    // One of an earlier day holds no more either.
+    x.grant({
+      ...{ tool: 'calendar', operation: 'create', covers: ['shared_calendar'] },
+      subject: {
+        ...{ kind: 'calendar', account },
+        ...{ calendar: placeOf(p, theirs.id), name: 'Theirs', audience: 'unknown', readers: [KIM] },
+      },
+    });
+    const c = await make(x, w, 'Later', { calendarId: 'Theirs' });
+    assert.ok(asks(c), textOf(c));
+    await deny(x, w, c);
+    await w.end();
+  },
+);
+
+both(
+  'calendar.no_way_back, a permission for the people in it does not cover what nobody can bring back',
+  async (x, account, p) => {
+    x.known(account, DANA);
+    for (const operation of ['update', 'delete'])
+      x.grant({
+        ...{ tool: 'calendar', operation, covers: ['invitation'] },
+        ...{ coversTainted: true, coversDisclosure: true },
+        subject: { kind: 'recipients', account, handles: [DANA] },
+      });
+    x.book(sam).put({ title: 'Talk', notes: 'As agreed', start: at('10:00'), guests: guests(DANA) });
+    const w = await x.atWork({ mode: 'run_everything' });
+    const change = async (changes: JsonObject): Promise<Said> =>
+      x.tool(w, 'update', { ...(await named(x, w, 'Talk')), changes });
+    // What the permission is for goes by it.
+    const place = await change({ location: 'Room 9' });
+    assert.ok(isDone(place), textOf(place));
+    const calls = [
+      async () => x.tool(w, 'delete', await named(x, w, 'Talk')),
+      // The text of a meeting at Microsoft has a form there that a new text would lose.
+      ...(p === 'microsoft' ? [() => change({ notes: 'Otherwise' })] : []),
+    ];
+    for (const call of calls) {
+      const c = await call();
+      assert.ok(asks(c), textOf(c));
+      assert.deepEqual(floorsOf(x, c), ['floor.invitation', 'floor.no_way_back']);
+      assert.deepEqual(x.actionOf(c).decision.choices, ['once', 'deny']);
+      await deny(x, w, c);
+    }
+    assert.equal(x.calendars.writes().length, 1);
+    await w.end();
+  },
+);
+
+both(
+  'calendar.hidden_people, a permission for people covers nobody whom the service hides',
+  async (x, account, p) => {
+    x.known(account, DANA);
+    x.grant({
+      ...{ tool: 'calendar', operation: 'update', covers: ['invitation'] },
+      ...{ coversTainted: true, coversDisclosure: true },
+      subject: { kind: 'recipients', account, handles: [DANA] },
+    });
+    const nobody = { type: 'required', status: { response: 'none' }, emailAddress: { name: 'Somebody' } };
+    const dana = { ...nobody, emailAddress: { name: 'Dana', address: DANA } };
+    const more: JsonObject = p === 'google' ? { attendeesOmitted: true } : { attendees: [dana, nobody] };
+    x.book(sam).put({ title: 'Talk', start: at('10:00'), guests: guests(DANA), more });
+    const w = await x.atWork({ mode: 'run_everything' });
+    const c = await x.tool(w, 'update', { ...(await named(x, w, 'Talk')), changes: { title: 'Speech' } });
+    assert.ok(asks(c), textOf(c));
+    assert.deepEqual(floorsOf(x, c), ['floor.hidden_people', 'floor.invitation']);
+    assert.deepEqual(x.actionOf(c).decision.choices, ['once', 'deny']);
+    assert.equal(x.calendars.writes().length, 0);
+    await deny(x, w, c);
+    await w.end();
+  },
+);
 
 both('calendar.permission, work that nobody attends writes only where the owner allowed it', async (x) => {
   const alone = { attended: 0, source: 'automation' };
@@ -611,5 +733,8 @@ test('calendar.mandate, a bot names a calendar, and the sheet says who sees it',
   await assert.rejects(propose({ kind: 'calendar', account: 'acc_other', calendar: team.id }), {
     code: 'not_found',
   });
+  // Of one where nobody says who sees it nothing could be offered that ends when somebody comes to it.
+  const theirs = x.book(sam).calendar({ name: 'Theirs', role: 'writer', owner: KIM });
+  await assert.rejects(propose({ kind: 'calendar', account, calendar: theirs.id }), { code: 'unsupported' });
   await w.end();
 });

@@ -41,6 +41,8 @@ export class FakeCalendars {
   losesNext = false;
   /** The next change is made, and what is said of it is of no use to anybody. */
   garblesNext = false;
+  /** What becomes of an answer on the way, as of a service that has gone wrong. */
+  spoils: ((one: CalendarAsked, body: JsonObject) => JsonObject) | null = null;
   /** The next change is taken and its line is cut before anything of it is done. `release` does it, however late. */
   holdsNext = false;
   release: () => void = () => undefined;
@@ -114,8 +116,10 @@ export class FakeCalendars {
       this.release = () => void said();
       return { status: 200, body: ' '.repeat(100), stall: 'cut' };
     }
-    const answer = said();
+    let answer = said();
     one.status = answer.status ?? 200;
+    if (this.spoils !== null && one.status < 300)
+      answer = json(this.spoils(one, JSON.parse(String(answer.body ?? '{}')) as JsonObject), one.status);
     await this.after(one);
     if (this.garblesNext && one.method !== 'GET' && one.status < 300) {
       this.garblesNext = false;

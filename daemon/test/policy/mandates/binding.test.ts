@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TermDraft } from '@xinu/proto';
 import { LEE, SAM, mandateLab, reserve, spend, inQuestion } from '../../support/mandate-lab.ts';
-import { open } from '../../fakes/fixture-tools.ts';
+import { registerFacts, registerStoreAccess } from '../../../src/policy/index.ts';
+import { type Call, open } from '../../fakes/fixture-tools.ts';
 import { rest } from '../../support/engine-start.ts';
 import { TAINTED } from '../../support/policy-start.ts';
 
@@ -201,4 +202,37 @@ test('mandate.binding: a job that two could carry asks once, before it costs any
       ['news', two],
     ],
   );
+});
+
+test('mandate.place: a sheet names a place by what it is, and another one of the same name is another place', async (t) => {
+  let place: string | undefined = 'calendar:acc_1/a';
+  const lab = await mandateLab(t, {
+    wire() {
+      registerFacts('calendar', '*', []);
+      registerStoreAccess('calendar', () =>
+        Promise.resolve({
+          ...{ ref: 'Work', access: 'only_owner', version: '1' },
+          ...(place === undefined ? {} : { place }),
+        }),
+      );
+    },
+  });
+  const call: Call = {
+    ...{ tool: 'calendar', operation: 'create', effect: 'external_effect', reach: 'own' },
+    ...{ target: { title: 'Gym' }, account: lab.p.mail, subject: null, risks: [], keepsEarlier: true },
+    payload: new TextEncoder().encode('Gym'),
+  };
+  const writing = (writes: string[]): Promise<string> =>
+    lab.made({
+      purpose: `Writes to ${writes.join()}.`,
+      reach: { uses: [], reads: [], writes, tools: [], forms: [], diskMb: 0 },
+    });
+  const [exact, titled] = [await writing(['calendar:acc_1/a']), await writing(['Work'])];
+  const answers = async (id: string): Promise<string> => lab.answer(await lab.bound(id), call);
+  assert.deepEqual([await answers(exact), await answers(titled)], ['allow', 'ask']);
+  place = 'calendar:acc_1/b';
+  assert.deepEqual([await answers(exact), await answers(titled)], ['ask', 'ask']);
+  // Of a store that has nothing but a name the name is what it is.
+  place = undefined;
+  assert.deepEqual([await answers(exact), await answers(titled)], ['ask', 'allow']);
 });

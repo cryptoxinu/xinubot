@@ -6,8 +6,11 @@ import type { Answer, Asked, FixtureWeb } from './fixture-web.ts';
 export interface Kept {
   body: string;
   version: number;
-  /** The server names it and says nothing of what is in it, or says that it lies with somebody else. */
-  odd?: 'empty' | 'elsewhere';
+  /**
+   * The server names it and says nothing of what is in it, or says that it lies with somebody else, or says nothing of it
+   * when it is asked for, or has no mark for it.
+   */
+  odd?: 'empty' | 'elsewhere' | 'silent' | 'unmarked';
 }
 export interface Collection {
   name: string;
@@ -192,7 +195,10 @@ export class FakeDav {
     const c = this.collections.get(path);
     if (c !== undefined && r.method === 'PROPFIND') {
       const files = [...c.files].map(([name, f]) =>
-        response(`${path}${encodeURIComponent(name)}`, `<getetag>"v${f.version}"</getetag><resourcetype/>`),
+        response(
+          `${path}${encodeURIComponent(name)}`,
+          `${f.odd === 'unmarked' ? '' : `<getetag>"v${f.version}"</getetag>`}<resourcetype/>`,
+        ),
       );
       return xml(response(path, this.#about(c)) + (depth === '1' ? files.join('') : ''));
     }
@@ -243,6 +249,7 @@ export class FakeDav {
   #report(c: Collection, path: string, body: string): Answer {
     const data = (name: string, f: Kept): string => {
       const field = c.kind === 'addressbook' ? 'A:address-data' : 'C:calendar-data';
+      if (f.odd === 'silent') return '';
       if (f.odd === 'empty') return response(`${path}${encodeURIComponent(name)}`, '');
       if (f.odd === 'elsewhere') return response(`https://elsewhere.example/${name}`, '');
       const text = /<c:expand /.test(body) ? (this.expanded.get(name) ?? f.body) : f.body;

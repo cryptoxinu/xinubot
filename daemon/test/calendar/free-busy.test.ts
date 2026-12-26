@@ -116,3 +116,23 @@ test('calendar.free_busy, one of the other calendars of somebody says when they 
   assert.ok(whens(all['busy']).includes(`Mon ${day} 09:00–11:00`));
   assert.deepEqual(whens(all['free']), [`Mon ${day} 11:00–12:00`, `Mon ${day} 13:00–18:00`]);
 });
+
+for (const p of ['google', 'microsoft'] as const)
+  test(`calendar.free_busy, the free time of somebody is certain only when all that is shown of them was read: ${p}`, async (t) => {
+    const x = await calendarStart(t);
+    await x.link(p, sam);
+    const [book, day, kim] = [x.book(sam), '2027-01-18', 'kim@firm.example'];
+    const z = (time: string): number => Date.parse(`${day}T${time}:00+01:00`);
+    book.others.set(kim, [{ start: z('12:00'), end: z('13:00') }]);
+    book.calendar({ name: 'Choir of Kim', role: 'reader', owner: kim });
+    const ask = async (): Promise<JsonObject> =>
+      factsOf(await x.alone('free_busy', { from: day, to: day, with: [kim] }));
+    assert.deepEqual(whens((await ask())['free']), [`Mon ${day} 09:00–12:00`, `Mon ${day} 13:00–18:00`]);
+    // One of the calendars that they show cannot be read, whatever the service says of the others.
+    const events = p === 'google' ? /cal1.*events$/ : /cal1.*calendarView$/;
+    x.calendars.refuse({ status: 403, body: '{}' }, { when: events });
+    const part = await ask();
+    assert.deepEqual([part['free'], part['freeIsCertain']], [undefined, false]);
+    assert.ok(whens(part['busy']).includes(`Mon ${day} 12:00–13:00`), 'and what is known still counts');
+    assert.equal((await ask())['freeIsCertain'], undefined, 'and once it is read again it is certain');
+  });

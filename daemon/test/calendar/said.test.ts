@@ -258,6 +258,27 @@ both(
   },
 );
 
+both('calendar.whole, a page of which nobody can read a part is not an empty day', async (x) => {
+  x.book(sam).put({ title: 'Lunch', start: at('12:00') });
+  const isPage = (path: string): boolean => /\/(events|calendarView)$/.test(path);
+  const list = (body: JsonObject): string => ('items' in body ? 'items' : 'value');
+  for (const [what, spoiled] of [
+    ['a record that is none', [null]],
+    ['a list that is none', { Lunch: true }],
+    ['nothing', null],
+  ] as const) {
+    x.calendars.spoils = (one, body) =>
+      isPage(one.path) ? { ...body, [list(body)]: spoiled as unknown as JsonObject[] } : body;
+    const facts = await look(x);
+    assert.deepEqual(eventsOf(facts), [], what);
+    assert.match(JSON.stringify(facts['incomplete']), /Personal of .* was not read whole/, what);
+    const free = factsOf(await x.alone('free_busy', { from: DAY, to: DAY }));
+    assert.equal(free['freeIsCertain'], false, what);
+  }
+  x.calendars.spoils = null;
+  assert.equal((await look(x))['incomplete'], undefined);
+});
+
 test('calendar.whole, a list of calendars that goes on is named', async (t) => {
   const x = await calendarStart(t);
   await x.link('google', sam);

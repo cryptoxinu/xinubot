@@ -210,3 +210,22 @@ test('people.forgotten: the addresses that only a forgotten book had go with it,
   assert.doesNotMatch(JSON.stringify(row), new RegExp(BOOK));
   assert.match(String(row?.['handles']), new RegExp(OTHER));
 });
+
+test('people.forgotten: an address that one book has no more goes with the last book that had it', async (t) => {
+  const lab = await peopleStart(t);
+  const dana = lab.make('Dana Reed', [mail('dana')]);
+  reads(lab, card('c', 'Dana Reed', ['dana', 'extra']));
+  reads(lab, card('zz', 'Dana Reed', ['dana', 'extra']), OTHER);
+  looks(lab, [card('c', 'Dana Reed', ['dana'])]);
+  assert.deepEqual(old(lab.get(dana.entityId)), []);
+  const forget = (book: string): void =>
+    lab.p.tx((x) => {
+      letGoOfPeople(x, [book]);
+    });
+  forget(BOOK);
+  assert.deepEqual(lab.values(lab.get(dana.entityId)), ['dana@post.example', 'extra@post.example']);
+  forget(OTHER);
+  // The one that the owner knew by themselves is all there is, and it is one to write to.
+  assert.deepEqual(lab.values(lab.get(dana.entityId)), ['dana@post.example']);
+  assert.deepEqual(old(lab.get(dana.entityId)), []);
+});
