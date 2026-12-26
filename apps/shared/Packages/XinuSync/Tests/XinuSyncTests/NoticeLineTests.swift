@@ -109,7 +109,9 @@ private final class ClosedForGood: Transport {
       await daemon.tell(NoticeGone(notices: [], id: "gone-1", held: held))
       return await daemon.gotNotices.contains("gone-1")
     }
-    #expect(device.notifier.pending() == ["rem_new"], "that one is from a newer list")
+    // The app sets one of its own as well, for a Mac that is quiet for long.
+    let reminders = device.notifier.pending().filter { $0.hasPrefix("rem_") }
+    #expect(reminders == ["rem_new"], "that one is from a newer list")
     await device.client.quit()
   }
 
