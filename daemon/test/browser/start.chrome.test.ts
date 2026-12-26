@@ -313,8 +313,8 @@ test(
     isMute = false;
     asked = 2;
     pass(STUCK_MS);
+    await until('its Chrome is ended', () => ended.includes(was[0] ?? 0));
     await first;
-    assert.ok(ended.includes(was[0] ?? 0));
     assert.deepEqual(await macBrowserSystem.processesOf(folder), []);
     const c = await running.need('work');
     const [{ length }, before] = [ended, asked];
@@ -336,9 +336,11 @@ test('chrome.end_asks: right before each signal it is asked whether it may still
     }),
   );
   assert.equal(ps.length, 1);
-  await macBrowserSystem.end(ps, 'SIGKILL', () => false);
-  assert.equal(child.kill(0), true);
   const gone = new Promise((resolve) => child.once('exit', (_code, signal) => resolve(signal)));
+  await macBrowserSystem.end(ps, 'SIGKILL', () => false);
+  // Its end is heard of a moment after the signal.
+  await new Promise<void>((ok) => void systemClock.setTimer(300, ok));
+  assert.equal(child.signalCode, null);
   await macBrowserSystem.end(ps, 'SIGKILL');
   assert.equal(await gone, 'SIGKILL');
 });
