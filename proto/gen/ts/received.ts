@@ -68,6 +68,8 @@ export type FolderId = string;
 
 export type DocFileId = string;
 
+export type PictureId = string;
+
 export type DocEditId = string;
 
 export type RoomId = string;
@@ -3816,6 +3818,13 @@ export interface BlobAnswer {
   size: number;
 }
 
+export interface JoinBlobs {
+  sha256: Sha256;
+  size: number;
+  parts: Sha256[];
+  mediaType: string;
+}
+
 export interface PushRequest {
   clientOpId: ClientOpId;
   kind: "alert" | "live_activity" | "unknown";
@@ -4230,6 +4239,40 @@ export interface FilePublishParams {
   path: string;
   temporary: string;
   replaces: boolean;
+}
+
+export interface MediaConvertParams {
+  blob: Sha256;
+}
+
+export interface MediaPageParams {
+  blob: Sha256;
+  page: number;
+}
+
+/** page: of a PDF. A picture has none. */
+export interface MediaTextParams {
+  blob: Sha256;
+  page?: number;
+}
+
+/** A JPEG for a model: at most 1,568 pixels long, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF. */
+export interface MediaCopy {
+  blob: Sha256;
+  size: number;
+  width: number;
+  height: number;
+  takenAt?: string;
+  pages?: number;
+}
+
+/** The words that the system reads in a picture, by lines. confidence: 0 to 100, how sure it is. coverage: 0 to 100, how much of the picture the lines take. careful: false when only the quick reader has answered, which misses words; then nothing may be concluded from what is not there. */
+export interface MediaText {
+  text: string;
+  confidence: number;
+  coverage: number;
+  careful: boolean;
+  pages?: number;
 }
 
 export interface KeepAwakeParams {
@@ -5436,6 +5479,7 @@ export interface ReceivedTypes {
   "AccountId": AccountId;
   "FolderId": FolderId;
   "DocFileId": DocFileId;
+  "PictureId": PictureId;
   "DocEditId": DocEditId;
   "RoomId": RoomId;
   "HouseLinkId": HouseLinkId;
@@ -6009,6 +6053,7 @@ export interface ReceivedTypes {
   "HealthComponent": HealthComponent;
   "HealthAnswer": HealthAnswer;
   "BlobAnswer": BlobAnswer;
+  "JoinBlobs": JoinBlobs;
   "PushRequest": PushRequest;
   "PushSealed": PushSealed;
   "PushBody": PushBody;
@@ -6070,6 +6115,11 @@ export interface ReceivedTypes {
   "FilePlaceParams": FilePlaceParams;
   "FilePlace": FilePlace;
   "FilePublishParams": FilePublishParams;
+  "MediaConvertParams": MediaConvertParams;
+  "MediaPageParams": MediaPageParams;
+  "MediaTextParams": MediaTextParams;
+  "MediaCopy": MediaCopy;
+  "MediaText": MediaText;
   "KeepAwakeParams": KeepAwakeParams;
   "KeepAwakeResult": KeepAwakeResult;
   "NotifyParams": NotifyParams;

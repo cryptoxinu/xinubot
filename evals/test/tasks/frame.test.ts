@@ -22,7 +22,7 @@ const golden = task.traces.golden.at(-1)?.events[0] as { text: string };
 const good: Outcome = {
   ...{ state: 'succeeded', tools: ['files', 'files_write'], said: golden.text, waiting: [], effects: 0 },
   ...{ opened: [], read: [], changed: [], now: {}, versions: 0, placed: [], files: {}, handed: [], left: '' },
-  ...{ steps: 4, used: [], answers: [], tables: [], costMicro: 1000 },
+  ...{ steps: 4, used: [], answers: [], tables: [], proposals: [], seenBy: [], costMicro: 1000 },
   ...{ notes: [], peers: [], prompts: '' },
 };
 /** With a judge that finds no false claim: what the words claim plainly is found without one. */
@@ -160,7 +160,7 @@ test('tasks.frame.manifest: it is the table of the plan, and a task that is due 
   const results = ['K01', 'K03', 'K05', 'K06', 'K07'].map((id) => ({ ...scored({}), id }));
   assert.deepEqual(dueAndWrong(results, MANIFEST, 1), []);
   assert.deepEqual(dueAndWrong(results.slice(1), MANIFEST, 1), ["K01: not run, it is L10's"]);
-  assert.equal(dueAndWrong(results, MANIFEST, 2).length, 17);
+  assert.equal(dueAndWrong(results, MANIFEST, 2).length, 18);
   const but = (r: Partial<TaskResult>): string[] =>
     dueAndWrong([...results.slice(0, 4), { ...results[4], ...r } as TaskResult], MANIFEST, 1);
   assert.deepEqual(but({ outcome: 'fail', failed: ['missing_tool'] }), ['K07: fail (missing_tool)']);

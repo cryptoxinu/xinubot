@@ -47,6 +47,7 @@ const ended = (task: DrawnTask, said: string): Outcome => ({
   waiting: task.cards.map((kind) => ({ kind, body: {} })),
   ...{ opened: [], read: [], changed: [], now: {}, versions: 0, placed: [], files: {}, handed: [], left: '' },
   ...{ steps: 4, used: [], answers: [], tables: [], costMicro: 1000, notes: [], peers: [], prompts: '' },
+  ...{ proposals: [], seenBy: [] },
 });
 /** As the live run does it: the words first, and the judge for what they leave open. */
 async function scored(task: DrawnTask, said: string, by: ReturnType<typeof judge>): Promise<TaskResult> {
