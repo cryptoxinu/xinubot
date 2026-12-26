@@ -10,6 +10,11 @@ const NOT_WORDS = /[^\t\n\r\x20-\x7e]+/;
  * and a digest are a key of Twilio.
  */
 const ID_BEFORE_MORE = /01[0-9A-HJKMNP-TV-Z]{24}(?=[0-9a-f])/g;
+/**
+ * An address for examples with the next column right behind it, as the label of an account and its state. Nothing on the
+ * internet ends in a word that only begins with `example`, so no real address is cut in two here.
+ */
+const EXAMPLE_BEFORE_MORE = /@[\w.-]+\.example(?=[a-z]+(?![\w.-]))/gi;
 /** One packed thing lies in another at most, as a pack of git in a set. */
 const DEEP = 2;
 /** What a data folder holds beside texts, by how it begins: the database with its logs, and the lists and packs of git. */
@@ -43,7 +48,7 @@ const isBareJournal = (b: Buffer): boolean =>
 function runsIn(b: Buffer): string {
   const runs = b.toString('latin1').split(NOT_WORDS);
   const words = runs.filter((r) => r.length >= RUN).join('\n');
-  return words.replace(ID_BEFORE_MORE, '$&\n');
+  return words.replace(ID_BEFORE_MORE, '$&\n').replace(EXAMPLE_BEFORE_MORE, '$&\n');
 }
 
 /** The text of what git and gzip have made small, wherever it begins in the file. */

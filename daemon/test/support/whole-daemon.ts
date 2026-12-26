@@ -356,6 +356,7 @@ export async function wholeDaemon(
             dir,
             redactor,
             address,
+            hookPort: 0,
             connections: { directory: o.directory },
             ...(web === undefined ? {} : { web }),
           },
