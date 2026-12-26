@@ -2,6 +2,7 @@ import type { CardRecord, Json, Labels, NoticeAction, NoticeCard } from '@xinu/p
 import { ceilingOf } from '../policy/signed-items.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import { LIMIT_WORDS, type Refused, dollars, runLimit } from './budget.ts';
+import { orderRun, runsOfOrder, takesUp } from './again.ts';
 import { cancelTree, finishStops } from './cancel.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
@@ -9,7 +10,7 @@ import { closeLeg, legsOf, openLeg, presentLeg, worstLeg } from './legs.ts';
 import { legOf } from './limits.ts';
 import { wasStopped } from './links.ts';
 import { mandateGate } from './registry.ts';
-import { findRun, isPaused, readRun } from './rows.ts';
+import { findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import type { End } from './run-end.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
 import { saidLimits } from './said-limits.ts';
@@ -86,34 +87,57 @@ function mostToday(r: Reader, run: Run, now: number): number {
 export function takeSaid(e: Engine, t: Tx, run: Run, messageIds: readonly string[]): void {
   if (run.leg === undefined) return;
   const zone = ownerZone(t);
+  const now = e.clock.now();
   for (const id of messageIds) {
     const own = wordsOf(e, t, id);
     if (own === null) continue;
     const said = saidLimits(own.text, own.at, zone);
-    if (said.micro !== undefined && !(said.onlyLess === true && said.micro >= readRun(t, run.id).budgetMicro))
+    const micro = said.micro === undefined ? undefined : leftOf(t, run, id, said.micro);
+    if (micro !== undefined && !(said.onlyLess === true && micro >= readRun(t, run.id).budgetMicro))
       t.prepare('UPDATE runs SET budget_micro = ? WHERE id = ?').run([
-        ...[Math.min(said.micro, mostToday(t, run, e.clock.now())), run.id],
+        ...[Math.min(micro, mostToday(t, run, now)), run.id],
       ]);
-    if (said.until !== undefined)
+    // An hour that is over when the order is taken up again was for the first time: the owner has just asked anew.
+    if (said.until !== undefined && (said.until > now || isOwn(t, run, id)))
       t.prepare('UPDATE runs SET deadline_at = ?, until_at = ? WHERE id = ?').run([
         ...[said.until, said.until, run.id],
       ]);
   }
+}
+/** A run that takes an order up again reads no message, so what the owner said in that order is taken as it starts. */
+export function takeOrder(e: Engine, t: Tx, run: Run): void {
+  if (takesUp(run)) takeSaid(e, t, run, ownersOf(t, run));
+}
+const isOwn = (r: Reader, run: Run, messageId: string): boolean =>
+  !takesUp(run) ||
+  r.prepare('SELECT run_id FROM messages WHERE id = ?').get([messageId])?.['run_id'] === run.id;
+/** Of an amount that was said for the order, what the runs before this one have left of it. */
+function leftOf(r: Reader, run: Run, messageId: string, micro: number): number {
+  if (isOwn(r, run, messageId)) return micro;
+  const before = runsWhere(r, `id IN ${runsOfOrder('?1')} AND id < ?2`, [run.rootId, run.id]);
+  return Math.max(
+    0,
+    before.reduce((left, b) => left - spent(r, ofTree(b.id)), micro),
+  );
 }
 /** Whether the day had less left than the most that they named last. */
 function wasCut(e: Engine, r: Reader, run: Run): boolean {
   const said = ownersOf(r, run).flatMap((id) => {
     const own = wordsOf(e, r, id);
     const { micro, onlyLess } = own === null ? {} : saidLimits(own.text, own.at, 'UTC');
-    return micro === undefined || onlyLess === true ? [] : [micro];
+    return micro === undefined || onlyLess === true ? [] : [leftOf(r, run, id, micro)];
   });
   return (said.at(-1) ?? 0) > runLimit(r, run);
 }
 const wordsOf = (e: Engine, r: Reader, messageId: string): { text: string; at: number } | null =>
   e.h.optional('planner')?.words?.(r, messageId) ?? null;
+/** What the owner wrote for this work, also to the runs that had the order before this one. */
 const ownersOf = (r: Reader, run: Run): string[] =>
   r
-    .prepare("SELECT id FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY id")
+    .prepare(
+      `SELECT id FROM messages WHERE run_id IN ${runsOfOrder(orderRun('?1'))} AND run_id <= ?1 AND role = 'owner'
+       ORDER BY id`,
+    )
     .all([run.id])
     .map((m) => String(m['id']));
 const unreadOf = (r: Reader, run: Run, since = 0): string[] =>
@@ -256,8 +280,12 @@ export function showHold(e: Engine, t: Tx, run: Run, why: HoldReason): string | 
  */
 export function reworded(e: Engine, t: Tx, messageId: string): void {
   const runId = t.prepare('SELECT run_id FROM messages WHERE id = ?').get([messageId])?.['run_id'];
-  const run = typeof runId === 'string' ? findRun(t, runId) : null;
-  if (run?.leg === undefined) return;
+  if (typeof runId !== 'string') return;
+  // An order that is taken up again gives its name to each run that has it.
+  for (const run of runsWhere(t, `id IN ${runsOfOrder(orderRun('?1'))}`, [runId]))
+    if (run.leg !== undefined) nameAnew(e, t, run);
+}
+function nameAnew(e: Engine, t: Tx, run: Run): void {
   const task = taskWords(e, t, run);
   const isObject = (v: Json | undefined): v is Record<string, Json> =>
     typeof v === 'object' && v !== null && !Array.isArray(v);

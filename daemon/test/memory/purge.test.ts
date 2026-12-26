@@ -179,14 +179,23 @@ test('purge.long_work: the lines and the card of long work are named by what was
   const runId = String(
     x.store.readTx((r) => r.prepare('SELECT run_id FROM messages WHERE id = ?').get([message]))?.['run_id'],
   );
+  // One run read the order, and another one took it up again.
+  const again = 'run_again';
   x.tx((tx) => {
-    tx.append({
-      ...{ type: 'run.leg', threadId: thread },
-      payload: {
-        ...{ runId, leg: 1, line: 'Nine letters are read.', task: SAID },
-        ...{ spentMicro: 0, limitMicro: 5_000_000, startedAt: 0 },
-      },
-    });
+    tx.prepare(
+      `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
+         spent_micro, generation, created_at, ended_at)
+       SELECT ?, id, thread_id, bot, space, source, mode, attended, 'failed', model, lane, 0, 0, 1, created_at, created_at
+       FROM runs WHERE id = ?`,
+    ).run([again, runId]);
+    for (const id of [runId, again])
+      tx.append({
+        ...{ type: 'run.leg', threadId: thread },
+        payload: {
+          ...{ runId: id, leg: 1, line: 'Nine letters are read.', task: SAID },
+          ...{ spentMicro: 0, limitMicro: 5_000_000, startedAt: 0 },
+        },
+      });
     tx.putCard({
       ...{ kind: 'notice', threadId: thread, runId, createdBy: 'engine', labels: NO_LABELS },
       body: {
@@ -314,6 +323,38 @@ test('purge.view: a screen goes with its card or its shown revision, with every 
     assert.equal(x.count('SELECT count(*) FROM views WHERE removed_at IS NULL'), 0, way);
     assert.equal(x.count('SELECT count(*) FROM blobs WHERE sha256 = ? AND refs > 0', sha), 0, way);
   }
+});
+
+test('purge.again: what a run looked up goes with its message, also when another run took the order up again', async (t) => {
+  const { x, message } = await told(t);
+  const log = "SELECT count(*) FROM recall_log WHERE query LIKE '%quokkatown%'";
+  x.tx((tx) => {
+    const again = 'run_00000000000000000000000001';
+    const copy = (table: string, id: string, more: string, where: string): void => {
+      const names = tx
+        .prepare(`SELECT name FROM pragma_table_info('${table}')`)
+        .all()
+        .map((c) => String(c['name']));
+      const from = names.map((n) => (n === 'id' ? `'${id}'` : n === more ? `'${again}'` : n));
+      tx.prepare(
+        `INSERT INTO ${table} (${names.join(', ')}) SELECT ${from.join(', ')} FROM ${table} WHERE ${where} LIMIT 1`,
+      ).run();
+    };
+    // Its root stays the run that read the message.
+    copy('runs', again, '', `id = (SELECT run_id FROM messages WHERE id = '${message}')`);
+    copy('recall_log', 'rcl_00000000000000000000000001', 'run_id', "query LIKE '%quokkatown%'");
+  });
+  const before = x.count(log);
+  assert.ok(before >= 2);
+  await purge(x, [message]);
+  const { n } = x.store.readTx((r) =>
+    r
+      .prepare(
+        "SELECT count(*) AS n FROM recall_log WHERE run_id = 'run_00000000000000000000000001' AND query <> ''",
+      )
+      .get(),
+  ) as { n: number };
+  assert.equal(n, 0);
 });
 
 test('purge.kept: an earlier version of a file goes with the talk, its row or its notice, and nothing of another talk goes', async (t) => {

@@ -1,5 +1,6 @@
 import type { Json, Labels, MessageBlock } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { takesUp } from '../engine/again.ts';
 import { type Reader, isActive, runsWhere } from '../engine/rows.ts';
 import { isBelow } from '../engine/links.ts';
 import { LeaseLost, LegEnded, type Legs, type RunContext } from '../engine/types.ts';
@@ -248,7 +249,7 @@ export class Checkpoints {
   async record({ ctx, history }: Pick<Boundary, 'ctx' | 'history'>, leg: number): Promise<Entry[]> {
     const { run } = ctx;
     if (run.lane !== 'runtime') return [...history];
-    const calls = entriesOf(await this.#p.contexts.calls(run.id, leg), run.id);
+    const calls = entriesOf(await this.#p.contexts.callsOfLeg(run.id, leg), run.id);
     const last = history.at(-1);
     const at = last?.role === 'assistant' && last.run === run.id ? history.length - 1 : history.length;
     return [...history.slice(0, at), ...calls, ...history.slice(at)];
@@ -262,7 +263,7 @@ export class Checkpoints {
     const entries = await this.record(o, leg);
     const written = await this.#byModel(o, entries);
     if (ctx.signal.aborted) throw new LeaseLost();
-    const made = written ?? byCode(await contexts.calls(run.id, leg), entries);
+    const made = written ?? byCode(await contexts.callsOfLeg(run.id, leg), entries);
     const children = store().readTx((r) => childrenOf(r, run.id));
     const clean = parseCheckpoint(
       redactor().redact(showCheckpoint({ ...made, 'Child tasks': children }), 'store', {
@@ -300,7 +301,9 @@ export class Checkpoints {
     const all = (await this.record(o, leg)).map((e) => withoutVolatile(withoutState(asText(e, noteOf))));
     const history = afterNotes(all);
     const cut = cutPoint(history, RECENT);
-    const isInput = (e: Entry): boolean => e.run === run.id && e.role === 'user' && !has(e, 'result');
+    // An order that is taken up again was read by the run that had it first.
+    const isOfOrder = (e: Entry): boolean => e.run === run.id || (takesUp(run) && e.run === run.rootId);
+    const isInput = (e: Entry): boolean => isOfOrder(e) && e.role === 'user' && !has(e, 'result');
     const old = history.slice(0, cut);
     const input = old.find(isInput);
     const kept = [...(input === undefined ? [] : [input]), ...history.slice(cut)];

@@ -1320,6 +1320,71 @@ public struct BotsAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// A bot that ships with the daemon. spaces: those that its voices are for; none means either.
+public struct StarterBot: Codable, Sendable, Equatable {
+  public var slug: Slug
+  public var name: String
+  public var role: String
+  public var look: BotLook
+  public var spaces: [Slug]
+
+  public init(slug: Slug, name: String, role: String, look: BotLook, spaces: [Slug]) {
+    self.slug = slug
+    self.name = name
+    self.role = role
+    self.look = look
+    self.spaces = spaces
+  }
+}
+
+public struct StartersAnswer: Codable, Sendable, Equatable {
+  public var starters: [StarterBot]
+
+  public init(starters: [StarterBot]) {
+    self.starters = starters
+  }
+}
+
+public struct NewBotLook: Codable, Sendable, Equatable {
+  public var shape: String
+  public var colour: String
+
+  public init(shape: String, colour: String) {
+    self.shape = shape
+    self.colour = colour
+  }
+}
+
+/// job: what it is for, in the owner's words. It can be left out with a starter only.
+public struct NewBotRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var name: String
+  public var job: String?
+  public var starter: Slug?
+  public var look: NewBotLook
+  public var spaces: [Slug]
+
+  public init(clientOpId: ClientOpId, name: String, job: String? = nil, starter: Slug? = nil, look: NewBotLook, spaces: [Slug]) {
+    self.clientOpId = clientOpId
+    self.name = name
+    self.job = job
+    self.starter = starter
+    self.look = look
+    self.spaces = spaces
+  }
+}
+
+/// The bot is there when the owner has signed this proposal.
+public struct NewBotAnswer: Codable, Sendable, Equatable {
+  public var slug: Slug
+  public var proposal: ProposalRecord
+
+  public init(slug: Slug, proposal: ProposalRecord) {
+    self.slug = slug
+    self.proposal = proposal
+  }
+}
+
 /// A text of null removes the file.
 public struct FileEditRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -1758,20 +1823,22 @@ public struct AudienceAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it.
+/// What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it. With instead, text is the right value in the place of that fact, taken as it stands.
 public struct AddFactRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var space: Slug
   public var bot: Slug
   public var text: String
   public var to: To?
+  public var instead: FactId?
 
-  public init(clientOpId: ClientOpId, space: Slug, bot: Slug, text: String, to: To? = nil) {
+  public init(clientOpId: ClientOpId, space: Slug, bot: Slug, text: String, to: To? = nil, instead: FactId? = nil) {
     self.clientOpId = clientOpId
     self.space = space
     self.bot = bot
     self.text = text
     self.to = to
+    self.instead = instead
   }
 
   public enum To: OpenEnum {
@@ -4059,14 +4126,16 @@ public struct DropApprovalRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself.
+/// `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. `stop`: what the device began stops in the same step.
 public struct RevokeRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var about: [WhoseDevice]?
+  public var stop: Bool?
 
-  public init(clientOpId: ClientOpId, about: [WhoseDevice]? = nil) {
+  public init(clientOpId: ClientOpId, about: [WhoseDevice]? = nil, stop: Bool? = nil) {
     self.clientOpId = clientOpId
     self.about = about
+    self.stop = stop
   }
 }
 
@@ -4497,6 +4566,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/tasks/{id}/cancel", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/bots", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/bots/{slug}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/starters", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/bots", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots/{slug}/files", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots/{slug}/archive", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/bots/{slug}", auth: .device, approvalKey: nil, mutation: true, transient: false),

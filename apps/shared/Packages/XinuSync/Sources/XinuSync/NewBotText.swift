@@ -1,0 +1,104 @@
+import Foundation
+import XinuProtocol
+
+/// The text of a new bot that gets signed, cut into what it says. It is read out of that very text, so nothing that is
+/// shown of the bot can be anything else than what is signed.
+public struct NewBotText: Equatable, Sendable {
+  public let slug: Slug
+  public let name: String
+  public let spaces: [Slug]
+  /// What it may ask to use.
+  public let tools: [String]
+  /// What it is told to be: its whole `SOUL.md`.
+  public let job: String
+  public let routines: Int
+  public private(set) var shape: String?
+  public private(set) var colour: String?
+  /// The folder holds more than these words tell, such as notes from somebody else.
+  public let hasMore: Bool
+
+  /// Cheap, for a list. Only `init` says that the text is whole.
+  public static func begins(_ text: String) -> Bool { text.hasPrefix(first) }
+
+  /// Nil for any other text, and for one that is too long to stand in the change itself.
+  public init?(_ text: String) {
+    // By scalars: for a `Character` a line that ends in a carriage return would go on.
+    let lines = text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false)
+      .map { String(Substring($0)) }
+    guard lines.count > 4, let slug = Self.rest(lines[0], after: Self.first),
+      let name = Self.rest(lines[1], after: "Its name: "),
+      let spaces = Self.list(lines[2], "\(slug).spaces"),
+      let tools = Self.list(lines[3], "\(slug).tools.allow"), lines[4].isEmpty,
+      let files = Self.files(lines[5...])
+    else { return nil }
+    (self.slug, self.name, self.spaces, self.tools) = (slug, name, spaces, tools)
+    let root = "bots/\(slug)/"
+    var job = ""
+    var routines = 0
+    var hasMore = false
+    for file in files {
+      let path = Self.rest(file.path, after: root) ?? file.path
+      let parts = path.split(separator: "/")
+      switch String(parts.first ?? "") {
+      case "BOT.yaml" where parts.count == 1: (shape, colour) = Self.look(file.lines)
+      case "SOUL.md" where parts.count == 1: job = file.lines.joined(separator: "\n")
+      case "memory" where file.lines.isEmpty: break
+      case "automations" where parts.count == 3 && parts[2] == "automation.json": routines += 1
+      default: hasMore = true
+      }
+    }
+    (self.job, self.routines, self.hasMore) = (job, routines, hasMore)
+  }
+
+  private struct File {
+    let path: String
+    let lines: [String]
+  }
+
+  private static let first = "A new bot: "
+  private static let noEnd = "\\ No newline at end of file"
+
+  private static func rest(_ line: String, after start: String) -> String? {
+    line.hasPrefix(start) ? String(line.dropFirst(start.count)) : nil
+  }
+
+  /// `bot_permission <key>: not set -> <list>`, as `itemLine` of the daemon writes it.
+  private static func list(_ line: String, _ key: String) -> [String]? {
+    let loosens = " (loosens)"
+    guard let value = rest(line, after: "bot_permission \(key): not set -> ") else { return nil }
+    let json = value.hasSuffix(loosens) ? String(value.dropLast(loosens.count)) : value
+    return try? JSONDecoder().decode([String].self, from: Data(json.utf8))
+  }
+
+  /// Lines are counted and not guessed at, as in `folder-text.ts`. Nil when anything is left over.
+  private static func files(_ lines: ArraySlice<String>) -> [File]? {
+    var files: [File] = []
+    var left = lines
+    while left.first == "--- /dev/null" {
+      guard let path = left.dropFirst().first.flatMap({ rest($0, after: "+++ ") }) else {
+        return nil
+      }
+      left = left.dropFirst(2)
+      guard let head = left.first, let count = count(head) else {
+        files.append(File(path: path, lines: []))
+        continue
+      }
+      let body = left.dropFirst().prefix(count)
+      guard body.count == count, body.allSatisfy({ $0.hasPrefix("+") }) else { return nil }
+      files.append(File(path: path, lines: body.map { String($0.dropFirst()) }))
+      left = left.dropFirst(1 + count)
+      if left.first == noEnd { left = left.dropFirst() }
+    }
+    return left.allSatisfy(\.isEmpty) && !files.isEmpty ? files : nil
+  }
+
+  private static func count(_ line: String) -> Int? {
+    guard let rest = rest(line, after: "@@ -0,0 +1,"), rest.hasSuffix(" @@") else { return nil }
+    return Int(rest.dropLast(3))
+  }
+
+  private static func look(_ lines: [String]) -> (String?, String?) {
+    let value = { (name: String) in lines.lazy.compactMap { rest($0, after: "  \(name): ") }.first }
+    return (value("shape"), value("colour"))
+  }
+}

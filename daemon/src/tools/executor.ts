@@ -143,6 +143,11 @@ export class Executor implements ToolExecutor {
     }
     return `Using ${tool.name}`;
   }
+  reads({ name, args }: Pick<ToolCall, 'name' | 'args'>): boolean {
+    const target = targetOf(name, args);
+    const tool = this.#p.tools.all().find((t) => t.name === target.name);
+    return tool?.operations[target.operation]?.effect === 'read';
+  }
 
   async call(c: ToolCall, ctx: RunContext): Promise<Called> {
     const lane = this.#lane(ctx);

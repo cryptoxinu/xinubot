@@ -1,6 +1,7 @@
 import type { HomeRepo } from '../bots/home-repo.ts';
 import { XinuError } from '../errors.ts';
 import { named } from '../gateway/card-lines.ts';
+import { runsOfOrder } from '../engine/again.ts';
 import type { Disowned } from '../gateway/ports.ts';
 import { UNDONE } from '../gateway/under-question.ts';
 import type { Tx } from '../store/index.ts';
@@ -31,6 +32,19 @@ export function takeBackMemory(
       t,
       `SELECT id FROM memory_audit WHERE op = 'audience' AND target ->> 'messageId' IN (SELECT value FROM json_each(?))`,
       said,
+    ),
+    // Whoever asks a bot for a thing lets that bot know it, in the run of the question.
+    ...idsOf(
+      t,
+      `SELECT DISTINCT a.id FROM json_each(?) s JOIN messages m ON m.id = s.value JOIN memory_audit a
+         ON a.run_id IN ${runsOfOrder('m.run_id')} WHERE a.op = 'audience'`,
+      said,
+    ),
+    ...idsOf(
+      t,
+      `SELECT a.id FROM (SELECT id, iif(op = 'audience', target ->> 'messageId', NULL) AS said FROM memory_audit) a
+         JOIN json_each(?) d ON substr(a.said, 1, length(d.value) + 4) = 'op:' || d.value || ':'`,
+      devices,
     ),
   ]);
   const learnt = [
@@ -96,7 +110,7 @@ function holdsAgain(t: Tx, ledger: Ledger, id: string, theirs: ReadonlySet<strin
 function knownAsBefore(t: Tx, ledger: Ledger, audits: readonly string[]): { back: number; left: number } {
   const all = idsOf(
     t,
-    `SELECT id FROM memory_audit WHERE op = 'audience' AND id IN (SELECT value FROM json_each(?))
+    `SELECT id FROM memory_audit WHERE op = 'audience' AND after <> '{}' AND id IN (SELECT value FROM json_each(?))
      ORDER BY rowid DESC`,
     audits,
   );

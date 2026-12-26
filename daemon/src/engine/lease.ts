@@ -10,6 +10,7 @@ import {
   hasAsked,
   isOverdue,
   showHold,
+  takeOrder,
   takeSaid,
   tellLeg,
   whyNot,
@@ -145,7 +146,7 @@ export class Workers {
       const mandate = inLegs ? mandateGate()?.of(t, queued)?.deadlineAt : undefined;
       const until = mandate === undefined ? now + time : Math.min(mandate, now + LONGEST_MS);
       if (inLegs) openLeg(t, queued.id, 1, now);
-      return moveRun(t, queued, 'running', {
+      const started = moveRun(t, queued, 'running', {
         set: {
           ...this.#lease(queued.generation + 1),
           ...{ mode: plan.mode, model: plan.model, lane: plan.lane, budget_micro: plan.budgetMicro },
@@ -154,6 +155,8 @@ export class Workers {
           input_seq: headOf(t),
         },
       });
+      takeOrder(e, t, started);
+      return readRun(t, started.id);
     });
     FAULT: fault('after_lease_commit');
     if (run === null) return false;
@@ -232,9 +235,17 @@ export class Workers {
     });
   }
 
-  /** After a restart: recovery has given these a new generation of this process. */
-  startRecovered(run: Run, lowDisk: boolean): void {
-    this.#start(run, lowDisk, { ref: '', by: 'crash' });
+  /** After a restart: recovery has given these a new generation of this process. One may have waited for its place since. */
+  startRecovered(found: Run, lowDisk: boolean): void {
+    const e = this.#e;
+    const run = e.store.tx((t) => {
+      const now = readRun(t, found.id);
+      if (now.state !== 'running' || now.generation !== found.generation) return null;
+      if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return now;
+      endRun(e, t, now, timeUp(now));
+      return null;
+    });
+    if (run !== null) this.#start(run, lowDisk, { ref: '', by: 'crash' });
   }
 
   #limitName(t: Pick<Tx, 'prepare'>, run: Run): string {

@@ -190,6 +190,8 @@ export function coreToolsModule(o: {
             folders.tellMoved(t);
             keeper.expire(t);
           });
+          // One may have another name since a program was given it.
+          folders.changed();
           return keeper.resume();
         }),
       );

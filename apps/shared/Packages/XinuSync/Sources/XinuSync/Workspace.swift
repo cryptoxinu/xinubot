@@ -71,6 +71,12 @@ public final class Workspace {
   public private(set) var auditNote: AuditNote?
   /// Devices that came since this one looked last, until the owner says whether they know them.
   public var newDevices: [DeviceRecord] { arrived.filter { asked[$0.id] != .open } }
+  /// The standing permissions as the Mac last said them. They are here also when it cannot be reached.
+  public internal(set) var permissions: StandingGrants?
+  /// Those that the owner took back here, until the Mac has heard it.
+  public internal(set) var takenBack: [GrantId: OutboxState] = [:]
+  /// Those that the Mac ended since the app was opened. An answer that was on its way meanwhile may still have one.
+  @ObservationIgnored var endedPermissions: Set<GrantId> = []
   var arrived: [DeviceRecord] = []
   /// Where a card asks about one, that card is enough.
   private var asked: [DeviceId: CardState] = [:]
@@ -159,6 +165,8 @@ public final class Workspace {
       }
       await engine.whenLive { [weak self] in await self?.checkAudit() }
       await engine.whenLive { [weak self] in await self?.checkDevices() }
+      // So that one can be taken back later without a connection.
+      await engine.whenLive { [weak self] in try? await self?.readPermissions() }
       news.onDevices = { [weak self] in Task { await self?.checkDevices() } }
       await ownNotices.build(ends: buildEnds, now: now())
       noticePermission = await notices.permission()
@@ -196,7 +204,9 @@ public final class Workspace {
       Task { [weak self] in
         for await items in store.observeOutbox() {
           let words = items.filter { $0.state == .kept }
-          if let self, kept != words { kept = words }
+          guard let self else { return }
+          if kept != words { kept = words }
+          await followTakenBack(items)
         }
       },
       Task { [engine] in
@@ -693,13 +703,16 @@ public final class Workspace {
         body: ["decision": .string("deny")], expiresAt: expiresAt, threadId: thread, cardId: card))
   }
 
+  /// `only`: those of the card that the owner saw. The others stay on it and end on their date.
   public func renew(
-    _ card: CardRecord, reason: String, ifStill isAsked: StillAsked = { true }
+    _ card: CardRecord, only shown: [GrantRenewal], reason: String,
+    ifStill isAsked: StillAsked = { true }
   ) async throws {
     guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
       throw VerifyError.wrongCreator
     }
-    try await sign(body.grants.map(\.body), reason: reason, ifStill: isAsked)
+    try await sign(
+      body.grants.filter(shown.contains).map(\.body), reason: reason, ifStill: isAsked)
   }
 
   /// Permissions as the daemon made them, under one look at the face.

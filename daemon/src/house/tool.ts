@@ -1,5 +1,6 @@
 import type { HousePart, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
+import { orderRun } from '../engine/again.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -403,7 +404,9 @@ const byOf = (cause: string): string => {
 /** What the owner typed or spoke himself in this run. */
 export function ownWords(r: Reader, runId: string): string {
   return r
-    .prepare("SELECT blocks FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY id")
+    .prepare(
+      `SELECT blocks FROM messages WHERE run_id IN (?1, ${orderRun('?1')}) AND role = 'owner' ORDER BY id`,
+    )
     .all([runId])
     .flatMap((m) => saidIn(messageParts(JSON.parse(String(m['blocks'])) as MessageBlock[])))
     .filter((s) => s.by === 'owner')

@@ -1,12 +1,13 @@
 import type { CardRecord } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { type Tx, openOf } from '../store/index.ts';
+import { takeUp } from './again.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy } from './fence.ts';
 import { answerHold, openNext, reworded } from './go-on.ts';
 import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import { pushInput } from './run-states.ts';
-import type { EngineSignals, ReviewEnd } from './types.ts';
+import type { EngineSignals, ReviewEnd, TakenUp } from './types.ts';
 import { sendNow } from './undo.ts';
 
 /** What other lanes tell the engine. What must not be lost is a row; the call only wakes the engine to read it. */
@@ -67,5 +68,9 @@ export class Signals implements EngineSignals {
 
   reworded(t: Tx, messageId: string): void {
     reworded(this.#e, t, messageId);
+  }
+
+  takeUp(t: Tx, runId: string): TakenUp {
+    return takeUp(this.#e, t, runId);
   }
 }

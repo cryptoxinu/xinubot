@@ -13,6 +13,7 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const MAIL = 'Search and read the mail of the accounts you connected';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const ACTS = 'Setting lamps, blinds, scenes and other things at home';
@@ -68,6 +69,9 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.search': WEB,
   'web.x_search': WEB,
   'web.fetch': WEB,
+  'mail.search': MAIL,
+  'mail.read': MAIL,
+  'mail.thread': MAIL,
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,

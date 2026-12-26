@@ -267,7 +267,17 @@ export interface EngineSignals {
   answerHold(t: Tx, card: CardRecord, action: 'go_on' | 'stop_here', by: string): void;
   /** In the transaction that changes what a stored message says: long work is named by its first words. */
   reworded(t: Tx, messageId: string): void;
+  /**
+   * In the transaction in which the owner wants an order done that was turned down: a new run takes it up under the root
+   * of that one, without a second message and with all that was done for it. It does nothing once the talk has gone on.
+   */
+  takeUp(t: Tx, runId: string): TakenUp;
 }
+/**
+ * `gone_on`: another run has read the talk since, or the order is gone. `unknown`: a step of it has no clear result.
+ * `routine`, `not_owners`: it was not the owner who gave the order in this talk, but a routine or something else.
+ */
+export type TakenUp = { runId: string } | { not: 'gone_on' | 'unknown' | 'routine' | 'not_owners' };
 
 /** A run that another one begins. Everything in it is written by code; no argument of a tool can name any of it. */
 export interface NewLinkedRun {

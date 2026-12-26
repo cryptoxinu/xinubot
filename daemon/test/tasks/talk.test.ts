@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, MessageBlock } from '@xinu/proto';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import {
@@ -97,6 +97,32 @@ test('one-question: what is missing comes in one card, a second one is refused, 
   bot.next = () => says('A restaurant?');
   await tell('Restaurant, please.');
   assert.equal(d.rows('SELECT 1 FROM task_runs').length, 1, 'the same words do not start it again');
+});
+
+test('one-question: "not this" that was quoted or pasted stops no task and corrects nothing', async (t) => {
+  const { d, thread, bot, tell } = await talk(t);
+  await tell('Whenever I ask for a restaurant, check Tablefinch.');
+  bot.next = (seen) =>
+    lastOf(seen).includes('tool_result')
+      ? says('Booked.')
+      : calls('ask_owner', { op: 'ask', prompt: 'Where?' });
+  await tell('Restaurant, please.', 'needs_owner');
+  const [run] = d.rows('SELECT run_id FROM task_runs');
+  const text = 'Not this.';
+  const all = { start: 0, end: text.length };
+  const block = { type: 'text', text, inputKind: 'typed' } as const;
+  const stops = (blocks: MessageBlock[]): string | null => d.host.port('engine').stopsRun(thread, blocks);
+  for (const kind of ['quoted', 'pasted'] as const)
+    assert.equal(stops([{ ...block, ranges: [{ ...all, kind }] }]), null, kind);
+  assert.equal(stops([block]), run?.['run_id']);
+
+  bot.next = () => says('Which one?');
+  const blocks = [{ ...block, ranges: [{ ...all, kind: 'quoted' }] }];
+  const { runId } = await d.phone.send(thread, text, { blocks });
+  await d.settled(runId as string, 'needs_owner');
+  const state = d.rows('SELECT state FROM runs WHERE id = ?', run?.['run_id'] as string)[0]?.['state'];
+  assert.notEqual(state, 'cancelled');
+  assert.ok(!d.task('restaurant')?.notFor?.length);
 });
 
 test('teach-ids-only: the bot can say which message teaches, and never what', async (t) => {

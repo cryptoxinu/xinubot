@@ -1,3 +1,4 @@
+import { takesUp } from '../engine/again.ts';
 import { LeaseLost, LegEnded, type RunContext } from '../engine/types.ts';
 import type { ModelClient, ModelInfo, ModelRef } from '../models/types.ts';
 import { HANDOVER_MAX_CHARS, handoverWouldCut } from './claude-plan/handover.ts';
@@ -69,7 +70,7 @@ export function planCompactor(
         now: p.clock.now(),
         maxChars: HANDOVER_MAX_CHARS,
         noteOf: p.noteOf,
-        goesOn: history.some((e) => e.run === run.id),
+        goesOn: takesUp(run) || history.some((e) => e.run === run.id),
       });
       if (!want) return null;
       return await compactor.compact({

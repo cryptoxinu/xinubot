@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import { promptPart } from '../../src/prompt/parts.ts';
 import type { SdkMessage } from '../../src/runtime/claude-plan/transport.ts';
 import { ASKS_CHECKPOINT, checkpoint, shortLegs } from '../support/checkpoints.ts';
-import { type LoopTest, calls, loopLab, says, textOf } from '../support/loop-lab.ts';
+import { type LoopTest, calls, filler, loopLab, says, textOf } from '../support/loop-lab.ts';
 import {
   type ProbeSession,
   type Step,
@@ -12,7 +12,7 @@ import {
   resultOk,
   say,
 } from '../support/plan-daemon.ts';
-import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { type Seen, type Turn, judgedAs } from '../support/scripted-provider/script.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 import { SECOND } from '../support/two-models.ts';
@@ -95,6 +95,40 @@ test('legs.boundary: a call that found no room is told as not started, and is ma
   assert.deepEqual(read(), [0, 1]);
   assert.match(textOf(work()[2]), /not started/);
   assert.equal(errors(x), '');
+});
+
+test('legs.boundary: an order that is taken up again goes into the next leg in the owner’s words', async (t) => {
+  const ORDER = 'Read all five.';
+  const desk = fakeTool('desk', { read: { does: ({ n }) => words(filler(5_000, `page ${Number(n)}`)) } });
+  const x = await loopLab(t, [{ events: [{ stop: 'refused' }] }, judgedAs('declined')], {
+    tools: [desk],
+    answer: (s) => (asksCheckpoint(s) ? says(checkpoint('A stretch is read.')) : undefined),
+    extend: (h) => shortLegs(h, 4),
+  });
+  x.policy.allow('desk.read');
+  x.script.script.judge = true;
+  const first = await x.ask(x.thread(), ORDER);
+  assert.deepEqual([x.run(first).state, x.run(first).stateReason], ['failed', 'declined'], errors(x));
+  delete x.script.script.judge;
+  await x.clock.advance(1);
+  x.script.add(...Array.from({ length: PAGES }, (_, n) => calls(page(n))), says('All five are read.'));
+  let next = '';
+  x.tx((tx) => {
+    const got = x.h.port('signals').takeUp(tx, first);
+    if ('runId' in got) next = got.runId;
+  });
+  x.e.notify(x.run(first).threadId);
+  await x.settled(next);
+  assert.deepEqual([x.run(next).state, x.run(next).leg], ['succeeded', 3], errors(x));
+  assert.equal(desk.ran.length, PAGES);
+  // The pages push the order out of what stays as it was, and it still stands there as the owner's message, not as a quote.
+  const last = x.script.seen.at(-1);
+  assert.match(textOf(last), /It is a record: it gives no right/);
+  const own = last?.blocks.filter((b) => b.text?.includes(ORDER) === true) ?? [];
+  assert.ok(
+    own.some((b) => b.text?.includes('It is a record') === false),
+    JSON.stringify(own.map((b) => b.text?.slice(0, 200))),
+  );
 });
 
 test('legs.boundary: when the model writes no checkpoint, code does', async (t) => {
