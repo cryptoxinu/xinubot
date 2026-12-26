@@ -85,7 +85,7 @@ Only these. Do not load the rest of the plan.
 | Operation | Parameters | Effect | Result |
 |---|---|---|---|
 | `open` | `url` string; `account?` a `site` connection, without it the tab is public; `tab?` | read, with `AddressFacts` | `tab`, `finalUrl`, `title`, `snapshot` |
-| `snapshot` | `tab`; `scope?` a reference; `offset?` integer | read | `Snapshot` |
+| `snapshot` | `tab`; `ref?` of the part to read; `offset?` integer | read | `Snapshot` |
 | `act` | `tab`, `snapshotId`, `action` (below) | by the classifier | `ActResult` |
 | `screenshot` | `tab`; `ref?` with `snapshotId` | read | image blob, longest side at most 1,280 pixels |
 | `download` | `tab`, `snapshotId`, `ref` | by the classifier | `path` in the workspace, `name`, `size`, `mediaType`, `sha256` |
@@ -208,7 +208,7 @@ tab's lease id. Every change emits `lease.changed`.
 
 ### Reading and acting
 17. A snapshot is an accessibility outline of at most 4,000 tokens: interactive elements, headings and visible text
-    first. Over that it says `truncated`, and `offset` or `scope` reads on. Values of password, one-time-code and card
+    first. Over that it says `truncated`, and `offset` or `ref` reads on. Values of password, one-time-code and card
     fields are never included, only "filled" or "empty": what a field is goes by its type, its own names and its labels.
     The number of a customer, a contract or a discount is no secret, when a whole word says so right beside "code" or
     "number". A code that was sent, made by a program or is to be confirmed is one, whatever else stands there. A part of
