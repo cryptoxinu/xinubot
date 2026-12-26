@@ -100,6 +100,7 @@ exec /usr/sbin/sysadminctl "$@"`,
       'sudo',
       `echo x >> '${at('steps')}'
 if [ "$(cat '${at('cut')}')" = "$(grep -c '' '${at('steps')}')" ]; then kill -9 $PPID; exit 1; fi
+[ "$1" != -k ] || exit 0
 exec /usr/bin/sudo -n "$@"`,
     ),
   };

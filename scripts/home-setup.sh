@@ -82,6 +82,9 @@ label="local.xinubot.open-volume.$account"
 job="$LIBRARY/LaunchDaemons/$label.plist"
 app="$APPLICATIONS/Xinu Host.app"
 home="$USERS/$account"
+# Two users of a Mac cannot have the same full name.
+person="Xinu Bot"
+[ "$account" = xinubot ] || person="Xinu Bot ($account)"
 # Where Xinu Host keeps its data when there is no volume.
 unlocked="$home/Library/Application Support/XinuBot"
 installer="$here/install-mac.sh"
@@ -506,7 +509,7 @@ if [ -z "$number" ]; then
   note uid "$uid"
   # Group 12 is "everyone". In "staff", where macOS puts new users, it could read what other users leave open to staff.
   as_root "Make the standard user $account. macOS asks for a new password for it, then for yours. Keep the new one in your password manager" \
-    "$SYSADMINCTL" -addUser "$account" -fullName "Xinu Bot" -UID "$uid" -GID 12 -password - -adminUser "$("$ID" -un)" -adminPassword -
+    "$SYSADMINCTL" -addUser "$account" -fullName "$person" -UID "$uid" -GID 12 -password - -adminUser "$("$ID" -un)" -adminPassword -
   if [ -z "$dry" ]; then
     same_user
     [ -n "$number" ] || fail "the user $account was not made. Run this again"
@@ -587,15 +590,16 @@ note volume-id "$uuid"
 
 # While the volume is closed this folder stands in its place, and the bot can write nothing there.
 [ -d "$place" ] || as_root "Make the empty folder where the volume opens" /usr/bin/install -d -m 555 "$place"
-program="$(
-  cat <<'END'
+# Read, and not taken from a command: the bash of macOS is 3.2, and ends a "$(...)" at the first bracket of a "case".
+# `read` answers 1 at the end of a text, so that says nothing.
+IFS= read -r -d '' first <<'END' || :
 #!/bin/sh
 # Opens the data volume of Xinu Bot when the Mac starts, and ends (R-561). Made by home-setup.sh; --remove takes it away.
 set -u
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 END
-  printf 'volume=%q\nplace=%q\nkey=%q\nlog=%q\nDISKUTIL=%q\nMOUNT=%q\n' "$uuid" "$place" "$key" "$log" "$DISKUTIL" "$MOUNT"
-  cat <<'END'
+middle=$(printf 'volume=%q\nplace=%q\nkey=%q\nlog=%q\nDISKUTIL=%q\nMOUNT=%q' "$uuid" "$place" "$key" "$log" "$DISKUTIL" "$MOUNT")
+IFS= read -r -d '' last <<'END' || :
 exec > "$log" 2>&1
 date
 look() {
@@ -627,7 +631,7 @@ done
 echo "the volume could not be opened"
 exit 1
 END
-)"
+program="$first$middle"$'\n'"${last%$'\n'}"
 plist="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
 <plist version=\"1.0\">
@@ -702,5 +706,5 @@ if [ -n "$dry" ]; then
 fi
 say "Done. What was made is in $list"
 say "The key of the volume has no copy, and until you turn on the backup in \"Set up\" on the phone nothing can bring the data back"
-say "Now sign in as Xinu Bot, open Xinu Host, and follow its Setup. Then lock the screen and do not sign out"
-say "After each restart somebody has to sign in at this Mac as Xinu Bot. Until then nothing of it runs"
+say "Now sign in as $person, open Xinu Host, and follow its Setup. Then lock the screen and do not sign out"
+say "After each restart somebody has to sign in at this Mac as $person. Until then nothing of it runs"
