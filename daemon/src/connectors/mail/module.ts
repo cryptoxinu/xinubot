@@ -2,7 +2,7 @@ import { registerAccountTool } from '../../web/accounts.ts';
 import { registerConnection } from '../../connections/registry.ts';
 import { bringSuites } from '../../connections/suites/bring.ts';
 import type { DaemonModule } from '../../host.ts';
-import { onActionState } from '../../engine/registry.ts';
+import { onActionState, registerDesktopTarget } from '../../engine/registry.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
 import { registerSendFacts } from '../../outbound/facts.ts';
 import { bytesOf, registerSender } from '../../outbound/senders.ts';
@@ -42,7 +42,7 @@ import { linksIn } from './links.ts';
 import { mailGaps } from './gaps.ts';
 import { SmtpPoster } from './post/smtp.ts';
 import { GmailPoster, GraphPoster } from './post/web.ts';
-import { mailFacts, mailRepliedTo, mailSubjects } from './send-facts.ts';
+import { mailFacts, mailFromDesktop, mailRepliedTo, mailSubjects } from './send-facts.ts';
 import { MailSender } from './send.ts';
 import { MailSource } from './source.ts';
 import { mailSamples, mailTargets, mailThreads, peopleWrittenTo } from './voices.ts';
@@ -167,6 +167,7 @@ export function mailModule(o: {
       const facts = { mail: connector, store };
       const factsOf = mailFacts(facts);
       registerSendFacts('mail', factsOf);
+      registerDesktopTarget('mail', (account, to) => Promise.resolve(mailFromDesktop(account, to)));
       registerSubjectRule('draft_message', 'send', 'mail', mailSubjects);
       registerRepliedTo('mail', mailRepliedTo(facts));
 

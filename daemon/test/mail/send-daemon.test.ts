@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { DraftCard, JsonObject, PrepareAnswer } from '@xinu/proto';
+import { desktopDestination, sendKeys } from '../../src/engine/module.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
 import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
@@ -104,6 +105,20 @@ for (const p of ['google', 'microsoft'] as const)
     assert.equal(mails.box(sam).find('sent-1')?.thread, 't-1');
     assert.equal(x.now(first).cardState, 'resolved');
     assert.equal(d.rows('SELECT 1 FROM contacts_sent WHERE handle = ?', DANA).length, 1);
+
+    // The same mail from a mail program on the Mac is known as a copy of this one, whatever its subject is.
+    const byHand = (...recipients: string[]) =>
+      desktopDestination({
+        ...{ app: 'com.apple.mail', nodeId: 'n', account: x.account, recipients, attachments: [] },
+        ...{ deletes: [], control: 'Send' },
+      });
+    const { target_key: key, text_digest: digest } = x.action(actionId);
+    assert.deepEqual(sendKeys(await byHand('Dana@Firm.example'), changed), {
+      ...{ targetKey: key, textDigest: digest },
+    });
+    // A name alone could be anybody's.
+    for (const people of [['Dana'], [DANA, 'Kim'], []])
+      assert.equal((await byHand(...people)).channel, 'desktop', people.join());
 
     const second = await x.draft();
     const undone = await x.send(second);
