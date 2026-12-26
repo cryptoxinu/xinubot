@@ -1489,8 +1489,8 @@ passes in full at Phase 4.
 ## 7. The audit a lane gets
 
 The auditor receives the lane brief, the diff, the gate output and the security requirements the brief lists. It answers
-these in order and marks each finding must-fix, should-fix or note. It writes its findings to its own file in
-`docs/build/`.
+these in order and marks each finding must-fix, should-fix or note. It writes its findings to its own file
+outside the repository.
 
 1. Does the diff do what the brief says, and nothing the brief did not ask for?
 2. Do the interfaces match `proto/`, `07-contracts.md` and the tables in the architecture exactly?
