@@ -289,17 +289,22 @@ export class HybridRetriever implements Retriever {
 
   /** The fact in force for the subject and predicate that the message asks about. */
   #asked(r: Reader, q: RecallQuery, question: Question, reach: Reach): Candidate[] {
+    if (question.predicates.length === 0) return [];
     // Of somebody whom the message itself names; the one before it may have named others.
     const text = plain(q.text);
     const others = question.names.flatMap((n) => n.all).filter((name) => holds(text, plain(name)));
-    const isOwners = asksOfOwner(q.text) && (others.length === 0 || speaksOfOwner(q.text, others));
+    const { predicates } = question;
+    const more = predicates.filter((p) => predicateOf(p) === undefined);
+    const names = (part: string): boolean =>
+      this.stems.predicates(part, more).some((p) => predicates.includes(p));
+    const isOwners = asksOfOwner(q.text) && (others.length === 0 || speaksOfOwner(q.text, others, names));
     const subjects = [...question.subjects, ...(isOwners ? ['owner'] : [])];
-    if (subjects.length === 0 || question.predicates.length === 0) return [];
+    if (subjects.length === 0) return [];
     const { asked } = statements(reach);
     const rows = r.prepare(asked).all(
       valuesOf(reach)(asked, {
         ...{ subjects: JSON.stringify(subjects), limit: q.limit },
-        predicates: JSON.stringify(question.predicates.map((p) => p.split('/')[0])),
+        predicates: JSON.stringify(predicates.map((p) => p.split('/')[0])),
       }),
     );
     const codes = rows.map(codeOf);
