@@ -76,6 +76,7 @@ test('S3: twelve items give the rows that were expected, one question about a st
     assert.ok(one !== undefined && more.length === 0, asked);
     return one.form;
   };
+  await x.aged();
   const now = d.host.clock.now();
   let n = 0;
   const mail = (from: string, text: string, more: Partial<Mail> = {}): Mail =>
@@ -111,8 +112,8 @@ test('S3: twelve items give the rows that were expected, one question about a st
   // -- The rows, each field from where it was said, and nothing where nothing was said.
   const today = day(0);
   const table = async (): Promise<JsonObject[]> => (await x.rowsOf()).map((r) => filled(r.data));
-  const byContact = (a: JsonObject, b: JsonObject): number =>
-    String(a['contact']).localeCompare(String(b['contact']));
+  const contact = (a: JsonObject): string => JSON.stringify(a['contact']);
+  const byContact = (a: JsonObject, b: JsonObject): number => contact(a).localeCompare(contact(b));
   const expected: JsonObject[] = [
     {
       ...{ firm: 'Firm Partners', contact: 'Dana Reed', stage: 'meeting', last_contact: today },
@@ -166,9 +167,9 @@ test('S3: twelve items give the rows that were expected, one question about a st
   await until('the list is there', () => x.states('investors-on-friday').includes('done'), 60_000);
   const cards = d
     .rows("SELECT body FROM cards WHERE kind = 'table'")
-    .map((c) => JSON.parse(String(c['body'])));
+    .map((c) => JSON.parse(String(c['body'])) as TableCard);
   assert.deepEqual(
-    (cards as TableCard[]).map((c) => c.rows.map((r) => r.slice(0, 3))),
+    cards.map((c) => c.rows.map((r) => r.slice(0, 3))),
     [
       [
         ['Overdue', 'Cole Invest', 'Ed Cole'],

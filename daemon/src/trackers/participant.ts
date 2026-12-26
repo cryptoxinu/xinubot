@@ -95,7 +95,8 @@ const contextOf = (all: readonly Listed[]): string =>
     ...all.map((x) => `${x.no}: a ${x.kind === 'mail' ? 'mail' : 'meeting'}`),
     'For each of them, in this order, call `tracker` with the operation `upsert` and nothing but',
     `{"collection": "${PIPELINE}", "extractor": "${PIPELINE}", "source": "<its no>"}.`,
-    'Code reads it, writes what it says and shows the owner what they have to know. Then end with one word.',
+    'Code reads it, writes what it says and shows the owner what they have to know.',
+    'Make a call that was interrupted or not started once more: nothing is written twice. Then end with one word.',
   ].join('\n');
 
 /** The one that this run was given by this name. Null for any other. */

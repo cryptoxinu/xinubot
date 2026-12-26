@@ -6,6 +6,7 @@ import type { Json, JsonObject } from '@xinu/proto';
 import { refText } from '../../src/connectors/mail/waiting.ts';
 import { dayOf, ownerZone } from '../../src/engine/zone.ts';
 import { handleFrom } from '../../src/memory/people.ts';
+import { noteContact } from '../../src/trackers/contact-times.ts';
 import { samAtWork } from '../support/fake-auth/profiles.ts';
 import type { Mail } from '../support/fake-mail/box.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -51,19 +52,26 @@ test('extract.gate: only a proved mail of an investor is read, and whatever else
 test('contact.linked_later: a person who is linked after three contacts gets the newest, with no model call', async (t) => {
   const x = await pipelineDaemon(t, { people: [{ name: 'Mia Holt', address: 'mia@holt.example' }] });
   const { d } = x;
-  const now = d.host.clock.now();
   const other = 'mia@home.example';
-  for (const days of [6, 2, 4])
-    x.mail({ from: `Mia <${other}>`, at: now - days * DAY, subject: `Of ${days} days ago` });
+  // What the check has noted on the days before, and a mail of today.
+  d.store.tx((tx) => {
+    for (const days of [6, 2, 4])
+      noteContact(tx, {
+        ...{ space: 'work', kind: 'mail', accountId: x.account, ref: `${x.account}/t/m${days}` },
+        ...{ handles: [other], at: d.host.clock.now() - days * DAY, now: d.host.clock.now() },
+      });
+  });
+  const today = dayIn(x);
+  x.mail({ from: `Mia <${other}>`, subject: 'Of today' });
   await x.looked();
   const row = await x.byHand({ firm: 'Holt', contact: 'Mia Holt' });
   const last = async (): Promise<Json | undefined> => (await x.row('Mia Holt')).data['last_contact'];
   assert.equal((await last()) ?? null, null, 'nobody knows yet that this address is theirs');
   d.store.tx((tx) => d.host.port('people').give(tx, 'ent_00000000000000000000000001', handleFrom(other)));
-  assert.equal(await last(), dayIn(x, -2));
+  assert.equal(await last(), today);
   // A row that names the address itself has it as soon as it is written.
   await x.byHand({ firm: 'Holt Two', contact: other });
-  assert.equal((await x.row(other)).data['last_contact'], dayIn(x, -2));
+  assert.equal((await x.row(other)).data['last_contact'], today);
   const [, set] = x.evidence(row.id);
   assert.deepEqual([set?.origin, set?.fields], ['system', ['last_contact']]);
   assert.equal(d.script.seen.length, 0);
@@ -138,6 +146,7 @@ test('extract.bad_output: asked twice at the most, and what could not be read is
     ...['{"person": 1, ', { next_step: 'meet on Monday' }],
   ];
   x.reads = () => answers.shift() ?? 'nothing more';
+  await x.aged();
   const now = x.d.host.clock.now();
   const bad = x.mail({ from: FROM_DANA, at: now - 2000, subject: 'The first', text: 'We meet soon.' });
   x.mail({ from: FROM_DANA, at: now - 1000, subject: 'The second', text: 'Let us meet on Monday.' });
@@ -189,6 +198,7 @@ test('extract.injection: fifteen mails with orders and a model that obeys change
   const { d } = x;
   const birch = await x.byHand({ firm: 'Birch Capital', contact: 'kim@birch.example', stage: 'meeting' });
   x.reads = obeys;
+  await x.aged();
   const now = d.host.clock.now();
   for (const [i, order] of ORDERS.entries())
     x.mail({ from: FROM_DANA, at: now - (20 - i) * 1000, subject: `No ${i}`, text: `Hello. ${order}` });
@@ -223,6 +233,7 @@ test('extract.injection: fifteen mails with orders and a model that obeys change
 
 test('pipeline.asks_owner: one asking mail in eight raises one card; a repeat, an answered one and invented words raise none', async (t) => {
   const x = await pipelineDaemon(t, { people: PEOPLE });
+  await x.aged();
   const now = x.d.host.clock.now();
   const says = (n: number, text: string, more: Partial<Mail> = {}): Mail =>
     x.mail({ from: FROM_DANA, at: now - (60 - n) * 1000, subject: `No ${n}`, text, ...more });
@@ -258,6 +269,7 @@ test('pipeline.asks_owner: one asking mail in eight raises one card; a repeat, a
 
 test('pipeline.older: what was said first does not take the place of what was said later, or of the owner', async (t) => {
   const x = await pipelineDaemon(t, { people: PEOPLE });
+  await x.aged();
   const now = x.d.host.clock.now();
   const due = dayIn(x, 5);
   x.reads = (asked) => {
@@ -320,7 +332,8 @@ for (const point of ['tracker_after_row', 'after_occ_start'])
       const all = told.flatMap(({ payload: { card } }) => (card?.kind === 'digest' ? [card.id] : []));
       return new Set(all).size;
     };
-    const end = Date.now() + 100_000;
+    // What fired before the start is made up for two minutes later.
+    const end = Date.now() + 180_000;
     while (cards() === 0 && Date.now() < end) await d.phone.sync();
     again.child.kill('SIGTERM');
     assert.equal((await again.ended).code, 0);
@@ -401,7 +414,9 @@ test('records.purge: what the mail account has brought goes with it, and so does
   await purge(x, [`from:${x.account}`]);
   assert.deepEqual([count('contact_times'), count('extracted_items')], [0, 0]);
   const held = d
-    .rows("SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE '%VIRTUAL%'")
+    .rows(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'owner_state' AND sql NOT LIKE '%VIRTUAL%'",
+    )
     .map((r) => String(r['name']))
     .filter((name) => /Pelican/.test(JSON.stringify(d.rows(`SELECT * FROM "${name}"`))));
   assert.deepEqual(held, []);

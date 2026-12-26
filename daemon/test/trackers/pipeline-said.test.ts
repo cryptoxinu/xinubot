@@ -115,7 +115,7 @@ test('contact.told: a mail counts for whom it is proved to be from, and for nobo
     ...[{ authenticated: false }, { authenticated: 'true' }, { participants: [] }, { kind: 'text' }],
     ...[{ at: 'now' }, { itemId: '' }, { accountId: 3 }],
   ])
-    assert.equal(toldBy({ ...MAIL, ...more } as JsonObject), null, JSON.stringify(more));
+    assert.equal(toldBy({ ...MAIL, ...more }), null, JSON.stringify(more));
 });
 
 test('contact.told: a meeting counts when it is over and the owner called it or said yes', () => {

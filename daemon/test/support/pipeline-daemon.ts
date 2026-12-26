@@ -11,6 +11,7 @@ import type { Mail, MailBox } from './fake-mail/box.ts';
 import { proofLines } from './fake-mail/index.ts';
 import { textOf } from './loop-lab.ts';
 import { type MailDaemon, knowsWhose, mailDaemon, switchMail } from './mail-daemon.ts';
+import { NONE } from '../../src/tools/labels.ts';
 import { until } from './model-lab.ts';
 import type { ScriptEvent, Seen, Turn } from './scripted-provider/script.ts';
 import type { WholeDaemon } from './whole-daemon.ts';
@@ -69,6 +70,8 @@ export interface PipelineDaemon extends MailDaemon {
   mail(m: Partial<Mail> & { from: string }): Mail;
   /** Until the mailbox was looked at once more and nothing is under way. */
   looked(): Promise<void>;
+  /** The bot has been at work for a while, so that a mail of some minutes ago is news. */
+  aged(): Promise<void>;
   /** A meeting that ends in a minute, and the time until it was looked at. */
   met(e: Event): Promise<void>;
   rowsOf(slug?: string): Promise<PipelineRow[]>;
@@ -111,8 +114,8 @@ export async function pipelineDaemon(
       return 'events' in said ? said : says(JSON.stringify({ ...EMPTY, ...said }));
     }
     // The run does what its list tells it, all of it in one turn, and ends.
-    const items =
-      seen.blocks.length > 0 && !seen.blocks.some((b) => b.role === 'assistant') ? listed(text) : [];
+    const isNew = !seen.blocks.some((b) => b.role === 'assistant');
+    const items = isNew || isCutOff(seen) ? listed(text) : [];
     const call = (source: string): ScriptEvent => ({
       tool_call: {
         name: 'tool_call',
@@ -138,10 +141,9 @@ export async function pipelineDaemon(
   d.store.tx((tx) => {
     const at = d.host.clock.now();
     const home = d.host.port('homeRepo');
-    const { bot } = folderOf(recipe, {
-      ...{ slug: BOT, spaces: ['work'] },
-      check: (path, text) => home.check(path, text),
-    });
+    // The commit looks at each file.
+    const { bot, skipped } = folderOf(recipe, { slug: BOT, spaces: ['work'], check: () => undefined });
+    assert.deepEqual(skipped, []);
     home.commitIn(tx, {
       ...{ verb: 'create', files: bot.files, origin: 'owner', actor: { kind: 'system', job: 'test' } },
     });
@@ -158,8 +160,10 @@ export async function pipelineDaemon(
   const wanted = o.only ?? ['investor-mail'];
   for (const { slug, automation } of recipe.automations.filter((a) => wanted.includes(a.slug))) {
     const trigger = automation['trigger'] as JsonObject;
-    const of = { message: account, calendar }[String(trigger['kind'])];
+    const { kind } = trigger;
+    const of = kind === 'message' ? account : kind === 'calendar' ? calendar : undefined;
     const mine = {
+      ...{ model: 'background', tools: [] },
       ...automation,
       provenance: 'user',
       trigger: of === undefined ? trigger : { ...trigger, account: of },
@@ -190,8 +194,17 @@ export async function pipelineDaemon(
     );
   const box = m.mails.box(samAtWork);
   const book = calendars.book(samAtWork);
+  /** None while there is no such tracker, as it comes with its first row. */
   const rowsOf = async (slug = 'pipeline'): Promise<PipelineRow[]> =>
-    (await d.phone.call('GET', `/trackers/work/${slug}`))['rows'] as unknown as PipelineRow[];
+    d.rows('SELECT slug FROM collections WHERE slug = ?', slug).length === 0
+      ? []
+      : ((await d.phone.call('GET', `/trackers/work/${slug}`))['rows'] as unknown as PipelineRow[]);
+  const looked = async (after: number): Promise<void> => {
+    const before = mailAt();
+    await d.waited(after);
+    await until('the mailbox was looked at', () => mailAt() > before, 60_000);
+    await quiet();
+  };
   const self: PipelineDaemon = {
     ...{ ...m, account, calendar, box, book, calendars, asked, rowsOf },
     get reads() {
@@ -206,12 +219,8 @@ export async function pipelineDaemon(
         headers: proofLines('google', /@([^>\s]+)/.exec(one.from)?.[1] ?? ''),
         ...one,
       }),
-    async looked() {
-      const before = mailAt();
-      await d.waited(MINUTE + 1000);
-      await until('the mailbox was looked at', () => mailAt() > before, 60_000);
-      await quiet();
-    },
+    looked: () => looked(MINUTE + 1000),
+    aged: () => looked(45 * MINUTE),
     async met({ title, guests, notes = '', by = samAtWork.email, answer = 'accepted' }) {
       // In UTC, where no hour comes twice, and to the minute, as a calendar has it.
       const end = Math.ceil(d.host.clock.now() / MINUTE) * MINUTE + MINUTE;
@@ -236,6 +245,19 @@ export async function pipelineDaemon(
     async byHand(values, to) {
       const which = to === undefined ? {} : { recordId: to.id, rev: to.rev };
       const op = { type: 'upsert', values, ...which };
+      const at = d.host.clock.now();
+      if ((await rowsOf()).length === 0) {
+        // The first row makes the tracker, and the list of an app has none before.
+        const { firm = null, contact = null } = values;
+        const { record } = d.store.tx((tx) =>
+          d.host.port('trackers').writeRecord(tx, {
+            ...{ space: 'work', collection: 'pipeline', key: { firm, contact }, values, origin: 'owner' },
+            ...{ labels: NONE, deviceId: d.phone.id },
+            evidence: [{ kind: 'owner', ref: d.phone.id, digest: '', observedAt: at }],
+          }),
+        );
+        return (await rowsOf()).find((r) => r.id === record.id) ?? assert.fail('it is not there');
+      }
       const { id } = await d.phone.change('POST', '/trackers/work/pipeline/records', { op });
       return (await rowsOf()).find((r) => r.id === id) ?? assert.fail('it is not there');
     },
@@ -245,7 +267,7 @@ export async function pipelineDaemon(
         ...{ labels: JSON.parse(String(c['labels'])) as Labels, createdBy: String(c['created_by']) },
       })),
     proposals: () =>
-      d.rows('SELECT id, diff, state FROM proposals ORDER BY id') as {
+      d.rows("SELECT id, diff, state FROM proposals WHERE kind = 'tracker_field' ORDER BY id") as {
         id: string;
         diff: string;
         state: string;
@@ -264,5 +286,8 @@ export async function pipelineDaemon(
   };
   return self;
 }
+/** The daemon ended amid the calls of the last turn, and the list says what to do then. */
+const isCutOff = (seen: Seen): boolean =>
+  /interrupted, result unknown|not started/.test(JSON.stringify(seen.blocks.at(-1) ?? ''));
 const listed = (text: string): string[] =>
   [...text.matchAll(/^(item-\d+): a (?:mail|meeting)$/gm)].map((m) => m[1] ?? '');

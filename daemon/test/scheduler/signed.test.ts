@@ -4,7 +4,7 @@ import type { AutomationRef, Json, MandateOffer } from '@xinu/proto';
 import type { Automation, Script } from '../../src/scheduler/automation.ts';
 import { registerJob } from '../../src/scheduler/registries.ts';
 import type { Asked } from '../../src/scheduler/versions.ts';
-import type { EffectOf } from '../../src/tools/types.ts';
+import type { EffectOf, Tool } from '../../src/tools/types.ts';
 import { WHY, automation, every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
 import { signSheet } from '../support/mandates.ts';
@@ -61,25 +61,36 @@ test('version.approved_keeps_running: an edit waits for its signature, and the v
 });
 
 test('version.tools: a bot has what only works in here, and what can act outside only when the owner has put it in its list', async (t) => {
-  const x = await triggersLab(t);
+  const has = (name: string, effects: Record<string, EffectOf>): Tool => ({
+    ...{ name, description: 'A tool of this test.', load: 'deferred' },
+    operations: Object.fromEntries(
+      Object.entries(effects).map(([op, effect]) => [
+        op,
+        { schema: { type: 'object' }, effect, labels: { readsPrivate: false, returnsUntrusted: false } },
+      ]),
+    ),
+    facts: () => Promise.reject(new Error('nobody calls it here')),
+    run: () => Promise.reject(new Error('nobody calls it here')),
+  });
+  const all = [
+    has('fixture_rows', { list: 'read', write: 'internal_write' }),
+    has('fixture_post', { read: 'read', send: 'external_effect' }),
+    // It has a harmless name, and says itself what it does.
+    has('fixture_reads', { read: 'external_effect' }),
+    has('fixture_opens', { open: () => 'read' }),
+  ];
+  const x = await triggersLab(
+    t,
+    {},
+    {
+      wire(h) {
+        h.extend('toolRegistry', (r) => {
+          for (const tool of all) r.register(tool);
+        });
+      },
+    },
+  );
   await x.putBots('ada');
-  const has = (name: string, effects: Record<string, EffectOf>): void =>
-    x.b.port('toolRegistry').register({
-      ...{ name, description: 'A tool of this test.', load: 'deferred' },
-      operations: Object.fromEntries(
-        Object.entries(effects).map(([op, effect]) => [
-          op,
-          { schema: { type: 'object' }, effect, labels: { readsPrivate: false, returnsUntrusted: false } },
-        ]),
-      ),
-      facts: () => Promise.reject(new Error('nobody calls it here')),
-      run: () => Promise.reject(new Error('nobody calls it here')),
-    });
-  has('fixture_rows', { list: 'read', write: 'internal_write' });
-  has('fixture_post', { read: 'read', send: 'external_effect' });
-  // It has a harmless name, and says itself what it does.
-  has('fixture_reads', { read: 'external_effect' });
-  has('fixture_opens', { open: () => 'read' });
   const makes = (tools: string[], from: Partial<Asked> = {}) =>
     x.propose(asks({ tools }), { bot: 'ada', ...from });
   const isRefused = { code: 'invalid_argument', message: /this bot does not have/ };
