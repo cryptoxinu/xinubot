@@ -42,7 +42,7 @@ export const arranged = (
   o: How = {},
 ): Promise<Added> => changed(old, [{ op: 'arrange', table, ...how }], o);
 
-/** Changes a table by one step and checks it by the other one, as two processes do it. */
+/** Changes a workbook by one step and checks it by the other one, as two processes do it. */
 export async function changed(old: Buffer, changes: LocalChange[], o: How = {}): Promise<Added> {
   const { name = 'book.xlsx' } = o;
   const change: Change = {
