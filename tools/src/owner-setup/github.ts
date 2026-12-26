@@ -14,7 +14,7 @@ export interface Rule {
 export interface Room extends Rule {
   wait: number;
   /** Its approval is all that it is for, so a secret in it would be one that nobody needs there. */
-  isBare?: true;
+  isBare?: boolean;
 }
 export const ENVIRONMENTS: Readonly<Record<string, Room>> = {
   live: { name: 'main', type: 'branch', wait: 10 },

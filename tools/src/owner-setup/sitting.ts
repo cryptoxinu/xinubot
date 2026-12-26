@@ -1,6 +1,5 @@
 import { X509Certificate, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
 import { Apple, AppleAway, AppleRefused, type Item } from './apple.ts';
 import { GitHub, type Rooms } from './github.ts';
 import { KEPT_AS } from './kept.ts';
