@@ -14,6 +14,7 @@ import {
   type PairingOffer,
   type PolicyClosed,
   type PolicyRule,
+  type PolicyTold,
   type SessionState,
 } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
@@ -250,6 +251,8 @@ export class FakeHelper {
     try {
       if (method === 'vault.seal')
         return this.vault.seal(p as unknown as HelperParams['vault.seal']) as unknown as Json;
+      if (method === 'vault.seal_more')
+        return this.vault.sealMore(p as unknown as HelperParams['vault.seal_more']);
       if (method === 'vault.put_back')
         return this.vault.putBack(p as unknown as HelperParams['vault.put_back']);
       if (method === 'vault.settle')
@@ -354,6 +357,10 @@ export class FakeHelper {
         return { verdict: this.memory.seen(p as unknown as PolicyRule) };
       case 'system.policy_closed':
         return { verdict: this.memory.closed(p as unknown as PolicyClosed) };
+      case 'system.policy_told':
+        return {
+          verdicts: this.memory.told((p as unknown as PolicyTold).told).map((verdict) => ({ verdict })),
+        };
       default:
         throw new Refusal('unsupported', `${method} is not in this build`);
     }

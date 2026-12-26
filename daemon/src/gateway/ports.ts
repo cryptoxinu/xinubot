@@ -12,7 +12,9 @@ import type {
   HealthResult,
   HouseNow,
   Json,
+  LinkChoice,
   LinkPlace,
+  LinkView,
   MissedEntry,
   OwnerBody,
   OwnerSigned,
@@ -23,7 +25,9 @@ import type {
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
+import type { LateWords } from './late-words.ts';
 import type { PauseSwitch } from '../engine/types.ts';
+import type { LinkOwn, LinkSeen } from '../link/choice.ts';
 import type { Device } from './devices.ts';
 import type { Deed } from './under-question.ts';
 import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
@@ -82,7 +86,7 @@ export interface LinkAdmission {
   changed(fn: () => void): void;
 }
 /**
- * L88a: who may call. `gone` has the daemon's signed word for each device that was revoked. `off`: why nobody gets in
+ * L88a: who may call. `own`: the relay of the owner's own, and what it may still pass on. `gone` has the daemon's signed word for each device that was revoked. `off`: why nobody gets in
  * now, whoever is on the list, in words for the owner.
  */
 export interface LinkList {
@@ -92,6 +96,12 @@ export interface LinkList {
   offered?: string[];
   gone?: { key: string; word: string }[];
   off?: string;
+  own?: LinkOwn;
+}
+/** L88b: how it stands with the relays, and the owner's choice at the menu of Xinu Host. */
+export interface LinkSwitch {
+  seen(s: LinkSeen): LinkView;
+  choose(choice: LinkChoice, rev: number): LinkView;
 }
 /** L88a: who starts `xinu-link`, and so passes the list on to it. */
 export interface LinkHost {
@@ -397,6 +407,7 @@ declare module '../host.ts' {
     pairingHost: PairingHost;
     linkAdmission: LinkAdmission;
     linkHost: LinkHost;
+    linkSwitch: LinkSwitch;
     secretCarrier: SecretCarrier;
     decision: DecisionPort;
     hostApproval: HostApproval;
@@ -409,6 +420,8 @@ declare module '../host.ts' {
     // Provided by the gateway.
     devices: DeviceService;
     ownerSigned: OwnerSignedCheck;
+    /** What the model that answers finds in a message of the owner after all (R-312, step 5). */
+    lateWords: Pick<LateWords, 'catch'>;
     presence: Presence;
     setupRows: SetupRows;
     pairing: PairingService;

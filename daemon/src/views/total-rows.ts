@@ -276,21 +276,29 @@ const isYear = (n: number): boolean => Number.isInteger(n) && n > 1900 && n < 21
 
 /** The rules whose number is wrong when a total is counted with its rows. */
 const ADDS = ['sum', 'mean', 'share', 'min', 'max', 'change'];
-/** The figures over a field of this block. */
+/** The figures over a field of this block, the two sides of `left` and `per` among them. */
 const overField = (
   view: View,
   b: Listing,
 ): { path: string; field: string; counts: (row: Row) => boolean }[] =>
-  [...workedAt(view)].flatMap(({ path, value: { rule = '', of, where } }) =>
-    !ADDS.includes(rule) || of?.block !== b.id
-      ? []
-      : [
-          {
-            ...{ path: `${path}.of`, field: of.field ?? 'end' },
-            counts: (row) => where === undefined || rule === 'share' || matches(row, where, stateOf(view)),
-          },
-        ],
-  );
+  [...workedAt(view)]
+    .flatMap(({ path, value }) => [
+      { path, value },
+      ...(['a', 'b'] as const).flatMap((side) => {
+        const inner = value[side];
+        return typeof inner === 'object' ? [{ path: `${path}.${side}`, value: inner }] : [];
+      }),
+    ])
+    .flatMap(({ path, value: { rule = '', of, where } }) =>
+      !ADDS.includes(rule) || of?.block !== b.id
+        ? []
+        : [
+            {
+              ...{ path: `${path}.of`, field: of.field ?? 'end' },
+              counts: (row) => where === undefined || rule === 'share' || matches(row, where, stateOf(view)),
+            },
+          ],
+    );
 
 /** Code vouches for no sum over a list with a total that nobody can explain. */
 function vouchForNone(view: View, b: Listing, read: Reading, report: Report): void {

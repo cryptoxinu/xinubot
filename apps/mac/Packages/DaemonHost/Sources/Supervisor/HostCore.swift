@@ -185,6 +185,13 @@ public final class HostCore: Sendable {
     // Before the daemon can ask for a credential, every protection was looked at.
     await parts.monitor.check()
     await parts.link?.look()
+    let line = line
+    await parts.link?.tells { seen in
+      guard let peer = line.peer else {
+        throw HelperFailure(.toolFailed, "Xinu Bot is not running")
+      }
+      return try await peer.call(.daemonLinkSeen, seen)
+    }
     await supervisor.start()
   }
 
@@ -284,6 +291,29 @@ public final class HostCore: Sendable {
   public func isolate() async throws { try await parts.link?.isolate() }
   public func rejoin() async throws { try await parts.link?.rejoin() }
 
+  /// The owner's choice at this Mac. A relay is tried first, and one that does not lead here changes nothing (rule 17).
+  public func connect(by choice: LinkChoice) async throws {
+    guard let link = parts.link, let view = link.view else {
+      throw HelperFailure(.conflict, "Xinu Bot has not said yet how your devices reach it")
+    }
+    let kind: LinkRelay.Kind? =
+      switch choice {
+      case .free: .free
+      case .own: .own
+      default: nil
+      }
+    if let kind, await !link.leads(over: kind) {
+      let why =
+        kind == .free
+        ? "iroh's free relay does not answer"
+        : view.spent ? "our relay has used its share for this month" : "our relay does not answer"
+      throw HelperFailure(.conflict, "\(why). Nothing was changed")
+    }
+    let params = LinkChooseParams(choice: choice, rev: view.rev)
+    let new: LinkView = try await daemon().call(.daemonLinkChoose, params)
+    await link.took(new)
+  }
+
   /// The daemon, while it can be asked.
   public func daemon() throws -> any DaemonCalling {
     guard let peer = line.peer else {
@@ -364,6 +394,7 @@ public final class HostCore: Sendable {
       }
     inputs.signatureFault = state == .notOurs
     inputs.link = parts.link?.health
+    inputs.relays = parts.link?.view
     return HostView(
       state: state, status: status, inputs: inputs,
       pendingRevocations: service.enrolment.pendingRevocations)

@@ -14,7 +14,27 @@ const MOST_OUTPUT = 400;
 const MOST_MS = 60_000;
 /** The end of what the bot had said, where its question stands. */
 const PREVIOUS = 2_000;
-const MOST_WORDS = 12_000;
+/** What one request holds of the owner's words. */
+export const MOST_WORDS = 12_000;
+/** The owner's words as they are sent: where other hands wrote stand spaces, which are no words. */
+export const asSent = (words: string): string =>
+  words.replace(/[^\S\n]{8,}/gu, ' ').replace(/(?:[^\S\n]*\n){4,}/gu, '\n\n\n');
+/** The words in pieces that one request holds each, cut behind a line, a sentence or a word. */
+export function piecesOf(words: string): string[] {
+  const pieces: string[] = [];
+  let left = asSent(words);
+  while (left.length > MOST_WORDS) {
+    const most = left.slice(0, MOST_WORDS);
+    const ends = [/\n(?=[^\n]*$)/u, /[.!?]\s(?!.*[.!?]\s)/su, /\s(?=\S*$)/u].map((e) => {
+      const m = e.exec(most);
+      return m === null ? 0 : m.index + m[0].length;
+    });
+    const end = ends.find((n) => n > MOST_WORDS / 2) ?? MOST_WORDS;
+    pieces.push(left.slice(0, end));
+    left = left.slice(end);
+  }
+  return [...pieces, left].filter((p, i) => i === 0 || p.trim() !== '');
+}
 
 export type Stance = 'affirmed' | 'guessed' | 'asked' | 'past' | 'denied' | 'done' | 'forget';
 /** Who shall know it, when the owner says so. */
@@ -45,7 +65,7 @@ export interface Asked {
   /** Of all that is sent. */
   labels: Labels;
   previous: string;
-  /** With a line before each part that says its day, when they are of several days. */
+  /** With a line before each part that says its day, when they are of several days. At most `MOST_WORDS`. */
   words: string;
   today: string;
   shown: readonly Fact[];
@@ -113,7 +133,7 @@ export async function readTurn(p: AskParts, q: Asked, signal: AbortSignal): Prom
     ...(q.previous.trim() === '' ? [] : [marked('assistant_said', q.previous.slice(-PREVIOUS))]),
     ...(rows.length === 0 ? [] : [marked('stored_rows', rows.join('\n'))]),
     `Today is ${weekday(q.today)}, ${q.today}.`,
-    marked('owner_said', q.words.slice(-MOST_WORDS)),
+    marked('owner_said', q.words),
   ].join('\n\n');
   const stop = new AbortController();
   const timer = p.clock.setTimer(MOST_MS, () => stop.abort());

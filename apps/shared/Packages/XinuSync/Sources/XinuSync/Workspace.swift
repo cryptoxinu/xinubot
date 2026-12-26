@@ -38,6 +38,7 @@ public final class Workspace {
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
+  public let connection: Connection
   public let news: News
   /// What the stream says of the house.
   public let house: HouseFeed
@@ -91,7 +92,8 @@ public final class Workspace {
     now: @escaping @Sendable () -> Date,
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
-    onSecret: @escaping @Sendable () async -> Void
+    onSecret: @escaping @Sendable () async -> Void,
+    onLink: @escaping @Sendable (LinkView) async -> Void
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
@@ -124,6 +126,8 @@ public final class Workspace {
       notifier: platform.notifier, live: live, news: news, house: house, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked)
+    connection = Connection(
+      engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
     secret =
       identity.gaveSecret == true
       ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
@@ -156,6 +160,7 @@ public final class Workspace {
       await ownNotices.build(ends: buildEnds, now: now())
       noticePermission = await notices.permission()
     }
+    await connection.open()
     if let earlier {
       // Apart from the connection, which must not wait for a Mac that is gone.
       await engine.whenLive { [weak earlier] in
@@ -246,6 +251,7 @@ public final class Workspace {
 
   func close() async {
     for task in watching { task.cancel() }
+    connection.close()
     idling?.cancel()
     earlier?.close()
     registering?.cancel()
@@ -435,6 +441,10 @@ public final class Workspace {
   }
 
   // MARK: Acting
+
+  /// Whether the Mac is new enough for this route of the protocol, such as `GET /update`. A screen that needs a newer
+  /// one says "Update Xinu Bot on your Mac" in its own place, and the rest goes on.
+  public func has(_ route: String) async -> Bool { await engine.has(route) }
 
   /// Another route on a live, verified link, or not at all.
   @discardableResult
@@ -677,8 +687,15 @@ public final class Workspace {
     guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
       throw VerifyError.wrongCreator
     }
+    try await sign(body.grants.map(\.body), reason: reason, ifStill: isAsked)
+  }
+
+  /// Permissions as the daemon made them, under one look at the face.
+  public func sign(
+    _ bodies: [GrantBody], reason: String, ifStill isAsked: StillAsked = { true }
+  ) async throws {
     let grants = try await signing(ifStill: isAsked) {
-      try await $0.renew(body.grants.map(\.body), reason: reason)
+      try await $0.renew(bodies, reason: reason)
     }
     try await now(
       Mutation(kind: .other, route: "POST /policy/confirm", body: ["grants": try json(grants)]))
@@ -742,6 +759,7 @@ public final class Workspace {
     case .resume: ("POST /resume", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
+    case .linkRelay: ("PUT /link/relay", [:])
     case .purge(let purge):
       ("POST /memory/purge", ["refs": .array(purge.refs.map(JSONValue.string))])
     case .resolve(let resolve): ("POST /actions/\(resolve.actionId)/resolve", [:])

@@ -31,7 +31,10 @@ struct ListView: View {
           action: model.action(block.action)
         ) {
           RowStack(count: rows.map(\.count).reduce(0, +)) {
-            if parts.allSatisfy(\.rows.isEmpty) { NothingLine(hasRows: !block.rows.isEmpty) }
+            let unshown = model.unshown(.list(block))
+            if unshown == nil, parts.allSatisfy(\.rows.isEmpty) {
+              NothingLine(hasRows: !block.rows.isEmpty)
+            }
             ForEach(Array(parts.enumerated()), id: \.offset) { place, part in
               if let name = part.name {
                 Heading(title: name, aside: "\(part.count)")
@@ -51,6 +54,7 @@ struct ListView: View {
                 RowView(row: $1, ends: ends)
               }
             }
+            if let unshown { NothingLine(unshown).padding(.top, Space.xs) }
           }
         }
       }

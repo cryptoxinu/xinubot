@@ -11,6 +11,8 @@
     "./checks": "./gen/ts/checks.ts",
     "./signing": "./src/signing.ts",
     "./keys": "./src/keys.ts",
+    "./since": "./src/since.ts",
+    "./additions": "./gen/ts/additions.ts",
     "./wire": "./src/wire.ts",
     "./house": "./house/channel.ts",
     "./decode": "./src/decode.ts",

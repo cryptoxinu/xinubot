@@ -75,6 +75,16 @@ export const isUntold = (r: Reader): boolean =>
 export const isFolderClosed = (r: Reader, folderId: string): boolean =>
   r.prepare("SELECT 1 AS n FROM host_closed WHERE kind = 'folder' AND key = ?").get([folderId]) !== undefined;
 
+/** The folders that are open at this path to this space. */
+export const foldersAt = (r: Reader, path: string, space: string): { id: string; access: string }[] =>
+  r
+    .prepare(
+      `SELECT id, access FROM folders
+       WHERE path = ? AND space = ? AND revoked_at IS NULL AND opened_by = 'daemon' ORDER BY id`,
+    )
+    .all([path, space])
+    .map((row) => ({ id: String(row['id']), access: String(row['access']) }));
+
 /**
  * What stands in the place of a rule that the owner signed and that is not in the database as it was signed: the value
  * that lets the least happen. Undefined where a rule that is not there gives nothing anyway.

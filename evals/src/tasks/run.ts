@@ -59,7 +59,9 @@ const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
 
 /** The model of a live run, in the place of a trace. `ledger` holds the worst cost of each request before it leaves. */
 export interface Live {
-  model: Omit<RealModel, 'dayMicro'>;
+  // A live run always has a real sign-in: its `at` and `key` are set at the source (live/tasks/play.ts), unlike the
+  // optional fields a scripted whole-daemon test may leave to defaults, so require them here.
+  model: Required<Omit<RealModel, 'dayMicro'>>;
   ledger: Ledger;
 }
 /** A real model thinks, and a page or a command takes its time. */

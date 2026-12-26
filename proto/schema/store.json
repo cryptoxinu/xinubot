@@ -1116,6 +1116,18 @@
       },
       "primaryKey": ["id"]
     },
+    "shipped_parts": {
+      "columns": {
+        "bot": { "type": "text", "mark": "metadata" },
+        "part": { "type": "text", "mark": "metadata" },
+        "recipe": { "type": "text", "mark": "metadata" },
+        "version": { "type": "text", "mark": "metadata" },
+        "given": { "type": "text", "mark": "metadata" },
+        "change_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["bot", "part"]
+    },
     "commit_map": {
       "columns": {
         "old_commit": { "type": "text", "mark": "metadata" },

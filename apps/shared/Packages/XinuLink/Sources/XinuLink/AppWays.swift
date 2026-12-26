@@ -11,7 +11,8 @@ public enum AppWays {
     switch place {
     case .link(let place):
       guard let secret, let carrier = carrier(to: place) else { return nil }
-      return LinkTransport(to: place, secret: secret, carrier: carrier)
+      return LinkTransport(
+        to: place, secret: secret, carrier: carrier, others: RealCarrier.freeRelays)
     case .name(let host):
       #if DEBUG
         return URLSessionTransport(host: host)

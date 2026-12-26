@@ -525,6 +525,37 @@ private final class HeldClock: Clock {
     #expect(actions.map(\.id) == ["done", "give_up"])
   }
 
+  // MARK: Offered in a talk
+
+  /// The owner taps the card, then the space. Until that second tap nothing is asked of the daemon.
+  @Test func anOfferedServiceIsConnectedForTheSpaceThatWasAsked() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = ConnectionFlow(
+      .service("google"), for: "work", model: scene.model, stage: scene.stage, ports: [0])
+    flow.missed()
+    #expect(flow.page == .service("google"))
+    #expect(flow.spaces == ["work", "personal"])
+    #expect(await scene.asked("/accounts").isEmpty)
+    await flow.connect(to: flow.spaces[0])
+    #expect(flow.row?.space == "work")
+    guard case .connected = flow.page else {
+      Issue.record("the page is \(flow.page)")
+      return
+    }
+  }
+
+  @Test func withoutACardPersonalStandsFirst() async throws {
+    let scene = try await ConnectionsScene()
+    #expect(scene.flow(.service("google")).spaces == ["personal", "work"])
+  }
+
+  @Test func anOfferOfAServiceThatIsGoneSaysSo() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = scene.flow(.service("not_there"))
+    flow.missed()
+    #expect(flow.page == .said(Words.notOffered))
+  }
+
   @Test func pauseIsAtOnceAndResumeIsSigned() async throws {
     let scene = try await ConnectionsScene([
       DemoConnections.connected("acc_1", "sam@example.com")

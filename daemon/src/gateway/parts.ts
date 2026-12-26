@@ -1,6 +1,8 @@
 import type { Json, RouteId } from '@xinu/proto';
 import type { FileWords } from '../bots/file-words.ts';
 import type { Host } from '../host.ts';
+import type { LinkSetting } from '../link/choice.ts';
+import type { LateWords } from './late-words.ts';
 import type { Intake } from '../vault/intake.ts';
 import type { OwnerWords } from './accept.ts';
 import type { Mutations } from '../routes.ts';
@@ -27,9 +29,13 @@ export interface Parts {
   pairing: Pairing;
   presence: PresenceBook;
   intake: Intake;
+  late: LateWords;
   words: OwnerWords;
   files: FileWords;
   sync: Sync;
+  link: LinkSetting;
+  /** What Xinu Host must know of the link has changed. */
+  linkChanged: () => void;
   /** While an unfinished update waits for the owner: the routes that answer (L86). Every other one says so. */
   only: { routes: ReadonlySet<RouteId>; why: () => Error } | null;
 }

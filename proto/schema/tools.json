@@ -323,12 +323,26 @@
         "act": { "effect": "external_effect" }
       }
     },
+    "vault_catch": {
+      "load": "deferred",
+      "lane": "L80b",
+      "labels": [],
+      "operations": {
+        "catch": { "effect": "internal_write" }
+      }
+    },
     "mcp:<server>:<tool>": {
       "load": "deferred",
       "lane": "L28",
       "labels": ["untrusted"],
       "operations": {},
       "privateWhen": "set by the owner"
+    },
+    "connections": {
+      "load": "deferred",
+      "lane": "L36d",
+      "labels": ["per_result"],
+      "operations": { "state": { "effect": "read" }, "offer": { "effect": "internal_write" } }
     },
     "house": {
       "load": "deferred",

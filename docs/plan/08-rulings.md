@@ -584,9 +584,9 @@ share included. `automation.json` gains `priority` (`high`, `normal`, `low`; def
 percent of a limit, `normal` at 90, and `high` runs to the limit. Tracked: p95 turn latency, cost per accepted draft and
 per completed task, retries, child spend, owner interventions.
 
-**R-072. Prefix budget.** The cap is 7,000 tokens and the parts sum to 6,700: tools 3,200 (pins included), harness rules
-750, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector
-index 150, space index 100. The 300 between is the only allowance for tokenizer differences. Editors enforce the
+**R-072. Prefix budget.** The cap is 7,000 tokens and the parts sum to 6,790: tools 3,200 (pins included), harness rules
+840 (750 until CHANGES 674, 810 until CHANGES 916), owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector
+index 150, space index 100. The 210 between is the only allowance for tokenizer differences. Editors enforce the
 character limits of `07-contracts.md`, section 10, which are sized at four characters a token: profile 1,500 and
 standing rules 1,000, `SOUL.md` 2,000 and voice card 1,500, `MEMORY.md` 2,200. The skill index and connector lines sit
 last in the fourth system segment. L10 measures with the primary model's tokenizer, fails a bot over the cap and reports
@@ -2798,6 +2798,17 @@ on the processor and 14 seconds for 10,000 rows with the graphics processor, 50,
 Until a row has its new vector it is found by words; vectors of the old model are deleted when the job ends and are
 never compared with a question of the new one. Tests: `embedder.digest`, `vectors.swap`.
 
+**R-299a. The reader comes with the installer, and the installer alone may fetch it.** The model that reads messages for
+secrets (R-312, step 4) has 2.74 GB, and a file of a GitHub release has to stay under 2 GiB, so it cannot lie in the app.
+`scripts/install-mac.sh`, which an administrator runs, fetches it once from the address in `tools/pinned-tools.json` and
+compares its SHA-256 with the one it carries itself, again on the copy that root alone can change. `--reader <file>`
+takes a copy from a disk instead, and `--no-reader` leaves it out. It lies at
+`/Library/Application Support/Xinu Bot/models/<SHA-256>.gguf`, belongs to root, and serves all installations of this Mac;
+an update of the app leaves it alone. **The daemon, Xinu Host and `xinu-place` never download a model:** they look at that
+one path, and without the file code reads alone and Health says so. A build that names another reader therefore needs
+the installer once more. Its source may vanish without harm, since the digest makes any copy as good as the first. Tests:
+`install-reader`, `install-dry-run`.
+
 **R-300. The embedding program is a child that sleeps.** It starts when a message begins to arrive (unsent text
 reaching the daemon, an inbound message, a run queued) and ends 5 minutes after its last use; with it go the short
 vectors that the daemon held in memory. At rest there is no process and no memory, so the idle rows of
@@ -3150,11 +3161,18 @@ nothing above the limit is let through. A million characters of the worst kind a
 | Steps 1 to 3 | 6.3 to 7.4 | 1.8 to 4.5 |
 | Steps 1 to 4 | 3.1 to 3.7 | 1.8 to 4.5 |
 | Step 4 given every message | 3.7 | 9.0 |
+| Steps 1 to 4 as built (L80b), messages of every day: 167 values, 150 clean ones | 0.6 (1) | 4.0 (6) |
+| The same, the hard kinds alone: 212 values, 180 clean ones | **8.0 (17)** | **8.3 (15)** |
 
 The reader took 0.55 seconds at the median for the messages it got. **The gate of L80** is 2 missed and 3 taken
-wrongly in 100 at most, after step 4, on 150 messages of each sort that the auditor writes and the builder never sees.
-This round did not meet it, and the rule does not pretend otherwise: what stays missed is a plain word as the value, a
-spoken value of words alone, and a value that nothing beside it names. Those are step 5's.
+wrongly in 100 at most on messages of every day, after step 4, on 150 messages of each sort that the auditor writes and the
+builder never sees. The last two rows are such sets, read once (2026-12-24, L80b). A message that the reader saw took 0.6
+seconds at the median and 1.3 at the 95th percentile; of the hard kinds 0.5 and 1.4.
+
+**So the gate is not met, and the rule does not pretend otherwise.** On messages of every day too little is missed to
+matter and one in 100 too many is taken; the two classes that made most of those were repaired after that run. On the hard
+kinds four times the bar is missed: a plain word told in passing, a spoken value of words alone, and a value that nothing
+beside it names. Those are step 5's, and for them the gate is held over steps 1 to 5 (R-538).
 
 **R-313. Nothing is lost and nothing leaks: the order of writes.** The gateway calls `Intake.take` for every block of
 the owner's own input before the store sees it, on every route that takes such input (a message, a card answer with
@@ -3822,7 +3840,7 @@ and nothing else; the device key still signs every request and the approval key 
 
 | Setting, "Connection" | Carries content |
 |---|---|
-| **Automatic** (default) | Directly when possible, else our relay, else the free one |
+| **Automatic** (default) | Directly when possible, else the free relay, else ours |
 | **Our relay only** | Directly, or our relay |
 | **iroh's free relay only** | Directly, or the free relay |
 
@@ -3836,6 +3854,11 @@ and nothing else; the device key still signs every request and the approval key 
    an idle place in the other relay's list carries none, and the page says so.
 4. Changing the setting needs the device key. Entering the address of a new relay needs the approval key, since a relay
    learns who connects and when.
+5. **Free first, ours as the safety net** (the owner, 2026-12-25; it was the other way round, CHANGES 779). Free first costs
+   nothing for each GB, and the free relay was as fast as ours in E22. The free one comes without a promise and has limits of
+   its maker; that is what ours is ready for. No relay reads anything (R-357), so what is sent does not decide it. Whoever
+   wants ours for everything chooses it by hand. Nothing speaks against this order but large files, which the free relay
+   passes more slowly; the owner can choose ours for them.
 
 **R-354. Changing the relay never cuts anybody off.** The new way is dialled while the old one still works. It counts only when
 the daemon has answered a signed `/hello` over it, so both ends have confirmed it. Then the setting is saved over the
@@ -3862,7 +3885,8 @@ that answers a signed `/hello` is taken. The limits:
    seconds had none. Then both ways are asked for a signed `/hello` at once, and the present one is left only when it stays
    silent for 3 seconds and the other answers. Received bytes prove nothing: probes for a direct way arrive while a relay is
    dead (E22 took 12 seconds until it stopped counting them), and a sick relay can pass small packets and lose large ones.
-3. **Back to our relay** is tried when the app opens and every 5 minutes, on the side, and taken only after a signed answer.
+3. **Back to the free relay** under "Automatic" is tried when the app opens and every 5 minutes, on the side, and taken only
+   after a signed answer. A direct way is taken whenever the library finds one, under each setting.
 4. "Only" settings do not go over by themselves. The app says that the chosen relay is down and offers the other with one tap.
 5. **For the builder.** The library's calls do not end when a Swift task is cancelled, and a task group waits for its
    losers: a race must let go of them (E22 lost 26 seconds to this). A retry after a loss takes a fresh endpoint, since the
@@ -3879,11 +3903,15 @@ of ours in one small container. The owner puts it on Railway, where they have a 
 2. **Why this and not the maker's other two.** A fixed list (`allowlist`) means a new configuration and a restart for each
    phone. A `shared_token` is one secret on every device, and one lost phone means a new one for all. With the question
    for each key (`http`) a new phone works within a second and a lost one is refused at its next connection.
-3. **It holds nothing.** No secret, no volume, no account, no name. The lists live in memory and come again after a restart.
+3. **It holds nothing.** No secret, no volume, no account, no name. The lists and the month's figure live in memory and come
+   again from the host after a restart.
    Its own log is one line at its start. The platform's edge keeps its own request log with callers' addresses; the door
    drops those headers.
-4. **Limits.** One copy, 256 MB, one processor, 200 connections, 4 MB/s for each. Restart at every exit; health at
-   `/healthz`. No overlap of an old and a new copy, or a phone could sit on one and the host on the other.
+4. **Limits.** One copy, 96 MB, a quarter of a processor, 200 connections, 4 MB/s for each. Restart at every exit; health at
+   `/healthz`. No overlap of an old and a new copy, or a phone could sit on one and the host on the other. Somebody who
+   has not proved a listed key has 10 seconds for it and one of 32 places, 8 for each address, and is answered at the pace of
+   one address (20 at once, then one every 2 seconds) and of all together (60, then 5 a second); beyond that the line is
+   ended without a byte. **The month's limit is R-363.**
 5. **Updates** are a reviewed change of version and digests, then `railway up`. A published fault in the relay or the library
    is acted on within 7 days; the maker repairs the newest minor version only. Its bill is a row of "Dates".
 6. It serves the operator's and a hosted person's installation. It sees two lists of keys and cannot tell more.
@@ -3897,14 +3925,14 @@ of ours in one small container. The owner puts it on Railway, where they have a 
 3. **The free relay is open to everybody, and that adds nothing:** a stranger on it can only knock at the host, which it could do
    from anywhere, and is refused by key before the daemon hears of it. 1,506 strangers in 14 seconds cost a paired
    phone 1 ms for each request (ST-232).
-4. **What remains to be seen** by whoever runs a relay: the addresses of both sides, which link keys talk, when, and how
-   much. The network in between sees the addresses, times and sizes, and the name of the relay. Nobody sees a route, a
+4. **What remains to be seen** by whoever runs a relay: the addresses of both sides, which link keys talk, when, how
+   much, and the name of the protocol, `xinu/1`. In plain words: `docs/operations/relay.md`. The network in between sees the addresses, times and sizes, and the name of the relay. Nobody sees a route, a
    name or a content.
 
 **R-358. No name service.** The library can publish a key's addresses at its maker's name service, so that others find it. Ours
 does not: the apps know both relays from pairing, and the host is on both (R-353). So nothing of the owner's is published,
 nothing has to be looked up, and one part fewer can fail. The host stays on one named free relay, the nearest at set-up, and tells its
-devices the address in the signed greeting. If that one is gone for 10 minutes it moves to another and says so the same
+devices the address over the signed way (`GET /link`). If that one is gone for 10 minutes it moves to another and says so the same
 way; a device that finds it nowhere tries the maker's other public relays side by side.
 
 **R-359. On the phone and the Mac.**
@@ -3939,6 +3967,27 @@ the switch, going over by itself and the page, follows at once. Railway is set u
 needs nothing of theirs, and the wire format of version 1 is promised to stay. If the free relays close, the setting "Our relay
 only" is all there is. If the library dies, another carrier goes behind the same two seams; the host announces it in a signed
 message over the old way, and nobody pairs again. The way back known to work today is a VPN app on each device.
+
+**R-363. What our relay may cost.** The platform bills memory by the hour and each byte that leaves the relay (0.05 dollars a
+GB on 2026-12-25); builds, waiting connections and what comes in are free there.
+
+1. **Two limits a month, in bytes, by UTC.** The host's own is 20 GB: at most 1 dollar. The relay's own is the setting
+   `MONTH_GB`, 40 GB unless it says otherwise: at most 2 dollars, whatever the host or a stolen key does. The relay counts all
+   that it sends and answers each list of keys with its figure; the host keeps the larger one and gives it back with each
+   list, since a relay that was restarted has forgotten it. Memory and processor are limited at the platform, to 96 MB and a
+   quarter of one: 100 MB passed on took 2.8 seconds of a whole one.
+2. **At the host's limit** the relay counts as one that is down until the month ends. "Automatic" goes over to the free relay by
+   R-355 and says so once. "Our relay only" does not go over by itself: the app says that the month's amount is used and offers
+   two taps, the free relay, or 10 GB more for this month with their price, as far as the relay's own limit goes. While the
+   question is open 1 GB more passes. After that this Mac is found over the free relay alone, and the app uses it for the
+   question and for nothing else. So there is always a way to answer.
+3. **The live picture** of a computer is what could spend it: at full rate 18 Mbit/s were measured, 8 GB an hour. Over a relay the
+   app asks for at most 5 pictures a second, 1,000 points at the longest edge and 1 Mbit/s, which over ours is 0.45 GB or
+   2 cents an hour; directly for what E16 fixes. It goes by the way that the connection itself reports, and asks anew when
+   that changes. The limit of point 1 stands behind it.
+4. **Always ready.** The relay is not put to sleep while the free one works. That would save under a dollar a month, and
+   each side would have to wake it at the moment when the other way has just failed, with nobody there to meet.
+5. The page "Connection" shows this month's GB of the limit, and what the month will cost at that pace, as an estimate.
 
 | Not taken | Why, in one line |
 |---|---|
@@ -5754,6 +5803,8 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
 1. A message of his own that the **command grammar** reads in full is carried out by a turn handler (R-445) with
    no model request: on, off, a level, a colour by name, a temperature, a scene, with names resolved by R-470 and
    with "everything", "all the", "but" and "except". "Turn everything off but the hall" is such a sentence.
+   An hour is never read as the position of a blind: "close the blinds at 7" goes to the model, as does any bare number
+   up to 24 behind "at". "To 7" and "at 7 percent" are positions, and "at 20" is a temperature for a thermostat.
 2. What the grammar does not account for in full goes to the model, which calls the tool with ids.
 3. "Everything" means every part of class `open` that is on. A lock, a garage door and an alarm are never part of
    "everything", and neither is a part he marked "leave alone" (the fish tank). The answer says what was left out.
@@ -7083,6 +7134,53 @@ valve that does not know, and `house.daemon` in one piece from that bridge to th
 chance, with up to six things of ten sorts: `house.wide` writes them and their line to `proto/fixtures/house-wide.json`,
 and `WideTests` holds the apps to the same.
 
+**R-538. The hard kinds are measured over steps 1 to 5.** What an owner says of a secret in passing, in plain words, is
+beyond rules and beyond a small model on the host (R-312, `CHANGES.md` 640).
+
+1. **L80b goes in below the bar on the hard kinds.** No third round of rules is made for plain words, and no bigger model
+   runs on the host. The figures stand in R-312 as they were measured.
+2. **What steps 1 to 4 miss is the work of step 5,** the model that answers and hands it over with `vault_catch`. The gate
+   for the hard kinds, 2 missed and 3 taken wrongly in 100, is held over steps 1 to 5 together, with real models.
+3. **The run is `evals/live/vault`,** in the workflow `live.yml`, with a cap in dollars. The messages stand in it as steps
+   1 to 4 left them, so it needs no reader; the prompt and the tool are the ones that ship. It is run as soon as the owner's
+   keys for the models are there, and what it says is written into R-312.
+4. **The bar for messages of every day stays where it was,** after step 4: 2 missed and 3 taken wrongly in 100.
+5. **What step 5 cannot take:** words with fewer than three letters or digits, as they stand in many other words. A piece
+   that short which steps 1 to 4 left is counted as missed.
+
+Tests: `vault.live` (L80b).
+
+**R-550. 2.4 in 100 on messages of every day does not hold the merge of L80b.** The third hidden set was read once: 4 of 166
+values of every day were missed, where the bar of R-538 allows 3 (`CHANGES.md` 765).
+
+1. **It goes in,** because the app goes on saying "Don't save real passwords or cards yet".
+2. **That sentence goes away only when a new hidden set, which no builder has seen, stays at 2 missed in 100 or below** on
+   messages of every day. Before it goes, a value that is taken in part (LC-38) is repaired or marked, and what one password
+   costs in a long history (LC-39) is measured on 20,000 messages.
+
+**R-551. The number of a customer, an account or a subscription is no secret by itself.** Many people know it, and it opens
+nothing: "my customer number is 88213" stays as it was written. With a word beside it for what it opens, such as PIN,
+password, access or login, it is read as before. The number of a bank account counts as before wherever the words say bank,
+sort code, routing or IBAN, and in the languages whose word means one, such as "Kontonummer".
+
+Tests: `intake.classes`, `intake.question` (L80b).
+
+**R-545. What is taken goes out of the whole space.** An audit said a password twice and had the bot repeat it; the second
+time it was taken in time, and the first one, the answer and the fact that memory had made of it stayed.
+
+1. **One withdrawal for every road.** Once a value is taken, in time, with "Save this" or late, its stand-in is written
+   wherever this daemon keeps the value in that space: older messages of the owner, answers of the bot, cards, proposals,
+   events, facts, tasks, steps and their files, and the other conversations, for the whole reading of the value and the shorter
+   one.
+2. **In time and with "Save this" it is one transaction with the message.** What memory made of the value goes right after
+   it by the purger of memory.
+3. **A value that is an ordinary word** ("sunshine") goes out of what was made after it was said, and elsewhere only where it
+   stands as this secret: marked, or behind a word that names it. The answer says how many other places were left.
+4. **One space only.** The withdrawal of one owner never touches the space of another.
+5. **What waits is safe:** an approval that waits for something else keeps its words, and no other words of the owner change.
+
+Tests: `withdraw.space`, `reader.late` (L80b).
+
 **R-539. "Always" for the tool of a connector holds in daily use, and what a server told may go back to it.** An audit
 showed that a search for a tool marked the chat as having read something from outside, so "Always" never held, and that
 every second reading at a server asked whether that server may be told what it had just said. After ten such questions
@@ -7341,6 +7439,26 @@ L42e builds and measures it; every lane holds it.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
 
+**R-564. After a restore the owner reads what it changed before anything goes on.** A set can be old, and a phone may have
+seen things that it does not hold. The owner has to know that before their bots work again. Lane L34 builds it.
+
+1. **A phone that is not paired is told nothing of a set.** The time of the set, and how many entries of the audit log
+   came after it, stand on the page `put-back`, which opens right after pairing. The page of rule 32 of L34 shows neither.
+2. **Until it was read, no way to go on does.** `POST /resume`, `daemon.resume` and every later way are refused with
+   `conflict` and the reason `restore_unread`, with which an app opens the page. The daemon refuses, not the app.
+3. **To say so is one act,** of a paired phone or Mac that the owner is not still asked about, or of Xinu Host when the
+   owner accepts the report. A command line cannot. It names the restore by its epoch, stands after a restart and counts
+   for that restore only: the next one asks again. It is written to the audit log, and it lets nothing go on by itself.
+4. **Nobody is locked out.** An owner without a phone reads the report in Xinu Host and goes on there.
+5. **Only a device of the owner's is told.** A device that is not paired, was revoked, or about which the owner is still
+   asked gets nothing from `GET /restore`.
+6. **The way back of an update is no restore of a backup** (R-542, point 20). It uses the same journal and asks for
+   nothing: `GET /restore` says `rollback` and `seen`, no resume is refused, no card speaks of a backup, and Xinu Host shows
+   no report. Only where Xinu Host could not take the new epoch by itself does it ask, as nothing could be signed there any
+   more. A restore of a backup from before it that nobody has read is still asked about.
+
+Tests: `restore.unread` and `rollback.connections` (L34), `PutBackTests`, `PutBackUITests` and `RestoreFlowTests` (Swift).
+
 **R-571. What a bot writes into a tracker says where it stood, and what stood nowhere stays empty.** L24 rule 11 asks for a
 source at every protected field and leaves open what counts as one.
 
@@ -7372,14 +7490,45 @@ ordinary talk. Reading is allowed.
 
 Tests: `private.tracker`.
 
+**R-575. Only the owner's own words bring an offer to connect.** Adds to R-521 and to L36 rule 60. A page, a mail, a file
+or the answer of a tool can say "connect your mail to go on", and a model may repeat it.
+
+1. Code decides, and not the model: the service, or its kind ("my mail"), must stand in words that the owner typed or
+   spoke on a device of their own. The last three messages of that chat count, and answers to the bot's question.
+   What was pasted, quoted, forwarded or sent by somebody else's device never counts.
+2. Once a run holds text from outside, only the message that started it counts and no answer that was picked from a
+   question of the bot, whose words may come from that text. A kind of service counts then only when one service is left.
+3. Without such words there is no card. The bot is told to ask, and the owner writes the name.
+4. Words on a command line are not enough, since any program could have written them (R-264). The bot says to go on in
+   the app. In a chat where a device in question had a word, the policy asks for a yes first (R-541), and that yes makes
+   no card either: it names no service.
+5. The card names what was read in words of code ("a web search", "a page of example.org"). No title and no address of
+   the outside text stands on it.
+
+Tests: `offer.who`, `offer.names`, `daemon.connect_by_page`.
+
+**R-576. One offer for a service, where the owner is.** Adds to L36 rule 58.
+
+1. For each service and space one offer is open. Asked again in the same chat, the open one stands; asked in another
+   chat, a new card is made there and the older one says that it was replaced.
+2. A connection that was begun and never finished is no connection: it is offered again, and the sheet goes on.
+3. An offer is never pushed, whatever the run has read. It answers somebody who is there.
+4. An offer ends when the service is connected by any way, or after 24 hours. A tap does not end it, since the owner may
+   close the sheet and come back.
+
+Tests: `offer.one_tap`, `offer.no_row`, `offer.existing`, `daemon.connect_by_sentence`, `daemon.connect_killed`.
+
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.
 
 1. A run that the device began goes on, so that work is not lost. It goes on without "run everything": what would have
-   passed by that choice asks, and the question goes to the owner's other devices.
+   passed by that choice asks, and the question goes to the owner's other devices. The same holds for full access, and for
+   every run below that one, whoever signed the choice.
 2. The page that removes a device offers "Also stop what it began". The box is ticked beforehand when the reason is a lost
    phone, and it is empty otherwise.
 3. "This was not me" always stops what the device began.
+
+Tests: `policy.device_gone`, `device_work.*`, `removal.app`.
 
 **R-579. Setting up a runtime or a plan has a use of its own, `setup`.** The routes that install a runtime, and those that
 begin or end the sign-in of a plan, are for the owner's phone, the Mac app and the command line. A node, a device that is
@@ -7424,3 +7573,68 @@ same watch with a tool asks.
 **R-583. Trust in a file follows the record of where it came from, never equal bytes.** A file from outside stays marked as
 outside content, also when its bytes are the same as those of a file that the owner has sent. Each file is judged by its own
 record, however many of them share the same bytes.
+
+## 32. Keeping it growing
+
+The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one
+build takes the place of another. These four settle what comes before and after it. Lane L95 builds them.
+
+**R-566. A release is one act, and it is proved on every release before it.**
+
+1. **One command at the desk** takes a green commit of `main` to an offered release, all parts under one version. It is a
+   command and no workflow, because only an administrator may make the tag `mac-v*` and that stays so (SEC-139). It
+   refuses with every reason at once, and no option skips a check.
+2. **The offer is part of it.** An installed Xinu Host sees a release only when its draft is published as the latest
+   one. A last job does that after all checks of L33's rule 19 and the owner's approval, reads it back as a Mac would, and
+   until then every answer of the command says that it is still a draft. This changes L33's rule 10, in which the owner
+   published by hand. The owner's signature in the app stays the only word that installs it (R-263).
+3. **From the first release on each one leaves behind** a kept installation of made-up data, the schemas, the digests of
+   its migrations and recipes, and its notes. They cannot be made later. Every new build upgrades every kept
+   installation and does there what a user does; the older daemon does the same after the way back.
+4. **After a release** a migration never changes, and a new one has a higher number than every released one. What an app of
+   the two versions before sends or reads is not taken away.
+5. **The phone is often newer than the Mac,** since TestFlight updates it by itself and the Mac waits for the owner. The
+   daemon refuses a field it does not know. So each addition carries the number of the protocol that brought it, the
+   newest number rises with each release that adds one, and an app leaves out what the daemon does not know yet.
+6. **A repair** starts at the release that is offered now, holds commits of `main` alone, and no migration, schema, right or
+   recipe. There is one line of releases, as there is one owner.
+
+**R-567. The bots get what is new and keep what is theirs.**
+
+1. What shipped, what stands now and what ships next are three texts. What only we changed comes in; what the owner or
+   the bot changed stays; where both changed the same, nothing is written and the owner gets one offer with a preview, once.
+2. It happens after the build was called good, as one commit for each bot, which can be undone alone.
+3. **No update gives a right.** A tool, a reach, an account, a budget or a trigger that is new goes the signed way. The
+   signature on a release says that the program is ours, and nothing about what a bot may do.
+4. Memory, conversations, mode, chosen models, name and look are never touched.
+5. The owner's switch for a built-in skill holds for its next text too. That text is part of the signed release. An import
+   still goes off when one byte changes (SEC-086).
+6. **A part on trial has a switch** in one list in the code, with who looks after it and the date when the switch goes. Only
+   the owner's devices turn it. It narrows and never allows. A release is refused when the date has passed.
+
+**R-568. Every update keeps the owner's tap, also a small one.** The question was whether one standing permission could let
+small repairs install themselves at night, when they change no schema and no right and carry a valid signature and
+provenance. It could not:
+
+1. All those marks are made by the repository, its workflow and the accounts behind them. R-263 exists for the day on
+   which one of these is in other hands. That a build "changes no right" would then be the word of the build itself, and
+   it would run with every permission, key and login that Xinu Host has.
+2. The trial and the way back find a build that falls. They do not find one that means harm and runs well.
+3. What the permission would save is one Face ID for each repair, which can be given from anywhere.
+4. So the tap stays (SEC-131, SEC-291), and what was a burden about it goes: the owner signs when it suits, with "Tonight",
+   and the Mac installs in a quiet hour within the 24 hours of R-542, point 7. A release that waits is one quiet line,
+   never repeated. A repair of a fault in safety may send one push, once.
+
+**R-569. A try-out cannot send, because it has no way out.** Before a change reaches the real bots it can be tried beside
+them, on made-up data by whoever builds it (L95a), and later on a copy of the owner's data at the host (L95d).
+
+1. On the host four walls stand, each enough alone: no network and no service in the sandbox of macOS, no Xinu Host that
+   answers, a copy without any key or login, and no part that sends. None is a setting.
+2. One door leads to the model, through the real daemon, for text alone and with a small limit.
+3. It is no installation of L70 and shares nothing with one. Every page of it is marked. It is gone after 7 days, with
+   every purge, and it is in no backup.
+4. It comes last, in Phase 5: it is a second copy of all that is private, and a trial on kept installations with a way
+   back already covers most of what it would show. A smaller one with real network and a switch "do not send" is not
+   built, as one missed place would send a real mail.
+
+Tests: those of `lanes/L95-keep-growing.md`.

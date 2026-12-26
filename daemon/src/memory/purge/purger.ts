@@ -714,8 +714,8 @@ export class DataPurger implements Purger {
     return this.#p.store().readTx((r) =>
       r
         .prepare(
-          // "Don't keep that" of the vault is done in the transaction that writes its tombstone.
-          `SELECT id FROM tombstones t WHERE mode = 'purge' AND kind <> 'vault_item' AND NOT EXISTS (
+          // Both of the vault, "don't keep that" and the late catch, are done in the transaction that writes the tombstone.
+          `SELECT id FROM tombstones t WHERE mode = 'purge' AND kind NOT IN ('vault_item', 'vault_value') AND NOT EXISTS (
              SELECT 1 FROM memory_audit a WHERE a.op = 'purge_done' AND a.target = t.id) ORDER BY created_at, id`,
         )
         .all()
@@ -759,11 +759,14 @@ export class DataPurger implements Purger {
   // -- The ledger
 
   entries(): (PurgeEntry | ForgetEntry)[] {
-    const rows = this.#p
-      .store()
-      .readTx((r) =>
-        r.prepare('SELECT id, mode, match, reason, created_at FROM tombstones ORDER BY created_at, id').all(),
-      );
+    const rows = this.#p.store().readTx((r) =>
+      r
+        .prepare(
+          // A late catch took words out of a message that stays, so it names no row that an older copy could lose.
+          "SELECT id, mode, match, reason, created_at FROM tombstones WHERE kind <> 'vault_value' ORDER BY created_at, id",
+        )
+        .all(),
+    );
     return rows.map((x) => {
       const [tombstoneId, at] = [String(x['id']), Number(x['created_at'])];
       if (x['mode'] === 'purge') return this.#entry(tombstoneId);
@@ -785,6 +788,9 @@ export class DataPurger implements Purger {
       return { tombstoneId: await this.#forgets(e), remaining: [], unresolved: [] };
     }
     const from = 'kind' in e ? e : undefined;
+    // A late catch took words out of a message that stays. It names nothing that an older copy could give back.
+    if (from !== undefined && namesNothing(from))
+      return { tombstoneId: from.tombstoneId, remaining: [], unresolved: [] };
     const there =
       from !== undefined &&
       this.#p
@@ -816,6 +822,9 @@ export class DataPurger implements Purger {
     };
   }
 }
+
+const namesNothing = (e: PurgeEntry): boolean =>
+  e.refs.length === 0 && e.digests.length === 0 && e.gitObjects.length === 0;
 
 /** Those of the named chunks that were read from these files. */
 const notesOf = (r: Reader, paths: readonly string[], ids: readonly string[]): string[] =>

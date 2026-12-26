@@ -251,13 +251,9 @@ function setUpKeys(text: string, list: readonly Token[]): Found[] {
   return out;
 }
 
-const WORDS =
-  /(?<!\p{L})(?:recovery|seed|backup|mnemonic|wallet|secret|twelve|twenty-?four|12|24|zwölf|vierundzwanzig|doce|douze|dodici|doze|twaalf)\s(?:words?|phrase|wörter|palabras|mots|parole|palavras|woorden)[^\n]{0,30}?(?:\sare\s|\sis\s|\ssind\s|\sson\s|\ssont\s|\ssono\s|:\s{0,3})(?<v>(?:\p{Ll}{3,8}[ ,]{1,2}){11,23}\p{Ll}{3,8})(?!\p{L})/giu;
-const IN_A_SENTENCE = /(?<!\p{L})(?:the|and|that|with|have|which|und|der|die|que|les|des)(?!\p{L})/u;
-
 /** Everything of this sort in a text. */
 export function figures(text: string, list: readonly Token[]): Found[] {
-  const out = [
+  return [
     ...dials(list),
     ...papers(list),
     ...programmes(list),
@@ -265,13 +261,6 @@ export function figures(text: string, list: readonly Token[]): Found[] {
     ...namedNumbers(list),
     ...setUpKeys(text, list),
   ];
-  for (const m of text.matchAll(WORDS)) {
-    const value = m.groups?.['v'] ?? '';
-    if (IN_A_SENTENCE.test(value)) continue;
-    const start = m.index + m[0].length - value.length;
-    out.push({ start, end: start + value.length, kind: 'recovery', field: 'codes', by: 'word' });
-  }
-  return out;
 }
 /** A number that is the name of a lock or stands right beside it, for the sentence before it. */
 export const isLockWord = (w: string): boolean => cueOf(w)?.kind === 'code';
