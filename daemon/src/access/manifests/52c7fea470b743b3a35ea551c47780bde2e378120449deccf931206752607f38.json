@@ -695,6 +695,51 @@
       "lane": "L24"
     },
     {
+      "rowId": "errands.open",
+      "kind": "operation",
+      "tool": "errand",
+      "operation": "open",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L46a"
+    },
+    {
+      "rowId": "errands.plan",
+      "kind": "operation",
+      "tool": "errand",
+      "operation": "plan",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L46a"
+    },
+    {
+      "rowId": "errands.ask",
+      "kind": "operation",
+      "tool": "errand",
+      "operation": "ask",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L46a"
+    },
+    {
+      "rowId": "errands.status",
+      "kind": "operation",
+      "tool": "errand",
+      "operation": "status",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L46a"
+    },
+    {
+      "rowId": "errands.close",
+      "kind": "operation",
+      "tool": "errand",
+      "operation": "close",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L46a"
+    },
+    {
       "rowId": "house.find",
       "kind": "operation",
       "tool": "house",
@@ -895,6 +940,22 @@
     {
       "what": "sign_in.sign_in",
       "rule": "R-154"
+    },
+    {
+      "what": "errand.fill",
+      "rule": "R-616"
+    },
+    {
+      "what": "errand.operate",
+      "rule": "R-616"
+    },
+    {
+      "what": "errand.step",
+      "rule": "R-616"
+    },
+    {
+      "what": "errand.submit",
+      "rule": "R-616"
     },
     {
       "what": "outside_text",
