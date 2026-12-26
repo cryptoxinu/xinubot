@@ -211,6 +211,9 @@ function byCode(
   };
 }
 
+/** Made by the program of a plan, which names a call after the step that it belongs to (`nextCallId`). */
+const isOfPlan = (callId: string): boolean => callId.includes(':plan:');
+
 /** Calls that no step keeps, as entries: who shortens or hands over reads them as any other. */
 function entriesOf(calls: readonly StoredCall[], run: string): Entry[] {
   return calls.flatMap(({ callId, call, result }): Entry[] => {
