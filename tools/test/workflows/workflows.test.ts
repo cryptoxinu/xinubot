@@ -653,6 +653,20 @@ test('workflows.checks: a red check hides none that comes after it, and nothing 
   ]);
 });
 
+test('workflows.checks: what only a Mac can answer has a step on one', () => {
+  const { jobs } = parsed(MAC) as {
+    jobs: Record<string, { steps: { run?: string; env?: Record<string, string> }[] }>;
+  };
+  const step = (job: string, run: string) => jobs[job]?.steps.find((s) => s.run === run);
+  // On Linux these tests of the command line are skipped, and a skipped test is green there.
+  assert.ok(step('host', 'pnpm --filter @xinu/cli test -- stop.elsewhere'));
+  const source = readFileSync(join(ROOT, 'cli/test/cli/stop-program.test.ts'), 'utf8');
+  assert.equal(source.match(/'stop\.elsewhere: [^']+',\s*\{ skip \}/g)?.length, 2);
+  // Both tests of this area build one Swift package; with a folder of their own each would build it anew.
+  const long = step('daemon', 'pnpm test:area composition-long');
+  assert.equal(long?.env?.['XINU_SWIFT_SCRATCH'], '${{ runner.temp }}/composition');
+});
+
 test('workflows.table: the real workflows pass', () => {
   assert.deepEqual(checkAll(ROOT), []);
 });

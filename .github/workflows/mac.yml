@@ -72,6 +72,9 @@ jobs:
       # What signs, checks and installs the app, with the tools of macOS.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm test:area install
+      # The command `xinu stop` finds the Xinu Host that runs. Two of these tests need macOS, and nothing else runs them on it.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm --filter @xinu/cli test -- stop.elsewhere
       # The release as it is built for signing, with every file in it.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         uses: ./.github/actions/host-app
@@ -209,7 +212,10 @@ jobs:
         run: pnpm test --package daemon --part "$PART"
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '1/2' }}
         run: pnpm test:area isolation-long
+      # Its two tests compile the same package, so the second finds what the first has built.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '1/2' }}
+        env:
+          XINU_SWIFT_SCRATCH: ${{ runner.temp }}/composition
         run: pnpm test:area composition-long
       # The pieces together, with the supervisor, the Stop command and the test-signed helper of this system.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '2/2' }}
