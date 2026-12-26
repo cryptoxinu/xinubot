@@ -89,8 +89,7 @@ final class PairingUITests: DemoCase {
     tap("key.notice")
     tap("key.pair_again")
     reads("demo.other_code")
-    seeText("Unpair first")
-    picture("unpair-first")
+    see("pairing.unproven")
     XCTAssertEqual(fact("keys"), 1)
     tap("pairing.remove")
     let remove = app.buttons["Remove everything"].firstMatch
@@ -99,6 +98,86 @@ final class PairingUITests: DemoCase {
     see("welcome.pair")
     wait(for: "keys", 0)
     XCTAssertFalse(element("bot.poppy").exists)
+  }
+
+  /// R-544. A restored Mac that has no proof gets a new device and nothing else. What was not sent can be copied.
+  func testAMacWithoutTheProofIsToldNothing() {
+    start("talks", trouble: "another-mac")
+    tap("link.banner")
+    tap("link.pair_again")
+    reads("demo.code")
+    see("pairing.unproven")
+    isWhole("This Mac does not know this phone", lines: 2)
+    picture("another-mac")
+    XCTAssertEqual(fact("messages"), 0)
+    tap("pairing.as_new")
+    tap("pairing.match")
+    see("bot.poppy")
+    tap("alarm.kept")
+    seeText("move the dentist to Friday")
+    picture("not-sent")
+    tap("kept.copy")
+    XCTAssertEqual(fact("messages"), 0)
+    tap("kept.delete")
+    app.buttons["Delete"].firstMatch.tap()
+    isGone("kept")
+    isGone("alarm.kept")
+  }
+
+  func testAMacWithoutTheProofWithTheLargestLetters() {
+    app.launchArguments = Self.largestText
+    start("talks", trouble: "another-mac")
+    tap("link.banner")
+    tap("link.pair_again")
+    reads("demo.code")
+    see("pairing.unproven")
+    isWhole("This Mac does not know this phone", lines: 3)
+    picture("largest-another-mac")
+    tap("pairing.as_new")
+    see("pairing.match")
+  }
+
+  /// A title that is cut to one line still has all its words for a test, so its height says it.
+  private func isWhole(_ title: String, lines: CGFloat) {
+    let height = app.staticTexts[title].firstMatch.frame.height
+    let size: UIContentSizeCategory =
+      app.launchArguments.isEmpty ? .large : .accessibilityExtraExtraExtraLarge
+    let line = UIFont.preferredFont(
+      forTextStyle: .title1, compatibleWith: UITraitCollection(preferredContentSizeCategory: size)
+    ).lineHeight
+    XCTAssertGreaterThan(height, line * (lines - 0.5), "“\(title)” is cut")
+  }
+
+  /// The new Mac was made from the backup of the first. One code, and everything goes on.
+  func testAMacInThePlaceOfTheFirstTakesThePhoneBack() {
+    start("talks", trouble: "replaced-mac")
+    tap("link.banner")
+    see("link.pair_again")
+    picture("mac-replaced")
+    tap("link.pair_again")
+    reads("demo.other_code")
+    seeText("This Mac came back from a backup")
+    picture("mac-restored")
+    tap("pairing.match")
+    see("bot.poppy")
+    isGone("link.banner")
+    wait(for: "keys", 1)
+  }
+
+  /// The first Mac was not gone after all. Two at work would do things twice.
+  func testTheEarlierMacIsPausedBeforeTheOtherTakesOver() {
+    start("talks", trouble: "other-face,two-macs")
+    tap("key.notice")
+    tap("key.pair_again")
+    reads("demo.other_code")
+    seeText("Your earlier Mac still answers")
+    picture("earlier-mac")
+    tap("pairing.pause_earlier")
+    seeText("Your earlier Mac is paused")
+    XCTAssertEqual(fact("pauses"), 1)
+    tap("pairing.match")
+    see("bot.poppy")
+    wait(for: "keys", 1)
   }
 
   func testDataThatStaysBlocksPairing() {

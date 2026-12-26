@@ -10,7 +10,7 @@ the form R-nnn are rules in `08-rulings.md`. Where this file disagrees with one,
 | Role | Who | Does | Writes to |
 |---|---|---|---|
 | Builder | Claude Opus 5.6 | Builds one lane or slice at a time from its brief, tests first, on a branch. | Its branch, its own row in the live tracker (1.3), new entries in `CHANGES.md` |
-| Auditor | GPT-6.3 Astra | Reviews the diff of each lane or slice against its brief, the rulings and the security requirements. Runs the gate itself. | Its own findings file, `docs/build/audits/<id>.md`, and nothing else |
+| Auditor | GPT-6.3 Astra | Reviews the diff of each lane or slice against its brief, the rulings and the security requirements. Runs the gate itself. | Its own findings file, outside the repository, and nothing else |
 | Designer | Claude Fable 5.2 | Owns this plan. Rules on change requests. Records phase gates. Re-plans at phase ends. | The plan documents, the briefs, the rulings in `CHANGES.md`, the phase gate table |
 | Owner | the one user of the installation that is being built | Approves pushes and phase gates, supplies accounts and keys, does the checks only a person can do. | Nothing has to be written by hand |
 
@@ -36,7 +36,7 @@ its slices.
    as pull request to pass.
 7. **Audit.** Set the row to `in_audit`. The auditor gets the brief, the diff and the gate output, and follows
    `06-verification.md`, section 7. It writes findings marked must-fix, should-fix or note, and a verdict, to
-   `docs/build/audits/<id>.md`. When it breaks code to see whether a test notices, it does so only in a disposable
+   its own file outside the repository. When it breaks code to see whether a test notices, it does so only in a disposable
    worktree that is deleted afterwards, never in the builder's checkout.
 8. **Fix.** If the verdict asks for changes, the builder sets the row to `changes_requested`, fixes every must-fix,
    answers every should-fix, reruns the gate and returns the row to `in_audit`. The auditor adds a second round to the
@@ -60,10 +60,10 @@ At most three lanes or slices are open at once. Rows that are `open`, `in_audit`
 
 ### 1.3 Surviving context loss
 
-The live tracker, `docs/build/PROGRESS.md`, is the only state a new session needs. Its rows are in build order. The
-folder `docs/build/` is ignored by git and stays on the build machine, so a claim needs no commit on a protected branch
+The live tracker is the only state a new session needs. Its rows are in build order. It is kept outside the
+repository, on the build machine, so a claim needs no commit on a protected branch
 and an unfixed audit finding is never public. The first session creates the tracker as a copy of
-`docs/plan/PROGRESS.md`. If the folder is lost, rebuild it from the public file, the open branches and the pull
+`docs/plan/PROGRESS.md`. If it is lost, rebuild it from the public file, the open branches and the pull
 requests.
 
 | Status | Means |
@@ -151,7 +151,6 @@ tools/                    repository checks (licences, secrets, leaks, workflows
 scripts/                  host measurement: memory, disk growth, idle wake-ups; run by hand on the host
 spikes/                   experiments; deleted or archived when their result is recorded
 docs/plan/                this plan; spike-results/ holds the spike results
-docs/build/               the live tracker and audit findings; ignored by git, never published
 docs/operations/          checklists and drills for running the system
 .github/workflows/        CI
 ```
@@ -353,7 +352,7 @@ before (1.3), a lane may use anything built in an earlier phase, whether or not 
 | L19a | Scheduler | M | L03, L06, L07, L09b, L11, L16, L42c | `automation.json`, occurrences, `cron` and `once`, script wake gates, budgets and priorities, delivery with quiet hours and the daily cap, holds by cause (R-120), one morning card, `tz: owner`, the silence limit, catch-up after downtime; adopts the system job registry of L03. Reminders that fire with no model call and need no approval (R-165); the order code, check, model held by code, with a cost line on every job and the offer to turn a job into code (R-166); the gates on a still day and an away day, and the morning card with no model on a quiet morning (R-167); jobs at background priority that catch up once (R-168). | Each clock change fires once; ten missed runs after downtime coalesce to one; a silent run sends no notification and makes no model call when its gate is false; a new version runs only after a signed approval; a hold ends only with its own cause, and `unread` ends when the owner opens the thread or card; journey S7 with a fixture for its mail. A free script carries no canary out, and the 21st free thing of a day asks. 200 reminders: 0 model requests, 0 signatures. A still day: 0 model requests. An away day: at most 60 and 0.10 dollars. |
 | L91a | Reminders that hold, and the one place that speaks | M | L09b, L12, L19a, L35a | A reminder in any wording, read by a grammar in code first and by a model only for what is left; rules with exceptions, a place, nag, snooze by talking; the next 48 firings held by each device, so that a reminder is on time while the host is down; `Attention.offer`, the one function that decides for all bots when anything unasked speaks: worth, clock, moment, the budget, bundles, never twice, counts that learn, "Less like this" and "What did you hold back?"; `GET /today` and the looks of R-455 as cards (R-437 to R-441, R-445 to R-448, R-455). | `reminders.wordings`: code reads 180 of 300 and none wrongly; `reminders.held`: nothing lost or doubled through three outages; `attention.table`; `days.d5`; ST-284, ST-286, ST-287, ST-292. |
 | L90a | Screens that bots compose: the kit | L | L07, L09b, L35a | One schema for a view with no word for how it looks; the check by code before a view is shown, with counts, sums and cuts worked out from the rows (R-405, R-406); four operations on `send_card` and no new tool; the package `XinuKit` with eight blocks, six controls and four layouts, the composition, the states and the largest text; cards and pages on iPhone and Mac; taps that change the view's own state or ask the bot; change in place. L07's `table`, `progress` and `trip` drawn by it. | The fixture views match their drawings on both apps, light and dark; ST-260 to ST-265; a weak model on 200 hidden wishes: at least 190 valid after one repair and 0 invalid shown; the prefix inside R-072. |
-| L92a | The house in the daemon | L | L07, L11 | Tiles and switching come early, so this slice waits for nothing but tools, cards, bots and spaces, and everything in it is built and gated against simulated devices that speak the real protocols on the loopback interface. The program `xinu-house`, the only one that dials an address of the home network, behind three ports (`HelperPort`, `SignSource`, `LocalDialer`) with fakes; one interface for drivers, with `matter` and the fake house, because Matter is what his home holds (E24: five Matter devices in other home apps, no Hue bridge, no Shelly, no Home Assistant); pairing by the code on a new device or the code another home app shows, and a bridge that speaks Matter with its children; rooms, devices, parts, groups and the links to bridges; state that says how old it is; the classes and the policy; the log; `GET /house`; the tool `house` with a grammar in code, so that "turn everything off but the hall" needs no model; guarded things shown and not yet moved (R-460 to R-473, R-475, R-486, R-488). | `house.bench`: a tap to the changed state in 300 ms at home and 700 ms away, 95th percentile; `house.idle`: a still day with 40 devices, 0 model requests, at most 0.5 percent of a core and 150 MB; `house.commands`: of 200 sentences code alone reads at least 140 and none wrongly; `house.matter.conformance`; ST-303 to ST-305, ST-312, ST-315; K53, K54. No step of the gate needs a spike, an app or a device. |
+| L92a | The house in the daemon | L | L07, L11 | Tiles and switching come early, so this slice waits for nothing but tools, cards, bots and spaces, and everything in it is built and gated against simulated devices that speak the real protocols on the loopback interface. The program `xinu-house`, the only one that dials an address of the home network, behind three ports (`HelperPort`, `SignSource`, `LocalDialer`) with fakes; one interface for drivers, with `matter` and the fake house, because Matter is the standard the large makers ship (R-461, E24); pairing by the code on a new device or the code another home app shows, and a bridge that speaks Matter with its children; rooms, devices, parts, groups and the links to bridges; state that says how old it is; the classes and the policy; the log; `GET /house`; the tool `house` with a grammar in code, so that "turn everything off but the hall" needs no model; guarded things shown and not yet moved (R-460 to R-473, R-475, R-486, R-488). | `house.bench`: a tap to the changed state in 300 ms at home and 700 ms away, 95th percentile; `house.idle`: a still day with 40 devices, 0 model requests, at most 0.5 percent of a core and 150 MB; `house.commands`: of 200 sentences code alone reads at least 140 and none wrongly; `house.matter.conformance`; ST-303 to ST-305, ST-312, ST-315; K53, K54. No step of the gate needs a spike, an app or a device. |
 | L92i | The house: Rooms on the iPhone and the Mac | M | L92a, L09a, the lane of the new look; for the Mac page L35a | Rooms drawn by the apps from the typed data of `GET /house`, with nothing of the kit of section 27: the tile and its five looks, the thing held, the sentence under the top bar, the strip on Home, the card `house`, the screens for adding a device, and every state of `docs/design/smart-home.html`. From its merge he switches the simulated house from his own phone. The Mac page is a pull request of its own after L35a (R-474, R-487, R-488). | `house.rooms`: every state as a picture in light and dark on both apps; every count equals the model's; a thing that does not answer keeps its words at 4.5 to 1; every word that acts has 44 by 44 points and 12 to its neighbour; `XinuRooms` links nothing of `XinuKit`; one tap on a simulated lamp from a real phone. |
 | L92j | The house: his own house | M | L92a, E24, E25 | The real network behind the ports of L92a: Xinu Host's helper starts `xinu-house` inside its profile and for one installation only; Local Network asked once; the home network confirmed on a signed sheet and asked again when it changes ("Is this your new home?"); finding by listening on the real network, with no scan and no Bluetooth; the first pairing of a device of his. It changes the merged L08 in a pull request of its own (R-462, R-464, R-465, R-487). | `house.host`; ST-300 to ST-302 and ST-314; `house.find` and `house.pair` again on real sockets; OJ62 and OJ64 in his house. |
 | L45a | Workbooks and documents: read | M | L07, L12 | One parser process with hard limits; readers for workbooks, CSV, Word, slides and PDF; tables, typed cells, a query that code computes and that carries the status of every input; entries for memory search; the tools `sheet` (reads) and `doc.read`. | 0 wrong sums in 1,000 random tables; 0 exact answers with an unresolved input; 0 budgets passed on hostile files; a table of 100,000 rows answers in 2 seconds, cold. |
@@ -503,8 +502,8 @@ inside R-072. What L05, L07, L09a, L11 and the lane of the new look hold in plac
 L27a, the loader, needs only L07 and L11 and is built in Phase 2, so that teaching in chat works as soon as a bot
 remembers; L27b keeps the rest in Phase 3. L16 moves from Phase 3 to Phase 2: it needs only L07, and a taught task
 is of little use without search and fetch. No lane of Phase 1 grows by more than R-388 says, and what eight lanes
-take in now is `CHANGES.md`, entry 224. Question 56 of `01-product.md`, section 7, is
-answered: a site the owner names is used (R-547).
+take in now is `CHANGES.md`, entry 224. Which sites are used is the owner's decision
+(R-547).
 
 **What the bots do unasked (R-458).** Reminders were in Phase 3, after the first version the owner uses with real
 data. L16 and L19a need nothing built after Phase 2, so both are built there, after L42c, and L91a follows L19a
@@ -522,8 +521,7 @@ from his own phone. L92j is his own house: the helper of L08 starts the process,
 sheet for the home network, listening and pairing on the real network. It needs L92a and the spikes E24 and
 E25. No slice of the three needs L36a: a device is added by a Matter code, and a maker's account, which is a
 connection, belongs to L92d, as do the drivers `hue`, `shelly` and `hass`. E24 has run (`spike-results/E24.md`):
-his home holds Matter devices that live in other home apps, so the first evening is sharing each from the Alexa
-app or from Apple Home. None needs the scheduler, memory, mail or
+the first evening is sharing each device from the app it already lives in. None needs the scheduler, memory, mail or
 the browser, and none is part of the Phase 2 gate. E24 and E25 need nothing that is not merged today (L08), so
 both can run now, with the owner's go-ahead for the host; only L92j waits for them. Rules follow in Phase 3
 behind L19b, because an automation of the house is an automation of L19 and no second engine is built; guarded

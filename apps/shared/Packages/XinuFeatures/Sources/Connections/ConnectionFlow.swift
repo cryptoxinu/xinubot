@@ -482,7 +482,8 @@ final class ConnectionFlow {
     }
     throw NotHeard()
   }
-  private static let looks = 20
+  /// Together 20 seconds.
+  private static let looks = 40
   private static let betweenLooks: Duration = .milliseconds(500)
 
   private struct Looked: Decodable {

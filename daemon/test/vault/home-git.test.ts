@@ -23,7 +23,7 @@ import {
 import { gitIn } from '../support/real-git.ts';
 
 const OLD = ' An older commit in the history of home/ still holds it.';
-const MOVED = 'I moved a password from SOUL.md to the vault.';
+const MOVED = 'I moved a password from Chief of staff’s notes to the vault.';
 
 const objects = (x: HomeLab): string => gitIn(x.home, 'cat-file', '--batch-all-objects', '--batch');
 

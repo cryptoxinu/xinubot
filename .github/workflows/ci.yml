@@ -3,7 +3,9 @@ name: ci
 on:
   push:
     branches: [main]
+  # A draft was tried as a lane, on the same commit: the two long jobs wait until it is marked ready, and `ci` is red till then.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
 permissions:
   contents: read
@@ -14,6 +16,7 @@ concurrency:
 
 jobs:
   static:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -29,6 +32,7 @@ jobs:
 
   # The whole suite needs more than 20 minutes on one machine, so four take a part each. `ci` waits for all of them.
   test:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:

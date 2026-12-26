@@ -2,7 +2,7 @@ import SwiftUI
 import XinuCompat
 
 /// A tap acts, a hold opens. It gives way under the finger at once, so that a touch is seen before anything else
-/// happens.
+/// happens. How long a press was is read from its touches: a busy app never takes a hold for a tap.
 public struct HoldStyle: PrimitiveButtonStyle {
   private let hold: () -> Void
   @State private var isPressed = false
@@ -14,15 +14,8 @@ public struct HoldStyle: PrimitiveButtonStyle {
     configuration.label.contentShape(.rect)
       .opacity(isPressed ? Fade.pressed : 1)
       .animation(Motion.unless(reduceMotion, Motion.press), value: isPressed)
-      .onTapGesture { configuration.trigger() }
-      .onLongPressGesture(minimumDuration: Self.held) {
-        hold()
-      } onPressingChanged: {
-        isPressed = $0
-      }
+      .onPress(tap: { configuration.trigger() }, hold: hold, pressing: { isPressed = $0 })
   }
-
-  private static let held = 0.4
 }
 
 /// Things of one size side by side, as many as `across`, and one below the other at the largest text sizes. All of one
