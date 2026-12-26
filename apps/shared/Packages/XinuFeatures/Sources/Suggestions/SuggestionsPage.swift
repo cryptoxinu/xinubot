@@ -53,7 +53,11 @@ struct SuggestionCard: View {
     VStack(alignment: .leading, spacing: Space.m) {
       Text(MarkedText.attributed(SuggestionWords.question(proposal) { name($0) }))
         .font(Letters.lead).foregroundStyle(Tint.ink).accessibilityAddTraits(.isHeader)
-      SuggestionBody(proposal: proposal, workspace: workspace)
+      if let task = roster.task(of: proposal) {
+        ProposedTaskNote(task: task, diff: proposal.diff)
+      } else {
+        SuggestionBody(proposal: proposal, workspace: workspace)
+      }
       if let reason = SuggestionWords.reason(proposal) {
         Text(MarkedText.attributed(reason)).font(Letters.second).foregroundStyle(Tint.text2)
       }
@@ -75,6 +79,19 @@ struct SuggestionCard: View {
   }
 
   private func name(_ bot: Slug) -> String { roster.name(of: bot) }
+}
+
+extension RosterModel {
+  /// What a proposed way of doing something means. The daemon says it on the card, and the record has only the files.
+  func task(of proposal: ProposalRecord) -> ProposedTask? {
+    needs.lazy.compactMap { card in
+      if case .proposal(let shown) = card.body, shown.proposalId == proposal.id {
+        shown.task
+      } else {
+        nil
+      }
+    }.first
+  }
 }
 
 /// The thing itself: a sentence, a list, or the lines that come and go.
@@ -239,6 +256,7 @@ struct SuggestionActs: View {
 
   private var main: LocalizedStringKey {
     if proposal.kind == .rule || model.isSigned(proposal) { return "Look at it" }
+    if roster.task(of: proposal)?.becomes == .off { return "Stop using it" }
     return model.known[proposal.id] == nil ? "Keep" : "Replace"
   }
 
