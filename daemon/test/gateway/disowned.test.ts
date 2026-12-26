@@ -223,6 +223,7 @@ test('disowned.rules: what a stranger at Xinu Host loosened is as the owner had 
   assert.deepEqual(String(open?.['diff']).split('\n'), [
     'A device that was not yours had changed this. It is shut until you sign what was there before, or set it anew.',
     'bot_permission primary.mode: "read_only" -> not set (loosens)',
+    'The bot primary asks first, before anything has an effect outside.',
   ]);
 
   const text = told(d).join('\n');
@@ -270,9 +271,9 @@ test('disowned.bots: a bot that it made and an automation that it wrote stand st
     });
     x.prepare(
       `INSERT INTO automations (bot, slug, file_sha, version, approved_version, approved_digest, enabled, priority,
-         provenance, unread_count, failure_count, budget_hits, holds, created_at)
-       VALUES ('primary', 'dawn', ?, 1, 1, 'x', 1, 'normal', 'user', 0, 0, 0, '[]', 0),
-         ('primary', 'dusk', 'y', 1, 1, 'x', 1, 'normal', 'user', 0, 0, 0, '[]', 0)`,
+         provenance, unread_count, failure_count, budget_hits, holds, space, per_run_micro, per_day_micro, created_at)
+       VALUES ('primary', 'dawn', ?, 1, 1, 'x', 1, 'normal', 'user', 0, 0, 0, '[]', 'personal', 0, 0, 0),
+         ('primary', 'dusk', 'y', 1, 1, 'x', 1, 'normal', 'user', 0, 0, 0, '[]', 'personal', 0, 0, 0)`,
     ).run([sha256Hex('dawn')]);
   });
   // The bot keeps a page of what it knows, and wrote into it while the stranger spoke.
@@ -299,7 +300,7 @@ test('disowned.bots: a bot that it made and an automation that it wrote stand st
     d.rows("SELECT path FROM home_paths WHERE path = 'bots/ada/BOT.yaml'").length > 1,
     'its file stays',
   );
-  const holds = d.rows('SELECT slug, enabled, holds FROM automations ORDER BY slug');
+  const holds = d.rows("SELECT slug, holds FROM automations WHERE slug IN ('dawn', 'dusk') ORDER BY slug");
   assert.deepEqual(
     holds.map((a) => [
       a['slug'],

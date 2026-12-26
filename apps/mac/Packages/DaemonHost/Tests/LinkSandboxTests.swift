@@ -59,14 +59,7 @@ import Testing
     #expect(await tries("/usr/bin/nc", nc) == (false, true))
     // A port that a test names is, so the refusal is not of the network.
     #expect(await tries("/usr/bin/nc", nc, loopback: listener.port) == (true, true))
-    // The known gap: this form of "any address" passes, over TCP and UDP. It closes with the real library.
-    let gap = await tries(
-      "/usr/bin/nc", ["-z", "-w", "5", "::ffff:0.0.0.0", String(listener.port)])
-    #expect(gap.outside, "the control")
-    withKnownIssue("::ffff:0.0.0.0 leads to a program that listens only on this Mac") {
-      #expect(!gap.inside)
-    }
-    for address in ["0.0.0.0", "::ffff:127.0.0.1"] {
+    for address in ["0.0.0.0", "::ffff:127.0.0.1", "::ffff:0.0.0.0"] {
       let other = ["-z", "-w", "5", address, String(listener.port)]
       #expect(await tries("/usr/bin/nc", other) == (false, true), "\(address)")
     }
@@ -74,6 +67,13 @@ import Testing
     // An address of nobody, and nothing is sent to it. On a Mac without a network both say no.
     let far = await tries("/usr/bin/nc", ["-u", "-w", "1", "192.0.2.1", "9"])
     #expect(far.inside == far.outside)
+    // A connection to it gets no answer either. What counts is that nobody forbids it.
+    let plan = LinkSandbox.plan(program: "/usr/bin/nc", sockets: [], data: scratch.url)
+    for nobody in ["192.0.2.1", "2001:db8::1"] {
+      let said = await SystemCommands().run(
+        plan.program, plan.arguments + ["-v", "-z", "-w", "1", nobody, "9"])
+      #expect(try #require(said).output.contains("not permitted") == false, "\(nobody)")
+    }
   }
 
   /// The program that is asked about is outside the sandbox and in the same process group, which the system treats as

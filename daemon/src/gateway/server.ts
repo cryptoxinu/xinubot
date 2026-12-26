@@ -15,6 +15,7 @@ import type {
   JsonObject,
   OwnerBody,
   OwnerSigned,
+  MandateSelection,
   RouteId,
   SignedAuthority,
   SignedPairing,
@@ -219,6 +220,7 @@ export class GatewayServer {
 
   /** What a device that is known may do. Its refusals are signed. */
   #admit({ device, match }: Caller): void {
+    this.#p.offered.called(device.id);
     try {
       this.#p.devices.called(device);
     } catch (e) {
@@ -409,7 +411,12 @@ export class GatewayServer {
     this.#checkSignature(req, claims, known.pub);
     this.#connections.verified(req.socket);
     try {
-      this.#send(res, 200, asJson(this.#p.pairing.status(known.device)), claims.nonce);
+      // What stands here still is what an offer from before has left. The Mac waits for the answer to its new one.
+      if (known.device !== null && this.#p.offered.isWaiting(known.device.id))
+        throw new XinuError('pairing_pending', 'waiting for both answers');
+      const status = this.#p.pairing.status(known.device);
+      const link = this.#p.offered.answered(status.deviceId);
+      this.#send(res, 200, asJson({ ...status, ...(link === undefined ? {} : { link }) }), claims.nonce);
     } catch (e) {
       const { status, body } = httpError(e, randomUUID());
       this.#send(res, status, asJson(body), claims.nonce);
@@ -569,6 +576,14 @@ export class GatewayServer {
     const kinds = match.route.approvalKey ?? [];
     const signed = (body['authority'] ?? body['owner']) as unknown as
       OwnerSigned | SignedAuthority | undefined;
+    // A sheet spends its nonce where it is written, once for each sheet of the request.
+    const { selections = [], selection } = body as unknown as Partial<
+      Record<'selections', MandateSelection[]> & Record<'selection', MandateSelection>
+    >;
+    for (const { sheet, terms } of selection === undefined ? selections : [selection]) {
+      store.readTx((r) => this.#p.ownerSigned.verify(r, sheet, ['mandate'], device.id));
+      for (const g of terms) this.#checkForm(g, 'grant', device.id);
+    }
     if (signed === undefined) {
       const grants = (body['grants'] ?? []) as unknown as SignedAuthority[];
       for (const g of grants) this.#checkForm(g, 'grant', device.id);
@@ -736,7 +751,7 @@ function mayLackKey({ id, route }: Match, body: JsonObject): boolean {
   if (id === 'POST /actions/{id}/decision') return body['decision'] === 'deny';
   // When a proposal needs a key depends on what it holds, and only its lane knows.
   if (id === 'POST /proposals/{id}/resolve') return true;
-  return Array.isArray(body['grants']) && body['grants'].length > 0;
+  return ['grants', 'selections'].some((k) => Array.isArray(body[k]) && body[k].length > 0);
 }
 
 /** Whether nobody can get this answer any more. */

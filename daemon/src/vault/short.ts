@@ -1,4 +1,4 @@
-import { put } from './chip.ts';
+import { put } from '../redact/edits.ts';
 import { mayFollow } from './followup.ts';
 import { KINDS, isSecretField } from './kinds.ts';
 import { type Before, type Found, mayHold, recognise, signInCodes } from './recognise.ts';
@@ -28,6 +28,9 @@ function secretParts(text: string, isKept: IsKept = never): { start: number; end
 export function titleInShort(title: string, longest: number): string {
   return atMost(put(title, secretParts(title), []).text, longest);
 }
+
+/** Whether a text that no vault reads holds what may not stay in the clear. */
+export const holdsSecret = (text: string): boolean => secretParts(text).length > 0;
 
 /** Where the ending of a file's name begins. */
 const endingAt = (name: string): number =>

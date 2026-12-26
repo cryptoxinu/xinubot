@@ -3,6 +3,7 @@ import * as validators from '@xinu/proto/validators';
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
 import type { CardContent, NewCard, Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import type { BotCards, CardBody, MadeBody } from './types.ts';
 
 type Check = (body: unknown) => boolean;
@@ -17,7 +18,7 @@ const CHECKS: Partial<Record<CardKind, Check | null>> = {
   trip: validators.validateTripCard,
   digest: validators.validateDigestCard,
   ...{ draft: null, approval: null, challenge: null, sign_in: null },
-  ...{ proposal: null, grant_renewal: null, notice: null },
+  ...{ proposal: null, grant_renewal: null, notice: null, mandate: null, reminder: null },
 };
 const later = new Registry<CardKind, Check>('card of a bot');
 
@@ -30,7 +31,7 @@ export function registerBotCard(kind: CardKind, check: Check): void {
   later.add(kind, check);
 }
 
-/** The cards of one tool call: made by the bot, in its own thread and with the labels of its context (rule 25). */
+/** The cards of one tool call: made by the bot, in its own thread and with the labels of its context (rules 25 and 27). */
 export function botCards(o: {
   runId: string;
   threadId: string;
@@ -54,12 +55,12 @@ export function botCards(o: {
   const cited = (t: TableCard): TableCard =>
     o.cite === undefined ? t : { ...t, rows: t.rows.map((row) => row.map(o.cite ?? String)) };
   return {
-    create(kind, body) {
+    create(kind, body, also) {
       // Whatever can be refused without a transaction is.
       if (typeof body !== 'function') checked(kind, body);
       let id = '';
       o.commit((t) => {
-        const labels = o.labels();
+        const labels = also === undefined ? o.labels() : unionLabels(o.labels(), also);
         const m = made(t, body, labels);
         const card = {
           ...{ threadId: o.threadId, runId: o.runId, createdBy: 'bot', labels, ...inWords(m) },

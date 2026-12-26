@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ActionContent, Json, JsonObject, PairingOffer, SignedKind } from '../../gen/ts/index.ts';
 import type { Vector } from '../../src/make-vectors.ts';
@@ -6,6 +8,7 @@ import {
   actionDigest,
   canonicalJson,
   hostTag,
+  namesItsTerms,
   offerProofText,
   parsePairing,
   parseSignedBody,
@@ -22,9 +25,13 @@ const KINDS: Record<string, SignedKind[]> = {
   GrantBody: ['grant'],
   OwnerBody: [
     ...(['policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder', 'resolve'] as const),
-    ...(['release', 'rollback', 'device', 'house_remove', 'house_no_heat'] as const),
+    ...(['release', 'rollback', 'device', 'mandate'] as const),
+    ...(['house_remove', 'house_no_heat', 'link_relay'] as const),
   ],
 };
+
+/** Their signatures are good, and yet no version takes their shape any more. */
+const RETIRED = new Set(['offer, with a link key', 'offer, another link key']);
 
 function accepts(body: string, type: string): boolean {
   try {
@@ -70,6 +77,10 @@ function verdict(v: Vector): boolean {
     case 'PairingBody':
     case 'PairingAnswer':
       return parsesAsPairing(text, v.type) && verifySignature(text, signature, publicKey);
+    case 'MandateSelection': {
+      const { sheet, terms } = value as { sheet: { grants: string[] }; terms: JsonObject[] };
+      return namesItsTerms(sheet.grants, terms.map(canonicalJson));
+    }
     case 'ProofBody':
       return validatorOf(v.type)(value) && verifySignature(text, signature, publicKey);
     default:
@@ -92,9 +103,19 @@ test('signing.vectors: every case gives the listed text, digest and verdict', ()
   for (const v of vectors) {
     assert.equal(canonicalOf(v), v.canonical, v.name);
     assert.equal(sha256Hex(v.canonical), v.sha256, v.name);
-    assert.equal(verdict(v), v.valid, v.name);
+    assert.equal(verdict(v), v.valid && !RETIRED.has(v.name), v.name);
     assert.equal(v.why === undefined, v.valid, v.name);
   }
+});
+
+// A build in use reads what an older one has signed. This pins the cases that were there first; later ones only follow them.
+test('signing.vectors: no case that was there once is changed or gone', () => {
+  const file = join(import.meta.dirname, '..', '..', 'vectors', 'signing-v1.json');
+  const first = readFileSync(file, 'utf8').split('\n').slice(1, 83);
+  assert.equal(
+    sha256Hex(first.map((line) => line.replace(/,$/, '')).join('\n')),
+    'd44134806e608c088ba41ffc5b076b65c7afd1e7f61530cdde7c508efb37ea55',
+  );
 });
 
 test('signing.vectors: each valid signature fails with one byte changed', () => {
@@ -107,6 +128,17 @@ test('signing.vectors: each valid signature fails with one byte changed', () => 
     bytes[10] = (bytes[10] ?? 0) ^ 1;
     assert.equal(verifySignature(canonical, bytes.toString('base64url'), publicKey), false, v.name);
   }
+});
+
+test('signing.vectors: a grant without the fields of a mandate has the bytes it always had', () => {
+  const old = vectors.find((v) => v.name === 'grant, standing');
+  assert.ok(old);
+  const body = parseSignedBody(old.canonical, ['grant']);
+  assert.equal(canonicalJson(body as unknown as JsonObject), old.canonical);
+  assert.deepEqual(
+    [body.mandateId, body.covers, body.perDay, body.sameText, body.errand],
+    Array(5).fill(undefined),
+  );
 });
 
 test('signing.vectors: a body is refused where its kind is not expected', () => {

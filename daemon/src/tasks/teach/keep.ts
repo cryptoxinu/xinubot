@@ -1,5 +1,6 @@
 import type { CommitInfo, HomeFile, HomeRepo, HomeView } from '../../bots/home-repo.ts';
 import { changesOf } from '../../bots/home-log.ts';
+import { requireRoom } from '../../bots/rules-text.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { idMaker } from '../../ids.ts';
@@ -40,7 +41,7 @@ import {
   tasksOf,
   textFile,
 } from './files.ts';
-import { filesBack, takeBack } from './history.ts';
+import { filesBack, requireOwnFolder, takeBack } from './history.ts';
 import { giveItem, placesOf, saysMore, takersOf } from './items.ts';
 import { joined } from './join.ts';
 import {
@@ -60,10 +61,14 @@ import {
   nothingSaidOf,
   numbered,
   receiptOf,
+  ruleAs,
+  ruleIds,
   same,
+  stepIds,
   tasksLike,
   titled,
   titlesIn,
+  uncheckedIn,
   withoutTitles,
 } from './keep-parts.ts';
 import { type Last, type Receipt, lastOf } from './last.ts';
@@ -73,6 +78,7 @@ import { learntLine, listed } from './receipt.ts';
 import {
   type RuleLine,
   STANDING,
+  bringsBackEnded,
   endedBy,
   rulesBack,
   rulesOf,
@@ -314,8 +320,8 @@ export class Keep {
     const { tasks, rules } = this.around(r, w);
     if (wish.task !== undefined) {
       const task = tasks.find((x) => x.id === wish.task);
-      const rule = task?.rules.find((x) => x.id === wish.rule);
-      return task === undefined || rule === undefined ? null : { task, rule: rule.id, words: rule.words };
+      const rule = task === undefined ? undefined : ruleAs(task, wish.rule);
+      return task === undefined || rule === undefined ? null : { task, rule: wish.rule, words: rule.words };
     }
     const line = rules.find((x) => x.line === wish.rule);
     return line === undefined ? null : { line, rule: line.line, words: line.words };
@@ -347,13 +353,13 @@ export class Keep {
       const info = this.#write(t, w, more, 'edit');
       return {
         ...{ text: `Done. ${learntLine(more).replace(/^Learnt as /u, 'I changed ')}`, home: 'task' as const },
-        ...{ task: old.id, receipt: receiptOf('changed', info, more, notSure) },
+        ...{ task: old.id, receipt: receiptOf('changed', info, more, notSure, uncheckedIn(old, more)) },
       };
     }
     const info = this.#write(t, w, task, 'create');
     return {
       ...{ text: learntLine(task), home: 'task' as const, task: task.id },
-      receipt: receiptOf('learnt', info, task, notSure),
+      receipt: receiptOf('learnt', info, task, notSure, uncheckedIn(null, task)),
     };
   }
 
@@ -375,7 +381,7 @@ export class Keep {
     const { line, task: now } = to;
     return (t) => ({
       ...{ ...about, text: `Done. ${line}` },
-      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now),
+      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now, [], uncheckedIn(task, now)),
     });
   }
 
@@ -444,7 +450,7 @@ export class Keep {
     }
     return (t) => ({
       ...{ ...about, text: `Done. I use ${what}${where} from now on.` },
-      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now),
+      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now, [], uncheckedIn(task, now)),
     });
   }
 
@@ -646,7 +652,10 @@ export class Keep {
     const inTasks = tasks
       .filter((x) => task === undefined || x.name === task)
       .flatMap((x) =>
-        rulesMeant(x, about).map((rule): Found => ({ task: x, rule: rule.id, words: rule.words })),
+        rulesMeant(x, about).map((rule): Found => ({
+          ...{ task: x, words: rule.words },
+          rule: ruleIds(x.rules)[x.rules.indexOf(rule)] ?? '',
+        })),
       );
     if (task !== undefined) return inTasks;
     const own = rules
@@ -657,10 +666,8 @@ export class Keep {
   #drop(t: Tx, w: Where, f: Found): Reply {
     if (f.line !== undefined) return this.#dropLine(t, w, f.line);
     const task = f.task as TaskJson;
-    const to = withoutRules(
-      task,
-      task.rules.filter((r) => r.id === f.rule),
-    );
+    const rule = ruleAs(task, f.rule);
+    const to = withoutRules(task, rule === undefined ? [] : [rule]);
     const info = this.#write(t, w, to.task, 'edit');
     return {
       ...{ text: `Done. ${to.line}`, home: 'task_rule' as const, task: task.id },
@@ -702,7 +709,7 @@ export class Keep {
   /** One change taken back: the last one, or the one that is named (rule 14). */
   undo(t: Tx, w: Who, id: string, version?: string): Reply {
     const name = this.#folderAt(t, w.bot, id, version);
-    const back = takeBack(this.#p.home(), t, w.bot, name, version);
+    const back = takeBack(this.#p.home(), t, w.bot, { name, id }, version);
     const info = this.#commit(t, w, 'revert', back.files, back.change.changeId);
     if (back.gone?.madeBy === 'bot')
       notAgain(t, w.bot, back.gone, { id: this.#p.newId('tmb'), at: this.#p.clock.now() });
@@ -752,13 +759,16 @@ export class Keep {
     if (change.paths.some((p) => p !== STANDING && !/^bots\/[^/]+\/corrections\.md$/u.test(p)))
       throw new XinuError('not_found', 'this change is of something else');
     const space = w.space;
-    const others = othersIn(change.paths, w.bot, this.#p.bots(t));
-    const { came, went } =
-      space === undefined ? { came: [], went: [] } : rulesBeside(home, t, { bot: w.bot, space }, version);
     const info = this.#commit(t, w, 'revert', files, change.changeId);
+    // What is said is read from what was done: a rule that a newer one has ended does not come back.
+    const others = othersIn(info.paths, w.bot, this.#p.bots(t));
+    const { came, went } =
+      space === undefined
+        ? { came: [], went: [] }
+        : rulesBeside(home, t, { bot: w.bot, space }, info.changeId);
     const lines = [
-      ...came.map((l) => `This holds no more: ${sayRule(l)}.`),
-      ...went.map((l) => `This holds again: ${sayRule(l)}.`),
+      ...went.map((l) => `This holds no more: ${sayRule(l)}.`),
+      ...came.map((l) => `This holds again: ${sayRule(l)}.`),
       ...(others.length === 0 ? [] : [sayOwnAgain(others)]),
     ];
     return {
@@ -769,22 +779,27 @@ export class Keep {
   }
   #backOf(t: Tx, version: string): Pick<ReturnType<HomeRepo['inverse']>, 'change' | 'files'> {
     const home = this.#p.home();
+    const view = home.view(t);
+    const sides = home.sides(t, version);
     try {
-      return home.inverse(t, version);
+      const whole = home.inverse(t, version);
+      if (!bringsBackEnded(view, sides, whole.files)) return whole;
     } catch (e) {
       if (!(e instanceof XinuError) || e.code !== 'conflict') throw e;
-      const files = rulesBack(home.view(t), home.sides(t, version));
-      if (files.length === 0) throw e;
-      return { change: home.sides(t, version).change, files };
     }
+    const files = rulesBack(view, sides);
+    if (files.length === 0)
+      throw new XinuError('conflict', 'This is taken back already, or a newer rule holds in its place.');
+    return { change: sides.change, files };
   }
   /** The task as it was after an earlier change, with everything in its folder. */
   bringBack(t: Tx, w: Who, id: string, version: string): CommitInfo {
     const home = this.#p.home();
     const name = this.#folderAt(t, w.bot, id, version);
     const { change, after } = home.sides(t, version);
-    if (taskAt(after, w.bot, name) === null)
+    if (taskAt(after, w.bot, name)?.id !== id)
       throw new XinuError('not_found', 'there is no such version of this task');
+    requireOwnFolder(home.view(t), w.bot, name, id);
     const files = filesBack(home.view(t), after, folderOf(w.bot, name));
     if (files.length === 0) throw new XinuError('conflict', 'it is so already');
     return this.#commit(t, w, 'revert', files, change.changeId);
@@ -795,13 +810,14 @@ export class Keep {
     const task = taskOf(view, w.bot, of);
     if (task === null) throw new XinuError('not_found', 'there is no such task');
     const [part, id = ''] = line.split(':');
+    const ids = stepIds(task.steps);
     const lists = {
       where: () => ({
         sources: task.sources.filter((s) => s.id !== id),
         steps: numbered(task.steps.filter((s) => s.source !== id)),
       }),
-      step: () => ({ steps: numbered(task.steps.filter((s) => String(s.n) !== id)) }),
-      rule: () => ({ rules: task.rules.filter((r) => r.id !== id) }),
+      step: () => ({ steps: numbered(task.steps.filter((_, i) => ids[i] !== id)) }),
+      rule: () => ({ rules: task.rules.filter((r) => r !== ruleAs(task, id)) }),
       asks: () => ({ inputs: task.inputs.filter((i) => i.name !== id) }),
     };
     const make = Object.hasOwn(lists, part ?? '') ? lists[part as keyof typeof lists] : null;
@@ -859,6 +875,8 @@ export class Keep {
       if (!isNoLoss(loss)) throw new NeedsTap(loss);
     }
     checkTitles(view, w.bot, files);
+    for (const { path, text } of files)
+      if (text !== null && path.endsWith('/corrections.md')) requireRoom(path, text, view?.read(path) ?? '');
     return this.#p.home().commitIn(t, {
       ...{ verb, files, actor: { kind: 'owner', deviceId: w.deviceId }, origin: 'owner' },
       ...(reverts === undefined ? {} : { reverts }),

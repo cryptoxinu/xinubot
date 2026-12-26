@@ -18,10 +18,22 @@ import { test } from 'node:test';
 import { openDataDir, withExtraEntries } from '../../src/store/datadir.ts';
 import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import type { NewEvent } from '../../src/store/index.ts';
+import { takeWriterLock } from '../../src/store/lock.ts';
 import { fakeStart } from '../support/fake-start.ts';
 import { codeIs, tempRoot, tempStore, typed } from '../support/temp-store.ts';
 
 const paused: NewEvent = { type: 'system.paused', payload: { by: 'owner' } };
+
+test('store.full_at_start: a start on a full disk says so, and any other trouble keeps its own name', (t) => {
+  const dir = openDataDir(tempRoot(t));
+  takeWriterLock(dir, () => 0).release();
+  const first = takeWriterLock(dir);
+  assert.throws(() => takeWriterLock(dir, () => 0), codeIs('conflict'));
+  first.release();
+  writeFileSync(dir.lock, 'this is no database, and it is long enough to be read as one. '.repeat(20));
+  assert.throws(() => takeWriterLock(dir, () => 0), codeIs('disk_low'));
+  assert.throws(() => takeWriterLock(dir, () => 1024 ** 3), codeIs('tool_failed'));
+});
 
 test('store.pragmas: every setting is read back, and one that did not take stops the start', (t) => {
   const s = tempStore(t);

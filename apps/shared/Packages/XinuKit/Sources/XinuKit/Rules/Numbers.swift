@@ -11,7 +11,7 @@ public struct Amount: Equatable, Sendable {
   public var unit: String
 
   public init(n: Double, unit: String = "") {
-    self.n = n
+    self.n = Rules.sound(n)
     self.unit = unit
   }
 
@@ -74,6 +74,25 @@ public struct Amount: Equatable, Sendable {
   /// Whether an amount in this unit is money: "EUR" is, "EUR/l" is a price of something else.
   static func isMoney(_ unit: String) -> Bool {
     ["€", "$", "£", "¥", "kr", "zł", "Kč"].contains(unit) || codes.contains(canonical(unit))
+  }
+
+  /// The signs that several currencies share.
+  private static let shared: [String: Set<String>] = [
+    "$": ["USD", "CAD", "AUD", "NZD"], "¥": ["JPY", "CNY"], "kr": ["SEK", "NOK", "DKK"],
+  ]
+
+  /// The currency that a unit begins with, as "EUR per night" and "€ so far" do, else nothing.
+  static func money(in unit: String) -> String {
+    let words = unit.split(whereSeparator: { $0.isWhitespace || $0 == "/" })
+    guard let first = words.first.map({ canonical(String($0)) }), isMoney(first) else { return "" }
+    return first
+  }
+
+  /// Whether both are money and cannot be one currency. "$" may be either of USD and CAD.
+  static func isOtherMoney(_ a: String, _ b: String) -> Bool {
+    let (x, y) = (money(in: a), money(in: b))
+    if x.isEmpty || y.isEmpty || x == y { return false }
+    return shared[x]?.contains(y) != true && shared[y]?.contains(x) != true
   }
 
   /// Two signs of one currency.
@@ -367,14 +386,11 @@ public struct Moment: Equatable, Sendable {
 
 extension Rules {
   /// 12 digits, so that 0.1 + 0.2 is 0.3 in both languages.
-  static func tidy(_ n: Double) -> Double { Double(String(format: "%.11e", n)) ?? n }
+  static func tidy(_ n: Double) -> Double {
+    n.isFinite ? Double(String(format: "%.11e", n)) ?? n : n > 0 ? most : n < 0 ? -most : 0
+  }
 
   static func half(_ n: Double) -> Double { (n + 0.5).rounded(.down) }
-
-  /// A number as a whole one, whatever it is: a view that is kept may be older than its rules.
-  static func whole(_ n: Double) -> Int {
-    n.isNaN ? 0 : Int(min(Amount.most, max(-Amount.most, n)))
-  }
 
   /// 1284.3 is "1,284.30" where it is money, "1,284.3" elsewhere.
   public static func sayNumber(_ n: Double, unit: String = "", decimals: Int? = nil) -> String {

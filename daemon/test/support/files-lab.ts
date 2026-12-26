@@ -39,7 +39,11 @@ export async function filesLab(t: TestContext): Promise<FilesLab> {
     beside(dir, web) {
       root = dir.root;
       return [
-        coreToolsModule({ folder: root, volumes: oneDisk(), helper: hostOfFiles() }),
+        coreToolsModule({
+          ...{ folder: root, volumes: oneDisk(), helper: hostOfFiles() },
+          toTrash: () => Promise.resolve(),
+          quarantined: () => Promise.resolve(false),
+        }),
         cloudFilesModule({ folder: root, ca: web.ca }),
       ];
     },

@@ -2,7 +2,7 @@ import type { Span } from '../schema/types.ts';
 import type { Said } from './said.ts';
 import { TALK } from '../route/cues.ts';
 import { STAND_IN, spokenPlainly } from '../route/spoken.ts';
-import { meant } from './words.ts';
+import { COMMA, meant } from './words.ts';
 
 /** Small letters, plain quotes, one space: how a thing was spelt makes no difference, what was said does. */
 const flat = (s: string): string =>
@@ -53,9 +53,12 @@ export function sitesSaid(said: readonly Said[]): { host: string; origin: string
   );
 }
 
-/** The parts of a sentence between commas, points and "and then". No point inside a name ends one. */
-const CUT =
-  /[.!?;:](?=\s|$)|,|\n|(?<!\p{L})(?:and then|and also|and finally|then|also|und dann|y luego|et puis)(?!\p{L})|\s(?=and (?:[a-z]+ ){0,1}(?:check|look|compare|gather|tell|give|show|never|always|leave|skip|list|sort|book|ask|find|send|write|use|put|read|open)\b)/giu;
+/** The parts of a sentence between commas, points and "and then". No point inside a name ends one, and no comma inside a number. */
+const CUT = new RegExp(
+  String.raw`[.!?;:](?=\s|$)|${COMMA}|\n|(?<!\p{L})(?:and then|and also|and finally|then|also|und dann|y luego|et puis)(?!\p{L})` +
+    String.raw`|\s(?=and (?:[a-z]+ ){0,1}(?:check|look|compare|gather|tell|give|show|never|always|leave|skip|list|sort|book|ask|find|send|write|use|put|read|open)\b)`,
+  'giu',
+);
 const LEAD =
   /^(?:\s|and\b|then\b|also\b|first\b|finally\b|please\b|after that\b|next\b|you\b|und\b|[-–—•*]|\d+[.)])+/iu;
 export function clauses(words: string, at: Span): Span[] {
@@ -91,8 +94,27 @@ const RULE =
 export const isRule = (words: string): boolean => RULE.test(words);
 
 /**
- * The parts of what was said of which more than a word stands nowhere in what was made of it. A model that sums up leaves
- * something out now and then, and what the owner said is theirs to take back, not its.
+ * What refuses all that comes after it in its part of a sentence. "Never forget to look" asks for the look, and "if you
+ * don't find one look at Kestrel" does too.
+ */
+const REFUSES =
+  /(?<!\p{L}|(?<!\p{L})(?:if|when|whenever|where|unless|because|wenn|falls)\s+(?:\p{L}+\s+)?)(?:(?:never|do not|don't|must not|should not|shouldn't|may not|cannot|can't|not to|nie|niemals|nunca|jamais)(?!\s+(?:ever\s+)?(?:forget|fail|hesitate|worry|mind)(?!\p{L}))(?:(?!(?<!\p{L})(?:but|instead|rather|then|so|aber|sondern)(?!\p{L})).)*|without(?:\s+\p{L}+)?)\s$/isu;
+/** "Never book anything", when only "book anything" was quoted of it: the whole of what is refused there. */
+export function refusalAt(said: readonly Said[], at: Span): Span | null {
+  const words = said.find((s) => s.messageId === at.messageId)?.words ?? '';
+  const part = clauses(words, { messageId: at.messageId, start: 0, end: words.length }).find(
+    (c) => c.start <= at.start && at.start < c.end,
+  );
+  if (part === undefined) return null;
+  const refused = REFUSES.exec(words.slice(part.start, at.start).replace(/[’‘]/gu, "'"));
+  return refused === null
+    ? null
+    : { ...at, start: part.start + refused.index, end: Math.max(part.end, at.end) };
+}
+
+/**
+ * The parts of what was said of which more than a word stands nowhere in what was made of it, and the rules of which any
+ * word does. A model that sums up leaves something out now and then, and what the owner said is theirs to take back.
  */
 export function leftOut(said: readonly Said[], whole: readonly Span[], used: readonly Span[]): Span[] {
   return whole.flatMap((span) => {
@@ -108,7 +130,8 @@ export function leftOut(said: readonly Said[], whole: readonly Span[], used: rea
         const start = at.start + m.index;
         return !used.some((u) => u.messageId === at.messageId && u.start <= start && start < u.end);
       });
-      return missing.length >= 2;
+      // "Never book anything" has one word that says what it is about.
+      return missing.length >= (isRule(part) ? 1 : 2);
     });
   });
 }

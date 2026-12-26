@@ -62,6 +62,79 @@
         "nodeId": { "type": "string", "maxLength": 128 }
       }
     },
+    "JobSubject": {
+      "description": "An automation or a system, by bot and name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "bot", "name"],
+      "properties": {
+        "kind": { "const": "job" },
+        "bot": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "PackagesSubject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "digest"],
+      "properties": { "kind": { "const": "packages" }, "digest": { "type": "string", "maxLength": 64 } }
+    },
+    "RecipientsSubject": {
+      "description": "The exact set of people.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "account", "handles"],
+      "properties": {
+        "kind": { "const": "recipients" },
+        "account": { "type": "string", "maxLength": 128 },
+        "handles": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 200 }
+      }
+    },
+    "ErrandSubject": {
+      "description": "One errand record.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "digest"],
+      "properties": { "kind": { "const": "errand" }, "digest": { "type": "string", "maxLength": 64 } }
+    },
+    "PeopleClass": {
+      "description": "Any one of these people.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "account", "handles"],
+      "properties": {
+        "kind": { "const": "people" },
+        "account": { "type": "string", "maxLength": 128 },
+        "handles": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 200 }
+      }
+    },
+    "DomainClass": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "account", "domain"],
+      "properties": {
+        "kind": { "const": "domain" },
+        "account": { "type": "string", "maxLength": 128 },
+        "domain": { "type": "string", "maxLength": 253 }
+      }
+    },
+    "ContactsGroupClass": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "account", "group"],
+      "properties": {
+        "kind": { "const": "contacts_group" },
+        "account": { "type": "string", "maxLength": 128 },
+        "group": { "type": "string", "maxLength": 255 }
+      }
+    },
+    "WroteFirstClass": {
+      "description": "The verified author of the message that is answered.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "account"],
+      "properties": { "kind": { "const": "wrote_first" }, "account": { "type": "string", "maxLength": 128 } }
+    },
     "Subject": {
       "oneOf": [
         { "$ref": "#/$defs/ContactSubject" },
@@ -70,8 +143,46 @@
         { "$ref": "#/$defs/FolderSubject" },
         { "$ref": "#/$defs/CommandSubject" },
         { "$ref": "#/$defs/AccountSubject" },
-        { "$ref": "#/$defs/AppSubject" }
+        { "$ref": "#/$defs/AppSubject" },
+        { "$ref": "#/$defs/JobSubject" },
+        { "$ref": "#/$defs/PackagesSubject" },
+        { "$ref": "#/$defs/RecipientsSubject" },
+        { "$ref": "#/$defs/ErrandSubject" },
+        { "$ref": "#/$defs/PeopleClass" },
+        { "$ref": "#/$defs/DomainClass" },
+        { "$ref": "#/$defs/ContactsGroupClass" },
+        { "$ref": "#/$defs/WroteFirstClass" }
+      ],
+      "description": "The last four are classes: only a grant names one, never an action."
+    },
+    "Condition": {
+      "description": "A reason to ask that a term of a mandate may cover (R-154).",
+      "type": "string",
+      "enum": [
+        "automation",
+        "package",
+        "first_contact",
+        "several_people",
+        "group",
+        "invitation",
+        "text",
+        "same_text",
+        "desktop_commit",
+        "bulk_trash",
+        "bulk_move",
+        "errand",
+        "new_bot"
       ]
+    },
+    "GrantErrand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digest", "notAfter", "submits"],
+      "properties": {
+        "digest": { "type": "string", "maxLength": 64 },
+        "notAfter": { "type": "integer", "minimum": 0 },
+        "submits": { "type": "integer", "minimum": 0, "maximum": 1 }
+      }
     },
     "SignedAttachment": {
       "type": "object",
@@ -242,9 +353,15 @@
         "epoch": { "type": "integer", "minimum": 0 },
         "toolDigest": { "type": "string", "maxLength": 64 },
         "codeSource": { "type": "string", "maxLength": 128 },
+        "mandateId": { "type": "string", "maxLength": 128 },
+        "covers": { "type": "array", "items": { "$ref": "#/$defs/Condition" }, "maxItems": 12 },
+        "perDay": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "sameText": { "type": "integer", "minimum": 5, "maximum": 200 },
+        "errand": { "$ref": "#/$defs/GrantErrand" },
         "deviceId": { "type": "string", "maxLength": 128 },
         "nonce": { "type": "string", "maxLength": 128 }
-      }
+      },
+      "description": "A term of a mandate has mandateId. The fields that came with it are optional, so an older body keeps its bytes."
     },
     "OwnerSigned": {
       "type": "object",
@@ -395,6 +512,22 @@
         "name": { "type": "string", "maxLength": 64 }
       }
     },
+    "OwnerLinkRelay": {
+      "description": "A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "link_relay" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "url": { "type": "string", "maxLength": 256 },
+        "billDay": { "type": "integer", "minimum": 1, "maximum": 31 }
+      }
+    },
     "OwnerResume": {
       "type": "object",
       "additionalProperties": false,
@@ -519,8 +652,111 @@
         "deviceKind": { "type": "string", "enum": ["mac", "phone"] },
         "signPub": { "type": "string", "maxLength": 128 },
         "approvePub": { "type": "string", "maxLength": 128 },
-        "linkPub": { "type": "string", "maxLength": 64 },
+        "link": { "$ref": "#/$defs/OfferedLink" },
         "hostInstalled": { "type": "boolean" }
+      }
+    },
+    "UseOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "pathPrefix"],
+      "properties": { "method": { "const": "GET" }, "pathPrefix": { "type": "string", "maxLength": 2048 } }
+    },
+    "UseCredential": {
+      "description": "secret: a name in the Keychain, never a value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["secret", "place"],
+      "properties": {
+        "secret": { "type": "string", "maxLength": 256 },
+        "place": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "Use": {
+      "description": "One use of the network, as one line of the sheet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "origin", "operation"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 64 },
+        "origin": { "type": "string", "maxLength": 2048 },
+        "operation": { "$ref": "#/$defs/UseOperation" },
+        "credential": { "$ref": "#/$defs/UseCredential" }
+      }
+    },
+    "MandateReach": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["uses", "reads", "writes", "tools", "forms", "diskMb"],
+      "properties": {
+        "uses": { "type": "array", "items": { "$ref": "#/$defs/Use" }, "maxItems": 64 },
+        "packages": { "type": "string", "maxLength": 64 },
+        "reads": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 64 },
+        "writes": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 64 },
+        "tools": { "type": "array", "items": { "type": "string", "maxLength": 256 }, "maxItems": 64 },
+        "forms": { "type": "array", "items": { "type": "string", "maxLength": 2048 }, "maxItems": 64 },
+        "diskMb": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "MandateBalance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["modelDayMicro", "modelMonthMicro"],
+      "properties": {
+        "modelDayMicro": { "type": "integer", "minimum": 0 },
+        "modelMonthMicro": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "MandateBody": {
+      "description": "The complete sheet that results. grants: the SHA-256 of the signed body of each of its terms, in order.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "pendingId",
+        "mandateId",
+        "version",
+        "baseRevision",
+        "bot",
+        "space",
+        "everyday",
+        "purpose",
+        "purposeBy",
+        "grants",
+        "reach",
+        "balance",
+        "report",
+        "awayDays",
+        "notAfter"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "mandate" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "pendingId": { "type": "string", "maxLength": 128 },
+        "mandateId": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "baseRevision": { "type": "integer", "minimum": 0 },
+        "bot": { "type": "string", "maxLength": 64 },
+        "space": { "type": "string", "maxLength": 64 },
+        "everyday": { "type": "boolean" },
+        "purpose": { "type": "string", "maxLength": 200 },
+        "purposeBy": { "type": "string", "enum": ["owner", "bot"] },
+        "source": { "type": "string", "maxLength": 300 },
+        "grants": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 },
+        "reach": { "$ref": "#/$defs/MandateReach" },
+        "balance": { "$ref": "#/$defs/MandateBalance" },
+        "report": { "type": "string", "enum": ["each", "brief", "weekly", "failures"] },
+        "awayDays": { "type": "integer", "minimum": 1, "maximum": 365 },
+        "notAfter": { "type": "integer", "minimum": 0 }
       }
     },
     "OwnerBody": {
@@ -536,9 +772,31 @@
         { "$ref": "#/$defs/OwnerRelease" },
         { "$ref": "#/$defs/OwnerRollback" },
         { "$ref": "#/$defs/OwnerDevice" },
+        { "$ref": "#/$defs/MandateBody" },
         { "$ref": "#/$defs/OwnerHouseRemove" },
-        { "$ref": "#/$defs/OwnerHouseNoHeat" }
+        { "$ref": "#/$defs/OwnerHouseNoHeat" },
+        { "$ref": "#/$defs/OwnerLinkRelay" }
       ]
+    },
+    "OfferedRelay": {
+      "description": "A `LinkRelay` inside a signed body, which knows no other kinds and no other fields.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "url"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["own", "free"] },
+        "url": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "OfferedLink": {
+      "description": "The link key of a new device that shows its offer, and the relays on which it can be dialled (R-519).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "relays"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "relays": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/OfferedRelay" } }
+      }
     },
     "PairingOffer": {
       "type": "object",
@@ -561,7 +819,7 @@
         "kind": { "type": "string", "enum": ["phone", "mac"] },
         "signPub": { "type": "string", "maxLength": 128 },
         "approvePub": { "type": "string", "maxLength": 128 },
-        "linkPub": { "type": "string", "maxLength": 64 },
+        "link": { "$ref": "#/$defs/OfferedLink" },
         "hostInstalled": { "type": "boolean" },
         "issuedAt": { "type": "integer", "minimum": 0 },
         "expiresAt": { "type": "integer", "minimum": 0 },
@@ -639,6 +897,57 @@
         "id": { "type": "string", "maxLength": 128 },
         "refs": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 10000 },
         "proof": { "$ref": "#/$defs/Proof" }
+      }
+    },
+    "MandateSelection": {
+      "description": "What one gesture signs: the sheet that results, and only those terms that are new or signed again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pendingId", "sheet", "terms"],
+      "properties": {
+        "pendingId": { "type": "string", "maxLength": 128 },
+        "sheet": { "$ref": "#/$defs/OwnerSigned" },
+        "terms": { "type": "array", "items": { "$ref": "#/$defs/SignedAuthority" }, "maxItems": 40 },
+        "access": { "$ref": "#/$defs/OwnerSigned" }
+      }
+    },
+    "TermDraft": {
+      "description": "A term as it is asked for. The daemon makes the grant.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "operation", "subject"],
+      "properties": {
+        "tool": { "type": "string", "maxLength": 256 },
+        "operation": { "type": "string", "maxLength": 128 },
+        "subject": { "$ref": "#/$defs/Subject" },
+        "covers": { "type": "array", "items": { "$ref": "#/$defs/Condition" }, "maxItems": 12 },
+        "perDay": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "sameText": { "type": "integer", "minimum": 5, "maximum": 200 },
+        "errand": { "$ref": "#/$defs/GrantErrand" },
+        "coversTainted": { "type": "boolean" },
+        "coversDisclosure": { "type": "boolean" },
+        "codeSource": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "MandateDraft": {
+      "description": "What a sheet is to be. mandateId: of one that is there; what is left out stays. pendingId: of a draft that is edited.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "space"],
+      "properties": {
+        "pendingId": { "type": "string", "maxLength": 128 },
+        "mandateId": { "type": "string", "maxLength": 128 },
+        "bot": { "type": "string", "maxLength": 64 },
+        "space": { "type": "string", "maxLength": 64 },
+        "everyday": { "type": "boolean" },
+        "purpose": { "type": "string", "maxLength": 200 },
+        "add": { "type": "array", "items": { "$ref": "#/$defs/TermDraft" }, "maxItems": 40 },
+        "remove": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 40 },
+        "reach": { "$ref": "#/$defs/MandateReach" },
+        "balance": { "$ref": "#/$defs/MandateBalance" },
+        "report": { "type": "string", "enum": ["each", "brief", "weekly", "failures"] },
+        "awayDays": { "type": "integer", "minimum": 1, "maximum": 365 },
+        "notAfter": { "type": "integer", "minimum": 0 }
       }
     }
   }

@@ -82,7 +82,8 @@ type PathZone = 'workspace' | 'folder_read' | 'folder_write' | 'outside' | 'sens
 interface PathGuard { resolve(input: string, runId: string): { real: string; zone: PathZone; folderId?: string } }
 interface Folders { list(space: string): Folder[];                  // rows whose signature checks
   stage(t: Tx, f: { space: string; label: string; path: string; access: 'read' | 'write' }): { folderId: string };
-  confirm(t: Tx, folderId: string, s: OwnerSigned): void;  revoke(t: Tx, folderId: string): void }
+  confirm(t: Tx, folderId: string, s: OwnerSigned): void;  revoke(t: Tx, folderId: string): void;
+  takeBack(t: Tx, folderId: string): boolean;  hold(space: string, folderIds: string[]): { signal: AbortSignal; release(): void } }
 type CommandClass = 'read_only' | 'ask' | 'always_ask' | 'refuse';
 type PackageRef = { manager: string; name: string; version: string | null; source: string };
 interface CommandReport { class: CommandClass; reason: string; argv: string[] | null;   // argv: one simple command only
@@ -135,7 +136,10 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 4. A folder row counts only while its `OwnerBody` of kind `folder` checks against the approval key named in `key_id`,
    that key is `active`, and `revoked_at` is empty. When the key is retired the folder is off until the owner signs it
    again, as a grant is. The signed path is the real path. If it now resolves elsewhere the folder is off, with a
-   `notice` card.
+   `notice` card. One path has one row that counts in a space: a newer signature takes the place of the one before.
+   `POST /folders/{id}/close` takes a folder back without a signature. Inside another open folder it stays closed
+   until it is signed again. After the commit Xinu Host is told, and each
+   command and each local server that has the folder is ended (`folders_close.*`).
 5. macOS may refuse `xinud` a protected folder such as Documents. The tool answers `permission_missing`, names it and
    tries no other route.
 
@@ -143,8 +147,8 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 
 | # | Rule |
 |---|---|
-| 6 | A result from outside the workspace is `private`, with `privateSources` `folder:<folderId>`, or `host-files` for a path in no folder. It is also `untrusted`, unless its content hash is a blob of origin `owner` or `system`. |
-| 7 | A result from the workspace carries the labels in its `FileRecord`. `files_write` records the labels of the thread's context and origin `agent`. `place` records the labels and origin of the row that refers to the blob (never those on the blob's own row), or of the download. A file whose hash is not in the record gets both flags and origin `untrusted`. |
+| 6 | A result from outside the workspace is `private`, with `privateSources` `folder:<folderId>`, or `host-files` for a path in no folder. It is also `untrusted`, by its path as by its digest: that the owner once sent the same bytes says nothing of who put this file there (R-583). |
+| 7 | A result from the workspace carries the labels in its `FileRecord`. `files_write` records the labels of the thread's context and origin `agent`. `place` records the labels and origin that the space of the thread knows the blob by (`knownFile`, entry 825; never those on the blob's own row), or of the download. A file whose hash is not in the record gets both flags and origin `untrusted`. |
 | 8 | After a job, every file it created or changed gets the labels of the thread and of each mount, plus `untrusted`. Its origin is `agent`, or `untrusted` when the job could reach a file of origin `untrusted` or a mount. |
 | 9 | Shell output is always `untrusted`, and `private` when a folder was mounted. Output passes L01's redactor before it is stored, `outputPath` included. |
 
@@ -153,7 +157,11 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 10. Changing an existing file needs `expectedSha256` from a read. A mismatch or a missing value answers `conflict` and
     changes nothing. `edit` needs each `find` to match exactly once unless `all` is set, and applies all edits or none.
 11. A write goes to a temporary file in the same folder, is flushed, then renamed. It keeps the file's mode, refuses a
-    link as the last component and refuses a hard-linked file. A crash leaves the old file or the new one.
+    link as the last component and refuses a hard-linked file. A crash leaves the old file or the new one. A write or an
+    edit goes to what a link leads to; a move and `trash` refuse a link that is named itself. A move takes the first
+    name away only from the file that it moved: what was saved under it meanwhile stays, and the answer is
+    `outcome_unknown`, as it is for a write that fails once the file has changed. Before the step of a write the stop and
+    the time of the call are looked at again. An edit whose result is over the limit of a read is refused.
 12. A write in a folder is an action. The card shows the real path and a diff; `target` holds the folder id, the
     relative path and the old hash. If the file changed since, the action becomes `superseded` and nothing is written.
     `lookup` compares hashes, so a crash ends `confirmed` or `failed`; what cannot be proved, as with the Trash, is told
@@ -204,7 +212,7 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 | # | Rule |
 |---|---|
 | 26 | `ask_owner` creates a `question` card and the run waits with `needs: question`. The answer is an input event, so it survives a restart. It is never an approval. With `missing` it is the bot's plain account of why it stopped: the card carries the list, and each app shows a line for each item with the action that gives it (R-178). |
-| 27 | `send_card` text is plain data with the limits above. The card has `createdBy: bot` and the labels of the thread. No field can name an engine kind, another thread or a creator, and no payload of a kind names how it looks. `file` copies the file to the blob store with its labels and is allowed only where `files.read` would be allowed without asking. The kinds are an open list in code: each is registered with `registerCardKind(name, { schema, effect?, run, card? })` (entry 379), this rule holds for each, and the schema of `send_card` in the prefix is built from them. L90a adds `view`, `page`, `change` and the read operation `help` there (R-407). |
+| 27 | `send_card` text is plain data with the limits above. The card has `createdBy: bot` and the labels of the thread. No field can name an engine kind, another thread or a creator, and no payload of a kind names how it looks. `file` copies the file to the blob store, and its card has the labels of the file beside those of the thread, since whoever reads the file from there is told by the card what it is (entry 825). It is allowed only where `files.read` would be allowed without asking. The kinds are an open list in code: each is registered with `registerCardKind(name, { schema, effect?, run, card? })` (entry 379), this rule holds for each, and the schema of `send_card` in the prefix is built from them. L90a adds `view`, `page`, `change` and the read operation `help` there (R-407). |
 | 28 | A digest item's `source.ref` must be a reference that a tool result of this run returned; any other is `invalid_argument`. Code sets the item ids and fills `range.gaps` from `registerDigestGaps`, whatever the model wrote. A digest with a gap, or with `leftOut` above 0, says so on the card and never claims to be complete. |
 | 29 | Attachments in messages the run takes in are placed under `files/in/` by code, with the labels of an upload: the thread's space and `untrusted`. One that cannot be read here (audio, a PDF, an office file) is named to the model with its kind, its size and "not read", and with the tool that reads it once one is registered through `registerFilePreview` (`sheet` or `doc` of L45). |
 | 30 | The sweep is a system job (`registerSystemJob('workspace-sweep', ...)`) with the age and disk floor of contracts section 11. A queued, running or waiting run is never swept. Below the floor every write and job answers `disk_low`; a question of the owner is still answered (L03), without them. |

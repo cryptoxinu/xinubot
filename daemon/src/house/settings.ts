@@ -8,7 +8,7 @@ export interface Setting {
   value: Value;
 }
 
-/** "at 7" behind "on" is an hour as well as a level, and code does not guess. */
+/** "at 7" is an hour as well as a level behind "on", and as well as a position of blinds. Code does not guess. */
 const HOURS = 24;
 /** What a thermostat of a home is ever put to, in degrees. */
 const DEGREES = { min: 5, max: 40 } as const;
@@ -42,11 +42,12 @@ export function settingsOf(
   const one = (ability: Ability, value: Value): Setting[] => [{ ability, value }];
   const numbers = values.flatMap((v) => ('n' in v.said ? [v.said] : []));
   const [number] = numbers;
+  const isMaybeTime = values.some((v) => v.isAt && isHour(v.said));
 
   const measured = (): Setting[] | null => {
     if (values.length === 0 || power === 'off' || numbers.length > 1) return null;
-    if (power === 'on' && values.some((v) => v.isAt && isHour(v.said))) return null;
     const out = values.map((v) => settingOf(v.said, about, parts));
+    if (isMaybeTime && (power === 'on' || out.some((s) => s?.ability === 'cover'))) return null;
     const isTwice = new Set(out.map((s) => s?.ability)).size < out.length;
     return isTwice || out.some((s) => s === null) ? null : out.filter((s) => s !== null);
   };
@@ -114,7 +115,7 @@ export function settingsOf(
   function covered(to: 0 | 100): Setting[] | null {
     if (power !== undefined || way !== undefined || about !== undefined || values.length > 1) return null;
     if (number === undefined) return values.length === 0 && only('fully') ? one('cover', to) : null;
-    if (number.unit !== null && number.unit !== '%') return null;
+    if (isMaybeTime || (number.unit !== null && number.unit !== '%')) return null;
     return to === 100 || number.isHalf === true ? one('cover', number.n) : null;
   }
 }

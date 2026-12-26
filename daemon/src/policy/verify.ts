@@ -8,12 +8,13 @@ import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { sendIdOf } from './approvals.ts';
-import { type Case, caseOf, findAccount } from './case.ts';
+import { type Case, caseOf, findAccount, sameJson } from './case.ts';
 import { type Copy, earlierCopies } from './duplicates.ts';
 import { tellGrant } from './grants.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
 import { checkSigned } from './keys.ts';
+import { isOver } from './mandates/rows.ts';
 import { readPayload } from './payload.ts';
 import { claimsOwn } from './free-list.ts';
 import { blockOf } from './steps.ts';
@@ -71,6 +72,8 @@ function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined
     throw new XinuError('superseded', 'the account is another one since');
   if (actionDigest(actionContent(a)) !== a.digest)
     throw new XinuError('approval_mismatch', 'the action is not the one that was approved');
+  // Also what the owner approved: work that they stopped, or whose time is over, does nothing more (R-160).
+  if (isOver(t, a, now)) throw new XinuError('superseded', 'the mandate of this work is not in force');
   const payload = readPayload(o.blobs, a.payloadBlob);
 
   const send = sendIdOf(a);
@@ -83,9 +86,11 @@ function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined
     : undefined;
   const nowFacts = store === undefined ? a.facts : { ...a.facts, store };
   const c = judgedAgain(t, { ...a, facts: nowFacts }, payload, o, now);
-  if (by === 'approval') return byApproval(t, a, id, { ...o, c, copies, now });
+  // Somebody else gets it than those it was judged for, or that the owner saw (R-163).
+  const isForOthers = !sameJson(a.facts.audience ?? null, c.a.audience ?? null);
+  if (by === 'approval') return byApproval(t, a, id, { ...o, c, copies, now, isForOthers });
   const grant = by === 'grant' && id !== '' ? id : null;
-  if (grant === null && (by !== 'policy' || a.decision.answer !== 'allow'))
+  if (grant === null && (a.authorisedBy !== 'policy' || a.decision.answer !== 'allow'))
     throw new XinuError('stale_policy', 'nothing allows this action');
 
   // Under the policy no grant may help now, and under a grant only that one.
@@ -93,6 +98,7 @@ function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined
   const { decision } = judged;
   if (copies.some((x) => x.rule === 'dup.unresolved')) throw duplicate(o, c, judged);
   if (decision.answer !== 'allow') throw new StricterAnswer(decision, traceOf(o, c, judged));
+  if (isForOthers) throw new StricterAnswer(askedStill(decision), traceOf(o, c, judged));
   record(t, o, c.a, judged);
   if (grant === null) return;
   if (decision.grantId !== grant) throw new XinuError('superseded', 'the grant is not what allows this now');
@@ -105,7 +111,7 @@ function byApproval(
   t: Tx,
   a: Action,
   id: string,
-  o: VerifyParts & { c: Case; copies: readonly Copy[]; now: number },
+  o: VerifyParts & { c: Case; copies: readonly Copy[]; now: number; isForOthers: boolean },
 ): void {
   const row = t.prepare('SELECT * FROM approvals WHERE id = ? AND action_id = ?').get([id, a.id]);
   if (row === undefined || typeof row['body'] !== 'string')
@@ -134,8 +140,8 @@ function byApproval(
       traceOf(o, c, blocked),
     );
   }
-  // The owner signed for a place that others could not read, or not these others (R-269).
-  if (isWider(a.facts.store, c.a.store)) {
+  // The owner signed for a place that others could not read, or not these others (R-269), and for these people.
+  if (o.isForOthers || isWider(a.facts.store, c.a.store)) {
     const judged = judge(c, { dataRoot, grant: undefined });
     throw new StricterAnswer(askedStill(judged.decision), traceOf(o, c, judged));
   }

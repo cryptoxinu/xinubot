@@ -30,6 +30,10 @@ public struct Identity: Codable, Sendable, Equatable {
   public var hostSignPub: String?
   /// The daemon has the secret by which this device will know it again after a restore.
   public var gaveSecret: Bool?
+  /// What the daemon said last of the relays and the owner's choice between them.
+  public var link: LinkView?
+  /// The Mac that this one came back from, for as long as it may wake up and work beside it.
+  public var earlier: EarlierPairing?
 
   public init(place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
     self.place = place
@@ -42,7 +46,7 @@ public struct Identity: Codable, Sendable, Equatable {
   /// A name that is missing here is never written, and nothing else says so.
   private enum CodingKeys: String, CodingKey {
     case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, auditEpoch, auditNote
-    case previews, knownDevices, arrivals, hostSignPub, gaveSecret
+    case previews, knownDevices, arrivals, hostSignPub, gaveSecret, earlier, link
   }
   private enum OldKeys: String, CodingKey { case host }
 
@@ -68,12 +72,45 @@ public struct Identity: Codable, Sendable, Equatable {
     arrivals = try values.decodeIfPresent([DeviceId: Millis].self, forKey: .arrivals)
     hostSignPub = try values.decodeIfPresent(String.self, forKey: .hostSignPub)
     gaveSecret = try values.decodeIfPresent(Bool.self, forKey: .gaveSecret)
+    link = try values.decodeIfPresent(LinkView.self, forKey: .link)
+    earlier = try values.decodeIfPresent(EarlierPairing.self, forKey: .earlier)
   }
 
   public var pairing: PairingId { keys.pairing }
 
+  /// Every name under which this device keeps keys.
+  public var allKeys: [KeyRef] { [keys, earlier?.keys].compactMap(\.self) }
+
   /// Whether keys and data were made for the daemon that is pinned here.
   public var isBound: Bool { pairing.hasPrefix(KeyRef.mark(daemonPub)) }
+}
+
+/// What is left of a pairing that a restored Mac took over: enough to ask the earlier Mac whether it still works, and
+/// to pause it. It signs with the device key by which that Mac knows this device. Its approval key is gone, so nothing can
+/// be approved there.
+public struct EarlierPairing: Codable, Sendable, Equatable {
+  public let place: HostPlace
+  public let daemonPub: String
+  public let deviceId: DeviceId
+  public let epoch: Int
+  /// The relay that the owner wanted to that Mac. It holds for the question to it as well.
+  public let choice: LinkChoice?
+  /// The key by which the link of that Mac knows this device. Nil where it is found by a name.
+  public let linkSecret: Data?
+  /// When the restored Mac took over.
+  public let since: Millis
+  /// Where that device key lies since this device got new ones. Nil while it is the present one.
+  public var keys: KeyRef?
+
+  public init(_ identity: Identity, linkSecret: Data?, since: Millis) {
+    place = identity.place
+    daemonPub = identity.daemonPub
+    deviceId = identity.deviceId
+    epoch = identity.epoch
+    choice = identity.link?.choice
+    self.linkSecret = linkSecret
+    self.since = since
+  }
 }
 
 public enum AuditNote: Codable, Sendable, Equatable {

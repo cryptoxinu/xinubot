@@ -75,6 +75,22 @@ test('sheet.search: the owner sees all that is known, by whom, what is over and 
   assert.deepEqual(await look(x, { q: 'the of' }), { known: [], said: [] });
 });
 
+test('sheet.search: a sentence that was read later is shown as over, and nothing stands between it and what took its place', async (t) => {
+  const { x, thread } = await lab(t);
+  x.writer = () => new Error('gone');
+  await x.tell(thread, 'My vet is Dr Moss.');
+  x.writer = () => [item({ predicate: 'vet', value: 'Dr Moss' })];
+  await x.wait(16 * 60_000);
+  const { items } = await look(x, {});
+  assert.deepEqual(
+    items.filter((r) => /Moss|none/.test(textOf(r['value']))).map((r) => [r['value'], r['closed'] === true]),
+    [
+      ['Dr Moss', false],
+      [items.find((r) => textOf(r['value']).startsWith('My vet'))?.['value'], true],
+    ],
+  );
+});
+
 test('sheet.pages: fifty rows at a time, the newest first, with the lines of other parts on the first', async (t) => {
   const x = await memoryStart(t, {
     extend: () =>
@@ -162,6 +178,16 @@ test('facts.by_hand: what the owner writes in the sheet is read as their own wor
   const own = await post(x, 'facts', { space: 'work', bot: 'ada', text: 'The spare oar is in the loft.' });
   assert.equal(own['status'], 'applied');
   assert.equal(x.passes.length, before);
+  // Also there the owner's words say who knows it, and the choice beside them goes first.
+  const aside = 'Just between us, the winter sail is in the shed.';
+  for (const [text, to, known] of [
+    [aside, undefined, ['ada']],
+    [aside.replace('winter', 'summer'), 'all', null],
+  ] as const) {
+    const { id } = await post(x, 'facts', { space: 'work', bot: 'ada', text, ...(to && { to }) });
+    assert.deepEqual(x.rows().find((r) => r.id === id)?.known, known, text);
+  }
+  assert.equal(x.passes.length, before);
   await assert.rejects(add('The password is hunter2hunter2Xy9'), codeIs('invalid_argument'));
   await assert.rejects(
     post(x, 'facts', { space: 'personal', bot: 'ada', text: 'x is y' }),
@@ -175,7 +201,14 @@ test('purge.card by route: the card first, then only with the signature of the o
   const card = await look(x, { places: 1, refs: id });
   assert.ok(card.items.length > 0);
   assert.ok(card.clearOnly.length > 0 && card.notSearched.length > 0);
-  assert.deepEqual(Object.keys(card).sort(), ['clearOnly', 'items', 'notOpened', 'notSearched', 'places']);
+  assert.deepEqual(Object.keys(card).sort(), [
+    'clearOnly',
+    'items',
+    'mayHold',
+    'notOpened',
+    'notSearched',
+    'places',
+  ]);
   const signed = (refs: string[], kind = 'purge') =>
     ({
       v: 1,

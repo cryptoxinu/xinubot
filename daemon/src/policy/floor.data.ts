@@ -17,7 +17,8 @@ export const FLOOR_CONDITIONS = {
   'floor.new_bot': 'This makes a new bot.',
   'floor.enable_script': 'This lets a script run.',
   'floor.install_extension': 'This installs an extension.',
-  'floor.bulk_trash': 'This moves many things to the Trash at once.',
+  'floor.bulk_trash': 'This moves many things to the Trash, at once or today.',
+  'floor.bulk_move': 'This moves many of your files at once, or today.',
   'floor.permanent_delete': 'This deletes for good.',
   'floor.lint_failed_twice': 'The draft failed its check twice.',
   'floor.desktop_commit': 'This sends, deletes or confirms something in an app.',
@@ -50,8 +51,3 @@ const sentences: Readonly<Record<string, string>> = {
 };
 export const floorSentence = (ruleId: string): string =>
   sentences[ruleId] ?? 'This kind of action always needs your signature.';
-
-/** The conditions that something the owner signed beforehand can answer. None: each asks for that exact action. */
-const COVERED_AHEAD: ReadonlySet<string> = new Set();
-/** The one place that answers whether a condition can be covered by anything but an approval of the exact action. */
-export const signedAheadCovers = (ruleId: string): boolean => COVERED_AHEAD.has(ruleId);

@@ -5,6 +5,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { TaskJson } from './schema/types.ts';
 import { cut, folderOf, spaceOf, taskAt, taskFile, taskOf, tasksOf } from './teach/files.ts';
+import { ruleIds, stepIds } from './teach/keep-parts.ts';
 import { doesLine, inputWords } from './teach/receipt.ts';
 import { voiced } from './teach/voice.ts';
 
@@ -45,15 +46,20 @@ export function listOf(r: Reader, home: HomeRepo, bot: string, spaces: readonly 
 
 /** The lines of a note in the order in which a person would tell them. */
 function linesOf(t: TaskJson): TaskNote['lines'] {
+  const [ids, rules] = [stepIds(t.steps), ruleIds(t.rules)];
   return [
     ...t.sources.map((s) => ({
       id: `where:${s.id}`,
       part: 'where' as const,
       text: upper(line(voiced(s.label))),
     })),
-    ...t.steps.map((s) => ({ id: `step:${s.n}`, part: 'step' as const, text: upper(line(voiced(s.text))) })),
-    ...t.rules.map((x) => ({
-      id: `rule:${x.id}`,
+    ...t.steps.map((s, i) => ({
+      id: `step:${ids[i] ?? ''}`,
+      part: 'step' as const,
+      text: upper(line(voiced(s.text))),
+    })),
+    ...t.rules.map((x, i) => ({
+      id: `rule:${rules[i] ?? ''}`,
       part: 'rule' as const,
       text: upper(line(voiced(x.words))),
     })),
@@ -88,13 +94,19 @@ function whatOf({ change, before, after }: Version): string {
   return `${cut(one, SHORT)}${rest} ${added.length > 0 ? 'added' : 'removed'}`;
 }
 
-/** The versions of a task that are kept, the newest first, without those in which it was gone. */
-function versionsOf(r: Reader, home: HomeRepo, bot: string, name: string): Version[] {
+/**
+ * The versions of a task that are kept, the newest first, without those in which it was gone, and without those of
+ * another one that had its folder before.
+ */
+function versionsOf(r: Reader, home: HomeRepo, bot: string, { name, id }: TaskJson): Version[] {
   return changesOf(r, folderOf(bot, name), EARLIER + 1).flatMap((change) => {
     if (!change.paths.includes(taskFile(bot, name))) return [];
     const { before, after } = home.sides(r, change.changeId);
-    const task = taskAt(after, bot, name);
-    return task === null ? [] : [{ change, before: taskAt(before, bot, name), after: task }];
+    const [was, is] = [before, after].map((view) => {
+      const task = taskAt(view, bot, name);
+      return task?.id === id ? task : null;
+    });
+    return is == null ? [] : [{ change, before: was ?? null, after: is }];
   });
 }
 
@@ -110,7 +122,7 @@ export function noteOf(
   const space = task === null ? null : spaceOf(view, bot, task.name);
   if (task === null || space === null || !spaces.includes(space))
     throw new XinuError('not_found', 'there is no such task');
-  const versions = versionsOf(r, home, bot, task.name);
+  const versions = versionsOf(r, home, bot, task);
   const [now, ...before] = versions;
   // The version that brought a line, unless it was there from the first.
   const cameIn = new Map<string, number>();

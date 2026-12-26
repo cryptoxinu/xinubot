@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { accessModule } from './access/module.ts';
 import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
 import { botsModule } from './bots/module.ts';
@@ -19,6 +20,7 @@ import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
+import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
@@ -27,19 +29,24 @@ import type { Redactor } from './ports.ts';
 import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
+import { schedulerModule } from './scheduler/module.ts';
+import { silenceModule } from './scheduler/silence-module.ts';
 import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { tasksModule } from './tasks/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
+import type { ToTrash } from './tools/files/trash.ts';
 import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
 import { updateModule } from './update/module.ts';
 import type { ProvenanceCheck } from './update/provenance.ts';
 import { waitsForWord } from './update/release.ts';
 import { OPEN_IN_RESCUE, inRescue, rescueModule } from './update/rescue.ts';
 import { vaultModule } from './vault/module.ts';
+import { localReader } from './vault/reader/local.ts';
 import { viewsModule } from './views/module.ts';
+import { voicesModule } from './voices/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
 
@@ -55,6 +62,8 @@ export const modules = (o: {
   link: () => HelperLink;
   shutdown: () => void;
   parts: () => Health[];
+  /** Where a tool puts what the owner no longer wants. */
+  toTrash: ToTrash;
   /** Only a test gives it: an internet of its own. */
   web?: Pick<WebOptions, 'net' | 'ca'>;
   /** Only a test gives it: its stand-in for Apple's push service. */
@@ -74,6 +83,8 @@ export const modules = (o: {
 }): ModuleEntry[] => {
   const entries: ModuleEntry[] = [
     { module: storeModule(o) },
+    // The record of being up (L85b). One that waits for the owner's word does no work, so that time counts as away.
+    ...(o.waits === undefined ? [{ module: upModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule(o), whenPaused: true },
     { module: modelsModule(o.models) },
@@ -84,8 +95,8 @@ export const modules = (o: {
     // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
     // The login and per-thread work folders live under the data folder, by absolute path (R-147, audit N1).
     ...(o.waits === undefined ? [{ module: claudePlanModule({ dataDir: o.dir.root }) }] : []),
-    { module: botsModule({ dir: o.dir }), whenPaused: true },
-    { module: coreToolsModule({ folder: o.dir.root }) },
+    { module: botsModule({ dir: o.dir, version: () => o.link().health.appVersion }), whenPaused: true },
+    { module: coreToolsModule({ folder: o.dir.root, toTrash: o.toTrash }) },
     { module: coreShellModule({ folder: o.dir.root }) },
     // A switch on the wall and its tile stay in step while the bots are paused.
     ...(o.waits === undefined ? [{ module: houseModule({ dir: o.dir }), whenPaused: true as const }] : []),
@@ -95,6 +106,8 @@ export const modules = (o: {
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
+    // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
+    ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
     // leaves them alone: by its older rows it would clear away the sign-ins that the newer build has renewed.
     ...(o.waits === undefined
@@ -125,6 +138,9 @@ export const modules = (o: {
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
     { module: policyModule({ dir: o.dir }), whenPaused: true },
+    // What the owner's choice "Full access" turns on (L53).
+    { module: accessModule(), whenPaused: true },
+    { module: silenceModule() },
     // A send that is under way has two seconds, and then its receipt is written.
     { module: engineModule({ folder: o.dir.root }), whenPaused: true, stopMs: GRACE_MS + 1000 },
     // The ledger is that of the data folder itself, also while the rest works on a copy of it.
@@ -142,9 +158,15 @@ export const modules = (o: {
           // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
           { module: delegationModule({ dir: o.dir }) },
           { module: backupModule({ dir: o.dir }), whenPaused: true as const },
+          // Nothing begins by itself while a daemon waits.
+          { module: schedulerModule({ dir: o.dir }) },
         ]
       : []),
-    { module: vaultModule(), whenPaused: true },
+    // Nothing is read in the copy of a daemon that waits, as nobody says anything there.
+    {
+      module: vaultModule(o.waits === undefined ? { reader: (h) => localReader(h, o.dir) } : {}),
+      whenPaused: true,
+    },
     { module: viewsModule(), whenPaused: true },
     // Nothing grows old in the copy of a daemon that waits.
     ...(o.waits === undefined
@@ -198,7 +220,7 @@ export const rescueModules = (o: {
   parts: () => Health[];
 }): ModuleEntry[] => [
   { module: storeModule(o), whenPaused: true },
-  { module: helperModule(o), whenPaused: true },
+  { module: helperModule({ ...o, rescues: true }), whenPaused: true },
   { module: rescueModule({ root: o.root, version: () => o.link().health.appVersion }), whenPaused: true },
   {
     module: gatewayModule({

@@ -32,6 +32,12 @@ private struct TagInput: Decodable {
   let offerId: String
 }
 
+/// A sheet with the bodies of the terms that are signed under the same gesture.
+private struct SelectionInput: Decodable {
+  let sheet: MandateBody
+  let terms: [GrantBody]
+}
+
 private struct ProofInput: Decodable {
   let secret: String
   let daemonKeyHash: String
@@ -54,6 +60,9 @@ private struct SendKeys: Decodable {
 
 private let ownerKinds = SignedKind.allCases.filter { $0 != .approval && $0 != .grant }
 
+/// Their signatures are good, and yet no version takes their shape any more.
+private let retired: Set = ["offer, with a link key", "offer, another link key"]
+
 /// Swift calls two spellings of one character equal, so texts are compared by their bytes.
 private func same(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
 
@@ -65,6 +74,8 @@ struct SigningTests {
 
   private func canonical(_ v: Vector) throws -> String {
     switch v.type {
+    case "PairingOffer" where retired.contains(v.name):
+      try canonicalJson(.object(try decode(JSONObject.self, v.value).filter { $0.key != "proof" }))
     case "PairingOffer": try offerProofText(decode(PairingOffer.self, v.value))
     case "HostTag", "SuccessorProof":
       try canonicalJson(
@@ -91,6 +102,8 @@ struct SigningTests {
       let secret = try #require(bytes(ofBase64url: input.secret))
       return try successorProof(secret, nonce: input.nonce, daemonKeyHash: input.daemonKeyHash)
         == signature
+    case "PairingOffer" where retired.contains(v.name):
+      return (try? decode(PairingOffer.self, v.value)) != nil
     case "PairingOffer":
       let offer = try decode(PairingOffer.self, v.value)
       #expect(offer.proof == signature)
@@ -104,6 +117,9 @@ struct SigningTests {
     case "ApprovalBody": return accepts([.approval])
     case "GrantBody": return accepts([.grant])
     case "OwnerBody": return accepts(ownerKinds)
+    case "MandateSelection":
+      let input = try decode(SelectionInput.self, v.value)
+      return namesItsTerms(input.sheet.grants, try input.terms.map { try canonicalJson($0) })
     default:
       Issue.record("no check for \(v.type)")
       return false
@@ -116,7 +132,7 @@ struct SigningTests {
     for v in vectors {
       #expect(same(try canonical(v), v.canonical), "\(v.name)")
       #expect(sha256Hex(v.canonical) == v.sha256, "\(v.name)")
-      #expect(try verdict(v) == v.valid, "\(v.name)")
+      #expect(try verdict(v) == (v.valid && !retired.contains(v.name)), "\(v.name)")
     }
   }
 

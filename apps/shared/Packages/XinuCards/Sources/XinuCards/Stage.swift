@@ -10,12 +10,23 @@ public protocol StageHost: AnyObject {
   var link: LinkState { get }
   var canApprove: Bool { get }
   func queue(_ mutation: Mutation) async throws
+  /// What became of it in the outbox, now and at every change. Nil when it is not there, as when it has been taken.
+  func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?>
   func now(_ mutation: Mutation) async throws -> JSONValue
+  /// What a screen asks for and nothing keeps.
+  func read(_ path: String) async throws -> Data
   func atHome(_ mutation: Mutation) async throws
   /// An answer from before the last pairing: it goes only when the owner says so once more.
   func sendAgain(_ item: String) async throws
   func discard(_ item: String) async throws
   func blob(_ sha: Sha256) async throws -> Data
+  /// A view as it was read last, without asking the daemon.
+  func keptView(_ id: ViewId) async -> KeptView?
+  /// Reads a view and keeps it: the revision that is named, or the newest.
+  func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer
+  func keep(state: JSONObject, of view: ViewId) async
+  /// The newest revision that the daemon told of, now and at every change. Nil: this device keeps none of it, or no more.
+  func revisions(of view: ViewId) -> AsyncStream<Int?>
   /// For what is shown without a tap. A large file is not loaded: `AnswerTooLarge`.
   func unaskedBlob(_ sha: Sha256) async throws -> Data
   /// A file of its own for the viewer of the system, for as long as that is open.
@@ -25,10 +36,23 @@ public protocol StageHost: AnyObject {
   /// What a bot can do, and one thing of it as a note.
   func tasks(of bot: Slug) async throws -> TaskList
   func task(_ name: Slug, of bot: Slug) async throws -> TaskNote
+  /// The newest restore of the Mac, and how much of what this device had seen did not come back with it.
+  func restore() async throws -> RestoreView?
+  func entriesLost(by restore: RestoreView) -> Int?
+  /// What this device says was removed, and that Mac could not check.
+  func openLedger() async throws -> [ClientEntry]
 }
 
 extension Workspace: StageHost {
   public func queue(_ mutation: Mutation) async throws { try await outbox.enqueue(mutation) }
+  public func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {
+    store.observeWaiting(mutation)
+  }
+  public func keptView(_ id: ViewId) async -> KeptView? { try? await store.view(id) }
+  public func keep(state: JSONObject, of view: ViewId) async {
+    try? await store.keepState(state, of: view)
+  }
+  public func revisions(of view: ViewId) -> AsyncStream<Int?> { store.observeRevision(of: view) }
   public func sendAgain(_ item: String) async throws { try await outbox.resend(item) }
   public func discard(_ item: String) async throws { try await outbox.discard(item) }
   /// A large file takes a while to write, so it is done beside the main actor.
@@ -84,9 +108,11 @@ public final class Stage {
   @ObservationIgnored public let host: any StageHost
   public private(set) var signing: SigningItem?
   public var surface: SurfaceRoute?
-  /// A card opened full screen, and the talk that a link named for it.
+  /// A card opened as a sheet, and the talk that a link named for it.
   public private(set) var opened: CardId?
   public private(set) var openedThread: ThreadId?
+  /// A card opened as a page. The shell of the app takes it from here and gives it a place.
+  public var page: CardId?
   public var link: LinkPrompt?
   /// It waits here until the talk with that bot takes it.
   public var wish: Wish?
@@ -95,9 +121,28 @@ public final class Stage {
   /// Cards whose action is on its way right now.
   public private(set) var busy: Set<CardId> = []
 
+  @ObservationIgnored private var shared: [String: Weak] = [:]
+
+  private struct Weak { weak var object: AnyObject? }
+
   public init(host: any StageHost, catalog: Catalog) {
     self.host = host
     self.catalog = catalog
+  }
+
+  /// The one object of this name, for as long as somebody holds it. A card in the talk and its page show the same
+  /// thing, and what the owner changes in one stands in the other.
+  public func one<Object: AnyObject>(_ name: String, _ make: () -> Object) -> Object {
+    if let found = shared[name]?.object as? Object { return found }
+    let object = make()
+    shared = shared.filter { $0.value.object != nil }
+    shared[name] = Weak(object: object)
+    return object
+  }
+
+  /// The whole card, on a screen of its own.
+  public func open(_ card: CardRecord) {
+    if catalog.load(card)?.opensAsPage == true { page = card.id } else { open(card.id) }
   }
 
   public func perform(_ effect: ActionEffect, card: CardRecord?) async {
@@ -125,11 +170,16 @@ public final class Stage {
       do { _ = try await host.now(mutation) } catch DaemonError.refused(let body)
         where body.code == .needsApproval && request != nil
       {
-        if let request { sign(request, card) }
+        if let request { sign(Self.rule(request, body), card) }
       }
     case .atHome(let mutation): try await host.atHome(mutation)
     case .sign(let request): sign(request, card)
-    case .open(Self.cardSurface, let parameters): open(parameters["id"] ?? card?.id)
+    case .open(Self.cardSurface, let parameters):
+      if let card, card.id == parameters["id"] ?? card.id {
+        open(card)
+      } else {
+        open(parameters["id"])
+      }
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }
       self.surface = SurfaceRoute(surface: surface, parameters: parameters)
@@ -141,12 +191,25 @@ public final class Stage {
     }
   }
 
+  /// A suggestion that is a change of the rules is signed as one. The sheet reads the rest of it from the daemon.
+  private static func rule(_ request: SigningRequest, _ refusal: ErrorBody) -> SigningRequest {
+    guard case .string(let id)? = refusal.details?["pendingId"],
+      case .owner(.proposal(let proposal)) = request
+    else { return request }
+    return .owner(
+      .policy(
+        OwnerPolicy(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: id,
+          diffDigest: proposal.diffDigest, policyVersion: 0)))
+  }
+
   private func sign(_ request: SigningRequest, _ card: CardRecord?) {
     if signing == nil { signing = SigningItem(request: request, card: card) }
   }
 
   public func endSigning() { signing = nil }
 
+  /// A card as a sheet, or none.
   public func open(_ card: CardId?, in thread: ThreadId? = nil) {
     (opened, openedThread) = (card, thread)
   }

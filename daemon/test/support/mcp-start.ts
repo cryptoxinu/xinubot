@@ -96,18 +96,25 @@ export async function mcpStart(
     directory?: unknown;
     /** Where the document of this program is published. */
     document?: string;
+    /** Made-up services that this build does not have. */
+    without?: readonly string[];
   } = {},
 ): Promise<McpTest> {
   let got!: ReturnType<typeof wireTools>;
   const c = await connectionsStart(t, {
     ...(o.document === undefined ? {} : { document: o.document }),
+    ...(o.without === undefined ? {} : { without: o.without }),
     more(h) {
       got = wireTools(h);
       o.wire?.(h);
       if (o.wire === undefined) h.provide('egressProxy', {} as never);
     },
     beside: ({ root }, web) => [
-      coreToolsModule({ folder: root, volumes: oneDisk(), helper: hostOfFiles() }),
+      coreToolsModule({
+        ...{ folder: root, volumes: oneDisk(), helper: hostOfFiles() },
+        toTrash: () => Promise.resolve(),
+        quarantined: () => Promise.resolve(false),
+      }),
       ...(o.runs === true ? [coreShellModule({ folder: root, canary: () => Promise.resolve([]) })] : []),
       mcpModule({ folder: root, ca: web.ca, directory: o.directory }),
     ],

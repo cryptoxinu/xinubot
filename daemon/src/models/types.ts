@@ -169,6 +169,8 @@ export interface Skipped {
 }
 
 export interface ModelRequest {
+  /** The conversation that it is of, for what must not go out in it (`Redactor.withhold`). */
+  threadId?: string;
   chain: ModelRef[];
   /** What this step has left before this request. A limit of one of them is not gone around either (R-148). */
   left?: readonly ModelRef[];
@@ -181,6 +183,11 @@ export interface ModelRequest {
   cacheTtl: 'short' | 'long';
   output?: JSONSchema;
   attempts: AttemptGate;
+  /**
+   * Whether the same model is asked once more, now that the connection broke before a byte of the answer came. Asked each
+   * time that happens. Without it the next entry of the chain has its turn. The repeat has a ticket of its own.
+   */
+  repeatsBroken?: () => boolean;
 }
 
 export type ModelEvent =

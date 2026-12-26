@@ -1,5 +1,6 @@
 import Foundation
 import HelperCore
+import Synchronization
 import Testing
 import XinuProtocol
 
@@ -295,6 +296,64 @@ import XinuProtocol
     await wait(site, minutes: 1)
     // It runs already and is not ended for the line that can be written now.
     #expect(site.starter.starts.withLock { $0 } == [true])
+  }
+
+  // MARK: Only the disk under the change fails (AP-14)
+
+  @Test(arguments: ["Applications", "work"])
+  func anExchangeThatDidNotReachTheDiskCostsNoBuild(folder: String) async throws {
+    let site = try Site()
+    let placer = site.placer()
+    try await site.stage(placer)
+    site.unflushed.withLock { $0 = folder }
+    try await placer.place(site.release.sha256)
+    #expect(site.unflushed.withLock { $0 } == nil)
+    #expect(program(site.app) == "1.1.0")
+    try await at(.watching, site, placer)
+    #expect(try site.kept() == ["other.app"])
+    try await site.pass { site.starter.count == 1 }
+    try await placer.failed("1.1.0", .notGood)
+    try await at(.returned, site, placer)
+    #expect(program(site.app) == "1.0.0")
+  }
+
+  // MARK: The first look at a start fails (GA-12)
+
+  @Test func aJournalThatCannotBeReadForAMomentIsReadAgain() async throws {
+    let site = try Site()
+    let first = site.placer(takesShots: true)
+    try await site.update(first)
+    try await site.pass { site.starter.count == 1 }
+    try await first.good("1.1.0")
+    // The Mac went off right after the exchange.
+    let folder = site.shot("swapped")
+    let placer = site.placer(at: folder)
+    let said = Mutex(0)
+    site.unread.withLock { $0 = 2 }
+    await placer.begins { _ in said.withLock { $0 += 1 } }
+    #expect(said.withLock { $0 } == 1)
+    try await site.pass { site.starter.count == 2 }
+    #expect(said.withLock { $0 } == 2)
+    #expect(try await placer.placement().state == .watching)
+    #expect(try site.kept(folder) == ["other.app"])
+    await wait(site, minutes: 1)
+    #expect(site.starter.count == 2)
+  }
+
+  @Test func aDamagedJournalIsReadAgainAndAgainAndChangesNothing() async throws {
+    let site = try Site()
+    let first = site.placer(takesShots: true)
+    try await site.update(first)
+    try await first.good("1.1.0")
+    let folder = site.shot("swapped")
+    let journal = folder.appending(path: "work/journal.json")
+    try Data("{".utf8).write(to: journal)
+    let kept = try site.kept(folder)
+    let said = Mutex(0)
+    await site.placer(at: folder).begins { _ in said.withLock { $0 += 1 } }
+    try await site.pass(60) { said.withLock { $0 } > 5 }
+    #expect(try Data(contentsOf: journal) == Data("{".utf8))
+    #expect(try site.kept(folder) == kept)
   }
 
   // MARK: The app is gone (UP-16)

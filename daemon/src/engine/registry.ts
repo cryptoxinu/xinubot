@@ -3,15 +3,17 @@ import { XinuError } from '../errors.ts';
 import type { AccountKind } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
-import type { Action, DesktopTarget, EffectSpec, Run } from './types.ts';
+import type { Reader } from './rows.ts';
+import type { Action, AutomationWork, DesktopTarget, EffectSpec, LimitName, Run } from './types.ts';
 
 /** What other modules hand the engine in `wire`. Every one of these lists closes with it. */
 const specs = new Registry<string, EffectSpec>('effect');
 const hooks = new Registry<string, Hook>('action hook');
 const sweepers = new Registry<string, (runId: string) => Promise<void>>('archive hook');
 const enders = new Registry<string, (t: Tx, runId: string) => void>('end hook');
-const gates = new Registry<'automation', { fn: AutomationGate; accounts?: (run: Run) => string[] }>('gate');
+const gates = new Registry<'automation', { fn: AutomationGate } & AutomationParts>('gate');
 const desktopTargets = new Registry<AccountKind, DesktopTarget>('desktop target');
+const mandateLimits = new Registry<string, OnMandateLimit>('hook of a balance');
 export const jobs = new Registry<string, Job>('job');
 const resumeGuards = new Registry<string, ResumeGuard>('resume guard');
 
@@ -21,12 +23,38 @@ interface Hook {
   operation: string;
   fn: TransitionHook;
 }
+/** A balance of a mandate is reached, in the transaction that refuses a request for it. */
+export type OnMandateLimit = (t: Tx, mandateId: string, limit: LimitName) => void;
 export type AutomationGate = (t: Tx, run: Run) => string | null;
+type AutomationRun = Pick<Run, 'bot' | 'automation' | 'occurrenceId'>;
+export interface AutomationParts {
+  /** The accounts that an automation names: its runs wait for the first try of their modules. */
+  accounts?: (run: Run) => string[];
+  /** Null when there is no such automation any more: its runs then have nothing. */
+  work?: (r: Reader, run: AutomationRun) => AutomationWork | null;
+}
 /** Why the system may not go on yet, as a reason and a sentence; null: it may. */
 export type ResumeGuard = (r: Pick<Tx, 'prepare'>) => { reason: string; text: string } | null;
 export interface Job {
   schedule: string;
   fn: () => Promise<void>;
+}
+
+/** Whether nothing may run in a space for now, by whoever knows of a reason. */
+export type SpaceGate = (space: string) => boolean;
+const spaceGates = new Registry<string, SpaceGate>('space gate');
+export function registerSpaceGate(name: string, fn: SpaceGate): void {
+  spaceGates.add(name, fn);
+}
+export const isClosedSpace = (space: string): boolean =>
+  spaceGates.keys().some((name) => spaceGates.get(name)?.(space) === true);
+const openers = new Registry<string, () => void>('space hook');
+/** Told when a space may be open again that was closed: who has left something undone there goes on. */
+export function onSpaceOpened(name: string, fn: () => void): void {
+  openers.add(name, fn);
+}
+export function spaceOpened(): void {
+  for (const name of openers.keys()) openers.get(name)?.();
 }
 
 /** How well a pattern fits a name: the length of what it states, one more when it states all, -1 when it does not. */
@@ -109,6 +137,12 @@ export function onArchive(fn: (runId: string) => Promise<void>): void {
 export const archiveHooks = (): ((runId: string) => Promise<void>)[] =>
   sweepers.keys().flatMap((k) => sweepers.get(k) ?? []);
 
+export function onMandateLimit(fn: OnMandateLimit): void {
+  mandateLimits.add(`${mandateLimits.keys().length}`, fn);
+}
+export const limitHooks = (): OnMandateLimit[] =>
+  mandateLimits.keys().flatMap((k) => mandateLimits.get(k) ?? []);
+
 /**
  * Runs in the transaction in which a run ends, when nothing goes on from its steps any more. One that throws is logged,
  * and the run ends all the same.
@@ -120,13 +154,21 @@ export const endHooks = (): ((t: Tx, runId: string) => void)[] =>
   enders.keys().flatMap((k) => enders.get(k) ?? []);
 
 /** Answers null, or why a run of this automation may not start. */
-export function setAutomationGate(fn: AutomationGate, accounts?: (run: Run) => string[]): void {
-  gates.add('automation', { fn, ...(accounts === undefined ? {} : { accounts }) });
+export function setAutomationGate(fn: AutomationGate, parts: AutomationParts = {}): void {
+  gates.add('automation', { fn, ...parts });
 }
 export const automationGate = (): AutomationGate | undefined => gates.get('automation')?.fn;
-/** The accounts that an automation names: its runs wait for the first try of their modules. */
-export const automationAccounts = (): ((run: Run) => string[]) | undefined =>
-  gates.get('automation')?.accounts;
+export const automationAccounts = (): AutomationParts['accounts'] => gates.get('automation')?.accounts;
+const NO_WORK: AutomationWork = {
+  ...{ tools: [], perRunMicro: 0, model: 'background', models: [] },
+  labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
+};
+/** Null for a run that no automation began, and while nobody knows more of its automation than its name. */
+export function automationWork(r: Reader, run: AutomationRun): AutomationWork | null {
+  if (run.automation === undefined) return null;
+  const { work } = gates.get('automation') ?? {};
+  return work === undefined ? null : (work(r, run) ?? NO_WORK);
+}
 export const automationGateOwner = (): string | null => gates.moduleOf('automation');
 
 /** What the task board has to say of runs (L14), in the transaction that starts or ends one. */

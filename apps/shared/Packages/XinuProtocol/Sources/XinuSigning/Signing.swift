@@ -84,6 +84,13 @@ public func sha256Hex(_ data: some DataProtocol) -> String {
 
 public func sha256Hex(_ text: String) -> String { sha256Hex(Data(text.utf8)) }
 
+/// Whether the digests on a sheet name each term that is signed with it, and none twice. The others on it are of terms
+/// that stay as they were signed.
+public func namesItsTerms(_ digests: [String], _ terms: [String]) -> Bool {
+  let (named, signed) = (Set(digests), Set(terms.map { sha256Hex($0) }))
+  return named.count == digests.count && signed.count == terms.count && signed.isSubset(of: named)
+}
+
 /// The value of `actions.digest`.
 public func actionDigest(_ content: ActionContent) throws -> String {
   sha256Hex(try canonicalJson(content))
@@ -148,9 +155,10 @@ public enum SignedBody: Sendable, Equatable {
 
 public enum SignedKind: String, Sendable, CaseIterable {
   case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
-  case release, rollback, device
+  case release, rollback, device, mandate
   case houseRemove = "house_remove"
   case houseNoHeat = "house_no_heat"
+  case linkRelay = "link_relay"
 }
 
 /// Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`.

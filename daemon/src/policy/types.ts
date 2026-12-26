@@ -8,6 +8,7 @@ import type {
   GrantSwitch,
   JsonObject,
   Labels,
+  MandateOffer,
   Mode,
   OwnerBody,
   OwnerSigned,
@@ -38,6 +39,20 @@ export type Risk =
   | 'desktop_commit'
   | 'unclassified_control';
 export type Setting = 'allow' | 'always_ask' | 'block';
+
+/** The kinds of people and places that an effect reaches, each with a choice of the owner's own (R-163). */
+export const RECIPIENT_KINDS = ['known', 'wrote_first', 'new', 'group', 'public', 'site'] as const;
+export type RecipientKind = (typeof RECIPIENT_KINDS)[number];
+/** Who gets it, set by code of the connector. */
+export interface Audience {
+  recipients: { account: string; handle: string }[];
+  /** A group, a list, or a place that others can read. */
+  group: boolean;
+  public: boolean;
+  site?: string;
+  /** Of the message answered, from its envelope. */
+  author?: { handle: string; verified: boolean };
+}
 
 export interface AddressFacts {
   url: string;
@@ -83,6 +98,12 @@ export interface StoredFacts extends EffectFacts {
   apps?: string[];
   /** Only an exact `false` says that nothing in the app shares or sends (R-271). */
   canShare?: boolean;
+  /** Set by the policy engine from the registered rule: who it was judged for. At dispatch it is taken again. */
+  audience?: Audience;
+  /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
+  draftHolds?: boolean;
+  /** How many things it moves to the Trash, or out of their place in a folder of the owner, all that lies in them counted. */
+  trashes?: number;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
 }
@@ -114,9 +135,13 @@ export interface Decision {
   /** The actions and hand-offs that the duplicate check found. */
   earlier: string[];
   grantId?: string;
+  /** The term whose number of the day alone stopped it: "From now on" changes that number. */
+  limitedBy?: string;
   choices: ApprovalDecision[];
   /** What was read of the place it writes to. The engine keeps it in the facts of the action, not in the decision. */
   store?: StoreAccess;
+  /** Whom it was judged for, kept in the same way. */
+  audience?: Audience;
 }
 
 export type ApprovalOutcome =
@@ -128,8 +153,13 @@ export interface ApprovalOffer {
   covers: GrantSwitch[];
   /** What `ApprovalBody.despite` must name. */
   earlier: EarlierCopy[];
-  /** With `deviceId` and `nonce` empty and `issuedAt` 0: the device sets these three when it signs. */
+  /** For "This task". With `deviceId` and `nonce` empty and `issuedAt` 0: the device sets these three when it signs. */
   grant?: GrantBody;
+  /**
+   * For "From now on": the sheet that this work stands under with this act as one term more, or, with `why` `number`, with
+   * a higher number for the day. Without the choice, the sheet that is full.
+   */
+  selection?: MandateOffer;
 }
 
 /** What a judgement at dispatch leaves for the transaction that ends the action, since its own is taken back. */
@@ -188,6 +218,10 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.canShare === undefined ? {} : { canShare: p.canShare }),
     ...(p.reach === undefined ? {} : { reach: p.reach }),
     ...(p.keepsEarlier === undefined ? {} : { keepsEarlier: p.keepsEarlier }),
+    ...(p.plain === undefined ? {} : { plain: p.plain }),
+    ...(p.starts === undefined ? {} : { starts: p.starts }),
+    ...(p.trashes === undefined ? {} : { trashes: p.trashes }),
+    ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
   };
 }
 
@@ -219,8 +253,14 @@ export interface Policy extends PolicyEngine {
   offer(t: Tx, actionId: string): ApprovalOffer;
   /** What a helper-gated effect passes on; null for an action that the policy itself allowed. */
   authority(actionId: string): SignedAuthority | null;
-  /** The rule that asked most often since then, and in plain words what it asked about most, of which bot, for `GET /usage` (R-123). */
-  askedMost(since: number): { ruleId: string; count: number; bot: string; words: string } | null;
+  /**
+   * The rule that asked most often since then, and in plain words what it asked about most, of which bot, for
+   * `GET /usage` (R-123). What was asked in a thread that is private to another device is not counted (R-127).
+   */
+  askedMost(
+    since: number,
+    deviceId: string,
+  ): { ruleId: string; count: number; bot: string; words: string } | null;
 }
 
 export interface AuditLog extends AuditSink {
@@ -231,10 +271,30 @@ export interface AuditLog extends AuditSink {
 
 export interface ContactsSent {
   isFirstContact(account: string, handle: string, repliedTo: string[]): boolean;
-  /** L13b only: a send that was confirmed or reported. */
-  record(t: Tx, account: string, handle: string, at: number): void;
+  /**
+   * L13b only: a send that was confirmed or reported. `owner`: the owner approved it. What a bot sent unshown proves
+   * nothing, so it is what nothing said means.
+   */
+  record(t: Tx, account: string, handle: string, at: number, by?: 'owner' | 'bot'): void;
   /** L12. The handle is a first contact again. */
   purge(t: Tx, account: string, handle: string): void;
+}
+
+/** Whom the owner has written to, proved for each binding of an account and each handle (R-163). */
+export interface Correspondents {
+  known(account: string, binding: number, handle: string): boolean;
+  /** The Sent folder of the owner, newest first: headers only. `byBot`: a copy of what a bot sent unshown. */
+  importSent(t: Tx, account: string, rows: { handle: string; at: number; byBot: boolean }[]): void;
+  /** The owner's word. */
+  confirm(t: Tx, account: string, handle: string): void;
+}
+
+/** What the owner's choice comes to for one bot, at this moment. */
+export interface Access {
+  on(bot: string): boolean;
+  choice(kind: RecipientKind): 'show' | 'send';
+  /** Whether the first import of the Sent folder has ended for this account. Until then nobody is known. */
+  joined(account: string): boolean;
 }
 
 export interface Grants {
@@ -246,6 +306,8 @@ export interface Grants {
   suspendAll(t: Tx): void;
   /** In the transaction that removes a bot: its grants end, and so does every change that waits for it. */
   endBot(t: Tx, bot: string): void;
+  /** In the transaction in which the tool of a server becomes another one: what was allowed of it, and what waits. */
+  endTool(t: Tx, tool: string, reason: string): void;
 }
 
 export type OwnerKind = OwnerBody['kind'];

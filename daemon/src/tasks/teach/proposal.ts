@@ -12,11 +12,12 @@ import {
   type TaskStep,
 } from '../schema/types.ts';
 import { STAND_IN } from '../route/spoken.ts';
-import { checkFor } from './checks.ts';
-import { isNamed, isRule, leftOut, openerOf, placeOf, sitesSaid, wordsAt } from './evidence.ts';
-import { giveItem } from './items.ts';
+import { boundIn, checkFor } from './checks.ts';
+import { isNamed, isRule, leftOut, openerOf, placeOf, refusalAt, sitesSaid, wordsAt } from './evidence.ts';
+import { giveItem, isOfAnother } from './items.ts';
 import type { KeptItem, Said } from './said.ts';
 import { withoutStandIns } from './voice.ts';
+import { COMMA } from './words.ts';
 
 /** What the writer answers, or code by itself. Nothing in it counts before it was held against the owner's words. */
 export interface Proposal {
@@ -44,9 +45,13 @@ export interface Made {
   /** What the owner's words do not hold, as they read it under the answer. */
   notSure: Doubted[];
 }
-/** `say`: what the button puts into the composer after "Change [title]: ". `isVault`: it opens the vault instead. */
+/**
+ * `say`: what the button puts into the composer after "Change [title]: ". `isVault`: it opens the vault instead.
+ * `isLine`: `what` is the whole line, and not only what is not sure.
+ */
 export interface Doubted {
   what: string;
+  isLine?: true;
   say?: string;
   isVault?: true;
 }
@@ -90,6 +95,7 @@ const COMMON = new Set(
 );
 const startsPlainly = (said: readonly Said[], w: string): boolean =>
   isNamed(said, w) || COMMON.has(w.toLowerCase());
+const TITLE_ENDS = new RegExp(String.raw`(?:${COMMA}|[:;!?]).*$|\.(?:\s.*)?$`, 'u');
 export function titleFrom(said: string): string {
   const spoken = said.replace(STAND_IN, ' ').replace(/[’‘]/gu, "'");
   // "hey I want you to whenever I ask you to log into point.me": it begins where the moment does.
@@ -104,7 +110,7 @@ export function titleFrom(said: string): string {
     )?.[1] ??
     when;
   const words = clean(about)
-    .replace(/[,:;!?]+.*$|\.(?:\s.*)?$/u, '')
+    .replace(TITLE_ENDS, '')
     .replace(
       / (?:and |then )+(?:check|look|compare|give|find|show|tell|open|search|sort|list|sum|add|send|use)(?!\p{L}).*$/iu,
       '',
@@ -184,9 +190,16 @@ export function madeOf(
     });
   }
   const steps: TaskStep[] = [];
+  /** What was proposed as a step, and what the owner has refused in the same breath. */
+  const refused: Span[] = [];
   for (const s of p.steps.slice(0, LIMITS.steps)) {
     const at = quoted(s.words, 'the step');
     if (at === null) continue;
+    const refusal = refusalAt(said, at);
+    if (refusal !== null) {
+      refused.push(refusal);
+      continue;
+    }
     const source = s.source === undefined ? undefined : idOf.get(clean(s.source).toLowerCase());
     steps.push({
       ...{ n: steps.length + 1, text: short(wordsAt(said, at), LIMITS.text) },
@@ -199,11 +212,16 @@ export function madeOf(
     .slice(0, 30);
   const rules: TaskRule[] = [];
   for (const r of p.rules.slice(0, LIMITS.rules)) {
-    const at = quoted(r.words, 'the rule');
+    const quote = quoted(r.words, 'the rule');
+    const at = quote === null ? null : (refusalAt(said, quote) ?? quote);
     if (at === null || rules.some((x) => x.from.start === at.start && x.from.messageId === at.messageId))
       continue;
     rules.push(ruleAt(said, at, { fields, sources, proposed: r.check, id: `r${rules.length + 1}` }));
   }
+  for (const at of refused)
+    if (rules.length < LIMITS.rules && !rules.some((x) => overlap(x.from, at)))
+      rules.push(ruleAt(said, at, { fields, sources, id: `r${rules.length + 1}` }));
+  used.push(...rules.map((r) => r.from));
   const named = [...p.inputs.flatMap((i) => [i.assume ?? '', ...(i.choices ?? [])]), ...p.result.fields];
   used.push(...named.flatMap((w) => placeOf(said, w) ?? []));
   for (const { messageId, items, masked } of said)
@@ -241,7 +259,11 @@ export function madeOf(
   });
   for (const { items, messageId, masked } of said) {
     for (const item of items) {
-      if (!giveItem(said, messageId, item, sources)) doubt(`where ${withoutStandIns(standIn(item))} is used`);
+      // The login of another sentence can be of another thing, and then it is none of this task's.
+      const isTold = o.whole?.some((w) => overlap(w, { ...item, messageId })) ?? true;
+      const isOther = !isTold && isOfAnother(said, messageId, item, sources);
+      if (!giveItem(said, messageId, item, sources, isOther) && !isOther)
+        doubt(`where ${withoutStandIns(standIn(item))} is used`);
       // The value is never shown: where it ends is to be seen in the vault alone.
       if (item.isDoubtful === true)
         doubt(`whether ${withoutStandIns(`password ${standIn(item)}`)} ends where I took it to`, {
@@ -260,6 +282,8 @@ export function madeOf(
   };
   return { task, notSure };
 }
+const overlap = (a: Span, b: Span): boolean =>
+  a.messageId === b.messageId && a.start < b.end && b.start < a.end;
 const hostOf = (s: string): string =>
   s
     .trim()
@@ -304,6 +328,11 @@ function provenCheck(
     return undefined;
   }
   const c = v as RuleCheck;
+  // Which way a bound goes, and what it leaves allowed, is read by code: where code is not sure, the words hold.
+  const { isBounded, isRefused } = boundIn(words);
+  const isOfBound =
+    c.kind === 'limit' || c.kind === 'never_act' || (c.kind === 'leave_out' && /^[gl]t$/.test(c.op));
+  if ((isOfBound && isBounded) || (c.kind === 'never_site' && isRefused)) return undefined;
   const low = words.toLowerCase();
   const known = (field: string): boolean => fields.includes(field) || low.includes(field.toLowerCase());
   const at = (origin: string): boolean =>

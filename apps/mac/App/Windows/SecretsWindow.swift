@@ -51,6 +51,12 @@ final class SecretForm {
     text.wholeMatch(of: /[A-Z0-9]{10}/) != nil
   }
 
+  /// A key alone is no sign-in at a model: the owner makes one of it on the phone, where it is signed.
+  var nextStep: String? {
+    guard let saved, saved.hasPrefix("provider.") else { return nil }
+    return "If this key is new, open the page “A key” on your iPhone. There you say what it is for."
+  }
+
   func save(_ text: String? = nil, to secrets: Secrets) throws {
     defer { clear() }
     let text = text ?? value
@@ -146,6 +152,7 @@ struct SecretsWindow: View {
           Button("Save") { save() }.disabled(!form.isComplete || form.value.isEmpty)
             .keyboardShortcut(.defaultAction)
         }
+        if let step = form.nextStep { Text(step).font(.callout).foregroundStyle(.secondary) }
       }
       Section {
         if let note = stored.note { Text(note).foregroundStyle(.secondary) }

@@ -1,6 +1,7 @@
 import type {
   Block,
   CalendarBlock,
+  Column,
   Filter,
   Json,
   JsonObject,
@@ -40,7 +41,24 @@ export function rowsOf(view: View, id: string): Row[] | null {
 /** The rows that rules read: those of the block without the totals among them (R-405). */
 export function countedRows(view: View, block: Block, state: State = stateOf(view)): Row[] | null {
   if (block.type !== 'list' && block.type !== 'table') return blockRows(view, block, state);
-  return keptRows(block.rows.filter((r) => r.isTotal !== true).map(flat), block.where, state);
+  const rows = block.rows.filter((r) => r.isTotal !== true).map(flat);
+  return keptRows(rows, block.where, state, block);
+}
+
+/**
+ * The rows that this rule reads. The nights and the days of a date range are there without an event. A filter asks for
+ * events, as a range has nothing that it could judge.
+ */
+export function ruledRows(
+  view: View,
+  block: Block,
+  { rule, where }: Pick<Worked, 'rule' | 'where'>,
+  state: State,
+): Row[] | null {
+  const isRange = (rule === 'nights' || rule === 'days') && where === undefined;
+  if (isRange && block.type === 'calendar' && block.from !== undefined)
+    return [{ at: block.from, until: block.to ?? block.from }];
+  return countedRows(view, block, state);
 }
 
 /** Every row of a block as it is drawn. */
@@ -48,7 +66,7 @@ export function blockRows(view: View, block: Block, state: State = stateOf(view)
   switch (block.type) {
     case 'list':
     case 'table':
-      return keptRows(block.rows.map(flat), block.where, state);
+      return keptRows(block.rows.map(flat), block.where, state, block);
     case 'timeline':
       return block.events.map(flat);
     case 'calendar':
@@ -94,7 +112,7 @@ function calendarRows(view: View, block: CalendarBlock, state: State): Row[] {
       ? (block.events ?? block.values ?? []).map(flat)
       : from.type === 'calendar'
         ? (from.events ?? []).map(flat)
-        : (countedRows(view, from, state) ?? []);
+        : (countedRows(view, from, state) ?? []).map(judged(from));
   const [first, last] = block.kind === 'day' ? [block.day, block.day] : [block.from, block.to];
   const [low, high] = [momentOf(first)?.day, momentOf(last)?.day];
   return all.filter((r) => {
@@ -144,11 +162,15 @@ export function same(a: Json | undefined, b: Json | undefined): boolean {
 export const fold = (text: string): string => text.normalize('NFC').toLowerCase();
 
 export function matches(row: Row, f: Filter, state: State): boolean {
-  const v = row[f.field];
+  // A choice is held as the list of what is chosen, also where only one can be.
+  const held = row[f.field];
+  const all = Array.isArray(held) ? held : [held];
+  const v = all.length > 1 ? held : all[0];
+  const has = (x: Json): boolean => all.some((one) => same(one, x));
   if (f.set !== undefined && f.set !== (!isEmpty(v) && v !== false)) return false;
-  if (f.is !== undefined && !(same(v, f.is) || (f.is === false && isEmpty(v)))) return false;
-  if (f.not !== undefined && same(v, f.not)) return false;
-  if (f.oneOf !== undefined && !f.oneOf.some((x) => same(v, x))) return false;
+  if (f.is !== undefined && !(has(f.is) || (f.is === false && isEmpty(v)))) return false;
+  if (f.not !== undefined && has(f.not)) return false;
+  if (f.oneOf !== undefined && !f.oneOf.some(has)) return false;
   if (f.atLeast !== undefined && (compare(v, f.atLeast) ?? -1) < 0) return false;
   if (f.atMost !== undefined && (compare(v, f.atMost) ?? 1) > 0) return false;
   if (f.control === undefined) return true;
@@ -157,8 +179,98 @@ export function matches(row: Row, f: Filter, state: State): boolean {
   return wanted.length === 0 || wanted.some((x) => same(v, x));
 }
 
-export const keptRows = (rows: Row[], where: Filter | undefined, state: State): Row[] =>
-  where === undefined ? rows : rows.filter((r) => matches(r, where, state));
+export function keptRows(rows: Row[], where: Filter | undefined, state: State, block?: Block): Row[] {
+  if (where === undefined) return rows;
+  const judge = judged(block);
+  return rows.filter((r) => matches(judge(r), where, state));
+}
+
+/**
+ * What the sums inside the rows of a block lack: an empty cell is not known, and never 0 (R-405). A sum of sums lacks
+ * what these lack, and a column that `of` names twice is a part of it once. `Rules/Parts.swift` in XinuKit does the same.
+ */
+export class Lacks {
+  readonly #sums: ReadonlyMap<string, readonly string[]>;
+
+  constructor(block: Block | undefined) {
+    const columns = block?.type === 'table' ? block.columns : [];
+    // Of two columns with one key the first counts, as wherever a column is looked up.
+    const own = columns.filter((c, i) => columns.findIndex((x) => x.key === c.key) === i);
+    this.#sums = new Map(
+      own.flatMap((c) => (c.kind === 'sum' && partsOf(c).length > 0 ? [[c.key, partsOf(c)] as const] : [])),
+    );
+  }
+
+  isSum(key: string): boolean {
+    return this.#sums.has(key);
+  }
+
+  of(row: Row): RowLacks {
+    return new RowLacks(this.#sums, row);
+  }
+
+  /**
+   * A row as it is ranked, filtered and drawn by its numbers: a sum that lacks a part stands there like an empty cell, or
+   * a row would win by what nobody knows of it. Only a sum over the rows still counts it, and says that it is not whole.
+   */
+  readonly judge = (row: Row): Row => {
+    if (this.#sums.size === 0) return row;
+    const lacks = this.of(row);
+    const parts = [...this.#sums.keys()].filter((key) => lacks.isPart(key));
+    return parts.length === 0 ? row : { ...row, ...Object.fromEntries(parts.map((key) => [key, null])) };
+  };
+}
+
+/** The same for one row. Each column is worked out once, however many sums stand on it. */
+export class RowLacks {
+  /** How often a column was asked for: never more than once for each name in an `of`, and once for each question. */
+  steps = 0;
+  readonly #sums: ReadonlyMap<string, readonly string[]>;
+  readonly #row: Row;
+  readonly #known = new Map<string, readonly string[]>();
+
+  constructor(sums: ReadonlyMap<string, readonly string[]>, row: Row) {
+    this.#sums = sums;
+    this.#row = row;
+  }
+
+  /** The columns without a number that this one stands on, itself among them. None where it is whole. */
+  in(key: string): readonly string[] {
+    this.steps++;
+    const known = this.#known.get(key);
+    if (known !== undefined) return known;
+    // A sum that stands on itself lacks nothing by that.
+    this.#known.set(key, []);
+    const parts = new Set((this.#sums.get(key) ?? []).flatMap((k) => this.in(k)));
+    const lacked = parts.size === 0 && amountOf(this.#row[key]) === null ? [key] : [...parts];
+    this.#known.set(key, lacked);
+    return lacked;
+  }
+
+  /** Whether a number in the row is the sum of only a part of what it is of. */
+  isPart(key: string): boolean {
+    return this.#sums.has(key) && !isEmpty(this.#row[key]) && this.in(key).length > 0;
+  }
+}
+
+/** The columns that one stands on, each once. */
+export const partsOf = (c: Column): string[] => [...new Set(c.of ?? [])];
+
+export const judged = (block: Block | undefined): ((row: Row) => Row) => new Lacks(block).judge;
+
+/** The block with every row it has. */
+export const unfiltered = (b: Block): Block =>
+  b.type === 'list' || b.type === 'table' ? (omit(b, 'where') as Block) : b;
+
+/** Whether a filter holds a field against the ends of a range. */
+export const hasEnds = (f: Filter | undefined): f is Filter =>
+  f !== undefined && (f.atLeast !== undefined || f.atMost !== undefined);
+
+/** Whether nobody can tell if a row passes: what stands there cannot be held against the ends that are asked for. */
+export const isOpen = (row: Row, f: Filter, state: State): boolean =>
+  hasEnds(f) &&
+  [f.atLeast, f.atMost].some((end) => end !== undefined && compare(row[f.field], end) === null) &&
+  matches(row, omit(f, 'atLeast', 'atMost'), state);
 
 export const refName = (of: RowsRef): string => of.block ?? of.source ?? '';
 

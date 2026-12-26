@@ -42,6 +42,8 @@ export interface BlobStore {
   readNow(sha256: string): Uint8Array | null;
   addRef(t: Tx, sha256: string): void;
   dropRef(t: Tx, sha256: string): void;
+  /** The same for content that was purged: when nobody else has the file, it goes with the commit. */
+  dropNow(t: Tx, sha256: string): void;
   sweep(olderThanMs: number): Promise<number>;
   erase(t: Tx, goes: (sha256: string) => boolean): void;
   /** A crash between the file and its row, or between the row and the file, leaves a file that no row names. */
@@ -232,12 +234,26 @@ export class FileBlobStore implements BlobStore {
     dropRef(openOf(t), sha256);
   }
 
+  dropNow(t: Tx, sha256: string): void {
+    const open = openOf(t);
+    const { db, afterCommit } = open;
+    dropRef(open, sha256);
+    if (db.prepare('DELETE FROM blobs WHERE sha256 = ? AND refs = 0').run([sha256]).changes === 0) return;
+    // A file that a crash leaves here has no row, and the sweep takes it.
+    afterCommit.push(() => {
+      this.#finish(sha256);
+      if (!this.#has(sha256)) rmSync(this.#path(sha256), { force: true });
+    });
+  }
+
   /** Deletes files whoever refers to them and whatever their age, also one whose row a crash took alone (L12). */
   erase(t: Tx, goes: (sha256: string) => boolean): void {
     for (const sha256 of this.#unnamed.keys()) if (goes(sha256)) this.#finish(sha256);
     const { db, afterCommit } = openOf(t);
     const names = readdirSync(this.#dir).filter((name) => NAME.test(name) && goes(name));
-    for (const name of names) db.prepare('DELETE FROM blobs WHERE sha256 = ?').run([name]);
+    // With what is known of them, or the bytes would be there again for these conversations once another one has them.
+    for (const table of ['blobs', 'file_records'])
+      for (const name of names) db.prepare(`DELETE FROM ${table} WHERE sha256 = ?`).run([name]);
     afterCommit.push(() => names.forEach((name) => rmSync(this.#path(name), { force: true })));
   }
 

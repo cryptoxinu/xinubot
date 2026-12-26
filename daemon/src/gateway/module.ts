@@ -1,6 +1,8 @@
 import type { RouteId } from '@xinu/proto';
+import { CLOCK_WRONG } from '../engine/wrong-clock.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
+import { LinkSetting } from '../link/choice.ts';
 import { Mutations } from '../routes.ts';
 import { Intake, type IntakeOptions } from '../vault/intake.ts';
 import { OwnerWords } from './accept.ts';
@@ -8,18 +10,22 @@ import { Devices } from './devices.ts';
 import { FileIntake } from './file-intake.ts';
 import { forgetUploads } from './files.ts';
 import { HostCalls } from './host-calls.ts';
+import { LateWords } from './late-words.ts';
 import { Admission, AdmissionFeed } from './link.ts';
 import { ENROLLED, Newcomers } from './newcomers.ts';
+import { Offered } from './offered.ts';
 import { Offers } from './offers.ts';
 import { Owners } from './owners.ts';
 import { OwnerSignedBodies } from './owner-signed.ts';
 import { Pairing } from './pairing.ts';
 import { onNoticeAction } from './mount.ts';
+import { clockConfirmed } from './owner-act.ts';
 import type { Parts, Serving } from './parts.ts';
 import { type Listener, acknowledged } from './ports.ts';
 import { PresenceBook } from './presence.ts';
 import { mountCards } from './routes/cards.ts';
 import { mountDevices } from './routes/devices.ts';
+import { mountLink } from './routes/link.ts';
 import { mountReads } from './routes/read.ts';
 import { mountSystem } from './routes/system.ts';
 import { mountTalk } from './routes/talk.ts';
@@ -43,10 +49,12 @@ export function gatewayModule(o: {
   let devices: Devices;
   let newcomers: Newcomers;
   let offers: Offers;
+  let offered: Offered;
   let admission: Admission;
   let feed: AdmissionFeed;
   let parts: Parts;
   let serving: Serving | null = null;
+  let late: LateWords;
   let server: GatewayServer | null = null;
   const h = (): Host => host;
 
@@ -67,7 +75,9 @@ export function gatewayModule(o: {
       need: (m) => host.need(m),
     });
     const closeSync = parts.sync.open();
+    const closeLate = host.store.onCommit((events) => late.saw(events));
     const closeNewcomers = newcomers.open();
+    const closeOffered = offered.open();
     host.store.tx((t) => forgetUploads(t, host.clock.now()));
     const streams = new Streams({ host, devices, presence: parts.presence });
     serving = { ...parts, mutations, streams };
@@ -77,12 +87,16 @@ export function gatewayModule(o: {
       try {
         tellStatus(null);
         pairing.close();
+        offered.close();
       } finally {
         await made.stop().finally(() => {
           unwatch();
           streams.close();
           closeSync();
+          closeLate();
+          parts.intake.holding.stop();
           closeNewcomers();
+          closeOffered();
         });
       }
     };
@@ -95,6 +109,9 @@ export function gatewayModule(o: {
       tellStatus(o.listener.port);
       devices.watchLate();
       devices.sendHostCalls();
+      // The reader takes its time, and nothing waits for it. In the copy of a daemon that waits nothing is taken away, as
+      // the line of it in the ledger would end the way back from an update.
+      if (o.only === undefined) late.resume().catch((e: unknown) => host.log.error('vault.late', e));
     } catch (e) {
       await stop();
       throw e;
@@ -129,19 +146,27 @@ export function gatewayModule(o: {
       newcomers = new Newcomers({ host: h, devices });
       offers = new Offers({ host: h, devices, newDeviceId });
       const address = (): string | null => o.listener.address;
-      admission = new Admission(h, linkFault);
+      const linkChanged = (): void => feed.send();
+      const link = new LinkSetting(h, linkChanged);
+      admission = new Admission(h, linkFault, (r) => link.own(r));
       feed = new AdmissionFeed(h, admission);
-      const codeKey = (key: string | null): Promise<void> => {
-        const door = o.listener.pairing?.(key !== null);
-        admission.setCode(key);
-        return door ?? Promise.resolve();
+      /** Who holds nothing but a code, and a new Mac that was dialled, come in by the same door. */
+      const listed = (change: () => void): Promise<void> => {
+        change();
+        return o.listener.pairing?.(admission.hasGuests) ?? Promise.resolve();
       };
+      const codeKey = (key: string | null): Promise<void> => listed(() => admission.setCode(key));
+      offered = new Offered({
+        ...{ host: h, linkFault, feed: () => feed },
+        list: (keys) => listed(() => admission.setOffered(keys)),
+      });
       pairing = new Pairing({
         ...{ host: h, devices, offers, owners, newDeviceId, address, codeKey, linkFault, release: o.release },
       });
       const intake = new Intake({
         ...{ helper: () => host.optional('helper'), store: () => host.store, clock: host.clock },
         ...{ redactor: () => host.port('redactor'), log: () => host.log },
+        reader: () => host.optional('vaultReader'),
         itemOfTask: (r, at) => host.optional('tasks')?.itemToChange(r, at) ?? null,
         names: (r, thread) => [
           ...(host
@@ -152,14 +177,16 @@ export function gatewayModule(o: {
         ],
         ...(o.recognise === undefined ? {} : { recognise: o.recognise }),
       });
+      late = new LateWords({ host: h, intake });
       const files = new FileIntake({ host: h, intake });
-      const words = new OwnerWords({ host: h, intake, devices });
+      const words = new OwnerWords({ host: h, intake, devices, late });
       parts = {
         ...{
           host: h,
           devices,
           newcomers,
           offers,
+          offered,
           owners,
           ownerSigned,
           pairing,
@@ -167,17 +194,28 @@ export function gatewayModule(o: {
           intake,
           words,
           files,
+          late,
         },
         sync: new Sync({ host: h, owners }),
+        ...{ link, linkChanged },
         only: o.only ?? null,
       };
 
       host.provide('fileWords', files);
+      host.provide('lateWords', late);
       host.provide('devices', devices);
       host.provide('ownerSigned', ownerSigned);
       host.provide('presence', presence);
       host.provide('pairing', pairing);
       host.provide('linkAdmission', admission);
+      host.provide('linkSwitch', {
+        seen: (s) => link.seen(s),
+        choose(choice, rev) {
+          const now = host.store.tx((t) => link.choose(t, choice, rev));
+          linkChanged();
+          return now;
+        },
+      });
       host.provide('deltas', {
         push: (d) => serving?.streams.push(d),
         house: (key, make) => serving?.streams.house(key, make),
@@ -187,17 +225,21 @@ export function gatewayModule(o: {
       host.extend('healthParts', (health) =>
         health.also(() => {
           const detail = linkFault();
-          return detail === null ? [] : [{ component: 'link', title: 'Connection', state: 'off', detail }];
+          const fault = { component: 'link', title: 'Connection', state: 'off' } as const;
+          return [...(detail === null ? [] : [{ ...fault, detail }]), ...link.health()];
         }),
       );
+      host.extend('dates', (dates) => dates.register('link', () => link.dates()));
       onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
       acknowledged.add(ENROLLED, (t, card) => newcomers.isTheirs(t, card));
+      acknowledged.add(CLOCK_WRONG, (t, card) => clockConfirmed(t, card.resolvedBy ?? '', host.clock.now()));
       mountReads(parts);
       mountTalk(parts);
       mountCards(parts);
       mountVault(parts);
       mountDevices(parts);
       mountSystem(parts);
+      mountLink(parts);
     },
     /** What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). */
     reconcile() {

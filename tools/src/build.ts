@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 import { build } from 'esbuild';
@@ -27,16 +27,20 @@ export const PROGRAMS: readonly Program[] = [
 /** All of them lie in one folder beside the bundle, so no two may have the same name. */
 export const FILES = [
   ['daemon/src/store', 'migrations'],
+  ['daemon/src/access', 'manifests'],
   ['daemon/src/memory', 'predicates.yaml'],
   ['daemon/src/memory/retrieve', 'care.yaml'],
   ['daemon/src/memory/pass', 'triggers.yaml'],
   ['daemon/src/memory/pass', 'prompt.md'],
   ['daemon/src/tasks/teach', 'teach-prompt.md'],
   ['daemon/src/prompt', 'harness.md'],
+  ['daemon/src/voices', 'writing.md'],
   ['daemon/src/prompt', 'default-bot'],
   ['daemon/src/views', 'guide.md'],
+  ['daemon/src/tools/schedule', 'schedule-guide.md'],
   ['.', 'recipes/bots'],
   ['.', 'recipes/skills'],
+  ['.', 'recipes/voices'],
 ] as const;
 
 /** The grammar of the shell and the program that runs it, out of the packages of the daemon. */
@@ -44,8 +48,19 @@ const fromDaemon = createRequire(join(ROOT, 'daemon/package.json'));
 const WASM = ['web-tree-sitter/web-tree-sitter.wasm', 'tree-sitter-bash/tree-sitter-bash.wasm'].map((path) =>
   fromDaemon.resolve(path),
 );
-/** How PDF files number the letters of some scripts. */
-const CMAPS = join(dirname(fromDaemon.resolve('pdfjs-dist/package.json')), 'cmaps');
+/** How PDF files number the letters of some scripts, and the readers of scanned pictures with their licences. */
+const PDFJS = dirname(fromDaemon.resolve('pdfjs-dist/package.json'));
+const OF_SCANS = ['jbig2.wasm', 'openjpeg.wasm', 'LICENSE_JBIG2', 'LICENSE_OPENJPEG'].flatMap((name) =>
+  name.startsWith('LICENSE') ? [name, name.replace('_', '_PDFJS_')] : [name],
+);
+
+/**
+ * The letters of the fonts that every viewer brings, for a picture of a place on a page, with their licence (BSD). The others
+ * beside them are under the GPL and in no release: the letters of the Mac stand for them.
+ */
+const FOXIT = readdirSync(join(PDFJS, 'standard_fonts')).filter((name) =>
+  /^Foxit.*\.pfb$|^LICENSE_FOXIT$/.test(name),
+);
 
 /** A package written as CommonJS asks for Node's own modules with `require`, which a module file does not have. */
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
@@ -92,7 +107,12 @@ export async function buildBundles(o: {
   const files = [
     ...FILES.map(([from, name]) => ({ from: join(ROOT, from, name), name })),
     ...WASM.map((from) => ({ from, name: basename(from) })),
-    { from: CMAPS, name: 'cmaps' },
+    { from: join(PDFJS, 'cmaps'), name: 'cmaps' },
+    ...FOXIT.map((name) => ({
+      from: join(PDFJS, 'standard_fonts', name),
+      name: join('standard_fonts', name),
+    })),
+    ...OF_SCANS.map((name) => ({ from: join(PDFJS, 'wasm', name), name: join('wasm', name) })),
   ];
   for (const { from, name } of files) {
     const to = join(o.outDir, name);
@@ -104,7 +124,7 @@ export async function buildBundles(o: {
   if (o.kind !== 'release') return;
   mkdirSync(licences, { recursive: true });
   const used = built.flatMap((b) => Object.keys(b.metafile.inputs));
-  writeFileSync(join(licences, 'packages.txt'), licenceTexts([...used, ...WASM, join(CMAPS, 'LICENSE')]));
+  writeFileSync(join(licences, 'packages.txt'), licenceTexts([...used, ...WASM, join(PDFJS, 'LICENSE')]));
 }
 
 if (isMain(import.meta.url)) {
@@ -112,6 +132,9 @@ if (isMain(import.meta.url)) {
   const unknown = args.filter((a) => a !== '--release');
   if (unknown.length > 0) throw new Error(`unknown option: ${unknown.join(' ')}`);
   const kind = args.includes('--release') ? 'release' : 'development';
-  await buildBundles({ kind, outDir: join(ROOT, 'dist') });
+  const outDir = join(ROOT, 'dist');
+  // All that lies there goes into the app, also what an older tree has built.
+  if (kind === 'release') rmSync(outDir, { recursive: true, force: true });
+  await buildBundles({ kind, outDir });
   console.log(`built dist/xinud.mjs and dist/xinu.mjs (${kind})`);
 }

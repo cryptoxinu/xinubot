@@ -8,65 +8,85 @@ const AT_ONCE = 3;
 
 /** What a file takes that is not in the list below: the mean of all those. */
 const USUAL = 4;
+/** From this many seconds on a file has its own line in the list. */
+const LISTED = 20;
 /**
- * The files that take 20 seconds or more on a hosted computer: means of three runs of Dec 25. They only decide which part
- * a file goes to. One that is missing, old or wrong makes a part slower, and leaves no file out.
+ * The files that take that long on a hosted computer: means of two or three runs of Dec 25. They only decide which part a file
+ * goes to. One that is missing, old or wrong makes a part slower, and leaves no file out; the run on GitHub names it.
  */
 const SLOW: Readonly<Record<string, number>> = {
-  'cli/test/cli/commands.test.ts': 44,
-  'daemon/test/backup/bounded.test.ts': 50,
-  'daemon/test/backup/crash.test.ts': 63,
-  'daemon/test/backup/damage-daemon.test.ts': 52,
-  'daemon/test/backup/damage.test.ts': 54,
-  'daemon/test/backup/destination.test.ts': 134,
-  'daemon/test/backup/unreadable.test.ts': 58,
-  'daemon/test/delegation/cancel.test.ts': 48,
-  'daemon/test/delegation/reentry.test.ts': 92,
-  'daemon/test/delegation/week.test.ts': 139,
-  'daemon/test/engine/recovery.test.ts': 78,
-  'daemon/test/engine/stop.test.ts': 36,
-  'daemon/test/house/load.test.ts': 108,
-  'daemon/test/house/matter.test.ts': 52,
-  'daemon/test/house/routes.test.ts': 49,
-  'daemon/test/house/sleep.test.ts': 47,
-  'daemon/test/isolation/life.test.ts': 32,
-  'daemon/test/isolation/planted.test.ts': 85,
-  'daemon/test/memory/ending.test.ts': 146,
-  'daemon/test/memory/later.test.ts': 20,
-  'daemon/test/policy/corpus-tasks-more.test.ts': 27,
-  'daemon/test/policy/corpus-tasks.test.ts': 28,
-  'daemon/test/policy/corpus.test.ts': 69,
-  'daemon/test/policy/daemon.test.ts': 25,
-  'daemon/test/restore/crash.test.ts': 99,
-  'daemon/test/restore/daemon.test.ts': 20,
-  'daemon/test/restore/purge-daemon.test.ts': 32,
-  'daemon/test/runtime/crash.test.ts': 126,
-  'daemon/test/runtime/labels.test.ts': 48,
-  'daemon/test/runtime/models.test.ts': 23,
-  'daemon/test/runtime/policy.test.ts': 28,
+  'cli/test/cli/commands.test.ts': 39,
+  'daemon/test/backup/bounded.test.ts': 57,
+  'daemon/test/backup/crash.test.ts': 69,
+  'daemon/test/backup/damage-daemon.test.ts': 46,
+  'daemon/test/backup/damage.test.ts': 90,
+  'daemon/test/backup/destination.test.ts': 44,
+  'daemon/test/backup/unreadable.test.ts': 50,
+  'daemon/test/delegation/cancel.test.ts': 44,
+  'daemon/test/delegation/reentry.test.ts': 98,
+  'daemon/test/delegation/week.test.ts': 159,
+  'daemon/test/engine/recovery.test.ts': 81,
+  'daemon/test/engine/waits.test.ts': 26,
+  'daemon/test/house/load.test.ts': 107,
+  'daemon/test/house/matter.test.ts': 58,
+  'daemon/test/house/routes.test.ts': 38,
+  'daemon/test/house/sleep.test.ts': 53,
+  'daemon/test/isolation/life.test.ts': 24,
+  'daemon/test/isolation/planted.test.ts': 90,
+  'daemon/test/kept/kept.test.ts': 36,
+  'daemon/test/mcp/sign-in.test.ts': 23,
+  'daemon/test/memory/ending.test.ts': 57,
+  'daemon/test/memory/later.test.ts': 29,
+  'daemon/test/policy/corpus-tasks-more.test.ts': 25,
+  'daemon/test/policy/corpus-tasks.test.ts': 21,
+  'daemon/test/policy/corpus.test.ts': 64,
+  'daemon/test/policy/daemon.test.ts': 27,
+  'daemon/test/restore/crash.test.ts': 213,
+  'daemon/test/restore/daemon.test.ts': 29,
+  'daemon/test/restore/light.test.ts': 21,
+  'daemon/test/restore/purge-daemon.test.ts': 29,
+  'daemon/test/restore/rows.test.ts': 28,
+  'daemon/test/runtime/crash.test.ts': 161,
+  'daemon/test/runtime/history.test.ts': 30,
+  'daemon/test/runtime/models.test.ts': 32,
+  'daemon/test/runtime/policy.test.ts': 26,
   'daemon/test/runtime/steer.test.ts': 22,
-  'daemon/test/tasks/beside.test.ts': 23,
-  'daemon/test/tasks/journey.test.ts': 22,
-  'daemon/test/tasks/pick.test.ts': 29,
-  'daemon/test/tools/kept-daemon.test.ts': 98,
-  'daemon/test/tools/kept.test.ts': 20,
-  'daemon/test/vault/canary.test.ts': 25,
-  'daemon/test/vault/order.test.ts': 20,
-  'daemon/test/views/schema.test.ts': 40,
-  'evals/test/composition/fault-each-step.test.ts': 168,
-  'evals/test/composition/modules.test.ts': 56,
-  'evals/test/composition/pause.test.ts': 35,
-  'evals/test/composition/races.test.ts': 29,
-  'evals/test/idle/load.test.ts': 32,
-  'evals/test/journey-s10/away.test.ts': 38,
-  'evals/test/memory/figures.test.ts': 48,
-  'evals/test/models/probe.test.ts': 20,
-  'evals/test/runner/can-fail.test.ts': 120,
-  'evals/test/runner/results.test.ts': 56,
-  'evals/test/tasks/web.test.ts': 26,
-  'tools/test/hook/hook.test.ts': 44,
-  'tools/test/secrets/secrets.test.ts': 21,
+  'daemon/test/runtime/waits.test.ts': 26,
+  'daemon/test/tools/kept-daemon.test.ts': 79,
+  'daemon/test/update/after-back.test.ts': 32,
+  'daemon/test/update/again.test.ts': 44,
+  'daemon/test/update/apart.test.ts': 26,
+  'daemon/test/update/back-signed.test.ts': 42,
+  'daemon/test/update/power.test.ts': 198,
+  'daemon/test/update/rescue.test.ts': 62,
+  'daemon/test/update/trial.test.ts': 101,
+  'daemon/test/vault/canary.test.ts': 38,
+  'daemon/test/vault/order.test.ts': 26,
+  'daemon/test/views/schema.test.ts': 38,
+  'evals/test/composition/answers.test.ts': 20,
+  'evals/test/composition/fault-each-step.test.ts': 138,
+  'evals/test/composition/modules.test.ts': 52,
+  'evals/test/composition/pause.test.ts': 27,
+  'evals/test/composition/races.test.ts': 30,
+  'evals/test/idle/load.test.ts': 31,
+  'evals/test/journey-s10/away.test.ts': 33,
+  'evals/test/memory/figures.test.ts': 57,
+  'evals/test/runner/can-fail.test.ts': 117,
+  'evals/test/runner/results.test.ts': 71,
+  'tools/test/hook/hook.test.ts': 27,
+  'tools/test/runner/runner.test.ts': 23,
 };
+
+/** What this run shows to be missing in the list or far from the truth: a line for each such file, as it should stand there. */
+export function outdated(seconds: ReadonlyMap<string, number>): string[] {
+  const lines = [...seconds].flatMap(([file, took]) => {
+    const listed = SLOW[file];
+    const isRight =
+      listed === undefined ? took < LISTED : Math.abs(took - listed) <= Math.max(LISTED, listed / 2);
+    return isRight ? [] : [`'${file}': ${Math.round(took)}, // ${listed ?? 'not listed'}`];
+  });
+  return lines.sort();
+}
 
 const weight = (file: string): number => (SLOW[file] ?? USUAL) * (ALONE.test(file) ? AT_ONCE : 1);
 

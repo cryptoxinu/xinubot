@@ -10,13 +10,14 @@ import type {
 } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
+import { ownerActed } from '../gateway/owner-act.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
 import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
 import { isObject } from './form.ts';
-import { shown } from './compose.ts';
+import { shown, withoutSteps } from './compose.ts';
 import { fallbackOf } from './fallback.ts';
 import { nameOf, rowsIn } from './one-row.ts';
 import { type State, textOf } from './rows.ts';
@@ -54,7 +55,7 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows }): void 
       const view = visible(t, params['id'] ?? '', c);
       const at = readRevision(t, view.id, query.rev ?? view.rev);
       if (at === null) return hidden('revision');
-      const now = shown(at.whole);
+      const now = withoutSteps(shown(at.whole));
       const state = keptState(t, now);
       const byBot = at.by === 'bot' && at.rev === view.rev && at.rev > 1;
       return {
@@ -81,7 +82,7 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows }): void 
       const { clock } = h();
       const held = heldBack(t, view, clock.now());
       if (held !== undefined) return { status: 200, response: { held, threadId } };
-      const { value, hits } = h().port('redactor').redactJson(state, 'store');
+      const { value, hits } = h().port('redactor').redactJson(state, 'store', null);
       const kept = withoutCardParts(value as State, hits);
       p.rows().saveState(t, view, kept);
       const { messageId, runId, seq } = t.acceptViewTap({
@@ -97,7 +98,7 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows }): void 
           },
         },
       });
-      t.prepare('UPDATE devices SET last_owner_act_at = ? WHERE id = ?').run([clock.now(), c.deviceId]);
+      ownerActed(t, c.deviceId, clock.now());
       return { status: 202, response: { messageId, runId, seq, threadId } };
     },
     after(r) {
@@ -159,20 +160,23 @@ const AT_WORK: ReadonlySet<unknown> = new Set(['queued', 'running', 'needs_owner
 
 /** A tap while the run of an earlier one is at work, and one more than an hour takes, start nothing and are not kept. */
 function heldBack(r: Reader, view: StoredView, now: number): ViewHeld | undefined {
-  const taps = r
-    .prepare(
-      `SELECT m.created_at AS at, r.state AS state FROM messages m LEFT JOIN runs r ON r.id = m.run_id
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.source = 'system' AND m.created_at > ?
-         AND json_extract(m.blocks, '$[0].view') = ? ORDER BY m.id DESC LIMIT ?`,
-    )
-    .all([view.threadId, now - HOUR, view.id, TAPS_AN_HOUR]);
-  const [last] = taps;
+  const newest = (since: number, most: number): Record<string, unknown>[] =>
+    r
+      .prepare(
+        `SELECT m.created_at AS at, r.state AS state FROM messages m LEFT JOIN runs r ON r.id = m.run_id
+         WHERE m.thread_id = ? AND m.role = 'owner' AND m.source = 'system' AND m.created_at > ?
+           AND json_extract(m.blocks, '$[0].view') = ? ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
+      )
+      .all([view.threadId, since, view.id, most]);
+  // A run may wait for the owner for longer than an hour.
+  const [last] = newest(0, 1);
   if (last !== undefined) {
     const { state } = last;
     if (AT_WORK.has(state)) return { why: 'at_work' };
     // Not read yet: a run will take it in, unless the owner has stopped that one.
     if (state === null && waits(r, view.threadId)) return { why: 'at_work' };
   }
+  const taps = newest(now - HOUR, TAPS_AN_HOUR);
   const oldest = taps.length < TAPS_AN_HOUR ? undefined : taps.at(-1);
   return oldest === undefined ? undefined : { why: 'too_many', until: Number(oldest['at']) + HOUR };
 }

@@ -35,9 +35,9 @@ test('a relay that has just started admits its hosts and nobody else', () => {
 
 test('a list admits its keys, and the next list takes its place as a whole', () => {
   const a = fresh();
-  assert.equal(a.take(...listed([phone, tablet])), true);
+  assert.ok(a.take(...listed([phone, tablet])));
   assert.equal(a.admits(phone) && a.admits(tablet), true);
-  assert.equal(a.take(...listed([phone], { at: NOW + 1 })), true);
+  assert.ok(a.take(...listed([phone], { at: NOW + 1 })));
   assert.equal(a.admits(phone), true);
   assert.equal(a.admits(tablet), false, 'a lost device is out at once');
 });
@@ -45,9 +45,9 @@ test('a list admits its keys, and the next list takes its place as a whole', () 
 test('one host cannot remove what another host listed', () => {
   const other = newKey();
   const a = new Admission({ hosts: [host.hex, other.hex], relay: RELAY, now: () => NOW });
-  assert.equal(a.take(...listed([phone])), true);
+  assert.ok(a.take(...listed([phone])));
   const [, signature, body] = listed([], { at: NOW + 1 }, other.secret);
-  assert.equal(a.take(other.hex, signature, body), true);
+  assert.ok(a.take(other.hex, signature, body));
   assert.equal(a.admits(phone), true);
 });
 
@@ -62,12 +62,13 @@ test('a list that is not from the host, not for this relay or not of now changes
     'too old': listed([phone], { at: NOW - MAX_SKEW_MS - 1 }),
     'too far ahead': listed([phone], { at: NOW + MAX_SKEW_MS + 1 }),
     'of another kind': listed([phone], { kind: 'hello' }),
+    'with a figure of the month that is none': listed([phone], { used: { month: '2026-12', bytes: -1 } }),
     'with something that is not a key': listed(['true']),
     'with too many keys': listed(Array.from({ length: MAX_KEYS + 1 }, () => phone)),
   };
   for (const [name, args] of Object.entries(cases)) {
     const a = fresh();
-    assert.equal(a.take(...args), false, name);
+    assert.equal(a.take(...args), null, name);
     assert.equal(a.admits(phone), false, name);
   }
 });
@@ -75,9 +76,9 @@ test('a list that is not from the host, not for this relay or not of now changes
 test('a list cannot be sent a second time', () => {
   const a = fresh();
   const first = listed([phone]);
-  assert.equal(a.take(...first), true);
-  assert.equal(a.take(...listed([], { at: NOW + 1 })), true);
-  assert.equal(a.take(...first), false);
+  assert.ok(a.take(...first));
+  assert.ok(a.take(...listed([], { at: NOW + 1 })));
+  assert.equal(a.take(...first), null);
   assert.equal(a.admits(phone), false);
 });
 

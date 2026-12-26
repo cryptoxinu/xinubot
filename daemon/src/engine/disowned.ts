@@ -14,9 +14,6 @@ const count = (n: number, one: string, more: string): string => (n === 1 ? `one 
  * brings none of it back.
  */
 export function takeBackRuns(e: Engine, t: Tx, { devices, runs, by }: Disowned): string[] {
-  // Before anything ends: with its end a run takes what was written to it.
-  const mixed = new Set(runs.filter((id) => heardOwner(t, id, devices)));
-  const ofRuns = JSON.stringify(runs);
   // Those that a run has read. The runtime takes them out of what the next run is given.
   const talks = Number(
     t
@@ -26,6 +23,52 @@ export function takeBackRuns(e: Engine, t: Tx, { devices, runs, by }: Disowned):
       )
       .get([JSON.stringify(devices)])?.['n'],
   );
+  const { stopped, hadOwner, unread, asked } = stopRunsOf(e, t, { devices, runs, by });
+  const done = doneFor(t, devices, JSON.stringify(runs));
+
+  return [
+    ...(stopped.length === 0
+      ? []
+      : [`Stopped: ${count(stopped.length, 'piece of work', 'pieces of work')} that it had a part in.`]),
+    ...(!hadOwner
+      ? []
+      : ['Your own words were in the same work, so ask again for what you still want of it.']),
+    ...(unread === 0 ? [] : [`Put aside: ${count(unread, 'message', 'messages')} that it had just written.`]),
+    ...(talks === 0
+      ? []
+      : [
+          `Left out from now on, in ${count(talks, 'talk', 'talks')}: what this device wrote, and every answer of the bot after that.`,
+        ]),
+    ...(asked === 0
+      ? []
+      : [
+          `Not asked any more: ${count(asked, 'action', 'actions')} that waited for a yes or was about to happen.`,
+        ]),
+    ...(done.length === 0
+      ? []
+      : [`Done already, and not taken back: ${named(done)}. Look at it in the talk.`]),
+  ];
+}
+
+interface StoppedRuns {
+  stopped: string[];
+  /** Whether the owner had a word in one of them, from a device that is theirs. */
+  hadOwner: boolean;
+  /** Messages that no run had read. */
+  unread: number;
+  /** Actions that waited for a yes or were about to happen. */
+  asked: number;
+}
+
+/** Stops these runs with all below them, and what the devices wrote that nobody has read, in the caller's transaction. */
+export function stopRunsOf(
+  e: Engine,
+  t: Tx,
+  { devices, runs, by }: { devices: readonly string[]; runs: readonly string[]; by: string },
+): StoppedRuns {
+  // Before anything ends: with its end a run takes what was written to it.
+  const mixed = new Set(runs.filter((id) => heardOwner(t, id, devices)));
+  const ofRuns = JSON.stringify(runs);
   const waiting = (): Action[] =>
     actionsWhere(t, "run_id IN (SELECT value FROM json_each(?)) AND state IN ('proposed', 'approved')", [
       ofRuns,
@@ -45,7 +88,6 @@ export function takeBackRuns(e: Engine, t: Tx, { devices, runs, by }: Disowned):
   // Most ended with their run; one that an ended run had asked for is still there.
   for (const a of waiting()) e.states.supersede(t, a.id, 'device_revoked');
   // A question or a draft of a run that is over has nobody who would hear the answer.
-  const done = doneFor(t, devices, ofRuns);
   const open = t
     .prepare(
       `SELECT id FROM cards WHERE state = 'open' AND kind IN ('question', 'draft', 'challenge', 'sign_in')
@@ -54,29 +96,8 @@ export function takeBackRuns(e: Engine, t: Tx, { devices, runs, by }: Disowned):
     .all([ofRuns]);
   for (const c of open) t.updateCard(String(c['id']), { state: 'superseded' });
   if (stopped.size > 0) openOf(t).afterCommit.push(() => void finishStops(e, [...stopped.values()]));
-
-  return [
-    ...(stopped.size === 0
-      ? []
-      : [`Stopped: ${count(stopped.size, 'piece of work', 'pieces of work')} that it had a part in.`]),
-    ...(![...stopped.keys()].some((id) => mixed.has(id))
-      ? []
-      : ['Your own words were in the same work, so ask again for what you still want of it.']),
-    ...(unread === 0 ? [] : [`Put aside: ${count(unread, 'message', 'messages')} that it had just written.`]),
-    ...(talks === 0
-      ? []
-      : [
-          `Left out from now on, in ${count(talks, 'talk', 'talks')}: what this device wrote, and every answer of the bot after that.`,
-        ]),
-    ...(asked === 0
-      ? []
-      : [
-          `Not asked any more: ${count(asked, 'action', 'actions')} that waited for a yes or was about to happen.`,
-        ]),
-    ...(done.length === 0
-      ? []
-      : [`Done already, and not taken back: ${named(done)}. Look at it in the talk.`]),
-  ];
+  const ids = [...stopped.keys()];
+  return { stopped: ids, hadOwner: ids.some((id) => mixed.has(id)), unread, asked };
 }
 
 /** What has happened outside, or may have, for one of its runs or on its word. */

@@ -9,6 +9,7 @@ import { type Call, mail, mcp, post, reply, send, typeInto } from '../fakes/fixt
 import { rest } from '../support/engine-start.ts';
 import { BOTH, type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
 import { reasonOf, settled } from '../support/race.ts';
+import { signSheet } from '../support/mandates.ts';
 import { newNonce } from '../support/signer.ts';
 
 const KNOWN = ['ann', 'ben', 'cy', 'di', 'ed', 'flo'].map((x) => `${x}@known.example`);
@@ -180,7 +181,7 @@ test('card.words_of_others', async (t) => {
 });
 
 test('usage.asked', async (t) => {
-  const most = (p: PolicyTest) => p.port('policy').askedMost(0);
+  const most = (p: PolicyTest, deviceId = p.phone.deviceId) => p.port('policy').askedMost(0, deviceId);
   await t.test('once for each question, and nothing that did not ask', async (t) => {
     const p = await policyStart(t);
     p.known(p.mail, 'sam@known.example');
@@ -196,7 +197,7 @@ test('usage.asked', async (t) => {
     // Judged and never put on a card.
     for (let i = 0; i < 3; i++) await p.judge(ctx, send(post(p.slack, 'C-new')));
     assert.deepEqual(most(p), { ruleId: 'mode.ask', count: 1, bot: 'primary', words: 'fixture send, send' });
-    assert.equal(p.port('policy').askedMost(p.clock.now() + 1), null);
+    assert.equal(p.port('policy').askedMost(p.clock.now() + 1, p.phone.deviceId), null);
   });
 
   await t.test('a question that dispatch finds counts too', async (t) => {
@@ -211,6 +212,23 @@ test('usage.asked', async (t) => {
     assert.deepEqual(most(p), {
       ...{ ruleId: 'tight.untrusted', count: 1, bot: 'primary', words: 'fixture send, send' },
     });
+  });
+
+  await t.test('what is asked in a thread of another device alone is not counted here', async (t) => {
+    const p = await policyStart(t);
+    p.known(p.mail, 'sam@known.example');
+    const alone = await p.atWork();
+    p.tx((tx) =>
+      tx
+        .prepare('UPDATE threads SET private_to = ? WHERE id = ?')
+        .run([p.phone.deviceId, alone.run.threadId]),
+    );
+    for (const text of ['One', 'Two']) await p.propose(alone.ctx, send(reply(p.mail), text));
+    assert.equal(most(p)?.count, 2);
+    assert.equal(most(p, 'dev_other'), null);
+    const { ctx } = await p.atWork();
+    await p.propose(ctx, send(post(p.slack, 'C-new')));
+    assert.deepEqual([most(p, 'dev_other')?.ruleId, most(p, 'dev_other')?.count], ['floor.first_contact', 1]);
   });
 
   await t.test('one that waits behind a summary counts when it is shown', async (t) => {
@@ -287,12 +305,23 @@ test('approval.unchanged_offer', async (t) => {
   const { ctx } = await p.atWork();
   const id = (await p.propose(ctx, send(reply(p.mail)))).action?.id ?? '';
   const offer = () => p.tx((t) => p.port('policy').offer(t, id));
-  const { grant } = offer();
+  const { grant, selection } = offer();
   await p.clock.advance(60_000);
   // Another device looked again meanwhile, and what this one shows is still what was offered.
-  assert.deepEqual(offer().grant, grant);
-  p.decide(id, 'always', {
-    grant: { ...grant, deviceId: p.phone.deviceId, nonce: newNonce(), issuedAt: p.clock.now() },
+  const again = offer();
+  assert.deepEqual([again.grant, again.selection], [grant, selection]);
+  assert.ok(selection !== undefined);
+  const { deviceId } = p.phone;
+  const sheet = signSheet(p.phone, selection, { now: p.clock.now() });
+  const { digest, epoch, expiresAt, policyVersion } = p.action(id);
+  const authority = p.phone.authority('approval', {
+    ...{ v: 1, kind: 'approval', actionId: id, digest, decision: 'always', epoch, expiresAt },
+    ...{ policyVersion, deviceId, nonce: newNonce() },
   });
-  assert.equal(p.grantRow(grant?.grantId ?? '').state, 'in_force');
+  p.tx((t) =>
+    p.port('decision').decide(t, {
+      ...{ deviceId, actionId: id, decision: 'always', authority, selection: sheet },
+    }),
+  );
+  assert.equal(p.grantRow(selection.terms[0]?.grant.grantId ?? '').state, 'in_force');
 });

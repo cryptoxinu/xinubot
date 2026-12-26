@@ -32,6 +32,16 @@ const words = (v: unknown): string[] => list(v).filter((x) => typeof x === 'stri
 const count = <K extends string>(k: K, v: unknown): Partial<Record<K, number>> =>
   typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? ({ [k]: v } as Record<K, number>) : {};
 const supported = (v: unknown): boolean => obj(v)['supported'] === true;
+/**
+ * The models on a page. Some compatible endpoints answer with the bare list. An answer without any list is a fault and not
+ * an empty one, else each model of the profile would count as retired. Google may leave an empty list out.
+ */
+function rowsOf(wire: Wire, page: unknown): Obj[] {
+  if (wire === 'google') return list(obj(page)['models']).map(obj);
+  const rows = Array.isArray(page) ? page : obj(page)['data'];
+  if (!Array.isArray(rows)) throw new XinuError('provider_error', 'its catalogue holds no list of models');
+  return rows.map(obj);
+}
 const MOST_BYTES = 16 * 1024 * 1024;
 const MOST_PAGES = 20;
 
@@ -112,7 +122,7 @@ export async function fetchCatalogue(
   now: number,
 ): Promise<FoundModel[]> {
   const found: FoundModel[] = [];
-  const page = async (query: Record<string, string>): Promise<Obj> => {
+  const page = async (query: Record<string, string>): Promise<unknown> => {
     const url = new URL(`${p.baseUrl}/models`);
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
     let res: Response;
@@ -135,7 +145,7 @@ export async function fetchCatalogue(
       throw new XinuError(f.code, f.detail);
     }
     try {
-      return obj(JSON.parse(body));
+      return JSON.parse(body) as unknown;
     } catch {
       throw new XinuError('provider_error', 'its catalogue is not valid JSON');
     }
@@ -143,9 +153,9 @@ export async function fetchCatalogue(
   let query: Record<string, string> =
     p.wire === 'anthropic' ? { limit: '1000' } : p.wire === 'google' ? { pageSize: '1000' } : {};
   for (let n = 0; n < MOST_PAGES; n++) {
-    const got = await page(query);
-    const rows = list(p.wire === 'google' ? got['models'] : got['data']).map(obj);
-    for (const m of rows) {
+    const read = await page(query);
+    const got = obj(read);
+    for (const m of rowsOf(p.wire, read)) {
       if (p.wire === 'anthropic') found.push(anthropic(m));
       else if (p.wire === 'openai') found.push({ id: String(m['id']) });
       else if (p.wire === 'openai_compatible') found.push(compatible(m));

@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { globSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { globSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FILE_MS } from './file-ends.ts';
 import { ROOT, isMain } from './lib.ts';
-import { ALONE, partOf } from './test-parts.ts';
+import { ALONE, outdated, partOf } from './test-parts.ts';
 
 export const PACKAGES = ['proto', 'daemon', 'cli', 'evals', 'tools', 'relay'] as const;
 
@@ -31,13 +31,13 @@ export function selectTests(root: string, o: { area?: string; package?: string }
 
 const MINUTE = 60_000;
 /**
- * How long one file may take, and a whole run. GitHub cuts a job off after 20 minutes on Linux and 40 on a Mac, and then
- * nobody reads which file hung, so both end well before. The slowest file takes 4 minutes on Linux; a Mac shares its
+ * How long one file may take, and a whole run. GitHub cuts a job with many tests off after 20 minutes on Linux and 60 on a
+ * Mac, and then nobody reads which file hung, so both end well before; on a Mac other suites come after them in the job. The slowest file takes 4 minutes on Linux; a Mac shares its
  * processor with other builds and takes three times as long, and the owner's own, under load, an hour for all of them.
  */
 export const LIMITS = (system: NodeJS.Platform, isJob: boolean): { fileMs: number; limitMs: number } =>
   system === 'darwin'
-    ? { fileMs: 15 * MINUTE, limitMs: (isJob ? 35 : 60) * MINUTE }
+    ? { fileMs: 15 * MINUTE, limitMs: (isJob ? 45 : 60) * MINUTE }
     : { fileMs: 6 * MINUTE, limitMs: 17 * MINUTE };
 /** A test that hangs is ended a little before its file, and so it is said which one it was. */
 const TEST_SHARE = 0.8;
@@ -51,11 +51,21 @@ export function withoutTests(files: readonly string[], ran: readonly string[]): 
   return [...new Set(files.map(owner))].filter((p) => !seen.has(p));
 }
 
+/** Refuses every test the folders and the Trash of whoever runs it. */
+const GUARD = join(ROOT, 'daemon/test/support/not-the-owners.ts');
+
 /** Runs the files with an empty temporary directory of their own; anything left in it is a failure. */
 export function runTests(
   root: string,
   files: readonly string[],
-  o: { stdio?: 'inherit' | 'ignore'; name?: string; fileMs?: number; limitMs?: number } = {},
+  o: {
+    stdio?: 'inherit' | 'ignore';
+    name?: string;
+    fileMs?: number;
+    limitMs?: number;
+    /** Is told how many seconds each file took, by its name from the root. */
+    onTimes?: (seconds: ReadonlyMap<string, number>) => void;
+  } = {},
 ): number {
   const usual = LIMITS(process.platform, process.env['GITHUB_ACTIONS'] === 'true');
   const { stdio = 'inherit', name, fileMs = usual.fileMs, limitMs = usual.limitMs } = o;
@@ -90,6 +100,7 @@ export function runTests(
       ];
       const all = [
         '--test',
+        `--import=${GUARD}`,
         `--test-timeout=${Math.ceil(fileMs * TEST_SHARE)}`,
         ...flags,
         ...reporters,
@@ -115,14 +126,30 @@ export function runTests(
         files.filter((f) => ALONE.test(f)),
         '--test-concurrency=1',
       );
+    const named = (file: string): string => relative(realpathSync(root), realpathSync(file));
+    const lines = done.filter((l) => l !== '').map((l) => l.split('\t'));
+    const times = lines.flatMap(([file = '', ms]): [string, number][] =>
+      ms === undefined ? [] : [[named(file), Number(ms) / 1000]],
+    );
+    o.onTimes?.(new Map(times));
     const left = readdirSync(scratch);
     if (left.length > 0) {
-      console.error(`tests left files behind: ${left.join(', ')}`);
+      // What is in it says whose it is: the name of the folder alone does not.
+      const inside = (dir: string): string =>
+        readdirSync(join(scratch, dir), { recursive: true, withFileTypes: true })
+          .filter((x) => !x.isDirectory())
+          .slice(0, 5)
+          .map((x) => relative(scratch, join(x.parentPath, x.name)))
+          .join(', ');
+      const what = left.map((x) =>
+        statSync(join(scratch, x)).isDirectory() ? `${x} (${inside(x) || 'empty folders'})` : x,
+      );
+      console.error(`tests left files behind: ${what.join(', ')}`);
       return 1;
     }
     const empty = withoutTests(
       files,
-      done.filter((l) => l !== '').map((f) => relative(realpathSync(root), realpathSync(f))),
+      lines.flatMap(([file = '', ms]) => (ms === undefined ? [named(file)] : [])),
     );
     if (empty.length > 0) {
       console.error(`no test ran in: ${empty.join(', ')}`);
@@ -147,5 +174,13 @@ if (isMain(import.meta.url)) {
     throw new Error('give one test name');
   const files = selectTests(ROOT, values);
   const some = values.part === undefined ? files : partOf(files, values.part);
-  process.exitCode = runTests(ROOT, some, name === undefined ? {} : { name });
+  const onTimes = (seconds: ReadonlyMap<string, number>): void => {
+    const lines = outdated(seconds);
+    // One note for all of them, which GitHub shows beside the run. A list that is old is no fault of a test.
+    if (lines.length > 0)
+      console.log(`::notice title=Lines for tools/src/test-parts.ts::${lines.join('%0A')}`);
+  };
+  // The list is about these machines and about whole files.
+  const isMeasured = process.env['GITHUB_ACTIONS'] === 'true' && process.platform === 'linux';
+  process.exitCode = runTests(ROOT, some, name !== undefined ? { name } : isMeasured ? { onTimes } : {});
 }

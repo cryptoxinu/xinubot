@@ -45,6 +45,8 @@ public final class ThreadModel {
   /// Files that are being read and copied. The message waits for them.
   private var attaching = 0
 
+  /// The card that the owner opened. It is here however much was said after it.
+  @ObservationIgnored private let card: CardId?
   @ObservationIgnored private let catalog: Catalog
   /// What is decoded stays so from one page to the next.
   @ObservationIgnored private let cache = ThreadCache()
@@ -52,8 +54,11 @@ public final class ThreadModel {
   @ObservationIgnored private var isTakingOver = false
   @ObservationIgnored private var seen: Set<CardId> = []
 
-  public init(_ id: ThreadId, workspace: Workspace, catalog: Catalog? = nil) {
+  public init(
+    _ id: ThreadId, workspace: Workspace, card: CardId? = nil, catalog: Catalog? = nil
+  ) {
     self.id = id
+    self.card = card
     self.workspace = workspace
     self.catalog = catalog ?? Catalog([])
     readComposer = { try await workspace.store.composer(id) }
@@ -94,7 +99,7 @@ public final class ThreadModel {
 
   private func follow(_ limit: Int) async {
     let contents = workspace.store.observeThread(
-      id, limit: limit, notes: catalog.lineEvents, cache: cache)
+      id, limit: limit, card: card, notes: catalog.lineEvents, cache: cache)
     for await content in contents {
       take(content)
       shownLimit = limit
@@ -162,11 +167,8 @@ public final class ThreadModel {
 
   /// Puts earlier words before what is in the field.
   private func showFirst(_ earlier: UnsentText) {
-    let lead = earlier.text.isEmpty || text.isEmpty ? earlier.text : earlier.text + "\n"
     show(
-      UnsentText(
-        text: lead + text, ranges: earlier.ranges + Composition.moved(ranges, by: lead),
-        attachments: earlier.attachments + attachments))
+      earlier.followed(by: UnsentText(text: text, ranges: ranges, attachments: attachments)))
     changed()
   }
   /// Until then nothing is saved, for it would take the place of what is stored.
@@ -330,11 +332,13 @@ public final class ThreadModel {
     return blocks
   }
 
-  func send(to thread: ThreadId? = nil) async {
+  /// Whether it is kept to be sent.
+  @discardableResult
+  func send(to thread: ThreadId? = nil) async -> Bool {
     let seen = text
     await hydrate()
     // Words from before came into the field just now. The owner has not seen them with these.
-    guard text == seen, let blocks = blocks() else { return }
+    guard text == seen, let blocks = blocks() else { return false }
     let kept = UnsentText(text: text, ranges: ranges, attachments: attachments)
     let task = about
     about = nil
@@ -343,10 +347,12 @@ public final class ThreadModel {
       try await save { [id] in
         try await $0.send(blocks, in: thread ?? id, typed: kept, from: id)
       }.value
+      return true
     } catch {
       showFirst(kept)
       about = task
       problem = Words.problem(error)
+      return false
     }
   }
 
@@ -395,12 +401,22 @@ public final class ThreadModel {
     return now.timeIntervalSince1970 * 1000 - Double(run.startedAt) > Self.longRun * 1000
   }
 
-  /// A second thread with the same bot. What is typed goes there.
+  @ObservationIgnored private var isAsking = false
+
+  /// A second thread with the same bot. What stood in the field at the tap goes there. The Mac may take a while to make
+  /// the thread, and what the owner writes or changes meanwhile was not meant by the tap: it stays here, unsent.
   func askInNewThread() async -> ThreadId? {
-    guard let thread = content.thread else { return nil }
+    guard !isAsking, let thread = content.thread else { return nil }
+    isAsking = true
+    defer { isAsking = false }
+    var typed: UnsentText { UnsentText(text: text, ranges: ranges, attachments: attachments) }
+    let meant = canSend ? typed : nil
     do {
       let new = try await workspace.newThread(bot: thread.bot, space: thread.space)
-      if canSend { await send(to: new.id) }
+      if let meant, canSend, typed == meant {
+        // Where it could not be sent it is in the field again, and so is the reason.
+        guard await send(to: new.id) else { return nil }
+      }
       return new.id
     } catch {
       problem = Words.problem(error)
@@ -417,13 +433,27 @@ public final class ThreadModel {
       limit = Self.page
       hasOlder = true
     }
-    guard let seq = content.lastSeq else { return }
+    guard let seq = content.lastSeq else {
+      // It came with a snapshot, which gives no numbers. When there is one, the screen asks this again.
+      if !content.messages.isEmpty { try? await findNumber() }
+      return
+    }
     await workspace.ownerState.read(id, upTo: seq)
+  }
+
+  /// The last events of a talk can hold no message at all, so it goes back until there is one.
+  private func findNumber() async throws {
+    while try await workspace.store.thread(id, limit: 1).lastSeq == nil {
+      let first = try await workspace.store.firstSeq(of: id)
+      let more = try await workspace.older(id, before: first)
+      guard more, try await workspace.store.firstSeq(of: id) != first else { return }
+    }
   }
 
   func saw(_ card: CardRecord) async {
     guard card.state == .open, workspace.link.isLive, seen.insert(card.id).inserted else { return }
-    await workspace.seen(card)
+    // One that did not arrive is told again when the card is looked at again.
+    if await !workspace.seen(card) { seen.remove(card.id) }
   }
 
   func status(of card: CardRecord, now: Date) -> CardStatus {

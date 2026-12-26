@@ -1,16 +1,25 @@
-import type { AccountAnswer, AccountRequest, AccountsAnswer, SetupRow } from '@xinu/proto';
+import type {
+  AccountAnswer,
+  AccountRequest,
+  AccountsAnswer,
+  ConnectionView,
+  ServiceView,
+  SetupRow,
+} from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { SPACES } from '../bots/names.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import type { Bundles } from './bundle.ts';
 import { type Calls, during } from './calls.ts';
-import { mayPush, settleCards } from './cards.ts';
+import { isOpen, mayPush, settleCards } from './cards.ts';
 import { type Guides, openGuide } from './guides.ts';
 import type { Health } from './health.ts';
+import { bundleForgotten, leftBundles } from './leftover.ts';
 import type { By } from './attempt.ts';
 import type { FinishRequest, Flow } from './flow.ts';
 import { ConnectionError } from './oauth.ts';
+import { anyOver, settleOffers } from './offers.ts';
 import type { Parts } from './parts.ts';
 import type { Pauses } from './pause.ts';
 import { beginWith, descriptorNamed, descriptorOf, partsOf, suiteOf } from './registry.ts';
@@ -64,6 +73,16 @@ export interface KnownAccount {
   space: string;
   label: string;
   state: string;
+}
+/** One connection as the bots of its space may hear of it. */
+export interface ConnectionInSpace {
+  /** What the owner calls the service. */
+  name: string;
+  /** The name that the owner gave this connection. One that came from the service is not told. */
+  called?: string;
+  view: ConnectionView;
+  /** Its sign-in card is open. */
+  asked: boolean;
 }
 export interface SignInParts {
   access: Access;
@@ -167,6 +186,27 @@ export class Connections {
       .map((a) => ({
         ...{ id: a.id, service: stateOf(a).service, space, label: a.label, state: wordOf(a, rootOf(r, a)) },
       }));
+  }
+  /** The connections of one space, as `GET /accounts` shows them (rule 57). Another space is not mentioned. */
+  inSpace(r: Reader, space: string): ConnectionInSpace[] {
+    return allRows(r)
+      .filter((a) => a.space === space && a.connection !== null && isRoot(a))
+      .map((a) => ({
+        ...{ name: nameOf(a), view: this.#o.views.one(r, a, NOTHING_KNOWN, '') },
+        ...(stateOf(a).named === true ? { called: a.label } : {}),
+        asked: isOpen(r, stateOf(a).told?.card ?? null),
+      }));
+  }
+  services(r: Reader): ServiceView[] {
+    return this.#o.views.services(r);
+  }
+  /** Offers of bots that nobody took in time. Nothing is written while there is none. */
+  endOffers(): void {
+    const { clock } = this.#p;
+    if (this.#p.store().readTx((r) => anyOver(r, clock)))
+      this.#p.store().tx((t) => {
+        settleOffers(t, clock);
+      });
   }
   /** For the sender of pushes: one for each connection in a day (rule 20). */
   mayPush(t: Tx, cardId: string): boolean {
@@ -429,6 +469,7 @@ export class Connections {
   }
   async #putInOrder(): Promise<void> {
     this.#o.removals.resume();
+    await this.#forgetLeft();
     const store = this.#p.store();
     for (const a of store.readTx(allRows)) {
       if (a.connection === null || !isRoot(a)) continue;
@@ -447,9 +488,23 @@ export class Connections {
     this.#p.store().tx((t) => settleCards(t, this.#p.clock));
   }
 
+  /** Sign-ins without a row. What the helper does not delete now is tried again in an hour. */
+  async #forgetLeft(): Promise<void> {
+    const store = this.#p.store();
+    for (const id of store.readTx(leftBundles)) {
+      try {
+        if (store.readTx((r) => findRow(r, id)) === null) await this.#o.bundles.delete(id);
+        store.tx((t) => bundleForgotten(t, id, this.#p.clock.now()));
+      } catch (e) {
+        this.#p.log().error('connections.forget', e, { account: id });
+      }
+    }
+  }
+
   /** Cards ahead of an end, and rows that nobody finished. */
   async tidy(): Promise<void> {
     const { clock } = this.#p;
+    await this.#forgetLeft();
     const old = this.#p.store().tx((t) => {
       settleCards(t, clock);
       const isOld = (a: Account): boolean =>

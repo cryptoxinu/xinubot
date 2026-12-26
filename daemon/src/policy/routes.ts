@@ -1,14 +1,15 @@
 import type {
   AuditHead,
   AuditPage,
+  GrantBody,
   Json,
+  JsonObject,
   Operation,
   OwnerSigned,
   PolicyConfirmRequest,
   PolicyDeclineRequest,
   PolicyPendingAnswer,
   PolicyPendingRequest,
-  SignedAuthority,
   SignedOperation,
 } from '@xinu/proto';
 import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
@@ -17,16 +18,17 @@ import { type Reader, epochOf, findRun, readAction } from '../engine/rows.ts';
 import type { ActionStates, EngineSignals } from '../engine/types.ts';
 import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
+import { ownerActed } from '../gateway/owner-act.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, CallContext, Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Row, Tx } from '../store/index.ts';
+import { accessNow } from './access.ts';
 import type { PolicyChanges } from './changes.ts';
 import { policyVersion } from './earlier.ts';
-import { checkGrant, readGrant } from './grants.ts';
+import { checkGrant, closedFolderOf, readGrant, renewedSince } from './grants.ts';
 import { folderPlace } from './registries.ts';
-import type { Renewal } from './renewal.ts';
 import { hostRule, isWidening } from './host-view.ts';
 import { itemWords } from './item-words.ts';
 import { requireHost } from './keys.ts';
@@ -55,7 +57,6 @@ export interface RouteParts {
   authority: OwnerAuthority;
   changes: PolicyChanges;
   grants: Grants;
-  renewal: Renewal;
   states: () => ActionStates;
   signals: () => EngineSignals;
   /** After a confirmed change is stored: the files, and the keys that no longer count, and Xinu Host. */
@@ -72,7 +73,10 @@ export function mountPolicy(o: RouteParts): void {
   mount<RouteInput, Json>('GET /policy', {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
-      return ok(policyOf(t, o.changes, o.clock.now(), seen));
+      return ok({
+        ...policyOf(t, o.changes, o.clock.now(), seen),
+        fullAccess: accessNow(t, o.changes.bots(t)),
+      });
     },
   });
 
@@ -97,10 +101,11 @@ export function mountPolicy(o: RouteParts): void {
   mount<RouteInput<PolicyConfirmRequest>, Answer>('POST /policy/confirm', {
     handle(t, { body }, c) {
       const { authority, grants = [] } = body;
-      let rules: string[] = [];
-      if (authority !== undefined) rules = confirmChange(t, o, { authority, grants }, c);
-      else if (grants.length > 0) confirmGrants(t, o, grants, c);
-      else throw new XinuError('invalid_argument', 'confirm one change, or the grants of one sheet');
+      if (grants.length > 0)
+        throw new XinuError('unsupported', 'what a bot may do without asking is signed as a mandate now');
+      if (authority === undefined) throw new XinuError('needs_approval', 'this needs a signature');
+      ownerActed(t, c.deviceId, o.clock.now());
+      const rules = confirmChange(t, o, authority, c);
       return ok({ policyVersion: policyVersion(t), rules });
     },
     async after({ rules }) {
@@ -111,7 +116,7 @@ export function mountPolicy(o: RouteParts): void {
 
   mount<RouteInput<Operation>, Answer>('POST /grants/{id}/revoke', {
     handle(t, { params }) {
-      o.grants.revoke(t, params['id'] ?? '', 'owner');
+      o.grants.revoke(t, renewedSince(t, params['id'] ?? ''), 'owner');
       return ok({ grantId: params['id'] ?? '' });
     },
     after: () => o.confirmed(),
@@ -122,6 +127,7 @@ export function mountPolicy(o: RouteParts): void {
       const { limit, runId, ceilingMicro } = o.authority.require(c, 'limit', {});
       const key = keyOfLimit(t, limit, runId);
       const now = o.clock.now();
+      ownerActed(t, c.deviceId, now);
       const newest = hostRule(t, 'limit', key);
       const { epoch, expiresAt } = parseSignedBody(body.authority.body, ['limit']);
       if (expiresAt > now + LIMIT_AHEAD_MS)
@@ -221,34 +227,12 @@ export function mountAudit(log: StoredAuditLog): void {
   });
 }
 
-function confirmChange(
-  t: Tx,
-  o: RouteParts,
-  { authority, grants }: { authority: OwnerSigned; grants: readonly SignedAuthority[] },
-  c: CallContext,
-): string[] {
+function confirmChange(t: Tx, o: RouteParts, authority: OwnerSigned, c: CallContext): string[] {
   if (c.signed?.kind === 'folder') {
-    if (grants.length > 0) throw new XinuError('invalid_argument', 'a folder brings no grant');
     o.changes.confirmFolder(t, o.authority.require(c, 'folder', {}), authority);
     return [];
   }
-  return o.changes.confirm(t, o.authority.require(c, 'policy', {}), authority, grants);
-}
-
-/** Every body of the sheet, or none: a renewal card, or a grant that was asked for in Settings. */
-function confirmGrants(t: Tx, o: RouteParts, grants: readonly SignedAuthority[], c: CallContext): void {
-  for (const signed of grants) {
-    let grantId: string;
-    try {
-      ({ grantId } = parseSignedBody(signed.body, ['grant']));
-    } catch {
-      throw new XinuError('approval_mismatch', 'this is no signed grant');
-    }
-    const known =
-      o.renewal.confirm(t, grantId, signed, c.deviceId) ||
-      o.changes.confirmGrant(t, grantId, signed, c.deviceId);
-    if (!known) throw new XinuError('not_found', 'no such grant waits for a signature');
-  }
+  return o.changes.confirm(t, o.authority.require(c, 'policy', {}), authority);
 }
 
 /** Whether this limit lets no more out than the one that the owner signed before. */
@@ -286,7 +270,7 @@ const WHY: Readonly<Record<string, string>> = {
 };
 const ELSEWHERE = 'A permission for one task, in a talk that is only on another device.';
 /** What is in force and what waits, for the screen "Rules and grants". */
-function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibility): Json {
+function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibility): JsonObject {
   const items = itemsInForce(r).map((i) => {
     const { id, kind, key, value, since, revision, trust } = i;
     const why = i.waits === true ? 'not_confirmed' : (WHY[String(trust)] ?? 'signer_or_restore');
@@ -302,20 +286,23 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibili
   const grants = r
     .prepare("SELECT * FROM grants WHERE state <> 'revoked' ORDER BY created_at, id")
     .all()
-    .map((g) => ({
-      ...{
-        id: String(g['id']),
-        state: String(g['state']),
-        uses: Number(g['uses']),
-        notAfter: Number(g['not_after']),
-      },
-      ...(g['state_reason'] === null ? {} : { reason: String(g['state_reason']) }),
-      ...countsNow(r, g, now),
+    .map((g) => {
       // One for a task of a talk that is private to another device can be seen and ended here, and says nothing of it.
-      ...(g['run_id'] === null || seen.shows('runId', String(g['run_id']))
-        ? { body: JSON.parse(String(g['body'])) as Json }
-        : { words: ELSEWHERE }),
-    }));
+      const isShown = g['run_id'] === null || seen.shows('runId', String(g['run_id']));
+      const body: unknown = JSON.parse(String(g['body']));
+      const folder = isShown ? closedFolderOf(r, body as Partial<GrantBody>) : null;
+      return {
+        ...{
+          id: String(g['id']),
+          state: String(g['state']),
+          uses: Number(g['uses']),
+          notAfter: Number(g['not_after']),
+        },
+        ...(g['state_reason'] === null ? {} : { reason: String(g['state_reason']) }),
+        ...(folder === null ? countsNow(r, g, now) : { counts: false, why: 'folder_closed', folder }),
+        ...(isShown ? { body: body as Json } : { words: ELSEWHERE }),
+      };
+    });
   const denials = r
     .prepare('SELECT id, tool, operation, subject, bot, created_at FROM denials ORDER BY created_at, id')
     .all()
@@ -340,5 +327,5 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibili
     ...{ items, grants, denials, folders },
     pending: changes.waiting(r, (id) => seen.shows('proposalId', id)),
   };
-  return JSON.parse(canonicalJson(all)) as Json;
+  return JSON.parse(canonicalJson(all)) as JsonObject;
 }

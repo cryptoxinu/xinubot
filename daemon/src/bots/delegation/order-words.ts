@@ -1,3 +1,4 @@
+import { isReserved, isUnsaid } from './conditions.ts';
 import { sentencesOf } from './sent-on.ts';
 
 // What the owner says of a bot, by its words (R-543, point 3): whether they send it to work, and whether something is kept
@@ -294,22 +295,10 @@ const WORK =
   '(?:find|look|check|search|compare|write|draft|book|plan|collect|make|get|give|help|sort|summari[sz]e|research|dig|prepare|pick|choose|list|order|send|answer|reply|call|ask|explain|figure|suggest|recommend|calculate|schedule|set|run|track|watch|gather|review|take (?:the|this|that|care|over|on|up)|go (?:through|over)|see (?:if|whether|what|which|how))';
 /** Behind the name these send it nowhere. */
 const NO_WORK = `(?!\\s+(?:to\\s+)?(?:(?:${NOT_ELSEWHERE_WORDS}|not|never|nothing|rather|stop|forget|ignore|disregard|wait|rest|stay|leave|quit|already|have|be|been|was|were|is|has|had)${end}|see${end}(?!\\s+(?:if|whether))[^.!?\\n]*\\?)|['’]s${end})`;
-/** Somebody else says it, or it holds only once something has happened. */
-const REPORTED =
-  /(?<!(?:^|\P{L})(?:i|as i|i have|i've|i already) )(?<!\p{L})(?:said|says|saying|thinks|thought|wrote|writes|wondered|joked|dreamt|dreamed|suggested|claims|reads)(?!\p{L})|(?<!\p{L})(?:told|asked) (?:me|us)(?!\p{L})/iu;
-const CONDITION =
-  /^\s*(?:(?:and|but|so|then|only)\s+)*(?:if i|if we|unless|until|in case|once i|when i (?:say|tell|ask|give)|suppose|imagine|what if|before (?:i|you|we)|maybe|perhaps)(?!\p{L})/iu;
-/** They want to be asked, whatever else the message says. */
-const ASK_FIRST =
-  /(?<!\p{L})(?:(?:check|confirm|clear (?:it|this|that)|agree (?:it|this|that)) with me|(?:ask|tell) me (?:first|before)|wait (?:for (?:me|my)|until i)|not yet|let me (?:think|decide)|need my (?:ok|okay|yes)|before you (?:do|ask|tell|have|let|send|give))(?!\p{L})/iu;
 const QUOTED = /["“„«][^"“”„«»]*["”“»]/gu;
 /** Words that make a vocative of nothing: "Research, by the way, …". */
 const NO_VOCATIVE =
   '(?!(?:which|who|whose|that|by|in|as|on|like|however|though|and|or|is|was|has|had)(?!\\p{L}))';
-
-/** "… apart from my back", "… and leave out my back": what is excepted was not ordered. */
-const EXCEPTED =
-  /(?<!\p{L})(?:(?:(?:apart|aside) from|except(?: for)?|excluding|other than|instead of|rather than|but not|without|minus|not(?: about| for| with)?|nothing (?:about|of|on))\s+(?:(?:mentioning|telling|saying|naming|any mention of)\s+)?(?:my|our|the fact|that i|it|this|that)|(?:leave|leaving|left|keep|keeping|kept)(?!\p{L})[^.!?\n]{0,60}(?<!\p{L})(?:out|away|off|aside)|(?:leave|skip|omit|drop) (?:out |away )?(?:my|our)|(?:skip|omit|leave out) the|excepted|excluded|unsaid|off the record|off limits|none of (?:its|their|his|her) (?:business|concern))(?!\p{L})/iu;
 
 const sendings = once((names) => {
   const bot = botOf(names);
@@ -343,7 +332,7 @@ const LONGEST = 1000;
 export function sends(sentence: string, names: readonly string[]): boolean {
   if (sentence.length > LONGEST) return false;
   const s = sentence.replace(QUOTED, '""').replace(NO_REFUSAL, ' ').trim();
-  if (REPORTED.test(s) || CONDITION.test(s)) return false;
+  if (isUnsaid(s)) return false;
   const { wish, wished, told } = sendings(names);
   if (!/\?\s*$/.test(s)) return [...wished, ...told].some((x) => x.test(s));
   return (!TELL.test(s) || wish.test(s)) && wished.some((x) => x.test(s));
@@ -351,10 +340,10 @@ export function sends(sentence: string, names: readonly string[]): boolean {
 
 /**
  * What the owner says of the matter in a message that sends that bot to work: all but the sentences that only ask or only
- * speak of the bot. Null when it sends it nowhere, or when they want to be asked first.
+ * speak of the bot. Null when it sends it nowhere, or when they have kept the last word to themselves.
  */
 export function orderIn(text: string, names: readonly string[]): string | null {
   const sentences = sentencesOf(text);
-  if (ASK_FIRST.test(text) || EXCEPTED.test(text) || !sentences.some((s) => sends(s, names))) return null;
+  if (isReserved(text) || !sentences.some((s) => sends(s, names))) return null;
   return sentences.filter((s) => sends(s, names) || !namesBot(s, names)).join('');
 }

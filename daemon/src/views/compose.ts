@@ -3,8 +3,8 @@ import type { CheckContext } from './check.ts';
 import { cutRows } from './cut.ts';
 import { nodeOf } from './form.ts';
 import { rowsIn } from './one-row.ts';
+import { standsOn } from './operands.ts';
 import { Report } from './report.ts';
-import { withRowIds } from './row-ids.ts';
 import { blockRows, fold, isWorked, matches, omit, plainOf, stateOf, textOf } from './rows.ts';
 import { inWords } from './spoken.ts';
 import { cleaned } from './words.ts';
@@ -150,10 +150,12 @@ export function cutToLimits(view: View, report: Report): View {
   });
   const { maxItems: most = Infinity } = nodeOf('View').properties?.['blocks'] ?? {};
   if (blocks.length <= most) return { ...view, blocks };
-  const keeps = (b: Block, i: number): boolean =>
-    i < most - 1 || b.id === view.lead || (b.type === 'text' && b.kind === 'warning');
-  const gone = blocks.filter((b, i) => !keeps(b, i));
-  if (gone.some((b) => used.has(b.id)) || blocks.length - gone.length >= most) {
+  // What is never cut has its place first, and the others stand in their order as far as there is room.
+  const isHeld = (b: Block): boolean =>
+    b.id === view.lead || (b.type === 'text' && b.kind === 'warning') || rowsIn(b).some(isKept);
+  const room = most - 1 - blocks.filter(isHeld).length;
+  const gone = blocks.filter((b) => !isHeld(b)).slice(Math.max(0, room));
+  if (gone.some((b) => used.has(b.id)) || room < 0) {
     report.fault('blocks', 'too_many', `a view has ${blocks.length} blocks and may have ${most}`);
     return { ...view, blocks };
   }
@@ -164,11 +166,14 @@ export function cutToLimits(view: View, report: Report): View {
   return { ...cut, blocks: [...cut.blocks, { type: 'text', id: 'not_shown', text }] };
 }
 
-/** The blocks whose rows something else counts, draws or filters. */
+/** A row that no limit takes away. */
+const isKept = (row: JsonObject): boolean => row['keep'] === true || row['state'] === 'not_checked';
+
+/** The blocks that something else counts, draws or stands on. */
 function namedRows(view: View): string[] {
   const out: string[] = [];
   JSON.stringify(view, (key: string, v: unknown) => {
-    if (isWorked(v) && v.of?.block !== undefined) out.push(v.of.block);
+    if (isWorked(v)) out.push(...(v.of?.block === undefined ? [] : [v.of.block]), ...standsOn(v));
     if (key === 'rows' && typeof v === 'string') out.push(v);
     return v;
   });
@@ -186,7 +191,7 @@ const LEADS = [...FIRST_LEADS, 'chart', 'table', 'list', 'timeline', 'calendar',
 /** The last hand of code on a view without a fault. */
 export function composed(given: View, ctx: CheckContext, report: Report): View {
   let view = ctx.by === 'bot' ? withoutPlainPicks(given, report) : given;
-  view = withRowIds(oneMain(view, report), report);
+  view = oneMain(view, report);
   const fixed = ctx.by === 'engine' ? view.fixed : fixedNotes(view, ctx, report);
   view = {
     ...omit(view, 'fixed'),
@@ -214,6 +219,12 @@ export function shown(view: View, drawn: ReadonlySet<string> = DRAWN, report = n
   });
   const now = { ...view, blocks };
   return { ...now, ...leadOf(now, report) };
+}
+
+/** No system declares a step yet (L41), so a tap on one could only be refused, and no app gets one. */
+export function withoutSteps(view: View): View {
+  const steps = (view.actions ?? []).filter((a) => a.does.step !== undefined);
+  return steps.length === 0 ? view : withoutActions(view, new Set(steps.map((a) => a.id)));
 }
 
 /** Exactly one block leads: the one the bot named where it can, else the first that can. */

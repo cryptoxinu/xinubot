@@ -25,7 +25,7 @@ import type { Prefix } from '../../src/prompt/types.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { AdmitDeps, BillingStatus } from '../../src/runtime/claude-plan/admission.ts';
 import type { StepStore } from '../../src/runtime/claude-plan/runtime.ts';
-import type { StoredStep } from '../../src/runtime/context.ts';
+import type { StoredStep, Tail } from '../../src/runtime/context.ts';
 import type { LabelStore } from '../../src/policy/types.ts';
 import { type Entry, type Part, part, userEntry } from '../../src/runtime/history.ts';
 import type { SessionSpec, TurnInput } from '../../src/runtime/types.ts';
@@ -102,6 +102,8 @@ export class FakeBudget implements Budget {
 export class FakeStepStore implements StepStore {
   readonly written: { step: StoredStep; labels: Labels; sha256: string }[] = [];
   #n = 0;
+  /** What `tail` returns; a resume test sets this run's own last step. Default: a fresh thread, no prior step (EN-18). */
+  tailResult: Tail | null = null;
 
   blob(step: StoredStep, labels: Labels): JsonBlob {
     const sha256 = `blob-${(this.#n += 1)}`;
@@ -110,6 +112,9 @@ export class FakeStepStore implements StepStore {
   }
   swap(): void {
     // The fake Tx carries nothing; the blob is already recorded by `blob`.
+  }
+  tail(): Promise<Tail | null> {
+    return Promise.resolve(this.tailResult);
   }
   /** The newest step written (what the runtime last persisted). */
   last(): StoredStep | null {
@@ -256,6 +261,12 @@ export class MarkingRedactor implements Redactor {
   }
   isKept(): boolean {
     return false;
+  }
+  withhold(): () => void {
+    return () => undefined;
+  }
+  withoutWithheld<T>(value: T): T {
+    return value;
   }
 }
 

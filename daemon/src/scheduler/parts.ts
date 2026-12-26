@@ -1,0 +1,27 @@
+import type { HomeRepo } from '../bots/home-repo.ts';
+import type { Roster } from '../bots/roster.ts';
+import type { idMaker } from '../ids.ts';
+import type { Logger } from '../log.ts';
+import type { ModelControl } from '../models/types.ts';
+import type { Mandates } from '../policy/mandates/index.ts';
+import type { Clock } from '../ports.ts';
+import type { BlobStore, Store } from '../store/index.ts';
+import type { AutomationFiles } from './digest.ts';
+import type { TaskForm } from './forms.ts';
+
+/** What every part of the scheduler works with. */
+export interface Parts {
+  store: () => Store;
+  clock: Clock;
+  log: () => Pick<Logger, 'error' | 'info'>;
+  newId: ReturnType<typeof idMaker>;
+  home: () => HomeRepo;
+  /** The files as they lie on the disk. */
+  files: AutomationFiles;
+  roster: () => Pick<Roster, 'find'>;
+  mandates: () => Mandates;
+  blobs: () => BlobStore;
+  modelControl: () => Pick<ModelControl, 'profiles' | 'choices'> | null;
+  /** L89c. */
+  taskForm: () => TaskForm | null;
+}

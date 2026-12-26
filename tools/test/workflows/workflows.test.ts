@@ -6,8 +6,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
+import { selectTests } from '../../src/run-tests.ts';
+import { partOf } from '../../src/test-parts.ts';
 import { checkAll, checkWorkflow, parsed } from '../../src/workflows.ts';
-import { cleanEnv, runAsync, runTool, scratchDir } from '../helpers.ts';
+import { NO_LANE_FILE, cleanEnv, isSmallTrial, runAsync, runTool, scratchDir } from '../helpers.ts';
 
 const SHA = 'a'.repeat(40);
 const CHECKOUT = `
@@ -402,7 +404,8 @@ test('workflows.draft: the job that tells for all is green only for what was tri
     const isTried = CHANGED === 'true' && DRAFT === 'false';
     const PHONE = isTried ? '1/3 2/3 3/3' : '  ';
     const SHARED = isTried ? 'mac phone' : ' ';
-    const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE, SHARED });
+    const DAEMON = isTried ? '1/3 2/3 3/3' : '  ';
+    const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE, SHARED, DAEMON });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env }).status === 0;
   };
   const all = (end: string): string => `success ${Array(5).fill(end).join(' ')}`;
@@ -473,8 +476,9 @@ test('workflows.draft: every part of the phone is counted, also when the job loo
   });
 
   const green = (PHONE: string): boolean => {
-    const RESULTS = Array(6).fill('success').join(' ');
-    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE, SHARED: 'mac phone' });
+    const RESULTS = Array(7).fill('success').join(' ');
+    const others = { SHARED: 'mac phone', DAEMON: '1/3 2/3 3/3' };
+    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
   assert.equal(green(parts.join(' ')), true, 'all of them');
@@ -531,13 +535,210 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
   }
 
   const green = (SHARED: string): boolean => {
-    const RESULTS = Array(6).fill('success').join(' ');
-    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE: '1/3 2/3 3/3', SHARED });
+    const RESULTS = Array(7).fill('success').join(' ');
+    const others = { PHONE: '1/3 2/3 3/3', DAEMON: '1/3 2/3 3/3' };
+    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, SHARED, ...others });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
   };
   assert.equal(green(places.join(' ')), true, 'both');
   for (const some of ['mac ', ' phone', ' ', ''])
     assert.equal(green(some), false, `${JSON.stringify(some)}: a place is missing or was skipped`);
+});
+
+test('workflows.draft: every part of the daemon is counted, and together they run all that one job ran', () => {
+  interface Step {
+    id?: string;
+    if?: string;
+    run?: string;
+    env?: Record<string, string>;
+    'continue-on-error'?: boolean;
+  }
+  const { daemon, mac } = (
+    parsed(MAC) as {
+      jobs: {
+        daemon: { strategy: { matrix: { part: string[] } }; outputs: Record<string, string>; steps: Step[] };
+        mac: { steps: Step[] };
+      };
+    }
+  ).jobs;
+  const parts = daemon.strategy.matrix.part;
+  const names = parts.map((_, i) => `part_${String(i + 1)}`);
+  assert.deepEqual(
+    daemon.outputs,
+    Object.fromEntries(names.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
+  );
+  assert.equal(
+    mac.steps[0]?.env?.['DAEMON'],
+    names.map((n) => `\${{ needs.daemon.outputs.${n} }}`).join(' '),
+  );
+
+  // What a part runs: the steps without a part of their own, and those that name it.
+  const runs = (part: string): string[] =>
+    daemon.steps.flatMap((s) => {
+      const of = /matrix\.part == '([^']+)'/.exec(s.if ?? '')?.[1];
+      return s.run !== undefined && (of === undefined || of === part) ? [s.run] : [];
+    });
+  const tests = 'pnpm test --package daemon --part "$PART"';
+  for (const part of parts) assert.ok(runs(part).includes(tests), part);
+  const all = selectTests(ROOT, { package: 'daemon' });
+  assert.deepEqual(parts.flatMap((part) => partOf(all, part)).sort(), all);
+  for (const long of [
+    'pnpm test:area isolation-long',
+    'pnpm test:area composition-long',
+    'pnpm evals --suite composition',
+    'pnpm evals --suite tasks',
+  ])
+    assert.equal(parts.filter((part) => runs(part).includes(long)).length, 1, long);
+
+  // The last step says it, so GitHub comes to it only when all others have passed.
+  const last = daemon.steps.at(-1);
+  assert.ok(last !== undefined);
+  assert.equal(last.id, 'passed');
+  assert.equal(last.if, undefined);
+  assert.ok(daemon.steps.every((s) => s['continue-on-error'] === undefined));
+  const script: string = last.run ?? '';
+  parts.forEach((PART, i) => {
+    const said = spawnSync('bash', ['-e', '-c', `(\n${script}\n) | cat`], {
+      env: cleanEnv({ PART, GITHUB_OUTPUT: '/dev/stdout' }),
+      encoding: 'utf8',
+    });
+    assert.equal(said.stdout, `part_${String(i + 1)}=${PART}\n`);
+  });
+
+  const green = (DAEMON: string): boolean => {
+    const RESULTS = Array(7).fill('success').join(' ');
+    const others = { PHONE: '1/3 2/3 3/3', SHARED: 'mac phone' };
+    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, DAEMON, ...others });
+    return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
+  };
+  assert.equal(green(parts.join(' ')), true, 'all');
+  parts.forEach((part, i) =>
+    assert.equal(green(parts.with(i, '').join(' ')), false, `${part} is missing or was skipped`),
+  );
+  assert.equal(green(' '), false, 'none');
+});
+
+test(
+  'workflows.checks: a red check hides none that comes after it, and nothing runs without the set-up',
+  { skip: NO_LANE_FILE },
+  () => {
+    interface Step {
+      id?: string;
+      if?: string;
+      uses?: string;
+      run?: string;
+    }
+    const several: string[] = [];
+    for (const file of ['ci.yml', 'lane.yml', 'mac.yml']) {
+      const { jobs } = parsed(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
+        jobs: Record<string, { steps: Step[] }>;
+      };
+      for (const [name, { steps }] of Object.entries(jobs)) {
+        const isSetUp = (s: Step): boolean => /^\.\/\.github\/actions\/(setup|xcode)$/.test(s.uses ?? '');
+        const ready = steps.findLastIndex(isSetUp);
+        const checks = steps.slice(ready + 1).filter((s) => s.id !== 'passed');
+        // `check:workflows` holds `history` to a form that knows no condition at all.
+        if (ready < 0 || checks.length < 2 || name === 'history') continue;
+        several.push(`${file}/${name}`);
+        assert.equal(steps[ready]?.id, 'ready', `${file}/${name}`);
+        for (const { if: condition = '', run, uses } of checks)
+          assert.match(
+            condition,
+            /^\$\{\{ !cancelled\(\) && steps\.ready\.outcome == 'success'( && matrix\.\w+ == '[^']+')? \}\}$/,
+            `${file}/${name}: ${run ?? uses ?? ''}`,
+          );
+      }
+    }
+    assert.deepEqual(several, [
+      ...['ci.yml/static', 'ci.yml/supply'],
+      ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared'],
+      ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures', 'mac.yml/daemon'],
+    ]);
+  },
+);
+
+test('workflows.trial: only a small trial, which has a lane.yml of its own, leaves out the tests about that file', () => {
+  const real = 'jobs:\n  static: {}\n  test: {}\n';
+  const own = 'jobs:\n  try: {}\n';
+  assert.equal(isSmallTrial('refs/heads/lane/try-some-lane', own), true);
+  assert.equal(
+    isSmallTrial('refs/heads/lane/try-some-lane', real),
+    false,
+    'one that brought the committed file',
+  );
+  for (const ref of ['refs/heads/lane/some-lane', 'refs/heads/main', 'refs/pull/5/merge', undefined])
+    assert.equal(isSmallTrial(ref, own), false, `${ref ?? 'no branch'}: the committed file is a wrong one`);
+});
+
+test('workflows.checks: what only a Mac can answer has a step on one', () => {
+  const { jobs } = parsed(MAC) as {
+    jobs: Record<string, { steps: { run?: string; env?: Record<string, string> }[] }>;
+  };
+  const step = (job: string, run: string) => jobs[job]?.steps.find((s) => s.run === run);
+  // On Linux these tests of the command line are skipped, and a skipped test is green there.
+  assert.ok(step('host', 'pnpm --filter @xinu/cli test -- stop.elsewhere'));
+  const source = readFileSync(join(ROOT, 'cli/test/cli/stop-program.test.ts'), 'utf8');
+  assert.equal(source.match(/'stop\.elsewhere: [^']+',\s*\{ skip \}/g)?.length, 2);
+  // Both tests of this area build one Swift package; with a folder of their own each would build it anew.
+  const long = step('daemon', 'pnpm test:area composition-long');
+  assert.equal(long?.env?.['XINU_SWIFT_SCRATCH'], '${{ runner.temp }}/composition');
+});
+
+test(
+  'workflows.parts: every test file is in one part, and only what the desk joins takes eight machines',
+  { skip: NO_LANE_FILE },
+  () => {
+    const partsOf = (file: string): unknown =>
+      (
+        parsed(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
+          jobs: { test: { strategy: { matrix: { part: unknown } } } };
+        }
+      ).jobs.test.strategy.matrix.part;
+    const [, desk = '', others = ''] =
+      /^\$\{\{ fromJSON\(startsWith\(github\.ref, 'refs\/heads\/lane\/desk-'\) && '([^']+)' \|\| '([^']+)'\) \}\}$/.exec(
+        String(partsOf('lane.yml')),
+      ) ?? [];
+    const lists = [desk, others].map((list) => JSON.parse(list) as string[]);
+    assert.deepEqual(
+      lists.map((list) => list.length),
+      [8, 4],
+    );
+    const files = selectTests(ROOT, {});
+    for (const list of [...lists, partsOf('ci.yml') as string[]])
+      assert.deepEqual(list.flatMap((part) => partOf(files, part)).sort(), files, list.join(' '));
+  },
+);
+
+test('workflows.suite: a branch of its own takes the Mac jobs, tries all of them and is no way to main', () => {
+  const { on, concurrency, jobs } = parsed(MAC) as {
+    on: { push: { branches: string[] }; pull_request: { types: string[]; branches?: string[] } };
+    concurrency: Record<string, string>;
+    jobs: Record<
+      string,
+      { name?: string; steps: { id?: string; run?: string; env?: Record<string, string> }[] }
+    >;
+  };
+  assert.deepEqual(on.push.branches, ['main', 'suite/**']);
+  assert.equal(on.pull_request.branches, undefined, 'every pull request is tried as before');
+  // Each branch has a line of its own, and a push ends no run of another.
+  assert.equal(concurrency['group'], 'mac-${{ github.ref }}');
+  // GitHub takes a check by its name, on whatever branch the same commit had it.
+  assert.equal(jobs['mac']?.name, "${{ startsWith(github.ref, 'refs/heads/suite/') && 'suite' || 'mac' }}");
+
+  // The push before it is no base: after a red suite, a push that changes a text alone would be green without a trial.
+  const compare = jobs['changes']?.steps.find((s) => s.id === 'compare');
+  assert.equal(
+    compare?.env?.['BASE'],
+    "${{ github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before) || '' }}",
+  );
+  const said = (BASE: string): string =>
+    spawnSync('bash', ['-e', '-c', `(\n${compare.run ?? ''}\n) | cat`], {
+      env: cleanEnv({ BASE, GITHUB_OUTPUT: '/dev/null' }),
+      cwd: ROOT,
+      encoding: 'utf8',
+    }).stdout;
+  assert.equal(said('HEAD'), 'changed=false\n', 'a base without a difference');
+  assert.equal(said(''), 'changed=true\n', 'no base');
 });
 
 test('workflows.table: the real workflows pass', () => {

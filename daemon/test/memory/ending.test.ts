@@ -782,6 +782,10 @@ test('debt.care: another person, another thing, a plan or a part of it ends no d
     ...[
       'I paid Otto back €200 of the €500',
       'I paid Otto back €200',
+      'I paid Otto back 200',
+      'I paid Otto back two hundred',
+      'I paid Otto back: 200',
+      'I paid Otto back $500',
       'I paid Otto back the first instalment',
       'Ich habe Otto die erste Rate zurückgezahlt',
       'Otto paid Mika back',
@@ -801,6 +805,16 @@ test('debt.care: another person, another thing, a plan or a part of it ends no d
       assert.ok(open(s).includes(known), about);
       assert.deepEqual([s.cards(), s.notices()], [[], []], about);
     }
+  // The whole sum settles it, also without its currency, and a day or a time is no sum.
+  for (const text of [
+    'I paid Otto back €500',
+    'I paid Otto back the 500',
+    'I paid Otto back 500 euros on 3 May',
+    'I paid Otto back 2 days ago',
+  ]) {
+    const s = await told(t, otto, [text, owes(text, { span: text, updates: row('€500') })]);
+    assert.deepEqual([open(s), s.notices().length], [[], 1], text);
+  }
   // What was paid of it is kept in words that say so, and not as one more debt.
   const part = await told(t, otto, [
     'I paid Otto back €200',
@@ -812,6 +826,26 @@ test('debt.care: another person, another thing, a plan or a part of it ends no d
     open(await told(t, ['I gave Nora her money back.', owes('gave Nora her money back')])),
     [],
   );
+});
+
+test('debt.currency: a sum with its currency in letters is settled by that currency alone', async (t) => {
+  for (const kept of ['EUR 500', '500 EUR', '€500'])
+    for (const [paid, ends] of [
+      ['€500', true],
+      ['EUR 500', true],
+      ['500', true],
+      ['$500', false],
+      ['USD 500', false],
+      ['500 yen', false],
+    ] as const) {
+      const text = `I paid Otto back ${paid}`;
+      const s = await told(
+        t,
+        [`I owe Otto ${kept}`, grave('debt/otto', kept)],
+        [text, owes(text, { span: text, updates: row(kept) })],
+      );
+      assert.deepEqual(open(s).includes(kept), !ends, `${kept}: ${text}: ${open(s).join(' | ')}`);
+    }
 });
 
 // -- A wrong stance ends nothing by itself

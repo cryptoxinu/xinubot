@@ -52,6 +52,18 @@ import XinuVerify
     #expect(demo.vault.state.withLock { $0.prompts } == ["Send a mail"])
   }
 
+  /// A rule for the time to come is read before it is signed, also one that only refuses. "Not now" needs nothing.
+  @Test func neverWaitsForTheEnd() async throws {
+    let (demo, model, isClosed) = try await sheet { $0.approval(covers: [.tainted]) }
+    #expect(model.approval?.choices.contains(.never) == true)
+    await model.never()
+    #expect(demo.vault.state.withLock { $0.prompts }.isEmpty && !isClosed())
+    model.end(of: model.reading, isVisible: true)
+    await model.never()
+    #expect(demo.vault.state.withLock { $0.prompts } == ["Never allow this"])
+    try await eventually("one decision") { try await decisions(demo).map(\.decision) == [.never] }
+  }
+
   @Test func aFloorCardOffersNoStandingPermission() async throws {
     let (_, model, _) = try await sheet { $0.floorApproval() }
     #expect(model.standingChoices == [.once])
@@ -80,8 +92,12 @@ import XinuVerify
     await model.sign()
     #expect(model.problem == nil)
     try await eventually("one decision") { try await decisions(demo).count == 1 }
-    let grant = try #require(try await decisions(demo)[0].grant)
-    guard case .grant(let body) = try parseSignedBody(grant.body, expected: [.grant]) else {
+    let sent = try await decisions(demo)[0]
+    #expect(sent.grant == nil)
+    let selection = try #require(sent.selection)
+    #expect(selection.terms.count == 1)
+    guard case .grant(let body) = try parseSignedBody(selection.terms[0].body, expected: [.grant])
+    else {
       Issue.record("no grant")
       return
     }
@@ -89,6 +105,8 @@ import XinuVerify
     #expect(!body.coversDisclosure)
     #expect(body.scope == .standing)
     #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
+    // The daemon took the sheet, with what was on it before.
+    #expect(await demo.daemon.mandates.first?.terms.count == 2)
   }
 
   @Test func forThisTaskNamesTheTask() async throws {
@@ -184,7 +202,7 @@ import XinuVerify
     model.end(of: model.reading, isVisible: true)
     let id = try #require(model.item.card?.id)
     let other = Samples().floorApproval("act_01JZ0000000000000000000001")
-    guard case .open(let workspace) = demo.client.phase else { return }
+    guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
     demo.vault.state.withLock {
       $0.whileAsked = {
         await demo.daemon.update(id) {

@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
-import type { AccountsAnswer, ConnectionView, JsonObject, OAuthStart, SignInAnswer } from '@xinu/proto';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { systemClock } from '../../src/clock.ts';
 import { readBot } from '../../src/bots/bot-file.ts';
 import { draftOfFiles } from '../../src/bots/file-proposals.ts';
 import type { HomeFile } from '../../src/bots/home-repo.ts';
 import { googleGuide } from '../../src/connections/guides/google.ts';
-import { registerConnectGuard, sourceRef } from '../../src/connections/registry.ts';
+import { sourceRef } from '../../src/connections/registry.ts';
 import type { Connections } from '../../src/connections/service.ts';
 import type { Host } from '../../src/host.ts';
 import { draftOfSkill } from '../../src/skills/vouch.ts';
@@ -17,56 +16,15 @@ import { readTask } from '../../src/tasks/schema/check.ts';
 import type { TaskJson, TaskRule } from '../../src/tasks/schema/types.ts';
 import { filesOf, textOf as textOfTask } from '../../src/tasks/teach/files.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import { app, journey, none } from '../support/connections-journey.ts';
 import { GOOGLE_CLIENT } from '../support/connections-start.ts';
-import type { DaemonProcess } from '../support/daemon-process.ts';
-import { registerFakes } from '../support/fake-connectors.ts';
-import { FakeKeyService, PROFILES, sam, samAtWork, startAuth } from '../support/fake-auth/profiles.ts';
-import type { FakeAuth } from '../support/fake-auth/server.ts';
-import { startFixtureWeb } from '../support/fixture-web.ts';
+import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
-import type { ScriptedDevice } from '../support/scripted-client.ts';
 import { SAY_FIRST, itIsMine, letIn, notMe, pairAtHost, told } from '../support/strangers.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { filesIn, finds } from '../support/spellings.ts';
-import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
-
-const CHILD = join(import.meta.dirname, '../support/connections-child.ts');
-const SECRET = 'the-secret-of-the-program';
-const none = (): Promise<void> => Promise.resolve();
-const redirect = { kind: 'loopback', port: 49391 };
-
-/** The apps of a test do no more than this: the routes of the contract, with its places. */
-const app = (phone: ScriptedDevice) => ({
-  list: async (query = '') =>
-    (await phone.call('GET', `/accounts${query}`)) as unknown as AccountsAnswer & { choices?: unknown[] },
-  async view(id: string): Promise<ConnectionView | undefined> {
-    return (await this.list()).accounts.find((a) => a.id === id);
-  },
-  async add(service: string, space: string): Promise<ConnectionView> {
-    const { accounts } = await phone.change('POST', '/accounts', { service, space });
-    const [made] = accounts as unknown as ConnectionView[];
-    if (made === undefined) throw new Error('nothing was made');
-    return made;
-  },
-  check: (id: string) => phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' }),
-  enter: (id: string, entry: string, value: string) =>
-    phone.change('POST', `/secrets/connector.${id}`, { entry, value }),
-  async setUp(id: string): Promise<void> {
-    // Up to the step that asks for the file.
-    for (const { kind } of googleGuide.steps) {
-      if (kind === 'enter') break;
-      await this.check(id);
-    }
-    await this.enter(id, 'client_id', GOOGLE_CLIENT);
-    await this.enter(id, 'client_secret', SECRET);
-    assert.deepEqual(await this.check(id), { status: 'ready' });
-  },
-  open: async (id: string) =>
-    (await phone.change('POST', `/accounts/${id}/oauth/start`, { redirect })) as unknown as OAuthStart,
-  finish: async (id: string, back: JsonObject) =>
-    (await phone.change('POST', `/accounts/${id}/oauth/finish`, back)) as unknown as SignInAnswer,
-});
+import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 /** A tool as a connector has one: it reads through the port, in the space of its run. */
 const reads = (port: () => Connections, account: () => string): Tool => ({
@@ -129,50 +87,15 @@ const teaches = (host: () => Host, texts: Readonly<Record<string, string | HomeF
 const KINDS: Partial<Record<string, 'soul' | 'home_edit'>> = { 'SOUL.md': 'soul', 'BOT.yaml': 'home_edit' };
 const skillAt = (name: string): string => `bots/primary/skills/${name}/SKILL.md`;
 
+const reading = (account: () => string, ...more: Tool[]) => ({
+  tools: (port: () => Connections): Tool[] => [reads(port, account), ...more],
+});
+
 const READ: Turn = {
   events: [{ tool_call: { name: 'fixture_mail', args: { op: 'newest' } } }, { stop: 'tool_calls' }],
 };
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
-interface Journey {
-  d: WholeDaemon;
-  google: FakeAuth;
-  keys: FakeKeyService;
-  /** The same installation in a process that can be killed. */
-  asProcess: (fault?: string) => Promise<DaemonProcess>;
-}
-async function journey(
-  t: TestContext,
-  turns: Turn[] = [],
-  account: () => string = () => '',
-  more: Tool[] = [],
-): Promise<Journey> {
-  const web = await startFixtureWeb(t);
-  const google = startAuth(web, systemClock, PROFILES.google);
-  google.clients.set(GOOGLE_CLIENT, SECRET);
-  const keys = new FakeKeyService(web);
-  const made: { port?: Connections } = {};
-  const port = (): Connections => made.port ?? assert.fail('the daemon is not wired yet');
-  const d = await wholeDaemon(t, turns, {
-    web,
-    tools: turns.length === 0 ? [] : [reads(port, account), ...more],
-    // The made-up services bring both suites themselves.
-    without: ['cloud-files'],
-    rules() {
-      registerFakes((q) => port().ask(q), { told: [], waits: { stop: none, catchUp: none, proof: none } });
-      registerConnectGuard('test', () => null);
-    },
-  });
-  made.port = d.host.port('connections');
-  assert.equal(await d.host.need('connections'), 'ready', d.lines.slice(-8).join(''));
-  const { names, places } = web.net;
-  const XINU_WEB = JSON.stringify({ names: [...names], places: [...places], ca: web.ca });
-  const asProcess = (fault?: string): Promise<DaemonProcess> => {
-    d.phone.drop();
-    return d.asProcess({ XINU_WEB, ...(fault === undefined ? {} : { XINU_FAULT: `${fault}:1` }) }, CHILD);
-  };
-  return { d, google, keys, asProcess };
-}
 /** What this installation wrote down, as it lies on the disk. */
 const written = (d: WholeDaemon): string =>
   ['accounts', 'client_ops', 'events', 'cards', 'audit_log']
@@ -184,7 +107,7 @@ test('daemon.connections: a phone connects two kinds of service, a bot of that s
   const { d, google, keys } = await journey(
     t,
     [READ, says('Dinner is on Friday.'), READ, says('I cannot read it here.')],
-    () => mail,
+    reading(() => mail),
   );
   const a = app(d.phone);
   assert.deepEqual((await a.list()).accounts, []);
@@ -264,7 +187,11 @@ test('daemon.connections_forgotten: after a removal the owner has everything for
     ...[READ, call('memory', save), says('Dinner is at the Pelican.')],
     ...[search, says('It is at the Pelican.'), search, says('I do not know.')],
   ];
-  const { d, google } = await journey(t, turns, () => mail);
+  const { d, google } = await journey(
+    t,
+    turns,
+    reading(() => mail),
+  );
   const a = app(d.phone);
   const { id } = await a.add('google', 'personal');
   await a.setUp(id);
@@ -337,7 +264,11 @@ test('daemon.connections_skills: a skill suggested from what was read there is f
   const made: { host?: Host } = {};
   const teach = teaches(() => made.host ?? assert.fail('the daemon is not there yet'), texts);
   let mail = '';
-  const { d, google } = await journey(t, turns, () => mail, [teach]);
+  const { d, google } = await journey(
+    t,
+    turns,
+    reading(() => mail, teach),
+  );
   made.host = d.host;
   assert.equal(await d.host.need('skills'), 'ready', d.lines.slice(-8).join(''));
   const a = app(d.phone);
@@ -429,7 +360,11 @@ test('daemon.connections_texts: what a bot is and does goes back to how it was w
   const texts: Record<string, string | HomeFile[]> = {};
   const teach = teaches(() => made.host ?? assert.fail('the daemon is not there yet'), texts);
   let mail = '';
-  const { d, google } = await journey(t, turns, () => mail, [teach]);
+  const { d, google } = await journey(
+    t,
+    turns,
+    reading(() => mail, teach),
+  );
   made.host = d.host;
   assert.equal(await d.host.need('skills'), 'ready', d.lines.slice(-8).join(''));
   const a = app(d.phone);

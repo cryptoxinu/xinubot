@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { noteUpload } from '../../src/gateway/files.ts';
 import { COVERED } from '../../src/memory/purge/accounts.ts';
 import { wordsOfSkill } from '../../src/memory/purge/skill-words.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
+import { knownFile } from '../../src/store/file-records.ts';
+import { sha256 } from '../../src/tools/files/hash.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { CANARY, columnsWith, plantFrom, tablesOfAccounts, traces } from '../support/canary.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
-import { DEVICE } from '../support/temp-store.ts';
+import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
 
 const ACCOUNT = `acc_${'0'.repeat(25)}1`;
 const OTHER = `acc_${'0'.repeat(25)}2`;
@@ -119,6 +124,116 @@ test('purge.account: what was read there, and everything made with it, is gone f
   assert.doesNotMatch(labels(), /acc_/);
   const request = await x.tell(thread, 'And how are you?');
   assert.doesNotMatch(request, /quokkatown/);
+});
+
+test('purge.account: a note loses the line of a fact from there, and none that only has a word of the chat', async (t) => {
+  const { x, thread } = await begun(t);
+  await x.tell(thread, 'Thanks', reads(ACCOUNT), says('Good.\nThe kiln is hot.'));
+  plantFrom(x, ACCOUNT);
+  const rest = `kind, space, subject, predicate, valid_from, origin, labels, sensitivity, known_by, unsure,
+    confidence, search_terms, created_at`;
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO facts (id, scope, value, ${rest})
+         SELECT ?, 'owner', 'Orla fires on Friday', ${rest} FROM facts WHERE instr(labels, ?) > 0 LIMIT 1`,
+      )
+      .run([x.e.newId('fct'), ACCOUNT]),
+  );
+  // What was read has made this chat untrusted, and of such a one no round is kept. One of a chat that is only private is.
+  const labels = { spaces: [], private: true, untrusted: false, privateSources: [`${ACCOUNT}/t7`] };
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO chunks (id, kind, scope, space, path, heading, text, origin, labels, file_sha, created_at)
+         SELECT ?, 'round', 'thread:' || m.thread_id, 'work', m.id, '', ?, 'agent', ?, m.run_id, m.created_at
+         FROM messages m WHERE m.thread_id = ? AND m.role = 'owner' ORDER BY m.n DESC LIMIT 1`,
+      )
+      .run([x.e.newId('chk'), 'Thanks\nGood.\nThe kiln is hot.', JSON.stringify(labels), thread]),
+  );
+  const round =
+    "SELECT count(*) FROM chunks WHERE kind = 'round' AND text LIKE 'Thanks%' AND instr(labels, ?) > 0";
+  assert.equal(x.count(round, ACCOUNT), 1);
+  const note = 'bots/primary/notes/week.md';
+  const stays = ['Thanks to Eva for the bread.', 'Good. The shop opens at nine.', 'The kiln is hot.'];
+  x.put({ [note]: `---\nspace: work\n---\n${['Orla fires on Friday.', ...stays].join('\n')}\n` });
+  await forgetAll(x);
+  assert.equal(x.file(note), `---\nspace: work\n---\n${stays.join('\n')}\n`);
+  assert.equal(x.count(round, ACCOUNT), 0);
+});
+
+test('purge.account: a line that a run wrote into one note stays in another where the owner wrote it', async (t) => {
+  const { x, thread } = await begun(t);
+  const run = x.store.readTx((r) =>
+    String(r.prepare('SELECT id FROM runs WHERE thread_id = ?').get([thread])?.['id']),
+  );
+  const [a, b] = ['bots/primary/notes/a.md', 'bots/primary/notes/b.md'];
+  const text = (...lines: string[]): string => ['---', 'space: work', '---', ...lines, ''].join('\n');
+  const mine = 'Buy milk and bread.';
+  x.put({ [a]: text('Mira paints.'), [b]: text(mine) });
+  x.tx((tx) =>
+    x.port('homeRepo').commitIn(tx, {
+      ...{ verb: 'edit', actor: { kind: 'bot', bot: 'primary', runId: run }, origin: 'agent' },
+      files: [
+        { path: a, text: text('Mira paints.', mine) },
+        { path: b, text: text(mine, 'Orla called.') },
+      ],
+    }),
+  );
+  await forgetAll(x);
+  assert.equal(x.file(a), text('Mira paints.'));
+  assert.equal(x.file(b), text(mine));
+});
+
+test('purge.account: a file that the owner has sent too stays, whoever had it first', async (t) => {
+  for (const isFirst of [true, false])
+    await t.test(isFirst ? 'the owner had it first' : 'the account had it first', async (t) => {
+      const labels = { spaces: [], private: true, untrusted: true, privateSources: [`${ACCOUNT}/t7`] };
+      const both = Buffer.from('The plan of the house.');
+      const only = Buffer.from('The plan of the shed.');
+      const unsent = Buffer.from('The plan of the garden.');
+      const put = (data: Buffer, origin: 'owner' | 'untrusted'): string => {
+        const about = { mediaType: 'text/plain', origin, labels: origin === 'owner' ? NO_LABELS : labels };
+        return x.tx((tx) => x.port('blobs').putIn(tx, data, about)).sha256;
+      };
+      const post: Tool = {
+        ...{ ...mail, name: 'fixture_post', description: 'Brings the plans.' },
+        run() {
+          const files = [both, only, unsent].map((data) => put(data, 'untrusted'));
+          return Promise.resolve({
+            ...{ content: [{ type: 'text', text: 'Three plans.' }], origin: 'untrusted', labels, files },
+          });
+        },
+      };
+      const { x } = await begun(t, [post]);
+      const call = calls({ name: 'fixture_post', args: { op: 'newest', account: ACCOUNT } });
+      const brought = x.chat();
+      const brings = (): Promise<string> => x.tell(brought, 'Get the plans.', call, says('Three plans.'));
+      const mine = x.chat();
+      const sends = (): Promise<string> =>
+        x.tell(mine, [
+          {
+            ...{ type: 'attachment', blob: put(both, 'owner'), name: 'plan.txt', mediaType: 'text/plain' },
+            ...{ size: both.length, inputKind: 'attached' },
+          },
+        ]);
+      for (const next of isFirst ? [sends, brings] : [brings, sends]) await next();
+      const known = (data: Buffer, thread: string) =>
+        x.store.readTx((r) => knownFile(r, sha256(data), thread));
+      assert.deepEqual(known(only, brought)?.labels.privateSources, [`${ACCOUNT}/t7`]);
+
+      // The owner has sent this one up as well, and its message is still to come.
+      const upload = { deviceId: DEVICE, sha256: put(unsent, 'owner'), mediaType: 'text/plain' };
+      x.tx((tx) => {
+        noteUpload(tx, { ...upload, at: x.clock.now() });
+      });
+      await forgetAll(x);
+      const there = (data: Buffer): boolean => existsSync(join(x.dir.blobs, sha256(data)));
+      assert.deepEqual([there(both), there(only), there(unsent)], [true, false, true]);
+      const left = known(both, mine);
+      assert.deepEqual([left?.origin, left?.labels.privateSources], ['owner', []]);
+      assert.equal(known(only, brought), null);
+    });
 });
 
 test('purge.account: an open question about a device stays, also when its card names the account', async (t) => {

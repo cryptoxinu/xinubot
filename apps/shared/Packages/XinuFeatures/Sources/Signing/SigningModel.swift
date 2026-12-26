@@ -3,6 +3,7 @@ import Observation
 import XinuCards
 import XinuProtocol
 import XinuSigning
+import XinuStore
 import XinuSync
 import XinuVerify
 
@@ -14,6 +15,7 @@ final class SigningModel {
     case loading
     case decision(VerifiedApproval, differences: [DraftDifference])
     case renewal([GrantRenewal])
+    case mandate([VerifiedOffer])
     /// Amounts of money that are signed together.
     case limits([OwnerLimit])
     /// `words` says in sentences what the exact text of the change says. `connector` is the same text, cut into what it
@@ -28,6 +30,8 @@ final class SigningModel {
   private(set) var content: Content = .loading
   private(set) var isSigning = false
   private(set) var isDone = false
+  /// Another number is being drawn. What is shown until then is not signed.
+  private(set) var isDrawing = false
   /// Why the last try did not go through.
   private(set) var problem: String?
   /// What there is to know after it was taken. The sheet stays until the owner has read it.
@@ -42,21 +46,29 @@ final class SigningModel {
     didSet { if choice != oldValue { startAgain() } }
   }
   private(set) var covering: Set<GrantSwitch> = []
+  /// The same for each new term of the sheets.
+  private var termsCover: [String: Set<GrantSwitch>] = [:]
   /// The owner looks at what a permission leaves out, to let some of it in.
   private(set) var changesLimits = false
 
   @ObservationIgnored private let workspace: Workspace
   @ObservationIgnored private let close: () -> Void
+  /// Nothing goes on before the owner has read what a restore changed. This brings them to it.
+  @ObservationIgnored private let readRestore: () -> Void
   /// The card as it is shown, and as the store has it now.
   @ObservationIgnored private var card: CardRecord?
   @ObservationIgnored private var newest: CardRecord??
   /// What gets signed is read from the Mac, and there was no way to it.
   @ObservationIgnored private var waitsForLink = false
 
-  init(_ item: SigningItem, workspace: Workspace, close: @escaping () -> Void) {
+  init(
+    _ item: SigningItem, workspace: Workspace, close: @escaping () -> Void,
+    readRestore: @escaping () -> Void = {}
+  ) {
     self.item = item
     self.workspace = workspace
     self.close = close
+    self.readRestore = readRestore
     card = item.card
     if case .renewal(let card) = item.request { self.card = card }
   }
@@ -110,6 +122,8 @@ final class SigningModel {
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
     case .owner(.policy): break
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .mandate:
+      do { show(.mandate(try verify(mandates: now))) } catch { refuse(Words.problem(error)) }
     case .draft(_, let rev, _, _):
       // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
       guard Self.isDraft(now, rev) else {
@@ -120,6 +134,10 @@ final class SigningModel {
 
   private func show(_ new: Content) {
     content = new
+    termsCover = [:]
+    if case .mandate(let sheets) = new {
+      for sheet in sheets { termsCover.merge(sheet.covered) { first, _ in first } }
+    }
     startAgain()
   }
 
@@ -142,6 +160,7 @@ final class SigningModel {
     case .limits(let limits): show(.limits(limits))
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .mandate(let sheets): show(.mandate(sheets))
     case .draft(let draft, let rev, let target, let text):
       do {
         let (approval, differences) = try await workspace.prepare(
@@ -177,12 +196,17 @@ final class SigningModel {
       guard change.says(policy.diffDigest) else {
         return refuse("The text of this change is not the one that would be signed.")
       }
+      // Its version is the one that the daemon has for it now, and so are the automations that it names.
+      var body = policy
+      body.policyVersion = change.policyVersion ?? policy.policyVersion
+      body.automations = change.automations
       let text = ChangeText(change, digest: policy.diffDigest)
       let isConnector = text?.parts.contains { ConnectorKey($0.item) != nil } == true
+      // Sentences that get signed are read there, and none stands beside them that is not.
+      let words = isConnector || ChangeWords.saysItself(change.diff) ? [] : change.words ?? []
       show(
         .owner(
-          .policy(policy), change: change.diff, words: isConnector ? [] : change.words ?? [],
-          connector: isConnector ? text : nil))
+          .policy(body), change: change.diff, words: words, connector: isConnector ? text : nil))
     } catch {
       guard workspace.link.isLive else {
         waitsForLink = true
@@ -204,7 +228,13 @@ final class SigningModel {
   /// Another choice shows other things to read, such as the whole permission, and starts with its usual limits. Where
   /// the task comes first, those limits are why it asks, so they are open for the task, and the page says so.
   private func startAgain() {
-    covering = choice == .task && startsWithTask ? Set(approval?.covers ?? []) : []
+    covering =
+      switch choice {
+      // What the daemon offers as on is on. The owner turns more on, or this off.
+      case .always: approval?.term?.covered ?? []
+      case .task where startsWithTask: Set(approval?.covers ?? [])
+      default: []
+      }
     changesLimits = false
     startReadingAgain()
   }
@@ -231,7 +261,9 @@ final class SigningModel {
   /// The permission exactly as it would be signed.
   var grant: GrantBody? { approval?.grant(for: choice, covering: covering) }
 
-  func isOffered(_ kind: GrantSwitch) -> Bool { approval?.covers.contains(kind) == true }
+  func isOffered(_ kind: GrantSwitch) -> Bool {
+    approval?.switches(for: choice).contains(kind) == true
+  }
 
   /// Two switches take the place of the words, so there is more to read.
   func changeLimits() {
@@ -244,6 +276,47 @@ final class SigningModel {
     if on { covering.insert(kind) } else { covering.remove(kind) }
   }
 
+  func covers(_ term: MandateTerm, _ kind: GrantSwitch) -> Bool {
+    termsCover[term.grant.grantId]?.contains(kind) == true
+  }
+
+  func set(_ term: MandateTerm, _ kind: GrantSwitch, _ on: Bool) {
+    guard term.switches?.contains(kind) == true else { return }
+    if on {
+      termsCover[term.grant.grantId, default: []].insert(kind)
+    } else {
+      termsCover[term.grant.grantId]?.remove(kind)
+    }
+  }
+
+  /// Another number a day for a new term. The Mac draws the sheet again, and that one is read and signed.
+  func setMost(_ number: Int, on term: MandateTerm) async {
+    guard !isSigning, !isDrawing, !isDone, let sheet = sheet(of: term),
+      sheet.takesNumber(on: term)
+    else { return }
+    isDrawing = true
+    problem = nil
+    defer { isDrawing = false }
+    let covers = approval == nil ? termsCover : [term.grant.grantId: covering]
+    do {
+      let draft = sheet.draft(most: number, on: term, covering: covers)
+      let drawn = try await workspace.draw(draft)
+      // A card changes with it, and `follow` shows that. A sheet from the list has none.
+      guard card == nil, case .mandate(let sheets) = content else { return }
+      show(.mandate(sheets.map { $0.id == drawn.id ? drawn : $0 }))
+    } catch { problem = Words.problem(error) }
+  }
+
+  private func sheet(of term: MandateTerm) -> VerifiedOffer? {
+    let all: [VerifiedOffer] =
+      switch content {
+      case .mandate(let sheets): sheets
+      case .decision(let approval, _): approval.selection.map { [$0] } ?? []
+      default: []
+      }
+    return all.first { $0.fresh.contains(term) }
+  }
+
   /// The word for an update goes also to a Mac that takes nothing else.
   private var isReached: Bool {
     if case .owner(.rollback, _, _, _) = content {
@@ -254,13 +327,14 @@ final class SigningModel {
   }
 
   var canSign: Bool {
-    guard wasReadToTheEnd, !isSigning, !isDone, isReached, workspace.canApprove
+    guard wasReadToTheEnd, !isSigning, !isDrawing, !isDone, isReached, workspace.canApprove
     else { return false }
     switch content {
     case .decision(let approval, _):
       return approval.payloadText != nil && approval.choices.contains(choice)
         && approval.expiresAt > workspace.now()
     case .renewal(let grants): return !grants.isEmpty
+    case .mandate(let sheets): return !sheets.isEmpty
     case .limits(let limits): return !limits.isEmpty
     case .owner(let body, let change, _, _):
       // What is known by its digest alone cannot be shown, so it cannot be signed.
@@ -290,7 +364,7 @@ final class SigningModel {
 
   func sign() async {
     guard canSign else { return }
-    await signing { [workspace, card, covering, choice] in
+    await signing { [workspace, card, covering, termsCover, choice] in
       switch self.content {
       case .decision(let approval, _):
         try await workspace.decide(
@@ -305,18 +379,23 @@ final class SigningModel {
         let counts = try await workspace.submit(
           limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
-      case .owner(let body, _, _, _):
+      case .owner(let body, let change, _, _):
         let counts = try await workspace.submit(
-          body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)
+          body, reason: OwnerWords.title(body, change), ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
+      case .mandate(let sheets):
+        try await workspace.confirm(
+          sheets, covering: termsCover, reason: "Allow this without asking",
+          ifStill: self.isStillAsked)
       case .loading, .refused: return
       }
     }
   }
 
-  /// "Never" is a rule for the time to come, so it is signed. A plain "Deny" is not.
+  /// "Never" is a rule for the time to come, so it is signed, and read before that. A plain "Deny" is neither.
   func never() async {
-    guard let approval, approval.choices.contains(.never), workspace.link.isLive else { return }
+    guard wasReadToTheEnd, let approval, approval.choices.contains(.never), workspace.link.isLive
+    else { return }
     await signing { [workspace, item] in
       try await workspace.decide(
         approval, .never, reason: "Never allow this", thread: item.card?.threadId,
@@ -367,6 +446,9 @@ final class SigningModel {
       // A closed Face ID changes nothing.
     } catch WorkspaceError.askedNoLonger {
       // `follow` shows what became of the card.
+    } catch DaemonError.refused(let body) where body.asksToReadRestore {
+      close()
+      readRestore()
     } catch { problem = Words.problem(error) }
   }
 }

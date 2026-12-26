@@ -1,0 +1,288 @@
+import type { Json, JsonObject, MessageBlock, QuestionCard } from '@xinu/proto';
+import { validateView } from '@xinu/proto/validators';
+import { tasksWhere, writeTask } from '../bots/delegation/tasks.ts';
+import { type Swap, swapped } from '../redact/withheld.ts';
+import { threadUpdated } from '../runtime/session.ts';
+import type { CardContent, EventRow, Row, Tx } from '../store/index.ts';
+import { type Source, sourceId } from './items.ts';
+import type { Reach } from './reach.ts';
+
+/** Where the words stood, and what else of it is no more. */
+interface Changed {
+  threads: readonly string[];
+  /** `waited`: it was still to be answered. */
+  actions: readonly { id: string; waited: boolean }[];
+  /** An approval that waits for the owner's word on something else. */
+  waits: { actions: ReadonlySet<string> };
+}
+interface RowsOf {
+  /** What the owner said and what is written as it is from here on. */
+  said: readonly Source[];
+  since: number;
+}
+
+export const inThreads = 'IN (SELECT value FROM json_each(?1))';
+export const isObject = (v: Json | undefined): v is JsonObject =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+export const parsed = (v: unknown): Json => JSON.parse(String(v)) as Json;
+export const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const wordOf = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
+/** On the card of an approval that is no more. */
+const WHY = 'Not done: a part of it went into your vault. Ask again if you still want it.';
+/** In the place of a part of a screen that cannot be drawn without the number that went. */
+const NOT_SHOWN = 'Not shown any more: a part of it went into your vault.';
+
+/** The rows of the conversation, after `first` has written what the owner said. */
+export class Rows {
+  readonly #t: Tx;
+  readonly #w: Changed;
+  readonly #o: RowsOf;
+  readonly #reach: Reach;
+  readonly #list: string;
+  /** What the owner said, as it stands now: messages by their blocks, cards by their answer. */
+  readonly #said = new Map<string, Json>();
+  readonly #owners: ReadonlySet<string>;
+  readonly #blank: ReadonlyMap<string, boolean>;
+  readonly #reworded = new Set<string>();
+
+  constructor(t: Tx, w: Changed, o: RowsOf, reach: Reach) {
+    [this.#t, this.#w, this.#o, this.#reach] = [t, w, o, reach];
+    this.#list = JSON.stringify(w.threads);
+    this.#owners = new Set(
+      this.#rows(
+        `SELECT id FROM messages WHERE thread_id ${inThreads} AND role = 'owner' AND source = 'owner'`,
+      ).map((m) => String(m['id'])),
+    );
+    this.#blank = new Map(w.actions.map((a) => [a.id, a.waited]));
+    for (const s of o.said) {
+      const [table, column] = 'messageId' in s ? ['messages', 'blocks'] : ['cards', 'body'];
+      const row = t.prepare(`SELECT ${column} AS said FROM ${table} WHERE id = ?`).get([sourceId(s)]);
+      if (row !== undefined) this.#said.set(sourceId(s), parsed(row['said']));
+    }
+  }
+
+  change(): { seqs: number[]; reworded: string[] } {
+    const seqs = this.#t.rewriteEvents(null, (p, e) => this.#event(p, e), this.#w.threads);
+    this.#messages();
+    this.#cards();
+    this.#titles();
+    this.#t.rewriteUnsent(this.#w.threads, (v, threadId) => swapped(v, this.#reach.least(threadId)));
+    this.#views();
+    this.#tasks();
+    this.#taught();
+    return { seqs, reworded: [...this.#reworded] };
+  }
+
+  #rows(sql: string): Row[] {
+    return this.#t.prepare(sql).all([this.#list]);
+  }
+
+  #event(
+    payload: Json,
+    { type, at, threadId = null }: Pick<EventRow, 'type' | 'at'> & { threadId?: string | null },
+  ): Json {
+    if (!isObject(payload)) return payload;
+    const { message, messageId, blockIndex, card, actionId } = payload;
+    const all = this.#reach.at(threadId, at);
+    if (isObject(message) && this.#owners.has(wordOf(message['id']))) {
+      const blocks = this.#said.get(wordOf(message['id']));
+      return blocks === undefined ? payload : { ...payload, message: { ...message, blocks } };
+    }
+    if (type === 'message.block' && this.#owners.has(wordOf(messageId))) {
+      const block = (this.#said.get(wordOf(messageId)) as Json[] | undefined)?.[Number(blockIndex)];
+      return block === undefined ? payload : { ...payload, block };
+    }
+    if (isObject(card)) {
+      const body = isObject(card['body']) ? card['body'] : {};
+      const next = this.#card(wordOf(card['id']), threadId, body, all);
+      return { ...payload, card: { ...swapped(card, all, OWN_STAY), body: next } };
+    }
+    const waits = typeof actionId === 'string' && this.#w.waits.actions.has(actionId);
+    return swapped(payload, waits ? this.#reach.least(threadId) : all, OWN_STAY);
+  }
+
+  /** The body of a card. The answer on it is the owner's. */
+  #card(id: string, threadId: string | null, body: JsonObject, all: readonly Swap[]): JsonObject {
+    const action = wordOf(body['actionId']);
+    const next = swapped(
+      body,
+      this.#w.waits.actions.has(action) ? this.#reach.least(threadId) : all,
+      OWN_STAY,
+    );
+    // It names the digest of what was to be sent.
+    if (this.#blank.has(action)) return { ...next, digestInput: '' };
+    const said = this.#said.get(id);
+    if (!isObject(said) || typeof body['answer'] !== 'string') return next;
+    const { answer, answerRanges } = said as unknown as QuestionCard;
+    delete next['answerRanges'];
+    return {
+      ...next,
+      answer: answer ?? '',
+      ...(answerRanges === undefined ? {} : { answerRanges: answerRanges as unknown as Json }),
+    };
+  }
+
+  #messages(): void {
+    for (const m of this.#rows(
+      `SELECT id, thread_id, blocks, created_at FROM messages
+       WHERE thread_id ${inThreads} AND NOT (role = 'owner' AND source = 'owner')`,
+    )) {
+      const blocks = parsed(m['blocks']);
+      const next = swapped(blocks, this.#reach.at(String(m['thread_id']), Number(m['created_at'])), {
+        chips: true,
+      });
+      if (isSame(next, blocks)) continue;
+      this.#t.rewriteMessage(String(m['id']), next as unknown as MessageBlock[]);
+      this.#reworded.add(String(m['thread_id']));
+    }
+  }
+
+  #cards(): void {
+    const changed = this.#t.prepare(
+      `SELECT max(at) AS at FROM events WHERE type = 'card.updated' AND thread_id = ?
+         AND json_extract(payload, '$.card.id') = ?`,
+    );
+    for (const c of this.#rows(
+      `SELECT id, thread_id, kind, body, fallback, created_at FROM cards WHERE thread_id ${inThreads}`,
+    )) {
+      const [id, threadId] = [String(c['id']), String(c['thread_id'])];
+      let at = Number(c['created_at']);
+      // A question and an approval are written once. Another card can say something new later.
+      if (at < this.#o.since && c['kind'] !== 'question' && c['kind'] !== 'approval')
+        at = Math.max(at, Number(changed.get([threadId, id])?.['at'] ?? 0));
+      const [body, all] = [parsed(c['body']) as JsonObject, this.#reach.at(threadId, at)];
+      let next = this.#card(id, threadId, body, all);
+      if (this.#blank.get(wordOf(body['actionId'])) === true && c['kind'] === 'approval')
+        next = { ...next, summary: `${wordOf(next['summary'])}\n${WHY}` };
+      const words = typeof c['fallback'] === 'string' ? c['fallback'] : undefined;
+      const fallback = words === undefined ? undefined : swapped(words, all);
+      if (isSame(next, body) && fallback === words) continue;
+      this.#t.updateCard(id, {
+        body: next as unknown as CardContent['body'],
+        ...(fallback === undefined ? {} : { fallback }),
+      });
+      this.#reworded.add(id);
+    }
+  }
+
+  #titles(): void {
+    const first = this.#t.prepare(
+      `SELECT min(at) AS at FROM events WHERE thread_id = ? AND json_extract(payload, '$.thread.title') = ?`,
+    );
+    for (const x of this.#rows(`SELECT id, title FROM threads WHERE id ${inThreads}`)) {
+      const [id, title] = [String(x['id']), String(x['title'])];
+      if (swapped(title, this.#reach.all) === title) continue;
+      const { at } = first.get([id, title]) ?? {};
+      const next = swapped(title, this.#reach.at(id, typeof at === 'number' ? at : Infinity));
+      if (next === title) continue;
+      this.#t.prepare('UPDATE threads SET title = ? WHERE id = ?').run([next, id]);
+      threadUpdated(this.#t, id);
+    }
+  }
+
+  /** What a bot has noted for itself or was given by another one, each part with the time of its words. */
+  #tasks(): void {
+    for (const task of tasksWhere(this.#t, `thread_id ${inThreads}`, [this.#list])) {
+      const at = (time: number): readonly Swap[] => this.#reach.at(task.threadId ?? null, time);
+      const { text, notes, report } = task.body;
+      const next = {
+        ...{ ...task, title: swapped(task.title, at(task.createdAt)) },
+        body: {
+          ...{ ...task.body, text: swapped(text, at(task.createdAt)) },
+          notes: notes.map((n) => ({ ...n, text: swapped(n.text, at(n.at)) })),
+          // Its end has no time of its own, and it is told after all that led to it.
+          ...(report === undefined
+            ? {}
+            : { report: { ...report, text: swapped(report.text, at(Infinity)) } }),
+        },
+      };
+      if (!isSame(next, task)) writeTask(this.#t, next);
+    }
+  }
+
+  /** What a run made of a task that the owner taught, and what the buttons of a question about one do. */
+  #taught(): void {
+    for (const x of this.#rows(
+      `SELECT x.id, x.plan, r.thread_id AS thread, r.ended_at AS at FROM task_runs x JOIN runs r ON r.id = x.run_id
+       WHERE r.thread_id ${inThreads}`,
+    )) {
+      const plan = parsed(x['plan']);
+      // It can be put right until the run ends.
+      const at = typeof x['at'] === 'number' ? x['at'] : Infinity;
+      const next = swapped(plan, this.#reach.at(String(x['thread']), at));
+      if (!isSame(next, plan))
+        this.#t
+          .prepare('UPDATE task_runs SET plan = ? WHERE id = ?')
+          .run([JSON.stringify(next), String(x['id'])]);
+    }
+    for (const x of this.#rows(
+      `SELECT x.rowid AS n, x.wish, c.thread_id AS thread, c.created_at AS at FROM taught x JOIN cards c ON c.id = x.card_id
+       WHERE c.thread_id ${inThreads} AND x.wish IS NOT NULL`,
+    )) {
+      const wish = parsed(x['wish']) as JsonObject;
+      const swaps = this.#reach.at(String(x['thread']), Number(x['at']));
+      // Each button is found by its words, which change on the card as well.
+      const next = Object.fromEntries(
+        Object.entries(wish).map(([label, does]) => [swapped(label, swaps), swapped(does, swaps)]),
+      );
+      if (!isSame(next, wish))
+        this.#t
+          .prepare('UPDATE taught SET wish = ? WHERE rowid = ?')
+          .run([JSON.stringify(next), Number(x['n'])]);
+    }
+  }
+
+  #views(): void {
+    for (const [table, column, isJson, time, thread, where] of VIEW_TEXTS)
+      for (const v of this.#rows(
+        `SELECT rowid AS n, ${table === 'views' ? 'id' : 'view_id'} AS view, ${column} AS text, ${time} AS at,
+           ${thread} AS thread FROM ${table} WHERE ${where} AND ${column} IS NOT NULL`,
+      )) {
+        const text = String(v['text']);
+        const swaps = this.#reach.at(String(v['thread']), Number(v['at']));
+        const next = isJson
+          ? JSON.stringify(
+              column === 'state'
+                ? swapped(parsed(text), swaps, { whole: 'all' })
+                : screen(parsed(text), swaps),
+            )
+          : swapped(text, swaps);
+        if (next === text || (isJson && isSame(parsed(text), parsed(next)))) continue;
+        this.#t.prepare(`UPDATE ${table} SET ${column} = ? WHERE rowid = ?`).run([next, Number(v['n'])]);
+        this.#reworded.add(String(v['view']));
+      }
+    // A device can still show a version that is no longer kept here, and nobody knows what that one said.
+    for (const v of this.#rows(
+      `SELECT view_id FROM view_revs WHERE ${OF_VIEW} GROUP BY view_id HAVING min(rev) > 1`,
+    ))
+      this.#reworded.add(String(v['view_id']));
+  }
+}
+/** A screen without the words. A part whose form asks for a number where one went is left out as a whole. */
+function screen(before: Json, swaps: readonly Swap[]): Json {
+  const after = swapped(before, swaps, { numbers: true });
+  if (!isObject(after) || !Array.isArray(after['blocks']) || validateView(after) || !validateView(before))
+    return after;
+  const blocks = after['blocks'].map((b): Json => {
+    if (!isObject(b) || validateView({ ...after, blocks: [b] })) return b;
+    const { id = '', type = '', when } = b;
+    const out = { type: 'left_out', id, was: type, why: 'fault', text: NOT_SHOWN };
+    return when === undefined ? out : { ...out, when };
+  });
+  return { ...after, blocks };
+}
+/** The owner's words in a copy stay: what changes in them, `first` has written. */
+const OWN_STAY = { chips: true, owner: null } as const;
+
+/** The screens that a bot composed in the conversation, each with the time of its newest words. */
+const THREAD = '(SELECT v.thread_id FROM views v WHERE v.id = view_id)';
+const OF_VIEW = `view_id IN (SELECT id FROM views WHERE thread_id ${inThreads})`;
+const NEWEST = '(SELECT max(r.created_at) FROM view_revs r WHERE r.view_id = views.id)';
+const VIEW_TEXTS = [
+  ['views', 'title', false, NEWEST, 'thread_id', `thread_id ${inThreads}`],
+  ['views', 'name', false, NEWEST, 'thread_id', `thread_id ${inThreads}`],
+  ['views', 'body', true, NEWEST, 'thread_id', `thread_id ${inThreads}`],
+  ['view_revs', 'body', true, 'created_at', THREAD, OF_VIEW],
+  ['view_revs', 'change', false, 'created_at', THREAD, OF_VIEW],
+  ['view_state', 'state', true, 'created_at', THREAD, OF_VIEW],
+] as const;

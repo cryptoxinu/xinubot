@@ -12,7 +12,11 @@ import type {
   HealthResult,
   HouseNow,
   Json,
+  JsonObject,
+  LinkChoice,
   LinkPlace,
+  LinkView,
+  MandateSelection,
   MissedEntry,
   OwnerBody,
   OwnerSigned,
@@ -23,11 +27,15 @@ import type {
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import type { LateWords } from './late-words.ts';
 import type { PauseSwitch } from '../engine/types.ts';
+import type { LinkOwn, LinkSeen } from '../link/choice.ts';
 import type { Device } from './devices.ts';
 import type { Deed } from './under-question.ts';
 import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
 import { Registry } from '../registry.ts';
+import type { Visibility } from './private.ts';
 import type { CardContent, OpAnswer, SqlDriver, TransientOp, Tx } from '../store/index.ts';
 
 /** The daemon's own key, loaded at the start. */
@@ -68,7 +76,7 @@ export interface Listener {
 /** What a listener says of a connection that did not come in under its own `names`. */
 export interface Door {
   names: readonly string[];
-  /** It came with the link key of the open pairing code, which reaches the routes of pairing and nothing else. */
+  /** It came with the link key of the open pairing code, or from a new Mac that was dialled. That reaches the routes of pairing and nothing else. */
   pairingOnly: boolean;
 }
 
@@ -82,18 +90,40 @@ export interface LinkAdmission {
   changed(fn: () => void): void;
 }
 /**
- * L88a: who may call. `gone` has the daemon's signed word for each device that was revoked. `off`: why nobody gets in
+ * L88a: who may call. `own`: the relay of the owner's own, and what it may still pass on. `gone` has the daemon's signed word for each device that was revoked. `off`: why nobody gets in
  * now, whoever is on the list, in words for the owner.
  */
 export interface LinkList {
   devices: string[];
   code?: string;
+  /** The keys of new Macs whose offers are open: dialled once, for the pairing routes alone, and never let in. */
+  offered?: string[];
   gone?: { key: string; word: string }[];
   off?: string;
+  own?: LinkOwn;
+}
+/** L88b: how it stands with the relays, and the owner's choice at the menu of Xinu Host. */
+export interface LinkSwitch {
+  seen(s: LinkSeen): LinkView;
+  choose(choice: LinkChoice, rev: number): LinkView;
 }
 /** L88a: who starts `xinu-link`, and so passes the list on to it. */
 export interface LinkHost {
   admit(list: LinkList): Promise<void>;
+  /**
+   * Dials the new Mac of an offer that the owner signed, before `PairingHost.enrol` takes it: what was stored there and then
+   * undone counts as revoked. `link` is missing when nobody answered. Throws when Xinu Host would not take the offer.
+   */
+  dial(asked: EnrolAsked): Promise<{ link?: LinkPlace }>;
+}
+
+/** What Xinu Host is told of a new device: the offer, and the owner's signature over it, which it checks itself. */
+export interface EnrolAsked {
+  deviceId: string;
+  /** Left out for a device that cannot approve. */
+  keyId?: string;
+  owner: OwnerSigned;
+  offer: PairingOffer;
 }
 
 /** Built in L08. `confirm` is true once its key is active. */
@@ -107,7 +137,7 @@ export interface PairingHost {
   }): Promise<boolean>;
   /** The attempt is over here, for instance by the no of the new device: its window at the Mac closes. */
   cancel(pairingId: string): Promise<void>;
-  enrol(p: { deviceId: string; keyId?: string; owner: OwnerSigned; offer: PairingOffer }): Promise<boolean>;
+  enrol(asked: EnrolAsked): Promise<boolean>;
   forget(deviceId: string, keyIds: string[]): Promise<void>;
   /** `activates`: the replacement whose sign-in is complete. */
   retire(keyId: string, activates?: string): Promise<void>;
@@ -147,6 +177,8 @@ export interface DecisionPort {
       decision: ApprovalBody['decision'];
       authority: SignedAuthority;
       grant?: SignedAuthority;
+      /** Of `always`: the everyday mandate with the new term (R-162). */
+      selection?: MandateSelection;
     },
   ): DecidedAction;
   deny(t: Tx, d: { deviceId: string; actionId: string }): DecidedAction;
@@ -217,7 +249,12 @@ export interface DeviceService {
    */
   endAgain(
     t: Tx,
-    o: { deviceId: string; notMe?: readonly string[]; key?: { id: string; why: 'dropped' | 'replaced' } },
+    o: {
+      deviceId: string;
+      at: number;
+      notMe?: readonly string[];
+      key?: { id: string; why: 'dropped' | 'replaced' };
+    },
   ): void;
   /**
    * In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. It may hear of the same device
@@ -341,7 +378,7 @@ export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
 export type NoticeAct = (
   t: Tx,
   card: CardRecord,
-  action: 'undo' | 'undo_all' | 'raise' | 'answer_now' | 'not_me',
+  action: 'undo' | 'undo_all' | 'raise' | 'answer_now' | 'not_me' | 'run_now',
   c: CallContext,
 ) => 'final' | 'stays' | undefined;
 /**
@@ -370,6 +407,9 @@ export interface OpenStreams {
   askAgain(): void;
 }
 
+/** Those that this device may see. */
+export type InboxItems = (r: Reader, seen: Visibility) => JsonObject[];
+
 declare module '../host.ts' {
   interface PortMap {
     // Required.
@@ -381,11 +421,14 @@ declare module '../host.ts' {
     pairingHost: PairingHost;
     linkAdmission: LinkAdmission;
     linkHost: LinkHost;
+    linkSwitch: LinkSwitch;
     secretCarrier: SecretCarrier;
     decision: DecisionPort;
     hostApproval: HostApproval;
     ledgerPort: LedgerPort;
     nextDelivery: NextDelivery;
+    /** What waits for the owner and has no open card: for `GET /inbox`. */
+    inboxItems: InboxItems;
     notify: NotifyPort;
     botList: BotList;
     healthParts: HealthParts;
@@ -393,6 +436,8 @@ declare module '../host.ts' {
     // Provided by the gateway.
     devices: DeviceService;
     ownerSigned: OwnerSignedCheck;
+    /** What the model that answers finds in a message of the owner after all (R-312, step 5). */
+    lateWords: Pick<LateWords, 'catch'>;
     presence: Presence;
     setupRows: SetupRows;
     pairing: PairingService;

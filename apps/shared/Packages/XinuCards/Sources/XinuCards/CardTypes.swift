@@ -18,6 +18,8 @@ public protocol CardModule {
   static func actions(_ model: Model, _ status: CardStatus) -> [CardAction]
   /// What the framework draws around the row in a thread.
   static var look: CardLook { get }
+  /// It opens as a page of the app, as a talk does, and not as a sheet over the talk.
+  static var opensAsPage: Bool { get }
   /// In a thread and in the inbox.
   @MainActor static func row(_ model: Model, _ context: CardContext) -> Row
   /// The full screen, which a deep link opens too.
@@ -36,9 +38,10 @@ public enum CardLook: Sendable {
 
 extension CardModule {
   public static var look: CardLook { .card }
+  public static var opensAsPage: Bool { false }
 }
 
-/// More actions for a kind that another lane built. Never for `approval` or `grant_renewal`.
+/// More actions for a kind that another lane built. Never for a kind that is signed.
 public protocol CardPart {
   static var id: String { get }
   static var kind: CardKind { get }
@@ -63,6 +66,8 @@ public struct CardStatus: Sendable, Equatable {
   public var outbox: OutboxState?
   /// The answer on this device that only the owner can send now, from before a new pairing or a restore.
   public var held: String?
+  /// What that answer says, so that the owner sees what "Send again" sends.
+  public var heldWords: String?
   public var link: LinkState
   public var draft: DraftState?
   public var action: ActionState?
@@ -73,13 +78,15 @@ public struct CardStatus: Sendable, Equatable {
 
   public init(
     state: CardState = .open, outbox: OutboxState? = nil, held: String? = nil,
-    link: LinkState = .live, draft: DraftState? = nil, action: ActionState? = nil,
+    heldWords: String? = nil, link: LinkState = .live, draft: DraftState? = nil,
+    action: ActionState? = nil,
     refusal: ErrorCode? = nil,
     canApprove: Bool = true, now: Date = Date()
   ) {
     self.state = state
     self.outbox = outbox
     self.held = held
+    self.heldWords = heldWords
     self.link = link
     self.draft = draft
     self.action = action
@@ -169,6 +176,8 @@ public enum SigningRequest: Sendable {
   case decision(VerifiedApproval, ApprovalDecision)
   case renewal(CardRecord)
   case owner(OwnerBody)
+  /// Sheets of what a bot may do alone.
+  case mandate([VerifiedOffer])
   /// Several amounts of money, each a request of its own, with one look at the face for all.
   case limits([OwnerLimit])
   /// Prepare, verify, sign and decide.
@@ -218,7 +227,7 @@ public struct CardContext {
   public var isOpen: Bool { status.state == .open && !status.isWaiting }
 
   /// The card on a screen of its own, where all of it is shown.
-  public func open() { stage.open(card.id) }
+  public func open() { stage.open(card) }
 
   public func perform(_ effect: ActionEffect) {
     let stage = stage

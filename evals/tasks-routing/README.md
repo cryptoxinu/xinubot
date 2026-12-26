@@ -21,6 +21,10 @@ With a model in the loop the sets run as the suite `task-routes` of `live.yml`: 
 their home, and none where code was sure and wrong. `node evals/live/tasks/route.live.ts <file>` takes another set in the
 same form; its list `known` names the tasks that are there. No real model has been measured yet, as there is no key.
 
+Every call of the model counts. A sentence that goes to two homes is wrong, though one of them is right, and so is a call
+that the tool would refuse. **What memory, the vault and routines keep is not measured here:** of such a sentence the
+suite only sees that no task and no rule takes it.
+
 **One run cannot ask everything.** All 200 sentences to all four providers cost about 13 dollars, and a run may spend 5.
 `pnpm evals:live --suite task-routes --cap 5` sends nothing and lists the runs that are needed, each with its cost: six
 now, one for each provider and two where one half is enough for a run. Each of them says its cost again before the first

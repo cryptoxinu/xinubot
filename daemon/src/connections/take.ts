@@ -9,9 +9,21 @@ import type { Parts } from './parts.ts';
 import { allGuards, descriptorNamed } from './registry.ts';
 import { type Access, deadlinesOf } from './renewal.ts';
 import { changeRow, findRow, holderOf, partRows, rowOf, stateOf, stillHolds } from './rows.ts';
-import type { Account, SignInAnswer, Use } from './types.ts';
+import type { Account, ConnectionReason, SignInAnswer, Use } from './types.ts';
 
 FAULT: defineFaultPoints('connections.take', [...['in_force']]);
+
+/** Why no account of this service may be let in now, or null. A model provider is never held back (rule 4). */
+export function heldBack(space: string, service: string): ConnectionReason | null {
+  // What nobody describes is held to be an account like any other.
+  const d = { id: service, group: descriptorNamed(service)?.group ?? ('other' as const) };
+  if (d.group === 'models') return null;
+  for (const g of allGuards()) {
+    const reason = g(space, d);
+    if (reason !== null) return reason;
+  }
+  return null;
+}
 
 /** Puts access that has passed in force, beside what was there (rule 49). */
 export class Taking {
@@ -25,15 +37,10 @@ export class Taking {
     [this.#access, this.#health, this.#attempts] = [o.access, o.health, o.attempts];
   }
 
-  /** Refuses in words that the app knows. A model provider is never held back (rule 4). */
+  /** Refuses in words that the app knows. */
   guard(space: string, service: string): void {
-    // What nobody describes is held to be an account like any other.
-    const d = { id: service, group: descriptorNamed(service)?.group ?? ('other' as const) };
-    if (d.group === 'models') return;
-    for (const g of allGuards()) {
-      const reason = g(space, d);
-      if (reason !== null) throw new ConnectionError(reason);
-    }
+    const reason = heldBack(space, service);
+    if (reason !== null) throw new ConnectionError(reason);
   }
 
   /** Puts new access in force beside the old, and takes the old out (rule 49). */

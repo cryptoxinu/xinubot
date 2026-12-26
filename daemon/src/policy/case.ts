@@ -1,10 +1,13 @@
-import type { JsonObject, Labels, SendTarget, Subject } from '@xinu/proto';
+import type { JsonObject, Labels, Mode, SendTarget, Subject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
+import { strictest } from '../engine/planner.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
+import { audienceNow } from './audience.ts';
 import { type Where, subjectRule } from './registries.ts';
+import { modeOf } from './settings.ts';
 import type { AccountKind, ProposedAction } from './types.ts';
 
 export interface AccountRow {
@@ -37,6 +40,8 @@ export interface Case {
   subjects: Subject[];
   /** An effect outside, or one that nobody has classed. */
   external: boolean;
+  /** A device that the owner has removed since began this run, or one above it (R-578). */
+  isLeftBehind: boolean;
   send: SendTarget | null;
   /** A send, also one through a desktop application. */
   sends: boolean;
@@ -59,11 +64,10 @@ export function sendTargetOf(target: JsonObject): SendTarget | null {
   return target as unknown as SendTarget;
 }
 
-/** An address in the form in which two are compared. The part before the sign is the receiver's to read. */
+/** An address in the form in which two are compared, without regard to capitals. An id of a service has no sign in it. */
 export function handleOf(handle: string): string {
   const plain = handle.trim().normalize('NFC');
-  const at = plain.lastIndexOf('@');
-  return at === -1 ? plain : plain.slice(0, at) + plain.slice(at).toLowerCase();
+  return plain.includes('@') ? plain.toLowerCase() : plain;
 }
 
 /** An entry that a mail program could read as two addresses, or as a name beside one, would hide who gets it. */
@@ -110,16 +114,55 @@ export function findAccount(r: Reader, id: string): AccountRow | null {
   };
 }
 
+/** The same without these fields. */
+export const omit = <T extends object, K extends keyof T>(x: T, ...fields: K[]): Omit<T, K> =>
+  Object.fromEntries(Object.entries(x).filter(([k]) => !fields.includes(k as K))) as Omit<T, K>;
+
 export const sameJson = (a: unknown, b: unknown): boolean =>
   canonicalJson(a as JsonObject) === canonicalJson(b as JsonObject);
+
+/**
+ * What this run may now: the strictest of what it and each run above it was given at its start, and of what their bots
+ * have at this moment. A signature is checked at every use (R-265), so a mode ends with it, also for a run at work.
+ */
+function modeNow(r: Reader, run: Run): Mode {
+  return withAbove(r, run)
+    .map((x) => strictest(x.mode, modeOf(r, x.bot)))
+    .reduce(strictest);
+}
+/** The run and those that began it, itself first. */
+function withAbove(r: Reader, run: Run): Run[] {
+  const all = [run];
+  for (let up = run.parentId; up !== undefined;) {
+    const above = findRun(r, up);
+    if (above === null) break;
+    all.push(above);
+    up = above.parentId;
+  }
+  return all;
+}
+/** Whether a device that was removed since had a word in it: wrote to it, or answered what it asked. */
+const isOfGone = (r: Reader, run: Run): boolean =>
+  withAbove(r, run).some(
+    ({ id }) =>
+      r
+        .prepare(
+          `SELECT 1 FROM messages m JOIN devices d ON d.id = m.device_id
+           WHERE m.run_id = ?1 AND m.role = 'owner' AND d.state = 'revoked'
+           UNION ALL SELECT 1 FROM cards c JOIN devices d ON d.id = c.resolved_by
+           WHERE c.run_id = ?1 AND c.kind IN ('question', 'draft') AND d.state = 'revoked' LIMIT 1`,
+        )
+        .get([id]) !== undefined,
+  );
 
 /**
  * Reads what is needed to judge `p`. Throws for an action that contradicts itself; the caller makes that a block.
  * `keys` come from `sendKeys` at evaluation and from the stored row at dispatch.
  */
 export function caseOf(t: Tx, p: ProposedAction, now: number, labels: Labels, keys: SendKeys | null): Case {
-  const run = findRun(t, p.runId);
-  if (run === null) throw new XinuError('not_found', 'no such run');
+  const given = findRun(t, p.runId);
+  if (given === null) throw new XinuError('not_found', 'no such run');
+  const run = { ...given, mode: modeNow(t, given) };
   if (!isRecord(p.target)) throw new XinuError('invalid_argument', 'an action says what it acts on');
   const stated = typeof p.target['account'] === 'string' ? p.target['account'] : null;
   // The signature covers the target, so an account that is not in it would not be signed.
@@ -137,17 +180,21 @@ export function caseOf(t: Tx, p: ProposedAction, now: number, labels: Labels, ke
   const where = { tool: p.tool, operation: p.operation, kind: account?.kind ?? null };
   const subjects = subjectRule(where)?.(p.target, p.payload) ?? [];
   const first = subjects[0] ?? null;
+  const audience = audienceNow(where, p.target);
   if (subjectRule(where) !== undefined && !sameJson(p.subject, first))
     throw new XinuError('invalid_argument', 'the action names another subject than its target has');
   return {
     ...{ t, now, run, account, where, subjects, send, sends, recipients, keys },
     a: {
       ...{ ...p, subject: first, labels },
+      // As it is now, and not as it was when the action was stored.
+      ...(audience === undefined ? {} : { audience }),
       run: {
         ...{ bot: run.bot, space: run.space, source: run.source },
         ...{ attended: run.attended, mode: run.mode },
       },
     },
     external: sends || (p.effect !== 'read' && p.effect !== 'internal_write'),
+    isLeftBehind: isOfGone(t, given),
   };
 }

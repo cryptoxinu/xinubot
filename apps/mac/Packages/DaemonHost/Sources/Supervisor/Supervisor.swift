@@ -117,7 +117,7 @@ public actor Supervisor {
   private var starts: [Date] = []
   private var isEnding = false
   /// While its builds change, nothing starts it.
-  private var isHeld = false
+  private(set) var isHeld = false
   /// How often in a row it fell too often.
   private(set) var rescues = 0
   /// While it only says what is wrong.
@@ -179,6 +179,16 @@ public actor Supervisor {
     }
     await loop.value
     condition = .stopped
+  }
+
+  /// The process of the daemon that runs now.
+  public var pid: Int32? { daemon?.pid }
+
+  /// Ends a daemon that runs and does not work, in the order of a Stop. What starts the next one is what starts it after a
+  /// fall. Nothing happens when another one runs by now.
+  public func replace(_ pid: Int32) async {
+    guard let daemon, daemon.pid == pid, !isEnding else { return }
+    _ = await endInOrder(daemon)
   }
 
   private func endInOrder(_ daemon: any RunningDaemon) async -> Bool {

@@ -57,7 +57,7 @@ export interface HubParts extends Omit<Beginning, 'settle' | 'keep' | 'document'
   clock: Clock;
   log: () => Logger;
   audit: () => AuditSink;
-  grants: () => Pick<Grants, 'revoke'> | null;
+  grants: () => Pick<Grants, 'revoke' | 'endTool'> | null;
   states: () => Pick<ActionStates, 'supersede'>;
   connections: () => Pick<
     Connections,
@@ -499,8 +499,7 @@ export class McpHub implements DeferredSource, HubPart {
   }
   /** "Always" was said of what the tool was, and so was every question that still waits (R-539). */
   #isOther(t: Tx, tool: string): void {
-    this.#endGrants(t, 'tool = ?', [tool], 'tool_changed');
-    this.#p.changes().endTool(t, tool);
+    this.#p.grants()?.endTool(t, tool, 'tool_changed');
     const waiting = t.prepare("SELECT id FROM actions WHERE tool = ? AND state = 'proposed' ORDER BY id");
     for (const { id } of waiting.all([tool])) this.#p.states().supersede(t, String(id), 'tool_changed');
   }

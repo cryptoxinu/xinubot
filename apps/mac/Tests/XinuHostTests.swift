@@ -87,6 +87,7 @@ import Testing
   @Test func aLockedKeychainIsNotADamagedOne() throws {
     #expect(StartHold(HelperFailure(.hostLocked, "no")) == .locked)
     #expect(StartHold(HelperFailure(.toolFailed, "no")) == .other)
+    #expect(StartHold(StartHold.VolumeIsClosed()) == .closed)
     let storage = MemoryStorage()
     try storage.save(Data("no state".utf8))
     do {
@@ -176,9 +177,14 @@ import Testing
     await model.resume()
     #expect(model.fault == "Xinu Bot is not running.")
     #expect(told.last == "Xinu Bot is not running.")
-    // The vault is built and has no switch. Of those with a switch only the backup is built yet.
-    #expect(model.available == ["backup", "vault"])
-    #expect(model.available.intersection(Switches.namespaces) == ["backup"])
+    // Nothing was read before the window opens.
+    #expect(assembly.guide.lines.isEmpty)
+    // The vault is built and has no switch. Of those with a switch only the backup is built yet, so there are its row and
+    // those that the app itself needs. Opening reads their states and asks nothing.
+    await assembly.guide.open()
+    #expect(assembly.guide.lines.map(\.id) == ["notifications", "login", "backup"])
+    #expect(assembly.guide.lines.last?.isOn == false)
+    assembly.guide.close()
     #expect(!model.backup.isAsking)
     await model.core.end()
   }
@@ -196,6 +202,7 @@ import Testing
     try form.save(to: Secrets(vault: vault))
     #expect(form.value.isEmpty)
     #expect(form.saved == "provider.main")
+    #expect(form.nextStep?.contains("iPhone") == true)
     #expect(vault.items.withLock { $0.keys.sorted() } == ["provider.main"])
   }
 
@@ -208,6 +215,7 @@ import Testing
     form.kind = .push
     (form.keyId, form.teamId) = (tenOf("K"), tenOf("T"))
     try form.save("the text\nof a file", to: Secrets(vault: vault))
+    #expect(form.nextStep == nil, "only a model has a sign-in on the phone")
     let stored = try #require(vault.items.withLock { $0["push.apns"] })
     #expect(
       try JSONDecoder().decode([String: String].self, from: stored)
@@ -281,6 +289,7 @@ import Testing
     #expect(PairingWindow.words(failure) == "This Mac looks for a relay.")
     #expect(PairingWindow.words(HelperFailure(.hostLocked, "x")) == "The Mac was locked.")
     #expect(PairingWindow.words(CancellationError()) == "Xinu Bot could not make a code.")
+    #expect(PairingWindow.words(HelperFailure.signingKeyUnreadable).contains("A new key helps"))
   }
 
   /// The window itself: the no of the phone reaches it as the end of its task.

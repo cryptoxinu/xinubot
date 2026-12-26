@@ -57,6 +57,8 @@ public struct HelperState: Codable, Sendable, Equatable {
     /// When this Mac heard of it, in milliseconds.
     public var at: Int
     public var value: RefusedForGood?
+    /// Of a folder: where it is, so that it stays closed in an open one also when the daemon has forgotten it.
+    public var path: String?
   }
 
   public var epoch: Int?
@@ -104,6 +106,11 @@ public struct HelperState: Codable, Sendable, Equatable {
   public var isolated: Bool?
   /// The free relay on which this Mac is. Paired phones know it.
   public var freeRelay: String?
+
+  /// The phones that Xinu Host itself tells when the daemon stays down, as the daemon named them last.
+  public var alarmDevices: [AlarmDevice]?
+  /// They were told that it is down, and not yet that it works again.
+  public var alarmRung: Bool?
 
   public init() {}
 

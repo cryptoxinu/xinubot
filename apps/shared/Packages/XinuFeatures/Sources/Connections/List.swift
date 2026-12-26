@@ -10,7 +10,8 @@ import XinuVerify
 enum ConnectionsSurface: Surface {
   nonisolated static let id = "connections"
   /// With `account` it opens that connection, and with `repair` it does at once what the card asks for. With `thing` it
-  /// opens the connector that this key of the rules belongs to.
+  /// opens the connector that this key of the rules belongs to. With `service` it opens the sheet of that service, and
+  /// `space` is the one that it is asked for.
   nonisolated static func repairing(_ account: AccountId) -> [String: String] {
     ["account": account, "repair": "yes"]
   }
@@ -25,6 +26,10 @@ enum ConnectionsSurface: Surface {
           flow: ConnectionFlow(
             .detail, id: parameters["account"], model: model, stage: context.stage),
           thing: parameters["thing"], repairs: parameters["repair"] != nil)
+      } else if let service = parameters["service"] {
+        OfferedService(
+          flow: ConnectionFlow(
+            .service(service), for: parameters["space"], model: model, stage: context.stage))
       } else {
         ConnectionsPage(model: model, stage: context.stage)
       }

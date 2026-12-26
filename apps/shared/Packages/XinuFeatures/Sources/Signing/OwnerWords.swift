@@ -5,8 +5,10 @@ import XinuSync
 
 /// What the owner's own signed requests do, in full sentences.
 enum OwnerWords {
-  static func title(_ body: OwnerBody) -> String {
+  /// `change`: the text that is signed with it, where there is one.
+  static func title(_ body: OwnerBody, _ change: String? = nil) -> String {
     switch body {
+    case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on full access"
     case .policy: "Confirm a change of your rules"
     case .limit(let limit): SpendingLimit(key: limit.limit).allow(limit.ceilingMicro)
     case .proposal(let proposal):
@@ -18,6 +20,8 @@ enum OwnerWords {
     case .resume: "Let Xinu Bot work again"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
+    case .linkRelay(let relay):
+      relay.url == nil ? "Stop using your own relay" : "Use your own relay"
     case .folder(let folder):
       folder.access == .write
         ? "Let your bots read and change this folder" : "Let your bots read this folder"
@@ -26,12 +30,14 @@ enum OwnerWords {
     case .device: "Add a device"
     case .release(let release): "Install version \(release.version) on your Mac"
     case .rollback(let rollback): "Go back to version \(rollback.version)"
+    case .mandate(let sheet): "Let \(sheet.bot) work without asking"
     }
   }
 
   /// What stands on the button that signs it.
-  static func act(_ body: OwnerBody) -> String {
+  static func act(_ body: OwnerBody, _ change: String? = nil) -> String {
     switch body {
+    case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on"
     case .policy: "Confirm change"
     case .limit(let limit): "Allow \(Money.words(limit.ceilingMicro))"
     case .proposal(let proposal): proposal.confirmReplace ? "Replace" : "Keep"
@@ -40,18 +46,21 @@ enum OwnerWords {
     case .purge: "Delete for good"
     case .resume: "Let it work"
     case .houseRemove: "Remove the house"
-    case .houseNoHeat: "Let it go on"
+    case .houseNoHeat: "It doesn't heat anything"
+    case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
     case .device: "Add device"
     case .release: "Install"
     case .rollback: "Go back"
+    case .mandate: "Let it do this"
     }
   }
 
   static func fields(_ body: OwnerBody) -> [ActionWords.Field] {
     let pairs: [(String, String?)] =
       switch body {
+      // Its whole text stands below.
       case .policy: []
       case .limit(let limit):
         [("Counts for", SpendingLimit(key: limit.limit).line), ("Only for the run", limit.runId)]
@@ -62,16 +71,35 @@ enum OwnerWords {
           ? [
             ("What goes", "Everything that was read through it, and what your bots made of that"),
             ("Stays", "What you wrote yourself"), ("Undo", "Not possible"),
-          ] : [("Items", purge.refs.joined(separator: "\n"))]
+          ] : [("What goes", things(purge.refs.count))]
       case .resume: []
       case .houseRemove: []
       case .houseNoHeat(let thing):
         [("Thing", thing.name), ("What you say of it", "What it runs does not heat")]
+      case .linkRelay(let relay):
+        [
+          ("Address", relay.url),
+          (
+            "What it learns",
+            relay.url == nil
+              ? nil
+              : "When your devices and your Mac connect, from which internet addresses, and how much they send. No content"
+          ),
+          ("The bill comes on day", relay.billDay.map(String.init)),
+        ]
       case .folder(let folder):
         [
           ("Folder", folder.path),
           ("Access", folder.access == .write ? "Read and change" : "Read only"),
-          ("Used for", Words.space(folder.space)),
+          ("Used for", Words.space(folder.space)), ("Copied by", folder.copiedBy),
+          (
+            "Before a change",
+            folder.access == .read
+              ? nil
+              : folder.copiedBy == nil
+                ? "Your bots ask when others can read it too" : "Your bots ask each time"
+          ),
+          ("Folders inside", "One that you took back stays closed until you share it itself"),
         ]
       case .resolve(let resolve): [("Action", resolve.actionId)]
       case .device(let device):
@@ -85,6 +113,7 @@ enum OwnerWords {
         ]
       case .release(let release):
         [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
+      case .mandate(let sheet): [("What it is for", sheet.purpose)]
       case .rollback(let rollback): [("Version", rollback.version)]
       }
     return pairs.compactMap { name, value in
@@ -131,11 +160,27 @@ enum OwnerWords {
     }
   }
 
+  /// Their ids say nothing to anybody. What they are stood on the list that this sheet came from.
+  static func things(_ count: Int) -> String {
+    count == 1
+      ? "The one thing on the list before this"
+      : "The \(count) things you picked on the list before this"
+  }
+
   /// A change that waits, one sentence for each thing in it. What gets signed is the exact text.
   static func lines(_ change: WaitingChanges.Change) -> [String] {
     if let folder = change.folder {
       let may = folder.access == "write" ? "read and change" : "read"
-      return ["Your bots may \(may) \(folder.path), for \(Words.space(folder.space))"]
+      let line = "Your bots may \(may) \(folder.path), for \(Words.space(folder.space))"
+      let others: String? =
+        switch folder.place {
+        case "copied": "\(folder.copiedBy ?? "A service") copies it"
+        case "shared": "Others can read it"
+        case "unknown": "Nobody could tell who else can read it"
+        default: nil
+        }
+      guard folder.access == "write", let others else { return [line] }
+      return [line, "\(others), so they ask before each change"]
     }
     if let words = change.words, !words.isEmpty { return words }
     return change.diff.split(separator: "\n").map(String.init)

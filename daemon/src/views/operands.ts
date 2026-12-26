@@ -1,7 +1,18 @@
 import type { Block, Json, Operand, Part, Scalar, View, Worked } from '@xinu/proto';
-import { type Outcome, failed, unitOf, workOut } from './derive.ts';
+import { type Outcome, failed, toldIn, unitOf, workOut } from './derive.ts';
 import { type Amount, amountOf, canonical, dayIn, holds, isTooLarge, tidy } from './numbers.ts';
-import { type Row, type State, blockRows, isEmpty, isWorked, omit, textOf } from './rows.ts';
+import {
+  type Row,
+  type State,
+  Lacks,
+  blockRows,
+  isEmpty,
+  isWorked,
+  omit,
+  ruledRows,
+  textOf,
+  unfiltered,
+} from './rows.ts';
 
 /**
  * What code works out of two values: `left`, `per` and `until` (R-405). Each side is a number, a date, a block that holds
@@ -29,8 +40,7 @@ export function cellIn(
   if (first < 0) return undefined;
   const block = view.blocks.find((b) => b.id === name.slice(0, first));
   if (block === undefined) return undefined;
-  const whole = block.type === 'list' || block.type === 'table' ? (omit(block, 'where') as Block) : block;
-  const rows = blockRows(view, whole) ?? [];
+  const rows = blockRows(view, unfiltered(block)) ?? [];
   const wanted = name.slice(first + 1, last);
   const only = first === last ? (rows.length === 1 ? rows[0] : undefined) : undefined;
   const row =
@@ -53,7 +63,8 @@ function sideOf(view: View, o: Operand | undefined, state: State): Found {
     if (!cell.rows.some((r) => cell.field in r)) return { fault: 'no_such_field' };
     if (isEmpty(v)) return { ...NOTHING, missing: 1 };
     if (isTooLarge(v)) return { fault: 'too_large' };
-    return read(v, unitOf(cell.block, cell.field));
+    const side = read(v, unitOf(cell.block, cell.field));
+    return new Lacks(cell.block).of(cell.row).isPart(cell.field) ? { ...side, missing: 1 } : side;
   }
   return amountOf(o) === null && dayIn(o) === null ? NO_VALUE : read(o, '');
 }
@@ -83,7 +94,8 @@ function ofRows(view: View, p: Part, state: State): Found {
   if (isOfTwo(p)) return NO_VALUE;
   const block = view.blocks.find((b) => b.id === p.of.block);
   if (block === undefined) return { fault: 'no_such_rows' };
-  const rows = blockRows(view, block, state);
+  // The rows are those of a figure of its own: no total among them, and a date range without an event.
+  const rows = ruledRows(view, block, p, state);
   if (rows === null) return { fault: 'no_such_rows' };
   const got = workOut(p, rows, state, block);
   if (failed(got)) return got;
@@ -126,15 +138,14 @@ export function ofTwo(view: View, w: Worked, state: State, today: string | undef
   if (w.rule === 'per') {
     if (y.n === 0) return { ...asked, ...missing };
     if (!holds(x.n / y.n)) return { side: 'b', fault: 'too_large' };
-    return { ...asked, result: tidy(x.n / y.n), ...missing, ...inUnit(w.unit ?? perUnit(x, y)) };
+    return { ...asked, result: tidy(x.n / y.n), ...missing, ...toldIn(w.unit, { unit: perUnit(x, y) }) };
   }
   if (x.unit !== '' && y.unit !== '' && canonical(x.unit) !== canonical(y.unit))
     return { side: 'b', fault: 'mixed_units' };
   if (!holds(x.n - y.n)) return { side: 'b', fault: 'too_large' };
-  return { ...asked, result: tidy(x.n - y.n), ...missing, ...inUnit(w.unit ?? (x.unit || y.unit)) };
+  return { ...asked, result: tidy(x.n - y.n), ...missing, ...toldIn(w.unit, { unit: x.unit || y.unit }) };
 }
 const lacking = (missing: number): { missing?: number } => (missing === 0 ? {} : { missing });
-const inUnit = (unit: string): { unit?: string } => (unit === '' ? {} : { unit });
 
 const EACH = /^(\S+?)\s?(?:\/|\s(?:an?|per|each)\s)\s?(\S+)$/;
 

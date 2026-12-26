@@ -14,6 +14,12 @@ import XinuProtocol
     ("calendar", "create", "Create this event?", "Create event"),
     ("sign_in", "use", "Sign in?", "Sign in once"),
     ("files_write", "trash", "Put this file in the Trash?", "Put in the Trash"),
+    ("sheet", "create", "Make this table?", "Make table"),
+    ("sheet", "edit", "Change this table?", "Change table"),
+    ("sheet", "undo", "Take back this change?", "Take back"),
+    ("doc", "create", "Make this document?", "Make document"),
+    ("doc", "edit", "Change this document?", "Change document"),
+    ("doc", "pdf", "Make this PDF?", "Make PDF"),
     ("mcp:notes:make a note", "call", "Use “make a note” of the add-on “notes”?", "Do this once"),
   ]) func aQuestionAndItsPill(tool: String, operation: String, question: String, pill: String) {
     let content = samples.action(tool: tool, operation: operation)
@@ -29,7 +35,20 @@ import XinuProtocol
       OwnerHouseNoHeat(
         expiresAt: 0, epoch: 1, deviceId: "", nonce: "", part: "", name: "Desk plug"))
     #expect(OwnerWords.title(harmless) == "Let Desk plug go on without your signature")
-    #expect(OwnerWords.act(harmless) == "Let it go on")
+    #expect(OwnerWords.act(harmless) == "It doesn't heat anything")
+  }
+
+  @Test func thePillsOfARelay() {
+    let relay = { (url: String?) in
+      OwnerBody.linkRelay(
+        OwnerLinkRelay(expiresAt: 0, epoch: 1, deviceId: "", nonce: "", url: url, billDay: 14))
+    }
+    let new = relay("https://relay.example/")
+    #expect(OwnerWords.act(new) == "Use this relay")
+    #expect(OwnerWords.fields(new).first?.value == "https://relay.example/")
+    let seen = OwnerWords.fields(new).first { $0.name == "What it learns" }?.value
+    #expect(seen?.contains("internet addresses") == true && seen?.contains("No content") == true)
+    #expect(OwnerWords.act(relay(nil)) == "Stop using it")
   }
 
   /// What the line below the question leaves out has to stand among the facts.

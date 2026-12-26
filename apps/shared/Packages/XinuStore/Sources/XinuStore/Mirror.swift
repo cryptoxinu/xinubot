@@ -46,6 +46,7 @@ extension Store {
       let before = try XinuStore.link(db)
       for entry in snapshot.missed {
         try remove(refs: entry.refs, seqs: entry.seqs ?? [], db)
+        try drop(reworded: entry.reworded ?? [], db)
         let kept = ClientEntry(
           kind: .init(rawValue: entry.kind.rawValue)!, id: entry.id, refs: entry.refs,
           proof: entry.proof)
@@ -60,6 +61,8 @@ extension Store {
         try endEpoch(db)
       }
       for thread in snapshot.threads { try put(thread, db) }
+      // A view stays readable without the daemon, as long as its thread is there.
+      try db.execute(sql: "DELETE FROM views WHERE thread_id NOT IN (SELECT id FROM threads)")
       for message in snapshot.messages { try put(message, seq: nil, db) }
       for card in snapshot.cards { try put(card, seq: nil, db) }
       for (index, bot) in snapshot.bots.enumerated() { try put(bot, index, db) }
@@ -76,11 +79,11 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE link SET last_seq = ?, state_seq = ?, ledger_n = ?, epoch = ?, next_expected_at = ?, inbox = ?,
-            needs_snapshot = 0
+            paused = ifnull(?, paused), needs_snapshot = 0
           """,
         arguments: [
           snapshot.seq, snapshot.stateSeq, snapshot.ledgerN, snapshot.epoch,
-          snapshot.nextExpectedAt.value, try encoded(snapshot.inbox),
+          snapshot.nextExpectedAt.value, try encoded(snapshot.inbox), snapshot.paused,
         ])
     }
   }
@@ -96,7 +99,7 @@ extension Store {
   public func erase() async throws {
     try await db.write { db in
       try dropMirror(db)
-      for table in ["outbox", "ledger", "composer", "house"] {
+      for table in ["outbox", "ledger", "composer", "views", "house"] {
         try db.execute(sql: "DELETE FROM \(table)")
       }
       try db.execute(
@@ -150,6 +153,7 @@ extension Store {
     case .systemResumed: try db.execute(sql: "UPDATE link SET paused = 0")
     case .purgeApplied(let purge):
       try remove(refs: purge.refs, seqs: purge.seqs, db)
+      try drop(reworded: purge.reworded ?? [], db)
       if let proof = purge.proof {
         try keep(
           ClientEntry(kind: .purge, id: purge.tombstoneId, refs: purge.refs, proof: proof),
@@ -160,6 +164,7 @@ extension Store {
     case .deviceChanged(let change):
       // Kept as the daemon signed it, so that this device can bring it back after a restore.
       if let entry = change.entry { try keep(entry, n: 0, db) }
+    case .viewChanged(let change): try heard(of: change.viewId, rev: change.rev, db)
     default: break
     }
   }
@@ -352,7 +357,8 @@ extension Store {
       for (table, column) in [
         ("threads", "id"), ("messages", "id"), ("messages", "thread_id"), ("cards", "id"),
         ("cards", "thread_id"), ("drafts", "id"), ("drafts", "card_id"), ("runs", "thread_id"),
-        ("composer", "thread_id"), ("history", "thread_id"),
+        ("composer", "thread_id"), ("history", "thread_id"), ("views", "id"),
+        ("views", "thread_id"),
       ] { try db.execute(sql: "DELETE FROM \(table) WHERE \(column) = ?", arguments: [ref]) }
       try db.execute(
         sql: "UPDATE events SET type = 'purged', json = NULL WHERE thread_id = ? OR instr(json, ?)",
@@ -365,6 +371,12 @@ extension Store {
         arguments: ["unsent:\(ref)", "read:\(ref)"])
       files.drop(ref)
     }
+  }
+
+  /// Words went out of a view that stays. The copy here has them still, under the same revision, so it goes and is read
+  /// again when somebody looks at it. What else is named comes as an event of its own.
+  private func drop(reworded ids: [String], _ db: Database) throws {
+    for id in ids { try db.execute(sql: "DELETE FROM views WHERE id = ?", arguments: [id]) }
   }
 
   /// A daemon under another key counts from another number. The one that came back from a backup has not heard yet what
@@ -390,6 +402,8 @@ extension Store {
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
         UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending');
         """)
+    // Of a view it can have another one under the same revision or an earlier one.
+    try db.execute(sql: "DELETE FROM views")
     // The daemon counts from an earlier number again, so what it has now may be anything.
     for thread in try String.fetchAll(db, sql: "SELECT thread_id FROM composer") {
       var composer = try XinuStore.composer(thread, db)

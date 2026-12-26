@@ -27,6 +27,8 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
       'Every bot needs your OK each time to use mail, send in Work',
     ],
     ['thing_setting', 'ada/*/shell.*', 'block', 'Ada may never run commands on your Mac'],
+    ['thing_setting', 'ada/work/sheet', 'block', 'Ada may never read and change tables in Work'],
+    ['thing_setting', 'ada/*/doc.pdf', 'always_ask', 'Ada needs your OK each time to make PDFs'],
     [
       ...(['thing_setting', 'poppy/personal/calendar.create', 'allow'] as const),
       'Poppy may create events in your personal calendar without asking',
@@ -56,6 +58,18 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
       'Your bots may never use add_task of tasks',
     ],
     ['thing_setting', 'connection.acc_1.paused', false, 'A connection goes on'],
+    ['thing_setting', 'full_access', { choice: 'on', manifest: 'a'.repeat(64) }, 'Every bot has full access'],
+    ['thing_setting', 'full_access', 'ask_first', 'Every bot asks you first'],
+    ['thing_setting', 'full_access', null, 'Nothing is chosen for every bot'],
+    ['thing_setting', 'ada.full_access', { choice: 'on', manifest: 'odd' }, 'Ada asks you first'],
+    ['thing_setting', 'ada.full_access', null, 'Ada does as every bot does'],
+    [
+      ...(['thing_setting', 'send.known', 'send'] as const),
+      'Messages to people you have written to go out without being shown to you',
+    ],
+    ['thing_setting', 'send.new', 'show', 'Messages to new people are shown to you first'],
+    ['thing_setting', 'undo_seconds', 20, 'What is sent waits 20 seconds, so that you can undo it'],
+    ['thing_setting', 'local_only.work', true, 'Nothing from Work goes to a search outside this Mac'],
     [
       'thing_setting',
       'mcp:tasks:list',

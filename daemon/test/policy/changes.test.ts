@@ -19,7 +19,7 @@ test('policy.confirm', async (t) => {
     const { p } = await changesStart(t);
     const w = await p.atWork();
     const a = await stage(p, setting('block'), setting('always_ask', 'primary/work/fixture_other.do'));
-    assert.equal(a.diff.split('\n').length, 2);
+    assert.equal(a.diff.split('\n').filter((line) => line.includes(' -> ')).length, 2);
     assert.equal(itemOf(p, SEND), null);
     assert.equal((await p.judge(w.ctx, send(reply(p.mail)))).answer, 'ask');
     assert.deepEqual(await confirm(p, a), {
@@ -148,7 +148,7 @@ test('self_widening', async (t) => {
     }
     // An automation changed through its tool is no file, and needs a signature in every mode.
     const d = await p.judge(w.ctx, write({ risks: ['automation_change'] }));
-    assert.deepEqual([d.answer, d.floor, d.choices], ['ask', true, ['once', 'deny']]);
+    assert.deepEqual([d.answer, d.floor, d.choices], ['ask', false, ['once', 'deny']]);
   });
 
   await t.test('the files on the disk', async () => {
@@ -170,11 +170,17 @@ test('self_widening', async (t) => {
     await read();
     await read();
     const found = waiting(p);
-    assert.equal(found.length, 2, 'each edit waits once');
-    for (const x of found) {
-      assert.deepEqual([x.tainted, x.origin], [1, 'untrusted']);
-      assert.match(x.diff, /^Changed in the file rules\/(rules|grants)\.yaml\n/);
-    }
+    assert.equal(found.length, 1, 'an edit waits once');
+    assert.deepEqual([found[0]?.tainted, found[0]?.origin], [1, 'untrusted']);
+    assert.match(found[0]?.diff ?? '', /^Changed in the file rules\/rules\.yaml\n/);
+    // A term is asked for on a mandate. A file only says so, and what it says allows nothing.
+    const said = (): string[] =>
+      p
+        .cards('notice')
+        .filter((c) => c.state === 'open' && c.body['code'] === 'rules_file_unreadable')
+        .map((c) => JSON.stringify(c.body['text']));
+    assert.equal(said().length, 1);
+    assert.match(said()[0] ?? '', /grants\.yaml .* term of a mandate/);
     assert.equal(itemOf(p, '*/*/fixture_other.do'), '"always_ask"');
     assert.equal((await p.judge(w.ctx, other())).floor, true);
     const eve = send(reply(p.mail, 'th-2', ['eve@new.example']));
@@ -198,16 +204,15 @@ test('self_widening', async (t) => {
     symlinkSync(grantsFile, rulesFile);
     await read();
     assert.equal(itemOf(p, '*/*/fixture_other.do'), '"always_ask"');
-    assert.deepEqual(waiting(p).length, 1, 'what no file says any more waits no longer');
-    const notices = p.cards('notice').filter((c) => c.body['code'] === 'rules_file_unreadable');
-    assert.equal(notices.filter((c) => c.state === 'open').length, 1);
+    assert.deepEqual(waiting(p), [], 'what no file says any more waits no longer');
+    assert.equal(said().length, 2, 'one for each file');
 
     // A confirmed change writes the rules again, and no file whose edit has no answer.
     rmSync(rulesFile);
     await confirm(p, await stage(p, setting('block')));
     assert.match(readFileSync(rulesFile, 'utf8'), /value: block/);
     assert.match(readFileSync(grantsFile, 'utf8'), /th-2/);
-    assert.deepEqual(waiting(p).length, 1);
+    assert.deepEqual([waiting(p), said().length], [[], 1]);
   });
 });
 
@@ -371,7 +376,7 @@ test('host_approval', async (t) => {
     'its grant counts for nothing',
   );
   const on = await stage(p, setting('allow', HOST));
-  assert.match(on.diff, /\(loosens\)\nAccepted risk 20:/);
+  assert.match(on.diff, /\(loosens\)\nTouch ID on the Mac .*\nAccepted risk 20:/);
   await assert.rejects(confirm(p, on, {}, mac), { code: 'policy_blocked' });
   assert.equal(allowed(), false);
   p.tx((t) => p.port('grants').revoke(t, planted, 'owner'));

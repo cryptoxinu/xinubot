@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import type { Json } from '@xinu/proto';
+import { type TestContext, test } from 'node:test';
+import type { Json, Mode } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { digestOf } from '../../src/access/manifest.ts';
+import { choiceOf } from '../../src/policy/access.ts';
 import { isLocalOnly, toolsOf } from '../../src/policy/settings.ts';
 import { blankDenial } from '../../src/policy/untold.ts';
 import { countingValue, findItem } from '../../src/policy/signed-items.ts';
@@ -10,6 +12,7 @@ import { fill } from '../helper/fill.ts';
 import { RECIPE, botsStart } from '../support/bots-start.ts';
 import { rest } from '../support/engine-start.ts';
 import { foldersStart } from '../support/folders.ts';
+import { FIXTURES, wireAccess } from '../support/full-access.ts';
 import { hostBeside, putBack, rowsOf } from '../support/host-beside.ts';
 import type { HostMemory } from '../support/host-memory.ts';
 import { SEND, changesStart, confirm, setting, stage } from '../support/policy-changes.ts';
@@ -109,28 +112,41 @@ function lateKey(p: PolicyTest, memory: HostMemory) {
   };
 }
 
-test('policy_closed.late_key: what a bot had by a key that was not known yet goes with the bot', async (t) => {
-  const { memory, wire, meets } = hostBeside();
+// Xinu Host learns the key before it hears that the bot is gone, or after it. What was signed for the bot is gone either
+// way; only of a rule that it took once does it know that one is missing.
+const LATE_KEYS = [
+  { hears: 'after', mode: 'read_only' },
+  { hears: 'before', mode: 'ask' },
+] as const;
+for (const { hears, mode } of LATE_KEYS)
+  test(`policy_closed.late_key: what a bot had by a key that was not known yet goes with the bot, heard of ${hears} the key`, (t) =>
+    lateKeyOfBot(t, hears, mode));
+
+async function lateKeyOfBot(t: TestContext, hears: 'before' | 'after', mode: Mode): Promise<void> {
+  const { memory, wire, meets, mac } = hostBeside();
   const b = await botsStart(t, wire);
   const { restart } = await meets(b);
   await b.made('ada');
   const { learns, byIt } = lateKey(b, memory);
   await byIt('bot_permission', 'ada.mode', 'run_everything');
   const old = rowsOf(b);
+  mac.down = hears === 'after';
   const { changeId } = await b.route<{ changeId: string }>('DELETE /bots/{slug}', {
     ...{ params: { slug: 'ada' }, body: { keepKnowledge: false, clientOpId: 'op' } },
   });
+  await rest();
+  mac.down = false;
   learns();
   await restart();
   assert.deepEqual(pendingRows(b), [], 'what was refused has its answer now');
   await b.route('POST /home/revert', { body: { commit: changeId, clientOpId: 'op' } });
   await restart(putBack(old));
-  assert.deepEqual([rightsOf(b, 'ada').mode, rightsOf(b, 'ada').spaces], ['read_only', []]);
+  assert.deepEqual([rightsOf(b, 'ada').mode, rightsOf(b, 'ada').spaces], [mode, []]);
   // What the owner signs from now on counts, by either phone.
   await b.right('ada.spaces', ['work']);
   await b.right('ada.mode', 'run_everything');
   assert.deepEqual([rightsOf(b, 'ada').mode, rightsOf(b, 'ada').spaces], ['run_everything', ['work']]);
-});
+}
 
 test('policy_closed.late_key: a space stays on this Mac although it was opened by a key that was not known yet', async (t) => {
   const { wire, meets, memory } = hostBeside();
@@ -326,19 +342,117 @@ test('policy_closed.local_only: a space that was kept on this Mac stays there', 
   assert.equal(local(), false);
 });
 
+test('policy_closed.access: full access that ended by one tap, or with its bot, does not come back with an old copy', async (t) => {
+  const { wire, meets, memory } = hostBeside();
+  const b = await botsStart(t, (h) => {
+    wire(h);
+    wireAccess(h);
+  });
+  const { restart, refused } = await meets(b);
+  for (const slug of ['ada', 'ben']) await b.made(slug);
+  const on: Json = { choice: 'on', manifest: digestOf(FIXTURES) };
+  const says = async (key: string, value: Json): Promise<void> => {
+    const asked = await stage(b, { kind: 'thing_setting', key, value });
+    if (asked.inForce !== true) await confirm(b, asked);
+  };
+  const isOn = (): boolean[] => ['ada', 'ben', 'primary'].map((bot) => b.port('access').on(bot));
+  await says('full_access', on);
+  await says('ada.full_access', on);
+  await says('send.known', 'send');
+  assert.deepEqual([isOn(), b.port('access').choice('known')], [[true, true, true], 'send']);
+  const old = rowsOf(b);
+
+  // One tap ends that of Ada as well, and Xinu Host hears of both.
+  await says('full_access', 'ask_first');
+  await says('send.known', 'show');
+  await rest();
+  const closed = (): string[] =>
+    memory
+      .known()
+      .rules.filter((x) => x.closed !== undefined)
+      .map((x) => x.key);
+  assert.deepEqual(closed().sort(), ['ada.full_access', 'full_access', 'send.known']);
+  assert.deepEqual([isOn(), pendingRows(b)], [[false, false, false], []]);
+  await restart(putBack(old));
+  assert.deepEqual([isOn(), b.port('access').choice('known')], [[false, false, false], 'show']);
+  assert.ok(refused().some((x) => x['refused'] === 'old'));
+  // Without its row "Ask first" still stands, in every mode.
+  await restart((db) => db.exec("DELETE FROM policy_items WHERE key LIKE '%full_access'"));
+  assert.equal(
+    b.read((r) => choiceOf(r, 'ben')),
+    'ask_first',
+  );
+
+  await says('full_access', on);
+  await says('ada.full_access', on);
+  assert.deepEqual(isOn(), [true, true, true]);
+  const again = rowsOf(b);
+  const { changeId } = await b.route<{ changeId: string }>('DELETE /bots/{slug}', {
+    ...{ params: { slug: 'ada' }, body: { keepKnowledge: false, clientOpId: 'op' } },
+  });
+  await rest();
+  const missed = refused().length;
+  await b.route('POST /home/revert', { body: { commit: changeId, clientOpId: 'op' } });
+  await b.right('ada.spaces', ['work']);
+  await restart();
+  assert.deepEqual(isOn(), [false, true, true], 'the next bot of the name asks first');
+  assert.deepEqual(
+    refused()
+      .slice(missed)
+      .filter(({ key }) => typeof key === 'string' && key.startsWith('ada.')),
+    [],
+    'and nobody misses a rule there',
+  );
+  await restart(putBack(again));
+  assert.equal(b.port('access').on('ada'), false);
+  await says('ada.full_access', null);
+  assert.equal(b.port('access').on('ada'), true, 'until the owner says that it does as every bot does');
+});
+
+test('policy_closed.folder: one in an open folder stays closed when an old copy has never heard of it', async (t) => {
+  const { wire, meets } = hostBeside();
+  const { p, folders, make, add } = await foldersStart(t, wire);
+  const { restart } = await meets(p);
+  const inner = make('papers/private');
+  await add(make('papers'), 'write');
+  const old = rowsOf(p, 'folders');
+  const id = await add(inner, 'write');
+  const isClosed = (): boolean =>
+    folders.layers('work').some(({ path, folder }) => path === inner && folder === null);
+  assert.equal(isClosed(), false);
+  p.tx((tx) => folders.revoke(tx, id));
+  await rest();
+  assert.equal(isClosed(), true);
+  await restart(putBack(old, 'folders'));
+  assert.equal(folders.list().length, 1, 'the one around it is open');
+  assert.equal(isClosed(), true);
+  await add(inner, 'read');
+  assert.equal(isClosed(), false, 'until the owner signs it again');
+});
+
 test('policy_closed.folder: a folder that was closed does not open again', async (t) => {
   const { wire, meets, memory } = hostBeside();
   const { p, folders, make, add } = await foldersStart(t, wire);
-  const { restart, refused } = await meets(p);
+  const { ask, restart, refused } = await meets(p);
   const [id, other] = [await add(make('papers'), 'write'), await add(make('more'))];
   p.tx((tx) => folders.revoke(tx, id));
   await rest();
-  assert.deepEqual(memory.known().closed, [{ kind: 'folder', key: id }]);
+  assert.deepEqual(memory.known().closed, [{ kind: 'folder', key: id, path: make('papers') }]);
+  p.tx((tx) => tx.prepare('UPDATE folders SET revoked_at = NULL WHERE id = ?').run([id]));
+  assert.deepEqual(
+    folders.list().map((f) => f.id),
+    [other],
+    'without a restart too',
+  );
+  // An earlier version has told it without its path.
+  memory.closedOnes.set(`folder ${id}`, { at: 1 });
   await restart((db) => db.exec('UPDATE folders SET revoked_at = NULL'));
   assert.deepEqual(
     folders.list().map((f) => f.id),
     [other],
   );
+  await ask();
+  assert.equal(memory.known().closed[0]?.path, make('papers'));
   assert.deepEqual(
     refused().map((b) => [b['refused'], b['kind'], b['key']]),
     [['old', 'folder', id]],

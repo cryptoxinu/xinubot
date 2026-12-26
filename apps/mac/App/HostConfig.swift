@@ -1,6 +1,7 @@
 import DaemonHost
 import Foundation
 import HelperCore
+import PermissionGuide
 
 /// The names of this build, from the Info.plist that its signature seals.
 struct HostConfig: Sendable, Equatable {
@@ -42,6 +43,17 @@ struct HostConfig: Sendable, Equatable {
   static var enteredName: String? {
     get { UserDefaults.standard.string(forKey: "Name") }
     set { UserDefaults.standard.set(newValue, forKey: "Name") }
+  }
+
+  /// What the window "Permissions" asked for, over a new start of the app. It gives nobody a right.
+  static var guideMemory: GuideMemory {
+    get {
+      UserDefaults.standard.data(forKey: "PermissionGuide")
+        .flatMap { try? JSONDecoder().decode(GuideMemory.self, from: $0) } ?? .init()
+    }
+    set {
+      UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "PermissionGuide")
+    }
   }
 
   init?(_ info: [String: Any]) {
@@ -117,11 +129,16 @@ enum StartGate {
 enum StartHold: Equatable {
   /// The Mac was not unlocked since its start.
   case locked
+  /// The volume with the data is not open. After a start of the Mac this can take a minute.
+  case closed
   case damaged
   case other
 
+  struct VolumeIsClosed: Error {}
+
   init(_ error: any Error) {
     switch error {
+    case is VolumeIsClosed: self = .closed
     case let failure as HelperFailure where failure.code == .hostLocked: self = .locked
     case let failure as HelperFailure where failure == StateBox.damaged: self = .damaged
     default: self = .other
@@ -131,6 +148,9 @@ enum StartHold: Equatable {
   var sentence: String {
     switch self {
     case .locked: "Xinu Host waits until this Mac is unlocked."
+    case .closed:
+      "The volume with the data of Xinu Bot is not open. Xinu Host waits for it. If this stays, run home-setup.sh "
+        + "again as an administrator."
     case .damaged:
       "The list of your devices and permissions in the Keychain is damaged. Xinu Bot was not started, because an "
         + "empty list would forget which devices you revoked."

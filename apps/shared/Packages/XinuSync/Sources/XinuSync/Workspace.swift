@@ -38,9 +38,12 @@ public final class Workspace {
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
+  public let connection: Connection
   public let news: News
   /// What the stream says of the house.
   public let house: HouseFeed
+  /// Nil when no restored Mac took over, or when nothing is to be asked about the one before it any more.
+  public let earlier: EarlierMacWatch?
   public let deviceId: DeviceId
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
@@ -58,6 +61,8 @@ public final class Workspace {
   @ObservationIgnored private let buildEnds: Date?
   /// What the daemon has as the address of this device since the app was opened.
   @ObservationIgnored private var registered: PushRegistration?
+  @ObservationIgnored private var registering: Task<Void, Never>?
+  @ObservationIgnored private var registersAgain = false
   /// Whether the system lets the app show notices.
   public private(set) var noticePermission: NoticePermission = .notAsked
   /// Whether notices on this device have the bot's name and words. Off at the start (S2).
@@ -73,6 +78,8 @@ public final class Workspace {
   var arrivals: [DeviceId: Millis]
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
+  /// The last entry of the log that this device had seen when it was paired or started.
+  @ObservationIgnored let auditSeen: Int?
   /// Nil when the daemon has it.
   @ObservationIgnored private let secret: Secret?
   @ObservationIgnored let clock: any Clock<Duration>
@@ -83,13 +90,16 @@ public final class Workspace {
 
   init(
     platform: Platform, store: Store, identity: Identity, identities: any IdentityStore,
-    transport: any Transport, clock: any Clock<Duration>, now: @escaping @Sendable () -> Date,
+    transport: any Transport, earlier: EarlierMacWatch?, clock: any Clock<Duration>,
+    now: @escaping @Sendable () -> Date,
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
-    onSecret: @escaping @Sendable () async -> Void
+    onSecret: @escaping @Sendable () async -> Void,
+    onLink: @escaping @Sendable (LinkView) async -> Void
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
+    self.earlier = earlier
     self.now = now
     vault = platform.keys
     keys = identity.keys
@@ -103,6 +113,7 @@ public final class Workspace {
     arrivals = identity.arrivals ?? [:]
     session = platform.session
     links = platform.links
+    auditSeen = identity.auditN
     notices = platform.notifier
     self.clock = clock
     deviceId = identity.deviceId
@@ -118,6 +129,8 @@ public final class Workspace {
       notifier: platform.notifier, live: live, news: news, house: house, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked)
+    connection = Connection(
+      engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
     secret =
       identity.gaveSecret == true
       ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
@@ -149,6 +162,13 @@ public final class Workspace {
       news.onDevices = { [weak self] in Task { await self?.checkDevices() } }
       await ownNotices.build(ends: buildEnds, now: now())
       noticePermission = await notices.permission()
+    }
+    await connection.open()
+    if let earlier {
+      // Apart from the connection, which must not wait for a Mac that is gone.
+      await engine.whenLive { [weak earlier] in
+        Task { [earlier] in await earlier?.look() }
+      }
     }
     let states = await engine.state
     watching = [
@@ -220,22 +240,24 @@ public final class Workspace {
           $0.mutation.kind == .message && [.queued, .sending, .accepted, .held].contains($0.state)
         }
       },
-      answers: { [engine] in
-        let daemon = await engine.daemon
-        do {
-          try await daemon.hello()
-          return true
-        } catch DaemonError.tooOld { return true } catch { return false }
+      unsent: { [store] in
+        // Refused or too late, the words are still here for the owner to take, and nowhere else.
+        let left = (try? await store.outbox())?.count {
+          $0.state == .kept
+            || $0.mutation.kind == .message && [.refused, .expired].contains($0.state)
+        }
+        return (left ?? 0) + ((try? await store.unsentTexts()) ?? 0)
       },
-      pause: { [engine] id in
-        let order: JSONObject = ["clientOpId": .string(id.uuidString.lowercased())]
-        let _: JSONObject = try await engine.daemon.call("POST", "/pause", order)
-      })
+      answers: { [engine] in await engine.daemon.isThere() },
+      pause: { [engine] in try await engine.daemon.pauseEverything() })
   }
 
   func close() async {
     for task in watching { task.cancel() }
+    connection.close()
     idling?.cancel()
+    earlier?.close()
+    registering?.cancel()
     await engine.stop()
     await engine.daemon.transport.close()
     try? store.close()
@@ -285,7 +307,22 @@ public final class Workspace {
 
   /// The daemon learns where the push service finds this device, once for each opening and again when it changed. The
   /// pushes are sealed for a key that only this pairing has.
-  func registerForPush() async {
+  ///
+  /// The push service can take its time or never answer, so nothing waits for it. One attempt at a time; what is asked
+  /// meanwhile, as when the way to the Mac is back, is one more after it.
+  func registerForPush() {
+    registersAgain = true
+    guard registering == nil else { return }
+    registering = Task { [weak self] in
+      while !Task.isCancelled, self?.registersAgain == true {
+        self?.registersAgain = false
+        await self?.register()
+      }
+      self?.registering = nil
+    }
+  }
+
+  private func register() async {
     guard let address = try? await notices.register(), address != registered else { return }
     do {
       let key = try vault.pushKey(keys) ?? vault.makePushKey(keys)
@@ -305,13 +342,13 @@ public final class Workspace {
   /// The tap on "Turn them on". The system asks once; after a no only its own settings help.
   public func allowNotices() async {
     noticePermission = await notices.askPermission() ? .allowed : .refused
-    if noticePermission == .allowed { await registerForPush() }
+    if noticePermission == .allowed { registerForPush() }
   }
 
   /// Again when the app comes back, as from the settings of the system.
   func lookAtPermission() async {
     noticePermission = await notices.permission()
-    if noticePermission == .allowed { await registerForPush() }
+    if noticePermission == .allowed { registerForPush() }
   }
 
   /// Whether notices on this device say who asks and what for. The extension reads the same record.
@@ -408,12 +445,20 @@ public final class Workspace {
 
   // MARK: Acting
 
+  /// Whether the Mac is new enough for this route of the protocol, such as `GET /update`. A screen that needs a newer
+  /// one says "Update Xinu Bot on your Mac" in its own place, and the rest goes on.
+  public func has(_ route: String) async -> Bool { await engine.has(route) }
+
   /// Another route on a live, verified link, or not at all.
   @discardableResult
   public func now(_ mutation: Mutation) async throws -> JSONValue {
     let data = try await engine.now(mutation)
+    if mutation.isTapOnView { try? await store.took(mutation) }
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
+
+  /// What a screen shows and this device does not keep: on a live, verified link, or not at all.
+  public func read(_ path: String) async throws -> Data { try await engine.read(path) }
 
   /// Kept on this device in one step, which also takes `typed` out of the composer it was written in, if that still
   /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread.
@@ -432,6 +477,12 @@ public final class Workspace {
       id: UUID(), at: now().millis, emptying: typed.map { ($0, composer) })
     Task { await engine.flush() }
     if typed != nil { Task { await ownerState.putUnsent(composer) } }
+  }
+
+  /// Into the field of another talk, in front of what is there. Only a tap on Send sends it.
+  public func move(_ left: LeftOver, into thread: ThreadId) async throws {
+    guard try await store.move(left, into: thread) else { return }
+    Task { await ownerState.putUnsent(thread) }
   }
 
   /// Keeps a copy of the file, which the outbox uploads before the message that names it. Hashing and writing a large
@@ -482,10 +533,12 @@ public final class Workspace {
     try await links.consent(url, callbackScheme: callbackScheme)
   }
 
-  /// The card was in front of the owner for a second.
-  public func seen(_ card: CardRecord) async {
-    _ = try? await engine.now(
+  /// The card was in front of the owner for a second. Returns whether the Mac knows it now.
+  @discardableResult
+  public func seen(_ card: CardRecord) async -> Bool {
+    let told = try? await engine.now(
       Mutation(kind: .seen, route: "POST /cards/\(card.id)/seen", cardId: card.id))
+    return told != nil
   }
 
   /// Older events of a thread. Returns whether there are more.
@@ -542,6 +595,21 @@ public final class Workspace {
     return data
   }
 
+  /// One revision of a view, or the newest where none is named, checked and as the daemon stored it. It is kept for the
+  /// times without a connection. What was removed or restored while the answer was on its way is not in it: then it is
+  /// asked for again.
+  public func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer {
+    while true {
+      let link = try? await store.link()
+      let answer: ViewAnswer = try await engine.daemon.get(
+        "/views/\(id)\(rev.map { "?rev=\($0)" } ?? "")")
+      guard answer.view.id == id else { throw DaemonError.unreadable }
+      if (try? await store.keepView(answer.view, of: thread, asked: link)) != false {
+        return answer
+      }
+    }
+  }
+
   /// Which build runs at the Mac, what is there, and how an update goes.
   public func updateStatus() async throws -> UpdateStatus { try await read("/update") }
 
@@ -552,7 +620,7 @@ public final class Workspace {
     try await read("/tasks/\(bot)/\(name)")
   }
 
-  private func read<T: Decodable>(_ path: String) async throws -> T {
+  func read<T: Decodable>(_ path: String) async throws -> T {
     let data = try await engine.read(path)
     guard let answer: T = Lenient.decode(try JSONDecoder().decode(JSONValue.self, from: data))
     else { throw DaemonError.unreadable }
@@ -606,6 +674,7 @@ public final class Workspace {
       "decision": .string(decision.rawValue), "authority": try json(signed.authority),
     ]
     if let grant = signed.grant { body["grant"] = try json(grant) }
+    if let selection = signed.selection { body["selection"] = try json(selection) }
     try await outbox.enqueue(
       Mutation(
         kind: .decision, route: "POST /actions/\(approval.actionId)/decision", body: body,
@@ -633,6 +702,28 @@ public final class Workspace {
     }
     try await now(
       Mutation(kind: .other, route: "POST /policy/confirm", body: ["grants": try json(grants)]))
+  }
+
+  /// A sheet as the daemon draws it for this wish. It gives nothing until it is signed.
+  public func draw(_ draft: MandateDraft) async throws -> VerifiedOffer {
+    let answer = try await now(
+      Mutation(
+        kind: .other, route: "POST /mandates/pending", body: ["draft": try json(draft)]))
+    let offer = try JSONDecoder().decode(MandateOffer.self, from: JSONEncoder().encode(answer))
+    return try verify(offer)
+  }
+
+  /// The sheets of what a bot may do alone, all of them or none, under one Face ID (L42c, rule 19).
+  public func confirm(
+    _ sheets: [VerifiedOffer], covering: [String: Set<GrantSwitch>], reason: String,
+    ifStill isAsked: StillAsked = { true }
+  ) async throws {
+    let selections = try await signing(ifStill: isAsked) {
+      try await $0.select(sheets, covering: covering, reason: reason)
+    }
+    try await now(
+      Mutation(
+        kind: .other, route: "POST /mandates/confirm", body: ["selections": try json(selections)]))
   }
 
   /// Puts a change of the rules away. It leaves the rules as they are, so the device alone is enough.
@@ -693,6 +784,7 @@ public final class Workspace {
     case .resume: ("POST /resume", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
+    case .linkRelay: ("PUT /link/relay", [:])
     case .purge(let purge):
       ("POST /memory/purge", ["refs": .array(purge.refs.map(JSONValue.string))])
     case .resolve(let resolve): ("POST /actions/\(resolve.actionId)/resolve", [:])
@@ -701,6 +793,8 @@ public final class Workspace {
         "POST /proposals/\(proposal.proposalId)/resolve",
         ["decision": .string("accept"), "confirmReplace": .bool(proposal.confirmReplace)]
       )
+    // It goes with its terms (`confirm`).
+    case .mandate: throw GateError.notOffered
     // Lane L35a sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
     case .release: ("POST /update/start", [:])
