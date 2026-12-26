@@ -48,6 +48,17 @@ function inTracker(text: string): Found[] {
   });
 }
 
+/**
+ * A connector that a bot wrote for a maker: the label of a key stands above the place where it is deleted, and that is no
+ * value of it. Each text of the file is read by itself.
+ */
+const CONNECTOR = /^house\/connectors\/[^/]+\.json$/;
+const inConnector = (text: string): Found[] =>
+  [...text.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].flatMap((m) => {
+    const from = m.index + 1;
+    return recognise(m[1] ?? '').map((f) => ({ ...f, start: from + f.start, end: from + f.end }));
+  });
+
 /** The lines of a text that the one before it does not have, as places with their numbers. */
 export function newLines(
   before: string | null,
@@ -71,6 +82,7 @@ export const readingOf =
   (path: string, inForce?: string | null) =>
   (text: string): Found[] => {
     if (TRACKER.test(path)) return inTracker(text);
+    if (CONNECTOR.test(path)) return inConnector(text);
     if (WORDS.test(path)) return recognise(text);
     const found = recogniseProgram(text);
     if (inForce === undefined || !MIXED.test(path)) return found;

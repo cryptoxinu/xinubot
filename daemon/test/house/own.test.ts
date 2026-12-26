@@ -17,6 +17,7 @@ import {
 import { EffectNotApplied } from '../../src/engine/types.ts';
 import { Describing } from '../../src/house/describing.ts';
 import type { ToolContext } from '../../src/tools/types.ts';
+import { valuesIn } from '../../src/vault/file-text.ts';
 import { until } from '../support/model-lab.ts';
 import { type Journey, app, journey } from '../support/connections-journey.ts';
 import { PUBLIC } from '../support/fake-network.ts';
@@ -129,6 +130,17 @@ test('house.describe.own: without the signature of the owner, or with a value th
   assert.throws(() => describing.facts({ description: but({ things }) }), { message: /holds no secret/ });
 });
 
+test('house.describe.own: its copy in home/ is no secret for the names in it, and a secret in it is one', () => {
+  const found = (description: JsonObject): string[] => {
+    const text = JSON.stringify(description, null, 2);
+    const all = valuesIn({ isKept: () => false }, 'house/connectors/own_halden.json', text);
+    return all.map((f) => text.slice(f.start, f.end));
+  };
+  assert.deepEqual(found(HALDEN), []);
+  const secret = ['Tulip', '4471'].join('-');
+  assert.deepEqual(found(keyBut({ removeBy: `The password is ${secret}` })), [secret]);
+});
+
 const KEY = 'canary-key-7c21';
 const call = (name: string, args: JsonObject): Turn => ({
   events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
@@ -229,6 +241,7 @@ interface FakeThing {
   online: boolean;
   room?: string;
 }
+const copyIn = (d: Journey['d']): string => join(d.root, 'home/house/connectors/own_halden.json');
 /** A connector that the owner has signed and typed his key for, and the maker behind it. */
 async function connected(t: TestContext, turns: Turn[] = []) {
   const j = await journey(t, [describe(HALDEN), says('It is described.'), ...turns]);
@@ -258,6 +271,7 @@ async function connected(t: TestContext, turns: Turn[] = []) {
   await a.enter(id, 'key', KEY);
   assert.equal((await a.check(id))['status'], 'connected');
   await until('its lamp is in the house', () => now(d).parts.length === 1);
+  await until('its copy is in home/', () => existsSync(copyIn(d)));
   const lamp = (): HousePart => now(d).parts[0] ?? assert.fail('there is no lamp');
   const tap = async (value: string): Promise<string | undefined> => {
     const said = await act<HouseActAnswer>(d, { part: lamp().id, ability: 'power', value, tTap: Date.now() });
@@ -283,8 +297,7 @@ test('daemon.house_own: what runs is what was signed, a change of it asks again,
   assert.deepEqual([await x.byBot('on'), x.asked.includes('v1 on')], ['refused', false]);
   assert.deepEqual([await x.tap('on'), await x.byBot('off')], ['confirmed', 'confirmed']);
   // The file in `home/` is a copy: whoever writes into it changes nothing.
-  const file = join(d.root, 'home/house/connectors/own_halden.json');
-  await until('the copy is there', () => existsSync(file));
+  const file = copyIn(d);
   assert.deepEqual((JSON.parse(readFileSync(file, 'utf8')) as JsonObject)['origin'], HALDEN['origin']);
   writeFileSync(file, JSON.stringify(v2));
   assert.equal(await x.tap('on'), 'confirmed');
@@ -385,7 +398,7 @@ test('daemon.house_own: one tap takes the connector away with its key, and the n
   assert.equal(holdsKey(), false);
   assert.deepEqual([await services(d), now(d).parts], [[], []]);
   assert.deepEqual(d.rows("SELECT key FROM meta WHERE key GLOB 'house_connector:*'"), []);
-  await until('its copy is gone', () => !existsSync(join(d.root, 'home/house/connectors/own_halden.json')));
+  await until('its copy is gone', () => !existsSync(copyIn(d)));
   // No key is left that could go to another host, so the name is free, for a signature.
   assert.equal(await d.ask(x.thread, 'They moved.'), 'needs_owner', d.lines.slice(-8).join(''));
   assert.deepEqual(await services(d), []);
