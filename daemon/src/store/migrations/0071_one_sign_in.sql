@@ -70,7 +70,7 @@ DROP TRIGGER runs_origin_of_parent;
 CREATE TRIGGER runs_origin_stays BEFORE UPDATE OF origin, is_origin_said ON runs
 WHEN OLD.state <> 'queued' OR OLD.is_origin_said = 1 OR NEW.is_origin_said = 0
 BEGIN SELECT RAISE (ABORT, 'where a run comes from is fixed'); END;
-CREATE TRIGGER runs_origin_of_above BEFORE UPDATE OF origin ON runs
+CREATE TRIGGER runs_origin_of_parent BEFORE UPDATE OF origin ON runs
 WHEN NEW.origin <> 'other' AND coalesce(NEW.parent_id, nullif(NEW.root_id, NEW.id)) IS NOT NULL
   AND NEW.origin IS NOT (SELECT a.origin FROM runs a WHERE a.id = coalesce(NEW.parent_id, nullif(NEW.root_id, NEW.id)))
 BEGIN SELECT RAISE (ABORT, 'a run below another one comes from where that one does'); END;

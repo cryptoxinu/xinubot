@@ -93,9 +93,7 @@ export const attemptOfStage = (r: Reader, stage: string, device: string): Attemp
 export const lastAttempt = (r: Reader, account: string, device: string): AttemptRow | null =>
   read(
     r
-      .prepare(
-        'SELECT * FROM sign_ins WHERE account_id = ? AND device_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
-      )
+      .prepare('SELECT * FROM sign_ins WHERE account_id = ? AND device_id = ? ORDER BY rowid DESC LIMIT 1')
       .get([account, device]),
   );
 /** How the sign-in of this card went, or of the last such card of a run. Null: code typed nothing for it. */
@@ -104,15 +102,11 @@ export function outcomeFor(r: Reader, of: { card: string } | { run: string }): O
     'card' in of
       ? of.card
       : r
-          .prepare(
-            "SELECT id FROM cards WHERE run_id = ? AND kind = 'sign_in' ORDER BY created_at DESC, rowid DESC LIMIT 1",
-          )
+          .prepare("SELECT id FROM cards WHERE run_id = ? AND kind = 'sign_in' ORDER BY rowid DESC LIMIT 1")
           .get([of.run])?.['id'];
   if (typeof card !== 'string') return null;
   const row = r
-    .prepare(
-      "SELECT outcome FROM sign_ins WHERE card_id = ? AND phase = 'over' ORDER BY created_at DESC, rowid DESC LIMIT 1",
-    )
+    .prepare("SELECT outcome FROM sign_ins WHERE card_id = ? AND phase = 'over' ORDER BY rowid DESC LIMIT 1")
     .get([card]);
   return (row?.['outcome'] ?? null) as Outcome | null;
 }
