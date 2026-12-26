@@ -16,16 +16,30 @@ const ENDS = `
     OR EXISTS (SELECT 1 FROM doc_files d WHERE d.id IN ${REFS} AND d.space = l.space
       AND d.place = 'folder:' || l.folder_id || '/' || l.rel_path)`;
 
-/** It stays without its words until the owner was told that it ended. Of one that nobody followed there is nothing to say. */
-const END = `UPDATE sheet_links SET rel_path = '', place = '{}', columns = '{}', fills = '[]', last = NULL,
-  seen = NULL, why = iif(state = 'known', NULL, 'gone'), state = 'ended' WHERE space || '/' || collection = :key`;
-/** Ends the link of this tracker with all that it knew of the lines, as the next step would bring them back. */
+/** It stays until the owner was told that it ended. Of one that nobody followed there is nothing to say. */
+const ENDED = `last = NULL, seen = NULL, state = 'ended',
+  why = CASE state WHEN 'known' THEN NULL WHEN 'ended' THEN why ELSE 'gone' END`;
+/** Without its words nothing can go on from it. The changes by which its lists came in name the cards that say so. */
+const END = `UPDATE sheet_links SET rel_path = '', place = '{}', columns = '{}', ${ENDED}
+  WHERE space || '/' || collection = :key`;
+/**
+ * Ends the link of this tracker with all that it knew of the lines, as the next step would bring them back. The owner can
+ * let it go on from another version of the file, so it stays known which one was dealt with last.
+ */
 export function endLink(t: Tx, { space, collection }: Row): void {
   t.prepare('DELETE FROM sheet_base WHERE space = ? AND collection = ?').run([
     String(space),
     String(collection),
   ]);
-  t.prepare(END).run({ key: `${String(space)}/${String(collection)}` });
+  t.prepare(`UPDATE sheet_links SET ${ENDED} WHERE space = ? AND collection = ?`).run([
+    String(space),
+    String(collection),
+  ]);
+}
+/** The same for a link that has such words itself, as in the name of its file. */
+export function forgetLink(t: Tx, x: Row): void {
+  endLink(t, x);
+  t.prepare(END).run({ key: `${String(x['space'])}/${String(x['collection'])}` });
 }
 
 /** What a purge takes out of the links, also while their module is off. */

@@ -7,6 +7,8 @@ import { systemClock } from '../../src/clock.ts';
 import { jobs } from '../../src/engine/registry.ts';
 import { idMaker } from '../../src/ids.ts';
 import { openOf } from '../../src/store/index.ts';
+import { endLink } from '../../src/sheet-links/purge.ts';
+import { HEAD, sheetLab } from '../sheet-links/support.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { openFolder } from '../support/open-folder.ts';
 import { finds } from '../support/spellings.ts';
@@ -123,17 +125,70 @@ for (const isFollowed of [true, false])
 
     await taken(d);
     assert.doesNotMatch(kept(), /Heron/);
+    await look();
+    // A bot is not needed to go on, and nothing is read before the owner says so.
     writes(`meeting,Say ${VALUE}`);
     await look();
     assert.doesNotMatch(kept(), /Heron/);
-    assert.equal((await d.page('pipeline')).rows.length, 2);
-    assert.deepEqual(d.rows('SELECT * FROM sheet_links'), []);
-    const told = d.rows(
-      "SELECT body FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = 'sheet_held'",
-    );
-    assert.equal(told.length, isFollowed ? 1 : 0);
-    if (isFollowed) assert.match(String(told[0]?.['body']), /is in your vault now/);
+    const nextStep = async (): Promise<unknown> => {
+      const { rows } = await d.page('pipeline');
+      assert.equal(rows.length, 2);
+      return rows.find((r) => r.data['firm'] === 'Birch')?.data['next_step'];
+    };
+    assert.match(String(await nextStep()), /^Say \[vault: [^\]]+\]$/);
+    assert.equal(d.rows('SELECT state FROM sheet_links')[0]?.['state'], 'ended');
+    const held = d.notices('sheet_held');
+    assert.equal(held.length, isFollowed ? 1 : 0);
+    const list = (): { id: string; text: string; actions: string[] } =>
+      d.notices('tracker_filled')[0] ?? assert.fail('the card of the list is not there');
+    if (isFollowed) {
+      assert.match(held[0]?.text ?? '', /is in your vault now/);
+      assert.deepEqual(held[0]?.actions, ['follow', 'ack']);
+      assert.match(
+        list().text,
+        /does not follow its sheet any more: something in the sheet is in your vault now/,
+      );
+    }
+    assert.ok(list().actions.includes('follow'));
+
+    // The sheet is another one by now and has it still: it is held, and says where.
+    await d.taps(list().id, 'follow');
+    assert.doesNotMatch(list().text, /does not follow/);
+    assert.ok(!list().actions.includes('follow'));
+    await look();
+    assert.doesNotMatch(kept(), /Heron/);
+    const [again] = d.notices('sheet_held');
+    assert.match(again?.text ?? '', /Line 3 of the sheet may still have .* under next step/);
+    assert.deepEqual(again?.actions, ['use_now', 'unfollow']);
+
+    // Once it is out of the sheet, the tracker goes on in step by itself.
+    writes('meeting,Call them');
+    await look();
+    assert.equal(await nextStep(), 'Call them');
+    assert.equal(d.rows('SELECT state FROM sheet_links')[0]?.['state'], 'on');
+    assert.deepEqual(d.notices('sheet_held'), []);
+    writes('meeting,Visit them');
+    await look();
+    assert.equal(await nextStep(), 'Visit them');
   });
+
+test('the notice that a sheet has ended lets it go on too, and the same version is not read in (R-545)', async (t) => {
+  const x = await sheetLab(t);
+  await x.followed([HEAD, ['Alder', 'Ann', 'lead', 'Call'], ['Birch', 'Bob', 'lead', 'Wait']]);
+  x.tx((tx) => endLink(tx, { space: 'work', collection: 'pipeline' }));
+  await x.look();
+  const [told] = x.notices('sheet_held');
+  assert.deepEqual(told?.actions, ['follow', 'ack']);
+  await x.taps(told?.id ?? '', 'follow');
+  assert.deepEqual([x.link()?.state, x.link()?.why], ['held', null]);
+  assert.match(x.notices('sheet_follows')[0]?.text ?? '', /again once you have saved the sheet without/);
+  await x.look();
+  await x.look();
+  assert.equal(x.link()?.state, 'held');
+  assert.deepEqual(x.notices('sheet_held'), []);
+  await x.steps([HEAD, ['Alder', 'Ann', 'lead', 'Call'], ['Birch', 'Bob', 'lead', 'Visit']]);
+  assert.deepEqual([x.link()?.state, x.now()['Birch']?.['next_step']], ['on', 'Visit']);
+});
 
 test('people, whom the owner wrote to, and the addresses of a task lose it, and another space keeps it (R-545)', async (t) => {
   const d = await wholeDaemon(t, [says('Hello.'), says('Kept.')], { spaces: ['personal', 'work'] });

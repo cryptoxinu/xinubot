@@ -9,7 +9,7 @@ import type { RedactKind } from '../ports.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
 import type { Row, Tx } from '../store/index.ts';
 import type { Reach } from './reach.ts';
-import { endLink } from '../sheet-links/purge.ts';
+import { endLink, forgetLink } from '../sheet-links/purge.ts';
 import { changeRecord, changeRevision, forgetDigests } from './withdraw-records.ts';
 import { type SignedKind, tellStays } from './withdraw-signed.ts';
 import {
@@ -215,7 +215,7 @@ export const OF_SPACE = {
   },
   sheet_links: {
     ...{ columns: ['rel_path', 'place', 'columns'], from: `sheet_links x ${NO_TALK}`, space: 'x.space' },
-    ...{ at: 'x.created_at', change: endsLink },
+    ...{ at: 'x.created_at', change: ({ t }, x) => forgetLink(t, x) },
   },
   entities: {
     columns: ['name', 'handles'],

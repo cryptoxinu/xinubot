@@ -124,5 +124,6 @@ test('what a connection is made with stays, and the owner is told (R-545)', asyn
   assert.deepEqual({ ...row }, { label: 'Chats', config: JSON.stringify(config), rev: 1 });
   const told = d.rows("SELECT body FROM cards WHERE kind = 'notice' AND body LIKE '%connection needs it%'");
   assert.equal(told.length, 1);
+  assert.match(String(told[0]?.['body']), /under Connections, on the page You/);
   assert.doesNotMatch(JSON.stringify(told), /Heron/);
 });

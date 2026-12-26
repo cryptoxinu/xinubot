@@ -18,7 +18,7 @@ export type SignedKind = keyof typeof SIGNED;
 /** `account`: a connection that is made with the words. */
 export type StaysKind = SignedKind | 'account';
 const ACCOUNT =
-  'Something that is in your vault now is also part of how an account is connected. It stays there, as the connection needs it. Take the account away in the settings, and connect it again without that value.';
+  'Something that is in your vault now is also part of how an account is connected. It stays there, as the connection needs it. You can change it under Connections, on the page You: take the account away there, and connect it again without that value.';
 
 const CODE = 'vault_value_signed';
 /** One line for all that was signed and one for the accounts, in the conversation in which the value was given. */
