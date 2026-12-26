@@ -116,9 +116,10 @@ Beside them lies `Xinu-Install.dmg`, what an administrator installs with, signed
 2. The drill also checks what the owner is told: the app and `GET /backup` show the last good set, the last light test
    and the last drill, and L34's `restore_drill_due` card appears at the limit of contracts section 11. The date of this
    drill starts the next 90 days.
-3. **Update check.** Xinu Host may look for a new release of both apps once a week and show a notice. The request
-   carries no identifier of the owner or the Mac. Nothing is downloaded until the owner confirms the version with local
-   authentication. No bot, tool, route or command can start an update.
+3. **Update check.** Xinu Host may look for a new release of both apps once a week and show a notice, and once a day
+   for a repair of a fault in safety alone (R-568). The request carries no identifier of the owner or the Mac. Nothing
+   is downloaded until the owner confirms the version with local authentication. No bot, tool, route or command can
+   start an update.
 4. Before installing either app, L08's release verification script runs on the download. All of these must match:
    Developer ID team, the bundle id of that app, notarisation, the SHA-256 in `release.json`, provenance naming this
    repository, its release workflow and the tag's commit, a version and build that are not older, and the owner's

@@ -275,29 +275,52 @@ export class Updates {
 
   /** One request that names nobody. It fetches a list and no build. `asked`: the owner looks, so a pause does not count. */
   async look(asked = false): Promise<void> {
-    const { clock, store } = this.#h;
-    this.#lookedAt = clock.now();
-    const seen = await this.see();
-    if (seen === null || this.#p.waits !== null || this.#ways() !== 'ready') return;
-    if (!asked && store.readTx(isPaused)) return;
-    const found = await this.#p.releases().newest(seen.repository, this.#stop.signal, asked);
-    store.tx((t) => {
-      const now = clock.now();
-      rows.putChecked(t, now);
-      // What the owner has signed for is not changed under them.
-      if (rows.isUnderWay(rows.stateIn(t)) || rows.nightIn(t) !== null) return;
-      const before = rows.offerIn(t);
-      if (!isNewer(found.version, this.#p.version())) return rows.putOffer(t, null, now);
-      rows.putOffer(t, found, now);
-      this.#tellOf(t, found, before?.version === found.version, now);
+    this.#lookedAt = this.#h.clock.now();
+    const found = await this.#newest(asked);
+    if (found !== null) this.#h.store.tx((t) => this.#take(t, found));
+  }
+  /** The same request once a day. Only a repair of a fault in safety comes of it, and all else keeps its week (R-568). */
+  async lookForSafety(): Promise<void> {
+    const found = await this.#newest(false).catch((e: unknown) => {
+      // The look of the week is the one that tells the owner when nothing can be reached for long.
+      this.#h.log.error('update.safety', e);
+      return null;
     });
+    if (found === null) return;
+    this.#h.store.tx((t) => {
+      if (this.#repairs(t, found) !== null) this.#take(t, found);
+    });
+  }
+  /** Null: this Mac cannot ask, or everything is paused. */
+  async #newest(asked: boolean): Promise<ReleaseEntry | null> {
+    const seen = await this.see();
+    if (seen === null || this.#p.waits !== null || this.#ways() !== 'ready') return null;
+    if (!asked && this.#h.store.readTx(isPaused)) return null;
+    return this.#p.releases().newest(seen.repository, this.#stop.signal, asked);
+  }
+  #take(t: Tx, found: ReleaseEntry): void {
+    const now = this.#h.clock.now();
+    rows.putChecked(t, now);
+    // What the owner has signed for is not changed under them.
+    if (rows.isUnderWay(rows.stateIn(t)) || rows.nightIn(t) !== null) return;
+    const before = rows.offerIn(t);
+    if (!isNewer(found.version, this.#p.version())) return rows.putOffer(t, null, now);
+    rows.putOffer(t, found, now);
+    this.#tellOf(t, found, before?.version === found.version, now);
+  }
+  /** The version that repaired a fault in safety which this build still has, until the owner was told of it. */
+  #repairs(r: Reader, { safety }: ReleaseEntry): string | null {
+    if (safety === undefined || !isNewer(safety, this.#p.version())) return null;
+    return rows.safetyTold(r) === safety ? null : safety;
   }
   /**
    * A release that waits is one line in the next morning card, told once for each version. Only a repair of a fault in
    * safety may speak by itself, once as well (R-568).
    */
-  #tellOf(t: Tx, { version, safety }: ReleaseEntry, isKnown: boolean, now: number): void {
-    if (safety !== undefined && isNewer(safety, this.#p.version()) && rows.safetyTold(t) !== safety) {
+  #tellOf(t: Tx, found: ReleaseEntry, isKnown: boolean, now: number): void {
+    const { version } = found;
+    const safety = this.#repairs(t, found);
+    if (safety !== null) {
       rows.putSafetyTold(t, safety, now);
       notInMorning(t, 'update');
       const text = `Version ${version} of Xinu Bot repairs a fault in its safety. Open "Update" to install it.`;

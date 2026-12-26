@@ -39,6 +39,8 @@ export interface RestoreReport {
   accountsToSignIn: string[];
   /** What the owner had signed and must sign again before it counts: limits, model providers and wider settings. */
   settingsToSign: string[];
+  /** The version that made the set, when it is newer than the one that restored it. */
+  newer?: string;
   /** When the owner let the system go on. */
   resumedAt?: number;
 }
@@ -46,7 +48,7 @@ export interface RestoreReport {
 export function reportOf(
   r: Reader,
   o: {
-    journal: Pick<Journal, 'kind' | 'set'>;
+    journal: Pick<Journal, 'kind' | 'set' | 'newer'>;
     found: Pick<Found, 'setAt' | 'checks' | 'ledgerCopy' | 'ledgerN' | 'purges' | 'lost' | 'lostBefore'>;
     replayed: Replayed;
     purges: readonly { n: number; id: string }[];
@@ -67,6 +69,7 @@ export function reportOf(
     ).length,
     ...{ lost: found.lost.map((l) => l.plain), lostBefore: found.lostBefore },
     ...did,
+    ...(journal.newer === undefined ? {} : { newer: journal.newer }),
     settingsToSign: itemsInForce(r)
       .filter((i) => i.trust === 'lapsed')
       .map((i) => i.id),

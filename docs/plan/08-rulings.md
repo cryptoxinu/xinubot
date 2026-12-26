@@ -8045,7 +8045,7 @@ provenance. It could not:
 3. What the permission would save is one Face ID for each repair, which can be given from anywhere.
 4. So the tap stays (SEC-131, SEC-291), and what was a burden about it goes: the owner signs when it suits, with "Tonight",
    and the Mac installs in a quiet hour within the 24 hours of R-542, point 7. A release that waits is one quiet line,
-   never repeated. A repair of a fault in safety may send one push, once.
+   never repeated. A repair of a fault in safety may send one push, once, and is looked for each day, not each week.
 
 **R-569. A try-out cannot send, because it has no way out.** Before a change reaches the real bots it can be tried beside
 them, on made-up data by whoever builds it (L95a), and later on a copy of the owner's data at the host (L95d).

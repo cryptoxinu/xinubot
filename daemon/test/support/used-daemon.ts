@@ -70,7 +70,7 @@ export async function usedDaemon(
   const key = await deriveBundle(randomBytes(32));
   const post = postTool();
   const d = await wholeDaemon(t, [says('It is noted.'), posts('one'), says('It is sent.'), posts('two')], {
-    ...{ tools: [post], backup: { root: disk, key: JSON.stringify(key) } },
+    ...{ tools: [post], backup: { root: disk, key: JSON.stringify(key) }, appVersion: '1.2.0' },
   });
   const thread = await d.thread();
   const text = 'a list that the owner has sent\n';

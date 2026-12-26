@@ -202,7 +202,10 @@ export const modules = (o: {
           { module: memoryModule({ dir: o.dir }) },
           // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
           { module: delegationModule({ dir: o.dir }) },
-          { module: backupModule({ dir: o.dir }), whenPaused: true as const },
+          {
+            module: backupModule({ dir: o.dir, version: () => o.link().health.appVersion }),
+            whenPaused: true as const,
+          },
           // A Mac of the bot's own (L60a), behind the purge that names it. A Pause has to reach it, and a daemon that waits
           // starts nothing.
           { module: macModule(), whenPaused: true as const },

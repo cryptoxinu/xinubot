@@ -44,6 +44,8 @@ export interface Journal {
   step: Step;
   /** Why the last start stopped, as a reason or a code. */
   error?: string;
+  /** The version that made the set, when it is newer than this one. */
+  newer?: string;
   /** Of a rollback. Null: the database could not be read. */
   accounts?: AccountNote[] | null;
   /** The owner's word, written by Xinu Host: go on without these files of `restore/staging/lost.json`, by name. */
@@ -131,6 +133,12 @@ export class RestoreFiles {
     const j = { ...this.#here(), step };
     delete j.error;
     this.write(j);
+  }
+  /** Null: the set is from this version or an older one. */
+  madeBy(newer: string | null): void {
+    const j = this.#here();
+    delete j.newer;
+    this.write(newer === null ? j : { ...j, newer });
   }
   failed(e: unknown, step?: Step): void {
     const j = this.#here();

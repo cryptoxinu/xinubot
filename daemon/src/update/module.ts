@@ -111,6 +111,8 @@ export function updateModule(o: UpdateOptions): DaemonModule {
       );
       // A look at a list, once a week. Whatever it finds, nothing is fetched before the owner has signed.
       registerSystemJob('update-look', 'weekly@mon@10:00', () => updates.look());
+      // A repair of a fault in safety may not wait for that week.
+      registerSystemJob('update-safety', 'daily@10:10', () => updates.lookForSafety());
       // A few minutes are no matter, and an hour that is quiet may be short.
       registerSystemJob('update-night', 'every@5m', () => updates.night());
       registerSystemJob('update-tidy', 'every@60m', () =>

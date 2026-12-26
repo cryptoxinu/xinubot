@@ -490,16 +490,6 @@
     "to": "Then, for pass or fail: pnpm"
   },
   {
-    "path": "tools/src/mac-client-guard.ts",
-    "from": "Until lane L35a fills in a check of the Mac chat app, it passes",
-    "to": "Until there is a check of the Mac chat app, it passes"
-  },
-  {
-    "path": "tools/src/mac-client-guard.ts",
-    "from": "is still empty (lane L35a fills it in)",
-    "to": "is still empty"
-  },
-  {
     "path": "tools/src/workflows.ts",
     "from": "/** Rules 10 to 14 of lane L00 for one workflow or composite action. */",
     "to": "/** The rules for one workflow or composite action. */"
@@ -513,11 +503,6 @@
     "path": "tools/src/host-app.ts",
     "from": "(the shape is L33's `ReleaseManifest`)",
     "to": "(its shape is `ReleaseManifest`)"
-  },
-  {
-    "path": "apps/mac-client/README.md",
-    "from": "Xinu Bot for the Mac. Lane L35a builds it.",
-    "to": "Xinu Bot for the Mac. It is not built yet."
   },
   {
     "path": "proto/src/contracts.ts",

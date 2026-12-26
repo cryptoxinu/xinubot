@@ -386,7 +386,7 @@ export async function wholeDaemon(
       restore: async () => {
         const lock = takeWriterLock(dir);
         try {
-          await placeRestore(link.client, root, { log });
+          await placeRestore(link.client, root, { log, version: link.health.appVersion });
         } catch (e) {
           lock.release();
           throw e;

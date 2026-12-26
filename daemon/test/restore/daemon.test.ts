@@ -18,6 +18,7 @@ test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty 
   const { id: phoneId, epoch: before, sign } = old.phone;
 
   const mac = newMac(t, { disk, key, set });
+  // The new Mac has an older version of Xinu Host than the one that is lost.
   const more = { data: mac.root, helper: { fixtures: {}, secrets: mac.secrets, backup: mac.backup } };
   // Killed twice in the real program: between two files on their way into place, and inside the replay.
   for (const at of ['after_restore_file:1', 'before_restore_replayed:1']) {
@@ -43,6 +44,7 @@ test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty 
   // The third is the device that signs what the test sets up.
   assert.deepEqual([told.report.set, told.report.ledgerCopy, told.report.devicesRevoked], [set, 'ok', 3]);
   assert.ok(told.report.epoch > before);
+  assert.equal(told.report.newer, '1.2.0', 'the report says that the backup is from a newer one');
   assert.deepEqual([told.report.expired, told.report.unconfirmed], [1, []]);
   assert.equal(told.report.settingsToSign.length, 3, 'the provider and two limits');
 

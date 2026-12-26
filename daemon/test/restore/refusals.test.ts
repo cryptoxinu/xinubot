@@ -108,6 +108,34 @@ test('restore.refusals: another key, a newer version, half a set, an unknown one
   await refused(newMac(t, { disk, key, set: newer }), 'no_backup');
 });
 
+test('restore.newer: a set from a newer version says which one, whether it can be read here or not', async (t) => {
+  const { lab, older, newer, disk } = await twoSets(t);
+  const { key } = lab;
+  assert.equal(
+    (await lab.open(newer)).manifest.appVersion,
+    '1.0.0',
+    'the version that ran, not that of a file',
+  );
+  const same = newMac(t, { disk, key, set: newer });
+  await step3(same, { version: '1.0.0' });
+  assert.equal(same.files.journal()?.newer, undefined);
+
+  await forge(lab, newer, (m) => (m['appVersion'] = '1.10.0'));
+  const readable = newMac(t, { disk, key, set: newer });
+  await step3(readable, { version: '1.9.0' });
+  assert.deepEqual([readable.files.journal()?.step, readable.files.journal()?.newer], ['placed', '1.10.0']);
+
+  await forge(lab, newer, (m) => (m['schemaVersion'] = Number(m['schemaVersion']) + 1));
+  const mac = newMac(t, { disk, key, set: newer });
+  await refused(mac, 'schema_newer');
+  assert.equal(mac.files.journal()?.newer, '1.10.0', 'what Xinu Host tells the owner to get');
+  // Another set, by the word of the owner: nothing of the first one stays.
+  const { minEpoch = 1, startedAt = 1 } = mac.files.journal() ?? {};
+  mac.files.write({ v: 1, kind: 'restore', set: older, minEpoch, startedAt, step: 'begun', newer: '1.10.0' });
+  await step3(mac);
+  assert.equal(mac.files.journal()?.newer, undefined);
+});
+
 test('restore.refusals: a set under the right key whose parts do not agree with each other', async (t) => {
   const { lab, newer, disk } = await twoSets(t);
   const { key } = lab;

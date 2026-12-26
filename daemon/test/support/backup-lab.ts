@@ -180,7 +180,14 @@ export async function backupLab(t: TestContext): Promise<BackupLab> {
     open: (set: string) => openSet(t, outside, key, set),
   });
   lab.parts = {
-    ...{ clock: h.clock, log: h.log, dir: h.dir, store: () => h.store, blobs: () => h.blobs },
+    ...{
+      clock: h.clock,
+      log: h.log,
+      dir: h.dir,
+      version: () => '1.0.0',
+      store: () => h.store,
+      blobs: () => h.blobs,
+    },
     ...{ home: () => h.home, identity: () => identity, audit: () => lab.audit, ledger: () => lab.ledger },
     ...{ destination: () => to, key: () => Promise.resolve(key), free: () => Promise.resolve(lab.free) },
     superseded: () => {

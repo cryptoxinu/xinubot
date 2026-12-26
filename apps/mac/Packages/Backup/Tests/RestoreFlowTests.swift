@@ -455,6 +455,31 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(isWorking)
   }
 
+  /// A backup from a newer version names it, whether it could be read or not.
+  @Test func aBackupFromANewerVersionSaysWhichOne() async throws {
+    try await ready()
+    await flow.begin()
+    try fails("schema_newer")
+    await flow.look()
+    #expect(stop?.line == "This backup is from a newer Xinu Bot. Update Xinu Host first.")
+    var one = try #require(journal)
+    one.newer = "1.10.0"
+    try bench.parts.files.write(one)
+    await flow.look()
+    #expect(
+      stop?.line
+        == "This backup is from version 1.10.0 of Xinu Bot, and this Mac has an older one. Update Xinu Host first."
+    )
+    #expect(bench.parts.files.reasonToStay() == stop?.line)
+
+    let said = try JSONDecoder().decode(
+      RestoreStatus.self, from: Data(Self.report(newer: "1.10.0").utf8))
+    let report = try #require(said.report)
+    #expect(report.lines.contains { $0.text.hasPrefix("This backup is from version 1.10.0") })
+    let usual = try JSONDecoder().decode(RestoreStatus.self, from: Data(Self.report().utf8))
+    #expect(usual.report?.lines.contains { $0.text.contains("version") } == false)
+  }
+
   /// BR-5: the disk would not give them just now. The page says so, and never that they are damaged.
   @Test func filesThatCannotBeReadAreNotCalledDamaged() async throws {
     try await ready()
@@ -593,14 +618,15 @@ private let older = "20261223T033000Z-e7-s1100"
   }
 
   static func report(
-    ledger: String = "missing", kind: String = "restore", resumedAt: Int? = nil
+    ledger: String = "missing", kind: String = "restore", resumedAt: Int? = nil,
+    newer: String? = nil
   ) -> String {
     """
     {"state":"awaiting_owner","journal":null,"report":{"kind":"\(kind)","set":"\(newest)","setAt":1798083000000,
     "epoch":1798100000,"installId":"i","checks":[],"ledgerCopy":"\(ledger)","replayed":3,"remaining":[],
     "unresolved":[],"lost":["\(String(repeating: "a", count: 64))"],"lostBefore":["b","c"],"devicesRevoked":2,"olderThanPurges":1,"expired":0,"unconfirmed":["act_1"],"draftsExpired":0,
     "grantsSuspended":["g1","g2"],"automationsHeld":2,"accountsToSignIn":["a"],
-    "settingsToSign":["s"]\(resumedAt.map { ",\"resumedAt\":\($0)" } ?? "")}}
+    "settingsToSign":["s"]\(resumedAt.map { ",\"resumedAt\":\($0)" } ?? "")\(newer.map { ",\"newer\":\"\($0)\"" } ?? "")}}
     """
   }
 }

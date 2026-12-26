@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { cleanEdition, filesOf, findingsIn, type Source } from '../../src/publish.ts';
+import { ROOT } from '../../src/lib.ts';
+import {
+  type Edit,
+  cleanEdition,
+  editsOfNothing,
+  filesOf,
+  findingsIn,
+  type Source,
+} from '../../src/publish.ts';
 import { type Phrases, withoutCodes, withoutCodesInComments } from '../../src/publish/codes.ts';
 import { theyFor, theyInComments } from '../../src/publish/people.ts';
 import { scratchRepo } from '../helpers.ts';
@@ -111,6 +122,18 @@ test('publish.tree: the plan stays out, edits are applied once, and one without 
   assert.equal(text('a.ts'), '// As always.\n// docs/dependencies.md\n');
   assert.equal(text('tools/leak-allow.json'), '[]\n');
   assert.ok(toRead.some((r) => r.file === 'a.ts' && r.text.includes('not there')));
+});
+
+test('publish.edits: each edit names a file that is there, by its path in the clean edition', () => {
+  const edit = (path: string): Edit => ({ path, from: 'a', to: 'b' });
+  const some = ['a.ts', 'gone.ts', 'docs/contracts.md', 'docs/dependencies.md', 'gone.ts'].map(edit);
+  assert.deepEqual(editsOfNothing(['a.ts', 'docs/plan/07-contracts.md'], some), [
+    'gone.ts',
+    'docs/dependencies.md',
+  ]);
+  const paths = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 2 ** 26 });
+  const edits = JSON.parse(readFileSync(join(ROOT, 'tools/src/publish/edits.json'), 'utf8')) as Edit[];
+  assert.deepEqual(editsOfNothing(paths.split('\0'), edits), [], 'take the edit out with its file');
 });
 
 test('publish.bytes: a file in an older encoding stays as it is, byte for byte', () => {

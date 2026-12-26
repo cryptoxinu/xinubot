@@ -285,7 +285,7 @@ final class RestoreFlow {
       )
     case .underWay(let journal):
       // Without a reason of its own the daemon was given up, or never came so far.
-      guard let line = journal.error.map(RestoreTrouble.sentence) ?? stillness else { return nil }
+      guard let line = journal.trouble ?? stillness else { return nil }
       guard journal.isRestore else {
         return Stop(title: "Going back to the version before has stopped", line: line)
       }
