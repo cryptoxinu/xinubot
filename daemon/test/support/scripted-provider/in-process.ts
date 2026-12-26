@@ -66,7 +66,10 @@ export function inProcess(o: { script: ScriptedProvider; clock: Clock; provider?
           if ((await Promise.race([over, gone])) === 'gone') throw new Error('closed');
         } else if (b.type === 'raw') throw new Error('raw frames need the wire');
         else if (b.type === 'cut') throw new Error('the connection was cut');
-        else if (b.type === 'error') {
+        else if (b.type === 'breaks') {
+          call.transport.broken = true;
+          throw new Error('the connection broke');
+        } else if (b.type === 'error') {
           const status = b.error.status ?? STATUS[b.error.code];
           const wait = b.error.retryAfterMs;
           const headers = new Headers(wait === undefined ? {} : { 'retry-after': String(wait / 1000) });

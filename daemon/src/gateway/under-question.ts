@@ -54,6 +54,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /mandates/{id}/stop': 'named',
   'POST /pause': 'named',
   'POST /resume': 'refused',
+  'POST /restore/seen': 'refused',
   'POST /prices': 'refused',
   // Bots, their files and what is proposed.
   'POST /bots/{slug}/files': 'kept',
@@ -156,8 +157,12 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /records/{id}/undo': 'refused',
 };
 
+/** What a device is told only when it is the owner's (R-564). Every other route that only reads waits for nothing. */
+const TOLD_TO_THE_OWNER: ReadonlySet<RouteId> = new Set<RouteId>(['GET /restore']);
+
 /** The way of a route, or null for one that changes nothing. One that is not in the table waits as well. */
 export function wayOf(route: RouteId): Way | null {
+  if (TOLD_TO_THE_OWNER.has(route)) return 'refused';
   if (Object.hasOwn(WHILE_ASKED, route)) return WHILE_ASKED[route as Changing];
   return route.startsWith('GET ') ? null : 'refused';
 }

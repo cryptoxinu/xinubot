@@ -192,7 +192,7 @@
       }
     },
     "MissedEntry": {
-      "description": "A ClientEntry with its ledger line n; seqs as in purge.applied.",
+      "description": "A ClientEntry with its ledger line n; seqs and reworded as in purge.applied.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "id", "refs", "proof", "n"],
@@ -202,7 +202,8 @@
         "refs": { "type": "array", "items": { "type": "string" } },
         "proof": { "$ref": "signing.json#/$defs/Proof" },
         "n": { "type": "integer", "minimum": 0 },
-        "seqs": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+        "seqs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "reworded": { "type": "array", "items": { "type": "string" } }
       }
     },
     "SnapshotQuery": {
@@ -714,6 +715,92 @@
       "additionalProperties": false,
       "required": ["n", "hash"],
       "properties": { "n": { "type": "integer", "minimum": 0 }, "hash": { "type": "string" } }
+    },
+    "WaitingSignIn": {
+      "description": "kind: that of the account; provider is a model, whose key is entered.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name", "line"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/AccountId" },
+        "kind": { "type": "string" },
+        "name": { "type": "string" },
+        "line": { "type": "string" }
+      }
+    },
+    "WaitingAutomation": {
+      "description": "Held by the restore. alsoStopped: it was switched off, or something else holds it too.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "alsoStopped"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "alsoStopped": { "type": "boolean" }
+      }
+    },
+    "WaitingSetting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "key", "value"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "type": "string" },
+        "key": { "type": "string" },
+        "value": { "x-json": true }
+      }
+    },
+    "RestoreView": {
+      "description": "The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. setAt and auditN are those of the first restore in a row that nobody had read. unconfirmed: actions that may have gone out though nobody can say so. lost: files that did not come back. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "setAt",
+        "restoredAt",
+        "auditN",
+        "seen",
+        "paused",
+        "unconfirmed",
+        "lost",
+        "signIn",
+        "grants",
+        "automations",
+        "settings"
+      ],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "kind": { "type": "string", "enum": ["restore", "rollback"] },
+        "setAt": { "$ref": "common.json#/$defs/Millis" },
+        "restoredAt": { "$ref": "common.json#/$defs/Millis" },
+        "auditN": { "type": "integer", "minimum": 0 },
+        "seen": { "type": "boolean" },
+        "paused": { "type": "boolean" },
+        "unconfirmed": { "type": "integer", "minimum": 0 },
+        "lost": { "type": "integer", "minimum": 0 },
+        "signIn": { "type": "array", "items": { "$ref": "#/$defs/WaitingSignIn" } },
+        "grants": { "type": "array", "items": { "$ref": "signing.json#/$defs/GrantBody" } },
+        "automations": { "type": "array", "items": { "$ref": "#/$defs/WaitingAutomation" } },
+        "settings": { "type": "array", "items": { "$ref": "#/$defs/WaitingSetting" } }
+      }
+    },
+    "RestoreAnswer": {
+      "description": "Without restore: this Mac never came back from a backup.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": { "restore": { "$ref": "#/$defs/RestoreView" } }
+    },
+    "RestoreSeenRequest": {
+      "description": "restore: the id of the one that was read. Another one that came after it stays unread.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "restore"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "restore": { "type": "integer", "minimum": 1 }
+      }
     },
     "Inbox": {
       "description": "items holds what waits and is no card.",
@@ -3379,6 +3466,13 @@
       "mutation": true,
       "approvalKey": ["resume"],
       "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "GET /restore": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/RestoreAnswer" } },
+    "POST /restore/seen": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/RestoreSeenRequest" },
       "response": { "x-json": true }
     },
     "GET /update": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/UpdateStatus" } },

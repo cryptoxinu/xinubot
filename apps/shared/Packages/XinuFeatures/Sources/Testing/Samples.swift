@@ -206,6 +206,44 @@
           earlier: earlier))
     }
 
+    /// Code took the reader for a customer, and the address may be that of somebody known.
+    public static var askingDraft: CardRecord.Body {
+      guard case .draft(var body) = draft(flags: [.samePerson]) else { return draft() }
+      body.voiceReason = "as you write to customers"
+      body.audience = DraftAudience(
+        handle: "mara@pension-alder.example", entity: "ent_1", name: "Mara Lind",
+        taken: "customer",
+        choices: ["customer", "partner", "colleague", "friend", "cold_outreach"])
+      body.samePerson = SamePerson(
+        handle: "mara@pension-alder.example", entity: "ent_2", name: "Mara Lind",
+        known: "mara@lind.example")
+      return .draft(body)
+    }
+
+    /// What the daemon answers before a purge.
+    public static let purge = """
+      {"items": [
+        {"ref": "drf_1", "kind": "draft", "at": 1773300000000, "title": "Draft to Kim Aster",
+         "preview": "Hi Kim, the spare key of the bakery hangs behind the blue door."},
+        {"ref": "msg_2", "kind": "message", "at": 1773300000000, "title": "What a bot said",
+         "preview": "The draft for Kim is ready.", "goesWith": true}],
+       "places": [
+        {"ref": "msg_1", "kind": "message", "place": "messages", "at": 1773299000000,
+         "title": "Your message",
+         "preview": "Tell Kim that the spare key of the bakery hangs behind the blue door."},
+        {"ref": "home:b", "kind": "file", "place": "home/", "at": 0, "title": "A line in shop.md",
+         "preview": "The spare key of the bakery hangs behind the blue door."}],
+       "mayHold": [
+        {"ref": "home:a:1", "kind": "file", "place": "home/", "at": 0,
+         "title": "A line in week.md", "preview": "Ask Tom about the spare key."},
+        {"ref": "home:a:2", "kind": "file", "place": "home/", "at": 0,
+         "title": "A line in week.md", "preview": "Behind the blue door: the spare key."}],
+       "clearOnly": ["profiles/", "backup/"],
+       "notSearched": ["binary_files", "linked_files", "short_values", "sent_copies",
+                       "sent_folder", "provider_logs"],
+       "notOpened": ["workspaces/oven/plan.txt"]}
+      """
+
     public func action(
       tool: String = "draft_message", operation: String = "send", target: JSONObject? = nil,
       payload: String = draftText, bot: Slug = "poppy"
@@ -230,6 +268,43 @@
         notAfter: at(minutes: 60 * 24 * 90), epoch: epoch, deviceId: "",
         nonce: String(repeating: "A", count: 22))
     }
+
+    /// What a restore of last night's backup left for the owner.
+    public func restored(_ id: Int = 2, seen: Bool = false, paused: Bool = true) -> RestoreView {
+      let subject = Subject.contact(
+        ContactSubject(account: "sam@example.org", handle: "mara@example.org"))
+      let limit = { (key: String, micro: Int64) in
+        WaitingSetting(
+          id: "itm_\(key)", kind: "limit", key: key,
+          value: .object(["ceilingMicro": .integer(micro)]))
+      }
+      return RestoreView(
+        id: id, kind: .restore, setAt: at(minutes: -60 * 9), restoredAt: at(minutes: -4),
+        auditN: Self.auditBefore - 7, seen: seen, paused: paused,
+        unconfirmed: 1, lost: 2,
+        signIn: [
+          WaitingSignIn(
+            id: "acc_01JZ0000000000000000000001", kind: "mail", name: "Post at example.org",
+            line: "It needs a new sign-in"),
+          WaitingSignIn(
+            id: "acc_01JZ0000000000000000000002", kind: "calendar", name: "Family calendar",
+            line: "It needs a new sign-in"),
+        ],
+        grants: [grant(action(), subject)],
+        automations: [
+          WaitingAutomation(bot: "ledger", slug: "monthly-report", alsoStopped: true),
+          WaitingAutomation(bot: "poppy", slug: "morning-news", alsoStopped: false),
+        ],
+        settings: [
+          limit("day", 5_000_000), limit("month", 60_000_000),
+          WaitingSetting(
+            id: "itm_tools", kind: "bot_permission", key: "poppy.tools.allow", value: .array([])),
+          WaitingSetting(
+            id: "itm_mode", kind: "bot_permission", key: "poppy.mode", value: .string("full")),
+        ])
+    }
+    /// The last entry of the log that the device of the demo had seen before that restore.
+    public static let auditBefore = 221
 
     private static func evening(_ time: String) -> JSONValue {
       .object([
@@ -328,11 +403,14 @@
         .account(AccountSubject(account: "me@example.com")))
       calendar.mandateId = "man_01JZ0000000000000000000009"
       var ended = grant(
-        action(tool: "files_write", operation: "write"), .folder(FolderSubject(folderId: "fld_2")))
+        action(tool: "files_write", operation: "write"), .folder(FolderSubject(folderId: "fld_0")))
       ended.grantId = "grt_01JZ0000000000000000000002"
+      ended.mandateId = calendar.mandateId
       return [
         Rules.Grant(id: calendar.grantId, counts: true, body: calendar),
-        Rules.Grant(id: ended.grantId, counts: false, body: ended),
+        Rules.Grant(
+          id: ended.grantId, counts: false, body: ended, folder: .init(label: "Plans", now: "fld_2")
+        ),
       ]
     }
     public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""

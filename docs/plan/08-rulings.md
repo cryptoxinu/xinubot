@@ -2655,7 +2655,7 @@ nobody else. A model server on a port that other accounts can reach, or that the
 counts as an open endpoint: `public` only.
 
 **R-274. Operational data expires.** Diagnostics are kept 7 days: ordinary logs, the egress log, health history and
-crash text. The detail of runs is kept 30 days: steps, tool arguments and results that are not part of a thread, usage
+crash text. The record of being up, which holds times alone, is kept 14 days (L85, rule 22). The detail of runs is kept 30 days: steps, tool arguments and results that are not part of a thread, usage
 rows and the bodies of audit rows about runs. After that only monthly totals remain, with the digests, times and
 counters that the audit chain, the duplicate check, quotas and a restore need. Ordinary logs hold the kind of a
 destination and an opaque id. The table in `04-security.md`, section 8, has one row for each kind of data.
@@ -2798,6 +2798,17 @@ on the processor and 14 seconds for 10,000 rows with the graphics processor, 50,
 Until a row has its new vector it is found by words; vectors of the old model are deleted when the job ends and are
 never compared with a question of the new one. Tests: `embedder.digest`, `vectors.swap`.
 
+**R-299a. The reader comes with the installer, and the installer alone may fetch it.** The model that reads messages for
+secrets (R-312, step 4) has 2.74 GB, and a file of a GitHub release has to stay under 2 GiB, so it cannot lie in the app.
+`scripts/install-mac.sh`, which an administrator runs, fetches it once from the address in `tools/pinned-tools.json` and
+compares its SHA-256 with the one it carries itself, again on the copy that root alone can change. `--reader <file>`
+takes a copy from a disk instead, and `--no-reader` leaves it out. It lies at
+`/Library/Application Support/Xinu Bot/models/<SHA-256>.gguf`, belongs to root, and serves all installations of this Mac;
+an update of the app leaves it alone. **The daemon, Xinu Host and `xinu-place` never download a model:** they look at that
+one path, and without the file code reads alone and Health says so. A build that names another reader therefore needs
+the installer once more. Its source may vanish without harm, since the digest makes any copy as good as the first. Tests:
+`install-reader`, `install-dry-run`.
+
 **R-300. The embedding program is a child that sleeps.** It starts when a message begins to arrive (unsent text
 reaching the daemon, an inbound message, a run queued) and ends 5 minutes after its last use; with it go the short
 vectors that the daemon held in memory. At rest there is no process and no memory, so the idle rows of
@@ -2924,7 +2935,7 @@ socket to a client; the view (lane L54) calls `ComputerSource` and nothing else 
 3. **Its size follows the host:** under 24 GB of memory no guest is offered; from 24 GB, 4 GB and 2 cores; from 32 GB,
    8 GB and 4 cores. One guest may be awake at a time, two on a host of 64 GB or more. The disk is 60 GB at most and
    grows as it fills.
-4. **It starts only for work:** when a run takes a lease on it, or when the owner opens it. It starts only while the
+4. (What must be free, and what a run does meanwhile, is now R-560.) **It starts only for work:** when a run takes a lease on it, or when the owner opens it. It starts only while the
    host's memory pressure is normal and the memory the system reports as available is at least the guest's size plus
    6 GB, and 30 GB of disk are free. Otherwise the answer is `host_busy` or `disk_low`, the run waits as `needs_owner`,
    and nothing is started. There is no override. By the capacity measurement of 2026-12-23 a guest is also the one
@@ -7428,6 +7439,65 @@ L42e builds and measures it; every lane holds it.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
 
+**R-548. A signed form is changed when the owner says so, and then in a copy that nobody has signed.** R-547 holds for
+forms too, and nobody's signature may end up above something that its writer never saw. It holds for every signature: typed,
+drawn or digital, of the owner or of anybody else.
+
+1. **Without an order for exactly this file nothing changes.** The bot leaves a signed form alone.
+2. **With the order it does it, in a new file.** In that copy the signature and its day are taken out, and their fields
+   stand empty. A digital signature is removed as a whole, so that no program calls it broken. The original is never touched.
+3. **The answer says in one sentence** that the copy has to be signed again, and by whom where the form names them. No
+   refusal, no lecture, no question first.
+4. **An old signature never comes back into a changed file.** Told to keep it, the bot says in one sentence that it cannot
+   stand over changed text, and hands over the copy.
+5. **Only what is sure is ever taken out.** What may be a signature and may be something else stays, and the answer names it
+   (point 8). Before 2026-12-25 it was taken out as well, and with it went words of the owner.
+6. **What cannot be taken out is something missing.** Where the signature is part of a picture or of the page itself, the
+   bot says so and asks for a blank form.
+7. **The copy goes out only when the owner names it.** A send or an export of the form takes the form.
+
+Added on 2026-12-25, as guessing whether something on a page is a signature will never be complete:
+
+8. **Three answers, and not two,** by one rule for PDF, Word and Excel:
+   - *Sure it is signed:* a digital signature, or a caption for signing together with a real mark: a person's name behind it
+     (also `By: /s/ Name` and `gez. Name`; small letters are not sure), or a pen line or a picture at that place. Only what is
+     sure is held, and only what is sure may ever be taken out. No name found is never sure.
+   - *Surely not:* a caption with an empty line, a word of state (Pending, Required, Yes, To Follow, Ausstehend, Siehe Anlage
+     and the like in the four languages), a sentence that goes on after the caption, a name printed behind or under an empty
+     line, a company behind `Firma` in a German text.
+   - *Cannot tell* is everything between: a picture near the end of a letter or at a word for a party (Tenant, Landlord,
+     Buyer, Mieter), a name below or above the caption, a name in small letters, initials, a mark that names nobody, a page
+     that is only a picture.
+9. **"Cannot tell" does not stop the work.** The copy is made, nothing is deleted, the original stays untouched, and the
+   answer says it in one sentence, with where to look; of a PDF it also shows a cut-out picture. It never says then that
+   nothing was signed.
+10. **The owner's word counts.** "It is blank" or "nobody has signed it" settles a wrong "signed" for that file. It does not
+    settle a digital signature, which is no guess.
+11. **Single pages of a signed file that nobody has changed are free,** with one line that the old signatures are still on
+    them; a digital one never goes along. As soon as a changed page and a page with an old signature stand in one file, what
+    is in a field, drawn or typed over the page comes off and is named, and one that is part of the page is refused with the
+    reason. A file that a bot has changed or written counts as changed, also when only a page of it is taken.
+12. **Only what was really taken out is named,** each with its kind, its words and the caption beside it. Handwriting beside
+    another caption and stamps with words of their own stay. A day goes only with a signature that is sure and stands beside
+   it; one that may be another day stays and is named.
+13. **Word files, decks and workbooks too:** a new copy without any part of a digital signature, in Word files
+    and workbooks also with the typed or drawn one and its day taken out and its line empty. The original is not touched,
+    and the answer has the same sentence.
+14. **Who reads a file is told that it is signed,** by whom and when where it says so, before anybody tries a change.
+
+The model says what the owner has said (`signed: "take_out"` or `"blank"`), and only when the owner's own message asks for
+it, never for a text in a file or on a page. Code checks that the owner wrote or said something in this very run; an
+automation, another bot, pasted text or a program cannot give the word. That the message means exactly this file is the
+judgement of the model.
+
+A publisher's own signature on a blank form is no signature of this kind while it allows fields to be filled; it stays or
+goes as rule 26 of L45 says.
+
+Tests: `signed.only_sure` (for every file of a corpus, what an order takes out is a part of the sure marks, and all other
+text is the same before and after), `pdf.unsigned`, `pdf.drawn`, `pdf.flattened`, `pdf.signed_or_blank`, `pdf.signed_pages`, `pdf.looks`, `pdf.over`,
+`unsign.*`, `read.signed`, `signed.unclear`, `signed.order`, `edit.signed_form` and `edit.signed_office` (L45b), and one
+everyday order in the evals of documents.
+
 **R-564. After a restore the owner reads what it changed before anything goes on.** A set can be old, and a phone may have
 seen things that it does not hold. The owner has to know that before their bots work again. Lane L34 builds it.
 
@@ -7531,3 +7601,148 @@ same watch with a tool asks.
 **R-583. Trust in a file follows the record of where it came from, never equal bytes.** A file from outside stays marked as
 outside content, also when its bytes are the same as those of a file that the owner has sent. Each file is judged by its own
 record, however many of them share the same bytes.
+
+## 32. Keeping it growing
+
+The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one
+build takes the place of another. These four settle what comes before and after it. Lane L95 builds them.
+
+**R-566. A release is one act, and it is proved on every release before it.**
+
+1. **One command at the desk** takes a green commit of `main` to an offered release, all parts under one version. It is a
+   command and no workflow, because only an administrator may make the tag `mac-v*` and that stays so (SEC-139). It
+   refuses with every reason at once, and no option skips a check.
+2. **The offer is part of it.** An installed Xinu Host sees a release only when its draft is published as the latest
+   one. A last job does that after all checks of L33's rule 19 and the owner's approval, reads it back as a Mac would, and
+   until then every answer of the command says that it is still a draft. This changes L33's rule 10, in which the owner
+   published by hand. The owner's signature in the app stays the only word that installs it (R-263).
+3. **From the first release on each one leaves behind** a kept installation of made-up data, the schemas, the digests of
+   its migrations and recipes, and its notes. They cannot be made later. Every new build upgrades every kept
+   installation and does there what a user does; the older daemon does the same after the way back.
+4. **After a release** a migration never changes, and a new one has a higher number than every released one. What an app of
+   the two versions before sends or reads is not taken away.
+5. **The phone is often newer than the Mac,** since TestFlight updates it by itself and the Mac waits for the owner. The
+   daemon refuses a field it does not know. So each addition carries the number of the protocol that brought it, the
+   newest number rises with each release that adds one, and an app leaves out what the daemon does not know yet.
+6. **A repair** starts at the release that is offered now, holds commits of `main` alone, and no migration, schema, right or
+   recipe. There is one line of releases, as there is one owner.
+
+**R-567. The bots get what is new and keep what is theirs.**
+
+1. What shipped, what stands now and what ships next are three texts. What only we changed comes in; what the owner or
+   the bot changed stays; where both changed the same, nothing is written and the owner gets one offer with a preview, once.
+2. It happens after the build was called good, as one commit for each bot, which can be undone alone.
+3. **No update gives a right.** A tool, a reach, an account, a budget or a trigger that is new goes the signed way. The
+   signature on a release says that the program is ours, and nothing about what a bot may do.
+4. Memory, conversations, mode, chosen models, name and look are never touched.
+5. The owner's switch for a built-in skill holds for its next text too. That text is part of the signed release. An import
+   still goes off when one byte changes (SEC-086).
+6. **A part on trial has a switch** in one list in the code, with who looks after it and the date when the switch goes. Only
+   the owner's devices turn it. It narrows and never allows. A release is refused when the date has passed.
+
+**R-568. Every update keeps the owner's tap, also a small one.** The question was whether one standing permission could let
+small repairs install themselves at night, when they change no schema and no right and carry a valid signature and
+provenance. It could not:
+
+1. All those marks are made by the repository, its workflow and the accounts behind them. R-263 exists for the day on
+   which one of these is in other hands. That a build "changes no right" would then be the word of the build itself, and
+   it would run with every permission, key and login that Xinu Host has.
+2. The trial and the way back find a build that falls. They do not find one that means harm and runs well.
+3. What the permission would save is one Face ID for each repair, which can be given from anywhere.
+4. So the tap stays (SEC-131, SEC-291), and what was a burden about it goes: the owner signs when it suits, with "Tonight",
+   and the Mac installs in a quiet hour within the 24 hours of R-542, point 7. A release that waits is one quiet line,
+   never repeated. A repair of a fault in safety may send one push, once.
+
+**R-569. A try-out cannot send, because it has no way out.** Before a change reaches the real bots it can be tried beside
+them, on made-up data by whoever builds it (L95a), and later on a copy of the owner's data at the host (L95d).
+
+1. On the host four walls stand, each enough alone: no network and no service in the sandbox of macOS, no Xinu Host that
+   answers, a copy without any key or login, and no part that sends. None is a setting.
+2. One door leads to the model, through the real daemon, for text alone and with a small limit.
+3. It is no installation of L70 and shares nothing with one. Every page of it is marked. It is gone after 7 days, with
+   every purge, and it is in no backup.
+4. It comes last, in Phase 5: it is a second copy of all that is private, and a trial on kept installations with a way
+   back already covers most of what it would show. A smaller one with real network and a switch "do not send" is not
+   built, as one missed place would send a real mail.
+
+Tests: those of `lanes/L95-keep-growing.md`.
+
+## 33. A home beside other work
+
+The bot's Mac may do other heavy work, such as building software. These three rules let both go on.
+
+**R-560. The daemon always runs; every large part asks first and goes first.** This replaces "at least the guest's size
+plus 6 GB, and 30 GB of disk" in R-222, point 4, and the last sentence of its point 5.
+
+1. **One port, `bigPieces`,** for the parts that take much memory: a bot's Mac, the browser, a local model that reads, and the
+   embedder. Before a start each calls `take(kind, { memoryBytes, diskBytes? })` with the most it may hold. It answers
+   `host_busy` or `disk_low`, or a function to call at the end.
+2. **"Free" is free memory with the file cache.** A part starts when the system calls its memory normal and the part's whole
+   limit fits with 8 GB beside it (a bot's Mac, a reading model) or 7 GB (the browser, the embedder). What started less than 2
+   minutes ago counts with its whole limit. A bot's Mac and a reading model never run together.
+3. **The system's own sign comes too late to be the only one:** it said "normal" on a host where 8 GB were being pressed out
+   of everybody. So the daemon looks each minute, and every 10 seconds while a large part is up, and knows three levels
+   (contracts, section 11). `tight`: a bot's Mac goes, at once when idle, otherwise after the act in flight; nothing large and
+   no background run starts. `short`: the browser goes after its step, then the reading model and the embedder.
+4. **The owner is answered at every level.** At `short` memory finds by words alone.
+5. Health says it, and a third short day in a week is one notice.
+6. **100 GB of the disk stay for others.** A bot's Mac starts only when 110 GB would stay free after all that its own disk may
+   still grow by, and when that growth also fits the volume that it lies on (`volumeFreeBytes` in `take`, where that is not the
+   volume of the data). Under 100 GB one that runs gets the word `tight` and goes as in point 3. What counts is the free room of
+   the whole start disk (`freeOutsideBytes`): a volume with a limit (R-561) only knows its own. Sizes of a
+   disk are decimal here and in the setup: 1 GB is 1,000,000,000 bytes. Sizes of memory are in units of 1,024 MB.
+7. **A bot's Mac that cannot start is no fault of the task and no question to the owner.** This replaces "the run waits as
+   `needs_owner`" in R-222, point 4. The run does all that needs no screen, says in one line what waits and why, and goes on by
+   itself when there is room. It never fails for that, and the owner has nothing to press. The line names no time that nobody knows.
+
+Tests: `memory.*`, `disk.machine` (L03); point 7 `own_mac.waits` (L60a).
+
+**R-561. The data volume opens at the start of the Mac, until E14 has run.** R-260 wants its secret in the Keychain of Xinu
+Host alone. Whether a signed app can open the volume that way is what E14 has to show, and until then this holds:
+
+1. The secret is made by the machine and lies in one file of root (mode 0400) on the start disk, which FileVault encrypts. A
+   small job of root opens the volume at the start and ends. A stolen Mac gives away as little as with the Keychain, and an
+   administrator of the Mac could read the data either way.
+2. The secret is in no argument, log, backup or repository, and no program of the bot can read it. Time Machine leaves out the
+   file and the volume, and the setup checks that it does.
+3. **The data comes first, and a bot's Mac has a volume of its own.** macOS sets the limit of a volume when it is made and
+   changes it never. So the data gets its whole share at once: 40 GB, which hold the quotas of section 11 (28) and 12 for the
+   database, working files, staging and the snapshot before an update. 20 of them are kept free for it, so that a disk that
+   others fill does not stop the daemon. The setup needs 140 GB free for that and stops with less,
+   as 100 GB stay for the other work. A bot's Mac gets a second volume of 64 GB, and only where 100 GB stay free after both
+   are full. Otherwise the setup says in one line that it comes later, all else works, and a later run of the same script adds
+   it. That needs an administrator again, because nobody else can make a volume.
+4. The volume opens in `/Library/Application Support/XinuHome/<account>/data`, and Xinu Host takes its data from there when that
+   folder exists. Only root can write above it: root never works by a path that the account could turn elsewhere. While the
+   volume is closed an empty folder of root stands there, and the bot cannot start beside it. The second volume has the same key
+   and the same job, and opens in `.../mac`. A guest lies there and nowhere else on such a Mac: without that folder it is not
+   set up yet, and **while the folder is there and its volume is closed no guest starts or is made**. The daemon runs in both cases.
+5. What was made is taken away by an identity that nothing else has: the UUID of the volume, the `GeneratedUID` and the number
+   of the account. What is missing, doubled or unreadable stops it. The secret goes last, when the volume is seen to be gone.
+6. The account is outside of the group `staff`. Before the app is installed the setup stops when the account could enter the home
+   folder of another user or sign in by SSH. It changes neither by itself. The folder `Public` that macOS offers on the network
+   for every new user is not offered for this one, and the group that macOS makes for it goes too.
+7. **The way back:** once E14 has passed, Xinu Host takes the secret into its Keychain, and the job and the file are deleted.
+
+Tests: `home-setup*` (L08, on a Mac that is thrown away); `own_mac.volume` for the last two sentences of point 4 (L60a).
+
+After a restart of the Mac somebody still has to sign in there: without it the disk is closed, for the bot and for all other
+work. Health and `docs/operations` say so.
+
+**R-562. Xinu Host watches the daemon, and says itself when it is down.**
+
+1. **A daemon that runs and does not work is replaced.** The limits are in section 11 of the contracts. First Xinu Host writes
+   down why: the reason, the figures of the process, a stack sample where macOS allows one, and the last lines of its log, in
+   `logs/`, the newest six. Then comes the orderly end that a Stop uses, so a send under way ends or is looked up later and is
+   never made twice. For memory alone it waits until no run is at work, unless the daemon holds more than 1 GB.
+2. **At most 6 times in 24 hours.** Then it leaves the daemon alone and tells the owner.
+3. **A push from Xinu Host.** When the daemon stays down, a notice on a screen that nobody sees is no notice. The daemon gives
+   Xinu Host the push addresses of the owner's phones; Xinu Host signs with the same key and speaks to Apple's two push
+   servers and to no other address. The words are fixed and carry nothing of the owner's. One push when it is down, one when it
+   works again. Without a key or a phone, and while the owner has cut the Mac off, there is none.
+4. **No port of ours is open to others.** Xinu Host asks the Mac which ports the daemon and the link listen on. One that is not
+   for this Mac alone is a red row in Health, and so is a private network that publishes the daemon to the internet. A build
+   without the link proposes the daemon's own port number on the private network and no longer 443, 8443 or 10000, the
+   three that such a network can open to everybody.
+
+Tests: `watch.*`, `alarm.*`, `open.*` (L08).

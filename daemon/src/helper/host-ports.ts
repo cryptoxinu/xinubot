@@ -18,6 +18,7 @@ import type { Logger } from '../log.ts';
 import type { PolicyHost } from '../policy/host-rules.ts';
 import type { TrustChange } from '../policy/types.ts';
 import type { Health } from '../works.ts';
+import { alarmDevices } from './alarm-devices.ts';
 import { HelperClient } from './client.ts';
 import { DateList, raiseNotices } from './dates.ts';
 import { identityFrom } from './identity.ts';
@@ -177,6 +178,8 @@ export function helperModule(o: {
   shutdown: () => void;
   /** Every part of the daemon and how it is, for the health window of Xinu Host. */
   parts: () => Health[];
+  /** Its small database knows no phone, so what Xinu Host knows of them stays (R-542). */
+  rescues?: boolean;
 }): DaemonModule {
   let dates: DateList;
   let health: HealthResult | null = null;
@@ -219,9 +222,13 @@ export function helperModule(o: {
       };
       const hostProbe: HostProbe = {
         async sample() {
-          const { loadPerCore, freeDiskBytes, memoryPressure } = await refresh(client);
+          const { loadPerCore, freeDiskBytes, freeOutsideBytes, memory } = await refresh(client);
           if (typeof loadPerCore !== 'number') throw new XinuError('tool_failed', 'the load is not a number');
-          return { loadPerCore, freeDiskBytes, ...(memoryPressure === undefined ? {} : { memoryPressure }) };
+          return {
+            ...{ loadPerCore, freeDiskBytes },
+            ...(freeOutsideBytes === undefined ? {} : { freeOutsideBytes }),
+            ...(memory === undefined ? {} : { memory }),
+          };
         },
       };
       const hostStatus: HostStatus = { serving: (p) => void (port = p), health: () => health };
@@ -271,8 +278,14 @@ export function helperModule(o: {
       const { client } = o.link();
       // Every part has been reconciled, so what the owner does at the Mac finds the state as it is.
       client.serve();
-      const look = async (): Promise<void> => {
+      const alarms = alarmDevices(h, client);
+      const see = async (): Promise<void> => {
         await refresh(client).catch((e: unknown) => h.log.error('helper.health', e));
+        if (!stopped && o.rescues !== true)
+          await alarms().catch((e: unknown) => h.log.error('helper.alarms', e));
+      };
+      const look = async (): Promise<void> => {
+        await see();
         if (stopped) return;
         const raised = raiseNotices({ store: h.store, dates, now: h.clock.now() });
         if (raised > 0) h.log.info('dates.noticed', { raised });
@@ -291,11 +304,7 @@ export function helperModule(o: {
       // Apart from the dates: what another device sees of the Mac. Without an answer it reads "unknown".
       const follow = (): void => {
         if (stopped) return;
-        next = h.clock.setTimer(HOST_MS, () => {
-          void refresh(client)
-            .catch((e: unknown) => h.log.error('helper.health', e))
-            .then(follow);
-        });
+        next = h.clock.setTimer(HOST_MS, () => void see().then(follow));
       };
       follow();
       return Promise.resolve();
@@ -333,6 +342,7 @@ function answer(
     const read = h.store.readTx((r) => ({
       paused: r.prepare("SELECT value FROM meta WHERE key = 'paused'").get()?.['value'] === '1',
       cards: r.prepare("SELECT kind, count(*) AS n FROM cards WHERE state = 'open' GROUP BY kind").all(),
+      atWork: Number(r.prepare("SELECT count(*) AS n FROM runs WHERE state = 'running'").get()?.['n']),
     }));
     const counts = Object.fromEntries(read.cards.map((c) => [String(c['kind']), Number(c['n'])]));
     const components = o.parts().map(({ module, state, reason }) => ({
@@ -342,7 +352,8 @@ function answer(
     }));
     // By the row `update` Xinu Host judges a build that it has just put in place (L86).
     components.push(...o.others().filter(({ component: c }) => c === 'link' || c === 'update'));
-    return { serving: port !== null, port: port ?? 0, paused: read.paused, epoch, counts, components };
+    const { paused, atWork } = read;
+    return { serving: port !== null, port: port ?? 0, paused, epoch, counts, atWork, components };
   });
   client.handle('daemon.pairing_begin', async ({ link }) => {
     const pairing = need('pairing');

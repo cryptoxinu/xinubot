@@ -50,8 +50,12 @@
         else { throw refusal(.approvalMismatch) }
         set {
           $0.shares.removeAll { $0.id == share.id }
-          $0.folders.removeAll { $0.path == folder.path && $0.space == folder.space }
+          let before = $0.folders.filter { $0.path == folder.path && $0.space == folder.space }
+          $0.folders.removeAll { before.contains($0) }
           $0.folders.append(folder)
+          $0.grants = $0.grants.map { grant in
+            Self.stopped(grant, by: before, now: folder.folderId)
+          }
           $0.note("policy")
         }
         return
@@ -66,7 +70,12 @@
       }
       set {
         for term in offer.terms where term.digest == nil {
-          $0.grants.removeAll { $0.body.map(term.grant.isSameAct) == true }
+          $0.grants.removeAll { old in
+            guard var body = old.body else { return false }
+            // The folder that has taken the place of its own.
+            if let now = old.folder?.now { body.subject = .folder(FolderSubject(folderId: now)) }
+            return term.grant.isSameAct(body)
+          }
           $0.grants.append(Rules.Grant(id: term.grant.grantId, counts: true, body: term.grant))
         }
         $0.note("policy")
@@ -75,19 +84,22 @@
 
     /// An edit of a sheet that is in force, as `mandates/draw.ts` draws it.
     func drawn(_ draft: MandateDraft, over mandate: MandateId) throws -> MandateOffer {
-      let holding = settings.grants.filter(\.counts).compactMap(\.body).filter {
-        $0.mandateId == mandate && $0.bot == draft.bot && $0.space == draft.space
+      let all = settings.grants.filter {
+        $0.body?.mandateId == mandate && $0.body?.bot == draft.bot && $0.body?.space == draft.space
       }
-      guard !holding.isEmpty else { throw refusal(.notFound) }
-      let stays = try holding.filter { draft.remove?.contains($0.grantId) != true }.map {
-        MandateTerm(grant: $0, digest: sha256Hex(try canonicalJson($0)))
-      }
+      guard !all.isEmpty else { throw refusal(.notFound) }
+      let stays = try all.filter { $0.counts && draft.remove?.contains($0.id) != true }
+        .compactMap(\.body).map {
+          MandateTerm(grant: $0, digest: sha256Hex(try canonicalJson($0)))
+        }
       let fresh = try (draft.add ?? []).map { wish in
         guard
-          var grant = holding.first(where: {
-            $0.tool == wish.tool && $0.operation == wish.operation && $0.subject == wish.subject
+          var grant = all.compactMap(\.body).first(where: {
+            $0.tool == wish.tool && $0.operation == wish.operation
+              && ($0.subject == wish.subject || draft.remove?.contains($0.grantId) == true)
           })
         else { throw refusal(.invalidArgument) }
+        grant.subject = wish.subject
         (grant.grantId, grant.epoch) = (id("grt"), epoch)
         (grant.coversTainted, grant.coversDisclosure) = (
           wish.coversTainted == true, wish.coversDisclosure == true
@@ -114,9 +126,22 @@
     /// One tap, which may come twice.
     func close(folder id: FolderId) {
       set {
+        let before = $0.folders.filter { $0.folderId == id }
         $0.folders.removeAll { $0.folderId == id }
+        $0.grants = $0.grants.map { grant in Self.stopped(grant, by: before, now: nil) }
         $0.note("policy")
       }
+    }
+
+    /// A permission names its folder by an id, and a folder that is shared again has a new one.
+    private static func stopped(
+      _ grant: Rules.Grant, by closed: [Rules.Folder], now: FolderId?
+    ) -> Rules.Grant {
+      guard case .folder(let place)? = grant.body?.subject,
+        let folder = closed.first(where: { $0.folderId == place.folderId })
+      else { return grant }
+      return Rules.Grant(
+        id: grant.id, counts: false, body: grant.body, folder: .init(label: folder.label, now: now))
     }
 
     func revoke(grant id: String) {

@@ -288,10 +288,11 @@ test('jobs.busy_host', async (t) => {
 test('jobs.busy_host: while the Mac is short of memory it waits, too', async (t) => {
   const lab = await schedulerLab(t);
   await lab.make(automation({ trigger: every('0 * * * *') }));
-  lab.b.host.memoryPressure = 'warning';
+  const memory = { freeBytes: 1_000_000_000, pressure: 2, swappedOutBytes: 0 };
+  lab.b.host.memory = memory;
   await lab.pass(HOUR + 5 * MINUTE, MINUTE);
   assert.equal(lab.scripts.seen.length, 0);
-  lab.b.host.memoryPressure = 'normal';
+  lab.b.host.memory = { ...memory, pressure: 1 };
   await lab.pass(MINUTE);
   assert.equal(lab.scripts.seen.length, 1);
 });

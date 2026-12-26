@@ -43,6 +43,8 @@ const CATCH_UP_MS = 2 * MINUTE;
 /** So long at most code waits for a quieter host. */
 const BUSY_MS = 10 * MINUTE;
 const MAX_LOAD = 1.5;
+/** The sign of macOS for enough memory. */
+const NORMAL = 1;
 const SCRIPTS_AT_ONCE = 2;
 /** What fires at once and was not taken in this time is over: a light is not switched on an hour later. */
 const IMMEDIATE_MS = MINUTE;
@@ -327,8 +329,8 @@ export class Scheduler {
   }
   async #isBusy(): Promise<boolean> {
     try {
-      const { loadPerCore, memoryPressure = 'normal' } = await this.#p.probe().sample();
-      return loadPerCore >= MAX_LOAD || memoryPressure !== 'normal';
+      const { loadPerCore, memory } = await this.#p.probe().sample();
+      return loadPerCore >= MAX_LOAD || (memory !== undefined && memory.pressure !== NORMAL);
     } catch (e) {
       // Nobody knows, so nothing waits for it.
       this.#p.log().error('scheduler.host_probe', e);

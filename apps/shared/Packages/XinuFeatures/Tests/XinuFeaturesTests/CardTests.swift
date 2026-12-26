@@ -95,6 +95,8 @@ import XinuSync
     }
     #expect(Words.problem(HouseError.notSent) == "Not sent: no way to the server.")
     #expect(Words.problem(HouseError.noWord) == "Not known whether it was done.")
+    #expect(!Words.problem(NoWord()).contains("Nothing was done"))
+    #expect(Words.problem(TransportError.hostSilent).contains("Nothing was done"))
     let line = HouseModule.split("Turned off 3 things. Left on: Hall light.")
     #expect(line.lead == "Turned off 3 things.")
     #expect(line.rest == "Left on: Hall light.")

@@ -386,7 +386,7 @@ export class Sender implements PushSender, NotifyPort {
       ]);
       const [deviceId, noticeId] = [String(row['device_id']), String(row['notice_id'])];
       // Words that have to go may still be there when nobody knows that the newer one arrived.
-      const isSure = reason === 'forgotten' || reason === 'reworded';
+      const isSure = hasToGo(reason);
       if (isShown && !isReplaced(t, id, !isSure)) this.#takeBack(deviceId, noticeId, isSure);
     }
   }
@@ -521,9 +521,17 @@ export class Sender implements PushSender, NotifyPort {
     }
   }
 
-  /** Written before Apple is asked. False when it was answered or seen since it was read, so that it need not go out. */
+  /**
+   * Written before Apple is asked. False when it was answered or seen since it was read, so that it need not go out, or
+   * when a newer one went out while it waited for another try: its words would take the place of the newer ones.
+   */
   #begins(id: string): boolean {
     return this.#h().store.tx((t) => {
+      t.prepare(
+        `UPDATE pushes AS o SET state = 'ended', reason = 'replaced' WHERE id = ? AND state = 'waiting' AND EXISTS (
+           SELECT 1 FROM pushes n WHERE n.device_id = o.device_id AND n.notice_id = o.notice_id
+             AND n.rowid > o.rowid AND n.state IN ('sending', 'sent'))`,
+      ).run([id]);
       const { changes } = t
         .prepare(
           "UPDATE pushes SET state = 'sending', reason = NULL, sent_at = ? WHERE id = ? AND state = 'waiting'",
@@ -551,7 +559,7 @@ export class Sender implements PushSender, NotifyPort {
         )
         .run([state, reason, state === 'sent' ? now : null, id]);
       if (state !== 'sent') return;
-      const row = t.prepare('SELECT device_id, notice_id, state FROM pushes WHERE id = ?').get([id]);
+      const row = t.prepare('SELECT device_id, notice_id, state, reason FROM pushes WHERE id = ?').get([id]);
       // One that went out twice at once was noted by the other.
       if (row === undefined || (changes === 0 && row['state'] === 'sent')) return;
       const [deviceId, noticeId] = [String(row['device_id']), String(row['notice_id'])];
@@ -560,9 +568,12 @@ export class Sender implements PushSender, NotifyPort {
         if (reason === null) this.#back.get(deviceId)?.delete(noticeId);
         return;
       }
+      // Asked while it still has the time at which it went out. Words that have to go do so in any case, for nobody knows
+      // which of the two came last.
+      const stays = !hasToGo(row['reason']) && isReplaced(t, id, true);
       t.prepare("UPDATE pushes SET state = 'taken_back', sent_at = ? WHERE id = ?").run([now, id]);
       // Its stream told the app of the end before the notice was there.
-      this.#takeBack(deviceId, noticeId, true);
+      if (!stays) this.#takeBack(deviceId, noticeId, true);
     });
   }
 
@@ -795,6 +806,9 @@ function isAfter(r: Reader, runId: string, threadId: string, mark: number): bool
       .get([threadId, mark, type, path, runId]) !== undefined
   );
 }
+
+/** Whether it ended because its words may not be read any more. */
+const hasToGo = (reason: unknown): boolean => reason === 'forgotten' || reason === 'reworded';
 
 /** Whether a newer one stands in its place on that phone. `isLikely`: also one that nobody knows the end of yet. */
 function isReplaced(r: Reader, id: string, isLikely: boolean): boolean {

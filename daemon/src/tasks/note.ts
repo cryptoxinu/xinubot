@@ -3,7 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import { textTokens } from '../prompt/estimate.ts';
 import { sessionOf } from '../skills/hints.ts';
 import { type TaskRun, taskRunsOf } from './pick/runs.ts';
-import { shownValue } from './inputs/resolve.ts';
+import { type From, type InputValue, shownValue } from './inputs/resolve.ts';
 import type { TaskJson, TaskRule } from './schema/types.ts';
 import { type RuleHome, rulesOf } from './teach/rules.ts';
 import type { Doubted } from './teach/teacher.ts';
@@ -20,14 +20,43 @@ function flat(s: string, max = 300): string {
   return line.length <= max ? line : line.slice(0, line.lastIndexOf(' ', max)).slice(0, max);
 }
 
+const valueLine = (i: InputValue): string => `${i.name}: ${shownValue(i.value)} (from: ${i.from})`;
+/** Where a value stands whole when the note has no room for it. */
+const READ_IN: Readonly<Record<From, string>> = {
+  ...{ message: "the owner's message", thread: 'an earlier message of the owner', memory: 'your memory' },
+  ...{ calendar: 'the calendar', trips: 'their trips', default: 'the skill', answer: "the owner's answer" },
+};
+/** The values without room, each by its name. A half of one would be taken for the whole. */
+function valuesLeftOut(task: TaskJson, out: readonly InputValue[], isNamed: boolean): string[] {
+  if (out.length === 0) return [];
+  const where = Map.groupBy(out, (i) => READ_IN[i.from]);
+  const named = [...where].map(([at, of]) => `${of.map((i) => i.name).join(', ')} (in ${at})`).join('; ');
+  const counted = `${out.length} values (in ${listed([...where.keys()])})`;
+  return [
+    `Given, but too long to stand here. Read them there before you begin: ${isNamed ? named : counted}. The skill is ${task.name}.`,
+  ];
+}
+
 /**
  * The task that a message names or a run works on, as it stands beside the message: the owner's rules whole, the steps
- * as short as it takes. Whether it is asked for, only the message says.
+ * as short as it takes, and a value whole or not at all. Whether it is asked for, only the message says.
  */
 export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>, most: number): string {
   const { rules, steps } = task;
-  const text = (words: number, shown: readonly TaskRule[], hasPlaces = true): string =>
-    [
+  interface Shown {
+    /** Of each step. */
+    words?: number;
+    rules?: readonly TaskRule[];
+    hasPlaces?: boolean;
+    /** So many of the longest values are left out. */
+    out?: number;
+    /** What is left out or missing is called by its name, and not only counted. */
+    isNamed?: boolean;
+  }
+  const longest = run.inputs.toSorted((a, b) => textTokens(valueLine(b)) - textTokens(valueLine(a)));
+  const text = ({ words = 0, rules: shown = rules, hasPlaces = false, out = 0, isNamed = true }: Shown) => {
+    const without = longest.slice(0, out);
+    return [
       `A task that the owner taught you: "${task.title}" (${task.name}). When their message asks for it, do it as they said. When it only speaks of it, or says that it is not wanted now, answer that and do not run it.`,
       ...(task.sources.length === 0
         ? []
@@ -47,21 +76,32 @@ export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>
         ...(words > 0 || steps.length === 0 ? [] : ['the steps']),
         ...(rules.length > shown.length ? [`${rules.length - shown.length} more rules`] : []),
       ]),
-      ...run.inputs.map((i) => `${i.name}: ${shownValue(i.value)} (from: ${i.from})`),
+      ...run.inputs.filter((i) => !without.includes(i)).map(valueLine),
+      ...valuesLeftOut(task, without, isNamed),
       ...(run.missing.length === 0
         ? []
         : [
-            `Still missing: ${run.missing.join(', ')}. When you do the task, take what the message says of it. Otherwise ask for all of it in one question with ask_owner; there is no second one.`,
+            `Still missing: ${isNamed ? run.missing.join(', ') : `${run.missing.length} things that the skill ${task.name} asks for`}. When you do the task, take what the message says of it. Otherwise ask for all of it in one question with ask_owner; there is no second one.`,
           ]),
     ].join('\n');
+  };
+  const isRoom = (shown: Shown, room = most): boolean => textTokens(text(shown)) <= room;
   for (const words of [40, 12, 6, 0]) {
-    const block = text(words, rules);
-    if (textTokens(block) <= most) return block;
+    const shown = { words, hasPlaces: true };
+    if (isRoom(shown)) return text(shown);
   }
+  // The rules are the last to be cut, so the values make room for them, the longest first.
+  const outs = Array.from({ length: longest.length + 1 }, (_, out) => out);
+  for (const out of outs) if (isRoom({ out })) return text({ out });
+  const all = longest.length;
+  if (isRoom({ out: all, isNamed: false })) return text({ out: all, isNamed: false });
+  // Not even so: half of the room for the rules, and what is short stays.
+  const out = outs.find((n) => isRoom({ rules: [], out: n }, most / 2)) ?? all;
+  const base = { out, isNamed: isRoom({ rules: [], out }) };
   // Never half a rule: what it makes an exception of can stand at its end.
-  const shown: TaskRule[] = [];
-  for (const rule of rules) if (textTokens(text(0, [...shown, rule], false)) <= most) shown.push(rule);
-  return text(0, shown, false);
+  const kept: TaskRule[] = [];
+  for (const rule of rules) if (isRoom({ ...base, rules: [...kept, rule] })) kept.push(rule);
+  return text({ ...base, rules: kept });
 }
 const leftOut = (task: TaskJson, what: string[]): string[] =>
   what.length === 0 ? [] : [`${listed(what)}: load the skill ${task.name} and read them before you begin.`];
@@ -242,6 +282,8 @@ export function taskNote(
   });
   const [current] = runs;
   let note = '';
+  let ruled: string | null = null;
+  let isDone = false;
   // A run whose note is over the limit does not begin, and the owner's message would stay without an answer.
   for (const room of ROOMS) {
     const text = textIn(room);
@@ -250,9 +292,13 @@ export function taskNote(
       const block = blockOf(current.task, current.run, MOST_TOKENS - textTokens(text) - 5);
       note = text === '' ? block : `${block}\n${text}`;
     }
-    // The rules of the task that runs are the last to be cut.
-    const isWhole = current?.task.rules.every((x) => note.includes(ruleLine(x))) ?? true;
-    if (isWhole && textTokens(note) <= MOST_TOKENS) break;
+    // The rules of the task that runs are the last to be cut, and before them what it was given.
+    if (textTokens(note) > MOST_TOKENS) continue;
+    if (current?.task.rules.every((x) => note.includes(ruleLine(x))) === false) continue;
+    ruled ??= note;
+    isDone = current?.run.inputs.every((x) => note.includes(valueLine(x))) ?? true;
+    if (isDone) break;
   }
-  return note;
+  // No room is enough for all that was given, so nothing else goes for it.
+  return isDone ? note : (ruled ?? note);
 }

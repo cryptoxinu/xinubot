@@ -92,7 +92,10 @@ interface Deps {
 /** One default bot and empty files, until other modules bring the parts that they own (`promptPart`). */
 export function builtInSources(d: Deps): PromptSources {
   const own: PromptSources = {
-    tools: () => ({ core: d.tools.all().filter((t) => t.load === 'always'), pinned: [] }),
+    tools: () => ({
+      core: d.tools.all().filter((t) => t.load === 'always' && t.isOffered?.() !== false),
+      pinned: [],
+    }),
     owner: () => Promise.resolve({ profile: '', standing: '', labels: NONE }),
     bot: (_, space) => {
       const model = modelsInForce(d.store(), space);

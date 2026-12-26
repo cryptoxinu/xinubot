@@ -12,7 +12,7 @@ import {
   registerEffect,
 } from '../../src/engine/module.ts';
 import { epochOf, findRun, readAction, runsWhere } from '../../src/engine/rows.ts';
-import type { HostProbe } from '../../src/engine/types.ts';
+import type { HostProbe, HostSample } from '../../src/engine/types.ts';
 import type { DaemonModule, Host, ModuleEntry, Running } from '../../src/host.ts';
 import { noteSigned } from '../../src/policy/signed-items.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
@@ -60,7 +60,7 @@ export interface EngineTest {
   audit: DevAuditSink;
   worker: ScriptedWorker;
   service: Counting;
-  host: Awaited<ReturnType<HostProbe['sample']>>;
+  host: HostSample;
   /** Answers what the host has free: `host`, unless the test says otherwise. */
   sample: HostProbe['sample'];
   cost: number;

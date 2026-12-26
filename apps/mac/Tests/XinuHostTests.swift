@@ -87,6 +87,7 @@ import Testing
   @Test func aLockedKeychainIsNotADamagedOne() throws {
     #expect(StartHold(HelperFailure(.hostLocked, "no")) == .locked)
     #expect(StartHold(HelperFailure(.toolFailed, "no")) == .other)
+    #expect(StartHold(StartHold.VolumeIsClosed()) == .closed)
     let storage = MemoryStorage()
     try storage.save(Data("no state".utf8))
     do {

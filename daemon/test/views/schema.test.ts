@@ -163,6 +163,12 @@ describe('view.schema', () => {
         last === open,
       );
     }
+    // A figure stands on another by its name: that one is not cut from under it.
+    const left = { type: 'stat', id: 'left', label: 'Left', value: { rule: 'left', a: 100, b: 'spent' } };
+    const spent = { type: 'stat', id: 'spent', label: 'Spent', value: 30 };
+    assert.deepEqual(codes({ title: 'Long', lead: 'left', blocks: [left, ...parts(38), spent, warning] }), [
+      ['blocks', 'too_many'],
+    ]);
     const all = parts(41, { kind: 'warning' });
     assert.deepEqual(codes({ title: 'Long', blocks: all }), [['blocks', 'too_many']]);
   });

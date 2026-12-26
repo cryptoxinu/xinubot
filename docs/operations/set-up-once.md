@@ -10,8 +10,8 @@ This page says what there is today. Two things are missing that real data needs:
 
 - **No restore that you have tried.** Until you have chosen a place for the backup (step 12) and passed the full drill of
   `restore-drill.md` once, count what Xinu Bot stores as being on this Mac and nowhere else. There is no export yet.
-- **No locked volume.** The data lies in the home folder of Xinu Bot's user, protected by FileVault and by the rights of
-  that folder.
+- **No locked volume by itself.** Xinu Host makes none. Only `scripts/home-setup.sh` does (see "The steps"). Without it the
+  data lies in the home folder of Xinu Bot's user, protected by FileVault and by the rights of that folder.
 
 So put nothing into Xinu Bot yet that you could not do without, and nothing that must not be read by an administrator of
 this Mac.
@@ -19,24 +19,36 @@ this Mac.
 ## Why these steps
 
 Xinu Bot gets a user account of its own on the Mac. Other users and their programs then cannot read its files, its keys
-or its browser, and Xinu Bot cannot read theirs. You set this up once. After that it asks you nothing about it.
+or its browser, and it cannot read what they keep closed to it. You set this up once. After that it asks you nothing about
+it.
 
 ## The steps
+
+One command does steps 2 and 3 and makes the locked volume: `scripts/home-setup.sh <image of Xinu Host>`, from your
+administrator account. It makes the user itself, so do not make one first. With `--dry-run` it shows each step and changes
+nothing. If the Mac has other work to do as well, read `shared-mac.md` first.
 
 1. **Check the Mac.** In System Settings: FileVault is on, automatic login is off, the screen locks by itself, and the
    firewall is on.
 2. **Create a user for Xinu Bot.** A **standard** user, not an administrator. Give it a long password and keep that in
    your password manager. Do not sign this user in to an Apple Account or to iCloud.
-3. **Install as administrator.** From your administrator account, install Xinu Host with
-   `scripts/install-mac.sh --account <Xinu Bot's user> <disk image>`, and Google Chrome from its maker into the folder
-   Applications. The installer asks for the administrator password. That is on purpose: Xinu Bot's own user cannot replace
-   the app.
-   - Take `Xinu-Host.dmg` and `release.json` from the same release and keep them side by side. The installer checks both
-     before it replaces anything. For that it needs a checkout of this repository with the names of the builder in
-     `apps/mac/Config/Identity.local.xcconfig`, and `gh` from Homebrew, signed in to GitHub.
-   - With `--account` it also installs the small program that puts later versions in place when you allow them in an app.
-   - Never copy a newer version over the app in its folder, with `ditto` or `cp -R`. The installer lays a new one in its
-     place.
+3. **Install as administrator.** Sign in to your administrator account and put Google Chrome from its maker into the
+   folder Applications. Then download the four files of the newest release into one new folder: `Xinu-Host.dmg`,
+   `Xinu-Host.dmg.sigstore.json`, `release.json` and `Xinu-Install.tar.gz`. Open Terminal, go to that folder and type this,
+   with the name of the user from step 2 in the place of `botuser`:
+
+   ```
+   tar -xf Xinu-Install.tar*
+   "Xinu Install/scripts/install-mac.sh" --dry-run --account botuser Xinu-Host.dmg
+   "Xinu Install/scripts/install-mac.sh" --account botuser Xinu-Host.dmg
+   ```
+
+   The first run of the installer makes every check, says what it would change and changes nothing. The second one asks for
+   the administrator password and installs. It also fetches the reader once, the model that looks for passwords in what is
+   written to a bot (2.7 GB, some minutes). It reads on this Mac alone.
+   The password is asked for on purpose: Xinu Bot's own user cannot replace the app.
+   Never copy a newer build over the app in its folder, with `ditto` or `cp -R`: run the installer of that version, which
+   lays a new one in its place.
 4. **Sign in as Xinu Bot's user, once.** Open Xinu Host. It leads you through two things:
    - starting by itself when this user signs in;
    - the permissions it lists, one "Grant" click each.
@@ -60,9 +72,13 @@ or its browser, and Xinu Bot cannot read theirs. You set this up once. After tha
 
 ## After a restart
 
-Nothing runs until you have signed in twice: once to unlock the disk, once as Xinu Bot's user. Then lock the screen
-again. Your phone tells you when the Mac has been quiet and is waiting for this. You can do both sign-ins from another
-Mac through screen sharing.
+**Somebody has to sign in at that Mac.** Until then nothing of Xinu Bot runs, and no app can start it from afar. The disk
+is locked until a password is typed at the first screen, and Xinu Bot runs only while its own user is signed in. So sign
+in there as Xinu Bot's user, then lock the screen again. Your phone tells you when the Mac has been quiet and is waiting
+for this.
+
+If you pick Xinu Bot's user at the first screen already, one sign-in should be enough for both. Nobody has tried that on
+a real Mac yet, so plan for two.
 
 ## What this does not do
 
@@ -73,6 +89,6 @@ a running Xinu Bot knows. If that is not acceptable, Xinu Bot needs a Mac of its
 
 | When | What you do |
 |---|---|
-| A new version comes out | On the phone open "You", then "Update", and allow it with Face ID. Nothing is installed without that, and the version before comes back by itself when the new one does not come up. Installed without `--account`: quit Xinu Host, then install the new one as in step 3 |
+| A new version comes out | On the phone open "You", then "Update", and allow it with Face ID. Nothing is installed without that, and the version before comes back by itself when the new one does not come up. When Xinu Host says that its installer is older than the app, repeat step 3 once |
 | Someone becomes an administrator of the Mac | Xinu Bot reports it. Confirm the new list on the phone, or remove the rights |
 | You replace the Mac | Restore on the new one from the backup: `loss-export-retirement.md`, list 4. List 2 there says what to end on the old one |
