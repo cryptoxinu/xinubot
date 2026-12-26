@@ -11,11 +11,15 @@ import { tripOf } from './parts/tasks.ts';
 export type Said = { route: string; body: JsonObject } | { event: JsonObject };
 
 export const LATER = 'no part of this version does this yet';
+const NO_VAULT_KEY = 'no device of the kept installation has a key of the vault yet';
 /** The routes that are not asked, each with its reason. */
 export const UNASKED: Readonly<Record<string, string>> = {
   'GET /pair/status': 'only for a device that is not paired yet',
   'GET /imports/{id}': 'the kept installation has no import',
   'GET /extensions': LATER,
+  'GET /vault/items/{id}/envelope': NO_VAULT_KEY,
+  'GET /vault/items/{id}/words': NO_VAULT_KEY,
+  'GET /vault/locks': NO_VAULT_KEY,
 };
 
 /** The routes that are read, and whose answer has a type. */
@@ -42,6 +46,11 @@ async function pathsOf(w: World): Promise<Record<string, string[]>> {
     'GET /home/history': [`/home/history?path=${soul}`],
     'GET /tasks/{bot}': ['/tasks/primary'],
     'GET /tasks/{bot}/{name}': [await tripOf(w)],
+    'GET /vault/items/{id}': of(
+      "SELECT id FROM vault_items WHERE state <> 'removed'",
+      (id) => `/vault/items/${id}`,
+    ),
+    'GET /vault/keys': ['/vault/keys?nonce=kept'],
     'GET /models': ['/models?provider=fake&spaces=personal'],
   };
 }
