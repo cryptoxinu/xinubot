@@ -529,6 +529,29 @@ describe('typing a login', { skip: noChrome }, () => {
     assert.notEqual(pcs.shown(COMPUTER), null, 'the owner sees it again');
   });
 
+  test('fill.one_at_a_time: another run waits for the account while a login is typed there', async () => {
+    const { tab } = await waiting();
+    const other = await x.p.atWork();
+    const second = x.call(other, 'sign_in', { op: 'sign_in', account }).then(
+      () => 'went on',
+      () => 'ended',
+    );
+    const waits = async (): Promise<void> => {
+      const seen = await Promise.race([second, new Promise((r) => setTimeout(r, 500, 'waits'))]);
+      assert.equal(seen, 'waits');
+      assert.notEqual(x.browser.line(other.run.id), null, 'it has its place in the line');
+    };
+    x.web.set(`${HOST}/session`, async (_n, r) => {
+      await waits();
+      return session(r);
+    });
+    assert.equal(reasonOf(await run(tab)), 'ok');
+    assert.equal(x.web.asked.filter((a) => a.path === '/session').length, 1);
+    await x.clear();
+    await second;
+    await other.end();
+  });
+
   test('fill.cover: a site that shows the password on every page ends with an empty one', async () => {
     x.web.set(`${HOST}/`, () => ({ body: `<h1>Hello ${PASSWORD.replace('&', '&amp;')}</h1>` }));
     const { call, tab } = await waiting();
