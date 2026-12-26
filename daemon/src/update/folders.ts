@@ -34,7 +34,10 @@ export const COPIED: Readonly<Record<string, CopyUse>> = {
   'quarantine/': { out: 'downloads that nobody trusts, for a short time' },
   'extensions/<id>/<digest>/': { out: 'pinned by their digest, so an older one lies beside a newer one' },
   'profiles/<space>/': { out: 'no build keeps one yet; who brings them decides' },
-  'runtimes/': { out: 'installed again' },
+  'claude/logins/<account>/': {
+    out: 'a plan sign-in of this Mac; a way back signs the account out and the owner signs in again',
+  },
+  'runtimes/': { out: 'installed again, and the owner signs in again to what has its sign-in there' },
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the copy itself, and what was put aside' },

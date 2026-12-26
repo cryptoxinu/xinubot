@@ -142,29 +142,39 @@ test('codex.whole: at the limit of the plan the next model answers, once', async
   assert.equal(d.codex.starts.length, starts, 'the plan is not asked again while it is held');
 });
 
-test('codex.whole: at the limit of one plan the owner’s next plan answers in the same run', async (t) => {
-  const d = await lab(
-    t,
-    { plays: [(x) => x.end('failed', 'usageLimitExceeded')] },
-    { claude: [answers('From your other plan.')] },
-  );
-  await signIn(d);
-  const [other] = d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.slug') = 'other'");
-  const models = [{ id: 'second', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }];
-  d.store.tx((tx) =>
-    tx
-      .prepare('UPDATE accounts SET config = ? WHERE id = ?')
-      .run([
-        JSON.stringify({ provider: { slug: 'other', kind: 'plan_login', runtime: 'claude', models } }),
-        String(other?.['id']),
-      ]),
-  );
-  const { run, state, said } = await send(d, 'Hello');
-  assert.equal(state, 'succeeded', d.lines.slice(-12).join(''));
-  assert.equal(said.split('From your other plan.').length, 2, said);
-  assert.equal(d.rows('SELECT lane FROM runs WHERE id = ?', run)[0]?.['lane'], 'runtime');
-  assert.equal(d.script.seen.length, 0, 'no key was used');
-});
+for (const [when, o] of Object.entries<FakeCodexOptions>({
+  'in the turn': { plays: [(x) => x.end('failed', 'usageLimitExceeded')] },
+  'before the first word goes in': { limits: limitsAt(100) },
+}))
+  test(`codex.whole: at the limit of one plan, reached ${when}, the owner’s next plan answers in the same run`, async (t) => {
+    const heard: string[] = [];
+    const other: Step = (opts, user) => {
+      heard.push(JSON.stringify(user));
+      return answers('From your other plan.')(opts, user);
+    };
+    const d = await lab(t, o, { claude: [other] });
+    await signIn(d);
+    const [row] = d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.slug') = 'other'");
+    const id = String(row?.['id']);
+    const models = [
+      { id: 'second', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] },
+    ];
+    d.store.tx((tx) =>
+      tx
+        .prepare('UPDATE accounts SET config = ? WHERE id = ?')
+        .run([
+          JSON.stringify({ provider: { slug: 'other', kind: 'plan_login', runtime: 'claude', models } }),
+          id,
+        ]),
+    );
+    const { run, state, said } = await send(d, 'Is the lamp on?');
+    assert.equal(state, 'succeeded', d.lines.slice(-12).join(''));
+    assert.equal(said.split('From your other plan.').length, 2, said);
+    assert.equal(d.rows('SELECT lane FROM runs WHERE id = ?', run)[0]?.['lane'], 'runtime');
+    assert.equal(d.script.seen.length, 0, 'no key was used');
+    assert.equal(heard.length, 1);
+    assert.equal(heard[0]?.split('Is the lamp on?').length, 2, 'what the owner wrote goes over, once');
+  });
 
 test('codex.whole: until the owner says that nothing trains, the plan hears nothing of a conversation', async (t) => {
   const d = await lab(t, {}, { trains: 'unknown' });

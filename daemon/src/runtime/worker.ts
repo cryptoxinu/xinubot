@@ -155,6 +155,11 @@ export class Worker implements RunWorker {
           log().error('runtime.fallback_reload', e);
           return history;
         });
+      // True only when a plan has already stored this run's step, so the owner's message stands once in the reloaded
+      // history. When it ended before that (a hung start, a changed account, a hold before the start), `begins: true`
+      // would make `Inbox.next` skip `leftOver` and the note that a run was stopped, and the owner's words would be lost.
+      // Asked after each reload (LN-38).
+      const isStored = async (): Promise<boolean> => (await contexts.tail(run.threadId))?.runId === run.id;
       let way = wayOf();
       let first = await this.#driveLane(ctx, screen, run.lane, {
         ...{ ...shared, history, talk, way },
@@ -171,16 +176,16 @@ export class Worker implements RunWorker {
         way = next;
         first = await this.#driveLane(ctx, screen, 'runtime', {
           ...{ ...shared, history: await reload(), talk, way },
-          ...{ begins: true, fallback: true },
+          ...{ begins: await isStored(), fallback: true },
         });
       }
       if (!('fellBack' in first)) return first;
       // LN-6: the plan lane met a limit before anything was shown and before any tool ran. The runtime has already
       // held the sign-in at the breaker, so rather than losing the message, continue the SAME run on the native lane —
-      // which is breaker-aware and so passes the held plan sign-in over to the owner's next model. The plan lane's step
-      // already recorded the owner's message (LN-29), so reload the history and start the native lane with `begins:
-      // true`: the owner's message stands once, in the reloaded history, not a second time from `leftOver` (LN-6). When
-      // no next model can answer, the native lane reports the reason.
+      // which is breaker-aware and so passes the held plan sign-in over to the owner's next model. A step of the plan lane
+      // has recorded the owner's message already (LN-29), so the history is loaded again, and the message stands in it
+      // once, not a second time from `leftOver` (LN-6). When no next model can answer, the native lane reports the
+      // reason.
       log().info('runtime.fell_back_to_native', {
         run: run.id,
         from: run.lane,
@@ -191,7 +196,7 @@ export class Worker implements RunWorker {
         history: await reload(),
         talk,
         way: null,
-        begins: true,
+        begins: await isStored(),
         fallback: false,
         fellBackFrom: first.fellBack,
       });
@@ -282,8 +287,11 @@ export class Worker implements RunWorker {
           if (o.fallback && !activity.any && isPlanLimit(err)) return { fellBack: err };
           // On the native fallback, when no model could be asked (nothing reached the owner), the plan's own error is
           // the true cause and carries the limit and its reset in the owner's zone; show it, not the generic native
-          // "this build cannot run it" (LN-6).
-          if (o.fellBackFrom !== undefined && !activity.any) return this.#ended(screen, o.fellBackFrom);
+          // "this build cannot run it" (LN-6). But when the next model itself has a lost sign-in (a revoked key,
+          // `provider_auth`), show THAT instead: hiding it behind the plan's "limit reached" would leave the owner with
+          // a dead second model and no sign-in card for days (LN-36).
+          if (o.fellBackFrom !== undefined && !activity.any)
+            return this.#ended(screen, err.code === 'provider_auth' ? err : o.fellBackFrom);
           return this.#ended(screen, err);
         }
         begun = true;

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XinuSigning
 
@@ -15,6 +16,13 @@ public protocol ApprovalSigner: Sendable {
   var keyId: String { get }
   var publicKey: String { get }
   func sign(_ bodies: [SignedBody], reason: String) async throws -> [String]
+}
+
+/// Opens what the daemon sealed for a push to this device. It signs nothing.
+public protocol PushKey: Sendable {
+  /// The uncompressed point as base64url, as it travels.
+  var publicKey: String { get }
+  func key(with point: Data, salt: Data, info: Data) throws -> SymmetricKey
 }
 
 public enum Biometry: Sendable { case faceID, touchID, none }
@@ -69,6 +77,9 @@ public protocol KeyVault: Sendable {
   func carry(from: KeyRef, to: KeyRef) throws
   /// `approval` is nil when there is none or when it is dead.
   func signers(_ ref: KeyRef) throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?)
+  /// The key of the pushes, or nil before one was made. The notification extension reads this one and no other.
+  func pushKey(_ ref: KeyRef) throws -> (any PushKey)?
+  func makePushKey(_ ref: KeyRef) throws -> any PushKey
   func destroy(_ ref: KeyRef) throws
   /// Removes all keys but these. Nil removes all.
   func destroy(allBut ref: KeyRef?) throws

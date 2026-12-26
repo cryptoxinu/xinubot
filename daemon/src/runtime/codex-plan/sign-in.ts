@@ -12,6 +12,7 @@ import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import { type PlanModel, type PlanSignIn, maskedAddress } from '../../models/plan-door.ts';
+import { needsSignIn, signedInAgain } from '../../models/profiles.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
 import { forgetAccount, loginEnded } from '../claude-plan/billing.ts';
@@ -116,6 +117,8 @@ export class SignIns {
     const reason = this.#failed.get(account);
     if (reason !== undefined) return { step: 'failed', reason };
     const kept = this.#kept(account);
+    // A restore signs out, also where the file lies there still.
+    if (this.#p.store().readTx((r) => needsSignIn(r, account))) return { step: 'signed_out' };
     // After a restore on another Mac the note is there and the sign-in is not. That it is there is all we look at.
     if (kept === null || !existsSync(join(this.folder(account), 'auth.json'))) return { step: 'signed_out' };
     const since = this.#p.holds.signInLostSince(key);
@@ -188,6 +191,7 @@ export class SignIns {
       signal.throwIfAborted();
       await this.#note(account, program, who);
       this.#p.holds.signInOk(this.#keyOf(account));
+      this.#p.store().tx((t) => signedInAgain(t, account));
     } finally {
       late.cancel();
       signal.removeEventListener('abort', stopped);

@@ -56,6 +56,7 @@ public struct RosterScreen: View {
         header
         LinkBanner(workspace: model.workspace, stage: stage)
         KeyBanner(workspace: model.workspace)
+        AlarmBanner(workspace: model.workspace, go: go)
       }
       .padding(.bottom, Space.tight)
     }

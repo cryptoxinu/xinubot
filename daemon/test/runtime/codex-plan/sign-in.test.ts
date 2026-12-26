@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Breakers } from '../../../src/models/breakers.ts';
-import { planSignInOf } from '../../../src/models/profiles.ts';
+import { Profiles, planSignInOf } from '../../../src/models/profiles.ts';
 import { lastAccount, rememberAccount, signedBilling } from '../../../src/runtime/claude-plan/billing.ts';
 import { planHolds } from '../../../src/runtime/claude-plan/holds.ts';
 import { SignIns } from '../../../src/runtime/codex-plan/sign-in.ts';
@@ -260,6 +260,26 @@ test('codex.restore: the note without the sign-in of this Mac counts as signed o
   await decided(x);
   assert.ok(!existsSync(join(x.logins, ACCOUNT, 'auth.json')));
   assert.deepEqual(x.signs.state(ACCOUNT), { step: 'signed_out' });
+});
+
+test('codex.restore: what a restore has signed out is chosen again after a new sign-in, and not before', async (t) => {
+  const x = lab(t);
+  const isLost = (): boolean | undefined =>
+    new Profiles(() => x.store, []).read().profiles.find((p) => p.profile === ACCOUNT)?.signInLost;
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  const models = [{ id: 'gpt-large', contextTokens: 500_000, maxOutputTokens: 16_000, capabilities: [] }];
+  x.store.tx((tx) =>
+    tx
+      .prepare(
+        "UPDATE accounts SET state = 'needs_sign_in', config = json_set(config, '$.provider.models', json(?)) WHERE id = ?",
+      )
+      .run([JSON.stringify(models), ACCOUNT]),
+  );
+  assert.deepEqual([x.signs.state(ACCOUNT), isLost()], [{ step: 'signed_out' }, true]);
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  assert.deepEqual([x.signs.state(ACCOUNT).step, isLost()], ['signed_in', false]);
 });
 
 test('codex.lost: a lost sign-in is shown with its time until the next good one', async (t) => {

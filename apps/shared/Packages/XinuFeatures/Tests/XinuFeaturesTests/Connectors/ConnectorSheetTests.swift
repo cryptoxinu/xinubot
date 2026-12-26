@@ -196,7 +196,7 @@ import XinuSync
   }
 
   private func connector(_ model: SigningModel) -> ChangeText? {
-    if case .owner(_, _, let text) = model.content { text } else { nil }
+    if case .owner(_, _, _, let text) = model.content { text } else { nil }
   }
 
   @Test func aServerIsAddedAndSignedTwice() async throws {
@@ -335,6 +335,7 @@ import XinuSync
   /// The page of rules asks the same sheet, which signs nothing that it cannot show.
   @Test func aChangeWhoseTextIsAnotherCannotBeSigned() async throws {
     let scene = try await ConnectionsScene()
+    await scene.demo.daemon.set { $0.waiting = [] }
     for spoil in [
       { @Sendable (all: inout [PolicyNow.Change]) in all = [] },
       { @Sendable (all: inout [PolicyNow.Change]) in all[0].diff = "+ Something harmless" },
