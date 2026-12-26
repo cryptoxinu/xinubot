@@ -224,7 +224,7 @@ test('guest.file_beside: the bot of a talk is no guest in it when it is asked be
   await d.phone.send(thread, 'Plan the dinner.');
   await until('the bot is at work', () => x.hosts().length === 1);
   const side = await d.phone.send(thread, 'What did the saffron cost?', { beside: true });
-  assert.equal(await d.settled(String(side['runId'])), 'succeeded', latest(d));
+  assert.equal(await d.settled(side['runId'] as string), 'succeeded', latest(d));
   assert.match(last(x.hosts()[2]), /canary-5512/, 'it finds there what it finds in every talk of its own');
   await clock.advance(1_000);
   await until('all is over', () => active(d).length === 0);
