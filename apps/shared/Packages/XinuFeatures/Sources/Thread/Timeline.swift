@@ -14,6 +14,8 @@ enum TimelineRow: Equatable, Identifiable {
   case message(MessageRecord)
   /// What an event says about the message above it.
   case line(MessageId, Int, MessageLine)
+  /// Which model answered, and why, under the last message of its run.
+  case answered(MessageId, AnsweredBy)
   case card(CardRecord)
   /// A message on this device that the daemon has not put into the thread yet.
   case waiting(OutboxItem)
@@ -26,6 +28,7 @@ enum TimelineRow: Equatable, Identifiable {
     // The same id before and after the daemon took it, so the bubble stays where it is.
     case .message(let message): message.clientOpId ?? message.id
     case .line(let message, let n, _): "line \(n) \(message)"
+    case .answered(let message, _): "answered \(message)"
     case .card(let card): card.id
     case .waiting(let item): item.id
     case .ended(let run): run.id
@@ -56,6 +59,7 @@ enum Timeline {
       if case .line = row {
         return TimelineItem(row: row, space: Space.tight, isOwners: last == .owner)
       }
+      if case .answered = row { return TimelineItem(row: row, space: Space.tight) }
       let side = side(row)
       defer { last = side }
       let space = last.map { space(after: $0, before: side) } ?? 0
@@ -78,7 +82,7 @@ enum Timeline {
 
   static func side(_ row: TimelineRow) -> Side {
     switch row {
-    case .moment, .ended, .line: .app
+    case .moment, .ended, .line, .answered: .app
     case .card: .bot
     case .waiting: .owner
     case .message(let message):
@@ -98,6 +102,8 @@ enum Timeline {
     let named = Set(content.messages.flatMap(cardIds))
     let cards = Dictionary(content.cards.map { ($0.id, $0) }) { $1 }
     var loose = content.cards.filter { !named.contains($0.id) }[...]
+    let going = content.run.flatMap { $0.isActive ? $0.id : nil }
+    let answered = AnsweredLine.shown(in: content.messages, during: going)
     var rows: [TimelineRow] = []
     var last: Millis?
     for message in content.messages {
@@ -112,6 +118,7 @@ enum Timeline {
         rows.append(.message(message))
       }
       rows += (lines[message.id] ?? []).enumerated().map { .line(message.id, $0, $1) }
+      if let answered = answered[message.id] { rows.append(.answered(message.id, answered)) }
       rows += cardIds(message).compactMap { cards[$0].map(TimelineRow.card) }
       last = message.createdAt
     }

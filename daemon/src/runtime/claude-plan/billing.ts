@@ -83,6 +83,16 @@ export function forgetAccount(t: Tx, profile: string): void {
   t.prepare('DELETE FROM meta WHERE key IN (?, ?)').run([accountKey(profile), lapseKey(profile)]);
 }
 
+/**
+ * The owner has signed out, and the account stays. What was signed of its bill was said of the login that is gone, and
+ * whoever signs in next can be another one with another bill: so its identity is forgotten, and a plan-only statement has
+ * to be signed anew. A pause that stands already stays, also when there was no login (`had`) to end.
+ */
+export function loginEnded(t: Tx, profile: string, { had, now }: { had: boolean; now: number }): void {
+  t.prepare('DELETE FROM meta WHERE key = ?').run([accountKey(profile)]);
+  if (had) lapseBilling(t, profile, now);
+}
+
 /** The last signed-in identity this account's lane saw, across runs, or null if none was ever recorded (LN-4). */
 export function lastAccount(r: Reader, profile: string): SdkAccount | null {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([accountKey(profile)]);
@@ -97,12 +107,14 @@ function lapsedAt(r: Reader, profile: string): number | null {
   return row === undefined ? null : (JSON.parse(String(row['value'])) as number);
 }
 
+/** An entry of the policy stands under `<space>/<provider>`. */
+const isOf = (key: string, provider: string): boolean => key.endsWith(`/${provider}`);
+
 /**
  * Whether the owner answered the plan question anew — a plan-only statement that names this account — strictly after
- * `after`. Read only in the account's own space (`key === space/provider`), and only a statement naming this account
- * counts, so re-signing one login does not quietly free another (LN-34). Read through `itemsInForce`, the one sanctioned
- * reader of the policy table, so the statement's signature is checked and no code outside `signed-items.ts` queries the
- * policy table directly.
+ * `after`, in whichever space. Only a statement naming this account counts, so re-signing one login does not quietly free
+ * another (LN-34). Read through `itemsInForce`, the one sanctioned reader of the policy table, so the statement's
+ * signature is checked and no code outside `signed-items.ts` queries the policy table directly.
  *
  * The time compared is the statement's own `billing.at` — when the owner last answered the plan question — not the
  * entry's signing time (`e.since`). Choosing a model re-signs the whole entry (a newer `since`) but copies the old
@@ -110,9 +122,9 @@ function lapsedAt(r: Reader, profile: string): number | null {
  * yes to the plan, and so cannot silently lift a paid-use pause and let the plan spend real dollars (LN-39). A statement
  * with no `at` (legacy, signed before the writer set it) falls back to `since`, keeping the prior behaviour for it.
  */
-function reSignedAfter(r: Reader, key: string, profile: string, after: number): boolean {
+function reSignedAfter(r: Reader, provider: string, profile: string, after: number): boolean {
   return itemsInForce(r, 'provider_entry').some((e) => {
-    if (e.trust !== 'in_force' || e.key !== key) return false;
+    if (e.trust !== 'in_force' || !isOf(e.key, provider)) return false;
     const billing = (e.value as { billing?: SignedBilling } | null)?.billing;
     if (billing?.plan !== true || billing.overage !== false || !names(billing, profile)) return false;
     const answeredAt = typeof billing.at === 'number' ? billing.at : e.since;
@@ -132,17 +144,15 @@ const UNPROVEN: BillingStatus = { planOnly: false, overageEnabled: false };
 export function signedBilling(store: () => Store): (profile: string) => BillingStatus {
   return (profile) =>
     store().readTx((r) => {
-      const row = r.prepare('SELECT space, config FROM accounts WHERE id = ?').get([profile]);
+      const row = r.prepare('SELECT config FROM accounts WHERE id = ?').get([profile]);
       const config = JSON.parse(String(row?.['config'] ?? '{}')) as { provider?: { slug?: unknown } };
       const provider = config.provider?.slug;
-      const space = row?.['space'];
-      if (typeof provider !== 'string' || typeof space !== 'string') return UNPROVEN;
-      // Read only the entry of this account's OWN space. Two logins of one vendor can stand in different spaces (or in
-      // one, told apart by the account the statement names): a statement signed for another login must never make this
-      // one look plan-safe, or a login the owner never cleared could cost money (LN-34).
-      const key = `${space}/${provider}`;
+      if (typeof provider !== 'string') return UNPROVEN;
+      // What a login bills is the same in every space, and the owner may allow it for another space than the one its row
+      // stands in. What tells two logins of one vendor apart is the account the statement names: one signed for another
+      // login must never make this one look plan-safe, or a login the owner never cleared could cost money (LN-34).
       const billings = itemsInForce(r, 'provider_entry')
-        .filter((e) => e.key === key && e.trust === 'in_force')
+        .filter((e) => isOf(e.key, provider) && e.trust === 'in_force')
         .map((e) => (e.value as { billing?: SignedBilling } | null)?.billing)
         .filter((b): b is SignedBilling => b !== undefined && b !== null);
       const overageEnabled = billings.some((b) => b.overage === true && names(b, profile));
@@ -162,7 +172,7 @@ export function signedBilling(store: () => Store): (profile: string) => BillingS
       //    erase it — the note outlives the way-back it records (LN-39).
       // Both are times the owner must have answered the plan question after; the later one governs.
       const mustAnswerAfter = Math.max(lapsedAt(r, profile) ?? 0, restoredAt(r));
-      if (mustAnswerAfter > 0 && !reSignedAfter(r, key, profile, mustAnswerAfter))
+      if (mustAnswerAfter > 0 && !reSignedAfter(r, provider, profile, mustAnswerAfter))
         return { planOnly: false, overageEnabled };
       return { planOnly: true, overageEnabled };
     });

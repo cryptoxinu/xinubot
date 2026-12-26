@@ -26,7 +26,6 @@ public enum Place: Hashable, Sendable {
   /// What was written in talks that a backup did not have.
   case leftOver
   case setUp
-  case key
   case limits
   case models
   /// Standing permissions, changes of the rules that wait for a signature, and a folder to share.
@@ -168,7 +167,6 @@ struct PhoneShell: View {
       case "access": return .access(nil)
       case _ where name.hasPrefix("access."): return .access(String(name.dropFirst(7)))
       case "setup": return .setUp
-      case "key": return .key
       case "limits": return .limits
       case "models": return .models
       case "waiting": return .waiting
@@ -189,7 +187,7 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mandates", "mac",
-    /// "connection", "relay", "device", "setup", "key", "limits", "models", "waiting", "folder", "kept", "memory",
+    /// "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder", "kept", "memory",
     /// "memory.<slug>", "new_bot", "access", "access.<slug>", the name of a surface, or "sign.<slug>" and
     /// "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
@@ -243,7 +241,6 @@ struct PlaceView: View {
     case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
     case .device: DevicePage(workspace: workspace, stage: stage, roster: roster)
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
-    case .key: ModelKeyPage(workspace: workspace, roster: roster, stage: stage)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
     case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .waiting:

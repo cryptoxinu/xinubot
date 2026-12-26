@@ -6,16 +6,16 @@ import type { Reader } from '../engine/rows.ts';
 import type { Disowned } from '../gateway/ports.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
-import type { ModelControl, Skipped } from '../models/types.ts';
+import type { ModelControl, ModelRef, Skipped } from '../models/types.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
 import type { Clock } from '../ports.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { checkChoice, messageAt, tidy } from './check.ts';
-import { reasonOf } from './labels.ts';
+import { reasonOf, signInNames } from './labels.ts';
 import type { Places, ReadPlace, Step, Stored } from './places.ts';
-import type { Resolver } from './resolver.ts';
+import type { Layer, Resolver } from './resolver.ts';
 import type { Place, Role, Selection } from './types.ts';
 
 /** What a bot has in a space now, and would have. */
@@ -28,7 +28,7 @@ export interface Line {
   to: string | null;
   /** A choice of its own still counts. */
   keeps?: 'bot' | 'space';
-  /** Why the new one could not be used there. */
+  /** Why the new one could not be used there. `to` is then the one that stands in for it. */
   blocked?: string;
 }
 export interface Preview {
@@ -140,8 +140,7 @@ export class Changes {
     if (row.state !== 'applied')
       throw stale(row.state === 'undone' ? 'this was taken back already' : 'this was never put in force');
     const stands = (s: Step): boolean =>
-      (s.scope !== 'bot' || (this.#o.roster()?.find(t, s.id) ?? null) !== null) &&
-      same(places.read(t, s), s.after);
+      (s.scope !== 'bot' || (this.#o.roster()?.find(t, s.id) ?? null) !== null) && places.stands(t, s);
     const [main, ...others] = row.steps;
     if (main === undefined || !stands(main)) throw stale('this has been changed again since');
     const back = [main, ...others.filter(stands)];
@@ -249,9 +248,15 @@ export class Changes {
         const [now, then] = [first(bot, space), first(bot, space, after)];
         const keeps = then?.from === 'bot' || then?.from === 'space' ? then.from : undefined;
         const blocked = keeps === undefined && choice !== null ? this.#blocked(choice, space) : null;
+        const where = { bot: bot.slug, space };
+        const to =
+          blocked === null
+            ? modelsOf(then?.choice)
+            : this.#instead(resolver.inTurn(r, role, where, after), space);
+        const [from, itsNew] = blocked === null ? this.#apart(r, now?.choice, then?.choice) : [];
         return {
           ...{ bot: bot.slug, name: bot.file?.name ?? bot.slug, space },
-          ...{ from: modelsOf(now?.choice), to: modelsOf(then?.choice) },
+          ...{ from: from ?? modelsOf(now?.choice), to: itsNew ?? to },
           ...(keeps === undefined ? {} : { keeps }),
           ...(blocked === null ? {} : { blocked }),
         };
@@ -277,8 +282,33 @@ export class Changes {
     };
     return { steps, lines, digest: sha256Hex(canonicalJson(facts as unknown as Json)) };
   }
+  /** The same model through another sign-in is a change too, as it is paid in another way. Then both say which one. */
+  #apart(r: Reader, now: Selection | undefined, then: Selection | undefined): string[] {
+    if (modelsOf(now) !== modelsOf(then)) return [];
+    const names = signInNames(r);
+    const first = (provider: string): string =>
+      this.#o
+        .control()
+        .profiles()
+        .find((p) => p.provider === provider)?.profile ?? '';
+    const nameOf = ({ provider, profile, model }: ModelRef): string =>
+      `${model} (${names.get(profile ?? first(provider)) ?? provider})`;
+    const [from, to] = [modelsOf(now, nameOf), modelsOf(then, nameOf)];
+    return from === null || to === null || from === to ? [] : [from, to];
+  }
+  /** The first model of these that a space can use, but for what passes by itself. */
+  #instead(layers: readonly Layer[], space: string): string | null {
+    for (const { choice } of layers) {
+      if (choice.mode === 'automatic') return modelsOf(choice);
+      const seen = this.#o.control().choices(choice.refs, contextPolicy(NONE, space));
+      const one = seen.find((c) => c.skipped === undefined || !LASTING.includes(c.skipped.why));
+      if (one !== undefined) return one.ref.model;
+    }
+    return null;
+  }
   /** Why none of these can be used in a space, when that does not pass by itself. */
-  #blocked({ refs }: Selection, space: string): string | null {
+  #blocked({ refs, mode }: Selection, space: string): string | null {
+    if (mode === 'automatic') return null;
     const seen = this.#o.control().choices(refs, contextPolicy(NONE, space));
     const [one] = seen;
     if (one?.skipped === undefined || seen.some((c) => !LASTING.includes(c.skipped?.why ?? 'cooling')))
@@ -345,8 +375,12 @@ const changeOf = (row: Row) => ({
   steps: JSON.parse(String(row['steps'])) as Step[],
   ...(row['thread_id'] === null ? {} : { threadId: String(row['thread_id']) }),
 });
-const modelsOf = (c: Selection | undefined): string | null => {
-  const names = [...new Set(c?.refs.map((r) => r.model))];
+const modelsOf = (
+  c: Selection | undefined,
+  nameOf: (ref: ModelRef) => string = (ref) => ref.model,
+): string | null => {
+  if (c?.mode === 'automatic') return 'Automatic';
+  const names = [...new Set(c?.refs.map((ref) => nameOf(ref)))];
   if (c === undefined || names.length === 0) return null;
   return c.mode === 'balanced' && names.length > 1 ? `${names.join(' and ')} by turns` : (names[0] ?? null);
 };
@@ -359,8 +393,11 @@ export function cardChange({ id, digest, lines, talks }: Preview): ModelPickerCh
     const who = (spaces.get(l.bot) ?? 1) > 1 ? `${l.name} in ${l.space}` : l.name;
     if (l.keeps !== undefined)
       return `${who} keeps ${l.to ?? 'what it has'}, which was chosen for the ${l.keeps}`;
-    if (l.blocked !== undefined)
-      return `${who} ${l.from === null ? 'still has none' : `stays with ${l.from}`}: ${l.blocked}`;
+    if (l.blocked !== undefined) {
+      const stays = l.from === null ? 'still has none' : `stays with ${l.from}`;
+      const gets = l.to === null ? 'has none then' : `gets ${l.to} instead`;
+      return `${who} ${l.from === l.to ? stays : gets}: ${l.blocked}`;
+    }
     return l.from === l.to
       ? `${who} has ${l.to ?? 'none'} already`
       : `${who}: ${l.from ?? 'none'} → ${l.to ?? 'none'}`;
