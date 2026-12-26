@@ -34,12 +34,19 @@ public struct SystemCodeCheck: CodeChecking {
   public init() {}
 
   public func isSigned(_ path: String, by identity: SigningIdentity) -> Bool {
-    var code: SecStaticCode?
     var requirement: SecRequirement?
     guard let text = identity.requirement,
       SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess,
-      SecStaticCodeCreateWithPath(URL(filePath: path) as CFURL, [], &code) == errSecSuccess,
-      let code, let requirement
+      let requirement
+    else { return false }
+    return Self.isWhole(path, requirement)
+  }
+
+  /// Without a requirement it says nothing about who signed it. That is for a test alone, which has no signature of ours.
+  static func isWhole(_ path: String, _ requirement: SecRequirement?) -> Bool {
+    var code: SecStaticCode?
+    guard SecStaticCodeCreateWithPath(URL(filePath: path) as CFURL, [], &code) == errSecSuccess,
+      let code
     else { return false }
     let flags = SecCSFlags(
       rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode

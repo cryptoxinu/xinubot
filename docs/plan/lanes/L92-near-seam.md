@@ -33,6 +33,10 @@ Another device, or the same one at another port, is another process. At most fou
   `{"waysOut": ["192.0.2.1", "fe80::1%en0"]}`, or `{"waysOut": null}` for "not known". It comes first after the start and again
   with each change, exactly as for `xinu-house`. An empty list means that there is no router.
 - **Nothing that the program writes to descriptor 4 is answered.** The store of the keys of the house does not hang on it.
+- **The signature is checked once for each start**, right before it. That reads every file of the app, and an act has 3 s.
+- `NearProgramTests` starts the built program with the Node of the same app in this way, on GitHub's Mac. A second machine
+  answers it there at an address that the packet filter lends (`scripts/near-on-mac.sh`), and this Mac is refused. It prints
+  how long each start takes, and how much of that is the check of the signature.
 - It ends by itself, with 0, when either descriptor closes or at SIGTERM.
 
 ## The profile

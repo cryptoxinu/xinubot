@@ -943,6 +943,20 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
     // The bundle has no other group in this run, so a test that passed in it is one of the group.
     assert.match(run, new RegExp(`shared-tests\\.ts ran \\S+ .*\\b${bundle}\\b`));
   }
+  // The program for one device at home runs as it ships, with a second machine that answers it.
+  const near = jobs['host']?.steps.find((s) => s.run?.includes('scripts/near-on-mac.sh'))?.run ?? '';
+  assert.match(
+    near,
+    /-only-testing:DaemonHostTests\/NearProgramTests [\s\S]*shared-tests\.ts ran \S+ DaemonHostTests/,
+  );
+  const ofNear = readFileSync(
+    join(ROOT, 'apps/mac/Packages/DaemonHost/Tests/NearProgramTests.swift'),
+    'utf8',
+  );
+  const script = readFileSync(join(ROOT, 'scripts/near-on-mac.sh'), 'utf8');
+  assert.ok(ofNear.includes('struct NearProgramTests '));
+  for (const name of ['XINU_NEAR_APP', 'XINU_NEAR_DEVICE'])
+    assert.ok(ofNear.includes(`environment["${name}"]`) && script.includes(`TEST_RUNNER_${name}=`), name);
   // Both tests of this area build one Swift package; with a folder of their own each would build it anew.
   const long = step('daemon', 'pnpm test:area composition-long');
   assert.equal(long?.env?.['XINU_SWIFT_SCRATCH'], '${{ runner.temp }}/composition');

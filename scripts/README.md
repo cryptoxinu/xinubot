@@ -20,6 +20,9 @@ Building Xinu Host, for a job of GitHub. Neither publishes anything.
   tried: `node evals/memory/built-app.ts <app>` asks it the questions of memory, and `node evals/update/built-app.ts <app>`
   makes the starts of an update with it, the rescue too. It runs on GitHub's machines only, because it changes what a
   machine trusts.
+- `near-on-mac.sh <app> <command>` runs a command, the tests `NearProgramTests`, beside a machine that answers at an address
+  of the network. They start `xinu-near` of that app as the daemon has it started, and print how long a start takes. GitHub's
+  machines only, because it changes the packet filter.
 
 Installing it, for an administrator: `install-mac.sh` and `verify-release.sh`, each with its use at its top.
 `node tools/src/install-kit.ts <folder>` lays them with `home-setup.sh` and `gh` into the folder that goes

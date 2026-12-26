@@ -104,8 +104,19 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm --filter @xinu/cli test -- stop.elsewhere
       # The release as it is built for signing, with every file in it.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - id: app
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         uses: ./.github/actions/host-app
+      # `xinu-near` as that release has it, in the profile that ships, with a second machine that answers it. Without the app
+      # and the machine these tests are skipped, and `ran` is red.
+      - if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: |
+          scripts/near-on-mac.sh "$RUNNER_TEMP/host/Xinu Host.app" \
+            xcodebuild test-without-building -project apps/mac/XinuHost.xcodeproj -scheme XinuHost \
+            -destination 'platform=macOS' -only-testing:DaemonHostTests/NearProgramTests \
+            -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/near.xcresult" CODE_SIGNING_ALLOWED=NO
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/near.xcresult" > "$RUNNER_TEMP/near.json"
+          node tools/src/shared-tests.ts ran "$RUNNER_TEMP/near.json" DaemonHostTests
 
   phone:
     needs: changes

@@ -18,7 +18,7 @@ public actor NearKeeper: NamespaceHandling {
   public struct Parts: Sendable {
     /// How it is started for a port. Nil in a build that may not start it.
     var plan: @Sendable (_ port: Int) -> LaunchPlan?
-    /// Checked before each start.
+    /// Checked once for each start, right before it. It reads every file of the app, and an act at home has three seconds.
     var isOurs: @Sendable () -> Bool
     var run: RunFolder
     var table: any ProcessTable
@@ -119,13 +119,11 @@ public actor NearKeeper: NamespaceHandling {
     try await inTurn(slot) { try await self.begin(slot, port, word, mark) }
   }
 
-  /// What has to be so when it starts, the network last. All of it can change while the one before ends.
+  /// What has to be so when it is asked for, and again when it starts, the network last: all of it can change while the one
+  /// before ends.
   private func mayStart(_ port: Int, in mark: String) throws -> (plan: LaunchPlan, daemon: Int32) {
     guard let plan = parts.plan(port) else {
       throw HelperFailure(.unsupported, "this build cannot reach a device at home for a connector")
-    }
-    guard parts.isOurs() else {
-      throw HelperFailure(.toolFailed, "a part of Xinu Bot does not match its signature")
     }
     guard !parts.run.isStopped else { throw HelperFailure(.conflict, "Xinu Bot was stopped") }
     guard let daemon else { throw HelperFailure(.conflict, "Xinu Bot is about to end") }
@@ -175,6 +173,10 @@ public actor NearKeeper: NamespaceHandling {
     try await end(slot)
     guard await earlierHaveEnded() else {
       throw HelperFailure(.conflict, "a program that ran before does not end")
+    }
+    // This one takes the longest, so what can change in the meantime is asked after it.
+    guard parts.isOurs() else {
+      throw HelperFailure(.toolFailed, "a part of Xinu Bot does not match its signature")
     }
     let (plan, by) = try mayStart(port, in: mark)
     let daemon = try HouseDoor.open(parts.door(slot), word: word, of: by)

@@ -195,11 +195,12 @@ final class Listener: Sendable {
   }
 
   /// On an address of this Mac, by its four bytes.
-  init(on own: [UInt8] = [127, 0, 0, 1]) throws {
+  init(on own: [UInt8] = [127, 0, 0, 1], port asked: UInt16 = 0) throws {
     descriptor = socket(AF_INET, SOCK_STREAM, 0)
     var address = sockaddr_in()
     address.sin_family = sa_family_t(AF_INET)
     address.sin_addr.s_addr = own.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+    address.sin_port = asked.bigEndian
     var size = socklen_t(MemoryLayout<sockaddr_in>.size)
     let descriptor = descriptor
     let isBound = withUnsafeMutablePointer(to: &address) { pointer in
@@ -210,6 +211,12 @@ final class Listener: Sendable {
     }
     guard isBound else { throw LaunchFault.system("bind", errno) }
     port = UInt16(bigEndian: address.sin_port)
+  }
+
+  /// Whether somebody has connected, which nobody takes.
+  var wasCalled: Bool {
+    var one = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+    return poll(&one, 1, 0) == 1
   }
 
   private func bound<T>(_ address: UnsafePointer<T>, _ size: Int) throws {
