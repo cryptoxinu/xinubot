@@ -86,10 +86,11 @@ export class Queue {
     e.ownerDispatch.pass();
     e.lookups.pass();
     lookAtWords(e);
-    for (const run of this.#recovered.values()) {
-      if (isClosedSpace(run.space)) continue;
-      this.#recovered.delete(run.id);
+    // Those that find no place now, because their space was closed or others came first, wait here for the next one.
+    for (const run of [...this.#recovered.values()].sort((a, b) => urgency(b) - urgency(a))) {
+      if (isClosedSpace(run.space) || !this.#hasPlace(run)) continue;
       e.workers.startRecovered(run, e.host.room !== 'enough');
+      this.#recovered.delete(run.id);
     }
     this.#resumeWaiting();
     await this.#startQueued();
@@ -102,6 +103,10 @@ export class Queue {
     return this.#e.workers.others < PLACES_OF_OTHERS;
   }
 
+  #hasPlace(run: Run): boolean {
+    return this.#free && (isAwaited(run) || this.#freeForOthers);
+  }
+
   #resumeWaiting(): void {
     const e = this.#e;
     const waiting = e.store.readTx((r) => runsWhere(r, `${OF_ACTIVE} state = 'needs_owner'`));
@@ -110,8 +115,7 @@ export class Queue {
     let next: number | null = null;
     for (const run of waiting) {
       if (isClosedSpace(run.space)) continue;
-      const free = this.#free && (isAwaited(run) || this.#freeForOthers);
-      if (free && e.workers.resume(run.id, e.host.room !== 'enough')) continue;
+      if (this.#hasPlace(run) && e.workers.resume(run.id, e.host.room !== 'enough')) continue;
       const until = run.waitUntil;
       if (until !== undefined && until > now) next = Math.min(next ?? Infinity, until);
     }
