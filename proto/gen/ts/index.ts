@@ -4758,6 +4758,11 @@ export interface PairingConfirmParams {
   hostTag?: string;
 }
 
+/** What the owner said to the six digits in the chat app on this Mac: a `PairingAnswer`, signed with the key of its offer. */
+export interface PairingAnswerParams {
+  answer: SignedPairing;
+}
+
 export interface PairingConfirmed {
   state: "active" | "declined";
 }
@@ -4837,6 +4842,92 @@ export interface RestoreDrillParams {
 export interface BackupKeepParams {
   set: string;
   keep: boolean;
+}
+
+export interface VmSpaceParams {
+  space: string;
+}
+
+export interface VmVolume {
+  used: number;
+  free: number;
+}
+
+/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say. */
+export interface VmHost {
+  role: "operator" | "hosted";
+  guestSpace?: string;
+  attempt?: number;
+  memoryMb: number;
+  place: "data" | "open" | "closed" | "not_made";
+  startDiskFree: number;
+  volume?: VmVolume;
+  liveHeld: number;
+  copies: ("setup" | "before_run")[];
+  hostOs: string;
+  imageOs?: string;
+  guestOs?: string;
+  shares: ("folder" | "clipboard" | "sound" | "microphone" | "usb" | "other")[];
+}
+
+export interface VmSize {
+  memoryMb: number;
+  cpus: number;
+  diskBytes: number;
+}
+
+/** The way to the web, for one start. It stays on the host and never enters the guest. */
+export interface VmProxy {
+  port: number;
+  username: string;
+  password: string;
+}
+
+export interface VmStartParams {
+  space: string;
+  attempt: number;
+  size: VmSize;
+  proxy: VmProxy;
+}
+
+export interface VmStopParams {
+  attempt: number;
+  force: boolean;
+}
+
+export interface VmAttempt {
+  attempt: number;
+}
+
+/** attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie. */
+export interface VmStatus {
+  attempt?: number;
+  stage: "making" | "started" | "hello" | "desktop" | "ready" | "off" | "failed";
+  volumeFree?: number;
+}
+
+export interface MacLookParams {
+  space: string;
+  op: "create" | "start";
+}
+
+/** One check for the page at the Mac. have and need are words for the owner; code is there when it failed. */
+export interface MacCheckRow {
+  name: "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "shares";
+  ok: boolean;
+  have?: string;
+  need?: string;
+  code?: ErrorCode;
+}
+
+export interface MacSeen {
+  state: "not_configured" | "off" | "starting" | "awake" | "stopping" | "failed";
+  ok: boolean;
+  checks: MacCheckRow[];
+}
+
+export interface MacStopParams {
+  force: boolean;
 }
 
 /** A voice for messages to an audience; a channel of * is any. */
@@ -5291,10 +5382,16 @@ export interface HelperParams {
   "system.link_admit": LinkAdmitParams;
   "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
+  "vm.precheck": VmSpaceParams;
+  "vm.start": VmStartParams;
+  "vm.stop": VmStopParams;
+  "vm.pause": VmAttempt;
+  "vm.status": Nothing;
   "daemon.status": Nothing;
   "daemon.pairing_begin": PairingBeginParams;
   "daemon.pairing_cancel": PairingCancelParams;
   "daemon.pairing_confirm": PairingConfirmParams;
+  "daemon.pairing_answer": PairingAnswerParams;
   "daemon.pairing_offer": PairingOfferParams;
   "daemon.oauth_start": HostOAuthStartParams;
   "daemon.oauth_finish": HostOAuthFinishParams;
@@ -5314,6 +5411,11 @@ export interface HelperParams {
   "daemon.restore_drill": RestoreDrillParams;
   "daemon.restore_status": Nothing;
   "daemon.restore_seen": RestoreSeenParams;
+  "daemon.mac_look": MacLookParams;
+  "daemon.mac_make": VmSpaceParams;
+  "daemon.mac_start": VmSpaceParams;
+  "daemon.mac_stop": MacStopParams;
+  "daemon.mac_changed": Nothing;
   "daemon.shutdown": Nothing;
 }
 
@@ -5398,10 +5500,16 @@ export interface HelperResults {
   "system.link_admit": Done;
   "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;
+  "vm.precheck": VmHost;
+  "vm.start": Done;
+  "vm.stop": Done;
+  "vm.pause": Done;
+  "vm.status": VmStatus;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;
   "daemon.pairing_cancel": Done;
   "daemon.pairing_confirm": PairingConfirmed;
+  "daemon.pairing_answer": Done;
   "daemon.pairing_offer": PairingOpened;
   "daemon.oauth_start": OAuthStart;
   "daemon.oauth_finish": SignInAnswer;
@@ -5421,5 +5529,10 @@ export interface HelperResults {
   "daemon.restore_drill": Done;
   "daemon.restore_status": Json;
   "daemon.restore_seen": Done;
+  "daemon.mac_look": MacSeen;
+  "daemon.mac_make": VmAttempt;
+  "daemon.mac_start": VmAttempt;
+  "daemon.mac_stop": Done;
+  "daemon.mac_changed": Done;
   "daemon.shutdown": Done;
 }

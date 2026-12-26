@@ -3,6 +3,7 @@
  * one executor (`Called`), redacts at the provider boundary, withholds a private result from a training provider, ends
  * the turn on a wait, and never throws out of a handler.
  */
+import '../../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Labels } from '@xinu/proto';

@@ -48,12 +48,14 @@ struct ConnectionsPage: View {
   }
 
   var body: some View {
-    SidePage("Connections", id: "connections") {
+    SidePage("Connections", id: "connections", isList: true) {
       ConnectionsList(model: model) { open($0, id: $1, repairs: $2) }
         .padding(.top, Space.m)
-    } buttons: {
+    } tools: {
       if !Compat.isPhone {
-        WordButton("Refresh", id: "connections.refresh") { Task { await model.refresh() } }
+        RoundButton("Refresh", "arrow.clockwise", id: "connections.refresh") {
+          Task { await model.refresh() }
+        }
       }
     }
     .refreshable { await model.refresh() }

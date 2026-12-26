@@ -662,11 +662,13 @@ export const WHOLE = [
   'profiles/',
   'claude/logins/',
   'runtimes/',
-  'vm/',
   'backup/',
   'restore/',
   'house/',
 ];
+
+/** The disk of a bot's Mac: nobody can look into it, and it is deleted at the Mac alone (R-225, point 4). */
+export const LEFT_OUT = ['vm/'];
 
 /** Is told of what a purge cannot do, by its path below the data folder. */
 export interface Told {

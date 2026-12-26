@@ -39,8 +39,9 @@ struct PutBackScreen: View {
   @State private var model: PutBackModel
   private let stage: Stage
   @Environment(\.dismiss) private var dismiss
-  /// False beside the list of bots on a Mac, where nothing can be closed.
   @Environment(\.isPresented) private var isPresented
+  /// There when this is a page in the window of the Mac, which has its own way back.
+  @Environment(Desk.self) private var desk: Desk?
   @Environment(\.dynamicTypeSize) private var textSize
 
   init(model: PutBackModel, stage: Stage) {
@@ -58,7 +59,9 @@ struct PutBackScreen: View {
     .overlay { if model.restore == nil { empty } }
     .safeAreaBar(edge: .top, spacing: 0) {
       HeaderBar {
-        if isPresented { RoundButton("Close", "xmark", id: "put_back.close") { dismiss() } }
+        if isPresented, desk == nil {
+          RoundButton("Close", "xmark", id: "put_back.close") { dismiss() }
+        }
       }
       .padding(.top, Space.l).padding(.bottom, Space.tight)
     }

@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// One of several things to choose from: a key with a letter, and the choice.
 public struct ChoiceRow: View {
@@ -27,6 +28,12 @@ public struct ChoiceRow: View {
     return String(Character(letter))
   }
 
+  /// The place in the list that a letter stands for. Capitals or not, it is the same key.
+  static func index(of key: Character) -> Int? {
+    guard key.isLetter, let code = key.asciiValue else { return nil }
+    return Int(code & 0b1101_1111) - 65
+  }
+
   public var body: some View {
     Button {
       picks += 1
@@ -39,7 +46,7 @@ public struct ChoiceRow: View {
           .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .frame(minHeight: Size.touch)
+      .frame(minHeight: Compat.isPhone ? Size.touch : Size.choice)
     }
     .buttonStyle(RowStyle())
     .sensoryFeedback(.selection, trigger: picks)
@@ -49,14 +56,54 @@ public struct ChoiceRow: View {
 }
 
 /// Several rows to choose from. Each is as high as a finger needs, so the first and the last stand closer to what is
-/// around them.
+/// around them, by no more than the room beside a key, or a card would cut the key off.
 public struct ChoiceList<Rows: View>: View {
   private let rows: Rows
 
   public init(@ViewBuilder rows: () -> Rows) { self.rows = rows() }
 
   public var body: some View {
-    VStack(spacing: 0) { rows }.padding(.top, -Space.xs).padding(.bottom, -Space.s)
+    VStack(spacing: 0) { rows }
+      .padding(.top, -Space.xs).padding(.bottom, Compat.isPhone ? -Space.s : -Space.xs)
+  }
+}
+
+extension View {
+  /// On the Mac the letters pick, once the list has the keyboard: a click beside the rows or the Tab key gives it that.
+  /// While the owner writes in the composer a letter stays a letter.
+  @ViewBuilder public func pickedByLetters(_ count: Int, pick: @escaping (Int) -> Void)
+    -> some View
+  {
+    if Compat.isPhone {
+      self
+    } else {
+      modifier(PickedByLetters(count: count, pick: pick))
+    }
+  }
+}
+
+private struct PickedByLetters: ViewModifier {
+  let count: Int
+  let pick: (Int) -> Void
+  @FocusState private var hasKeyboard: Bool
+
+  func body(content: Content) -> some View {
+    content
+      // The rows fill their list, so what can be clicked beside them is the edge of the card.
+      .background {
+        Color.clear.contentShape(.rect).onTapGesture { hasKeyboard = true }
+          .padding(.horizontal, -Space.l).accessibilityHidden(true)
+      }
+      .focusShape(.rect(cornerRadius: Corner.tile).inset(by: -Space.xs))
+      .focusable(interactions: .edit)
+      .focused($hasKeyboard)
+      .onKeyPress(characters: .letters, phases: .down) { press in
+        guard press.modifiers.isSubset(of: [.shift, .capsLock]),
+          let index = press.characters.first.flatMap(ChoiceRow.index), index < count
+        else { return .ignored }
+        pick(index)
+        return .handled
+      }
   }
 }
 
@@ -162,9 +209,9 @@ public struct ThreePills: View {
           Text(title).font(Letters.second.medium)
             .foregroundStyle(index == picked ? Tint.onInk : Tint.ink)
             .padding(.horizontal, Space.s)
-            .frame(maxWidth: .infinity, minHeight: Size.touch)
+            .frame(maxWidth: .infinity, minHeight: Self.height)
             .background(
-              index == picked ? Tint.ink : Tint.fill, in: .rect(cornerRadius: Size.touch / 2))
+              index == picked ? Tint.ink : Tint.fill, in: .rect(cornerRadius: Self.height / 2))
         }
         .buttonStyle(RowStyle())
         .accessibilityAddTraits(index == picked ? .isSelected : [])
@@ -172,4 +219,5 @@ public struct ThreePills: View {
       }
     }
   }
+  private static var height: CGFloat { Compat.isPhone ? Size.touch : Compat.grown(34) }
 }

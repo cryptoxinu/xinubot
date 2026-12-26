@@ -121,7 +121,7 @@ struct RoomsList: View {
   }
 
   /// Words begin a little inside the tiles on the phone, and at their edge in the window.
-  private static let words = Compat.isPhone ? Space.page : Size.House.side
+  private static var words: CGFloat { Compat.isPhone ? Space.page : Size.House.side }
 
   @ViewBuilder private func room(_ room: RoomsModel.Room) -> some View {
     head(room).padding(.horizontal, Size.House.side)
