@@ -26,7 +26,7 @@ export interface OnlinePlace {
 }
 /** A file at a service as it was at one moment. */
 export interface OnlineFile extends DocFile {
-  place: OnlinePlace;
+  online: OnlinePlace;
   account: CloudAccount & { label: string };
   file: CloudFile;
   tag: string;
@@ -47,7 +47,7 @@ export class Snapshots {
     this.#clock = clock;
   }
   put(file: OnlineFile): void {
-    const key = keyOf(file.place, file.tag);
+    const key = keyOf(file.online, file.tag);
     this.#kept.delete(key);
     this.#kept.set(key, { file, at: this.#clock.elapsed() });
     this.tidy();
@@ -98,7 +98,7 @@ export async function contentOf(
   const known = onlineKnown(account, file.fileId);
   return {
     ...{ name: named(file, got), account, file, tag, bytes },
-    place: { account: account.id, fileId: file.fileId },
+    online: { account: account.id, fileId: file.fileId },
     ...(form === undefined ? {} : { form }),
     copy: async (to) => {
       await writeFile(to, bytes, { flag: 'wx', mode: 0o600 });

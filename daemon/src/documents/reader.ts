@@ -6,7 +6,17 @@ import { unionLabels } from '../store/tx.ts';
 import type { FileParts, Known } from '../tools/files/parts.ts';
 import { NONE } from '../tools/labels.ts';
 import type { ToolContext } from '../tools/types.ts';
-import { type DocFile, type PlainText, docFile, keptFile, textFile } from './files.ts';
+import {
+  type DocFile,
+  type FolderPlace,
+  type Looked,
+  type PlainText,
+  docFile,
+  folderFile,
+  keptFile,
+  lookIn,
+  textFile,
+} from './files.ts';
 import type { DocFiles, Read, Reading } from './index.ts';
 import type { DocFault } from './limits.ts';
 import type { Ask } from './parse.ts';
@@ -18,13 +28,14 @@ import { type Answered, type ParserProcess, type ScansOfFile, Unread } from './p
 import type { ReadArgs } from './text.ts';
 
 export type SheetAsk = Extract<Ask, { op: 'describe' | 'sample' | 'query' | 'find' }>;
-/** What a file answered, or why it did not, with where it comes from and the labels that this gives it. */
 /**
- * `path`: as `files` names it, so that it begins with `/` for a file outside the workspace and for no other. Of a file
- * online it is the name, and `online` says where it is.
+ * What a file answered, or why it did not, with where it comes from and the labels that this gives it. `path`: as `files`
+ * names it, so that it begins with `/` for a file outside the workspace and for no other. Of a file online it is the
+ * name, and `online` says where it is.
  */
 export type Answer = { known: Known } & (
-  { path: string; answer: JsonObject; tag: string; online?: OnlinePlace } | { fault: DocFault }
+  | { path: string; answer: JsonObject; tag: string; place?: FolderPlace; online?: OnlinePlace }
+  | { fault: DocFault }
 );
 /** A path on this Mac, or a file of an account in the cloud. */
 export type DocSource = string | NamedFile;
@@ -34,8 +45,15 @@ export interface Workbooks {
   ask(from: DocSource, ask: SheetAsk, ctx: ToolContext): Promise<Answer>;
   /** Every row of one table for code that writes them down. `tag`: the digest of what was read. */
   rows(from: string | PlainText, o: WholeArgs & { separator?: Separator }, ctx: ToolContext): Promise<Whole>;
+  /** The facts of a file in a folder of the owner, for code that waits for it to change. Nothing of it is read. */
+  look(space: string, at: FolderPlace): Looked;
+  /** `rows` of such a file when no run has asked. Null: it cannot be read now. */
+  rowsAt(at: FolderPlace, o: WholeArgs, w: { space: string; signal: AbortSignal }): Promise<Whole | null>;
 }
-export type Whole = { known: Known } & ({ tag: string; table: WholeTable } | { fault: DocFault });
+/** `place`: where it lies in a folder of the owner. */
+export type Whole = { known: Known } & (
+  { tag: string; table: WholeTable; place?: FolderPlace } | { fault: DocFault }
+);
 /** The text of Word files, decks and PDF files (L45). */
 export interface DocText {
   read(from: DocSource, o: ReadArgs, ctx: ToolContext): Promise<Answer>;
@@ -93,7 +111,33 @@ export class DocumentReader implements Workbooks, DocText {
     const got = await this.#answer(from, { op: 'rows', ...o }, ctx);
     return 'fault' in got
       ? got
-      : { known: got.known, tag: got.tag, table: got.answer as unknown as WholeTable };
+      : {
+          ...{ known: got.known, tag: got.tag, table: got.answer as unknown as WholeTable },
+          ...(got.place === undefined ? {} : { place: got.place }),
+        };
+  }
+  look(space: string, at: FolderPlace): Looked {
+    return lookIn(this.#p.files(), space, at);
+  }
+  async rowsAt(
+    at: FolderPlace,
+    o: WholeArgs,
+    { space, signal }: { space: string; signal: AbortSignal },
+  ): Promise<Whole | null> {
+    const file = folderFile(this.#p.files(), space, at);
+    if (file === null) return null;
+    try {
+      const got = await this.#p.parser.ask(file, {
+        ...{ ask: { op: 'rows', ...o }, withEntries: false, isUrgent: false, signal },
+      });
+      return {
+        ...{ known: await file.knownOf(got.tag), tag: got.tag, place: at },
+        table: got.answer as unknown as WholeTable,
+      };
+    } catch (e) {
+      if (!(e instanceof Unread)) throw e;
+      return { known: NOTHING, fault: e.fault };
+    }
   }
   read(from: DocSource, o: ReadArgs, ctx: ToolContext): Promise<Answer> {
     return this.#answer(from, { op: 'read', ...o }, ctx);
@@ -116,7 +160,7 @@ export class DocumentReader implements Workbooks, DocText {
   }
 
   async #answer(from: DocSource | PlainText, ask: Ask, ctx: ToolContext): Promise<Answer> {
-    const file: DocFile & { place?: OnlinePlace } =
+    const file: DocFile & { online?: OnlinePlace } =
       typeof from === 'object' && 'text' in from ? textFile(from) : await this.#file(from, ctx);
     const second = await this.#second(ask, ctx);
     const { signal } = ctx;
@@ -134,10 +178,11 @@ export class DocumentReader implements Workbooks, DocText {
       const made = this.#note(file, { ...got, known: own }, ctx.space, reading);
       if (ask.op === 'read' && made?.wantsEntries === true)
         this.#p.later((s) => this.#index(file, ctx, s, { id: made.id }));
-      const { place } = file;
+      const { place, online } = file;
       return {
         ...{ known, path: file.name, answer: got.answer, tag: got.tag },
-        ...(place === undefined ? {} : { online: place }),
+        ...(place === undefined ? {} : { place }),
+        ...(online === undefined ? {} : { online }),
       };
     } catch (e) {
       if (!(e instanceof Unread)) throw e;
@@ -148,7 +193,7 @@ export class DocumentReader implements Workbooks, DocText {
     }
   }
 
-  async #file(from: DocSource, ctx: ToolContext): Promise<DocFile & { place?: OnlinePlace }> {
+  async #file(from: DocSource, ctx: ToolContext): Promise<DocFile & { online?: OnlinePlace }> {
     if (typeof from === 'string') return docFile(this.#p.files(), from, ctx);
     const file = await onlineFile(this.#p.cloud(), from, ctx);
     this.#p.seen.put(file);

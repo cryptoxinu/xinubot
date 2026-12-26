@@ -110,7 +110,12 @@ export async function carryOut(
     const [a, b] = [await opened(read('input')), await opened(read('other'))];
     return { kind: 'book' in a ? a.book.kind : a.doc.kind, answer: { isSame: await isSameContent(a, b) } };
   }
-  if (work.is === 'check') return check(work.change, request.stated ?? { manifest: [] }, read);
+  if (work.is === 'check')
+    return check(work.change, request.stated ?? { manifest: [] }, read).catch((e: unknown) => {
+      // The old file was read before, so it is ours that is not sound.
+      const isOurs = e instanceof DocFault && e.code === 'invalid_file';
+      throw isOurs ? failed('it could not be read back') : e;
+    });
   const done = await write(work.change, read);
   if ((done.made?.length ?? 0) > LIMITS.madeBytes)
     throw new DocFault('too_large', `the new file would be larger than ${LIMITS.madeBytes / 1024 / 1024} MB`);

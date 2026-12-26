@@ -122,7 +122,7 @@ export class OnlineEditor {
   async #inPlace(planned: PlannedInPlace, ctx: ToolContext): Promise<OnlineEdited> {
     const { file, plan, labels, undoes } = planned;
     const { journal } = this.#p;
-    const { account, fileId } = file.place;
+    const { account, fileId } = file.online;
     const id = journal.stage(
       {
         ...{ threadId: ctx.threadId, runId: ctx.runId, actionId: ctx.key ?? null, kind: 'in_place' },
@@ -206,7 +206,7 @@ export class OnlineEditor {
       ask.op === 'undo'
         ? { plan: await this.#backIn(file, back?.watched ?? [], signal) }
         : await this.#wayOf(ask, file, ctx);
-    const { account, fileId } = file.place;
+    const { account, fileId } = file.online;
     const labels = joined([context, known.labels]);
     // Who can open it is asked last, so that as little time as can be lies between this and the answer to the owner.
     const who = (): Promise<WhoCanOpen> => cloud.access(at.account, fileId, signal);
@@ -285,7 +285,7 @@ export class OnlineEditor {
   /** The file as the bot has read it, or null when that is how it still is. */
   #baseOf(baseTag: string, file: OnlineFile): OnlineFile | null {
     if (baseTag === file.tag) return null;
-    const base = this.#p.seen.get(file.place, baseTag);
+    const base = this.#p.seen.get(file.online, baseTag);
     if (base !== null) return base;
     throw new XinuError(
       'conflict',
@@ -393,7 +393,7 @@ export class OnlineEditor {
     const why = now === null ? NOT_READ : notWritten.length === 0 ? null : plan.book ? NOT_YET : WRITTEN_OVER;
     const { cells } = plan.counts;
     const answer: JsonObject = {
-      ...{ editId: id, state: why === null ? 'done' : 'partial', name: file.name, ...file.place },
+      ...{ editId: id, state: why === null ? 'done' : 'partial', name: file.name, ...file.online },
       ...(now === null ? {} : { tag: now.file.tag }),
       ...(why === null ? {} : { why }),
       ...(notWritten.length === 0 ? {} : { notWritten: notWritten.slice(0, MOST_NAMED) }),
@@ -403,7 +403,7 @@ export class OnlineEditor {
       ...(plan.canUndo ? {} : { undo: HISTORY }),
     };
     return {
-      ...{ answer, path: `${file.place.account}/${file.place.fileId}`, labels: planned.labels },
+      ...{ answer, path: `${file.online.account}/${file.online.fileId}`, labels: planned.labels },
       ...{ tag: now?.file.tag ?? planned.guard, isSeen: why === null },
     };
   }
@@ -436,7 +436,7 @@ function planIn(got: OnlineAnswer, ask: Exclude<OnlineAsk, { do: 'look' }>): Onl
 /** What was allowed, and nothing that has become of it since. */
 function requireSame(planned: OnlinePlanned, allowed: JsonObject): void {
   const { file, guard, who, isPlain } = planned;
-  const { account, fileId } = file.place;
+  const { account, fileId } = file.online;
   const canUndo = 'copy' in planned || planned.plan.canUndo;
   if (allowed['account'] !== account || allowed['fileId'] !== fileId || allowed['change'] !== guard)
     throw new XinuError(

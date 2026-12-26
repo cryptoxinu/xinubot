@@ -7921,22 +7921,36 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
 7. **An older figure changes nothing** and is answered as `older`. One of more than 30 days ago carries its day wherever a bot
    reads it.
 8. **By hand the owner writes what they like.** The figure is then theirs and of today, unless they give a day.
+9. **One payment is one row, also when the owner said it and a file of the bank has it** (CHANGES 1143). It is a sure match when
+   amount and currency are the same, the bank's day lies from one day before to five days after, the account is not another one, a
+   word of the place stands in both, and nothing else could be meant on either side. Then code writes the bank's text, day
+   and mark beside the owner's own words, takes the bank's row away, and says so with an Undo. After that Undo they are two for good.
+10. **What is not sure is asked and never joined in silence.** The row that the owner said has a mark (`maybe_same_as`) until they
+    choose a line on the card or "None of them", and `query` tells the bot with that row to leave it out of a sum and to say so. At most
+    five such questions are open at once. A row of the bank that the owner has changed by hand is only asked about.
+11. **When the words of the owner are deleted,** the bank's line is a row of its own again, and the notice or the question goes.
 
-*Tests:* `rows.said`, `rows.which`, `rows.age` and `system.reads_money` in `daemon/test/money/rows.test.ts`; `daemon.money_views`.
+*Tests:* `rows.said`, `rows.which`, `rows.age` and `system.reads_money` in `daemon/test/money/rows.test.ts`; `pairs.*` in
+`daemon/test/money/pairs.test.ts`; `daemon.money_views`, `daemon.money_everyday`.
 
 **R-593. An export goes in whole or not at all.** L43 rule 29 with R-511. What the rows are read by, and what stops a file:
 
 1. **Only a file that the owner gave,** with a message, pasted, or in a folder that they opened, and only in a run that
    answers them. One that a mail or a page brought is refused, whoever asks.
-2. **Nine checks before the first row:** the columns, each cell, the account, the day, the currency, the total, a row that is
-   there twice, a file without rows, and the date. The first that fails is named, and nothing at all is written.
+2. **Ten checks before the first row:** the columns, each cell, the account, the day, the currency, the total, a row that is
+   there twice, lots that are not their sum, a file without rows, and the date. The first that fails is named, and nothing at
+   all is written.
 3. **A total that the file states is worked out again,** for each currency, and an opening balance with the sum of what moved has
    to give the closing one. The value of holdings may differ by half of the smallest unit for each line, which is what
    rounding gives; nothing else may differ. A file whose total cannot be worked out, because it holds no value or several
    currencies with one sum, is written, and the line says that the total was not checked.
 4. **The file says how its numbers are written.** A cell such as `1.200` is settled by the other cells of the file, and
    refused when they do not settle it. A date with dots has the day first. One with slashes that can be read in two ways is
-   refused.
+   settled by, in this order (CHANGES 1143): the other days of the same file, where one 13/02 or one day that would still be to
+   come is enough; what is kept for this bank (`dates` of its accounts); the language of the column names, or the owner's
+   zone when the money is of there, and then the line says how the dates were read; and else the owner, on one card with both
+   days written out. What the file showed or the owner answered is kept for that bank, a guess from the zone is not. Which
+   language the owner speaks is stored nowhere on the Mac, so the language is that of the file.
 5. **What the file does not say, the owner does:** the account, the day and the currency go in as `every`, and only when they
    stand in the owner's words. What the file says goes before it.
 6. **A bank's own number of a payment is its mark** when each line has one and all differ. Otherwise the mark is made of the
@@ -7944,8 +7958,43 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
 7. **The closing balance goes into the accounts** when the file gives its day. It is part of the same change, and one Undo
    takes all of it back.
 8. **What is left out is counted** and said: lines of cash among holdings, which have no quantity.
+9. **Several lots of one instrument stay lots** (CHANGES 1143), each a row of `holding-lots` with its own day and price, and the
+   row in `holdings` is their sum. A price stands there only when the file gives one for all of them or every lot has the
+   same. A line for all of them, which many brokers write beside the lots, has to be their sum, or the file is refused and the
+   line is named. Two lines that say the very same count only when a total of the file holds both. Lots that a newer file does
+   not have were sold and go in the same change; an older file changes none.
 
-*Tests:* `rows.file` and what follows it in `daemon/test/money/files.test.ts`, with invented exports of two brokers and two banks in two languages.
+*Tests:* `rows.file`, `days.*`, `lots.*` and what follows them in `daemon/test/money/files.test.ts`, with invented exports of two brokers and two banks in two languages.
+
+**R-594. The sheet that a tracker follows wins, and nothing of it is guessed.** Adds to R-517. What building the step and the
+link (L94, parts 1 and 2) had to settle:
+
+1. **Who may ask.** A tracker follows a sheet when the owner says so in the words of the message that the run answers, or
+   taps "Keep in step" under a `fill`. Words that were pasted, or that a bot said, count for nothing (`policy_blocked`,
+   `not_said`). One tracker follows one sheet: the one that its last list came from, which has to be a file of the owner's
+   own in a folder that they opened. A file that a mail or a page brought is held as soon as it lies there, whatever its name.
+2. **What the first look does.** If the file is still the version that the list came from, its values are noted, so that
+   what was changed here since then stays. Only a field that nobody has ever filled in a row is filled now: a list leaves
+   the protected ones empty when the owner did not send the file along (L24, rule 42), and now they have said that the
+   sheet decides. If it is another version, it is a step. When nothing is left of the list as it came in, its card has no
+   "Undo" any more; the history of the rows has it.
+3. **For each cell,** the rule of L94 with two cases that it left open: an empty cell clears a value only when it was filled
+   at the last step, and a cell that cannot be read changes nothing.
+4. **What the bots may still do.** They write in such a tracker as before. The next change of that cell in the sheet replaces
+   it, and the owner is told only when something was replaced that somebody had changed here.
+5. **A row goes with its line** only when all that ever stood in it came from the sheet. One line may always go. More than a
+   fifth of them at once, or more than 200, holds the link, and so do a column that is gone, two lines of one name, and
+   more than a tenth of the lines without one.
+6. **A link that is held** waits for another version of the file, and says why once. "Use the sheet as it is now" takes the version
+   that is there, with an Undo of its own.
+7. **What is not there for a moment is no news.** Many apps save by putting another file in the place of the old one. So a file
+   that is missing is told at the second look, one that was written less than five seconds ago waits for the next one, and
+   one whose disk is not in the Mac waits in silence.
+8. **What is deleted for good does not come back.** A purge that touches the tracker, a row of a line or the file ends the link,
+   and the owner is told once. A link that a device made which was never the owner's ends with it.
+
+*Tests:* `daemon/test/sheet-links/`, with `step.three_way` over every case of a cell and 1,000 random histories, and
+`daemon.sheet_link` through the whole daemon.
 
 **R-611. In an online sheet, what others have written stays.** For L45c, with R-170 and R-171. A sheet at Google or Microsoft
 has no lock and no condition on a cell, and people write in it while a bot works.
