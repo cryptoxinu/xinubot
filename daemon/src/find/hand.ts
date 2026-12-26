@@ -289,7 +289,7 @@ function withNews(s: Search, { why, now }: NotHad): Candidates {
   if (why === 'gone' || why === 'not_allowed') {
     return {
       keys: c.keys.filter((k) => k.id !== picked.id),
-      shown: c.shown.flatMap((f) => without(f, picked.id)),
+      shown: c.shown.flatMap((f) => withoutVersion(f, picked.id)),
     };
   }
   if (why !== 'changed') return c;
@@ -303,7 +303,7 @@ function withNews(s: Search, { why, now }: NotHad): Candidates {
   return { ...c, keys: c.keys.map((k) => (k.id === id ? known : k)) };
 }
 /** The other versions of a paper stay when one of them is gone, and the first of them stands for it then. */
-function without(f: FileCandidate, id: string): FileCandidate[] {
+function withoutVersion(f: FileCandidate, id: string): FileCandidate[] {
   const versions = f.versions.filter((v) => v.id !== id);
   if (f.id !== id) return [{ ...f, versions }];
   const [next, ...rest] = versions;

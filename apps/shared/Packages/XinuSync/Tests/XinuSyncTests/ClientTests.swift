@@ -358,7 +358,10 @@ private func newClient(
   }
 
   /// A large file that is on its way when the time is over gets as much time again, and no more than that.
-  @Test func theTimeWaitsOnceForWhatIsOnItsWay() async throws {
+  /// The message itself does not leave before the file is there.
+  @Test(arguments: ["/blobs", "/threads"]) func theTimeWaitsOnceForWhatIsOnItsWay(
+    held: String
+  ) async throws {
     let clock = HoldingClock()
     clock.holdsNext(.seconds(5 * 60))
     let daemon = FakeDaemon()
@@ -369,8 +372,10 @@ private func newClient(
       try await workspace.store.thread(thread).thread != nil
     }
     try await eventually("the time runs") { clock.isHolding }
-    await daemon.turn { $0.holds = "/threads" }
-    try await workspace.say("Hi")
+    await daemon.turn { $0.holds = held }
+    let file = try await workspace.attach(
+      Data("notes".utf8), name: "a.txt", mediaType: "text/plain")
+    try await workspace.send([.attachment(file)], in: thread)
     try await eventually("on its way") { workspace.isSending }
     clock.holdsNext(.seconds(5 * 60))
     clock.letGo()

@@ -1,5 +1,6 @@
 import type { CardKind, Needs } from '@xinu/proto';
 import type { Tx } from '../store/index.ts';
+import { GO_ON, goOnEnd, isAskedToGoOn } from './after-break.ts';
 import type { Engine } from './engine.ts';
 import { begunBy } from './links.ts';
 import { ACTIVE, isActive } from './rows.ts';
@@ -21,6 +22,7 @@ export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): R
   // While the owner has the computer nothing else counts: not a message, not a card, not a time.
   if (w.needs === 'owner_takeover')
     return storedInputs(t, run.id).some((i) => i.kind === 'handed_back') ? 'answer' : null;
+  if (isAskedToGoOn(t, w)) return goOnEnd(t, run);
   const unread = t
     .prepare("SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL LIMIT 1")
     .get([run.threadId]);
@@ -94,7 +96,8 @@ function draftEnd(t: Pick<Tx, 'prepare'>, run: Run, draftId: string): ResumedBy 
 
 /**
  * A card of this run that somebody settled since the run last looked. By `seq` and not by the thread (`+`), so that the age
- * of the thread does not matter. A card with found files counts only when the run asked for one of them.
+ * of the thread does not matter. A card with found files counts only when the run asked for one of
+ * them, and the one that asks whether to go on is no part of it.
  */
 function cardAnswer(t: Pick<Tx, 'prepare'>, run: Run, kinds: readonly CardKind[]): ResumedBy | null {
   const row = t
@@ -104,6 +107,8 @@ function cardAnswer(t: Pick<Tx, 'prepare'>, run: Run, kinds: readonly CardKind[]
          AND json_extract(payload, '$.card.kind') IN (SELECT value FROM json_each(?))
          AND json_extract(payload, '$.card.state') <> 'open'
          AND (json_extract(payload, '$.card.kind') <> 'files' OR json_extract(payload, '$.card.body.waits') IS 1)
+         AND NOT (json_extract(payload, '$.card.createdBy') = 'engine'
+           AND ifnull(json_extract(payload, '$.card.body.options[0]'), '') = '${GO_ON}')
        ORDER BY seq DESC LIMIT 1`,
     )
     .get([run.threadId, run.inputSeq, run.id, JSON.stringify(kinds)]);

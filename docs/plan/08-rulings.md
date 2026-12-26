@@ -21,7 +21,7 @@ messages that sound right. The browser, the credential broker and the wider web 
 | 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38a, L38b | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
 | 4 | Browser and sign-in | L17, L18a, L18b | A real browser with tab limits and challenge hand-off, owner-assisted sign-in, then stored-credential fill. The full web ladder of journey S6. |
 | 5 | Phone polish and extension | L25a, L25b, L26, L35b, L27, L28b, L25c | The full phone app, voice, skills the bots improve, the bot designer and plug-ins. **Milestone "Extended"**. |
-| 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 | Desktop control on a node, hardening, the soak; the container tier, a virtual machine and vendor runtimes when a real task needs them. |
+| 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 (Codex opened early, R-565) | Desktop control on a node, hardening, the soak; the container tier, a virtual machine and vendor runtimes when a real task needs them. |
 
 If spike E5 shows that an account the owner depends on cannot be reached by API or IMAP, lane L17 moves into Phase 3
 ahead of L22 to L24, and the Phase 3 gate lists which triggers the browser cannot replace. Spike E5 may authorise
@@ -1382,7 +1382,7 @@ key, subject to eligibility, remaining credit and the owner's spend settings - n
 paid fallback. Steering is cancel-and-prompt-again, the run token is the module's
 binding not the child's, and "nothing private to a provider that may train" (R-114) is checked before every prompt,
 resume, handover and each tool result. This is a Phase-1 native-lane provider (`claude-plan`), distinct from L32's
-on-demand ACP runtime lane (which keeps Codex and Antigravity). There is no separate network endpoint: the daemon calls
+ACP runtime lane (Antigravity, on demand; Codex was opened on 2026-12-25 and is built on this lane's parts, R-565). There is no separate network endpoint: the daemon calls
 the runtime in its own process, which gives a bot what the owner's proxy gave it without another door to guard (the
 round-A audit removed the earlier optional loopback endpoint, L39-A10).
 
@@ -8138,11 +8138,12 @@ signed entry of a space, the spending limits, the hops between sign-ins.
    family; `top` is off until the owner turns it on, all else is on. (3) **"Careful from":** once the spending of the
    day has reached this amount, Automatic takes only small models and plans. Preset: 60 percent of the limit of the day
    that the owner signed, so that a day of hard questions does not leave the bot without an answer in the evening. The
-   line under the answer then says that it is because of money, and under hard work it carries one button, "Use the
-   strong model today anyway": it lifts "careful from" until the day ends, and nothing else. The signed limits of the
-   day, the month and the run stay above it. (4) A request that would take more than a third of
-   what the run or the day has left goes one strength down. A strength that nobody in the bounds has becomes the next
-   lower one, and only when there is none the next higher one.
+   line under the answer then says that it is because of money, also when that led to another company, and under hard
+   work it carries one button, "Use the strong model today anyway": it lifts "careful from" until the day ends, and
+   nothing else. The signed limits of the day, the month and the run stay above it. (4) A request that would take more
+   than a third of what the run or the day has left goes one strength down. A strength that nobody in the bounds has
+   becomes the next lower one, and only when there is none the next higher one. What a part of the work may have at most
+   (point 6) holds for its whole chain, stand-ins too, as long as anything within it can answer.
 5. **Which vendor.** One that the owner puts first; else a plan that has room, as its use costs nothing more; else the
    provider whose entry was signed first. All strengths of a talk come from there as long as it has a model that
    answers. When a model of a talk has answered within 5 minutes and going down to a smaller one would cost more than
@@ -8188,7 +8189,9 @@ something else carries the old time along. A plan is used only when it is signed
 signed in. A sign-in goes the way of every account, through Connections (rules 24 and 45 of L36): nothing uses it from the
 tap on, its program is told to sign out whatever it said last, and the row stays until that has worked, also over a
 restart. What is left of an account whose row is gone is cleared up by the program's own lane. A model
-that the vendor refuses to a plan stays in the picker as "Not in your plan" (`PlanModel.notInPlan`), and nothing takes it.
+that the vendor refuses to a plan stays in the picker as "Not in your plan", and nothing takes it: because its program
+lists it so (`PlanModel.notInPlan`), or because a request ended with "no such model". The second is kept for that
+sign-in (`meta`) for a day, as a plan can grow, or until somebody signs in anew.
 
 **"Every model of this sign-in".** A sign-in is of use with all its models, and one Face ID for each new one is too much. So a
 signed entry may hold, beside its list `models`, the field `everyModel`: for a sign-in the place that it reaches (`at`:
@@ -8207,7 +8210,7 @@ without the field means what it meant: the models that it names and no others.**
 - another vendor, or the same sign-in at another address than `at`;
 - a model of the class `top`: by its family, or because it costs more than `outputUpTo`. Automatic takes such a one only
   when the entry names it with `"automatic": true`, which is the owner's switch "Fable for Automatic" and has its own
-  signature;
+  signature. A later version needs one too: until then it has a row of its own, off, beside the one that is signed;
 - a model that is paid by use and whose price is not known;
 - in a context that is not public, a model whose conditions differ from those of its vendor: one marked so in the dated
   list, or a variant with a `:` in its id, which gateways use for free or relayed versions.
@@ -8254,8 +8257,8 @@ of a plan has to be fetched, and somebody has to sign in at it. Both needed a Te
 4. **The program is asked first who is signed in.** Somebody who is in already sees no page. Only a sign-in with a plan
    counts, not one that pays by use. When another account signs in, the word on paid extra use counts no longer and has to
    be signed again.
-5. **An update that pins another version fetches it by itself** as long as a sign-in at this plan stands. Without one
-   nothing is ever fetched unasked.
+5. **An update that pins another version fetches it by itself** as long as somebody is signed in at this plan. Without
+   that nothing is ever fetched unasked, also not for an account that has signed out.
 6. **Signing out goes through the program,** which keeps the login where the system wants it, and only then the folder
    goes. From the sign-out on nothing uses the login, whatever the vendor answers. When the vendor could not be told, what
    is needed for that stays and it is tried again, for a day at most; then all of it goes, and the owner is told in one
@@ -8334,13 +8337,19 @@ environment. Two kinds of service do not fit that. R-507 and R-158 stay as they 
    holds no product that moves money, a transfer was tried on the test environment and was refused, and our own list of
    calls holds only calls that read. Any change of the plan or of its products closes the connection until it is checked
    again. The page of the connection says so to the owner in one plain sentence.
+3. **Where the test environment opens its products whatever the plan is,** a transfer goes through there and shows nothing.
+   Then the refusal counts when it comes at the service's real address, with the key of the plan, for a call of that
+   product that only reads, names no account and moves nothing. The owner starts this check with their own key, in the
+   second step of E28; nobody else makes it, and no job makes it without that yes. The connection repeats it once after
+   each change of the plan, and at most once a month. An answer that is not a clear refusal closes the connection.
 
-Both only where the bank or the broker takes its password on its own page. A connection that is closed deletes no row:
+All of it only where the bank or the broker takes its password on its own page. A connection that is closed deletes no row:
 what was read stays with its day, and files and the owner's words go on (R-507).
 
 *Tests:* `views.no_write_call` (a new call in the list closes; no row before the owner read the first report),
-`views.plan_limited` (a product that moves money, a changed plan and a missing refusal each close; the sentence is on the
-page), `views.own_page` (a page that is not the bank's own is refused).
+`views.plan_limited` (a product that moves money, a changed plan and an answer that is not a clear refusal each close; the
+check is not made without the owner's yes, then once after a change and at most once a month; the sentence is on the page),
+`views.own_page` (a page that is not the bank's own is refused).
 
 ## 35. After the audits of what is built
 
@@ -8404,3 +8413,46 @@ something up on a site goes without a card when the owner's yes for the task is 
 
 Tests: `errand.*`, `errands.asked` (ten everyday errands, and which presses ask), `lookup.*`, `account.*`, `dialog.*`,
 `act.unclear`, `site.session` (L17).
+
+## 36. OpenAI's models on the owner's own plan
+
+**R-565. Codex is opened now, on the parts of L39.** A bot is to use OpenAI's models on the owner's own ChatGPT
+plan, at the owner's request. That replaces, for Codex alone, the condition of R-126 that a real task must have failed
+first. OpenAI's pages were read on 2026-12-25 (`spike-results/E2.md`): the documented way for another program is Codex's
+`app-server` with its own sign-in; commercial and hosted use is barred, and automation is pointed to a key.
+
+1. **One engine, two plans.** `ClaudePlanRuntime` drives any `SubscriptionSession`; Codex supplies one. Policy, labels, run
+   token, tool executor, limits and audit are the same code. Nothing changes for the Claude plan.
+2. **Attended only.** The plan answers a message that the owner has just written. For all else the resolver takes the next
+   allowed way and says so in the one line; it asks only when nothing is left.
+3. **Nothing of the owner goes in before the lock is seen to hold:** the real program's offer of tools is recorded at a
+   stand-in of ours, a call that was never offered must do nothing, and the real thread must confirm its isolation. Any
+   doubt ends the program.
+4. **Never credits, never a second plan.** A turn that would draw on paid credits is refused, and no move from one ChatGPT
+   sign-in to another happens by itself.
+5. **A conversation waits for the owner's word** that "Improve the model for everyone" is off (R-114). Until it is signed,
+   the plan gets public data alone, so in a space of the owner the next model answers. It is asked once, while signing
+   in. The program cannot confirm it.
+6. **The version is pinned and raised by a change of this repository,** checked on a runner and shipped with an update that
+   the owner signs (`dependencies.md`, L86).
+7. **Not in a hosted installation (L70):** OpenAI's terms bar it.
+8. **"Sign in with ChatGPT"** is OpenAI's advice for new applications. It is not built. It would replace the sign-in alone.
+
+*Tests:* `daemon/test/runtime/codex-plan/`, against a stand-in that can lie: it says yes to the isolation and still offers a
+tool, adds one later, calls one that was never offered.
+
+**R-584. A run that the owner began stays theirs on a plan for as long as it works.** Legs, tools and children are work, not a
+break. After a break (the daemon was off, a wait has ended, or a message lay unread) the plan is used again only if
+
+1. the owner ended the break: a message, a tap, an answer to a card; or
+2. no more than 30 minutes have passed since their last act in that conversation or since the run last worked, whichever is
+   later.
+
+Otherwise the same run goes on with the next allowed model that is no plan, with what is left of its budget, and says so in the
+one line. If there is none, it waits with one card: "I was interrupted at 14:10. Shall I go on?" It holds for every plan.
+
+The engine decides it in the commit that takes the run up, so a crash right after it does not turn a long break into a short one.
+Only what a device of the owner's said counts. A run that has gone over to another model stays there to its end. A spending
+limit that was raised, or a sign-in that works again, leaves no sign of who did it, so these go by the time alone.
+
+*Tests:* `daemon/test/engine/after-break.test.ts`, and `codex.whole` with a yes, a card that ran out and a plan alone.

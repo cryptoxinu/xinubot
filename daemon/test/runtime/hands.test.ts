@@ -54,8 +54,8 @@ async function lab(t: TestContext, more: () => void = () => undefined) {
   const x = await loopLab(t, [], {
     models: [MAIN, BACKGROUND].map((m) => ({ ...m, tokensPerByte: 1 / 3.5 })),
     tools: [desk],
-    extend(h) {
-      h.provide('pictures', { attachmentNote: () => (shows ? PHOTO : '') });
+    pictures: { attachmentNote: () => (shows ? PHOTO : '') },
+    extend() {
       promptPart(
         'volatile',
         ({ input }) => {

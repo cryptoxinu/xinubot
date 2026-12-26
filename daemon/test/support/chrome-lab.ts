@@ -10,6 +10,7 @@ import type { Clock } from '../../src/ports.ts';
 import { Dialer } from '../../src/web/egress/dialer.ts';
 import { EgressLog } from '../../src/web/egress/log.ts';
 import { Proxy } from '../../src/web/egress/proxy.ts';
+import { NONE_HELD } from './fake-network.ts';
 import { type FixtureWeb, startFixtureWeb } from './fixture-web.ts';
 
 /** The Chrome of this Mac, if there is one. A test uses it in a folder and a process of its own, and closes it. */
@@ -70,6 +71,7 @@ export async function chromeLab(
   const dialer = new Dialer({ clock: systemClock, log, paused: () => false, net: web.net });
   const way = new Proxy({
     ...{ dialer, log, paused: () => false, newId: randomUUID },
+    ports: NONE_HELD,
     localEndpoint: () => null,
   });
   const args = [...spki(web.identity.cert), ...(o.args ?? [])];

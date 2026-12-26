@@ -56,6 +56,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
   'doc_files',
   'find_picks',
+  // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
+  ...['blob_notes', 'picture_refs', 'picture_reads'],
   // The envelopes go as they are: neither a set nor its test can open one.
   ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files'],
 ]);
@@ -95,7 +97,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   // way-back signs the account out (its row's generation is bumped and it needs signing in again), and a purge takes it
   // with the account. So after any of the three the owner signs in again, as with `profiles/` (LN-39, L86).
   'claude/logins/<account>/': { out: 'plan sign-ins; the owner signs in again' },
-  'runtimes/': { out: 'installed again' },
+  'runtimes/': { out: 'installed again, and the owner signs in again to what has its sign-in there' },
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the release before this one' },

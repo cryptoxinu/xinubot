@@ -31,12 +31,14 @@ import { houseModule } from './house/module.ts';
 import { moneyModule } from './money/module.ts';
 import { trackersModule } from './trackers/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
+import { type PicturesOptions, picturesModule } from './pictures/module.ts';
 import { policyModule } from './policy/module.ts';
 import { retentionModule } from './retention/module.ts';
 import type { Redactor } from './ports.ts';
 import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
+import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
 import { skillsModule } from './skills/module.ts';
@@ -57,6 +59,16 @@ import { viewsModule } from './views/module.ts';
 import { voicesModule } from './voices/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
+
+/** Pictures are found by the search of the memory, and a purge finds what is kept of them, as with files. */
+const FOUND: Pick<PicturesOptions, 'search' | 'places'> = {
+  search: (h) => h.optional('indexer'),
+  places: (h, place) => {
+    h.extend('purger', (p) => {
+      p.place(place);
+    });
+  },
+};
 
 /**
  * Every part of the daemon, in the order they start; they stop in reverse. A lane adds one line. A part that is not
@@ -105,6 +117,8 @@ export const modules = (o: {
     // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
     // The login and per-thread work folders live under the data folder, by absolute path (R-147, audit N1).
     ...(o.waits === undefined ? [{ module: claudePlanModule({ dataDir: o.dir.root }) }] : []),
+    // OpenAI's models on the owner's ChatGPT plan (L32), in the same lane.
+    ...(o.waits === undefined ? [{ module: codexPlanModule({ folder: o.dir.root }) }] : []),
     { module: botsModule({ dir: o.dir, version: () => o.link().health.appVersion }), whenPaused: true },
     { module: coreToolsModule({ folder: o.dir.root, toTrash: o.toTrash }) },
     { module: coreShellModule({ folder: o.dir.root }) },
@@ -113,6 +127,8 @@ export const modules = (o: {
     { module: skillsModule({ folder: o.dir.root }) },
     // Workbooks and documents (L45). A daemon that waits reads none: it has no purge, which has to find what was read.
     ...(o.waits === undefined ? [{ module: documentsModule({ folder: o.dir.root }) }] : []),
+    // Pictures (L48): what is in one is read, and a model gets a copy of it. Not in a daemon that waits, for the same reason.
+    ...(o.waits === undefined ? [{ module: picturesModule({ folder: o.dir.root, ...FOUND }) }] : []),
     // The rows of the owner's trackers, and the lists that fill them (L24).
     ...(o.waits === undefined ? [{ module: trackersModule() }] : []),
     // What the owner holds and what moved in their accounts, in three of those trackers (L43a).
