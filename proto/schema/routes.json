@@ -904,7 +904,7 @@
       "properties": { "auditId": { "type": "string" } }
     },
     "AddFactRequest": {
-      "description": "What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it.",
+      "description": "What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it. With instead, text is the right value in the place of that fact, taken as it stands.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "space", "bot", "text"],
@@ -913,7 +913,8 @@
         "space": { "$ref": "common.json#/$defs/Slug" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "text": { "type": "string", "maxLength": 500 },
-        "to": { "type": "string", "enum": ["bot", "all"] }
+        "to": { "type": "string", "enum": ["bot", "all"] },
+        "instead": { "$ref": "common.json#/$defs/FactId" }
       }
     },
     "AddFactAnswer": {

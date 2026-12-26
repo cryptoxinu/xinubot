@@ -1419,20 +1419,22 @@ public struct AudienceAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it.
+/// What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it. With instead, text is the right value in the place of that fact, taken as it stands.
 public struct AddFactRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var space: Slug
   public var bot: Slug
   public var text: String
   public var to: To?
+  public var instead: FactId?
 
-  public init(clientOpId: ClientOpId, space: Slug, bot: Slug, text: String, to: To? = nil) {
+  public init(clientOpId: ClientOpId, space: Slug, bot: Slug, text: String, to: To? = nil, instead: FactId? = nil) {
     self.clientOpId = clientOpId
     self.space = space
     self.bot = bot
     self.text = text
     self.to = to
+    self.instead = instead
   }
 
   public enum To: OpenEnum {

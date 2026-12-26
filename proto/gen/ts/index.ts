@@ -2748,13 +2748,14 @@ export interface AudienceAnswer {
   auditId: string;
 }
 
-/** What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it. */
+/** What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it. With instead, text is the right value in the place of that fact, taken as it stands. */
 export interface AddFactRequest {
   clientOpId: ClientOpId;
   space: Slug;
   bot: Slug;
   text: string;
   to?: "bot" | "all";
+  instead?: FactId;
 }
 
 export interface AddFactAnswer {

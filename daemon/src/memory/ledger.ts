@@ -10,7 +10,8 @@ import type { Row } from '../store/driver.ts';
 import { unionLabels } from '../store/tx.ts';
 import { type Day, dayIn, startOf, whenWords, withIsoDays } from './dates.ts';
 import { holdsSecret } from './secrets.ts';
-import { besideKey, spoken } from './predicates.ts';
+import { NONE as OF_OWNER } from '../tools/labels.ts';
+import { besideKey, predicateKey, shownKey, spoken } from './predicates.ts';
 import { HIDDEN, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
@@ -177,6 +178,25 @@ export class Ledger {
     if (clean.direct === true && against === null)
       return { status: 'applied', id: this.#insert(t, clean, null) };
     return this.#propose(t, clean, against);
+  }
+
+  /**
+   * The owner has written what is right in the place of a row. It is about the same thing, so nothing has to be found out
+   * about it. A key that only told one value from another gets that of the new value.
+   */
+  correct(t: Tx, id: string, value: string, by: { at: number; source: string }): Kept {
+    const there = this.read(t, id);
+    if (there === null || there.validTo !== null || this.isHidden(t, id))
+      throw new XinuError('not_found', 'no such fact is in force');
+    if (there.vaultRef !== null) throw new XinuError('unsupported', 'its value is in the vault');
+    const { kind, scope, space, subject, predicate, sensitive, knownTo, knownBy, due } = there;
+    const [head = ''] = predicate.split('/');
+    return this.write(t, {
+      ...{ kind, scope, space, subject, sensitive, knownTo, knownBy, value, unsure: false, instead: id },
+      ...{ predicate: shownKey(predicate) === head ? predicateKey(head, value) : predicate },
+      ...{ validFrom: by.at, source: by.source, origin: 'owner', labels: OF_OWNER },
+      ...(due === null ? {} : { due }),
+    });
   }
 
   /** The row that a fact names as the one whose place it takes: of the same subject, place and kind, or none. */
