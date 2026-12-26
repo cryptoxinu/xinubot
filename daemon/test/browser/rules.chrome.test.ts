@@ -7,7 +7,8 @@ import { noChrome } from '../support/chrome-lab.ts';
 import { words } from '../support/core-tools.ts';
 import { page, redirect } from '../support/fixture-web.ts';
 
-const [SHOP, BANNED, ASKED] = ['shop.example.com', 'banned.example.com', 'asked.example.com'];
+// The network of the test knows these names; at any other nobody would answer, with a rule or without.
+const [SHOP, BANNED, ASKED] = ['shop.example.com', 'news.example.com', 'docs.example.com'];
 
 test(
   'rules.no_way_round: a page leads to no place that the owner has banned for this work, whichever way (R-606)',
@@ -33,7 +34,7 @@ test(
     x.web.set(`${SHOP}/asks`, redirect(x.web.url(ASKED, '/deal')));
     x.web.set(`${SHOP}/list`, {
       body: `<title>List</title><h1>Offers</h1><a href="${banned}">Next page</a>
-        <button type=button onclick="location.href='${banned}'">Show more</button>`,
+        <button aria-expanded=false onclick="location.href='${banned}'">Show more</button>`,
     });
     const w = await x.p.atWork({ mode: 'run_everything' });
 
@@ -42,7 +43,7 @@ test(
     const moved = await x.b(w, 'open', { url: x.web.url(SHOP, '/moved') });
     assert.match(words(moved), /"Never open it"/);
     const asks = await x.b(w, 'open', { url: x.web.url(SHOP, '/asks') });
-    assert.match(words(asks), /the owner has to be asked for https:\/\/asked\.example\.com/);
+    assert.match(words(asks), /the owner has to be asked for https:\/\/docs\.example\.com/);
 
     // What is refused leaves Chrome's own page about it in the tab, so each way begins on the list anew.
     let tab: JsonObject = {};
