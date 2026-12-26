@@ -8884,6 +8884,8 @@ change, and in a sheet that somebody else can open nobody can say whose a value 
    A word to a bot is no such yes, and neither is ending the link and beginning it anew, or a new list out of the same sheet.
 5. **A held link goes on by the owner's hand,** since nobody looks for another version meanwhile: "Go on" on its card, or their
    words. One whose account was signed out goes on by itself after the sign-in. After an Undo a card says that it is held.
+   Whatever the owner says to a link, also to one with a file in a folder, is followed by a look right away: the growing wait
+   between two looks at the same version is for looks that nobody asked for.
 6. **A list out of a sheet that others can open is a list like others,** and does not offer to be kept in step. The tracker
    forgets which sheet an older list came from, so that nobody's "keep it in step" means that one.
 7. **Reading is enough.** An account that only reads can be followed, and no tracker ever asks for more. Nothing is written into a

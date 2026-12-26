@@ -472,6 +472,26 @@ test('step.online: a list out of a sheet that others can open is a list, and is 
   assert.equal(await x.refused(x.talk, 'link', { collection: 'pipeline' }), 'invalid_argument: source');
 });
 
+test('step.online: each tap of the owner is followed by a look right away, also at a version that was just looked at', async (t) => {
+  const x = await onlineSheetLab(t);
+  await x.goesOnline(list());
+  x.online.file.others = [SHARED['a person'] ?? assert.fail()];
+  await x.turns(but({ Alder: line('Alder', 'passed') }));
+  for (let n = 1; n <= 4; n++) {
+    await x.taps(x.card('sheet_held').id, 'go_on');
+    x.since();
+    await x.look(1_000);
+    assert.ok(x.since().includes('who'), `tap ${n}`);
+    assert.deepEqual(state(x), ['held', 'shared']);
+  }
+  x.online.file.others = [];
+  await x.taps(x.card('sheet_held').id, 'go_on');
+  await x.look(1_000);
+  await x.taps(x.card('sheet_review').id, 'use_now');
+  await x.look(1_000);
+  assert.deepEqual([stage(x, 'Alder'), state(x)], ['passed', ['on', null]]);
+});
+
 test('step.online: a step is there whole or not at all, and a yes is not lost by a crash', async (t) => {
   const x = await onlineSheetLab(t);
   await x.goesOnline(list());
@@ -497,8 +517,7 @@ test('step.online: a step is there whole or not at all, and a yes is not lost by
   assert.deepEqual(all(), before);
   await x.crash();
   assert.deepEqual(all(), before);
-  // What did not come to its end is begun again later and later, and this was its third time.
-  await x.look(2 * MINUTE);
+  await x.look();
   assert.deepEqual([stage(x, 'Alder'), stage(x, 'Birch'), state(x)], ['passed', 'meeting', ['on', null]]);
 });
 
