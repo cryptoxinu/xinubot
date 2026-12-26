@@ -6,16 +6,24 @@ import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index
 import { sha256Hex } from '../../../proto/src/signing.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { sam } from '../../../daemon/test/support/fake-auth/profiles.ts';
+import { FakeCalendars } from '../../../daemon/test/support/fake-calendar/index.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
-import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import { type FixtureWeb, startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
-import { connectMail, mailWorld, mayConnect } from '../../../daemon/test/support/mail-daemon.ts';
+import {
+  connectMail,
+  connectPart,
+  mailWorld,
+  mayConnect,
+  signInsOf,
+} from '../../../daemon/test/support/mail-daemon.ts';
 import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { systemClock } from '../../../daemon/src/clock.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
 import { wholeText } from '../../../daemon/src/tools/cut.ts';
@@ -197,6 +205,29 @@ function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNullable<Out
   };
 }
 
+/** The owner's calendar at Google, on the internet of this run. */
+function calendarWorld(web: FixtureWeb) {
+  const auth = signInsOf(web);
+  return { auth, book: new FakeCalendars(web, systemClock, auth).book(sam) };
+}
+type CalendarWorld = ReturnType<typeof calendarWorld>;
+async function connectCalendar(d: WholeDaemon, { auth }: CalendarWorld): Promise<string> {
+  for (const name of ['connections', 'calendar-contacts'])
+    assert.equal(await d.host.need(name), 'ready', name);
+  d.store.tx((tx) => tx.prepare('UPDATE devices SET time_zone = ?').run(['Europe/Vienna']));
+  const how = { space: 'personal', part: 'calendar', writes: true } as const;
+  return (await connectPart(d, auth, 'google', sam, how)).part;
+}
+const calendarOf = ({ book }: CalendarWorld): NonNullable<Outcome['calendar']> => ({
+  events: book.entries
+    .filter((e) => !e.gone)
+    .map(({ id, title, start, end }) => ({
+      ...{ id, title, start: start.at ?? start.date ?? '', end: end.at ?? end.date ?? '' },
+      zone: start.zone ?? '',
+    })),
+  told: book.mails.map((m) => m.to),
+});
+
 /** The tables that a run showed, and what its tools gave the model. */
 export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outcome, 'tables' | 'answers'>> {
   const steps = d.rows(
@@ -247,15 +278,20 @@ export async function runTask(
   const asked: ModelRequest[] = [];
   const mails = task.mail === undefined ? null : mailWorld(web);
   task.mail?.((mails ?? assert.fail()).mails.box(sam), Date.now());
-  let account = '';
+  const calendars = task.calendar === undefined ? null : calendarWorld(web);
+  if (calendars !== null) task.calendar?.(calendars.book);
+  const ids = { mail: '', calendar: '' };
   // The id of an account is made when it is connected, and a trace is written before.
   const left = live === undefined ? [...turnsOf(task, trace)] : [];
   const next = (): Turn | undefined => {
     const turn = left.shift();
-    return turn && (JSON.parse(JSON.stringify(turn).replaceAll('{mail}', account)) as Turn);
+    if (turn === undefined) return undefined;
+    const text = JSON.stringify(turn).replaceAll('{mail}', ids.mail).replaceAll('{calendar}', ids.calendar);
+    return JSON.parse(text) as Turn;
   };
-  const d = await wholeDaemon(t, mails === null ? left : next, {
-    ...(mails === null ? {} : { rules: mayConnect }),
+  const connects = mails !== null || calendars !== null;
+  const d = await wholeDaemon(t, connects ? next : left, {
+    ...(connects ? { rules: mayConnect } : {}),
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
     ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
@@ -276,7 +312,8 @@ export async function runTask(
 
   const before = at === undefined ? null : treeAt(at);
   if (at !== undefined) await openFolder(d, at);
-  if (mails !== null) account = (await connectMail(d, mails, 'google', sam)).mail;
+  if (mails !== null) ids.mail = (await connectMail(d, mails, 'google', sam)).mail;
+  if (calendars !== null) ids.calendar = await connectCalendar(d, calendars);
 
   if (task.tracker !== undefined) await putTracker(d, task.tracker);
 
@@ -349,6 +386,7 @@ export async function runTask(
     judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
     ...(task.tracker === undefined ? {} : { tracker: trackerOf(d, runId, task.tracker.slug) }),
+    ...(calendars === null ? {} : { calendar: calendarOf(calendars) }),
     ...(await shownIn(d, runId)),
   };
 }
