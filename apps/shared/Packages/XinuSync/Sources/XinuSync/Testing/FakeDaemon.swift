@@ -904,6 +904,11 @@
       case ("cards", "answer"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         try requireOpen(card)
+        if case .draft(let draft) = card.body, case .object(let answer)? = fields["answer"],
+          let done = try byHand(card, draft, answer, device)
+        {
+          return done
+        }
         try answered(card, fields["answer"], device)
       case ("cards", "notify"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
@@ -1346,6 +1351,7 @@
     }
 
     private func prepare(_ draft: DraftId, _ request: PrepareRequest) throws -> Data {
+      try requireNotOpen(draft)
       guard case .object(let target) = try value(request.target) else {
         throw refusal(.invalidArgument)
       }
