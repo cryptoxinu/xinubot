@@ -455,7 +455,8 @@ test('watch.place: a pause, a hold and a crash lose nothing, and an answer from 
   await rest();
   assert.deepEqual(keys(), ['paused', 'held']);
 
-  // Told to a process that died before it looked.
+  // Told to a process that died before it looked. Of two in one moment nobody could say which came first.
+  await lab.pass(1000);
   mail.add('crash');
   await lab.b.crash();
   await rest();
