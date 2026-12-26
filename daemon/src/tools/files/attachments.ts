@@ -52,7 +52,7 @@ export async function placeAttachments(
     r
       .prepare(
         `${TALK} SELECT m.blocks FROM talk CROSS JOIN messages m ON m.thread_id = talk.thread AND m.n <= talk.last
-         WHERE m.run_id IS NOT NULL AND m.blocks LIKE '%"attachment"%' ORDER BY m.id DESC LIMIT ${MOST}`,
+         WHERE m.run_id IS NOT NULL AND m.blocks LIKE '%"attachment"%' ORDER BY m.n DESC LIMIT ${MOST}`,
       )
       .all([run.threadId]),
   );

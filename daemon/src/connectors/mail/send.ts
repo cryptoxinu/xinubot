@@ -1,0 +1,224 @@
+import type { CanSend, JsonObject, MailTarget, Receipt, SendTarget } from '@xinu/proto';
+import { findRow, rootOf, stateOf } from '../../connections/rows.ts';
+import type { Connections } from '../../connections/service.ts';
+import type { Account, Credentials } from '../../connections/types.ts';
+import { type Action, EffectNotApplied } from '../../engine/types.ts';
+import { XinuError } from '../../errors.ts';
+import type { Logger } from '../../log.ts';
+import type { Clock } from '../../ports.ts';
+import type { BlobStore, Store } from '../../store/index.ts';
+import { enteredIn } from './imap/index.ts';
+import { configOf, mailRow, reasonIn } from './index.ts';
+import { type Letter, type LetterFile, markOf, writtenOut } from './letter.ts';
+import { wayOut } from './post/smtp.ts';
+import { type Poster, type Taken, beforeIt } from './post/types.ts';
+import type { MailBackend } from './types.ts';
+
+// What becomes of a mail that the owner has approved (rules 26 to 30): written out of the action and of nothing else, handed
+// over once, and found again by its own mark alone.
+
+export interface SendParts {
+  clock: Clock;
+  store: () => Store;
+  connections: () => Pick<Connections, 'use' | 'reportFailure'>;
+  backends: Readonly<Record<MailBackend['id'], Pick<MailBackend, 'linked' | 'sentBy'>>>;
+  posters: Readonly<Record<MailBackend['id'], Poster>>;
+  blobs: () => Pick<BlobStore, 'open'>;
+  /** Puts the copy where a server that keeps none by itself has what was sent. */
+  file: (c: Credentials, raw: Buffer) => Promise<boolean>;
+  log: () => Logger;
+}
+
+/** The clocks of a service and of this Mac differ by less. */
+const CLOCKS_MS = 5 * 60_000;
+/** When it is looked whether the server has filed a copy of its own. A slow one gets the time to. */
+const LOOK_AFTER_MS = [5_000, 25_000];
+
+/** Whether the owner has allowed it with one tap (rule 21). A mail server of its own knows no such right. */
+export const maySend = (a: Account): boolean =>
+  configOf(a).backend === 'imap' || stateOf(a).use === 'read_write';
+
+export class MailSender {
+  readonly #p: SendParts;
+  readonly #stop = new AbortController();
+  readonly #filing = new Set<Promise<void>>();
+
+  constructor(p: SendParts) {
+    this.#p = p;
+  }
+
+  /** Submits the mail once. `text`: the bytes that were approved. */
+  async send(a: Action, key: string, text: Uint8Array, signal: AbortSignal): Promise<Receipt> {
+    const { clock } = this.#p;
+    const { row, slot, binding } = await beforeIt(() => this.#rowOf(a));
+    const backend = configOf(row).backend;
+    const got: { letter?: Letter; taken?: Taken } = {};
+    let isHanded = false;
+    try {
+      await this.#p.connections().use(
+        ...([row.id, row.space] as const),
+        async (c, s) => {
+          const target = a.target as unknown as MailTarget;
+          const letter = await beforeIt(() => this.#letter(c, row, target, { key, text }));
+          got.letter = letter;
+          // The poster says by itself what is proof that nothing went.
+          isHanded = true;
+          const threadId = target.replyTo?.threadId;
+          got.taken = await this.#p.posters[backend].post(
+            c,
+            { letter, ...(threadId === undefined ? {} : { threadId }) },
+            s,
+          );
+        },
+        ...([signal, binding] as const),
+      );
+    } catch (e) {
+      // It was taken, and only the account was paused with the last byte.
+      if (got.taken === undefined) {
+        const reason = reasonIn(e) ?? (e instanceof Error ? reasonIn(e.cause) : null);
+        if (reason !== null) this.#p.connections().reportFailure(row.id, reason, undefined, slot);
+        if (isHanded || e instanceof EffectNotApplied) throw e;
+        throw Object.assign(new EffectNotApplied('the account cannot be used now'), { cause: e });
+      }
+    }
+    if (backend === 'imap' && got.letter !== undefined) this.#fileLater(row, got.letter);
+    const { messageId, threadId } = got.taken ?? {};
+    const ref: JsonObject = {
+      ...(messageId === undefined ? {} : { providerMessageId: messageId }),
+      ...(threadId === undefined ? {} : { providerThreadId: threadId }),
+    };
+    return { level: 'submitted', ref, at: clock.now() };
+  }
+
+  /** What the provider holds as sent with the mark of this very send. Null is no proof that it did not go. */
+  async readBack(a: Action): Promise<Receipt | null> {
+    if (a.idempotencyKey === undefined) return null;
+    const { row, binding } = this.#rowOf(a);
+    // While the owner has paused it nothing is asked there; what was sent then waits for them (rule 29).
+    if (this.#isStopped(row.id)) return null;
+    const mark = markOf(a.idempotencyKey);
+    const found = await this.#p
+      .connections()
+      .use(
+        ...([row.id, row.space] as const),
+        (c) => this.#p.backends[configOf(row).backend].sentBy(c, mark, a.createdAt - CLOCKS_MS),
+        ...([this.#stop.signal, binding] as const),
+      );
+    if (found === null) return null;
+    const ref = { providerMessageId: found.id, providerThreadId: found.threadId };
+    return { level: 'read_back', ref, at: this.#p.clock.now() };
+  }
+
+  async canSend(target: SendTarget): Promise<CanSend> {
+    const row = this.#p.store().readTx((r) => mailRow(r, target.account));
+    if (!maySend(row)) return 'out_of_scope';
+    if (configOf(row).backend !== 'imap') return 'ok';
+    const host = await this.#p
+      .connections()
+      .use(row.id, row.space, (c) => Promise.resolve(enteredIn(c).host));
+    return wayOut(host) === null ? 'unsupported' : 'ok';
+  }
+
+  #rowOf(a: Action): { row: Account; slot: number; binding: number } {
+    return this.#p.store().readTx((r) => {
+      const row = mailRow(r, a.account ?? '', a.space);
+      if (row.binding !== a.binding)
+        throw new XinuError('superseded', 'somebody else may have signed in since');
+      const root = rootOf(r, row);
+      return { row, slot: stateOf(root).inForce, binding: root.binding };
+    });
+  }
+  #isStopped(id: string): boolean {
+    return this.#p.store().readTx((r) => {
+      const a = findRow(r, id);
+      if (a === null) return true;
+      return [a, rootOf(r, a)].some((x) => x.paused || x.state === 'removing');
+    });
+  }
+
+  async #letter(
+    c: Credentials,
+    row: Account,
+    target: MailTarget,
+    { key, text }: Pick<Letter, 'key' | 'text'>,
+  ): Promise<Letter> {
+    const { address, name, backend } = configOf(row);
+    if (address === undefined)
+      throw new XinuError('needs_sign_in', 'nobody knows the address of this account');
+    const { to, cc, bcc, subject, replyTo } = target;
+    // Its own lines are read again, as a target holds only the name that the provider has for the answered mail.
+    const answered =
+      replyTo === undefined ? null : await this.#p.backends[backend].linked(c, replyTo.messageId);
+    const files: LetterFile[] = [];
+    for (const f of target.attachments) files.push(await this.#fileOf(f));
+    return {
+      ...{ from: { address, name: name === undefined || name === '' ? null : name }, to, cc, bcc, subject },
+      ...{ key, at: this.#p.clock.now(), text, files },
+      // A mail without an id can be answered, and the answer then names none.
+      ...(answered === null || answered.id === null
+        ? {}
+        : { answers: { id: answered.id, references: answered.references } }),
+    };
+  }
+  /** The bytes that were approved: the store checks them against their digest before it gives the first. */
+  async #fileOf({ name, sha256, size }: MailTarget['attachments'][number]): Promise<LetterFile> {
+    const parts: Uint8Array[] = [];
+    for await (const part of this.#p.blobs().open(sha256)) parts.push(part);
+    const data = Buffer.concat(parts);
+    if (size !== undefined && data.length !== size)
+      throw new XinuError('approval_mismatch', 'this file is not the one that was approved');
+    const mediaType = this.#p.store().readTx((r) => {
+      const type = r.prepare('SELECT media_type FROM blobs WHERE sha256 = ?').get([sha256])?.['media_type'];
+      return typeof type === 'string' ? type : 'application/octet-stream';
+    });
+    return { name, mediaType, data };
+  }
+
+  /**
+   * A copy among what was sent, for a server that keeps none by itself (rule 28). It is no part of the send: the mail is with
+   * its readers by now, so it is done beside it, and when it fails the owner has only one copy less.
+   */
+  #fileLater(row: Account, letter: Letter): void {
+    const work = this.#file(row, letter)
+      .catch((e: unknown) => {
+        if (!this.#stop.signal.aborted) this.#p.log().error('mail.file_sent', e, { account: row.id });
+      })
+      .finally(() => this.#filing.delete(work));
+    this.#filing.add(work);
+  }
+  async #file(row: Account, letter: Letter): Promise<void> {
+    const mark = markOf(letter.key);
+    const { signal } = this.#stop;
+    const use = <T>(fn: (c: Credentials) => Promise<T>): Promise<T> =>
+      this.#p.connections().use(row.id, row.space, fn, signal);
+    let waited = 0;
+    for (const at of LOOK_AFTER_MS) {
+      await this.#pause(at - waited);
+      waited = at;
+      const there = await use((c) => this.#p.backends.imap.sentBy(c, mark, letter.at - CLOCKS_MS));
+      if (there !== null) return;
+    }
+    // Who got it unseen stands in the copy of the owner alone.
+    await use((c) => this.#p.file(c, writtenOut(letter)));
+  }
+  #pause(ms: number): Promise<void> {
+    const { signal } = this.#stop;
+    return new Promise((resolve, reject) => {
+      const end = (): void => {
+        timer.cancel();
+        reject(new XinuError('tool_failed', 'it was stopped'));
+      };
+      const timer = this.#p.clock.setTimer(ms, () => {
+        signal.removeEventListener('abort', end);
+        resolve();
+      });
+      if (signal.aborted) end();
+      else signal.addEventListener('abort', end, { once: true });
+    });
+  }
+  /** Ends what is still at work beside a send. */
+  async stop(): Promise<void> {
+    this.#stop.abort();
+    await Promise.allSettled(this.#filing);
+  }
+}
