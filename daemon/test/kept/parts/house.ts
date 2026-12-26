@@ -10,6 +10,8 @@ import type { Part } from '../part.ts';
 
 const ROOM = 'Study';
 const SCENE = 'Reading';
+/** What the owner calls the lamp when they talk. */
+const CALLED = 'the crooked one';
 
 const lampIn = (h: HouseView): { name: string | undefined; room: string | undefined } => {
   const [part] = h.parts;
@@ -40,6 +42,9 @@ export const house: Part = {
       const found = lampIn(await view(d));
       assert.equal(found.room, ROOM);
       await d.phone.change('POST', '/house/scenes', { name: SCENE });
+      d.host.store.tx((t) => {
+        d.host.port('house').edits.alias(t, CALLED, part?.id ?? '');
+      });
       return { name: found.name ?? '' };
     } finally {
       await d.host.port('house').end();
@@ -53,6 +58,12 @@ export const house: Part = {
     assert.deepEqual(
       its.groups.map((g) => [g.name, g.kind, g.members.length]),
       [[SCENE, 'scene', 1]],
+    );
+    const { lines } = await d.phone.call('GET', '/memory/search?space=personal');
+    assert.match(
+      JSON.stringify(lines),
+      /crooked one[^{}]*Desk lamp/,
+      'another word for the lamp is forgotten',
     );
   },
 };

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import { gzipSync } from 'node:zlib';
-import { scanText } from '../../../tools/src/leaks.ts';
+import { scanKeep } from '../../../tools/src/leaks.ts';
 import { INSTALLATION, releasesIn } from '../../../tools/src/released/folder.ts';
 import { textsOfKeep } from '../../../tools/src/released/words.ts';
 import { MAX_KEPT_BYTES, readKeep } from '../../../tools/src/released/xkeep.ts';
@@ -117,12 +117,9 @@ test('kept: every release is opened by the build of today, and works there as it
     assert.ok(newest.packed.length <= MAX_KEPT_BYTES, size);
   });
 
-  await t.test('kept.public: nothing private or secret is in it', () => {
+  await t.test('kept.public: nothing private or secret is in it, and nothing that nobody can read', () => {
+    assert.deepEqual(scanKeep('kept', newest.packed, { file: 'kept' }), []);
     const texts = textsOfKeep(newest.packed) ?? assert.fail('it is not whole');
-    assert.deepEqual(
-      texts.flatMap(({ path, text }) => scanText(text, { file: path })),
-      [],
-    );
     assert.deepEqual(
       scanPieces(texts.map(({ path, text }) => ({ content: text, at: { file: path }, lines: false }))),
       [],

@@ -17,10 +17,10 @@ import { answersOf } from '../support/teach-day.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import type { Talk, World } from './part.ts';
-import { BOARD } from './parts/files.ts';
+import { BOARD, LETTER } from './parts/files.ts';
 import { PARTS } from './parts/index.ts';
 import { SITE } from './parts/rules.ts';
-import { CUT } from './parts/sends.ts';
+import { CUT, NEWS_PAGE } from './parts/sends.ts';
 import { TRIP } from './parts/tasks.ts';
 import { plays } from './talk.ts';
 
@@ -45,6 +45,11 @@ export async function world(t: TestContext, o: Options): Promise<World> {
     {
       ...{ send: operation, note: operation, shout: operation, pin: operation, tell: operation },
       board: { effect: 'read', does: () => Promise.resolve(words(BOARD)) },
+      letter: {
+        ...{ effect: 'read', labels: { readsPrivate: false, returnsUntrusted: true } },
+        does: () => Promise.resolve(words(LETTER)),
+      },
+      look: { effect: 'read', does: () => Promise.resolve(words('No news.')) },
     },
     {
       facts: (op, args) =>
@@ -53,6 +58,7 @@ export async function world(t: TestContext, o: Options): Promise<World> {
             target: { to: 'the board' },
             payload: new TextEncoder().encode((args as { text: string }).text),
             subject: op === 'pin' ? { kind: 'site', origin: SITE } : null,
+            ...(op === 'look' ? { address: NEWS_PAGE } : {}),
           }),
         ),
     },

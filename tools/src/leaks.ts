@@ -88,10 +88,13 @@ function scanFile(path: string, content: Buffer, commit?: string): Finding[] {
 }
 
 /** What lies in a kept installation, which is a data folder of a test. No name or word in it goes by unread. */
-function scanKeep(path: string, packed: Buffer, at: { file: string; commit?: string }): Finding[] {
+export function scanKeep(path: string, packed: Buffer, at: { file: string; commit?: string }): Finding[] {
   const files = textsOfKeep(packed);
   if (files === null) return [{ rule: 'opaque-file', ...at }];
-  return files.flatMap((f) => scanText(f.text, { ...at, file: `${path}!${f.path}` }));
+  return files.flatMap((f) => {
+    const its = { ...at, file: `${path}!${f.path}` };
+    return [...(f.isRead ? [] : [{ rule: 'opaque-file', ...its }]), ...scanText(f.text, its)];
+  });
 }
 
 /** What travels with a commit or a tag beside its files. Its author must not give away an address. */
@@ -188,8 +191,8 @@ export function cleanIn(repo: string, rules: readonly string[] = RULES): Clean {
     },
   };
 }
-const RULES = ['leaks.ts', 'leak-rules.ts', 'released/words.ts', 'released/xkeep.ts'].map((f) =>
-  join(import.meta.dirname, f),
+const RULES = ['leaks.ts', 'leak-rules.ts', 'released/words.ts', 'released/xkeep.ts', 'released/zip.ts'].map(
+  (f) => join(import.meta.dirname, f),
 );
 
 /** The names, messages and authors of the tags a repository has. */

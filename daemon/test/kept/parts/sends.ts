@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { until } from '../../support/model-lab.ts';
+import type { AddressFacts } from '../../../src/policy/types.ts';
 import type { Part, World } from '../part.ts';
 import { says, uses } from '../talk.ts';
 
@@ -10,6 +11,13 @@ const ASKS = {
   [SENT]: 'Tell them the first news.',
   [CUT]: 'Tell them the second news.',
   [WAITS]: 'Tell them the third news.',
+};
+
+/** A page of a site that a letter named, with a few letters that the bot has added. That much is counted. */
+const ADDED = 'page=2';
+export const NEWS_PAGE: AddressFacts = {
+  ...{ url: `https://news.example.com/?${ADDED}`, unchanged: false, siteGiven: true, ownerNamed: false },
+  ...{ composedLength: ADDED.length, masked: false },
 };
 
 const stateOf = ({ d }: World, thread: string): unknown =>
@@ -24,7 +32,10 @@ export const sends: Part = {
   talk: Object.fromEntries(
     Object.entries(ASKS).map(([text, asks]) => [
       asks,
-      [uses('post', { op: 'send', text }), says('They know.')],
+      [
+        ...(text === WAITS ? [uses('post', { op: 'letter' }), uses('post', { op: 'look' })] : []),
+        ...[uses('post', { op: 'send', text }), says('They know.')],
+      ],
     ]),
   ),
   async put(w) {
@@ -52,6 +63,11 @@ export const sends: Part = {
     );
     // What waited waits still, and goes with the yes of the owner, once.
     assert.equal(stateOf(w, waits), 'proposed', 'what waited waits no more');
+    assert.deepEqual(
+      d.rows('SELECT characters FROM outward_text').map((r) => r['characters']),
+      [ADDED.length],
+      'how much it has told a stranger is counted from the start again',
+    );
     await w.decide(waits, 'once');
     assert.deepEqual(
       w.sent.filter((x) => x === WAITS),

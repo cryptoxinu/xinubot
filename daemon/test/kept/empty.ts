@@ -4,8 +4,6 @@
  */
 const LATER = 'nothing writes it yet';
 const PASSING = 'only for a while, and made again when it is needed';
-/** It holds something that the owner would miss, so a part should fill it. */
-const OWED = 'no part fills it yet';
 export const EMPTY: Readonly<Record<string, string>> = {
   ...{ drafts: LATER, handoffs: LATER, entities: LATER, style_events: LATER },
   ...{ wiki_pages: LATER, wiki_sources: LATER, wiki_links: LATER, wiki_lines: LATER, wiki_nights: LATER },
@@ -16,7 +14,5 @@ export const EMPTY: Readonly<Record<string, string>> = {
   house_days: 'made of the log of the house once it is old',
   device_deeds: 'only until the owner has said whose a new device is',
   commit_map: 'only after a purge has rewritten `home/`',
-  ...{ contacts_sent: OWED, outward_text: OWED, told_facts: OWED },
-  ...{ house_names: OWED, imports: OWED, outside_files: OWED, vault_kept: OWED, vault_files: OWED },
 };
 export const isLater = (table: string): boolean => EMPTY[table] === LATER;

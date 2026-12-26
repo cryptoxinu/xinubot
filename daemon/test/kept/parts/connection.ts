@@ -5,11 +5,15 @@ import type { Part, World } from '../part.ts';
 
 /** The word that the made-up service takes for the key of its account. */
 const WORD = 'the key of the lists';
+const FRIEND = 'mara@example.com';
 
 const listed = async ({ d }: World): Promise<ConnectionView[]> =>
   (await d.phone.call('GET', '/accounts'))['accounts'] as unknown as ConnectionView[];
 
-/** An account at a service that takes a key: it stays connected, and the key is still the one that the owner entered. */
+/**
+ * An account at a service that takes a key: it stays connected, the key is still the one that the owner entered, and whom
+ * they have written to from it is no stranger.
+ */
 export const connection: Part = {
   ...{ name: 'connection', letter: 'b' },
   async put(w) {
@@ -21,12 +25,19 @@ export const connection: Part = {
     await phone.change('POST', `/secrets/connector.${id}`, { entry: 'key', value: WORD });
     const said = await phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' });
     assert.equal(said['status'], 'connected');
+    // No tool that ships writes to anybody yet, so this is what the first one will do.
+    w.d.host.store.tx((t) => {
+      w.d.host.port('contactsSent').confirm(t, id, FRIEND);
+    });
     return { id };
   },
   async tries(w, { id }) {
     new FakeKeyService(w.web).keys.set(WORD, sam);
     const its = (await listed(w)).find((a) => a.id === id);
     assert.deepEqual([its?.words, its?.label], ['working', sam.email], 'the account is not connected');
+    const [row] = w.d.rows('SELECT binding FROM accounts WHERE id = ?', id as string);
+    const isKnown = w.d.host.port('correspondents').known(id as string, Number(row?.['binding']), FRIEND);
+    assert.ok(isKnown, 'whom the owner has written to is a stranger again');
     const said = await w.d.phone.change('POST', `/accounts/${id as string}/reauth`, { mode: 'check' });
     assert.equal(said['status'], 'connected', 'the service does not know the key any more');
   },

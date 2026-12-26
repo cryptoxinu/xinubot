@@ -14,7 +14,6 @@ export const LATER = 'no part of this version does this yet';
 /** The routes that are not asked, each with its reason. */
 export const UNASKED: Readonly<Record<string, string>> = {
   'GET /pair/status': 'only for a device that is not paired yet',
-  'GET /imports/{id}': 'the kept installation has no import',
   'GET /extensions': LATER,
 };
 
@@ -36,6 +35,7 @@ async function pathsOf(w: World): Promise<Record<string, string[]>> {
     'GET /sync': [`/sync?after=${d.phone.cursor}&epoch=${d.phone.epoch}`],
     'GET /state': ['/state?after=0'],
     'GET /threads/{id}/events': of('SELECT id FROM threads', (id) => `/threads/${id}/events`),
+    'GET /imports/{id}': of('SELECT id FROM imports', (id) => `/imports/${id}`),
     'GET /views/{id}': of('SELECT id FROM views', (id) => `/views/${id}`),
     'GET /home/file': [`/home/file?path=${soul}`],
     'GET /home/history': [`/home/history?path=${soul}`],

@@ -81,7 +81,7 @@ export const bots: Part = {
     assert.deepEqual(given.map((g) => g['bot']).sort(), ['primary', ...OTHERS].sort());
     assert.notEqual(starter(CHANGED).profile.soul, CHANGED_SOUL);
     const { tasks } = await w.d.phone.call('GET', '/tasks');
-    const [task] = tasks as { toBot: string; state: string }[];
-    assert.deepEqual([task?.toBot, task?.state], [HAND, 'done'], 'what one bot gave to another');
+    const task = (tasks as { toBot: string; state: string }[]).find((x) => x.toBot === HAND);
+    assert.equal(task?.state, 'done', 'what one bot gave to another');
   },
 };

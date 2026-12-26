@@ -3,9 +3,11 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { brotliCompressSync } from 'node:zlib';
+import { brotliCompressSync, deflateSync } from 'node:zlib';
 import { scanTree } from '../../src/leaks.ts';
-import { textsIn } from '../../src/released/words.ts';
+import { oneSheet } from '../../../daemon/test/fixtures/workbooks/book.ts';
+import { writeZip } from '../../../daemon/test/fixtures/workbooks/zip.ts';
+import { wordsIn } from '../../src/released/words.ts';
 import { openKeep, packFolder, readKeep } from '../../src/released/xkeep.ts';
 import { scanSecretsInCommits, scanSecretsInTree } from '../../src/secrets.ts';
 import { PRIVATE_ADDRESS, fakeKey, scratchDir, scratchRepo } from '../helpers.ts';
@@ -52,16 +54,11 @@ test('released.xkeep: one that is cut, longer or leads out is refused', (t) => {
   assert.throws(() => readKeep(made('a', 2, 'one')), /more than it says/);
 });
 
-test('released.words: what is sealed is no text, and what is in it by chance is nobody’s', () => {
-  assert.deepEqual(textsIn(randomBytes(20_000)), []);
-  assert.deepEqual(textsIn(Buffer.from('a plain text')), ['a plain text']);
-});
-
 test('released.words: an id and the column behind it are two words, and a key behind one is still whole', () => {
   const [id, digest] = ['01M8QS0A1V5ZNES8PJ7VJ5WHSK', '79226e43159a6ba59d5c6f1db8031369f25d3934'];
-  const row = (...columns: string[]): Buffer => Buffer.from(`\0${columns.join('')}\0`);
-  assert.deepEqual(textsIn(row('run_', id, digest)), [`run_${id}\n${digest}`]);
-  assert.ok(textsIn(row(id, fakeKey()))[0]?.includes(fakeKey()));
+  const row = (...columns: string[]): string[] => wordsIn(Buffer.from(`\0${columns.join('')}\0`)).texts;
+  assert.deepEqual(row('run_', id, digest), [`run_${id}\n${digest}`]);
+  assert.ok(row(id, fakeKey())[0]?.includes(fakeKey()));
 });
 
 test('leaks.kept: a private word is found wherever it lies in a kept installation', (t) => {
@@ -80,6 +77,40 @@ test('leaks.kept: a private word is found wherever it lies in a kept installatio
   assert.deepEqual(
     scanTree(repo.dir).map((f) => f.rule),
     ['opaque-file'],
+  );
+});
+
+test('leaks.kept: what is packed in another way is read, and what nobody can read is a finding', (t) => {
+  const repo = scratchRepo(t);
+  const found = (files: Record<string, string | Buffer>): string[] => {
+    repo.write(NAME, packed(t, files));
+    return scanTree(repo.dir).map((f) => `${f.rule} ${f.file.slice(NAME.length + 1)}`);
+  };
+  const book = (word: string): Buffer =>
+    oneSheet([
+      ['Region', 'Sum'],
+      [word, 1200],
+    ]);
+  const blob = (content: Buffer): Buffer =>
+    deflateSync(Buffer.concat([Buffer.from(`blob ${content.length}\0`), content]));
+  assert.deepEqual(found({ 'data/blobs/a': book('North'), 'home/.git/objects/b': blob(book('North')) }), []);
+  assert.deepEqual(found({ 'data/blobs/a': book(PRIVATE_ADDRESS) }), ['email data/blobs/a']);
+  assert.deepEqual(found({ 'home/.git/objects/b': blob(book(PRIVATE_ADDRESS)) }), [
+    'email home/.git/objects/b',
+  ]);
+
+  // Of any size, and also when a zip holds it, or is cut.
+  const small = brotliCompressSync(Buffer.from(`Write to ${PRIVATE_ADDRESS}\n`.repeat(40)));
+  for (const content of [randomBytes(8192), small, writeZip([['a', small]]), book('North').subarray(0, -9)])
+    assert.deepEqual(found({ 'data/blobs/c': content }), ['opaque-file data/blobs/c']);
+  const sealed = Buffer.concat([
+    Buffer.from('age-encryption.org/v1\n-> X25519 a\nb\n--- c\n'),
+    randomBytes(8192),
+  ]);
+  assert.deepEqual(found({ 'disk/sets/one/db.age': sealed }), []);
+  assert.deepEqual(
+    found({ 'data/db.age': sealed, 'disk/sets/one/db': sealed, 'disk/d.age': randomBytes(99) }),
+    [...['opaque-file data/db.age', 'opaque-file disk/d.age', 'opaque-file disk/sets/one/db']],
   );
 });
 
