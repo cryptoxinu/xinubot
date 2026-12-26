@@ -1,7 +1,9 @@
+import type { JsonObject } from '@xinu/proto';
 import type { Clock } from '../../../src/ports.ts';
 import type { FakeAuth, Person } from '../fake-auth/server.ts';
 import type { Answer, Asked, FixtureWeb } from '../fixture-web.ts';
-import { MailBox, json } from './box.ts';
+import { type Arrived, arrived, asSent, lineIn } from './arrived.ts';
+import { MailBox, json, ownId } from './box.ts';
 import { FakeGmail } from './gmail.ts';
 import { FakeGraph, no } from './graph.ts';
 
@@ -37,6 +39,21 @@ export const proofLines = (provider: MailProvider, domain: string): [name: strin
         ],
       ];
 
+/** Where each of them takes a mail in. */
+const SENDS = {
+  google: '/upload/gmail/v1/users/me/messages/send',
+  microsoft: '/v1.0/me/sendMail',
+} as const;
+/** What sets a label or moves one mail. */
+const CHANGES = {
+  google: /^POST \/(?:labels|messages\/[^/]+\/modify)$/,
+  microsoft: /^(?:PATCH \/messages\/[^/]+|POST \/messages\/[^/]+\/move)$/,
+} as const;
+/** A mail that was handed in, and that is with its readers now. */
+export interface Taken extends Arrived {
+  provider: MailProvider;
+  who: string;
+}
 /** One question that came, and what was said to it. */
 export interface MailAsked {
   provider: MailProvider;
@@ -57,6 +74,11 @@ export class FakeMail {
   readonly asked: MailAsked[] = [];
   /** Said in the place of an answer, each once, to the questions whose path it names. */
   readonly refusals: { answer: Answer; when?: RegExp }[] = [];
+  readonly taken: Taken[] = [];
+  /** Said after a mail was taken or changed, in the place of the good answer, each once: it is done all the same. */
+  readonly thenSays: Answer[] = [];
+  /** Google writes a `Message-ID` of its own over that of the sender. */
+  keepsIds = false;
   /** Waited for before each answer. */
   before: (one: MailAsked) => Promise<void> = () => Promise.resolve();
   readonly #boxes = new Map<string, MailBox>();
@@ -91,7 +113,8 @@ export class FakeMail {
     const url = new URL(r.path, 'https://mail.example');
     const { person, scopes } = this.#whose(provider, r);
     const one: MailAsked = {
-      ...{ provider, method: r.method, path: url.pathname.slice(BELOW[provider].length) },
+      ...{ provider, method: r.method },
+      path: url.pathname === SENDS[provider] ? '/send' : url.pathname.slice(BELOW[provider].length),
       ...{ query: url.searchParams, who: person?.id ?? null, status: 0 },
     };
     this.asked.push(one);
@@ -131,11 +154,21 @@ export class FakeMail {
         ? json({ error: { code: 401, status: 'UNAUTHENTICATED' } }, 401)
         : no(401, 'InvalidAuthenticationToken');
     const has = (of: RegExp): boolean => scopes.some((s) => of.test(s));
+    const isSend = r.method === 'POST' && one.path === '/send';
+    const isChange = CHANGES[provider].test(`${r.method} ${one.path}`);
     const isAllowed = isGoogle
-      ? has(/\/auth\/gmail\.readonly$/)
-      : has(one.path === '' ? /user\.read$/i : /mail\.read$/i);
-    // What writes is refused as well: neither program was ever allowed to.
-    if (!isAllowed || r.method !== 'GET')
+      ? has(isSend || isChange ? /\/auth\/gmail\.modify$/ : /\/auth\/gmail\.(?:readonly|modify)$/)
+      : has(
+          one.path === ''
+            ? /user\.read$/i
+            : isSend
+              ? /mail\.send$/i
+              : isChange
+                ? /mail\.readwrite$/i
+                : /mail\.read(?:write)?$/i,
+        );
+    // Whatever else writes, such as to delete, is refused as well.
+    if (!isAllowed || !(isSend || isChange || r.method === 'GET'))
       return isGoogle
         ? json(
             {
@@ -150,9 +183,44 @@ export class FakeMail {
         : no(403, 'ErrorAccessDenied');
     if (open > AT_ONCE[provider]) return isGoogle ? tooMany() : no(429, 'ApplicationThrottled');
     const box = this.box(person);
-    if (isGoogle) return this.gmail.answer(box, one.path, one.query);
+    if (isSend) return this.#take(provider, box, r);
     const prefer = String(r.headers['prefer'] ?? '');
-    return this.graph.answer(box, one.path, one.query, prefer.includes('IdType="ImmutableId"'));
+    const immutable = prefer.includes('IdType="ImmutableId"');
+    if (isChange) {
+      const body = JSON.parse(r.body) as JsonObject;
+      const tag = r.headers['if-match'];
+      const done = isGoogle
+        ? this.gmail.change(box, one.path, body)
+        : this.graph.change(box, one.path, body, { immutable, ...(tag === undefined ? {} : { tag }) });
+      return (done.status ?? 200) < 300 ? (this.thenSays.shift() ?? done) : done;
+    }
+    if (isGoogle) return this.gmail.answer(box, one.path, one.query);
+    return this.graph.answer(box, one.path, one.query, immutable);
+  }
+  /** The mail is with its readers, and stands among what was sent. */
+  #take(provider: MailProvider, box: MailBox, r: Asked): Answer {
+    const isGoogle = provider === 'google';
+    const parts = isGoogle
+      ? /^--(\S+)\r\nContent-Type: application\/json[^\r]*\r\n\r\n(.*?)\r\n--\1\r\nContent-Type: message\/rfc822\r\n\r\n([\s\S]*)\r\n--\1--\r\n$/.exec(
+          r.body,
+        )
+      : null;
+    if (isGoogle && parts === null) return json({ error: { code: 400 } }, 400);
+    const raw = isGoogle ? (parts?.[3] ?? '') : Buffer.from(r.body, 'base64').toString('latin1');
+    const mail = arrived(raw);
+    this.taken.push({ ...mail, provider, who: box.person.id });
+    const id = `sent-${this.taken.length}`;
+    const asked = isGoogle ? (JSON.parse(parts?.[2] ?? '{}') as { threadId?: string }).threadId : undefined;
+    // Microsoft finds the thread by the lines, and Google wants to be told.
+    const before = lineIn(mail.lines, 'in-reply-to');
+    const answered = box.mails.find((m) => ownId(m) === before);
+    const thread = asked ?? answered?.thread ?? id;
+    const sent = asSent(mail);
+    const headers = (sent.headers ?? []).map(([n, v]): [string, string] =>
+      isGoogle && !this.keepsIds && /^message-id$/i.test(n) ? [n, `<CA${id}@mail.gmail.example>`] : [n, v],
+    );
+    box.put({ ...sent, id, thread, at: this.#clock.now(), headers });
+    return this.thenSays.shift() ?? (isGoogle ? json({ id, threadId: thread }) : { status: 202, body: '' });
   }
 }
 const tooMany = (): Answer =>

@@ -47,7 +47,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   grants: { scope: 'standing', state: 'in_force', signature: 'x' },
   mandates: { state: 'stopped', purpose_by: 'owner', report: 'each', away_days: 3, version: 1, revision: 1 },
   mandate_drafts: { why: 'new', state: 'open' },
-  automations: { priority: 'normal', provenance: 'user' },
+  automations: { bot: 'primary', slug: 'planted', priority: 'normal', provenance: 'user' },
+  watches: { bot: 'primary', automation: 'planted' },
   policy_items: { kind: 'text_rule', state: 'in_force', key: 'k' },
   rule_changes: { kind: 'text_rule', key: 'k' },
   devices: { kind: 'phone', state: 'revoked' },
@@ -62,6 +63,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}', git_objects: null },
   style_events: { channel: 'mail', kind: 'edited' },
   tasks: { state: 'open', mode: 'ask' },
+  wishes: { kind: 'not_built', count: 1 },
   taught: { home: 'task', state: 'done', from_at: 0, to_at: 9 },
   task_runs: { rev: 1, end: null },
   occurrences: { state: 'done' },
@@ -148,6 +150,8 @@ const PREFIX: Readonly<Record<string, string>> = {
     house_links: 'hl',
     house_groups: 'grp',
     doc_edits: 'dce',
+    find_picks: 'fpk',
+    wishes: 'wsh',
   },
 };
 /** Columns that hold a stored file by name. */

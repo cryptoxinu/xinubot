@@ -38,7 +38,7 @@ export function openThread(
   if (from !== undefined) {
     const store = h.port('labels');
     store.inherit(t, id, from.threadId);
-    store.startSession(t, id, labelsBy(t, from.threadId, from.at));
+    store.startSession(t, id, labelsBy(t, from));
   }
   const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
   t.append({ type: 'thread.created', threadId: id, payload: { thread } });

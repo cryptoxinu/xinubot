@@ -2,6 +2,7 @@ import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { LeaseLost, type RunContext } from '../engine/types.ts';
+import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { noteFiles } from '../store/file-records.ts';
@@ -15,7 +16,8 @@ import type { CallLimits } from './limits.ts';
 import { type Outcome, called, refused, targetOf } from './outcome.ts';
 import { type JsonBlob, type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
 import type { Tools } from './registry.ts';
-import type { Called, LabelStore, Operation, ToolResult, ToolWait } from './types.ts';
+import type { Called, LabelStore, Operation, ToolResult, ToolWait, Unsupported } from './types.ts';
+import { askedOf, noteWish } from './wish/rows.ts';
 
 FAULT: defineFaultPoints('tools', ['before_park_commit', 'after_park_commit']);
 
@@ -44,6 +46,7 @@ export interface RecordParts {
   redactor: () => Redactor;
   labels: LabelStore;
   tools: Pick<Tools, 'all'>;
+  newId: (p: IdPrefix) => string;
 }
 
 /** Writes what a tool step holds: the call while it waits, then its result. */
@@ -208,6 +211,7 @@ export class StepRecords {
       });
       this.#swap(t, at, blob);
       this.#mark(t, at, flags);
+      if (out.unsupported !== undefined) this.#wish(t, at, out.unsupported);
     };
     // No place for it now is no failure: five parts asked for at once must not end the run (rule 6 of the engine).
     const status = out.code === undefined || out.code === 'lease_limit' ? 'done' : 'failed';
@@ -221,6 +225,13 @@ export class StepRecords {
     else at.ctx.endStep(at.stepId, { status }, keep);
     if (holds.length > 0) at.holds = holds;
     return called(at.stepId, result);
+  }
+
+  /** What was asked for and is not built, with the end of the call that asked for it: once, whatever happens in between. */
+  #wish(t: Tx, at: At, why: Unsupported): void {
+    const { clock, tools, newId } = this.#p;
+    const asked = askedOf(tools.all(), at.name, at.operation);
+    noteWish(t, { threadId: at.ctx.run.threadId, asked, why, now: clock.now(), newId });
   }
 
   /** The pictures and files that a result names and that are here, each once: nothing else keeps what a tool has just made. */

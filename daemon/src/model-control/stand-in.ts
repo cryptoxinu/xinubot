@@ -122,7 +122,7 @@ function keep(t: Tx, runId: string, s: StandIn): void {
 }
 const waitingIn = (r: Reader, threadId: string): { runId: string; all: object[] }[] =>
   r
-    .prepare('SELECT id, stand_ins FROM runs WHERE thread_id = ? AND stand_ins IS NOT NULL ORDER BY id')
+    .prepare('SELECT id, stand_ins FROM runs WHERE thread_id = ? AND stand_ins IS NOT NULL ORDER BY rowid')
     .all([threadId])
     .map((row) => ({ runId: String(row['id']), all: kept(row) }))
     .filter(({ all }) => all.some(isWaiting));
