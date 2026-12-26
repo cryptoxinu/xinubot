@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { EditJournal } from '../../src/documents/journal.ts';
+import { COUNTED } from '../../src/engine/nights.ts';
 import type { Store } from '../../src/store/index.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { refusedWith, words } from '../support/core-tools.ts';
@@ -234,7 +235,7 @@ test('online.undo: what no undo could put back is named before, and undo is not 
     [{ note: 'ask Ana' }, true],
   ] as const) {
     const y = await lab(t, { rows: plain });
-    y.s.gives('A3', has);
+    y.s.gives('A3', has as JsonObject);
     const edit = await y.edit(y.w, y.source, set(['A3', 'B-2']));
     const answer = isKept ? done(edit) : await allowed(y, edit);
     assert.equal(answer['undo'] === undefined, isKept, words(edit));
@@ -272,10 +273,15 @@ test('online.journal: an edit whose end nobody has seen is none of a file here, 
   assert.equal(x.edits()[0]?.['state'], 'staged');
   x.p.tx((tx) => {
     tx.prepare('UPDATE doc_edits SET not_after = 0').run([]);
+    // Only a night that counted says that the days have passed.
+    tx.prepare('INSERT OR REPLACE INTO meta (key, value, created_at) VALUES (?, ?, 0)').run([
+      COUNTED,
+      String(x.p.clock.now()),
+    ]);
   });
-  const store = { tx: x.p.tx, readTx: x.p.read } as unknown as Store;
+  const store: Pick<Store, 'tx' | 'readTx'> = { tx: (fn) => x.p.tx(fn), readTx: (fn) => x.p.read(fn) };
   const journal = new EditJournal({
-    ...{ clock: x.p.clock, store: () => store, newId: () => assert.fail('nothing new is written') },
+    ...{ clock: x.p.clock, store: () => store as Store, newId: () => assert.fail('nothing new is written') },
     blobs: () => assert.fail('there are no bytes'),
   });
   const looked: string[] = [];

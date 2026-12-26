@@ -49,6 +49,8 @@ const sum = async (x: Lab, fileId: string): Promise<unknown> =>
 for (const suite of ['google', 'microsoft'] as const)
   test(`online.copy: an Excel file at ${suite} gets a changed copy beside it, and stays as it is`, async (t) => {
     const x = await lab(t, suite, { folder: 'folder-of-rent' });
+    // Nobody waits here for the next minute, in which the account may ask its service again.
+    x.waits = () => undefined;
     const answer = done(await x.edit(x.w, x.source, DEARER));
     const copy = filesOf(x, suite).find((f) => f !== x.f) ?? assert.fail('no copy');
     assert.deepEqual([answer['state'], answer['name'], answer['fileId']], ['copy', copy.name, copy.id]);

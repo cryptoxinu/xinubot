@@ -137,7 +137,8 @@ async function checkRows(
 /** One answer inside of a batch has a head of its own, in letters of any case. */
 function laterBy(line: Line, answer: JsonObject): Error {
   const [, after] = Object.entries(objectOf(answer['headers'])).find(([k]) => /^retry-after$/i.test(k)) ?? [];
-  return line.later(retryAfter({ 'retry-after': String(after ?? '') }, 0) ?? undefined);
+  const said = typeof after === 'number' ? String(after) : textOf(after);
+  return line.later(retryAfter({ 'retry-after': said }, 0) ?? undefined);
 }
 const isDone = (status: number): boolean => status >= 200 && status < 300;
 /** What the answers to one batch say. Each request waits for the one before it, so a no to the first is one to all. */

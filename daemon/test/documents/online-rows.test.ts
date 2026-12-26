@@ -62,6 +62,8 @@ test('online.rows: a sum that nothing names reads new rows, and rows that have g
   const rows: Typed[][] = [...ORDERS, [null, null, '=SUM(C2:C4)']];
   const table = { sheet: 'Data', range: 'A1:E4', headerRows: 1 };
   const x = await lab(t, { rows });
+  // Nobody waits here for the next minute, in which the account may ask its service again.
+  x.waits = () => undefined;
   const more = done(await x.edit(x.w, x.source, { op: 'append', table, rows: [order(1), order(2)] }));
   assert.deepEqual([more['state'], x.s.at('C7')], ['done', '=SUM(C2:C6)'], JSON.stringify(more));
   done(await x.undo(x.w, more));

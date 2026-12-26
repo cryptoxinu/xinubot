@@ -758,7 +758,7 @@ const changedSince = (): XinuError =>
  */
 export async function quoting(
   { fault, tag }: Unread,
-  files: Partial<Record<'input' | 'other', Pick<DocFile, 'knownOf'>>>,
+  files: Partial<Record<'input' | 'other', Pick<DocFile, 'knownOf'> | undefined>>,
 ): Promise<XinuError> {
   const { code, message } = fault;
   const details = code === 'unsupported' ? { notYet: message === LOCKED ? 'locked' : 'change' } : undefined;

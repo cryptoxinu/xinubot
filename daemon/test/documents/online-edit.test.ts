@@ -8,6 +8,8 @@ import { ANA, PIECES, asked, done, lab, set } from './support/orders.ts';
 
 test('online.own: a sheet that only the owner can open is changed unasked, in one batch, and read again', async (t) => {
   const x = await lab(t);
+  // Nobody waits here for the next minute, in which the account may ask its service again.
+  x.waits = () => undefined;
   const c = await x.edit(
     ...([x.w, x.source] as const),
     set(['C3', { n: '12' }], ['B4', { date: '2026-04-30' }], ['A2', '=IMPORTXML("a")']),
@@ -128,10 +130,13 @@ test('online.shared: a sheet that is published to the web is one that others see
   const c = await x.edit(x.w, x.source, PIECES);
   assert.match(asked(x, c), /Other people can open it/);
   assert.equal(x.sent(), 0);
+  await x.answer(x.w, c, 'deny');
   // Nobody can say it: then it asks, too.
   x.s.file.isPublished = false;
   x.drive.instead = (path) => (path.endsWith('/revisions') ? { status: 403, body: '{}' } : null);
-  assert.match(asked(x, await x.edit(x.w, x.source, PIECES)), /Nobody can say here who else can open it/);
+  const other = await x.edit(x.w, x.source, PIECES);
+  assert.match(asked(x, other), /Nobody can say here who else can open it/);
+  await x.answer(x.w, other, 'deny');
   x.drive.instead = () => null;
   assert.equal(done(await x.edit(x.w, x.source, PIECES))['state'], 'done');
 });

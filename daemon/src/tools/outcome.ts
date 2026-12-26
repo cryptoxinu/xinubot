@@ -63,8 +63,9 @@ const refusedBy = (e: XinuError, more = ''): Outcome => {
 /** Words that name what somebody else has written are no words of ours, in whatever sentence they stand. */
 function quoted(e: XinuError, out: Outcome): Outcome {
   if (!(e instanceof Quoted)) return out;
-  const { ours: _, ...rest } = out;
-  return { ...rest, ...bearing(e) };
+  const told: Outcome = { ...out, ...bearing(e) };
+  delete told.ours;
+  return told;
 }
 /** Whose text the message of an error is. */
 export const bearing = (e: XinuError): Pick<ToolResult, 'origin' | 'labels'> =>

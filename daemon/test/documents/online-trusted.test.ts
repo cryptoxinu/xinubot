@@ -80,12 +80,13 @@ test('online.trusted: only the values that were asked for go out, each as often,
   assert.deepEqual(check([put('n:12.5', 4, 3)], { do: 'plan', changes: SET }, false), []);
   assert.throws(() => check([put('n:12.5', 4, 4)], { do: 'plan', changes: SET }, false), /others than those/);
   // In a workbook of Excel the number of a sheet is that of its name.
-  const own = { steps: [put('n:12.5', 3, 3, idOf('Data'))], ask: { do: 'plan', changes: SET } } as const;
+  const steps = [put('n:12.5', 3, 3, idOf('Data'))];
   const named = (name: string): string[] =>
-    checkSteps({ steps: own.steps, book: { rows: [], sheets: [{ id: idOf('Data'), name }] } }, own.ask, {
-      isSame: true,
-      isExcel: true,
-    });
+    checkSteps(
+      { steps, book: { rows: [], sheets: [{ id: idOf('Data'), name }] } },
+      { do: 'plan', changes: SET },
+      { isSame: true, isExcel: true },
+    );
   assert.deepEqual(named('Data'), []);
   assert.throws(() => named('Other'), /others than those/);
 });
