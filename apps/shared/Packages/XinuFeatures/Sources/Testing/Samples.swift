@@ -503,6 +503,27 @@
           oneLine: oneLine, fullAccess: fullAccess))
     }
 
+    /// A better way to do something, as a bot asks for it.
+    public static func betterWay(
+      becomes: ProposedTask.Becomes = .changed, pasted: [String]? = nil,
+      programs: [ProposedProgram]? = nil
+    ) -> CardRecord.Body {
+      .proposal(
+        ProposalCard(
+          proposalId: "prp_01JZ0000000000000000000002",
+          diff: "bots/poppy/skills/inbox-clean-up/SKILL.md\n-Archive them.\n+Ask first.\n",
+          oneLine: "Poppy wants to do Inbox clean-up differently: you corrected it twice",
+          task: ProposedTask(
+            title: "Inbox clean-up", becomes: becomes, sharedBy: .bot,
+            text: [
+              ProposedLine(text: "Look at what came in since yesterday."),
+              ProposedLine(text: "Archive the newsletters.", mark: .gone),
+              ProposedLine(text: "Ask before you archive a newsletter.", mark: .added),
+            ],
+            pasted: pasted, programs: programs,
+            example: ProposedExample(given: "Tidy up my mail", expected: "A list and a question"))))
+    }
+
     public static func picker(
       _ title: String = "Which model for this chat?",
       options: [String] = ["Opus 5.6", "Haiku 5.5"],
