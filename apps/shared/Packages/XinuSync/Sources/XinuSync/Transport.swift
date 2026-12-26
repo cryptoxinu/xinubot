@@ -197,7 +197,8 @@ public struct URLSessionTransport: Transport {
       switch request.body {
       case .file(let url, _):
         (body, response) = try await session.upload(for: outgoing, fromFile: url)
-      case .slice:
+      // This way takes no stream, and an opened copy may not lie on the disk.
+      case .slice, .sealed:
         (body, response) = try await session.upload(for: outgoing, from: request.body.bytes())
       case .data(let data):
         if !data.isEmpty { outgoing.httpBody = data }
@@ -215,7 +216,8 @@ public struct URLSessionTransport: Transport {
 
   public func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
     // A download says its size too late to stop it. What may not be large can be in memory.
-    if request.largestAnswer != nil { return try await sendAndKeep(request, file) }
+    // The system would keep a download in a file of its own, in the clear.
+    if request.largestAnswer != nil || file.isSealed { return try await sendAndKeep(request, file) }
     do {
       let (place, response) = try await session.download(for: outgoing(request))
       defer { try? FileManager.default.removeItem(at: place) }

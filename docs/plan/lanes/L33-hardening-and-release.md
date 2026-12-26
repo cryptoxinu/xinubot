@@ -259,7 +259,7 @@ differ.
 | Signatures other than sends a day, mean of the seven (rule 22) | 3; 8 while in use for under six weeks |
 | `xinud` memory, cold and after use, Chrome apart; helper idle memory | 150 MB; 60 MB |
 | Model calls and child processes in an idle hour | 0 |
-| Fixed prefix of every bot; of a desktop session with a vendor adapter; always-loaded tools | 7,000 tokens, any part over its own figure reported; 11,500; 20 |
+| Fixed prefix of every bot; of a desktop session with a vendor adapter; always-loaded tools | 8,100 tokens, any part over its own figure reported; 12,600; 20 |
 | Cache-read share from turn 3 of the fixed trace | at or over 70 percent, or "unknown" where not reported |
 | Chrome 3 minutes after its last use; tabs per run and in total; restart at the memory limit | none; 3 and 3; seen or tested |
 | Chrome's main process, and the size of each profile folder, once a day and before each stop (spike E3) | measured lines: a rise over the seven days is reported to the designer; the folder stays under its quota |

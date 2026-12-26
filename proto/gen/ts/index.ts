@@ -162,6 +162,7 @@ export interface LinkView {
   freeOn: boolean;
   ownOn?: boolean;
   ownRefused?: boolean;
+  clockOff?: boolean;
   spent: boolean;
   spend?: LinkSpend;
   billDay?: number;
@@ -1489,6 +1490,13 @@ export interface Receipt {
 
 export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only";
 
+/** The talk that this one goes on from, up to and with that message. `seq`: the event of the message. */
+export interface ThreadFork {
+  threadId: ThreadId;
+  messageId: MessageId;
+  seq: number;
+}
+
 export interface ThreadRecord {
   id: ThreadId;
   bot: Slug;
@@ -1499,6 +1507,7 @@ export interface ThreadRecord {
   labels: Labels;
   privateTo?: DeviceId;
   archivedAt?: Millis;
+  forkedFrom?: ThreadFork;
   createdAt: Millis;
 }
 
@@ -2296,6 +2305,7 @@ export interface TableCard {
   columns: string[];
   rows: string[][];
   tracker?: Slug;
+  records?: RecordId[];
 }
 
 export interface TripSegment {
@@ -2380,7 +2390,15 @@ export interface ProposalCard {
   contradicts?: string;
   known?: string;
   oneLine?: string;
+  recordId?: RecordId;
+  items?: ProposalItem[];
   fullAccess?: boolean;
+}
+
+/** One line that the owner may leave out: its id goes into drop. */
+export interface ProposalItem {
+  id: string;
+  text: string;
 }
 
 /** replaces is the id of the grant that ends. */
@@ -2840,6 +2858,7 @@ export interface ThreadRequest {
   bot: Slug;
   space: Slug;
   title?: string;
+  from?: MessageId;
 }
 
 export interface ThreadAnswer {
@@ -3416,6 +3435,109 @@ export interface EntityVoiceRequest {
 export interface TrackerQuery {
   view?: string;
   after?: string;
+}
+
+export interface TrackersQuery {
+  space?: Slug;
+}
+
+/** A tracker with a row. private: only its writers and the first bot know of it. */
+export interface TrackerListed {
+  space: Slug;
+  slug: Slug;
+  rows: number;
+  private: boolean;
+  updatedAt: Millis;
+}
+
+export interface TrackersAnswer {
+  trackers: TrackerListed[];
+}
+
+export interface TrackerField {
+  name: string;
+  type: "text" | "number" | "date" | "datetime" | "select" | "money" | "person" | "url";
+  options?: string[];
+}
+
+/** shown: each value in words, by its field. origin says whose word the row is. */
+export interface TrackerRow {
+  id: RecordId;
+  rev: number;
+  data: JsonObject;
+  shown: JsonObject;
+  origin: Origin;
+  updatedAt: Millis;
+}
+
+/** columns: those of the view that was asked for, else every field. */
+export interface TrackerPage {
+  space: Slug;
+  slug: Slug;
+  fields: TrackerField[];
+  key: string[];
+  protected: string[];
+  ownerOnly: string[];
+  writers: string[];
+  private: boolean;
+  views: string[];
+  columns: string[];
+  rows: TrackerRow[];
+  total: number;
+  next?: string;
+}
+
+export interface RecordWritten {
+  id: RecordId;
+  rev: number;
+  change: "added" | "changed" | "unchanged" | "removed";
+}
+
+/** was and now: the two values in words. */
+export interface RecordChange {
+  field: string;
+  before: Json;
+  after: Json;
+  was: string;
+  now: string;
+}
+
+/** Where a value stood. says is that in words, and threadId and messageId lead to a message of the owner. */
+export interface RecordEvidence {
+  kind: string;
+  ref: string;
+  says: string;
+  field?: string;
+  observedAt: Millis;
+  threadId?: ThreadId;
+  messageId?: MessageId;
+}
+
+/** by names who made it, in words. undoes: the revision that it took back. gone: what it held was deleted. */
+export interface RecordRevision {
+  rev: number;
+  at: Millis;
+  by: string;
+  origin: Origin;
+  change: "added" | "changed" | "removed" | "undone";
+  changes: RecordChange[];
+  evidence: RecordEvidence[];
+  undone: boolean;
+  undoes?: number;
+  gone?: boolean;
+}
+
+/** The newest first. canUndo: the revision that Undo would take back now. */
+export interface RecordHistoryAnswer {
+  id: RecordId;
+  space: Slug;
+  tracker: Slug;
+  title: string;
+  rev: number;
+  removed: boolean;
+  canUndo?: number;
+  revisions: RecordRevision[];
+  next?: number;
 }
 
 export interface RecordUpsert {
@@ -5164,10 +5286,11 @@ export interface NodeCapabilities {
 /** A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352). */
 export type LinkKey = string;
 
-/** Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). */
+/** Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). choice: the owner's, where it is not the automatic one, so that it holds from the first call on. */
 export interface LinkPlace {
   id: LinkKey;
   relays: LinkRelay[];
+  choice?: LinkChoice;
 }
 
 export interface AlarmDevice {
@@ -5213,6 +5336,8 @@ export interface LinkSeen {
   freeOn: boolean;
   ownOn: boolean;
   ownRefused?: boolean;
+  clockOff?: boolean;
+  own?: string;
   month?: LinkMonth;
 }
 
@@ -5226,10 +5351,11 @@ export interface LinkDialed {
   link?: LinkPlace;
 }
 
-/** `word` is the signature of the daemon over the proof body of the revoked device, without refs. */
+/** `word` is the signature of the daemon over the proof body of the revoked device, without refs. Until `until` our relay lets that key in, to hear the word and for nothing else (R-585). */
 export interface LinkGone {
   key: LinkKey;
   word: string;
+  until?: Millis;
 }
 
 export interface PairingBeginParams {
@@ -5854,6 +5980,7 @@ export const ROUTES = {
   "POST /entities/{id}/merge": {"method":"POST","path":"/entities/{id}/merge","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /entities/{id}/split": {"method":"POST","path":"/entities/{id}/split","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /entities/{id}/voice": {"method":"POST","path":"/entities/{id}/voice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /trackers": {"method":"GET","path":"/trackers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /trackers/{space}/{slug}": {"method":"GET","path":"/trackers/{space}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /trackers/{space}/{slug}/records": {"method":"POST","path":"/trackers/{space}/{slug}/records","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /wiki/{space}": {"method":"GET","path":"/wiki/{space}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

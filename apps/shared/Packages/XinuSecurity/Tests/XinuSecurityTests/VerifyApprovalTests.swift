@@ -171,7 +171,7 @@ private func card(
     ) throws -> CardRecord {
       var (offered, fresh) = (grant(content), grant(content))
       change(&offered)
-      (term ?? change)(&fresh)
+      if let term { term(&fresh) } else { change(&fresh) }
       let selection = try sheet(fresh)
       let text = try canonicalJson(content)
       return try card(run: "run_1") {

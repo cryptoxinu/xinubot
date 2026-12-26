@@ -19,7 +19,7 @@ struct MacPage: View {
   static let title: LocalizedStringKey = Compat.isPhone ? "This Mac" : "Your bots’ Mac"
 
   var body: some View {
-    let trouble = LinkWords(workspace.link)
+    let trouble = LinkWords(workspace)
     SidePage(Self.title, id: "mac") {
       VStack(spacing: Space.l) {
         head(trouble)
@@ -37,6 +37,7 @@ struct MacPage: View {
             ) { go(.connection) }
           }
         }
+        if !Compat.isPhone, !workspace.keepsData { OpenDiskNote() }
         if let value = health.value, trouble == nil { parts(value) }
       }
     } buttons: {
@@ -153,6 +154,20 @@ struct MacPage: View {
 
   private static func day(_ millis: Millis) -> String {
     Date(millis: millis).formatted(date: .long, time: .omitted)
+  }
+}
+
+/// A Mac without FileVault. The bots work as always, and only this app starts from nothing each time.
+private struct OpenDiskNote: View {
+  var body: some View {
+    NoteLine(
+      symbol: "lock.open",
+      text: Text(
+        "The disk of this Mac is not encrypted, so Xinu Bot keeps nothing on it. What you wrote and did not send is gone when the app closes. FileVault, in the settings of this Mac, changes that."
+      )
+    )
+    .padding(.horizontal, Space.page)
+    .accessibilityIdentifier("mac.opendisk")
   }
 }
 

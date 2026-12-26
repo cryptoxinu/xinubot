@@ -197,7 +197,7 @@ function byRule(v: Value, rule: TextRule): Value {
 }
 
 /** `Amount (EUR)` and `Preis in €` say what the column counts. */
-function unitIn(header: string): string | null {
+export function unitIn(header: string): string | null {
   const m = /[([]([^()[\]]{1,12})[)\]]\s*$|\bin (\S{1,4})\s*$/i.exec(header);
   return m === null ? null : currencyOf(m[1] ?? m[2] ?? '');
 }

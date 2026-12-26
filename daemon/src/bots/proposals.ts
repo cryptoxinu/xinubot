@@ -46,6 +46,10 @@ export interface ProposalDraft {
   /** The id of a fact in force that this contradicts. */
   contradicts?: string;
   oneLine?: string;
+  /** The one row of a tracker that it is about, so that the card can open its history. */
+  recordId?: string;
+  /** The lines that the owner may leave out, by the names that come back in `drop`. */
+  items?: { id: string; text: string }[];
 }
 export interface Proposal extends ProposalRecord {
   change: Json;
@@ -165,6 +169,8 @@ export class ProposalQueue implements Proposals {
           ...(diffBlob === null ? {} : { diffBlob }),
           ...(d.contradicts === undefined ? {} : { contradicts: d.contradicts }),
           ...(d.oneLine === undefined ? {} : { oneLine: d.oneLine }),
+          ...(d.recordId === undefined ? {} : { recordId: d.recordId }),
+          ...(d.items === undefined ? {} : { items: d.items }),
         },
       });
     return id;

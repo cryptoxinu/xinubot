@@ -13,6 +13,8 @@ export const HEADERS = {
   epoch: 'x-xinu-epoch',
   signature: 'x-xinu-sig',
   daemonSignature: 'x-xinu-daemon-sig',
+  /** As many letters x as the caller wants back, to see that a way carries full packets in both directions. */
+  fill: 'x-xinu-fill',
 } as const;
 
 /** Every route lies under this path, which is part of what is signed. */

@@ -43,6 +43,12 @@ export function rawEntry(now: number, more: JsonObject = {}): JsonObject {
   };
   return Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== null));
 }
+/** The same service, where nobody of ours has signed in yet: only what can be seen of it from outside. */
+export const untriedEntry = (now: number, more: JsonObject = {}): JsonObject =>
+  rawEntry(now, {
+    ...{ recorded: null, tools: null, can: null, removeBy: null, note: 'Tasks and projects.' },
+    ...more,
+  });
 /** The same service with a key in the place of a sign-in. */
 export const keyEntry = (now: number, more: JsonObject = {}): JsonObject =>
   rawEntry(now, {

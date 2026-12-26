@@ -58,6 +58,8 @@ struct MacShell: View {
       desk.stage = stage
       desk.roster = roster
       desk.rooms = rooms
+      // Back from the lock, the keyboard is where it was.
+      if desk.isInTalk { desk.write() }
     }
     .onChange(of: stage.surface) { _, route in
       if let route, desk.take(route) { stage.surface = nil }
@@ -65,6 +67,11 @@ struct MacShell: View {
     .onChange(of: stage.signing?.id) { _, id in
       desk.isSigning = id != nil
       if id == nil, desk.isInTalk { desk.write() }
+    }
+    .onChange(of: stage.talk) { _, talk in
+      guard let talk else { return }
+      stage.talk = nil
+      desk.go(to: .thread(talk))
     }
     .onChange(of: stage.page) { _, card in
       guard let card else { return }
