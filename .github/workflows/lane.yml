@@ -94,13 +94,17 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm check:parity
 
+  # What several finished lanes are joined in is waited for by all of them, so it takes twice as many machines.
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        part: ['1/4', '2/4', '3/4', '4/4']
+        part: >-
+          ${{ fromJSON(startsWith(github.ref, 'refs/heads/lane/desk-')
+          && '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]'
+          || '["1/4", "2/4", "3/4", "4/4"]') }}
     env:
       PART: ${{ matrix.part }}
     steps:

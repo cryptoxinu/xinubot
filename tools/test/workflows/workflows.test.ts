@@ -667,6 +667,27 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
   assert.equal(long?.env?.['XINU_SWIFT_SCRATCH'], '${{ runner.temp }}/composition');
 });
 
+test('workflows.parts: every test file is in one part, and only what the desk joins takes eight machines', () => {
+  const partsOf = (file: string): unknown =>
+    (
+      parsed(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
+        jobs: { test: { strategy: { matrix: { part: unknown } } } };
+      }
+    ).jobs.test.strategy.matrix.part;
+  const [, desk = '', others = ''] =
+    /^\$\{\{ fromJSON\(startsWith\(github\.ref, 'refs\/heads\/lane\/desk-'\) && '([^']+)' \|\| '([^']+)'\) \}\}$/.exec(
+      String(partsOf('lane.yml')),
+    ) ?? [];
+  const lists = [desk, others].map((list) => JSON.parse(list) as string[]);
+  assert.deepEqual(
+    lists.map((list) => list.length),
+    [8, 4],
+  );
+  const files = selectTests(ROOT, {});
+  for (const list of [...lists, partsOf('ci.yml') as string[]])
+    assert.deepEqual(list.flatMap((part) => partOf(files, part)).sort(), files, list.join(' '));
+});
+
 test('workflows.suite: a branch of its own takes the Mac jobs, tries all of them and is no way to main', () => {
   const { on, concurrency, jobs } = parsed(MAC) as {
     on: { push: { branches: string[] }; pull_request: { types: string[]; branches?: string[] } };
