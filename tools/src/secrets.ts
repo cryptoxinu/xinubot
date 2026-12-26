@@ -206,6 +206,7 @@ export const PROGRAM: readonly string[] = [
   ...[
     'secrets.ts',
     'secret-rules.ts',
+    'released/long-values.ts',
     'released/words.ts',
     'released/xkeep.ts',
     'released/zip.ts',

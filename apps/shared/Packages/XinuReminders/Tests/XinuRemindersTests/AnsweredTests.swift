@@ -127,6 +127,28 @@ import XinuSync
         said: now) == nil)
   }
 
+  @Test func whoAnswersOneAnswersAllThatSayItAgain() async throws {
+    let (notifier, now) = (TestNotifier(), Date())
+    let again = (1...2).map {
+      FiringNotice(bot: "atlas", slug: "r-water", firing: "rem:atlas/r-water:g:t:1:\($0)")
+    }
+    let other = FiringNotice(bot: "atlas", slug: "r-water", firing: "rem:atlas/r-water:g:t:2:1")
+    #expect(again.map { FiringNotice.root(of: $0.firing) } == [named.firing, named.firing])
+    #expect(FiringNotice.root(of: named.firing) == named.firing)
+    for (index, one) in ([named] + again + [other]).enumerated() {
+      notifier.schedule(
+        HeldReminders.notice(one, id: one.id, "Water the plants"),
+        .at(now + Double(60 * (index + 1))))
+    }
+    // The owner answers the first that says it again, on the notice itself.
+    notifier.ring(named.id)
+    notifier.ring(again[0].id)
+    let done = NoticeReply(
+      notice: again[0].id, category: "reminder", action: "done", url: again[0].url)
+    #expect(await ReminderNotices.atOnce(done, notifier, now: now) == [])
+    #expect(notifier.pending() == [other.id] && notifier.delivered().isEmpty)
+  }
+
   @Test func theNoticeActsBeforeTheMacKnows() async throws {
     let (notifier, now) = (TestNotifier(), Date())
     let later = "\(named.firing):later"
@@ -151,7 +173,7 @@ import XinuSync
     func firing(_ zone: String?, _ local: String?, _ date: Date) -> HeldReminders.Upcoming.Firing {
       .init(
         firingId: "f", rev: "r", bot: "atlas", slug: "r-water", at: date.millis, local: local,
-        zone: zone, text: nil)
+        zone: zone, text: nil, unchecked: nil)
     }
     let moment = now + 7200
     #expect(
@@ -161,6 +183,15 @@ import XinuSync
       HeldReminders.time(
         of: firing("Asia/Tokyo", "2027-03-01T18:00", moment), now: now, in: calendar)
         == .at(moment))
+    // Only the Mac can look at its condition, so its word is waited for.
+    let backup = HeldReminders.Upcoming.Firing(
+      firingId: "f", rev: "r", bot: "atlas", slug: "r-water", at: moment.millis,
+      local: "2027-03-01T18:00", zone: "owner", text: "Pay", unchecked: "Unless it is paid.")
+    guard case .clock(let late)? = HeldReminders.time(of: backup, now: now, in: calendar) else {
+      Issue.record("it goes with the clock")
+      return
+    }
+    #expect([late.hour, late.minute, late.second] == [18, 1, 30])
     // The owner flew east and that hour is over here. The moment itself is not.
     #expect(
       HeldReminders.time(of: firing("owner", "2027-03-01T07:00", moment), now: now, in: calendar)
