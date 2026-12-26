@@ -20,6 +20,7 @@ import { FakeTransport, defaultInit } from '../../support/fake-subscription-tran
 import {
   FakeExecutor,
   FakeLabels,
+  LENIENT,
   MarkingRedactor,
   drain,
   fakeRunContext,
@@ -44,6 +45,7 @@ function fakeHost(): Host {
     ['redactor', new MarkingRedactor()],
     ['blobs', fakeBlobs()],
     ['labels', new FakeLabels()],
+    ['judging', LENIENT],
     ['allowedChain', (c: unknown) => c],
   ]);
   const fakeTx = { prepare: () => ({ run: () => ({}), get: () => undefined, all: () => [] }) };
@@ -77,7 +79,7 @@ test('the module is non-core and needs the shared ports it reads', () => {
   const m = claudePlanModule();
   assert.equal(m.name, 'claude-plan');
   assert.equal(m.core, false);
-  assert.deepEqual(m.requires, ['blobs', 'redactor', 'labels', 'allowedChain']);
+  assert.deepEqual(m.requires, ['blobs', 'redactor', 'labels', 'allowedChain', 'judging']);
 });
 
 test('with no transport the lane maker refuses and the module is not ready', () => {
