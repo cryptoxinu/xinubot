@@ -176,7 +176,7 @@ private final class Neighbour {
 }
 
 /// Takes connections in the kernel and never looks at them.
-private final class Listener: Sendable {
+final class Listener: Sendable {
   private let descriptor: Int32
   let port: UInt16
 

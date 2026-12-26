@@ -30,6 +30,8 @@ final class Around: Sendable {
   let kit = Mutex<URL?>(URL(filePath: "/kit.cdr"))
   /// The password of each space that is kept.
   let logins = Mutex<[String: String]>([:])
+  /// In which sandbox each program was started.
+  let boxes = Mutex<[MachineSandbox]>([])
   init(_ place: MachinePlace) { self.place = Mutex(place) }
 }
 
@@ -55,7 +57,10 @@ struct Bench {
       program: "/bin/x", data: scratch.url, isOurs: { around.isOurs.withLock { $0 } }, run: run,
       table: launcher.table, clock: clock, kit: { _ in around.kit.withLock { $0 } },
       keepLogin: { space, password in around.logins.withLock { $0[space] = password } })
-    parts.launcher = launcher
+    parts.launcher = { [launcher] box in
+      around.boxes.withLock { $0.append(box) }
+      return launcher
+    }
     parts.place = { around.place.withLock { $0 } }
     parts.soften = { _, own in
       around.softened.withLock { $0.append(own) }
@@ -118,6 +123,10 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     #expect(before.attempt == nil && before.stage == .off && (before.volumeFree ?? 0) > 0)
     try await b.start()
     #expect(b.roles == ["machine"])
+    let box = MachineSandbox(
+      work: .run(way: Disk.path(b.run.folder.appending(path: "web.sock"))),
+      folder: Disk.path(b.guest.root), kit: "/kit.cdr")
+    #expect(b.around.boxes.withLock { $0 } == [box])
     let order = Order.start(
       attempt: 1, folder: Disk.path(b.guest.root), size: GuestSize(memoryMb: 4096, cpus: 2),
       way: Disk.path(b.run.folder.appending(path: "web.sock")),

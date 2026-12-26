@@ -40,7 +40,7 @@ extension MachineKeeper {
   public func lookForImage() async {
     if let image, isFresh(image.at) { return }
     guard hasDaemon.withLock({ $0 }), !parts.run.isStopped,
-      let (process, record) = try? launch(as: "image")
+      let (process, record) = try? launch(as: "image", in: MachineSandbox(work: .look))
     else { return }
     if let line = try? JSONEncoder().encode(Order.look) { process.channel.send(line) }
     let limit = Task { [clock = parts.clock] in
@@ -78,8 +78,10 @@ extension MachineKeeper {
     try? GuestFolder.sweep(vm)
     let login = GuestLogin.new()
     try parts.keepLogin(space, login.password)
-    let (process, record) = try launch(as: "machine")
     let files = GuestFolder(root: vm.appending(path: space, directoryHint: .isDirectory))
+    let (process, record) = try launch(
+      as: "machine",
+      in: MachineSandbox(work: .make, folder: Disk.path(files.root), kit: Disk.path(kit)))
     lastMade = nil
     run = Run(attempt: attempt, process: process, stage: .making, making: .init(step: .image))
     send(

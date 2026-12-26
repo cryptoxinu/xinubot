@@ -34,7 +34,7 @@ public actor MachineKeeper: NamespaceHandling {
     /// Keeps the password of the guest's account, or takes it away.
     var keepLogin: @Sendable (_ space: String, _ password: String?) throws -> Void
     /// Another launcher, in tests only.
-    var launcher: (any DaemonLaunching)?
+    var launcher: (@Sendable (MachineSandbox) -> any DaemonLaunching)?
 
     public init(
       program: String, data: URL, isOurs: @escaping @Sendable () -> Bool, run: RunFolder,
@@ -76,7 +76,6 @@ public actor MachineKeeper: NamespaceHandling {
   }
 
   let parts: Parts
-  private let launcher: any DaemonLaunching
   /// A daemon speaks with us. What an earlier one asked for and is only read now starts nothing.
   let hasDaemon = Mutex(false)
   var run: Run?
@@ -93,15 +92,15 @@ public actor MachineKeeper: NamespaceHandling {
   /// Those who wait for its next word, or its end.
   private var waiting: [Once<Bool>] = []
 
-  public init(_ parts: Parts) {
-    self.parts = parts
+  public init(_ parts: Parts) { self.parts = parts }
+
+  private func launcher(in box: MachineSandbox) -> any DaemonLaunching {
+    if let launcher = parts.launcher { return launcher(box) }
     let (program, data) = (parts.program, parts.data)
-    launcher =
-      parts.launcher
-      ?? Launcher(
-        plan: { _ in LaunchPlan(program: program, arguments: [], data: data) },
-        // It writes nothing by itself. What the framework says may name a file of the owner.
-        log: { _ in })
+    return Launcher(
+      plan: { _ in box.plan(program: program, data: data) },
+      // It writes nothing by itself. What the framework says may name a file of the owner.
+      log: { _ in })
   }
 
   public func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
@@ -172,7 +171,10 @@ public actor MachineKeeper: NamespaceHandling {
     guard guest.space == p.space else {
       throw HelperFailure(.policyBlocked, "this Mac was made for another space")
     }
-    let (process, record) = try launch(as: "machine")
+    let (process, record) = try launch(
+      as: "machine",
+      in: MachineSandbox(
+        work: .run(way: parts.way), folder: Disk.path(guest.files.root), kit: kit.map(Disk.path)))
     run = Run(attempt: p.attempt, process: process)
     send(
       .start(
@@ -236,11 +238,13 @@ public actor MachineKeeper: NamespaceHandling {
   }
 
   /// `xinu-vm`, written down before it gets its first order.
-  func launch(as role: String) throws -> (process: any RunningDaemon, record: ProcessRecord) {
+  func launch(as role: String, in box: MachineSandbox) throws -> (
+    process: any RunningDaemon, record: ProcessRecord
+  ) {
     guard parts.isOurs() else {
       throw HelperFailure(.toolFailed, "a part of Xinu Bot does not match its signature")
     }
-    guard let process = try? launcher.launch() else {
+    guard let process = try? launcher(in: box).launch() else {
       throw HelperFailure(.toolFailed, "its program did not start")
     }
     // Without its record Stop would not find it, so it gets no order and no guest.

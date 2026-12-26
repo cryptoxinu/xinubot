@@ -37,6 +37,8 @@ extension Bench {
     #expect(folder == Disk.path(b.guest.root) && size == GuestSize(memoryMb: 4096, cpus: 2))
     #expect(b.around.logins.withLock { $0 } == ["personal": login.password])
     #expect(b.roles == ["machine"])
+    let box = MachineSandbox(work: .make, folder: folder, kit: "/kit.cdr")
+    #expect(b.around.boxes.withLock { $0 } == [box])
     // The daemon sees whose place it is, and that it is no start.
     let status = try await b.status()
     #expect(status.stage == .making && status.attempt == 4)
