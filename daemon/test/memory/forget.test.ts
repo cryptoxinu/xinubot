@@ -244,5 +244,8 @@ test('forget.space: a line of a journal or a correction that names no space goes
   assert.equal(fact?.scope, 'space:personal');
   await x.port('memoryService').forget([fact.id], '');
   const rest = '- Eva called.\n';
-  assert.deepEqual(all.map(x.file), [`${line}${rest}`, `${line}${rest}`, rest, rest]);
+  assert.deepEqual(
+    all.map((path) => x.file(path)),
+    [`${line}${rest}`, `${line}${rest}`, rest, rest],
+  );
 });
