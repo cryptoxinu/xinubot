@@ -129,6 +129,11 @@ test('mail.post: a server with a secret line from the first byte, and one that n
   // Its certificate is of another name, so it is not the one that is meant.
   await assert.rejects(send(smtp, letter(), { c: c({ address }) }), notSent);
   assert.deepEqual(server.taken, []);
+  const yahoo = await startSmtp(t, web, { host: 'smtp.mail.yahoo.com', port: 465 });
+  const other = ['sam', 'yahoo.com'].join('@');
+  yahoo.users.set(other, PASSWORD);
+  await send(smtp, letter({ from: { address: other, name: null } }), { c: c({ address: other }) });
+  assert.deepEqual([yahoo.taken[0]?.from, yahoo.said.includes('STARTTLS')], [other, false]);
   await assert.rejects(
     send(smtp, letter(), { c: c({ address: 'sam@own.example', server: 'mail.own.example' }) }),
     notSent,
