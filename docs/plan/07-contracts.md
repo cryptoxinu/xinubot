@@ -33,8 +33,8 @@ and this file is brought into line when that lane merges.
 - **Fact scope.** One string: `owner`, `space:<space>`, `bot:<bot>@<space>` or `thread:<id>` (R-040).
 - **Channel.** `mail`, `slack`, `text`.
 - **Mode.** `read_only`, `ask`, `run_everything` (R-126).
-- **Handles.** A mail address keeps its local part exactly as given; only the domain is lower-cased. A telephone number
-  is in E.164 form. A message found by a search over several accounts is always named by a `MailRef` or by its account
+- **Handles.** A mail address is held in small letters (R-536); dots and plus tags before the @ stay, and make another
+  address. A telephone number is in E.164 form. A message found by a search over several accounts is always named by a `MailRef` or by its account
   and id together, never by the service's id alone.
 - **Intent.** `intent_id` names what was wanted and never changes over draft revisions, continuations, retries and later
   runs. Code forms it: `item:<source ref>:<kind of answer>` for an answer to one item, `occ:<occurrence id>` for an
