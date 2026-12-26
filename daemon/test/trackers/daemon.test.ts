@@ -128,7 +128,7 @@ test('daemon.trackers: a backup carries rows, history and the tracker, and what 
   await was.stop();
 
   const d = await onNewMac(t, newMac(t, { disk, key, set }), []);
-  assert.equal(await d.host.need('trackers'), 'ready');
+  // It is paused until the owner has looked at it, and everything is there.
   assert.deepEqual(tables(d), before);
   const held = JSON.stringify([
     d.rows('SELECT data FROM records'),

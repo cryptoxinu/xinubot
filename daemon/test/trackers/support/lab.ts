@@ -13,6 +13,7 @@ import { type RowOf, type Template, type Values, textOf } from '../../../src/tra
 import { signed } from '../../support/engine-start.ts';
 import { calls, says } from '../../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../../support/memory-start.ts';
+import { DEVICE } from '../../support/temp-store.ts';
 
 export const PIPELINE = `
 fields:
@@ -124,6 +125,15 @@ export async function trackerLab(
     assert.equal(await x.h.need('trackers'), 'ready', x.f.lines.slice(-5).join('\n'));
   };
   await isReady();
+  // What the owner says and signs comes from a device of theirs.
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT OR IGNORE INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces,
+           capabilities, last_seen_at, created_at) VALUES (?, 'p', 'phone', 0, 'enrolled', 'p', 'k', '[]', '[]', 1, 1)`,
+      )
+      .run([DEVICE]),
+  );
   const crash = x.crash.bind(x);
   x.crash = async () => {
     await crash();

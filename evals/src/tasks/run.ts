@@ -144,7 +144,7 @@ const lookedFor = (d: WholeDaemon): string[] =>
 
 /** A tracker as the owner has it: the file, and each row by hand on the phone. */
 async function putTracker(d: WholeDaemon, w: NonNullable<DrawnTask['tracker']>): Promise<void> {
-  assert.equal(await d.host.need('trackers'), 'ready');
+  for (const part of ['bots', 'trackers']) assert.equal(await d.host.need(part), 'ready', part);
   d.store.tx((tx) => {
     d.host.port('homeRepo').commitIn(tx, {
       ...{ verb: 'create', origin: 'owner', actor: { kind: 'system', job: 'world' } },

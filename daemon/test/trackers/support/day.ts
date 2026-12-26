@@ -54,7 +54,8 @@ export async function trackerDay(
             : m,
   })) as TrackerDay;
   watch(d.script);
-  for (const part of ['documents', 'trackers']) assert.equal(await d.host.need(part), 'ready', part);
+  // The first files of `home/` are those of the bots: a tracker before them would keep the first bot from being made.
+  for (const part of ['bots', 'documents', 'trackers']) assert.equal(await d.host.need(part), 'ready', part);
   const rests = async (run: string): Promise<string> => {
     assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
     return run;

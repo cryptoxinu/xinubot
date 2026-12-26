@@ -3,13 +3,14 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { KIND } from './proposals.ts';
 import { type Revision, findCollection, findRow, isBlank, isGone, revisionsOf, titleOf } from './rows.ts';
-import type { Evidence, Values } from './types.ts';
+import { type Evidence, type Values, isEmpty } from './types.ts';
 import { holdsGone, nextToUndo } from './undo.ts';
 import { shown } from './values.ts';
 
 const PAGE = 50;
 const GONE = '(deleted)';
-const inWords = (v: Json | undefined): string => (isGone(v) ? GONE : shown(v));
+/** Nothing is an empty text: each app has a word of its own for it. */
+const inWords = (v: Json | undefined): string => (isGone(v) ? GONE : isEmpty(v) ? '' : shown(v));
 
 /** What was changed in one row, by whom, and where each value was from (rule 33). The newest first. */
 export function historyOf(

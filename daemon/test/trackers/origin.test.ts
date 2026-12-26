@@ -125,6 +125,7 @@ test('evidence.fields: one place for each change, one more for each protected fi
     ],
   );
   const id = put?.value.records?.[0]?.id ?? assert.fail(put?.text);
+  assert.ok(put);
   // The number stands nowhere in the mail, so the field is empty and the bot is told.
   assert.deepEqual(put.value.empty, ['shares']);
   assert.deepEqual(x.row(id).data, {

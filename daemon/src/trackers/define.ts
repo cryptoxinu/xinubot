@@ -12,7 +12,7 @@ import { findCollection, maySee } from './rows.ts';
 import { madeSchema, refuse, writeSchema } from './schema.ts';
 import { requireRight } from './store.ts';
 import { fits } from './templates.ts';
-import type { Collection, FieldDef, Schema } from './types.ts';
+import type { Collection, FieldDef, Schema, ViewDef } from './types.ts';
 
 export interface DefineParts {
   files: TrackerFiles;
@@ -105,7 +105,9 @@ function change(t: Tx, p: DefineParts, now: Collection, a: Wanted, by: Asker): D
   const old = now.schema;
   const { writers, owner_only, booking_domains } = old;
   const wanted = madeSchema({
-    ...{ protected: old.protected, views: old.views as unknown as Json, ...asked(a) },
+    // What was not spoken of stays, as far as its fields do.
+    ...{ protected: old.protected.filter(isAmong(a.fields)) },
+    ...{ views: viewsWith(old.views, isAmong(a.fields)) as unknown as Json, ...asked(a) },
     ...{ writers, owner_only, booking_domains, private: a.private ?? old.private },
   });
   const schema: Schema = {
@@ -135,6 +137,22 @@ function change(t: Tx, p: DefineParts, now: Collection, a: Wanted, by: Asker): D
   });
   return { state: 'pending', proposal };
 }
+
+/** Whether a field of this name is asked for. What the list holds otherwise is checked with the schema. */
+const isAmong = (fields: Json): ((name: string) => boolean) => {
+  const names = new Set(
+    (Array.isArray(fields) ? fields : []).map((f) => (f as { name?: Json } | null)?.name),
+  );
+  return (name) => names.has(name);
+};
+/** A view without one of its columns is still that view. Without a field that chooses its rows it would show others. */
+const viewsWith = (views: readonly ViewDef[], isThere: (name: string) => boolean): ViewDef[] =>
+  views.flatMap((v) => {
+    const columns = v.columns.filter(isThere);
+    return columns.length === 0 || !v.where.every((c) => isThere(c.field))
+      ? []
+      : [{ ...v, columns, sort: v.sort.filter((s) => isThere(s.field)) }];
+  });
 
 function onlyAdds(old: Schema, next: Schema): boolean {
   const same = (x: unknown, y: unknown): boolean => JSON.stringify(x) === JSON.stringify(y);

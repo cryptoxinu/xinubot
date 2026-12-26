@@ -283,7 +283,8 @@ test('records.remove_bulk: the 21st removal of one run waits for the owner, and 
     events: [{ text: 'Done.' }, { stop: 'end' }],
   });
   const run = await x.ask(thread, 'Remove all of them, please.');
-  assert.equal(x.run(run).state, 'waiting_approval', x.f.lines.slice(-6).join('\n'));
+  const { state, needs } = x.run(run);
+  assert.deepEqual([state, needs], ['needs_owner', 'approval'], x.f.lines.slice(-6).join('\n'));
   assert.equal(x.records().filter((r) => r.deletedAt === null).length, 2);
   const [card] = x.openCards('approval');
   assert.match(JSON.stringify(card?.body), /Firm 20/);

@@ -8,10 +8,11 @@ import { MONEY, type TrackerLab, byHand, eur, trackerLab } from './support/lab.t
 
 const CANARY = 'the boathouse at quokkatown';
 const HAS = /quokkatown/i;
-async function purge(x: TrackerLab, refs: string[]): Promise<void> {
+/** `isElsewhere`: no item of the daemon, such as a mail, which the lane that has read it names. */
+async function purge(x: TrackerLab, refs: string[], isElsewhere = false): Promise<void> {
   const p = x.port('purger');
   const g = await p.gather(refs);
-  await p.written(x.tx((t) => p.begin(t, g, false)));
+  await p.written(x.tx((t) => (isElsewhere ? p.record(t, g) : p.begin(t, g, false))));
   await p.idle();
 }
 const mailbox = () =>
@@ -101,7 +102,7 @@ test('records.purge: the mail that a value is from takes it along, with the ques
   await x.does(x.chat(), 'Note the mail.', ['mail', { op: 'get' }], ['tracker', upsert]);
   assert.equal(x.proposals().length, 1);
   assert.match(x.proposals()[0]?.diff ?? '', HAS);
-  await purge(x, ['mail_1']);
+  await purge(x, ['mail_1'], true);
   assert.deepEqual(x.proposals(), []);
   assert.equal(x.count("SELECT count(*) FROM proposals WHERE diff LIKE '%At the boathouse%'"), 0);
   // The row itself is named, and then nothing of it is left.

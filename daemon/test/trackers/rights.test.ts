@@ -290,7 +290,7 @@ test('templates.no_empty: a clean install has no tracker, and the one that a fir
   );
   assert.equal(x.count('SELECT count(*) FROM collections'), 0);
   // One that has had another row since stays.
-  const [one, two] = ['Plumber', 'Florist'].map((payee) => ({ day: '2027-01-04', payee }));
+  const [one = {}, two = {}] = ['Plumber', 'Florist'].map((payee) => ({ day: '2027-01-04', payee }));
   const { value: made } = await x.use(thread, 'upsert', { ...upsert, key: one });
   await x.use(thread, 'upsert', { ...upsert, key: two });
   await x.undo(made.records?.[0]?.id ?? '', 1);
