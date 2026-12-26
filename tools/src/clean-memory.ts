@@ -16,14 +16,15 @@ export interface Clean {
 export const blobId = (content: Buffer): string =>
   createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex');
 
-/** A digest, so that the memory holds no name of a file either: a name may be the very thing that must not be written down. */
-export const contentKey = (blob: string, path: string): string =>
-  createHash('sha256').update(`${blob} ${path}`).digest('hex').slice(0, 32);
+export const contentKey = (blob: string, path: string): string => `${blob} ${path}`;
+
+/** What stands in the file for a key, whatever its kind: a name in it may be the very thing that must not be written down. */
+export const digestOf = (key: string): string => createHash('sha256').update(key).digest('hex').slice(0, 32);
 
 const sumOf = (text: string): string => createHash('sha256').update(text).digest('hex');
 
-/** The keys in a file of this check. One that is missing, cut off or changed holds none. */
-function keysIn(file: string): string[] {
+/** The digests in a file of this check. One that is missing, cut off or changed holds none. */
+function digestsIn(file: string): string[] {
   let text: string;
   try {
     text = readFileSync(file, 'utf8');
@@ -44,15 +45,15 @@ export function cleanIn(repo: string, check: string, program: readonly string[])
   for (const f of program) digest.update(createHash('sha256').update(readFileSync(f)).digest());
   const folder = join(resolve(repo, git(repo, ['rev-parse', '--git-common-dir']).trim()), 'xinu-clean');
   const file = join(folder, `${check}-${digest.digest('hex').slice(0, 32)}`);
-  const known = new Set(keysIn(file));
+  const known = new Set(digestsIn(file));
   return {
-    has: (key) => known.has(key),
+    has: (key) => known.has(digestOf(key)),
     add(keys) {
-      const fresh = keys.filter((key) => !known.has(key));
+      const fresh = keys.map(digestOf).filter((d) => !known.has(d));
       if (fresh.length === 0) return;
-      for (const key of fresh) known.add(key);
+      for (const d of fresh) known.add(d);
       // Another run may have written since. The file is replaced as a whole, so nobody ever reads a half of it.
-      const body = [...new Set([...keysIn(file), ...known])].join('\0');
+      const body = [...new Set([...digestsIn(file), ...known])].join('\0');
       mkdirSync(folder, { recursive: true });
       const next = `${file}.${process.pid}`;
       writeFileSync(next, `${sumOf(body)}\n${body}`);

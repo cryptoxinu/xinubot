@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { type Clean, blobId, cleanIn, contentKey, isRemembering } from '../../src/clean-memory.ts';
+import { type Clean, blobId, cleanIn, contentKey, digestOf, isRemembering } from '../../src/clean-memory.ts';
 import { toolPath } from '../../src/fetch-tools.ts';
 import { PROGRAM as LEAKS, scanCommits, scanTags, scanTree } from '../../src/leaks.ts';
 import { type Finding, ROOT } from '../../src/lib.ts';
@@ -76,8 +76,8 @@ for (const { name, scan, bad, open } of CHECKS) {
     // The memory holds no place of a find and nothing of it.
     const kept = readFileSync(memoryFile(repo), 'utf8');
     assert.ok(!kept.includes(bad));
-    assert.ok(!kept.includes(contentKey(blobId(Buffer.from(`nothing here\n${bad}\n`)), 'good.md')));
-    // Nor any name in words: the keys are digests.
+    assert.ok(!open(repo.dir).has(contentKey(blobId(Buffer.from(`nothing here\n${bad}\n`)), 'good.md')));
+    // Nor any name in words, of whatever kind of key.
     assert.match(kept, /^[0-9a-f]{64}\n[0-9a-f]{32}(\0[0-9a-f]{32})*$/);
   });
 
@@ -96,7 +96,7 @@ for (const { name, scan, bad, open } of CHECKS) {
     const broken = {
       'cut off': whole.slice(0, -9),
       'one letter changed': whole.replace(/.$/, (last) => (last === '0' ? '1' : '0')),
-      'a line added': `${whole}\0${forged}`,
+      'a line added': `${whole}\0${digestOf(forged)}`,
       'without a sum': whole.slice(whole.indexOf('\n') + 1),
       empty: '',
     };
