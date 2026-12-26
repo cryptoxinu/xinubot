@@ -89,7 +89,7 @@ final class PairingUITests: DemoCase {
     tap("key.notice")
     tap("key.pair_again")
     reads("demo.other_code")
-    seeText("did not prove that it is the one you paired with")
+    seeText("could not show that it is the one you paired with")
     picture("another-mac")
     XCTAssertEqual(fact("keys"), 1)
     tap("pairing.remove")
@@ -139,6 +139,40 @@ final class PairingUITests: DemoCase {
     isGone("put_back")
     see("bot.poppy")
     wait(for: "keys", 1)
+  }
+
+  /// The owner went on without a pause. The earlier Mac is still named afterwards, and what was written in a talk that
+  /// the backup did not have is not lost.
+  func testWhatIsLeftAfterTheOtherMacTookOver() {
+    start("talks", trouble: "other-face,two-macs,old-backup")
+    open("poppy")
+    write("canary draft")
+    tap("header.back")
+    tap("key.notice")
+    tap("key.pair_again")
+    reads("demo.other_code")
+    seeText("Your earlier Mac still answers")
+    tap("pairing.match")
+    see("put_back.go_on")
+    tap("put_back.close")
+    isGone("put_back")
+    see("bot.poppy")
+    see("left.banner")
+    see("earlier.banner")
+    picture("after-the-move")
+    tap("earlier.banner")
+    picture("earlier-mac-later")
+    tap("earlier.pause")
+    isGone("earlier.banner")
+    XCTAssertEqual(fact("pauses"), 1)
+    tap("left.banner")
+    see("left.item")
+    seeText("canary draft")
+    picture("not-in-the-backup")
+    tap("left.move")
+    app.buttons["Poppy"].firstMatch.tap()
+    let entry = see("composer.text")
+    XCTAssertEqual(entry.value as? String, "canary draft")
   }
 
   func testDataThatStaysBlocksPairing() {

@@ -137,6 +137,14 @@ extension Store {
     try putComposer(composer, thread, db)
   }
 
+  /// How many talks have words that were never sent.
+  public func unsentTexts() async throws -> Int {
+    try await db.read { db in
+      try String.fetchAll(db, sql: "SELECT thread_id FROM composer")
+        .count { try !XinuStore.composer($0, db).text.isEmpty }
+    }
+  }
+
   public func threadsWithUnsentText() async throws -> [ThreadId] {
     try await db.read {
       try String.fetchAll($0, sql: "SELECT thread_id FROM composer WHERE dirty")

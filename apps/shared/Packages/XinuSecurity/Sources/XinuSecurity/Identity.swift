@@ -21,6 +21,8 @@ public struct Identity: Codable, Sendable, Equatable {
   public var hostSignPub: String?
   /// The daemon has the secret by which this device will know it again after a restore.
   public var gaveSecret: Bool?
+  /// The Mac that this one came back from, for as long as it may wake up and work beside it.
+  public var earlier: EarlierPairing?
 
   public init(place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
     self.place = place
@@ -31,7 +33,8 @@ public struct Identity: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, hostSignPub, gaveSecret
+    case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, hostSignPub, gaveSecret,
+      earlier
   }
   private enum OldKeys: String, CodingKey { case host }
 
@@ -52,12 +55,36 @@ public struct Identity: Codable, Sendable, Equatable {
     auditHash = try values.decodeIfPresent(String.self, forKey: .auditHash)
     hostSignPub = try values.decodeIfPresent(String.self, forKey: .hostSignPub)
     gaveSecret = try values.decodeIfPresent(Bool.self, forKey: .gaveSecret)
+    earlier = try values.decodeIfPresent(EarlierPairing.self, forKey: .earlier)
   }
 
   public var pairing: PairingId { keys.pairing }
 
   /// Whether keys and data were made for the daemon that is pinned here.
   public var isBound: Bool { pairing.hasPrefix(KeyRef.mark(daemonPub)) }
+}
+
+/// What is left of a pairing that a restored Mac took over: enough to ask the earlier Mac whether it still works, and
+/// to pause it. It signs with the device key, which went along. Its approval key is gone, so nothing can be approved
+/// there.
+public struct EarlierPairing: Codable, Sendable, Equatable {
+  public let place: HostPlace
+  public let daemonPub: String
+  public let deviceId: DeviceId
+  public let epoch: Int
+  /// The key by which the link of that Mac knows this device. Nil where it is found by a name.
+  public let linkSecret: Data?
+  /// When the restored Mac took over.
+  public let since: Millis
+
+  public init(_ identity: Identity, linkSecret: Data?, since: Millis) {
+    place = identity.place
+    daemonPub = identity.daemonPub
+    deviceId = identity.deviceId
+    epoch = identity.epoch
+    self.linkSecret = linkSecret
+    self.since = since
+  }
 }
 
 extension KeyRef {

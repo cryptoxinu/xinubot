@@ -195,6 +195,66 @@ private let hour: Millis = 3_600_000
     #expect(try await again.outbox().map(\.state) == [.queued, .held, .expired])
   }
 
+  /// The backup is older than the second talk. What was written there is shown apart, and goes where the owner says.
+  @Test func whatHasNoTalkAnyMoreIsNotLost() async throws {
+    let gone = "thr_01JZ0000000000000000000099"
+    let (first, second) = (UUID(), UUID())
+    let sha = String(repeating: "a", count: 64)
+    try store.keepOwnFile(Data("canary file".utf8), as: sha)
+    let attachment = AttachmentBlock(
+      blob: sha, name: "plan.txt", mediaType: "text/plain", size: 11,
+      inputKind: "attached")
+    let blocks = try JSONDecoder().decode(
+      JSONValue.self,
+      from: JSONEncoder().encode([
+        MessageBlock.attachment(attachment),
+        .text(
+          TextBlock(
+            text: "canary words", inputKind: .typed,
+            ranges: [TextRange(start: 0, end: 6, kind: .pasted)])),
+      ]))
+    for (id, thread) in [(first, gone), (second, thread)] {
+      try await store.enqueue(
+        Mutation(
+          kind: .message, route: "POST /threads/\(thread)/messages", body: ["blocks": blocks],
+          threadId: thread), id: id, at: 7)
+    }
+    try await store.type(unsent("canary draft"), in: gone)
+    try await store.type(unsent("mine"), in: thread)
+    #expect(try await store.leftOvers().map(\.text.text) == ["canary draft"], "it still goes")
+
+    try await store.replace(with: snapshot(epoch: 2))
+    let left = try await store.leftOvers()
+    #expect(left.map(\.text.text) == ["canary words", "canary draft"])
+    #expect(left.map(\.sentAt) == [7, nil])
+    #expect(left.first?.text.attachments == [attachment])
+
+    #expect(try await store.move(left[0], into: thread))
+    #expect(try await !store.move(left[0], into: thread), "it is there once")
+    let composer = try await store.composer(thread)
+    #expect(composer.text.text == "canary words\nmine" && composer.dirty)
+    #expect(composer.text.ranges == [TextRange(start: 0, end: 6, kind: .pasted)])
+    #expect(composer.text.attachments == [attachment])
+    #expect(store.file(sha) != nil, "the field names it now")
+    #expect(try await store.outbox().map(\.id) == [second.uuidString.lowercased()])
+
+    try await store.type(unsent("canary draft, longer"), in: gone)
+    try await store.drop(left[1])
+    let last = try #require(try await store.leftOvers().first)
+    #expect(last.text.text == "canary draft, longer", "only what the owner saw goes")
+    try await store.drop(last)
+    #expect(try await store.leftOvers().isEmpty)
+    #expect(try await store.threadsWithUnsentText() == [thread])
+  }
+
+  @Test func beforeTheListIsReadNothingIsSaidToBeMissing() async throws {
+    let store = try Store(.memory, of: "one")
+    try await store.type(unsent("canary draft"), in: thread)
+    #expect(try await store.leftOvers().isEmpty)
+    try await store.replace(with: snapshot())
+    #expect(try await store.leftOvers().isEmpty, "its talk is there")
+  }
+
   @Test func aNewDeviceIdCountsOnceAndNeedsNoRoom() async throws {
     let store = try Store(.memory, of: "one")
     try await store.speak(as: "dev_1", at: 0)

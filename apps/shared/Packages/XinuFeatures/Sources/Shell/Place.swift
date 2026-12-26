@@ -17,6 +17,8 @@ public enum Place: Hashable, Sendable {
   case mac
   case device
   case update
+  /// What was written in talks that a backup did not have.
+  case leftOver
   /// A page of another lane, by its line in `Registrations.swift`.
   case surface(SurfaceRoute)
 }
@@ -150,6 +152,7 @@ struct PlaceView: View {
     case .mac: MacPage(workspace: workspace, roster: roster) { go(.update) }
     case .device: DevicePage(workspace: workspace)
     case .update: UpdateScreen(stage: stage)
+    case .leftOver: LeftOverPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .surface(let route): stage.catalog.screen(route, stage)
     }
   }
