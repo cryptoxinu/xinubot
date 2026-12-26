@@ -67,9 +67,9 @@ those in use.
 
 | Door | Asks for | Says when it is open |
 |---|---|---|
-| Claude plan | the sign-in at Claude, by its own program | "Signed in. 62 % left, full again at 18:00" |
+| "Set up Claude" (its plan) | the sign-in at Claude, by its own program | "Signed in. 62 % left, full again at 18:00" |
 | Claude key | a key | "Works. $3.10 this month" |
-| OpenAI plan | the sign-in at OpenAI, by its own program | the same as the Claude plan |
+| "Set up ChatGPT" (its plan) | the sign-in at OpenAI, by its own program | the same as the Claude plan |
 | OpenAI key, Google key | a key | the same as the Claude key |
 | Ambient key | a key; the address stands there already and can be changed | the same |
 | Another address | an address, a name, a key or none | the same |
@@ -81,8 +81,9 @@ those in use.
   Below, small, what asks again on its own: "Fable, models dearer than 30 dollars for a million tokens, and models without
   a price." Nobody is asked which model does what: that is Automatic.
 - *A plan:* one page for every vendor, drawn from its `PlanDoor`. First the program ("Getting ready", or why it could not be
-  put in place), then the sign-in: a button "Sign in"; while it waits the address as a button and the one-time code in large
-  letters with "Copy", and "Give up"; then "Signed in", the plan and the masked address; or lost since when, with "Sign in
+  put in place), then the sign-in: a button "Sign in"; while it waits the address as a button and "Give up", and the one-time
+  code: in large letters with "Copy" where the page asks for one, or a field to paste it into where the page shows one
+  (R-579). A code that is pasted goes to the Mac and stays nowhere on the device; then "Signed in", the plan and the masked address; or lost since when, with "Sign in
   again". After it the one question about training, in the words of the door and with the exact place of the setting, and
   one signature. Until that is given only public things go there, and the row says so. The same page asks whether paid extra
   use is switched off in that account (`extraUseAsk`), as only the owner can see that; without a yes the plan answers nothing.
