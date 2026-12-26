@@ -5,6 +5,11 @@ import XinuProtocol
 /// The operations of one namespace. The lane that owns it registers one.
 public protocol NamespaceHandling: Sendable {
   func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue
+  /// The channel has ended, and with it whatever was held for the daemon at its other end.
+  func ended()
+}
+extension NamespaceHandling {
+  public func ended() {}
 }
 
 /// Everything the helper is made of. The app makes one; each channel gets a session of it.
@@ -78,6 +83,7 @@ public final class HelperService: Sendable {
   /// The epoch that the daemon which runs now has named. Nil before that.
   private let namedEpoch = Mutex<Int?>(nil)
   public var secrets: Secrets { parts.secrets }
+  public var mac: any MacFacts { parts.mac }
   public let switches: Switches
   public let pairing: PairingDesk
   public let offers: OfferDesk
@@ -149,6 +155,7 @@ public final class HelperService: Sendable {
     noteEpoch(nil)
     let end = await peer.run()
     session.end()
+    for handler in parts.handlers.values { handler.ended() }
     noteEpoch(nil)
     await pairing.lost(peer)
     await offers.lost(peer)
@@ -201,11 +208,13 @@ final class HelperSession: Sendable {
       guard let desk = service.parts.updates else { throw PlaceFault.updaterMissing.failure }
       return try await desk.answer(method, params)
     }
-    // The vault takes in what the owner gives from the first start, the media tool reads nothing but files that the daemon
-    // has already, and the work on files only what the daemon has put into the folder of a job, so there is no right that
-    // the owner could withhold.
-    if !["docs", "media", "vault"].contains(namespace) {
-      guard service.switches.isOn(namespace) else { throw switchedOff(namespace) }
+    // The vault takes in what the owner gives from the first start, and so does the stage of a sign-in; the media tool reads
+    // nothing but files that the daemon has already, and the work on files only what the daemon has put into the folder of
+    // a job, so there is no right that the owner could withhold.
+    guard
+      ["cred", "docs", "media", "vault"].contains(namespace) || service.switches.isOn(namespace)
+    else {
+      throw switchedOff(namespace)
     }
     if namespace == "cred", hasCriticalFault() {
       throw HelperFailure(.policyBlocked, "a protection of this Mac is off")
@@ -244,7 +253,7 @@ final class HelperSession: Sendable {
         epoch: parts.state.now.epoch ?? 0, namespaces: service.switches.rows(),
         posture: parts.posture(), dates: parts.dates(),
         loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes(),
-        freeOutsideBytes: parts.mac.freeOutsideBytes(),
+        freeOutsideBytes: parts.mac.freeOutsideBytes(), volume: parts.mac.volume(),
         memory: parts.mac.memory()))
   }
 

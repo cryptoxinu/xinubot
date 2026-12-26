@@ -269,6 +269,12 @@
       case ("mac", _): go(to: .mac)
       case ("device", _): go(to: .device)
       case ("update", _): go(to: .update)
+      case ("update_offer", _):
+        go(
+          .screen(
+            SurfaceRoute(
+              surface: "update_offer",
+              parameters: ["title": "New for Atlas", "offers": DemoScenes.newWords.id])))
       case ("setup", _): go(to: .setUp)
       case ("models", _): go(to: .models)
       case ("limits", _): go(to: .limits)

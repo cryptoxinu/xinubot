@@ -30,6 +30,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   // Text is kept of what was said, and a file of what was added: each has a row.
   wiki_sources: { kind: 'said', blob: null },
   tasks: { state: 'done' },
+  // The scheduler would end one that is due and has no automation, whenever its next look comes.
+  occurrences: { state: 'done' },
   taught: { state: 'left' },
   cache: { ttl: 8e14 },
   accounts: { kind: 'mail' },

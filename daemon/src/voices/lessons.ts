@@ -1,12 +1,13 @@
 import type { Labels } from '@xinu/proto';
 import { NONE } from '../tools/labels.ts';
 import { unionLabels } from '../store/tx.ts';
+import { isAmong } from './addresses.ts';
 import { changedSentences, removedRuns } from './diff.ts';
 import { cutTo } from './exemplars.ts';
 import { profileOf } from './lint.ts';
 import { closingOf, openingOf, withNames } from './mirror.ts';
 import { SMALL_WORDS, phraseIn, plain, wordsOf } from './normalise.ts';
-import { areApart, sameHandle } from './relations.ts';
+import { areApart } from './relations.ts';
 import { askedFor } from './remarks.ts';
 import { specificsOf } from './specifics.ts';
 import type { Features, Mirror } from './types.ts';
@@ -185,8 +186,7 @@ export function lessonsFrom(
   now: string | null = null,
 ): Lessons {
   // Everybody who gets this one got that one too.
-  const isTheirs: IsTheirs = (c) =>
-    handles.length > 0 && handles.every((h) => c.handles.some((x) => sameHandle(x, h)));
+  const isTheirs: IsTheirs = (c) => handles.length > 0 && handles.every((h) => isAmong(c.handles, h));
   const usable = corrections.filter((c) => isTheirs(c) || !c.tainted);
   const theirs = usable.filter(isTheirs);
   const ordered = [...theirs, ...usable.filter((c) => !isTheirs(c))];

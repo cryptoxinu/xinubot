@@ -20,7 +20,7 @@ import type { By } from './attempt.ts';
 import type { FinishRequest, Flow } from './flow.ts';
 import { ConnectionError } from './oauth.ts';
 import { nameables } from './names.ts';
-import { anyOver, offerNamed, settleOffers } from './offers.ts';
+import { anyOver, endOffersOf, offerNamed, settleOffers } from './offers.ts';
 import type { Parts } from './parts.ts';
 import type { Pauses } from './pause.ts';
 import { beginWith, descriptorNamed, descriptorOf, partsOf, suiteOf } from './registry.ts';
@@ -208,6 +208,10 @@ export class Connections {
     if (one === undefined) return null;
     return offerNamed(t, this.#p.clock, { ...by, service: one }, (space, id) => heldBack(space, id) !== null);
   }
+  /** In the transaction that takes a service away. */
+  endOffersOf(t: Tx, service: string): void {
+    endOffersOf(t, service);
+  }
   /** Offers of bots that nobody took in time. Nothing is written while there is none. */
   endOffers(): void {
     const { clock } = this.#p;
@@ -367,7 +371,16 @@ export class Connections {
   generationOf(id: string): number {
     return this.#p.store().readTx((r) => rowOf(r, id)).generation;
   }
+  /** An account, or a service that the owner has signed and connected nothing with. */
   remove(t: Tx, id: string): void {
+    const service = findRow(t, id) === null ? descriptorNamed(id) : undefined;
+    if (service?.drop !== undefined) {
+      if (allRows(t).some((a) => a.connection?.service === id))
+        throw new XinuError('conflict', 'an account works with this service');
+      service.drop(t);
+      this.#p.audit()?.append(t, { kind: 'sign_in', body: { service: id, removed: true } });
+      return;
+    }
     const root = rootOf(t, rowOf(t, id));
     this.#o.removals.remove(t, id);
     if (rowOf(t, root.id).state === 'removing') this.#o.flow.attempts.endAfter(t, root.id);

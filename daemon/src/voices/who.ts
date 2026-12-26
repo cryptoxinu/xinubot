@@ -2,6 +2,7 @@ import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import { areTwo, narrowed, writtenLately } from '../memory/people.ts';
 import { isKnown, writtenLast } from '../policy/correspondents.ts';
+import { isAmong } from './addresses.ts';
 import { plain } from './normalise.ts';
 import {
   type Person,
@@ -9,7 +10,6 @@ import {
   calledIn,
   namedLike,
   peopleOf,
-  sameHandle,
   sharing,
   takenFor,
   toldToWrite,
@@ -79,12 +79,11 @@ export function whoGets(
       const h = n.handle === undefined ? null : parted(n.handle).handle;
       return h === null
         ? n.entity === p.id || (n.entity !== undefined && namedLike([p], n.entity).length > 0)
-        : p.handles.some((x) => sameHandle(x, h));
+        : isAmong(p.handles, h);
     });
   const found = q.to.map((n): Found => {
     const given = n.handle === undefined ? null : parted(n.handle);
-    const byHandle = (h: string): Person | undefined =>
-      people.find((p) => p.handles.some((x) => sameHandle(x, h)));
+    const byHandle = (h: string): Person | undefined => people.find((p) => isAmong(p.handles, h));
     if (n.entity?.startsWith('ent_') === true) {
       const person = people.find((p) => p.id === n.entity);
       if (person === undefined) throw new XinuError('not_found', 'there is no such person in this space');

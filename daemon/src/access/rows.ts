@@ -144,6 +144,8 @@ const NEVER: NeverRow[] = [
   { what: 'docs', rule: 'R-192' },
   // It makes the copies that models see. It has no switch and needs no right, and what it holds back stays back.
   { what: 'media', rule: 'R-319' },
+  // The owner signs for each login at the sheet. It has no switch, and full access gives out none.
+  { what: 'cred', rule: 'R-619' },
   { what: 'connect', rule: 'R-154' },
   // The tools of outside services: each has its own setting, which the owner signs with the service.
   { what: 'mcp:*.*', rule: 'R-539' },
@@ -154,6 +156,8 @@ const NEVER: NeverRow[] = [
   // They go by the mode of the bot. A lane of the house moves them to `on` once they state whose the parts are.
   { what: 'house.act', rule: 'R-477' },
   { what: 'house.scene', rule: 'R-477' },
+  // Its exact text is signed each time, for a key of the owner goes where it says.
+  { what: 'house.describe', rule: 'R-468' },
   // Looking something up goes on the owner's word for the task, and everything else as the mode of the bot says.
   { what: 'browser.act', rule: 'R-540' },
   { what: 'sign_in.sign_in', rule: 'R-154' },

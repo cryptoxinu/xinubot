@@ -184,7 +184,9 @@ export function wordsFor(
       // Never cut: what a rule makes an exception of can stand at its end.
       return said === null
         ? 'You gave a rule for this work that asks first.'
-        : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+        : 'sentence' in said
+          ? `For ${quoted(said.work)}: ${said.sentence}.`
+          : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
     });
   const { subject } = a.facts;
   const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';

@@ -1,5 +1,6 @@
 import type { Tx } from '../store/index.ts';
 import { legOf } from './limits.ts';
+import { legHooks } from './registry.ts';
 import type { LegEnd, Run } from './types.ts';
 import { ofTree, spent } from './usage.ts';
 
@@ -51,10 +52,13 @@ const stepsIn = (r: Reader, run: Run): number =>
 export function closeLeg(t: Tx, run: Run, by: LegEnd | 'end', now: number): void {
   if (run.leg === undefined) return;
   const before = legsOf(t, run.id).reduce((n, l) => (l.leg < legOf(run) ? n + l.spentMicro : n), 0);
-  t.prepare(
-    `UPDATE run_legs SET ended_at = ?, ended_by = ?, steps = ?, spent_micro = ?
+  const { changes } = t
+    .prepare(
+      `UPDATE run_legs SET ended_at = ?, ended_by = ?, steps = ?, spent_micro = ?
      WHERE run_id = ? AND leg = ? AND ended_at IS NULL`,
-  ).run([now, by, stepsIn(t, run), Math.max(0, spent(t, ofTree(run.id)) - before), run.id, run.leg]);
+    )
+    .run([now, by, stepsIn(t, run), Math.max(0, spent(t, ofTree(run.id)) - before), run.id, run.leg]);
+  if (changes === 1 && by !== 'end') for (const hook of legHooks()) hook(t, run.id);
 }
 
 /** Whether one more step for the checkpoint may begin: only after the end of the leg, and never many. */

@@ -1,5 +1,6 @@
 import { LONG_WORK } from '../../engine/module.ts';
 import type { PlaceItem } from '../../ports.ts';
+import { CALLED_BY, IS_GUEST } from '../../store/guests.ts';
 import { IS_CHECKPOINT, letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
@@ -58,11 +59,13 @@ export interface Others {
 
 const REFS = '(SELECT value FROM json_each(?1))';
 /**
- * The runs that worked on a message: the one that read it, and those that took its order up again. A checkpoint goes with
- * what it was made of, and takes nothing of its run along.
+ * The runs that worked on a message: the one that read it, those that took its order up again, and guests called with it. A
+ * checkpoint goes with what it was made of, and takes nothing of its run along.
  */
 const READ_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS} AND NOT ${IS_CHECKPOINT})`;
-const ALSO = `SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY}`;
+const ALSO = `SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY}
+  UNION SELECT g.id FROM runs g WHERE g.parent_id IN ${READ_BY} AND ${IS_GUEST}
+  UNION SELECT g.id FROM runs g WHERE ${IS_GUEST} AND ${CALLED_BY} IN ${REFS}`;
 const RUNS = `(SELECT run_id FROM ${READ_BY} UNION ${ALSO})`;
 /** Those, and the ones of which a checkpoint goes: their lines and their card say the same as it does. */
 const TOLD_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS} UNION ${ALSO})`;

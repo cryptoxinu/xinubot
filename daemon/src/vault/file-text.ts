@@ -48,6 +48,37 @@ function inTracker(text: string): Found[] {
   });
 }
 
+/**
+ * A connector that a bot wrote for a maker: its part "key" says how the key is called, where it is deleted and how it is
+ * sent, and never holds it. The word "key" there gives nothing beside it away, so each of its four lines is read by itself.
+ * All the rest is read as one. Code writes the file, and only a part that stands as code writes it is taken for this one:
+ * no text of the file has a line in it that begins like that.
+ */
+const CONNECTOR = /^house\/connectors\/own_[a-z0-9_]{1,28}\.json$/;
+/** What a maker wants before a key: nothing, or one word and a space. Anything more could be a key itself. */
+export const SENT_AS = /^(?:[A-Za-z]{1,20} )?\{key\}$/;
+const KEY_PART =
+  /(?<=\n) {2}"key": \{\n {4}"label": "(?:[^"\\\n]|\\.)*",\n {4}"removeBy": "(?:[^"\\\n]|\\.)*",\n {4}"header": "(?:[^"\\\n]|\\.)*",\n {4}"value": "(?:[^"\\\n]|\\.)*"\n {2}\}/;
+function inConnector(text: string): Found[] {
+  const part = KEY_PART.exec(text);
+  if (part === null) return recognise(text);
+  const [key] = part;
+  const end = part.index + key.length;
+  const rest = `${text.slice(0, part.index)}${key.replace(/[^\n]/g, ' ')}${text.slice(end)}`;
+  const lines = [...key.matchAll(/^ {4}.*$/gm)].flatMap((line): Found[] => {
+    const from = part.index + line.index;
+    const [, value] = /^ {4}"value": "(.*)"$/.exec(line[0]) ?? [];
+    if (value !== undefined && !SENT_AS.test(value)) {
+      const start = from + line[0].length - 1 - value.length;
+      return value === ''
+        ? []
+        : [{ start, end: start + value.length, kind: 'key', field: 'key', by: 'form' }];
+    }
+    return recognise(line[0]).map((f) => ({ ...f, start: from + f.start, end: from + f.end }));
+  });
+  return [...recognise(rest), ...lines].sort((a, b) => a.start - b.start);
+}
+
 /** The lines of a text that the one before it does not have, as places with their numbers. */
 export function newLines(
   before: string | null,
@@ -71,6 +102,7 @@ export const readingOf =
   (path: string, inForce?: string | null) =>
   (text: string): Found[] => {
     if (TRACKER.test(path)) return inTracker(text);
+    if (CONNECTOR.test(path)) return inConnector(text);
     if (WORDS.test(path)) return recognise(text);
     const found = recogniseProgram(text);
     if (inForce === undefined || !MIXED.test(path)) return found;

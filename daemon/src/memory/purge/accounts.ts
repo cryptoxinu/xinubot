@@ -53,6 +53,8 @@ const CAME: Readonly<Record<string, string>> = {
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   house_devices: of('account_id'),
+  // As the maker calls it, also when a thing of another one stands in it by now.
+  house_rooms: of('name_by'),
   // A name that the owner gave stays.
   house_parts: `x.name_by = 'device' AND x.device_id IN ${DEVICES}`,
   ...{ house_state: `x.part_id IN ${PARTS}`, house_log: `x.part_id IN ${PARTS}` },

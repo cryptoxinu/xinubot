@@ -3,7 +3,8 @@ import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import { type People, handleFrom } from '../memory/people.ts';
 import type { Tx } from '../store/index.ts';
-import { addressIn, peopleOf, sameHandle } from './relations.ts';
+import { sameHandle } from './addresses.ts';
+import { addressIn, peopleOf } from './relations.ts';
 
 export interface PeopleParts {
   clock: Clock;

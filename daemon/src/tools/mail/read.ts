@@ -199,7 +199,7 @@ function summaryFacts(m: MailSummary): JsonObject {
 }
 /** `before`: so many blocks of text stand in front of those of this mail. */
 function messageFacts(m: MailMessage, before: number): { facts: JsonObject; texts: string[] } {
-  const { ref, from, date, subject, sent, cc, replyTo, quoted, attachments, notes } = m;
+  const { ref, from, date, subject, sent, cc, replyTo, answersTo = [], quoted, attachments, notes } = m;
   const texts = [
     bounded(`text of ${ref.messageId}`, m.text),
     ...(quoted === null ? [] : [bounded(`quoted in ${ref.messageId}`, quoted)]),
@@ -208,7 +208,7 @@ function messageFacts(m: MailMessage, before: number): { facts: JsonObject; text
     ...{ ref: { ...ref }, from, ...named('to', m.to), ...(cc.length === 0 ? {} : named('cc', cc)) },
     ...(replyTo === undefined
       ? {}
-      : { replyTo, note: 'answers would go to another address than the sender' }),
+      : { replyTo, answersTo, note: 'answers would go to another address than the sender' }),
     ...{ date: dateText(date), subject, sent, senderProved: notes.authenticated },
     // The first block is that of the facts.
     ...{ textBlock: before + 1, ...(quoted === null ? {} : { quotedBlock: before + 2 }) },

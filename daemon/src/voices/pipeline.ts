@@ -12,6 +12,7 @@ import { repliedToRule } from '../policy/registries.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
+import { isAmong, namesHandle } from './addresses.ts';
 import { accountOf } from './editing.ts';
 import { byHandOf } from './card.ts';
 import { claimsOf, givenBy } from './claims.ts';
@@ -22,7 +23,7 @@ import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, withPeople } from './placing.ts';
 import { isBuilt, targetBuilder, threadSource } from './ports.ts';
-import { namesHandle, ownerWords, sameHandle } from './relations.ts';
+import { ownerWords } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
 import { readAgain } from './thread-flags.ts';
 import type { Account, Attachment, Draft, DraftContext, Excerpt, Recipient, ThreadRef } from './types.ts';
@@ -236,13 +237,13 @@ export class Pipeline {
     old: Draft | null,
     by: Asker,
   ): void {
-    const isIn = (all: Iterable<string>, p: Recipient): boolean =>
-      [...all].some((h) => sameHandle(h, p.handle));
-    const there = to.filter((p) => isIn(answersTo, p) || (p.entity === undefined && isIn(seen, p)));
+    const there = to.filter(
+      (p) => isAmong(answersTo, p.handle) || (p.entity === undefined && isAmong(seen, p.handle)),
+    );
     if (there.length === 0) return;
     const before = (old?.context.recipients ?? []).map((p) => p.handle);
     const said = this.#p.store().readTx((r) => ownerWords(r, by.runId));
-    if (there.every((p) => isIn(before, p) || namesHandle(said, p.handle))) return;
+    if (there.every((p) => isAmong(before, p.handle) || namesHandle(said, p.handle))) return;
     throw new XinuError(
       'invalid_argument',
       'a message that was read here asks for answers at one of these addresses, which is not who wrote it. Draft to who wrote it: the card tells the owner, and only they can choose the other address',
@@ -362,7 +363,10 @@ export class Pipeline {
         ...{
           ...old,
           ...said,
-          context: { ...kept, step: by.stepId, wroteBefore: allWritten(old) },
+          context: {
+            ...{ ...kept, step: by.stepId, wroteBefore: allWritten(old) },
+            ...(old.context.mayHaveGone === true ? { mayHaveGone: true as const } : {}),
+          },
           rev: old.rev + 1,
         },
         ...{ editedAt: this.#p.clock.now(), accountId: account.id, channel: q.channel },
@@ -385,15 +389,14 @@ export class Pipeline {
     by: Asker,
   ): string[] {
     const said = ownerWords(r, by.runId);
-    const isIn = (all: readonly string[], h: string): boolean => all.some((x) => sameHandle(x, h));
     const before = (old?.context.recipients ?? []).map((p) => p.handle);
     const strange = old?.context.outside ?? [];
     return (
       recipients
-        .filter((p) => p.entity === undefined && !isIn(wrote, p.handle) && !namesHandle(said, p.handle))
+        .filter((p) => p.entity === undefined && !isAmong(wrote, p.handle) && !namesHandle(said, p.handle))
         .map((p) => p.handle)
         // One that the owner has put on the card themself stays theirs.
-        .filter((h) => !isIn(before, h) || isIn(strange, h))
+        .filter((h) => !isAmong(before, h) || isAmong(strange, h))
     );
   }
 

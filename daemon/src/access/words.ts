@@ -176,6 +176,7 @@ const NEVER: Readonly<Record<string, string>> = {
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',
   media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
+  cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
   connect: 'Installing something new, or connecting an account',
   'mcp:*.*':
     'Using a tool of an outside service that you added. It asks until you choose "Always" on its card',
@@ -186,6 +187,7 @@ const NEVER: Readonly<Record<string, string>> = {
   house_guarded: 'Locks, garage doors, alarms, valves and heating at home',
   'house.act': ACTS,
   'house.scene': ACTS,
+  'house.describe': 'Taking on a connector that a bot wrote for a maker. You sign its exact text',
   'browser.act':
     'Pressing and filling in on websites, except for looking something up where you told it to look',
   'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',

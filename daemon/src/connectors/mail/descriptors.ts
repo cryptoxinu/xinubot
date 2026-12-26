@@ -10,10 +10,12 @@ import type {
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
+import { sameHandle } from '../../voices/addresses.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { ProviderRefused } from './client.ts';
 import { enteredIn } from './imap/index.ts';
-import { type MailConnector, configOf, ownIn } from './index.ts';
+import { type MailConnector, configOf, notedFrom, ownIn } from './index.ts';
+import { endSwitches } from './switches.ts';
 import type { MailBackend } from './types.ts';
 
 export interface DescriptorParts {
@@ -147,7 +149,7 @@ function common(
   id: MailBackend['id'],
 ): Pick<
   ConnectionDescriptor,
-  'group' | 'accountKind' | 'route' | 'can' | 'config' | 'proof' | 'health' | 'catchUp'
+  'group' | 'accountKind' | 'route' | 'can' | 'config' | 'proof' | 'health' | 'catchUp' | 'otherPerson'
 > {
   const backend = p.backends[id];
   return {
@@ -185,7 +187,12 @@ function common(
         const { address, ownAddresses, name, readUnder } = configOf(now);
         if (JSON.stringify(config) === JSON.stringify({ address, ownAddresses, name, readUnder })) return;
         changeRow(t, p.clock, a.id, { config });
+        // The same person with another address: the owner has switched it on for the one of before. What another person
+        // left here is over by now, and what the owner has signed since is meant for this one.
+        const before = notedFrom(now);
+        if (before !== null && !sameHandle(before.address, config.address)) endSwitches(t, now, 'address');
       });
     },
+    otherPerson: (t, a) => endSwitches(t, a, 'person'),
   };
 }

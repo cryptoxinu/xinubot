@@ -3,12 +3,13 @@ import type { Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
 import { isFirstContact } from '../policy/correspondents.ts';
 import type { Clock } from '../ports.ts';
+import { isAmong, sameHandle } from './addresses.ts';
 import type { VoiceBook } from './book.ts';
 import { flagged } from './drafts.ts';
 import { ownOf } from './exemplars.ts';
 import { targetBuilder } from './ports.ts';
 import { firstName } from './prompt.ts';
-import { ownerWords, sameHandle } from './relations.ts';
+import { ownerWords } from './relations.ts';
 import { resolveVoice } from './resolve.ts';
 import type { Account, Draft, DraftContext, MapRow, Recipient, Resolved, SamePerson } from './types.ts';
 import { type Named, whoGets } from './who.ts';
@@ -117,7 +118,15 @@ export function withPeople(
     c.recipients.some((p) => p.entity === undefined && sameHandle(p.handle, h)),
   );
   const elsewhere = c.answersTo ?? [];
-  const goes = elsewhere.some((h) => c.recipients.some((p) => sameHandle(p.handle, h)));
+  const readers = c.recipients.map((p) => p.handle);
+  const chosen = elsewhere.filter((h) => isAmong(readers, h));
+  // Of several the owner reads which of them get it, and not that one does.
+  const goes =
+    chosen.length === 0
+      ? 'This draft does not go there.'
+      : elsewhere.length === 1
+        ? 'This draft goes there.'
+        : `This draft goes to ${chosen.join(' and ')}.`;
   return (
     [
       ['unknown_audience', resolved.flags.includes('unknown_audience')],
@@ -136,9 +145,7 @@ export function withPeople(
       [
         'answers_elsewhere',
         elsewhere.length > 0,
-        `This message asks for answers to ${elsewhere.join(', ')}, which is not who wrote it. ${
-          goes ? 'This draft goes there.' : 'This draft does not go there.'
-        }`,
+        `This message asks for answers to ${elsewhere.join(', ')}, which is not who wrote it. ${goes}`,
       ],
       [
         'from_outside',

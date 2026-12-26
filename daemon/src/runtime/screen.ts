@@ -14,6 +14,8 @@ interface ScreenParts {
   newId: (p: IdPrefix) => string;
   /** Puts links in the place of the marks of sources, when something here knows them. */
   citations?: () => Pick<Citations, 'render'> | null;
+  /** An answer as the owner's rules for the work of its run want it (L89b). */
+  mended?: (r: Pick<Tx, 'prepare'>, runId: string, text: string) => string;
 }
 
 /** Well under what the store takes for one block, as it cleans each of them once more. */
@@ -152,10 +154,19 @@ export class Screen {
       this.#append(t, held);
       for (const { id, blocks } of parts)
         t.putMessage({
-          ...{ role: 'bot', source: 'bot', origin: 'agent', id, threadId, runId, blocks },
+          ...{ role: 'bot', source: 'bot', origin: 'agent', id, threadId, runId },
+          blocks: blocks.map((b) => this.#mended(t, b)),
           ...(by === undefined ? {} : { answeredBy: by }),
         });
     });
+  }
+
+  /** The devices have shown the answer as it came; its message takes the place of that. */
+  #mended(t: Tx, block: MessageBlock): MessageBlock {
+    const { mended } = this.#p;
+    return mended === undefined || block.type !== 'text'
+      ? block
+      : { ...block, text: mended(t, this.#ctx.run.id, block.text) };
   }
 
   /** A sentence written by code, in the place of an answer that did not come. */

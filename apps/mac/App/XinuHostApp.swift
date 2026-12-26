@@ -1,6 +1,7 @@
 import AppKit
 import Backup
 import DaemonHost
+import HelperCore
 import ServiceManagement
 import SwiftUI
 
@@ -109,14 +110,16 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
   private func assemble(_ config: HostConfig) async -> Assembly? {
     while !Task.isCancelled {
       do {
-        if DataRoot.isClosed() { throw StartHold.VolumeIsClosed() }
+        if let volume = ThisMac(dataFolder: DataRoot.folder).closedVolume {
+          throw StartHold.NoVolume(state: volume)
+        }
         let assembly = try Assembly(config: config, outside: .init(config))
         held = nil
         return assembly
       } catch {
         let hold = StartHold(error)
-        // Both end by themselves, and a window that wants an answer would hold up the start.
-        if held != hold && hold != .locked && hold != .closed { show(hold.sentence) }
+        // A window that wants an answer would hold up the start once it is repaired. The menu says these.
+        if held != hold && !hold.isQuiet { show(hold.sentence) }
         held = hold
         guard hold != .damaged else { return nil }
         try? await Task.sleep(for: .seconds(5))

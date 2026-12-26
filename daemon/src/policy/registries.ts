@@ -1,4 +1,4 @@
-import type { Json, JsonObject, SendTarget, Subject } from '@xinu/proto';
+import type { ErrorCode, Json, JsonObject, SendTarget, Subject } from '@xinu/proto';
 import type { AccessManifest } from '../access/index.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
@@ -37,14 +37,20 @@ export interface WorkSays {
   /** Each begins with `work.`; they hold ids and digests only. */
   ruleIds: string[];
 }
+/** What came of a call. `failed` without a code: its tool says no more than that. */
+export type WorkCame = { is: 'done' } | { is: 'unknown' } | { is: 'failed'; code?: ErrorCode };
+/** The rule in the owner's own words; or, where the order of the work speaks and no rule, a sentence of ours. */
+export type WorkWords = { work: string; rule: string } | { work: string; sentence: string };
 /** The rules that the owner gave for a kind of work, which hold over every mode, grant and setting (R-606). */
 export interface WorkRules {
   /** Whether the owner gave any rule for what this run works on. */
   holds(r: Reader, runId: string, now: number): boolean;
   /** Null when no rule speaks of it. Whoever throws here blocks the action. */
   of(r: Reader, a: ProposedAction, now: number): WorkSays | null;
-  /** The rule in the owner's own words, and what the work is called; null once the rule is gone. */
-  wordsOf(r: Reader, ruleId: string): { work: string; rule: string } | null;
+  /** What the work is called, and what holds the call back; null once the rule is gone. */
+  wordsOf(r: Reader, ruleId: string): WorkWords | null;
+  /** Told of a call that is over and was no action, in the transaction that keeps its result. */
+  came(t: Tx, a: ProposedAction, came: WorkCame, now: number): void;
 }
 /** Whether somebody is in a group of the owner's own contacts. */
 export type ContactsGroup = (r: Reader, group: string, who: { account: string; handle: string }) => boolean;

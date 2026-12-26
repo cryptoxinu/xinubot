@@ -275,7 +275,8 @@
         "reply_window",
         "out_of_scope",
         "no_right",
-        "copy_only"
+        "copy_only",
+        "switched_off"
       ]
     },
     "ThreadFork": {
@@ -325,7 +326,9 @@
         "origin": { "$ref": "common.json#/$defs/Origin" },
         "chips": { "description": "One for each item that a range of the blocks names.", "type": "array", "items": { "$ref": "#/$defs/VaultChip" } },
         "answeredBy": { "$ref": "#/$defs/AnsweredBy" },
-        "guest": { "description": "The bot that the owner has called into this talk with @name. With the role peer these are its own words, under its name and face. With the role system code tells of it: that it was called, or why no answer comes. runId is its run, which can be stopped.", "$ref": "common.json#/$defs/Slug" },
+        "guest": { "description": "The bot that the owner has called into this talk with @name. With the role peer these are its own words, under its name and face. With the role system code tells of it: that it was called, or why no answer comes. runId is its run, which can be stopped. The bot of the talk itself stands here when it answers a question beside its work.", "$ref": "common.json#/$defs/Slug" },
+        "asked": { "description": "With guest: the message of the owner that called it, or that was asked beside the work.", "$ref": "common.json#/$defs/MessageId" },
+        "beside": { "description": "A message of the owner that is answered beside the work: the run at work in this talk does not read it.", "type": "boolean" },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
