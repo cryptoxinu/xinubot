@@ -90,7 +90,8 @@ public enum RuleAsk: Hashable, Sendable {
     }
   }
   case rule(Rule)
-  case limit(String)
+  /// As the signed body names it. That of one task says which task, and how much it is now.
+  case limit(String, run: RunId? = nil, now: Int? = nil)
   case grant(String)
 
   /// As a notice names it. Nil when it names none of them.
@@ -99,7 +100,7 @@ public enum RuleAsk: Hashable, Sendable {
       self = .rule(
         Rule(ids: [rule], bot: values["bot"], space: values["space"], act: values["act"]))
     } else if let limit = values["limit"], !limit.isEmpty {
-      self = .limit(limit)
+      self = .limit(limit, run: values["run"], now: values["ceilingMicro"].flatMap { Int($0) })
     } else if let grant = values["grant"], !grant.isEmpty {
       self = .grant(grant)
     } else {

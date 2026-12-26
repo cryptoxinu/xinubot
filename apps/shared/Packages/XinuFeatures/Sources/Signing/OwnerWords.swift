@@ -61,7 +61,7 @@ enum OwnerWords {
       // Its whole text stands below.
       case .policy: []
       case .limit(let limit):
-        [("Counts for", SpendingLimit(key: limit.limit).line), ("Only for the run", limit.runId)]
+        [("Counts for", SpendingLimit(key: limit.limit).line), ("The task", limit.runId)]
       case .proposal: []
       case .automation: []
       case .purge(let purge):

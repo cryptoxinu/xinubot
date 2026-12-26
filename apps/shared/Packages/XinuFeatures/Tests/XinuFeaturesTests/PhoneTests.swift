@@ -147,7 +147,96 @@ import XinuVerify
     // What the company does not say is no zero.
     #expect(signIns.profiles.first?.left == nil)
     let left = SpendingWords.left(of: try #require(signIns.profiles.first), now: Date())
-    #expect(left.hasPrefix("Anthropic doesn’t say how much is left."))
+    #expect(left.hasPrefix("Anthropic doesn’t say how much is left. No credit entered."))
+    #expect(usage.byProvider.map(\.provider) == ["anthropic", "openai"])
+    #expect(
+      usage.byProvider.last.map { SpendingWords.cost($0.costMicro, estimated: $0.estimated) }
+        == "about $2.30")
+    #expect(SpendingLimit(key: "unattended_month").title { $0 } == "In a month while you are away")
+  }
+
+  private func limit(_ key: String, _ spent: Int, reachedOn: String? = nil) throws -> Usage.Limit {
+    var row: [String: Any] = [
+      "limit": key, "spentMicro": spent, "heldMicro": 0, "ceilingMicro": 100,
+      "leftMicro": max(0, 100 - spent),
+    ]
+    row["reachedOn"] = reachedOn
+    return try JSONDecoder().decode(
+      Usage.Limit.self, from: JSONSerialization.data(withJSONObject: row))
+  }
+
+  /// Beside each limit stands when it is reached or that it is not, and what waits where it stands.
+  @Test func aLimitSaysWhereItStands() throws {
+    let far = try limit("month", 79)
+    #expect(SpendingWords.standing(far) == "At this week’s pace it is not reached this month.")
+    #expect(!SpendingWords.isNear(far) && SpendingWords.waits([far]) == nil)
+    let day = try limit("day", 80)
+    #expect(SpendingWords.standing(day) == "At this week’s pace it is not reached today.")
+    #expect(SpendingWords.isNear(day))
+    #expect(SpendingWords.waits([far, day])?.contains("that can wait do so now") == true)
+    #expect(SpendingWords.waits([try limit("month", 90)])?.contains("most important") == true)
+    #expect(SpendingWords.waits([try limit("month", 100)])?.contains("every routine") == true)
+    // That of one bot stops that bot alone.
+    #expect(SpendingWords.waits([try limit("bot_day", 100)]) == nil)
+    #expect(SpendingWords.standing(try limit("day", 100)).hasPrefix("It is reached."))
+    #expect(SpendingWords.changed(from: 5_000_000, to: 10_000_000) == "$10, until now $5")
+    #expect(SpendingWords.changed(from: nil, to: 10_000_000) == "$10")
+  }
+
+  @Test func littleCreditIsMarked() throws {
+    func signIn(_ left: String) throws -> SignIns.SignIn {
+      let used = #"{"requests":0,"tokens":0,"costMicro":0}"#
+      return try JSONDecoder().decode(
+        SignIns.SignIn.self,
+        from: Data(
+          #"{"provider":"anthropic","profile":"p","label":"Key","paidBy":"request","state":"ok","left":\#(left),"today":\#(used),"month":\#(used)}"#
+            .utf8))
+    }
+    #expect(SpendingWords.isLow(try signIn(#"{"creditMicro":{"left":20,"of":100}}"#)))
+    #expect(!SpendingWords.isLow(try signIn(#"{"creditMicro":{"left":21,"of":100}}"#)))
+    #expect(!SpendingWords.isLow(try signIn(#""unknown""#)))
+  }
+
+  @Test func aSpaceWithOneProviderSaysSo() {
+    func entry(_ key: String, _ kind: String = "model", counts: Bool = true) -> Rules.Item {
+      Rules.Item(
+        kind: "provider_entry", key: key, value: .object(["kind": .string(kind)]), counts: counts)
+    }
+    let alone = ModelsPage.alone(
+      Rules(items: [
+        entry("personal/anthropic"), entry("personal/openai"), entry("work/anthropic"),
+        entry("work/search", "search"), entry("work/openai", counts: false),
+      ]))
+    #expect(alone.map(\.space) == ["work"] && alone.map(\.provider) == ["anthropic"])
+    #expect(
+      SpendingWords.onlyOne("work", "anthropic").hasPrefix("In Work only Anthropic may answer."))
+  }
+
+  /// A task that waits for more money gets it with a signature that names the task.
+  @Test func oneTaskGetsMore() async throws {
+    let (demo, workspace) = try await open()
+    #expect(
+      RuleAsk(["limit": "run", "run": "run_1", "ceilingMicro": "5000000"])
+        == .limit("run", run: "run_1", now: 5_000_000))
+    guard
+      case .owner(let body) = OwnerAsk.limits([("run", 10 * Money.dollar)], ofRun: "run_1"),
+      case .limit(let limit) = body
+    else {
+      Issue.record("another request")
+      return
+    }
+    #expect(limit.limit == "run" && limit.runId == "run_1")
+    let model = await signed(body, workspace)
+    #expect(model.before["month"] == 100_000_000)
+    await model.sign()
+    #expect(model.problem == nil)
+    #expect(demo.vault.state.withLock { $0.prompts } == ["Allow $10 for this task"])
+    guard case .limits(let several) = OwnerAsk.limits([("run", 1), ("day", 2)], ofRun: "run_1")
+    else {
+      Issue.record("one after the other")
+      return
+    }
+    #expect(several.map(\.runId) == ["run_1", nil])
   }
 
   @Test func aLimitHoldsOnlyWhenItIsSigned() async throws {

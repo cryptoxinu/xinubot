@@ -2,7 +2,18 @@ import type { Tx } from '../store/index.ts';
 import { type Limit, credit, systemLimits } from './budget.ts';
 import { ceilingOf, narrowLimits } from '../policy/signed-items.ts';
 import type { UsageReport } from './types.ts';
-import { ALL, assumedFree, costBy, held, ofAutomation, ofBot, settled, shownTo } from './usage.ts';
+import {
+  ALL,
+  assumedFree,
+  costBy,
+  costOf,
+  held,
+  ofAutomation,
+  ofBot,
+  settled,
+  settledCost,
+  shownTo,
+} from './usage.ts';
 import { overrunOf } from './usage-months.ts';
 import { dayOf, dayStart, monthOf, ownerZone } from './zone.ts';
 
@@ -22,19 +33,19 @@ export function usageReport(r: Reader, now: number, deviceId?: string): UsageRep
   );
   return {
     zone,
-    byDay: byDay.map((day) => ({ day: day.name, costMicro: settled(r, { ...ALL, period: day }) })),
+    byDay: byDay.map((day) => ({ day: day.name, ...settledCost(r, { ...ALL, period: day }) })),
     byBot: costBy(r, 'r.bot AS bot', lines).map((c) => ({
       bot: String(c['bot']),
-      costMicro: Number(c['cost']),
+      ...costOf(c),
     })),
     byAutomation: costBy(r, 'a.bot AS bot, a.automation AS automation', {
       ...lines,
       where: `a.automation IS NOT NULL AND ${lines.where}`,
     }).map((c) => ({
-      ...{ bot: String(c['bot']), automation: String(c['automation']), costMicro: Number(c['cost']) },
+      ...{ bot: String(c['bot']), automation: String(c['automation']), ...costOf(c) },
     })),
     byProvider: costBy(r, 'u.provider AS provider', lines).map((c) => ({
-      ...{ provider: String(c['provider']), costMicro: Number(c['cost']) },
+      ...{ provider: String(c['provider']), ...costOf(c) },
     })),
     limits: limitsInForce(r, now, zone).map((l) => standing(r, l, now, zone)),
     credits: r

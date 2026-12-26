@@ -33,6 +33,8 @@ final class SigningModel {
   private(set) var problem: String?
   /// What there is to know after it was taken. The sheet stays until the owner has read it.
   private(set) var note: String?
+  /// How much each limit on the sheet allows until now, where the Mac could say it. It is not signed.
+  private(set) var before: [String: Int] = [:]
   /// The end of what is shown now was on screen.
   private(set) var wasReadToTheEnd = false
   /// Goes up with everything that is new to read. The end of the sheet is a new one with it, so it has to come on
@@ -149,6 +151,7 @@ final class SigningModel {
 
   func load() async {
     guard case .loading = content else { return }
+    await readLimits()
     switch item.request {
     case .decision(let approval, let decision):
       show(.decision(approval, differences: []))
@@ -166,6 +169,18 @@ final class SigningModel {
         show(.decision(approval, differences: differences))
       } catch { refuse(Words.problem(error)) }
     }
+  }
+
+  private func readLimits() async {
+    switch item.request {
+    case .limits, .owner(.limit): break
+    default: return
+    }
+    guard workspace.link.isLive, let usage: Usage = try? await workspace.load("/usage") else {
+      return
+    }
+    before = Dictionary(
+      usage.limits.map { ($0.key, $0.ceilingMicro) }, uniquingKeysWith: { one, _ in one })
   }
 
   /// A sheet can be open before the way to the Mac is, as at the start of the app. What it could not read it reads now.

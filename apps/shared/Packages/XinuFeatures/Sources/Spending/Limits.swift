@@ -9,6 +9,10 @@ struct SpendingLimit: Identifiable, Equatable {
   static let month = SpendingLimit(key: "month")
   static let day = SpendingLimit(key: "day")
   static let away = SpendingLimit(key: "unattended_day")
+  /// The part of the month that may go while the owner is away. It follows the limit of the month, so nobody sets it.
+  static let awayInMonth = SpendingLimit(key: "unattended_month")
+  /// Of one task, which the signed body names.
+  static let task = SpendingLimit(key: "run")
   /// Those that everybody has. Without the first two nothing is spent at all.
   static let usual = [month, day, away]
 
@@ -26,6 +30,8 @@ struct SpendingLimit: Identifiable, Equatable {
     case .month: return "In a month"
     case .day: return "In a day"
     case .away: return "In a day while you are away"
+    case .awayInMonth: return "In a month while you are away"
+    case .task: return "For this task"
     default:
       let (kind, of) = parts
       return kind == "bot_day" ? "\(name(of)) in a day" : "\(Self.routine(of)) in a day"
@@ -35,7 +41,8 @@ struct SpendingLimit: Identifiable, Equatable {
   var line: String {
     switch self {
     case .month, .day: "All your bots together"
-    case .away: "For what they do without you there"
+    case .away, .awayInMonth: "For what they do without you there"
+    case .task: "It waits for this and then goes on"
     default: parts.kind == "bot_day" ? "This bot alone" : "This routine alone"
     }
   }
@@ -47,6 +54,7 @@ struct SpendingLimit: Identifiable, Equatable {
     case .month: return "Allow \(amount) a month"
     case .day: return "Allow \(amount) a day"
     case .away: return "Allow \(amount) a day while you are away"
+    case .task: return "Allow \(amount) for this task"
     default: return "Allow \(amount) a day for \(Self.routine(parts.of))"
     }
   }

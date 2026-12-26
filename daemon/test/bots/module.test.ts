@@ -149,7 +149,7 @@ test('home.routes: an edit names what it changed, and is taken back', async (t) 
     assert.deepEqual([code, details['text']], ['conflict', 'One.\n']);
     return true;
   });
-  const history = await b.route<{ commits: JsonObject[] }>('GET /home/history', {
+  const history = await b.route<{ commits: Record<string, string | undefined>[] }>('GET /home/history', {
     query: { path: SOUL, limit: 10 },
   });
   assert.deepEqual(
@@ -158,8 +158,8 @@ test('home.routes: an edit names what it changed, and is taken back', async (t) 
   );
   // Each says what it changed, and what taking it back would change now, before anybody does that.
   const [newest, first] = history.commits;
-  assert.match(String(newest?.['diff']), /^\+One\.$/m);
-  assert.equal(String(newest?.['back']).includes('\n-One.\n'), true);
+  assert.match(newest?.['diff'] ?? '', /^\+One\.$/m);
+  assert.match(newest?.['back'] ?? '', /^-One\.$/m);
   assert.deepEqual([newest?.['stays'], first?.['stays']], [undefined, 'first']);
   await b.route('POST /home/revert', { body: { commit: changeId, clientOpId: 'op' } });
   assert.equal(b.text(SOUL), was);

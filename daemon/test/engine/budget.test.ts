@@ -192,6 +192,26 @@ test('budget.cases', async (t) => {
     assert.deepEqual(x.e.budget.report().assumedFree, { count: 2, wouldCostMicro: 500 });
     await w.end();
   });
+  await t.test('what was reckoned here says so', async (t) => {
+    const x = await limited(t);
+    const w = await atWork(x);
+    spend(w.ctx, 100);
+    spend(w.ctx, 30, { provider: 'q', estimated: true });
+    const { byBot, byProvider, byDay } = x.e.budget.report();
+    assert.deepEqual(byProvider, [
+      { provider: 'p', costMicro: 100 },
+      { provider: 'q', costMicro: 30, estimated: true },
+    ]);
+    assert.deepEqual(byBot, [{ bot: 'primary', costMicro: 130, estimated: true }]);
+    assert.deepEqual(
+      byDay.slice(-2).map((d) => [d.costMicro, d.estimated]),
+      [
+        [0, undefined],
+        [130, true],
+      ],
+    );
+    await w.end();
+  });
   await t.test('the lines of a thread that is private to another device', async (t) => {
     const x = await limited(t);
     const thread = x.thread();
@@ -357,6 +377,15 @@ test('budget.cases', async (t) => {
     const u = await atWork(x);
     assert.equal(refused(u.ctx, 40).limit, 'bot_day');
     for (const r of [a, u]) await r.end();
+    // Each notice names its limit as the owner signs it, and that of one task the task and how much it is now.
+    assert.deepEqual(
+      x.cards('notice').map((c) => (c.body['opens'] as { values: unknown } | undefined)?.values),
+      [
+        { limit: 'automation:primary/digest' },
+        { limit: 'run', run: w.run.id, ceilingMicro: 50 },
+        { limit: 'bot_day:primary' },
+      ],
+    );
   });
   await t.test('nobody raises it', async (t) => {
     const x = await limited(t, { day: 10 });

@@ -270,7 +270,10 @@ struct PlaceView: View {
     case .kept: KeptPage(workspace: workspace, stage: stage)
     case .access(let bot): AccessPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
     case .rules(let bot): RulesPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
-    case .rule(.limit): LimitsPage(workspace: workspace, roster: roster, stage: stage)
+    case .rule(.limit(let limit, let run, let now)):
+      LimitsPage(
+        workspace: workspace, roster: roster, stage: stage, first: limit,
+        task: run.map { LimitsPage.OfTask(run: $0, now: now ?? 0) })
     case .rule(let rule): RulePage(rule, roster: roster, stage: stage, go: go).id(rule)
     case .allow(let bot): NewAllowancePage(bot: bot, roster: roster, stage: stage)
     case .memory(let bot):

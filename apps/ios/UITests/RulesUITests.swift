@@ -21,6 +21,13 @@ final class RulesUITests: DemoCase {
     picture("rule-mode")
   }
 
+  func testTheAmountsOfTheDaysStandInNumbersToo() {
+    start("talks", ["XINU_OPEN": "models"])
+    tap("models.numbers")
+    see("models.days")
+    picture("models-days")
+  }
+
   func testAFloorRuleSaysWhyThereIsNothingToChoose() {
     start("talks", ["XINU_OPEN": "rule.floor.money"])
     see("rule.floor.money")

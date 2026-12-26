@@ -422,7 +422,8 @@
         kind: "text_rule", key: "txt_1", value: .string("Never book a flight before eight."),
         words: "Never book a flight before eight."),
       Rules.Item(
-        kind: "provider_entry", key: "personal/anthropic", value: .object([:]),
+        kind: "provider_entry", key: "personal/anthropic",
+        value: .object(["kind": .string("model")]),
         words:
           "Anthropic may answer in Personal, with Claude Opus 5.6. You confirm that Anthropic does not train on what you send."
       ),

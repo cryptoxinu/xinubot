@@ -6,19 +6,24 @@ public struct Usage: Decodable, Sendable, Equatable {
   public struct Day: Decodable, Sendable, Equatable {
     public let day: String
     public let costMicro: Int
+    /// Some of it was reckoned on the Mac, since the provider did not say what it cost.
+    public let estimated: Bool?
   }
   public struct OfBot: Decodable, Sendable, Equatable {
     public let bot: Slug
     public let costMicro: Int
+    public let estimated: Bool?
   }
   public struct OfAutomation: Decodable, Sendable, Equatable {
     public let bot: Slug
     public let automation: Slug
     public let costMicro: Int
+    public let estimated: Bool?
   }
   public struct OfProvider: Decodable, Sendable, Equatable {
     public let provider: String
     public let costMicro: Int
+    public let estimated: Bool?
   }
   public struct Limit: Decodable, Sendable, Equatable {
     public let limit: String

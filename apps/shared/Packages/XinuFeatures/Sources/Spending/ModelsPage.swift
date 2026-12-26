@@ -15,6 +15,8 @@ struct ModelsPage: View {
   @State private var signIns = Reading<SignIns>()
   @State private var prices = Reading<Prices>()
   @State private var choice = Reading<ModelChoice>()
+  /// The amounts of the days in words, below their picture.
+  @State private var showsDays = false
 
   var body: some View {
     SidePage("Models", id: "models") {
@@ -46,7 +48,8 @@ struct ModelsPage: View {
     async let two: Void = signIns.read("/models/usage", of: workspace)
     async let three: Void = prices.read("/prices", of: workspace)
     async let four: Void = choice.read("/models/choice?role=talk&scope=everyone", of: workspace)
-    _ = await (one, two, three, four)
+    async let five: Void = roster.access.load()
+    _ = await (one, two, three, four, five)
   }
 
   @ViewBuilder private var waiting: some View {
@@ -68,25 +71,27 @@ struct ModelsPage: View {
           ProgressBar(Self.part(month))
           Text(verbatim: SpendingWords.left(month)).font(Letters.second)
             .foregroundStyle(Tint.text2)
-          if let pace = SpendingWords.pace(month) {
-            Text(verbatim: pace).font(Letters.second.medium).foregroundStyle(Tint.ink)
-              .accessibilityIdentifier("models.pace")
-          }
+          Text(verbatim: SpendingWords.standing(month)).font(Letters.second.medium)
+            .foregroundStyle(Tint.ink).accessibilityIdentifier("models.pace")
         }
         .accessibilityElement(children: .combine).accessibilityIdentifier("models.month")
       } else {
         CardHead(
           Text("Nothing may be spent yet"), line: Text("Say how much in a day and in a month."))
       }
-      if usage.byDay.contains(where: { $0.costMicro > 0 }) { DayBars(week(usage)) }
+      if let waits = SpendingWords.waits(usage.limits) {
+        Label(waits, systemImage: "exclamationmark.circle").font(Letters.second.medium)
+          .foregroundStyle(Tint.ink).fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("models.waits")
+      }
+      if usage.byDay.contains(where: { $0.costMicro > 0 }) { days(usage) }
       Facts {
         ForEach(others(usage), id: \.key) { limit in
           FactRow(Text(verbatim: SpendingLimit(key: limit.key).title(name))) {
             VStack(alignment: .leading, spacing: 0) {
               Text(verbatim: SpendingWords.left(limit))
-              if let pace = SpendingWords.pace(limit) {
-                Text(verbatim: pace).font(Letters.small).foregroundStyle(Tint.text2)
-              }
+              Text(verbatim: SpendingWords.standing(limit)).font(Letters.small)
+                .foregroundStyle(SpendingWords.isNear(limit) ? Tint.ink : Tint.text2)
             }
           }
         }
@@ -102,6 +107,30 @@ struct ModelsPage: View {
     .padding(Space.l).ground(.card)
   }
 
+  /// The picture of the week, and the same numbers in words for whoever wants to read them.
+  @ViewBuilder private func days(_ usage: Usage) -> some View {
+    DayBars(week(usage))
+    if showsDays {
+      Facts {
+        ForEach(usage.byDay.suffix(7).reversed(), id: \.day) { day in
+          FactRow(Text(verbatim: Self.name(day))) {
+            Text(verbatim: SpendingWords.cost(day.costMicro, estimated: day.estimated))
+              .monospacedDigit()
+          }
+        }
+      }
+      .accessibilityIdentifier("models.days")
+    }
+    QuietAction(
+      to: showsDays ? Text("Hide the amounts") : Text("Each day in numbers"), id: "models.numbers"
+    ) { showsDays.toggle() }
+  }
+
+  private static func name(_ day: Usage.Day) -> String {
+    SpendingWords.date(day.day)?.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+      ?? day.day
+  }
+
   private static func part(_ limit: Usage.Limit) -> Double {
     limit.ceilingMicro > 0 ? Double(limit.spentMicro) / Double(limit.ceilingMicro) : 1
   }
@@ -114,13 +143,17 @@ struct ModelsPage: View {
       return DayBars.Day(
         id: day.day, letter: date?.formatted(.dateTime.weekday(.narrow)) ?? "",
         name: date?.formatted(.dateTime.weekday(.wide)) ?? day.day, value: Double(day.costMicro),
-        words: Money.words(day.costMicro))
+        words: SpendingWords.cost(day.costMicro, estimated: day.estimated))
     }
   }
 
   private func name(_ bot: Slug) -> String { roster.entry(bot)?.face.name ?? Words.space(bot) }
 
   // MARK: Who used it
+
+  private func amount(_ micro: Int, _ estimated: Bool?) -> some View {
+    Text(verbatim: SpendingWords.cost(micro, estimated: estimated)).monospacedDigit()
+  }
 
   @ViewBuilder private func shares(_ usage: Usage) -> some View {
     if !usage.byBot.isEmpty {
@@ -131,7 +164,7 @@ struct ModelsPage: View {
             roster.entry(share.bot)?.face ?? BotFace(slug: share.bot, name: name(share.bot)),
             size: Size.Avatar.list)
         } end: {
-          Text(verbatim: Money.words(share.costMicro)).monospacedDigit()
+          amount(share.costMicro, share.estimated)
         }
         .padding(.horizontal, -Space.l).accessibilityElement(children: .combine)
       }
@@ -145,9 +178,21 @@ struct ModelsPage: View {
         ) {
           Tile("arrow.triangle.2.circlepath")
         } end: {
-          Text(verbatim: Money.words(share.costMicro)).monospacedDigit()
+          amount(share.costMicro, share.estimated)
         }
         .padding(.horizontal, -Space.l).accessibilityElement(children: .combine)
+      }
+    }
+    if !usage.byProvider.isEmpty {
+      GroupLabel("By provider", note: "this month").padding(.horizontal, -Space.l)
+      ForEach(usage.byProvider, id: \.provider) { share in
+        ListRow(Text(verbatim: SpendingWords.provider(share.provider))) {
+          Tile("sparkles")
+        } end: {
+          amount(share.costMicro, share.estimated)
+        }
+        .padding(.horizontal, -Space.l).accessibilityElement(children: .combine)
+        .accessibilityIdentifier("models.provider.\(share.provider)")
       }
     }
     if let asked = usage.askedMost {
@@ -166,8 +211,28 @@ struct ModelsPage: View {
 
   // MARK: The sign-ins
 
+  /// The spaces in which one provider alone may answer.
+  static func alone(_ rules: Rules?) -> [(space: Slug, provider: String)] {
+    var all: [Slug: [String]] = [:]
+    for item in rules?.items ?? [] where item.kind == "provider_entry" && item.counts {
+      let parts = item.key.split(separator: "/", maxSplits: 1).map(String.init)
+      // Those that search or listen stand in the same list.
+      guard parts.count == 2, case .object(let entry) = item.value,
+        entry["kind"] == .string("model")
+      else { continue }
+      all[parts[0], default: []].append(parts[1])
+    }
+    return all.filter { $0.value.count == 1 }.sorted { $0.key < $1.key }
+      .map { ($0.key, $0.value[0]) }
+  }
+
   @ViewBuilder private func used(_ all: [SignIns.SignIn]) -> some View {
     GroupLabel("What is left").padding(.horizontal, -Space.l)
+    ForEach(Self.alone(roster.access.rules), id: \.space) { alone in
+      Text(verbatim: SpendingWords.onlyOne(alone.space, alone.provider)).font(Letters.second)
+        .foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, Space.s).accessibilityIdentifier("models.only.\(alone.space)")
+    }
     ForEach(all, id: \.profile) { signIn in
       SignInCard(signIn: signIn, workspace: workspace, stage: stage) { await read() }
     }
@@ -188,6 +253,11 @@ private struct SignInCard: View {
       CardHead(
         Text(verbatim: signIn.label),
         line: Text(verbatim: SpendingWords.left(of: signIn, now: workspace.now())))
+      if SpendingWords.isLow(signIn) {
+        Label("Little of your credit is left", systemImage: "exclamationmark.circle")
+          .font(Letters.small.medium).foregroundStyle(Tint.ink)
+          .accessibilityIdentifier("credit.\(signIn.provider).low")
+      }
       if signIn.paidBy == "request" {
         if asks {
           AmountEntry("How much did you pay in?", text: $typed, id: "credit.\(signIn.provider)") {

@@ -1,4 +1,5 @@
 import type { Tx } from '../store/index.ts';
+import type { Cost } from './types.ts';
 import type { Period } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
@@ -40,13 +41,23 @@ const FROM = 'JOIN runs r ON r.id = u.run_id JOIN runs a ON a.id = r.root_id';
 const during = (p?: Period): string => (p === undefined ? '' : ' AND u.created_at >= ? AND u.created_at < ?');
 const times = (p?: Period): number[] => (p === undefined ? [] : [p.from, p.to]);
 
-export function settled(r: Reader, s: Scope): number {
+/** Whether some of a sum was reckoned here, since the provider did not say what it cost. */
+const RECKONED = 'ifnull(max(u.estimated = 1 AND u.cost_micro > 0), 0) AS estimated';
+/** What a row says of its cost. */
+export const costOf = (row: Record<string, unknown> | undefined): Cost => ({
+  costMicro: Number(row?.['cost'] ?? 0),
+  ...(Number(row?.['estimated'] ?? 0) === 1 ? { estimated: true } : {}),
+});
+
+export const settled = (r: Reader, s: Scope): number => settledCost(r, s).costMicro;
+export function settledCost(r: Reader, s: Scope): Cost {
   const row = r
     .prepare(
-      `SELECT ifnull(sum(u.cost_micro), 0) AS n FROM usage u ${FROM} WHERE ${s.where}${during(s.period)}`,
+      `SELECT ifnull(sum(u.cost_micro), 0) AS cost, ${RECKONED} FROM usage u ${FROM}
+       WHERE ${s.where}${during(s.period)}`,
     )
     .get([...s.params, ...times(s.period)]);
-  return Number(row?.['n']);
+  return costOf(row);
 }
 export function held(r: Reader, s: Scope): number {
   const row = r
@@ -74,7 +85,7 @@ export function assumedFree(r: Reader, s: Scope): { count: number; wouldCostMicr
 export function costBy(r: Reader, columns: string, s: Scope): Record<string, string | number>[] {
   return r
     .prepare(
-      `SELECT ${columns}, sum(u.cost_micro) AS cost FROM usage u ${FROM}
+      `SELECT ${columns}, sum(u.cost_micro) AS cost, ${RECKONED} FROM usage u ${FROM}
        WHERE ${s.where}${during(s.period)} GROUP BY ${columns.replaceAll(/ AS \w+/g, '')} ORDER BY cost DESC`,
     )
     .all([...s.params, ...times(s.period)]) as Record<string, string | number>[];

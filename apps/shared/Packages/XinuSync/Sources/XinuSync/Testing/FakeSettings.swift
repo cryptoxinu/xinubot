@@ -459,18 +459,23 @@
           ? zip(bots, shares).map { ["bot": $0.slug, "costMicro": $1] as [String: Any] } : [],
         "byAutomation": hasSpent && !bots.isEmpty
           ? [["bot": bots[0].slug, "automation": "morning-overview", "costMicro": 2_300_000]] : [],
-        "byProvider": [["provider": "anthropic", "costMicro": hasSpent ? 34_200_000 : 0]],
-        "limits": keys.map { key -> [String: Any] in
-          let limit = settings.limits[key] ?? .init(0)
-          let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
-          var row: [String: Any] = [
-            "limit": parts[0], "spentMicro": limit.spent, "heldMicro": 0,
-            "ceilingMicro": limit.ceiling, "leftMicro": limit.ceiling - limit.spent,
-          ]
-          if parts.count > 1 { row["scope"] = parts[1] }
-          if let day = limit.reachedOn { row["reachedOn"] = day }
-          return row
-        },
+        "byProvider": hasSpent
+          ? [
+            ["provider": "anthropic", "costMicro": 31_900_000],
+            ["provider": "openai", "costMicro": 2_300_000, "estimated": true],
+          ] : [],
+        "limits":
+          (keys.map { key -> [String: Any] in
+            let limit = settings.limits[key] ?? .init(0)
+            let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
+            var row: [String: Any] = [
+              "limit": parts[0], "spentMicro": limit.spent, "heldMicro": 0,
+              "ceilingMicro": limit.ceiling, "leftMicro": limit.ceiling - limit.spent,
+            ]
+            if parts.count > 1 { row["scope"] = parts[1] }
+            if let day = limit.reachedOn { row["reachedOn"] = day }
+            return row
+          }) + share,
         "credits": [], "possibleOverrunMicro": 0,
       ]
       if let asked = settings.askedMost, let bot = bots.first {
@@ -479,6 +484,18 @@
         ]
       }
       return answer
+    }
+
+    /// The part of the month for work without the owner. The Mac works it out and nobody sets it.
+    private var share: [[String: Any]] {
+      guard let month = settings.limits["month"] else { return [] }
+      let ceiling = month.ceiling * 60 / 100
+      return [
+        [
+          "limit": "unattended_month", "spentMicro": 3_100_000, "heldMicro": 0,
+          "ceilingMicro": ceiling, "leftMicro": max(0, ceiling - 3_100_000),
+        ]
+      ]
     }
 
     private var signIn: [String: Any] {

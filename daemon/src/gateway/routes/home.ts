@@ -60,7 +60,7 @@ export function mountHome(o: Pick<BotRoutes, 'home' | 'edits' | 'ends' | 'words'
         room -= (shown.diff?.length ?? 0) + (shown.back?.length ?? 0);
         return { ...change, ...shown };
       });
-      return ok({ commits: commits as unknown as Json[] });
+      return ok({ commits });
     },
   });
 

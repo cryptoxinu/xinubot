@@ -96,12 +96,12 @@ struct SigningPage: View {
       }
     case .renewal(let grants):
       RenewalPage(model: model, grants: grants, bots: bots, now: workspace.now())
-    case .limits(let limits): LimitsToSign(limits: limits)
+    case .limits(let limits): LimitsToSign(limits: limits, before: model.before)
     case .grant(let grant, _): AllowPage(grant: grant, bots: bots, now: workspace.now())
     case .owner(let body, let change, let words, let connector):
       OwnerPage(
         request: body, change: change, words: words, connector: connector,
-        warning: OwnerWords.warning(body, now: workspace.now()))
+        warning: OwnerWords.warning(body, now: workspace.now()), before: model.before)
       ForEach(OwnerWords.automations(body), id: \.digest) {
         AutomationTick(model: model, item: $0, isOffered: OwnerWords.offersTicks(body))
       }
@@ -379,6 +379,7 @@ private struct RenewalPage: View {
 /// Several amounts at once. Each is a request of its own, and one Face ID signs all of them.
 private struct LimitsToSign: View {
   let limits: [OwnerLimit]
+  let before: [String: Int]
 
   var body: some View {
     SheetQuestion(question: "Allow these amounts?")
@@ -387,7 +388,8 @@ private struct LimitsToSign: View {
     Facts {
       ForEach(limits, id: \.limit) { limit in
         SignedFact(
-          SpendingLimit(key: limit.limit).title(Words.space), Money.words(limit.ceilingMicro))
+          SpendingLimit(key: limit.limit).title(Words.space),
+          SpendingWords.changed(from: before[limit.limit], to: limit.ceilingMicro))
       }
     }
     .padding(.top, Space.l)
@@ -401,6 +403,8 @@ struct OwnerPage: View {
   var connector: ChangeText?
   /// What it costs.
   let warning: String?
+  /// How much each limit allows until now.
+  var before: [String: Int] = [:]
 
   var body: some View {
     if let connector {
@@ -409,7 +413,13 @@ struct OwnerPage: View {
       SheetQuestion(question: OwnerWords.title(request, change) + "?")
     }
     if words.isEmpty {
-      Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
+      Facts {
+        if case .limit(let limit) = request, let now = before[limit.limit] {
+          SignedFact("Until now", Money.words(now))
+        }
+        ForEach(OwnerWords.fields(request)) { SignedFact($0) }
+      }
+      .padding(.top, Space.s)
     } else {
       VStack(alignment: .leading, spacing: Space.s) {
         ForEach(words, id: \.self) { line in

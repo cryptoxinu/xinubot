@@ -386,7 +386,7 @@ export class Budgets implements Budget {
     const actions: NoticeAction[] = isKnown ? ['open', 'ack'] : ['ack'];
     putNotice(t, {
       ...{ code: 'budget_reached', threadId: run.threadId, runId: run.id, actions },
-      ...(isKnown ? { opens: { place: 'editor_at' as const, values: { limit: no.limit } } } : {}),
+      ...(isKnown ? { opens: { place: 'editor_at' as const, values: whichLimit(no) } } : {}),
       text:
         no.ceiling === 0 && no.scope === no.limit
           ? 'Set a daily and a monthly spending limit first. Until then nothing that costs money is done.'
@@ -452,6 +452,15 @@ export function credit(
 }
 
 type Refused = Refusal & Pick<Limit, 'scope' | 'threadId' | 'isPart'>;
+/** As `POST /limits/raise` names it. The share for work without the owner follows the limit of the month. */
+function whichLimit({ limit, scope, ceiling }: Refused): Record<string, string | number> {
+  if (limit === 'run') return { limit, run: scope.slice('run:'.length), ceilingMicro: ceiling };
+  if (limit === 'unattended_month') return { limit: 'month' };
+  // The day stands at the end of the scope.
+  return {
+    limit: limit === 'automation' || limit === 'bot_day' ? scope.slice(0, scope.lastIndexOf(':')) : limit,
+  };
+}
 const isQuiet = (stepId: string): boolean => stepId.startsWith(QUIET);
 const isAmount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 const isUnattended = (l: LimitName): boolean => l === 'unattended_day' || l === 'unattended_month';

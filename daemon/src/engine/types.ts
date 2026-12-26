@@ -424,15 +424,20 @@ export interface Budget {
   report(deviceId?: string): UsageReport;
 }
 
+export interface Cost {
+  costMicro: number;
+  /** Some of it was reckoned here, since the provider did not say what it cost. */
+  estimated?: true;
+}
 export interface UsageReport {
   /** The owner's time zone, which days and months follow. */
   zone: string;
   /** The last 31 days, oldest first. */
-  byDay: { day: string; costMicro: number }[];
+  byDay: ({ day: string } & Cost)[];
   /** Of the present month, dearest first. */
-  byBot: { bot: string; costMicro: number }[];
-  byAutomation: { bot: string; automation: string; costMicro: number }[];
-  byProvider: { provider: string; costMicro: number }[];
+  byBot: ({ bot: string } & Cost)[];
+  byAutomation: ({ bot: string; automation: string } & Cost)[];
+  byProvider: ({ provider: string } & Cost)[];
   limits: {
     limit: LimitName;
     /** The bot or `<bot>/<automation>`, for a limit of one. */

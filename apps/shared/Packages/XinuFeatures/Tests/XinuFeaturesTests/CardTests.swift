@@ -174,6 +174,11 @@ import XinuSync
     #expect(stage.surface == nil && stage.signing == nil)
     await stage.perform(try #require(way(["limit": .string("day")])), card: nil)
     #expect(stage.rule == .limit("day"))
+    await stage.perform(
+      try #require(
+        way(["limit": .string("run"), "run": .string("run_1"), "ceilingMicro": .integer(5)])),
+      card: nil)
+    #expect(stage.rule == .limit("run", run: "run_1", now: 5))
     await stage.perform(try #require(way(["grant": .string("grt_1")])), card: nil)
     #expect(stage.rule == .grant("grt_1"))
     #expect(way(["something": .string("new")]) == nil && way([:]) == nil)
