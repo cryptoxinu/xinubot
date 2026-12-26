@@ -177,6 +177,31 @@
     { "method": "system.file_place", "params": { "path": "a.txt" }, "error": { "code": "invalid_argument" } },
     { "method": "system.file_place", "params": {}, "error": { "code": "invalid_argument" } },
     {
+      "method": "system.file_find",
+      "params": { "path": "/", "words": ["lease"], "limit": 20, "timeoutMs": 3000 },
+      "result": { "hits": [], "covered": false, "truncated": false }
+    },
+    {
+      "method": "system.file_find",
+      "params": { "path": "a", "words": ["lease"], "limit": 20, "timeoutMs": 3000 },
+      "error": { "code": "invalid_argument" }
+    },
+    {
+      "method": "system.file_find",
+      "params": { "path": "/", "words": [], "limit": 20, "timeoutMs": 3000 },
+      "error": { "code": "invalid_argument" }
+    },
+    {
+      "method": "system.file_find",
+      "params": { "path": "/nowhere", "words": ["lease"], "limit": 20, "timeoutMs": 3000 },
+      "error": { "code": "not_found" }
+    },
+    {
+      "method": "system.file_find",
+      "params": { "path": "/", "words": ["lease"], "limit": 201, "timeoutMs": 3000 },
+      "error": { "code": "invalid_argument" }
+    },
+    {
       "method": "system.file_publish",
       "params": { "path": "/nowhere/a.txt", "temporary": "/nowhere/.a.new", "replaces": true },
       "error": { "code": "not_found" }
