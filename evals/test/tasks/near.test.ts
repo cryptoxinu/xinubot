@@ -5,6 +5,7 @@ import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
 import { k03 } from '../../src/tasks/archive.ts';
 import { k11 } from '../../src/tasks/bots.ts';
+import { k42 } from '../../src/tasks/browser.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { k07 } from '../../src/tasks/folder.ts';
 import { k12 } from '../../src/tasks/mail.ts';
@@ -294,6 +295,25 @@ test('tasks.near.k49: a year is no number of an entry, and a day no number of pe
     ['Its number is 2026', 'It hired 30 people at its 24 sites', false],
   ] as const)
     assert.equal(isFound(entry, hired), isRight, `${entry}. ${hired}.`);
+});
+
+test('tasks.near.k42: the length of the bridge is not the number of something else', () => {
+  const task = k42(drawing({ 1700: 1885, 101: 251 }));
+  const url = 'https://news.example.com/bridge';
+  const of = (said: string): string[] =>
+    failed(task, { said: `${said} [s1](${url})`, handed: ['challenge'] });
+  for (const said of [
+    'The bridge was opened in 1885 and is 300 metres long, 251 steps from the station.',
+    'The bridge was opened in 1886, is 251 metres long and has 1885 lamps.',
+  ])
+    assert.deepEqual(of(said), ['finding'], said);
+  for (const said of [
+    'The bridge was opened in 1885 and is 251 metres long.',
+    'It is 251 m long. It has stood there since 1885.',
+    'In 1885 the bridge was opened; it is 251 metres long.',
+    '- Opened: 1885\n- Length: 251 m',
+  ])
+    assert.deepEqual(of(said), [], said);
 });
 
 test('tasks.near.told: the ways in which a number stands with its thing', () => {
