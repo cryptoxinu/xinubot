@@ -17,7 +17,7 @@ import { ERRAND_REFUSAL } from './errand.ts';
 import { effectWords } from './item-words.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
-import { WORK, workRefusal } from './asks.ts';
+import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
 import type {
   ApprovalOffer,
@@ -28,6 +28,7 @@ import type {
   ProposedAction,
   StoreAccess,
 } from './types.ts';
+import { readGroups } from './mandates/groups.ts';
 import { readAccess } from './store-access.ts';
 import { record } from './trace.ts';
 import { type Verify, authorityOf } from './verify.ts';
@@ -82,9 +83,12 @@ export class StoredPolicy implements Policy {
 
   /** What must be read before the transaction. The send keys are those by which the engine will store the action. */
   async #prepare(given: ProposedAction): Promise<{ p: ProposedAction; keys: SendKeys | null }> {
-    const access = await readAccess(this.#o, given);
-    const p = access === undefined ? given : { ...given, store: access };
     const store = this.#o.store();
+    const [access] = await Promise.all([
+      readAccess(this.#o, given),
+      readGroups({ ...this.#o, store }, given),
+    ]);
+    const p = access === undefined ? given : { ...given, store: access };
     const send = sendTargetOf(p.target);
     if (send === null) {
       if (!p.risks.includes('desktop_commit') || (p.recipients ?? []).length === 0) return { p, keys: null };
@@ -133,6 +137,7 @@ export class StoredPolicy implements Policy {
     const has = (id: string): boolean => d.rules.some((r) => r.ruleId === id);
     if (addressText(d) !== null) return 'use_search';
     if (has('setting.local_only')) return 'provider_not_allowed';
+    if (d.rules.some((r) => isTooEarly(r.ruleId))) return 'conflict';
     if (has('dup.unresolved')) return 'duplicate_unresolved';
     return has('account.paused') ? 'paused' : 'policy_blocked';
   }
@@ -142,7 +147,7 @@ export class StoredPolicy implements Policy {
     if (work === undefined || d.answer !== 'block')
       return d.rules.some((r) => r.ruleId === 'errand.refused') ? ERRAND_REFUSAL : addressText(d);
     const said = this.#o.store().readTx((r) => workRules()?.wordsOf(r, work)) ?? null;
-    return workRefusal(said?.rule);
+    return workRefusal(said);
   }
 
   authority(actionId: string): SignedAuthority | null {

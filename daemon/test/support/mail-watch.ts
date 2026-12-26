@@ -1,4 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { mailBehind } from '../../src/connectors/mail/source.ts';
+import { isOn } from '../../src/connectors/mail/switches.ts';
 import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
 import {
   type FoundFiring,
@@ -25,7 +27,9 @@ export class MailWatch {
 
   constructor(x: MailTest, account: string, filter: JsonObject[] = ANY, slug = 'on-mail') {
     this.#x = x;
-    x.may(account, 'starts_work');
+    const id = x.read((r) => mailBehind(r, account)?.id ?? account);
+    // Signed once more, it would be another switching on, and what the others wait for is over.
+    if (!x.read((r) => isOn(r, id, 'starts_work'))) x.may(id, 'starts_work');
     const trigger = { kind: 'message', account, filter } as unknown as Trigger;
     this.watch = {
       ...{ bot: 'primary', slug, member: 0, trigger, space: 'work' },

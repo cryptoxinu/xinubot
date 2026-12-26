@@ -7,6 +7,11 @@ export interface Submission {
   letter: Letter;
   /** The thread that it answers, as the provider names it. */
   threadId?: string;
+  /**
+   * Asked right before the first byte of the mail leaves, however long the way to there took. It throws while the owner has
+   * sending switched off, and then nothing of the mail goes.
+   */
+  mayGo: () => void;
 }
 /** What the service said when it took the mail. Not each of them names it. */
 export interface Taken {
@@ -18,6 +23,8 @@ export interface Taken {
  * refused it or nothing of it can have gone out; any other error means that nobody knows (rules 27, 29 and 30).
  */
 export interface Poster {
+  /** Whether the service takes a mail of so many bytes (`bytesOut`). Without it nobody knows of a limit. */
+  takes?(bytes: number): boolean;
   post(c: Credentials, s: Submission, signal: AbortSignal): Promise<Taken>;
 }
 /** What is done before anything leaves. Whatever fails there is proof that nothing has. */

@@ -1,6 +1,8 @@
-import { XinuError } from '../errors.ts';
+import type { Labels } from '@xinu/proto';
+import { Quoted, XinuError } from '../errors.ts';
 import type { ResourceLeases } from '../engine/types.ts';
 import type { Clock } from '../ports.ts';
+import { NONE } from '../tools/labels.ts';
 import { type Keeps, Line, type Want } from './line.ts';
 import type { Tab } from './page/tab.ts';
 import type { HoldReason, PinReason, TabAs, TabLease } from './types.ts';
@@ -48,6 +50,10 @@ export interface OpenTab {
   above: PageView[];
   /** What was typed to sign in, for as long as that lasts: an address that carries it is not opened. */
   keepsOut: ((url: URL) => boolean) | null;
+  /** The document that code looked at after it had typed a login. The bot gets this one or an empty page. */
+  covered: string | null;
+  /** The hand of the owner ends: no window comes any more. */
+  isEnding: boolean;
   /** Its page was opened anew, and whoever reads it next is told so. */
   reopened: boolean;
   /** What became of the windows that its page opened. `Tabs.windows` tells it, each time what is new. */
@@ -56,6 +62,12 @@ export interface OpenTab {
   usedAt: number;
   /** One thing at a time in one page. */
   queue: Promise<unknown>;
+}
+
+/** Of whatever comes from this tab: strangers wrote it, and a signed-in site shows what is the owner's. */
+export function labelsOfTab({ as, space }: Pick<OpenTab, 'as' | 'space'>): Labels {
+  const mine = as === 'public' ? {} : { private: true, privateSources: [`account:${as.account}`] };
+  return { ...NONE, spaces: [space], untrusted: true, ...mine };
 }
 
 export interface TabsParts {
@@ -79,7 +91,7 @@ export class Tabs {
   readonly line: Line;
   readonly #all = new Map<string, OpenTab>();
   /** Where the tabs were that are closed, for the answer to whoever still names one. */
-  readonly #ends = new Map<string, { runId: string | null; address: string }>();
+  readonly #ends = new Map<string, { runId: string | null; address: string; labels: Labels }>();
   readonly #closing = new Map<string, Promise<void>>();
   /** Pages under way, by the tab: a place is given on only when its page is there and closed again. */
   readonly #making = new Map<OpenTab, Promise<PageView>>();
@@ -122,7 +134,7 @@ export class Tabs {
       ...{ ...w, id, page: null, address: '', title: '', pin: null, hold: null, reopened: false },
       ...{
         above: [],
-        keepsOut: null,
+        ...{ keepsOut: null, covered: null, isEnding: false },
         opened: [],
         closed: 0,
         usedAt: this.#p.clock.now(),
@@ -136,8 +148,9 @@ export class Tabs {
       this.#all.delete(id);
       this.#p.leases().release(id);
       if (e instanceof XinuError && e.code === 'lease_limit' && e.details === undefined) {
-        const open = this.ofRun(runId).map((x) => ({ tab: x.id, url: x.address }));
-        const which = open.length === 0 ? '' : `: ${open.map((x) => x.tab).join(', ')}`;
+        // By their names alone: where a page has led is told by a look at it, as text of that page.
+        const open = this.ofRun(runId).map((x) => x.id);
+        const which = open.length === 0 ? '' : `: ${open.join(', ')}`;
         throw new XinuError(e.code, `${e.message}${which}`, { open });
       }
       throw e;
@@ -152,12 +165,13 @@ export class Tabs {
     if (o !== undefined && (runId === undefined || o.runId === runId)) return o;
     const end = this.#ends.get(id);
     const mine = end !== undefined && (runId === undefined || end.runId === runId) ? end : undefined;
-    throw new XinuError(
-      'not_found',
-      mine === undefined
-        ? 'there is no such tab: open the address again'
-        : `this tab is closed; it was at ${mine.address === '' ? 'no page' : mine.address}`,
-      mine === undefined ? undefined : { address: mine.address },
+    if (mine === undefined) throw new XinuError('not_found', 'there is no such tab: open the address again');
+    if (mine.address === '') throw new XinuError('not_found', 'this tab is closed; it was at no page');
+    const { address, labels } = mine;
+    // The site chose it: it may have sent on from the address that was asked for.
+    throw new Quoted(
+      new XinuError('not_found', `this tab is closed; it was at ${address}`, { address }),
+      labels,
     );
   }
   view(o: OpenTab): TabLease {
@@ -174,12 +188,13 @@ export class Tabs {
 
   /**
    * Does something in the page of a tab, one after the other. A tab whose page went gets a new one at its address,
-   * unless `opens` says that it goes somewhere else anyway. `holder`: whoever holds it may still use it.
+   * unless `opens` says that it goes somewhere else anyway, or `stays` that only the page that is there will do. `holder`:
+   * whoever holds it may still use it.
    */
   use<T>(
     o: OpenTab,
     act: (page: PageView) => Promise<T>,
-    { opens = false, holder = false, signal = new AbortController().signal } = {},
+    { opens = false, stays = false, holder = false, signal = new AbortController().signal } = {},
   ): Promise<T> {
     const isHeld = (): boolean => o.hold !== null && !holder;
     const held = (): XinuError =>
@@ -195,6 +210,8 @@ export class Tabs {
         if (!this.line.holds(o.id)) await this.line.enter(wantOf(o), { wait: true, signal });
         return await this.line.during(o.id, async () => {
           try {
+            if (stays && (o.page === null || o.page.page.isClosed()))
+              throw new XinuError('not_found', 'the page of this tab is gone', { reason: 'page_gone' });
             const page = await this.#pageOf(o, opens);
             signal.throwIfAborted();
             return await act(page);
@@ -307,7 +324,8 @@ export class Tabs {
 
   /** A window that the page of a held tab has opened. False: it may not stay. */
   putAbove(from: OpenTab, view: PageView): boolean {
-    if (this.#all.get(from.id) !== from || !isByHand(from) || from.above.length >= MOST_ABOVE) return false;
+    if (this.#all.get(from.id) !== from || !isByHand(from) || from.isEnding) return false;
+    if (from.above.length >= MOST_ABOVE) return false;
     from.above.push(view);
     view.page.once('close', () => (from.above = from.above.filter((v) => v !== view)));
     return true;
@@ -358,7 +376,7 @@ export class Tabs {
     if (o === undefined) return this.#closing.get(id) ?? Promise.resolve();
     this.#all.delete(id);
     if (this.#ends.size >= KEPT_ENDS) this.#ends.delete([...this.#ends.keys()][0] ?? '');
-    this.#ends.set(id, { runId: o.runId, address: o.address });
+    this.#ends.set(id, { runId: o.runId, address: o.address, labels: labelsOfTab(o) });
     const work = this.#close(o).finally(() => this.#closing.delete(id));
     this.#closing.set(id, work);
     return work;

@@ -136,6 +136,16 @@ private let makers: [String: [String]] = {
     #expect(Words.problem(HouseError.noWord) == "Not known whether it was done.")
     #expect(!Words.problem(NoWord()).contains("Nothing was done"))
     #expect(Words.problem(TransportError.hostSilent).contains("Nothing was done"))
+    // Only the Mac knows what holds "Resume" up after a way back, and how to go on.
+    let rests = { (message: String) in
+      Words.problem(
+        DaemonError.refused(
+          ErrorBody(
+            code: .conflict, message: message, retryable: false,
+            details: ["reason": .string("update_settles")])))
+    }
+    #expect(rests("Make room on the disk of your Mac") == "Make room on the disk of your Mac.")
+    #expect(rests("").hasSuffix("is being switched off again. Try again in a minute."))
     let line = HouseModule.split("Turned off 3 things. Left on: Hall light.")
     #expect(line.lead == "Turned off 3 things.")
     #expect(line.rest == "Left on: Hall light.")

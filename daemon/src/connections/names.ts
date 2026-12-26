@@ -32,6 +32,7 @@ const KINDS: Readonly<Record<string, readonly string[]>> = {
   chat: ['chat', 'chats', 'messages', 'messenger'],
   files: ['files', 'file', 'drive', 'documents', 'docs', 'cloud storage', 'cloud files'],
 };
+export const KIND_WORDS: readonly string[] = Object.values(KINDS).flat();
 /** Words around a name that are no part of it. */
 const AROUND = new Set(
   `my our the a an this that work personal private business company account accounts service services app apps please
@@ -58,6 +59,8 @@ const coreOf = (words: string): string =>
     .split(' ')
     .filter((w) => !AROUND.has(w))
     .join(' ');
+/** A name of nothing but such words names nothing. */
+export const isOnlyAround = (name: string): boolean => coreOf(plainWords(name)) === '';
 const kindsIn = (words: string): string[] =>
   Object.entries(KINDS).flatMap(([kind, said]) => (said.some((w) => holds(words, w)) ? [kind] : []));
 /** The kind that these words mean when they say nothing else. */
@@ -163,7 +166,11 @@ export function nameables(services: readonly ServiceView[]): Nameable[] {
     if (own?.byAddress === true) return [];
     const parts = partsOf(s.id);
     const said = [s.name, ...s.aliases, ...parts.map((p) => p.name)].map(plainWords).join(' ');
-    const kinds = [s.group, ...parts.flatMap((p) => [p.group, p.accountKind]), ...kindsIn(said)];
+    // A connector of a bot is never "my mail", whatever the bot has called it.
+    const isOfBot = own?.bareName !== undefined;
+    const kinds = isOfBot
+      ? []
+      : [s.group, ...parts.flatMap((p) => [p.group, p.accountKind]), ...kindsIn(said)];
     return [
       {
         ...{ id: s.id, name: s.name, aliases: s.aliases, available: s.available },

@@ -81,12 +81,12 @@ export class FakeGmail {
   answer(box: MailBox, path: string, q: Query): Answer {
     if (path === '/profile')
       return json({
-        ...{ emailAddress: box.person.email, historyId: String(box.now) },
+        ...{ emailAddress: box.address ?? box.person.email, historyId: String(box.now) },
         ...{ messagesTotal: box.mails.length, threadsTotal: box.mails.length },
       });
     if (path === '/settings/sendAs')
       return json({
-        sendAs: [box.person.email, ...box.aliases].map((sendAsEmail, i) => ({
+        sendAs: [box.address ?? box.person.email, ...box.aliases].map((sendAsEmail, i) => ({
           ...{ sendAsEmail, isDefault: i === 0, isPrimary: i === 0 },
           signature: i === 0 ? box.signature : '',
           displayName: i === 0 ? box.name : '',
@@ -236,8 +236,8 @@ export class FakeGmail {
       return {
         ...{ partId, mimeType: f.type, filename: f.name },
         headers: [
-          { name: 'Content-Type', value: `${f.type}; name="${f.name}"` },
-          { name: 'Content-Disposition', value: `${how}; filename="${f.name}"` },
+          { name: 'Content-Type', value: `${f.type}; name="${f.line ?? f.name}"` },
+          { name: 'Content-Disposition', value: `${how}; filename="${f.line ?? f.name}"` },
         ],
         body: this.#body(m, partId, f.data, false),
       };

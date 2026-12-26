@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { MailProvider } from '../support/fake-mail/index.ts';
+import { StoredPeople, handleFrom } from '../../src/memory/people.ts';
+import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
 import { alex, sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { type MailTest, mailStart } from '../support/mail-start.ts';
+import { MailWatch } from '../support/mail-watch.ts';
 import { inTime } from '../support/mcp-start.ts';
 import { replySubject } from '../../src/connectors/mail/voices.ts';
 
@@ -283,3 +285,70 @@ test('mail.from_account: the account that the owner writes to them from, without
   x.auth.google.end(sam);
   assert.equal(await choose(DANA), three);
 });
+
+both(
+  'people.standing: what the owner said of a person who was joined to another holds for no mail and teaches no voice, until a split',
+  async (x, p, id) => {
+    const box = x.box(sam);
+    const people = new StoredPeople({
+      ...{ clock: x.clock, newId: x.newId, own: () => [sam.email], divided: () => undefined },
+    });
+    const all = [
+      { handle: DANA, domain: 'firm.example', audience: 'investors' },
+      { handle: 'kim@other.example', domain: 'other.example', audience: 'friends' },
+    ];
+    const ids = all.map(({ handle, audience }) =>
+      x.tx((t) => {
+        const made = people.ensure(t, { space: 'work' }, handleFrom(handle), handle, 'owner');
+        t.prepare('UPDATE entities SET audience = ?, audience_confirmed = 1 WHERE id = ?').run([
+          ...[audience, made?.entityId ?? ''],
+        ]);
+        return made?.entityId ?? assert.fail('this is the owner');
+      }),
+    );
+    for (const { handle } of all) box.sent({ at: x.clock.now() - DAY, to: [handle], text: `To ${handle}` });
+    const watches = all.map(
+      ({ audience }) =>
+        new MailWatch(x, id, [{ field: 'audience', op: 'equals', value: audience }], `on-${audience}`),
+    );
+    for (const w of watches) await w.look();
+    /** Of a new mail from each of the two: how many each watch was told of. */
+    const heard = async (): Promise<number[]> => {
+      const came = all.map(({ handle, domain }) =>
+        box.put({ at: x.clock.now(), from: handle, headers: proofLines(p, domain) }),
+      );
+      for (const w of watches) await w.look();
+      return watches.map((w) => came.filter((m) => w.ids().includes(m.id)).length);
+    };
+    const taught = async (): Promise<string[]> => {
+      const o = { since: x.clock.now() - 365 * DAY, limit: 500 };
+      return (await inTime(x, x.mailPort.samples(accountOf(x, id), o))).map((g) => g.audience).sort();
+    };
+    assert.deepEqual(
+      [await heard(), await taught()],
+      [
+        [1, 1],
+        ['friends', 'investors'],
+      ],
+    );
+    // They are one, the two answers do not agree, and nobody has said yet which holds.
+    const [dana = '', kim = ''] = ids;
+    x.tx((t) => people.merge(t, dana, kim, 'owner'));
+    assert.deepEqual([await heard(), await taught()], [[0, 0], []]);
+    // The owner's new answer is that of both addresses.
+    x.tx((t) =>
+      t
+        .prepare("UPDATE entities SET audience = 'investors', audience_confirmed = 1 WHERE id = ?")
+        .run([dana]),
+    );
+    assert.deepEqual([await heard(), await taught()], [[2, 0], ['investors']]);
+    x.tx((t) => people.split(t, dana, [handleFrom('kim@other.example')]));
+    assert.deepEqual(
+      [await heard(), await taught()],
+      [
+        [1, 1],
+        ['friends', 'investors'],
+      ],
+    );
+  },
+);

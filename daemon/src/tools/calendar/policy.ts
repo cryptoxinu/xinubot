@@ -1,0 +1,89 @@
+import { createHash } from 'node:crypto';
+import type { JsonObject } from '@xinu/proto';
+import type { Account } from '../../connections/types.ts';
+import type { CalendarConnector } from '../../connectors/calendar/index.ts';
+import type { StoreAccess } from '../../policy/facts.ts';
+import {
+  type Ask,
+  type ProposedAction,
+  registerAudience,
+  registerCalendarSubject,
+  registerFacts,
+  registerFloor,
+  registerStoreAccess,
+  registerSubjectRule,
+  signature,
+  term,
+} from '../../policy/index.ts';
+import type { Store } from '../../store/index.ts';
+import { type Aim, MOST_AT_ONCE, aimSeen, calendarSubject, subjectsOf } from './change.ts';
+
+const CHANGES = ['create', 'update', 'delete'] as const;
+const aimOf = (target: JsonObject): Partial<Aim> => target;
+/** All of a series changes or goes, one is made, or an event becomes one: what is done once is there again and again. */
+const isSeries = ({ scope, after }: Partial<Aim>): boolean =>
+  scope === 'all' || (after?.recurrence ?? '') !== '';
+
+/**
+ * Why a change is asked about whatever the mode is (R-608). Each comes from the target that the owner signs, and who sees
+ * the calendar also from what is read right before it is done. What a target leaves out counts against it.
+ */
+function whyAsk({ target, store, effect }: ProposedAction): Ask[] {
+  // Nothing is changed yet: the owner is asked to let bots change this account.
+  if (effect === 'internal_write') return [];
+  const aim = aimOf(target);
+  const isTold = (aim.attendees ?? []).length > 0 || aim.hidesPeople !== false;
+  const isOwners = aim.seen?.audience === 'only_owner' && store?.access === 'only_owner';
+  return [
+    ...(isTold ? [term('invitation')] : []),
+    ...(isOwners ? [] : [term('shared_calendar')]),
+    ...(isSeries(aim) ? [signature('whole_series')] : []),
+    ...((aim.ahead ?? Infinity) > MOST_AT_ONCE ? [signature('many_events')] : []),
+    ...((aim.rooms ?? []).length > 0 ? [signature('books_room')] : []),
+    ...((aim.hidden ?? []).length > 0 ? [signature('hidden_text')] : []),
+    ...(!isTold && aim.comesBack !== true ? [signature('no_way_back')] : []),
+  ];
+}
+const digestOf = (x: unknown): string => createHash('sha256').update(JSON.stringify(x)).digest('hex');
+
+/** What the policy is told of the calendar, each from the target that the owner signs (rules 7 to 9 and S1). */
+export function registerCalendarPolicy(
+  tool: string,
+  p: { store: () => Store; calendar: CalendarConnector },
+): void {
+  registerFacts(tool, '*', []);
+  for (const op of CHANGES) {
+    registerFloor(tool, op, null, whyAsk);
+    // Whoever is invited hears of it, also of what is taken away. Where the guests are hidden, nobody can say who does.
+    registerAudience(tool, op, (target) => {
+      const { told = [], hidesPeople = false } = aimOf(target);
+      if (told.length === 0 && !hidesPeople) return null;
+      const recipients = told.map(({ account, handle }) => ({ account, handle }));
+      return { recipients, group: hidesPeople, public: false };
+    });
+  }
+  // The owner's word is given by the owner alone, each time, whatever the text of an invitation asks for (rule 10).
+  registerFloor(tool, 'respond', null, ({ effect }) =>
+    effect === 'internal_write' ? [] : [signature('answers_invitation')],
+  );
+  registerSubjectRule(tool, '*', null, subjectsOf);
+
+  const accountOf = (id: string, space?: string): Account =>
+    p.store().readTx((r) => p.calendar.row(r, id, space));
+  registerStoreAccess(tool, async (target): Promise<StoreAccess> => {
+    const { account = '', calendarId = '' } = aimOf(target);
+    const a = accountOf(account);
+    const { name, seen } = await p.calendar.audience(a, calendarId);
+    const { audience, readers } = aimSeen(seen);
+    return {
+      ref: name,
+      access: audience,
+      readers,
+      version: digestOf([a.binding, calendarId, audience, readers]),
+    };
+  });
+  registerCalendarSubject(async (space, { account, calendar }) => {
+    const { name, seen } = await p.calendar.audience(accountOf(account, space), calendar);
+    return calendarSubject(account, { id: calendar, name }, aimSeen(seen));
+  });
+}

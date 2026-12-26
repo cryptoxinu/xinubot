@@ -7,6 +7,7 @@ import { ConnectionError, reasonOf } from '../oauth.ts';
 import { tooBusy } from '../turns.ts';
 import type { Credentials } from '../types.ts';
 import { notSwitchedOn } from './google-sheets.ts';
+import type { RowHolds } from './steps.ts';
 import type { Meaning, Taking } from './types.ts';
 
 const ANSWER_MS = 30_000;
@@ -17,6 +18,13 @@ const ANSWER_BYTES = 1024 * 1024;
 const ERROR_BYTES = 64 * 1024;
 /** After a "later" that says no time. */
 const LATER_MS = 2_000;
+/**
+ * No change goes out later than this after the question on whose answer it stands. The answer is of any moment since then,
+ * so a slow one is an old one. Many cells take the service longer.
+ */
+const FRESH_MS = 4_000;
+const MS_FOR_A_CELL = 0.5;
+const MOST_FRESH_MS = 15_000;
 
 /** What the service itself answered, or that it did not. Only this says something of the connection (rule 19). */
 export class Met extends ConnectionError {}
@@ -24,9 +32,32 @@ export const noSuchFile = (): XinuError =>
   new XinuError('not_found', 'the service has no such file for this account');
 /** It went out, or part of it, and nobody has heard what became of it. It is never sent again: whoever asked looks. */
 export class Lost extends XinuError {
-  constructor() {
+  /** The service said that a part of it was done, so nobody says later that nothing was. */
+  readonly isPart: boolean;
+  constructor(isPart = false) {
     super('outcome_unknown', 'it was sent, and the answer of the service was lost');
     this.name = 'Lost';
+    this.isPart = isPart;
+  }
+}
+/**
+ * The service is busy, and nothing was done. What was to go out is thrown away, for when it is time the sheet may be
+ * another one: whoever asked plans it anew (rule 34).
+ */
+export class Later extends XinuError {
+  constructor() {
+    super('timeout', `${tooBusy().message}. Nothing was changed`);
+    this.name = 'Later';
+  }
+}
+/** The sheet is not what the change was planned on, or what it is came too late. Nothing was sent. */
+export class Stale extends XinuError {
+  constructor() {
+    super(
+      'conflict',
+      'right before the change could go out the file was another one again and again, or its service took too long to say what it holds. Nothing was changed; try again a little later',
+    );
+    this.name = 'Stale';
   }
 }
 /** A no to one batch: the whole of it is wrong for the service, and nothing of it was done. */
@@ -66,6 +97,19 @@ interface Way {
   headers?: Record<string, string>;
   /** It is about a new file, so a conflict is one over its name. */
   isNew?: true;
+  /** It is never sent a second time, also after a "later". */
+  isOnce?: true;
+  /** The longest answer, where that is not the usual one. */
+  maxBytes?: number;
+  /** A change goes out on its answer. */
+  moment?: Moment;
+}
+/** From the last question before a change until that goes out. */
+export interface Moment {
+  readonly ms: number;
+  begins(): void;
+  /** What has to hold right before the change goes out: this one's time is not over, and `mayGo`. */
+  within(mayGo: () => void): () => void;
 }
 interface Sends {
   method: 'POST' | 'PUT' | 'DELETE';
@@ -112,11 +156,42 @@ export class Line {
     if (this.isOver) throw new XinuError('paused', 'what used this account was ended');
   }
 
+  /** For a change that stands on these rows as they are read right before it: it goes out soon, or not at all. */
+  moment(rows: readonly RowHolds[]): Moment {
+    const { clock } = this.#p;
+    const cells = rows.reduce((n, { holds }) => n + holds.length, 0);
+    const ms = Math.min(FRESH_MS + cells * MS_FOR_A_CELL, MOST_FRESH_MS);
+    let asked = clock.elapsed();
+    return {
+      ms,
+      begins: () => {
+        asked = clock.elapsed();
+      },
+      within: (mayGo) => () => {
+        if (clock.elapsed() - asked > ms) throw new Stale();
+        mayGo();
+      },
+    };
+  }
+
   async json(url: URL, about: About, headers: Record<string, string> = {}): Promise<JsonObject> {
     const said = await this.#ask(url, { about, headers });
     const body = objectIn(said.body);
     if (said.status !== 200 || body === null) throw unreadable();
     return body;
+  }
+
+  /** A question that has no address of its own, so it is written into a request. Nothing changes by it. */
+  async asks(
+    url: URL,
+    body: JsonObject,
+    o: { about: About; maxBytes: number; moment: Moment },
+  ): Promise<JsonObject> {
+    const sends: Sends = { method: 'POST', type: JSON_TYPE, body: JSON.stringify(body) };
+    const said = await this.#ask(url, { ...o, sends });
+    const answer = objectIn(said.body);
+    if (said.status !== 200 || answer === null) throw unreadable();
+    return answer;
   }
 
   /** Says or prepares something at the service, by which nothing of the owner changes yet. */
@@ -155,13 +230,13 @@ export class Line {
   }
 
   /**
-   * Writes, once. A "later" of the service says that nothing was done, so after one of those it goes out a second time,
-   * and that is the last. Throws `Lost` when it may have been carried out; any other error says that it was not.
+   * Writes, once. Throws `Lost` when it may have been carried out; any other error says that it was not. After a "later"
+   * it is `Later`, for this very request is never sent when it is time.
    */
   async send(url: URL, body: JsonObject, o: { about: About; mayGo: () => void }): Promise<JsonObject> {
     const { about, mayGo } = o;
     const sends: Sends = { method: 'POST', type: JSON_TYPE, body: JSON.stringify(body), mayGo };
-    const said = await this.#ask(url, { about, sends });
+    const said = await this.#ask(url, { about, sends, isOnce: true });
     if (said.status !== 200) throw new Lost();
     return objectIn(said.body) ?? {};
   }
@@ -174,7 +249,11 @@ export class Line {
     return to;
   }
 
-  async bytes(url: URL, taking: Taking, way: Partial<Pick<Way, 'about' | 'bare'>> = {}): Promise<void> {
+  async bytes(
+    url: URL,
+    taking: Taking,
+    way: Partial<Pick<Way, 'about' | 'bare' | 'moment'>> = {},
+  ): Promise<void> {
     if ((await this.#ask(url, { about: 'file', taking, ...way })).status !== 200) throw unreadable();
   }
 
@@ -184,14 +263,21 @@ export class Line {
       if (said.status < 400) return said;
       const what = this.#whatIs(said, way);
       if (what instanceof Error) throw what;
+      if (way.isOnce === true) throw this.later(what);
       this.#p.quiet(what);
       // Once more, when it is time; the queue refuses a wait that is too long.
       if (n > 0) throw tooBusy();
     }
   }
 
+  /** The service said so of one change, in its status or in the answer to a batch. */
+  later(ms = LATER_MS): Later {
+    this.#p.quiet(ms);
+    return new Later();
+  }
+
   async #once(url: URL, way: Way): Promise<Said> {
-    const { bare, taking, sends } = way;
+    const { bare, taking, sends, moment } = way;
     const { http, credentials, signal, asker, turn } = this.#p;
     await turn();
     const token = bare === true ? null : await credentials.token();
@@ -209,6 +295,7 @@ export class Line {
     };
     const line: { stood: boolean } = { stood: false };
     sends?.mayGo?.();
+    moment?.begins();
     try {
       const got = await http.ask({
         ...{ url, signal, asker },
@@ -222,7 +309,7 @@ export class Line {
           ...(token === null ? {} : { authorization: `Bearer ${token}` }),
           ...(taking === undefined ? { accept: 'application/json' } : { 'accept-encoding': 'identity' }),
         },
-        maxBytes: taking?.maxBytes ?? ANSWER_BYTES,
+        maxBytes: taking?.maxBytes ?? way.maxBytes ?? ANSWER_BYTES,
         wants(s) {
           status = s;
           return true;
@@ -236,6 +323,7 @@ export class Line {
       // What was stopped here says nothing of the service.
       if (signal.aborted || reasonOf(e) === null) throw e;
       if (e instanceof XinuError && e.code === 'paused') throw e;
+      if (moment !== undefined && e instanceof XinuError && e.code === 'timeout') throw new Stale();
       throw new Met('server_unreachable');
     }
   }
@@ -262,7 +350,8 @@ export class Line {
   }
 }
 
-const timeFor = ({ sends, taking }: Way): number => {
+const timeFor = ({ sends, taking, moment }: Way): number => {
+  if (moment !== undefined) return moment.ms;
   if (taking !== undefined || typeof sends?.body === 'object') return FILE_MS;
   return sends?.mayGo === undefined ? ANSWER_MS : SEND_MS;
 };

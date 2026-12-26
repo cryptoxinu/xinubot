@@ -23,6 +23,8 @@ export interface StoredResult {
   labels: Labels;
   code?: ErrorCode;
   unsupported?: Unsupported;
+  /** Where the work of the run stood right after it, as code says it. */
+  stands?: string;
   /** The owner has read what came of it, and nothing is left to say. */
   ends?: true;
   /** The blob with the whole of a long result. */

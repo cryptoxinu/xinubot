@@ -8,8 +8,11 @@ import { changesFiles, claimsOwn } from './free-list.ts';
 import { accessManifest } from './registries.ts';
 import type { Audience, RecipientKind } from './types.ts';
 
-/** What a signed "send" for a kind meets at step 4, for people of that kind. Nothing else of step 4 is touched (R-163). */
-const MET: readonly Condition[] = ['first_contact', 'several_people', 'invitation', 'text', 'group'];
+/**
+ * What a signed "send" for a kind meets at step 4, for people of that kind. Nothing else of step 4 is touched (R-163). An
+ * event with other people is not among them: only a permission that names those people answers that (R-608).
+ */
+const MET: readonly Condition[] = ['first_contact', 'several_people', 'text', 'group'];
 const MET_RULES: ReadonlySet<string> = new Set(MET.map((c) => `floor.${c}`));
 
 /**
@@ -101,6 +104,9 @@ export const startsByItself = ({ a, external }: Case): boolean =>
  */
 export const leavesOwner = ({ a, external }: Case): boolean =>
   external && changesFiles(a) && a.reach !== 'own';
+
+/** Rows that go or change places in a sheet at a service. Only a yes to that one change answers it, too (L45c, rule 31). */
+export const movesRows = ({ a, external }: Case): boolean => external && a.asksEachTime === true;
 
 /** Whether the owner's choice for these kinds has answered this reason of step 4. That of a group speaks of a group. */
 export function isMet(answer: AccessAnswer | null, ruleId: string): boolean {

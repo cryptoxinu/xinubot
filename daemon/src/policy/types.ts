@@ -230,6 +230,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.canShare === undefined ? {} : { canShare: p.canShare }),
     ...(p.reach === undefined ? {} : { reach: p.reach }),
     ...(p.keepsEarlier === undefined ? {} : { keepsEarlier: p.keepsEarlier }),
+    ...(p.asksEachTime === undefined ? {} : { asksEachTime: p.asksEachTime }),
     ...(p.plain === undefined ? {} : { plain: p.plain }),
     ...(p.starts === undefined ? {} : { starts: p.starts }),
     ...(p.trashes === undefined ? {} : { trashes: p.trashes }),

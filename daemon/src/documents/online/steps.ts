@@ -56,7 +56,13 @@ export type Watched =
       rows: { column: number; holds: Holds }[][];
       had: number[];
       wanted: number[];
+      /** Formulas of ours in them, each as it reads from its row. Any other one is somebody else's. */
+      formulas?: { column: number; reads: Holds }[];
+      /** They stand in rows that were there, beside something else. Undo empties these columns and takes no row out. */
+      within?: Columns;
     }
+  /** Rows that went, wherever the sheet had them: `had` and `wanted` as above, of rows that go. */
+  | { is: 'gone'; name: string; sheetId: number; rows: string[]; had: number[]; wanted: number[] }
   | {
       is: 'block';
       name: string;
@@ -64,6 +70,8 @@ export type Watched =
       top: number;
       before: string[];
       after: string[];
+      /** It is about these columns alone, and nothing of it comes back once more. */
+      within?: Columns;
       /** The rows that undo takes out or puts in, from the top down, by their numbers while all of them are there. */
       back: { put: 'out' | 'in'; runs: Run[] };
       gone?: KeptCell[];
@@ -72,9 +80,21 @@ export type Watched =
     }
   /**
    * Sorted rows. `cells`: what each held before, when that can be put back. `stay`: the rows that are there afterwards,
-   * where others went in the same edit.
+   * where others went in the same edit, in their old order. `order`: exactly what stands there, once an old order is back.
    */
-  | { is: 'sorted'; name: string; step: SortStep; before: string[]; cells?: KeptCell[]; stay?: string[] };
+  | {
+      is: 'sorted';
+      name: string;
+      step: SortStep;
+      before: string[];
+      cells?: KeptCell[];
+      stay?: string[];
+      order?: string[];
+    };
+export interface Columns {
+  left: number;
+  right: number;
+}
 
 export interface OnlinePlan {
   steps: Step[];
@@ -88,7 +108,7 @@ export interface OnlinePlan {
   sends: string[];
   asText: string[];
   notes: string[];
-  /** Of a workbook of Excel: what its service needs to find the places. */
+  /** What the service has to hold still right before it goes out, and the names of its sheets. */
   book?: InBook;
   /** What stood there is kept, so that undo can put it back. */
   canUndo: boolean;

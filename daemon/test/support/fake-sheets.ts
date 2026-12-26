@@ -19,6 +19,8 @@ interface Cell {
   as?: Look;
   /** It begins with `=` and was put there as a text, so it is no formula. */
   isText?: boolean;
+  /** A note, a rule or a link, as the service tells it. */
+  has?: JsonObject;
 }
 export interface Page {
   id: number;
@@ -71,6 +73,13 @@ export class FakeSheet {
     const m = /^([A-Z]+)(\d+)$/.exec(ref);
     if (page === undefined || m === null) throw new Error(`no cell ${ref}`);
     this.#set(page, Number(m[2]) - 1, numberOf(m[1] ?? '') - 1, cellOf(value));
+    this.file.rev += 1;
+  }
+  /** Somebody gives a cell more than its value: a note, a rule, a link. */
+  gives(ref: string, has: JsonObject, page = this.pages[0]): void {
+    const m = /^([A-Z]+)(\d+)$/.exec(ref);
+    if (page === undefined || m === null) throw new Error(`no cell ${ref}`);
+    this.#set(page, Number(m[2]) - 1, numberOf(m[1] ?? '') - 1, { has });
     this.file.rev += 1;
   }
   /** What a person sees typed there, as a formula or a value. */
@@ -158,7 +167,33 @@ export class FakeSheet {
     return v === '=1+1' ? 2 : '#NAME?';
   }
 
-  told(): JsonObject {
+  /** `ranges`: only these, as `'Data'!A2:C4`. Null: the service knows no such place. */
+  told(ranges: readonly string[] = []): JsonObject | null {
+    const wanted = ranges.map((r) => {
+      const [, name = '', a = '', top, b = '', bottom] =
+        /^'((?:[^']|'')+)'!([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(r) ?? [];
+      const page = this.pages.find((p) => p.title === name.replaceAll("''", "'"));
+      return page === undefined || Number(bottom) > page.size.rows || numberOf(b) > page.size.columns
+        ? null
+        : { page, top: Number(top), bottom: Number(bottom), left: numberOf(a), right: numberOf(b) };
+    });
+    if (wanted.includes(null)) return null;
+    if (wanted.length > 0)
+      return {
+        sheets: this.pages.flatMap((p) => {
+          const own = wanted.filter((w) => w !== null && w.page === p);
+          const properties = { sheetId: p.id, title: p.title };
+          const data = own.map((w) => ({
+            ...{ startRow: (w?.top ?? 1) - 1, startColumn: (w?.left ?? 1) - 1 },
+            rowData: p.rows.slice((w?.top ?? 1) - 1, w?.bottom).map((cells, r) => ({
+              values: cells
+                .slice((w?.left ?? 1) - 1, w?.right)
+                .map((c, k) => this.#cell(p, c, r + (w?.top ?? 1) - 1, k + (w?.left ?? 1) - 1)),
+            })),
+          }));
+          return own.length === 0 ? [] : [{ properties, data }];
+        }),
+      };
     return {
       spreadsheetId: this.file.id,
       sheets: this.pages.map((p) => ({
@@ -180,14 +215,14 @@ export class FakeSheet {
     };
   }
   #cell(page: Page, c: Cell, row: number, column: number): JsonObject {
-    if (c.v === null) return {};
+    if (c.v === null) return { ...c.has };
     const is = this.#value(page, row, column);
     const look = c.as === undefined ? {} : { effectiveFormat: { numberFormat: { ...c.as } } };
     return {
       userEnteredValue: isFormula(c) ? { formulaValue: c.v } : valued(c.v),
       effectiveValue: is === '#NAME?' ? { errorValue: { type: 'NAME', message: 'unknown' } } : valued(is),
       formattedValue: String(is),
-      ...look,
+      ...{ ...look, ...c.has },
     };
   }
 
@@ -369,7 +404,8 @@ export class FakeGoogleSheets {
         if (r.method !== 'GET') return json({ error: { code: 405 } }, 405);
         const fields = url.searchParams.get('fields') ?? '';
         const isWhole = url.searchParams.get('includeGridData') === 'true' || fields.includes('data');
-        const told = sheet.told();
+        const told = sheet.told(url.searchParams.getAll('ranges'));
+        if (told === null) return googleNo('badRequest: Unable to parse range', 400);
         if (!isWhole) return json(told);
         try {
           return json(object(masked(told, maskOf(fields))));

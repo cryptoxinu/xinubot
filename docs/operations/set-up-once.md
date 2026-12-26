@@ -10,7 +10,7 @@ This page says what there is today. Two things are missing that real data needs:
 
 - **No restore that you have tried.** Until you have chosen a place for the backup (step 12) and passed the full drill of
   `restore-drill.md` once, count what Xinu Bot stores as being on this Mac and nowhere else. There is no export yet.
-- **No locked volume by itself.** Xinu Host makes none. Only `scripts/home-setup.sh` does (see "The steps"). Without it the
+- **No locked volume by itself.** Xinu Host makes none. Only `scripts/home-setup.sh` does (step 3). Without it the
   data lies in the home folder of Xinu Bot's user, protected by FileVault and by the rights of that folder.
 
 So put nothing into Xinu Bot yet that you could not do without, and nothing that must not be read by an administrator of
@@ -24,9 +24,15 @@ it.
 
 ## The steps
 
-**First, download and look who made it.** In your administrator account download the four files of the newest release into one
-new folder: `Xinu-Host.dmg`, `Xinu-Host.dmg.sigstore.json`, `release.json` and `Xinu-Install.dmg`. Open Terminal, go to that
-folder and type this one line:
+1. **Check the Mac**, in your administrator account.
+   - In System Settings: FileVault is on, automatic login is off, the screen locks by itself, and the firewall is on.
+   - Google Chrome from its maker lies in the folder Applications.
+   - Terminal has "Full Disk Access" (System Settings, Privacy & Security), and was quit once afterwards. Without it macOS lets
+     nobody keep the data out of Time Machine. Switch it off again when all is done, if you like.
+   - If the Mac has other work to do as well, read `shared-mac.md` first.
+2. **Download and look who made it.** Download the four files of the newest release into one new folder: `Xinu-Host.dmg`,
+   `Xinu-Host.dmg.sigstore.json`, `release.json` and `Xinu-Install.dmg`. Open Terminal, go to that folder and type this one
+   line:
 
 ```
 spctl --assess --type open --context context:primary-signature -vv Xinu-Install.dmg && mkdir kit && hdiutil attach -quiet -readonly -nobrowse -mountpoint kit Xinu-Install.dmg
@@ -37,29 +43,18 @@ own Team ID. Compare it with the one at developer.apple.com/account, under "Memb
 written in a release: whoever could change the installer could change that too. If it says anything else, start nothing and
 delete the files. What you start next gets your administrator password.
 
-**Then one command** does steps 2 and 3 and makes the locked volume: `bash kit/scripts/home-setup.sh Xinu-Host.dmg`. It makes
-the user itself, so do not make one first. With `--dry-run` before the name of the image it shows each step and changes
-nothing. If the Mac has other work to do as well, read `shared-mac.md` first.
+3. **One command** makes the user for Xinu Bot, the locked volume for its data, and installs the app:
 
-1. **Check the Mac.** In System Settings: FileVault is on, automatic login is off, the screen locks by itself, and the
-   firewall is on.
-2. **Create a user for Xinu Bot.** A **standard** user, not an administrator. Give it a long password and keep that in
-   your password manager. Do not sign this user in to an Apple Account or to iCloud.
-3. **Install as administrator.** Sign in to your administrator account and put Google Chrome from its maker into the
-   folder Applications. Then type this in the folder with the four files, with the name of the user from step 2 in the place
-   of `botuser`:
+```
+bash kit/scripts/home-setup.sh Xinu-Host.dmg
+```
 
-   ```
-   bash kit/scripts/install-mac.sh --dry-run --account botuser Xinu-Host.dmg
-   bash kit/scripts/install-mac.sh --account botuser Xinu-Host.dmg
-   ```
+Do not make a user first. The command looks at everything that could stop it before it asks for a password, and names all of
+it at once. Then it says which passwords come and in which order: yours, a **new** one that you make up for Xinu Bot, then
+both once more. Take a long new one and keep it in your password manager. Fetching what the app needs takes some minutes
+(2.7 GB), and asks you nothing more. With `--dry-run` before the name of the image it shows each step and changes nothing.
+If you want no locked volume, "Step 3 by hand" below does the rest without it.
 
-   The first run of the installer makes every check, says what it would change and changes nothing. The second one asks for
-   the administrator password and installs. It also fetches the reader once, the model that looks for passwords in what is
-   written to a bot (2.7 GB, some minutes). It reads on this Mac alone.
-   The password is asked for on purpose: Xinu Bot's own user cannot replace the app.
-   Never copy a newer build over the app in its folder, with `ditto` or `cp -R`: run the installer of that version, which
-   lays a new one in its place.
 4. **Sign in as Xinu Bot's user, once.** Open Xinu Host. It leads you through two things:
    - starting by itself when this user signs in;
    - the permissions it lists, one "Grant" click each.
@@ -80,6 +75,29 @@ nothing. If the Mac has other work to do as well, read `shared-mac.md` first.
     Write the recovery key on paper, and keep it away from this Mac.
 13. **Print the page for loss** from the menu of Xinu Host, and keep it away from this Mac and from the recovery key. Print it
     again when you have added an account or a device.
+
+## Step 3 by hand
+
+Only if you do not want the one command. It makes no locked volume: the data then lies in the home folder of Xinu Bot's user.
+
+- **Create a user for Xinu Bot.** A **standard** user, not an administrator. Give it a long password and keep that in your
+  password manager. Do not sign this user in to an Apple Account or to iCloud.
+- **Install as administrator.** Type this in the folder with the four files, with the name of that user in the place of
+  `botuser`:
+
+  ```
+  bash kit/scripts/install-mac.sh --dry-run --account botuser Xinu-Host.dmg
+  bash kit/scripts/install-mac.sh --account botuser Xinu-Host.dmg
+  ```
+
+  The first run of the installer makes every check, says what it would change and changes nothing. The second one asks for the
+  administrator password and installs. It also fetches the reader once, the model that looks for passwords in what is written to
+  a bot (2.7 GB, some minutes). It reads on this Mac alone.
+
+Then go on with step 4.
+
+**In both ways** the password is asked for on purpose: Xinu Bot's own user cannot replace the app. Never copy a newer build over
+the app in its folder, with `ditto` or `cp -R`: run the installer of that version, which lays a new one in its place.
 
 ## The chat app on a Mac
 
@@ -106,6 +124,6 @@ a running Xinu Bot knows. If that is not acceptable, Xinu Bot needs a Mac of its
 
 | When | What you do |
 |---|---|
-| A new version comes out | On the phone open "You", then "Update", and allow it with Face ID. Nothing is installed without that, and the version before comes back by itself when the new one does not come up. When Xinu Host says that its installer is older than the app, download it anew and repeat step 3 once |
+| A new version comes out | On the phone open "You", then "Update", and allow it with Face ID. Nothing is installed without that, and the version before comes back by itself when the new one does not come up. When Xinu Host says that its installer is older than the app, download it anew and do steps 2 and 3 once more: what is there stays |
 | Someone becomes an administrator of the Mac | Xinu Bot reports it. Confirm the new list on the phone, or remove the rights |
 | You replace the Mac | Restore on the new one from the backup: `loss-export-retirement.md`, list 4. List 2 there says what to end on the old one |

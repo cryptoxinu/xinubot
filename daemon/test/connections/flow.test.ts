@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { slackRequest } from '../../src/connections/guides/slack.ts';
 import { registerConnection } from '../../src/connections/registry.ts';
+import type { Engine } from '../../src/engine/engine.ts';
+import type { Run } from '../../src/engine/types.ts';
+import { waitEnd } from '../../src/engine/waits.ts';
 import { GOOGLE_CLIENT, connectionsStart, over, refused } from '../support/connections-start.ts';
 import { alex, sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import type { Person } from '../support/fake-auth/server.ts';
@@ -190,6 +193,32 @@ test('flow.more_access: writing is asked for one part, and the others keep what 
     next.filter((s) => s.endsWith('.write')),
     ['mail.write'],
   );
+});
+
+test('flow.waits: what waits for one part goes on with that part, and not with another', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam);
+  const [mail, calendar] = ['Mail', 'Calendar'].map((n) => v.parts?.find((p) => p.name === n)?.id ?? '');
+  const run = { id: `run_${'0'.repeat(26)}`, threadId: `thr_${'0'.repeat(26)}`, inputSeq: 0 } as Run;
+  const ends = (): unknown[] =>
+    [mail, calendar, v.id].map((ref = '') =>
+      x.read((r) =>
+        waitEnd({ clock: x.clock } as unknown as Engine, r, run, { needs: 'sign_in', ref, until: null }),
+      ),
+    );
+  assert.deepEqual(ends(), ['answer', 'answer', 'answer']);
+  // The calendar may not do what somebody wants of it. That is nothing to the mail.
+  x.port('connections').reportFailure(calendar ?? '', 'more_access_needed');
+  assert.deepEqual(ends(), ['answer', null, 'answer']);
+  // The sign-in as a whole is over.
+  x.auth.google.end(sam);
+  await assert.rejects(x.check(v.id));
+  assert.deepEqual(ends(), [null, null, null]);
+  await x.signIn(v.id, x.auth.google, sam);
+  assert.deepEqual([ends()[0], ends()[2]], ['answer', 'answer']);
+  const { url } = await x.open(calendar ?? '', { use: 'read_write' });
+  await x.finish(calendar ?? '', x.auth.google.consent(url, { as: sam }));
+  assert.deepEqual(ends(), ['answer', 'answer', 'answer']);
 });
 
 test('flow.more_access: writing that the owner left out is not said to be allowed, and changes nothing', async (t) => {

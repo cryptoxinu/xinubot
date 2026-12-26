@@ -34,6 +34,13 @@ const PATIENCE_MS = 15 * 60_000;
 /** So many files at once are no edit of a person. The rest is asked for when these have an answer. */
 const MOST_AT_ONCE = 50;
 
+declare module '../host.ts' {
+  interface PortMap {
+    /** Asks the owner at once of what they changed in `home/` by hand. */
+    outsideEdits: { look(): Promise<void> };
+  }
+}
+
 export interface OutsideParts {
   store: () => Store;
   home: Home;

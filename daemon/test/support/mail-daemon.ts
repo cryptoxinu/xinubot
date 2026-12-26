@@ -41,13 +41,18 @@ export interface MailWorld {
   mails: FakeMail;
 }
 export function mailWorld(web: FixtureWeb): MailWorld {
+  const auth = signInsOf(web);
+  return { auth, mails: new FakeMail(web, systemClock, auth) };
+}
+/** Where people sign in at Google and at Microsoft, with the owner's own program at each. */
+export function signInsOf(web: FixtureWeb): Record<MailProvider, FakeAuth> {
   const auth = {
     google: startAuth(web, systemClock, PROFILES.google),
     microsoft: startAuth(web, systemClock, PROFILES.microsoft),
   };
   auth.google.clients.set(GOOGLE_CLIENT, GOOGLE_SECRET);
   auth.microsoft.clients.set(MICROSOFT_CLIENT, null);
-  return { auth, mails: new FakeMail(web, systemClock, auth) };
+  return auth;
 }
 /** For the `rules` of a daemon: that a backup was proven is a matter of other tests. */
 export const mayConnect = (): void => registerConnectGuard('test', () => null);
@@ -68,7 +73,7 @@ export async function connectMail(
 /** The same at a daemon that is a program of its own, of which only the phone and the rows are seen. */
 export async function connectOn(
   d: Pick<WholeDaemon, 'phone' | 'rows'>,
-  { auth }: MailWorld,
+  { auth }: Pick<MailWorld, 'auth'>,
   provider: MailProvider,
   person: Person,
   space = 'personal',
@@ -76,9 +81,13 @@ export async function connectOn(
   more: string[] = [],
 ): Promise<{ suite: string; mail: string }> {
   const { suite, part: mail } = await connectPart(d, auth[provider], `${provider}_mail`, person, space, more);
-  const address = "SELECT 1 FROM accounts WHERE id = ? AND json_extract(config, '$.address') IS NOT NULL";
-  await until('it knows whose mail it is', () => d.rows(address, mail).length > 0);
+  await knowsWhose(d, mail);
   return { suite, mail };
+}
+/** Until this part of a suite has asked its service whose it is. */
+export function knowsWhose(d: Pick<WholeDaemon, 'rows'>, part: string): Promise<void> {
+  const address = "SELECT 1 FROM accounts WHERE id = ? AND json_extract(config, '$.address') IS NOT NULL";
+  return until('it knows whose it is', () => d.rows(address, part).length > 0);
 }
 /**
  * One part of a suite, from the guide to "Connected". Its other parts are left out unless `more` names them: nothing stands
@@ -87,28 +96,37 @@ export async function connectOn(
 export async function connectPart(
   { phone }: Pick<WholeDaemon, 'phone'>,
   auth: FakeAuth,
-  service: `${MailProvider}_${'mail' | 'files'}`,
+  service: `${MailProvider}_${'mail' | 'files' | 'calendar' | 'contacts'}`,
   person: Person,
   space: string,
   more: string[] = [],
 ): Promise<{ suite: string; part: string }> {
   const provider = service.startsWith('google') ? 'google' : 'microsoft';
-  const view = async (id: string): Promise<ConnectionView> => {
-    const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
-    return accounts.find((a) => a.id === id) ?? assert.fail('the list has no such account');
-  };
   const made = await phone.change('POST', '/accounts', {
     ...{ service: provider, space, parts: [service, ...more] },
   });
   const id = (made as unknown as AccountsAnswer).accounts[0]?.id ?? assert.fail('nothing was made');
-  for (let n = 0; n < 20 && (await view(id)).next === 'guide'; n += 1) {
+  await setUp({ phone }, provider, id);
+  await signIn({ phone }, auth, person, id);
+  const part = (await viewOf({ phone }, id)).parts?.find((p) => p.service === service)?.id;
+  return part === undefined ? assert.fail(`there is no ${service} in it`) : { suite: id, part };
+}
+
+const viewOf = async ({ phone }: Pick<WholeDaemon, 'phone'>, id: string): Promise<ConnectionView> => {
+  const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
+  return accounts.find((a) => a.id === id) ?? assert.fail('the list has no such account');
+};
+/** The steps before the first sign-in, as far as there are any: what the owner copies from the page of the provider. */
+export async function setUp(
+  { phone }: Pick<WholeDaemon, 'phone'>,
+  provider: MailProvider,
+  id: string,
+): Promise<void> {
+  for (let n = 0; n < 20 && (await viewOf({ phone }, id)).next === 'guide'; n += 1) {
     for (const [entry, value] of Object.entries(ENTRIES[provider]))
       await phone.change('POST', `/secrets/connector.${id}`, { entry, value });
     await phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' });
   }
-  await signIn({ phone }, auth, person, id);
-  const part = (await view(id)).parts?.find((p) => p.service === service)?.id;
-  return part === undefined ? assert.fail(`there is no ${service} in it`) : { suite: id, part };
 }
 
 /** From the tap to "Connected". `more`: what this sign-in is for, where that is more than reading. */
@@ -124,6 +142,15 @@ export async function signIn(
   const done = await phone.change('POST', `/accounts/${id}/oauth/finish`, back);
   assert.equal((done as unknown as SignInAnswer).status, 'connected', JSON.stringify(done));
 }
+/** What the owner is asked to sign. A switch of a mail account is there once its address is read, a moment after a sign-in. */
+export async function askedOnceRead(phone: WholeDaemon['phone'], items: JsonObject[]): Promise<JsonObject> {
+  for (const end = performance.now() + 30_000; ; await wait(50))
+    try {
+      return await phone.change('POST', '/policy/pending', { items });
+    } catch (e) {
+      if (!/is not read yet/.test(String(e)) || performance.now() > end) throw e;
+    }
+}
 /** The owner signs that mail may leave from this account, or that new mail in it may start work, or takes that back. */
 export async function switchMail(
   { phone }: Pick<WholeDaemon, 'phone'>,
@@ -132,11 +159,7 @@ export async function switchMail(
   isOn = true,
 ): Promise<void> {
   const items = [{ kind: 'thing_setting', key: mailKey(mail, of), value: isOn ? true : null }];
-  const {
-    pendingId = '',
-    diffDigest = '',
-    policyVersion = 0,
-  } = await phone.change(...(['POST', '/policy/pending', { items }] as const));
+  const { pendingId = '', diffDigest = '', policyVersion = 0 } = await askedOnceRead(phone, items);
   const authority = phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
   await phone.change('POST', '/policy/confirm', { authority: { ...authority } });
 }

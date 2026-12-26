@@ -1,5 +1,6 @@
 // Stands where Xinu Host's helper will stand: an app of its own that starts one child and says whom macOS holds
-// responsible for it. `E25Host <file> kept|disclaimed <program> <argument>...`; what the child prints goes into the file.
+// responsible for it. `E25Host <file> kept|disclaimed <program> <argument>...`; what the child prints goes into the file,
+// through a pipe: Node in the profile may not even look at a file that is its output, and ends at its start then.
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -26,17 +27,22 @@ int main(int count, char **words) {
   posix_spawn_file_actions_t files;
   posix_spawn_file_actions_init(&files);
   posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0);
-  posix_spawn_file_actions_adddup2(&files, out, 1);
-  posix_spawn_file_actions_adddup2(&files, out, 2);
+  int way[2];
+  if (pipe(way)) return 71;
+  posix_spawn_file_actions_adddup2(&files, way[1], 1);
+  posix_spawn_file_actions_adddup2(&files, way[1], 2);
   char *none[] = {NULL};
   pid_t child = 0;
   int status = posix_spawn(&child, words[3], &files, &how, words + 3, none);
+  close(way[1]);
   if (status) return printf("not started: %d\n", status), 71;
   usleep(700000);
   pid_t mine = responsible(getpid()), its = responsible(child);
   printf("host: responsible for itself: %s\n", mine == getpid() ? "yes" : "no, another program is");
   printf("host: responsible for the child (%s): %s\n", words[2],
          its == getpid() ? "this app" : its == child ? "the child itself" : its == mine ? "whoever started this app" : "somebody else");
+  char some[4096];
+  for (ssize_t n; (n = read(way[0], some, sizeof some)) > 0;) write(out, some, n);
   waitpid(child, &status, 0);
   printf("host: the child ended with %d\n", WIFEXITED(status) ? WEXITSTATUS(status) : -WTERMSIG(status));
   return 0;

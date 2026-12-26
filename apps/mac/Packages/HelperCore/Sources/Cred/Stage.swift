@@ -104,19 +104,20 @@ final class LoginStages: Sendable {
       guard fill.deviceId == stage.device, fill.account == stage.account,
         fill.address == stage.address, fill.attempt == stage.attempt
       else { throw Self.mismatch }
+      // Whole, or nothing: a stage that was not sealed may still wait for a field.
+      guard let token = stage.token else { throw Self.mismatch }
       if stage.from == .code {
         guard let given, given.codes < Self.mostCodes else { throw Self.mismatch }
         // Whoever signed may have been sent away since.
         try SiteFill.check(signed, state)
         now.given[name]?.codes += 1
       } else {
-        guard let token = stage.token, fill.token == token, !stage.isToKeep else {
-          throw Self.mismatch
-        }
+        guard fill.token == token else { throw Self.mismatch }
         now.given[name] = Given(fill: fill, until: later(Self.secondsAfter))
       }
       let fields = try stage.fields.map { field in
-        StageValue(name: field, value: try stage.values[field]?.text() ?? "")
+        guard let value = stage.values[field] else { throw Self.mismatch }
+        return StageValue(name: field, value: try value.text())
       }
       if stage.from != .code, fill.keep {
         stage.isToKeep = true
@@ -138,11 +139,14 @@ final class LoginStages: Sendable {
     }
   }
 
-  /// The first answer stays the answer, also when two asked at once.
+  /// The first answer stays the answer, also when two asked at once, and it is for the operation that got it.
   func kept(_ id: StageId, _ op: String, _ sealed: VaultSealed) throws -> VaultSealed {
     try change { now in
       guard let stage = now.stages[id] else { throw Self.gone }
-      if let kept = stage.kept { return kept.sealed }
+      if let kept = stage.kept {
+        guard kept.op == op else { throw HelperFailure(.conflict, "it was kept already") }
+        return kept.sealed
+      }
       now.stages[id]?.kept = (op, sealed)
       return sealed
     }
@@ -164,8 +168,10 @@ final class LoginStages: Sendable {
     }
   }
 
+  /// What was given out and waits to be kept is over for everything else: it gives nothing, and it stays.
   private func orDrop<T: Sendable>(_ id: StageId, _ work: (inout Now) throws -> T) throws -> T {
     try change { now in
+      if now.stages[id]?.isToKeep == true { throw Self.gone }
       do { return try work(&now) } catch {
         now.stages[id] = nil
         throw error

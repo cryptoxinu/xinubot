@@ -16,7 +16,7 @@ import { joinLabels, labelsAround } from './labels.ts';
 import { checkSigned } from './keys.ts';
 import { isOver } from './mandates/rows.ts';
 import { readPayload } from './payload.ts';
-import { claimsOwn } from './free-list.ts';
+import { readsStore } from './free-list.ts';
 import { blockOf } from './steps.ts';
 import { UNKNOWN_STORE, isWider } from './store-access.ts';
 import { record, traceOf } from './trace.ts';
@@ -81,7 +81,7 @@ function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined
   const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
   // What was read before the first judgement says nothing of now.
   const effect = a.facts.effect ?? 'external_effect';
-  const store = claimsOwn({ ...a.facts, tool: a.tool, operation: a.operation, effect })
+  const store = readsStore({ ...a.facts, tool: a.tool, operation: a.operation, effect })
     ? (fresh ?? UNKNOWN_STORE)
     : undefined;
   const nowFacts = store === undefined ? a.facts : { ...a.facts, store };

@@ -11,11 +11,11 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Description } from './describe/check.ts';
-import { type Kept, calledOf, dropOwn, keptAs, ownNamed, ownOnes, slugs } from './describe/own.ts';
+import { type Kept, calledOf, dropOwn, keptAs, noteLeft, ownNamed, ownOnes, slugs } from './describe/own.ts';
 import { type Done, KEY, type Thing, doneAt, thingsOf } from './describe/run.ts';
 import { MAKERS, makerNamed } from './makers/index.ts';
 import type { PartRow } from './rows.ts';
-import { goesThrough, needsSignIn, onHold } from './words.ts';
+import { goesThrough, hasGoneSilent, needsSignIn, onHold } from './words.ts';
 
 /** Accounts of makers, each a row of Connections (rule 68). A service of this kind is `house_maker.<slug>`. */
 export const HOUSE_MAKER = 'house_maker';
@@ -92,7 +92,7 @@ export class Accounts {
   #ofBot(d: Description): ConnectionDescriptor {
     return {
       ...this.#descriptor({ ...d, name: calledOf(d) }),
-      isUntried: true,
+      ...{ bareName: d.name, isUntried: true },
       drop: (t) => this.#drop(t, d.slug),
     };
   }
@@ -116,8 +116,12 @@ export class Accounts {
         this.#looked.delete(a.id);
         this.#o.store().tx((t) => {
           this.#o.gone(t, a.id);
-          // What the owner signed for this account goes with it. For another one he is asked again.
-          this.#drop(t, slugOf(a), a.id);
+          const { inForce, since } = stateOf(a);
+          // Nobody has worked with it yet, so what the owner signed waits for the next try.
+          if (inForce === 0) return noteLeft(t, slugOf(a), this.#o.clock.now());
+          // What the owner signed for this account goes with it. For another one he is asked again. A removal is tried
+          // until it is done, and what was signed after it began is of another account.
+          if ((keptAs(t, slugOf(a))?.at ?? 0) <= since) this.#drop(t, slugOf(a), a.id);
         });
         return Promise.resolve();
       },
@@ -163,6 +167,7 @@ export class Accounts {
     );
     if (isUsed || keptAs(t, slug) === null) return;
     dropOwn(t, slug);
+    this.#o.connections().endOffersOf(t, service);
     this.#o.dropped(t, slug);
   }
   /** The connectors that were signed before `at` and that nobody has connected. */
@@ -187,6 +192,11 @@ export class Accounts {
     const run = this.#look(id).finally(() => this.#looking.delete(id));
     this.#looking.set(id, run);
     return run;
+  }
+  /** The same after something was done: a look that began before that says nothing of it. */
+  async #lookAnew(id: string): Promise<void> {
+    await this.#looking.get(id)?.catch(() => undefined);
+    await this.look(id);
   }
   async #look(id: string): Promise<void> {
     const { clock, connections, store } = this.#o;
@@ -244,9 +254,10 @@ export class Accounts {
         ),
       ),
     );
+    const at = clock.now();
     // It has taken it and has not said what the thing is now, so it is asked once.
-    if (done.result === 'sent') this.#met(account, () => this.look(account)).catch(() => undefined);
-    return { ...done, at: clock.now() };
+    if (done.result === 'sent') this.#met(account, () => this.#lookAnew(account)).catch(() => undefined);
+    return { ...done, at };
   }
 
   /**
@@ -277,6 +288,7 @@ export class Accounts {
 /** Why nothing can be asked of a thing now, in one sentence. Null: it goes on. */
 export function whyStopped({ via }: Pick<PartRow, 'via'>): string | null {
   if (via === undefined || via.state === 'ok') return null;
+  if (via.state === 'silent') return hasGoneSilent(via.maker);
   return via.state === 'paused' ? onHold(via.maker) : needsSignIn(via.maker);
 }
 

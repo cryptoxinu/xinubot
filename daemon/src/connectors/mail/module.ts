@@ -48,6 +48,7 @@ import { MailSource } from './source.ts';
 import { registerMailSwitches } from './switches.ts';
 import { mailSamples, mailTargets, mailThreads, peopleWrittenTo } from './voices.ts';
 import { WAITING_GATE, WaitingMail, threadOfRef } from './waiting.ts';
+import { readAddress } from './whose.ts';
 
 /** What this part gives to others. */
 export interface MailPort {
@@ -143,7 +144,19 @@ export function mailModule(o: {
       registerLinks(MAIL_TOOL, linksIn, { opens: false, answersOf: answersIn });
       registerAccountTool('mail', MAIL_TOOL);
 
-      registerMailSwitches();
+      const reading = new Set<string>();
+      registerMailSwitches({
+        drafts: () => h.optional('drafts'),
+        read(a) {
+          if (reading.has(a.id)) return;
+          reading.add(a.id);
+          // After the transaction in which it was missed.
+          void Promise.resolve()
+            .then(() => readAddress({ clock, store, mail: connector }, a))
+            .catch((e: unknown) => h.log.error('mail.read_address', e, { account: a.id }))
+            .finally(() => reading.delete(a.id));
+        },
+      });
       // What starts work: a new mail, once the owner has switched that on, and what waits in the morning.
       const news = new MailSource({ clock, store, mail: connector });
       registerTriggerSource('message:mail', news);

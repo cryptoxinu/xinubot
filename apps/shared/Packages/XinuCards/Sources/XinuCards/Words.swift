@@ -136,8 +136,11 @@ public enum Words {
       && !MarkedText.hasMarks(body.message):
       body.message
     case DaemonError.refused(let body)
-    where body.isNotYoursYet && !body.message.isEmpty && !MarkedText.hasMarks(body.message):
+    where (body.isNotYoursYet || body.restsFirst) && !body.message.isEmpty
+      && !MarkedText.hasMarks(body.message):
       body.message + "."
+    case DaemonError.refused(let body) where body.restsFirst:
+      "What you had switched off is being switched off again. Try again in a minute."
     case DaemonError.refused(let body) where body.countsLater: countsLater
     case DaemonError.refused(let body) where body.asksToReadRestore:
       "Your Mac came back from a backup. First read what that changed."
@@ -224,7 +227,8 @@ public enum Words {
     case .open, .unknown: return nil
     case .expired:
       return card.kind == "draft"
-        ? "This draft expired. Nothing was sent." : "This request expired and nothing was done."
+        // Whether one like it has gone, the card says where it is known.
+        ? "This draft expired." : "This request expired and nothing was done."
     case .superseded: return "Replaced by a newer one"
     case .lost: return "This was lost when your Mac restarted"
     case .dismissed: return who("Dismissed", card, thisDevice, status.now)

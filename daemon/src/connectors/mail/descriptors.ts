@@ -1,5 +1,4 @@
 import { ConnectionError, reasonOf } from '../../connections/oauth.ts';
-import { changeRow, findRow, rootOf } from '../../connections/rows.ts';
 import type {
   Allowed,
   ConnectionDescriptor,
@@ -13,8 +12,10 @@ import type { Store } from '../../store/index.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { ProviderRefused } from './client.ts';
 import { enteredIn } from './imap/index.ts';
-import { type MailConnector, configOf, ownIn } from './index.ts';
+import type { MailConnector } from './index.ts';
+import { endSwitches } from './switches.ts';
 import type { MailBackend } from './types.ts';
+import { readAddress } from './whose.ts';
 
 export interface DescriptorParts {
   clock: Clock;
@@ -147,7 +148,7 @@ function common(
   id: MailBackend['id'],
 ): Pick<
   ConnectionDescriptor,
-  'group' | 'accountKind' | 'route' | 'can' | 'config' | 'proof' | 'health' | 'catchUp'
+  'group' | 'accountKind' | 'route' | 'can' | 'config' | 'proof' | 'health' | 'catchUp' | 'otherPerson'
 > {
   const backend = p.backends[id];
   return {
@@ -173,19 +174,8 @@ function common(
         throw met;
       }
     },
-    /** After a sign-in and after a pause: whose mailbox it is. Whoever waits for new mail goes on by themself. */
-    async catchUp(a) {
-      const { binding } = p.store().readTx((r) => rootOf(r, a));
-      const profile = await p.mail.at(a, (b, c) => b.profile(c), { binding });
-      p.store().tx((t) => {
-        const now = findRow(t, a.id);
-        // Whoever has signed in meanwhile is asked for themself.
-        if (now === null || now.state === 'removing' || rootOf(t, now).binding !== binding) return;
-        const config = { ...ownIn(profile), readUnder: now.binding };
-        const { address, ownAddresses, name, readUnder } = configOf(now);
-        if (JSON.stringify(config) === JSON.stringify({ address, ownAddresses, name, readUnder })) return;
-        changeRow(t, p.clock, a.id, { config });
-      });
-    },
+    /** After a sign-in and after a pause. Whoever waits for new mail goes on by themself. */
+    catchUp: (a) => readAddress(p, a),
+    otherPerson: (t, a) => endSwitches(t, a, 'person'),
   };
 }

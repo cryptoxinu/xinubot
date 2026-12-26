@@ -28,7 +28,7 @@ import { isObject, isSame, parsed } from './withdraw-values.ts';
 
 /*
  * What a space knows beside its conversations (R-545): what was read in pictures and said of them, the pages about people
- * and matters, what an automation saw at the place that it watches, and what was asked and allowed. Each row is looked for
+ * and matters, what an automation saw at the place that it watches, how an event was before a bot changed it, and what was asked and allowed. Each row is looked for
  * by itself (`space-scan.ts`) and written anew here, but for what the owner signed (`withdraw-signed.ts`).
  */
 
@@ -172,6 +172,13 @@ export const OF_SPACE = {
     ...{ columns: ['text'], from: `wiki_lines x JOIN wiki_pages k ON k.id = x.page_id ${NO_TALK}` },
     ...{ space: 'k.space', at: 'x.created_at' },
     change: ({ t }, x, swaps) => void rewrite(t, 'wiki_lines', x, ['text'], swaps),
+  },
+  // What it takes to put an event back as it was. Without it a tap on Undo says that this cannot be taken back any more.
+  cursors: {
+    ...{ columns: ['position'], space: 'k.space', at: 'x.created_at' },
+    from: `cursors x JOIN accounts k ON k.id = x.account_id
+           JOIN cards c ON c.id = substr(x.stream, 6) AND x.stream LIKE 'card:%' JOIN threads th ON th.id = c.thread_id`,
+    change: ({ t }, x) => void t.prepare('DELETE FROM cursors WHERE rowid = ?').run([Number(x['n'])]),
   },
   watches: {
     ...{ columns: ['state'], space: 'k.space', at: 'x.created_at' },

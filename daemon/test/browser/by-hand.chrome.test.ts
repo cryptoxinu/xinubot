@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
+import type { Page } from 'playwright-core';
 import type { ComputerId } from '../../src/computers/types.ts';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import { type BrowserLab, SPACE, browserLab, outlineOf } from '../support/browser-lab.ts';
@@ -20,16 +21,17 @@ describe('signing in by hand', { skip: noChrome }, () => {
   let isIn = false;
   let w: AtWork;
   let account = '';
+  const home = () => ({
+    body: isIn
+      ? '<title>Club</title><h1>Your orders</h1>'
+      : '<title>Club</title><a href="/login">Sign in</a>',
+  });
   const ends = new Ends();
   after(() => ends.run());
   before(async () => {
     x = await browserLab(ends, { ads: [] });
     x.web.net.names.set(DOOR, [PUBLIC.a]);
-    x.web.set(`${HOST}/`, () => ({
-      body: isIn
-        ? '<title>Club</title><h1>Your orders</h1>'
-        : '<title>Club</title><a href="/login">Sign in</a>',
-    }));
+    x.web.set(`${HOST}/`, home);
     x.web.set(`${HOST}/login`, {
       body: `<title>Login</title><form><input type=password aria-label=Password></form>
         <a id=door href="https://${DOOR}/door?state=s3cret-state">Go on with ID</a>
@@ -67,6 +69,7 @@ describe('signing in by hand', { skip: noChrome }, () => {
     assert.equal(call.wait?.needs, 'sign_in', words(call));
     return { call, o: x.browser.tabs.get((said(call) as { tab: string }).tab) };
   }
+  // Two pages are compared by `===` alone: to print how they differ takes all the memory there is.
   const pageOf = (o: OpenTab) => o.page?.page ?? assert.fail('no page');
   const kept = (): string =>
     x.p.read((r) =>
@@ -104,8 +107,11 @@ describe('signing in by hand', { skip: noChrome }, () => {
   });
 
   test('byhand.window: a window of the sign-in is a part of that page, for the owner alone, and ends with it', async () => {
-    const { call, o } = await begun();
     const pcs = x.p.port('browserComputers');
+    /** What somebody who looks on was told last to look at. */
+    let front: unknown = null;
+    pcs.onChange(() => (front = pcs.shown(COMPUTER)?.page ?? null));
+    const { call, o } = await begun();
     for (const [i, button] of ['#window', '#alone'].entries()) {
       await pageOf(o).click(button);
       await until('the window is there', () => o.above.length === i + 1);
@@ -118,10 +124,12 @@ describe('signing in by hand', { skip: noChrome }, () => {
       'no tab that a bot could name',
     );
     assert.equal(pcs.shown(COMPUTER)?.page, second?.page, 'the owner sees what came last');
+    assert.ok(front === second?.page, 'and whoever looks on already heard of it');
     assert.equal(await pcs.sensitive(COMPUTER), true);
     await second?.page.fill('#pw', CANARY);
     await second?.page.close();
     assert.equal(pcs.shown(COMPUTER)?.page, first?.page);
+    await until('the one below is told', () => front === first?.page);
 
     isIn = true;
     await pageOf(o).goto(`https://${HOST}/`);
@@ -129,8 +137,81 @@ describe('signing in by hand', { skip: noChrome }, () => {
     const done = await x.goOn(w, call, 'answer');
     assert.equal(first?.page.isClosed(), true);
     assert.equal(pcs.shown(COMPUTER)?.page, pageOf(o));
+    assert.ok(front === pageOf(o));
+    await x.browser.darken(o);
+    assert.ok(front === null, 'nobody is left looking into the dark');
+    x.browser.lighten(o, null);
+    assert.ok(front === pageOf(o));
     const seen = await x.b(w, 'snapshot', { tab: o.id });
     assert.doesNotMatch(words(done) + words(seen), /popups|Door/);
+  });
+
+  test('byhand.last_window: one that opens while the bot gets the tab back goes too', async () => {
+    const { call, o } = await begun();
+    isIn = true;
+    await pageOf(o).goto(`https://${HOST}/`);
+    assert.equal(await x.browser.challenges.look(o.id, { asked: 'owner' }), true);
+    const { tabs } = x.browser;
+    const context = pageOf(o).context();
+    const before = context.pages().length;
+    let opened = 0;
+    context.on('page', () => (opened += 1));
+    // Right after the windows that were there have been closed, and before the last page is loaded.
+    const clear = tabs.clearAbove.bind(tabs);
+    let n = 0;
+    tabs.clearAbove = async (t) => {
+      await clear(t);
+      if (n++ > 0) return;
+      await pageOf(o).evaluate(`void open('https://${DOOR}/door', 'w')`);
+      await until('the window came', () => opened === 1);
+    };
+    try {
+      await x.goOn(w, call, 'answer');
+      assert.equal(n, 2, 'looked at once more');
+      await until('the window is gone', () => context.pages().length === before);
+      assert.deepEqual([o.above.length, tabs.all.length, o.hold], [0, 1, null]);
+    } finally {
+      tabs.clearAbove = clear;
+    }
+  });
+
+  test('byhand.late_window: one that was opened under the hands of the owner is no tab of the bot when its page comes later', async () => {
+    const { call, o } = await begun();
+    const gate = Promise.withResolvers<void>();
+    x.web.set(`${DOOR}/slow`, () => gate.promise.then(() => ({ body: '<title>Door</title>' })));
+    let came: Page | null = null;
+    pageOf(o)
+      .context()
+      .once('page', (p) => (came = p));
+    await pageOf(o).evaluate(`void open('https://${DOOR}/slow', 'w')`);
+    await until('the window asks for its page', () => x.web.hits(`${DOOR}/slow`) === 1);
+    isIn = true;
+    await pageOf(o).goto(`https://${HOST}/`);
+    assert.equal(await x.browser.challenges.look(o.id, { asked: 'owner' }), true);
+    await x.goOn(w, call, 'answer');
+    assert.ok(o.hold === null && came === null, 'nobody has heard of the window yet');
+    gate.resolve();
+    const { tabs } = x.browser;
+    await until('the window has come', () => came !== null && (came.isClosed() || tabs.all.length > 1));
+    assert.deepEqual([tabs.all.length, o.above.length, o.closed], [1, 0, 0]);
+  });
+
+  test('byhand.nobodys_window: a window that nobody says who opened is closed, beside a tab of the owner', async () => {
+    const { o } = await begun();
+    const page = await pageOf(o).context().newPage();
+    await until('it is closed', () => page.isClosed());
+    assert.deepEqual([o.above.length, x.browser.tabs.all.length], [0, 1]);
+  });
+
+  test('byhand.elsewhere_still: a run that asks does not lead the owner away from another address', async () => {
+    const { call, o } = await begun();
+    // They are at the other address, between two of its pages, and nothing there looks like a form.
+    x.web.set(`${DOOR}/wait`, { body: '<title>Door</title><h1>Look at your other device</h1>' });
+    await pageOf(o).goto(`https://${DOOR}/wait`);
+    assert.equal(said(await x.goOn(w, call, 'owner_message'))['reason'], 'needs_owner');
+    const between = await signIn();
+    assert.equal(between.wait?.needs, 'sign_in', words(between));
+    assert.equal(pageOf(o).url(), `https://${DOOR}/wait`, 'the page was not led away');
   });
 
   test('byhand.still: a run that asks again moves nothing under the hands of the owner', async () => {

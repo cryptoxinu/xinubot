@@ -1,16 +1,31 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { WorkerLink } from '../../src/backup/worker-link.ts';
+import { Repository } from '../../src/bots/git/branch.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
 import { place } from '../../src/restore/place.ts';
-import { asideOf, asidesIn, dropAside, notePurge, writeAside } from '../../src/update/aside.ts';
+import { leftWords } from '../../src/update/hand-words.ts';
+import { asideOf, asidesIn, dropAside, handWorkIn, notePurge, writeAside } from '../../src/update/aside.ts';
 import { UpdateFiles } from '../../src/update/journal.ts';
 import { makeSnapshot, snapshotNote } from '../../src/update/snapshot.ts';
+import { onEnd } from '../support/on-end.ts';
+import { gitIn } from '../support/real-git.ts';
 import { says } from '../support/used-daemon.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -46,6 +61,9 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
   await d.host.need('bots');
   const history = (commit: string): Promise<Uint8Array> => d.host.port('homeRepo').exportAt(commit);
   const blobs = join(root, 'blobs');
+  const rules = join(root, 'home', 'rules');
+  mkdirSync(rules, { recursive: true });
+  for (const file of ['rules.yaml', 'grants.yaml']) writeFileSync(join(rules, file), `${file} of before`);
   await makeSnapshot({ root, blobs, store: d.store, history, now: AT, version: '1.0.0' });
   await d.ask(thread, 'And this came later.');
   await d.stop();
@@ -54,6 +72,10 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
   writeFileSync(join(blobs, name), later);
   writeFileSync(join(house, 'matter.json'), 'after');
   writeFileSync(join(house, 'simulated-secrets.json'), 'a key');
+  for (const file of ['rules.yaml', 'grants.yaml']) writeFileSync(join(rules, file), `my ${file}`);
+  const soul = 'bots/primary/SOUL.md';
+  const before = readFileSync(join(root, 'home', soul), 'utf8');
+  writeFileSync(join(root, 'home', soul), 'by hand\n');
   const count = messages(join(root, 'xinu.db'));
   const whole = readdirSync(blobs).sort();
   assert.ok(whole.includes(known) && whole.includes(name));
@@ -61,7 +83,7 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
   mkdirSync(join(root, 'restore'), { recursive: true });
   files.write({
     ...{ v: 1, kind: 'rollback', set: 'before 2.0.0', step: 'begun', minEpoch: 2, startedAt: AT + 1 },
-    accounts: null,
+    ...{ accounts: null, edits: ['rules.yaml'] },
   });
 
   const worker = new WorkerLink();
@@ -72,6 +94,8 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
   const stopped = async (step: number): Promise<number> => {
     const copy = join(dirname(tempRoot(t)), `copy-${step}`);
     cpSync(root, copy, { recursive: true });
+    // macOS moves no folder that its own user may not write in.
+    if (step === 0) chmodSync(join(copy, 'home'), 0o500);
     let seen = 0;
     watchFaults((point) => {
       if (!point.endsWith('_restore_file')) return;
@@ -95,6 +119,17 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
       ['before', 'after'],
     );
     assert.ok(existsSync(join(aside, 'home', '.git')) && existsSync(join(copy, 'home', '.git')), where);
+    // The one with an edit that fits comes along, and of the other one that of before.
+    assert.deepEqual(readdirSync(join(copy, 'home', 'rules')).sort(), ['grants.yaml', 'rules.yaml'], where);
+    assert.equal(read(copy, 'home', 'rules', 'rules.yaml'), 'my rules.yaml');
+    assert.equal(read(copy, 'home', 'rules', 'grants.yaml'), 'grants.yaml of before');
+    // What was changed by hand is kept to be asked about, once, and the file says what is in force.
+    const [asked = '', ...more] = new Repository(join(copy, 'home', '.git')).kept().keys();
+    assert.deepEqual(more, [], where);
+    assert.equal(gitIn(join(copy, 'home'), 'show', `${asked}:${soul}`), 'by hand', where);
+    assert.equal(read(copy, 'home', soul), before, where);
+    assert.deepEqual(handWorkIn(aside)?.waits, [soul], where);
+    assert.deepEqual(readdirSync(join(aside, 'home', 'rules')).sort(), ['grants.yaml', 'rules.yaml']);
     assert.equal(read(aside, 'blobs', name), later);
     // The data of before lets go of it one day. What lies aside does not lose it with that.
     rmSync(join(copy, 'blobs', known));
@@ -131,8 +166,82 @@ test('R-542: what lies aside is told also without a readable note, is marked by 
     [true, true],
   );
   for (const id of ['..', '', '7/..', '../../home']) assert.throws(() => dropAside(root, id), TypeError);
-  assert.deepEqual([dropAside(root, '8'), dropAside(root, '7'), dropAside(root, '12')], [false, true, true]);
+  assert.deepEqual([dropAside(root, '8'), dropAside(root, '7'), dropAside(root, '12')], [null, [], []]);
   assert.equal(existsSync(join(root, 'previous', 'aside')), false);
+});
+
+/** As a folder of another user of the Mac: nobody here may open it, and nobody may change that. */
+function ofAnother(t: TestContext, folder: string): () => void {
+  const real = fs.chmodSync;
+  real(folder, 0o000);
+  fs.chmodSync = (path, mode) => {
+    if (path === folder) throw Object.assign(new Error('not yours'), { code: 'EPERM' });
+    real(path, mode);
+  };
+  syncBuiltinESMExports();
+  const isOurs = (): void => {
+    fs.chmodSync = real;
+    syncBuiltinESMExports();
+    if (existsSync(folder)) real(folder, 0o700);
+  };
+  onEnd(t, isOurs);
+  return isOurs;
+}
+
+test('R-542: what lies aside goes with a folder that nobody may open, and what must stay is named and holds up nothing', (t) => {
+  const root = tempRoot(t);
+  const outside = join(dirname(root), 'outside.txt');
+  const folder = asideOf(root, '7');
+  const closed = join(folder, 'home', 'bots', 'ada', 'closed');
+  const fill = (): void => {
+    writeAside(root, { v: 1, id: '7', from: '2.0.0', added: { messages: 4 }, size: 900 });
+    mkdirSync(closed, { recursive: true });
+    writeFileSync(join(closed, 'a'), 'text');
+    writeFileSync(join(folder, 'xinu.db'), 'rows');
+    symlinkSync(outside, join(folder, 'home', 'link'));
+  };
+  writeFileSync(outside, 'mine');
+  fill();
+  fs.chmodSync(closed, 0o000);
+  assert.deepEqual([dropAside(root, '7'), existsSync(folder)], [[], false]);
+
+  fill();
+  const isOurs = ofAnother(t, closed);
+  const left = ['home/bots/ada/closed'];
+  assert.deepEqual(dropAside(root, '7'), left);
+  assert.deepEqual(readdirSync(folder).sort(), ['aside.json', 'home']);
+  const [stays] = asidesIn(root);
+  assert.deepEqual([stays?.added, stays?.from, stays?.size], [{}, '2.0.0', 0], 'it stays on the page');
+  isOurs();
+  assert.deepEqual([dropAside(root, '7'), existsSync(folder)], [[], false]);
+  assert.equal(readFileSync(outside, 'utf8'), 'mine');
+
+  const words = (may: boolean): string => leftWords('7', left, () => may);
+  assert.match(words(true), /no right to delete home\/bots\/ada\/closed\. .* previous\/aside\/7 /);
+  assert.doesNotMatch(words(false), /ada/);
+});
+
+test('R-542: the owner hears in the chat what of the data aside could not be deleted, and deletes it once more', async (t) => {
+  const d = await wholeDaemon(t, []);
+  await d.host.need('bots');
+  await d.thread();
+  const folder = asideOf(d.root, '7');
+  const closed = join(folder, 'house', 'closed');
+  writeAside(d.root, { v: 1, id: '7', from: '2.0.0', added: {}, size: 9 });
+  mkdirSync(closed, { recursive: true });
+  writeFileSync(join(closed, 'a'), 'text');
+  const told = (): string =>
+    d
+      .rows("SELECT body FROM cards WHERE body LIKE '%update_aside_left%'")
+      .map((row) => String(row['body']))
+      .join();
+  const isOurs = ofAnother(t, closed);
+  await d.phone.change('DELETE', '/update/aside/7');
+  assert.match(told(), /no right to delete house\/closed\./);
+  assert.equal(asidesIn(d.root).length, 1, 'it stays on the page');
+  isOurs();
+  await d.phone.change('DELETE', '/update/aside/7');
+  assert.equal(existsSync(folder), false);
 });
 
 test('R-542: a purge in the very moment in which an update ends still takes the copy with it', async (t) => {

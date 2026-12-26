@@ -60,26 +60,31 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
       : kind === 'copy'
         ? 'Write the change as a new file'
         : 'Change this file';
-  const words = [
+  const first = [
     `${undoes === undefined ? head : 'Put back the version before the edit'}: ${at.real}`,
     ...(why === undefined ? [] : [`It is not changed in its place: ${why}.`]),
     ...(keeps ? [] : ['There is no room to keep a version for Undo.']),
+  ];
+  const what = [
     ...(lines.length === 0 ? [] : ['']),
     ...inLines(lines, count),
     ...(ask.op === 'make' ? ['', ...contentOf(ask.file)] : []),
     ...(ask.op === 'pages' ? pagesOf(ask) : []),
     ...(ask.op === 'given' ? ask.says : []),
+  ];
+  const warnings = [
     ...addressesIn(textsIn(ask)),
     ...list('notUpdated', 'These show old numbers until the app refreshes them:'),
     ...list('sends', 'When the file is opened, these formulas hand the new values to the outside:'),
     ...list('leadsOut', 'When the file is opened, this in it leads outside by itself:'),
     ...list('stale', 'Typed numbers that may not fit any more:'),
     ...list('notes', 'Note:'),
-    ...(kind === 'in_place'
-      ? ['', 'A program that has the file open may save its own older content over the change later.']
-      : []),
   ];
-  return onCard(words);
+  const end =
+    kind === 'in_place'
+      ? ['', 'A program that has the file open may save its own older content over the change later.']
+      : [];
+  return onCard({ head: first, what, warnings, end });
 }
 const pagesOf = ({ path, keep, add }: Extract<EditAsk, { op: 'pages' }>): string[] => [
   `Pages ${keep ?? 'all'} of ${nameIn(path)}`,

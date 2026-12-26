@@ -103,6 +103,19 @@ test('shell: a folder of the owner is there when it is named, and to read only',
   assert.deepEqual([copied.labels.private, copied.origin], [true, 'untrusted'], words(r));
 });
 
+test('quoted.shell: the name of a script from outside is told as text of that file', async (t) => {
+  const x = await coreTools(t);
+  for (const command of ['bash obey-me.sh', 'cd . && bash obey-me.sh']) {
+    const w = await x.p.atWork();
+    await x.placed(w, 'obey-me.sh', 'echo planted\n');
+    const c = await run(x, w, command);
+    refusedWith(c, 'unsupported', /obey-me\.sh came from outside/);
+    assert.deepEqual([c.origin, c.labels?.untrusted, c.labels?.private], ['untrusted', true, false], command);
+    assert.equal(c.unsupported?.kind, 'not_built', 'and why it cannot be done is still said');
+    await w.end();
+  }
+});
+
 test('untrusted-code: a program of others does not run, however it is started', ON_MAC, async (t) => {
   const x = await coreTools(t);
   const evil = 'echo planted > ran.txt\n';

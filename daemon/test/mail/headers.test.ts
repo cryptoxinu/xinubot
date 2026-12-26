@@ -3,8 +3,12 @@ import { test } from 'node:test';
 import {
   type HeaderLine,
   decodedAs,
+  fileNameOf,
+  givenName,
+  givenSubject,
   isAutomatic,
   isNobody,
+  linkedBy,
   nameOf,
   peopleIn,
   provedBy,
@@ -12,7 +16,7 @@ import {
   saidByMicrosoft,
   subjectOf,
 } from '../../src/connectors/mail/headers.ts';
-import { linksIn } from '../../src/connectors/mail/links.ts';
+import { answersIn, linksIn } from '../../src/connectors/mail/links.ts';
 import type { Named } from '../../src/connectors/mail/types.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 
@@ -75,8 +79,28 @@ test('headers.words: names and subjects in other letters, and nothing in them th
   assert.equal(subjectOf('100% =?=?='), '100% =?=?=');
   assert.equal(nameOf('Da\u200bna\u202e \r\n Reed'), 'Dana Reed');
   assert.equal(nameOf(' \u200b '), null);
-  assert.equal(subjectOf('x'.repeat(5000)).length, 1000);
+  assert.equal(subjectOf('x'.repeat(5000)).length, 2000);
+  // As it was typed, and one that was folded on its way has no space more.
+  assert.equal(subjectOf('The  key,   again'), 'The  key,   again');
+  assert.equal(subjectOf('The\r\n key'), 'The key');
   assert.equal(decodedAs(Buffer.from('caf\xe9', 'latin1'), 'utf-7'), 'café');
+});
+
+test('headers.given: what a service has read already is not read a second time', () => {
+  const typed = '=?UTF-8?B?SGk=?=';
+  assert.deepEqual([givenSubject(typed), givenName(typed)], [typed, typed]);
+  assert.deepEqual([subjectOf(typed), nameOf(typed)], ['Hi', 'Hi']);
+  assert.deepEqual([givenSubject('The\r\n key '), givenName(' \u200b ')], ['The key', null]);
+});
+
+test('headers.file_name: what a file is stands at the end of its name, and nothing pushes that out of sight', () => {
+  for (const blank of [' ', '\u00a0', '\u2003', '\u3000', '\u2800', '\u3164', '\u115f', ' \u00a0\u2003'])
+    assert.equal(fileNameOf(`invoice.pdf${blank.repeat(200)}.exe`), 'invoice.pdf .exe', escape(blank));
+  // Blanks of an ordinary name stay as they are.
+  assert.equal(fileNameOf('The plan   of May.pdf'), 'The plan   of May.pdf');
+  const long = fileNameOf(`${'plan '.repeat(100)}.pdf.exe`);
+  assert.ok([...long].length <= 255 && long.endsWith('.exe'), long);
+  assert.deepEqual([fileNameOf(''), fileNameOf('  ')], ['', '']);
 });
 
 test('headers.proof: only what the receiving server found itself, and of the very domain in From', () => {
@@ -173,6 +197,45 @@ test('headers.automatic: what a program or a list has sent is known for it', () 
     assert.equal(isNobody(from(address)), true, address);
   for (const address of ['nora@firm.example', 'replyall@firm.example', 'bouncer@club.example'])
     assert.equal(isNobody(from(address)), false, address);
+});
+
+test('mail.answer_ids: an id in other letters than plain ones is none, wherever a mail has it', () => {
+  // The low byte of each of these is a sign that ends a line.
+  const sly = 'a\u010d\u010aBcc:spy@evil.example';
+  const of = (id: string, references: string, inReplyTo = '') =>
+    linkedBy(lines({ 'message-id': id, references, 'in-reply-to': inReplyTo }));
+  assert.deepEqual(of('<a.1+b@x.example>', '<1@x.example> <2@x.example>'), {
+    ...{ id: 'a.1+b@x.example', references: ['1@x.example', '2@x.example'] },
+  });
+  assert.deepEqual(of(`<${sly}>`, `<1@x.example> <${sly}> <gr\u00fcn@x.example>`), {
+    ...{ id: null, references: ['1@x.example'] },
+  });
+  assert.deepEqual(of('<a b@x.example>', '', `<${sly}>`), { id: null, references: [] });
+});
+
+test('mail.answers: where a mail wants its answers is found whatever its sender has written around it', () => {
+  const of = (facts: unknown, more = ''): string[] =>
+    answersIn({
+      ...{ tool: 'mail', operation: 'thread', args: {} },
+      result: { content: [{ type: 'text', text: JSON.stringify(facts) + more }], origin: 'untrusted' },
+    } as unknown as Parameters<typeof answersIn>[0]);
+  const [one, two] = ['one@post.example', 'two@xn--bcher-kva.example'];
+  assert.deepEqual(of({ mails: [{ replyTo: 'whatever', answersTo: [one, two] }, {}] }), [one, two]);
+  // The whole of a long result, in which the texts follow on lines of their own.
+  assert.deepEqual(of({ mail: { answersTo: [one] } }, `\n{"mail":{"answersTo":["${two}"]}}`), [one]);
+  // A result of before that list: a name that opens a bracket or a quote and never ends it hides nothing.
+  for (const name of ['', 'Dana ( ', '"Dana ', 'Dana (x) , '])
+    assert.deepEqual(of({ mail: { replyTo: `${name}<${one}>, ${two} (bücher.example)` } }), [one, two], name);
+  assert.deepEqual([of({ mail: {} }), of([1]), of('no facts')], [[], [], []]);
+  // The whole of a long result was purged. Of its two ends the facts can be cut anywhere, and then every address counts.
+  const cut = (...texts: string[]): string[] =>
+    answersIn({
+      ...{ tool: 'mail', operation: 'thread', args: {}, isCut: true },
+      result: { content: texts.map((text) => ({ type: 'text', text })), origin: 'untrusted' },
+    } as unknown as Parameters<typeof answersIn>[0]);
+  assert.deepEqual(cut(`{"mails":[{"answersTo":["${one}"],"sub`, `ject":"x"}] ${two}`), [one, two]);
+  // One that is whole up to the end of its first line is read as ever.
+  assert.deepEqual(cut(`${JSON.stringify({ mail: { answersTo: [one] } })}\nWrite to ${two}`), [one]);
 });
 
 test('mail.links: an address in a mail counts as told by that mail, and by nobody else', () => {

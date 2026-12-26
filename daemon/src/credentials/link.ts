@@ -22,9 +22,26 @@ export function linkOf(r: Reader, account: string): SignInLink {
   return { binding: Number(row['binding']), loginUrl: typeof url === 'string' ? url : null };
 }
 
-/** After a sign-in that worked. */
-export function writeLink(t: Tx, account: string, loginUrl: string, flow: readonly FlowStep[]): void {
+/**
+ * After a sign-in that worked, unless the account is another one since. The sign-in itself raises `binding` by one where the
+ * site shows no name. An address with a part that looks like chance is not kept: it can open something by itself, and the
+ * next time it is another one.
+ */
+export function writeLink(
+  t: Tx,
+  account: string,
+  { loginUrl, flow, binding }: { loginUrl: string; flow: readonly FlowStep[]; binding: number },
+): void {
   t.prepare(
-    `UPDATE accounts SET config = json_set(config, '$.loginUrl', ?, '$.flow', json(?)) WHERE id = ? AND kind = 'site'`,
-  ).run([loginUrl, JSON.stringify(flow), account]);
+    `UPDATE accounts SET config = json_set(config, '$.loginUrl', ?, '$.flow', json(?))
+     WHERE id = ? AND kind = 'site' AND binding IN (?, ? + 1)`,
+  ).run([
+    hasChance(new URL(loginUrl).pathname) ? null : loginUrl,
+    ...[JSON.stringify(flow), account, binding, binding],
+  ]);
 }
+const hasChance = (path: string): boolean =>
+  path.split('/').some((part) => {
+    const kinds = [/\d/, /[a-z]/, /[A-Z]/].filter((k) => k.test(part)).length;
+    return part.length >= 40 || (part.length >= 16 && kinds >= 2 && /\d/.test(part));
+  });

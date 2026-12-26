@@ -1,4 +1,5 @@
-import { openDatabase } from '../store/driver-node-sqlite.ts';
+import { headOf } from '../bots/home-log.ts';
+import { awayAt } from '../bots/put-away.ts';
 import type { SqlDriver } from '../store/index.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -9,14 +10,24 @@ type Reader = Pick<SqlDriver, 'prepare'>;
  */
 export type TakenAway = Partial<Record<TakenKind, string[]>>;
 export type TakenKind =
+  /** Parts on trial that were switched off: `<feature>` for all bots, `<feature>/<bot>` for one, `ALL` for every part. */
+  | 'features'
+  /** The short names of the bots that are put away. Those that were so before are here too, as that changes nothing. */
+  | 'bots'
+  /** Automations: `off <bot>/<slug>` for one that was switched off or is gone, or with a word of `RESTS` for one that is held. */
+  | 'automations'
   /** Devices and links of the home, or `ALL` when the whole house was removed. */
   | 'house'
   /** Messages and cards out of which a value went into the vault: the older ones have it in clear. */
   | 'vault';
-export const TAKEN_KINDS: TakenKind[] = ['house', 'vault'];
+/** What works by itself, and is rows and files alone: it is done first, and nothing goes on before it is. */
+export const FIRST_KINDS: TakenKind[] = ['features', 'bots', 'automations'];
+/** A device can be out of reach for long, and a purge takes its time. */
+export const LATER_KINDS: TakenKind[] = ['house', 'vault'];
+export const TAKEN_KINDS: TakenKind[] = [...FIRST_KINDS, ...LATER_KINDS];
 export const ALL = '*';
 
-/** Both, each id once. The whole house takes everything in it along. */
+/** Both, each id once. `ALL` takes everything of its kind along. */
 export function joined(a: TakenAway, b: TakenAway): TakenAway {
   const both: TakenAway = {};
   for (const kind of TAKEN_KINDS) {
@@ -32,9 +43,21 @@ const ids = (r: Reader, sql: string, ...p: number[]): string[] =>
     .all(p)
     .map((row) => String(row['id']));
 
-/** How each kind is read: `newer` may be of a build that keeps it in another way, and then throws. */
-const READ: Readonly<Record<TakenKind, (newer: Reader, older: Reader, since: number) => string[]>> = {
-  house(newer, older) {
+interface Sides {
+  /** It may be of a build that keeps a kind in another way, which then throws. */
+  newer: Reader;
+  older: Reader;
+  since: number;
+  /** The `home/` that goes with `newer`. */
+  home: string;
+}
+/** How each kind is read. */
+const READ: Readonly<Record<TakenKind, (s: Sides) => string[]>> = {
+  bots({ newer, home }) {
+    const commit = headOf(newer);
+    return commit === null ? [] : awayAt(home, commit);
+  },
+  house({ newer, older }) {
     const house = 'SELECT id FROM house';
     const links = 'SELECT id FROM house_links';
     // What is behind a bridge comes and goes by the word of the bridge. Off a device of its own the owner has taken us.
@@ -46,40 +69,82 @@ const READ: Readonly<Record<TakenKind, (newer: Reader, older: Reader, since: num
     };
     return [...gone(own, 'SELECT id FROM house_devices'), ...gone(links, links)];
   },
-  vault(newer, older, since) {
+  vault({ newer, older, since }) {
     const now = new Set(
       ids(newer, 'SELECT DISTINCT source AS id FROM vault_takes WHERE created_at >= ?1', since),
     );
     return ids(older, 'SELECT id FROM messages UNION ALL SELECT id FROM cards').filter((id) => now.has(id));
   },
+  features({ newer, older }) {
+    const [now, then] = [switchesIn(newer), switchesIn(older)];
+    // What holds for a bot is what was said of it, and else what was said of all of them.
+    const isOff = (all: Switches, feature: string, bot: string): boolean =>
+      (all.get(`${feature}/${bot}`) ?? all.get(`${feature}/`)) === false;
+    const said = [...new Set([...now.keys(), ...then.keys()])].map(
+      (key) => key.split('/') as [string, string],
+    );
+    return said
+      .filter(([feature, bot]) => isOff(now, feature, bot) && !isOff(then, feature, bot))
+      .map(([feature, bot]) => (bot === '' ? feature : `${feature}/${bot}`))
+      .sort();
+  },
+  automations({ newer, older }) {
+    const [now, then] = [automationsIn(newer), automationsIn(older)];
+    return [...then].flatMap(([id, was]) => {
+      const is = now.get(id) ?? ['off'];
+      return was.includes('off')
+        ? []
+        : is.filter((word) => !was.includes(word)).map((word) => `${word} ${id}`);
+    });
+  },
 };
 
-/** `unread`: a kind that nobody could read, which the owner is told. */
-export function takenAway(
-  newer: Reader,
-  copy: string,
-  since: number,
-): { taken: TakenAway; unread: TakenKind[] } {
+/** By `<feature>/<bot>`, without a bot for all of them. */
+type Switches = ReadonlyMap<string, boolean>;
+const switchesIn = (r: Reader): Switches =>
+  new Map(
+    r
+      .prepare('SELECT feature, bot, is_on FROM feature_switches')
+      .all()
+      .map((row) => [`${String(row['feature'])}/${String(row['bot'])}`, row['is_on'] === 1]),
+  );
+/** Why an automation rests by the word of the owner. Every other hold is set again by the part that found the cause. */
+const RESTS = ['owner', 'device'];
+/** By `<bot>/<slug>`: `off`, or the holds of `RESTS` that stand. */
+const automationsIn = (r: Reader): ReadonlyMap<string, string[]> =>
+  new Map(
+    r
+      .prepare(
+        `SELECT bot, slug, enabled,
+           (SELECT json_group_array(json_extract(value, '$.cause')) FROM json_each(holds)) AS causes
+         FROM automations ORDER BY bot, slug`,
+      )
+      .all()
+      .map((row) => [
+        `${String(row['bot'])}/${String(row['slug'])}`,
+        row['enabled'] === 1
+          ? (JSON.parse(String(row['causes'])) as string[]).filter((cause) => RESTS.includes(cause))
+          : ['off'],
+      ]),
+  );
+
+/** `older`: the copy, null when it cannot be read. `unread`: a kind that nobody could read, which the owner is told. */
+export function takenAway({ older, ...rest }: Omit<Sides, 'older'> & { older: Reader | null }): {
+  taken: TakenAway;
+  unread: TakenKind[];
+} {
   const taken: TakenAway = {};
   const unread: TakenKind[] = [];
-  let older: SqlDriver | null = null;
-  try {
-    older = openDatabase(copy, { waitMs: 1000, readOnly: true });
-  } catch {
-    // Without a copy that can be read there is no way back either.
-  }
-  try {
-    for (const [kind, read] of Object.entries(READ) as [TakenKind, (typeof READ)[TakenKind]][]) {
-      try {
-        if (older === null) throw new Error('no copy');
-        const found = read(newer, older, since);
-        if (found.length > 0) taken[kind] = found;
-      } catch {
-        unread.push(kind);
-      }
+  for (const kind of TAKEN_KINDS) {
+    try {
+      if (older === null) throw new Error('no copy');
+      const found = READ[kind]({ older, ...rest });
+      if (found.length > 0) taken[kind] = found;
+    } catch {
+      unread.push(kind);
+      // This costs nothing that a tap does not bring back, so what nobody can read counts as switched off.
+      if (kind === 'features') taken[kind] = [ALL];
     }
-  } finally {
-    older?.close();
   }
   return { taken, unread };
 }

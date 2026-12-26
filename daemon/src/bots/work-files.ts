@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  type Dirent,
   closeSync,
   constants,
   linkSync,
@@ -15,7 +16,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
-import { filesBelow } from '../store/datadir.ts';
+import { filesBelow, isAway } from '../store/datadir.ts';
 import { FRESH, flushFolder, freshFile, oidOf } from './git/objects.ts';
 import { HOME_FOLDERS, MAX_TEXT } from './home-paths.ts';
 
@@ -88,13 +89,22 @@ export class WorkFiles {
     return true;
   }
 
-  /** Every file in the folders of `home/`, links and all else that is no folder included. Hidden ones are left out. */
+  /**
+   * Every file in the folders of `home/`, links and all else that is no folder included. One that cannot be opened stands
+   * for all that is in it. Hidden ones are left out.
+   */
   all(): string[] {
     const found: string[] = [];
     const walk = (folder: string): void => {
-      for (const e of readdirSync(join(this.#root, folder), { withFileTypes: true })) {
+      let entries: Dirent[] = [];
+      try {
+        entries = readdirSync(join(this.#root, folder), { withFileTypes: true });
+      } catch (e) {
+        if (!isAway(e)) found.push(folder);
+      }
+      for (const e of entries) {
         // Left by a write that a crash cut off. Nobody else writes here, so none is under way now.
-        if (e.name.startsWith(FRESH)) rmSync(join(this.#root, folder, e.name), { force: true });
+        if (e.name.startsWith(FRESH)) dropLeft(join(this.#root, folder, e.name));
         if (e.name.startsWith('.')) continue;
         const path = `${folder}/${e.name}`;
         if (e.isDirectory()) walk(path);
@@ -254,6 +264,15 @@ export class WorkFiles {
     this.#seen.delete(path);
     for (let folder = dirname(path); folder.includes('/'); folder = dirname(folder))
       if (!removeEmptyFolder(join(this.#root, folder))) return;
+  }
+}
+
+/** Nobody ever reads it, so it may stay in a folder in which nothing can be changed. */
+function dropLeft(path: string): void {
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    // The next look tries it again.
   }
 }
 

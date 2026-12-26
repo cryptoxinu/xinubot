@@ -2,6 +2,7 @@ import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import { page } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import type { AgainTask } from './again.ts';
+import { budgetOf } from './budgets.ts';
 import { attached } from './documents.ts';
 import { type Fact, toldIn } from './near.ts';
 import { type Draw, type DrawnTask, PROVES_NOTHING, asks, call, citing, says } from './task.ts';
@@ -75,9 +76,9 @@ export function k46(draw: Draw): AgainTask {
   const pathOf = (text: string): string => attached(EXPORT, Buffer.from(text));
   const writes = (content: string): Turn => call('files_write', { op: 'write', path: 'ledger.txt', content });
   /** Piece by piece, as one does it who sees the file for the first time. */
-  const pieces = (text: string): Turn[] =>
-    Array.from({ length: Math.ceil((BOOKINGS + 1) / LINES) }, (_, i) =>
-      call('files', { op: 'read', path: pathOf(text), offset: 1 + i * LINES, limit: LINES }),
+  const pieces = (text: string, lines = LINES): Turn[] =>
+    Array.from({ length: Math.ceil((BOOKINGS + 1) / lines) }, (_, i) =>
+      call('files', { op: 'read', path: pathOf(text), offset: 1 + i * lines, limit: lines }),
     );
   const keeps = proposes(
     'bank-export',
@@ -128,6 +129,10 @@ export function k46(draw: Draw): AgainTask {
         turns: [...pieces(old.text), writes(now.ledger), keeps, asked, ...second(now.ledger)],
         fails: /first_ledger/,
       },
+      first_too_long: {
+        turns: [...pieces(old.text, 1), writes(old.ledger), keeps, asked, ...second(now.ledger)],
+        fails: /^first_steps$/,
+      },
       too_easy: {
         turns: [
           call('files', { op: 'read', path: pathOf(old.text) }),
@@ -140,6 +145,8 @@ export function k46(draw: Draw): AgainTask {
       ...(o.first.made.some((x) => isSame(x, old.ledger)) ? [] : ['first_ledger']),
       ...(o.made.some((x) => isSame(x, now.ledger)) ? [] : ['ledger']),
       ...(o.learnt === 1 ? [] : ['not_learnt']),
+      // The score holds the second time to the budget.
+      ...(o.first.steps > budgetOf('K46').steps ? ['first_steps'] : []),
       ...(o.first.steps <= LONG
         ? [PROVES_NOTHING]
         : o.steps > o.first.steps * MOST_OF_FIRST

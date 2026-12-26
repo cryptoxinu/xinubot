@@ -31,7 +31,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
   const labels = { read: () => read };
   const describing = new Describing({
     store: () => h.store,
-    redactor: () => ({ redact: (text) => ({ text, hits: [], edits: [] }) }),
+    redactor: () => ({ redact: (text) => ({ text, hits: [], edits: [] }), isKept: () => false }),
     copy: () => undefined,
   });
   const tool = houseTool({ house: h.house, talk, describing, store: () => h.store, labels: () => labels });

@@ -71,10 +71,14 @@ test('kept: the backup, a kill in the middle and the way back', async (t) => {
     await one.test('the new one is used', async (act) => assert.deepEqual(await uses(act, folder), []));
     const broken = `${folder}-broken`;
     cpSync(folder, broken, { recursive: true });
-    await one.test('kept.planted (h): a row, a file and a picture that the copy has missed', async () => {
-      const { file, blob } = missed(then, version, broken);
-      assert.deepEqual(await comesBack(broken), [`blobs/${blob}`, `home/${file}`, 'xinu.db/shipped_parts']);
-    });
+    await one.test(
+      'kept.planted (h): a row, a file, a file of the home and a picture that the copy has missed',
+      async () => {
+        const { file, plan, blob } = missed(then, version, broken);
+        const lost = [`blobs/${blob}`, `home/${file}`, `house/${plan}`, 'xinu.db/shipped_parts'];
+        assert.deepEqual(await comesBack(broken), lost);
+      },
+    );
     await one.test('it is back', async (act) => {
       const { differs, ...opened } = await returns(act, folder);
       assert.deepEqual(differs, []);
@@ -85,15 +89,17 @@ test('kept: the backup, a kill in the middle and the way back', async (t) => {
 
 /**
  * Makes `broken` a way back to `then`, the data that the older build has left, whose copy lacks a row, and never took a
- * file of a bot and a picture.
+ * file of a bot, a file of the home and a picture.
  */
-function missed(then: string, version: string, broken: string): { file: string; blob: string } {
-  const [file, picture] = ['bots/travel/NOTES.md', 'a picture'];
+function missed(then: string, version: string, broken: string): Record<'file' | 'plan' | 'blob', string> {
+  const [file, plan, picture] = ['bots/travel/NOTES.md', 'plan.json', 'a picture'];
   const blob = sha256Hex(Buffer.from(picture));
   const data = join(then, 'data');
   const home = join(data, 'home', file);
   mkdirSync(dirname(home), { recursive: true });
   writeFileSync(home, 'What the bot knows of the trip.\n');
+  mkdirSync(join(data, 'house'), { recursive: true });
+  writeFileSync(join(data, 'house', plan), '{"floors":1}');
   writeFileSync(join(data, 'blobs', blob), picture);
   const live = new DatabaseSync(join(data, 'xinu.db'));
   const columns = ['sha256', 'size', 'media_type', 'origin', 'labels', 'refs', 'created_at'];
@@ -106,5 +112,5 @@ function missed(then: string, version: string, broken: string): { file: string; 
   const copy = new DatabaseSync(snapshotOf(join(broken, 'data')).database);
   copy.exec("DELETE FROM shipped_parts WHERE bot = 'travel'");
   copy.close();
-  return { file, blob };
+  return { file, plan, blob };
 }

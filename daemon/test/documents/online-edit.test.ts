@@ -8,6 +8,8 @@ import { ANA, PIECES, asked, done, lab, set } from './support/orders.ts';
 
 test('online.own: a sheet that only the owner can open is changed unasked, in one batch, and read again', async (t) => {
   const x = await lab(t);
+  // Nobody waits here for the next minute, in which the account may ask its service again.
+  x.waits = () => undefined;
   const c = await x.edit(
     ...([x.w, x.source] as const),
     set(['C3', { n: '12' }], ['B4', { date: '2026-04-30' }], ['A2', '=IMPORTXML("a")']),
@@ -122,6 +124,23 @@ test('online.shared: others who can open it are said on the card, and nothing go
   assert.deepEqual([x.s.at('C3'), x.sent()], [12, 1]);
 });
 
+test('online.shared: a sheet that is published to the web is one that others see', async (t) => {
+  const x = await lab(t);
+  x.s.file.isPublished = true;
+  const c = await x.edit(x.w, x.source, PIECES);
+  assert.match(asked(x, c), /Other people can open it/);
+  assert.equal(x.sent(), 0);
+  await x.answer(x.w, c, 'deny');
+  // Nobody can say it: then it asks, too.
+  x.s.file.isPublished = false;
+  x.drive.instead = (path) => (path.endsWith('/revisions') ? { status: 403, body: '{}' } : null);
+  const other = await x.edit(x.w, x.source, PIECES);
+  assert.match(asked(x, other), /Nobody can say here who else can open it/);
+  await x.answer(x.w, other, 'deny');
+  x.drive.instead = () => null;
+  assert.equal(done(await x.edit(x.w, x.source, PIECES))['state'], 'done');
+});
+
 test('online.shared: what somebody writes there while the owner is asked stops the edit', async (t) => {
   const x = await lab(t, { isShared: true });
   const c = await x.edit(x.w, x.source, PIECES);
@@ -135,6 +154,17 @@ test('online.shared: what somebody writes there while the owner is asked stops t
   x.s.type('A2', 'A-0');
   assert.equal(done(await x.answer(x.w, d))['state'], 'done');
   assert.deepEqual([x.s.at('C4'), x.s.at('C3')], [12, 3]);
+});
+
+test('online.shared: an undo that would put back something else than was allowed is not carried out', async (t) => {
+  const x = await lab(t, { isShared: true });
+  const c = await x.edit(x.w, x.source, set(['C2', { n: '5' }], ['C3', { n: '12' }]));
+  asked(x, c);
+  const back = await x.undo(x.w, done(await x.answer(x.w, c)));
+  asked(x, back);
+  x.s.type('C3', 55);
+  refusedWith(await x.answer(x.w, back), 'conflict', /not what it was when this was allowed/);
+  assert.deepEqual([x.sent(), x.s.at('C2'), x.s.at('C3')], [1, 5, 55]);
 });
 
 test('online.shared: a share that is added between the check and the sending stops it', async (t) => {

@@ -12,7 +12,7 @@ const PAPERS =
 const PAGES =
   'Take pages out of PDFs, put them together, make scans searchable and compare two versions. Your own files stay as they are, and a result is checked before you get it';
 const ONLINE =
-  'Change sheets online that only you can open, in the accounts where you let bots edit. Undo takes a change back';
+  'Change sheets online that only you can open, and put changed copies beside other files there, in the accounts where you let bots edit. Rows that go or change places in a sheet ask you each time. Undo takes the change of a sheet back where that is sure';
 const CHANGE =
   'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
 const MOVE =
@@ -23,6 +23,11 @@ const BROWSE =
 const LOOKUPS =
   'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
 const MAIL = 'Search and read the mail of the accounts you connected';
+const CALENDAR = 'Look at your calendars and find free time';
+const EVENTS =
+  'Make, change and delete single events in calendars that only you can see. What others can see or are told of still asks, and so do whole series and what cannot be undone';
+const PEOPLE =
+  'Look up people in your address books, and ask you who somebody is or whether two are one person';
 const FIND =
   'Look for a file of yours by its name and its facts, in your chats, the folders you opened and the accounts you connected. It opens none before you choose one';
 const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no mail';
@@ -62,6 +67,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'skills.load': TOOLS,
   'skills.teach':
     'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
+  'skills.close': 'Note a step of a task you taught it that it could not do, with the reason, and tell you',
   'skills.list': TOOLS,
   'skills.show': TOOLS,
   'skills.propose':
@@ -77,7 +83,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
   'pictures.look': PICTURES,
-  'docs.edit': PAPERS,
+  'docs.edit_online': ONLINE,
   'docs.create': PAPERS,
   'docs.pdf': PAPERS,
   'sheets.edit_online': ONLINE,
@@ -107,6 +113,15 @@ const ROWS: Readonly<Record<string, string>> = {
   'find.hand_over': FIND,
   'mail.read': MAIL,
   'mail.thread': MAIL,
+  'calendar.list': CALENDAR,
+  'calendar.free_time': CALENDAR,
+  'calendar.create': EVENTS,
+  'calendar.update': EVENTS,
+  'calendar.delete': EVENTS,
+  'contacts.search': PEOPLE,
+  'contacts.get': PEOPLE,
+  'contacts.suggest': PEOPLE,
+  'contacts.same': PEOPLE,
   'mail.label': MAIL_ORDER,
   'mail.archive': MAIL_ORDER,
   'bots.read': BOTS,
@@ -162,6 +177,8 @@ const NEVER: Readonly<Record<string, string>> = {
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',
   media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
+  house:
+    'Starting the program that speaks with the things at home. It runs only where you said that you are at home',
   cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
   connect: 'Installing something new, or connecting an account',
   'mcp:*.*':
@@ -186,6 +203,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.create': PLANNING,
   'schedule.update': PLANNING,
   'schedule.enable': PLANNING,
+  'calendar.respond': 'Answering an invitation in your name',
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask" or "Never"',
 };

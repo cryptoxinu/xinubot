@@ -101,9 +101,6 @@ export function adoptFrom(
     );
   }
   noteFirst(t, o.now);
-  // What came later goes the same way as the one that he has tried.
-  if (t.prepare(`SELECT 1 AS n FROM ${OF_ACCOUNT} AND tried_at IS NOT NULL`).get([account]) !== undefined)
-    noteTried(t, account, o.now);
   const parts = readParts(t).filter((p) => p.via?.account === account);
   const there = new Set(things.map((x) => x.ref));
   const missed = parts.filter((p) => !there.has(p.via?.ref ?? ''));
@@ -118,8 +115,10 @@ export function adoptFrom(
   const stay = parts.filter((p) => !gone.includes(p));
   return { parts: stay, added: stay.filter((p) => !before.has(p.id)), gone: gone.map((p) => p.id) };
 }
-const OF_ACCOUNT = 'house_parts WHERE device_id IN (SELECT id FROM house_devices WHERE account_id = ?1)';
-/** An act of the owner's was confirmed, so the way to all that this account has is one that works (R-468). */
+/**
+ * An act of the owner's was confirmed, so the way to all that this account has now is one that works (R-468). What comes
+ * later has to be tried by itself: it may be another kind of thing, or stand in the place of the one that he knows.
+ */
 export const noteTried = (t: Tx, account: string, now: number): string[] =>
   t
     .prepare(
@@ -215,6 +214,18 @@ export function roomNamed(t: Tx, name: string, { by, newId, now }: Naming): Room
 }
 export const nameRoom = (t: Tx, id: string, name: string): void =>
   void t.prepare('UPDATE house_rooms SET name = ?, name_by = ? WHERE id = ?').run([name, OWNER, id]);
+/**
+ * A room that is older than `name_by` and was made in the same moment as a thing is that of the maker or the link which
+ * brought the thing: the owner makes one with a request of their own, for a thing that is there. Of any other nobody knows.
+ */
+export const knowOldRooms = (t: Tx): void =>
+  void t
+    .prepare(
+      `UPDATE house_rooms SET name_by = (SELECT COALESCE(d.account_id, d.link_id) FROM house_devices d
+         WHERE d.added_at = house_rooms.created_at LIMIT 1)
+       WHERE name_by IS NULL AND created_at IN (SELECT added_at FROM house_devices)`,
+    )
+    .run([]);
 /** An empty room goes with the account or the link that had named it. One that the owner named stays theirs. */
 const forgetRooms = (t: Tx, ref: string): string[] =>
   t

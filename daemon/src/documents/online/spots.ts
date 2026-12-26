@@ -6,7 +6,8 @@ import { placeText, refOf } from '../refs.ts';
 import type { Table } from '../tables.ts';
 import type { Book } from '../xlsx/workbook.ts';
 import type { OnlineSheet } from './google.ts';
-import { dayOf, numberOf } from './holds.ts';
+import { alike } from '../../connections/files/formulas.ts';
+import { numberOf } from './holds.ts';
 
 export type { Holds } from '../../connections/files/steps.ts';
 export { holdsOf } from './holds.ts';
@@ -29,15 +30,12 @@ export class Page {
     const formula = grid.formulas.get(cell);
     if (formula !== undefined) return `f:=${formula}`;
     if (online.filled.has(cell)) return `w:${grid.shown(cell)}`;
-    const digits = grid.digits(cell);
-    if (digits !== null) return numberOf(digits);
+    const n = grid.exact(cell) ?? online.olds?.get(cell);
+    if (n !== undefined) return numberOf(n);
     const text = grid.textOf(cell);
     if (text !== null) return text === '' ? '' : `s:${text}`;
     const v = grid.value(cell);
     if (v.kind === 'bool') return `b:${v.text}`;
-    // A day before March 1900, which the reader keeps as a day.
-    if (v.kind === 'date') return numberOf(String(dayOf({ date: v.text })));
-    if (v.kind === 'datetime') return numberOf(String(dayOf({ datetime: v.text })));
     return `w:${v.text}`;
   }
   /** The rows of the whole sheet that hold this in this column. */
@@ -56,6 +54,20 @@ export class Page {
       this.#rows.set(column, known);
     }
     return known.get(holds) ?? [];
+  }
+  /**
+   * All that a row holds with its formulas, each as it reads from its row, so that it is the same after the row has
+   * moved. Rows that go are compared by this one (rule 30).
+   */
+  whole(row: number, of?: { left: number; right: number }): string {
+    const out: [number, Holds][] = [];
+    const { used } = this.grid;
+    if (used !== null)
+      this.grid.each({ ...used, ...of, top: row, bottom: row }, (_, r, column) => {
+        const own = this.at(r, column);
+        if (own !== '' && !own.startsWith('w:')) out.push([column, fromRow(own, r)]);
+      });
+    return out.length === 0 ? '' : digest(JSON.stringify(out));
   }
   /** What a row holds, but for what formulas work out. `but`: columns that are left out. `of`: no others than these. */
   print(row: number, but?: ReadonlySet<number>, of?: { left: number; right: number }): string {
@@ -83,6 +95,11 @@ export class Page {
   }
   #same(print: string, row: number): number | null {
     if (this.print(row) === print) return row;
+    const rows = this.rowsLike(print);
+    return rows.length === 1 ? (rows[0] ?? null) : null;
+  }
+  /** The rows of the whole sheet with this print. */
+  rowsLike(print: string): readonly number[] {
     if (this.#prints === null) {
       this.#prints = new Map();
       for (let r = this.grid.used?.top ?? 1; r <= this.bottom; r++) {
@@ -92,13 +109,25 @@ export class Page {
         else rows.push(r);
       }
     }
-    const rows = this.#prints.get(print) ?? [];
-    return rows.length === 1 ? (rows[0] ?? null) : null;
+    return this.#prints.get(print) ?? [];
   }
   get bottom(): number {
     return this.grid.used?.bottom ?? 0;
   }
 }
+/** Texts, names of sheets, and places in the letters and numbers of a sheet. */
+const PLACES = /"(?:[^"]|"")*"|'(?:[^']|'')*'|(?<![\p{L}\p{N}_.$])(\$?[A-Z]{1,3})(\d+)(?![\p{L}\p{N}_(.])/giu;
+/** A formula with the rows that move with it by how far away they are. Anything else is as it was. */
+export const fromRow = (holds: Holds, row: number): Holds =>
+  holds.startsWith('f:')
+    ? `f:${alike(
+        holds
+          .slice(2)
+          .replaceAll(PLACES, (all, column?: string, to?: string) =>
+            column === undefined || to === undefined ? all : `${column}{${Number(to) - row}}`,
+          ),
+      )}`
+    : holds;
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 32);
 
 export type Pages = ReadonlyMap<number, Page>;

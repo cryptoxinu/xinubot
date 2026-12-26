@@ -74,7 +74,7 @@ export async function mailStart(t: TestContext): Promise<MailTest> {
       mailModule({ ca: web.ca }),
     ],
   });
-  let calls = 0;
+  let [calls, signed] = [0, 0];
   const again = c.restart.bind(c);
   const x: MailTest = Object.assign(c, {
     mails: new FakeMail(c.web, c.clock, { google: c.auth.google, microsoft: c.auth.microsoft }),
@@ -93,8 +93,14 @@ export async function mailStart(t: TestContext): Promise<MailTest> {
       await caughtUp(x, id);
       return id;
     },
-    may: (id: string, of: MailSwitch, isOn = true) =>
-      c.item('thing_setting', mailKey(id, of), isOn ? true : null),
+    may(id: string, of: MailSwitch, isOn = true) {
+      const key = mailKey(id, of);
+      c.item('thing_setting', key, isOn ? true : null);
+      // Each time that the owner signs, a row of its own takes the place of the one before.
+      c.tx((tx) =>
+        tx.prepare('UPDATE policy_items SET id = ? WHERE key = ?').run([`prp_test_${++signed}`, key]),
+      );
+    },
     box: (p: Person) => x.mails.box(p),
     account: (id: string) => c.read((r) => rowOf(r, id)),
     tool: (w: { ctx: RunContext }, operation: string, args: JsonObject) =>

@@ -8,6 +8,8 @@ import { says, uses } from '../talk.ts';
 
 const PROMPT = 'Write down what is new at the club.';
 const [SIGNED, PAUSED] = ['club', 'tide'];
+/** What they set up in the later build. */
+const [LATER, LATER_PROMPT] = ['harbour', 'Write down what is new at the harbour.'];
 const TEXT = 'Take the bread out';
 
 const partOf = ({ enabled, approvedVersion, holds, next, last, unread }: AutomationView) => ({
@@ -27,6 +29,16 @@ const isHushed = async ({ d }: World): Promise<boolean> => {
   return JSON.stringify(lines ?? []).includes('never come with a notification');
 };
 
+/** Sets one up that the owner signs, and lets it run now. */
+async function runsOnce({ d }: World, slug: string, prompt: string): Promise<void> {
+  const app = automationApp(d.phone);
+  const { ref } = await app.put(automation({ slug, prompt, why: WHY }));
+  await app.enable(ref);
+  await app.run(slug);
+  const done = "SELECT 1 FROM occurrences WHERE state = 'done' AND automation = ?";
+  await until(`${slug} has run`, () => d.rows(done, slug).length === 1);
+}
+
 /**
  * Work that begins by itself: one that the owner signed and that has run and rings no more, one that they paused, and a reminder that their
  * phone holds, whose time passes while the Mac of a kept installation is off.
@@ -35,14 +47,15 @@ export const automations: Part = {
   ...{ name: 'automations', letter: 'e' },
   talk: {
     [PROMPT]: [uses('send_card', { op: 'text', markdown: 'The club has a new boat.' }), says('Done.')],
+    [LATER_PROMPT]: [
+      uses('send_card', { op: 'text', markdown: 'The harbour has a new pier.' }),
+      says('Done.'),
+    ],
   },
   async put(w) {
     const { d } = w;
     const app = automationApp(d.phone);
-    const { ref } = await app.put(automation({ slug: SIGNED, prompt: PROMPT, why: WHY }));
-    await app.enable(ref);
-    await app.run(SIGNED);
-    await until('it has run', () => d.rows("SELECT 1 FROM occurrences WHERE state = 'done'").length === 1);
+    await runsOnce(w, SIGNED, PROMPT);
     const [boat] = d.rows("SELECT id FROM cards WHERE kind = 'text' AND body LIKE '%new boat%'");
     await d.phone.change('POST', '/attention/less', { itemId: String(boat?.['id']), word: 'never' });
     assert.ok(await isHushed(w), 'it is not kept that the owner wants no notification for it');
@@ -78,8 +91,13 @@ export const automations: Part = {
     );
     assert.equal(d.rows('SELECT 1 FROM deliveries').length, 2, 'the result and the reminder, once each');
   },
+  async between(w) {
+    await automationApp(w.d.phone).state(SIGNED, 'pause');
+    await runsOnce(w, LATER, LATER_PROMPT);
+    return { later: LATER };
+  },
   /** All of it rests until one signature of the owner. Then it is as they left it, and nothing is made up for. */
-  async returns(w, { signed, paused }) {
+  async returns(w, { signed, paused, between }) {
     const { d } = w;
     const app = automationApp(d.phone);
     const { resting = [] } = await app.list();
@@ -94,8 +112,20 @@ export const automations: Part = {
       'what rests is not offered to be signed',
     );
     assert.deepEqual(reminded(w), [], 'a reminder came before the owner let it');
+    // What they paused in the later build is paused again, also after that signature. What they made there is gone.
+    if (between !== undefined)
+      await until(
+        'what was paused since rests again',
+        () =>
+          d.rows("SELECT 1 FROM meta WHERE key = 'update_again' AND value LIKE '%automations%'").length === 0,
+      );
+    const holds = between === undefined ? (signed as JsonObject)['holds'] : ['owner'];
     await app.restore(...resting.map((sheet) => sheet.ref));
-    assert.deepEqual(lasting(partOf(await app.one(SIGNED))), lasting(signed as JsonObject));
+    assert.deepEqual(lasting(partOf(await app.one(SIGNED))), { ...lasting(signed as JsonObject), holds });
+    assert.ok(
+      !(await app.all()).some((a) => a.slug === LATER),
+      'what was made in the later build is still there',
+    );
     assert.deepEqual(lasting(partOf(await app.one(PAUSED))), lasting(paused as JsonObject));
     assert.equal(d.rows('SELECT 1 FROM runs WHERE automation IS NOT NULL').length, 1, 'it ran by itself');
   },

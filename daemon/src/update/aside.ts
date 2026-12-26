@@ -1,7 +1,19 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  rmdirSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import type { UpdateAdded } from '@xinu/proto';
 import { flushFolder } from '../bots/git/objects.ts';
+import type { HandWork } from '../bots/hand-work.ts';
 import type { SqlDriver } from '../store/driver.ts';
 import { sizeOf } from './folders.ts';
 
@@ -25,6 +37,7 @@ export interface AsideNote {
 }
 const ID = /^\d{1,16}$/;
 const NOTE = 'aside.json';
+const HAND_WORK = 'hand-work.json';
 
 const folderOf = (root: string): string => join(root, 'previous', 'aside');
 export function asideOf(root: string, id: string): string {
@@ -32,14 +45,22 @@ export function asideOf(root: string, id: string): string {
   return join(folderOf(root), id);
 }
 
-export function writeAside(root: string, note: AsideNote): void {
-  const folder = asideOf(root, note.id);
-  const path = join(folder, NOTE);
+export const writeAside = (root: string, note: AsideNote): void => put(asideOf(root, note.id), NOTE, note);
+function put(folder: string, name: string, v: object): void {
+  const path = join(folder, name);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   rmSync(`${path}.part`, { force: true });
-  writeFileSync(`${path}.part`, JSON.stringify(note), { flag: 'wx', mode: 0o600, flush: true });
+  writeFileSync(`${path}.part`, JSON.stringify(v), { flag: 'wx', mode: 0o600, flush: true });
   renameSync(`${path}.part`, path);
   flushFolder(folder);
+}
+
+/** What was found in the `home/` that lies in this folder, for the words to the owner. */
+export const writeHandWork = (folder: string, found: HandWork): void => put(folder, HAND_WORK, found);
+/** Null: nobody has looked. */
+export function handWorkIn(folder: string): HandWork | null {
+  const path = join(folder, HAND_WORK);
+  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as HandWork) : null;
 }
 
 /** The newest first. One without a readable note is told all the same: it takes room, and it is the owner's. */
@@ -60,15 +81,52 @@ export function asidesIn(root: string): AsideNote[] {
     });
 }
 
-/** False: there is none of this name. */
-export function dropAside(root: string, id: string): boolean {
+/** Null: there is none of this name. Gives what this user of the Mac may not delete, by its path in it. All else goes. */
+export function dropAside(root: string, id: string): string[] | null {
   const folder = asideOf(root, id);
-  if (!existsSync(folder)) return false;
-  rmSync(folder, { recursive: true, force: true });
+  if (!existsSync(folder)) return null;
+  const note = asidesIn(root).find((a) => a.id === id);
+  const left = removeAll(folder);
+  if (left.length > 0) {
+    // It stays on the page, so that the owner can delete it once more when they have seen to it.
+    if (note !== undefined) writeAside(root, { ...note, added: {}, size: sizeOf(folder) });
+    return left.map((path) => relative(folder, path) || 'the folder itself');
+  }
   flushFolder(dirname(folder));
   if (readdirSync(folderOf(root)).length === 0) rmSync(folderOf(root), { recursive: true, force: true });
   flushFolder(join(root, 'previous'));
-  return true;
+  return [];
+}
+/** Gives what stays. A folder of ours without the right to look into it is opened first, and a link is never followed. */
+function removeAll(path: string): string[] {
+  if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory() !== true)
+    return isDone(() => {
+      rmSync(path, { force: true });
+    })
+      ? []
+      : [path];
+  isDone(() => {
+    chmodSync(path, 0o700);
+  });
+  let names: string[] = [];
+  isDone(() => {
+    names = readdirSync(path);
+  });
+  const left = names.flatMap((name) => removeAll(join(path, name)));
+  if (left.length > 0) return left;
+  return isDone(() => {
+    rmdirSync(path);
+  })
+    ? []
+    : [path];
+}
+function isDone(does: () => void): boolean {
+  try {
+    does();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Marks all of them, and says whether one was not marked yet. */

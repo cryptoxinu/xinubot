@@ -179,6 +179,7 @@ export async function trackerLab(
     const ctx = {
       ...{ runId, stepId: `stp_${'0'.repeat(26)}`, threadId, bot, space, attended: true },
       ...{ clock: x.clock, commit: (fn: Parameters<typeof x.tx>[0]) => x.tx(fn) },
+      signal: new AbortController().signal,
     };
     const out = await tool.run(op, args, ctx as unknown as ToolContext);
     const text = saidIn(out);

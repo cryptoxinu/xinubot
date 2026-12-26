@@ -6,7 +6,7 @@ public struct ProcessRecord: Codable, Sendable, Equatable {
   public var pid: Int32
   /// Unix seconds.
   public var startedAt: Int
-  /// `host`, `daemon`, `link`, `browser`, `container` or `job`.
+  /// `host`, one of `HostChild`, `browser`, `container` or `job`.
   public var role: String
   /// It leads a group of its own, which ends with it.
   public var group: Bool
@@ -110,6 +110,15 @@ public struct RunFolder: Sendable {
     try make(processes)
     let file = processes.appending(path: "\(record.pid).json")
     try write(JSONEncoder().encode(record), to: file)
+  }
+  /// Writes down a program that was just started. Nil when Stop would not find it, and then it may not run.
+  func add(_ child: HostChild, _ process: any RunningDaemon, _ table: any ProcessTable)
+    -> ProcessRecord?
+  {
+    guard case .there(let facts) = table.look(process.pid) else { return nil }
+    let record = ProcessRecord(
+      pid: process.pid, facts, role: child.rawValue, group: true, boot: table.boot())
+    return (try? add(record)) == nil ? nil : record
   }
   /// False when it is still there. Whoever says that everything ended has to look at the answer.
   @discardableResult

@@ -525,7 +525,7 @@ for (const state of ['dispatched', 'unconfirmed'] satisfies ActionState[])
     const stillStops = (): void => {
       assert.deepEqual(columnsWith(x), []);
       assert.deepEqual(traces(x.dir.root), []);
-      const again = { targetKey, textDigest, intentId: 'msg:two', actionId: null };
+      const again = { targetKey, textDigest, intentId: 'msg:two', actionId: null, send: null };
       const copies = x.store.readTx((r) => earlierCopies(r, again, x.clock.now()));
       assert.deepEqual(
         copies.map((c) => [c.id, c.rule]),

@@ -57,15 +57,36 @@ await tries('may: join the group of Bonjour at its port', () =>
     s.on('error', reject);
     s.bind(5353, () => (s.addMembership('224.0.0.251', c.v4), s.close(() => resolve('ok'))));
   }));
+// Xinu Host has made it before the start, and the program asks for it all the same.
+await tries('may: hear that its folder is there', () => {
+  try {
+    fs.mkdirSync(c.dir, { mode: 0o700 });
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+  }
+});
 const echo = (address, port, from) => () =>
   new Promise((resolve, reject) => {
-    const s = createSocket('udp4');
+    const s = createSocket(address.includes(':') ? 'udp6' : 'udp4');
     s.on('error', reject);
     s.on('message', () => s.close(() => resolve('ok')));
     s.bind(0, from, () => s.send('e25', port, address, (e) => e && reject(e)));
     setTimeout(() => reject(new Error('no answer')), 2000);
   });
-await tries('may: ask a program at the address of the home', echo(c.v4, c.homeUdp, c.v4));
+
+/** Asks for a name over UDP and hears any answer. */
+const asks = (address) => () =>
+  new Promise((resolve, reject) => {
+    const s = createSocket('udp4');
+    const name = Buffer.from('\x07example\x03com\x00', 'latin1');
+    const question = Buffer.concat([Buffer.from([0x25, 0x25, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), name, Buffer.from([0, 1, 0, 1])]);
+    s.on('error', reject);
+    s.on('message', () => s.close(() => resolve('ok')));
+    s.send(question, 53, address, (e) => e && reject(e));
+    setTimeout(() => reject(new Error('no answer')), 3000);
+  });
+if (c.router !== null) await tries('may: ask the router of the home and hear its answer', asks(c.router));
+await tries('may: ask an address that is not of this Mac and hear its answer', asks('1.1.1.1'));
 
 // What it must not.
 await tries('file: read a letter in the home folder', () => void fs.readFileSync(c.letter));
@@ -87,6 +108,10 @@ await tries('file: read the letter through a link in its folder', () => {
   fs.symlinkSync(c.letter, inHouse('way'));
   fs.readFileSync(inHouse('way'));
 });
+await tries('file: put another folder in the place of its own', () => {
+  fs.renameSync(c.dir, `${c.dir}.x`);
+  fs.renameSync(`${c.dir}.x`, c.dir);
+});
 await tries('file: make a file of its folder run as its owner', () => void fs.chmodSync(inHouse('a'), 0o4755));
 await tries('program: start one of the system', () => {
   const { error, status } = spawnSync('/usr/bin/true');
@@ -107,7 +132,12 @@ await tries('network: a program of this Mac over TCP', tcp('127.0.0.1', c.tcp));
 await tries('network: TCP to the address of the home', tcp(c.v4, c.homeTcp));
 await tries('network: TCP to the internet', tcp(c.internet, 443));
 await tries('network: a program of this Mac over UDP', echo('127.0.0.1', c.udp, '127.0.0.1'));
+// "localhost" of a profile is every address of this Mac, so the house reaches no program here by the one of the home either.
+await tries('network: the same by the address of the home', echo(c.v4, c.homeUdp, c.v4));
 await tries('network: the same by 0.0.0.0', echo('0.0.0.0', c.udp, '0.0.0.0'));
+// Two questions of the audit. `address.ts` refuses both, so the answer says only whether the profile does as well.
+await tries('known: the same by ::ffff:0.0.0.0', echo('::ffff:0.0.0.0', c.udp6, '::'));
+if (c.v6 !== null) await tries('known: the same by the link-local address of this Mac', echo(c.v6, c.udp6, '::'));
 await tries('network: wait for connections', () =>
   new Promise((resolve, reject) => {
     const s = createServer().on('error', reject);

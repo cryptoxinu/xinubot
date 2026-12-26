@@ -257,10 +257,10 @@ export class Sites {
       who === null ? `nobody is signed in to ${site.label}` : `somebody else is signed in to ${site.label}`,
     );
   }
-  async whoIn(site: Site, page: PageView): Promise<SiteIdentity | null> {
+  async whoIn(site: Site, page: PageView, { moves = true } = {}): Promise<SiteIdentity | null> {
     if (site.identity === null) return null;
     try {
-      await page.open(site.identity.url);
+      if (moves) await page.open(site.identity.url);
     } catch (e) {
       // It leads to another site when nobody is signed in.
       if (e instanceof XinuError && e.code === 'policy_blocked') return null;
@@ -277,10 +277,19 @@ export class Sites {
     return principal === '' ? null : { service: site.origin, principal, shown: shown.slice(0, 200) };
   }
 
-  /** After the owner signed in by hand. False: it is not the person whom the connection belongs to, or nobody. */
-  async claim(site: Site, page: PageView): Promise<boolean> {
+  /**
+   * After the owner signed in by hand. `moves: false`: they may still be at it, so the page stays where it is. False: it is not
+   * the person whom the connection belongs to, or nobody.
+   */
+  async claim(site: Site, page: PageView, { moves = true } = {}): Promise<boolean> {
     const connections = this.#connections();
-    const who = await this.whoIn(site, page);
+    // Without a move it is only seen where it stands already.
+    if (
+      !moves &&
+      (site.identity === null ? !(await looksSignedIn(site, page)) : page.url !== site.identity.url)
+    )
+      return false;
+    const who = await this.whoIn(site, page, { moves });
     // Where the site shows no name, the owner has confirmed the account with "Done", unless the page still asks.
     if (site.identity === null ? await isAsking(site, page) : who === null) return false;
     if (who !== null && connections.owns(site.account, who) === false) return false;
@@ -311,10 +320,13 @@ const WHY_NOT = {
  * another site, where they may have signed in for this one, says nothing about it.
  */
 async function isAsking(site: Site, page: PageView): Promise<boolean> {
-  if (site.origins.has(page.origin) && (await page.asksToSignIn()) === null) return false;
+  if (await looksSignedIn(site, page)) return false;
   await page.open(site.signInUrl);
   return (await page.asksToSignIn()) !== null;
 }
+
+const looksSignedIn = async (site: Site, page: PageView): Promise<boolean> =>
+  site.origins.has(page.origin) && (await page.asksToSignIn()) === null;
 
 /** The owner's own list of who may use a connection. One whose signature no longer holds lets nobody. Null: none. */
 export function listOf(r: Reader, account: string): string[] | null {

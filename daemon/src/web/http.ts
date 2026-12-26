@@ -15,7 +15,7 @@ const HTTPS = 443;
 
 export interface Ask {
   url: URL;
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE' | 'PROPFIND' | 'REPORT';
   headers?: Record<string, string>;
   body?: string | Uint8Array;
   signal: AbortSignal;
@@ -41,7 +41,10 @@ export interface Ask {
    * may stay open behind it, and is closed (L28a).
    */
   read?: (part: Buffer) => boolean;
-  /** Called when the line to the site stands. Before that, nothing of the question has gone out. */
+  /**
+   * Called when the line to the site stands. Before that, nothing of the question has gone out, and when it throws, nothing
+   * ever does.
+   */
   onLine?: () => void;
 }
 export interface Got {
@@ -128,7 +131,6 @@ export class Http {
     });
     socket.on('error', reject);
     tls.on('error', reject);
-    tls.once('secureConnect', () => a.onLine?.());
     let answers = false;
     // Of an answer that has begun, its own end says whether it is whole.
     socket.on('close', () => answers || reject(broken()));
@@ -166,7 +168,14 @@ export class Http {
       if (a.wants?.(status, headers) === false) return resolve({ status, headers, body: Buffer.alloc(0) });
       collect(res, a, reject, tick).then((all) => resolve({ status, headers, body: all }), reject);
     });
-    req.end(body);
+    tls.once('secureConnect', () => {
+      try {
+        a.onLine?.();
+      } catch (e) {
+        return reject(e);
+      }
+      req.end(body);
+    });
     return promise;
   }
 }
