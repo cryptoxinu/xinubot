@@ -55,7 +55,8 @@ The first line shows every step and changes nothing. The second makes:
    manager. If there is a user with that name already, take another one with `--account`;
 2. an encrypted volume for its data, with a key that only root can read, and where there is room a second one with the same key
    for the bot's own computer;
-3. a small job that opens them when the Mac starts, and ends;
+3. a small job that opens them when the Mac starts, and ends. This keeps the data from anyone who takes the Mac away while it is
+   off, and from its other users. It does not keep it from an administrator of this Mac;
 4. the app, and the program that puts later versions in place after you confirmed them on your phone.
 
 If something interrupts it, run it again. It goes on where it stopped.

@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { Labels, ThreadRecord } from '@xinu/proto';
+import type { Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
-import { forkedFrom } from '../gateway/records.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { type PrefixTexts, assemble } from '../prompt/assemble.ts';
 import type { Prefix, PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
+import { threadRecord } from '../store/thread-record.ts';
 import { unionLabels } from '../store/tx.ts';
 import { jsonBlob, readJson } from '../tools/stored.ts';
 import { versioned } from './context.ts';
@@ -173,14 +173,5 @@ function threadNo(r: Reader, threadId: string): number {
 export function threadUpdated(t: Tx, threadId: string): void {
   const r = t.prepare('SELECT * FROM threads WHERE id = ?').get([threadId]);
   if (r === undefined) throw new XinuError('not_found', 'no such thread');
-  const thread: ThreadRecord = {
-    ...{ id: String(r['id']), bot: String(r['bot']), space: String(r['space']), title: String(r['title']) },
-    ...{ sessionNo: Number(r['session_no']), labels: JSON.parse(String(r['labels'])) as Labels },
-    createdAt: Number(r['created_at']),
-    ...(r['model_choice'] === 'writing' ? { modelChoice: 'writing' } : {}),
-    ...(typeof r['private_to'] === 'string' ? { privateTo: r['private_to'] } : {}),
-    ...(typeof r['archived_at'] === 'number' ? { archivedAt: r['archived_at'] } : {}),
-    ...forkedFrom(r),
-  };
-  t.append({ type: 'thread.updated', threadId, payload: { thread } });
+  t.append({ type: 'thread.updated', threadId, payload: { thread: threadRecord(r) } });
 }

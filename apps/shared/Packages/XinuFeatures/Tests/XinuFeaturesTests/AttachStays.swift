@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import XinuCards
 import XinuCardsTesting
 import XinuDemo
+import XinuPlatform
 import XinuProtocol
 import XinuStore
 import XinuSync
@@ -351,6 +352,8 @@ import XinuSync
   private final class Host: StageHost {
     let link = LinkState.live
     let canApprove = true
+    let thisDevice: DeviceId? = nil
+    let fillsInMessages = true
     let here: Set<Sha256>
     let gate = Gate()
     /// Those that were fetched without anybody having asked for them.
@@ -358,6 +361,13 @@ import XinuSync
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     init(here: Set<Sha256>) { self.here = here }
 
+    func name(of device: DeviceId) async -> String? { nil }
+    func compose(_ request: ComposeRequest) async -> ComposeResult { .opened }
+    func halfWritten(on card: CardId) async -> JSONObject? { nil }
+    func keep(halfWritten words: JSONObject?, on card: CardId) async {}
+    func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
+      throw CancellationError()
+    }
     func queue(_ mutation: Mutation) async throws {}
     func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> { AsyncStream { $0.finish() } }
     func now(_ mutation: Mutation) async throws -> JSONValue { .null }

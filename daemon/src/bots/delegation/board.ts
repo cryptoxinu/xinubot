@@ -6,9 +6,11 @@ import type { Run } from '../../engine/types.ts';
 import { WORD_WAITS } from '../../engine/word-waits.ts';
 import { Wakes } from '../../engine/wakes.ts';
 import { fault, defineFaultPoints } from '../../engine/fault.ts';
+import { isGuest } from '../../store/guests.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { answerOf, labelsOfRun, lastWords } from './answer.ts';
+import { guestEnded } from './guests.ts';
 import { modeBelow } from './limits.ts';
 import { nameOfBot, say } from './links.ts';
 import type { DelegationParts } from './parts.ts';
@@ -165,6 +167,7 @@ export class Board implements LinkHooks {
 
   /** The exchange stands in the thread of the one that asked, too (rule 21). One that ended with it has nobody to tell. */
   #answered(t: Tx, run: Run): void {
+    if (isGuest(run)) return guestEnded(this.#p, t, run);
     if (run.parentId === undefined || run.stateReason === 'parent') return;
     const a = answerOf(t, run.id, this.#p.blob);
     const name = nameOfBot(this.#p, t, run.bot);

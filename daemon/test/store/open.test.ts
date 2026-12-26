@@ -50,6 +50,13 @@ test('store.pragmas: every setting is read back, and one that did not take stops
   s.reopen();
 });
 
+test('store.pragmas: a commit waits until the disk really has it (R-623)', (t) => {
+  let db: ReturnType<typeof openDatabase> | undefined;
+  tempStore(t, { openDriver: (...a) => (db = openDatabase(...a)) });
+  assert.deepEqual({ ...db?.prepare('PRAGMA fullfsync').get() }, { fullfsync: 1 });
+  assert.deepEqual({ ...db?.prepare('PRAGMA synchronous').get() }, { synchronous: 2 });
+});
+
 test('store.pragmas: no extension loads, and a module cannot leave its transaction or reach the store tables', (t) => {
   const s = tempStore(t);
   const asModule = (sql: string) => () => s.store.tx((tx) => tx.prepare(sql).all());

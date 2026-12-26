@@ -21,6 +21,10 @@ export interface Manners {
   received: number;
   /** Datagrams that the device sent to one other. */
   sent: number;
+  /** Where it says that it is, when that is not this machine: the dialer that plays its home knows what lies behind. */
+  at?: string;
+  /** An address of the newer kind that it gives beside the one here. */
+  beside?: string;
 }
 
 /** The network of one device: a socket of its own on 127.0.0.1, and the group through the relay. */
@@ -39,7 +43,13 @@ export class DeviceNetwork extends Network {
     return [{ name: 'home', type: InterfaceType.Ethernet }];
   }
   getIpMac(): NetworkInterfaceDetails {
-    return { mac: this.#mac, ipV4: ['127.0.0.1'], ipV6: [] };
+    const { at, beside } = this.#manners;
+    return {
+      mac: this.#mac,
+      ...(at === undefined
+        ? { ipV4: ['127.0.0.1'], ipV6: beside === undefined ? [] : [beside] }
+        : { ipV4: [], ipV6: [at] }),
+    };
   }
 
   async createUdpSocket(o: UdpSocketOptions): Promise<UdpSocket> {
@@ -104,10 +114,14 @@ export class DeviceNetwork extends Network {
   #group(o: UdpSocketOptions): UdpSocket {
     const listeners = new Set<(data: Uint8Array, address: string, port: number) => void>();
     const manners = this.#manners;
+    // The library speaks to the group in each kind of address that the device has. It is one group here, and the device
+    // hears it once. One that says it is elsewhere has the newer kind alone, and still answers one asker in the older.
+    const isElsewhere = manners.at !== undefined;
+    const hears = o.type === (isElsewhere ? 'udp6' : 'udp4');
     const member =
-      o.type === 'udp4'
+      hears || isElsewhere
         ? this.#hub.join('mdns', (data, address, port) => {
-            if (!manners.isOff) for (const l of listeners) l(data, address, port);
+            if (hears && !manners.isOff) for (const l of listeners) l(data, address, port);
           })
         : null;
     return {
@@ -121,7 +135,7 @@ export class DeviceNetwork extends Network {
       },
       send(host, _port, data) {
         // An answer to one asker goes to the group all the same: every member may hear it.
-        if (!manners.isOff && !host.includes(':')) member?.say(data as Uint8Array);
+        if (!manners.isOff && (isElsewhere || !host.includes(':'))) member?.say(data as Uint8Array);
         return Promise.resolve();
       },
       close: () => Promise.resolve(member?.leave()),

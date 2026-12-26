@@ -1,7 +1,7 @@
-import { createInterface } from 'node:readline';
 import type { Duplex } from 'node:stream';
 import { XinuError } from '../../errors.ts';
 import type { SecretSide } from '../ports.ts';
+import { linesOf } from '../lines.ts';
 
 type Ask =
   { id: number; op: 'read'; name: string } | { id: number; op: 'store'; name: string; value: string };
@@ -12,12 +12,11 @@ export function secretsOver(stream: Duplex): SecretSide {
   const waiting = new Map<number, { resolve: (v: string | null) => void; reject: (e: Error) => void }>();
   let next = 1;
   const gone = (): Error => new XinuError('conflict', 'nobody keeps the secrets of the house');
-  stream.on('error', () => undefined);
   stream.once('close', () => {
     for (const w of waiting.values()) w.reject(gone());
     waiting.clear();
   });
-  createInterface({ input: stream, crlfDelay: Infinity }).on('line', (line) => {
+  linesOf(stream, (line) => {
     const m = JSON.parse(line) as Answer;
     const w = waiting.get(m.id);
     waiting.delete(m.id);
@@ -44,8 +43,7 @@ export function secretsOver(stream: Duplex): SecretSide {
 
 /** The other end. */
 export function serveSecrets(stream: Duplex, side: SecretSide): void {
-  stream.on('error', () => undefined);
-  createInterface({ input: stream, crlfDelay: Infinity }).on('line', (line) => {
+  linesOf(stream, (line) => {
     const m = JSON.parse(line) as Ask;
     const work =
       m.op === 'read'

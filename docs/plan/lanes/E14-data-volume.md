@@ -10,6 +10,9 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+**Result:** `spike-results/E14.md`. The helper cannot open the volume by itself; a job of root does (R-561). The locked screen
+and the restart are still open.
+
 ## Goal
 
 Prove that an installation can keep everything it writes on one separate encrypted APFS volume that only its own

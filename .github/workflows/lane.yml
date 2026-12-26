@@ -197,6 +197,8 @@ jobs:
       - uses: ./.github/actions/setup
       - id: ready
         uses: ./.github/actions/xcode
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: xcrun swift-format lint --strict --recursive --parallel apps
       # With Node the tests also join Xinu Host to the real daemon.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: >-
@@ -236,6 +238,8 @@ jobs:
       - uses: ./.github/actions/setup
       - id: ready
         uses: ./.github/actions/xcode
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: xcrun swift-format lint --strict --recursive --parallel apps
       # One scheme for all packages, so each is built once. A test that fails does not stop the others; a package that does
       # not compile stops all. `ran` is red when a package has no test that passed.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
@@ -275,10 +279,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: ./.github/actions/xcode
+      - id: ready
+        uses: ./.github/actions/xcode
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: xcrun swift-format lint --strict --recursive --parallel apps
       # Every class of tests is in one of the parts; `tools/test/phone` makes sure of it.
       # The simulator is not started ahead: beside it the build took 17 minutes instead of 3 (Dec 25).
-      - run: |
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
           only="$(node tools/src/phone-tests.ts "$PART")"
           # shellcheck disable=SC2086
           xcodebuild test -project apps/ios/XinuPhone.xcodeproj -scheme XinuPhone $only \
@@ -296,8 +304,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: ./.github/actions/xcode
-      - run: |
+      - id: ready
+        uses: ./.github/actions/xcode
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: xcrun swift-format lint --strict --recursive --parallel apps
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: |
           project="$(ls -d apps/mac-client/*.xcodeproj)"
           xcodebuild test -project "$project" -scheme "$(basename "$project" .xcodeproj)" \
             -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
