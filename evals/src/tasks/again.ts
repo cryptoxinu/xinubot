@@ -95,7 +95,7 @@ export async function runAgain(
     const sent = await d.phone.change('POST', `/threads/${threadId}/messages`, {
       blocks: blocks as unknown as Json,
     });
-    const runId = String(sent['runId']);
+    const runId = sent['runId'] as string;
     const state = await (live === undefined ? d.settled(runId) : rests(d, runId));
     return { threadId, runId, since, state, made: madeBy(d, runId) };
   };

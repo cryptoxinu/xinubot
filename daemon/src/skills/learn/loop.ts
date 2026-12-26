@@ -41,7 +41,7 @@ export interface OfferWords {
 /** The question to the owner. `found`: none when they asked for it themself. */
 export function offerWords(name: string, found: readonly Finding[], perRunMicro: number): OfferWords {
   const bot = name.length > LONGEST_NAME ? `${name.slice(0, LONGEST_NAME - 1).toWellFormed()}…` : name;
-  const cost = `At most ${dollars(perRunMicro)} dollars a week.`;
+  const cost = `At most ${dollars(perRunMicro)} a week.`;
   if (found.length === 0)
     return {
       title: `${bot} can look for what it could do better`,

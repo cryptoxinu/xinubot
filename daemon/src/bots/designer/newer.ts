@@ -15,7 +15,7 @@ export function onlyTheNewest(o: { signals: () => Pick<EngineSignals, 'replaced'
            AND r.thread_id = (SELECT thread_id FROM runs WHERE id = ?2)
            AND json_extract(a.target, '$.slug') = ?3`,
       )
-      .all([a.id, a.runId, String(a.target['slug'])]);
+      .all([a.id, a.runId, a.target['slug'] as string]);
     for (const { id } of older) o.signals().replaced(t, String(id));
   });
 }

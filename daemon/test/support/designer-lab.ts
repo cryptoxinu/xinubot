@@ -43,6 +43,8 @@ export async function designerLab(t: TestContext): Promise<DesignerLab> {
   const x = (await skillsStart(t, { shipped: 'real' })) as DesignerLab;
   let n = 0;
   x.show = async (w, given, slug = 'trips') => {
+    // The owner has written back, so the run was taken up again, whatever it had waited for.
+    w.ctx = { ...w.ctx };
     const path = `${slug}.xinu-recipe.json`;
     // Another folder for each, since a file that is there is written over only by its digest.
     const at = `drafts-${++n}/${path}`;

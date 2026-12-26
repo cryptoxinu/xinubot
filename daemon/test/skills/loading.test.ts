@@ -273,12 +273,12 @@ test('operations: teaching says what is missing, and the list tells why one is o
   // The module `tasks` is not in this lab; what it does with the ids is in `test/tasks`.
   assert.equal(teach.code, 'unsupported');
   const list = said(await via('skill_admin', 'list'))['skills'] as { qualifiedName: string }[];
-  assert.equal(list.length, 7);
+  assert.equal(list.length, 14);
   refusedWith(await x.load(w, 'learn-loop'), 'policy_blocked', /only the owner starts this skill/);
   refusedWith(await x.load(w, 'inbox'), 'not_found', /Perhaps inbox-clean-up/);
 
   const index = await x.library.index('primary', 'work');
-  console.log(`index of the six skills that ship: ${textTokens(`\n\n# Skills\n\n${index}`)} tokens`);
+  console.log(`index of the skills that ship: ${textTokens(`\n\n# Skills\n\n${index}`)} tokens`);
   assert.ok(index.includes('\nsign-in-and-secrets: ') && !index.includes('learn-loop'));
 });
 

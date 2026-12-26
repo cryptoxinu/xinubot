@@ -54,6 +54,7 @@ test('opening-run-once: a kill at any step from the signature on leaves one bot,
       });
       assert.equal(await d.host.need('bots'), 'ready', d.lines.slice(-8).join(''));
       assert.equal(await d.ask(await d.thread(), 'Make me a bot for trips.'), 'needs_owner');
+      await d.phone.sync();
       const shown = d.phone
         .applied()
         .flatMap((e) =>

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { RunContext } from '../../src/engine/types.ts';
 import { withAudiences } from '../../src/bots/designer/audience.ts';
@@ -17,7 +17,8 @@ const asked = (x: DesignerLab): string[] =>
       .all([])
       .map((a) => String(a['id'])),
   );
-const shownOn = (x: DesignerLab): string => String(x.cards('file').at(-1)?.body['preview'] ?? '');
+const shownOn = (x: DesignerLab): string =>
+  (x.cards('file').at(-1)?.body['preview'] as string | undefined) ?? '';
 const threadsOf = (x: DesignerLab, bot: string) =>
   x.read((r) => r.prepare('SELECT id, space, labels FROM threads WHERE bot = ? ORDER BY id').all([bot]));
 const runsOf = (x: DesignerLab, bot: string) =>
@@ -68,7 +69,8 @@ test('recipe-preview: every fault of a draft is named at once, and no card is ma
   const x = await designerLab(t);
   const w = await x.atWork();
   const tries: [string, unknown, RegExp[]][] = [
-    ['no JSON', '{', [/no object/]],
+    ['no JSON', '{', [/no JSON/]],
+    ['a list', '[]', [/no object/]],
     [
       'rights of its own',
       {
@@ -209,7 +211,10 @@ test('opening-run-once: a new bot has one talk with one message, and nothing but
   // What the owner says there begins an ordinary run.
   x.say(String(threadsOf(x, 'trips')[0]?.['id']), 'On Friday');
   await rest();
-  assert.equal(runsOf(x, 'trips').at(-1)?.['link_tools'], null);
+  assert.deepEqual(
+    runsOf(x, 'trips').flatMap((r) => (r['source'] === 'owner' ? [r['link_tools']] : [])),
+    [null],
+  );
 });
 
 test('a first message that does not come is told, and the bot is there all the same', async (t) => {
@@ -254,18 +259,19 @@ test('withAudiences adds a group to the list and keeps the rest, or leaves a str
 test('designer.asks_open: six questions are the most on the way to a bot, and only on that way', async (t) => {
   const x = await designerLab(t);
   const w = await x.atWork();
-  const asks = (n: number) =>
-    x.call(w, 'ask_owner', { op: 'ask', prompt: `Question ${n}?`, options: ['Yes', 'No'] });
-  await x.call(w, 'ask_owner', { op: 'ask', prompt: 'What else?', options: ['A', 'B'] });
+  // Each question ends the turn, and with the answer the run is taken up again.
+  const ask = (of: typeof w, prompt: string) => {
+    of.ctx = { ...of.ctx };
+    return x.call(of, 'ask_owner', { op: 'ask', prompt, options: ['Yes', 'No'] });
+  };
+  const asks = (n: number) => ask(w, `Question ${n}?`);
+  await ask(w, 'What else?');
+  w.ctx = { ...w.ctx };
   await x.clock.advance(1000);
   await x.load(w, 'designing-a-bot');
   for (let n = 1; n <= 6; n++) assert.notEqual((await asks(n)).isError, true, `question ${n}`);
   refusedWith(await asks(7), 'policy_blocked', /asked 6 questions/);
 
   const other = await x.atWork({ thread: x.thread('personal') });
-  for (let n = 1; n <= 7; n++)
-    assert.notEqual(
-      (await x.call(other, 'ask_owner', { op: 'ask', prompt: `Which ${n}?`, options: ['A', 'B'] })).isError,
-      true,
-    );
+  for (let n = 1; n <= 7; n++) assert.notEqual((await ask(other, `Which ${n}?`)).isError, true);
 });

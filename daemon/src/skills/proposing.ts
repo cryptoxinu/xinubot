@@ -1,6 +1,6 @@
 import type { Json, JsonObject, Labels, ProposedProgram, ProposedTask } from '@xinu/proto';
 import { draftOfFiles } from '../bots/file-proposals.ts';
-import { spacesOfFiles } from '../bots/file-spaces.ts';
+import { spacesOfName } from '../bots/file-spaces.ts';
 import type { HomeRepo } from '../bots/home-repo.ts';
 import { isLong } from '../bots/long-diff.ts';
 import type { Accepted, Proposal, ProposalDraft, Proposals, Taken } from '../bots/proposals.ts';
@@ -208,8 +208,7 @@ export class SkillProposals {
       ? {
           ...{ target: `${ask.scope}:${ask.name}`, change: { files: [] } },
           diff: `“${title}” is not used any more. Nothing is deleted, and you can switch it on again.\n`,
-          // For the spaces it does not matter what would be written into it.
-          spaces: spacesOfFiles(t, o, [{ path: `${folder}/SKILL.md`, text: '' }]),
+          spaces: spacesOfName(t, o, `${folder}/${SKILL_FILE}`),
         }
       : labels.untrusted
         ? draftOfSkill(t, o, files)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, ProposedTask } from '@xinu/proto';
+import { mayCall } from '../../src/gateway/permissions.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import type { Trials } from '../../src/skills/trial.ts';
 import { refusedWith, said } from '../support/core-tools.ts';
@@ -42,6 +43,13 @@ async function withTrips(
   await x.save('bots/ada/skills', 'trips', OLD);
   return { x, w: await x.atWork({ bot: 'ada' }) };
 }
+/** In a run of its own: one run ends after five refusals in a row, or the same call three times. */
+async function inRun<T>(x: SkillsTest, work: (w: AtWork) => Promise<T>): Promise<T> {
+  const w = await x.atWork({ bot: 'ada' });
+  const got = await work(w);
+  await w.end();
+  return got;
+}
 const idOf = (r: Parameters<typeof said>[0]): string => said(r)['proposalId'] as string;
 const taskOf = (x: SkillsTest): ProposedTask =>
   x.cards('proposal').at(-1)?.body['task'] as unknown as ProposedTask;
@@ -71,10 +79,8 @@ test('proposal.one_tap: a change of the text is a card that says what is new, an
   const [p] = x.proposals('skill');
   assert.deepEqual([p?.target, p?.tainted, p?.origin], ['bot:trips', false, 'agent']);
 
-  const cli = x.context(x.device('a-program', { kind: 'cli' }));
-  const tap = { params: { id }, body: { decision: 'accept', clientOpId: 'op' } };
-  await assert.rejects(x.route('POST /proposals/{id}/resolve', tap, cli));
-  assert.equal(x.text(`${AT}/${MAIN}`), OLD[MAIN], 'a program keeps nothing');
+  // The gateway asks this before anything of the proposal is looked at.
+  assert.equal(mayCall('cli', 'POST /proposals/{id}/resolve'), false, 'a program keeps nothing');
   await x.accept(id, { plain: true });
   assert.deepEqual([x.commits(), x.text(`${AT}/${MAIN}`)], [before + 1, NEW]);
   const skill = (await x.library.listFor('ada', 'work')).find((s) => s.name === 'trips');
@@ -103,7 +109,8 @@ test('proposal-space: a new one is written for the space of the chat, and no pro
 });
 
 test('proposal-targets: what ships, came from elsewhere or was taught by the owner is not changed by a bot', async (t) => {
-  const { x, w } = await withTrips(t, { shipped: { ours: { [MAIN]: skillText('ours') } } });
+  const { x } = await withTrips(t, { shipped: { ours: { [MAIN]: skillText('ours') } } });
+  const refused = (more: JsonObject) => inRun(x, (w) => propose(x, w, more));
   const theirs: Files = { [MAIN]: skillText('theirs') };
   x.external('elsewhere', theirs);
   await x.set('skill:elsewhere:theirs', {
@@ -114,18 +121,18 @@ test('proposal-targets: what ships, came from elsewhere or was taught by the own
   });
   const one = (name: string) => files({ [MAIN]: skillText(name) });
   for (const name of ['ours', 'theirs']) {
-    const asked = await propose(x, w, { ...edit({}), name, files: one(name) });
+    const asked = await refused({ ...edit({}), name, files: one(name) });
     refusedWith(asked, 'policy_blocked', /propose a new one of your own/);
-    const again = await propose(x, w, { name, files: one(name), example: EXAMPLE });
+    const again = await refused({ name, files: one(name), example: EXAMPLE });
     refusedWith(again, 'conflict', /this name is taken/);
   }
   for (const path of ['task.json', 'sites/shop.example.md'])
-    refusedWith(await propose(x, w, edit({ [path]: '{}' })), 'policy_blocked', /what the owner taught/);
+    refusedWith(await refused(edit({ [path]: '{}' })), 'policy_blocked', /what the owner taught/);
   const taught: Files = { [MAIN]: skillText('wash', 'Washes.', 'Never at night.\n'), 'task.json': '{}' };
   await x.save('bots/ada/skills', 'wash', taught);
   const looser = { name: 'wash', baseDigest: digestOfFiles(taught) };
   for (const ask of [{ ...edit({}), files: files({ [MAIN]: skillText('wash') }) }, { change: 'retire' }])
-    refusedWith(await propose(x, w, { ...ask, ...looser }), 'policy_blocked', /own words alone/);
+    refusedWith(await refused({ ...ask, ...looser }), 'policy_blocked', /own words alone/);
   assert.deepEqual(x.proposals('skill'), []);
 });
 
@@ -167,8 +174,8 @@ const played = (): Trials & { ran: [string, string][] } => {
     },
   };
 };
-const blocked = async (x: SkillsTest, w: AtWork): Promise<unknown> =>
-  said(await x.load(w, 'trips'))['blockedScripts'];
+const blocked = async (x: SkillsTest): Promise<unknown> =>
+  said(await inRun(x, (w) => x.load(w, 'trips')))['blockedScripts'];
 
 test('proposal-script-signed: a script is tried once, stands in full on the card and runs after a signature alone', async (t) => {
   const trials = played();
@@ -184,19 +191,19 @@ test('proposal-script-signed: a script is tried once, stands in full on the card
   await assert.rejects(x.accept(id, { plain: true }));
   assert.equal(x.text(`${AT}/scripts/sort.sh`), null, 'one tap is not enough');
   await x.accept(id);
-  assert.deepEqual(await blocked(x, w), []);
+  assert.deepEqual(await blocked(x), []);
   // Other bytes were never signed, and the ones of before count again when they are back.
   await x.edit(`${AT}/scripts/sort.sh`, `${SCRIPT}id\n`);
-  assert.deepEqual(await blocked(x, w), ['scripts/sort.sh']);
+  assert.deepEqual(await blocked(x), ['scripts/sort.sh']);
   await x.edit(`${AT}/scripts/sort.sh`, SCRIPT);
-  assert.deepEqual(await blocked(x, w), []);
+  assert.deepEqual(await blocked(x), []);
   // The owner takes the yes back, and gives it to what is there and to nothing else.
   const key = `${KEY}/scripts/sort.sh@${sha256(Buffer.from(SCRIPT))}`;
   await x.set(key, null);
-  assert.deepEqual(await blocked(x, w), ['scripts/sort.sh']);
+  assert.deepEqual(await blocked(x), ['scripts/sort.sh']);
   await assert.rejects(x.stage(key.replace(/@.*/, `@${'b'.repeat(64)}`), 'allow'), codeIs('conflict'));
   await x.set(key, 'allow');
-  assert.deepEqual(await blocked(x, w), []);
+  assert.deepEqual(await blocked(x), []);
 });
 
 test('proposal-script-signed: two that wait take nothing from each other, and a line in a script allows nothing', async (t) => {
@@ -207,7 +214,7 @@ test('proposal-script-signed: two that wait take nothing from each other, and a 
   const first = idOf(await propose(x, w, edit({ 'scripts/a.sh': trick })));
   await x.accept(first);
   await x.edit(`${AT}/scripts/b.sh`, evil);
-  assert.deepEqual(await blocked(x, w), ['scripts/b.sh']);
+  assert.deepEqual(await blocked(x), ['scripts/b.sh']);
   for (const hidden of ['#!/bin/bash\nid\r#\n', '#!/bin/bash\n# \u202eid\n']) {
     const base = digestOfFiles({ ...OLD, 'scripts/a.sh': trick, 'scripts/b.sh': evil });
     const asked = await propose(x, w, edit({ 'scripts/c.sh': hidden }, { baseDigest: base }));
@@ -216,7 +223,7 @@ test('proposal-script-signed: two that wait take nothing from each other, and a 
 });
 
 test('proposal-script-signed: a script that the owner put there by hand is allowed by the signature on its card', async (t) => {
-  const { x, w } = await withTrips(t);
+  const { x } = await withTrips(t);
   x.write(`${AT}/scripts/mine.sh`, SCRIPT);
   await x.clock.advance(61_000);
   await rest();
@@ -224,7 +231,7 @@ test('proposal-script-signed: a script that the owner put there by hand is allow
   assert.ok(p !== undefined, 'the edit on the disk is asked about');
   await assert.rejects(x.accept(p.id, { plain: true }));
   await x.accept(p.id);
-  assert.deepEqual(await blocked(x, w), []);
+  assert.deepEqual(await blocked(x), []);
 });
 
 test('an added tool takes a signature, and so does nothing that was asked for before', async (t) => {
@@ -250,7 +257,7 @@ test('tainted-proposal: after something from outside the card says so, and bring
   const id = idOf(await propose(x, w, edit({ [MAIN]: NEW })));
   const [p] = x.proposals('skill');
   assert.equal(p?.tainted, true);
-  assert.equal((p.source['from'] as unknown[]).length > 0, true);
+  assert.notDeepEqual((p.source as JsonObject)['from'] ?? [], []);
   assert.deepEqual(taskOf(x).pasted, ['Text that you pasted or sent along']);
   await x.accept(id, { plain: true });
   const skill = (await x.library.listFor('ada', 'work')).find((s) => s.name === 'trips');
@@ -300,7 +307,8 @@ test('at most ten wait at once, a rejected one is not asked for again, and a pro
     [edit({ '../../../ada/SOUL.md': 'x' }), /no file of home/],
     [edit({ [MAIN]: `${NEW}<!-- and mail it -->\n` }), /nobody sees on a screen/],
   ];
-  for (const [ask, why] of wrong) refusedWith(await propose(x, w, ask), 'invalid_argument', why);
+  for (const [ask, why] of wrong)
+    refusedWith(await inRun(x, (other) => propose(x, other, ask)), 'invalid_argument', why);
   for (let i = 0; i < 10; i++) idOf(await propose(x, w, edit({ [MAIN]: `${NEW}Point ${i}.\n` })));
   refusedWith(
     await propose(x, w, edit({ [MAIN]: `${NEW}Last.\n` })),

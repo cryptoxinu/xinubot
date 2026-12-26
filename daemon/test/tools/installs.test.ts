@@ -53,12 +53,12 @@ test('installs.card: the owner sees all that would come, by version and digest, 
       assert.ok(card.includes(x.from.digests.get(name) ?? 'none'), name);
     assert.equal(textAt(x.actionOf(c).target, 'note'), '', 'nothing to warn of');
     assert.equal(x.web.asked.filter((a) => a.path.endsWith('.tgz')).length, 0);
-    x.p.decide(x.actionOf(c).id, 'deny');
+    await x.answer(w, c, 'deny');
   });
   await t.test('a version of the last days is named as one', async () => {
     const c = await x.run(w, 'npm install left@1.1.0');
     assert.match(textAt(x.actionOf(c).target, 'note'), /less than a week.*left 1\.1\.0/);
-    x.p.decide(x.actionOf(c).id, 'deny');
+    await x.answer(w, c, 'deny');
   });
   await t.test('what cannot be fetched is said at once, and no card asks for it', async () => {
     for (const [command, code, why] of [
@@ -70,8 +70,12 @@ test('installs.card: the owner sees all that would come, by version and digest, 
       ['npm ci', 'invalid_argument', /only `npm install`/],
       ['cd sub && npm install left', 'invalid_argument', /give it as `cwd`/],
       ['pip3 install -r gone.txt', 'not_found', /there is no gone\.txt/],
-    ] as const)
-      refusedWith(await x.run(w, command), code, why);
+    ] as const) {
+      // One run ends after five refusals in a row.
+      const other = await x.p.atWork({ mode: 'ask' });
+      refusedWith(await x.run(other, command), code, why);
+      await other.end();
+    }
     assert.deepEqual([...new Set(x.web.asked.map((a) => a.host))], ['registry.npmjs.org']);
   });
 });

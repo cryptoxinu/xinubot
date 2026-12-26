@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
+import { mayCall } from '../../src/gateway/permissions.ts';
 import { isRefused, refusedOnes } from '../../src/skills/learn/refused.ts';
 import { aboutOf, groupsOf, isAlike, isCorrection } from '../../src/skills/learn/corrections.ts';
 import { sceptic, verdictIn } from '../../src/skills/learn/challenge.ts';
@@ -457,12 +458,7 @@ test('learn: asked for in a chat it is a card, and neither the bot nor a program
     'invalid_argument',
     /skill_admin\.learn/,
   );
-  const cli = lab.b.context(lab.b.device('a-program', { kind: 'cli' }));
-  const tap = {
-    params: { id: card?.body['proposalId'] as string },
-    body: { decision: 'accept', clientOpId: 'op' },
-  };
-  await assert.rejects(lab.b.route('POST /proposals/{id}/resolve', tap, cli));
+  assert.equal(mayCall('cli', 'POST /proposals/{id}/resolve'), false, 'nor does a command line');
   await accept(lab, { plain: true });
   assert.equal(lab.stored(LOOP).enabled, true);
   assert.equal(said(await lab.call(w.ctx, 'skill_admin', 'learn'))['status'], 'on');

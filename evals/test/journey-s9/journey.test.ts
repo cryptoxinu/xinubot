@@ -75,7 +75,7 @@ test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks
   ]);
   const thread = await x.thread();
   const { runId } = await x.phone.send(thread, 'I need a bot to run our conference plans.');
-  const run = String(runId);
+  const run = runId as string;
   assert.equal(await x.settled(run), 'needs_owner', x.lines.slice(-8).join(''));
   const [question] = kind(x, 'question');
   await x.phone.change('POST', `/cards/${String(question?.['id'])}/answer`, {
@@ -114,7 +114,7 @@ test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks
     ['dates', false, 'bot'],
     ['papers', false, 'bot'],
   ]);
-  const ref = mine.find((a) => a.slug === 'dates')?.waiting?.ref;
+  const ref = mine.find((a) => a.slug === 'dates')?.again?.ref;
   assert.ok(ref !== undefined, JSON.stringify(mine));
   await app.enable(ref satisfies AutomationRef);
   const on = (await app.all()).filter((a) => a.bot === 'trips' && a.enabled);
