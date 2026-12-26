@@ -63,7 +63,7 @@ private func changed(_ change: (inout NetworkFacts) -> Void) -> NetworkFacts {
       told.withLock { $0.append(seen.mark?.mark) }
       return true
     }
-    let first = try #require(await watch.mark())
+    let first = try #require(watch.seen().mark)
     #expect(first.link == .wifi && first.since == 1_800_000_000_000)
     isThere.withLock { $0 = true }
     await watch.greeted()
@@ -129,11 +129,75 @@ private func changed(_ change: (inout NetworkFacts) -> Void) -> NetworkFacts {
     await until { tries.withLock { $0 } == 2 }
   }
 
-  @Test func withALockedKeychainNobodySaysWhichNetworkItIs() async {
-    let network = Network()
-    network.now.withLock { $0 = home }
+  /// Opening the Keychain changes nothing about the network, so nobody would say it.
+  @Test func withALockedKeychainItIsNotKnownYetAndTriedAgain() async throws {
+    let (network, clock) = (Network(), TestClock())
+    let isLocked = Mutex(true)
+    let told = Mutex<[NetworkSeen]>([])
     let watch = NetworkWatch(
-      network, key: { throw HelperFailure(.hostLocked, "locked") }, clock: TestClock())
-    #expect(await watch.mark() == nil)
+      network,
+      key: { [key] in
+        if isLocked.withLock({ $0 }) { throw HelperFailure(.hostLocked, "locked") }
+        return key
+      }, clock: clock)
+    // Without a connection there is no question.
+    #expect(watch.seen() == NetworkSeen() && watch.now() == NetworkNow())
+    network.now.withLock { $0 = home }
+    #expect(watch.seen() == NetworkSeen(unknown: true))
+    #expect(watch.now() == NetworkNow(isUnsure: true), "and no home either")
+    await watch.begin { seen in
+      told.withLock { $0.append(seen) }
+      return true
+    }
+    await watch.greeted()
+    for _ in 0..<2 {
+      await until { clock.waits(NetworkWatch.rest) }
+      clock.advance(NetworkWatch.rest)
+    }
+    await until { clock.waits(NetworkWatch.rest) }
+    #expect(told.withLock { $0 } == [NetworkSeen(unknown: true)], "it is said once")
+    isLocked.withLock { $0 = false }
+    clock.advance(NetworkWatch.rest)
+    await until { told.withLock { $0.count } == 2 }
+    #expect(told.withLock { $0.last } == watch.seen())
+    #expect(watch.seen().mark?.mark == NetworkWatch.mark(of: home, key: key))
+  }
+
+  @Test func whatMayBeReachedIsOfTheNetworkWithThatMark() {
+    let network = Network()
+    let place = HomeFacts(interface: "en0", v4: nil, v6: nil, prefixes: [], routes: [])
+    let facts = changed { $0.home = place }
+    network.now.withLock { $0 = facts }
+    let watch = NetworkWatch(network, key: { [key] in key }, clock: TestClock())
+    let mark = NetworkWatch.mark(of: facts, key: key)
+    #expect(watch.now() == NetworkNow(mark: mark, home: place))
+  }
+
+  /// A daemon of another version, or one that only says what is wrong: the same word every five seconds helps nobody.
+  @Test(arguments: [ErrorCode.unsupported, .invalidArgument])
+  func aDaemonThatDoesNotKnowTheWordHearsItOnce(code: ErrorCode) async throws {
+    let (network, clock) = (Network(), TestClock())
+    let told = Mutex<[String?]>([])
+    network.now.withLock { $0 = home }
+    let watch = NetworkWatch(network, key: { [key] in key }, clock: clock)
+    await watch.begin { seen in
+      told.withLock { $0.append(seen.mark?.mark) }
+      throw HelperFailure(code, "no such operation")
+    }
+    await watch.greeted()
+    await until { told.withLock { $0.count } == 1 }
+    // Asked once more it says nothing, and it waits for nothing.
+    network.moves(to: changed { $0.since = .now })
+    await until { clock.waits(NetworkWatch.settles) }
+    #expect(!clock.waits(NetworkWatch.rest))
+    clock.advance(NetworkWatch.settles)
+    // Another network is another word, and so is the first one of the next daemon.
+    network.moves(to: nil)
+    await until { clock.waits(NetworkWatch.settles) }
+    clock.advance(NetworkWatch.settles)
+    await until { told.withLock { $0.count } == 2 }
+    #expect(told.withLock { $0.last } == .some(nil))
+    await watch.greeted()
+    await until { told.withLock { $0.count } == 3 }
   }
 }

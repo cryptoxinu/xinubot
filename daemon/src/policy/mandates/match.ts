@@ -110,8 +110,9 @@ export function answers(c: Case, g: GrantRow, conditions: readonly Condition[]):
   if (errand !== undefined && errand.notAfter <= timeOf(c)) return false;
   if (conditions.includes('errand') && submitsOf(c.t, g.line) >= (errand?.submits ?? 0)) return false;
   if (!conditions.includes('same_text')) return true;
+  const { keys, send, a } = c;
   const id =
-    c.keys === null ? null : { ...c.keys, intentId: c.a.intentId ?? '', actionId: c.a.actionId ?? null };
+    keys === null ? null : { ...keys, send, intentId: a.intentId ?? '', actionId: a.actionId ?? null };
   return id !== null && peopleReached(c.t, id, c.recipients, c.now) <= (g.sameText ?? 0);
 }
 

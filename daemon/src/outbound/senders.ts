@@ -21,9 +21,9 @@ export interface Sender {
    */
   readBack?(a: Action): Promise<Receipt | null>;
   /** Throws when the owner has switched off since that it leaves. Read in the transaction that lets it go. */
-  mayLeave?(r: Reader, a: Action): void;
-  /** Without it a message can always be sent there. */
-  canSend?(target: SendTarget): Promise<CanSend>;
+  mayLeave?(r: Reader, a: Pick<Action, 'account'>): void;
+  /** Without it a message can always be sent there. `text`: with its signature block, where it is known already. */
+  canSend?(target: SendTarget, text?: Uint8Array): Promise<CanSend>;
   /** The target as it is now: a chat with who is in it. Without it, it is what the draft says. */
   liveTarget?(target: SendTarget): Promise<SendTarget>;
 }
@@ -33,7 +33,7 @@ export const registerSender = (kind: AccountKind, s: Sender): void => senders.ad
 /** For `effect.ts` alone, which holds the only call of `send`. */
 export const senderOf = (kind: AccountKind): Sender | null => senders.get(kind) ?? null;
 /** What may be asked of a channel before anything is allowed. */
-export const waysOf = (kind: AccountKind): Pick<Sender, 'canSend' | 'liveTarget'> | null =>
+export const waysOf = (kind: AccountKind): Pick<Sender, 'canSend' | 'liveTarget' | 'mayLeave'> | null =>
   senders.get(kind) ?? null;
 
 const held = new WeakMap<Action, Uint8Array>();
@@ -58,6 +58,7 @@ const CODES: Partial<Record<CanSend, ErrorCode>> = {
   host_locked: 'host_locked',
   permission_missing: 'permission_missing',
   switched_off: 'policy_blocked',
+  too_large: 'too_large',
 };
 const WHY: Record<Exclude<CanSend, 'ok'>, string> = {
   host_locked: 'the Mac is locked',
@@ -68,6 +69,7 @@ const WHY: Record<Exclude<CanSend, 'ok'>, string> = {
   no_right: 'the account may not write there',
   copy_only: 'this service lets nobody but you send',
   switched_off: 'sending is switched off for this account',
+  too_large: 'this is too large for the service. Take out a file, or send it by hand',
 };
 /** Null when it can. */
 export const refusalOf = (can: CanSend): XinuError | null =>

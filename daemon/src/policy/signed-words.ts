@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { SEND_KEY, isAccessKey } from './access-items.ts';
 import { accessText } from './access.ts';
+import { findRow, signInOf } from '../connections/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
@@ -100,20 +101,15 @@ function ofMail(
   { account, of }: { account: string; of: MailSwitch },
   value: Json,
 ): string[] | null {
-  const row = r
-    .prepare(
-      `SELECT label, space,
-         CASE WHEN json_extract(config, '$.readUnder') = binding THEN json_extract(config, '$.address') END AS address
-       FROM accounts WHERE id = ?`,
-    )
-    .get([account]);
-  if (row === undefined)
+  const row = findRow(r, account);
+  if (row === null)
     return value === null ? ['What was signed for a mail account that is gone counts no more.'] : null;
-  const { address } = row;
+  const { address, readUnder } = row.config;
   // Two accounts of one service look alike, and what is signed is meant for this address. One that was read under an
   // earlier sign-in may be that of somebody else, and is not named.
-  const at = typeof address === 'string' && address !== '' && address !== row['label'] ? ` (${address})` : '';
-  const name = `${quote(String(row['label']))}${at} in ${capital(String(row['space']))}`;
+  const isOfNow = typeof address === 'string' && address !== '' && readUnder === signInOf(r, row);
+  const at = isOfNow && address !== row.label ? ` (${address})` : '';
+  const name = `${quote(row.label)}${at} in ${capital(row.space)}`;
   if (of === 'sends')
     return value === true
       ? [

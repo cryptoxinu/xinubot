@@ -47,7 +47,7 @@ import {
   snapshotSize,
 } from './snapshot.ts';
 import * as rows from './state.ts';
-import { ALL, TAKEN_KINDS, type TakenKind } from './taken.ts';
+import { ALL, FIRST_KINDS, TAKEN_KINDS, type TakenKind } from './taken.ts';
 import { isNewer } from './versions.ts';
 import { wentWords } from './went.ts';
 
@@ -76,7 +76,7 @@ const HANDOVER_MS = 2 * MINUTE;
 const FLOOR = 2 * 1000 ** 3;
 
 const UNREAD =
-  ' What you removed from your home, moved into the vault or switched off after the update may be back, as this could not be read: look through it.';
+  ' What you removed from your home, moved into the vault, put away or switched off after the update may be back, as this could not be read: look through it.';
 const ALL_OFF = ' What is on trial is switched off. You can switch it on again on the page "Update".';
 const HOLDS_COPY =
   'What you removed is gone from everything that Xinu Bot works with. The copy of your data from before the update still has it, because the way back needs that copy. It goes when the update is over, and if your data comes back from it, the same things are removed again.';
@@ -131,6 +131,7 @@ export class Updates {
 
   /** How each kind of thing that was taken away is taken away once more. */
   readonly #again = new Map<TakenKind, TakeAgain>();
+  #isAgainSoon = false;
   #doing: Promise<void> = Promise.resolve();
   /** Purges of ours and not of the owner, of which nobody has to be told. */
   readonly #ours = new Set<string>();
@@ -857,7 +858,11 @@ export class Updates {
   takeAgain(): void {
     const { store, clock, log } = this.#h;
     const work = async (): Promise<void> => {
-      for (const [kind, ids] of Object.entries(store.readTx(rows.againIn)) as [TakenKind, string[]][]) {
+      if (this.#stop.signal.aborted) return;
+      const all = store.readTx(rows.againIn);
+      for (const kind of TAKEN_KINDS) {
+        const ids = all[kind];
+        if (ids === undefined) continue;
         if (this.#stop.signal.aborted) return;
         try {
           await this.#again.get(kind)?.(ids, (id) => this.#ours.add(id));
@@ -869,10 +874,26 @@ export class Updates {
           });
         } catch (e) {
           log.error('update.again', e, { kind });
+          if (FIRST_KINDS.includes(kind)) this.#takeAgainSoon();
         }
       }
     };
     this.#doing = this.#doing.then(work).catch((e: unknown) => log.error('update.again', e));
+  }
+
+  /** The owner cannot let the bots go on before this is done, so nobody waits an hour for it. */
+  #takeAgainSoon(): void {
+    if (this.#isAgainSoon) return;
+    this.#isAgainSoon = true;
+    void this.#wait(MINUTE).then(() => {
+      this.#isAgainSoon = false;
+      this.takeAgain();
+    });
+  }
+  /** Whether something that the owner had switched off or put away would work if the bots went on now. */
+  owesRest(r: Reader): boolean {
+    const left = rows.againIn(r);
+    return FIRST_KINDS.some((kind) => left[kind] !== undefined && this.#again.has(kind));
   }
 
   /** Each hour: the time of the build before is over, or a copy lies there that nothing needs. */
@@ -928,6 +949,19 @@ export class Updates {
     this.#stop.abort();
     await this.#work;
     await this.#doing;
+    try {
+      this.#looksOnceMore();
+    } catch (e) {
+      // What was written down when the owner signed stands.
+      this.#h.log.error('update.back_last_look', e);
+    }
+  }
+  /** The owner could still change something between their word and the end of this build, which the older one would lose. */
+  #looksOnceMore(): void {
+    const back = this.files.back();
+    if (back?.dataFrom === undefined || !back.swaps || back.from !== this.#p.version()) return;
+    const { epoch, ...left } = this.#leftBy(back.dataFrom);
+    this.files.writeBack({ ...back, minEpoch: epoch + 1, ...left });
   }
 
   // -- Parts

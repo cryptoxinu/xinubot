@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { type JsonObject, type SendTarget } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
+import { mailAddress } from '../connectors/shared/mail-address.ts';
 import type { Store } from '../store/index.ts';
 import { desktopTargetOf } from './registry.ts';
 import { meta } from './rows.ts';
@@ -11,12 +12,18 @@ const SAME_AS_SENT = new Set(['mail', 'apple_messages']);
 
 const sorted = (list: readonly string[]): string[] => [...new Set(list)].sort();
 
+/** One person has one form here, as everywhere: neither capitals nor the way in which a domain is written make another. */
+const oneForm = (address: string): string => mailAddress(address) ?? address.trim().toLowerCase();
+
 /** Where a message goes, without what may differ between two copies of it. */
-function destination(t: SendTarget | DesktopDestination | SiteTarget): JsonObject {
+function destination(
+  t: SendTarget | DesktopDestination | SiteTarget,
+  form: (address: string) => string = oneForm,
+): JsonObject {
   if ('kind' in t) return { tag: 'site', origin: t.origin, form: t.formKey };
   switch (t.channel) {
     case 'mail':
-      return { account: t.account, to: sorted([...t.to, ...t.cc, ...t.bcc]) };
+      return { account: t.account, to: sorted([...t.to, ...t.cc, ...t.bcc].map(form)) };
     case 'slack':
       return { account: t.account, to: t.conversation };
     case 'text':
@@ -42,18 +49,27 @@ interface SendKeys {
   textDigest: string;
 }
 
+const digestOf = (key: string, what: string, words: string): string =>
+  createHmac('sha256', Buffer.from(key, 'base64url')).update(`${what}\n${words}`).digest('hex');
+
 /** The two digests by which another copy of a send is found. No other code makes either (R-102). */
 export function keysUnder(
   key: string,
   target: SendTarget | DesktopDestination | SiteTarget,
   text: string,
 ): SendKeys {
-  const digest = (what: string, words: string): string =>
-    createHmac('sha256', Buffer.from(key, 'base64url')).update(`${what}\n${words}`).digest('hex');
   return {
-    targetKey: digest('target', canonicalJson(destination(target))),
-    textDigest: digest('text', sameWords(text)),
+    targetKey: digestOf(key, 'target', canonicalJson(destination(target))),
+    textDigest: digestOf(key, 'text', sameWords(text)),
   };
+}
+/**
+ * Every key that a send to this place can have been stored under, the one of today first. An older version kept each address
+ * as it was written, and what it has stored goes on to count.
+ */
+export function placesUnder(key: string, target: SendTarget): string[] {
+  const all = [destination(target), destination(target, (address) => address)];
+  return [...new Set(all.map((to) => digestOf(key, 'target', canonicalJson(to))))];
 }
 export const keysFor = (
   store: Store,

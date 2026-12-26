@@ -296,6 +296,42 @@ both('mail.contract, files are listed, and saved without a look into them', asyn
   assert.doesNotMatch(textOf(read) + textOf(saved), /the-words-of/);
 });
 
+both(
+  'mail.contract, names of files and subjects are read once, and an ending is always seen',
+  async (x, p, id) => {
+    const box = x.box(sam);
+    const [typed, coded] = [
+      '=?UTF-8?B?SGk=?=',
+      (s: string) => `=?utf-8?B?${Buffer.from(s).toString('base64')}?=`,
+    ];
+    const [type, data] = ['text/plain', Buffer.from('x')];
+    const files = [
+      // Somebody has typed what looks like a coded word, and their program has coded that.
+      { name: typed, line: coded(typed), type, data },
+      { name: `invoice.pdf${' '.repeat(180)}.exe`, type, data },
+      { name: `${'plan '.repeat(100)}.pdf.exe`, type, data },
+      // Google hands on what it does not read, and Microsoft reads all.
+      ...(p === 'google' ? [{ name: coded('Grüße.pdf'), type, data }] : []),
+    ];
+    box.put({
+      id: 'm-1',
+      subject: p === 'google' ? coded(typed) : typed,
+      from: `${typed} <dana@firm.example>`,
+      files,
+    });
+    const w = await x.atWork();
+    const read = await x.tool(w, 'read', { ref: { account: id, threadId: 'm-1', messageId: 'm-1' } });
+    const mail = factsOf(read)['mail'] as JsonObject;
+    assert.equal(mail['subject'], typed);
+    const [first, second, third = '', fourth] = (mail['attachments'] as { name: string }[]).map(
+      (f) => f.name,
+    );
+    assert.deepEqual([first, second], [typed, 'invoice.pdf .exe']);
+    assert.ok(third.length <= 255 && third.endsWith('.exe'), third);
+    assert.equal(fourth, p === 'google' ? 'Grüße.pdf' : undefined);
+  },
+);
+
 both('mail.contract, the signature, the newest and whom the owner wrote to', async (x, p, id) => {
   const box = x.box(sam);
   box.signature = '<div>Sam Doe<br>Firm &amp; Sons<br><a href="https://firm.example/">firm.example</a></div>';

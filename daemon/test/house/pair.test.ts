@@ -72,6 +72,9 @@ test('house.pair: each way in which it does not work has its own words, and noth
   h.driver.codes.set('full', () => {
     throw new HouseError('no_room');
   });
+  h.driver.codes.set('many', () => {
+    throw new HouseError('full');
+  });
   h.driver.codes.set('quiet', () => {
     throw new HouseError('no_answer');
   });
@@ -91,6 +94,10 @@ test('house.pair: each way in which it does not work has its own words, and noth
     'This device has no room for one more controller. Remove one in its own settings.',
   ]);
   assert.equal((await of('quiet'))[0], 'no_answer');
+  assert.deepEqual(await of('many'), [
+    'failed',
+    'I have no room left for the keys of one more device. Nothing was added. Remove a device first that you no longer use.',
+  ]);
   const [state, words] = await of('away');
   assert.equal(state, 'outside');
   assert.match(words ?? '', /outside your home network.*same network as the server/);
@@ -130,6 +137,25 @@ test('house.pair: a thing behind a bridge goes with the bridge or in its app, an
   );
   assert.deepEqual(await h.house.leave(HUB.id), { answered: true });
   assert.equal(h.store.tx((x) => h.house.forget(x, HUB.id)).length, 2);
+});
+
+test('house.pair: the program is told which removal is the last one, for with it the key goes', async (t) => {
+  const has = (d: FakeDriver): unknown =>
+    d
+      .has(1, { name: 'One', kind: 'light', told: { power: 'on' } })
+      .has(2, { name: 'Two', kind: 'light', told: { power: 'on' } }, HUB);
+  await t.test('one after the other', async (own) => {
+    const h = await fakeHouse(own, { has });
+    await h.house.leave(dev(1));
+    h.store.tx((x) => h.house.forget(x, dev(1)));
+    await h.house.leave(HUB.id);
+    assert.deepEqual(h.driver.lasts, [false, true]);
+  });
+  await t.test('all at once', async (own) => {
+    const h = await fakeHouse(own, { has });
+    await h.house.removeAll();
+    assert.deepEqual(h.driver.lasts, [false, true]);
+  });
 });
 
 test('house.pair: "Remove the house" leaves no row and no process (rule 34)', async (t) => {

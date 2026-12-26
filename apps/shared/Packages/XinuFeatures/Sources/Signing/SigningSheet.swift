@@ -228,8 +228,7 @@ private struct ActPage: View {
     SheetWarning("An earlier copy may have gone. Signing sends it anyway.")
     HStack(spacing: Space.l) {
       Text(
-        approval.earlier.map { Words.moment(Date(millis: $0.at), now: now()) }
-          .joined(separator: ", ")
+        approval.earlier.map(moment).joined(separator: ", ")
       )
       .font(Letters.small).foregroundStyle(Tint.text2)
       Spacer(minLength: 0)
@@ -243,6 +242,13 @@ private struct ActPage: View {
       }
     }
     .padding(.top, Space.m)
+  }
+
+  /// One name can stand for many, as a yes names no more than a hundred.
+  private func moment(_ copy: EarlierCopy) -> String {
+    let at = Words.moment(Date(millis: copy.at), now: now())
+    guard let count = copy.count else { return at }
+    return String(localized: "\(count) more up to \(at)")
   }
 
   private static func words(_ difference: DraftDifference) -> LocalizedStringResource {

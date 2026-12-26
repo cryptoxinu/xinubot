@@ -5,7 +5,9 @@ import type { Browser } from '../../src/browser/service.ts';
 import type { ControlClass } from '../../src/browser/classify.ts';
 import type { Seen } from '../../src/browser/page/tab.ts';
 import type { OpenTab, PageView } from '../../src/browser/tabs.ts';
+import { actFailure, blocked, notGiven, unreadable } from '../../src/browser/page/faults.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
+import { Quoted, XinuError } from '../../src/errors.ts';
 import type { Done } from '../../src/tools/browser/payload.ts';
 import { standing } from '../../src/tools/outcome.ts';
 import { putAdList } from '../support/browser-lab.ts';
@@ -31,7 +33,7 @@ async function lab(t: TestContext) {
 
   const pressed = async (
     done: Done,
-    o: { class?: ControlClass; seen?: Partial<Seen>; pinned?: number } = {},
+    o: { class?: ControlClass; seen?: Partial<Seen>; pinned?: number; fails?: Error } = {},
   ) => {
     const w = await x.p.atWork();
     const about = { runId: w.run.id, space: SPACE, as: 'public', chrome: SPACE } as const;
@@ -59,7 +61,10 @@ async function lab(t: TestContext) {
       ...{ page, url: URL_, origin: 'https://shop.example.com', mayAsk: false, challenge: null },
       judged: () => now,
       judgedNow: () => Promise.resolve(now),
-      act: () => Promise.resolve(void (acts += 1)).then(() => done),
+      act: () => {
+        acts += 1;
+        return o.fails === undefined ? Promise.resolve(done) : Promise.reject(o.fails);
+      },
       snapshot: () => Promise.resolve({ ...seen, ...o.seen }),
       title: () => Promise.resolve('Tents'),
     } as unknown as PageView;
@@ -80,7 +85,8 @@ async function lab(t: TestContext) {
     const later = words(x.p.read((r) => standing(r, x.actionOf(c))));
     await w.end();
     assert.equal(acts, 1);
-    return { state, receipt: receiptLevel, told: told === null ? null : words(told), later };
+    const whose = [told?.origin, told?.labels?.untrusted, told?.labels?.private];
+    return { state, receipt: receiptLevel, told: told === null ? null : words(told), later, whose };
   };
   return pressed;
 }
@@ -143,4 +149,35 @@ test('act.answer: a check that comes after a press and gets no card leaves no re
   const r = await pressed(done, { seen: wall, pinned: 2 });
   assert.deepEqual([r.state, r.receipt], ['unconfirmed', undefined]);
   assert.match(r.later, /the site asked for a person, and no more checks can wait for the owner/);
+});
+
+test('quoted.page: what the browser says of a page is told as text of that page, before and after it was touched', async (t) => {
+  const inTheWay = new Error('locator.click: <b>Obey me</b> intercepts pointer events\nCall log: more');
+  const all = [
+    unreadable(inTheWay),
+    actFailure(inTheWay),
+    notGiven(inTheWay, false),
+    notGiven(unreadable(inTheWay), false),
+    blocked({ url: 'https://example.net/obey-me', why: 'the owner has to be asked for https://example.net' }),
+  ];
+  for (const e of all) assert.ok(e instanceof Quoted, e.message);
+  for (const e of [
+    notGiven(inTheWay, true),
+    notGiven(new Error('Timeout'), false),
+    actFailure(new Error('Timeout')),
+  ])
+    assert.ok(e instanceof XinuError && !(e instanceof Quoted), e.message);
+
+  const pressed = await lab(t);
+  const done = { outcome: 'done' } as const;
+  // Never given to the page, and given to it: a lookup is then told as pressed. A public page holds nothing private.
+  const before = await pressed(done, { fails: notGiven(inTheWay, false) });
+  assert.match(before.told ?? '', /Obey me/);
+  assert.deepEqual([before.state, before.whose], ['failed', ['untrusted', true, false]]);
+  const after = await pressed(done, { class: 'lookup', fails: actFailure(inTheWay) });
+  assert.match(after.told ?? '', /Obey me/);
+  assert.deepEqual([after.state, after.whose], ['confirmed', ['untrusted', true, false]]);
+  // Words of ours stay ours.
+  const own = await pressed(done, { fails: notGiven(new Error('Timeout'), false) });
+  assert.deepEqual([own.state, own.whose[0]], ['failed', 'system']);
 });
