@@ -5,6 +5,7 @@ import { takeUp } from './again.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy } from './fence.ts';
 import { answerHold, openNext, reworded } from './go-on.ts';
+import { sentByEngine } from './registry.ts';
 import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { EngineSignals, ReviewEnd, TakenUp } from './types.ts';
@@ -23,8 +24,8 @@ export class Signals implements EngineSignals {
     this.#e.queue.pulse();
   }
 
-  sendNow(actionId: string): void {
-    sendNow(this.#e, actionId);
+  sendNow(t: Tx, actionId: string): void {
+    sendNow(this.#e, t, actionId);
   }
 
   reviewEnded(t: Tx, end: ReviewEnd): void {
@@ -43,6 +44,17 @@ export class Signals implements EngineSignals {
   bindingChanged(t: Tx, account: string): void {
     for (const a of actionsWhere(t, "account = ? AND state IN ('proposed', 'approved')", [account]))
       this.#e.states.supersede(t, a.id, 'superseded');
+  }
+
+  accountPaused(t: Tx, account: string): void {
+    for (const a of actionsWhere(t, "account = ? AND state = 'approved' AND undo_until IS NOT NULL", [
+      account,
+    ]))
+      if (sentByEngine(a)) this.#e.states.hold(t, a.id);
+  }
+
+  replaced(t: Tx, actionId: string): void {
+    this.#e.states.supersede(t, actionId, 'newer');
   }
 
   limitChanged(): void {

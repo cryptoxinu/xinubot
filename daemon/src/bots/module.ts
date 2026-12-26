@@ -6,6 +6,7 @@ import { markCancelled } from '../engine/fence.ts';
 import { registerSystemJob } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { findServer, isInForce } from '../mcp/rows.ts';
 import { mountBots } from '../gateway/routes/bots.ts';
 import { mountHome } from '../gateway/routes/home.ts';
 import { mountImports } from '../gateway/routes/imports.ts';
@@ -17,8 +18,13 @@ import type { DataDir } from '../store/datadir.ts';
 import type { EventRow, Store, Tx } from '../store/index.ts';
 import { requireNoValue } from '../vault/file-text.ts';
 import { botAdmin, registerBotAdminFacts } from '../tools/bot-admin/index.ts';
+import { registerFilePreview } from '../tools/files/previews.ts';
 import { readBot } from './bot-file.ts';
 import { applierOfBots } from './bot-proposals.ts';
+import { askForAudiences } from './designer/audience.ts';
+import { type DraftParts, draftPreview } from './designer/draft.ts';
+import { onlyTheNewest } from './designer/newer.ts';
+import { openTalk, tellSilence } from './designer/opening.ts';
 import { takeBackBots } from './disowned.ts';
 import { Edits } from './edits.ts';
 import { Ends } from './ends.ts';
@@ -27,10 +33,11 @@ import { homeWords } from './home-words.ts';
 import { type Check, Home, type HomeFile } from './home-repo.ts';
 import { recipeImporter } from './import/recipe.ts';
 import { Imports } from './import/registry.ts';
-import type { Makers } from './new-bot.ts';
+import { type Makers, onBotCreated } from './new-bot.ts';
 import { OutsideEdits } from './outside-edits.ts';
 import { modelsOf, promptParts } from './prompt.ts';
 import { ProposalQueue } from './proposals.ts';
+import { RECIPE_FORM } from './recipe.ts';
 import { RightsChange } from './rights-change.ts';
 import { Roster } from './roster.ts';
 import { seed } from './seed.ts';
@@ -172,20 +179,50 @@ function build(h: Host, { dir, free = freeAt, version }: BotsOptions) {
     }
   });
   rights.register();
-  for (const kind of ['soul', 'memory_file', 'home_edit', 'skill'] as const)
+  for (const kind of ['soul', 'memory_file', 'home_edit'] as const)
     queue.addApplier(applierOfFiles(kind, { home: repo, edits }));
+  const skills = applierOfFiles('skill', { home: repo, edits });
+  queue.addApplier({
+    kind: 'skill',
+    // Whoever keeps the skills looks at the whole of one first, and switches one off without a file.
+    apply: (t, p, accepted) =>
+      h.optional('skillApplier')?.accept(t, p, accepted) ?? skills.apply(t, p, accepted),
+    refused: (t, p) => h.optional('skillApplier')?.refused(t, p),
+  });
   const files = applierOfFiles('automation', { home: repo, edits });
   queue.addApplier({
     kind: 'automation',
     // A version with its sheet is the scheduler's. Any other brings a file, which stays switched off.
     apply: (t, p, accepted) =>
       h.optional('automationApplier')?.accept(t, p, accepted) ?? files.apply(t, p, accepted),
+    refused: (t, p) => h.optional('automationApplier')?.refused(t, p),
+    isCovered: (r, p) => h.optional('automationApplier')?.isCovered(r, p) ?? false,
   });
   for (const kind of ['bot', 'recipe'] as const) queue.addApplier(applierOfBots(kind, makers));
   imports.register(recipeImporter({ ...makers, store, blobs, repo: home, proposals }));
+  // What the designer writes and shows, and what a new bot does first (L27).
+  const draft: DraftParts = {
+    ...{ repo: home, makers, tools },
+    connects(r, server, space) {
+      const there = findServer(r, server);
+      return there !== null && there.space === space && isInForce(r, there);
+    },
+  };
+  registerFilePreview(RECIPE_FORM, draftPreview({ ...draft, read: (fn) => h.store.readTx(fn) }));
+  onBotCreated((t, e) => {
+    openTalk(t, { ...{ home: repo, roster, clock, newId }, labels: () => h.port('labels') }, e);
+    askForAudiences(
+      t,
+      { ...{ home: repo, roster, proposals }, labels: (id) => h.port('labels').read(id).labels },
+      e,
+    );
+  });
+  tellSilence({ roster });
+  onlyTheNewest({ signals: () => h.port('signals') });
   h.extend('toolRegistry', (r) =>
     r.register(
       botAdmin({
+        draft,
         ...{ ...makers, store, blobs, redactor, repo: home, edits, proposals, policy },
         ...{ labels: () => h.port('labels'), workspace: () => h.port('workspace') },
       }),

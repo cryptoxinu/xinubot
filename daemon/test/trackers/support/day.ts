@@ -24,6 +24,8 @@ export interface TrackerDay extends WholeDaemon {
   /** A page of a tracker as the phone gets it. */
   page(slug: string): Promise<JsonObject & { rows: Row[]; total: number }>;
   notice(code: string): { id: string; text: string };
+  /** The open notices with this code, the newest first. */
+  notices(code: string): { id: string; text: string; actions: string[] }[];
   taps(cardId: string, action: string): Promise<JsonObject>;
 }
 export interface Row {
@@ -85,18 +87,18 @@ export async function trackerDay(
     }
   };
   d.page = async (slug) => (await d.phone.call('GET', `/trackers/personal/${slug}`)) as never;
-  d.notice = (code) => {
-    const [card] = d.rows(
-      `SELECT id, body FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?
-       ORDER BY id DESC`,
-      code,
-    );
-    assert.ok(card, `no notice ${code}`);
-    return {
-      id: String(card['id']),
-      text: (JSON.parse(String(card['body'])) as { text: string }).text,
-    };
-  };
+  d.notices = (code) =>
+    d
+      .rows(
+        `SELECT id, body FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?
+         ORDER BY id DESC`,
+        code,
+      )
+      .map(({ id, body }) => {
+        const { text, actions } = JSON.parse(String(body)) as { text: string; actions: string[] };
+        return { id: String(id), text, actions };
+      });
+  d.notice = (code) => d.notices(code)[0] ?? assert.fail(`no notice ${code}`);
   d.taps = (cardId, action) => d.phone.change('POST', `/cards/${cardId}/answer`, { answer: { action } });
   return d;
 }

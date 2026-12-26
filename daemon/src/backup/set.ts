@@ -49,6 +49,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings'],
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],
+  ...['learn_findings', 'skill_loads'],
   // How far long work has come, and what was asked for that is not built.
   ...['run_legs', 'wishes'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
@@ -81,6 +82,11 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };
+/**
+ * What "Undo" needs. The copy from before an update keeps these rows: it stays on this Mac, and so does what they stand for,
+ * so after a way back every notice that offers "Undo" still can.
+ */
+export const FOR_UNDO: readonly string[] = ['kept_files', 'doc_edits'];
 
 export type PathUse =
   /** A part of the set. */

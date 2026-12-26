@@ -18,7 +18,7 @@ import { reasonOf, trouble } from '../backup/destination.ts';
 import { type BackupManifest, type Claim, damaged, isNewer } from '../backup/manifest.ts';
 import type { SealedPlace, Worker } from '../backup/place.ts';
 import { type Check, isUnreadable, manifestOf, opens, setsThere } from '../backup/service.ts';
-import { blobName, inOrder, inSet, readSetName } from '../backup/set.ts';
+import { FOR_UNDO, blobName, inOrder, inSet, readSetName } from '../backup/set.ts';
 import type { CopyFacts } from '../backup/snapshot.ts';
 import type { Whereabouts } from '../backup/whereabouts.ts';
 import { flushFolder } from '../bots/git/objects.ts';
@@ -166,7 +166,7 @@ export async function fetchSnapshot(o: {
     });
   clone(from.database, parts.database);
   clone(from.pack, parts.pack);
-  const facts = await worker.do('clean', { path: parts.database });
+  const facts = await worker.do('clean', { path: parts.database, keeps: FOR_UNDO });
   if (hasUnknown(facts)) isNewer();
   for (const { sha256 } of facts.blobs) {
     const path = join(from.blobs, sha256);

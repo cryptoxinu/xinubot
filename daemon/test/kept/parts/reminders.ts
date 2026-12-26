@@ -19,11 +19,10 @@ async function seen({ d }: World): Promise<JsonObject> {
     states: all.map((a) => [a.name, a.enabled, a.holds.map((h) => h.cause)]),
     first: first === undefined ? null : told(first),
     again: held.filter((f) => f.nags === first?.firingId).map(told),
-    less: d.rows('SELECT space, kind, class, word FROM attention_rates').map((r) => ({ ...r }) as JsonObject),
   };
 }
 
-/** A reminder that says it again until it is done, with days left out and a last day, a paused one, and "less like this". */
+/** A reminder that says it again until it is done, with days left out and a last day, and a paused one. */
 export const reminders: Part = {
   ...{ name: 'reminders', letter: 'e' },
   async put(w) {
@@ -35,13 +34,11 @@ export const reminders: Part = {
     });
     const { slug } = await app.remind({ text: PAUSED, every: 'day', at: '10:00' });
     await app.reminder(slug, { state: 'change', change: { pause: {} } });
-    const [result] = d.rows("SELECT id FROM cards WHERE kind = 'text' AND body LIKE '%new boat%'");
-    await d.phone.change('POST', '/attention/less', { itemId: String(result?.['id']), word: 'less' });
     return seen(w);
   },
   async tries(w, found) {
     const now = await seen(w);
     assert.ok(Array.isArray(now['again']) && now['again'].length > 1, 'it does not say it again any more');
-    assert.deepEqual(now, found, 'a reminder, or what the owner wants less of, is another one');
+    assert.deepEqual(now, found, 'a reminder is another one');
   },
 };

@@ -118,9 +118,35 @@ test('released.proto: what an older app would not understand is refused', () => 
         if (route !== undefined) route.approvalKey = ['grant'];
       },
     ],
+    [
+      /WS \/stream frame 3 is new, and an older daemon ends the stream/,
+      ({ file }) => {
+        file('routes').$defs['StreamWave'] = {
+          ...{ type: 'object', additionalProperties: false, required: ['type'] },
+          properties: { type: { const: 'wave' } },
+        };
+        file('routes').routes['WS /stream']?.clientFrames?.push({ $ref: '#/$defs/StreamWave' });
+      },
+    ],
     [/thread\.created is gone/, ({ file }) => void delete file('events').events['thread.created']],
   ];
   for (const [pattern, change] of cases) says(after(kept(1, 1, change)), pattern);
+});
+
+test('released.proto: a limit beside a type counts where the type is used', () => {
+  const most =
+    (type: string, field: string, size: number): Change =>
+    ({ fields }) =>
+      void ((fields(type)[field] ?? {})['x-maxSize'] = size);
+  // Both are a free object, and the comparison meets one of them after the other.
+  for (const [type, field] of [
+    ['ImportRequest', 'input'],
+    ['PriceRequest', 'entry'],
+  ] as const) {
+    assert.equal(after(kept(1, 1, most(type, field, 100))).length, 1);
+    says(after(kept(1, 1, most(type, field, 100))), new RegExp(`${type}\\.${field} has a narrower limit`));
+    assert.deepEqual(after(kept(1, 1, most(type, field, 5_000_000))), []);
+  }
 });
 
 test('released.proto: what an app reads may grow, and get narrower', () => {

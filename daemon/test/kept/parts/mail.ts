@@ -4,20 +4,28 @@ import type { DraftCard, JsonObject } from '@xinu/proto';
 import { sam } from '../../support/fake-auth/profiles.ts';
 import { MailBox } from '../../support/fake-mail/box.ts';
 import { startImap } from '../../support/fake-mail/imap.ts';
+import { startSmtp } from '../../support/fake-mail/smtp.ts';
 import type { FixtureWeb } from '../../support/fixture-web.ts';
+import { tapSend } from '../../support/mail-daemon.ts';
 import { until } from '../../support/model-lab.ts';
 import type { Part, World } from '../part.ts';
 import { says, uses } from '../talk.ts';
 
 const [ADDRESS, WORD] = ['sam@acorn.example', 'the word for the mail'];
 const DANA = 'dana@holt.example';
+/** Somebody to whom the owner has sent one mail, from here. */
+const KIM = 'kim@holt.example';
 const DAY = 24 * 60 * 60_000;
 /** What the owner asks for before the update and after it, and what the bot makes of that. */
 const FIRST = { asks: 'Write Dana that the key is at the desk.', brief: 'the key is at the front desk' };
 const SECOND = { asks: 'Write Dana that the door is open.', brief: 'the door is open until six' };
+const SENT = { asks: 'Write Kim that the lamp works again.', brief: 'the lamp works again' };
+const AGAIN = { asks: 'Write Kim that the lamp is new.', brief: 'the lamp is a new one' };
 const WRITTEN = {
   [FIRST.brief]: "The key's at the front desk, so just ask there.",
   [SECOND.brief]: "The door's open until six, so come by.",
+  [SENT.brief]: 'The lamp works again, so no need to come.',
+  [AGAIN.brief]: 'The lamp is a new one, by the way.',
 };
 /** The owner's own words in the place of those of the model. */
 const OWN = 'key is at the desk, just ask there';
@@ -53,20 +61,22 @@ const cardOf = ({ d }: World, id: string): Drafted => {
   assert.ok(row !== undefined, 'the draft is gone');
   return { id, state: String(row['state']), body: JSON.parse(String(row['body'])) as DraftCard };
 };
-const words = (brief: string) => [
+const words = (brief: string, handle = DANA) => [
   uses('draft_message', {
-    ...{ op: 'draft', channel: 'mail', recipients: [{ handle: DANA }], brief },
+    ...{ op: 'draft', channel: 'mail', recipients: [{ handle }], brief },
     subject: 'The house',
   }),
   says('It is on the card.'),
 ];
 
-/** Mail: a draft that waits, somebody known from the Sent folder, and how the owner writes to them. */
+/** Mail: a draft that waits, one that was sent, somebody known from the Sent folder, and how the owner writes to them. */
 export const mail: Part = {
   ...{ name: 'mail', letter: 'e' },
   talk: {
     [FIRST.asks]: words(FIRST.brief),
     [SECOND.asks]: words(SECOND.brief),
+    [SENT.asks]: words(SENT.brief, KIM),
+    [AGAIN.asks]: words(AGAIN.brief, KIM),
     // The writer of drafts asks by itself, with what the bot wants said.
     ...Object.fromEntries(
       Object.entries(WRITTEN).map(([brief, text]) => [
@@ -104,10 +114,23 @@ export const mail: Part = {
     await w.ask(await w.thread(), FIRST.asks);
     const made = newest(w);
     await phone.answer(made.id, { action: 'edit', rev: made.body.rev, text: OWN });
-    return { account: id, card: made.id };
+
+    const smtp = await startSmtp(w.t, w.web);
+    smtp.users.set(ADDRESS, WORD);
+    assert.equal(await d.host.need('outbound'), 'ready');
+    await w.ask(await w.thread(), SENT.asks);
+    const gone = newest(w);
+    await tapSend(d, gone.body);
+    await d.waited(10_500);
+    await until('the mail to Kim has gone', () => cardOf(w, gone.id).body.state === 'sent');
+    assert.deepEqual(
+      smtp.taken.map((m) => m.to),
+      [[KIM]],
+    );
+    return { account: id, card: made.id, gone: gone.id };
   },
   async tries(w, found) {
-    const { account, card } = found as Record<'account' | 'card', string>;
+    const { account, card, gone } = found as Record<'account' | 'card' | 'gone', string>;
     const { d } = w;
     await mailbox(w.t, w.web, d.host.clock.now());
     // The draft waits as the owner left it.
@@ -131,6 +154,12 @@ export const mail: Part = {
     const more = `${OWN}. Sam`;
     await d.phone.answer(card, { action: 'edit', rev: kept.body.rev, text: more });
     assert.equal(cardOf(w, card).body.text, more);
+    // What has gone stays gone, and whoever got it is nobody new.
+    assert.equal(cardOf(w, gone).body.state, 'sent', 'a mail that has gone is open again');
+    await w.ask(await w.thread(), AGAIN.asks);
+    const again = newest(w).body;
+    assert.deepEqual((again.target as unknown as JsonObject)['to'], [KIM]);
+    assert.ok(!again.flags.includes('first_contact'), 'that Kim got a mail from here was forgotten');
     // The same password still opens the mailbox.
     const said = await d.phone.change('POST', `/accounts/${account}/reauth`, { mode: 'check' });
     assert.equal(said['status'], 'connected', 'the mailbox does not open any more');

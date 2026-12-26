@@ -65,5 +65,6 @@ function narrowerSetting(key: string, before: Value, after: Value): Value {
   if (key.startsWith('skill:')) return isOff(after) ? after : isOff(before) ? before : undefined;
   return undefined;
 }
-const isOff = (v: Value): boolean =>
+/** Of a skill that is switched off, whatever else its setting says. */
+export const isOff = (v: Value): boolean =>
   v === false || (typeof v === 'object' && v !== null && !Array.isArray(v) && v['enabled'] === false);
