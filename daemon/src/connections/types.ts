@@ -227,6 +227,11 @@ export interface ConnectionDescriptor {
   isUntried?: true;
   /** Not one service but the way to any: the owner enters its address himself, and no bot offers it (rule 57). */
   byAddress?: true;
+  /**
+   * A public service that answers everybody (R-590). It has no account and holds nothing of the owner, so there is
+   * nothing to lose with it: no guard holds it back, and it does not count as an account of the owner.
+   */
+  isOpen?: true;
 }
 
 export interface Suite {

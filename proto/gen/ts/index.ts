@@ -1349,7 +1349,7 @@ export interface Action {
 /** Rows that the host reads. */
 export interface Source {
   id: string;
-  name: "reminders" | "calendar" | "tracker" | "today" | "task" | "system" | "state";
+  name: "reminders" | "calendar" | "tracker" | "today" | "task" | "system" | "state" | "file";
   query?: JsonObject;
 }
 

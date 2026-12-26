@@ -76,7 +76,7 @@ export class DocumentIndex implements Indexer {
     if (open === undefined) return;
     const { source } = open;
     const { newId, redactor, store } = this.#p;
-    const clean = (text: string): string => redactor().redact(text, 'store').text;
+    const clean = (text: string): string => redactor().redact(text, 'store', { thread: null }).text;
     store().tx((t) => {
       const put = t.prepare(
         `INSERT INTO chunks (id, kind, scope, space, path, heading, text, origin, labels, file_sha, created_at)
