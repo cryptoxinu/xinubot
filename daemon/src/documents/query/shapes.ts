@@ -117,7 +117,7 @@ export function grouped(q: SheetQuery, fields: Fields, rows: readonly Row[], ski
   const by = (q.groupBy ?? []).map((n) => fields.asName(n, useOf(q, n)));
   const measures = (q.measures ?? []).map((m) => ({
     m,
-    field: m.column === undefined ? null : fields.get(m.column),
+    field: m.column === undefined ? null : fields.asAmount(m.column),
   }));
   for (const { m, field } of measures) checkMeasure(m, field);
   const labels = [...by.map((f) => f.label), ...measures.map(({ m }) => m.as)];

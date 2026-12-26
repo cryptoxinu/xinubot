@@ -6,6 +6,7 @@ import type { QueryResult, SheetQuery } from '../types.ts';
 import { SumCheck } from '../xlsx/check.ts';
 import type { Book } from '../xlsx/workbook.ts';
 import { type Condition, doubtsOf } from './conditions.ts';
+import { likelyText, signedOf } from './direction.ts';
 import { Fields, comparedOf } from './fields.ts';
 import { type Join, joinDoubts, joinOf } from './join.ts';
 import { asked, choiceOf, withSums } from './choice.ts';
@@ -82,6 +83,11 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery, second?: 
     if (sums.size > 0) choice = withSums(table, q, choice, sums);
     if (choice.rows !== before.rows) main = reader.read(choice.rows);
   }
+  const signed = signedOf(q, fields, main.kept);
+  if (signed.sure.size > 0) {
+    fields.signed = signed.sure;
+    main = reader.read(choice.rows);
+  }
   const { kept, out, skipped } = main;
   if (kept.length === 0 && choice.leftOut.length > 0 && (q.where ?? []).length > 0) {
     // Whoever asks for the total by its name hears where it is, also when the totals were to be left out.
@@ -95,6 +101,7 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery, second?: 
 
   const pairs = join === null ? { doubts: [], notes: [] } : joinDoubts(join, main.alone, kept);
   const others = reader.others(main, choice);
+  const bySign = signed.likely.size === 0 ? null : reader.withSigns(main, choice.rows, signed.likely);
   const uneven =
     grid.uneven.size === 0 ? [] : choice.rows.filter((at) => grid.uneven.has(grid.rowNumber(at)));
   telling.settle('file', [...book.doubts, ...(second?.doubts ?? [])]);
@@ -110,6 +117,8 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery, second?: 
   telling.settle('compared', [
     ...(q.where ?? []).flatMap((c) => doubtsOf(c.op, c.value, comparedOf(fields.get(c.field)))),
     ...comparedUnits(q, fields),
+    ...signed.doubts,
+    ...(bySign === null ? [] : [likelyText(signed.likely, bySign)]),
     ...others.names,
     ...out.doubts,
   ]);
@@ -163,7 +172,7 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery, second?: 
   ]);
   telling.note(...table.notes, ...(join?.other.notes ?? []), ...book.notes);
   telling.note(...(second?.notes ?? []), ...pairs.notes);
-  telling.note(...out.notes, ...counted.notes, ...others.notes);
+  telling.note(...signed.notes, ...out.notes, ...counted.notes, ...others.notes);
   if (q.visibleOnly !== true && grid.hidesRows)
     telling.note(
       'The sheet hides every row that does not say otherwise, so rows that it hides are counted here.',

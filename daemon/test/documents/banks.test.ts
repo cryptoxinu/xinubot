@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CellValue, SheetQuery } from '../../src/documents/types.ts';
-import { ask, tablesIn } from './support/books.ts';
+import { ask, csv, tablesIn } from './support/books.ts';
 
 /**
  * What German banks give as a file of the movements of an account, in the shapes of nine of them: old letters, lines
@@ -209,16 +209,6 @@ const BANKS: Record<string, Bank> = {
     ]),
     ...{ amount: 'Umsatz', day: 'Buchungstag', all: '2070.8', february: '3320.8', count: '4' },
   },
-  'a letter in a column that is named for it': {
-    bytes: latin([
-      quoted('Buchungstag', 'Empfänger', 'Zweck', 'Betrag', 'Soll/Haben'),
-      quoted('13.02.2024', 'Stadtwerke', 'Strom', '84,15', 'S'),
-      quoted('05.02.2024', 'Bäckerei Groß', 'Brot', '7,80', 'S'),
-      quoted('01.02.2024', 'Werk Süd', 'Gehalt', '3.412,75', 'H'),
-      quoted('31.01.2024', 'Müller & Söhne', 'Miete', '1.250,00', 'S'),
-    ]),
-    ...{ amount: 'Betrag', day: 'Buchungstag', all: '2070.8', february: '3320.8', count: '4' },
-  },
 };
 
 for (const [name, b] of Object.entries(BANKS))
@@ -261,4 +251,68 @@ test('banks.sums: debit and credit in two columns, with the balance in the last 
     ],
     JSON.stringify([out, into], null, 1),
   );
+});
+
+test('banks.letters: where nobody can be sure of the letter the figure stands as it is, beside the other one', async () => {
+  // Without the day on which a bank counts it, this can be the list of a bookkeeper, where "S" can add.
+  const bytes = latin([
+    quoted('Buchungstag', 'Empfänger', 'Zweck', 'Betrag', 'Soll/Haben'),
+    quoted('13.02.2024', 'Stadtwerke', 'Strom', '84,15', 'S'),
+    quoted('05.02.2024', 'Bäckerei Groß', 'Brot', '7,80', 'S'),
+    quoted('01.02.2024', 'Werk Süd', 'Gehalt', '3.412,75', 'H'),
+    quoted('31.01.2024', 'Müller & Söhne', 'Miete', '1.250,00', 'S'),
+  ]);
+  const both = await answer(bytes, sum('Betrag'));
+  assert.deepEqual([both.rows, both.exact], [[['4754.7']], false], both.notes);
+  assert.match(both.notes, /"Soll\/Haben" says beside each amount .* With a minus for S, "s" is 2070\.8\./);
+  const apart = await answer(bytes, sum('Betrag', { groupBy: ['Soll/Haben'] }));
+  assert.deepEqual(
+    [apart.rows, apart.exact],
+    [
+      [
+        ['S', '1341.95'],
+        ['H', '3412.75'],
+      ],
+      true,
+    ],
+    apart.notes,
+  );
+  const out = await answer(bytes, sum('Betrag', { where: [{ field: 'Soll/Haben', op: 'eq', value: 'S' }] }));
+  assert.deepEqual([out.rows, out.exact], [[['1341.95']], true], out.notes);
+  assert.match(out.notes, /went out \("S"\) in "Soll\/Haben"; it is given without a sign/);
+  // A list whose letters are left away, and one by size.
+  const list = await answer(bytes, { columns: ['Zweck', 'Betrag'] });
+  assert.equal(list.exact, false, list.notes);
+  assert.match(list.notes, /given without the sign .* Ask for "Soll\/Haben" too/);
+  assert.equal((await answer(bytes, {})).exact, true);
+  const large = await answer(bytes, { where: [{ field: 'Betrag', op: 'gt', value: 100 }] });
+  assert.equal(large.exact, false, large.notes);
+  assert.match(large.notes, /compared without the sign .* S for 1 row and H for 1\./);
+});
+
+test('banks.letters: a size, a way to pay and amounts with signs of their own have no such letter', async () => {
+  const table = (name: string, words: [string, string, string], first = '10'): Buffer =>
+    csv(`Item,Price,${name}\nLamp,${first},${words[0]}\nDesk,20,${words[1]}\nVase,31,${words[2]}\n`);
+  for (const [bytes, said] of [
+    [table('Size', ['S', 'M', 'L']), '61'],
+    [table('Size', ['S', 'S', 'S']), '61'],
+    [table('Card type', ['Debit', 'Credit', 'Debit']), '61'],
+    [table('D/C', ['D', 'C', 'C'], '-10'), '41'],
+  ] as const) {
+    const r = await answer(bytes, sum('Price'));
+    assert.deepEqual([r.rows, r.exact], [[[said]], true], r.notes);
+  }
+});
+
+test('banks.balances: a list of balances keeps them all, and a balance in the middle is a row like any other', async () => {
+  const months = csv(
+    'Day,Text,Amount\n2024-01-31,Endsaldo,100\n2024-02-29,Endsaldo,250\n2024-03-31,Endsaldo,75\n2024-04-30,Endsaldo,40\n',
+  );
+  assert.deepEqual((await answer(months, { measures: [{ fn: 'count', as: 'n' }] })).rows, [['4']]);
+  const book = csv(
+    'Day,Text,Amount\n2024-01-01,Opening balance,100\n2024-01-05,Sale,31\n2024-01-09,Sale,47\n2024-01-12,Paper,-8\n',
+  );
+  const r = await answer(book, sum('Amount'));
+  assert.deepEqual(r.rows, [['70']]);
+  assert.match(r.notes, /1 row left out: A2:C2\. It states a balance and no movement\./);
 });

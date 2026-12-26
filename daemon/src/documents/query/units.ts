@@ -12,7 +12,7 @@ const NAMED_CURRENCY =
 const NAMED_UNIT =
   /^(?:units?|uom|u\/m|units? of measure(?:ment)?|measure(?:ment)? units?|einheit(?:en)?|mengeneinheit|unités?|unidad(?:es)?|unità|unidades?|eenheid|enhed|enhet|jednostka|单位|單位|単位)$/iu;
 /** Columns that count things, so a currency beside them says nothing of them. */
-const QUANTITY =
+export const QUANTITY =
   /^(?:qty|quantit\p{L}*|menge|anzahl|stück(?:zahl)?|cantidad|quantità|pieces?|pcs|units?(?: sold)?|count|number of .*|no\.? of .*|hours?|stunden|days|tage|weight|gewicht|age|year|jahr|score|rating)(?:\s*[[(].*)?$/iu;
 /** Columns of money, so a measure beside them says nothing of them. */
 const MONEY =

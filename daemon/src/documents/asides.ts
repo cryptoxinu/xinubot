@@ -44,8 +44,12 @@ const isRemark = (text: string): boolean => {
   return REMARK.test(t) || t.length > 80 || (t.split(/\s+/).length >= 5 && /[.!]$/.test(t));
 };
 
+/** What a bank calls the balance that it writes before the first movement or behind the last one. */
+const BALANCE =
+  /^(?:(?:anfangs|end|schluss|abschluss)saldo|saldovortrag|(?:(?:alter|neuer|letzter|aktueller)\s)?kontostand|(?:opening|closing|beginning|ending)\sbalance|balance\s(?:brought|carried)\sforward)(?:\s(?:vom|am|per|on|as of)\s[\d./-]+)?:?$/iu;
+
 /** What a row can be when it is no record. */
-export type AsideKind = 'units' | 'names' | 'remark' | 'heading' | 'line';
+export type AsideKind = 'units' | 'names' | 'remark' | 'heading' | 'line' | 'balance';
 export interface Asides {
   /** Surely no records. */
   out: Map<AsideKind, number[]>;
@@ -121,6 +125,7 @@ export function asidesOf(grid: Grid, range: Range, headerRows: number, rows: rea
   });
 
   unitsOf(left);
+  balancesOf(left);
   /** Units or a second row of names stand right below the names. */
   function unitsOf(all: readonly number[]): void {
     const [first, second] = all;
@@ -148,6 +153,23 @@ export function asidesOf(grid: Grid, range: Range, headerRows: number, rows: rea
     if (over.length === 0) return;
     if (units > 0 && words.every((w) => isUnit(w) || isPlaceholder(w))) put('units', first);
     else unsure.push({ kind: 'names', rows: [first], isOut: false });
+  }
+
+  /** One balance or two at the edges of a list of movements. Where more rows name one, the list is one of balances. */
+  function balancesOf(all: readonly number[]): void {
+    if (headerRows === 0 || width < 3) return;
+    const isBalance = (at: number): boolean => {
+      const cells = cellsOf(at);
+      return (
+        cells.some((c) => BALANCE.test(grid.textOf(c)?.trim() ?? '')) &&
+        cells.some((c) => lookOf(grid.value(c)) === 'value')
+      );
+    };
+    const found = [...new Set([...all.slice(0, 2), ...all.slice(-2)])].filter(isBalance);
+    // The other rows are looked at only when there is one, for a table can have a million.
+    if (found.length === 0 || found.length > 2 || found.length * 2 > all.length) return;
+    if (all.slice(2, -2).some(isBalance)) return;
+    for (const at of found) put('balance', at);
   }
 
   // Whatever stands alone in its row below the last record is a remark, in the middle a heading.

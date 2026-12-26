@@ -185,7 +185,15 @@ function headerOf(grid: Grid, block: Range): Header | null {
     if (first.words > 0 && first.values === 0 && (isOver || (gaps && !isHeader(first))))
       return { top: first.row, rows: 2 };
   }
-  if (!isHeader(first)) return null;
+  if (!isHeader(first)) {
+    // Lines about an account right above the names: each fills less than half of the columns.
+    const names = rows.findIndex((r, i) => i > at && r.filled * 2 > width);
+    const below = rows[names + 1];
+    const own = names < 0 ? undefined : rows[names];
+    return isHeader(own) && own.filled === width && below !== undefined && below.values > 0
+      ? { top: own.row, rows: 1 }
+      : null;
+  }
   // One column of texts over nothing but texts is a list and has no name.
   const body = rows.slice(at + 1);
   return width === 1 && body.every((r) => r.values === 0) ? null : { top: first.row, rows: 1 };
@@ -355,6 +363,7 @@ export const IS: Record<AsideKind, (n: number) => string> = {
   remark: is('is a remark below the table', 'are remarks below the table'),
   heading: is('is a heading over a part of the rows', 'are headings over parts of the rows'),
   line: is('is a line of signs', 'are lines of signs'),
+  balance: is('states a balance and no movement', 'state a balance and no movement'),
 };
 /** With texts alone nothing tells names from a first record, but that its words come again. */
 function isHeaderless(
@@ -649,6 +658,7 @@ const WHAT: Record<AsideKind, [one: string, many: string]> = {
   remark: ['a remark below the table', 'remarks below the table'],
   heading: ['a heading over a part of the rows', 'headings over parts of the rows'],
   line: ['a line', 'lines'],
+  balance: ['a balance', 'balances'],
 };
 /** What rows can be that are not surely data, and what was done with them. */
 export function unsureText(t: Pick<Table, 'grid' | 'range' | 'kind'>, u: Unsure): string {
@@ -667,6 +677,7 @@ export function unsureText(t: Pick<Table, 'grid' | 'range' | 'kind'>, u: Unsure)
     case 'remark':
     case 'heading':
     case 'line':
+    case 'balance':
       return `${n} can be ${WHAT[u.kind][isOne ? 0 : 1]} and no data, and ${done}`;
   }
 }

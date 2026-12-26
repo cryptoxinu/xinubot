@@ -6,6 +6,7 @@ import type { CellValue, SheetQuery } from '../types.ts';
 import type { Use } from './blanks.ts';
 import type { Choice } from './choice.ts';
 import { type Test, type Verdict, testOf } from './conditions.ts';
+import type { Direction } from './direction.ts';
 import { type Field, type Fields, type Row, comparedOf } from './fields.ts';
 import type { Join } from './join.ts';
 import { type Output, grouped, listing, useOf } from './shapes.ts';
@@ -132,6 +133,17 @@ export class Reader {
     return this.#difference(main.out, () => this.read(rows.filter((at) => !own.has(at))).out);
   }
 
+  /** What the answer would be with the signs that letters beside the amounts say, null when it is the same. */
+  withSigns(main: Worked, rows: readonly number[], signs: ReadonlyMap<string, Direction>): string | null {
+    const before = this.#fields.signed;
+    this.#fields.signed = new Map([...before, ...signs]);
+    try {
+      return this.#difference(main.out, () => this.read(rows).out);
+    } finally {
+      this.#fields.signed = before;
+    }
+  }
+
   /** Several totals that were asked for: one can hold the others. */
   #sayAsked(main: Worked, { isAsked }: Choice, o: Others): void {
     const isSum = (this.#q.measures ?? []).some((m) => m.fn === 'sum' || m.fn === 'avg');
@@ -245,6 +257,7 @@ function lineOf(t: Table, u: Unsure, said: string, totals: SheetQuery['totals'])
     case 'remark':
     case 'heading':
     case 'line':
+    case 'balance':
       return `${other} Give {sheet, range, headerRows} for the rows you mean.`;
   }
 }
