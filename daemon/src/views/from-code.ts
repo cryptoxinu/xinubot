@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { JsonObject } from '@xinu/proto';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
@@ -27,7 +27,7 @@ export function codeViews(p: { host: () => Host; rows: () => ViewRows }): CodeVi
       const store = p.host().store;
       const zone = store.readTx(ownerZone);
       const now = ctx.clock.now();
-      const { whole, faults } = checkView(raw as Json, {
+      const { whole, faults } = checkView(raw, {
         ...{ id: p.rows().newId(), rev: 1, by: 'engine', bot: { id: ctx.bot, name: ctx.bot } },
         ...{
           now: Math.min(now, asOf),

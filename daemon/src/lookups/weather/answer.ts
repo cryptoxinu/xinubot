@@ -1,4 +1,5 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { JsonObject } from '@xinu/proto';
+import { given } from '../parts.ts';
 import { type Units, clockText, degreeSign, degrees, rainfall, speed } from '../units.ts';
 import type { Day, Forecast, Hour } from './forecast.ts';
 import { skyOf } from './sky.ts';
@@ -70,9 +71,6 @@ const range = ({ low, high }: Day, u: Units): string | null =>
 const fallsOf = (d: Day): string => (skyOf(d.code).falls === 'snow' ? 'Snow' : 'Rain');
 /** Never "0 %" for a chance that nobody has told. */
 const percent = (n: number | null): string | null => (n === null ? null : `${Math.round(n)} %`);
-
-const given = (o: Record<string, Json | null>): JsonObject =>
-  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null)) as JsonObject;
 
 /** One day for the model: words and numbers as they stand on the card, so that both say the same. */
 export function dayFacts(a: DayAnswer, u: Units): JsonObject {

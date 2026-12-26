@@ -31,23 +31,25 @@ export interface Answered<T> {
   readAt: number;
 }
 
+export interface DeskParts {
+  clock: Clock;
+  sources: () => ReviewedSources;
+  cache: () => WebCache;
+  breaker: () => CircuitBreaker;
+  isOn: (service: Service) => boolean;
+  /** So long the starts of two requests to one row lie apart at least. */
+  gaps: Readonly<Record<string, number>>;
+}
+
 /**
  * The one way to the public services of `services.ts`: only while the owner's switch is on, one question for all who
  * ask the same, what was read lately before anybody is asked again, and a rest for a service that does not answer.
  */
 export class LookupDesk {
-  readonly #p: {
-    clock: Clock;
-    sources: () => ReviewedSources;
-    cache: () => WebCache;
-    breaker: () => CircuitBreaker;
-    isOn: (service: Service) => boolean;
-    /** So long the starts of two requests to one row lie apart at least. */
-    gaps: Readonly<Record<string, number>>;
-  };
+  readonly #p: DeskParts;
   readonly #next = new Map<string, number>();
 
-  constructor(p: LookupDesk['#p']) {
+  constructor(p: DeskParts) {
     this.#p = p;
   }
 

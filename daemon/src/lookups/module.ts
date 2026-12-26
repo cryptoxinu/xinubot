@@ -21,8 +21,8 @@ export function lookupsModule(): DaemonModule {
     name: 'lookups',
     core: false,
     requires: [
-      ...['toolRegistry', 'labels', 'redactor', 'reviewedSources', 'webCache', 'circuitBreaker'],
-      ...['citations', 'openServices'],
+      ...(['toolRegistry', 'labels', 'redactor', 'reviewedSources', 'webCache', 'circuitBreaker'] as const),
+      ...(['citations', 'openServices'] as const),
     ],
     wire(h) {
       const store = (): Store => h.store;

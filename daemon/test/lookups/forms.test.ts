@@ -1,7 +1,7 @@
 import '../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Json, JsonObject } from '@xinu/proto';
+import type { JsonObject } from '@xinu/proto';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { asItLeaves, townAsItLeaves } from '../../src/lookups/leaving.ts';
 import { openNow, placeFacts, placesView } from '../../src/lookups/places/answer.ts';
@@ -13,7 +13,7 @@ import { type Forecast, readForecast, readTowns } from '../../src/lookups/weathe
 import { checkView } from '../../src/views/check.ts';
 import { forecastAnswer, place, town } from '../support/lookup-answers.ts';
 import { codeIs } from '../support/temp-store.ts';
-import { context } from '../views/lab.ts';
+import { context } from '../views/support.ts';
 
 /** A Tuesday, 15:30 in Lisbon and London. */
 const NOW = Date.parse('2027-03-09T15:30:00Z');
@@ -24,10 +24,7 @@ const forecast = (wet = 1): Forecast => ({
 const [CREDIT, UNITS] = ['Source', 'metric' as const];
 /** The view as the daemon would store it: it has no fault, and nothing had to be left out of it. */
 const drawn = (view: JsonObject): string => {
-  const found = checkView(
-    view as Json,
-    context({ by: 'engine', now: NOW, zone: 'Europe/Lisbon', untrusted: true }),
-  );
+  const found = checkView(view, context({ by: 'engine', now: NOW, zone: 'Europe/Lisbon', untrusted: true }));
   assert.deepEqual([found.faults, found.mended, found.leftOut], [[], [], []], JSON.stringify(view));
   return JSON.stringify(found.whole);
 };
@@ -180,7 +177,7 @@ test('places.open: by the clock of the place, and never by a guess', () => {
   assert.equal(openNow({ ...there, hours: '24/7' }, NOW).state, 'open');
   assert.equal(openNow({ ...there, hours: 'Mo-Fr 10:00-17:00' }, NOW, 'America/New_York').state, 'open');
   assert.deepEqual(openNow({ ...p, hours: 'by appointment' }, NOW).why, 'not_understood');
-  const { hours: _, ...silent } = p;
+  const silent = first(place('Farmácia sem horas'));
   assert.deepEqual([openNow(silent, NOW).state, openNow(silent, NOW).why], ['unknown', 'no_hours']);
   const facts = placeFacts({ ...silent, open: openNow(silent, NOW) }, 'metric');
   assert.deepEqual([facts['open'], facts['why']], ['unknown', 'The source has no opening hours for it']);

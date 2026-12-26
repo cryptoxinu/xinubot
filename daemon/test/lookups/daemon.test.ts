@@ -50,7 +50,7 @@ async function lab(t: TestContext, turns: Turn[], o: Parameters<typeof openServi
       return d.settled(String(card['run_id']), 'needs_owner');
     },
     questions: () => cards('question').map((c) => JSON.parse(String(c['body'])) as QuestionCard),
-    card: () => String(d.rows('SELECT body FROM views ORDER BY rowid DESC LIMIT 1')[0]?.['body'] ?? ''),
+    card: () => String(d.rows('SELECT body FROM views ORDER BY rowid DESC LIMIT 1')[0]?.['body']),
     views: () => cards('view').length,
     read: () => d.script.seen.map(textOf).join('\n'),
   };

@@ -11,6 +11,7 @@ import {
   registerSuite,
 } from '../../src/connections/registry.ts';
 import { consentAddress } from '../../src/connections/oauth.ts';
+import { openDescriptors } from '../../src/lookups/services.ts';
 import { googleSuite } from '../../src/connections/suites/google.ts';
 import type { ConnectionDescriptor } from '../../src/connections/types.ts';
 import { Tools } from '../../src/tools/registry.ts';

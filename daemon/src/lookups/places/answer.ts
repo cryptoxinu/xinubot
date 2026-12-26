@@ -1,4 +1,5 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { JsonObject } from '@xinu/proto';
+import { given } from '../parts.ts';
 import { type Units, clockText, distance } from '../units.ts';
 import type { Found, Looked, Wish } from './finder.ts';
 import { type OpenNow, type Span, openAt, rulesOf } from './hours.ts';
@@ -57,9 +58,6 @@ function nextText(o: OpenNow, u: Units): string | null {
   return null;
 }
 const STATE = { open: 'Open', closed: 'Closed', unknown: 'Not known' } as const;
-
-const given = (o: Record<string, Json | null | undefined>): JsonObject =>
-  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined)) as JsonObject;
 
 /** One place for the model. It says "open" only where code has worked it out. */
 export function placeFacts(s: Shown, u: Units): JsonObject {

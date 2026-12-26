@@ -19,7 +19,7 @@ declare module '../host.ts' {
   }
 }
 export interface OwnerPlace {
-  /** Asked only for a question that needs it (R-589). Null: the phone does not say, whatever the reason. */
+  /** Asked only for a question that needs it. Null: the phone does not say, whatever the reason. */
   now(o: { runId: string; threadId: string; signal: AbortSignal }): Promise<Point | null>;
 }
 
@@ -32,6 +32,11 @@ export interface LookupParts extends AskParts {
   ownerPlace: () => OwnerPlace | null;
 }
 
+/** What is known of these: a field without a value is left out. */
+export const given = (fields: Record<string, Json | null | undefined>): JsonObject =>
+  Object.fromEntries(
+    Object.entries(fields).filter((f): f is [string, Json] => f[1] !== null && f[1] !== undefined),
+  );
 export const object = (properties: Record<string, Json>): JSONSchema => ({
   ...{ type: 'object', properties, additionalProperties: false },
 });

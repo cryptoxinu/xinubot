@@ -4,8 +4,8 @@ import type { ConnectionDescriptor } from '../connections/types.ts';
 /** The public services that a bot asks for the weather and for places (R-590), each with a switch under Connections. */
 export type Service = 'weather' | 'places';
 
-/** Under this kind their rows stand in `accounts`. */
-export const OPEN_KIND = 'open_service';
+/** Their rows in `accounts` are sites without an address of a login: nobody signed in there. */
+export const OPEN_KIND = 'site';
 
 interface Words {
   name: string;
