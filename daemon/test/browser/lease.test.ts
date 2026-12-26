@@ -18,7 +18,7 @@ async function lab(t: TestContext) {
   const call = (what: string): Promise<null> => Promise.resolve(asked.push(what)).then(() => null);
   const x = await webLab(t, {
     wire: (h) => h.provide('helper', { call } as unknown as Helper),
-    more: (root, web) => [browserModule({ folder: root, ca: web.ca, app: () => null })],
+    more: (root, web) => [browserModule({ folder: root, ca: web.ca, app: () => '/no/Chrome.app' })],
   });
   const browser = x.p.port('browser') as Browser;
   const { tabs } = browser;
