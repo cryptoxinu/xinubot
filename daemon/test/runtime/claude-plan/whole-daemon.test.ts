@@ -6,9 +6,9 @@
 import assert from 'node:assert/strict';
 import { copyFileSync, rmSync } from 'node:fs';
 import { test } from 'node:test';
-import type { ApprovalCard, Json } from '@xinu/proto';
-import { sha256Hex } from '@xinu/proto/signing';
+import type { ApprovalCard, Json, JsonObject } from '@xinu/proto';
 import { dataDir } from '../../../src/store/datadir.ts';
+import { STILL_OPEN } from '../../../src/runtime/claude-plan/message.ts';
 import type { SdkMessage } from '../../../src/runtime/claude-plan/transport.ts';
 import type { Tool } from '../../../src/tools/types.ts';
 import type { TestContext } from 'node:test';
@@ -16,10 +16,14 @@ import { factsOf, fakeTool, words } from '../../support/tool-start.ts';
 import { typed } from '../../support/temp-store.ts';
 import { until } from '../../support/model-lab.ts';
 import type { Step } from '../../support/plan-daemon.ts';
+import type { Turn } from '../../support/scripted-provider/script.ts';
 import { filler } from '../../support/loop-lab.ts';
-import { SECOND, fixed, main, second } from '../../support/two-models.ts';
+import { Eyes, copied } from '../../pictures/support/eyes.ts';
+import { SECOND, SEES, fails, fixed, lines, main, says, second } from '../../support/two-models.ts';
+import { imagesIn } from '../../pictures/support/whole.ts';
 import { accountId } from '../../support/sign-in.ts';
 import {
+  type PlanDaemon,
   type ProbeSession,
   answers,
   callsTool,
@@ -83,14 +87,25 @@ test('LN-4: a plan sign-in that is not proven plan-safe runs on the native lane,
   );
 });
 
-// audit N2: an action the owner approves must run once, after the yes, and hand its result to the child.
-test('audit N2: an approved action runs after the owner says yes', async (t) => {
-  const payload = new TextEncoder().encode('See you at noon');
-  const post = fakeTool(
+/** A tool whose one act waits for the owner. */
+const postTool = (): ReturnType<typeof fakeTool> =>
+  fakeTool(
     'post',
     { send: { effect: 'external_effect' } },
-    { facts: () => Promise.resolve(factsOf({ target: { to: 'the board' }, payload })) },
+    {
+      facts: () =>
+        Promise.resolve(
+          factsOf({
+            target: { to: 'the board' },
+            payload: new TextEncoder().encode('See you at noon'),
+          }),
+        ),
+    },
   );
+
+// audit N2: an action the owner approves must run once, after the yes, and hand its result to the child.
+test('audit N2: an approved action runs after the owner says yes', async (t) => {
+  const post = postTool();
   const d = await planDaemon(t, [callsTool('post', 'send', { text: 'hi' }), answers('It is sent.')], {
     tools: [post],
   });
@@ -323,23 +338,123 @@ test('BR8-4: a budget refusal on the next model waits for the owner, not fails w
   assert.equal(needs, 'limit', 'it waits specifically on the budget limit, which raising lifts');
 });
 
-// audit N12: an attached picture reaches the child (the runtime builds a reader from the blob store).
-test('audit N12: an attached picture is passed to the child', async (t) => {
-  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'); // a PNG header, enough to be a blob
-  const blob = sha256Hex(png);
-  const d = await planDaemon(t, [answers('A nice picture.')]);
+/** The owner sends pictures with some words. Gives the run. */
+async function sendsPicture(
+  d: Awaited<ReturnType<typeof planDaemon>>,
+  ...pictures: { bytes: Buffer; blob: string }[]
+): Promise<string> {
   const threadId = await d.thread();
-  await d.phone.raw('POST', '/blobs', new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
-  const file = { type: 'attachment', blob, name: 'pic.png', mediaType: 'image/png', size: png.length };
-  const blocks = [...typed('Look at this'), { ...file, inputKind: 'attached' }] as unknown as Json;
-  const runId = (await d.phone.change('POST', `/threads/${threadId}/messages`, { blocks }))[
-    'runId'
-  ] as string;
+  const files = [];
+  for (const { bytes: png, blob } of pictures) {
+    await d.phone.raw('POST', '/blobs', new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
+    const file = { type: 'attachment', blob, name: 'pic.png', mediaType: 'image/png', size: png.length };
+    files.push({ ...file, inputKind: 'attached' });
+  }
+  const blocks = [...typed('Look at this'), ...files] as unknown as Json;
+  return (await d.phone.change('POST', `/threads/${threadId}/messages`, { blocks }))['runId'] as string;
+}
+/** The pictures of the first thing that the child of a session was told. */
+const shownTo = (d: Awaited<ReturnType<typeof planDaemon>>, session = 0): string[] =>
+  (d.probe.sessions[session]?.pushed[0]?.message.content ?? []).flatMap((c) =>
+    c.type === 'image' ? [c.source.data] : [],
+  );
+
+// audit N12: an attached picture reaches the child, as the copy that a model may see (L48).
+test('audit N12: an attached picture is passed to the child', async (t) => {
+  const eyes = new Eyes();
+  const picture = eyes.picture();
+  const d = await planDaemon(t, [answers('A nice picture.')], { eyes });
+  const runId = await sendsPicture(d, picture);
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
-  const content = d.probe.sessions[0]?.pushed[0]?.message.content ?? [];
-  assert.ok(
-    content.some((c) => c.type === 'image'),
-    'the picture is sent to the child, not silently dropped',
+  assert.deepEqual(
+    shownTo(d),
+    [copied(picture.blob)],
+    'the copy is sent to the child, not silently dropped, and never the file itself',
+  );
+});
+
+test('BR8-38: six pictures in one message are all shown to the plan', async (t) => {
+  const eyes = new Eyes();
+  const six = Array.from({ length: 6 }, () => eyes.picture());
+  const d = await planDaemon(t, [answers('Six pictures.')], { eyes });
+  assert.equal(await d.settled(await sendsPicture(d, ...six)), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(
+    shownTo(d),
+    six.map(({ blob }) => copied(blob)),
+  );
+});
+
+/** A plan answers, and the owner chose `second` of another provider for pictures. */
+async function withChosenEyes(
+  t: TestContext,
+  native: Turn[],
+): Promise<Awaited<ReturnType<typeof planDaemon>> & { eyes: Eyes }> {
+  const eyes = new Eyes();
+  const signIns = [{ ...SECOND, capabilities: SEES }];
+  const d = await planDaemon(t, [answers('The door is green.')], { eyes, signIns, native });
+  const vision = { role: 'vision', choice: fixed(second), keepPerBot: false };
+  const { id = '', digest = '' } = await d.phone.change('POST', '/models/everyone/preview', vision);
+  await d.phone.change('POST', '/models/everyone/apply', { id, digest });
+  return Object.assign(d, { eyes });
+}
+const threadOfRun = (d: Awaited<ReturnType<typeof planDaemon>>, runId: string): string =>
+  String(d.rows('SELECT thread_id FROM runs WHERE id = ?', runId)[0]?.['thread_id']);
+
+test('BR8-36: the model that the owner chose for pictures looks, and the plan answers from its words', async (t) => {
+  const d = await withChosenEyes(t, [says('other', 'A green door.')]);
+  const picture = d.eyes.picture();
+  const runId = await sendsPicture(d, picture);
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(d.script.seen.map(imagesIn), [[copied(picture.blob)]], 'the chosen one gets it once');
+  assert.deepEqual(shownTo(d), [], 'and the plan does not');
+  const [session] = d.probe.sessions;
+  assert.ok(session !== undefined);
+  assert.match(handoverOf(session), /other\/second has looked at it.*A green door\./s);
+  assert.deepEqual(lines(d, threadOfRun(d, runId)), [], 'whoever was meant to look did');
+  d.script.check();
+});
+
+test('BR8-36: when the model chosen for pictures cannot look the plan does, and the owner is told', async (t) => {
+  const d = await withChosenEyes(t, [fails(undefined, 'other')]);
+  const picture = d.eyes.picture();
+  const runId = await sendsPicture(d, picture);
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(shownTo(d), [copied(picture.blob)]);
+  const told = lines(d, threadOfRun(d, runId));
+  assert.equal(told.length, 1);
+  assert.match(told[0] ?? '', /^main answers here, because second /);
+});
+
+test('pictures.blind_plan: a plan whose model sees nothing gets the words of one that does, and no picture', async (t) => {
+  const eyes = new Eyes();
+  const signIns = [{ ...SECOND, capabilities: SEES }];
+  const native = [says('other', 'A green door.')];
+  const d = await planDaemon(t, [answers('The door is green.')], { eyes, signIns, native, blind: true });
+  const picture = eyes.picture();
+  const runId = await sendsPicture(d, picture);
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(d.script.seen.map(imagesIn), [[copied(picture.blob)]], 'one that sees looks at it once');
+  assert.deepEqual(shownTo(d), [], 'and the plan is sent none');
+  const [session] = d.probe.sessions;
+  assert.ok(session !== undefined);
+  assert.match(
+    handoverOf(session),
+    /other\/second has looked at it\. Say in your answer that it was read by other\/second\..*A green door\./s,
+  );
+  d.script.check();
+});
+
+test('pictures.blind_plan: when nobody can look the plan is sent no picture, and told what to tell the owner', async (t) => {
+  const eyes = new Eyes();
+  const d = await planDaemon(t, [answers('I cannot see it.')], { eyes, blind: true });
+  const runId = await sendsPicture(d, eyes.picture());
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(shownTo(d), []);
+  const [session] = d.probe.sessions;
+  assert.ok(session !== undefined);
+  assert.match(
+    handoverOf(session),
+    /nobody has looked at it, as no model that can see pictures was available\. The owner can add one in the settings\. Say both in one line/,
   );
 });
 
@@ -519,7 +634,7 @@ async function restart(
   t: TestContext,
   d: Awaited<ReturnType<typeof planDaemon>>,
   steps: Step[],
-  o: { tools?: Tool[]; afterSnapshot?: () => void } = {},
+  o: { tools?: Tool[]; eyes?: Eyes; afterSnapshot?: () => void } = {},
 ): Promise<Awaited<ReturnType<typeof planDaemon>>> {
   const { database } = dataDir(d.root);
   const aside = `${database}.crash`;
@@ -534,6 +649,7 @@ async function restart(
   return planDaemon(t, steps, {
     again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets), base: d.base },
     ...(o.tools === undefined ? {} : { tools: o.tools }),
+    ...(o.eyes === undefined ? {} : { eyes: o.eyes }),
   });
 }
 
@@ -562,6 +678,173 @@ test('EN-18: a restart after the owner message was stored resumes and answers ex
     /Finish the report/,
     'the owner words were promoted into the resumed prompt, so the recovered model answered the real question',
   );
+});
+
+// The question that is asked anew after a restart has its picture with it, and not only the words (L48).
+test('EN-18: a restart asks an unanswered question again with its picture', async (t) => {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((r) => (release = r));
+  const stall: Step = async () => {
+    await held;
+    return [resultOk()];
+  };
+  const eyes = new Eyes();
+  const picture = eyes.picture();
+  const d = await planDaemon(t, [stall], { eyes });
+  t.after(() => release());
+  const runId = await sendsPicture(d, picture);
+  await until('the plan turn is in flight', () => (d.probe.sessions[0]?.pushed.length ?? 0) > 0);
+  const d2 = await restart(t, d, [answers('Roses.')], { eyes, afterSnapshot: release });
+  assert.equal(await d2.settled(runId), 'succeeded', d2.lines.slice(-12).join(''));
+  assert.deepEqual(shownTo(d2), [copied(picture.blob)]);
+});
+
+/** What the child was told after the record of the conversation: what it is to answer now. */
+const askedNow = (d: PlanDaemon, session = 0): string =>
+  handoverOf(d.probe.sessions[session] as ProbeSession)
+    .split('——————————')
+    .at(-1) ?? '';
+/** A turn of the plan that ends with `then` as soon as it is let go. */
+function heldTurn(t: TestContext, then: SdkMessage[] = [resultOk()]): { step: Step; release: () => void } {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((r) => (release = r));
+  t.after(() => release());
+  return { step: () => held.then(() => then), release: () => release() };
+}
+const inFlight = (d: PlanDaemon, session = 0): Promise<void> =>
+  until('the plan turn is in flight', () => (d.probe.sessions[session]?.pushed.length ?? 0) > 0);
+
+// CHANGES 1032: words that came while the answer was under way are unread when the daemon dies. The run that goes on has
+// them as its input, and the question before them has no answer either, so both are asked.
+test('restart.unanswered: what came before the crash is asked together with the question it followed', async (t) => {
+  const stall = heldTurn(t);
+  const d = await planDaemon(t, [stall.step]);
+  const thread = await d.thread();
+  const runId = (await d.phone.send(thread, 'Finish the report.'))['runId'] as string;
+  await inFlight(d);
+  assert.equal((await d.phone.send(thread, 'And water the plants.'))['runId'], runId);
+  const d2 = await restart(t, d, [answers('Both are done.')], { afterSnapshot: stall.release });
+  assert.equal(await d2.settled(runId), 'succeeded', d2.lines.slice(-12).join(''));
+  assert.match(askedNow(d2), /Finish the report\.[\s\S]*And water the plants\./, 'both, in their order');
+  const all = handoverOf(d2.probe.sessions[0] as ProbeSession);
+  assert.equal(all.split('Finish the report.').length, 2, 'and each of them once');
+});
+
+test('restart.unanswered: a second crash loses none of them', async (t) => {
+  const [first, second] = [heldTurn(t), heldTurn(t)];
+  const d = await planDaemon(t, [first.step]);
+  const thread = await d.thread();
+  const runId = (await d.phone.send(thread, 'Finish the report.'))['runId'] as string;
+  await inFlight(d);
+  await d.phone.send(thread, 'And water the plants.');
+  const d2 = await restart(t, d, [second.step], { afterSnapshot: first.release });
+  await inFlight(d2);
+  const d3 = await restart(t, d2, [answers('Both are done.')], { afterSnapshot: second.release });
+  assert.equal(await d3.settled(runId), 'succeeded', d3.lines.slice(-12).join(''));
+  assert.match(askedNow(d3), /Finish the report\.[\s\S]*And water the plants\./, 'both, in their order');
+});
+
+test('restart.unanswered: a question of the same run that has its answer is not asked again', async (t) => {
+  const [first, second] = [heldTurn(t, [say('The report is done.'), resultOk()]), heldTurn(t)];
+  const d = await planDaemon(t, [first.step, second.step]);
+  const thread = await d.thread();
+  const runId = (await d.phone.send(thread, 'Finish the report.'))['runId'] as string;
+  await inFlight(d);
+  await d.phone.send(thread, 'And water the plants.');
+  first.release();
+  await until('the second question is in flight', () =>
+    d.probe.sessions.some((s) => s.pushed.some((m) => JSON.stringify(m).includes('And water the plants.'))),
+  );
+  const d2 = await restart(t, d, [answers('They have water.')], { afterSnapshot: second.release });
+  assert.equal(await d2.settled(runId), 'succeeded', d2.lines.slice(-12).join(''));
+  assert.match(askedNow(d2), /And water the plants\./);
+  assert.doesNotMatch(askedNow(d2), /Finish the report/, 'it stands in the record alone');
+});
+
+// The same holds for a run that goes on after a wait. Its child is a new one, for which the record is over and done with:
+// without the question itself it was told what became of the call, and not what is left to answer.
+test('waits.unanswered: after an approved call the rest of the question is still answered', async (t) => {
+  const question = 'Tell them that I come, and then say how long the walk is.';
+  const d = await planDaemon(t, [callsTool('post', 'send', { text: 'hi' }), answers('Ten minutes.')], {
+    tools: [postTool()],
+  });
+  assert.equal(await d.ask(await d.thread(), question), 'needs_owner', d.lines.slice(-10).join(''));
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-10).join(''));
+  const told = askedNow(d, 1);
+  const at = [STILL_OPEN, question, 'news of a call of yours'].map((s) => told.indexOf(s));
+  assert.ok(at[0] !== -1, 'it is told that this is open');
+  assert.deepEqual(
+    at,
+    at.toSorted((a, b) => a - b),
+    'the question, and then what became of the call',
+  );
+  const all = handoverOf(d.probe.sessions[1] as ProbeSession);
+  assert.equal(all.split(question).length, 2, 'it stands no more in the record that is over');
+  assert.match(all, /used a tool:\]\s*post/, 'where the call stays');
+});
+
+test('waits.unanswered: words that come during the wait do not take the place of the question', async (t) => {
+  const d = await planDaemon(t, [callsTool('post', 'send', { text: 'hi' }), answers('It is Friday.')], {
+    tools: [postTool()],
+  });
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'Tell them that I come.'), 'needs_owner', d.lines.slice(-10).join(''));
+  await d.phone.send(thread, 'Which day is it?');
+  await inFlight(d, 1);
+  assert.match(askedNow(d, 1), /Tell them that I come\.[\s\S]*news of a call[\s\S]*Which day is it\?/);
+});
+
+test('waits.unanswered: the picture of the question is there again after the wait', async (t) => {
+  const eyes = new Eyes();
+  const picture = eyes.picture();
+  const steps = [callsTool('post', 'send', { text: 'hi' }), answers('Roses.')];
+  const d = await planDaemon(t, steps, { eyes, tools: [postTool()] });
+  assert.equal(await d.settled(await sendsPicture(d, picture)), 'needs_owner', d.lines.slice(-10).join(''));
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual([shownTo(d), shownTo(d, 1)], [[copied(picture.blob)], [copied(picture.blob)]]);
+});
+
+/** How often a message stands there as it was sent. A note of ours may quote it, as one does that asks what it means. */
+const timesSaid = (all: string, words: string): number => all.split('\n').filter((l) => l === words).length;
+
+test('one_message: a talk that goes on from another one asks the plan its own question alone, and once', async (t) => {
+  const d = await planDaemon(t, [answers('Pack the tent.'), answers('At eight.')]);
+  const old = await d.thread();
+  await d.ask(old, 'What do I need for the island?');
+  const said = d.rows("SELECT id FROM messages WHERE thread_id = ? AND role = 'bot'", old)[0]?.['id'];
+  const body = { bot: 'primary', space: 'personal', from: String(said) };
+  const { id } = (await d.phone.change('POST', '/threads', body))['thread'] as unknown as { id: string };
+  assert.equal(await d.ask(id, 'When does the ferry leave?'), 'succeeded', d.lines.slice(-10).join(''));
+  const session = d.probe.sessions[1] as ProbeSession;
+  assert.equal(session.pushed.length, 1);
+  assert.match(askedNow(d, 1), /When does the ferry leave\?/);
+  assert.doesNotMatch(askedNow(d, 1), /What do I need/, 'the old question has its answer');
+  const all = handoverOf(session);
+  for (const words of ['What do I need for the island?', 'Pack the tent.', 'When does the ferry leave?'])
+    assert.equal(timesSaid(all, words), 1, `${words} stands there once`);
+});
+
+test('one_message: a plan that the owner picks in a running talk is asked what they say next, and once', async (t) => {
+  const native = [says('other', 'Pack the tent.')];
+  const d = await planDaemon(t, [answers('At eight.')], { force: false, signIns: [SECOND], native });
+  planSignIn(d);
+  const thread = await d.thread();
+  const picks = (choice: JsonObject): Promise<JsonObject> =>
+    d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id: thread, choice });
+  await picks(fixed(second));
+  assert.equal(await d.ask(thread, 'What do I need for the island?'), 'succeeded');
+  await picks(fixed(main));
+  assert.equal(await d.ask(thread, 'When does the ferry leave?'), 'succeeded', d.lines.slice(-10).join(''));
+  assert.deepEqual(
+    d.probe.sessions.map((s) => s.pushed.length),
+    [1],
+  );
+  assert.match(askedNow(d), /When does the ferry leave\?/);
+  assert.doesNotMatch(askedNow(d), /What do I need/);
+  const all = handoverOf(d.probe.sessions[0] as ProbeSession);
+  for (const words of ['What do I need for the island?', 'Pack the tent.', 'When does the ferry leave?'])
+    assert.equal(timesSaid(all, words), 1, `${words} stands there once`);
+  d.script.check();
 });
 
 // EN-18 (b): the daemon dies after a tool ran but before the turn answered. `#persistProgress` had written the tool call
