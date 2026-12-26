@@ -1,5 +1,6 @@
 import type { HouseAbility, HouseKind, Json, JsonObject } from '@xinu/proto';
 import { ABILITIES } from '../model.ts';
+import { isNearOrigin } from './near.ts';
 
 // What a maker's documented interface is, in a file that is only read (R-468). It holds no code: a request is a method, a
 // path and a body with places in it, and an answer is read by pointers and tables. Nothing in it can name another host
@@ -51,8 +52,10 @@ export interface Description {
   v: 1;
   slug: string;
   name: string;
+  /** The https address of its maker's host, or for one thing at home `near:` and what it says of itself. */
   origin: string;
-  key: {
+  /** Not there for a thing at home that asks for none. */
+  key?: {
     label: string;
     page?: string;
     removeBy: string;
@@ -258,9 +261,10 @@ export function checkDescription(given: unknown): Checked {
   r.text('name');
   // As it is compared with each address that is asked: small letters, and no port that goes without saying.
   const origin = r.text('origin');
-  if (!origin.startsWith('https://') || URL.parse(origin)?.origin !== origin)
+  const isNear = isNearOrigin(origin);
+  if (!isNear && (!origin.startsWith('https://') || URL.parse(origin)?.origin !== origin))
     r.say('is no https address of a host alone', 'origin');
-  const key = r.into('key');
+  const key = r.into('key', !isNear);
   key?.text('label');
   const page = key?.text('page', false) ?? '';
   if (page !== '' && URL.parse(page)?.protocol !== 'https:') key?.say('is no https address', 'page');

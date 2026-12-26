@@ -152,6 +152,7 @@ test('house.find: of a flood of 20,000 names no more than the limit are held and
         return () => undefined;
       },
       ask: () => undefined,
+      hear: () => () => undefined,
     },
     tell: { candidate: (c) => void listed.add(c.key), heard: () => undefined },
   });
@@ -208,4 +209,40 @@ test('house.find: names of Bonjour are held up to the same limit, and those that
   says('after');
   assert.deepEqual([signs.at(-1)?.name, signs.filter((s) => s.gone === true).length], ['after', MOST]);
   close();
+});
+
+test('house.find.where: a thing is where it answers now, and one name at two addresses is nowhere', async (t) => {
+  const r = await runningHouse(t);
+  const { others } = r.house;
+  const lamp = { type: '_wled._tcp', name: 'lamp', host: 'lamp', port: 8080, address: '127.0.0.3' };
+  others.add(lamp);
+  await r.event('candidate', (e) => e.candidate.key === 'wled:lamp');
+  const where = () => r.ask('where', { key: 'wled:lamp' });
+  assert.deepEqual(await where(), { found: 'here', address: '127.0.0.3', port: 8080, interface: null });
+
+  // It got another address, and nobody said goodbye for the one before.
+  others.vanish(lamp);
+  const moved = { ...lamp, address: '127.0.0.4' };
+  others.add(moved);
+  assert.deepEqual(await where(), { found: 'here', address: '127.0.0.4', port: 8080, interface: null });
+
+  others.add({ ...lamp, host: 'other', address: '127.0.0.5' });
+  assert.deepEqual(await where(), { found: 'twice' });
+  assert.deepEqual(await r.ask('where', { key: 'wled:fan' }), { found: 'none' });
+  assert.deepEqual(await r.ask('where', { key: 'nothing' }), { found: 'none' });
+});
+
+test('house.find.where: what counts is what a thing says of itself, not under which name', async (t) => {
+  const r = await runningHouse(t);
+  const { others } = r.house;
+  const lamp = { type: '_wled._tcp', name: 'lamp', host: 'lamp', port: 80, text: { mac: 'aabbccddeeff' } };
+  others.add(lamp);
+  await r.event('candidate', (e) => e.candidate.key === 'wled:aabbccddeeff');
+  assert.equal((await r.ask('where', { key: 'wled:aabbccddeeff' })).found, 'here');
+  others.add({ ...lamp, name: 'copy', host: 'copy', address: '127.0.0.6' });
+  assert.equal((await r.ask('where', { key: 'wled:aabbccddeeff' })).found, 'twice');
+  // Two ports of one address are no better: nobody can say which of them the owner has chosen.
+  others.vanish({ ...lamp, name: 'copy', host: 'copy', address: '127.0.0.6' });
+  others.add({ ...lamp, name: 'copy', port: 81 });
+  assert.equal((await r.ask('where', { key: 'wled:aabbccddeeff' })).found, 'twice');
 });

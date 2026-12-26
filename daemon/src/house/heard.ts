@@ -50,6 +50,9 @@ export class HeardThings {
       ).run([MOST_SEEN]);
   }
 
+  /** Whether something says this of itself that no driver of ours speaks to. */
+  isUnspoken = (key: string): boolean => this.#things.get(key)?.way === 'none';
+
   /** It has been added, or the server is somewhere else. */
   clear(): boolean {
     const had = this.#things.size > 0;

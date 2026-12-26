@@ -1411,6 +1411,23 @@
       "required": ["word"],
       "properties": { "word": { "$ref": "common.json#/$defs/Base64Url32" } }
     },
+    "NearStartParams": {
+      "description": "One process that speaks to one device at home, at one port. Xinu Host says the word at the socket near<slot>.sock of the daemon and gives that connection to the program. What ran in this slot is ended first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "port", "word"],
+      "properties": {
+        "slot": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "word": { "$ref": "common.json#/$defs/Base64Url32" }
+      }
+    },
+    "NearStopParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot"],
+      "properties": { "slot": { "type": "integer", "minimum": 1, "maximum": 4 } }
+    },
     "AlarmDevicesParams": {
       "description": "The whole list of the phones that Xinu Host itself tells when the daemon stays down.",
       "type": "object",
@@ -2608,6 +2625,18 @@
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "near.start": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NearStartParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "near.stop": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NearStopParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "system.alarm_devices": {

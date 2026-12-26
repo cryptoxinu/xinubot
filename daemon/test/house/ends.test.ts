@@ -154,7 +154,7 @@ test('house.ends: a device of the simulated house says of a taken number what ma
 test('house.ends: a channel that breaks off under one program does not end the other', async () => {
   // Killed with something unread, a program leaves its channel with ECONNRESET and not with an end.
   const base = { clock: systemClock, log: lines() };
-  const silent = { open: () => () => undefined, ask: () => undefined };
+  const silent = { open: () => () => undefined, ask: () => undefined, hear: () => () => undefined };
   const breaks: [string, (stream: Duplex) => unknown][] = [
     ['the daemon', (stream) => client(stream)],
     ['the keeper of the secrets', (stream) => serveSecrets(stream, secrets())],

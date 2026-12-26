@@ -239,6 +239,7 @@ export async function fakeHouse(
       return () => (hear = null);
     },
     ask: () => undefined,
+    hear: () => () => undefined,
   };
   const host = new FakeHost(
     o.mark === undefined ? 'home' : o.mark,

@@ -19,6 +19,7 @@ import { languageOf } from './commands.ts';
 import { DESCRIPTION, type Describing } from './describing.ts';
 import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
+import { originOf } from './describe/near.ts';
 import { calledOf } from './describe/own.ts';
 import { ABILITIES, type Ability, type Value, isAct, isOfNow } from './model.ts';
 import { asWords, wordsOf } from './grammar.ts';
@@ -189,10 +190,11 @@ export function houseTool(p: HouseToolParts): Tool {
       ctx.signal.addEventListener('abort', () => (timer.cancel(), resolve()), { once: true });
     });
     const { candidates, counts } = read((r) => house.view(r));
-    // The key is for the app, which can hide one; a model has no use for it.
+    // The key is for the app, which can hide one. A model needs that of a thing for which it may write a connector.
     const heard = candidates.map((c) => ({
       ...{ shown: c.shown, says: c.says, way: c.way, isNew: c.isNew },
       ...(c.maker === undefined ? {} : { maker: c.maker }),
+      ...(house.whyNoConnector(c.key) === null ? { origin: originOf(c.key) } : {}),
     }));
     return answer({ until, heard, hubs: counts.hubs }, labelsOf([], true));
   }
@@ -309,7 +311,10 @@ export function houseTool(p: HouseToolParts): Tool {
       ...answer(
         {
           ...{ ok: true, service: serviceOf(d), called: calledOf(d) },
-          next: 'Offer this service with connections.offer. The owner types the key on the form there, never in the chat.',
+          next:
+            d.key === undefined
+              ? 'Offer this service with connections.offer. It asks for no key.'
+              : 'Offer this service with connections.offer. The owner types the key on the form there, never in the chat.',
         },
         labelsOf([]),
       ),

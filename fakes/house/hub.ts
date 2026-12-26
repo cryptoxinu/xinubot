@@ -7,7 +7,14 @@ export type Heard = (data: Uint8Array, address: string, port: number) => void;
 export interface Hub {
   readonly port: number;
   /** A member that lives in this process: it needs no socket to listen. */
-  join(group: 'mdns' | 'ssdp', heard: Heard): { say(data: Uint8Array): void; leave(): void };
+  join(
+    group: 'mdns' | 'ssdp',
+    heard: Heard,
+  ): {
+    /** `address`: another one of the loopback network, for a second device. */
+    say(data: Uint8Array, address?: string): void;
+    leave(): void;
+  };
   /** Everything that was sent to a group, for a test to look at. */
   readonly said: { group: string; data: Buffer }[];
   close(): Promise<void>;
@@ -26,13 +33,13 @@ export async function openHub(): Promise<Hub> {
   const said: Hub['said'] = [];
   let isOpen = true;
 
-  const pass = (group: string, data: Uint8Array, from: number, own?: object): void => {
+  const pass = (group: string, data: Uint8Array, from: number, own?: object, address = '127.0.0.1'): void => {
     if (!isOpen) return;
     said.push({ group, data: Buffer.from(data) });
-    const wrapped = withSender(data, '127.0.0.1', from);
+    const wrapped = withSender(data, address, from);
     for (const m of remote.values())
       if (m.group === group && m.port !== from) socket.send(wrapped, m.port, '127.0.0.1');
-    for (const m of local) if (m.group === group && m !== own) m.heard(data, '127.0.0.1', from);
+    for (const m of local) if (m.group === group && m !== own) m.heard(data, address, from);
   };
   socket.on('message', (data, from) => {
     const text = data.length < 40 ? data.toString('latin1') : '';
@@ -49,7 +56,7 @@ export async function openHub(): Promise<Hub> {
       const member = { group, heard };
       local.add(member);
       return {
-        say: (data) => setImmediate(() => pass(group, data, port, member)),
+        say: (data, address) => setImmediate(() => pass(group, data, port, member, address)),
         leave: () => void local.delete(member),
       };
     },

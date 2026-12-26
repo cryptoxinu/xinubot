@@ -1,0 +1,52 @@
+import type { Duplex } from 'node:stream';
+import type { Logger } from '../../log.ts';
+import type { Clock } from '../../ports.ts';
+import { linesOf } from '../lines.ts';
+import { WaysOut } from '../local/ways-out.ts';
+import { type Faces, whyNot } from './judge.ts';
+import { send } from './send.ts';
+import { type FromNear, type Send, objectOf, toNear } from './wire.ts';
+
+export interface NearOptions {
+  /** To `xinud`. */
+  stream: Duplex;
+  /** From Xinu Host, which says the routers here and is asked for nothing. */
+  host: Duplex;
+  port: number;
+  faces: () => Faces;
+  clock: Clock;
+  log: Logger;
+}
+
+/** What `xinu-near` does: it sends what `xinud` asks to one port of one device, one request after the other. */
+export function nearProgram({ stream, host, port, faces, clock, log }: NearOptions): void {
+  const ways = new WaysOut();
+  linesOf(host, (line) => {
+    try {
+      ways.hear(objectOf(line));
+    } catch (e) {
+      // What it said may have been another router.
+      ways.forget();
+      log.error('near.bad_word', e);
+    }
+  });
+  host.once('close', () => ways.forget());
+
+  const say = (m: FromNear): void => {
+    if (stream.writable) stream.write(`${JSON.stringify(m)}\n`);
+  };
+  const judge = (address: string, on: string): ReturnType<typeof whyNot> =>
+    whyNot(address, { ways, faces: faces(), on });
+  let last: Promise<void> = Promise.resolve();
+  linesOf(stream, (line) => {
+    let q: Send;
+    try {
+      q = toNear(line);
+    } catch (e) {
+      log.error('near.bad_line', e);
+      return;
+    }
+    last = last.then(async () => say(await send(q, { port, whyNot: judge, clock })));
+  });
+  say({ event: 'ready' });
+}

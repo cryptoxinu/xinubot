@@ -25,6 +25,7 @@ import { type Cause, Acts, type Started, type Target } from './acts.ts';
 import { type Adopted, adopt, adoptFrom, forget, knowOldRooms, setReach } from './adopting.ts';
 import { houseCard } from './cards.ts';
 import type { Description } from './describe/check.ts';
+import { isNearOrigin, originOf } from './describe/near.ts';
 import type { Thing } from './describe/run.ts';
 import { mendCards } from './doing.ts';
 import { Edits } from './edits.ts';
@@ -32,7 +33,9 @@ import { HeardThings } from './heard.ts';
 import { Keeper } from './keeper.ts';
 import { HouseFaultError } from './links.ts';
 import { type Ability, type Value, isAct, isOfNow, isOn, isWatched } from './model.ts';
-import type { HostSide } from './ports.ts';
+import { ByNear } from './near-way.ts';
+import { Nears } from './nears.ts';
+import type { HostSide, NearSide } from './ports.ts';
 import {
   type PartRow,
   countSpokenTo,
@@ -59,11 +62,15 @@ const PAIR_MS = 95_000;
 const HEARD_MS = 10_000;
 const READ_MS = 6_000;
 const REMOVE_MS = 12_000;
+/** The program listens for a second, and once more when nothing came. */
+const WHERE_MS = 5_000;
 /** Two networks at most are called home (R-464). */
 const MOST_MARKS = 2;
 
 export interface HouseOptions {
   host: HostSide;
+  /** Starts what speaks to one thing at home (R-631). Without it no connector for such a thing is taken. */
+  near?: NearSide;
   clock: Clock;
   log: () => Logger;
   store: () => Store;
@@ -90,6 +97,8 @@ export class House {
   /** Null where nothing can be connected. */
   readonly accounts: Accounts | null;
   readonly #o: HouseOptions;
+  readonly #nears: Nears | null;
+  readonly #near: ByNear | null;
   readonly #heard: HeardThings;
   readonly #use = new Use();
   /** Parts that are being read, so that two open screens ask a device once. */
@@ -111,6 +120,19 @@ export class House {
       moved: (part) => this.#say(part),
     });
     this.edits = new Edits(o);
+    this.#nears =
+      o.near === undefined
+        ? null
+        : new Nears({ host: o.near, clock, log, needHome: () => this.keeper.needHome() });
+    this.#near =
+      this.#nears === null
+        ? null
+        : new ByNear({
+            ...{ nears: this.#nears, clock },
+            where: (key) => this.keeper.using((c) => c.ask('where', { key }, WHERE_MS)),
+            tx: (fn) => store().tx(fn),
+            tell: (t, line) => this.#notice(t, line, []),
+          });
     const { connections } = o;
     this.accounts =
       connections === undefined
@@ -122,6 +144,7 @@ export class House {
             gone: (t, account) => void this.forget(t, account),
             dropped: (t, slug) => o.onDropped?.(t, slug),
             other: () => this.#say(null),
+            ...(this.#near === null ? {} : { near: this.#near }),
           });
     this.keeper = new Keeper({
       ...{ host: o.host, clock, log },
@@ -144,10 +167,19 @@ export class House {
     });
     await this.keeper.begin();
   }
-  end = (): Promise<void> => {
+  end = async (): Promise<void> => {
     this.#o.store().tx((t) => this.acts.dropAll(t));
-    return this.keeper.end();
+    await Promise.all([this.keeper.end(), this.#nears?.end()]);
   };
+
+  /** Null: a connector for this thing may be signed. Else why not, for the bot. */
+  whyNoConnector(thing: string): string | null {
+    if (this.#near === null)
+      return 'a connector for one thing at home is not open in this version of Xinu Bot';
+    return this.#heard.isUnspoken(thing) && isNearOrigin(originOf(thing))
+      ? null
+      : 'nothing at home that waits for a way says this of itself now: take the key from the list of what is heard';
+  }
 
   // What the program tells.
 
@@ -233,6 +265,7 @@ export class House {
     this.acts.dropHome(t);
     this.#say(null);
     if (why === 'lost') return;
+    void this.#near?.leaveAll();
     this.#heard.clear();
     const now = this.#o.clock.now();
     for (const id of new Set(

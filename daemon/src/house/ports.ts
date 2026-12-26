@@ -30,6 +30,13 @@ export interface HelperPort {
   secretRead(name: string): Promise<Uint8Array | null>;
 }
 export type HostSide = Pick<HelperPort, 'mark' | 'onMark' | 'start' | 'stop'>;
+/** What else Xinu Host starts: `xinu-near`, one process for each device at home that a connector of a bot speaks to (R-631). */
+export interface NearSide {
+  /** Ends what ran in this place first. The process reaches this port and no other. */
+  start(slot: number, port: number): Promise<Channel>;
+  /** Also when nothing runs there. */
+  stop(slot: number): Promise<void>;
+}
 export type SecretSide = Pick<HelperPort, 'secretStore' | 'secretRead'>;
 /** The one secret of L92a: the root key of our fabric and the keys of our controller. */
 export const FABRIC_SECRET = 'house.fabric';
@@ -58,6 +65,11 @@ export interface SignSource {
   open(types: readonly SignType[], tell: (s: Sign) => void): () => void;
   /** Asks once more: the owner has opened a search. */
   ask(): void;
+  /**
+   * Asks who announces this type, and tells each answer with the address that it came from, also one that was told
+   * before. The answer ends it.
+   */
+  hear(type: string, tell: (s: Sign) => void): () => void;
 }
 
 export interface Datagram {
