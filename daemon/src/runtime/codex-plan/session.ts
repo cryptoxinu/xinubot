@@ -526,7 +526,7 @@ class CodexSession implements SubscriptionSession {
     const params = { threadId: this.#thread, turnId: turn.id };
     void program.line.ask('turn/interrupt', params).catch((e: unknown) => {
       this.#p.log.error('codex_plan.interrupt', e);
-      void this.close();
+      void this.close().catch((why: unknown) => this.#p.log.error('codex_plan.close', why));
     });
   }
 

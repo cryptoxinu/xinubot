@@ -218,7 +218,8 @@ test('codex.process: the folder of one that may still live stays, as the note by
   const x = lab(t);
   const up = await x.put();
   x.alive.add(String(x.jobs[0]?.folder));
-  await up.end();
+  await assert.rejects(up.end(), { code: 'provider_error' });
+  await assert.rejects(up.end(), { code: 'provider_error' });
   assert.equal(readdirSync(x.at).length, 1);
   assert.deepEqual(x.left, [x.jobs[0]?.folder], 'the sandbox is told, or it would run nothing any more');
 });

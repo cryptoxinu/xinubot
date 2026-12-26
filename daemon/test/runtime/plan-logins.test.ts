@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Breakers } from '../../src/models/breakers.ts';
 import { lastAccount, lapseBilling, rememberAccount } from '../../src/runtime/claude-plan/billing.ts';
@@ -27,6 +29,7 @@ function lab(t: TestContext, o: Partial<PlanLoginParts> = {}): Lab {
   const root = join(s.dir.root, 'claude', 'logins');
   const breakers = new Breakers(store, s.clock);
   const logins = new PlanLogins({
+    runtime: 'claude',
     ...{ root, store, clock: s.clock, log: () => s.log },
     letGo: (account) => breakers.forget(account),
     ...o,
@@ -139,6 +142,7 @@ test('plan_logins.stuck: what is needed to tell the vendor stays until they were
   }
   // A daemon that starts anew knows it too.
   const after = new PlanLogins({
+    runtime: 'claude',
     ...{ root: x.root, store: () => x.store, clock: x.clock, log: () => x.log, tell },
     letGo: () => undefined,
   });
@@ -151,12 +155,115 @@ test('plan_logins.stuck: what is needed to tell the vendor stays until they were
   assert.deepEqual(told, [ONE, TWO, ONE], 'whoever gives up asks nobody once more');
   assert.deepEqual([readdirSync(x.root), x.kept(TWO)], [[], []]);
   after.begins(ONE, () => Promise.resolve());
+});
 
-  const y = lab(t);
-  y.signedIn(ONE);
-  y.logins.begins(ONE, () => Promise.reject(new Error('it does not end')));
-  await y.logins.signOut(ONE);
-  assert.equal(existsSync(y.logins.folder(ONE)), false);
+test('plan_logins.shutdown: a failed writer blocks sign-out and forced forget until it stops', async (t) => {
+  const told: string[] = [];
+  const x = lab(t, {
+    tell: (account) => {
+      told.push(account);
+      return Promise.resolve();
+    },
+  });
+  x.signedIn(ONE);
+  let stopped = false;
+  x.logins.begins(ONE, () => (stopped ? Promise.resolve() : Promise.reject(new Error('still running'))));
+  await assert.rejects(x.logins.signOut(ONE), /still running/);
+  await assert.rejects(x.logins.forget(ONE), /still running/);
+  assert.deepEqual(told, []);
+  assert.equal(x.logins.isLeaving(ONE), true);
+  assert.throws(() => x.logins.begins(ONE, () => Promise.resolve()), GONE);
+  assert.equal(existsSync(join(x.root, ONE, 'login')), true);
+  stopped = true;
+  await x.logins.signOut(ONE);
+  assert.deepEqual(told, [ONE]);
+  assert.equal(x.logins.isLeaving(ONE), false);
+  assert.deepEqual(readdirSync(x.root), []);
+});
+
+test('plan_logins.shutdown: a timeout delays the vendor until the writer finishes', async (t) => {
+  let told = false;
+  const x = lab(t, {
+    tell: () => {
+      told = true;
+      return Promise.resolve();
+    },
+  });
+  x.signedIn(ONE);
+  const stopped = Promise.withResolvers<void>();
+  const over = x.logins.begins(ONE, () => stopped.promise);
+  const out = assert.rejects(x.logins.signOut(ONE), { code: 'timeout' });
+  await x.clock.advance(15_000);
+  await out;
+  assert.equal(told, false);
+  assert.equal(x.logins.isLeaving(ONE), true);
+  assert.equal(existsSync(join(x.root, ONE, 'login')), true);
+  stopped.resolve();
+  over();
+  await x.logins.signOut(ONE);
+  assert.equal(told, true);
+  assert.equal(x.logins.isLeaving(ONE), false);
+  assert.deepEqual(readdirSync(x.root), []);
+});
+
+test('plan_logins.shutdown: forced forget waits for the farewell writer even when the vendor fails', async (t) => {
+  const stopped = Promise.withResolvers<void>();
+  const x: Lab = lab(t, {
+    tell: (account) => {
+      x.logins.begins(account, () => stopped.promise, true);
+      return Promise.reject(new Error('vendor unavailable'));
+    },
+  });
+  x.signedIn(ONE);
+  const out = assert.rejects(x.logins.forget(ONE), { code: 'timeout' });
+  await x.clock.advance(15_000);
+  await out;
+  assert.equal(x.logins.isLeaving(ONE), true);
+  assert.equal(existsSync(join(x.root, ONE, 'login')), true);
+  stopped.resolve();
+  await x.logins.forget(ONE);
+  assert.deepEqual(readdirSync(x.root), []);
+  assert.equal(x.logins.isLeaving(ONE), false);
+});
+
+test('plan_logins.clear: an interrupted removal resumes outside the helper folder at startup', async (t) => {
+  for (const action of ['signOut', 'forget'] as const) {
+    const x = lab(t);
+    x.signedIn(ONE);
+    const folder = x.logins.folder(ONE);
+    const rename = fs.rename;
+    let staged = '';
+    fs.rename = async (from, to) => {
+      await rename(from, to);
+      if (from === folder) {
+        staged = String(to);
+        throw new Error('interrupted after rename');
+      }
+    };
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(x.logins[action](ONE), /interrupted after rename/);
+    } finally {
+      fs.rename = rename;
+      syncBuiltinESMExports();
+    }
+    assert.equal(existsSync(folder), false);
+    assert.equal(dirname(dirname(staged)), x.root);
+    assert.equal((await fs.stat(dirname(staged))).mode & 0o777, 0o700);
+    assert.equal(existsSync(join(staged, 'login')), true);
+    assert.equal(x.logins.isLeaving(ONE), true);
+    const after = new PlanLogins({
+      runtime: 'claude',
+      root: x.root,
+      store: () => x.store,
+      clock: x.clock,
+      log: () => x.log,
+      letGo: () => undefined,
+    });
+    await after.sweep();
+    assert.deepEqual(readdirSync(x.root), []);
+    assert.equal(after.isLeaving(ONE), false);
+  }
 });
 
 test('plan_logins.pause: signed out while the account stays, its bill has to be signed for anew, from the first time on', async (t) => {

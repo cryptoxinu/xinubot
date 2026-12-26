@@ -62,8 +62,12 @@ export function sandboxed(p: ProcessParts): StartProgram {
       if (credential !== null) p.proxy().revoke(credential);
       credential = null;
       // While something of it may live, its folder is the note by which it is found, and the sandbox sees to the rest.
-      if (sandbox.isAlive(made)) sandbox.leave(made);
-      else await rm(made, { recursive: true, force: true });
+      if (sandbox.isAlive(made)) {
+        sandbox.leave(made);
+        // The keeper takes over at shutdown. This start cannot certify that the login is idle.
+        throw new XinuError('provider_error', 'the program of the plan could not be stopped');
+      }
+      await rm(made, { recursive: true, force: true });
     };
     try {
       const login = await loginAt(p.loginDir(account), made, isFarewell);

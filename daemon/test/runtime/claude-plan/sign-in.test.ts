@@ -60,6 +60,7 @@ function lab(t: TestContext): Lab {
     return Promise.resolve(file);
   };
   const logins = new PlanLogins({
+    runtime: 'claude',
     ...{ root, store, clock: s.clock, log: () => s.log, letGo: (id: string) => holds.forget(id) },
     giveUp: (id) => signIn.cancel(id),
     tell: (id) => signIn.signOut(id),

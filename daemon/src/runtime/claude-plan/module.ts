@@ -128,6 +128,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       const breakers = new Breakers(() => h.store, h.clock);
       const holds = planHolds({ breakers, store: () => h.store, clock: h.clock, runtime: 'claude' });
       const signIns: PlanLogins = new PlanLogins({
+        runtime: 'claude',
         ...{ root: o.loginRoot ?? join(dataDir, 'claude', 'logins'), store: () => h.store, clock: h.clock },
         ...{ log: () => h.log, letGo: (profile) => holds.forget(profile) },
         giveUp: (profile) => signIn.cancel(profile),

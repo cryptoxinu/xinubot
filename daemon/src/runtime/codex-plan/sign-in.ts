@@ -101,7 +101,13 @@ export class SignIns {
     let ending: Promise<void> | null = null;
     const end = (): Promise<void> => {
       stop.abort();
-      return (ending ??= under.promise.then((s) => s?.end()));
+      // Only a confirmed shutdown releases the login. Share an attempt, but allow a failed one to be retried.
+      return (ending ??= under.promise
+        .then((s) => s?.end())
+        .then(done, (e: unknown) => {
+          ending = null;
+          throw e;
+        }));
     };
     const over = logins.begins(o.account, end, o.isFarewell);
     this.#up.add(end);
@@ -109,20 +115,21 @@ export class SignIns {
       over();
       this.#up.delete(end);
     };
+    let started: Started;
     try {
-      const started = await program.start({ ...o, signal: AbortSignal.any([o.signal, stop.signal]) });
-      under.resolve(started);
-      if (stop.signal.aborted) {
-        await end();
-        throw this.#isOver ? stopping() : signedOut();
-      }
-      void started.child.exited.then(end, end).then(done, done);
-      return { ...started, end };
+      started = await program.start({ ...o, signal: AbortSignal.any([o.signal, stop.signal]) });
     } catch (e) {
       under.resolve(null);
       done();
       throw e;
     }
+    under.resolve(started);
+    if (stop.signal.aborted) {
+      await end();
+      throw this.#isOver ? stopping() : signedOut();
+    }
+    void started.child.exited.then(end, end).catch((e: unknown) => this.#p.log().error('codex_plan.end', e));
+    return { ...started, end };
   }
 
   #busy<T>(work: Promise<T>): Promise<T> {
