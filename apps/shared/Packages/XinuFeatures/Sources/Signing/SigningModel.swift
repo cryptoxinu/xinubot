@@ -118,6 +118,7 @@ final class SigningModel {
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
     case .owner(.policy): break
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .device(let code): show(.owner(code.asked, change: nil))
     case .draft(_, let rev, _, _):
       // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
       guard Self.isDraft(now, rev) else {
@@ -151,6 +152,7 @@ final class SigningModel {
     case .grant(let grant, let change): show(.grant(grant, change: change))
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .device(let code): show(.owner(code.asked, change: nil))
     case .draft(let draft, let rev, let target, let text):
       do {
         let (approval, differences) = try await workspace.prepare(
@@ -326,6 +328,10 @@ final class SigningModel {
       case .grant(let grant, _):
         try await workspace.sign(
           [grant], reason: "Allow this without asking", ifStill: self.isStillAsked)
+      case .owner(.device(let new), _, _, _):
+        guard case .device(let code) = self.item.request else { return }
+        try await workspace.letIn(
+          code, reason: OwnerWords.title(.device(new)), ifStill: self.isStillAsked)
       case .owner(let body, let change, _, _):
         let counts = try await workspace.submit(
           body, reason: OwnerWords.title(body, change), ifStill: self.isStillAsked)
@@ -396,6 +402,12 @@ final class SigningModel {
     } catch DaemonError.refused(let body) where body.asksToReadRestore {
       close()
       readRestore()
-    } catch { problem = Words.problem(error) }
+    } catch {
+      if case .device = item.request {
+        problem = AddMac.problem(error)
+      } else {
+        problem = Words.problem(error)
+      }
+    }
   }
 }

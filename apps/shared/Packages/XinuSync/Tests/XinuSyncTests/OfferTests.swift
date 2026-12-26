@@ -47,15 +47,13 @@ private struct NewMac {
         keys: EndingKeys(inner: vault, end: end), mirror: MemoryVault(), notifier: TestNotifier(),
         links: TestLinks(), session: TestSession()),
       identities: EndingIdentities(inner: identities, end: end),
-      transport: { place, _ in place == .link(Self.place) ? host.transport : nil },
+      transport: { place, _ in
+        place == .link(FakeDaemon.place) ? host.transport : nil
+      },
       offers: OfferWays(place: { try places.open($0) }, hasHost: { hasHost }), clock: clock)
   }
 
   func relaunched() -> NewMac { NewMac(host, vault, identities, false) }
-
-  static let place = LinkPlace(
-    id: String(repeating: "0b", count: 32),
-    relays: [LinkRelay(kind: .free, url: "https://relay.example.net/")])
 
   var step: Offering.Step? { client.offering?.step }
   var isShown: Bool { if case .shown? = step { true } else { false } }
@@ -77,7 +75,7 @@ private struct NewMac {
 
   /// The owner's iPhone has said yes, and the host calls.
   func letIn(_ code: OfferCode) async {
-    await host.letIn(code, by: Self.place)
+    await host.letIn(code, by: FakeDaemon.place)
     places.last?.call(host.transport)
   }
 }
@@ -100,10 +98,10 @@ private struct NewMac {
     mac.places.last?.call(host.transport)
     try await eventually("it was called") { await host.greetings > 0 }
     #expect(mac.isShown)
-    await host.letIn(code, by: NewMac.place)
+    await host.letIn(code, by: FakeDaemon.place)
     try await eventually("open") { (try? opened(mac.client)) != nil }
     let identity = try #require(try? mac.identities.identity())
-    #expect(identity.daemonPub == host.publicKey && identity.place == .link(NewMac.place))
+    #expect(identity.daemonPub == host.publicKey && identity.place == .link(FakeDaemon.place))
     #expect(identity.isBound && mac.client.offering == nil)
     // Under the name of the daemon and no other.
     mac.vault.state.withLock {
@@ -115,6 +113,40 @@ private struct NewMac {
     try await eventually("live") { workspace.link.isLive }
     #expect(workspace.canApprove)
     await workspace.close()
+  }
+
+  /// Both apps and the host. The phone reads the code, the owner signs once, and the Mac believes the host that calls.
+  @Test func thePhoneLetsTheMacIn() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let phone = Phone([host], folder: folder)
+    await phone.client.start()
+    let there = try await phone.pair(.first, host)
+    let mac = NewMac(host)
+    await mac.client.start()
+    _ = mac.begin()
+    let code = try await mac.shownCode()
+    try await there.letIn(code, reason: "Let it in")
+    #expect(phone.vault.state.withLock { $0.prompts } == ["Let it in"])
+    // The secret of the code stays between the two of them.
+    let sent = try #require(await host.seen.first { $0.path == "/devices/enrol" })
+    let request = try JSONDecoder().decode(EnrolRequest.self, from: sent.body)
+    #expect(request.hostTag == code.tag(for: host.publicKey) && request.proof == code.offer.proof)
+    let secret = try #require(
+      try JSONDecoder().decode(JSONObject.self, from: Data(code.text().utf8))["secret"])
+    guard case .string(let word) = secret else { throw CancellationError() }
+    #expect(!String(decoding: sent.body, as: UTF8.self).contains(word))
+
+    mac.places.last?.call(host.transport)
+    try await eventually("open") { (try? opened(mac.client)) != nil }
+    #expect((try? mac.identities.identity())?.daemonPub == host.publicKey)
+    // The code is used up, whoever scans it again.
+    do {
+      try await there.letIn(code, reason: "Let it in")
+      Issue.record("a code that was used counts again")
+    } catch DaemonError.refused(let body) { #expect(body.code == .conflict) }
+    try await opened(mac.client).close()
+    await there.close()
   }
 
   /// Whoever learns the way to the Mac can call it. Without the secret of the code that is worth nothing.

@@ -156,7 +156,7 @@
       var said = false
     }
     /// What a Mac that was let in by its code hears first.
-    private var offered: [DeviceId: (tag: String?, place: LinkPlace?)] = [:]
+    private(set) var offered: [DeviceId: (tag: String?, place: LinkPlace?)] = [:]
     /// It has called a Mac whose code the owner's other device is still asked about.
     public var isStillAsked = false
     private var needsLedger: Set<String> = []
@@ -241,6 +241,37 @@
       offered[device] = (tag, place)
       isStillAsked = false
     }
+
+    /// Where a Mac that is let in finds this one.
+    public static let place = LinkPlace(
+      id: String(repeating: "0b", count: 32),
+      relays: [LinkRelay(kind: .free, url: "https://relay.example.net/")])
+
+    /// The same with the owner's signature, as another device sends it.
+    private func enrol(_ asked: EnrolRequest, by device: DeviceId) throws -> Data {
+      let body = try policy.owner(
+        asked.owner, [.device], by: device, epoch: epoch, at: now().millis)
+      guard case .device(let new) = body else { throw refusal(.approvalMismatch) }
+      let offer = PairingOffer(
+        offerId: new.offerId, name: new.name, kind: new.deviceKind == .mac ? .mac : .phone,
+        signPub: new.signPub, approvePub: new.approvePub, link: new.link,
+        hostInstalled: new.hostInstalled, issuedAt: new.offerIssuedAt,
+        expiresAt: new.offerExpiresAt, proof: asked.proof)
+      guard verifySignature(try offerProofText(offer), offer.proof, offer.signPub) else {
+        throw refusal(.badSignature)
+      }
+      guard offer.expiresAt > now().millis else { throw refusal(.approvalExpired) }
+      guard spentOffers.insert(offer.offerId).inserted else { throw refusal(.conflict) }
+      let id = id("dev")
+      enrol(id, signPub: offer.signPub, approvePub: offer.approvePub)
+      names[id] = offer.name
+      offered[id] = (asked.hostTag, Self.place)
+      isStillAsked = false
+      append(
+        .deviceEnrolled(DeviceEnrolled(device: record(id), signedBy: asked.owner.keyId)), in: nil)
+      return try json(EnrolAnswer(deviceId: id))
+    }
+    private var spentOffers: Set<String> = []
 
     /// The Mac shows a code again, after an earlier one was used.
     public func showCode() { claim = nil }
@@ -879,6 +910,7 @@
         }
         let left = asides.filter { $0.id != name }
         update.aside = left.isEmpty ? nil : left
+      case ("devices", "enrol"): return try enrol(read(EnrolRequest.self, body), by: device)
       case ("devices", "revoke"):
         if words[1] == device { try leave(read(RevokeRequest.self, body).about ?? []) }
         try drop(words[1])

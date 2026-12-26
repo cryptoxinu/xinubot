@@ -1,10 +1,13 @@
 #if DEBUG
+  import CryptoKit
   import Look
   import SwiftUI
   import XinuFeatures
   import XinuProtocol
+  import XinuSigning
   import XinuStore
   import XinuSync
+  import XinuVerify
 
   /// What the daemon of the demo saw, as one line for UI tests: `messages=3 decisions=1 …`. Nobody else asks for it.
   public struct DemoFacts: View {
@@ -103,6 +106,25 @@
   }
 
   extension Demo {
+    /// What a new Mac shows now. Nobody has the key any more after this.
+    public nonisolated static func macCode(hostInstalled: Bool = false) -> String {
+      let (key, approval) = (P256.Signing.PrivateKey(), P256.Signing.PrivateKey())
+      let now = Date().millis
+      var offer = PairingOffer(
+        offerId: "off_" + UUID().uuidString.lowercased(), name: "Desk Mac", kind: .mac,
+        signPub: base64url(key.publicKey.x963Representation),
+        approvePub: hostInstalled ? nil : base64url(approval.publicKey.x963Representation),
+        link: OfferedLink(
+          id: LinkKeys.publicKey(of: LinkKeys.newSecret()) ?? "",
+          relays: [OfferedRelay(kind: .free, url: "https://relay.example.net/")]),
+        hostInstalled: hostInstalled, issuedAt: now, expiresAt: now + OfferCode.life, proof: "")
+      guard let text = try? offerProofText(offer),
+        let proof = try? key.signature(for: Data(text.utf8))
+      else { return "" }
+      offer.proof = base64url(proof.rawRepresentation)
+      return (try? OfferCode(offer, secret: LinkKeys.newSecret()).text()) ?? ""
+    }
+
     /// The code in the pictures of the Mac: as long as a true one, and the same each time.
     public static let inventedCode = String(
       repeating: "This is an invented code. ", count: 30)
@@ -129,6 +151,8 @@
             Button("Read the code") { found(daemon.qr) }.accessibilityIdentifier("demo.code")
             Button("Read the code of another Mac") { found(otherMac.qr) }
               .accessibilityIdentifier("demo.other_code")
+            Button("Read the code of a new Mac") { found(Demo.macCode()) }
+              .accessibilityIdentifier("demo.mac_code")
             Button("Read a link") { found("https://pair.example/code") }
               .accessibilityIdentifier("demo.link")
           }

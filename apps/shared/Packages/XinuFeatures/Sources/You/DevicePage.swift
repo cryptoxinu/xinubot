@@ -30,6 +30,7 @@ struct DevicePage: View {
           ))
         if Compat.isPhone { NoticesCard(workspace: workspace, stage: stage) }
         OtherDevices(workspace: workspace, stage: stage, roster: roster)
+        AddMac(workspace: workspace, stage: stage)
       }
     } buttons: {
       if !workspace.canApprove {

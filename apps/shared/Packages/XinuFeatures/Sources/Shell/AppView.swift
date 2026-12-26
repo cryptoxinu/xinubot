@@ -169,6 +169,7 @@ struct WorkspaceView: View {
     .modifier(HouseLayer(rooms: rooms, scanner: scanner))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .environment(rooms)
+    .environment(\.codeScanner, scanner)
   }
 
   /// A notice was tapped, or an address of the app. It opens something and does nothing else. What a sheet asks at that

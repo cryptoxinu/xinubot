@@ -87,31 +87,14 @@ public struct PairingScreen: View {
   // MARK: The code
 
   private var camera: some View {
-    ZStack {
-      Tint.camera
-      scanner.view { text in
-        Task { await pairing.scanned(text, deviceName: Compat.deviceName) }
-      }
-      .onPreferenceChange(CameraRefused.self) { isRefused = $0 }
-      if !isRefused {
-        Viewfinder().accessibilityElement().accessibilityLabel("Camera, looking for the code")
-      }
+    CodeCamera(scanner: scanner, isRefused: $isRefused) { text in
+      Task { await pairing.scanned(text, deviceName: Compat.deviceName) }
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("pairing.scan")
   }
 
   private var hint: some View {
-    FirstPlace.hint {
-      VStack(spacing: Space.xs) {
-        Text("Point at the code on your Mac").font(Letters.heading).foregroundStyle(Tint.onCamera)
-          .accessibilityAddTraits(.isHeader)
-        Text("Xinu Host › Pair a phone").font(Letters.message).foregroundStyle(Tint.onCameraLine)
-      }
-      .multilineTextAlignment(.center).overCamera().padding(.horizontal, Space.xl)
-      .frame(maxWidth: .infinity)
-    }
-    .ignoresSafeArea()
-    .allowsHitTesting(false)
+    CameraHint(title: "Point at the code on your Mac", line: "Xinu Host › Pair a phone")
   }
 
   private func match(_ digits: String) -> some View {

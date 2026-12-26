@@ -30,6 +30,16 @@ public struct OfferCode: Codable, Sendable, Equatable {
     self = code
   }
 
+  /// What the owner signs to let this Mac in. Who signs, when and in which epoch is filled in at the signature.
+  public var asked: OwnerBody {
+    .device(
+      OwnerDevice(
+        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", offerId: offer.offerId,
+        offerIssuedAt: offer.issuedAt, offerExpiresAt: offer.expiresAt, name: offer.name,
+        deviceKind: .mac, signPub: offer.signPub, approvePub: offer.approvePub, link: offer.link,
+        hostInstalled: offer.hostInstalled))
+  }
+
   public func text() throws -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

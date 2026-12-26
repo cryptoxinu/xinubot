@@ -190,6 +190,8 @@ public enum SigningRequest: Sendable {
   case decision(VerifiedApproval, ApprovalDecision)
   case renewal(CardRecord)
   case owner(OwnerBody)
+  /// The Mac whose code was scanned.
+  case device(OfferCode)
   /// Several amounts of money, each a request of its own, with one look at the face for all.
   case limits([OwnerLimit])
   /// A permission that the owner asked for on a page, and the change with which it waits.
