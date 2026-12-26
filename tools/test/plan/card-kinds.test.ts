@@ -13,11 +13,11 @@ test('card_kinds: the apps have a word and a creator for every kind of card', ()
   const kinds = known?.match(/\.\w+/g) ?? [];
   assert.ok(kinds.length > 10, 'the generated list of kinds was not found');
   for (const file of ['Words', 'Catalog']) {
+    // A long list of kinds goes over several lines, up to its colon.
     const cases = read(`XinuCards/Sources/XinuCards/${file}.swift`)
-      .split('\n')
-      .filter((line) => line.trimStart().startsWith('case '))
-      .join('\n');
-    const missing = kinds.filter((kind) => !new RegExp(`\\${kind}\\b`).test(cases));
+      .match(/^\s*case \.[^:]*:/gm)
+      ?.join('\n');
+    const missing = kinds.filter((kind) => !new RegExp(`\\${kind}\\b`).test(cases ?? ''));
     assert.deepEqual(missing, [], `${file}.swift names no such kind`);
   }
 });
