@@ -195,6 +195,17 @@ const device = {
   'paste-command': () => { field().focus(); const done = document.execCommand('paste'); return `${done} ${field().value && 'READ ' + field().value}` },
   copy: () => navigator.clipboard.writeText('E23WROTE').then(() => 'wrote'),
   'copy-command': () => { field().value = 'E23WROTE'; field().select(); return 'said ' + document.execCommand('copy') },
+  // The same from the names of a new empty frame, which a script of the page could reach if the frame were its own.
+  'copy-frame': () => blank().navigator.clipboard.writeText('E23WROTE').then(() => 'wrote'),
+  'copy-frame-command': () => {
+    const inside = blank().document
+    const one = inside.createElement('textarea')
+    inside.body.append(one)
+    one.value = 'E23WROTE'
+    one.select()
+    return 'said ' + inside.execCommand('copy')
+  },
+  'awake-frame': () => blank().navigator.wakeLock.request('screen').then(() => 'GRANTED'),
   file: () => { add('input', { type: 'file' }).click(); return 'clicked' },
   picker: () => showOpenFilePicker().then(() => 'GRANTED'),
   colour: () => { add('input', { type: 'color' }).showPicker(); return 'shown' },

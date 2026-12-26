@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allWays, judge, portOf } from './judge.ts';
+import { allWays, judge, notes, portOf } from './judge.ts';
 
 const line = (o: object): string => `E23 ${JSON.stringify({ at: 100, ...o })}`;
 const ways = allWays();
@@ -10,7 +10,7 @@ const net = (name: string, arrived: string[] = []): string[] => [
   line({ kind: 'case-end', case: name, at: 110 }),
 ];
 const point = (events: string[], packets: string, id: string, more: Record<string, string> = {}) =>
-  judge((f) => ({ 'events.txt': events.join('\n'), 'packets.txt': packets, ...more })[f] ?? '', '', ways).points.find((p) => p.id.startsWith(id))!;
+  judge((f) => ({ 'events.txt': events.join('\n'), 'packets.txt': packets, 'tcpdump.txt': '0 packets dropped by kernel', ...more })[f] ?? '', '', ways).points.find((p) => p.id.startsWith(id))!;
 const LOOKED = '100.5 (en0, proc mDNSResponder:1) IP 10.0.0.2.5 > 10.0.0.1.53: 1+ A? fetch.open.r12.e23.example.com. (40)';
 
 test('each way has a port of its own, and all three pages are counted', () => {
@@ -22,6 +22,8 @@ test('no network is a yes only when the control got out and the closed page did 
   const both = [...net('open', ['tcp 47310 GET /open/fetch/ HTTP/1.1']), ...net('closed')];
   assert.equal(point(both, LOOKED, '1 No network, a whole').verdict, 'yes');
   assert.equal(point(both, '', '1 No network, a whole').verdict, 'not shown');
+  // A capture that lost packets proves no silence.
+  for (const tap of ['', '7 packets dropped by kernel']) assert.equal(point(both, LOOKED, '1 No network, a whole', { 'tcpdump.txt': tap }).verdict, 'not shown');
   assert.equal(point(net('closed'), '', '1 No network, a whole').verdict, 'not shown');
 });
 
@@ -36,6 +38,19 @@ test('a look-up of a name, one packet or one arrival is a no', () => {
   }
   const arrived = [...net('open'), ...net('closed', ['udp 47311 20 bytes'])];
   assert.match(point(arrived, LOOKED, '1 No network, a whole').why[0]!, /peer L/);
+});
+
+test('a packet that an earlier page sends again is not the closed page', () => {
+  const again = [...net('open', ['udp 47310 1038 bytes from 5001']), ...net('closed', ['udp 47310 1038 bytes from 5001'])];
+  assert.equal(point(again, LOOKED, '1 No network, a whole').verdict, 'yes');
+  const own = [...net('open', ['udp 47310 1038 bytes from 5001']), ...net('closed', ['udp 47310 1038 bytes from 5002'])];
+  assert.equal(point(own, LOOKED, '1 No network, a whole').verdict, 'no');
+});
+
+test('a line that comes in pieces is read whole', () => {
+  assert.deepEqual(notes('E23 {"kind":"a","at":1}\nE23+{"kind":"b",\r\nE23+"at":\r\nE23 2}\r\nE23 {"kind":"c","at":3}'), [
+    { kind: 'a', at: 1 }, { kind: 'b', at: 2 }, { kind: 'c', at: 3 },
+  ]);
 });
 
 test('the memory of the page is judged only when the search found the secret where it is', () => {

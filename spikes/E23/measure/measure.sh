@@ -30,7 +30,8 @@ launch() {
   local log="$1" limit="$2" until="$3"; shift 3
   case "$kind" in
     mac) "$app/Contents/MacOS/E23" "$@" >"$log" 2>"$log.err" & ;;
-    sim) xcrun simctl launch --console --terminate-running-process "$device" "$id" "$@" >"$log" 2>"$log.err" & ;;
+    # An app of the simulator may write to this Mac's disk. Its console is kept beside it.
+    sim) : >"$log"; xcrun simctl launch --console --terminate-running-process "$device" "$id" "$@" --log "$log" >"$log.err" 2>&1 & ;;
     phone) xcrun devicectl device process launch --console --terminate-existing --device "$device" "$id" -- "$@" >"$log" 2>"$log.err" & ;;
   esac
   local pid=$! end=$((SECONDS + limit))
@@ -57,25 +58,35 @@ if [[ "$kind" == phone ]]; then
   interface="$(rvictl -s "$device" | grep -oE 'rvi[0-9]+' | head -1)"
   [[ -n "$interface" ]] || { echo "no capture of the phone: is it at the cable, unlocked and trusted?"; exit 2; }
   sudo tcpdump -i "$interface" -s 600 -w "$work/packets" >"$out/tcpdump.txt" 2>&1 &
+  tap=$!
 else
-  sudo tcpdump -i pktap,all -s 600 -w "$work/packets" >"$out/tcpdump.txt" 2>&1 &
+  # The witness: little enough that none is lost, which the judge asks for. Look-ups of names, our addresses and our ports.
+  [[ "$sitting" == 1 ]] || sudo sysctl -w debug.bpf_maxbufsize=16777216 >/dev/null
+  ours='port 53 or port 853 or port 5353 or port 3478 or net 198.51.100.0/24 or portrange 47310-47313'
+  way="$(route -n get default | awk '/interface:/ { print $2 }')"
+  : >"$out/tcpdump.txt"
+  for one in "$way" lo0; do sudo tcpdump -i "$one" -B 16384 -s 600 -w "$work/packets-$one" "$ours" 2>>"$out/tcpdump.txt" & done
+  # Beside it everything, with the name of the process that sent it. It may lose some, so it proves no silence.
+  sudo tcpdump -i pktap,all -B 16384 -s 300 -w "$work/packets" >"$out/tcpdump-all.txt" 2>&1 &
+  tap=$!
 fi
-tap=$!
 if [[ "$kind" != phone ]]; then
-  (while true; do ps -axo pid=,rss=,comm= | awk -v at="$(date +%s)" '/WebKit.WebContent/ { print at, $1, int($2 / 1024) }'; sleep 1; done) >"$out/processes.txt" &
+  (while true; do ps -axo pid=,rss=,time=,comm= | awk -v at="$(date +%s)" '/WebKit.WebContent/ { print at, $1, int($2 / 1024), $3 }'; sleep 1; done) >"$out/processes.txt" &
   sampler=$!
 fi
 sleep 4
 
 say "$kind: every case"
-launch "$out/events.txt" 1000 '"kind":"finished"' --run "$run" --mode "$([[ $sitting == 1 ]] && echo sitting || echo all)"
+launch "$out/events.txt" 1100 '"kind":"finished"' --run "$run" --mode "$([[ $sitting == 1 ]] && echo sitting || echo all)"
 picture end; end_it
 sleep 2
 
 say "$kind: the capture"
 sudo pkill -INT -f "$work/packets"; wait "$tap" 2>/dev/null; tap=''
+sleep 2
 # Only what bears one of our names, addresses or ports, or comes from the web engine, is kept. Nothing else of this machine.
-sudo tcpdump -r "$work/packets" -k NP -n -tt 2>>"$out/tcpdump.txt" |
+{ for one in "$work"/packets-*; do [[ ! -s "$one" ]] || sudo tcpdump -r "$one" -n -tt 2>/dev/null; done
+  sudo tcpdump -r "$work/packets" -k NP -n -tt 2>/dev/null; } |
   grep -E "e23\.example|198\.51\.100\.|\.4731[0-3][ :>]|[Ww]eb[Kk]i" | cut -c1-400 >"$out/packets.txt"
 echo "$(wc -l <"$out/packets.txt") packets kept of $(sudo tcpdump -r "$work/packets" -n 2>/dev/null | wc -l | tr -d ' ')" | tee "$out/packets-count.txt"
 
@@ -103,6 +114,7 @@ done
 
 [[ "$sitting" == 0 ]] || { say "$kind: done"; exit 0; }
 
+cc -O2 -o "$work/memory" "$here/memory.c" || echo 'NO TOOL for the memory' | tee -a "$out/trouble.txt"
 for how in closed leaky; do
   say "$kind: the memory of the page's process ($how)"
   launch "$out/memory-$how.txt" 60 '"kind":"holding"' --run "$run" --mode memory --case "$how"
@@ -112,23 +124,17 @@ for how in closed leaky; do
     pid="$(grep '"kind":"holding"' "$out/memory-$how.txt" | grep -oE "\"$who\":[0-9]+" | head -1 | cut -d: -f2)"
     echo "$how $who"
     footprint -p "$pid" 2>/dev/null | grep -i 'footprint' | head -2
-    sudo gcore -o "$work/core" "$pid" >"$work/gcore.txt" 2>&1 & g=$!
-    for _ in {1..90}; do kill -0 $g 2>/dev/null || break; sleep 1; done; sudo kill $g 2>/dev/null
-    if [[ ! -s "$work/core" ]]; then
-      sudo lldb --batch -p "$pid" -o "process save-core --style modified-memory $work/core" >>"$work/gcore.txt" 2>&1 & g=$!
-      for _ in {1..90}; do kill -0 $g 2>/dev/null || break; sleep 1; done; sudo kill $g 2>/dev/null
-    fi
-    if [[ -s "$work/core" ]]; then
-      sudo python3 -I "$here/search.py" - "$secret,E23SECRET" "$work/core"; sudo du -m "$work/core" | cut -f1 | sed 's/^/MB /'
-    else echo "NO IMAGE: $(tr '\n' ' ' <"$work/gcore.txt" | cut -c1-300)"; fi
-    sudo rm -f "$work/core"
+    sudo "$work/memory" "$pid" "$secret" E23SECRET
   done >>"$out/memory.txt" 2>&1
   end_it
 done
 
+# The control for each question of the system takes nine minutes: E23_PROMPTS=1. Without it the closed page alone, where one would show.
+[[ $kind == mac || "${E23_PROMPTS:-0}" == 1 ]] || { say "$kind: done"; exit 0; }
 for how in open closed; do
+  [[ $how == closed || "${E23_PROMPTS:-0}" == 1 ]] || continue
   for way in camera microphone screen place motion paste file print share fullscreen notify passkey pay speech; do
-    [[ $how == closed && ! " camera place share " == *" $way "* ]] && continue
+    [[ $how == closed && ! " camera place paste " == *" $way "* ]] && continue
     log="$out/prompt-$how-$way.txt"
     launch "$log" 25 '"kind":"device"' --run "$run" --mode prompt --way "$way" --case "$how"
     picture "prompt-$how-$way"; end_it

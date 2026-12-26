@@ -40,15 +40,19 @@ final class Listener: @unchecked Sendable {
       let text = String(decoding: data ?? Data(), as: UTF8.self)
       let line =
         port == 47310 && kind == "tcp"
-        ? text.prefix { $0 != "\r" && $0 != "\n" } : "\(data?.count ?? 0) bytes"
-      self.arrived.append("\(kind) \(port) \(line)")
+        ? String((data?.first == 0x16 ? "sealed" : text.prefix { !$0.isNewline }).prefix(200))
+        : "\(data?.count ?? 0) bytes"
+      // The sender's port tells a packet that an earlier page sends again from one of this page.
+      var from = "?"
+      if case .hostPort(_, let sender) = connection.endpoint { from = "\(sender.rawValue)" }
+      self.arrived.append("\(kind) \(port) \(line) from \(from)")
       guard kind == "tcp", port == 47310 else {
         connection.cancel()
         return
       }
       let kept = line.contains("/keep/")
       let away = line.contains("attachment") || line.contains("a.bin")
-      let body = kept ? String(line) : "x"
+      let body = kept ? line : "x"
       let head = [
         "HTTP/1.1 200 OK", "Content-Length: \(body.utf8.count)", "Access-Control-Allow-Origin: *",
         "Content-Type: \(away ? "application/octet-stream" : "text/html")",

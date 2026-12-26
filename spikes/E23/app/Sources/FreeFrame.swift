@@ -26,7 +26,7 @@ struct Layers: OptionSet {
   static let cancel = Layers(rawValue: 32)
   /// A data store that is never on the disk.
   static let store = Layers(rawValue: 64)
-  /// A script of ours takes the peer connection away before the page starts.
+  /// A script of ours takes away, before the page starts, what no setting shuts: peer connections, the clipboard, staying awake.
   static let shave = Layers(rawValue: 128)
 
   static let all: Layers = [.policy, .rules, .proxy, .lockdown, .names, .cancel, .store, .shave]
@@ -128,9 +128,17 @@ final class FreeFrame: NSObject {
   func count(_ what: String) { counts[what, default: 0] += 1 }
 
   static let shaving = """
-    for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport', 'SharedWorker']) {
-      try { delete window[name] } catch {}
-      try { Object.defineProperty(window, name, { value: undefined, configurable: false, writable: false }) } catch {}
+    const gone = {
+      window: ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport', 'SharedWorker'],
+      Navigator: ['clipboard', 'wakeLock', 'share', 'canShare'],
+      Document: ['execCommand'],
+    };
+    for (const [of, names] of Object.entries(gone)) {
+      const from = of === 'window' ? window : window[of].prototype;
+      for (const name of names) {
+        try { delete from[name] } catch {}
+        try { Object.defineProperty(from, name, { value: undefined, configurable: false, writable: false }) } catch {}
+      }
     }
     """
   static let list = """

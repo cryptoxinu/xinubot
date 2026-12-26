@@ -86,6 +86,11 @@ final class Run: ObservableObject {
   let listener = Listener()
   /// Something of the app's that no page may ever hold: made while it runs, so it stands in no file.
   private let secret = "E23SECRET" + UUID().uuidString + "-xinu-host.e23.example.com:4777"
+  private static let piece = 700
+  private let log = Order.value("log").flatMap { path -> FileHandle? in
+    FileManager.default.createFile(atPath: path, contents: nil)
+    return FileHandle(forWritingAtPath: path)
+  }
   private var number = 0
   private var stage: HostView?
   private var began = false
@@ -97,7 +102,22 @@ final class Run: ObservableObject {
     guard JSONSerialization.isValidJSONObject(all),
       let data = try? JSONSerialization.data(withJSONObject: all, options: [.sortedKeys])
     else { return }
-    print("E23 " + String(decoding: data, as: UTF8.self))
+    // A console that is carried over (the simulator's) stops at a line that is too long, and the app with it: there the
+    // lines go into a file, and on the phone they come in pieces.
+    if let log {
+      log.write(Data("E23 ".utf8) + data + Data("\n".utf8))
+      return
+    }
+    let text = String(decoding: data, as: UTF8.self)
+    #if os(iOS)
+      let letters = Array(text)
+      for from in stride(from: 0, to: letters.count, by: Self.piece) {
+        let to = min(from + Self.piece, letters.count)
+        print((to < letters.count ? "E23+" : "E23 ") + String(letters[from..<to]))
+      }
+    #else
+      print("E23 " + text)
+    #endif
     fflush(stdout)
   }
 
@@ -169,21 +189,19 @@ final class Run: ObservableObject {
 
   private func network(short: Bool) async {
     let without: [(String, Layers)] = Layers.named.filter { !["cancel", "store"].contains($0.0) }
+    // What is closed comes first: an open page's packets are sent again for seconds after it is gone.
     var cases: [(String, Layers, String)] = [
-      ("still-open", [], "still.html"), ("still", .all, "still.html"), ("open", [], "escape.html"),
-      ("closed", .all, "escape.html"), ("scripts-off", .all, "scripts-off.html"),
-      ("scripts-off-open", [], "scripts-off.html"), ("worker", .all, "worker.html"),
-      ("worker-open", [], "worker.html"),
+      ("still", .all, "still.html"), ("closed", .all, "escape.html"),
+      ("scripts-off", .all, "scripts-off.html"), ("worker", .all, "worker.html"),
+      ("still-open", [], "still.html"),
     ]
     for (name, layer) in without where !short || name == "lockdown" || name == "policy" {
       cases.append(("without-\(name)", Layers.all.subtracting(layer), "escape.html"))
     }
-    if !short {
-      for (name, layer) in Layers.named
-      where ["policy", "rules", "proxy", "lockdown"].contains(name) {
-        cases.append(("only-\(name)", layer, "escape.html"))
-      }
-    }
+    cases += [
+      ("scripts-off-open", [], "scripts-off.html"), ("worker-open", [], "worker.html"),
+      ("open", [], "escape.html"),
+    ]
     for (name, layers, page) in cases {
       _ = listener.take()
       note(
@@ -209,7 +227,7 @@ final class Run: ObservableObject {
           "front": Eyes.shared.inFront(),
         ])
       one.close()
-      await rest(1)
+      await rest(layers.contains(.policy) ? 2 : 5)
       note("case-end", ["case": name])
     }
   }
@@ -327,7 +345,8 @@ final class Run: ObservableObject {
   private static let asks = [
     "camera", "microphone", "screen", "devices", "place", "motion", "motion-events", "paste",
     "paste-command", "copy",
-    "copy-command", "file", "picker", "colour", "print", "share", "alert", "confirm", "prompt",
+    "copy-command", "copy-frame", "copy-frame-command", "awake-frame", "file", "picker", "colour",
+    "print", "share", "alert", "confirm", "prompt",
     "fullscreen", "pointer", "notify",
     "passkey", "pay", "speech", "awake", "gamepads",
   ]
@@ -446,12 +465,13 @@ final class Run: ObservableObject {
   private func leash(short: Bool) async {
     guard let stage else { return }
     // Off the screen. The control lets an unseen page go on.
-    let unseen: [(String, Layers, WKPreferences.InactiveSchedulingPolicy, Bool)] = [
-      ("closed", .all, .suspend, false), ("control", .all, .none, false),
-      ("closed-sound", .all, .suspend, true),
-      ("open-sound", [], .suspend, true),
+    let unseen: [(String, Layers, WKPreferences.InactiveSchedulingPolicy, Bool, Double)] = [
+      ("closed", .all, .suspend, false, 6), ("control", .all, .none, false, 6),
+      ("closed-long", .all, .suspend, false, 30),
+      ("closed-sound", .all, .suspend, true, 6),
+      ("open-sound", [], .suspend, true, 6),
     ]
-    for (name, layers, policy, sound) in unseen {
+    for (name, layers, policy, sound, away) in unseen {
       let one = await frame("hidden-\(name)", layers, "leash.html", whenIdle: policy)
       _ = await one.ready()
       if sound { note("sound", ["case": name, "said": await one.ask("play()") ?? "no answer"]) }
@@ -460,10 +480,10 @@ final class Run: ObservableObject {
       let view = one.web
       if sound && name == "closed-sound" { await view?.setAllMediaPlaybackSuspended(true) }
       view?.removeFromSuperview()
-      await rest(6)
+      await rest(away)
       if let view { stage.addSubview(view) }
       let after = await one.ask("how()", within: 4) ?? ""
-      note("hidden", ["case": name, "before": before, "after": after, "away": 6])
+      note("hidden", ["case": name, "before": before, "after": after, "away": away])
       one.close()
       await rest(0.3)
     }
@@ -471,7 +491,7 @@ final class Run: ObservableObject {
       await held()
     #endif
     // An endless loop: the app asks twice a second and ends the page when 5 seconds go by without an answer.
-    for start in 1...2 {
+    for start in 1...(short ? 2 : 1) {
       let one = await frame("loop", .all, "leash.html")
       _ = await one.ready()
       let process = one.process
@@ -489,6 +509,7 @@ final class Run: ObservableObject {
       let noticed = Date().timeIntervalSince(began)
       one.close()
       let closed = Date()
+      note("loop-closed", ["page": Int(process ?? 0)])
       var gone = -1.0
       while Date().timeIntervalSince(closed) < 25 {
         if alive(process) == "no" {
