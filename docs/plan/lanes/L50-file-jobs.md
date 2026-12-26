@@ -168,10 +168,11 @@ left as `unknown` and removes their folders.
 14. Audit entries hold job id, kind, route, state and the names of failed checks, and no file name or text.
 
 33. **No request is spent on waiting.** `start` holds its answer until the job has ended or 50 seconds have passed,
-    so a job of the usual size is one tool call and its result. `status` of a job that still runs holds the same
-    way. A job of 180 seconds therefore costs at most four tool calls, and one of 900 at most nineteen. While it
-    holds, code writes the progress line from the helper's count ("page 12 of 40"). Rule 13 stands: with no job
-    there is nothing that waits.
+    so a job of the usual size is one tool call and its result. `status` of a job that still runs holds up to ten
+    minutes: the engine ends a run at the fourth call in a row that is the same as the one before (L03 rule 6), and
+    three of them last for the longest job and one before it. A job of 180 seconds costs two tool calls, and one of
+    900 at most three. While it holds, code writes the progress line from the helper's count ("page 12 of 40"). Rule 13
+    stands: with no job there is nothing that waits.
 34. **What cannot be done here says why** (R-339). A kind of L50b asked for in L50a answers the `notYet` row
     `not_built` with lane `L50b`; a row that is off answers `not_allowed` with its `why`; a row that needs the host
     unlocked, asked while it is locked, answers `needs_you` with that one thing. None of them starts a job, makes a
