@@ -28,8 +28,8 @@ test('manifest.complete: what must fail', async (t) => {
     ],
     'a namespace without a row': [{ ...real, namespaces: ['apple.notes'] }, /apple\.notes is neither/],
     'a source of tools without a row': [
-      { ...real, operations: [...real.operations, { ...extra, place: 'mcp:*.*' }] },
-      /mcp:\*\.\* is neither/,
+      { ...real, operations: [...real.operations, { ...extra, place: 'plugin:*.*' }] },
+      /plugin:\*\.\* is neither/,
     ],
     'a row for nothing': [
       withPresent({ ...PRESENT, on: [...PRESENT.on, { ...first, rowId: 'talk.card_text', operation: 'x' }] }),
