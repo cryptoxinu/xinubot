@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import type { JsonObject, PairingOffer } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import { XinuError } from '../../src/errors.ts';
 import { UNREACHABLE } from '../../src/gateway/offered.ts';
 import { HOST_LINK, LinkWay, newLinkKey } from '../support/link-way.ts';
 import type { Paired } from '../support/paired.ts';
-import { ScriptedClients, type ScriptedDevice, until } from '../support/scripted-client.ts';
+import { Refused, ScriptedClients, type ScriptedDevice, until } from '../support/scripted-client.ts';
 import { type Told, toldGateway } from '../support/told.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -116,7 +116,11 @@ void test('link.offered_mac: a Mac that cannot be reached is not in, and no key 
   const p = await toldGateway(t);
   const mac = macOf(p);
   const nobody = async (name: string, enrolled: Promise<JsonObject>): Promise<void> => {
-    await assert.rejects(enrolled, { code: 'unreachable', message: UNREACHABLE }, name);
+    await assert.rejects(
+      enrolled,
+      (e) => e instanceof Refused && e.code === 'unreachable' && e.answer.body['message'] === UNREACHABLE,
+      name,
+    );
     await until(() => p.told.last?.offered === undefined, `the shorter list: ${name}`);
     assert.equal(devices(p), 1, name);
     // What Xinu Host has once stored and taken back is revoked there, and the Mac shows its next code with the same keys.

@@ -371,7 +371,7 @@ for (const [name, change, why] of offers) {
   cases.push({
     name,
     type: 'PairingOffer',
-    input: { ...offer },
+    input: offer as unknown as Json,
     canonical,
     sha256: sha256Hex(canonical),
     publicKey,
