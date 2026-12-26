@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, UpdateStatus } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { diskError } from '../../src/errors.ts';

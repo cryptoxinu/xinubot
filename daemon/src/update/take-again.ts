@@ -28,9 +28,15 @@ const FULL =
 const OTHER =
   'Xinu Bot tries it again each minute. If that does not help, restart your Mac. If it stays like this, take the next version as soon as "Update" offers one. Until then your bots stand still, and nothing of yours is lost.';
 
+interface Parts {
+  host: () => Host;
+  wait: (ms: number) => Promise<void>;
+  isOver: () => boolean;
+}
+
 /** Whatever the owner took away after the copy was made does not come back with it (R-542, point 14). */
 export class TakesAgain {
-  readonly #p: { host: () => Host; wait: (ms: number) => Promise<void>; isOver: () => boolean };
+  readonly #p: Parts;
   readonly #how = new Map<TakenKind, TakeAgain>();
   /** Purges of ours and not of the owner, of which nobody has to be told. */
   readonly #ours = new Set<string>();
@@ -43,7 +49,7 @@ export class TakesAgain {
   #isWatched = false;
   #isTold = false;
 
-  constructor(p: TakesAgain['#p']) {
+  constructor(p: Parts) {
     this.#p = p;
   }
 
