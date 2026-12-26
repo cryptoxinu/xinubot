@@ -115,7 +115,7 @@ final class TestWindow {
   func read(_ on: Bool) {
     isRead = on
     NSApplication.shared.perform(
-      Selector(("accessibilitySetValue:forAttribute:")), with: on as NSNumber,
+      NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: on as NSNumber,
       with: "AXEnhancedUserInterface")
   }
 
