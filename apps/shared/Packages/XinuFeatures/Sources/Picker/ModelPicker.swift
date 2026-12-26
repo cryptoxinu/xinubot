@@ -16,6 +16,8 @@ protocol PickerHost: AnyObject, Sendable {
   func botNames() async -> [Slug: String]
   func now(_ mutation: Mutation) async throws -> JSONValue
   func browse(_ url: URL) async -> Bool
+  func keep(secret value: String, as name: SecretName) async throws -> Bool
+  func tell(price input: Int, _ output: Int, of model: Prices.Missing) async throws
 }
 
 extension Workspace: PickerHost {}
@@ -55,7 +57,7 @@ struct EveryonePreview: Decodable, Equatable, Sendable {
 /// Which model answers, and the taps that change it. One sheet shows it, and its pages take turns there.
 @MainActor @Observable
 final class ModelPicker {
-  enum Page: Equatable { case models, bounds, everyone }
+  enum Page: Equatable { case models, bounds, everyone, price }
 
   @ObservationIgnored let host: any PickerHost
   @ObservationIgnored private let stage: Stage
@@ -75,6 +77,8 @@ final class ModelPicker {
   /// The change for everyone that is being looked at, and the model of it. Nil in there is Automatic.
   private(set) var preview: EveryonePreview?
   private(set) var wanted: PickerModel?
+  /// The one whose price the owner is asked for.
+  private(set) var unpriced: PickerModel?
   private(set) var keepsOwn = true
   /// Something changed while the owner looked, so what is shown is a new look.
   private(set) var hasChanged = false
@@ -218,6 +222,10 @@ final class ModelPicker {
 
   /// The button of a model that cannot be used now.
   func help(_ model: PickerModel) async {
+    if model.not?.help == .price {
+      unpriced = model
+      return show(.price)
+    }
     guard let signIn = model.ref.profile else { return }
     switch model.not?.help {
     case .allow:
@@ -230,6 +238,18 @@ final class ModelPicker {
       }
     case .signIn: leave(for: SignInsSurface.route(to: signIn))
     case .price, .unknown, nil: break
+    }
+  }
+
+  /// What a million tokens of it cost, in and out. Nothing may ask it before.
+  func tell(price input: Int, _ output: Int) async {
+    guard let model = unpriced else { return }
+    await work {
+      try await self.host.tell(
+        price: input, output,
+        of: Prices.Missing(provider: model.ref.provider, model: model.ref.model))
+      await self.load()
+      self.page = .models
     }
   }
 

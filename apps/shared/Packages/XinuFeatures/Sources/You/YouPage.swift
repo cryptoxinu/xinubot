@@ -26,7 +26,9 @@ struct YouPage: View {
               "checklist", "Set up", line: SetUpWords(next).title, id: "you.setup"
             ) { go(.setUp) }
           }
-          PageCard("dollarsign.circle", "Models", line: "What they cost", id: "you.models") {
+          PageCard(
+            "dollarsign.circle", "Models", line: "Who answers, and what it costs", id: "you.models"
+          ) {
             go(.models)
           }
           PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {

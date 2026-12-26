@@ -17,7 +17,6 @@ public enum Place: Hashable, Sendable {
   case mac
   case device
   case setUp
-  case key
   case limits
   case models
   /// Changes of the rules that wait for a signature, and a folder to share.
@@ -121,7 +120,6 @@ struct PhoneShell: View {
       case "mac": return .mac
       case "device": return .device
       case "setup": return .setUp
-      case "key": return .key
       case "limits": return .limits
       case "models": return .models
       case "waiting": return .waiting
@@ -138,7 +136,7 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "device",
-    /// "setup", "key", "limits", "models", "waiting", "folder", "kept", the name of a surface,
+    /// "setup", "limits", "models", "waiting", "folder", "kept", the name of a surface,
     /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
@@ -181,7 +179,6 @@ struct PlaceView: View {
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .device: DevicePage(workspace: workspace, stage: stage)
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
-    case .key: ModelKeyPage(workspace: workspace, roster: roster, stage: stage)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
     case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .waiting: WaitingRulePage(workspace: workspace, stage: stage, go: go)

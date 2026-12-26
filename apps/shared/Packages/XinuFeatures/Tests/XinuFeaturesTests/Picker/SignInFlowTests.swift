@@ -35,14 +35,70 @@ import XinuSync
     let flow = await scene.signIn(through: "openai-key")
     flow.key = "worn-out"
     await flow.open()
-    #expect(flow.page == .start && flow.signIn?.state == .lost)
-    #expect(flow.signIn?.text.contains("refused") == true)
-    flow.show(.key)
+    #expect(flow.page == .key && flow.signIn?.state == .needsKey)
+    #expect(flow.problem?.hasPrefix("OpenAI did not take this key.") == true)
+    // The same key again would bring the same answer.
+    #expect(flow.key.isEmpty)
     flow.key = "good-key"
+    #expect(flow.problem == nil)
     await flow.handOver()
     #expect(flow.page == .allow)
     #expect(await scene.asked("/models/doors/openai-key").count == 1)
     #expect(flow.model.answer?.signIns.count == 1)
+  }
+
+  /// A company shows its key only once, so it stays in the field when it could not be tried.
+  @Test func aKeyThatCouldNotBeTriedStaysInTheField() async throws {
+    let scene = try await PickerScene()
+    scene.demo.models.turn { $0.isSilent = true }
+    let flow = await scene.signIn("acc_claude")
+    flow.show(.key)
+    flow.key = "good-key"
+    await flow.handOver()
+    #expect(flow.page == .key && flow.key == "good-key")
+    #expect(flow.problem?.hasPrefix("Claude did not answer, so this key was not tried") == true)
+    #expect(flow.signIn?.state == .works)
+    scene.demo.models.turn { $0.isSilent = false }
+    await flow.handOver()
+    #expect(flow.problem == nil && flow.key.isEmpty)
+  }
+
+  @Test func aKeyIsForgottenByItself() async throws {
+    let scene = try await PickerScene()
+    let flow = SignInFlow(
+      "acc_claude", model: SignInsModel(host: scene.workspace), stage: scene.stage,
+      forget: .milliseconds(5))
+    flow.key = "left behind"
+    try await eventually("gone") { flow.key.isEmpty }
+  }
+
+  /// From a Mac where nothing is signed in to bots that can answer: one key and one signature.
+  @Test func aNewMacCanAnswerAfterOneSignature() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    let stage = Stage(host: workspace, catalog: Catalog(registrations))
+    let setUp = SetUpModel()
+    await setUp.read(from: workspace)
+    #expect(!setUp.isDone(.modelKey))
+    let flow = SignInFlow(
+      door: "claude-key", model: SignInsModel(host: workspace), stage: stage)
+    await flow.model.load()
+    flow.key = "good-key"
+    await flow.open()
+    flow.doesNotTrain = true
+    await flow.allow()
+    #expect(flow.isDone && flow.problem == nil)
+    #expect(await demo.daemon.settings.answers.isEmpty)
+    flow.closed()
+    try await eventually("the sheet of the signature") { stage.signing != nil }
+    guard case .owner(.policy(let policy))? = stage.signing?.request else {
+      Issue.record("not a change of the rules")
+      return
+    }
+    try await workspace.submit(.policy(policy), reason: "Confirm")
+    await setUp.read(from: workspace)
+    #expect(setUp.isDone(.modelKey))
+    let answer = try await workspace.modelPicker(PickerPlace.everyone.query)
+    #expect(PickerWords.short(answer) == "Automatic")
   }
 
   @Test func aKeyThatIsKeptAsideSaysSo() async throws {

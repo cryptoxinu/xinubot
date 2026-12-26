@@ -9,7 +9,8 @@ those of `docs/design/DESIGN.md`; nothing here is a form.
 **Where it opens.** From the name of the model in the head of a talk: one tap from the talk, on the phone and the Mac. It
 is one sheet, on the phone half as high as the screen until it is drawn up. The app shows one sheet at a time, so the
 bounds (section 2) and the look at everyone are pages of this one with "Back", and a signature or the sheet of a sign-in
-comes when it has closed. Also from the page of a bot ("Thinks with") and from "Models" (for everyone).
+comes when it has closed. Also from the page of a bot ("Thinks with") and from "Models" (for everyone, "Who answers").
+In the talk it is a small pill under the head: "Automatic", the name of the chosen model, or "No model yet".
 
 **What it shows,** from top to bottom, all from `GET /models/picker?scope=&id=`:
 
@@ -30,7 +31,8 @@ comes when it has closed. Also from the page of a bot ("Thinks with") and from "
    "Work may not use it yet", "Its price is not known", "Needs you to sign in again". When something can be done, the
    line ends with one button: "Allow", "Sign in", "Tell the price". "Allow" asks for a signature for this one model; where
    nothing of its sign-in is allowed yet it leads to the page of section 3 that allows all of it at once. A model can be
-   chosen all the same when it only waits; then the line under Automatic says who answers until then.
+   chosen all the same when it only waits; then the line under Automatic says who answers until then. "Tell the price"
+   opens a page of the picker with the two numbers of a price list, for a million tokens in and out.
 5. *At the end* "Add a sign-in", which opens section 3.
 
 **What a tap does.** For this chat or a bot it holds at once: `POST /models/choice` with `mode: "fixed"` and the `ref` as it
@@ -86,6 +88,10 @@ those in use.
   use is switched off in that account (`extraUseAsk`), as only the owner can see that; without a yes the plan answers nothing.
 - *What a plan is for:* one line, "Answers when you write. Timers and routines use another way." What is left of it are the
   numbers of its own program: "62 % left, full again at 18:00". The line of an OpenAI plan adds "shared with ChatGPT".
+- *A key that is not taken:* the Mac tries each key at the company first. One that is refused is not kept, the field is empty
+  again and the sheet says so. When the company does not answer, the one before stays and the new one stays in the field, as
+  a company shows a key only once. A key that nobody touches leaves the field after two minutes, and at once when the app is
+  no longer in front.
 - *A key that waits:* when the device is not trusted at the Mac yet, the key is kept aside there and the sheet says so.
 - *State:* working, at its limit until, needs a new sign-in, paused, the address does not answer.
 - *Take away:* at the end of a sign-in, in the words "Take this sign-in away". It asks once, says which bots chose one of
@@ -94,7 +100,8 @@ those in use.
 ## 4. In the talk
 
 - Under the last message of a run that Automatic answered, and under no other of the same run: one quiet line in the
-  small letters, `answeredBy` of the message: "Opus 5.6, because this is hard work". A tap opens the picker. With a fixed choice there is none.
+  small letters, `answeredBy` of the message: "Opus 5.6, because this is hard work". It comes when the run is over. A tap opens the picker.
+  With a fixed choice there is none.
 - When only small models are left because of money, the line says so: "Haiku 5.5, because today's spending has reached
   $6.00". Under hard work a button stands at its end, "Use the strong model today anyway" (`offer: "strong_today"`,
   `POST /models/automatic` with `strongToday: true`). It lifts "careful from" until the day ends; the limit of the day

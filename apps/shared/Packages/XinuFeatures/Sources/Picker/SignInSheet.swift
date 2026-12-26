@@ -257,7 +257,7 @@ private struct KeyField: View {
 
   var body: some View {
     SecureField(text: $flow.key, prompt: Text("Paste the key here")) { Text("Key") }
-      .plainEntry().entryLook().privacySensitive()
+      .secretEntry().entryLook()
       .onSubmit { Task { await send() } }
       .accessibilityIdentifier("sign_in.secret")
   }

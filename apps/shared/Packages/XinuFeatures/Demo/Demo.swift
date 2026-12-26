@@ -122,7 +122,7 @@
       let daemon = FakeDaemon()
       self.daemon = daemon
       connections = DemoConnections(daemon)
-      models = DemoModels(connections)
+      models = DemoModels(daemon)
       vault = SoftwareVault(biometry: biometry)
       let pinned = trouble.contains(.anotherMac) ? otherMac.publicKey : daemon.publicKey
       var mirror = mirror
@@ -164,7 +164,8 @@
       await daemon.set { $0 = isNew ? .fresh : Self.settings }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       await connections.install(links: links)
-      await models.install(at: daemon)
+      await models.install()
+      if isNew { models.fill("models_none") }
       if case .scene(let name) = scenario {
         connections.fill(name)
         models.fill(name)

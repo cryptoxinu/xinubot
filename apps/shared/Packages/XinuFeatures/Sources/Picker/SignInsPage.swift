@@ -59,7 +59,10 @@ struct SignInsPage: View {
     }
   }
 
-  private var isCovered: Bool { stage.surface != nil || stage.signing != nil }
+  /// The page can be a sheet itself, and that one covers nothing.
+  private var isCovered: Bool {
+    stage.signing != nil || (stage.surface != nil && stage.surface != SignInsSurface.list)
+  }
   private struct Moment: Equatable { let isLive, isCovered: Bool }
 }
 

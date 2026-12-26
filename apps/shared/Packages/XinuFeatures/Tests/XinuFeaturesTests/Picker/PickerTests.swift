@@ -1,9 +1,11 @@
 import Foundation
+import Look
 import Testing
 import XinuCards
 import XinuCardsTesting
 import XinuDemo
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 @testable import XinuFeatures
@@ -235,6 +237,23 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     }
   }
 
+  /// Nothing may ask a model that costs an unknown amount, so its price is asked for where it is missed.
+  @Test func aPriceIsToldInThePicker() async throws {
+    let scene = try await PickerScene()
+    scene.demo.models.turn {
+      $0.groups[2].models[0].not = PickerModelNot(text: "Nobody knows its price", help: .price)
+    }
+    let picker = await scene.picker(Self.talk)
+    let missing = try model("Open Frontier 3", of: picker)
+    await picker.help(missing)
+    #expect(picker.page == .price && picker.unpriced == missing && !picker.isDone)
+    await picker.tell(price: 2_000_000, 8_000_000)
+    #expect(picker.page == .models && picker.problem == nil)
+    let entry = try #require(await scene.demo.daemon.settings.prices.first)
+    #expect(entry["provider"] == .string("ambient") && entry["model"] == .string(missing.ref.model))
+    #expect(entry["input"] == .integer(2_000_000) && entry["output"] == .integer(8_000_000))
+  }
+
   // MARK: The bounds
 
   @Test func whatAutomaticMayTakeHoldsAtOnce() async throws {
@@ -289,13 +308,27 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     #expect(after.answer?.automatic.families.first?.isOn == true)
   }
 
+  /// What the pill in the talk says.
+  @Test func aPlaceSaysInAWordWhatAnswers() async throws {
+    #expect(PickerWords.short(nil) == "Model")
+    let scene = try await PickerScene()
+    let picker = await scene.picker(Self.talk)
+    #expect(PickerWords.short(picker.answer) == "Automatic")
+    await picker.choose(try model("Opus 5.6", of: picker))
+    await picker.load()
+    #expect(PickerWords.short(picker.answer) == "Opus 5.6")
+    let none = try await PickerScene("models_none").picker(Self.talk)
+    #expect(PickerWords.short(none.answer) == "No model yet")
+  }
+
   // MARK: Under an answer
 
   private func message(
     _ id: MessageId, _ role: MessageRecord.Role = .bot, run: RunId?, _ line: String?
   ) -> MessageRecord {
     MessageRecord(
-      id: id, threadId: "thr_1", role: role, source: role == .bot ? .bot : .owner, blocks: [],
+      id: id, threadId: "thr_1", role: role, source: role == .bot ? .bot : .owner,
+      blocks: [.text(TextBlock(text: "Good morning", inputKind: .typed))],
       runId: run, origin: .agent,
       answeredBy: line.map {
         AnsweredBy(provider: "claude", model: "opus-5.6", name: "Opus 5.6", line: $0)
@@ -312,5 +345,18 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     ])
     #expect(shown.keys.sorted() == ["m3", "m7"])
     #expect(shown["m7"]?.line == "Haiku 5.5, a short question")
+  }
+
+  /// It stands under the message, belongs to it, and comes when the run is over.
+  @Test func theLineStandsUnderItsMessage() {
+    var content = ThreadContent()
+    content.messages = [
+      message("m1", .owner, run: nil, nil), message("m2", run: "r1", "Opus 5.6, hard work"),
+      message("m3", .owner, run: nil, nil),
+    ]
+    let items = Timeline.spaced(Timeline.rows(content))
+    #expect(items.map(\.id) == ["at 0", "m1", "m2", "answered m2", "m3"])
+    #expect(items[3].space == Space.tight && items[4].space == Space.turn)
+    #expect(AnsweredLine.shown(in: content.messages, during: "r1").isEmpty)
   }
 }

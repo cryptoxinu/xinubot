@@ -56,6 +56,14 @@ enum PickerWords {
     }
   }
 
+  /// What answers at a place, in the one or two words that a pill or a card has room for.
+  static func short(_ answer: ModelPickerAnswer?) -> String {
+    guard let answer else { return "Model" }
+    if answer.groups.isEmpty { return "No model yet" }
+    if answer.automatic.isChosen { return "Automatic" }
+    return answer.groups.lazy.flatMap(\.models).first(where: \.isChosen)?.name ?? "Model"
+  }
+
   // MARK: What was chosen
 
   /// `model` is nil when it is left to Automatic.

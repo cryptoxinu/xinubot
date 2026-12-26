@@ -23,6 +23,8 @@
       public var key = "good-key"
       /// The Mac keeps a key aside.
       public var keepsAside = false
+      /// The company does not answer, so a key cannot be tried.
+      public var isSilent = false
       /// So many looks at a sign-in that waits, and then somebody has signed in.
       public var looksUntilSignedIn = 1
       /// What was put down for a signature, by its id.
@@ -40,13 +42,14 @@
     }
 
     private let state = Mutex(State())
-    private let connections: DemoConnections
+    private let daemon: FakeDaemon
 
-    public init(_ connections: DemoConnections) { self.connections = connections }
+    public init(_ daemon: FakeDaemon) { self.daemon = daemon }
 
-    public func install(at daemon: FakeDaemon) async {
+    public func install() async {
       await daemon.turn { daemon in
         let others = daemon.beside
+        // Whoever asks is the daemon itself, so its settings are at hand.
         daemon.beside = { try self.answer($0, $1, $2) ?? others?($0, $1, $2) }
       }
     }
@@ -130,6 +133,10 @@
           state.signIns.removeAll { $0.id == words[2] }
           return Empty()
         case ("POST", _, 2) where isSecret:
+          if !state.keepsAside {
+            guard !state.isSilent else { throw Refusal(.providerError) }
+            guard text("value") == state.key else { throw Refusal(.providerAuth) }
+          }
           state.secrets[words[1]] = text("value")
           return JSONValue.object(state.keepsAside ? ["waits": .bool(true)] : [:])
         default: return nil
@@ -230,7 +237,7 @@
 
     // MARK: The signature
 
-    /// The text that is signed stands with those of the connections, as there is one policy.
+    /// It stands among the changes that wait, and opens its spaces once it is signed.
     private func ask(_ state: inout State, _ body: JSONObject) throws -> ModelAllowAnswer {
       var body = body
       if body["clientOpId"] == nil { body["clientOpId"] = .string("op") }
@@ -244,17 +251,18 @@
         asked.every == true
         ? "every model of \(signIn.vendorName) through this sign-in"
         : (asked.models ?? []).joined(separator: " and ")
-      let diff = asked.spaces.map { "+ \($0) may use \(what)" }.joined(separator: "\n")
-      let change = PolicyNow.Change(
-        pendingId: id, diff: diff, diffDigest: sha256Hex(diff), policyVersion: 3)
-      connections.turn { $0.rules.pending.append(change) }
+      let change = FakeSettings.Waiting(
+        id: id, diff: asked.spaces.map { "+ \($0) may use \(what)" }.joined(separator: "\n"),
+        words: asked.spaces.map { "\($0.capitalized) may use \(what)." },
+        spaces: Set(asked.trainsNot == true ? asked.spaces : []))
+      daemon.assumeIsolated { $0.settings.waiting.append(change) }
       state.asked[id] = asked
       return ModelAllowAnswer(pendingId: id)
     }
 
     /// What waits no longer was signed.
     private func settleSigned() {
-      let waiting = Set(connections.turn { $0.rules.pending.map(\.pendingId) })
+      let waiting = daemon.assumeIsolated { Set($0.settings.waiting.map(\.id)) }
       turn { state in
         for (id, asked) in state.asked where !waiting.contains(id) {
           state.asked[id] = nil
@@ -262,6 +270,7 @@
             let at = state.signIns.firstIndex(where: { $0.id == asked.profile })
           {
             state.signIns[at].spaces = asked.spaces
+            Self.show(&state, state.signIns[at])
           }
           for at in state.automatic.families.indices
           where asked.models?.contains(state.automatic.families[at].ref?.model ?? "") == true {
@@ -270,6 +279,17 @@
           }
         }
       }
+    }
+
+    /// The models of a sign-in that is new. The invented ones have theirs from the start.
+    private static func show(_ state: inout State, _ signIn: ModelSignIn) {
+      guard var group = groups.first(where: { $0.vendor == signIn.vendor }),
+        !state.groups.contains(where: { $0.vendor == signIn.vendor })
+      else { return }
+      for at in group.models.indices { group.models[at].ref.profile = signIn.id }
+      state.groups.append(group)
+      if state.automatic.families.isEmpty { state.automatic = automatic }
+      state.now = "Automatic takes \(group.models.last?.name ?? "") for a quick question."
     }
 
     // MARK: The sign-ins
@@ -304,11 +324,12 @@
     private static func lookAgain(_ state: inout State) {
       for at in state.signIns.indices {
         let signIn = state.signIns[at]
-        if let name = signIn.keyName, let key = state.secrets.removeValue(forKey: name) {
-          let isGood = key == state.key
-          state.signIns[at].state = isGood ? .works : .lost
-          state.signIns[at].text = isGood ? "Works" : "The key was refused. Hand over another one"
-          state.signIns[at].models = isGood ? 6 : nil
+        if !state.keepsAside, let name = signIn.keyName,
+          let key = state.secrets.removeValue(forKey: name)
+        {
+          guard key == state.key else { continue }
+          (state.signIns[at].state, state.signIns[at].text) = (.works, "Works")
+          state.signIns[at].models = 6
         }
         guard signIn.state == .waiting else { continue }
         if state.looksUntilSignedIn > 0 {

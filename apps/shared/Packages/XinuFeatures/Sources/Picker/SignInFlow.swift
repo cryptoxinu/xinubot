@@ -55,6 +55,8 @@ final class SignInFlow {
   let model: SignInsModel
   @ObservationIgnored private let stage: Stage
   @ObservationIgnored private let pace: Duration
+  @ObservationIgnored private let forget: Duration
+  @ObservationIgnored private var forgetting: Task<Void, Never>?
   let doorId: String?
   private(set) var id: AccountId?
   private(set) var page = Page.start
@@ -65,7 +67,7 @@ final class SignInFlow {
   @ObservationIgnored private var knowsSpaces = false
 
   // What is typed and picked.
-  var key = "" { didSet { if key != oldValue { problem = nil } } }
+  var key = "" { didSet { if key != oldValue { keyChanged() } } }
   var address = ""
   var name = ""
   var hasKey = true
@@ -73,12 +75,14 @@ final class SignInFlow {
   var doesNotTrain = false
   var hasNoExtraUse = false
 
-  /// `pace` is the time between two looks at a sign-in that somebody finishes elsewhere.
+  /// `pace` is the time between two looks at a sign-in that somebody finishes elsewhere, and `forget` the time that an
+  /// untouched key stays in the field.
   init(
     _ id: AccountId? = nil, door: String? = nil, model: SignInsModel, stage: Stage,
-    pace: Duration = .seconds(2)
+    pace: Duration = .seconds(2), forget: Duration = .seconds(120)
   ) {
-    (self.id, doorId, self.model, self.stage, self.pace) = (id, door, model, stage, pace)
+    (self.id, doorId, self.model, self.stage) = (id, door, model, stage)
+    (self.pace, self.forget) = (pace, forget)
   }
 
   private var host: any PickerHost { model.host }
@@ -126,6 +130,16 @@ final class SignInFlow {
     self.page = page
   }
   func close() { isDone = true }
+
+  private func keyChanged() {
+    problem = nil
+    forgetting?.cancel()
+    guard !key.isEmpty else { return }
+    forgetting = Task { [weak self, forget] in
+      try? await Task.sleep(for: forget)
+      if !Task.isCancelled { self?.key = "" }
+    }
+  }
 
   /// The app is no longer in front.
   func drop() { key = "" }
@@ -175,13 +189,24 @@ final class SignInFlow {
 
   private func handOver(_ signIn: ModelSignIn) async throws {
     guard let place = signIn.keyName else { return }
-    let secret = key.trimmed
-    key = ""
-    let answer = try await host.now(
-      Mutation(
-        kind: .other, route: "POST /secrets/\(place)", body: ["value": .string(secret)]))
-    if case .object(let said) = answer, said["waits"] == .bool(true) {
-      page = .aside
+    do {
+      let counts = try await host.keep(secret: key.trimmed, as: .signIn(place))
+      key = ""
+      guard counts else {
+        page = .aside
+        return
+      }
+    } catch DaemonError.refused(let body) where body.code == .providerAuth {
+      // The same key again would bring the same answer.
+      show(.key)
+      problem =
+        "\(signIn.vendorName) did not take this key. Look whether all of it was copied, and that it is still valid."
+      return
+    } catch DaemonError.refused(let body) where body.code == .providerError {
+      // It stays in the field, because a company shows a key only once.
+      page = .key
+      problem =
+        "\(signIn.vendorName) did not answer, so this key was not tried and the one before stays. Try again in a moment."
       return
     }
     // The Mac looks whether the company takes it.

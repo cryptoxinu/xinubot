@@ -49,16 +49,6 @@ extension Workspace {
     try await now(Mutation(kind: .other, route: "POST /prices", body: ["entry": .object(entry)]))
   }
 
-  /// The better model for writing answers this talk too, or the usual one again.
-  public func use(stronger: Bool, in thread: ThreadId) async throws -> ModelSwitch {
-    let answer = try await now(
-      Mutation(
-        kind: .other, route: "PUT /threads/\(thread)/model",
-        body: ["choice": stronger ? .string("writing") : .null]))
-    guard let change: ModelSwitch = Lenient.decode(answer) else { throw DaemonError.unreadable }
-    return change
-  }
-
   /// Ends the trust in a device that the owner does not know.
   public func remove(device id: DeviceId) async throws {
     try await now(Mutation(kind: .other, route: "POST /devices/\(id)/revoke"))
@@ -125,18 +115,14 @@ extension ErrorBody {
 
 /// The only names that this app gives a secret. A lane that brings another kind of secret adds its case here.
 public enum SecretName: Hashable, Sendable {
-  case provider(Slug)
+  /// The key of one sign-in at the company of a model, by the name that the Mac gave it.
+  case signIn(String)
 
   public var text: String {
     switch self {
-    case .provider(let slug): "provider.\(slug)"
+    case .signIn(let name): name
     }
   }
-}
-
-/// What the other model means for this talk: so much more for each day, or less, as far as the last days tell.
-public struct ModelSwitch: Decodable, Sendable, Equatable {
-  public let extraDayMicro: Int
 }
 
 struct DeviceList: Decodable, Sendable { let devices: [DeviceRecord] }

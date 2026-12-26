@@ -61,6 +61,7 @@ struct PickerPages: View {
       switch model.page {
       case .models: PickerList(model: model)
       case .bounds: PickerBounds(model: model)
+      case .price: if let priced = model.unpriced { PickerPrice(model: model, priced: priced) }
       case .everyone:
         if let preview = model.preview { PickerEveryone(model: model, preview: preview) }
       }
@@ -214,8 +215,8 @@ private struct ModelRow: View {
     switch model.not?.help {
     case .allow: "Allow"
     case .signIn: "Sign in"
-    // The price is told on the page of what the models cost.
-    case .price, .unknown, nil: nil
+    case .price: "Tell the price"
+    case .unknown, nil: nil
     }
   }
 }
@@ -309,6 +310,28 @@ private struct PickerBounds: View {
 
   private func word(_ words: LocalizedStringKey) -> some View {
     Text(words).font(Letters.message).foregroundStyle(Tint.ink)
+  }
+}
+
+// MARK: A price
+
+private struct PickerPrice: View {
+  let model: ModelPicker
+  let priced: PickerModel
+
+  var body: some View {
+    PickerHead(title: "What does \(priced.name) cost?") { model.show(.models) }
+    VStack(alignment: .leading, spacing: Space.m) {
+      Text(PriceFields.why(company)).font(Letters.message).foregroundStyle(Tint.text2)
+      PriceFields { await model.tell(price: $0, $1) }
+    }
+    .disabled(!model.isLive)
+    .padding(.horizontal, Space.page).padding(.top, Space.m)
+  }
+
+  private var company: String {
+    (model.answer?.groups ?? []).first { $0.models.contains { $0.ref == priced.ref } }?.name
+      ?? SpendingWords.provider(priced.ref.provider)
   }
 }
 
