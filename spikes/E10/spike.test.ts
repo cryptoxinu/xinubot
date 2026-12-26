@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { library } from '../../daemon/src/documents/pdf/library.ts';
 import { openPdf } from '../../daemon/src/documents/pdf/read.ts';
-import { census } from './census.ts';
+import { OF_THE_MAC, census } from './census.ts';
 import { SCANNED, formPdf, pagesToScan, plainPng, textPdf } from './fixtures.ts';
 import { type Line, type Way, withWords } from './layer.ts';
 
@@ -79,4 +79,9 @@ void test('the census follows a file to its end, and refuses one with anything e
   assert.equal(made.pictures, 1);
   assert.ok(census(await textPdf(l)).residues.length > 0);
   assert.ok(census(await formPdf(l)).residues.length > 0);
+});
+
+void test('a file of the Mac is known by its producer, which has a mark before each bracket', () => {
+  assert.match(String.raw`macOS Version 27.0.1 \(Build 26A434\) Quartz PDFContext`, OF_THE_MAC);
+  assert.doesNotMatch('Some Writer 3 (Build 26A434)', OF_THE_MAC);
 });

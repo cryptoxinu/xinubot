@@ -120,10 +120,11 @@ for (const [name, { files, options, words, isReading, holds }] of Object.entries
     };
     const x = await jobLab(t, { host });
     const { cost } = workers[0] ?? assert.fail('nobody works for the lab');
-    const w = await x.p.atWork();
     const costs: { cpu: number; wall: number }[] = [];
     const given = await files();
     for (let i = 0; i < TIMES; i++) {
+      // A run is ended when it asks for the same a fourth time, so each round is one of its own.
+      const w = await x.p.atWork();
       cost.cpu = 0;
       const began = performance.now();
       const c = await x.job(w, given, options);

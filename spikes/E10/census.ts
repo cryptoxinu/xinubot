@@ -141,6 +141,9 @@ const MAY: Record<string, readonly string[]> = {
   state: ['Type', 'ca', 'CA', 'BM', 'AAPL:AA', 'SA'],
   information: ['Producer', 'CreationDate', 'ModDate'],
 };
+/** Who made a file of the Mac's, as the bytes have it: with a mark before each bracket. */
+export const OF_THE_MAC =
+  /^macOS Version [\d.]{1,12} \\?\(Build \w{1,12}\\?\) Quartz PDFContext/;
 /** What draws a picture and nothing else. */
 const STEPS = new Set([
   'q',
@@ -268,7 +271,7 @@ function count(bytes: Buffer, out: Census): void {
     const producer = value.get('Producer');
     if (
       Buffer.isBuffer(producer) &&
-      !/^macOS Version [\d.]{1,12} \(Build \w{1,12}\) Quartz PDFContext/.test(producer.toString('latin1'))
+      !OF_THE_MAC.test(producer.toString('latin1'))
     )
       out.residues.push('its producer is another one');
   }

@@ -133,6 +133,36 @@ describe('pdf.pages', () => {
     await refuses(pagesOf(a, { keep: '2-9' }), /has 3/, 'not_found');
   });
 
+  it('a field comes along as it was written: below a field of its own, or as one with its place', async () => {
+    const pdf = await PDFDocument.load(await madeForm(), { updateMetadata: false });
+    const key = (name: string): PDFName => PDFName.of(name);
+    const placesOf = (of: PDFDocument): PDFDict[] =>
+      (of.getPage(0).node.Annots()?.asArray() ?? []).map((ref) => of.context.lookup(ref, PDFDict));
+    const [one] = placesOf(pdf).filter((d) => d.lookup(key('Parent'), PDFDict).has(key('T')));
+    const above = one?.lookup(key('Parent'), PDFDict) ?? assert.fail('the form has no field');
+    for (const [name, value] of above.entries()) if (String(name) !== '/Kids') one?.set(name, value);
+    one?.delete(key('Parent'));
+    const old = Buffer.from(await pdf.save({ useObjectStreams: false, updateFieldAppearances: false }));
+    const { bytes } = await pagesOf(old, { keep: '1' });
+    const next = await PDFDocument.load(bytes, { updateMetadata: false });
+    const [was, now] = [placesOf(await PDFDocument.load(old)), placesOf(next)];
+    assert.ok(was.length > 1 && now.length === was.length);
+    for (const [i, place] of now.entries()) {
+      const before = was[i] ?? assert.fail();
+      const field = place.lookupMaybe(key('Parent'), PDFDict);
+      const wasBelow = before.lookupMaybe(key('Parent'), PDFDict);
+      assert.equal(field === undefined, wasBelow === undefined, `place ${i + 1}`);
+      assert.equal(place.has(key('FT')), before.has(key('FT')), `place ${i + 1}`);
+      if (field === undefined || wasBelow === undefined) continue;
+      assert.equal(field.lookup(key('Kids'), PDFArray).size(), 1, 'it leads to no other place');
+      for (const name of ['FT', 'V', 'DA'])
+        assert.equal(
+          String(field.get(key(name))),
+          String(wasBelow.get(key(name))),
+          `${name} of place ${i + 1}`,
+        );
+    }
+  });
   it('what starts a program, a script or a form stays behind, and links and jumps go on working', async () => {
     const pdf = await PDFDocument.load(
       makePdf([[[50, 700, 'one']], [[50, 700, 'two']], [[50, 700, 'secret three']]]),

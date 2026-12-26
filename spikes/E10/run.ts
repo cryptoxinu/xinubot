@@ -3,6 +3,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import type { PDFDict, PDFDocument, PDFName, PDFObject } from '@cantoo/pdf-lib';
 import { checkOnlyPages } from '../../daemon/src/documents/pdf/compare.ts';
 import { type Library, library } from '../../daemon/src/documents/pdf/library.ts';
 import { pagesOf } from '../../daemon/src/documents/pdf/pages.ts';
@@ -154,14 +155,18 @@ class Spike {
   /** What of a form has to come along so that the framework draws its fields as before, and where they differ else. */
   async fields(form: Buffer): Promise<Record<string, unknown>> {
     const l = this.l;
-    const without = async (...names: string[]): Promise<Buffer> => {
-      const pdf = await l.PDFDocument.load(form, { updateMetadata: false });
-      const own = pdf.catalog.getAcroForm()?.dict;
-      if (names.length === 0) pdf.catalog.delete(l.PDFName.of('AcroForm'));
-      for (const name of names) own?.delete(l.PDFName.of(name));
-      if (names.includes('Fields')) own?.set(l.PDFName.of('Fields'), pdf.context.obj([]));
-      return Buffer.from(await pdf.save({ useObjectStreams: false }));
+    const changed = async (bytes: Buffer, change: (pdf: PDFDocument) => void): Promise<Buffer> => {
+      const pdf = await l.PDFDocument.load(bytes, { updateMetadata: false });
+      change(pdf);
+      return Buffer.from(await pdf.save({ useObjectStreams: false, updateFieldAppearances: false }));
     };
+    const without = (...names: string[]): Promise<Buffer> =>
+      changed(form, (pdf) => {
+        const own = pdf.catalog.getAcroForm()?.dict;
+        if (names.length === 0) pdf.catalog.delete(l.PDFName.of('AcroForm'));
+        for (const name of names) own?.delete(l.PDFName.of(name));
+        if (names.includes('Fields')) own?.set(l.PDFName.of('Fields'), pdf.context.obj([]));
+      });
     const look = async (bytes: Buffer, bare: boolean): Promise<{ bytes: Buffer; size: [number, number] }> => {
       const ask = { input: 'a.pdf', pages: [{ page: 1 }], dpi: 72, bare };
       const ran = await this.ok('render', ask, { 'a.pdf': bytes }, this.boxes.draw);
@@ -184,6 +189,16 @@ class Spike {
       });
       all[name] = { share, most, at };
     }
+    for (const [shape, bytes] of await this.shapes(form)) {
+      const copied = (await pagesOf(bytes, { keep: '1' })).bytes;
+      const share = async (other: Buffer): Promise<number> =>
+        difference(await look(bytes, false), await look(other, false)).share;
+      all[shape] = {
+        'no form': await share(await changed(bytes, (pdf) => void pdf.catalog.delete(l.PDFName.of('AcroForm')))),
+        'the copy': await share(copied),
+        'the copy, with the letters of the form': await share(await this.lettered(copied, bytes)),
+      };
+    }
     for (const [name, bytes] of [
       ['form-was.png', form],
       ['form-now.png', copy],
@@ -193,6 +208,52 @@ class Spike {
       this.places.set(name, ran.file('p-1.png'));
     }
     return all;
+  }
+
+  /** The ways in which programs write a field and its place on the page. */
+  async shapes(form: Buffer): Promise<[string, Buffer][]> {
+    const l = this.l;
+    const key = (name: string): PDFName => l.PDFName.of(name);
+    const inOne = async (isByForm: boolean): Promise<Buffer> => {
+      const pdf = await l.PDFDocument.load(form, { updateMetadata: false });
+      const own = pdf.catalog.getAcroForm()?.dict;
+      const places = pdf.getPage(0).node.Annots();
+      const refs: PDFObject[] = [];
+      for (const ref of places?.asArray() ?? []) {
+        const place = pdf.context.lookup(ref);
+        const above = place instanceof l.PDFDict ? place.lookup(key('Parent')) : undefined;
+        if (!(place instanceof l.PDFDict) || !(above instanceof l.PDFDict)) continue;
+        for (const [name, value] of above.entries()) if (String(name) !== '/Kids') place.set(name, value);
+        place.delete(key('Parent'));
+        const letters = place.get(key('DA'));
+        if (isByForm && letters !== undefined) {
+          own?.set(key('DA'), letters);
+          place.delete(key('DA'));
+        }
+        refs.push(ref);
+      }
+      own?.set(key('Fields'), pdf.context.obj(refs));
+      return Buffer.from(await pdf.save({ useObjectStreams: false, updateFieldAppearances: false }));
+    };
+    return [
+      ['a field above its place', form],
+      ['a field that is its place', await inOne(false)],
+      ['a field that is its place, with the letters of the form', await inOne(true)],
+    ];
+  }
+  /** The copy with a form that has no field, and only the letters of the old one. */
+  async lettered(copy: Buffer, from: Buffer): Promise<Buffer> {
+    const l = this.l;
+    const [next, old] = [await l.PDFDocument.load(copy), await l.PDFDocument.load(from)];
+    const own = old.catalog.getAcroForm()?.dict;
+    const made = next.context.obj({ Fields: [] }) as PDFDict;
+    const copier = l.PDFObjectCopier.for(old.context, next.context);
+    for (const name of ['DR', 'DA'].map((n) => l.PDFName.of(n))) {
+      const value = own?.get(name);
+      if (value !== undefined) made.set(name, copier.copy(value));
+    }
+    next.catalog.set(l.PDFName.of('AcroForm'), next.context.register(made));
+    return Buffer.from(await next.save({ useObjectStreams: false, updateFieldAppearances: false }));
   }
 
   async words(scan: Buffer, count: number, cost: Facts[], languages: string[] = []): Promise<Line[][]> {

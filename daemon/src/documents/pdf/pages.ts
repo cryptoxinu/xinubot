@@ -102,7 +102,7 @@ function onlyLinks(
       if (!(d instanceof l.PDFDict)) continue;
       for (const name of ['AA', 'PA']) cut(d, name);
       d.delete(key('P'));
-      if (String(d.lookup(key('Subtype'))) !== '/Popup') alone(l, d);
+      if (String(d.lookup(key('Subtype'))) !== '/Popup') alone(l, pdf, ref, d);
       const action = d.lookup(key('A'));
       const dest =
         d.lookup(key('Dest')) ??
@@ -129,20 +129,27 @@ function onlyLinks(
 }
 /** What a place of a field has from the field above it, which may stand on other pages too. */
 const FROM_FIELD = ['FT', 'Ff', 'V', 'DA', 'Q', 'MaxLen', 'Opt', 'TU'];
-function alone(l: Library, d: PDFDict): void {
+/**
+ * Ties a place to no other one. What it had from the fields above it comes into one field for it alone: a place that is a
+ * field itself is drawn anew by the Mac, in letters of another size, and one below a field is drawn as it was (E10).
+ */
+function alone(l: Library, pdf: PDFDocument, ref: PDFObject, d: PDFDict): void {
   const [PARENT, T] = [l.PDFName.of('Parent'), l.PDFName.of('T')];
-  let field = d.lookup(PARENT);
+  let above = d.lookup(PARENT);
   // Without its name a box would no longer say which one it is, and two places on a page would be told for one.
-  const whole = field instanceof l.PDFDict ? nameOf(l, d) : '';
-  if (whole !== '') d.set(T, l.PDFHexString.fromText(whole));
-  for (let n = 0; field instanceof l.PDFDict && n < 32; n++) {
-    for (const name of FROM_FIELD.map((x) => l.PDFName.of(x))) {
-      const value = field.get(name);
-      if (value !== undefined && !d.has(name)) d.set(name, value);
-    }
-    field = field.lookup(PARENT);
-  }
+  const whole = nameOf(l, d);
   d.delete(PARENT);
+  if (!(above instanceof l.PDFDict) || String(d.lookup(l.PDFName.of('Subtype'))) !== '/Widget') return;
+  const field = pdf.context.obj({}) as PDFDict;
+  for (let n = 0; above instanceof l.PDFDict && n < 32; n++, above = above.lookup(PARENT))
+    for (const name of FROM_FIELD.map((x) => l.PDFName.of(x))) {
+      const value = above.get(name);
+      if (value !== undefined && !d.has(name) && !field.has(name)) field.set(name, value);
+    }
+  d.delete(T);
+  if (whole !== '') field.set(T, l.PDFHexString.fromText(whole));
+  if (ref instanceof l.PDFRef) field.set(l.PDFName.of('Kids'), pdf.context.obj([ref]));
+  d.set(PARENT, pdf.context.register(field));
 }
 const kindOf = (l: Library, action: PDFDict): string => String(action.lookup(l.PDFName.of('S')));
 function plainAction(l: Library, action: PDFDict): Record<string, PDFObject> | null {
