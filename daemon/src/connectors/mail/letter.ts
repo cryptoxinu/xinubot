@@ -1,0 +1,140 @@
+import { createHash } from 'node:crypto';
+import { XinuError } from '../../errors.ts';
+import { lineOf } from './headers.ts';
+
+// A mail as it leaves (rule 26): made of what was approved and of nothing else. The text goes as its very bytes, in letters
+// that no server on the way changes. No line names this product, a model or a program.
+
+export interface LetterFile {
+  name: string;
+  mediaType: string;
+  data: Uint8Array;
+}
+export interface Letter {
+  from: { address: string; name: string | null };
+  to: readonly string[];
+  cc: readonly string[];
+  /** For a provider that takes the readers out of the mail itself, and leaves this line out of every copy. */
+  bcc: readonly string[];
+  subject: string;
+  /** By which this very send is found again. */
+  key: string;
+  at: number;
+  /** The bytes that were approved. */
+  text: Uint8Array;
+  files: readonly LetterFile[];
+  /** Of the mail that is answered: its own id, and those that stand in its `References`. */
+  answers?: { id: string; references: readonly string[] };
+}
+
+const MOST_REFERENCES = 20;
+const WORD_BYTES = 45;
+const PRINTED = /^[\x20-\x7e]*$/;
+/** An address as it goes into a line and into a command of a mail server: no sign in it can end either. */
+const ADDRESS = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9.-]{1,253}$/i;
+const wrong = (what: string): XinuError => new XinuError('invalid_argument', what);
+
+export function mustBeAddress(address: string): string {
+  if (!ADDRESS.test(address)) throw wrong('this address cannot be written to from here');
+  return address;
+}
+/** `=?utf-8?B?…?=`, in words that are short enough for one line, and never cut inside of a letter. */
+export function codedLine(text: string): string {
+  const line = lineOf(text, 2000);
+  // What looks like such a word would be read as one.
+  if (PRINTED.test(line) && !line.includes('=?')) return line;
+  const words: string[] = [];
+  let now = '';
+  for (const letter of line) {
+    if (Buffer.byteLength(now + letter) > WORD_BYTES) {
+      words.push(now);
+      now = '';
+    }
+    now += letter;
+  }
+  words.push(now);
+  return words.map((w) => `=?utf-8?B?${Buffer.from(w).toString('base64')}?=`).join('\r\n ');
+}
+function namedAs({ address, name }: Letter['from']): string {
+  mustBeAddress(address);
+  const line = name === null ? '' : lineOf(name, 200);
+  if (line === '') return address;
+  const isPlain = PRINTED.test(line) && !line.includes('=?');
+  return `${isPlain ? `"${line.replaceAll(/["\\]/g, '\\$&')}"` : codedLine(line)} <${address}>`;
+}
+/** Several in one line are broken after each, so that no line gets too long for a server. */
+const listed = (all: readonly string[]): string => all.map(mustBeAddress).join(',\r\n ');
+
+/** The first half of the `Message-ID`: the key itself, or a short name for one with other signs in it. */
+export const markOf = (key: string): string =>
+  /^[A-Za-z0-9_-]{8,64}$/.test(key) ? key : createHash('sha256').update(key).digest('hex').slice(0, 40);
+export const messageIdOf = (key: string, address: string): string =>
+  `${markOf(key)}@${address.slice(address.lastIndexOf('@') + 1)}`;
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function dateLine(at: number): string {
+  const d = new Date(at);
+  const time = d.toISOString().slice('YYYY-MM-DDT'.length, 'YYYY-MM-DDTHH:MM:SS'.length);
+  return `${DAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} ${time} +0000`;
+}
+const inLines = (data: Uint8Array): string =>
+  Buffer.from(data)
+    .toString('base64')
+    .replaceAll(/.{76}(?=.)/g, '$&\r\n');
+const ID = /^[^<>\s\p{Cc}]{1,250}$/u;
+/** `References` of the answered mail and that mail itself. Of a very long thread the first one and the last ones. */
+function threadLines({ id, references }: NonNullable<Letter['answers']>): string[] {
+  if (!ID.test(id)) return [];
+  const all = [...new Set([...references.filter((r) => ID.test(r)), id])];
+  const some = all.length <= MOST_REFERENCES ? all : [...all.slice(0, 1), ...all.slice(1 - MOST_REFERENCES)];
+  return [`In-Reply-To: <${id}>`, `References: ${some.map((r) => `<${r}>`).join('\r\n ')}`];
+}
+
+const TYPE = /^[a-z0-9][a-z0-9.+-]{0,60}\/[a-z0-9][a-z0-9.+-]{0,100}$/i;
+function filePart(f: LetterFile): string {
+  const name = lineOf(f.name, 200).replaceAll(/[/\\]/g, '_') || 'file';
+  const plain = name.replaceAll(/[^\x20-\x7e]|["\\]/g, '_');
+  // The second form has the name in its own letters; an older program reads the first.
+  const coded = encodeURIComponent(name).replaceAll(
+    /['()*!]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return [
+    `Content-Type: ${TYPE.test(f.mediaType) ? f.mediaType : 'application/octet-stream'}`,
+    `Content-Disposition: attachment; filename="${plain}";\r\n filename*=utf-8''${coded}`,
+    'Content-Transfer-Encoding: base64',
+    '',
+    inLines(f.data),
+  ].join('\r\n');
+}
+
+/** The whole mail. The same letter gives the same bytes, however often it is made. */
+export function writtenOut(l: Letter): Buffer {
+  if (l.to.length + l.cc.length + l.bcc.length === 0) throw wrong('nobody would get this mail');
+  const text = [
+    'Content-Type: text/plain; charset=utf-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    inLines(l.text),
+  ].join('\r\n');
+  const head = [
+    `From: ${namedAs(l.from)}`,
+    ...(l.to.length === 0 ? [] : [`To: ${listed(l.to)}`]),
+    ...(l.cc.length === 0 ? [] : [`Cc: ${listed(l.cc)}`]),
+    ...(l.bcc.length === 0 ? [] : [`Bcc: ${listed(l.bcc)}`]),
+    `Subject: ${codedLine(l.subject)}`,
+    `Date: ${dateLine(l.at)}`,
+    `Message-ID: <${messageIdOf(l.key, l.from.address)}>`,
+    ...(l.answers === undefined ? [] : threadLines(l.answers)),
+    'MIME-Version: 1.0',
+  ].join('\r\n');
+  if (l.files.length === 0) return Buffer.from(`${head}\r\n${text}\r\n`, 'latin1');
+  // Nothing in letters of Base64 holds two dashes and a sign of equality.
+  const border = `=_${markOf(l.key)}`;
+  const parts = [text, ...l.files.map(filePart)].map((p) => `--${border}\r\n${p}\r\n`);
+  return Buffer.from(
+    `${head}\r\nContent-Type: multipart/mixed; boundary="${border}"\r\n\r\n${parts.join('')}--${border}--\r\n`,
+    'latin1',
+  );
+}
