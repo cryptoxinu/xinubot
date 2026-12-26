@@ -28,11 +28,13 @@ struct HouseSum: Equatable {
     Self.on(parts) > 0 || !parts.contains { isBlank($0) && $0.canBeOn }
   }
 
-  /// Nothing says anything now: what fell silent is the way to all of it.
+  /// Nothing says anything now: what fell silent is the way to all of it. Things that go through the account of their
+  /// maker answer where no home was named too, and as long as nothing beside them is out of reach they are counted.
   private var isGone: Bool {
-    place != .here
-      || (!parts.contains(where: \.answers)
-        && parts.contains { ![.noAnswer, .unconfirmed].contains($0.reach) })
+    if parts.contains(where: \.answers) {
+      return place != .here && parts.contains { [.lost, .away].contains($0.reach) }
+    }
+    return place != .here || parts.contains { ![.noAnswer, .unconfirmed].contains($0.reach) }
   }
 
   /// At most: how much is on, each worry in its order or the lock that is locked, and how warm it is.

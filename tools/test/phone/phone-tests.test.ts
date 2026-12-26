@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import { phoneParts, suites } from '../../src/phone-tests.ts';
 import { ROOT } from '../../src/lib.ts';
-import { NO_LANE_FILE } from '../helpers.ts';
+import { NO_LANE_FILE, runTool, scratchDir } from '../helpers.ts';
 
 const source = (name: string, tests: number, more = ''): string =>
   `import XCTest\nfinal class ${name}: DemoCase {\n${'  func testOne() {}\n'.repeat(tests)}}\n${more}`;
@@ -67,4 +67,26 @@ test('a test that no part would run stops the check', () => {
 
 test('a part is one of a few', () => {
   for (const part of ['0/2', '3/2', '2', '', '1/99']) assert.throws(() => phoneParts(ROOT, part));
+});
+
+test('a part has run only when a test passed in each of its classes', (t) => {
+  const file = join(scratchDir(t), 'phone.json');
+  const classes = phoneParts(ROOT, '1/3').map((name) => basename(name));
+  const ran = (results: Record<string, string>) => {
+    const suite = ([name, result]: [string, string]): object => ({
+      name,
+      nodeType: 'Test Suite',
+      children: [{ name: 'testOne()', nodeType: 'Test Case', result }],
+    });
+    writeFileSync(file, JSON.stringify({ testNodes: Object.entries(results).map(suite) }));
+    return runTool('src/phone-tests.ts', ['1/3', file]);
+  };
+  const all = Object.fromEntries(classes.map((name) => [name, 'Passed']));
+  assert.equal(ran(all).status, 0);
+  const [, one = ''] = classes;
+  for (const others of [{ ...all, [one]: 'Skipped' }, Object.fromEntries(Object.entries(all).slice(2))]) {
+    const { status, output } = ran(others);
+    assert.notEqual(status, 0);
+    assert.match(output, new RegExp(`no test passed in: .*${one}`));
+  }
 });
