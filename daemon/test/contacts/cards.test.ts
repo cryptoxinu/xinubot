@@ -118,7 +118,8 @@ test('people.confirmed: a row that the owner has not spoken of is not joined to 
 });
 
 test('people.join: answers that do not agree leave neither of them, and are asked about once', async (t) => {
-  for (const [one, two, said] of [
+  type Said = [audience: string, pin: string | null];
+  const all: [Said, Said, string[]][] = [
     [['colleague', 'work-team'], ['colleague', 'work-dana'], ['colleague']],
     [
       ['colleague', 'work-team'],
@@ -130,7 +131,8 @@ test('people.join: answers that do not agree leave neither of them, and are aske
       ['friend', 'work-dana'],
       ['colleague', 'friend'],
     ],
-  ] as const) {
+  ];
+  for (const [one, two, said] of all) {
     const lab = await peopleStart(t);
     const { p, people } = lab;
     const [a, b] = [lab.make('Dana Reed', [mail('a')]), lab.make('Dana', [mail('b')])];
@@ -139,7 +141,7 @@ test('people.join: answers that do not agree leave neither of them, and are aske
     const now = p.tx((x) => people.merge(x, a.entityId, b.entityId, 'owner'));
     // Of two answers no half is kept: the voice of one beside the word for the other is what nobody has said.
     assert.deepEqual([now.audience, now.audienceConfirmed, now.voicePin], [null, false, null], said.join());
-    assert.deepEqual(lab.divided, [{ name: 'Dana Reed', said: [...said] }]);
+    assert.deepEqual(lab.divided, [{ name: 'Dana Reed', said }]);
   }
 });
 

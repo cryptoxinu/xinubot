@@ -202,7 +202,9 @@ test('flow.waits: what waits for one part goes on with that part, and not with a
   const run = { id: `run_${'0'.repeat(26)}`, threadId: `thr_${'0'.repeat(26)}`, inputSeq: 0 } as Run;
   const ends = (): unknown[] =>
     [mail, calendar, v.id].map((ref = '') =>
-      x.read((r) => waitEnd({ clock: x.clock } as Engine, r, run, { needs: 'sign_in', ref, until: null })),
+      x.read((r) =>
+        waitEnd({ clock: x.clock } as unknown as Engine, r, run, { needs: 'sign_in', ref, until: null }),
+      ),
     );
   assert.deepEqual(ends(), ['answer', 'answer', 'answer']);
   // The calendar may not do what somebody wants of it. That is nothing to the mail.
