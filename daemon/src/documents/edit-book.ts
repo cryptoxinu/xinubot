@@ -1,9 +1,11 @@
 import { planRows } from './append.ts';
-import { type LocalChange, type OneCell, cellsIn, rowsOf, setsOf } from './edits.ts';
+import { planArranged } from './arrange.ts';
+import { type LocalChange, type OneCell, arrangedOf, cellsIn, rowsOf, setsOf } from './edits.ts';
 import { checkFit, place } from './fit.ts';
 import { DocFault, wrong } from './limits.ts';
 import type { Package } from './package.ts';
-import { appendCsv, patchCsv } from './patch/csv.ts';
+import { patchArranged } from './patch/arrange.ts';
+import { appendCsv, arrangeCsv, patchCsv } from './patch/csv.ts';
 import { patchRows } from './patch/rows.ts';
 import { patchWorkbook } from './patch/workbook.ts';
 import type { OwnersWord } from './signed.ts';
@@ -29,7 +31,7 @@ export interface EditedBook {
   isUnsure?: boolean;
 }
 
-/** Sets cells of a workbook or a text file, or adds rows to a table of it, once every value fits its column (rules 15, 15a, 16 and 23). */
+/** Sets cells of a workbook or a text file, adds rows to a table of it or arranges those that it has (rules 15 to 16 and 23). */
 export async function editBook(
   bytes: Buffer,
   book: Book,
@@ -47,6 +49,21 @@ export async function editBook(
       return { ...made, stated: { cells: [], manifest, derived: [] }, notUpdated: [], sends: [] };
     }
     const { manifest, derived, emptied, ...made } = patchRows(bytes, plan, o);
+    return { ...made, stated: { cells: emptied, manifest, derived } };
+  }
+  const arranged = arrangedOf(o.changes);
+  if (arranged !== null) {
+    if (o.changes.length > 1)
+      throw wrong(
+        'taking rows out and sorting them is an edit of its own. Give `arrange` alone in `changes`, and change cells before or afterwards',
+      );
+    const plan = await planArranged(book, arranged);
+    if (book.fields !== undefined) {
+      const { bytes: made, manifest } = arrangeCsv(bytes, book, plan);
+      const stated = { cells: [], manifest, derived: [] };
+      return { bytes: made, stated, notUpdated: [], sends: [], asText: [], notes: plan.notes };
+    }
+    const { manifest, derived, emptied, ...made } = patchArranged(bytes, plan, o);
     return { ...made, stated: { cells: emptied, manifest, derived } };
   }
   const placed = await place(book, cellsIn(setsOf(o.changes)));

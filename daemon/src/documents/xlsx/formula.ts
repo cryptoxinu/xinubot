@@ -41,6 +41,8 @@ export function moved(formula: string, rows: number, columns: number): string {
     return ends.includes('#REF!') ? '#REF!' : ends.join(':');
   });
 }
+/** What a formula makes of the place at which it stands. */
+export const BY_PLACE = /\b(?:ROW|CELL)\s*\(/i;
 /** Names of columns in brackets move by rules of their own, which are not known here. */
 export const isMovable = (formula: string): boolean => !formula.includes('[');
 
