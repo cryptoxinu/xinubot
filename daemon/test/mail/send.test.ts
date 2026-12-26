@@ -5,6 +5,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, MailTarget } from '@xinu/proto';
 import { type Action, EffectNotApplied } from '../../src/engine/types.ts';
 import { holdBytes } from '../../src/outbound/senders.ts';
+import { mailKey } from '../../src/policy/mail-items.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { arrived, asSent, lineIn } from '../support/fake-mail/arrived.ts';
 import { MailBox } from '../support/fake-mail/box.ts';
@@ -13,6 +14,7 @@ import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
 import { type FakeSmtp, startSmtp } from '../support/fake-mail/smtp.ts';
 import { type MailTest, caughtUp, mailStart, mailsOf } from '../support/mail-start.ts';
 import { inTime } from '../support/mcp-start.ts';
+import { putItem } from '../support/signer.ts';
 import { until } from '../support/model-lab.ts';
 
 const DANA = 'dana@firm.example';
@@ -31,10 +33,11 @@ const both = (name: string, fn: (x: MailTest, p: MailProvider, id: string) => Pr
       await fn(x, p, await x.link(p, sam));
     });
 };
-/** One tap of the owner, at the provider's own page. */
+/** One tap of the owner, at the provider's own page, and their switch. */
 async function allow(x: MailTest, p: MailProvider, id: string, untick: string[] = []): Promise<void> {
   const { url } = await x.open(id, { use: 'read_write' });
   await inTime(x, x.finish(id, x.auth[p].consent(url, { as: sam, untick })));
+  x.may(id, 'sends');
 }
 const target = (account: string, more: Partial<MailTarget> = {}): MailTarget => ({
   ...{ channel: 'mail', account, to: [DANA], cc: [], bcc: [], subject: 'The key', attachments: [], ...more },
@@ -302,6 +305,32 @@ both(
   },
 );
 
+both(
+  'mail.switch: off, nothing leaves whatever was approved, and what has gone is still found',
+  async (x, p, id) => {
+    await allow(x, p, id);
+    const { sender } = x.mailPort;
+    const went = actionOf(x, target(id));
+    await send(x, went);
+    x.may(id, 'sends', false);
+    assert.equal(await sender.canSend(target(id)), 'switched_off');
+    // It was looked at while it was on, and only the hand-over is left.
+    await assert.rejects(send(x, actionOf(x, target(id), 'act_01JZ0000000000000000000002')), notSent);
+    assert.equal(x.mails.taken.length, 1);
+    assert.equal((await readBack(x, went))?.level, 'read_back');
+    // The switch of one account says nothing of another, and the other switch nothing of this one.
+    x.may(id, 'starts_work');
+    x.may(await x.link(p === 'google' ? 'microsoft' : 'google', sam), 'sends');
+    assert.equal(await sender.canSend(target(id)), 'switched_off');
+    // Whoever can write in the database has not signed.
+    const item = { kind: 'thing_setting', key: mailKey(id, 'sends'), value: true, at: x.clock.now() };
+    x.tx((tx) => putItem(tx, { ...item, signature: null }));
+    assert.equal(await sender.canSend(target(id)), 'switched_off');
+    x.may(id, 'sends');
+    assert.equal(await sender.canSend(target(id)), 'ok');
+  },
+);
+
 both('mail.pause_during_send: a paused account sends nothing and is asked nothing', async (x, p, id) => {
   await allow(x, p, id);
   const a = actionOf(x, target(id));
@@ -363,6 +392,7 @@ async function cloud(t: TestContext): Promise<Cloud> {
   await x.enter(id, { address: ADDRESS, password: PASSWORD });
   await inTime(x, x.check(id));
   await caughtUp(x, id);
+  x.may(id, 'sends');
   return { x, imap, smtp, box, id };
 }
 const appends = (c: Cloud): string[] => c.imap.said.filter((s) => s.startsWith('APPEND'));
@@ -446,6 +476,7 @@ test('imap.send: a service of which nobody knows where it takes mail in cannot s
   await x.enter(id, { address: 'sam@own.example.com', password: PASSWORD, server: 'mail.own.example.com' });
   await inTime(x, x.check(id));
   await caughtUp(x, id);
+  x.may(id, 'sends');
   assert.equal(await inTime(x, x.mailPort.sender.canSend(target(id))), 'unsupported');
   await assert.rejects(send(x, actionOf(x, target(id))), notSent);
 });
