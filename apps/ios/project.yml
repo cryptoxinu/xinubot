@@ -51,7 +51,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-        INFOPLIST_KEY_NSCameraUsageDescription: The camera reads the code that pairs this phone with your Mac, and the code of a device that you add to Rooms.
+        INFOPLIST_KEY_NSCameraUsageDescription: The camera reads the code that pairs this phone with your Mac and the code of a device that you add to Rooms, and takes the photos and scans that you send to your bots.
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Xinu Bot adds a picture from a talk to your photos when you ask for it. It never sees your other photos.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the app and signs what you approve.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach your Mac directly when you are at home. Without this it works through a relay.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO

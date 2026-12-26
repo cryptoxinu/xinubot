@@ -1,3 +1,4 @@
+import { isOwnersTurn } from '../engine/rows.ts';
 import type { Run, RunPlan, RunPlanner } from '../engine/types.ts';
 import { automationWork } from '../engine/module.ts';
 import { ALL, spent } from '../engine/usage.ts';
@@ -55,7 +56,7 @@ export class Planner implements RunPlanner {
     this.#laneModel =
       o.laneModel ??
       ((run: Run): ModelRef | null => {
-        if (!run.attended || run.parentId !== undefined) return null;
+        if (!isOwnersTurn(run)) return null;
         return this.#models()?.of(run.bot, run.space)?.primary ?? null;
       });
   }

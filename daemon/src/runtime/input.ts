@@ -9,6 +9,7 @@ import { HIDDEN } from '../memory/tombstones.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { whereabouts } from '../tools/files/attachments.ts';
+import { isPictureFile } from '../tools/files/kinds.ts';
 import { NONE } from '../tools/labels.ts';
 import { declinesOf } from './declined.ts';
 import {
@@ -33,7 +34,6 @@ type Reader = Pick<Tx, 'prepare'>;
 const FROM_OWNER = `NOT EXISTS (SELECT 1 FROM devices x WHERE x.id = m.device_id AND x.disowned_at IS NOT NULL)`;
 /** Words that were written to tell a run what it is asked. */
 const TASK = `m.role IN ('system', 'peer') AND m.source IN ('automation', 'bot')`;
-const PICTURES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const FILE: Labels = { ...NONE, private: true, untrusted: true, privateSources: ['attachment'] };
 
 /**
@@ -55,7 +55,7 @@ export function messageParts(
     if (b.type === 'view_action') return [tapPart(b, about)];
     const labels = unionLabels(about, FILE);
     const line = textPart('file', fileLine({ ...b, where: whereabouts(b) }), labels);
-    return PICTURES.has(b.mediaType) && b.lost !== true
+    return isPictureFile(b.name, b.mediaType) && b.lost !== true
       ? [line, part('file', { type: 'image', blob: b.blob, mediaType: b.mediaType }, labels)]
       : [line];
   });

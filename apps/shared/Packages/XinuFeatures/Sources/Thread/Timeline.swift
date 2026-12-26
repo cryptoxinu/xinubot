@@ -19,6 +19,8 @@ enum TimelineRow: Equatable, Identifiable {
   /// Which model answered, and why, under the last message of its run.
   case answered(MessageId, AnsweredBy)
   case card(CardRecord)
+  /// Pictures that a bot sent one after the other. They stand beside each other, as in one message.
+  case pictures([CardRecord])
   /// A message on this device that the daemon has not put into the thread yet.
   case waiting(OutboxItem)
   /// The run ended in a way that the owner should know.
@@ -33,6 +35,7 @@ enum TimelineRow: Equatable, Identifiable {
     case .line(let message, let n, _): "line \(n) \(message)"
     case .answered(let message, _): "answered \(message)"
     case .card(let card): card.id
+    case .pictures(let cards): cards.first?.id ?? ""
     case .waiting(let item): item.id
     case .ended(let run): run.id
     }
@@ -67,11 +70,12 @@ enum Timeline {
       defer { last = side }
       let space = last.map { space(after: $0, before: side) } ?? 0
       // A card belongs to the words above it, whoever said them.
-      if case .card = row {
+      switch row {
+      case .card, .pictures:
         return TimelineItem(
           row: row, space: Compat.isPhone ? min(space, Space.sender) : max(space, Space.s))
+      default: return TimelineItem(row: row, space: space)
       }
-      return TimelineItem(row: row, space: space)
     }
   }
 
@@ -86,7 +90,7 @@ enum Timeline {
   static func side(_ row: TimelineRow) -> Side {
     switch row {
     case .moment, .goesOn, .ended, .line, .answered: .app
-    case .card: .bot
+    case .card, .pictures: .bot
     case .waiting: .owner
     case .message(let message):
       switch message.role {
@@ -133,7 +137,23 @@ enum Timeline {
     let known = Set(content.messages.compactMap(\.clientOpId))
     rows += content.outbox.filter { $0.mutation.kind == .message && !known.contains($0.id) }
       .map(TimelineRow.waiting)
-    return rows
+    return beside(rows)
+  }
+
+  /// Puts the pictures that follow each other into one row.
+  private static func beside(_ rows: [TimelineRow]) -> [TimelineRow] {
+    rows.reduce(into: []) { all, row in
+      guard case .card(let card) = row, isPicture(card) else { return all.append(row) }
+      switch all.last {
+      case .card(let before) where isPicture(before):
+        all[all.count - 1] = .pictures([before, card])
+      case .pictures(let before): all[all.count - 1] = .pictures(before + [card])
+      default: all.append(row)
+      }
+    }
+  }
+  private static func isPicture(_ card: CardRecord) -> Bool {
+    if case .file(let file) = card.body { ShownFile(file).isPicture } else { false }
   }
 
   /// Whether the place where a thread goes on from another one is among what is shown, and not further up.
