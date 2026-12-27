@@ -363,7 +363,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
 
     if ('onSigned' in ask && ask.onSigned !== undefined) requireOwner(this.#p.store(), ctx.runId);
     const source = await this.#source(ask.path, ctx);
-    const change = changeOf(ask, context.untrusted);
+    // A sign before a text would come back out of the file as a part of it, so code writes it as it is or not at all.
+    const change = changeOf(ask, context.untrusted && codeOf(ask) === undefined);
     const other = ask.op === 'pages' && ask.add !== undefined ? await this.#source(ask.add.path, ctx) : null;
     const files: Sources = { input: source.file, ...(other === null ? {} : { other: other.file }) };
     let done = await this.#work(files, change, ctx, 'baseTag' in ask ? ask.baseTag : undefined);

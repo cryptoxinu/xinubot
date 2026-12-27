@@ -84,6 +84,8 @@ test('daemon.both_ways_undone: what was taken back in the sheet can be written o
 
 test('daemon.both_ways_words: words that are no day stay until the owner says so, and one refused value holds up no other', async (t) => {
   const WORDS = 'after Easter, once Dana is back';
+  // The cell had quotes, and it keeps them.
+  const DAY = '"2027-04-12"';
   const lines = (o: { due?: string; next?: Record<number, string> } = {}): string =>
     [
       'Company,Contact,Stage,Next step,Next step due',
@@ -109,18 +111,18 @@ test('daemon.both_ways_words: words that are no day stay until the owner says so
     new RegExp(`E2 holds “${WORDS}”, so the next step due of Firm 1.*stays in the tracker`),
   );
   await d.taps(card.id, 'other');
-  await is(lines({ next: { 2: 'Write' }, due: '2027-04-12' }));
+  await is(lines({ next: { 2: 'Write' }, due: DAY }));
 
   // A program that opens such a file would take this for a formula, so the file does not take it.
   const PHONE = '+1 202-555-0142 call';
   await edits(d, 'Firm 3', { next_step: PHONE });
   await edits(d, 'Firm 4', { next_step: 'Ask' });
-  await is(lines({ next: { 2: 'Write', 4: 'Ask' }, due: '2027-04-12' }));
+  await is(lines({ next: { 2: 'Write', 4: 'Ask' }, due: DAY }));
   await until('its card', () => d.notices('sheet_stays').length === 1, SOON_MS);
   const refused = d.notice('sheet_stays');
   assert.match(refused.text, /D4 cannot hold it, so the next step of Firm 3.*\+1 202-555-0142 call/);
   await edits(d, 'Firm 5', { next_step: 'Visit' });
-  const last = lines({ next: { 2: 'Write', 4: 'Ask', 5: 'Visit' }, due: '2027-04-12' });
+  const last = lines({ next: { 2: 'Write', 4: 'Ask', 5: 'Visit' }, due: DAY });
   await is(last);
   await isEven(d, 'Firm 5', 'next_step', 'Visit');
   assert.deepEqual(
