@@ -1,4 +1,4 @@
-import type { NoticeAction } from '@xinu/proto';
+import type { Labels, NoticeAction } from '@xinu/proto';
 import type { AccountHolds } from '../connections/parts.ts';
 import { audienceOfThreads, isSameAudience } from '../engine/automation-visibility.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
@@ -8,6 +8,8 @@ import { XinuError } from '../errors.ts';
 import { findMandate } from '../policy/mandates/rows.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
 import {
   type Automation,
   type AutomationId,
@@ -170,14 +172,17 @@ export class StoredHolds implements Holds {
     return s === null ? null : (inForce(this.#p, r, s)?.name ?? s.slug);
   }
 
+  /** `labels`: of what the text names beside the automation itself. A purge finds the card by them. */
   tell(
     t: Tx,
     s: Stored,
     code: string,
     text: string,
     actions: NoticeAction[] = ['open', 'ack'],
+    labels: Labels = NONE,
   ): string | null {
-    return putNotice(t, { code, text, actions, threadId: tellIn(this.#p, t, s), labels: s.labels });
+    const own = { threadId: tellIn(this.#p, t, s), labels: unionLabels(s.labels, labels) };
+    return putNotice(t, { code, text, actions, ...own });
   }
 
   /** Leaves out what was due up to now, and waits for the next time. */

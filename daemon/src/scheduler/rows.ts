@@ -186,6 +186,8 @@ export interface Occurrence {
   startedAt?: number;
   endedAt?: number;
   labels?: Labels;
+  /** Since when nobody can say whether what fired it still holds. */
+  unknownSince?: number;
   createdAt: number;
 }
 export const occurrenceOf = (r: Row): Occurrence => ({
@@ -199,6 +201,7 @@ export const occurrenceOf = (r: Row): Occurrence => ({
   ...(r['started_at'] === null ? {} : { startedAt: Number(r['started_at']) }),
   ...(r['ended_at'] === null ? {} : { endedAt: Number(r['ended_at']) }),
   ...(r['labels'] === null ? {} : { labels: JSON.parse(String(r['labels'])) as Labels }),
+  ...(r['unknown_since'] === null ? {} : { unknownSince: Number(r['unknown_since']) }),
 });
 export const occurrencesWhere = (
   r: Reader,

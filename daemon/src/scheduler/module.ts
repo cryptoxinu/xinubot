@@ -35,7 +35,15 @@ import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
 import { Held } from './held.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
-import { type Fired, type Firing, fire, foldedIn, labelsOfAll, latestOccurrence } from './occurrences.ts';
+import {
+  type Fired,
+  type Firing,
+  fire,
+  foldedIn,
+  labelsOfAll,
+  latestOccurrence,
+  triggerKeys,
+} from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
 import { StoredOwnJobs } from './own-jobs.ts';
 import type { Parts } from './parts.ts';
@@ -44,7 +52,7 @@ import { Ready } from './ready/ready.ts';
 import { mountReady } from './ready/routes.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
-import { isImmediate } from './registries.ts';
+import { awayOf, isImmediate } from './registries.ts';
 import { restsAgain } from './rests-again.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
@@ -360,7 +368,9 @@ function whyNot(p: SchedulerParts, t: Tx, run: Run): string | null {
   const o = readOccurrence(t, run.occurrenceId);
   if (o.state !== 'running' || o.runId !== run.rootId) return 'over';
   const j = judge(p, t, s);
-  return j.ok ? null : j.why;
+  if (!j.ok) return j.why;
+  // It waits as under a hold, and its firing begins again once its source is back.
+  return awayOf(t, s, j.a, triggerKeys(t, j.a, foldedIn(t, o))) === 'none' ? null : 'held';
 }
 const accountsIn = (p: SchedulerParts, run: Run): string[] => {
   const { automation: slug } = run;
