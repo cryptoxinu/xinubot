@@ -24,6 +24,7 @@ extension HostPowerState {
   /// The minutes that are left move all the time, and nothing hangs on them.
   func isSame(as other: HostPowerState) -> Bool {
     onMains == other.onMains && hasBattery == other.hasBattery && percent == other.percent
+      && source == other.source
   }
 }
 
@@ -37,6 +38,12 @@ struct PowerSource: Equatable {
   var level: Int?
   var most: Int?
   var minutesLeft: Int?
+
+  /// Nil when macOS did not say it, or said what cannot be.
+  var percent: Int? {
+    guard let level, let most, most > 0, level >= 0 else { return nil }
+    return min(100, level * 100 / most)
+  }
 }
 
 public struct SystemPower: PowerReading {
@@ -107,15 +114,17 @@ public struct SystemPower: PowerReading {
     let onMains: Nullable<Bool> =
       there.contains { $0.onMains == false }
       ? .value(false) : there.contains { $0.onMains == nil } ? .null : .value(true)
-    guard let battery = there.first(where: { $0.isInternal == true }) else {
+    let battery = there.first { $0.isInternal == true }
+    // Of two boxes the emptier one counts, and one that does not say its level could be that.
+    let boxes = there.filter { $0.isInternal == false }
+    let box = boxes.first { $0.percent == nil } ?? boxes.min { $0.percent ?? 0 < $1.percent ?? 0 }
+    guard let feeds = battery ?? box else {
       return HostPowerState(onMains: onMains, hasBattery: .value(false), percent: .null)
     }
-    var percent: Nullable<Int> = .null
-    if let level = battery.level, let most = battery.most, most > 0, level >= 0 {
-      percent = .value(min(100, level * 100 / most))
-    }
     return HostPowerState(
-      onMains: onMains, hasBattery: .value(true), percent: percent,
-      minutesLeft: battery.onMains == false ? battery.minutesLeft : nil)
+      onMains: onMains, hasBattery: .value(battery != nil),
+      percent: feeds.percent.map(Nullable.value) ?? .null,
+      source: battery == nil ? .ups : .battery,
+      minutesLeft: feeds.onMains == false ? feeds.minutesLeft : nil)
   }
 }
