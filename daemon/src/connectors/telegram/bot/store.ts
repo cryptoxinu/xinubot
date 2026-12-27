@@ -94,10 +94,15 @@ export function keepMessage(
   ).run([a.id, m.chat.id]);
   return true;
 }
-/** The new words take the place of the old ones. One that was never kept stays unknown: it is from before. */
+/**
+ * The new words take the place of the old ones. One that was never kept stays unknown: it is from before. One whose words
+ * went, by a purge or by its age, gets none again.
+ */
 export function editMessage(t: Tx, account: string, m: BotMessage, o: { mask: MaskSecrets; now: number }): void {
   const row = t
-    .prepare('SELECT seq FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ?')
+    .prepare(
+      `SELECT seq FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ? AND chat_title <> ''`,
+    )
     .get([account, m.chat.id, m.id]);
   if (row === undefined) return;
   const seq = Number(row['seq']);
