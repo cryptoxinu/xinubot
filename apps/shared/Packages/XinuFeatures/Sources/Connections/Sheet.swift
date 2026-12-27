@@ -40,6 +40,7 @@ struct ConnectionSheet: View {
     case .guide: GuidePage(flow: flow)
     case .key: KeyPage(flow: flow)
     case .tools: ToolsPage(flow: flow)
+    case .conversations: ConversationsPage(flow: flow)
     case .waiting: WaitingPage(name: flow.name)
     case .strange(let site):
       LookAlikeSheet([site]) {

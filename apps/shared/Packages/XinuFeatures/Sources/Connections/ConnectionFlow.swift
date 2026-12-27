@@ -21,6 +21,8 @@ final class ConnectionFlow {
     case key
     /// The tools of a connector, and what bots may do with each.
     case tools
+    /// The conversations of an account, and what bots may do in each.
+    case conversations
     /// The service has the word: its page is open, or its answer is being checked.
     case waiting
     /// The page on which the owner would sign in has letters in its name that can pass for others.
@@ -96,6 +98,8 @@ final class ConnectionFlow {
   var leftOut: Set<String> = []
   /// What the page `tools` shows and the owner sets.
   var tools: ToolChoices?
+  /// What the page `conversations` shows and the owner sets. Nil while the service is asked for them.
+  var conversations: ConversationChoices?
   /// The connector whose address was wrong. The one that is added now takes its place.
   private(set) var changing: ConnectionView?
   private(set) var isDone = false
@@ -317,6 +321,26 @@ final class ConnectionFlow {
       if !choices.isEdited, let change = choices.change { return self.sign(change, choices) }
       try await self.sign(choices.items)
     }
+  }
+
+  /// The conversations as the service has them now. That can take a moment, and the owner may leave meanwhile.
+  func lookAtConversations() async {
+    guard let id else { return }
+    conversations = nil
+    show(.conversations)
+    do {
+      let found = try await host.connections(choicesOf: id).choices ?? []
+      guard page == .conversations else { return }
+      conversations = ConversationChoices(found)
+    } catch is CancellationError {} catch {
+      await model.load()
+      if page == .conversations { missing = Words.problem(error) }
+    }
+  }
+
+  func signConversations() async {
+    guard let choices = conversations, choices.canGoOn else { return }
+    await run { try await self.sign(choices.items) }
   }
 
   func folders() async -> [PolicyNow.Folder] { (try? await host.policy())?.folders ?? [] }

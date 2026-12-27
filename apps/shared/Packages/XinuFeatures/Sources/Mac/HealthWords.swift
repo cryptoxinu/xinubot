@@ -22,7 +22,8 @@ struct HealthLine: Identifiable, Equatable {
     needsMac =
       !isFine && ["disk", "host", "helper", "permission", "posture", "volume"].contains(group)
     title = part.title ?? Self.names[part.component] ?? Self.title(group, name, isFine)
-    line = isFine ? nil : Self.sentence(part, group)
+    // How far the reading of new messages is behind is worth knowing also when nothing is wrong.
+    line = isFine ? (group == "reading" ? part.detail : nil) : Self.sentence(part, group)
   }
 
   /// `permission.mail` names a permission; `models/anthropic` a part of a part.
