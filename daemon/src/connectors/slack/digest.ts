@@ -416,8 +416,7 @@ function stateIn(v: unknown, account: string | null): State | null {
 export function threadOfRef(
   ref: string,
 ): ({ channel: string; account: string } & Record<string, string>) | null {
-  const [account = '', conversation = '', ts = '', ...more] = ref.split('/');
-  if (!/^acc_[0-9A-Z]{26}$/.test(account) || !isConversation(conversation) || !isTs(ts) || more.length > 0)
-    return null;
-  return { channel: 'slack', account, conversation, threadTs: ts, ts };
+  const [account = '', conversation = '', ts = '', threadTs = ts, ...more] = ref.split('/');
+  if (!/^acc_[0-9A-Z]{26}$/.test(account) || !isConversation(conversation) || more.length > 0) return null;
+  return isTs(ts) && isTs(threadTs) ? { channel: 'slack', account, conversation, threadTs, ts } : null;
 }

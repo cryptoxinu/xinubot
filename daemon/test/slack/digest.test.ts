@@ -197,8 +197,24 @@ test('digest.card_check: what the model leaves out comes back, what it makes up 
   assert.deepEqual(threadOfRef(ref), {
     ...{ channel: 'slack', account, conversation: 'C0PLAN', threadTs: asked.ts, ts: asked.ts },
   });
-  for (const strange of ['', `${account}/C0PLAN`, `x/C0PLAN/${asked.ts}`, `${ref}/more`])
+  for (const strange of [
+    ...['', `${account}/C0PLAN`, `x/C0PLAN/${asked.ts}`],
+    ...[`${ref}/more`, `${ref}/`, `${ref}/${asked.ts}/${asked.ts}`],
+  ])
     assert.equal(threadOfRef(strange), null);
+});
+
+test('digest.reply_ref: an item whose newest message is a reply is answered under the first message of that thread', async (t) => {
+  const { x, account } = await ready(t);
+  const first = x.there.say('C0PLAN', KIM, 'The offer is here.');
+  const reply = x.there.say('C0PLAN', DANA, 'Can you sign it, <@U0SAM>?', { thread: first.ts });
+  const { state } = await unread(x, account);
+  const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, state), idOf(state)));
+  const [one, ...others] = digest.threads;
+  assert.equal(others.length, 0);
+  assert.deepEqual(threadOfRef(one?.ref ?? ''), {
+    ...{ channel: 'slack', account, conversation: 'C0PLAN', threadTs: first.ts, ts: reply.ts },
+  });
 });
 
 test('digest.crash: the digest of a run is there again after the daemon was killed, and no other run can read it', async (t) => {

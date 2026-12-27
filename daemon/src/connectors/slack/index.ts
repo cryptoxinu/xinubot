@@ -72,8 +72,11 @@ export const mustBeConversation = (id: string): void => {
 export const mustBeTs = (ts: string): void => {
   if (!isTs(ts)) throw new XinuError('not_found', 'there is no such message in this conversation');
 };
-export const refOfMessage = (account: string, channelId: string, ts: string): string =>
-  `${account}/${channelId}/${ts}`;
+/** Of a reply with the first message of its thread at the end, as an answer to it goes there. */
+export const refOfMessage = (
+  account: string,
+  { channelId, ts, threadTs }: Pick<SlackMessage, 'channelId' | 'ts' | 'threadTs'>,
+): string => [account, channelId, ts, ...(threadTs === null ? [] : [threadTs])].join('/');
 
 /** Reads the Slack workspaces of the owner, as the owner. Nothing here posts, marks as read or shows that somebody types. */
 export class SlackConnector {
