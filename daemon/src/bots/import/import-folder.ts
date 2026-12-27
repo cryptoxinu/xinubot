@@ -108,7 +108,12 @@ const apart = (o: FolderParts, { space, dryRun: isDry }: FolderInput, text: stri
     text,
   );
 /** The lines of a pasted text. One from before they were taken apart at once has the text itself in what it was given. */
-async function linesOf(o: FolderParts, input: FolderInput, job: ImportJob, text: string): Promise<PastedLine[]> {
+async function linesOf(
+  o: FolderParts,
+  input: FolderInput,
+  job: ImportJob,
+  text: string,
+): Promise<PastedLine[]> {
   const there = linesIn(job.more);
   if (there !== null) return there;
   const made = await apart(o, input, text);

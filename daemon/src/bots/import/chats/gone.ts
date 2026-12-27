@@ -65,7 +65,9 @@ const spanIn = (x: Row): Span => ({
 /** What was removed of one conversation, in order. */
 export const goneOf = (r: Reader, chat: string): Span[] =>
   r
-    .prepare('SELECT from_position, to_position FROM imported_chats_gone WHERE chat = ? ORDER BY from_position')
+    .prepare(
+      'SELECT from_position, to_position FROM imported_chats_gone WHERE chat = ? ORDER BY from_position',
+    )
     .all([shortOf(chat)])
     .map(spanIn);
 /** What one purge has removed. */

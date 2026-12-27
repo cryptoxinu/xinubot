@@ -84,8 +84,7 @@ export function fillArchives(t: Tx, blobs: Blobs): void {
     // A folder of this Mac.
     if (archive === undefined) continue;
     const isThere =
-      archive !== null &&
-      t.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([archive]) !== undefined;
+      archive !== null && t.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([archive]) !== undefined;
     if (isThere) t.prepare('UPDATE imports SET archive = ? WHERE id = ?').run([archive, id]);
     else forgetInput(t, blobs, id);
   }

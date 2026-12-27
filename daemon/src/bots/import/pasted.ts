@@ -15,8 +15,8 @@ export type PastedLine = { part: string; text: string; day?: string } | { item: 
 export interface Pasted {
   lines: PastedLine[];
   /** With the row of the import: what the vault has taken, and the keys by which it is known again. */
-  write(t: Tx, importId: string): void;
-  undo(): Promise<void>;
+  write: (t: Tx, importId: string) => void;
+  undo: () => Promise<void>;
 }
 
 /**

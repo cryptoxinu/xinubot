@@ -75,9 +75,7 @@ export function purgeImports(t: Tx, imports: string[]): void {
 function goneWith(r: Reader, refs: readonly string[]): Gone[] {
   const ids = JSON.stringify(refs);
   const all = new Map<string, Gone>(
-    refs.flatMap((ref) =>
-      ref.startsWith(OLD_CHAT) ? [wholeOf(shortOf(ref.slice(OLD_CHAT.length)))] : [],
-    ),
+    refs.flatMap((ref) => (ref.startsWith(OLD_CHAT) ? [wholeOf(shortOf(ref.slice(OLD_CHAT.length)))] : [])),
   );
   const parts: Gone[] = [];
   const brought = r
@@ -92,15 +90,16 @@ function goneWith(r: Reader, refs: readonly string[]): Gone[] {
     if (x['others'] === 1) parts.push({ chat, from: Number(x['first']), to: Number(x['last']) });
     else all.set(...wholeOf(chat));
   }
-  let open: { chat: string; from: number; to: number } | null = null;
+  const runs: { chat: string; from: number; to: number }[] = [];
   for (const x of r
     .prepare(`SELECT chat, position FROM imported_chats WHERE id IN ${REFS} ORDER BY chat, position`)
     .all([ids])) {
     const [chat, position] = [shortOf(String(x['chat'])), Number(x['position'])];
-    if (open?.chat === chat && open.to + 1 === position) open.to = position;
-    else parts.push((open = { chat, from: position, to: position }));
+    const last = runs.at(-1);
+    if (last?.chat === chat && last.to + 1 === position) last.to = position;
+    else runs.push({ chat, from: position, to: position });
   }
-  return [...all.values(), ...parts.filter(({ chat }) => !all.has(chat))];
+  return [...all.values(), ...[...parts, ...runs].filter(({ chat }) => !all.has(chat))];
 }
 const wholeOf = (chat: string): [string, Gone] => [chat, { chat, from: 0, to: null }];
 
