@@ -340,10 +340,27 @@ import XinuStore
     try workspace.show(previews: true)
     await workspace.close()
     let again = device.relaunched()
-    _ = try await again.open()
+    let reopened = try await again.open()
     try await eventually("with words") {
       again.notifier.state.withLock { $0.scheduled.first?.notice.body.contains("quiet since") }
         == true
+    }
+    let own = OwnNotices(notifier: again.notifier, showsWords: { true })
+    let now = Date()
+    await own.build(ends: now.addingTimeInterval(30 * 86400), now: now)
+    let pending = again.notifier.state.withLock { $0.scheduled }
+    #expect(Set(pending.map { $0.notice.id }) == [OwnNotices.quietId, OwnNotices.buildId])
+    #expect(pending.allSatisfy { $0.notice.body != Notice.plainBody })
+    try reopened.show(previews: false)
+    try await eventually("both notices keep their time and destination without words") {
+      again.notifier.state.withLock { state in
+        pending.allSatisfy { old in
+          state.scheduled.contains {
+            $0.notice.id == old.notice.id && $0.time == old.time && $0.notice.url == old.notice.url
+              && $0.notice.body == Notice.plainBody && $0.notice.title == Notice.plainTitle
+          }
+        }
+      }
     }
   }
 
