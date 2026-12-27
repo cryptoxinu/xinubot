@@ -64,19 +64,42 @@ export function lapseFigures(t: Tx, queue: Proposals, id: string): void {
   for (const card of cards) queue.lapse(t, String(card['id']));
 }
 
+/** Undo can restore the draft's own card, but not a separate correction to either revision. */
+export function requireSafeFigureUndo(t: Tx, row: RowOf, priorRev: number): void {
+  if (row.collection !== FIGURES) return;
+  // Older cards have no correction marker. Keep the evidence if they still hold proposed fields.
+  const correction = t
+    .prepare(
+      `SELECT 1 FROM proposals WHERE kind = 'tracker_field' AND target = ?
+       AND coalesce(source ->> '$.metric.recordId', change ->> '$.asks[0].recordId') = ?
+       AND coalesce(change ->> 'correction', json_array_length(change, '$.asks') > 0)
+       AND ((state = 'open' AND change ->> 'metricRev' = ?)
+         OR (state IN ('accepted', 'lapsed') AND change ->> 'metricRev' = ?)) LIMIT 1`,
+    )
+    .get([`${row.space}/${row.collection}`, row.id, row.rev, priorRev]);
+  if (correction !== undefined)
+    throw new XinuError('conflict', 'undo would lose a correction to this figure', {
+      reason: 'figure_correction',
+    });
+}
+
 export function offerFigure(
   t: Tx,
   queue: Proposals,
   c: Collection,
   row: RowOf,
   asks: readonly Ask[],
-  from: { runId?: string; threadId?: string; correction?: boolean; restored?: boolean },
+  from: { runId?: string; threadId?: string; correction?: boolean },
 ): string[] {
   if (isApproved(row.data) && asks.length === 0) return [];
   const metric = snapshot(row, asks);
   const { values } = metric;
   const run = from.runId === undefined ? null : readRun(t, from.runId);
-  const by = new Set(deciders(revisionsOf(t, row.id)).values());
+  const revisions = revisionsOf(t, row.id);
+  const by = new Set(deciders(revisions).values());
+  // Both restoration and replay need the same key, distinct from any earlier rejection.
+  const latest = revisions.at(-1)?.id;
+  const restored = revisions.some((x) => x.undoneBy === latest);
   const evidence = [...by, ...asks].flatMap((x) => x.evidence.map((e) => e.ref));
   const labels = [row.labels, ...asks.map((a) => a.labels)].reduce(unionLabels, {
     ...NONE,
@@ -118,7 +141,7 @@ export function offerFigure(
           recordId: row.id,
           values: JSON.stringify(values),
           from: source.evidence.toSorted(),
-          ...(from.restored === true ? { restored: row.rev } : {}),
+          ...(restored ? { restored: row.rev } : {}),
         },
       }),
     ];
@@ -141,10 +164,7 @@ export function restoreFigure(t: Tx, queue: Proposals, c: Collection, id: string
   const p = prior === undefined ? null : queue.find(t, String(prior['id']));
   const threadId = p !== null && isObject(p.source) ? p.source['threadId'] : undefined;
   const asks = p !== null && isObject(p.change) && Array.isArray(p.change['asks']) ? p.change['asks'] : [];
-  offerFigure(t, queue, c, row, asks as unknown as Ask[], {
-    restored: true,
-    ...(typeof threadId === 'string' ? { threadId } : {}),
-  });
+  offerFigure(t, queue, c, row, asks as unknown as Ask[], typeof threadId === 'string' ? { threadId } : {});
 }
 
 function complete(values: Values): void {

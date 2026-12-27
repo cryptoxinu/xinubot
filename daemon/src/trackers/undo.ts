@@ -4,6 +4,7 @@ import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
+import { requireSafeFigureUndo } from './metric-review.ts';
 import { keyFieldsOf } from './receipts.ts';
 import { TRIPS } from './domains.ts';
 import {
@@ -127,6 +128,7 @@ export class Undo {
   ): Written {
     const { row, last, revisions } = w;
     if (holdsGone(last)) throw new XinuError('not_found', 'what it held was deleted', { reason: 'purged' });
+    requireSafeFigureUndo(t, row, last.rev - 1);
     const c = findCollection(t, row.space, row.collection);
     const data = withValues(row.data, last.before ?? {});
     const wasThere = last.before !== null;
