@@ -46,6 +46,8 @@ export interface Copied {
   isSeen: boolean;
   /** Not all of it is as it was to be. */
   isPart?: boolean;
+  /** The places that were seen to hold what was written. */
+  there?: readonly string[];
 }
 
 export interface BesideParts {

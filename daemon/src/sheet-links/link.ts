@@ -40,8 +40,9 @@ export interface Link {
   /** The run or the device that asked for it. */
   askedBy: string | null;
 }
-/** `shared`, `review` and `account`: of a sheet online alone. */
-export type Why = 'gone' | 'unreadable' | 'outside' | 'shape' | 'undone' | 'shared' | 'review' | 'account';
+/** `shared`, `review` and `account`: of a sheet online alone. `failed`: its last steps failed, and it is tried again. */
+export type Why =
+  'gone' | 'unreadable' | 'outside' | 'shape' | 'undone' | 'shared' | 'review' | 'account' | 'failed';
 /** By a name that the file gives it or a range of the owner, or by its sheet: then the columns say which one it is. */
 export type TableAt = { ref: TableRef } | { sheet: string };
 

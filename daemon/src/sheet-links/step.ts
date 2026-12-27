@@ -1,8 +1,8 @@
-import type { Json, Labels } from '@xinu/proto';
+import type { ErrorCode, Json, Labels } from '@xinu/proto';
 import type { WholeTable } from '../documents/query/whole.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
-import { findRow, liveRows, revisionsOf } from '../trackers/rows.ts';
+import { findRow, liveRows, revisionsOf, titleOf } from '../trackers/rows.ts';
 import type { OthersWriter, SheetWriter } from '../trackers/sheet.ts';
 import { Keys } from '../trackers/store.ts';
 import {
@@ -16,6 +16,8 @@ import {
 import { same } from '../trackers/values.ts';
 import { type Entry, baseOf, putBase } from './base.ts';
 import type { Counts, Link } from './link.ts';
+import { beginAt } from './marks.ts';
+import { clearSent, settleSent } from './sent.ts';
 import { stillThere } from './still.ts';
 import { type Line, type Odd, linesOf, nameOfKey } from './shape.ts';
 
@@ -39,6 +41,16 @@ export function decide(o: {
 
 export interface Stepped extends Counts {
   columns: Record<string, string>;
+  /** Rows whose line is gone, and that only the owner takes away. */
+  refused: GoneRow[];
+  /** Lines that the tracker does not take, each with why. */
+  notTaken: { title: string; says: string }[];
+  /** The rows that the sheet has a line for. */
+  rows: ReadonlySet<string>;
+}
+export interface GoneRow {
+  id: string;
+  rev: number;
 }
 export interface StepOf {
   collection: Collection;
@@ -71,14 +83,24 @@ export function step(t: Tx, writer: StepWriter, w: StepOf): Stepped | Odd {
       shape: 'still_there',
       detail: `line ${still.line} of the sheet may still have what you deleted or put into your vault, under ${still.field.replaceAll('_', ' ')}`,
     };
-  const run = new Step(t, writer, { ...w, base });
+  // What a stop has left open is our own word there, before anything is compared.
+  const known = !isNoted && !isFresh && settleSent(t, link, read.lines) ? baseOf(t, link) : base;
+  if (isNoted || isFresh) clearSent(t, link);
+  const run = new Step(t, writer, { ...w, base: known });
   for (const line of read.lines) {
     if (isNoted) run.note(line);
     else run.line(line, isFresh);
   }
   if (!isNoted) run.gone();
-  putBase(t, link, { was: base, now: run.next, change: w.change, at: w.now });
-  return { ...run.counts, leftOut: run.counts.leftOut + read.leftOut, columns: read.columns };
+  putBase(t, link, { was: known, now: run.next, change: w.change, at: w.now });
+  // What is different in a line that is seen for the first time was never changed since, so it does not go out by itself.
+  const isNew = (name: string): boolean => isNoted || isFresh || !known.has(name);
+  beginAt(t, link, new Map([...run.next].flatMap(([name, { rev }]) => (isNew(name) ? [[name, rev]] : []))));
+  return {
+    ...{ ...run.counts, leftOut: run.counts.leftOut + read.leftOut, columns: read.columns },
+    ...{ refused: run.refused, notTaken: run.notTaken },
+    rows: new Set([...run.next.values()].flatMap((e) => e.recordId ?? [])),
+  };
 }
 
 class Step {
@@ -86,6 +108,8 @@ class Step {
   readonly counts: Counts = {
     ...{ added: 0, changed: 0, removed: 0, keptHere: 0, replacedHere: 0, leftOut: 0 },
   };
+  readonly refused: GoneRow[] = [];
+  readonly notTaken: { title: string; says: string }[] = [];
   readonly #t: Tx;
   readonly #writer: StepWriter;
   readonly #w: StepOf & { base: ReadonlyMap<string, Entry> };
@@ -197,10 +221,19 @@ class Step {
         continue;
       }
       const { labels, change } = this.#w;
-      this.#writer.remove(this.#t, this.#w.collection, {
-        ...{ recordId: row.id, labels, changeId: change, evidence: [this.#from(null)] },
-      });
-      this.counts.removed++;
+      try {
+        this.#t.savepoint(() =>
+          this.#writer.remove(this.#t, this.#w.collection, {
+            ...{ recordId: row.id, labels, changeId: change, evidence: [this.#from(null)] },
+          }),
+        );
+        this.counts.removed++;
+      } catch (e) {
+        if (!isRefusal(e)) throw e;
+        // Only the owner takes such a row away. It stays, and all else of the step goes in.
+        this.counts.keptHere++;
+        this.refused.push({ id: row.id, rev: row.rev });
+      }
     }
   }
 
@@ -215,7 +248,7 @@ class Step {
       ...{ kind: 'file', ref: line === null ? tag : `${tag}:${line}`, digest: tag, observedAt: now },
     } as const;
   }
-  #write({ line }: Line, w: { key: Values; values: Values; recordId?: string }): Written | null {
+  #write({ line, key }: Line, w: { key: Values; values: Values; recordId?: string }): Written | null {
     const { collection: c, labels, change } = this.#w;
     const from = this.#from(line);
     const guarded = c.schema.protected.filter((f) => f in w.values || f in w.key);
@@ -226,11 +259,19 @@ class Step {
       };
       return this.#writer.write(this.#t, all, this.#keys).record;
     } catch (e) {
-      if (!(e instanceof XinuError) || e.code !== 'invalid_argument') throw e;
+      if (!isRefusal(e)) throw e;
+      // A value that is none of its field is seen in the sheet. Of any other refusal the owner has to hear.
+      if (e.code !== 'invalid_argument') this.notTaken.push({ title: titleOf(c, key), says: e.message });
       return null;
     }
   }
 }
+
+/** The tracker has said no to this one line, and nothing is wrong with the step. */
+const REFUSALS: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
+  ...(['invalid_argument', 'policy_blocked', 'conflict', 'not_found', 'unsupported', 'too_large'] as const),
+]);
+const isRefusal = (e: unknown): e is XinuError => e instanceof XinuError && REFUSALS.has(e.code);
 
 const rowWith = (row: RowOf | null, values: Values): { key: Values; values: Values; recordId?: string } => ({
   ...{ key: {}, values },

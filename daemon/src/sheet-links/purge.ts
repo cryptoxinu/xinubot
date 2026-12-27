@@ -18,14 +18,16 @@ const ENDS = `
 
 /** Whether a card tells of a link, open or settled: each names the file, so it goes with the link and with the tracker. */
 export const TELLS_OF_LINK = `(kind = 'notice'
-  AND body ->> 'code' IN ('sheet_follows', 'sheet_step', 'sheet_held', 'sheet_stands', 'sheet_review')
+  AND body ->> 'code' IN ('sheet_follows', 'sheet_step', 'sheet_held', 'sheet_stands', 'sheet_review', 'sheet_gone',
+    'sheet_stays')
   AND (EXISTS (SELECT 1 FROM json_each(labels, '$.privateSources') s
       WHERE 'shl:' || substr(s.value, 9) IN ${REFS} OR 'col:' || substr(s.value, 9) IN ${REFS})
     OR EXISTS (SELECT 1 FROM sheet_links l WHERE ${LINK} IN ${REFS} AND labels ->> '$.spaces[0]' = l.space
       AND l.rel_path <> '' AND instr(body ->> 'text',
         replace(l.rel_path, rtrim(l.rel_path, replace(l.rel_path, '/', '')), '')) > 0)
-    -- One that shows what a sheet would change has the values of rows, so it goes with any row of its tracker.
-    OR (body ->> 'code' = 'sheet_review' AND EXISTS (SELECT 1 FROM json_each(labels, '$.privateSources') s
+    -- One that shows what a sheet would change, or what does not go into it, has the values of rows, so it goes with any
+    -- row of its tracker.
+    OR (body ->> 'code' IN ('sheet_review', 'sheet_gone', 'sheet_stays') AND EXISTS (SELECT 1 FROM json_each(labels, '$.privateSources') s
       JOIN records k ON s.value = 'tracker:' || k.space || '/' || k.collection
       WHERE k.id IN ${REFS} OR EXISTS (SELECT 1 FROM record_history h
         WHERE h.record_id = k.id AND 'rch:' || h.id IN ${REFS})))))`;
@@ -50,7 +52,12 @@ export function endLink(t: Tx, { space, collection }: Row): void {
     String(space),
     String(collection),
   ]);
+  dropAsked(t, `${String(space)}/${String(collection)}`);
 }
+/** Which rows a card asks about, by their ids. */
+const dropAsked = (t: Tx, key: string): void => {
+  t.prepare('DELETE FROM meta WHERE key = ?').run([`sheet_gone:${key}`]);
+};
 /** The same for a link that has such words itself, as in the name of its file. */
 export function forgetLink(t: Tx, x: Row): void {
   endLink(t, x);
@@ -60,7 +67,8 @@ export function forgetLink(t: Tx, x: Row): void {
 /** What a purge takes out of the links, also while their module is off. */
 export const sheetLinkRows: RowPlace[] = [
   {
-    ...{ name: 'sheet_base.key sheet_base.data sheet_base.was', table: 'sheet_base', kind: 'record' },
+    ...{ name: 'sheet_base.key sheet_base.data sheet_base.was sheet_base.sent sheet_base.marks' },
+    ...{ table: 'sheet_base', kind: 'record' },
     ...{ ids: 'shb:', key: 'x.rowid', at: 'x.created_at' },
     title: "'A line of a sheet that is followed'",
     goes: `SELECT 'shb:' || b.rowid AS ref FROM sheet_base b JOIN (${ENDS}) e
@@ -73,6 +81,12 @@ export const sheetLinkRows: RowPlace[] = [
     ...{ kind: 'record', ids: 'shl:', key: "x.space || '/' || x.collection", at: 'x.created_at' },
     title: "'The sheet that a tracker follows'",
     goes: `SELECT 'shl:' || space || '/' || collection AS ref FROM (${ENDS})`,
-    remove: END,
+    remove(t, keys) {
+      const end = t.prepare(END);
+      for (const key of keys) {
+        end.run({ key });
+        dropAsked(t, key);
+      }
+    },
   },
 ];
