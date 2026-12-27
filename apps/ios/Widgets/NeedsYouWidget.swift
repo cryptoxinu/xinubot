@@ -29,9 +29,7 @@ private struct NeedsYouPage: View {
       VStack(alignment: .leading, spacing: Space.s) {
         ForEach(needs.entries.prefix(Self.most), id: \.bot.slug) { entry in
           HStack(spacing: Space.s) {
-            AvatarFigure(entry.bot.face, state: .waiting)
-              .frame(width: Size.Avatar.header, height: Size.Avatar.header)
-              .accessibilityHidden(true)
+            ShownFace(bot: entry.bot, state: .waiting).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
               Text(entry.bot.name).font(Letters.second.medium).foregroundStyle(Tint.ink)
               Text(words(entry.kind)).font(Letters.caption).foregroundStyle(Tint.text2)

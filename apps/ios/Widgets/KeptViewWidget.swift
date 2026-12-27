@@ -85,9 +85,7 @@ private struct KeptViewPage: View {
     WidgetPage(shown: shown) { content in
       if let view = content.views.first {
         VStack(alignment: .leading, spacing: Space.s) {
-          AvatarFigure(view.bot.face, state: .idle)
-            .frame(width: Size.Avatar.header, height: Size.Avatar.header)
-            .accessibilityLabel(view.bot.name)
+          ShownFace(bot: view.bot, state: .idle).accessibilityLabel(view.bot.name)
           Text(view.title).font(Letters.row).foregroundStyle(Tint.ink)
         }
       } else {
