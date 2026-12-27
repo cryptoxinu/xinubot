@@ -39,15 +39,12 @@ struct MacShell: View {
       }
       // On the page of the rooms and beside a card in a talk.
       .opensUnderTile(rooms)
-      if let panel = desk.panel, !desk.isFull, !plan.coversTalk {
-        beside(panel).frame(width: plan.panel).besideTheTalk()
-          .transition(.move(edge: .trailing))
+      if desk.panel != nil, !desk.isFull, !plan.coversTalk {
+        Color.clear.frame(width: plan.panel + Space.s)
       }
     }
-    .overlay {
-      if let panel = desk.panel, desk.isFull || plan.coversTalk {
-        full(panel, isDocked: plan.isDocked)
-      }
+    .overlay(alignment: .trailing) {
+      if let panel = desk.panel { side(panel, plan) }
     }
     .overlay(alignment: .leading) {
       // It is read before what it lies over.
@@ -151,19 +148,29 @@ struct MacShell: View {
   }
 
   /// Escape: one thing at a time, the topmost first.
-  private func leave() {
+  func leave() {
     guard !desk.isSigning else { return }
     if rooms.opened != nil {
       rooms.opened = nil
-    } else if desk.sidebarFloats {
-      desk.sidebarFloats = false
-    } else if desk.isSearching {
-      desk.isSearching = false
-    } else if desk.panel != nil {
+      return
+    }
+    if desk.sidebarFloats || desk.isSearching {
+      // The sidebar may have been hidden by a menu command or a change in window size.
+      let isDocked = desk.plan(for: desk.smallestMain).isDocked
+      let visible = !desk.isTakenOver && (isDocked ? desk.isSearching : desk.sidebarFloats)
+      dismissSidebar()
+      if visible { return }
+    }
+    if desk.panel != nil {
       desk.closePanel()
     } else if !desk.isInTalk {
       desk.back()
     }
+  }
+
+  private func dismissSidebar() {
+    desk.sidebarFloats = false
+    desk.isSearching = false
   }
 
   // MARK: The parts
@@ -176,7 +183,7 @@ struct MacShell: View {
 
   private var floating: some View {
     ZStack(alignment: .leading) {
-      Color.clear.contentShape(.rect).onTapGesture { desk.sidebarFloats = false }
+      Color.clear.contentShape(.rect).onTapGesture { dismissSidebar() }
         .accessibilityHidden(true)
       sidebar.frame(width: Size.sidebar).floatingSidebar()
         .transition(.move(edge: .leading).combined(with: .opacity))
