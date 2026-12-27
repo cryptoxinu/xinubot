@@ -11,7 +11,6 @@ import type { AutomationWork, Run } from '../engine/types.ts';
 import { registerWritten } from '../engine/wrong-clock.ts';
 import { onCardAnswer, onNoticeAction, registerAnswerRef } from '../gateway/mount.ts';
 import { onClockRight, onOwnerBack } from '../gateway/owner-act.ts';
-import { ownerGate } from '../attention/gate.ts';
 import { Decisions } from '../attention/log.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
@@ -217,7 +216,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('accountHolds', accountHolds(holds));
       const decisions = new Decisions({ store: () => h.store, log: () => h.log });
       const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
-      h.extend('attention', (at) => at.install(ownerGate({ read, decisions, work: workBehind(p) })));
+      h.provide('attentionWork', workBehind(p));
       h.provide('nextDelivery', { at: () => read((r) => nextExpected(p, r, decisions)) });
       registerSystemJob('attention.held', 'daily@07:00', () =>
         Promise.try(() => h.store.tx((t) => tellHeld(p, t))),

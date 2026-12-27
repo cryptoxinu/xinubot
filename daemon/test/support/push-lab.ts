@@ -1,6 +1,7 @@
 import type { TestContext } from 'node:test';
 import type { JsonObject, PushBody } from '@xinu/proto';
 import { pushModule } from '../../src/gateway/push/module.ts';
+import type { PushGate } from '../../src/gateway/push/types.ts';
 import { FakePush, PUSH_SECRET, PhoneBox, type Pushed } from './fake-push.ts';
 import { type GatewayOptions } from './fake-gateway.ts';
 import { quiet } from './outside.ts';
@@ -27,8 +28,14 @@ export interface PushLab extends Paired {
   forgets(refs: string[]): void;
 }
 
-/** The gateway with the real sender, and Apple's part played on this Mac. The phone has given its address. */
-export async function pushLab(t: TestContext, o: GatewayOptions = {}): Promise<PushLab> {
+/**
+ * The gateway with the real sender, and Apple's part played on this Mac. The phone has given its address. `gate`: what
+ * holds something back, in the place of one that lets all of it go.
+ */
+export async function pushLab(
+  t: TestContext,
+  { gate = (_, level) => ({ as: 'send', level }), ...o }: GatewayOptions & { gate?: PushGate } = {},
+): Promise<PushLab> {
   const apple = await new FakePush().open(t);
   const secret: PushLab['secret'] = { text: PUSH_SECRET };
   const p = await paired(t, {
@@ -39,6 +46,7 @@ export async function pushLab(t: TestContext, o: GatewayOptions = {}): Promise<P
         get: () =>
           secret.text === null ? Promise.reject(new Error('nothing there')) : Promise.resolve(secret.text),
       });
+      h.extend('attention', (a) => a.install(gate));
       o.wire?.(h);
     },
   });
