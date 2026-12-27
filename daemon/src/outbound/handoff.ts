@@ -133,7 +133,7 @@ export class HandoffBook implements Handoffs {
       ...[id, d.id, d.intentId, d.accountId, keys.targetKey, keys.textDigest],
       ...[c.deviceId, d.rev, now, now],
     ]);
-    const context = { ...without(d.context, 'notSent', 'copies'), touched: true as const };
+    const context = byOwnersHand(t, without(d.context, 'notSent', 'copies'));
     drafts().save(t, { ...d, context, state: 'handed_off', actionId: null, editedAt: now });
     return { stays: { ref: 'handoff', id } };
   };
@@ -156,7 +156,7 @@ export class HandoffBook implements Handoffs {
       if (g.state !== 'open' || g.draftId !== d.id || g.rev !== d.rev || d.state !== 'handed_off')
         throw new XinuError('conflict', 'that hand-off is over', { state: g.state });
       this.#close(t, g, to);
-      if (to === 'not_sent') this.#o.drafts().save(t, { ...d, state: 'open' });
+      if (to === 'not_sent') this.#o.drafts().save(t, { ...d, context: byOwnersHand(t, d.context), state: 'open' });
       else this.#went(t, d, g, { how: 'owner_reported', deviceId: c.deviceId });
       return 'stays';
     };

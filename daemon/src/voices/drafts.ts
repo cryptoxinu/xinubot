@@ -7,8 +7,10 @@ import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
+import { ownerStopped } from '../engine/links.ts';
 import { unionLabels } from '../store/tx.ts';
 import { cardBody, handoffOf, sendingOf } from './card.ts';
+import { lastEvent } from './owner-acts.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Attachment, Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
 import { without } from './without.ts';
@@ -17,7 +19,10 @@ import { without } from './without.ts';
 export const KEEPS_FOR = 7 * 86_400_000;
 /** The owner has had a hand in it on its card, so what it says is theirs: no bot is told of it, and only they send it. */
 export const isOwners = ({ state, context }: Pick<Draft, 'state' | 'context'>): boolean =>
-  context.touched === true || !context.untouched || state === 'discarded' || state === 'handed_off';
+  (context.touched === true && context.rewritten !== true) ||
+  !context.untouched ||
+  state === 'discarded' ||
+  state === 'handed_off';
 export const isAlive = (s: DraftState): boolean => s === 'open' || s === 'prepared' || s === 'handed_off';
 
 const REVIEW_WARNINGS = ['other_draft', 'you_replied', 'thread_moved'] as const;
@@ -435,6 +440,17 @@ export class StoredDrafts implements Drafts {
   changes(t: Tx, d: Draft, change: Change): Draft {
     for (const fn of this.#listeners) fn(t, d, change);
     return this.read(t, d.id);
+  }
+
+  /** The owner has stopped a run: what it wrote and nobody sent, they have stopped with it (rule 32). */
+  stopped(t: Tx, runId: string): void {
+    const run = t.prepare('SELECT state, state_reason FROM runs WHERE id = ?').get([runId]);
+    if (run === undefined || !ownerStopped({ state: run['state'], reason: run['state_reason'] })) return;
+    t.prepare(
+      `UPDATE drafts SET context = json_set(context, '$.acted', ?1)
+       WHERE state IN ('open', 'prepared')
+         AND (run_id = ?2 OR context ->> '$.step' IN (SELECT id FROM steps WHERE run_id = ?2))`,
+    ).run([lastEvent(t), runId]);
   }
 
   /** Those that nobody has touched for a week. Of one that is with the owner nobody knows whether it went (R-130). */

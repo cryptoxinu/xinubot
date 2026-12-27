@@ -6,6 +6,7 @@ import { primaryOf, spacesOf } from '../policy/settings.ts';
 import type { Tx } from '../store/index.ts';
 import { labelsBy } from '../runtime/forked.ts';
 import { titleInShort } from '../vault/short.ts';
+import { goesOnThere } from '../voices/reply-to.ts';
 import { Visibility, hidden } from './private.ts';
 import { threadRecord } from './records.ts';
 
@@ -49,6 +50,7 @@ export function openThread(
     ],
     h.clock.now(),
   ]);
+  goesOnThere(t, id, from?.threadId ?? null, h.clock.now());
   if (from !== undefined) {
     const store = h.port('labels');
     store.inherit(t, id, from.threadId);

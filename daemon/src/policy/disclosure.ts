@@ -71,6 +71,9 @@ const isOutward = ({ a, account, recipients }: Case): boolean =>
 export const toldTo = (account: string, handles: readonly string[]): string =>
   sourceRef(account, `told ${sha256Hex(canonicalJson([...new Set(handles.map(handleOf))].toSorted()))}`);
 
+/** How `privateSources` names an earlier draft in a voice that says nothing of what its samples say. */
+export const freeOfVoice = (voice: string): string => `voice:${voice}:free`;
+
 /**
  * Whether anything private here is from outside this conversation, what the owner has told exactly those who get this, the
  * record of its reader, the everyday facts of this space and the voice that a drafted message is written in. Private content
@@ -87,7 +90,7 @@ function isFromElsewhere({ a, recipients }: Case): boolean {
       ),
     );
   if (a.ownVoice !== undefined && a.tool === 'draft_message' && a.operation === 'send')
-    known.add(`voice:${a.ownVoice}`);
+    for (const source of [`voice:${a.ownVoice}`, freeOfVoice(a.ownVoice)]) known.add(source);
   const { privateSources } = a.labels;
   return privateSources.some((s) => /^memory:.*:sensitive$/.test(s) || !known.has(s));
 }

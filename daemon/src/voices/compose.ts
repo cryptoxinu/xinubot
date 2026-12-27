@@ -13,7 +13,7 @@ import type { HomeRepo } from '../bots/home-repo.ts';
 import type { VoiceBook } from './book.ts';
 import { type Claim, type MetricClaims, figuresFor } from './claims.ts';
 import { lengthOf, pickExemplars } from './exemplars.ts';
-import { hasOfSamples, mayKnowSamples } from './from-samples.ts';
+import { hasOfSamples } from './from-samples.ts';
 import { habitWords } from './habits.ts';
 import { languageOf, wantedLanguage } from './language.ts';
 import { type Lessons, lessonsFrom } from './lessons.ts';
@@ -114,12 +114,14 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const until = p.clock.elapsed() + MOST_MS;
   const { ask, excerpt, recipients } = q;
   const ownSource = `voice:${q.resolved.voice}`;
-  const { set, zone, owner, people, isOurs, isKnownHere } = p.store().readTx((r) => ({
+  const { set, zone, owner, people, isOurs } = p.store().readTx((r) => ({
     ...{ set: p.book.voices(r), zone: ownerZone(r), people: peopleOf(r, q.space).map((x) => x.name) },
     isOurs: ours(r, q.space),
-    isKnownHere: mayKnowSamples(r, q.threadId, q.resolved.voice, q.labels.privateSources.includes(ownSource)),
     owner: ownerName(r, p.home().view(r)?.read('owner/PROFILE.md') ?? null),
   }));
+  // The bot may know something of the samples already: then what it asks for is no proof that a word is not theirs. A draft that
+  // is free of them leaves another mark in the chat (`toldFree`), so this one came with something else, whatever was free since.
+  const isKnownHere = q.labels.privateSources.includes(ownSource);
   const voice = set.voices.get(q.resolved.voice);
   if (voice === undefined) throw new Unlogged('not_found', `there is no voice "${q.resolved.voice}"`);
   const lessons = lessonsFrom(

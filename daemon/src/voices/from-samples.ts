@@ -1,9 +1,11 @@
-import type { Reader } from '../engine/rows.ts';
+import type { Labels } from '@xinu/proto';
+import { freeOfVoice } from '../policy/disclosure.ts';
 import { smallWordsOf } from './language.ts';
 import { bodyWithin } from './lint.ts';
 import { NO_NAME } from './lint-rules.ts';
 import { SMALL_WORDS, plain, wordsOf } from './normalise.ts';
 import { specificsOf, statedIn } from './specifics.ts';
+import { toldIn } from './telling.ts';
 import type { Draft, DraftContext } from './types.ts';
 
 /*
@@ -12,8 +14,11 @@ import type { Draft, DraftContext } from './types.ts';
  * (rule 31, SEC-145). What it cannot tell counts as something, which costs the owner one look at the card.
  */
 
-/** So many words in a row, one of them telling, are the words of a sample and no turn of phrase. */
-const SAME_WORDS = 5;
+/** So many words in a row, one of them no ordinary one, are the words of a sample and no turn of phrase. */
+const SAME_WORDS = 4;
+/** A clause of a sample that is as short as this is found where the message has all of it. */
+const SHORT_CLAUSE = 2;
+const CLAUSE_ENDS = /[.!?;:,()\n]+|\s[-\u2013\u2014]+\s/u;
 /** Words that any message may have, beside the small ones. */
 const ORDINARY: ReadonlySet<string> = new Set(
   "hi hello hey dear thanks thank please yes yeah sure ok okay sorry best kind warm regards cheers sincerely good great fine happy glad nice well let know see look looking forward hear hearing get give got go going come send call take make need want think hope sounds soon back again still now today tomorrow yet time day questions question like may might shall much many one first next last new right can't won't didn't doesn't".split(
@@ -42,7 +47,10 @@ export interface Shown {
   language: string;
 }
 
-/** Whether this has a name, a figure, an address or a run of words that a sample has and nothing else in the request. */
+/**
+ * Whether this has something that a sample has and nothing else in the request: a name, a figure, an address, a telling word
+ * (`telling.ts`: health, family, money, dates and more), a whole clause however short, or a run of words.
+ */
 export function hasOfSamples(m: { text: string; subject?: string }, s: Shown): boolean {
   if (s.samples.length === 0) return false;
   const texts = [m.text, m.subject ?? ''];
@@ -61,19 +69,34 @@ export function hasOfSamples(m: { text: string; subject?: string }, s: Shown): b
   const isTelling = (w: string): boolean =>
     !said.has(w) && !small.has(w) && !SMALL_WORDS.has(w) && !ORDINARY.has(w) && !NO_NAME.has(w);
   const inSamples = new Set(s.samples.flatMap(wordsIn));
+  const unsaid = texts.flatMap(wordsIn).filter((w) => !said.has(w));
+  const [tells, told] = [toldIn(unsaid, s.language), toldIn([...inSamples], s.language)];
+  // Without a list for this language every word that is no ordinary one counts.
+  if (tells === null || told === null) {
+    if (unsaid.some((w) => isTelling(w) && inSamples.has(w))) return true;
+  } else if ([...tells].some((x) => told.has(x))) return true;
   const people = s.people.flatMap(wordsIn).filter((w) => inSamples.has(w));
-  const names = new Set([...namesBy(IN_SENTENCE, s.samples), ...people].filter(isTelling));
+  // Of a sample that is written small nothing says which of its words are names.
+  const writtenSmall = s.samples.filter((t) => !/\p{Lu}/u.test(t)).flatMap(wordsIn);
+  const names = new Set([...namesBy(IN_SENTENCE, s.samples), ...people, ...writtenSmall].filter(isTelling));
   // The first word of a sentence may be a name or not. It counts where the message has it with a capital too.
   const maybe = new Set(namesBy(LARGE, s.samples).filter(isTelling));
   const large = texts.some((t) => /\p{Lu}/u.test(t)) ? namesBy(LARGE, texts) : texts.flatMap(wordsIn);
   if (texts.flatMap(wordsIn).some((w) => names.has(w)) || large.some((w) => maybe.has(w))) return true;
 
+  const clauses = new Set(s.samples.flatMap(clausesOf).map((words) => words.join(' ')));
   const runs = new Set(s.samples.flatMap((t) => runsOf(wordsIn(t))));
   return [bodyWithin(m.text).body, m.subject ?? ''].some((t) => {
     const words = wordsIn(t);
+    if (clausesOf(t).some((c) => clauses.has(c.join(' ')) && c.some(isTelling))) return true;
     return runsOf(words).some((run, i) => runs.has(run) && words.slice(i, i + SAME_WORDS).some(isTelling));
   });
 }
+const clausesOf = (text: string): string[][] =>
+  text
+    .split(CLAUSE_ENDS)
+    .map(wordsIn)
+    .filter((words) => words.length >= SHORT_CLAUSE);
 const runsOf = (words: readonly string[]): string[] =>
   words.slice(SAME_WORDS - 1).map((_, i) => words.slice(i, i + SAME_WORDS).join(' '));
 
@@ -85,18 +108,18 @@ export const samplesIn = (
   ...(w.isFree ? { freeOf: w.voice.slug } : {}),
   ...(w.isFree && (old === null || neverQuoted(old)) ? {} : { quoted: true }),
 });
-const neverQuoted = (d: Pick<Draft, 'context' | 'voice'>): boolean =>
+export const neverQuoted = (d: Pick<Draft, 'context' | 'voice'>): boolean =>
   d.context.quoted !== true && d.context.freeOf === d.voice;
 
 /**
- * Whether the bot may know something of the samples of this voice already, by a draft that it has read. What it asks for is
- * then no proof that a word is not theirs. `isLabelled`: the voice is among the sources of what the chat holds.
+ * The labels with which a bot is told of a draft. Of one that never had anything of the samples it learns nothing of them, and
+ * the chat keeps that by another name than the voice itself has (`freeOfVoice`).
  */
-export function mayKnowSamples(r: Reader, threadId: string, voice: string, isLabelled: boolean): boolean {
-  if (!isLabelled) return false;
-  const drafts = r
-    .prepare('SELECT voice, context FROM drafts WHERE thread_id = ? AND voice = ?')
-    .all([threadId, voice])
-    .map((d) => ({ voice, context: JSON.parse(String(d['context'])) as DraftContext }));
-  return drafts.length === 0 || !drafts.every(neverQuoted);
+export function toldFree(d: Pick<Draft, 'context' | 'voice'>, labels: Labels): Labels {
+  if (!neverQuoted(d)) return labels;
+  const own = `voice:${d.voice}`;
+  return {
+    ...labels,
+    privateSources: labels.privateSources.map((s) => (s === own ? freeOfVoice(d.voice) : s)),
+  };
 }

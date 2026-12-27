@@ -10,6 +10,7 @@ import { type StoredDrafts, flagged } from './drafts.ts';
 import { givenIn } from './figures.ts';
 import { languageOf } from './language.ts';
 import { hasList } from './lint.ts';
+import { byOwnersHand } from './owner-acts.ts';
 import { type Placing, chosenFor } from './placing.ts';
 import { targetBuilder } from './ports.ts';
 import { peopleIn, retarget } from './retarget.ts';
@@ -67,8 +68,8 @@ export function draftEditor(o: EditorParts): Editor {
       ['claim_open', open.length > 0, open.join('. ')] as const,
       ['other_language', !known] as const,
     ].reduce<DraftContext>((c, [flag, on, note]) => flagged(c, flag, on, note), {
-      ...without(moved.context, 'notSent', 'canSend', 'copies'),
-      ...{ missing, untouched: text === modelText, touched: true as const },
+      ...byOwnersHand(t, without(moved.context, 'notSent', 'canSend', 'copies')),
+      ...{ missing, untouched: text === modelText },
       ...(typeof target['subject'] === 'string' ? { subject: target['subject'] } : {}),
     });
     const { d: saved } = drafts.save(

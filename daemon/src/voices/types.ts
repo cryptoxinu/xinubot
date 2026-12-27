@@ -289,8 +289,16 @@ export interface DraftContext {
   untouched: boolean;
   /** The words that were asked for, with which it is written again in another voice. */
   ask: { brief: string; points: string[]; verbatim: string[]; subject?: string };
-  /** The owner has done something with it on its card since a bot wrote it: another text by a bot ends that. */
+  /** The owner has done something with it on its card. No other text by a bot ends that. */
   touched?: true;
+  /** A bot has written it again since, when the owner had asked for that: what it says is no word of theirs any more. */
+  rewritten?: true;
+  /** The number of the last event when the owner did something with it, or stopped the run that wrote it (rule 32). */
+  acted?: number;
+  /** The same of when it was written to be looked at: the call said so, or the owner had. */
+  shown?: number;
+  /** The newest message there was the owner's own already, so this would be a second one. */
+  afterOwn?: true;
   /** The owner asked for it to look at it: no rule and no permission sends it, whoever writes it again (rule 38). */
   seeFirst?: true;
   /** The owner has said who this is, and the text is still in the voice before. */
