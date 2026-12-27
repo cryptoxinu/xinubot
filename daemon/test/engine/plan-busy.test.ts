@@ -19,6 +19,7 @@ import {
   ownerBusyOn,
   planBusyEnd,
   planWaitSince,
+  queuedOwnerOn,
   sweepPlanWaits,
 } from '../../src/engine/plan-busy.ts';
 import { tempStore } from '../support/temp-store.ts';
@@ -180,4 +181,45 @@ test('PB-4: the owner working or on his way on the sign-in holds a run the owner
   // The owner on ANOTHER sign-in, or the run asking of itself, does not count.
   assert.equal(busy(s, 'openai', w), false);
   assert.equal(busy(s, ACCOUNT, other), false);
+});
+
+test('PB-5: a still-queued attended owner run holds the sign-in when its model is of the same company', (t) => {
+  const s = tempStore(t);
+  const asker = rid('asker');
+  // A sign-in's company is its part before any profile mark; a key resolves to no plan at all.
+  const companyOf = (signIn: string): string => signIn.split(':')[0] ?? signIn;
+  const resolved: Record<string, string | null> = {};
+  const q = (name: string, to: string | null, o: Partial<Parameters<typeof putRun>[1]> = {}): string => {
+    const id = rid(name);
+    putRun(s, { id, state: 'queued', attended: true, ...o });
+    resolved[id] = to;
+    return id;
+  };
+  const check = (): boolean =>
+    s.store.readTx((r) => queuedOwnerOn(r, ACCOUNT, asker, companyOf, (id) => resolved[id] ?? null));
+
+  // A queued owner run resolving to another account of the SAME company holds it (unsure-which-account → busy).
+  const same = q('same', 'anthropic:work');
+  assert.equal(check(), true);
+
+  // Another company, or a key (no plan), does not.
+  s.store.tx((tx) => tx.prepare("UPDATE runs SET state = 'failed', ended_at = 1 WHERE id = ?").run([same]));
+  q('other', 'openai');
+  q('key', null);
+  assert.equal(check(), false);
+
+  // A run PARKED on a question is needs_owner, not queued, so it is not counted though it would resolve to the plan.
+  putRun(s, { id: rid('ask'), state: 'needs_owner', attended: true, waitRef: PLAN_BUSY });
+  resolved[rid('ask')] = ACCOUNT;
+  assert.equal(check(), false);
+
+  // A child of an attended owner run counts; a run already started (plan_account set) does not.
+  const root = rid('root');
+  putRun(s, { id: root, state: 'running', attended: true });
+  q('child', ACCOUNT, { attended: false, rootId: root });
+  assert.equal(check(), true);
+  s.store.tx((tx) =>
+    tx.prepare('UPDATE runs SET plan_account = ? WHERE id = ?').run([ACCOUNT, rid('child')]),
+  );
+  assert.equal(check(), false);
 });

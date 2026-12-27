@@ -194,10 +194,23 @@ export function endLeavesForPurge(t: Tx, accounts: readonly string[], now: numbe
 export class PlanLeaves {
   readonly #store: () => Store;
   readonly #clock: Clock;
+  readonly #queuedBusy: ((account: string, exceptRunId: string) => boolean) | undefined;
 
-  constructor(deps: { store: () => Store; clock: Clock }) {
+  constructor(deps: {
+    store: () => Store;
+    clock: Clock;
+    /**
+     * Whether an attended owner run is QUEUED (not yet started, so no `plan_account` is stamped yet) whose model, as the
+     * planner resolves it now, would go to a plan of the same company as the asking account — so a run the owner did not
+     * start waits rather than take the sign-in out from under the owner's own next message (R-637 point 5). Resolved by
+     * the planner (which needs other ports), so it is injected; where it is not wired the queued case is simply not
+     * counted. Unsure which account of the company → counted (the error is a short wait the deadline still ends).
+     */
+    queuedBusy?: (account: string, exceptRunId: string) => boolean;
+  }) {
     this.#store = deps.store;
     this.#clock = deps.clock;
+    this.#queuedBusy = deps.queuedBusy;
   }
 
   /**
@@ -213,10 +226,16 @@ export class PlanLeaves {
 
   /**
    * Whether the owner is working or waiting on this sign-in now, so a run the owner did not start must wait rather than
-   * draw on it (R-637 point 5). Read-only; `runId` is the asking run, which never counts against itself.
+   * draw on it (R-637 point 5). Read-only; `runId` is the asking run, which never counts against itself. Covers a run on
+   * its way or running on the sign-in (the SQL `ownerBusyOn`), AND — through the injected `queuedBusy` — an attended
+   * owner run still QUEUED whose model the planner would now send to a plan of the same company, so an owner's just-typed
+   * message in another thread holds the sign-in before its own run has even started.
    */
   ownerBusy(account: string, runId: string): boolean {
-    return this.#store().readTx((r) => ownerBusyOn(r, account, runId));
+    return (
+      this.#store().readTx((r) => ownerBusyOn(r, account, runId)) ||
+      (this.#queuedBusy?.(account, runId) ?? false)
+    );
   }
 
   /** Marks that a run first waited on a sign-in, keeping the earliest time, and returns the time its deadline counts

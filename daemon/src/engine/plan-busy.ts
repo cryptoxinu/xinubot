@@ -43,6 +43,38 @@ export function ownerBusyOn(r: Pick<Tx, 'prepare'>, account: string, exceptRunId
   );
 }
 
+/**
+ * Whether an attended owner run is QUEUED (not started, so its row carries no `plan_account` yet) whose model, as the
+ * planner resolves it now, would go to a plan of the SAME COMPANY as `account` — so a run the owner did not start waits
+ * rather than take the sign-in before the owner's own just-arrived message has even run (R-637 point 5). It covers the
+ * window `ownerBusyOn` cannot: a plan_turn is marked and a run runs only once a run has started, but an owner message in
+ * another thread sits queued first. A run that itself waits on a question (`needs_owner`), a budget or a time is not in
+ * the `queued` set, so it holds nothing for hours. The COMPANY is compared, not the exact sign-in, so a second account
+ * of the same vendor counts too, and "unsure which account" errs to busy — the error is only a short wait the deadline
+ * still ends. `companyOf` maps a sign-in to its vendor; `resolvedAccountOf` is the sign-in a queued run would resolve to
+ * now (the planner's own choice), or null if it would not go to a plan at all.
+ */
+export function queuedOwnerOn(
+  r: Pick<Tx, 'prepare'>,
+  account: string,
+  exceptRunId: string,
+  companyOf: (signIn: string) => string,
+  resolvedAccountOf: (runId: string) => string | null,
+): boolean {
+  const company = companyOf(account);
+  const ids = r
+    .prepare(
+      `SELECT a.id AS id FROM runs a WHERE a.state = 'queued' AND a.plan_account IS NULL AND a.id <> ?
+         AND (a.attended = 1 OR (SELECT b.attended FROM runs b WHERE b.id = a.root_id) = 1)`,
+    )
+    .all([exceptRunId])
+    .map((row) => String(row['id']));
+  return ids.some((id) => {
+    const acc = resolvedAccountOf(id);
+    return acc !== null && companyOf(acc) === company;
+  });
+}
+
 /** Records that a run has first waited on a sign-in, keeping the earliest time; a later wait of the same run is a no-op
  * so the deadline is never renewed. Returns the first-wait time the deadline counts from. */
 export function beginPlanWait(t: Tx, runId: string, account: string, now: number): number {
