@@ -814,8 +814,15 @@ public final class Workspace {
     try await blob(sha, isUnasked: true)
   }
 
-  private nonisolated func blob(_ sha: Sha256, isUnasked: Bool) async throws -> Data {
-    if let data = store.file(sha) { return data }
+  /// A damaged picture counts as a miss. Only a verified replacement goes into the cache.
+  nonisolated func verifiedUnaskedBlob(_ sha: Sha256) async throws -> Data {
+    try await blob(sha, isUnasked: true, verifyFile: true)
+  }
+
+  private nonisolated func blob(
+    _ sha: Sha256, isUnasked: Bool, verifyFile: Bool = false
+  ) async throws -> Data {
+    if let data = store.file(sha), !verifyFile || sha256Hex(data) == sha { return data }
     let purges = store.purges
     let file = try BodyFile(store.newFile())
     defer { try? FileManager.default.removeItem(at: file.url) }
@@ -823,6 +830,7 @@ public final class Workspace {
       throw WorkspaceError.wrongBytes
     }
     let data = try store.bytes(ofNew: file.url)
+    if verifyFile, sha256Hex(data) != sha { throw WorkspaceError.wrongBytes }
     try? store.keepSeenFile(movedFrom: file.url, as: sha, since: purges)
     return data
   }

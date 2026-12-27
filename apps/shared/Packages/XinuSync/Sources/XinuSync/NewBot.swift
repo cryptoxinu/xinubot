@@ -38,9 +38,7 @@ extension Workspace {
   /// Check the name before using it as a path, and check even a cached copy before showing it for signing.
   @concurrent nonisolated public func botPicture(_ digest: Sha256) async throws -> Data {
     guard digest.wholeMatch(of: /[a-f0-9]{64}/) != nil else { throw DaemonError.unreadable }
-    let bytes = try await unaskedBlob(digest)
-    guard sha256Hex(bytes) == digest else { throw WorkspaceError.wrongBytes }
-    return bytes
+    return try await verifiedUnaskedBlob(digest)
   }
 
   public func ask(for wish: BotWish) async throws -> NewBotAnswer {
