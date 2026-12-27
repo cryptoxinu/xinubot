@@ -5,7 +5,9 @@ import { Lost, noSuchFile, unreadable } from './line.ts';
 import {
   type CloudFile,
   type Drive,
+  type NamedReaders,
   type WhoCanOpen,
+  namedBy,
   fits,
   isFileId,
   listOf,
@@ -70,17 +72,30 @@ const placeOf = (into: CloudFile | 'own', name: string): string => {
   return `${DRIVE}/${folder}:/${encodeURIComponent(name)}`;
 };
 
+const grantedTo = (p: JsonObject): JsonObject => objectOf(p['grantedToV2'] ?? p['grantedTo']);
+const isPerson = (p: JsonObject): boolean =>
+  Object.keys(grantedTo(p)).every((k) => k === 'user' || k === 'siteUser') &&
+  'user' in grantedTo(p) &&
+  !('link' in p) &&
+  !('invitation' in p);
+const isOwner = (p: JsonObject): boolean => {
+  const roles = Array.isArray(p['roles']) ? p['roles'] : [];
+  return isPerson(p) && roles.length === 1 && roles[0] === 'owner';
+};
 /** One entry, and it is that of a person who owns the file. A link, a group, a guest or a second page is more than that. */
 export function whoOpens(body: JsonObject): WhoCanOpen {
   const all = listOf(body['value']);
-  const isOwner = (p: JsonObject): boolean => {
-    const to = objectOf(p['grantedToV2'] ?? p['grantedTo']);
-    const roles = Array.isArray(p['roles']) ? p['roles'] : [];
-    const isPerson = Object.keys(to).every((k) => k === 'user' || k === 'siteUser') && 'user' in to;
-    return isPerson && roles.length === 1 && roles[0] === 'owner' && !('link' in p) && !('invitation' in p);
-  };
   if (all.length > 1 || all.some((p) => !isOwner(p))) return 'shared';
   return all.length === 1 && body['@odata.nextLink'] === undefined ? 'only_owner' : 'unknown';
+}
+
+/** The same list, as far as each entry is one person with an address. Any link is more than that, also one for some people. */
+export function whoIsNamed(body: JsonObject): NamedReaders {
+  const all = listOf(body['value']);
+  const others = all.filter((p) => !isOwner(p));
+  if (body['@odata.nextLink'] !== undefined || all.length - others.length !== 1) return 'unknown';
+  if (!others.every(isPerson)) return 'open';
+  return namedBy(others.map((p) => textOf(objectOf(grantedTo(p)['user'])['email'])));
 }
 
 /** The owner's OneDrive, by Microsoft Graph. What others have shared stands in their drives and is not in it. */
@@ -122,6 +137,8 @@ export const microsoftDrive: Drive = {
 
   access: async (line, fileId) =>
     whoOpens(await line.json(new URL(`${DRIVE}/items/${fileId}/permissions`), 'file')),
+  people: async (line, fileId) =>
+    whoIsNamed(await line.json(new URL(`${DRIVE}/items/${fileId}/permissions`), 'file')),
 
   async bytes(line, fileId, o) {
     const at = await line.leadsTo(new URL(`${DRIVE}/items/${fileId}/content`));

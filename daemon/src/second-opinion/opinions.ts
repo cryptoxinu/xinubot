@@ -1,28 +1,33 @@
-import type { CardRecord, Json, MessageRecord } from '@xinu/proto';
+import type { CardRecord, Json, JsonObject, MessageRecord } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
-import { type Reader, findRun, isOwnersTurn, isPaused } from '../engine/rows.ts';
-import { stopWordIn } from '../engine/stop-words.ts';
+import { HEAD, type Reader, findRun, isOwnersTurn, isPaused } from '../engine/rows.ts';
 import type { LinkedRunsPort } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { putQuestion } from '../gateway/asked.ts';
 import { IN_HAND, isInTheirHand } from '../gateway/owner-act.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Logger } from '../log.ts';
 import { sameRef } from '../model-control/labels.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import type { ModelRef } from '../models/types.ts';
-import { ownVoiceIn } from '../runtime/input.ts';
+import { ownVoiceIn, ownVoiceSince } from '../runtime/input.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import type { EventRow, Store, Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
 import type { ViewCards } from '../views/module.ts';
 import { type AskParts, type Purse, type Said, askOnce } from './ask.ts';
 import { cardOf } from './card.ts';
 import { ANSWER, COMPARE, FORM, askedAlone, askedToCompare, comparedIn } from './prompt.ts';
 import { type Subject, lastAnswered, subjectOf } from './subject.ts';
-import { lastWish, takesBack, wantsSecond } from './words.ts';
+import { lastWish, mayMeanNo, saysNo, wantsSecond } from './words.ts';
 
 /** The notice while it is being asked, with "Undo", and the line on how it went. */
 export const ASKING = 'second_opinion';
 export const OVER = 'second_opinion_over';
+/** The question of a card on which a tap asks, when the wish stood beside other words. Until then it costs nothing. */
+export const OFFER = 'second_opinion_offer';
+export const YES = 'Ask another model';
+const NO = 'No, thanks';
 
 /** A tap on "Undo" until then costs nothing (R-591, point 6). */
 export const HOLD_MS = 3_000;
@@ -53,6 +58,8 @@ interface Job {
   /** On whose account it goes: the run in which the owner asked for it. */
   runId: string;
   subject: Pick<Subject, 'question' | 'answer'>;
+  /** The event of the request. What the owner says in this talk after it may take it back. */
+  since: number;
   chain: ModelRef[];
   name: string;
   purse: Purse;
@@ -60,6 +67,22 @@ interface Job {
   isSent: boolean;
   /** Fires when it is over, however it went. */
   done: Promise<void>;
+}
+
+type Other = Extract<ReturnType<ModelChoice['otherMaker']>, { ok: true }>;
+interface Found {
+  subject: Subject;
+  other: Other;
+}
+/** Whose wish it is, and in which talk. `since`: the event with which they said so. */
+interface Wanted {
+  threadId: string;
+  runId: string;
+  about: string | null;
+  deviceId: string | null;
+  since: number;
+  /** The card on which they tapped, which its answer ends. */
+  offer?: string;
 }
 
 /** Asks another company for its answer to a question that has one, when the owner wants it, and shows both (L96). */
@@ -76,51 +99,56 @@ export class SecondOpinions {
 
   // -- What starts it, and what takes it back
 
-  /** The turn handler: a message that is only this wish, or only takes back what is being asked. */
+  /** The turn handler: a message that is only this wish, or that may be a no to one that waits. */
   readonly answer = (m: FirstMessage, ctx: HandlerContext): HandlerAnswer => {
     if (!ctx.read((r) => isInTheirHand(r, m.id))) return 'pass';
     const { threadId, runId } = m;
-    if (takesBack(m.words)) {
-      const cardId = ctx.read((r) => askingIn(r, threadId));
-      if (cardId === null) return 'pass';
-      return {
-        handled: (t) => {
-          this.takeBack(t, cardId, deviceOf(t, m.id));
-          say(t, { threadId, runId }, 'The second opinion was stopped. The first answer stands.');
-          return undefined;
-        },
-      };
-    }
+    if (mayMeanNo(m.words)) return this.#deny(m, ctx);
     const wish = wantsSecond(m.words);
     // It has to hear when the question has its answer.
-    if (wish === 'inside') this.#wake();
+    if (wish === 'named' || wish === 'beside') this.#wake();
     if (wish !== 'alone') return 'pass';
     return {
       handled: (t) => {
-        const deviceId = deviceOf(t, m.id);
-        this.ask(t, { threadId, runId, deviceId, about: lastAnswered(t, threadId) });
+        const [deviceId, since] = [deviceOf(t, m.id), seqOf(t, threadId, m.id)];
+        this.ask(t, { threadId, runId, deviceId, about: lastAnswered(t, threadId), since });
         return undefined;
       },
     };
   };
 
+  /** A plain no is answered here. What only may be one ends what was not sent, and the bot reads it as well. */
+  #deny({ id, words, threadId, runId }: FirstMessage, ctx: HandlerContext): HandlerAnswer {
+    const cardId = ctx.read((r) => askingIn(r, threadId));
+    const isPlain = saysNo(words);
+    if (cardId !== null && isPlain)
+      return {
+        handled: (t) => {
+          this.takeBack(t, cardId, deviceOf(t, id));
+          say(t, { threadId, runId }, 'The second opinion was stopped. The first answer stands.');
+          return undefined;
+        },
+      };
+    const isUnsent = cardId !== null && this.#live.get(cardId)?.isSent !== true;
+    if (!isUnsent && ctx.read((r) => offersIn(r, threadId)).length === 0) return 'pass';
+    return {
+      also: (t) => {
+        if (isUnsent) this.takeBack(t, cardId, deviceOf(t, id));
+        endOffers(t, threadId);
+        return undefined;
+      },
+    };
+  }
+
   /** Always shows one card and gives its id: who is asked, with the way back, or why nobody is. */
-  ask(t: Tx, w: { threadId: string; runId: string; about: string | null; deviceId: string | null }): string {
-    const { threadId, runId, about, deviceId } = w;
-    const no = (why: string): string => say(t, w, why);
-    if (deviceId === null || !mayAsk(t, deviceId, threadId)) return no(NOT_OWN);
-    if (isPaused(t)) return no('Xinu Bot is paused, so nobody was asked for a second opinion.');
-    if (askingIn(t, threadId) !== null) return no('A second opinion is being asked for already.');
-    if (about === null) return no('There is no answer here yet that another model could look at.');
-    const subject = subjectOf(t, about);
-    if (typeof subject === 'string') return no(subject);
-    if (subject.threadId !== threadId) return no(NOT_OWN);
-    const wanted = Math.floor(this.#p.linked().left(t, runId) * SHARE);
-    if (wanted <= 0) return no(NO_MONEY);
-    const { bot, space, first } = subject;
-    const where = { bot, space, threadId, runId: about };
-    const other = this.#p.choice().otherMaker(t, where, { first: first.ref, wanted });
-    if (!other.ok) return no(other.why);
+  ask(t: Tx, w: Wanted): string {
+    const { threadId, runId, about, deviceId, since } = w;
+    endOffers(t, threadId, w.offer);
+    if (askingIn(t, threadId) !== null) return say(t, w, 'A second opinion is being asked for already.');
+    if (isDenied(t, threadId, since)) return say(t, w, 'Taken back. Nobody else was asked.');
+    const found = this.#whom(t, w);
+    if (typeof found === 'string') return say(t, w, found);
+    const { subject, other } = found;
     const cardId = shown(
       putNotice(t, {
         ...{ code: ASKING, actions: ['undo'], threadId, runId },
@@ -128,13 +156,58 @@ export class SecondOpinions {
       }),
     );
     this.#waiting.set(cardId, {
-      ...{ cardId, deviceId, threadId, about, runId, chain: other.chain, name: other.name },
+      ...{ cardId, threadId, runId, since, chain: other.chain, name: other.name },
+      ...{ deviceId: String(deviceId), about: String(about) },
       subject: { question: subject.question, answer: subject.answer },
       ...{ purse: { left: other.leftMicro }, stop: new AbortController(), isSent: false },
       done: Promise.resolve(),
     });
     this.#wake();
     return cardId;
+  }
+
+  /** Who can be asked about what, or a sentence that says why nobody can. */
+  #whom(t: Tx, { threadId, runId, about, deviceId }: Wanted): Found | string {
+    if (deviceId === null || !mayAsk(t, deviceId, threadId)) return NOT_OWN;
+    if (isPaused(t)) return 'Xinu Bot is paused, so nobody was asked for a second opinion.';
+    if (about === null) return 'There is no answer here yet that another model could look at.';
+    const subject = subjectOf(t, about);
+    if (typeof subject === 'string') return subject;
+    if (subject.threadId !== threadId) return NOT_OWN;
+    const wanted = Math.floor(this.#p.linked().left(t, runId) * SHARE);
+    if (wanted <= 0) return NO_MONEY;
+    const { bot, space, first } = subject;
+    const where = { bot, space, threadId, runId: about };
+    const other = this.#p.choice().otherMaker(t, where, { first: first.ref, wanted });
+    return other.ok ? { subject, other } : other.why;
+  }
+
+  /** A card that asks whether to ask. Where nobody could be asked there is none. */
+  #offer(t: Tx, w: Wanted): void {
+    const { threadId, runId, about } = w;
+    if (about === null || askingIn(t, threadId) !== null || isDenied(t, threadId, w.since)) return;
+    if (typeof this.#whom(t, w) === 'string') return;
+    endOffers(t, threadId);
+    putQuestion(
+      t,
+      {
+        ...{ kind: OFFER, threadId, runId, labels: NONE, options: [YES, NO] },
+        prompt: 'Shall another model look at this too? Nobody has been asked yet.',
+        kept: { threadId, runId, about },
+      },
+      this.#p.clock.now(),
+    );
+  }
+  /** The answer on that card. */
+  offered(
+    t: Tx,
+    offer: string,
+    { answer, kept }: { answer: string; kept: JsonObject },
+    deviceId: string,
+  ): void {
+    if (answer !== YES) return;
+    const { threadId, runId, about } = kept as { threadId: string; runId: string; about: string };
+    this.ask(t, { threadId, runId, about, deviceId, offer, since: headOf(t) });
   }
 
   #wake(): void {
@@ -181,10 +254,26 @@ export class SecondOpinions {
     }
   }
 
-  /** A stop word that ends a run at work ends this as well. One that finds nothing at work comes to the handler. */
-  #heard(m: Pick<MessageRecord, 'threadId' | 'role' | 'runId' | 'blocks'>): void {
-    if (m.role !== 'owner' || m.runId === undefined || stopWordIn(m.blocks) === null) return;
-    for (const job of this.#live.values()) if (job.threadId === m.threadId) this.#end(job.cardId, 'stopped');
+  /**
+   * What the owner says to a run at work reaches no handler, so it is read here. A message that begins a run is left to the
+   * handler, and before anything is sent all of them are read once more.
+   */
+  #heard({ id, threadId, role, runId }: MessageRecord): void {
+    if (role !== 'owner') return;
+    const jobs = [...this.#live.values()].filter((job) => job.threadId === threadId);
+    if (jobs.length === 0) return;
+    // Whoever is told of a commit does not write in it.
+    void Promise.resolve()
+      .then(() =>
+        this.#p.store().tx((t) => {
+          if (runId === undefined && t.prepare(AT_WORK).get([threadId]) === undefined) return;
+          const said = ownVoiceSince(t, threadId, seqOf(t, threadId, id) - 1).slice(0, 1);
+          for (const job of jobs)
+            if (said.some((x) => saysNo(x) || (!job.isSent && mayMeanNo(x))) && this.#stillOpen(t, job))
+              this.takeBack(t, job.cardId, deviceOf(t, id));
+        }),
+      )
+      .catch((e: unknown) => this.#p.log().error('second_opinion.heard', e));
   }
 
   /** The question of this run had the wish in it, and has its answer now. */
@@ -193,20 +282,25 @@ export class SecondOpinions {
     // Whoever is told of a commit does not write in it.
     void Promise.resolve()
       .then(() => {
-        const wish = store().readTx((r) => {
+        const found = store().readTx((r) => {
           const run = findRun(r, runId);
           if (run === null || !isOwnersTurn(run) || isHandled(r, runId)) return null;
-          for (const { text, deviceId } of ownVoiceIn(r, runId).reverse()) {
-            const last = lastWish(text);
-            if (last === null) continue;
-            if (last === 'back') return null;
-            // A restart can share the millisecond of the last answer. Never repeat a paid request.
-            if (r.prepare(ALREADY_ASKED).get([runId]) !== undefined) return null;
-            return { threadId: run.threadId, runId, about: runId, deviceId };
-          }
-          return null;
+          const said = ownVoiceIn(r, runId);
+          const last = lastWish(said.map(({ text }) => text));
+          const by = said[last?.at ?? -1];
+          if (last === null || by === undefined) return null;
+          // A restart can share the millisecond of the last answer. Never repeat a paid request.
+          if (r.prepare(ALREADY_ASKED).get([runId]) !== undefined) return null;
+          const { threadId } = run;
+          const since = seqOf(r, threadId, by.id);
+          return { wish: last.wish, threadId, runId, about: runId, deviceId: by.deviceId, since };
         });
-        if (wish !== null) store().tx((t) => this.ask(t, wish));
+        if (found !== null)
+          store().tx((t) => {
+            if (found.wish === 'beside') this.#offer(t, found);
+            // The owner knows what they have said since: no card for it.
+            else if (!isDenied(t, found.threadId, found.since)) this.ask(t, found);
+          });
       })
       .catch((e: unknown) => log().error('second_opinion.ask', e, { run: runId }));
   }
@@ -257,6 +351,8 @@ export class SecondOpinions {
     const { signal } = job.stop;
     await this.#hold(signal);
     if (!this.#p.store().readTx((r) => this.#stillOpen(r, job))) return null;
+    // One that no handler and nobody else has read yet: in doubt nothing is sent.
+    if (this.#p.store().readTx((r) => isDenied(r, job.threadId, job.since))) throw this.#stop(job);
     const now = this.#subject(job);
     if (typeof now === 'string') return now;
     const first = this.#permitted(job, now, job.chain);
@@ -300,6 +396,11 @@ export class SecondOpinions {
       second: { name, answer: second.text },
       compared: compared.ok ? comparedIn(compared.text) : null,
     });
+  }
+
+  #stop(job: Job): Error {
+    job.stop.abort('stopped' satisfies End);
+    return new Error('the owner said no');
   }
 
   /** Recheck the owner's current bounds without adding a model to the original choice. */
@@ -405,8 +506,10 @@ const NOT_OWN = 'This device cannot ask for a second opinion here.';
 const mayAsk = (r: Reader, deviceId: string, threadId: string): boolean =>
   r.prepare(`SELECT 1 FROM devices WHERE id = ? AND ${IN_HAND}`).get([deviceId]) !== undefined &&
   new Visibility(r, deviceId).thread(threadId);
-const ALREADY_ASKED = `SELECT 1 FROM cards WHERE run_id = ? AND kind = 'notice'
-  AND created_by = 'engine' AND body ->> '$.code' IN ('${ASKING}', '${OVER}') LIMIT 1`;
+const ALREADY_ASKED = `SELECT 1 FROM cards c WHERE c.run_id = ? AND c.created_by = 'engine'
+  AND (c.kind = 'notice' AND c.body ->> '$.code' IN ('${ASKING}', '${OVER}')
+    OR c.kind = 'question' AND c.body ->> '$.options[0]' = '${YES}') LIMIT 1`;
+const AT_WORK = "SELECT 1 AS n FROM runs WHERE thread_id = ? AND state IN ('running', 'needs_owner') LIMIT 1";
 const NO_MONEY = 'This work may not spend enough for a second opinion, so nobody else was asked.';
 const CUT_OFF = 'This second opinion was cut off by a restart. Ask for it again if you still want it.';
 const WHY: Readonly<Record<Extract<Said, { ok: false }>['why'], (name: string) => string>> = {
@@ -425,6 +528,32 @@ const askingIn = (r: Reader, threadId: string): string | null => {
   const row = r.prepare(OPEN).get([threadId]);
   return row === undefined ? null : String(row['id']);
 };
+/** The open cards that offer one in this talk. */
+const offersIn = (r: Reader, threadId: string): string[] =>
+  r
+    .prepare(
+      `SELECT c.id FROM cards c JOIN cursors k ON k.stream = 'card:' || c.id AND k.account_id = 'question:${OFFER}'
+       WHERE c.thread_id = ? AND c.state = 'open'`,
+    )
+    .all([threadId])
+    .map((c) => String(c['id']));
+const endOffers = (t: Tx, threadId: string, except?: string): void => {
+  for (const id of offersIn(t, threadId)) if (id !== except) t.updateCard(id, { state: 'superseded' });
+};
+/** Whether the owner has said since then what may be a no. */
+const isDenied = (r: Reader, threadId: string, since: number): boolean =>
+  ownVoiceSince(r, threadId, since).some(mayMeanNo);
+export const headOf = (r: Reader): number => Number(r.prepare(`SELECT ${HEAD} AS n`).get([])?.['n'] ?? 0);
+/** The event with which a message came. */
+const seqOf = (r: Reader, threadId: string, messageId: string): number =>
+  Number(
+    r
+      .prepare(
+        `SELECT seq FROM events WHERE thread_id = ? AND type = 'message.created'
+           AND json_extract(payload, '$.message.id') = ?`,
+      )
+      .get([threadId, messageId])?.['seq'] ?? 0,
+  );
 const isHandled = (r: Reader, runId: string): boolean =>
   r.prepare('SELECT handled_by FROM runs WHERE id = ?').get([runId])?.['handled_by'] != null;
 const deviceOf = (r: Reader, messageId: string): string | null => {
@@ -432,7 +561,7 @@ const deviceOf = (r: Reader, messageId: string): string | null => {
   return typeof id === 'string' ? id : null;
 };
 /** One line of ours in the talk. */
-const say = (t: Tx, { threadId, runId }: { threadId: string; runId: string }, text: string): string =>
+const say = (t: Tx, { threadId, runId }: Pick<Wanted, 'threadId' | 'runId'>, text: string): string =>
   shown(putNotice(t, { code: OVER, text, threadId, runId }));
 /** Only a notice without a talk can have no card. */
 function shown(cardId: string | null): string {

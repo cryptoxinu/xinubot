@@ -225,3 +225,32 @@ test('own_job.export: a bot that is handed on takes none of them along, and noth
   });
   assert.deepEqual([recipe.automations, removed.filter((x) => x.kind === 'unreadable')], [[], []]);
 });
+
+test('own_job.put: a new version goes on with what is there, and one that the owner stopped goes on standing', async (t) => {
+  const { x, jobs, changes } = await lab(t);
+  const id = { bot: 'primary', slug };
+  const put = (isAsked: boolean): void =>
+    x.b.tx((tx) => jobs().put(tx, FOLLOW, LINK, { isAsked, bot: 'primary' }));
+  const row = () => x.b.read((r) => findAutomation(r, id));
+  put(true);
+  assert.equal(await changes(), 1);
+  assert.equal(
+    x.b.read((r) => jobs().whyOf(r, id)),
+    null,
+  );
+  const made = row()?.createdAt;
+  put(false);
+  assert.equal(row()?.createdAt, made, 'the same again changes nothing');
+
+  x.b.tx((tx) => jobs().halt(tx, id));
+  assert.equal(await changes(), 0);
+  put(false);
+  assert.equal(row()?.enabled, false, 'nobody has asked for it');
+  put(true);
+  assert.equal(row()?.enabled, true);
+  assert.ok((await changes()) > 0);
+
+  x.b.tx((tx) => jobs().drop(tx, id));
+  assert.equal(row(), null);
+  assert.match(x.b.read((r) => jobs().whyOf(r, id)) ?? '', /not there/);
+});

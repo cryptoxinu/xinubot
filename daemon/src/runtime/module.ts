@@ -64,6 +64,10 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       // The owner's signed leaves (R-637): the one engine both plans share, asked read-only here to decide whether a run
       // nobody attends may offer a plan model at all. The reservation and the mark happen later, in the plan runtime.
       const planLeaves = new PlanLeaves({ store, clock });
+      // A leave that hangs on a mandate ends when the mandate does, in the mandate's own stop transaction (R-637 points
+      // 3, 13). Registered here, from the one core place that holds the engine, so it fires once however many plan
+      // modules are loaded; idempotent, so a second plan module's own end would change nothing.
+      h.extend('mandates', (m) => m.onStop((t, id) => void planLeaves.endForMandate(t, id)));
       const pickModels = modelPicker({
         ...{ store, sources, control, choice },
         leaveCovers: (run, account) => planLeaves.probe(run, account),

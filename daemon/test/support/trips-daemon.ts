@@ -4,6 +4,7 @@ import type { AccountAnswer, DigestCard, DraftCard, Json, JsonObject, TripCard }
 import { refText } from '../../src/connectors/mail/waiting.ts';
 import { REMINDERS } from '../../src/trackers/reminders.ts';
 import { type When, dayOfWhen, hourOfWhen } from '../../src/trackers/segments.ts';
+import type { Eyes } from '../pictures/support/eyes.ts';
 import { app } from './connections-journey.ts';
 import { samAtWork } from './fake-auth/profiles.ts';
 import type { Mail } from './fake-mail/box.ts';
@@ -39,6 +40,9 @@ const NOTHING: Omit<Part, 'kind'> = {
   ...{ end_day: null, end_time: null, end_zone: null, end_place: null },
 };
 export type Told = Partial<Part> & Pick<Part, 'kind'>;
+/** The answer of a model that found these parts in a mail. */
+export const saysParts = (parts: readonly Told[]): Turn =>
+  says(JSON.stringify({ parts: parts.map((p) => ({ ...NOTHING, ...p })) }));
 export type Reads = (asked: string) => Told[] | string;
 
 /** What a company has booked, as a test says it. */
@@ -123,7 +127,8 @@ export interface TripsDaemon extends Omit<FillingDaemon, 'rowsOf'> {
   on(days: number, hour: string, zone?: string): When;
   /** An hour ahead of a clock in this zone, to the minute, so many hours from now. */
   at(hours: number, zone?: string): When;
-  byHand(values: JsonObject): Promise<string>;
+  /** A trip as the owner has it. The first one begins the tracker, which no route does. */
+  byHand(values: JsonObject): void;
 }
 
 /** The list that a text begins with. More may follow it, as the result of a tool is one line. */
@@ -187,7 +192,10 @@ async function travelMail({ d, auth }: MailDaemon): Promise<{ mail: string }> {
 /** The Travel bot with a mailbox of Personal. */
 export async function tripsDaemon(
   t: TestContext,
-  o: { only?: string[]; clockOff?: number } = {},
+  o: { only?: string[]; clockOff?: number; eyes?: Eyes } & Pick<
+    Parameters<typeof fillingDaemon>[1],
+    'model' | 'more' | 'lacks'
+  > = {},
 ): Promise<TripsDaemon> {
   const known: Booking[] = [];
   const x = {
@@ -200,11 +208,14 @@ export async function tripsDaemon(
     only: o.only ?? ['booking-mail', 'car-reminders'],
     clockOff: o.clockOff ?? 0,
     connect: travelMail,
-    needs: ['voices'],
+    needs: ['voices', ...(o.eyes === undefined ? [] : ['documents', 'pictures'])],
+    ...(o.eyes === undefined ? {} : { eyes: o.eyes }),
+    ...(o.model === undefined ? {} : { model: o.model }),
+    ...(o.more === undefined ? {} : { more: o.more }),
+    ...(o.lacks === undefined ? {} : { lacks: o.lacks }),
     reads(asked) {
       const said = x.reads(asked);
-      if (typeof said === 'string') return says(said);
-      return says(JSON.stringify({ parts: [said].flat().map((p) => ({ ...NOTHING, ...p })) }));
+      return typeof said === 'string' ? says(said) : saysParts([said].flat());
     },
     also: (seen) =>
       /^BRIEF /m.test(textOf(seen)) ? says(JSON.stringify({ text: WROTE, missing: [] })) : toDraft(seen),
@@ -267,10 +278,21 @@ export async function tripsDaemon(
         .toString({ smallestUnit: 'minute' });
       return { local, timeZone: zone };
     },
-    async byHand(values) {
-      const op = { type: 'upsert', values };
-      const { id } = await d.phone.change('POST', '/trackers/personal/trips/records', { op });
-      return typeof id === 'string' ? id : assert.fail('nothing was written');
+    byHand(values) {
+      const evidence = {
+        kind: 'owner',
+        ref: d.phone.id,
+        digest: '',
+        observedAt: d.host.clock.now(),
+      } as const;
+      d.store.tx((tx) =>
+        d.host.port('trackers').writeRecord(tx, {
+          ...{ space: 'personal', collection: 'trips', key: {}, values, origin: 'owner' },
+          evidence: [evidence],
+          labels: { spaces: ['personal'], private: false, untrusted: false, privateSources: [] },
+          deviceId: d.phone.id,
+        }),
+      );
     },
   };
 }

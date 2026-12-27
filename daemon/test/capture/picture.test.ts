@@ -56,6 +56,8 @@ test('capture.picture: what is missing, can be meant in two ways or was not paid
   const without: [what: string, text: string, own?: string[]][] = [
     ['no total', CAFE.replace('Summe EUR 11,20\n', 'EUR\n')],
     ['two totals', `${CAFE}\nGesamt 12,20`],
+    ['a total of two amounts', CAFE.replace('Summe EUR 11,20', 'Summe EUR 11,20 13,20')],
+    ['a total with a tip behind it', GROCER.replace('TOTAL\n$8.36', 'TOTAL $8.36 $10.00'), ['USD']],
     ['no day', CAFE.replace('18.01.2027 ', '')],
     ['two days', `${CAFE}\n19.01.2027`],
     ['a day to come', CAFE.replace('18.01.2027', '28.01.2027')],

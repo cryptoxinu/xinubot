@@ -73,6 +73,7 @@ export async function tripsLab(t: TestContext): Promise<TripsLab> {
   const store = new RecordStore({
     ...{ clock: x.clock, newId: idMaker(x.clock) },
     ...{ saidOn: nobody, givenOn: nobody, keeperOf: nobody, fromTemplate: nobody },
+    guarded: (_, c) => c,
     blobs: () => x.port('blobs'),
     proposals: () => x.port('proposals'),
   });

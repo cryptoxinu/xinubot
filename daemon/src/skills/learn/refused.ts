@@ -1,7 +1,8 @@
 import type { Reader } from '../../engine/rows.ts';
-import { digests, putTombstone } from '../../memory/tombstones.ts';
+import { type Match, digests, putTombstone } from '../../memory/tombstones.ts';
 import type { Tx } from '../../store/index.ts';
-import type { Finding, Place } from './collect.ts';
+import { type Finding, type Place, WINDOW_MS, aboutDigests } from './collect.ts';
+import { correctionsOf, isAlike } from './corrections.ts';
 
 /** So long a "No" holds (rules 22 and 35). */
 export const REFUSED_MS = 90 * 86_400_000;
@@ -15,6 +16,29 @@ const placed = (digest: (text: string) => string, { bot, space }: Place, key: st
 interface Refused {
   keys: ReadonlySet<string>;
   refs: ReadonlySet<string>;
+  about: readonly ReadonlySet<string>[];
+}
+/** What a proposal rests on, as digests. */
+export interface Pattern {
+  keys: string[];
+  about: string[][];
+}
+/**
+ * Read when the change is proposed and kept with it: a no may come weeks later, when the week's findings are others and
+ * the cases are too old to be found.
+ */
+export function patternOf(r: Reader, at: Place, evidence: readonly string[], now: number): Pattern {
+  const digest = digests(r);
+  const cited = new Set(evidence);
+  const keys = r
+    .prepare('SELECT key, refs FROM learn_findings WHERE bot = ? AND space = ?')
+    .all([at.bot, at.space])
+    .filter((f) => (JSON.parse(String(f['refs'])) as string[]).filter((id) => cited.has(id)).length > 1)
+    .map((f) => placed(digest, at, String(f['key'])));
+  const about = correctionsOf(r, at.bot, at.space, now - WINDOW_MS)
+    .filter((c) => cited.has(c.messageId) && c.about.size > 0)
+    .map((c) => aboutDigests(digest, at, c));
+  return { keys, about };
 }
 
 /** What the owner did not want in the last 90 days, as digests. */
@@ -22,22 +46,24 @@ export function refusedOnes(r: Reader, now: number): Refused {
   const rows = r
     .prepare("SELECT match FROM tombstones WHERE kind = ? AND mode = 'suppress' AND created_at > ?")
     .all([PROPOSED, now - REFUSED_MS])
-    .map((x) => JSON.parse(String(x['match'])) as { keyDigests: string[]; valueDigests: string[] });
+    .map((x) => JSON.parse(String(x['match'])) as Match);
   return {
     keys: new Set(rows.flatMap((m) => m.keyDigests)),
     refs: new Set(rows.flatMap((m) => m.valueDigests)),
+    about: rows.flatMap((m) => (m.about ?? []).map((words) => new Set(words))),
   };
 }
-/** The same finding with one more case is still the same one. */
+/** The same finding with one more case is still the same one, and so are new corrections of the same thing. */
 export function isRefused(
   r: Reader,
   at: Place,
-  f: Pick<Finding, 'key' | 'refs'>,
-  { keys, refs }: Refused,
+  f: Pick<Finding, 'key' | 'refs' | 'about'>,
+  { keys, refs, about }: Refused,
 ): boolean {
   const digest = digests(r);
   if (keys.has(placed(digest, at, f.key))) return true;
-  const known = f.refs.filter((id) => refs.has(digest(id))).length;
+  const isKnown = (words: ReadonlySet<string>): boolean => about.some((a) => isAlike(a, words));
+  const known = f.refs.filter((id, i) => refs.has(digest(id)) || isKnown(new Set(f.about?.[i]))).length;
   return known > 0 && known * 2 >= f.refs.length;
 }
 
@@ -47,25 +73,16 @@ export function isRefused(
  */
 export function refuseProposal(
   t: Tx,
-  o: {
-    id: string;
-    bot: string;
-    evidence: readonly string[];
-    /** Of this bot, each with the space that it was found in. */
-    findings: readonly (Pick<Finding, 'key' | 'refs'> & { space: string })[];
-    at: number;
-  },
+  o: { id: string; evidence: readonly string[]; pattern: Pattern; at: number },
 ): void {
   const digest = digests(t);
-  const cited = new Set(o.evidence);
   putTombstone(t, {
     ...{ id: o.id, kind: PROPOSED, reason: '', mode: 'suppress', at: o.at },
     match: {
       refs: [],
-      keyDigests: o.findings
-        .filter((f) => f.refs.filter((id) => cited.has(id)).length > 1)
-        .map((f) => placed(digest, { bot: o.bot, space: f.space }, f.key)),
-      valueDigests: [...cited].map(digest),
+      keyDigests: o.pattern.keys,
+      valueDigests: [...new Set(o.evidence)].map(digest),
+      about: o.pattern.about,
     },
   });
 }

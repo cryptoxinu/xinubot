@@ -95,7 +95,7 @@ struct TryOutLook: Equatable {
 
   private static func stays(_ status: TryStatus) -> String {
     guard let ends = status.endsAt else { return "It goes by itself after 7 days." }
-    let day = ends.date.formatted(
+    let day = Date(millis: ends).formatted(
       Date.FormatStyle(locale: Locale(identifier: "en")).weekday(.wide).day().month(.wide))
     return "It goes by itself on \(day)."
   }

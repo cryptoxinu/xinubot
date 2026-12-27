@@ -44,6 +44,7 @@ import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
 import { moneyModule } from './money/module.ts';
 import { sheetLinksModule } from './sheet-links/module.ts';
+import { systemsModule } from './systems/module.ts';
 import { trackersModule } from './trackers/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { outboundModule } from './outbound/module.ts';
@@ -181,6 +182,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: captureModule() }] : []),
     // Trackers that stay in step with a sheet that the owner keeps (L94).
     ...(o.waits === undefined ? [{ module: sheetLinksModule() }] : []),
+    // Systems that a bot builds, on paper alone: code with tests, whose steps the clock starts (L41a).
+    ...(o.waits === undefined ? [{ module: systemsModule({ dir: o.dir }) }] : []),
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },

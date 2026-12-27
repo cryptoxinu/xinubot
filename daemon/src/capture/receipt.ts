@@ -67,12 +67,12 @@ export function receiptOf(
   return day === null || shop === null ? null : { shop, day, total: { minor: total.minor, currency } };
 }
 
-/** Every line that says the total has to say the same one. */
+/** Every line that says the total has to say the same one, and each of them one amount: of two nobody can tell which was paid. */
 function totalOf(lines: readonly string[]): { minor: number; line: string } | null {
   const found = lines.flatMap((line, i) => {
     if (!TOTAL.test(line) || PART.test(line) || (TAX.test(line) && !WITH_TAX.test(line))) return [];
-    const here = amountsIn(line).at(-1);
-    if (here !== undefined) return [{ minor: here, line }];
+    const here = amountsIn(line);
+    if (here.length > 0) return here.map((minor) => ({ minor, line }));
     // The figure can stand in a column of its own, which is read as the next line.
     const next = lines[i + 1] ?? '';
     const [alone, ...more] = amountsIn(next);

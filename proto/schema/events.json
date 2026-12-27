@@ -388,6 +388,20 @@
         "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } }
       }
     },
+    "SystemChanged": {
+      "description": "A system that a bot has built (L41) has another version, state or health.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "version", "digest", "state", "health"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "version": { "type": "integer", "minimum": 0 },
+        "digest": { "type": "string" },
+        "state": { "type": "string", "enum": ["on", "paused", "held", "stopped", "removed"] },
+        "health": { "type": "string", "enum": ["ok", "late", "failing", "held", "paused", "stopped"] }
+      }
+    },
     "FileJobChanged": {
       "description": "A job on files of the owner (L50) has another state.",
       "type": "object",
@@ -647,6 +661,7 @@
     "device.enrolled": { "payload": { "$ref": "#/$defs/DeviceEnrolled" } },
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
+    "system.changed": { "payload": { "$ref": "#/$defs/SystemChanged" } },
     "filejob.changed": { "payload": { "$ref": "#/$defs/FileJobChanged" } },
     "document.changed": { "payload": { "$ref": "#/$defs/DocumentChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },

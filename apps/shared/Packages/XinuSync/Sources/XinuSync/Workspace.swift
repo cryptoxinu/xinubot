@@ -38,6 +38,8 @@ public final class Workspace {
   public nonisolated let store: Store
   /// The notices of the system.
   public nonisolated let notices: any Notifier
+  /// Its alarms. Nil on a device that has none.
+  public nonisolated let alarms: (any AlarmSetter)?
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
@@ -84,7 +86,7 @@ public final class Workspace {
   /// `VaultSetUp.isOn`, except in tests and the demo.
   @ObservationIgnored public let setsUpVault: Bool
   @ObservationIgnored let engine: SyncEngine
-  @ObservationIgnored private let uploads: Uploads
+  @ObservationIgnored let uploads: Uploads
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
   /// The key of Xinu Host from the QR code, under which it says whom the vault may be closed for.
@@ -180,6 +182,7 @@ public final class Workspace {
     links = platform.links
     auditSeen = identity.auditN
     notices = platform.notifier
+    alarms = platform.alarms
     self.clock = clock
     deviceId = identity.deviceId
     self.hasHost = hasHost

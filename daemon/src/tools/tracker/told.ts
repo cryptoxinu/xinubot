@@ -2,7 +2,7 @@ import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { readingFor } from '../../capture/entry.ts';
 import { MARK } from '../../capture/mark.ts';
 import { readBy } from '../../capture/patterns.ts';
-import { isSameEntry, proved } from '../../capture/prove.ts';
+import { isSameEntry, proved, vouched } from '../../capture/prove.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { patternOf } from '../../trackers/capture-form.ts';
@@ -91,7 +91,7 @@ export function isWhole(
   if (told === null) return false;
   const how = readingFor(r, c, w.at);
   return (c.schema.capture ?? []).some((p) => {
-    const read = readBy(p, told.words, how);
+    const read = readBy(p, told.words, vouched(how, w.row));
     return read !== null && isSameEntry(read, w.row, how);
   });
 }

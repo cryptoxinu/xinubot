@@ -1820,6 +1820,16 @@ export interface AutomationChanged {
   holds: AutomationHold[];
 }
 
+/** A system that a bot has built (L41) has another version, state or health. */
+export interface SystemChanged {
+  bot: Slug;
+  slug: Slug;
+  version: number;
+  digest: string;
+  state: "on" | "paused" | "held" | "stopped" | "removed" | "unknown";
+  health: "ok" | "late" | "failing" | "held" | "paused" | "stopped" | "unknown";
+}
+
 /** A job on files of the owner (L50) has another state. */
 export interface FileJobChanged {
   jobId: FileJobId;
@@ -4645,6 +4655,110 @@ export interface AutomationPutRequest {
   automation: JsonObject;
 }
 
+/** One step of a system. when, delivery and tells are its own words; line says in a sentence of code how it went last. */
+export interface SystemStep {
+  name: string;
+  when: string;
+  delivery: "none" | "inbox" | "push" | "brief" | "unknown";
+  tells?: string;
+  byHand: boolean;
+  failures: number;
+  line?: string;
+  lastAt?: Millis;
+  lastOk?: Millis;
+  lastResult?: "nothing" | "report" | "failed" | "unknown";
+  reason?: string;
+  asOf?: string;
+  next?: Millis;
+  held?: string;
+}
+
+/** The same money held in one instrument from the first day. */
+export interface SystemAgainst {
+  instrument: string;
+  value: string;
+  difference: string;
+}
+
+export interface SystemHolding {
+  instrument: string;
+  quantity: string;
+  price?: string;
+  value?: string;
+  jumped?: boolean;
+}
+
+export interface SystemReason {
+  field: string;
+  value: string;
+}
+
+/** The book on paper, beside the same money held in one instrument. Amounts are decimal texts in the currency of the book. */
+export interface SystemBook {
+  currency: string;
+  start: string;
+  value: string;
+  cash: string;
+  against?: SystemAgainst;
+  days: number;
+  held: SystemHolding[];
+  note: string;
+}
+
+/** A system that a bot has built (L41). */
+export interface SystemView {
+  bot: Slug;
+  slug: Slug;
+  name: string;
+  purpose: string;
+  space: Slug;
+  version: number;
+  digest: string;
+  state: "on" | "paused" | "held" | "stopped" | "removed" | "unknown";
+  health: "ok" | "late" | "failing" | "held" | "paused" | "stopped" | "unknown";
+  healthWords?: string;
+  since: Millis;
+  why: "free" | "signed" | "unknown";
+  inputs: string[];
+  steps: SystemStep[];
+  book?: SystemBook;
+  canRollBack: boolean;
+  threadId?: ThreadId;
+  removedAt?: Millis;
+}
+
+export interface SystemsAnswer {
+  systems: SystemView[];
+}
+
+export interface SystemRun {
+  step: string;
+  at: Millis;
+  result: "nothing" | "report" | "failed" | "unknown";
+  reason?: string;
+  asOf?: string;
+  because?: SystemReason[];
+}
+
+/** One system with its last runs, the newest first. */
+export interface SystemAnswer {
+  system: SystemView;
+  runs: SystemRun[];
+}
+
+export interface SystemStateRequest {
+  clientOpId: ClientOpId;
+  state: "pause" | "resume" | "stop" | "rollback" | "remove" | "restore" | "unknown";
+}
+
+export interface SystemStateAnswer {
+  system: SystemView;
+}
+
+export interface SystemStepAnswer {
+  fired: string;
+}
+
 export interface AutomationStateRequest {
   clientOpId: ClientOpId;
   state: "pause" | "disable" | "unknown";
@@ -4878,6 +4992,7 @@ export interface ReminderRequest {
   nag?: NagWish;
   doneWhen?: RowCondition;
   last?: Millis;
+  alarm?: boolean;
 }
 
 export interface ReminderAnswer {
@@ -4943,6 +5058,7 @@ export interface ReminderStateRequest {
   nag?: NagWish;
   doneWhen?: RowCondition;
   last?: Millis;
+  alarm?: boolean;
   without?: ("unless" | "nag" | "doneWhen" | "last" | "unknown")[];
 }
 
@@ -4980,6 +5096,7 @@ export interface HeldFiring {
 export interface HeldRequest {
   clientOpId: ClientOpId;
   deviceId: DeviceId;
+  seq?: number;
   held: HeldFiring[];
   shown?: string[];
 }
@@ -4987,6 +5104,89 @@ export interface HeldRequest {
 /** The firings of held and shown that are wrong by now. The device takes them away. */
 export interface HeldAnswer {
   gone: string[];
+  stale?: boolean;
+}
+
+/** One alarm in the phone's own record, compared with the list of its system. setting: it had begun, and the list could not be read. refused: the system did not take it. */
+export interface AlarmReport {
+  firingId: string;
+  command: number;
+  rev: string;
+  state: "setting" | "set" | "rang" | "stopped" | "gone" | "refused" | "unknown";
+  reason?: "limit" | "failed" | "unknown";
+}
+
+/** All that a phone knows of its alarms. A firing that is not named does not stand there. n rises with each one, so that an older one that comes late changes nothing. known: the highest number of a command that this phone has ever had, so that a daemon which came back from an older copy goes on above it. */
+export interface AlarmStateRequest {
+  clientOpId: ClientOpId;
+  deviceId: DeviceId;
+  n: number;
+  known: number;
+  can: "allowed" | "denied" | "unasked" | "unsupported" | "unknown";
+  alarms: AlarmReport[];
+}
+
+/** The words are those of the same firing with the same rev in GET /reminders/upcoming. */
+export interface AlarmOrder {
+  firingId: string;
+  command: number;
+  rev: string;
+  at: Millis;
+}
+
+export interface AlarmClear {
+  firingId: string;
+  command: number;
+}
+
+/** The phone carries out what has a higher number than its record of the firing, and says after that what stands there. asks: an alarm waits for the permission, so the app asks for it when the owner is in front of it. known: the highest number of a command to this phone. stale: the firings whose report named an older command, which changed nothing. */
+export interface AlarmOrders {
+  set: AlarmOrder[];
+  clear: AlarmClear[];
+  asks: boolean;
+  known: number;
+  stale: string[];
+}
+
+/** What is left out stays. kinds: words of the owner, such as flights; a reminder of theirs with one of them is an alarm. */
+export interface AlarmSettingsRequest {
+  clientOpId: ClientOpId;
+  on?: boolean;
+  phone?: DeviceId;
+  kinds?: string[];
+}
+
+export interface AlarmSettings {
+  on: boolean;
+  phone?: DeviceId;
+  kinds: string[];
+}
+
+export interface AlarmPhone {
+  id: DeviceId;
+  name: string;
+  can?: "allowed" | "denied" | "unasked" | "unsupported" | "unknown";
+}
+
+/** mayRing names the devices that hold the usual reminder still, so they may ring too. */
+export interface AlarmView {
+  firingId: string;
+  bot: Slug;
+  slug: Slug;
+  text: string;
+  at: Millis;
+  state: "reserved" | "asked" | "set" | "refused" | "unknown" | "rang" | "stopped" | "gone";
+  line: string;
+  mayRing: string[];
+}
+
+/** on is false until the owner first asks for an alarm. phone: the one that sets them. */
+export interface AlarmsAnswer {
+  on: boolean;
+  phone?: DeviceId;
+  phones: AlarmPhone[];
+  kinds: string[];
+  alarms: AlarmView[];
 }
 
 export interface HeldBackQuery {
@@ -5610,6 +5810,7 @@ export interface PushBody {
   ids?: string[];
   held?: HeldGone[];
   once?: boolean;
+  alarm?: number;
 }
 
 /** Notices that the device set by itself and that are wrong by now, whether they wait or have rung. One that it set from a list with a seq of before or newer is right and stays. */
@@ -7654,6 +7855,7 @@ export type EventFrame =
   | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
+  | (EventFields & { type: "system.changed"; payload: SystemChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
   | (EventFields & { type: "document.changed"; payload: DocumentChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
@@ -8061,6 +8263,7 @@ export interface ReceivedTypes {
   "DeviceEnrolled": DeviceEnrolled;
   "ConnectionChanged": ConnectionChanged;
   "AutomationChanged": AutomationChanged;
+  "SystemChanged": SystemChanged;
   "FileJobChanged": FileJobChanged;
   "DocumentChanged": DocumentChanged;
   "RecordChanged": RecordChanged;
@@ -8462,6 +8665,18 @@ export interface ReceivedTypes {
   "RecordUndoRequest": RecordUndoRequest;
   "RecordHistoryQuery": RecordHistoryQuery;
   "AutomationPutRequest": AutomationPutRequest;
+  "SystemStep": SystemStep;
+  "SystemAgainst": SystemAgainst;
+  "SystemHolding": SystemHolding;
+  "SystemReason": SystemReason;
+  "SystemBook": SystemBook;
+  "SystemView": SystemView;
+  "SystemsAnswer": SystemsAnswer;
+  "SystemRun": SystemRun;
+  "SystemAnswer": SystemAnswer;
+  "SystemStateRequest": SystemStateRequest;
+  "SystemStateAnswer": SystemStateAnswer;
+  "SystemStepAnswer": SystemStepAnswer;
   "AutomationStateRequest": AutomationStateRequest;
   "AutomationSeen": AutomationSeen;
   "AutomationRunRequest": AutomationRunRequest;
@@ -8503,6 +8718,16 @@ export interface ReceivedTypes {
   "HeldFiring": HeldFiring;
   "HeldRequest": HeldRequest;
   "HeldAnswer": HeldAnswer;
+  "AlarmReport": AlarmReport;
+  "AlarmStateRequest": AlarmStateRequest;
+  "AlarmOrder": AlarmOrder;
+  "AlarmClear": AlarmClear;
+  "AlarmOrders": AlarmOrders;
+  "AlarmSettingsRequest": AlarmSettingsRequest;
+  "AlarmSettings": AlarmSettings;
+  "AlarmPhone": AlarmPhone;
+  "AlarmView": AlarmView;
+  "AlarmsAnswer": AlarmsAnswer;
   "HeldBackQuery": HeldBackQuery;
   "HeldBackRow": HeldBackRow;
   "HeldBackAnswer": HeldBackAnswer;

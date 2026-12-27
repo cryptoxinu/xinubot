@@ -1,4 +1,9 @@
 import type {
+  AlarmOrders,
+  AlarmSettings,
+  AlarmSettingsRequest,
+  AlarmStateRequest,
+  AlarmsAnswer,
   AutomationPutAnswer,
   AutomationPutRequest,
   AutomationRunAnswer,
@@ -27,6 +32,8 @@ import type { CallContext } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
+import { alarmed } from './alarm-rows.ts';
+import type { AlarmDesk } from './alarms.ts';
 import { type AutomationId, addressesOf, readAutomation } from './automation.ts';
 import type { Held } from './held.ts';
 import { type StoredHolds, holdWords, inForce, waitingForOwner } from './holds.ts';
@@ -56,6 +63,7 @@ interface RouteParts {
   reminders: Reminders;
   holds: StoredHolds;
   held: Held;
+  alarms: AlarmDesk;
   authority: () => Pick<OwnerAuthority, 'require'>;
   pulse: () => void;
   /** What became of a firing by hand, in the transaction that made it. */
@@ -81,7 +89,7 @@ export const waitingItems =
 
 /** What the owner sees and does in an app. Only a version that asks needs a key; everything else needs the device. */
 export function mountScheduler(o: RouteParts): void {
-  const { p, versions, reminders, holds, pulse } = o;
+  const { p, versions, reminders, holds, alarms, pulse } = o;
   const after = (): void => pulse();
 
   function named(r: Reader, params: RouteInput['params'], c: CallContext): Stored {
@@ -114,7 +122,7 @@ export function mountScheduler(o: RouteParts): void {
       const shows = (s: Stored): boolean => isShown(seen, s);
       const resting = restingOf(t, versions, shows);
       return ok({
-        automations: viewsOf(p, t, versions, { shows }),
+        automations: viewsOf(p, t, versions, { shows, sees: (id) => seen.thread(id) }),
         ...(resting.length === 0 ? {} : { resting }),
       });
     },
@@ -259,7 +267,11 @@ export function mountScheduler(o: RouteParts): void {
     handle(t, { query }, c) {
       const seen = new Visibility(t, c.deviceId);
       const seq = Number(t.prepare('SELECT ifnull(max(seq), 0) AS n FROM events').get()?.['n']);
-      const firings = upcoming(p, t, { ...query, sees: (id) => seen.thread(id), rows: o.rows() });
+      const firings = upcoming(p, t, {
+        ...{ ...query, sees: (id) => seen.thread(id), rows: o.rows() },
+        // Another phone sounds it as an alarm, and has said so.
+        but: alarmed(t, c.deviceId),
+      });
       return ok({ seq, firings });
     },
   });
@@ -268,7 +280,30 @@ export function mountScheduler(o: RouteParts): void {
     handle(t, { body }, c) {
       if (body.deviceId !== c.deviceId)
         throw new XinuError('invalid_argument', 'a device speaks for itself alone', { field: 'deviceId' });
-      return ok({ gone: o.held.keep(t, c.deviceId, body) });
+      const gone = o.held.keep(t, c.deviceId, body);
+      return ok(gone === null ? { gone: [], stale: true as const } : { gone });
+    },
+  });
+
+  // -- Reminders that sound as a real alarm (R-641)
+
+  mount<RouteInput, AlarmsAnswer>('GET /alarms', {
+    handle: (t, _, c) =>
+      ok({ ...alarms.settings(), phones: alarms.phones(t), alarms: alarms.views(t, c.deviceId) }),
+  });
+
+  mount<RouteInput<AlarmSettingsRequest>, AlarmSettings>('POST /alarms', {
+    handle(t, { body }, c) {
+      ownerActed(t, c.deviceId, p.clock.now());
+      return ok(alarms.change(t, body, c.deviceId));
+    },
+  });
+
+  mount<RouteInput<AlarmStateRequest>, AlarmOrders>('POST /alarms/state', {
+    handle(t, { body }, c) {
+      if (body.deviceId !== c.deviceId)
+        throw new XinuError('invalid_argument', 'a device speaks for itself alone', { field: 'deviceId' });
+      return ok(alarms.said(t, c.deviceId, body));
     },
   });
 }
@@ -287,13 +322,14 @@ function whenIn(b: WhenAsked): WhenAsked {
   };
 }
 /** Everything about a reminder that is beside its text and its time. */
-function moreIn(b: Pick<ReminderRequest, 'nag' | 'doneWhen' | 'unless' | 'last'>): MoreAsked {
-  const { nag, doneWhen, unless, last } = b;
+function moreIn(b: Pick<ReminderRequest, 'nag' | 'doneWhen' | 'unless' | 'last' | 'alarm'>): MoreAsked {
+  const { nag, doneWhen, unless, last, alarm } = b;
   return {
     ...(nag === undefined ? {} : { nag }),
     ...(doneWhen === undefined ? {} : { doneWhen }),
     ...(unless === undefined ? {} : { unless }),
     ...(last === undefined ? {} : { last }),
+    ...(alarm === undefined ? {} : { alarm }),
   };
 }
 /** Of a bot with several, the private one. */
