@@ -142,6 +142,8 @@ interface Plan {
   /** Of a reminder whose first day lies further ahead. */
   from?: number;
   asked: Asked;
+  /** Whether what was looked up for it still holds. */
+  recheck?: (r: Reader) => void;
   /** Of a reminder: when it would come, and that the owner has to say first whether this is what they meant. */
   isUnsure?: true;
 }
@@ -342,8 +344,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
     const w = wanted(op, args, ctx);
     const asks = w.prompt !== undefined && w.budget.perRunMicro === 0;
     const budget = asks ? await offeredBudget(p.firstCost(), w, ctx) : w.budget;
-    const a = readAutomation({ ...w, budget });
-    return { a, asked: askedBy(ctx, await givenTo(a, ctx)) };
+    const { a, recheck } = await prepared(p.clock, readAutomation({ ...w, budget }), ctx.signal);
+    return { a, asked: askedBy(ctx, await givenTo(a, ctx)), recheck };
   }
 
   const digest = (r: Reader, bot: string, a: Automation, by: Authority['by'] = 'signed'): string =>
@@ -360,8 +362,9 @@ export function scheduleTool(p: ScheduleParts): Tool {
       target = { slug, version: sheet.ref.version, digest: sheet.ref.digest, waiting: isWaiting };
       shown = sheet.text;
     } else {
-      const { a, asked, from } = await planOf(op, args, ctx);
+      const { a, asked, from, recheck } = await planOf(op, args, ctx);
       const text = read((r) => {
+        recheck?.(r);
         requirePlace(r, op, a, ctx);
         p.versions.check(r, a, asked);
         const s = findAutomation(r, { bot: ctx.bot, slug: a.slug });
@@ -428,6 +431,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
       if (now !== null && automationText(now) === automationText(a))
         return { status: 'on', ...shownOf(t, id) };
       requirePlace(t, op, a, ctx);
+      plan.recheck?.(t);
       p.versions.check(t, a, asked);
       if (!p.versions.free(t, a, asked)) throw asksNow();
       const { ref } = p.versions.put(t, a, asked, { by: 'free' });

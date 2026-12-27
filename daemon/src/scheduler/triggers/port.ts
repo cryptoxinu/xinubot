@@ -89,6 +89,16 @@ export interface TriggerSource<T extends Trigger = Trigger> {
   carry?(r: Reader, w: Watch<T>, state: Json): Json;
   /** Of a registered source: when it starts something, in words for the owner. Else it is told with its name. */
   describe?(r: Reader, trigger: T): string;
+  /**
+   * Of a registered source, before a version is saved and outside any transaction: what the author cannot know and the
+   * service has to say. The params that come back stand in the version, so they are what the owner reads and signs.
+   * `recheck` throws in the transaction that saves it when they are not true any more.
+   */
+  prepare?(
+    trigger: T,
+    space: string,
+    signal: AbortSignal,
+  ): Promise<{ params: JsonObject; recheck: (r: Reader) => void }>;
   /** A time that is known, such as ten minutes before a meeting. */
   nextAt?(w: Watch<T>, state: Json): number | null;
   /** Outside any transaction, for a minute at most: then its signal ends. When it throws, the state stays and it is asked again later. */

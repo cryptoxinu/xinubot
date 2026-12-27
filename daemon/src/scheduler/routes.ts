@@ -39,6 +39,7 @@ import { isOurs } from './right.ts';
 import { type Stored, findAutomation } from './rows.ts';
 import { upcoming } from './upcoming.ts';
 import type { Asked, Versions } from './versions.ts';
+import { type PreparedAutomation, prepared } from './triggers/prepare.ts';
 import { restingOf, viewsOf, whyNotNow } from './view.ts';
 import type { WhenAsked } from './when.ts';
 
@@ -120,9 +121,11 @@ export function mountScheduler(o: RouteParts): void {
   });
 
   mount<RouteInput<AutomationPutRequest>, AutomationPutAnswer>('PUT /automations/{bot}/{slug}', {
-    handle(t, { params, body }, c) {
+    prepare: ({ body }) => prepared(p.clock, readAutomation(body.automation)),
+    handle(t, { params }, c, found) {
       const id = idOf(params);
-      const a = readAutomation(body.automation);
+      const { a, recheck } = found as PreparedAutomation;
+      recheck(t);
       if (a.slug !== id.slug)
         throw new XinuError('invalid_argument', 'the short name is another', { field: 'automation.slug' });
       const there = findAutomation(t, id) === null ? 0 : named(t, params, c).version;
