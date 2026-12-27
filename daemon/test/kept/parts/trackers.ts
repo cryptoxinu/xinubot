@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import type { JsonObject, RecordHistoryAnswer, RecordWritten, TrackerPage } from '@xinu/proto';
+import { addAim, aimsIn } from '../../../src/trackers/aims/rows.ts';
+import type { What } from '../../../src/trackers/aims/types.ts';
 import { newestContact, noteContact } from '../../../src/trackers/contact-times.ts';
 import { noteRead, putWaiting, wasRead } from '../../../src/trackers/reading.ts';
 import type { Part, World } from '../part.ts';
@@ -15,6 +17,11 @@ const PAGE = '/trackers/personal/answers';
 /** Somebody who has written, and the mails of theirs that were read for a tracker and that wait. */
 const [DANA, SHELF] = ['dana@holt.example', { space: 'personal', extractor: 'pipeline' }];
 const [READ, WAITS] = ['a-mail-that-was-read', 'a-mail-that-waits'];
+/** Twenty of them, whenever that is. */
+const AIM: What = {
+  ...{ counts: 'entries', where: [], goal: { n: 20 }, start: 0 },
+  ...{ since: '2027-01-01', from: '2027-01-01' },
+};
 function writes({ d }: World): number {
   const now = d.host.clock.now();
   const mail = { kind: 'mail' as const, accountId: 'acc_0000000000000000000000KEPT', at: now };
@@ -22,6 +29,8 @@ function writes({ d }: World): number {
     noteContact(t, { ...mail, ref: READ, space: SHELF.space, handles: [DANA], now });
     noteRead(t, SHELF, { ...mail, ref: READ, content: 'its digest' }, { state: 'done', now });
     putWaiting(t, SHELF, { ...mail, ref: WAITS, handles: [DANA] }, now);
+    const of = { space: SHELF.space, collection: 'answers', bot: 'primary' };
+    addAim(t, { ...of, what: AIM, said: 'msg_0000000000000000000000KEPT', createdAt: now });
   });
   return now;
 }
@@ -79,9 +88,16 @@ export const trackers: Part = {
     await edits(w, await rowOf(w), { status: 'approved', as_of: '2027-01-04' });
     await thinksAgain(w);
     const { id, data } = await rowOf(w);
-    return { id, data, history: await historyOf(w, id), wroteAt: writes(w) };
+    return { id, data, history: await historyOf(w, id), wroteAt: writes(w), hasAim: true };
   },
-  async tries(w, { id, data, history, wroteAt }) {
+  async tries(w, { id, data, history, wroteAt, hasAim }) {
+    // Before migration 124 nobody could have an aim.
+    if (hasAim === true)
+      assert.deepEqual(
+        w.d.host.store.readTx((r) => aimsIn(r, { space: SHELF.space }).map((x) => x.what)),
+        [AIM],
+        'the aim of the owner is lost',
+      );
     // Before migration 76 the installation kept the row and its history alone.
     if (wroteAt !== undefined) {
       assert.ok(typeof wroteAt === 'number');
