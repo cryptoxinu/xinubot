@@ -23,7 +23,7 @@ import { ownOf } from './exemplars.ts';
 import { askForFigure } from './figures.ts';
 import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
-import { type Chosen, type Placed, type Placing, areSame, chosenFor, withPeople } from './placing.ts';
+import { type Chosen, type Placed, type Placing, areSame, chosenFor, roomOf, withPeople } from './placing.ts';
 import { isBuilt, repliesTo, targetBuilder, threadSource } from './ports.ts';
 import { ownerWords } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
@@ -336,7 +336,9 @@ export class Pipeline {
     const { labels } = w;
     const { drafts, styles, book } = this.#p;
     const target = q.target as unknown as Json;
-    const outside = labels.untrusted ? this.#fromOutside(t, place, q.wrote, by) : [];
+    // An answer that stays in the room where it was asked goes to nobody whom a text has named.
+    const staysThere = excerpt !== null && roomOf(target) === excerpt.conversation;
+    const outside = labels.untrusted && !staysThere ? this.#fromOutside(t, place, q.wrote, by) : [];
     const base: DraftContext = {
       ...{ recipients: place.recipients, accountName: account.label, flags: [], notes: [] },
       ...byHandOf(account.kind, q.channel),
