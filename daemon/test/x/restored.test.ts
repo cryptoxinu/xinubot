@@ -8,7 +8,7 @@ import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { mustBeLooked } from '../../src/connectors/x/looked.ts';
 import { newMac } from '../support/new-mac.ts';
-import { pairAgain, rested, resume } from '../support/used-daemon.ts';
+import { pairAgain, rested, resume, resumeUnread } from '../support/used-daemon.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 import { calls } from '../support/x-daemon.ts';
@@ -31,6 +31,11 @@ test('x.restored: after a new beginning of the data nothing goes out on X by any
   // As an update that was taken back leaves it: older data, and an epoch of its own.
   x.d.store.bumpEpoch('restore', 2, () => undefined);
   await x.d.phone.snapshot().catch(() => undefined);
+  const paused = await looked(x);
+  assert.deepEqual([paused.looked, paused.posts], [false, undefined]);
+  assert.match(paused.why ?? '', /Xinu Bot is paused.*Open X and look at them there/);
+  // It goes on again, so that nothing but the missing look holds a post back.
+  await resumeUnread(x.d.phone);
   const writes = x.x.writes().length;
   for (const s of [plain, correction]) {
     const e = await refused(x.prepare(x.card(s)), 'policy_blocked');
@@ -44,7 +49,7 @@ test('x.restored: after a new beginning of the data nothing goes out on X by any
   assert.equal(x.d.rows('SELECT id FROM handoffs').length, 0);
 
   const seen = await looked(x);
-  assert.deepEqual([seen.looked, seen.posts?.map((p) => p.text)], [false, ['An older post.']]);
+  assert.deepEqual([seen.looked, seen.posts?.map((p) => p.text)], [false, ['An older post.']], seen.why);
   await refused(looked(x, { epoch: seen.epoch - 1, there: [] }), 'stale_epoch');
   assert.equal((await looked(x, { epoch: seen.epoch, there: [] })).looked, true);
   await x.tap(x.card(plain), TEXT);

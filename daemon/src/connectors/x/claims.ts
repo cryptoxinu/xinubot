@@ -57,10 +57,10 @@ const WHO: Readonly<Record<From, string>> = {
   browser: 'was posted on X’s website from here',
 };
 /** Nothing of the owner's reaches past it but their word on what became of the other one. */
-function alike(h: Hold): never {
+function alike(h: Hold, isOnItsWay: boolean): never {
   throw new XinuError(
     'duplicate_unresolved',
-    h.state === 'claimed'
+    isOnItsWay
       ? `one like this ${WHO[h.from]} just now, and X has not answered yet`
       : `one like this ${WHO[h.from]}, and nobody knows whether it stands there. Look at X, and say on its card whether it is there`,
     { hold: { from: h.from, ref: h.ref, at: h.at } },
@@ -69,6 +69,8 @@ function alike(h: Hold): never {
 
 export class Claims {
   readonly #clock: Clock;
+  /** What this very process has claimed. Any other claim that still stands was cut off with the one before it. */
+  readonly #own = new Set<string>();
   constructor(clock: Clock) {
     this.#clock = clock;
   }
@@ -89,7 +91,9 @@ export class Claims {
         ...{ from: self?.from ?? '', ref: self?.ref ?? '', intent: like.intentId, text: like.textDigest },
         ...{ answers: like.answers ?? null, edits: like.edits ?? null },
       });
-    if (row !== undefined) alike(holdOf(row));
+    if (row === undefined) return;
+    const hold = holdOf(row);
+    alike(hold, hold.state === 'claimed' && this.#own.has(hold.id));
   }
   /** Whether a program has answered this post already. X lets it do that once. */
   hasAnswered(r: Reader, postId: string): boolean {
@@ -150,12 +154,13 @@ export class Claims {
     if (own?.state === 'claimed') return;
     if (own !== null)
       throw new XinuError('conflict', 'this one has been tried already', { state: own.state });
-    const now = this.#clock.now();
+    const [id, now] = [randomUUID(), this.#clock.now()];
+    this.#own.add(id);
     t.prepare(
       `INSERT INTO x_holds (id, account_id, "from", ref, intent_id, text_digest, answers, edits, state, opened_at, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'claimed', ?, ?)`,
     ).run([
-      ...[randomUUID(), account, self.from, self.ref, like.intentId, like.textDigest],
+      ...[id, account, self.from, self.ref, like.intentId, like.textDigest],
       ...[like.answers ?? null, like.edits ?? null, now, now],
     ]);
   }
@@ -187,8 +192,11 @@ export class Claims {
       `UPDATE x_holds SET state = 'unresolved' WHERE "from" = ? AND ref = ? AND state = 'claimed'`,
     ).run([from, ref]);
   }
-  /** At a start: whatever was on its way when it all stopped can stand there. */
+  /** At a start: whatever was on its way when it all stopped can stand there. What went out since is not cut off. */
   cutOff(t: Tx): void {
-    t.prepare("UPDATE x_holds SET state = 'unresolved' WHERE state = 'claimed'").run();
+    t.prepare(
+      `UPDATE x_holds SET state = 'unresolved'
+       WHERE state = 'claimed' AND id NOT IN (SELECT value FROM json_each(?))`,
+    ).run([JSON.stringify([...this.#own])]);
   }
 }

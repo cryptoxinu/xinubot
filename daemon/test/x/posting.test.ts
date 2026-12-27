@@ -63,7 +63,8 @@ test('x.public: a post and an answer ask although messages to known people go un
     const { answer, rules } = decisionOf(x, (await x.prepare(s, text)).actionId);
     return { answer, rules: rules.map((r) => r.ruleId) };
   };
-  const shown = { answer: 'ask', rules: ['full_access.show.kind.public'] };
+  // A post names nobody whom the owner could have written to, so the floor asks too, until they choose for the public.
+  const shown = { answer: 'ask', rules: ['floor.first_contact', 'full_access.show.kind.public'] };
   assert.deepEqual(await judged('A first word.'), shown);
   for (const kind of ['known', 'wrote_first', 'new', 'group', 'site']) await setKind(kind);
   assert.deepEqual(await judged('A second word.'), shown);

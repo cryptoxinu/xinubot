@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { systemClock } from '../../src/clock.ts';
+import { Claims, digestOfPost } from '../../src/connectors/x/claims.ts';
 import type { FakePost } from '../support/fake-x/index.ts';
 import { until } from '../support/model-lab.ts';
 import { type XDesk, isPosting, postings, refused, sign, standing, xDesk } from '../support/x-desk.ts';
@@ -160,4 +162,27 @@ test('x.hold: a press in the browser that shows nothing is a doubt; a clear no o
   const at = { runId: run, tab: 'another', url: 'https://x.com/alex', actionId: 'press-follow' };
   site.gate().before({ ...at, isHarmless: false, fields: [] });
   assert.equal(holds(x).length, 3);
+});
+
+test('x.hold: a start puts in doubt what was cut off, and nothing that has gone out since', async (t) => {
+  const { d } = await xDesk(t);
+  const claim = (by: Claims, ref: string, text: string): void => {
+    d.store.tx((tx) => {
+      by.claim(tx, { from: 'browser', ref }, null, { intentId: ref, textDigest: digestOfPost(tx, text) });
+    });
+  };
+  const [before, now] = [new Claims(systemClock), new Claims(systemClock)];
+  claim(before, 'cut-off', 'The garden is open on Sunday.');
+  // A phone can be quicker than the start.
+  claim(now, 'since', 'There is cake.');
+  assert.throws(() => claim(now, 'again', 'There is cake.'), /X has not answered yet/);
+  assert.throws(() => claim(now, 'copy', 'The garden is open on Sunday.'), /nobody knows whether it stands/);
+  d.store.tx((tx) => {
+    now.cutOff(tx);
+  });
+  const states = d.rows('SELECT ref, state FROM x_holds ORDER BY rowid').map((h) => Object.values(h));
+  assert.deepEqual(states, [
+    ['cut-off', 'unresolved'],
+    ['since', 'claimed'],
+  ]);
 });

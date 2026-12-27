@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { setTimeout as wait } from 'node:timers/promises';
+import { setImmediate as nextTurn, setTimeout as wait } from 'node:timers/promises';
 import type { FakeRequest } from './fake-x/index.ts';
 import { type XDesk, isPosting, postings } from './x-desk.ts';
 
@@ -42,5 +42,6 @@ export async function killsAt(x: XDesk, k: Kill, n = 1): Promise<{ ended: Promis
     x.x.before = async (r) => {
       if (isPosting(r) && ++asked === n) await kill();
     };
-  return { ended: running.ended };
+  // By the next turn X has done what it does with the request that it holds.
+  return { ended: running.ended.then(() => nextTurn()) };
 }
