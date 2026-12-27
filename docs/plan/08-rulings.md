@@ -9163,11 +9163,13 @@ Tests: `term.binding`, `press.whole`, `sheet.untold`, `sheet.defaults`, `sources
 6. While a form is filled in and sent, code holds back every request of its page that carries what stands in it to a site that
    is not on the sheet: a redirect, a changed address, a request, beacon, picture or frame of a script, a new window. It
    knows a value of four letters or more as it is written, in base64, in hex and by its usual digests. Whoever was wanted
-   is named on the next sheet when nothing had left; after a redirect of the site itself it stays in doubt.
+   is named on the next sheet when nothing had left, with all that the page has changed at the press, so that one signature is
+   enough; after a redirect of the site itself it stays in doubt.
 7. That is all that can be promised. A script of the page can hide a value in a way that nobody knows, and whoever is on the
    sheet can pass on what they got, also while the form is still being filled in. A socket is seen and not held back: a
    value in it makes the press one of which nobody knows. The sheet names who runs on the page for this reason.
-8. Nothing that is filled in sends the form. A page that tries is stopped, and the rest is the owner's.
+8. Nothing that is filled in sends the form. A page that tries is stopped, and the rest is the owner's. A page that goes on by
+   itself with the beginning of what is typed in its address, as after the first key, tries it too. (CHANGES 1316)
 9. The verdict is one for each request of the press, over every address that it was led to, for "Next" as for the last press.
    A page is the next step only when the one before it is known to have been taken. The same page is sent on again only when
    nothing had left it.
@@ -9182,9 +9184,12 @@ Tests: `term.binding`, `press.whole`, `sheet.untold`, `sheet.defaults`, `sources
    a site that the sheet names, when that button adds nothing new. (CHANGES 1316)
 13. A file counts as sent up only when the site has answered its upload with success. Its name on the page proves nothing.
    What became of each file in each field is kept for the whole errand, so none goes up twice.
+14. A form in a frame that stands inside the form is a part of it, and its button does not send that part: such a page is the
+   owner's. So is one with a field of its own making that does not say what it sends, also when nobody sees that field.
+   Whoever takes the tab during the last look before a press stops the press. (CHANGES 1316)
 
 Tests: `release.once`, `outcome.site_said`, `outcome.request`, `outcome.words`, `press.to`, `fill.quiet`, `sheet.recipients`,
-`release.step`, `step.unknown`, `step.refused`, `sheet.button`, `release.file`, `release.lookup`, `again.explicit` (L46a).
+`release.step`, `step.unknown`, `step.refused`, `sheet.button`, `release.file`, `release.lookup`, `again.explicit`, `form.whole`, `walk.held` (L46a).
 
 **R-622. The administrators of the Mac are confirmed at the Mac.** The plan asked for this list twice: Xinu Host has it
 confirmed at the Mac with local authentication, and a signed policy item was to hold it as well, signed on the phone.
