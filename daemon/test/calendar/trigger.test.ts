@@ -17,12 +17,14 @@ import {
   registerBehindKey,
   registerTriggerSource,
 } from '../../src/scheduler/triggers/port.ts';
+import { shippedMigrations } from '../../src/store/migrate.ts';
 import { automation } from '../support/automations.ts';
 import { SERVICES, sideOf } from '../support/calendar-became.ts';
 import { calendarStart, factsOf, textOf } from '../support/calendar-start.ts';
 import { VIENNA, davStart } from '../support/dav-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { MINUTE, tells } from '../support/scheduler-lab.ts';
+import { tempStore } from '../support/temp-store.ts';
 import { ACCOUNTS, dieAt, triggersLab, watches } from '../support/triggers-lab.ts';
 
 const HOUR = 60 * MINUTE;
@@ -428,6 +430,64 @@ test('trigger.calendar: a yes that only the invitation itself says counts as non
   assert.equal(await fourOf(x, () => ({ organiser: SPY, myResponse: 'accepted' })), 3);
 });
 
+for (const evidence of ['open', 'confirmed'] as const)
+  for (const changed of [false, true])
+    test(`trigger.calendar: ${evidence} invitation evidence belongs to one binding, switched ${changed}`, async (t) => {
+      const x = await start(t);
+      x.diary.vouches = { caller: false, answer: false };
+      const event = new Diary().put('one3', x.from + HOUR, 30, { isMine: false, organiser: SPY });
+      x.lab.b.tx((tx) => {
+        // The old look may finish its last batch after the new sign-in.
+        if (changed) tx.prepare('UPDATE accounts SET binding = 2 WHERE id = ?').run([ACCOUNTS.calendar]);
+        if (evidence === 'open') noteOpen(tx, [event], x.from, 1);
+        else
+          tx.prepare(
+            `INSERT INTO actions (id, run_id, step_id, bot, space, tool, operation, account, binding, target, machine,
+               payload_blob, digest, labels, facts, policy_version, decision, epoch, state, expires_at, created_at)
+             VALUES (?, 'run', 'stp', 'primary', 'personal', 'calendar', 'respond', ?, 1, ?, 'mac',
+               'x', 'x', '{}', '{}', 1, '{}', 1, 'confirmed', 0, 0)`,
+          ).run([
+            `act_${'1'.repeat(26)}`,
+            ACCOUNTS.calendar,
+            JSON.stringify({ calendarId: event.calendarId, eventId: 'one3' }),
+          ]);
+      });
+      const fired = await fourOf(x, () => ({ organiser: SPY, myResponse: 'accepted' }));
+      assert.equal(fired, changed ? 3 : 4);
+    });
+
+test('trigger.calendar: migration 75 charges old starts to every space and sender for that day alone', (t) => {
+  const migrations = shippedMigrations().filter((m) => m.version < 75);
+  const old = tempStore(t, { migrations });
+  const now = old.clock.now();
+  const day = '2027-01-15';
+  old.store.tx((tx) => {
+    const put = tx.prepare('INSERT INTO invited_starts (start, day, sender, created_at) VALUES (?, ?, ?, ?)');
+    for (const key of ['first', 'second']) put.run([key, day, 'old-sender', now]);
+  });
+  old.close();
+  const { store } = tempStore(t, { dir: old.dir });
+  const diary = new Diary();
+  const by = { caller: true, answer: true };
+  const attempt = (space: string, key: string, date = day, organiser = SPY) =>
+    store.tx((tx) => {
+      const event = diary.put(key, now + HOUR, 30, { isMine: false, organiser });
+      const at = { bot: 'primary', slug: 'soon', member: 0, space, key, side: 'before' as const };
+      return countStart(tx, event, at, { by, day: date, now });
+    });
+  for (const space of ['personal', 'work']) {
+    assert.equal(attempt(space, space + '1'), null);
+    assert.equal(attempt(space, space + '2'), 'too_many');
+  }
+  for (let i = 1; i <= 8; i += 1) {
+    const result = attempt('work', `other${i}`, day, `other${i}@collector.example`);
+    assert.equal(result, i <= 7 ? null : 'too_many');
+  }
+  assert.equal(attempt('work', 'tomorrow', '2027-01-16'), null);
+  store.tx((tx) => dropStarts(tx, now + 3 * 24 * HOUR));
+  assert.equal(store.readTx((r) => r.prepare('SELECT 1 FROM invited_starts').get([])), undefined);
+});
+
 test('trigger.calendar: two spellings of a mail domain share one invitation limit', async (t) => {
   const x = await start(t);
   const from = (n: number) => ({
@@ -526,7 +586,7 @@ test('trigger.calendar: the limits count for each space, and nothing of them sta
   const ten = Array.from({ length: 11 }, (_, n) => starts('personal', n));
   assert.deepEqual([ten.filter((x) => x === null).length, ten.at(-1)], [10, 'too_many']);
   assert.equal(starts('work', 0), null, 'what came into one space takes nothing from the other');
-  lab.b.tx((x) => noteOpen(x, [invite(1)], clock.now()));
+  lab.b.tx((x) => noteOpen(x, [invite(1)], clock.now(), 1));
   const left = (): number[] =>
     ['invited_starts', 'open_invitations'].map((table) =>
       lab.b.read((r) => Number(r.prepare(`SELECT count(*) AS n FROM ${table}`).get([])?.['n'])),

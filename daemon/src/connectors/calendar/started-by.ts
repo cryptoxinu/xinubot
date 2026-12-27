@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { findRow, rootOf } from '../../connections/rows.ts';
 import { type Reader, meta } from '../../engine/rows.ts';
 import { handleOf } from '../../policy/case.ts';
 import { isKnown } from '../../policy/correspondents.ts';
@@ -35,7 +36,7 @@ interface Ours {
    */
   numbered: Map<string, (string | null)[]>;
   moved: Map<string, { run: string | null; aim: Aimed }[]>;
-  /** The short names of the calendars, by the event that was answered. */
+  /** The short names of the calendars, by binding and event. */
   answered: Map<string, string[]>;
 }
 const put = <T>(all: Map<string, T[]>, key: string, x: T): void => {
@@ -78,10 +79,10 @@ function oursOf(r: Reader, accountId: string): Ours {
     put(ours.moved, eventId, { run: runIn(x), aim: { eventId, calendarId, after } });
   }
   for (const x of from(
-    `target ->> '$.eventId' AS event, target ->> '$.calendarId' AS calendar FROM actions
+    `binding, target ->> '$.eventId' AS event, target ->> '$.calendarId' AS calendar FROM actions
        WHERE tool = 'calendar' AND operation = 'respond' AND account = ? AND state = 'confirmed'`,
   ))
-    put(ours.answered, String(x['event']), tagOf(String(x['calendar'])));
+    put(ours.answered, `${x['binding']}:${x['event']}`, tagOf(String(x['calendar'])));
   all.set(accountId, ours);
   return ours;
 }
@@ -153,13 +154,17 @@ const digest = (r: Reader, ...of: string[]): string =>
 const nameOf = (r: Reader, e: Behind): string =>
   digest(r, 'event', e.accountId, calendarOf(e.id), e.seriesId ?? own(e.id));
 
+// A look may finish after another sign-in. Keep the binding of the look, even across batches.
+const invitationOf = (r: Reader, e: CalendarEvent, binding: number): string =>
+  digest(r, 'invitation', String(binding), nameOf(r, e));
+
 /** Keeps in mind which invitations nobody has answered yet. */
-export function noteOpen(t: Tx, events: readonly CalendarEvent[], now: number): void {
+export function noteOpen(t: Tx, events: readonly CalendarEvent[], now: number, binding: number): void {
   const put = t.prepare(
     `INSERT INTO open_invitations (event, account_id, seen_at, created_at) VALUES (?1, ?2, ?3, ?3)
        ON CONFLICT (event) DO UPDATE SET seen_at = ?3 WHERE seen_at < ?4`,
   );
-  for (const e of events) put.run([nameOf(t, e), e.accountId, now, now - DAY_MS]);
+  for (const e of events) put.run([invitationOf(t, e, binding), e.accountId, now, now - DAY_MS]);
 }
 /** Whether it waits for an answer: one that says it is the owner's, or that they said yes, does not. */
 export const isOpen = (e: CalendarEvent): boolean =>
@@ -167,11 +172,17 @@ export const isOpen = (e: CalendarEvent): boolean =>
 
 /** Whether the owner has said yes to it, by more than what the event says of itself. */
 function isAnswered(r: Reader, e: CalendarEvent, by: Vouches, space: string): boolean {
-  const open = r.prepare('SELECT 1 AS n FROM open_invitations WHERE event = ?').get([nameOf(r, e)]);
+  const account = findRow(r, e.accountId);
+  if (account === null) return false;
+  const { binding } = rootOf(r, account);
+  const open = r
+    .prepare('SELECT 1 AS n FROM open_invitations WHERE event = ?')
+    .get([invitationOf(r, e, binding)]);
   if (open !== undefined) return true;
   // It went out through here.
   const { answered } = oursOf(r, e.accountId);
-  if (idsOf(e).some((id) => answered.get(id)?.includes(calendarOf(e.id)) === true)) return true;
+  if (idsOf(e).some((id) => answered.get(`${binding}:${id}`)?.includes(calendarOf(e.id)) === true))
+    return true;
   // Somebody to whom the owner writes is no stranger, where the service itself says that it was them.
   const { organiser } = e;
   if (!by.caller || organiser === undefined) return false;
@@ -206,15 +217,18 @@ export function countStart(
   const event = digest(t, nameOf(t, e), bot, slug, String(member), side);
   // One that says it is the owner's names no sender, so it is one of all of them and of nobody.
   const sender = standing === 'says_own' ? null : digest(t, 'sender', handleOf(e.organiser ?? ''));
+  // Migration 75 cannot assign old starts to a space or sender. Each uses one place for all of them.
   const said = t
     .prepare(
-      `SELECT count(iif(event = ?1, 1, NULL)) AS same, count(iif(is_open = 1 AND space = ?2, 1, NULL)) AS n,
+      `SELECT count(iif(event = ?1, 1, NULL)) AS same, count(iif(account_id = '', 1, NULL)) AS legacy,
+         count(iif(is_open = 1 AND space = ?2, 1, NULL)) AS n,
          count(iif(is_open = 1 AND space = ?2 AND sender = ?3, 1, NULL)) AS own FROM invited_starts WHERE day = ?4`,
     )
     .get([event, space, sender, day]);
   const has = (what: string): number => Number(said?.[what]);
   if (has('same') >= OF_ONE_EVENT) return 'too_many';
-  if (!isYes && (has('own') >= OF_ONE_SENDER || has('n') >= OF_ALL_SENDERS)) return 'too_many';
+  if (!isYes && (has('own') + has('legacy') >= OF_ONE_SENDER || has('n') + has('legacy') >= OF_ALL_SENDERS))
+    return 'too_many';
   t.prepare(
     `INSERT INTO invited_starts (start, account_id, space, event, sender, is_open, day, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,

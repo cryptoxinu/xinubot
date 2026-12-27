@@ -3,8 +3,8 @@
 --
 -- The work of a day that events of others have started. The limits count for each space, and for each event as well, which one
 -- that was accepted counts for too. `sender` is null where the event says of itself that the owner called it. Every digest is
--- one under the key of this installation. What stood here was good for two days, in a form that nobody can carry over.
-DROP TABLE invited_starts;
+-- one under the key of this installation. The old digests cannot name a space, event or normalised sender.
+ALTER TABLE invited_starts RENAME TO old_invited_starts;
 CREATE TABLE invited_starts (
   start TEXT PRIMARY KEY NOT NULL,
   account_id TEXT NOT NULL,
@@ -15,10 +15,14 @@ CREATE TABLE invited_starts (
   day TEXT NOT NULL,
   created_at INTEGER NOT NULL
 ) STRICT;
+-- Empty account marks a charge against every space and sender for its original day. Keep no unkeyed digests.
+INSERT INTO invited_starts (start, account_id, space, event, sender, is_open, day, created_at)
+  SELECT 'legacy:' || rowid, '', '', '', NULL, 1, day, created_at FROM old_invited_starts;
+DROP TABLE old_invited_starts;
 CREATE INDEX invited_starts_by_day ON invited_starts (day, space);
 
--- Invitations that were seen here before the owner answered them. A yes that such a one has later is the owner's, and not one
--- that whoever invited them wrote into it.
+-- Invitations that were seen under this binding before the owner answered them. Only the same binding may use
+-- this evidence of a later answer.
 CREATE TABLE open_invitations (
   event TEXT PRIMARY KEY NOT NULL,
   account_id TEXT NOT NULL,
