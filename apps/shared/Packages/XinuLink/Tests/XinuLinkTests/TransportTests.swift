@@ -72,7 +72,8 @@ struct TransportTests {
       var got = Data()
       while got.range(of: Data("\r\n\r\n".utf8)) == nil { got += try await stream.read() }
       try await stream.write(Data("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".utf8))
-      try await stream.finish()
+      // Whoever has the whole answer may hang up first, and then there is nobody to say the end to.
+      try? await stream.finish()
       let line = String(decoding: got, as: UTF8.self).components(separatedBy: "\r\n")[0]
       return (line, await connection.ended())
     }
