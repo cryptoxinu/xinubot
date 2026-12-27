@@ -296,7 +296,9 @@ test('daemon.edit_unseen: an edit that nobody could read again is looked for bef
   assert.match(seen(), /could not be read again/);
   assert.match(seen(), /it was looked up since: it was done/);
   assert.deepEqual(
-    d.rows("SELECT state, state_reason, receipt_level FROM actions WHERE tool = 'sheet'").map((a) => Object.values(a)),
+    d
+      .rows("SELECT state, state_reason, receipt_level FROM actions WHERE tool = 'sheet'")
+      .map((a) => Object.values(a)),
     [['confirmed', 'lookup', 'read_back']],
   );
   assert.deepEqual(

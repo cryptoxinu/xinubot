@@ -4,7 +4,6 @@ import { basename, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { textAt } from '../../src/tools/files/parts.ts';
-import type { Called } from '../../src/tools/types.ts';
 import { XinuError } from '../../src/errors.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
@@ -514,10 +513,16 @@ test('publish.unseen: one that somebody has saved over since stays not known, ho
   x.put('papers/prices.xlsx', PRICES);
   const w = await x.p.atWork();
   unreadOnce(t, x, () => writeFileSync(x.path('prices.xlsx'), THEIRS));
-  const ends: Called[] = [];
-  void x.edit(w, x.path('prices.xlsx')).then((c) => ends.push(c));
-  await soon(x.p, 'the bot hears of it', () => ends.length > 0, 1000);
-  const c = ends[0] ?? assert.fail();
+  let isOver = false;
+  const edit = x.edit(w, x.path('prices.xlsx')).finally(() => {
+    isOver = true;
+  });
+  // Up to the exchange the files take real time, in which none of the edit's own may pass.
+  const isOpen = (): boolean =>
+    x.p.read((r) => r.prepare("SELECT 1 FROM actions WHERE state = 'unconfirmed'").all()).length > 0;
+  await until('the engine asks what became of it', () => isOver || isOpen(), 60_000);
+  await soon(x.p, 'the bot hears of it', () => isOver, 1000);
+  const c = await edit;
   assert.match(words(c), /nobody knows whether it was done/);
   const { id, state } = x.actionOf(c);
   assert.equal(state, 'unconfirmed');
