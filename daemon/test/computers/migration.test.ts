@@ -99,7 +99,12 @@ test('computers.migration: cards and leases survive except for retired live_view
     );
     assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
     assert.deepEqual(all(db, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
-    assert.deepEqual(all(db, "SELECT 1 FROM sqlite_schema WHERE sql LIKE '%s_next%'"), []);
+    // Unrelated objects such as watches_next survive. No object may still refer to either staging table.
+    const left = all(
+      db,
+      "SELECT name FROM sqlite_schema WHERE instr(lower(sql), 'cards_next') OR instr(lower(sql), 'leases_next')",
+    );
+    assert.deepEqual(left, []);
   });
 });
 
