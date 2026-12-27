@@ -275,7 +275,8 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
   for (const f of over) if (ledger.read(t, f.id)?.validTo === null) finish(t, ledger, f, m);
   // For when the owner has what they said here forgotten: then it was no end of these.
   for (const { id } of over)
-    if (id !== kept.id) ledger.audit(t, { op: ENDED_BY_ANSWER, target: id, after: kept.id, origin: 'system' });
+    if (id !== kept.id)
+      ledger.audit(t, { op: ENDED_BY_ANSWER, target: id, after: kept.id, origin: 'system' });
   const isClosed = s.isEnd === true && over.length > 0;
   const status = { applied: 'saved', duplicate: 'known', queued: 'waiting' } as const;
   return { messageId: m.id, id: kept.id, status: isClosed ? 'closed' : status[kept.status] };

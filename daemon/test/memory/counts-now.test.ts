@@ -59,8 +59,7 @@ const airport = (s: CaptureLab): unknown =>
       { bot: 'one', space: 'work', threadId: 'thr_none', runId: 'run_none', at: s.clock.now() },
     ),
   );
-const signed = (s: CaptureLab): string | null =>
-  s.store.readTx((r) => ownerName(r, null, s.clock.now()));
+const signed = (s: CaptureLab): string | null => s.store.readTx((r) => ownerName(r, null, s.clock.now()));
 const FIRST: Told = [
   'My home airport is Porto. My name is Dana.',
   fact('home_airport', 'Porto'),
@@ -139,7 +138,10 @@ test('now.kept: nothing that is in force gets lost with the words of a talk', as
     item({ kind: 'decision', subject: 'the launch', predicate: 'decision', value, ...more });
   s.settles = settled;
   await tell(s, chat, ['We launch on 4 May', launch('on 4 May')]);
-  await tell(s, s.chat(), ['We launch on 9 June instead of 4 May', launch('on 9 June', { updates: row('on 4 May') })]);
+  await tell(s, s.chat(), [
+    'We launch on 9 June instead of 4 May',
+    launch('on 9 June', { updates: row('on 4 May') }),
+  ]);
   assert.match(keptIn(s, chat), /9 June/);
 });
 
@@ -219,8 +221,9 @@ test('settled.theirs: a therapist, a treatment and what nobody knows the kind of
     ],
   ] as [Told, Told][]) {
     const s = await lab(t, settled, first, then);
-    const old = one(s, String(first[1]?.['value']));
-    assert.equal(old.validTo, null, then[0]);
+    const [old] = s.facts("value <> '(none)'");
+    assert.equal(old?.value, first[1]?.['value']);
+    assert.equal(old?.validTo, null, then[0]);
     assert.deepEqual(s.overs, [], `${then[0]}: the model is not even asked`);
   }
 });

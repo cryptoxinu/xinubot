@@ -132,7 +132,9 @@ export function settledBy(
         ? []
         : [{ row, ...verdict }];
     });
-    const settled = said.filter((x) => x.answer === 'settled' && !isMoney(x.row.predicate) && !isTheirs(x.row));
+    const settled = said.filter(
+      (x) => x.answer === 'settled' && !isMoney(x.row.predicate) && !isTheirs(x.row),
+    );
     const starts = said.find(
       (x) => x.answer === 'later' && isDay(x.from) && x.from > today && named.includes(x.from),
     )?.from;
@@ -151,7 +153,10 @@ const LEAST_SIGNS = 4;
 function saysIt(words: string, message: Place, quote: string, d: Statement & Decision, today: Day): boolean {
   // A short clause counts with the whole of its sentence: "It's York, booked."
   const clauses = sentencesOf(words)
-    .flatMap((s) => [s, ...clausesOf(s.text).map((c) => ({ start: s.start + c.start, end: s.start + c.end }))])
+    .flatMap((s) => [
+      s,
+      ...clausesOf(s.text).map((c) => ({ start: s.start + c.start, end: s.start + c.end })),
+    ])
     .map((c) => bareOf(words, c))
     .filter((c) => isEnough(words.slice(c.start, c.end)));
   const own = d.from?.place ?? null;

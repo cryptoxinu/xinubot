@@ -42,7 +42,9 @@ export async function dayCost(t: After, count: Count | null = null): Promise<Day
   let [input, output, requests, questions] = [0, 0, 0, 0];
   const x = evalLab(t, {
     async *stream(r: ModelRequest) {
-      const text = r.messages.flatMap((m) => m.content.map((c) => (c.type === 'text' ? c.text : ''))).join('\n');
+      const text = r.messages
+        .flatMap((m) => m.content.map((c) => (c.type === 'text' ? c.text : '')))
+        .join('\n');
       const over = settledIn(text, (_, words) => isOver(words));
       const kept = [
         ...expected.map((e) => ({ ...e, updates: null })),

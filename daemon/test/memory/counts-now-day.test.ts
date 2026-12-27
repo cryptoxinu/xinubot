@@ -12,8 +12,8 @@ const lives = (city: string, before?: string): JsonObject =>
   item({ predicate: 'lives_in', value: city, ...(before === undefined ? {} : { updates: row(before) }) });
 const settled: Settles = (_, words) => isOver(words);
 let op = 0;
-const forget = (x: MemoryTest, body: JsonObject): Promise<JsonObject> =>
-  x.route('POST /memory/forget', {}, { clientOpId: `now-${++op}`, ...body }) as Promise<JsonObject>;
+const forget = (x: MemoryTest, body: JsonObject) =>
+  x.route('POST /memory/forget', {}, { clientOpId: `now-${++op}`, ...body });
 async function purge(x: MemoryTest, refs: string[]): Promise<void> {
   const p = x.port('purger');
   const gathered = await p.gather(refs);
@@ -67,7 +67,7 @@ test('now.undo: what a misread sentence had ended holds again once that sentence
   assert.match(back, /\| "Porto" \|/);
   assert.doesNotMatch(back, /Bonn|not settled|earlier/);
   // And the owner takes that back: nobody but the model had said that the one ends the other.
-  await forget(x, { undo: String(tombstoneId) });
+  await forget(x, { undo: tombstoneId ?? '' });
   const both = await asked(x, where);
   assert.match(both, /not settled: /);
   for (const city of ['"Porto"', '"Bonn"']) assert.ok(both.includes(city), both);
@@ -90,7 +90,13 @@ test('now.undo_after: what the owner has said since stays, whatever is forgotten
 test('now.sentence: with a value go the sentences that say it is over, forgotten or purged', async (t) => {
   for (const how of ['forget', 'purge'] as const)
     for (const [first, then, value, question, found] of [
-      ['I live in Portobello', 'I no longer live in Portobello', 'Portobello', 'Where do I live?', lives('Portobello')],
+      [
+        'I live in Portobello',
+        'I no longer live in Portobello',
+        'Portobello',
+        'Where do I live?',
+        lives('Portobello'),
+      ],
       [
         ...(['My home address is 22 Linden Road', 'I moved out of 22 Linden Road'] as const),
         ...(['22 Linden Road', 'What is my home address?'] as const),

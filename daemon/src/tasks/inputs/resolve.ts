@@ -162,7 +162,11 @@ export const labelsOfInputs = (inputs: readonly InputValue[], space: string): La
 };
 
 /** The one question of a run, with everything that is missing in it, and what is not settled of the rest. */
-export function questionFor(task: TaskJson, missing: readonly string[], known: readonly InputValue[] = []): string {
+export function questionFor(
+  task: TaskJson,
+  missing: readonly string[],
+  known: readonly InputValue[] = [],
+): string {
   const words = task.inputs.filter((i) => missing.includes(i.name)).map(inputWords);
   const open = known.filter((i) => i.isOpen === true).map((i) => `${i.name} (is it ${shownValue(i.value)}?)`);
   return `For ${task.title} I need ${listed([...words, ...open])}.`;
@@ -184,4 +188,6 @@ export function shownValue(value: string): string {
 }
 /** "Trip search · Lisbon · 12 to 19 March" (rule 20 of the lane). */
 export const headOf = (title: string, inputs: readonly InputValue[]): string =>
-  [title, ...inputs.map((i) => `${shownValue(i.value)}${i.isOpen === true ? ' (not settled)' : ''}`)].join(' · ');
+  [title, ...inputs.map((i) => `${shownValue(i.value)}${i.isOpen === true ? ' (not settled)' : ''}`)].join(
+    ' · ',
+  );

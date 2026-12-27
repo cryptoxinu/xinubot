@@ -463,7 +463,7 @@ export class Ledger {
     const at = Math.max(from, there.validFrom);
     return this.#succeed(t, there, { ...next, validFrom: from }, at);
   }
-  #succeed(t: Tx, there: Fact, f: NewFact, at: number): Extract<Kept, { status: 'applied' }> {
+  #succeed(t: Tx, there: Fact, f: NewFact, at: number): Kept {
     const id = this.#insert(t, f, at);
     t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, id, there.id]);
     t.prepare('UPDATE facts SET valid_to = NULL WHERE id = ?').run([id]);
@@ -483,7 +483,8 @@ export class Ledger {
       throw new XinuError('conflict', 'it has changed since');
     if (this.isHidden(t, old.id)) throw new XinuError('not_found', 'the owner had this forgotten');
     // What the owner has had forgotten in between does not come back beside it.
-    const isGone = there.value === NONE_VALUE || own === null || [there, own].some((f) => this.isHidden(t, f.id));
+    const isGone =
+      there.value === NONE_VALUE || own === null || [there, own].some((f) => this.isHidden(t, f.id));
     const { id } = this.#succeed(t, there, asNew(old), Math.max(old.validFrom, there.validFrom));
     if (isGone) return { back: id, beside: null };
     const next = asNew(own);
@@ -763,7 +764,9 @@ export function note(t: Tx, a: Noted, now: number): string {
 }
 /** What an answer of a model has ended, by the row that was kept from the words. */
 function endedByAnswer(r: Reader): ReadonlyMap<string, string[]> {
-  const all = r.prepare('SELECT target, after FROM memory_audit WHERE op = ? ORDER BY rowid').all([ENDED_BY_ANSWER]);
+  const all = r
+    .prepare('SELECT target, after FROM memory_audit WHERE op = ? ORDER BY rowid')
+    .all([ENDED_BY_ANSWER]);
   const by = Map.groupBy(all, (x) => String(x['after']));
   return new Map([...by].map(([id, of]) => [id, of.map((x) => String(x['target']))]));
 }

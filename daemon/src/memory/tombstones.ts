@@ -177,7 +177,9 @@ export function endsOf(r: Reader, facts: readonly Row[]): Row[] {
       .filter((x) => names.some((name) => holds(plain(String(x['value'])), name)));
   });
   const own = new Set(facts.map((f) => String(f['id'])));
-  return [...new Map(found.map((x) => [String(x['id']), x])).values()].filter((x) => !own.has(String(x['id'])));
+  return [...new Map(found.map((x) => [String(x['id']), x])).values()].filter(
+    (x) => !own.has(String(x['id'])),
+  );
 }
 const isEnd = (f: Row): boolean => String(f['predicate']).startsWith('status/said_');
 

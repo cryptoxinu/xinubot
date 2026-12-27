@@ -13,7 +13,8 @@ import type { Fact, NewFact, Reader, RecallItem, RecallQuery, Side } from '../ty
 import { itemOf, labelled } from './block.ts';
 import { type Question, rowsOf, unanswered, wasAskedInTalk } from './unsettled.ts';
 
-type Asking = Pick<RecallQuery, 'ctx' | 'onBehalfOf' | 'ownWords' | 'asOf'> & Partial<Pick<RecallQuery, 'text'>>;
+type Asking = Pick<RecallQuery, 'ctx' | 'onBehalfOf' | 'ownWords' | 'asOf'> &
+  Partial<Pick<RecallQuery, 'text'>>;
 /** Rows that speak of one thing, with what each of them took the place of, and the open questions about them. */
 interface Group {
   ids: ReadonlySet<string>;

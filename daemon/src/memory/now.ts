@@ -39,7 +39,9 @@ export function standingOf(
     const line = lineOf(r, ref);
     for (const id of line) seen.add(id);
     const later = new Set(
-      tiesOf(r, line).flatMap((t) => (t.from !== null && (q.today === null || t.from > q.today) ? t.newer : [])),
+      tiesOf(r, line).flatMap((t) =>
+        t.from !== null && (q.today === null || t.from > q.today) ? t.newer : [],
+      ),
     );
     const sides = sidesOf(r, line).filter(({ f }) => !later.has(f.id));
     // A sentence that something is over is a doubt about it, and no value.
