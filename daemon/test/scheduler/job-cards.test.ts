@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardKind, DigestCard } from '@xinu/proto';
+import { DISK_ROOM } from '../../src/scheduler/ready/free-disk.ts';
 import { type JobOutput, jobNames, registerJob } from '../../src/scheduler/registries.ts';
 import { REMINDER } from '../../src/scheduler/reminder-job.ts';
 import { FOLLOW } from '../../src/sheet-links/starts.ts';
@@ -14,6 +15,7 @@ import { wholeDaemon } from '../support/whole-daemon.ts';
 
 /** What each job of the daemon hands over beside words. Whoever registers one says it here. */
 const SHOWS: Readonly<Record<string, readonly CardKind[]>> = {
+  [DISK_ROOM]: [],
   [REMINDER]: ['reminder'],
   [FOLLOW]: [],
   [FRIDAY_JOB]: ['table'],
@@ -28,24 +30,24 @@ test('job.cards: what any job of the daemon can show is taken from code by the a
 });
 
 test('job.shown: the words and the cards of a job come from code, and each reaches the owner', async (t) => {
-  const out: Record<string, JobOutput> = {
-    words: { result: 'report', text: 'Three lamps are left.' },
-    cards: {
-      result: 'report',
-      cards: [
-        { kind: 'table', body: { columns: ['Lamp'], rows: [['One']] } },
-        { kind: 'digest', body: sample<DigestCard>('DigestCard') },
-      ],
-    },
+  const cards: JobOutput = {
+    result: 'report',
+    cards: [
+      { kind: 'table', body: { columns: ['Lamp'], rows: [['One']] } },
+      { kind: 'digest', body: sample<DigestCard>('DigestCard') },
+    ],
   };
   const lab = await schedulerLab(t, {
+    disk: () => Promise.resolve({ free: 19e9, total: 500e9 }),
     wire() {
-      for (const [name, o] of Object.entries(out)) registerJob(name, () => Promise.resolve(o));
+      registerJob('cards', () => Promise.resolve(cards));
     },
   });
-  for (const slug of Object.keys(out))
-    await lab.make(automation({ slug, trigger: every('0 10 * * *'), job: { runner: slug, params: {} } }));
+  const trigger = every('0 10 * * *');
+  await lab.make(automation({ slug: 'disk', trigger, job: { runner: DISK_ROOM, params: { leastGb: 20 } } }));
+  await lab.make(automation({ slug: 'cards', trigger, job: { runner: 'cards', params: {} } }));
   await lab.pass(HOUR);
+  assert.match(lab.told('text')[0] ?? '', /^Your Mac has 19 GB free of 500 GB\./);
   const shown = lab.b.read((r) =>
     r
       .prepare(

@@ -77,6 +77,30 @@ import XinuSync
     #expect(NewBotWords.tools([]) == "Nothing yet")
   }
 
+  @Test func aTaskAndItsOtherFilesAreShownSeparately() throws {
+    let files = """
+      --- /dev/null
+      +++ bots/pantry/skills/dinner/SKILL.md
+      @@ -0,0 +1,1 @@
+      +Plan a meal.
+      --- /dev/null
+      +++ bots/pantry/skills/dinner/examples/menu.md
+      @@ -0,0 +1,1 @@
+      +Soup and bread.
+      """
+    let bot = try #require(NewBotText(Self.text(more: files)))
+    #expect(bot.brings.map(\.kind) == [.skill, .file])
+    #expect(bot.brings.map(\.text) == ["Plan a meal.", "Soup and bread."])
+    #expect(NewBotWords.also(bot) == "This bot also brings 1 way of doing something and 1 file.")
+    #expect(
+      bot.brings.map(NewBotWords.name) == [
+        "How it does something: dinner", "A file for “dinner”: examples/menu.md",
+      ])
+    let other = files.replacing("SKILL.md", with: "menu.md")
+    let extras = try #require(NewBotText(Self.text(more: other)))
+    #expect(extras.brings.map(\.kind) == [.file, .file])
+  }
+
   /// What the plain words do not tell is said to be there. A text that cannot be read whole gets no words of ours.
   @Test func nothingInTheTextIsPassedOver() throws {
     let note = "--- /dev/null\n+++ bots/pantry/notes/old.md\n@@ -0,0 +1,1 @@\n+Hello\n"

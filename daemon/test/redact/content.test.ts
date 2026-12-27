@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
-import { CONTENT, FORM, WHOLE } from '../../src/redact/content.ts';
+import { CONTENT, FORM, WHOLE, inContent } from '../../src/redact/content.ts';
 import type { Opening } from '../../src/runtime/session.ts';
 import type { StoredStep } from '../../src/runtime/context.ts';
 import type { StoredCall, StoredResult } from '../../src/tools/stored.ts';
@@ -82,6 +82,18 @@ test('content.fields: each field of an event, a card or a screen is content or f
   );
 });
 
+test('content.ready: the name that rebuilds a view stays, while its words and raw input are read', () => {
+  const view = { ready: 'money', title: 'Money', blocks: [{ type: 'text', text: 'Savings' }] };
+  const visitor = { text: () => 'GONE', key: (s: string) => s };
+  assert.ok(FORM.has('ready'));
+  assert.deepEqual(inContent(view, visitor), {
+    ready: 'money',
+    title: 'GONE',
+    blocks: [{ type: 'text', text: 'GONE' }],
+  });
+  assert.deepEqual(inContent({ args: { ready: 'Savings' } }, visitor), { args: { ready: 'GONE' } });
+});
+
 /** What a run keeps of its steps has no schema. A field that is added there does not compile until it stands here. */
 type Place = 'content' | 'form' | 'number' | 'record';
 const STEP: Record<keyof StoredStep, Place> = {
@@ -102,8 +114,7 @@ const OPENING: Record<keyof Opening, Place> = {
   ...{ v: 'number', notes: 'content', words: 'record', entries: 'record', holds: 'form' },
 };
 
-test('content.steps: the same for what a run keeps of its steps', async () => {
-  const { inContent } = await import('../../src/redact/content.ts');
+test('content.steps: the same for what a run keeps of its steps', () => {
   const seen = (record: Record<string, Place>, whole: JsonObject): string[] => {
     const out = inContent(whole, { text: () => 'GONE', key: (s) => s }) as Record<string, Json>;
     return Object.keys(record).filter((k) => k in out && JSON.stringify(out[k]).includes('GONE'));

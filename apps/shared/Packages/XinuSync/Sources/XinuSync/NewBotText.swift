@@ -68,12 +68,14 @@ public struct NewBotText: Equatable, Sendable {
     (self.job, self.routines, self.brings) = (job, routines, brings)
   }
 
+  private static let skillFile = ProposalKind.skill.rawValue.uppercased() + ".md"
+
   private static func brought(_ parts: [Substring], _ file: File) -> Brought {
     let (kind, name): (Brought.Kind, String) =
       switch (parts.first, parts.count) {
       case ("memory", 3) where parts[2] == "MEMORY.md": (.memory, String(parts[1]))
       case ("notes", 2) where parts[1].hasSuffix(".md"): (.note, String(parts[1].dropLast(3)))
-      case ("skills", 3) where parts[2] == "SKILL.md": (.skill, String(parts[1]))
+      case ("skills", 3) where parts[2] == skillFile: (.skill, String(parts[1]))
       default: (.file, parts.joined(separator: "/"))
       }
     return Brought(kind: kind, name: name, text: file.lines.joined(separator: "\n"))

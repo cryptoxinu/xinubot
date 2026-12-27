@@ -66,6 +66,8 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['refs', 'resource', 'runId', 'scope', 'section', 'sha256', 'sig', 'signedBy', 'site', 'sort'],
   ...['source', 'space', 'state', 'threadId', 'threadTs', 'tool', 'toolDigest', 'user', 'version'],
   ...['choices', 'chosen', 'entity', 'reworded', 'taken'],
+  // The registered name of the part of the daemon that composes a view again.
+  'ready',
   // Of a form on the web: sites, digests and pictures.
   ...['after', 'before', 'file', 'formDigest', 'origins', 'receives', 'termsDigest'],
   // The id of one, or the name of long work: that one is taken anew from its message when the message changes (`reworded`).

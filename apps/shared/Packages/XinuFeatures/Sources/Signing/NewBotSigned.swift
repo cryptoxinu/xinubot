@@ -48,8 +48,14 @@ enum NewBotWords {
     case .memory: "What it knows already, for \(Words.space(brought.name))"
     case .note: "A note: \(brought.name)"
     case .skill: "How it does something: \(brought.name)"
-    case .file: "A file: \(brought.name)"
+    case .file: fileName(brought.name)
     }
+  }
+
+  private static func fileName(_ path: String) -> String {
+    let parts = path.split(separator: "/", maxSplits: 2)
+    guard parts.count == 3, parts[0] == "skills" else { return "A file: \(path)" }
+    return "A file for “\(parts[1])”: \(parts[2])"
   }
 
   private static let connection = "mcp:"
