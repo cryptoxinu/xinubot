@@ -24865,7 +24865,7 @@ return errors === 0;
 }
 
 const checkSource = validate487;
-const schema212 = {"type":"object","additionalProperties":false,"required":["id","name"],"properties":{"id":{"type":"string","maxLength":40},"name":{"type":"string","enum":["reminders","calendar","tracker","today","task","system","state","file"]},"query":{"type":"object"}}};
+const schema212 = {"type":"object","additionalProperties":false,"required":["id","name"],"properties":{"id":{"type":"string","maxLength":40},"name":{"type":"string","enum":["reminders","calendar","tracker","today","task","system","state","file","usage","health","waiting"]},"query":{"type":"object"}}};
 
 function validate487(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -24915,7 +24915,7 @@ if(typeof data1 !== "string"){
 validate487.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((((data1 === "reminders") || (data1 === "calendar")) || (data1 === "tracker")) || (data1 === "today")) || (data1 === "task")) || (data1 === "system")) || (data1 === "state")) || (data1 === "file"))){
+if(!(((((((((((data1 === "reminders") || (data1 === "calendar")) || (data1 === "tracker")) || (data1 === "today")) || (data1 === "task")) || (data1 === "system")) || (data1 === "state")) || (data1 === "file")) || (data1 === "usage")) || (data1 === "health")) || (data1 === "waiting"))){
 validate487.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/enum",keyword:"enum",params:{allowedValues: schema212.properties.name.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

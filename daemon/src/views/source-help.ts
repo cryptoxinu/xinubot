@@ -32,6 +32,9 @@ What \`query\` can say, by the \`name\` of the source:
 "tracker": \`tracker\`, \`view\`. Its fields are those of the tracker, and for an amount \`price\` also \`price_currency\`, to choose one currency before you add up
 "reminders": \`days\` from today on. Fields: text, at, due, every, held
 "file": \`file\` as \`sheet\` takes it, \`table\` where it has several. Its fields are the headers. What you save into a table file can be shown this way
+"usage": the money spent in this space. \`show\`: "days", "bots", "providers" or "limits", days without it. \`days\`: so many up to today, at most 31. Fields: cost and estimated, with day, bot and provider, with bot, or with provider; of the limits limit, ceiling, spent, held, left, reached
+"health": how the parts of the Mac do. Fields: part, state, fine, next
+"waiting": how many things wait for the owner in this space, never what they say. Fields: kind, bot, count
 and in each of them:
 \`where\`: one test or up to 5, {"field","is"}, with is, not, oneOf, atLeast, atMost or set
 \`since\`: a number of days, "week", "month" or "year", by the field \`on\`
@@ -42,5 +45,6 @@ and in each of them:
 
 A row that you send beside a source lends only what the source does not hold, such as \`action\` or \`pick\`; give it the title of the row there.`;
 
-const NAMES = /\b(?:sources?|trackers?|reminders?|csv|xlsx|(?:spread)?sheets?|table files?)\b/i;
+const NAMES =
+  /\b(?:sources?|trackers?|reminders?|csv|xlsx|(?:spread)?sheets?|table files?|usage|health|waiting)\b/i;
 export const asksOfSources = (words: string): boolean => NAMES.test(words);

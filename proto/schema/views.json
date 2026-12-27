@@ -1061,7 +1061,19 @@
         "id": { "type": "string", "maxLength": 40 },
         "name": {
           "type": "string",
-          "enum": ["reminders", "calendar", "tracker", "today", "task", "system", "state", "file"]
+          "enum": [
+            "reminders",
+            "calendar",
+            "tracker",
+            "today",
+            "task",
+            "system",
+            "state",
+            "file",
+            "usage",
+            "health",
+            "waiting"
+          ]
         },
         "query": {
           "description": "What to read, by the fields of that source.",

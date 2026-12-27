@@ -9,12 +9,7 @@ import { type As, querySchema } from './source-query.ts';
  * Where rows of a view may come from (R-411, R-599). The names are those of the schema: a closed list. A query is data
  * that one schema allows, and code of ours reads it. No query holds a line of SQL, an address or code of a bot.
  */
-export type SourceName = Source['name'] | StateSource;
-/**
- * The three of rule 54 of L25a. `views.json` does not list them yet. Until it does, a view that names one is refused as
- * for any other unknown name, and nothing is read for it.
- */
-export type StateSource = 'usage' | 'health' | 'waiting';
+export type SourceName = Source['name'];
 
 /** A value of a row. Null: the field is there and empty. */
 export type Cell = string | number | boolean | null;

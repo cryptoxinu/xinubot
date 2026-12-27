@@ -1,41 +1,40 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { HealthComponent, JsonObject } from '@xinu/proto';
+import type { HealthComponent, JsonObject, View } from '@xinu/proto';
 import { dayOf, ownerZone } from '../../src/engine/zone.ts';
 import type { Host } from '../../src/host.ts';
 import { argsFault } from '../../src/tools/schema.ts';
 import { viewsModule } from '../../src/views/module.ts';
-import { answered } from '../../src/views/source-query.ts';
-import {
-  type Read,
-  type SourceContext,
-  type StateSource,
-  viewSources,
-} from '../../src/views/source-registry.ts';
+import { amountText, answered } from '../../src/views/source-query.ts';
+import { type Read, type SourceContext, viewSources } from '../../src/views/source-registry.ts';
 import { profileOf } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { until } from '../support/model-lab.ts';
 import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
+import { sends } from './lab.ts';
 
 /** `sources.own_space` (L25a, rule 54): usage, health and what waits, for the space of the view and those who see it. */
 
 const DAY = 24 * 60 * 60 * 1000;
 const SECRET = 'Boathouse at quokkatown';
 const DOLLAR = 1_000_000;
+type StateSource = 'usage' | 'health' | 'waiting';
 
 interface Lab {
   x: MemoryTest;
   rows: HealthComponent[];
   /** What the view of this conversation gets of a source. */
-  reads(name: StateSource, threadId: string, query?: JsonObject): Promise<Read>;
+  reads: (name: StateSource, threadId: string, query?: JsonObject) => Promise<Read>;
   /** The values of its rows, in the order of its fields. */
-  cells(name: StateSource, threadId: string, query?: JsonObject): Promise<unknown[][]>;
+  cells: (name: StateSource, threadId: string, query?: JsonObject) => Promise<unknown[][]>;
   /** A finished run that has cost so much. */
-  spends(
+  spends: (
     threadId: string,
     micro: number,
     o?: { provider?: string; at?: number; estimated?: boolean },
-  ): string;
-  touched(name: StateSource, event: JsonObject, space?: string): boolean | undefined;
+  ) => string;
+  touched: (name: StateSource, event: JsonObject, space?: string) => boolean | undefined;
 }
 
 async function lab(t: TestContext, extend?: (h: Host) => void): Promise<Lab> {
@@ -316,4 +315,104 @@ test('sources.own_space: health says how the parts are, and nothing of an accoun
   assert.equal(touched('health', { component: `connection:${work ?? ''}` }), true);
   for (const component of [`connection:${personal ?? ''}`, `connection:${removed ?? ''}`, 'nobody_knows'])
     assert.equal(touched('health', { component }), false);
+});
+
+test('sources.asked_for: a view that a bot sends shows money, health and what waits, and stays right by itself', async (t) => {
+  const view = {
+    title: 'How things are',
+    sources: [
+      { id: 'money', name: 'usage', query: { show: 'bots', days: 7 } },
+      { id: 'parts', name: 'health' },
+      { id: 'waits', name: 'waiting' },
+    ],
+    blocks: [
+      { type: 'list', id: 'by_bot', source: 'money', rows: [] },
+      {
+        type: 'stat',
+        id: 'week',
+        label: 'This week',
+        value: { rule: 'sum', of: { source: 'money', field: 'cost' } },
+      },
+      { type: 'list', id: 'mac', source: 'parts', rows: [] },
+      { type: 'list', id: 'open', source: 'waits', rows: [] },
+    ],
+  };
+  const d = await wholeDaemon(t, [
+    sends('view', { view }),
+    { events: [{ text: 'Here it is.' }, { stop: 'end' }] },
+    {
+      events: [
+        { tool_call: { name: 'ask_owner', args: { op: 'ask', prompt: SECRET, allowFreeText: true } } },
+        { stop: 'tool_calls' },
+      ],
+    },
+  ]);
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'How are things?'), 'succeeded', d.lines.slice(-8).join(''));
+  const [made] = d.rows('SELECT id FROM views');
+  assert.ok(made, d.lines.slice(-8).join(''));
+  const look = async (): Promise<View> =>
+    ((await d.phone.call('GET', `/views/${String(made['id'])}`)) as unknown as { view: View }).view;
+  const cellsAt = (v: View, id: string): JsonObject[] => {
+    const b = v.blocks.find((one) => one.id === id);
+    return b?.type === 'list' ? b.rows.map((r) => r.cells as JsonObject) : assert.fail(`no list ${id}`);
+  };
+  const paid = (): number => Number(d.rows('SELECT sum(cost_micro) AS n FROM usage')[0]?.['n']) / DOLLAR;
+
+  const first = await look();
+  assert.ok(paid() > 0);
+  assert.deepEqual(
+    cellsAt(first, 'by_bot').map((c) => c['cost']),
+    [amountText(paid(), 'USD')],
+    'also what the answer after the view has cost',
+  );
+  const week = first.blocks.find((b) => b.id === 'week');
+  assert.ok(week?.type === 'stat' && typeof week.value === 'object');
+  assert.equal(week.value.result, paid());
+  const parts = cellsAt(first, 'mac');
+  assert.ok(parts.some((c) => c['state'] === 'Works'));
+  assert.deepEqual(cellsAt(first, 'open'), []);
+
+  // A question in another conversation of the space: a number here, and none of its words.
+  assert.equal(await d.ask(await d.thread(), 'Ask me something.'), 'needs_owner', d.lines.slice(-8).join(''));
+  d.script.check();
+  const asked = d.script.seen.length;
+  const second = await look();
+  assert.deepEqual(
+    cellsAt(second, 'open').map((c) => [c['kind'], c['count']]),
+    [['Questions', 1]],
+  );
+  assert.doesNotMatch(JSON.stringify(second), /quokkatown/);
+  assert.deepEqual(
+    cellsAt(second, 'by_bot').map((c) => c['cost']),
+    [amountText(paid(), 'USD')],
+  );
+
+  // The apps hear of the next one by itself, and no model is asked for what they read then.
+  const told = (): JsonObject[] =>
+    d
+      .rows("SELECT payload FROM events WHERE type = 'view.changed' ORDER BY seq")
+      .map((e) => JSON.parse(String(e['payload'])) as JsonObject);
+  const before = told().length;
+  d.store.tx((tx) =>
+    tx.putCard({
+      ...{ kind: 'notice', threadId: thread, createdBy: 'engine', labels: NO_LABELS },
+      body: { code: 'long_work_waits', actions: ['go_on', 'stop_here'], text: SECRET },
+    }),
+  );
+  await until('the apps are told', () =>
+    told()
+      .slice(before)
+      .some((e) => (e['blocks'] as string[]).includes('open')),
+  );
+  assert.deepEqual(
+    cellsAt(await look(), 'open')
+      .map((c) => [c['kind'], c['count']])
+      .toSorted(),
+    [
+      ['Notices', 1],
+      ['Questions', 1],
+    ],
+  );
+  assert.equal(d.script.seen.length, asked);
 });

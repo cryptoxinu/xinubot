@@ -268,9 +268,12 @@ describe('view.sources: a block with the rows of a source', () => {
 describe('view.help: sources', () => {
   const guide = 'the guide';
   it('are told to a bot that asks for one, with a view that is right as it stands', () => {
-    for (const words of ['sources', 'show my run tracker', 'the CSV file as a table'])
+    const own = ['my usage this week', 'the health of the Mac', 'what is waiting'];
+    for (const words of ['sources', 'show my run tracker', 'the CSV file as a table', ...own])
       assert.match(help(guide, { words }), /What `query` can say/, words);
     for (const words of ['which laptop', '']) assert.doesNotMatch(help(guide, { words }), /`query`/);
+    for (const name of ['usage', 'health', 'waiting'])
+      assert.match(help(guide, { words: name }), new RegExp(`^"${name}": `, 'm'));
     const { sources = [] } = SOURCE_EXAMPLE as unknown as View;
     const day = reads(run(TODAY, 'Blue', 8));
     const rows: CheckContext['rows'] = ({ id }) =>
