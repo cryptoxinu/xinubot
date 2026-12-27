@@ -90,9 +90,7 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
     if (here !== null) return look(args, ctx, { point: here, name: HERE, others: [], isPhones: true });
     const town = usualTown();
     if (town !== null) return look(args, ctx, whereOf(town, []));
-    return (
-      (saidYes ? null : askFirst(p, { ...asked, place: WHICH_TOWN }, ctx)) ?? askInWords(WHICH_TOWN)
-    );
+    return (saidYes ? null : askFirst(p, { ...asked, place: WHICH_TOWN }, ctx)) ?? askInWords(WHICH_TOWN);
   }
 
   return {
