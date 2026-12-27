@@ -22,6 +22,8 @@ const BROWSE =
   'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
 const LOOKUPS =
   'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
+const NUMBERS =
+  'Tell you your steps, sleep, resting pulse and training from Apple Health, once you have switched them on yourself. Only a model on your own host may read them';
 const MAIL = 'Search and read the mail of the accounts you connected';
 const CALENDAR = 'Look at your calendars and find free time';
 const EVENTS =
@@ -121,6 +123,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'browse.close': BROWSE,
   'weather.forecast': LOOKUPS,
   'places.find': LOOKUPS,
+  'health.read': NUMBERS,
   'mail.search': MAIL,
   'find.search': FIND,
   'find.hand_over': FIND,
