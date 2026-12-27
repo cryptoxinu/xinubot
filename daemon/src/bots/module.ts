@@ -114,7 +114,7 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
   const repo = (): Home => home;
   const roster = new Roster(repo);
   const policy = () => h.port('policyChanges');
-  const edits = new Edits({ home: repo, roster, policy });
+  const edits = new Edits({ home: repo, roster, policy, blobs, clock });
   const queue = new ProposalQueue({
     ...{ clock, newId, policy, blobs, redactor },
     authority: () => h.port('ownerAuthority'),

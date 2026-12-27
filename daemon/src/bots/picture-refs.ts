@@ -94,19 +94,19 @@ export function reconcilePictures(t: Tx, blobs: BlobStore): void {
 
 export const savedPicture = (r: Reader, slug: string): string | null => meta(r, saved(slug));
 
-/** All writes of BOT.yaml pass here, including restores, removal and copies of signed rights. */
+/** A null commit is an owner saving the same text again. Returns whether ownership changed. */
 export function changePicture(
   t: Tx,
   blobs: BlobStore,
   home: HomeRepo,
   change: HomeChange,
-  o: { slug: string; path: string; commit: string; at: number },
-): void {
+  o: { slug: string; path: string; commit: string | null; at: number },
+): boolean {
   const { slug, path, commit, at } = o;
   const before = savedPicture(t, slug);
   const text = home.view(t)?.read(path);
   let after = text == null ? null : (readBot(text).file.look?.picture ?? null);
-  if (before === after) return;
+  if (before === after) return false;
   if (after !== null) {
     const { actor, verb, proposalId } = change;
     if (verb === 'create' && proposalId !== undefined && meta(t, pending(proposalId)) === after) {
@@ -130,9 +130,11 @@ export function changePicture(
       )
         after = null;
     } else {
-      // A file from before pictures could name a digest. Preserve its text without granting the bytes.
+      // A file from before pictures could name a digest. Other edits may leave that text in place,
+      // but saving just the same picture again needs this device's own fresh preview.
+      if (commit === null) return missing();
       const old = home.sides(t, commit).before?.read(path);
-      if (before === null && old != null && readBot(old).file.look?.picture === after) return;
+      if (before === null && old != null && readBot(old).file.look?.picture === after) return false;
       missing();
     }
     if (after !== null) blobs.addRef(t, after);
@@ -142,4 +144,5 @@ export function changePicture(
     if (change.verb !== 'forget') setMeta(t, past(slug, before), String(at), at);
   }
   setMeta(t, saved(slug), after, at);
+  return before !== after;
 }

@@ -7,6 +7,7 @@ import { FIRST_BOT, primaryOf } from '../policy/settings.ts';
 import { type BotFile, readBot } from './bot-file.ts';
 import type { HomeRepo, HomeView } from './home-repo.ts';
 import { lookOf } from './look.ts';
+import { savedPicture } from './picture-refs.ts';
 import { type Rights, rightsOf } from './rights.ts';
 
 export interface Bot {
@@ -61,6 +62,12 @@ export class Roster implements BotList {
     if (file === null) return { slug, file, rights, state: 'invalid' };
     // One that was put away says so also when nothing that was signed for it counts any more.
     const state = file.archived ? 'archived' : rights.spaces.length === 0 ? 'invalid' : 'active';
+    // Undo may restore only the text. Ownership can change without changing the cached commit.
+    if (file.look?.picture !== undefined && savedPicture(r, slug) !== file.look.picture) {
+      const { picture, ...look } = file.look;
+      void picture;
+      return { slug, file: { ...file, look }, rights, state };
+    }
     return { slug, file, rights, state };
   }
   /** The primary one first, the others by name. */
