@@ -58,7 +58,7 @@ const valueIn = (h: unknown): string | null => {
  * What stands in every way to write this address, for the database to look for first: its domain can be written in two, and
  * the database knows the capitals of plain letters alone.
  */
-function partOf(handle: string): string {
+export function partOf(handle: string): string {
   const at = handle.lastIndexOf('@');
   if (at < 0) return handle;
   const local = handle.slice(0, at + 1);

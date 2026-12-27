@@ -10,9 +10,12 @@ import {
   listIn,
   objectIn,
   pageIn,
+  recordsIn,
   textIn,
 } from '../shared/api-reader.ts';
-import { type ApiWriter, ChangedMeanwhile, lookAfter } from '../shared/api-writer.ts';
+import { type ApiWriter, ChangedMeanwhile, lookAfter, sameVersion } from '../shared/api-writer.ts';
+import { Gone, KnownNumber, readable } from './became.ts';
+import { finer } from './clock.ts';
 import { NOBODY_SAYS, ofOwner, seenBy, tellsNobody } from './seen.ts';
 import {
   type EventTime,
@@ -41,6 +44,8 @@ import {
   type Seen,
   type Wrote,
 } from './types.ts';
+import { requireSameDays } from './recurrence.ts';
+import { type Whose, isCalledByOwner, whoseIs } from './whose.ts';
 
 // The Calendar API of Google, version 3, as Google publishes it.
 
@@ -77,6 +82,21 @@ const ANSWERS: Readonly<Record<string, Attendee['response']>> = {
 };
 /** Kinds of event that say something of a day and take no time of it. */
 const TAKES_NONE = new Set(['birthday', 'workingLocation']);
+/**
+ * Whose a calendar is. The right of an `owner` is one that anybody can give away with theirs, so it is no proof. The usual
+ * calendar is the owner's own. Another one has a number that Google made and says to whom it belongs, and one that is called
+ * by a plain address is the usual calendar of that person.
+ */
+function whoseIn(x: JsonObject, me: string): Whose {
+  const [id, owner] = [textIn(x, 'id'), textIn(x, 'dataOwner')];
+  if (x['primary'] === true) return whoseIs({ isOwners: true, owner: '', isOnePersons: false });
+  if (id.includes('@') && !/[.@]calendar\.google\.com$/.test(id))
+    return whoseIs({ isOwners: false, owner: id, isOnePersons: true });
+  const isMine = me !== '' && owner.toLowerCase() === me.toLowerCase();
+  // Without a word of it: whoever may manage it can be the one who made it, and nobody else is.
+  const isUnsaid = owner === '' && textIn(x, 'accessRole') === 'owner';
+  return whoseIs({ isOwners: isUnsaid ? null : isMine, owner: owner || id, isOnePersons: false });
+}
 const pathOf = (cal: CalendarInfo, rest = ''): string =>
   `${BASE}/calendars/${encodeURIComponent(cal.id)}${rest}`;
 /** Ids of events have a form of their own at Google; one that a model made up leads nowhere else. */
@@ -93,6 +113,8 @@ export class GoogleCalendar implements CalendarBackend {
   readonly id = 'google';
   readonly invites = true;
   readonly keepsDeleted = true;
+  /** Whoever calls a meeting can write down an answer for each guest, and Google hands it on as theirs. */
+  readonly vouches = { caller: true, answer: false };
   readonly #client: Pick<ApiWriter, 'json' | 'send'>;
 
   constructor(client: Pick<ApiWriter, 'json' | 'send'>) {
@@ -102,37 +124,41 @@ export class GoogleCalendar implements CalendarBackend {
   async calendars(c: Credentials): Promise<Calendars> {
     const { items, all } = await this.#pages(c, `${BASE}/users/me/calendarList`, { maxResults: PAGE });
     const named = items.filter((x) => textIn(x, 'id') !== '');
+    const usual = named.find((x) => x['primary'] === true);
+    const isAsked = usual === undefined && named.some((x) => textIn(x, 'dataOwner') !== '');
+    const me = isAsked ? await this.me(c) : textIn(usual ?? {}, 'id');
     const calendars = named
       .filter((x) => x['deleted'] !== true && x['hidden'] !== true)
-      .map((x) => {
-        const [id, role] = [textIn(x, 'id'), textIn(x, 'accessRole')];
-        const [isOwn, writable] = [role === 'owner', role === 'owner' || role === 'writer'];
-        // Calendars that Google made have an address of its own; a plain one is that of a person.
-        const isPersons = !isOwn && id.includes('@') && !/[.@]calendar\.google\.com$/.test(id);
-        return {
-          ...{ id, name: textIn(x, 'summaryOverride') || textIn(x, 'summary') || id },
-          ...{ timeZone: zoneNamed(textIn(x, 'timeZone')), writable, isDefault: x['primary'] === true },
-          ...(isOwn ? {} : { owner: textIn(x, 'dataOwner') || id }),
-          ...(isPersons ? { person: id } : {}),
-        };
-      });
+      .map((x) => ({
+        ...{
+          id: textIn(x, 'id'),
+          name: textIn(x, 'summaryOverride') || textIn(x, 'summary') || textIn(x, 'id'),
+        },
+        ...{ timeZone: zoneNamed(textIn(x, 'timeZone')), isDefault: x['primary'] === true },
+        writable: ['owner', 'writer'].includes(textIn(x, 'accessRole')),
+        ...whoseIn(x, me),
+      }));
     return { calendars, all: all && named.length === items.length };
   }
   async me(c: Credentials): Promise<string> {
     return textIn(await this.#client.json(c, `${BASE}/users/me/calendarList/primary`), 'id');
   }
 
-  async list(c: Credentials, cal: CalendarInfo, r: TimeRange, zone: string): Promise<Listed> {
-    const { items, all } = await this.#pages(c, pathOf(cal, '/events'), {
+  async list(
+    ...[c, cal, r, zone, after]: [Credentials, CalendarInfo, TimeRange, string, string?]
+  ): Promise<Listed> {
+    const query = {
       ...{ singleEvents: 'true', orderBy: 'startTime', maxResults: PAGE },
       ...{ timeMin: iso(r.start), timeMax: iso(r.end) },
-    });
-    return readAll(items, all, (x) => eventOf(x, cal, zone));
+    };
+    const pages = await this.#pages(c, pathOf(cal, '/events'), query, { after });
+    return readAll(pages, (x) => eventOf(x, cal, zone));
   }
   async get(c: Credentials, cal: CalendarInfo, id: string, zone: string): Promise<FoundEvent> {
-    const event = eventOf(await this.#client.json(c, eventPath(cal, id)), cal, zone);
-    if (event === null || event.status === 'cancelled') throw notThere();
-    return event;
+    const x = await this.#client.json(c, eventPath(cal, id));
+    // Of one that was deleted, or put into another calendar, it says no more than this.
+    if (x['status'] === 'cancelled') throw new Gone();
+    return readable(() => eventOf(x, cal, zone));
   }
 
   async audience(c: Credentials, cal: CalendarInfo): Promise<Seen> {
@@ -171,7 +197,7 @@ export class GoogleCalendar implements CalendarBackend {
       c,
       eventPath(cal, seriesId, '/instances'),
       { timeMin: iso(from), maxResults: most, fields: 'items(id),nextPageToken' },
-      most,
+      { most },
     );
     return all ? Math.min(most, items.length) : most;
   }
@@ -185,31 +211,20 @@ export class GoogleCalendar implements CalendarBackend {
       });
       return await this.#wrote(c, cal, id, body, zone);
     } catch (e) {
-      if (!(e instanceof ProviderRefused && e.status === 409)) throw e;
+      // It has this very id, so an earlier try of the same has made it.
+      throw e instanceof ProviderRefused && e.status === 409 ? new KnownNumber() : e;
     }
-    // It is there under this very id, so an earlier try of the same has made it.
-    const there = await lookAfter('event', () => this.#client.json(c, eventPath(cal, id)));
-    if (there['status'] === 'cancelled')
-      throw new XinuError('conflict', 'an earlier try has made this very event, and it was deleted since');
-    return this.#wrote(c, cal, id, null, zone);
   }
   /** What the service said with the change, or else what a look after it finds. */
   async #wrote(
     ...[c, cal, id, body, zone]: [Credentials, CalendarInfo, string, JsonObject | null, string]
   ): Promise<Wrote> {
     const event = written(body, cal, zone);
-    if (event !== null) return { event, isOurs: true };
+    if (event !== null) return { event, isOurs: event.version !== '' };
     return { event: await lookAfter('event', () => this.get(c, cal, id, zone)), isOurs: false };
   }
-  async made(c: Credentials, cal: CalendarInfo, _d: EventDraft, key: string, zone: string) {
-    try {
-      const event = eventOf(await this.#client.json(c, eventPath(cal, idFrom(key))), cal, zone);
-      // It was made, and somebody has deleted it since.
-      return event === null || event.status === 'cancelled' ? 'unknown' : event;
-    } catch (e) {
-      if (e instanceof XinuError && e.code === 'not_found') return null;
-      throw e;
-    }
+  made(c: Credentials, cal: CalendarInfo, _d: EventDraft, key: string, zone: string): Promise<FoundEvent> {
+    return this.get(c, cal, idFrom(key), zone);
   }
 
   async update(c: Credentials, cal: CalendarInfo, at: At, d: EventChanges, zone: string) {
@@ -260,13 +275,15 @@ export class GoogleCalendar implements CalendarBackend {
         'unsupported',
         'single days were taken out of this series or put into it, so its time is changed in Google Calendar',
       );
+    requireSameDays(d, e);
   }
   async restore(c: Credentials, cal: CalendarInfo, id: string, _d: EventDraft, _key: string, zone: string) {
     const gone = await this.#client.json(c, eventPath(cal, id));
     // It is there again, whoever brought it back.
-    if (gone['status'] !== 'cancelled') return this.get(c, cal, id, zone);
+    if (gone['status'] !== 'cancelled') return readable(() => eventOf(gone, cal, zone));
     // Somebody was invited before it went. They would find it in their calendars again, and nobody has agreed to that.
-    if (listIn(gone, 'attendees').some((a) => a['self'] !== true)) throw new ChangedMeanwhile('event');
+    if (recordsIn(gone, 'attendees')?.every((a) => a['self'] === true) !== true)
+      throw new ChangedMeanwhile('event');
     await this.#client.send(c, 'PATCH', eventPath(cal, id), {
       ...{ query: { sendUpdates: 'none' }, body: { status: 'confirmed' }, version: textIn(gone, 'etag') },
     });
@@ -284,9 +301,9 @@ export class GoogleCalendar implements CalendarBackend {
     return new Map(
       addresses.map((a) => {
         const one = objectIn(calendars, a);
-        if (one === undefined || !Array.isArray(one['busy']) || listIn(one, 'errors').length > 0)
-          return [a, null] as const;
-        const busy = listIn(one, 'busy').map((b) => ({
+        const said = pageIn(one ?? {}, 'busy');
+        if (!said.isWhole || recordsIn(one ?? {}, 'errors')?.length !== 0) return [a, null] as const;
+        const busy = said.items.map((b) => ({
           ...{ start: Date.parse(textIn(b, 'start')), end: Date.parse(textIn(b, 'end')) },
         }));
         return [a, busy.some((b) => Number.isNaN(b.end - b.start)) ? null : busy] as const;
@@ -297,31 +314,33 @@ export class GoogleCalendar implements CalendarBackend {
   /** The event as it is now, if it is still the one that was looked at. */
   async #asLooked(c: Credentials, cal: CalendarInfo, at: At): Promise<JsonObject> {
     const now = await this.#client.json(c, eventPath(cal, at.id));
-    if (now['status'] === 'cancelled') throw notThere();
-    if (textIn(now, 'etag') !== at.version) throw new ChangedMeanwhile('event');
+    if (now['status'] === 'cancelled') throw new Gone();
+    sameVersion('event', textIn(now, 'etag'), at.version);
     return now;
   }
   async #pages(
     c: Credentials,
     path: string,
     query: Record<string, string | number>,
-    most = Infinity,
-  ): Promise<{ items: JsonObject[]; all: boolean }> {
+    { most = Infinity, after = '' }: { most?: number; after?: string | undefined } = {},
+  ): Promise<Pages> {
     const items: JsonObject[] = [];
-    let isWhole = true;
-    let pageToken = '';
+    let isClean = true;
+    let pageToken = after;
     for (let n = 0; n < MOST_PAGES; n += 1) {
       const page = await this.#client.json(c, path, {
         ...query,
         ...(pageToken === '' ? {} : { pageToken }),
       });
-      const got = pageIn(page, 'items', { mayLack: true });
+      const got = pageIn(page, 'items', { mayLack: true, next: 'nextPageToken' });
       items.push(...got.items);
-      isWhole &&= got.isWhole;
-      pageToken = textIn(page, 'nextPageToken');
-      if (pageToken === '' || items.length >= most) return { items, all: isWhole };
+      isClean &&= got.isWhole;
+      // One that leads to itself leads nowhere.
+      if (got.next !== '' && got.next === pageToken) return { items, all: false, next: '', isClean: false };
+      pageToken = got.next;
+      if (pageToken === '' || items.length >= most) return { items, all: isClean, next: '', isClean };
     }
-    return { items, all: false };
+    return { items, all: false, next: pageToken, isClean };
   }
 }
 
@@ -331,13 +350,20 @@ const tells = (there: readonly JsonObject[], d: EventChanges): boolean =>
 
 // -- What a service says
 
-/** `false` where one of them is nothing that anybody here can read: it hides no other. */
+/** What came of asking for page after page. `next`: where it goes on, when it was not read to its end. */
+export interface Pages {
+  items: JsonObject[];
+  all: boolean;
+  next: string;
+  /** Nothing is missing of what was read. */
+  isClean: boolean;
+}
+/** `all` is false where one of them is nothing that anybody here can read: it hides no other. */
 export function readAll(
-  items: readonly JsonObject[],
-  all: boolean,
+  { items, all, next, isClean }: Pages,
   read: (x: JsonObject) => FoundEvent | null,
 ): Listed {
-  const listed: Listed = { events: [], all };
+  const listed: Listed = { events: [], all, ...(next === '' ? {} : { more: { next, isClean } }) };
   for (const x of items) {
     let event: FoundEvent | null = null;
     try {
@@ -345,8 +371,10 @@ export function readAll(
     } catch {
       // It counts below. What was wrong with it is text of somebody else, and stands in no log.
     }
-    if (event === null) listed.all = false;
-    else if (event.status !== 'cancelled') listed.events.push(event);
+    if (event === null) {
+      listed.all = false;
+      if (listed.more !== undefined) listed.more.isClean = false;
+    } else if (event.status !== 'cancelled') listed.events.push(event);
   }
   return listed;
 }
@@ -375,8 +403,12 @@ function eventOf(x: JsonObject, cal: CalendarInfo, owners: string): FoundEvent |
   const at = (t: EventTime, o: JsonObject | undefined): number =>
     t.kind === 'timed' ? instantIn(textIn(o, 'dateTime'), 'dateTime') : midnightOf(t.date, zone);
   const organiser = objectIn(x, 'organizer');
+  const caller = organiser === undefined ? null : organiser['self'] === true ? 'owner' : 'other';
   // A room is booked with the event and is nobody.
-  const guests = listIn(x, 'attendees').filter((a) => a['resource'] !== true);
+  const invited = recordsIn(x, 'attendees');
+  const guests = (invited ?? []).filter((a) => a['resource'] !== true);
+  // Of a list that is left out, or that nobody can read, nobody knows that it is empty.
+  const isListed = invited !== null && x['attendeesOmitted'] !== true;
   const attendees = guests
     .filter((a) => textIn(a, 'email') !== '')
     .map((a) => ({
@@ -388,20 +420,22 @@ function eventOf(x: JsonObject, cal: CalendarInfo, owners: string): FoundEvent |
   const lines = ruleLines(x);
   const rule = lines.find((l) => /^RRULE:/i.test(l));
   const status = textIn(x, 'status');
+  const [startUtc, endUtc] = [at(start, s), at(end, e)];
+  const richer = finer(startUtc, endUtc);
   return {
     ...{ id, seriesId: textIn(x, 'recurringEventId') || (lines.length === 0 ? null : id) },
-    ...{ version: textIn(x, 'etag'), title: textIn(x, 'summary') },
-    ...{ start, end, startUtc: at(start, s), endUtc: at(end, e) },
+    ...{ version: textIn(x, 'etag'), title: textIn(x, 'summary'), start, end, startUtc, endUtc },
+    ...(richer.length === 0 ? {} : { richer }),
     ...optional('location', textIn(x, 'location')),
     ...optional('notes', textIn(x, 'description')),
     ...optional('organiser', textIn(organiser, 'email')),
-    isMine: organiser === undefined || organiser['self'] === true,
+    isMine: isCalledByOwner(caller, isListed ? guests.length : Infinity),
     attendees,
     // Whoever called the meeting can keep the list to themselves.
     attendeesKnown:
-      x['attendeesOmitted'] !== true &&
+      isListed &&
       attendees.length === guests.length &&
-      (x['guestsCanSeeOtherGuests'] !== false || organiser?.['self'] === true),
+      (x['guestsCanSeeOtherGuests'] !== false || caller === 'owner'),
     rooms: listIn(x, 'attendees')
       .filter((a) => a['resource'] === true)
       .map((a) => textIn(a, 'displayName') || textIn(a, 'email')),

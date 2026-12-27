@@ -177,7 +177,7 @@ export class StoredEffects implements Effects {
     // Last, so that as little as possible can change between this and the write (R-269).
     const [fresh] = await Promise.all([
       readAccess(e, { ...a.facts, tool: a.tool, operation: a.operation, target: a.target }),
-      readGroups(e, { ...a.facts, target: a.target }),
+      readGroups(e, { ...a.facts, target: a.target }, { isAnew: true }),
     ]);
     FAULT: await faultAt('before_dispatch_commit');
     let reservation: string | null;

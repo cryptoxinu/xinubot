@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Book, BookGroup, ContactCard, ContactsBackend, GroupBook } from '../contacts/types.ts';
+import { BookReading } from '../contacts/whole.ts';
 import { type DavClient, isOfKind, readersOf, samePlace, textOfProp } from './client.ts';
 import { type Component, componentsIn, lineOf, linesOf, textIn, textsIn } from './lines.ts';
 import { type Said, childIn, childrenIn, propfind, question, xmlText } from './xml.ts';
@@ -55,25 +56,20 @@ export class DavContacts implements ContactsBackend {
     return stamps.includes(null) ? null : stamps.sort().join('\n');
   }
   async book(c: Credentials): Promise<Book> {
-    const { read, all } = await this.#read(c, FIELDS);
-    return { cards: read.flatMap((b) => b.entries.flatMap((x) => x.card ?? [])), all };
+    return (await this.#read(c, FIELDS)).book;
   }
   /** A group holds cards of its own book alone: in another one somebody else may change whom a card means. */
   async groups(c: Credentials): Promise<GroupBook> {
-    const { read, all } = await this.#read(c, [...FIELDS, ...OF_GROUPS]);
-    return {
-      cards: read.flatMap((b) => b.entries.flatMap((x) => x.card ?? [])),
-      all,
-      groups: read.flatMap(({ place, entries }) => groupsIn(entries, place)),
-    };
+    const { read, book } = await this.#read(c, [...FIELDS, ...OF_GROUPS]);
+    return { ...book, groups: read.flatMap(({ place, entries }) => groupsIn(entries, place)) };
   }
   async #read(
     c: Credentials,
     fields: readonly string[],
-  ): Promise<{ read: { place: Place; entries: Entry[] }[]; all: boolean }> {
+  ): Promise<{ read: { place: Place; entries: Entry[] }[]; book: Book }> {
     const out: { place: Place; entries: Entry[] }[] = [];
+    const reading = new BookReading();
     let left = MOST_CARDS;
-    let all = true;
     for (const place of await this.#books(c)) {
       const { url } = place;
       const inIt: Entry[] = [];
@@ -85,7 +81,7 @@ export class DavContacts implements ContactsBackend {
         return samePlace(at.href, url.href, url.href) ? [] : [{ at, isRead: x.props.has('getetag') }];
       });
       // One of which the server says nothing is one that nobody has read.
-      if (entries.length > left || entries.some((x) => !x.isRead)) all = false;
+      reading.part(entries.length <= left && entries.every((x) => x.isRead));
       const read = entries
         .filter((x) => x.isRead)
         .map((x) => x.at)
@@ -94,10 +90,11 @@ export class DavContacts implements ContactsBackend {
       for (let n = 0; n < read.length; n += AT_ONCE) {
         const got = await this.#entries(c, url, read.slice(n, n + AT_ONCE), fields);
         inIt.push(...got.entries);
-        if (!got.all) all = false;
+        reading.part(got.all);
       }
+      for (const { card } of inIt) if (card !== undefined) reading.add(card);
     }
-    return { read: out, all };
+    return { read: out, book: reading.book };
   }
 
   async #books(c: Credentials): Promise<Place[]> {
@@ -178,6 +175,8 @@ const plainUid = (s: string): string =>
 
 function entriesIn(text: string, path: string): Entry[] {
   const all = componentsIn(text).filter((c) => c.name === 'VCARD');
+  // The server gave something under this name, and nobody is in it who could be read.
+  if (all.length === 0) throw new XinuError('unsupported', 'an entry of the address book has no card in it');
   const said = (c: Component, name: string): string => textIn(lineOf(c, name)?.value ?? '').trim();
   const cards = cardsOf(
     all.filter((c) => !isList(c)),
@@ -212,7 +211,7 @@ function groupsIn(entries: readonly Entry[], { url, ownersAlone }: Place): BookG
       members: new Set(members.flatMap((m) => people.get(m) ?? [])),
     })),
     ...[...words].map(([name, members]) => ({
-      ...{ id: `word ${url.pathname} ${name}`, name, members, ownersAlone },
+      ...{ id: `word ${url.pathname} ${name}`, name, members, ownersAlone, isNameOnly: true as const },
     })),
   ];
 }

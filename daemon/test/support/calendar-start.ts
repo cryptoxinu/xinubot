@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { ApprovalDecision, JsonObject } from '@xinu/proto';
+import type { ApprovalDecision, JsonObject, NoticeAction } from '@xinu/proto';
 import type { ProposalDraft } from '../../src/bots/proposals.ts';
 import type { Account } from '../../src/connections/types.ts';
 import { rowOf } from '../../src/connections/rows.ts';
@@ -50,6 +50,8 @@ export interface CalendarTest extends ConnectionsTest {
   proposed: ProposalDraft[];
   /** The notices with Undo, the oldest first. */
   changes(): { id: string; state: string; body: JsonObject }[];
+  /** The owner presses a button of this notice. */
+  press(card: string, action: NoticeAction): void;
   /** The owner presses Undo on this one, or on the newest, and it is looked at until the end. */
   undo(card?: string): Promise<void>;
 }
@@ -165,12 +167,19 @@ export async function calendarStart(
       return new TextDecoder().decode(await readBlob(c.port('blobs'), x.actionOf(called).payloadBlob));
     },
     changes: () => c.cards('notice').filter((n) => n.body['code'] === CALENDAR_CHANGED),
-    async undo(card = x.changes().at(-1)?.id ?? assert.fail('there is nothing to undo')) {
+    press(id: string, action: NoticeAction) {
       const by = { ...c.context(), deviceId: c.phone.deviceId };
       c.tx((tx) => {
-        noticeActs.get(CALENDAR_CHANGED)?.act(tx, visibleCard(tx, card, by.deviceId), 'undo', by);
-        tx.updateCard(card, { state: 'resolved', resolvedBy: by.deviceId });
+        const card = visibleCard(tx, id, by.deviceId);
+        if (card.kind !== 'notice' || !card.body.actions.includes(action))
+          return assert.fail(`the card has no button ${action}`);
+        const { act } = noticeActs.get(card.body.code) ?? assert.fail('nobody hears the tap');
+        if (act(tx, card, action as Parameters<typeof act>[2], by) !== 'stays')
+          tx.updateCard(id, { state: 'resolved', resolvedBy: by.deviceId });
       });
+    },
+    async undo(card = x.changes().at(-1)?.id ?? assert.fail('there is nothing to undo')) {
+      x.press(card, 'undo');
       for (let n = 0; n < 40; n += 1) {
         await new Promise((resolve) => setTimeout(resolve, 5));
         await c.clock.advance(100);

@@ -3,7 +3,7 @@ import { primaryOf } from '../policy/settings.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import { findSpec } from './registry.ts';
 import { actionsWhere, isBlanked } from './rows.ts';
-import type { Action, Labels } from './types.ts';
+import type { Action, Labels, Unsure } from './types.ts';
 
 const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 
@@ -128,23 +128,42 @@ export function noteUnknown(t: Tx, a: Action, code: UnknownCode): void {
   });
 }
 const UNKNOWN_ACTIONS: NoticeAction[] = ['open', 'ack'];
+/** The same card once it was looked for in vain, in words of whoever looked. One that the owner has put away stays so. */
+export function noteUnsure(t: Tx, a: Action, { text, no }: Pick<Unsure, 'text' | 'no'>): void {
+  const there = t.prepare(`SELECT id, state FROM cards WHERE action_id = ? AND ${isOfUnknown}`).get([a.id]);
+  if (there !== undefined && there['state'] !== 'open') return;
+  const run = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([a.runId]);
+  const threadId = run === undefined ? null : String(run['thread_id']);
+  const actions: NoticeAction[] = ['look_again', no];
+  const body = { code: 'outcome_unknown', text: t.clean(text, threadId), actions };
+  // The names in it are those of the owner's things.
+  const { labels } = a;
+  if (there !== undefined) t.updateCard(String(there['id']), { body, labels });
+  else
+    putNotice(t, {
+      ...{ ...body, labels, actionId: a.id, runId: a.runId },
+      ...(threadId === null ? {} : { threadId }),
+    });
+}
 
 const FOUND = {
   whole: 'This was done after all. Xinu Bot was not sure at first and has looked it up.',
   part: 'Only a part of this was done. Xinu Bot was not sure at first and has looked it up. It does not do the rest by itself, so look at it before you go on.',
+  gone: 'This was done after all, and what it made has been deleted since. Xinu Bot was not sure at first and has looked it up.',
   none: 'This was not done. Xinu Bot was not sure at first and has looked it up. It does not do it again by itself.',
 } as const;
 /** How a look-up ended for a run that is over: the last word of its bot was that nobody knows it yet (rule 15). */
 export function noteFound(t: Tx, a: Action): void {
   if (isBlanked(a)) return;
   const { online, name } = a.target;
-  const isPart = (a.receipt?.ref as { part?: unknown } | undefined)?.part === true;
-  const how = a.state !== 'confirmed' ? 'none' : isPart ? 'part' : 'whole';
+  const { part, gone } = (a.receipt?.ref ?? {}) as { part?: unknown; gone?: unknown };
+  const how = a.state !== 'confirmed' ? 'none' : part === true ? 'part' : gone === true ? 'gone' : 'whole';
   const run = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([a.runId]);
   // The name of a file is text of whoever gave it.
   const isNamed = online === true && typeof name === 'string' && name !== '';
   putNotice(t, {
-    ...{ code: how === 'whole' ? 'outcome_done' : 'outcome_not_done', actionId: a.id, runId: a.runId },
+    code: how === 'whole' || how === 'gone' ? 'outcome_done' : 'outcome_not_done',
+    ...{ actionId: a.id, runId: a.runId },
     ...{ text: `${isNamed ? `"${name.slice(0, 120)}": ` : ''}${FOUND[how]}`, actions: UNKNOWN_ACTIONS },
     ...(isNamed ? { labels: a.labels } : {}),
     ...(run === undefined ? {} : { threadId: String(run['thread_id']) }),

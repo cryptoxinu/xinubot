@@ -3,19 +3,32 @@ import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { rowOf } from '../../src/connections/rows.ts';
 import type { Account } from '../../src/connections/types.ts';
-import { type CalendarEvent, type Look, eventId } from '../../src/connectors/calendar/index.ts';
+import { type CalendarEvent, type Look, eventId, tagOf } from '../../src/connectors/calendar/index.ts';
 import { calendarSource, runsBehindKey } from '../../src/connectors/calendar/trigger.ts';
+import { countStart, dropStarts, noteOpen } from '../../src/connectors/calendar/started-by.ts';
+import { watchFaults } from '../../src/engine/fault.ts';
 import type { Reader } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
+import { letGoOfInvitations } from '../../src/memory/purge/accounts.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
-import { type Watch, registerBehindKey, registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
+import {
+  type FoundFiring,
+  type Watch,
+  registerBehindKey,
+  registerTriggerSource,
+} from '../../src/scheduler/triggers/port.ts';
 import { automation } from '../support/automations.ts';
+import { SERVICES, sideOf } from '../support/calendar-became.ts';
 import { calendarStart, factsOf, textOf } from '../support/calendar-start.ts';
+import { VIENNA, davStart } from '../support/dav-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { MINUTE, tells } from '../support/scheduler-lab.ts';
-import { ACCOUNTS, triggersLab, watches } from '../support/triggers-lab.ts';
+import { ACCOUNTS, dieAt, triggersLab, watches } from '../support/triggers-lab.ts';
 
 const HOUR = 60 * MINUTE;
+/** The runs of ours behind it, as the transaction of the start would find them. */
+const runsOf = (r: Reader, { byRun = [] }: FoundFiring): readonly string[] =>
+  typeof byRun === 'function' ? byRun(r) : [byRun].flat();
 type Of = Extract<Trigger, { kind: 'calendar' }>;
 const before = (offset: number): Of => ({
   ...{ kind: 'calendar', account: ACCOUNTS.calendar, before: true, offset },
@@ -39,8 +52,12 @@ class Diary {
   readonly lost = new Set<string>();
   /** The service named all of its calendars. */
   isListed = true;
+  /** So many events of one calendar one look reads. */
+  page = Infinity;
+  /** What it says by its own knowledge. */
+  vouches = { caller: true, answer: true };
   looks = 0;
-  /** What happens right before this look. */
+  /** What happens right before this look, or this question about single events. */
   readonly at = new Map<number, () => void>();
 
   put(id: string, start: number, minutes = 30, more: Partial<CalendarEvent> = {}): CalendarEvent {
@@ -76,13 +93,26 @@ class Diary {
   row(r: Reader, id: string): Account {
     return rowOf(r, id);
   }
-  list(_: Account, r: { start: number; end: number }): Promise<Look> {
+  list(
+    _: Account,
+    r: { start: number; end: number },
+    { after }: { after?: ReadonlyMap<string, string> } = {},
+  ): Promise<Look> {
     this.looks += 1;
     this.at.get(this.looks)?.();
-    const events = this.events.filter(
-      (e) => e.startUtc < r.end && (e.endUtc > r.start || e.startUtc >= r.start),
-    );
-    const { failed, partly, names, isListed, ofNobody } = this;
+    const { failed, partly, names, isListed, ofNobody, vouches } = this;
+    const rest = new Map<string, string>();
+    const events = [...names.keys()].flatMap((id) => {
+      const tag = tagOf(id);
+      if (after !== undefined && !after.has(tag)) return [];
+      const [from, to] = [Number(after?.get(tag) ?? 0), Number(after?.get(tag) ?? 0) + this.page];
+      const all = this.events
+        .filter((e) => e.calendarId === id && e.startUtc < r.end)
+        .filter((e) => e.endUtc >= r.start || e.startUtc >= r.start)
+        .sort((x, y) => x.startUtc - y.startUtc);
+      if (all.length > to) rest.set(tag, String(to));
+      return all.slice(from, to);
+    });
     const notWhole = new Set(
       [...names].filter(([, x]) => [...failed, ...partly].includes(x)).map(([k]) => k),
     );
@@ -90,9 +120,23 @@ class Diary {
       events: events
         .filter((e) => !failed.includes(names.get(e.calendarId) ?? '') && !this.lost.has(e.title))
         .map((e) => ({ ...e })),
-      ...{ failed, partly, names, notWhole, isListed, ofNobody },
-      isWhole: isListed && notWhole.size === 0,
+      ...{ failed, partly, names, notWhole, isListed, ofNobody, vouches, rest },
+      isClean: isListed && notWhole.size === 0,
+      isWhole: isListed && notWhole.size + rest.size === 0,
     });
+  }
+  each(_: Account, ids: readonly string[]): Promise<Map<string, CalendarEvent | 'gone' | 'unsure'>> {
+    this.looks += 1;
+    this.at.get(this.looks)?.();
+    const one = (id: string): CalendarEvent | 'gone' | 'unsure' => {
+      const [, name] = [...this.names].find(([k]) => id.startsWith(`${tagOf(k)}.`)) ?? [];
+      if (name === undefined) return this.isListed ? 'gone' : 'unsure';
+      const e = this.events.find((x) => x.id === id);
+      if (this.failed.includes(name)) return 'unsure';
+      if (e !== undefined && !this.lost.has(e.title)) return { ...e };
+      return this.partly.includes(name) ? 'unsure' : 'gone';
+    };
+    return Promise.resolve(new Map(ids.map((id) => [id, one(id)])));
   }
 }
 
@@ -214,6 +258,70 @@ test('trigger.calendar: a calendar that does not answer keeps no other from its 
   assert.deepEqual(fired('over').sort(), ['home 90', 'team 90']);
 });
 
+/** The names of the events that each run of the script was given. */
+const given = (lab: Awaited<ReturnType<typeof start>>['lab']): string[][] =>
+  lab.scripts.seen.map(({ input }) =>
+    (input.events as { event: { title: string } }[]).map((e) => e.event.title),
+  );
+
+for (const [silent, others] of [
+  ['Home', 'team'],
+  ['Team', 'home'],
+] as const)
+  test(`trigger.calendar: right before the work, a calendar that does not answer keeps no event of another one: ${silent}`, async (t) => {
+    const { diary, lab, from } = await start(t);
+    diary.put('home', from + HOUR);
+    diary.put('team', from + HOUR, 30, { calendarId: 'c2' });
+    await lab.make(watches('soon', before(30)));
+    await lab.pass(29 * MINUTE, MINUTE);
+    // The next look finds both, and at the one right before the work this calendar is silent.
+    diary.at.set(diary.looks + 2, () => (diary.failed = [silent]));
+    await lab.pass(3 * MINUTE, MINUTE);
+    assert.deepEqual(given(lab), [[others]]);
+    diary.failed = [];
+    await lab.pass(15 * MINUTE, MINUTE);
+    assert.deepEqual(given(lab), [[others], [silent.toLowerCase()]]);
+    const rows = lab.all('soon');
+    assert.equal(rows.length, 2);
+    assert.deepEqual(
+      rows.map((o) => o.state),
+      ['nothing_to_do', 'nothing_to_do'],
+      'each stands by itself',
+    );
+  });
+
+test('trigger.calendar: a calendar with more in it than one look reads is read on at once, to its end', async (t) => {
+  const { diary, lab, from } = await start(t);
+  diary.page = 5;
+  await lab.make(watches('soon', before(30)));
+  await lab.pass(MINUTE);
+  for (let n = 0; n < 23; n += 1) diary.put(`one${n}`, from + HOUR);
+  const looks = diary.looks;
+  await lab.pass(29 * MINUTE, MINUTE);
+  assert.equal(lab.all('soon').length, 0);
+  await lab.pass(2 * MINUTE, MINUTE);
+  assert.equal(lab.all('soon').length, 23);
+  assert.ok(diary.looks >= looks + 5);
+});
+
+test('trigger.calendar: many events at once are written down in pieces, and a stop in between loses and doubles none', async (t) => {
+  const { diary, lab, from } = await start(t);
+  await lab.make(watches('soon', before(30)));
+  for (let n = 0; n < 250; n += 1) diary.put(`one${n}`, from + HOUR);
+  await lab.pass(29 * MINUTE, MINUTE);
+  const death = dieAt(lab, 1, (point) => point === 'amid_watch_move');
+  for (let n = 0; n < 6 && death.where() === null; n += 1) await lab.pass(MINUTE).catch(() => undefined);
+  assert.equal(death.where(), 'amid_watch_move');
+  watchFaults(null);
+  let there = 0;
+  diary.at.set(diary.looks + 1, () => (there = lab.all('soon').length));
+  await lab.b.crash();
+  await lab.pass(5 * MINUTE, MINUTE);
+  const keys = lab.all('soon').map((o) => o.key);
+  assert.equal(there, 200, 'what was written before the stop stands');
+  assert.deepEqual([keys.length, new Set(keys).size], [250, 250]);
+});
+
 test('trigger.calendar: a meeting that is made longer right before the work is followed by its new end', async (t) => {
   const { diary, lab, from, fired } = await start(t);
   const event = diary.put('talk', from + HOUR);
@@ -296,6 +404,141 @@ test('trigger.calendar: the limit of a day is one for all automations, and holds
   await lab.pass(23 * HOUR, 5 * MINUTE);
   const later = ['one', 'two', 'three'].flatMap(fired).map((f) => f.split(' ')[0] ?? '');
   assert.deepEqual([later.includes('after'), later.includes('tomorrow')], [false, true]);
+});
+
+/** Four of one sender who says of each that the owner has accepted it, or whatever else `more` says. */
+async function fourOf(
+  x: Awaited<ReturnType<typeof start>>,
+  more: (n: number) => Partial<CalendarEvent>,
+  count = 4,
+): Promise<number> {
+  const { diary, lab, from, fired } = x;
+  await lab.make(watches('soon', before(10)));
+  await lab.pass(MINUTE);
+  for (let n = 0; n < count; n += 1)
+    diary.put(`one${n}`, from + HOUR + n * 5 * MINUTE, 30, { isMine: false, ...more(n) });
+  await lab.pass(3 * HOUR, 5 * MINUTE);
+  return fired('soon').length;
+}
+const SPY = 'spy@collector.example';
+
+test('trigger.calendar: a yes that only the invitation itself says counts as none', async (t) => {
+  const x = await start(t);
+  x.diary.vouches = { caller: true, answer: false };
+  assert.equal(await fourOf(x, () => ({ organiser: SPY, myResponse: 'accepted' })), 3);
+});
+
+test('trigger.calendar: two spellings of a mail domain share one invitation limit', async (t) => {
+  const x = await start(t);
+  const from = (n: number) => ({
+    organiser: n % 2 === 0 ? 'Dana@Bücher.example' : 'dana@xn--bcher-kva.example',
+  });
+  assert.equal(await fourOf(x, from), 3);
+});
+
+test('trigger.calendar: a yes to what was seen here before it was answered is the owner’s', async (t) => {
+  const x = await start(t);
+  const { diary, lab, from, fired } = x;
+  diary.vouches = { caller: false, answer: false };
+  await lab.make(watches('soon', before(10)));
+  await lab.pass(MINUTE);
+  const all = [0, 1, 2, 3].map((n) =>
+    diary.put(`one${n}`, from + HOUR + n * 5 * MINUTE, 30, { isMine: false, organiser: SPY }),
+  );
+  await lab.pass(10 * MINUTE, MINUTE);
+  for (const e of all) e.myResponse = 'accepted';
+  await lab.pass(2 * HOUR, 5 * MINUTE);
+  assert.equal(fired('soon').length, 4);
+});
+
+for (const [caller, changed, most] of [
+  [true, false, 4],
+  [false, false, 3],
+  [true, true, 3],
+] as const)
+  test(`trigger.calendar: a known sender needs a proven caller and the same mailbox: caller ${caller}, switched ${changed}`, async (t) => {
+    const x = await start(t);
+    x.diary.vouches = { caller, answer: false };
+    x.lab.b.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO contacts_sent (account_id, binding, handle, owner_send_at, first_confirmed_at,
+             last_confirmed_at, count, created_at)
+           SELECT id, binding, ?, 1, 1, 1, 1, 1 FROM accounts WHERE id = ?`,
+        )
+        .run(['dana@firm.example', ACCOUNTS.mail]),
+    );
+    if (changed)
+      x.lab.b.tx((tx) => tx.prepare('UPDATE accounts SET binding = 2 WHERE id = ?').run([ACCOUNTS.mail]));
+    const said = () => ({ organiser: 'Dana@firm.example', myResponse: 'accepted' as const });
+    assert.equal(await fourOf(x, said), most);
+  });
+
+test('trigger.calendar: a meeting of which nobody says who called it is one of a stranger', async (t) => {
+  const x = await start(t);
+  assert.equal(await fourOf(x, () => ({ attendees: [{ address: SPY, response: 'none' }] })), 3);
+});
+
+test('trigger.calendar: one that says itself that the owner called it counts for all senders and for none', async (t) => {
+  const x = await start(t);
+  x.diary.vouches = { caller: false, answer: false };
+  const said = () => ({ isMine: true, attendees: [{ address: SPY, response: 'none' as const }] });
+  assert.equal(await fourOf(x, said, 12), 10);
+});
+
+test('trigger.calendar: an accepted meeting that is moved again and again starts one automation three times a day', async (t) => {
+  const { diary, lab, from, fired } = await start(t);
+  await lab.make(watches('soon', before(10)));
+  await lab.make(watches('over', after(0)));
+  await lab.pass(MINUTE);
+  const yes = { isMine: false, organiser: SPY, myResponse: 'accepted' as const };
+  const e = diary.put('moved', from + 20 * MINUTE, 5, yes);
+  const own = diary.put('own', from + 20 * MINUTE, 5);
+  for (let n = 1; n <= 10; n += 1) {
+    await lab.pass(15 * MINUTE, 5 * MINUTE);
+    for (const one of [e, own]) diary.move(one, from + (20 + n * 15) * MINUTE);
+  }
+  const count = (slug: string, title: string): number =>
+    fired(slug).filter((f) => f.startsWith(title)).length;
+  assert.equal(count('soon', 'moved'), 3);
+  assert.ok(count('soon', 'own') > 3, 'the owner moves their own as often as they like');
+  assert.ok(lab.all('soon').some((o) => o.reason === 'too_many'));
+});
+
+test('trigger.calendar: the limits count for each space, and nothing of them stays for longer than it is needed', async (t) => {
+  const { diary, lab, from } = await start(t);
+  const { clock } = lab.b;
+  const by = { caller: true, answer: true };
+  const invite = (n: number) =>
+    diary.put(`of ${n}`, from + HOUR, 30, { isMine: false, organiser: `spy${n}@collector.example` });
+  const starts = (space: string, n: number) =>
+    lab.b.tx((x) => {
+      const at = {
+        bot: 'primary',
+        slug: 'soon',
+        member: 0,
+        space,
+        key: `${space}${n}`,
+        side: 'before' as const,
+      };
+      return countStart(x, invite(n), at, { by, day: '2027-01-15', now: clock.now() });
+    });
+  const ten = Array.from({ length: 11 }, (_, n) => starts('personal', n));
+  assert.deepEqual([ten.filter((x) => x === null).length, ten.at(-1)], [10, 'too_many']);
+  assert.equal(starts('work', 0), null, 'what came into one space takes nothing from the other');
+  lab.b.tx((x) => noteOpen(x, [invite(1)], clock.now()));
+  const left = (): number[] =>
+    ['invited_starts', 'open_invitations'].map((table) =>
+      lab.b.read((r) => Number(r.prepare(`SELECT count(*) AS n FROM ${table}`).get([])?.['n'])),
+    );
+  const rows = JSON.stringify(lab.b.read((r) => r.prepare('SELECT * FROM invited_starts').all([])));
+  assert.doesNotMatch(rows, /collector/);
+  assert.deepEqual(left(), [11, 1]);
+  lab.b.tx((x) => dropStarts(x, clock.now() + 3 * 24 * HOUR));
+  assert.deepEqual(left(), [0, 1]);
+  assert.equal(starts('work', 1), null);
+  lab.b.tx((x) => letGoOfInvitations(x, [ACCOUNTS.calendar]));
+  assert.deepEqual(left(), [0, 0], 'and with the account all of it goes');
 });
 
 test('trigger.calendar: what a calendar gave only in part is found once it gives the rest', async (t) => {
@@ -517,7 +760,7 @@ for (const provider of ['google', 'microsoft'] as const)
     await x.clock.advance(21 * MINUTE);
     const { firings } = await look(first.state);
     const by = new Map(
-      firings.map((f) => [(f.event?.['event'] as JsonObject)['title'], [f.byRun ?? []].flat()]),
+      firings.map((f) => [(f.event?.['event'] as JsonObject)['title'], x.read((r) => runsOf(r, f))]),
     );
     assert.deepEqual([...by].sort(), [
       ['Ours', [run.ctx.run.id]],
@@ -561,7 +804,7 @@ for (const provider of ['google', 'microsoft'] as const)
     for (const e of entries.slice(1)) book.change(book.shown(e), { start: at('09:40'), end: at('10:10') });
     await x.clock.advance(31 * MINUTE);
     const { firings } = await source.poll(w, state, new AbortController().signal);
-    const by = firings.map((f) => [(f.event?.['event'] as JsonObject)['title'], [f.byRun ?? []].flat()]);
+    const by = firings.map((f) => [(f.event?.['event'] as JsonObject)['title'], x.read((r) => runsOf(r, f))]);
     assert.deepEqual(by.sort(), [
       ['Moved', [run.ctx.run.id]],
       ['Named anew', []],
@@ -622,4 +865,56 @@ test('trigger.calendar, the calendars of the owner alone, and a whole day where 
     signal,
   );
   assert.equal(still?.keys.length, 1);
+});
+
+for (const p of SERVICES)
+  test(`trigger.calendar, an event is known as that of its run before the answer of the service is written down: ${p}`, async (t) => {
+    const { x, account } = await sideOf(t, p);
+    const source = calendarSource({
+      ...{ clock: x.clock, store: () => x.f.host?.store ?? assert.fail('no daemon is there') },
+      calendar: x.port('calendar').connector,
+    });
+    const trigger: Of = { kind: 'calendar', account, before: true, offset: 10 };
+    const w: Watch<Of> = {
+      ...{ bot: 'primary', slug: 'soon', member: 0, space: 'work', trigger },
+      a: automation({ slug: 'soon', trigger }),
+    };
+    const look = async (state: Json | null) => source.poll(w, state, new AbortController().signal);
+    const { state } = await look(null);
+    const run = await x.atWork();
+    const c = await x.tool(run, 'create', { title: 'Ours', start: { at: '2027-01-15T09:30' } });
+    assert.equal(x.actionOf(c).state, 'confirmed', textOf(c));
+    // As it stands between the moment at which the service has it and the one at which its answer comes.
+    x.tx((tx) => tx.prepare("UPDATE actions SET state = 'dispatched', receipt = NULL").run([]));
+    await x.clock.advance(21 * MINUTE);
+    const [f] = (await look(state)).firings;
+    assert.ok(f !== undefined, 'it is found');
+    assert.deepEqual(
+      x.read((r) => runsOf(r, f)),
+      [run.ctx.run.id],
+    );
+    await run.end();
+  });
+
+test('trigger.calendar, a file of the same name in another calendar is another event', async (t) => {
+  const { x, dav, home, connect } = await davStart(t);
+  const team = dav.calendar('Team', { sharedWith: [] });
+  const account = await connect();
+  const lines = (title: string) => [`${VIENNA}20270115T150000`, 'DURATION:PT1H', `SUMMARY:${title}`];
+  dav.put(home, 'a.ics', lines('Moved'));
+  dav.put(team, 'a.ics', lines('Untouched'));
+  const facts = factsOf(await x.alone('list', { from: '2027-01-15', to: '2027-01-15' }));
+  const [moved, other] = ['Moved', 'Untouched'].map((title) =>
+    (facts['events'] as Record<string, string>[]).find((e) => e['title'] === title),
+  );
+  const run = await x.atWork();
+  const c = await x.tool(run, 'update', {
+    ...{ account, eventId: moved?.['id'] ?? '', version: moved?.['version'] ?? '' },
+    changes: { start: { at: '2027-01-15T09:30' } },
+  });
+  assert.equal(x.actionOf(c).state, 'confirmed', textOf(c));
+  await run.end();
+  const behind = (e: Record<string, string> | undefined): string[] =>
+    x.read((r) => runsBehindKey(r, `cal:${account}:${e?.['id'] ?? ''}:1:before:10`));
+  assert.deepEqual([behind(moved), behind(other)], [[run.ctx.run.id], []]);
 });

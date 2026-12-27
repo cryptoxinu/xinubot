@@ -202,6 +202,29 @@ for (const [name, change, now] of [
     assert.deepEqual([done['joined'], count()], [true, 1]);
   });
 
+test('people.same_person: a No to an old question is about whom it showed, and not about a third person', async (t) => {
+  const { x, w, ask, count, args } = await two(t);
+  const c = await ask();
+  const people = x.port('people');
+  const third = x.tx((tx) => {
+    const { entityId = '' } =
+      people.ensure(tx, WORK, handleFrom('lee@third.example'), 'Lee Third', 'owner') ?? {};
+    people.merge(tx, entityId, args.b, 'owner');
+    return entityId;
+  });
+  taps(x, 'No');
+  const again = await x.goOn(w, c);
+  assert.equal(again.wait?.needs, 'question', textOf(again));
+  assert.match(x.cards('question').at(-1)?.body['prompt'] as string, /Lee Third/);
+  assert.equal(
+    x.read((r) => people.areApart(r, args.a, third)),
+    false,
+  );
+  taps(x, 'No');
+  assert.equal(factsOf(await x.goOn(w, again))['joined'], false);
+  assert.deepEqual([x.read((r) => people.areApart(r, args.a, third)), count()], [true, 2]);
+});
+
 test('people.same_person: a Yes to an old question does not go against what the owner has said since', async (t) => {
   const { x, w, ask, count, args } = await two(t);
   const c = await ask();

@@ -3,24 +3,29 @@ import type { Account } from '../../connections/types.ts';
 import {
   type Answered,
   type CalendarEvent,
+  SpentNumber,
   type Wrote,
-  eventId,
   ownId,
 } from '../../connectors/calendar/index.ts';
-import { isLike } from '../../connectors/calendar/like.ts';
 import { isWiderThan } from '../../connectors/calendar/seen.ts';
 import { checkedTime } from '../../connectors/calendar/time.ts';
 import { changedNothing } from '../../connectors/shared/api-writer.ts';
-import { findRun } from '../../engine/rows.ts';
-import type { Action, Applied, LookedUp } from '../../engine/types.ts';
+import { findRow } from '../../connections/rows.ts';
+import { type Reader, findRun } from '../../engine/rows.ts';
+import type { Action } from '../../engine/types.ts';
+import { retiredAmong } from '../../memory/people.ts';
 import { XinuError } from '../../errors.ts';
+import type { Logger } from '../../log.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { Tx } from '../../store/index.ts';
 import { bindingOf, noAccount, ours, readLabels, underOf, untilSignedIn } from '../account-answers.ts';
 import { requireGoing } from '../limits.ts';
 import { argsText } from '../schema.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
-import { type Aim, LATE_MS, Planner, SAME_TRY_MS, accountFor, mayWrite, seenIn } from './change.ts';
+import { ownerWords } from '../../voices/relations.ts';
+import { type Aim, Planner, accountFor, invitedAnew, mayWrite, seenIn } from './change.ts';
+import { nextNumber, noteSpent } from './number.ts';
+import { numberOf, outcomeOf, wholeOf } from './outcome.ts';
 import { type CalendarToolParts, type FreeBusyArgs, type ListArgs, freeBusy, list } from './read.ts';
 import type { CalendarUndo, Made } from './undo.ts';
 import { eventFacts, whenText } from './words.ts';
@@ -28,7 +33,6 @@ import { eventFacts, whenText } from './words.ts';
 export const CALENDAR_TOOL = 'calendar';
 const TIMEOUT_MS = 120_000;
 const MOST_CHARS = 120_000;
-const APART_MS = 15 * 60_000;
 
 export interface CalendarParts extends CalendarToolParts {
   undo: CalendarUndo;
@@ -36,6 +40,7 @@ export interface CalendarParts extends CalendarToolParts {
   askForMore: (accountId: string) => void;
   /** After a change from here, for whoever waits for the time of an event. */
   changed: () => void;
+  log: () => Pick<Logger, 'info'>;
 }
 
 const id = { type: 'string', minLength: 1, maxLength: 2000 };
@@ -72,8 +77,7 @@ const CHANGES: ReadonlySet<string> = new Set(['create', 'update', 'delete', 'res
 /** The owner's calendars: what is in them, when there is time, and changes of them that the policy allows one by one. */
 export function calendarTool(p: CalendarParts): Tool {
   const planner = new Planner(p);
-  const read = <T>(fn: Parameters<ReturnType<CalendarParts['store']>['readTx']>[0]): T =>
-    p.store().readTx(fn) as T;
+  const read = <T>(fn: (r: Reader) => T): T => p.store().readTx(fn);
   const accountOf = (args: unknown, ctx: ToolContext): Account =>
     read((r) => accountFor(p, r, ctx.space, (args as { account?: string }).account));
 
@@ -146,8 +150,7 @@ export function calendarTool(p: CalendarParts): Tool {
     const at = { id: aim.eventId ?? '', version: aim.version ?? '' };
     // Whoever sees the calendar now is among those whom the owner, or a permission of theirs, has allowed.
     const o = { ...under, seen: seenIn(aim.seen ?? { audience: 'only_owner', readers: [] }) };
-    if (aim.act === 'create')
-      return doneOf(await calendar.create(a, aim.calendarId, wholeOf(aim), aim.mark ?? key, o));
+    if (aim.act === 'create') return doneOf(await make(aim, a, key, o));
     if (aim.act === 'update') return doneOf(await calendar.update(a, aim.calendarId, at, aim.after ?? {}, o));
     if (aim.act === 'respond') {
       const { calendarId, response = 'tentative', comment } = aim;
@@ -157,6 +160,23 @@ export function calendarTool(p: CalendarParts): Tool {
     const version = await calendar.remove(a, aim.calendarId, at, o);
     return { made: null, left: version === null ? null : { eventId: at.id, version } };
   };
+  /**
+   * Under its number, so that an earlier try at the same event and this one can never make two of it. A number whose event
+   * was deleted since is used up at the service: that is written down first, and then the next one holds for this event.
+   */
+  const make = async (
+    ...[aim, a, key, o]: [Aim, Account, string, Parameters<typeof p.calendar.create>[4]]
+  ): Promise<Wrote<CalendarEvent>> => {
+    const { mark, since, key: number } = read((r) => numberOf(r, a, aim, { id: key, at: p.clock.now() }));
+    try {
+      return await p.calendar.create(a, aim.calendarId, wholeOf(aim), number, { ...o, since });
+    } catch (e) {
+      if (!(e instanceof SpentNumber)) throw e;
+    }
+    p.store().tx((t) => noteSpent(t, a.id, number, key, p.clock.now()));
+    p.log().info('calendar.number_spent', { action: key, isFirst: number === mark });
+    return p.calendar.create(a, aim.calendarId, wholeOf(aim), nextNumber(number), { ...o, since });
+  };
   const doneOf = ({ event, isOurs }: Wrote<CalendarEvent>): Done => ({
     made: event,
     left: isOurs ? { eventId: ownId(event), version: event.version } : null,
@@ -164,7 +184,7 @@ export function calendarTool(p: CalendarParts): Tool {
   const doneResult = (
     aim: Aim,
     a: Account,
-    { made, answered, canUndo }: Done & { canUndo: boolean },
+    { made, left, answered, canUndo }: Done & { canUndo: boolean },
     at: number,
   ): ToolResult => {
     const zone = p.calendar.zone();
@@ -174,7 +194,7 @@ export function calendarTool(p: CalendarParts): Tool {
     });
     const facts: JsonObject = {
       done: aim.act,
-      ...(made === null ? {} : { event: factsOfMade(aim, made, zone) }),
+      ...(made === null ? {} : { event: factsOfMade(aim, made, zone, left !== null) }),
       ...(answered === undefined ? {} : answeredFor(answered, zone)),
       told: aim.told.map((x) => x.handle),
       ...(twice.length === 0
@@ -234,7 +254,19 @@ export function calendarTool(p: CalendarParts): Tool {
           ['from', 'to'],
         ),
       },
-      create: changes('create', object({ account: id, calendarId: id, ...fields }, ['title', 'start'])),
+      create: changes(
+        'create',
+        object(
+          {
+            ...{ account: id, calendarId: id, ...fields },
+            another: {
+              type: 'boolean',
+              description: 'Only when the owner wants one more beside the same event that was made before',
+            },
+          },
+          ['title', 'start'],
+        ),
+      ),
       update: changes(
         'update',
         object({ ...one, changes: { ...object(fields, []), minProperties: 1 } }, [
@@ -292,16 +324,30 @@ export function calendarTool(p: CalendarParts): Tool {
       // A change is judged anew, with what the account allows now.
       return { ...ours('The account can be changed now. Make the same call again.'), isError: false };
     },
-    /** The owner has read who sees the calendar, or a permission names them. With others there it is another question. */
+    /** The owner has read who sees the calendar and who is invited, or a permission names them. It holds for these alone. */
     async precheck(_op, action) {
-      const { account, calendarId, seen } = action.target as unknown as Aim;
-      if (seen === null) return;
+      const aim = action.target as unknown as Aim;
+      const { account, calendarId, seen } = aim;
       const a = read<Account>((r) => p.calendar.row(r, account));
-      // One that cannot be read now is not written to either, and says so itself.
+      if (
+        read<unknown[]>((r) => retiredAmong(r, a.space, invitedAnew(aim), ownerWords(r, action.runId)))
+          .length > 0
+      )
+        throw new XinuError(
+          'superseded',
+          'one of these addresses is no longer in the address book, so nobody was invited. Ask the owner which address to use',
+        );
+      if (seen === null) return;
       const now = await p.calendar
         .audience(a, calendarId, { binding: action.binding })
         .catch(() => undefined);
-      if (now !== undefined && isWiderThan(now.seen, seenIn(seen)))
+      // It is not written to one that cannot be read now either. The question must not stand with those who saw it once.
+      if (now === undefined)
+        throw new XinuError(
+          'superseded',
+          'nobody could read just now who sees this calendar, so nothing was changed. Make the same call again',
+        );
+      if (isWiderThan(now.seen, seenIn(seen)))
         throw new XinuError(
           'superseded',
           'others can see this calendar who could not when it was looked at, so nothing was changed. Make the same call again: who sees it now is read then',
@@ -309,53 +355,21 @@ export function calendarTool(p: CalendarParts): Tool {
     },
     comesLate: true,
     /** Only looks, and says what the calendar shows (rule 12). */
-    async lookup(_op, action) {
+    lookup(_op, action) {
       const aim = action.target as unknown as Aim;
-      const a = read<Account>((r) => p.calendar.row(r, aim.account));
-      if (bindingOf(p, a) !== action.binding) return 'unknown';
-      return outcomeOf(aim, a, action);
+      const row = read<Account | null>((r) => findRow(r, aim.account));
+      // The account of somebody else by now says nothing of what was asked for in this one.
+      const a = row === null || bindingOf(p, row) !== action.binding ? null : row;
+      const parts = {
+        ...{ calendar: p.calendar, now: () => p.clock.now(), read },
+        offer: (t: Tx) => {
+          if (a !== null) offerLate(t, aim, a, { eventId: aim.eventId ?? '', version: '' }, action);
+        },
+      };
+      return outcomeOf(parts, aim, a, action);
     },
   };
 
-  /**
-   * What the calendar shows of a change whose answer was lost. What it shows was perhaps written over since, so there is no
-   * Undo for it; only what is gone is gone, whoever looks.
-   */
-  async function outcomeOf(aim: Aim, a: Account, action: Action): Promise<LookedUp> {
-    const { calendar } = p;
-    const went = action.dispatchedAt ?? action.createdAt;
-    const isThere = (event: string, more: JsonObject = {}): Applied => ({
-      state: 'applied',
-      ref: { account: a.id, event, ...more },
-    });
-    // Nothing of it is there, which says something only once it cannot come any more.
-    const nothing = (): LookedUp =>
-      p.clock.now() < went + LATE_MS ? { state: 'not_yet', until: went + LATE_MS } : 'not_applied';
-    if (aim.act === 'create') {
-      // The clocks of the service and of this machine are not the same.
-      const since = action.createdAt - APART_MS - (aim.mark === undefined ? 0 : SAME_TRY_MS);
-      const key = aim.mark ?? action.id;
-      const made = await calendar.made(a, aim.calendarId, wholeOf(aim), key, since);
-      if (made === null) return nothing();
-      return made === 'unknown' ? 'unknown' : isThere(made.id);
-    }
-    const id = aim.eventId ?? '';
-    const now = await calendar.now(a, aim.calendarId, id);
-    if (now === null) {
-      if (aim.act !== 'delete') return 'unknown';
-      // One of a series is in a file with the others at some services, and what that is by now nobody can say.
-      const keep = (t: Tx): void => {
-        if (aim.scope === null) offerLate(t, aim, a, { eventId: id, version: '' }, action);
-      };
-      return { ...isThere(id), keep };
-    }
-    if (now.version === aim.version) return nothing();
-    if (aim.act === 'update' && isLike(now, aim.after ?? {})) return isThere(eventId(aim.calendarId, id));
-    // The answer was given for the event as the owner saw it, wherever it lies by now.
-    if (aim.act === 'respond' && now.myResponse === aim.response)
-      return isThere(id, aim.before?.start === undefined ? {} : { start: { ...aim.before.start } });
-    return 'unknown';
-  }
   function offerLate(t: Tx, aim: Aim, a: Account, left: Made, action: Action): void {
     const threadId = findRun(t, action.runId)?.threadId;
     p.undo.offer(t, aim, left, {
@@ -391,26 +405,37 @@ const namesPeople = (args: unknown): boolean => {
   const { attendees, changes } = args as { attendees?: unknown[]; changes?: { attendees?: unknown[] } };
   return (attendees?.length ?? 0) > 0 || (changes?.attendees?.length ?? 0) > 0;
 };
-const wholeOf = (aim: Aim) => {
-  const { title, start, end } = aim.after ?? {};
-  if (title === undefined || start === undefined || end === undefined)
-    throw new XinuError('tool_failed', 'a new event has a title and a time');
-  return { attendees: [], ...aim.after, title, start, end };
-};
 /**
  * The event as it is now. Of one that a bot has just made every word is its own, so the names that others have given to
- * themselves, or to a calendar that is not the owner's alone, are left out.
+ * themselves, or to a calendar that is not the owner's alone, are left out. Where somebody else can have had a hand in it
+ * since (`isOurs` false), what stands here is what was asked for, and the event itself is for a look at the calendar.
  */
-function factsOfMade(aim: Aim, made: CalendarEvent, zone: string): JsonObject {
+function factsOfMade(aim: Aim, made: CalendarEvent, zone: string, isOurs: boolean): JsonObject {
   if (aim.act !== 'create') return eventFacts(made, zone, aim.calendar);
-  const attendees = made.attendees.map((x) => {
+  const own = isOurs ? made : asAsked(aim, made);
+  const attendees = own.attendees.map((x) => {
     const one = { ...x };
     delete one.name;
     return one;
   });
-  const facts = eventFacts({ ...made, attendees }, zone, aim.calendar);
+  const facts = eventFacts({ ...own, attendees }, zone, aim.calendar);
   if (aim.seen?.audience !== 'only_owner') delete facts['calendar'];
-  return facts;
+  if (isOurs) return facts;
+  delete facts['version'];
+  return { ...facts, note: 'this is what was asked for; list the calendar to see it as it is now' };
+}
+/** The event in the words in which it was asked for, with nothing of what the service says of it but its id. */
+function asAsked(aim: Aim, made: CalendarEvent): CalendarEvent {
+  const { title, start, end, location, notes, attendees, recurrence } = wholeOf(aim);
+  return {
+    ...{ id: made.id, accountId: made.accountId, calendarId: made.calendarId, seriesId: made.seriesId },
+    ...{ version: '', title, start, end, startUtc: made.startUtc, endUtc: made.endUtc },
+    ...(location === undefined ? {} : { location }),
+    ...(notes === undefined ? {} : { notes }),
+    ...(recurrence === undefined ? {} : { recurrence }),
+    ...{ isMine: true, attendees: attendees.map((address) => ({ address, response: 'none' as const })) },
+    ...{ attendeesKnown: true, rooms: [], status: 'confirmed', isFree: false, hidden: [] },
+  };
 }
 /** What a bot makes holds no word of anybody else. */
 const labelsOf = (aim: Aim, a: Account): Labels => ({

@@ -37,9 +37,9 @@ export function answerGoogle(book: Book, q: Question): Answer {
   if (!mayRead) return no(403, 'insufficientPermissions');
   if (path === '/users/me/calendarList/primary') {
     const usual = book.calendars.find((c) => c.usual);
-    return usual === undefined ? no(404, 'notFound') : json(listed(usual));
+    return usual === undefined ? no(404, 'notFound') : json(listed(book, usual));
   }
-  if (path === '/users/me/calendarList') return paged(book, query, book.calendars.map(listed));
+  if (path === '/users/me/calendarList') return paged(book, query, book.calendars, (c) => listed(book, c));
   if (path === '/freeBusy' && method === 'POST') return freeBusy(book, q.body);
   const [, id = '', rest = ''] = /^\/calendars\/([^/]+)(\/.*)$/.exec(path) ?? [];
   const cal = book.calendars.find((c) => c.id === decodeURIComponent(id));
@@ -51,10 +51,8 @@ export function answerGoogle(book: Book, q: Question): Answer {
       ...{ id: `user:${value}`, role },
       scope: value === 'default' ? { type: 'default' } : { type: 'user', value },
     });
-    return paged(book, query, [
-      rule(book.person.email, 'owner'),
-      ...cal.seenBy.map((x) => rule(x.address, x.role)),
-    ]);
+    const all = [{ address: book.person.email, role: 'owner' }, ...cal.seenBy];
+    return paged(book, query, all, (x) => rule(x.address, x.role));
   }
   if (method !== 'GET') {
     if (!has('', '.events')) return no(403, 'insufficientPermissions');
@@ -63,15 +61,14 @@ export function answerGoogle(book: Book, q: Question): Answer {
   if (rest === '/events') return method === 'POST' ? make(book, cal, q) : list(book, cal, query);
   const [, eventId = '', more = ''] = /^\/events\/([^/]+)(\/instances)?$/.exec(rest) ?? [];
   const e = book.find(decodeURIComponent(eventId), idOf);
+  // Of one that was put into another calendar Google says here that it is cancelled.
+  if (e !== null && method === 'GET' && more === '' && book.hasLeft(e.id, cal.id) && e.calendar !== cal.id)
+    return json({ kind: 'calendar#event', id: e.id, etag: etag(e), status: 'cancelled' });
   if (e === null || e.calendar !== cal.id) return no(404, 'notFound');
   if (more !== '') {
     const from = Date.parse(query.get('timeMin') ?? '');
     const ahead = book.instances(e, idOf).filter((x) => !x.gone && x.endsAt > from);
-    return paged(
-      book,
-      query,
-      ahead.map((x) => eventOf(book, cal, x)),
-    );
+    return paged(book, query, ahead, (x) => eventOf(book, cal, x));
   }
   if (method === 'GET') return json(eventOf(book, cal, e));
   if (q.ifMatch !== undefined && q.ifMatch !== etag(e)) return no(412, 'conditionNotMet');
@@ -85,17 +82,21 @@ export function answerGoogle(book: Book, q: Question): Answer {
   return method === 'PATCH' ? patch(book, cal, e, q.body, tells) : no(405, 'httpMethodNotAllowed');
 }
 
-const listed = (c: Cal): JsonObject => ({
+/** Google says of every calendar but somebody's usual one whose it is. The right to manage it comes from whoever gave it. */
+const listed = (book: Book, c: Cal): JsonObject => ({
   ...{ id: c.id, summary: c.name, timeZone: c.zone, accessRole: c.role },
   ...(c.usual ? { primary: true } : {}),
-  ...(c.owner === undefined ? {} : { dataOwner: c.owner }),
+  ...(c.usual || c.hidesOwner === true || !c.id.endsWith('calendar.google.com')
+    ? {}
+    : { dataOwner: c.owner ?? book.person.email }),
 });
-function paged(book: Book, query: URLSearchParams, all: JsonObject[]): Answer {
+/** `as`: how one of them is said. Only those of this page are, for a calendar can have ten thousand. */
+function paged<T>(book: Book, query: URLSearchParams, all: readonly T[], as: (x: T) => JsonObject): Answer {
   const at = Number(query.get('pageToken') ?? 0);
   const size = Math.min(book.page, Number(query.get('maxResults') ?? 250));
   const next = at + size;
   const said: JsonObject = {
-    items: all.slice(at, next),
+    items: all.slice(at, next).map(as),
     ...(next < all.length ? { nextPageToken: String(next) } : { nextSyncToken: 'later' }),
   };
   // Whoever names fields gets these alone, and not even the token of the next page beside them.
@@ -112,8 +113,7 @@ function list(book: Book, cal: Cal, query: URLSearchParams): Answer {
   if (query.get('singleEvents') !== 'true') return no(400, 'badRequest');
   const [from, to] = [Date.parse(query.get('timeMin') ?? ''), Date.parse(query.get('timeMax') ?? '')];
   if (Number.isNaN(to - from) || to <= from) return no(400, 'timeRangeEmpty');
-  const all = book.between(cal.id, from, to, idOf).map((e) => eventOf(book, cal, e));
-  return paged(book, query, all);
+  return paged(book, query, book.between(cal.id, from, to, idOf), (e) => eventOf(book, cal, e));
 }
 function freeBusy(book: Book, body: JsonObject): Answer {
   const [from, to] = [Date.parse(body['timeMin'] as string), Date.parse(body['timeMax'] as string)];
@@ -145,7 +145,7 @@ function eventOf(book: Book, cal: Cal, e: Shown): JsonObject {
     ...(e.title === '' ? {} : { summary: e.title }),
     ...(e.place === '' ? {} : { location: e.place }),
     ...(e.notes === '' ? {} : { description: e.notes }),
-    organizer: { email: e.by, ...(isBy(book, e) ? { self: true } : {}) },
+    ...(e.by === '' ? {} : { organizer: { email: e.by, ...(isBy(book, e) ? { self: true } : {}) } }),
     ...{ start: time(e.start, e.startsAt), end: time(e.end, e.endsAt), eventType: e.kind },
     ...(e.free ? { transparency: 'transparent' } : {}),
     ...(e.online ? { conferenceData: { conferenceId: 'abc' } } : {}),
@@ -179,7 +179,7 @@ function whenIn(v: unknown): When | null {
   // With an offset it is that very moment, also in the hour that comes twice.
   return { at: wall, zone, ...(offset === undefined ? {} : { moment: Date.parse(at) }) };
 }
-function repeatsIn(lines: unknown): Repeats | null {
+export function repeatsIn(lines: unknown): Repeats | null {
   const rule = (lines as string[]).find((l) => l.startsWith('RRULE:'));
   const parts = new Map(
     (rule ?? '')
@@ -236,7 +236,7 @@ const isOrdered = (book: Book, e: Entry): boolean => {
 function make(book: Book, cal: Cal, q: Question): Answer {
   const id = q.body['id'];
   if (typeof id !== 'string' || !/^[a-v0-9]{5,1024}$/.test(id)) return no(400, 'invalid');
-  if (book.entries.some((e) => e.id === id)) return no(409, 'duplicate');
+  if (book.entries.some((e) => e.id === id) || book.taken.has(id)) return no(409, 'duplicate');
   const d = fieldsIn(q.body);
   if (d?.start === undefined || d.end === undefined) return no(400, 'required');
   const e = book.put({ ...d, start: d.start, id, calendar: cal.id, title: d.title ?? '' });

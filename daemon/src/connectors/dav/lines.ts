@@ -119,7 +119,10 @@ export function written(c: Component): string {
 const OF_SERVER: ReadonlySet<string> = new Set([
   ...['PRODID', 'METHOD', 'CREATED', 'LAST-MODIFIED', 'DTSTAMP', 'CALSCALE'],
 ]);
-/** Whether two files say the same, line for line, in whatever order: then nobody has put anything into it or taken it away. */
+/**
+ * Whether two files say the same, line for line, in whatever order: then nobody has put anything into it or taken it away.
+ * A zone counts with every line of its description, for whoever changes that moves the event without a word in it.
+ */
 export function saysTheSame(a: Component, b: Component): boolean {
   const said = (c: Component): string =>
     JSON.stringify([
@@ -130,16 +133,12 @@ export function saysTheSame(a: Component, b: Component): boolean {
           .map(plainOf)
           .sort(),
       ],
-      // The zones that it names are written out by each program in its own way.
-      c.parts
-        .filter((p) => p.name !== 'VTIMEZONE')
-        .map(said)
-        .sort(),
+      c.parts.map(said).sort(),
     ]);
   return said(a) === said(b);
 }
 const plainOf = ({ group = '', name, params, value }: Line): string =>
-  JSON.stringify([group, name, params.map(([k, all]) => [k, [...all].sort()]).sort(), value.trim()]);
+  JSON.stringify([group, name, params.map(([k, all]) => [k, [...all].sort()]).sort(), value]);
 
 /** Plain text out of a value, and back. */
 export const textIn = (value: string): string =>

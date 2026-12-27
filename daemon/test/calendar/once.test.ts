@@ -39,10 +39,10 @@ for (const p of ['google', 'microsoft'] as const) {
       });
       assert.equal(x.actionOf(c).state, 'confirmed', textOf(c));
     }
-    // Whatever was deleted is gone, whoever looks, so that alone can be taken back.
+    // Google alone says that it was deleted, so there that can be taken back. At Microsoft it is only not where it was.
     const all = x.changes().map((n) => n.body['text'] as string);
-    assert.deepEqual([e.title, e.gone, all.length], ['Doctor', true, 1]);
-    assert.match(all[0] ?? '', /Doctor/);
+    assert.deepEqual([e.title, e.gone, all.length], ['Doctor', true, p === 'google' ? 1 : 0]);
+    assert.ok(all.every((text) => text.includes('Doctor')));
     assert.equal(x.calendars.writes().length, 2);
     await w.end();
   });
@@ -66,7 +66,8 @@ for (const p of ['google', 'microsoft'] as const) {
     await tooLate(x);
     assert.deepEqual(
       open.map((id) => x.action(id).state),
-      ['failed', 'failed'],
+      // Nothing of it is there, and that alone is no proof.
+      ['unconfirmed', 'unconfirmed'],
     );
     assert.equal(x.book(sam).entries.length, 0);
   });
@@ -117,6 +118,11 @@ test('calendar.write_once, the daemon is stopped at a hundred moments that nobod
   const made: number[] = [];
   for (let n = 0; n < 100; n += 1) {
     x.book(sam).entries.length = 0;
+    // Each is one of its own, with nothing left of the one before.
+    x.tx((tx) => {
+      tx.prepare("UPDATE actions SET state = 'failed' WHERE state = 'unconfirmed'").run([]);
+      tx.prepare("UPDATE actions SET target = json_remove(target, '$.mark')").run([]);
+    });
     // Twice as far as one took: the machine is not equally fast at all times, and some are to be stopped afterwards.
     const turns = upTo(2 * whole + 1);
     const w = await x.atWork();

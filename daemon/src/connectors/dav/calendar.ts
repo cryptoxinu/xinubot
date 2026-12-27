@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
+import { othersFirst } from '../../clock.ts';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
-import { TooMuch, newBudget } from '../calendar/recurrence.ts';
+import { TooMuch, newBudget, requireSameDays } from '../calendar/recurrence.ts';
 import { type TimeRange, isSameTime, zoneNamed } from '../calendar/time.ts';
 import type {
   Answered,
@@ -17,9 +18,11 @@ import type {
   Seen,
   Wrote,
 } from '../calendar/types.ts';
+import { whoseIs } from '../calendar/whose.ts';
+import { CalledOff, Gone, KnownNumber, Unreadable } from '../calendar/became.ts';
 import { NOBODY_SAYS, ofOwner } from '../calendar/seen.ts';
 import { ProviderRefused } from '../shared/api-reader.ts';
-import { ChangedMeanwhile, lookAfter } from '../shared/api-writer.ts';
+import { ChangedMeanwhile, lookAfter, sameVersion } from '../shared/api-writer.ts';
 import { type DavClient, decoded, isOfKind, readersOf, samePlace, textOfProp } from './client.ts';
 import {
   type Entry,
@@ -36,6 +39,7 @@ import {
   oneId,
   oneOf,
   oneTaken,
+  uidOf,
   wholeChanged,
   wholeOf,
   withOneBack,
@@ -50,6 +54,8 @@ const DAY_MS = 24 * 60 * 60_000;
 const YEAR_MS = 366 * DAY_MS;
 /** How far ahead the instances of a series are counted. */
 const AHEAD_MS = 60 * YEAR_MS;
+/** So far ahead a zone that has no known name has to be told, for an entry that is asked for by itself. */
+const ENTRY_AHEAD_MS = 2 * YEAR_MS;
 /** The longest look at once at a series that the server works out. */
 const WORKED_OUT_MS = 2 * YEAR_MS;
 /** What was read of a calendar is used again while its stamp stays the same, and never longer than this. */
@@ -57,6 +63,8 @@ const HELD_MS = 60 * 60_000;
 const MOST_HELD = 40;
 /** Entries that a server is asked to work out in one question. */
 const AT_ONCE = 40;
+/** So many entries are read at a stretch. */
+const AT_A_TIME = 100;
 /** What one entry may take of the work of a whole look, so that no single one takes it from the others. */
 const FOR_ONE = 40_000;
 const TYPE = 'text/calendar; charset=utf-8';
@@ -67,6 +75,12 @@ const CALENDARS = propfind([
 ]);
 
 const notThere = (): XinuError => new XinuError('not_found', 'there is no such event in this account');
+/** Not every server looks for an event by its number. */
+class NotLookedFor extends Unreadable {
+  constructor() {
+    super('this server does not look for an event by its number');
+  }
+}
 const noRoute = (what: string): never => {
   throw new XinuError(
     'unsupported',
@@ -98,8 +112,7 @@ function isLeftBy(got: Got, { mark, body }: Sent): boolean {
   const [ours] = componentsIn(body);
   return ours !== undefined && saysTheSame(got.entry.file, ours);
 }
-const hasUid = (e: Entry, uid: string): boolean =>
-  e.master !== null && lineOf(e.master, 'UID')?.value.trim() === uid;
+const hasUid = (e: Entry, uid: string): boolean => e.master !== null && uidOf(e.master) === uid;
 interface Held {
   at: number;
   stamp: string;
@@ -109,7 +122,7 @@ interface Held {
   listed: Listed;
 }
 /** An event is called by the name of its entry, and one of a series by its key behind that. */
-const idOf = (name: string): string => Buffer.from(name, 'utf8').toString('base64url');
+export const idOf = (name: string): string => Buffer.from(name, 'utf8').toString('base64url');
 function partsIn(id: string): { name: string; key: string | null } {
   const [, own = '', key] = /^([\w-]{1,1500})(?:\.(-?\d{1,16}|\d{4}-\d{2}-\d{2}))?$/.exec(id) ?? [];
   const name = Buffer.from(own, 'base64url').toString('utf8');
@@ -117,10 +130,16 @@ function partsIn(id: string): { name: string; key: string | null } {
   return { name, key: key ?? null };
 }
 
+const momentOf = (key: string): number =>
+  /^\d{4}-\d{2}-\d{2}$/.test(key) ? Date.parse(`${key}T00:00:00Z`) : Number(key);
+
 export class DavCalendar implements CalendarBackend {
   readonly id = 'dav';
   readonly invites = false;
   readonly keepsDeleted = false;
+  /** All of it stands in the file, as whoever wrote the invitation has put it there. */
+  readonly vouches = { caller: false, answer: false };
+  readonly numbersPerPlace = true;
   readonly #client: DavClient;
   readonly #clock: Pick<Clock, 'now'>;
   readonly #zone: () => string;
@@ -149,10 +168,9 @@ export class DavCalendar implements CalendarBackend {
     return all.map(({ said: x, url }) => {
       const may = privilegesIn(x);
       const whose = ownersOf(x);
-      const isOwn = whose.every((o) => samePlace(o, principal, url.href)) && !isOfKind(x, 'shared');
+      const isShared = isOfKind(x, 'shared') || !whose.every((o) => samePlace(o, principal, url.href));
       const writable =
         may === null || may.has('all') || may.has('write') || (may.has('write-content') && may.has('bind'));
-      const owner = isOwn ? undefined : (organiserIn(x) ?? 'somebody else');
       const stamp = textOfProp(x, 'getctag') || textOfProp(x, 'sync-token');
       return {
         ...{ id: url.pathname, name: textOfProp(x, 'displayname') || decoded(nameIn(url)) },
@@ -161,8 +179,10 @@ export class DavCalendar implements CalendarBackend {
           writable,
           isDefault: usual !== null && samePlace(usual, url.href, url.href),
         },
-        ...(owner === undefined ? {} : { owner, ...(writable ? {} : { person: owner }) }),
-        ...(isOwn && whose.length === 0 ? { ofNobodySaid: true as const } : {}),
+        ...whoseIs({
+          isOwners: isShared ? false : whose.length === 0 ? null : true,
+          ...{ owner: isShared ? (organiserIn(x) ?? '') : '', isOnePersons: !writable },
+        }),
         ...(stamp === '' ? {} : { stamp }),
       };
     });
@@ -266,7 +286,9 @@ export class DavCalendar implements CalendarBackend {
     const listed: Listed = { events: [], all: true };
     const left: Got[] = [];
     const look = newBudget();
-    for (const said of all) {
+    const o = { owners: zone, days: daysOf(cal, zone) };
+    for (const [n, said] of all.entries()) {
+      if (n > 0 && n % AT_A_TIME === 0) await othersFirst();
       if (said.status === 404) continue;
       const mine = newBudget(Math.min(FOR_ONE, look.left));
       const given = mine.left;
@@ -274,8 +296,7 @@ export class DavCalendar implements CalendarBackend {
         // Some servers name the calendar itself among what is in it.
         if (samePlace(said.href, base.href, base.href)) continue;
         const url = this.#entryAt(c, said.href, base);
-        const got =
-          url === null ? null : gotOf(said, url, me, { owners: zone, days: daysOf(cal, zone), budget: mine });
+        const got = url === null ? null : gotOf(said, url, me, { ...o, asked: r, budget: mine });
         // One that lies elsewhere, or came without what is in it, is one that nobody has read.
         if (got === null) listed.all = false;
         else if (got !== 'other')
@@ -339,9 +360,11 @@ export class DavCalendar implements CalendarBackend {
     ...[c, cal, id, zone]: [Credentials, CalendarInfo, string, string]
   ): Promise<{ got: Got; event: FoundEvent }> {
     const { name, key } = partsIn(id);
-    const got = await this.#entry(c, cal, name, zone);
+    const got = await this.#entry(c, cal, name, zone, key);
     const event = key === null ? wholeOf(got.entry, got.named) : await this.#one(c, cal, got, key);
-    if (event === null || event.status === 'cancelled') throw notThere();
+    // The series is there and says itself that it does not come on that day.
+    if (event === null) throw key === null ? notThere() : new Gone();
+    if (event.status === 'cancelled') throw new CalledOff(event);
     return { got, event };
   }
   async #one(c: Credentials, cal: CalendarInfo, got: Got, key: string): Promise<FoundEvent | null> {
@@ -350,7 +373,7 @@ export class DavCalendar implements CalendarBackend {
     } catch (e) {
       if (!(e instanceof NotSaid || e instanceof TooMuch)) throw e;
     }
-    const at = /^\d{4}-/.test(key) ? Date.parse(`${key}T00:00:00Z`) : Number(key);
+    const at = momentOf(key);
     const range = { start: at - DAY_MS, end: at + DAY_MS };
     const { events, all } = await this.#workedOut(c, await this.#place(c, cal), [got], range);
     const one = events.find((e) => e.id === oneId(got.named.id, key));
@@ -358,7 +381,9 @@ export class DavCalendar implements CalendarBackend {
       throw new XinuError('provider_error', 'the server did not say when this series comes');
     return one ?? null;
   }
-  async #entry(c: Credentials, cal: CalendarInfo, name: string, zone: string): Promise<Got> {
+  async #entry(
+    ...[c, cal, name, zone, key = null]: [Credentials, CalendarInfo, string, string, (string | null)?]
+  ): Promise<Got> {
     const base = await this.#place(c, cal);
     const url = new URL(encodeURIComponent(name), base);
     const [said] = await this.#multiget(c, base, [{ url }], '<c:calendar-data/>');
@@ -366,18 +391,21 @@ export class DavCalendar implements CalendarBackend {
     const me = await this.#allOfMe(c);
     let got: Got | 'other' | null;
     try {
-      got = said === undefined ? null : gotOf(said, url, me, { owners: zone, days: daysOf(cal, zone) });
+      const o = { owners: zone, days: daysOf(cal, zone), asked: { end: this.#until(key) } };
+      got = said === undefined ? null : gotOf(said, url, me, o);
     } catch (e) {
       if (!(e instanceof NotSaid)) throw e;
-      throw new XinuError(
-        'unsupported',
-        'this series was changed from one day on, which only its own app can show',
-      );
+      throw new Unreadable('this series was changed from one day on, which only its own app can show');
     }
     // An answer without the event in it does not say that there is none.
-    if (got === null) throw new XinuError('provider_error', 'the server did not say what is in this event');
+    if (got === null) throw new Unreadable('the server did not say what is in this event');
     if (got === 'other') throw notThere();
     return got;
+  }
+  /** An entry that is asked for by itself is read for what is ahead, and for the one of its series that is meant. */
+  #until(key: string | null): number {
+    const at = key === null ? 0 : momentOf(key);
+    return Math.max(at, this.#clock.now()) + ENTRY_AHEAD_MS;
   }
   /** The address of a calendar, at the server that has it today. */
   async #place(c: Credentials, cal: CalendarInfo): Promise<URL> {
@@ -412,6 +440,7 @@ export class DavCalendar implements CalendarBackend {
   check(d: EventChanges, e: FoundEvent | null): void {
     if ((d.attendees ?? []).length > 0) noRoute('changes');
     if (e !== null && e.attendees.some((a) => a.isMe !== true)) noRoute('changes');
+    requireSameDays(d, e);
   }
   async create(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string) {
     this.check(d, null);
@@ -423,9 +452,8 @@ export class DavCalendar implements CalendarBackend {
       return await this.#wrote(c, cal, idOf(name), zone, { mark, body });
     } catch (e) {
       // It is there already, made by an earlier try with the same key.
-      if (!(e instanceof ChangedMeanwhile)) throw e;
+      throw e instanceof ChangedMeanwhile ? new KnownNumber() : e;
     }
-    return { event: await lookAfter('event', () => this.get(c, cal, idOf(name), zone)), isOurs: false };
   }
   /** The event right after a change of it, for the server has said no more than that it took it. */
   #wrote(c: Credentials, cal: CalendarInfo, id: string, zone: string, sent: Sent): Promise<Wrote> {
@@ -441,12 +469,10 @@ export class DavCalendar implements CalendarBackend {
     } catch (e) {
       if (!(e instanceof XinuError && e.code === 'not_found')) throw e;
     }
-    return this.#withUid(c, cal, name.replace(/\.ics$/, ''), zone);
+    return this.byRef(c, cal, name.replace(/\.ics$/, ''), zone);
   }
   /** Another program gives an entry a name of its own when it puts it into another calendar. Its number stays. */
-  async #withUid(
-    ...[c, cal, uid, zone]: [Credentials, CalendarInfo, string, string]
-  ): Promise<FoundEvent | null | 'unknown'> {
+  async byRef(c: Credentials, cal: CalendarInfo, uid: string, zone: string): Promise<FoundEvent> {
     const base = await this.#place(c, cal);
     let all: Said[];
     try {
@@ -460,19 +486,22 @@ export class DavCalendar implements CalendarBackend {
     } catch (e) {
       // Not every server looks for a number.
       if (e instanceof ProviderRefused || (e instanceof XinuError && e.code === 'unsupported'))
-        return 'unknown';
+        throw new NotLookedFor();
       throw e;
     }
     const me = await this.#allOfMe(c);
     for (const said of all) {
       if (said.status === 404 || samePlace(said.href, base.href, base.href)) continue;
       const url = this.#entryAt(c, said.href, base);
-      const got = url === null ? null : gotOf(said, url, me, { owners: zone, days: daysOf(cal, zone) });
-      if (got === null) return 'unknown';
+      const o = { owners: zone, days: daysOf(cal, zone), asked: { end: this.#until(null) } };
+      const got = url === null ? null : gotOf(said, url, me, o);
+      if (got === null) throw new Unreadable();
       if (got === 'other' || !hasUid(got.entry, uid)) continue;
-      return wholeOf(got.entry, got.named) ?? 'unknown';
+      const event = wholeOf(got.entry, got.named);
+      if (event === null) throw new Unreadable();
+      return event;
     }
-    return null;
+    throw notThere();
   }
   async update(c: Credentials, cal: CalendarInfo, at: At, d: EventChanges, zone: string) {
     const { got, key } = await this.#asLooked(c, cal, at, zone, 'changes');
@@ -512,10 +541,14 @@ export class DavCalendar implements CalendarBackend {
     ...[c, cal, id, d, key, zone, left]: Parameters<CalendarBackend['restore']>
   ): Promise<FoundEvent> {
     const parts = partsIn(id);
-    if (parts.key === null) {
-      const there = await this.made(c, cal, d, key, zone);
-      return there === null || there === 'unknown' ? (await this.create(c, cal, d, key, zone)).event : there;
-    }
+    if (parts.key === null)
+      try {
+        return await this.made(c, cal, d, key, zone);
+      } catch (e) {
+        // The name of the new entry comes from the number as well, so the server itself takes no second one of it.
+        if (!(e instanceof NotLookedFor || (e instanceof XinuError && e.code === 'not_found'))) throw e;
+        return (await this.create(c, cal, d, key, zone)).event;
+      }
     const got = await this.#entry(c, cal, parts.name, zone);
     if (hasOthers(got.entry, got.named.me)) noRoute('puts back');
     const now = this.#clock.now();
@@ -538,11 +571,8 @@ export class DavCalendar implements CalendarBackend {
   /** The entry, if it is still the one that was looked at and nobody else is in it. */
   async #asLooked(c: Credentials, cal: CalendarInfo, at: At, zone: string, what: string) {
     const { name, key } = partsIn(at.id);
-    const got = await this.#entry(c, cal, name, zone);
-    // Without a mark of its version nobody can say whether it was changed, and nothing is written over it.
-    if (got.etag === '')
-      throw new XinuError('unsupported', 'this server does not say whether an event was changed meanwhile');
-    if (got.etag !== at.version) throw new ChangedMeanwhile('event');
+    const got = await this.#entry(c, cal, name, zone, key);
+    sameVersion('event', got.etag, at.version);
     if (hasOthers(got.entry, got.named.me)) noRoute(what);
     return { got, key };
   }
@@ -553,7 +583,7 @@ function gotOf(
   said: Said,
   url: URL,
   me: Me,
-  o: { owners: string; days: string; budget?: Entry['budget'] },
+  o: { owners: string } & Pick<Entry, 'days' | 'asked'> & Partial<Pick<Entry, 'budget'>>,
 ): Got | 'other' | null {
   const text = said.props.get('calendar-data')?.text ?? '';
   if (text === '') return null;
@@ -583,7 +613,7 @@ const ownOf = (one: FoundEvent, d: EventDraft): EventChanges => ({
 });
 const nameIn = (url: URL): string => url.pathname.replace(/\/+$/, '').split('/').at(-1) ?? '';
 /** One name for one action, so that a second try finds what the first has made. */
-const nameFor = (key: string): string =>
+export const nameFor = (key: string): string =>
   `xinu-${createHash('sha256').update(key).digest('hex').slice(0, 32)}.ics`;
 
 function takesEvents(x: Said): boolean {

@@ -125,7 +125,7 @@ export async function stopsAtDav(t: TestContext, act: Act): Promise<Stops> {
 export async function pass(x: Pick<CalendarTest, 'clock'>, ms: number, steps = 20): Promise<void> {
   for (let m = 0; m < steps; m += 1) {
     await new Promise((resolve) => setTimeout(resolve, 5));
-    await x.clock.advance(ms / steps);
+    await x.clock.advance(Math.ceil(ms / steps));
   }
 }
 /** As `inTime`, for what waits for half a minute. */
@@ -136,7 +136,7 @@ export async function soon<T>(x: Pick<CalendarTest, 'clock'>, call: Promise<T>):
   while (!isOver) await pass(x, 1000, 2);
   return call;
 }
-/** So much later that nothing can come of a change any more, and that has been looked at. */
+/** So much later that the owner is told that it still cannot be confirmed. */
 export async function tooLate(x: Pick<CalendarTest, 'clock'>): Promise<void> {
   await pass(x, LATE_MS + 1000, 40);
   await pass(x, 5000);
@@ -156,6 +156,12 @@ export async function settled(x: CalendarTest, after: string): Promise<void> {
  * `lost`: the answer to the change never comes, so the stops are those while its outcome is looked up.
  */
 export async function stopEverywhere({ x, of }: Stops, act: Act, { lost = false } = {}): Promise<void> {
+  // Each stop is one of its own: what the one before has left open is over, and its number is not that of the next.
+  const forget = (): void =>
+    x.tx((t) => {
+      t.prepare("UPDATE actions SET state = 'failed' WHERE state = 'unconfirmed'").run([]);
+      t.prepare("UPDATE actions SET target = json_remove(target, '$.mark') WHERE tool = 'calendar'").run([]);
+    });
   const ready = async (): Promise<{ w: AtWork; go: () => Promise<Called>; id: () => string }> => {
     of.empty();
     if (act.there !== undefined) of.put(act.there);
@@ -193,6 +199,7 @@ export async function stopEverywhere({ x, of }: Stops, act: Act, { lost = false 
   assert.equal(x.action(first.id()).state, 'confirmed', textOf(c));
   assert.deepEqual(of.told(), act.tells, 'one that nothing stops');
   await first.w.end();
+  forget();
   const write = steps.findIndex((s) => /^after (?:POST|PATCH|PUT|DELETE)$/.test(s));
   assert.ok(write >= 0 && steps.includes('after_dispatch_commit'), steps.join(', '));
   if (lost)
@@ -239,11 +246,12 @@ export async function stopEverywhere({ x, of }: Stops, act: Act, { lost = false 
       const { state, ...rest } = known();
       assert.deepEqual(rest, { done: 0, told: [], receipt: false }, name);
       assert.ok(
-        now.state === 'unconfirmed' ? state === 'failed' : state !== 'confirmed',
+        now.state === 'unconfirmed' ? state === 'unconfirmed' : state !== 'confirmed',
         `${name}: ${state}`,
       );
     }
     seen.add(now.state);
+    forget();
   }
   assert.ok(seen.has('confirmed') && (lost || seen.has('unconfirmed')), [...seen].join());
 }

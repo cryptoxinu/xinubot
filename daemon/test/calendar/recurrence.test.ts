@@ -7,13 +7,13 @@ import {
   graphRule,
   instancesOf,
   keyOf,
-  lasting,
   movedRule,
   newBudget,
   parseRule,
   ruleOfGraph,
   ruleText,
 } from '../../src/connectors/calendar/recurrence.ts';
+import { lasting } from '../../src/connectors/calendar/clock.ts';
 import type { EventTime } from '../../src/connectors/calendar/time.ts';
 import { instantOf } from '../../src/connectors/calendar/time.ts';
 

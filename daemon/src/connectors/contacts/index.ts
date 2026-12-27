@@ -23,6 +23,8 @@ const AGAIN_MS = 60_000;
 
 /** So many cards of one search are taken in, whatever is shown of them. */
 const MOST_TAKEN = 20;
+/** With those who are called the same. Of more nobody could choose, and each is work while the store is held. */
+const MOST_OF_BOOK = 50;
 
 interface Held {
   binding: number;
@@ -59,6 +61,7 @@ export class ContactsConnector {
   readonly groups: AddressGroups;
   /** By the cards of a book that is held, so that none is worked out twice. */
   readonly #refs = new WeakMap<ContactCard[], ReadonlyMap<string, ContactCard>>();
+  readonly #indexes = new WeakMap<ContactCard[], readonly Indexed[]>();
 
   constructor(p: ContactsParts) {
     [this.#p, this.#work] = [p, new AccountWork(p)];
@@ -80,7 +83,7 @@ export class ContactsConnector {
   /** Reads the book, unless it was read just now. What it has for the search is said by `matches`. */
   async look(a: Account, query: string, o: Under = {}): Promise<void> {
     const book = await this.#book(a, FRESH_MS, o);
-    if (!book.cards.some(matcher(query, this.#region()))) await this.#book(a, AGAIN_MS, o);
+    if (!this.#index(book.cards).some(matcher(query, this.#region()))) await this.#book(a, AGAIN_MS, o);
   }
   /**
    * In the transaction that takes people in: by the book as it was read last, whoever read it. So a search that waited long
@@ -93,14 +96,16 @@ export class ContactsConnector {
     if (held === undefined || row === null || !isOpen(row) || held.binding !== bindingIn(r, row)) return null;
     const region = regionOf(ownerZone(r));
     const { cards, all } = held;
-    const found = cards.filter(matcher(query, region));
+    const index = this.#index(cards);
+    const found = index.filter(matcher(query, region));
     // Of two who are called the same both are taken in, or the one would be taken for all there is.
-    const called = new Set([...found.slice(0, MOST_TAKEN).map(nameOf), ...names]);
+    const called = new Set([...found.slice(0, MOST_TAKEN).map((x) => x.name), ...names]);
     called.delete('');
-    const taken = new Set([...found.slice(0, MOST_TAKEN), ...cards.filter((x) => called.has(nameOf(x)))]);
+    const meant = new Set([...found.slice(0, MOST_TAKEN), ...index.filter((x) => called.has(x.name))]);
+    const taken = [...meant].slice(0, MOST_OF_BOOK);
     return {
-      cards: [...taken].map((x) => this.#told(x, region)),
-      ...{ more: found.filter((x) => !taken.has(x)).length, all },
+      cards: taken.map((x) => this.#told(x.card, region)),
+      ...{ more: new Set([...found, ...meant]).size - taken.length, all },
       known: (refs) => {
         const byRef = this.#byRef(a, cards);
         return new Map(
@@ -114,6 +119,12 @@ export class ContactsConnector {
   }
   #region(): string | null {
     return regionOf(this.#p.store().readTx(ownerZone));
+  }
+  /** What a search looks at, worked out once for each reading: a book can have ten thousand cards. */
+  #index(cards: ContactCard[]): readonly Indexed[] {
+    const known = this.#indexes.get(cards) ?? cards.map(indexed);
+    this.#indexes.set(cards, known);
+    return known;
   }
   #byRef(a: Account, cards: ContactCard[]): ReadonlyMap<string, ContactCard> {
     const known = this.#refs.get(cards) ?? new Map(cards.map((x) => [cardRef(a.id, x.id), x]));
@@ -179,15 +190,24 @@ export class ContactsConnector {
 }
 
 const isOpen = (a: Account): boolean => a.state === 'ok' && !a.paused;
-const nameOf = (x: ContactCard): string => plain(x.name).trim();
+interface Indexed {
+  card: ContactCard;
+  name: string;
+  /** Those of the name and of the firm. */
+  words: readonly string[];
+}
+const indexed = (card: ContactCard): Indexed => ({
+  ...{ card, name: plain(card.name).trim() },
+  words: wordsOf(plain(`${card.name} ${card.organisation ?? ''}`)),
+});
 /** Every word that is asked for begins a word of the name or the firm, or it is their address or number. */
-function matcher(query: string, region: string | null): (card: ContactCard) => boolean {
+function matcher(query: string, region: string | null): (x: Indexed) => boolean {
   const asked = query.trim();
   if (asked.includes('@'))
-    return (card) => card.emails.some((e) => e.toLowerCase().includes(asked.toLowerCase()));
+    return ({ card }) => card.emails.some((e) => e.toLowerCase().includes(asked.toLowerCase()));
   if (/^\+?[\d\s()./-]{5,}$/.test(asked)) {
     const [number, digits] = [phoneIn(asked, region)?.value, asked.replaceAll(/\D/g, '')];
-    return (card) =>
+    return ({ card }) =>
       card.phones.some((p) =>
         number === undefined
           ? p.replaceAll(/\D/g, '').endsWith(digits)
@@ -195,8 +215,5 @@ function matcher(query: string, region: string | null): (card: ContactCard) => b
       );
   }
   const words = wordsOf(plain(asked));
-  return (card) => {
-    const theirs = wordsOf(plain(`${card.name} ${card.organisation ?? ''}`));
-    return words.length > 0 && words.every((w) => theirs.some((t) => t.startsWith(w)));
-  };
+  return ({ words: theirs }) => words.length > 0 && words.every((w) => theirs.some((t) => t.startsWith(w)));
 }

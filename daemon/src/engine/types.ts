@@ -188,8 +188,17 @@ export interface NotYet {
   state: 'not_yet';
   until: number;
 }
+/**
+ * Nothing shows it, and nothing says that it was not done: time alone is no proof. The card stays with these words, it is
+ * looked for again, and only the owner can close it. `no`: what they say then, by the button for it.
+ */
+export interface Unsure {
+  state: 'unsure';
+  text: string;
+  no: 'not_there' | 'not_done';
+}
 /** `in_part`: it was done, and not all of it is there. */
-export type LookedUp = 'applied' | 'in_part' | 'not_applied' | 'unknown' | Applied | NotYet;
+export type LookedUp = 'applied' | 'in_part' | 'not_applied' | 'unknown' | Applied | NotYet | Unsure;
 
 /** What the engine must know of an operation that has an effect outside. */
 export interface EffectSpec {
@@ -212,7 +221,10 @@ export interface EffectSpec {
   run?(a: Action, key: string, signal: AbortSignal, payload: Uint8Array): Promise<Receipt>;
   /** Reads only. */
   lookup?(a: Action): Promise<LookedUp>;
-  /** Its look-up may say `not_yet`. Then one whose card is out is looked at again after a start and after a pause too. */
+  /**
+   * What it did can show itself late, so its look-up may say `not_yet` and `unsure`. One whose card is out is looked at
+   * again with growing pauses for a week, also after a start and after a pause of everything.
+   */
   comesLate?: true;
   costMicro?(a: Action): number;
 }

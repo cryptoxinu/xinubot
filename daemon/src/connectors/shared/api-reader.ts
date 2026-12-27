@@ -190,16 +190,21 @@ export const listIn = (o: JsonObject | undefined, k: string): JsonObject[] => {
 
 /**
  * One page of a list, as far as it is one. `isWhole`: false where the list is none, or one of its records: then nobody may
- * take what is here for all there is. `mayLack`: this service leaves an empty list out.
+ * take what is here for all there is. `mayLack`: this service leaves an empty list out. `next`: where the service says how the
+ * next page is asked for. Something there that is no text is a next page that nobody can ask for, and no last one.
  */
 export function pageIn(
   o: JsonObject,
   k: string,
-  { mayLack = false }: { mayLack?: boolean } = {},
-): { items: JsonObject[]; isWhole: boolean } {
-  const v = o[k];
+  { mayLack = false, next }: { mayLack?: boolean; next?: string } = {},
+): { items: JsonObject[]; isWhole: boolean; next: string } {
+  const [v, more] = [o[k], next === undefined ? undefined : o[next]];
   const items = listIn(o, k);
-  return { items, isWhole: Array.isArray(v) ? items.length === v.length : v === undefined && mayLack };
+  const isWhole = Array.isArray(v) ? items.length === v.length : v === undefined && mayLack;
+  return {
+    ...{ items, next: typeof more === 'string' ? more : '' },
+    isWhole: isWhole && (more === undefined || more === null || typeof more === 'string'),
+  };
 }
 /** The list of one record. Null: it has one that nobody can read. A service may leave an empty one out, or say `null`. */
 export function recordsIn(o: JsonObject, k: string): JsonObject[] | null {

@@ -37,20 +37,17 @@ export function answerGraph(book: Book, q: Question, prefer: string): Answer {
   if (!has(method === 'GET' ? /calendars\.read(?:write)?$/i : /calendars\.readwrite$/i))
     return no(403, 'ErrorAccessDenied');
 
-  if (path === '/calendars') return paged(book, path, query, book.calendars.map(calendarOf(book)));
+  if (path === '/calendars') return paged(book, path, query, book.calendars, calendarOf(book));
   const inCalendar = /^\/calendars\/([^/]+)\/(calendarView|calendarPermissions|events)$/.exec(path);
   if (inCalendar !== null) {
     const cal = book.calendars.find((c) => plainId(c) === inCalendar[1]);
     if (cal === undefined) return no(404, 'ErrorItemNotFound');
     if (inCalendar[2] === 'calendarPermissions')
-      return paged(
-        book,
-        path,
-        query,
-        [{ address: 'My Organization', role: 'none' }, ...cal.seenBy].map((x) => ({
-          ...{ id: x.address, role: x.role, emailAddress: { name: x.address, address: x.address } },
-        })),
-      );
+      return paged(book, path, query, [{ address: 'My Organization', role: 'none' }, ...cal.seenBy], (x) => ({
+        id: x.address,
+        role: x.role,
+        emailAddress: { name: x.address, address: x.address },
+      }));
     if (inCalendar[2] === 'events') {
       if (method === 'POST') return make(book, cal, q.body);
       const since = /^createdDateTime ge (\S+)$/.exec(query.get('$filter') ?? '')?.[1];
@@ -58,24 +55,14 @@ export function answerGraph(book: Book, q: Question, prefer: string): Answer {
       const all = book.entries.filter(
         (e) => e.calendar === cal.id && !e.gone && e.of === undefined && e.created >= Date.parse(since),
       );
-      return paged(
-        book,
-        path,
-        query,
-        all.map((e) => eventOf(book, book.shown(e))),
-      );
+      return paged(book, path, query, all, (e) => eventOf(book, book.shown(e)));
     }
     const [from, to] = [query.get('startDateTime') ?? '', query.get('endDateTime') ?? ''].map((s) =>
       Date.parse(s),
     );
     if (!((to ?? 0) > (from ?? 0))) return no(400, 'ErrorInvalidParameter');
     const all = book.between(cal.id, from ?? 0, to ?? 0, idOf);
-    return paged(
-      book,
-      path,
-      query,
-      all.map((e) => eventOf(book, e)),
-    );
+    return paged(book, path, query, all, (e) => eventOf(book, e));
   }
   const [, below, id = '', act = ''] =
     /^(?:\/calendars\/([^/]+))?\/events\/([^/]+)(?:\/([A-Za-z]+))?$/.exec(path) ?? [];
@@ -88,12 +75,7 @@ export function answerGraph(book: Book, q: Question, prefer: string): Answer {
     const to = Date.parse(query.get('endDateTime') ?? '');
     if (!(to > from)) return no(400, 'ErrorInvalidParameter');
     const ahead = book.instances(e, idOf).filter((x) => !x.gone && x.endsAt > from && x.startsAt < to);
-    return paged(
-      book,
-      path,
-      query,
-      ahead.map((x) => ({ id: x.id })),
-    );
+    return paged(book, path, query, ahead, (x) => ({ id: x.id }));
   }
   const answer = ACTS[act];
   if (answer !== undefined && method === 'POST') {
@@ -129,13 +111,16 @@ const calendarOf =
     ...{ id: plainId(c), name: c.name, isDefaultCalendar: c.usual, canEdit: c.role !== 'reader' },
     ...(c.hidesOwner === true ? {} : { owner: { name: 'x', address: c.owner ?? book.person.email } }),
   });
-function paged(book: Book, path: string, query: URLSearchParams, all: JsonObject[]): Answer {
+/** `as`: how one of them is said. Only those of this page are, for a calendar can have ten thousand. */
+function paged<T>(
+  ...[book, path, query, all, as]: [Book, string, URLSearchParams, readonly T[], (x: T) => JsonObject]
+): Answer {
   const at = Number(query.get('$skip') ?? 0);
   const next = at + Math.min(book.page, Number(query.get('$top') ?? 10));
   const more = new URLSearchParams(query);
   more.set('$skip', String(next));
   return json({
-    value: all.slice(at, next),
+    value: all.slice(at, next).map(as),
     ...(next < all.length ? { '@odata.nextLink': `${AT}${encodeURI(path)}?${more.toString()}` } : {}),
   });
 }
@@ -148,7 +133,11 @@ function eventOf(book: Book, e: Shown): JsonObject {
   // A whole day is midnight of its own day, in whichever zone it is asked for.
   const time = (w: When, at: number): JsonObject =>
     utc(w.date === undefined ? at : Date.parse(`${w.date}T00:00:00Z`));
-  const zone = (w: When): string => WINDOWS[w.zone ?? ''] ?? w.zone ?? 'UTC';
+  // It keeps with a whole day the zone of whoever put it there.
+  const zone = (w: When): string => {
+    const own = w.zone ?? (w.date === undefined ? 'UTC' : book.zoneOf(e));
+    return WINDOWS[own] ?? own;
+  };
   const mine = e.guests.find((g) => g.address === book.person.email);
   const hides = e.hidesGuests && !isMine;
   return {
@@ -192,7 +181,7 @@ function fieldsIn(body: JsonObject, there: Pick<Entry, 'start' | 'end'>): Partia
       return null;
     const at = (o.dateTime ?? '').slice(0, 16);
     if (isDay === true && !at.endsWith('T00:00')) return null;
-    d[k] = isDay === true ? { date: at.slice(0, 10) } : { at, zone: o.timeZone };
+    d[k] = isDay === true ? { date: at.slice(0, 10), zone: o.timeZone } : { at, zone: o.timeZone };
   }
   if (typeof body['subject'] === 'string') d.title = body['subject'];
   const place = body['location'] as { displayName: string } | undefined;
@@ -219,7 +208,7 @@ function fieldsIn(body: JsonObject, there: Pick<Entry, 'start' | 'end'>): Partia
   }
   return d;
 }
-function repeatsIn(said: JsonObject): Repeats | null {
+export function repeatsIn(said: JsonObject): Repeats | null {
   const { pattern, range } = said as unknown as {
     pattern: { type: string; interval: number; daysOfWeek?: string[] };
     range: { type: string; startDate?: string; numberOfOccurrences?: number; endDate?: string };
@@ -239,7 +228,7 @@ function repeatsIn(said: JsonObject): Repeats | null {
 function make(book: Book, cal: Cal, body: JsonObject): Answer {
   if (cal.role === 'reader') return no(403, 'ErrorAccessDenied');
   const key = body['transactionId'];
-  if (typeof key === 'string' && book.entries.some((e) => e.key === key))
+  if (typeof key === 'string' && (book.taken.has(key) || book.entries.some((e) => e.key === key)))
     return no(409, 'ErrorDuplicateTransactionId');
   const d = fieldsIn(body, { start: {}, end: {} });
   if (d?.start === undefined || d.end === undefined) return no(400, 'ErrorInvalidRequest');

@@ -48,8 +48,10 @@ declare module '../host.ts' {
   }
 }
 
-/** What the code of a firing found. Without code before it a prompt is always wanted. */
-export type Found =
+/** What the code of a firing found. `later`: of these keys nobody can say yet whether they hold, and they wait. */
+export type Found = Answer & { later?: readonly string[] };
+/** Without code before it a prompt is always wanted. */
+type Answer =
   // Nothing of what fired it holds any more.
   | { is: 'gone' }
   // Whoever has to be asked for that did not answer, so nothing starts.
@@ -84,12 +86,13 @@ export async function doWork(
   const asked = await confirmed(p, s, a, keysOf(all), signal);
   if (asked === null) return { is: 'unknown' };
   if (asked.isGone) return { is: 'gone' };
+  const later = asked.later === undefined ? {} : { later: asked.later };
   const { still, state } = p.store().readTx((r) => ({
     still: recheck(r, s, a, asked.keys, 'start'),
     state: stateOf(r, s) as GateInput['state'],
   }));
   if (still.unknown === true) return { is: 'unknown' };
-  if (still.isGone && (asked.events ?? []).length === 0) return { is: 'gone' };
+  if (still.isGone && (asked.events ?? []).length === 0) return { is: 'gone', ...later };
   const events = [
     ...kept.filter((k) => still.keys.includes(k.key)).map((k) => asked.as?.[k.key] ?? k.event),
     ...(asked.events ?? []),
@@ -99,10 +102,13 @@ export async function doWork(
     ...{ v: 1, bot: s.bot, automation: s.slug, occurrenceId: o.id, dueAt: o.dueAt, now: p.clock.now() },
     ...{ state, events },
   };
-  const forJob: JobInput = { ...input, missed: all.length - 1, key: o.key };
+  // The first of those that hold stands for all of them, as it will once the others wait by themselves.
+  const now = all.filter((x) => asked.later?.includes(x.key) !== true);
+  const forJob: JobInput = { ...input, missed: now.length - 1, key: (now[0] ?? o).key };
   const found = await answerOf(p, s, a, { input, forJob }, signal);
   const labels = [asked.labels, still.labels].filter((l) => l !== undefined);
-  return labels.length === 0 ? found : { ...found, labels: labels.reduce(unionLabels, found.labels ?? NONE) };
+  if (labels.length === 0) return { ...found, ...later };
+  return { ...found, ...later, labels: labels.reduce(unionLabels, found.labels ?? NONE) };
 }
 /** Null: nobody knows. */
 async function confirmed(
@@ -132,7 +138,7 @@ async function answerOf(
   a: Automation,
   { input, forJob }: { input: GateInput; forJob: JobInput },
   signal: AbortSignal,
-): Promise<Extract<Found, { is: 'gate' | 'job' }>> {
+): Promise<Extract<Answer, { is: 'gate' | 'job' }>> {
   const { events } = input;
   const told = events.length === 0 ? {} : { context: shortened(events) };
   if (a.prompt !== undefined) {

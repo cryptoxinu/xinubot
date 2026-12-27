@@ -1,5 +1,5 @@
 import type { Json } from '@xinu/proto';
-import { withDeadline } from '../../clock.ts';
+import { othersFirst, withDeadline } from '../../clock.ts';
 import { defineFaultPoints, fault } from '../../engine/fault.ts';
 import { isClosedSpace } from '../../engine/registry.ts';
 import { type Reader, isPaused } from '../../engine/rows.ts';
@@ -20,7 +20,7 @@ import {
   requireSource,
   watchOf,
 } from './kinds.ts';
-import type { Look, SourceName, TriggerSource, Watch } from './port.ts';
+import type { FoundFiring, Look, SourceName, TriggerSource, Watch } from './port.ts';
 import { type Watched, findWatched, patchWatched, placeOf, placesOf, watching, withoutTime } from './rows.ts';
 
 FAULT: defineFaultPoints('triggers', ['before_watch_move', 'amid_watch_move', 'after_watch_move']);
@@ -30,6 +30,8 @@ const MINUTE = 60_000;
 const LOOK_AGAIN_MS = MINUTE;
 const LOOK_MS = MINUTE;
 const AT_ONCE = 4;
+/** So many firings are written in one transaction. */
+const AT_A_TIME = 100;
 const RETRY_MS = 5000;
 /** After a look that failed the next one waits, twice as long each time. */
 const BACK_MS = 5 * MINUTE;
@@ -211,8 +213,23 @@ export class Watcher {
     }
     if (signal.aborted) return;
     FAULT: fault('before_watch_move');
-    store.tx((t) => this.#moved(t, row, found));
+    await this.#take(row, found, signal);
     FAULT: fault('after_watch_move');
+  }
+  /**
+   * Many firings are written in pieces, so that nobody else has to wait for all of them. The state comes with the last one:
+   * whatever ends this in between is made up for by the next look, and what is there already starts nothing twice.
+   */
+  async #take(row: Watched, found: Look, signal: AbortSignal): Promise<void> {
+    const store = this.#host().p.store();
+    const { firings } = found;
+    let at = 0;
+    for (; firings.length - at > AT_A_TIME; at += AT_A_TIME) {
+      if (!store.tx((t) => this.#started(t, row, firings.slice(at, at + AT_A_TIME)))) return;
+      await othersFirst();
+      if (signal.aborted) return;
+    }
+    store.tx((t) => this.#moved(t, row, { ...found, firings: firings.slice(at) }));
   }
 
   /** Whether it may be looked at: the same question as before every start of the work itself (rules 4, 34, 36 and 43). */
@@ -253,13 +270,28 @@ export class Watcher {
 
   /** The state and all that was found, in one transaction (rule 33). */
   #moved(t: Tx, row: Watched, { firings, state, more }: Look): void {
+    const x = this.#started(t, row, firings);
+    if (x === null) return;
+    FAULT: fault('amid_watch_move');
+    const now = this.#host().p.clock.now();
+    patchWatched(t, row, {
+      ...{ state, failures: 0 },
+      nextAt: more === true ? now : nextLook(x.source, x.w, state, now),
+    });
+  }
+  /** Null: it may not be looked at any more, and that is written down. */
+  #started(t: Tx, row: Watched, firings: readonly FoundFiring[]): Ready | null {
     const x = this.#judged(t, row);
     // The answer of a look that took so long that it does not count any more is dropped, and found again.
-    if (x.is !== 'ready') return this.#not(t, row, x);
-    const { a, w, name, source } = x;
+    if (x.is !== 'ready') {
+      this.#not(t, row, x);
+      return null;
+    }
+    const { a, w, name } = x;
     const prefix = prefixOf(a.trigger, w.member);
     for (const { byRun = [], mayNot, ...f } of firings) {
-      const isChain = [byRun].flat().some((run) => leadsBack(t, w, run));
+      const runs = typeof byRun === 'function' ? byRun(t) : [byRun].flat();
+      const isChain = runs.some((run) => leadsBack(t, w, run));
       const over = isChain ? 'chain' : (f.over ?? mayNot?.(t) ?? null);
       this.#fire()(t, w, {
         ...f,
@@ -267,12 +299,7 @@ export class Watcher {
         ...(over === null ? {} : { over }),
       });
     }
-    FAULT: fault('amid_watch_move');
-    const now = this.#host().p.clock.now();
-    patchWatched(t, row, {
-      ...{ state, failures: 0 },
-      nextAt: more === true ? now : nextLook(source, w, state, now),
-    });
+    return x;
   }
 
   #failed(t: Tx, row: Watched, s: Stored, error: unknown): void {

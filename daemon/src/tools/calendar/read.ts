@@ -42,6 +42,8 @@ export interface CalendarToolParts {
   calendar: CalendarConnector;
   /** The mail addresses of a person of this space. Throws `not_found` for one that is not there. */
   addressesOf: (space: string, person: string) => { name: string; id: string; addresses: string[] };
+  /** Looks once more at what became of an action of which nobody knows it. */
+  lookAgain: (actionId: string) => Promise<void>;
 }
 export interface ListArgs {
   account?: string;
@@ -213,16 +215,21 @@ async function othersOf(
   // What an account cannot say another one may, so nothing that fails here ends the question.
   const { got } = await askEach(accounts, ctx, (x) => p.calendar.busyOf(x, all, range, underOf(p, x, ctx)));
   for (const { value } of got)
-    for (const [address, { busy, whole }] of value) {
+    for (const [address, { busy, whole, isMissing }] of value) {
       const before = known.get(address);
       known.set(address, {
         busy: [...(before?.busy ?? []), ...busy],
         whole: before?.whole === true || whole,
+        isMissing: before?.isMissing === true || isMissing,
       });
     }
   // Whoever has two addresses can be busy by either of them.
   const isWhole = (x: { addresses: string[] }): boolean =>
-    x.addresses.length > 0 && x.addresses.every((h) => known.get(handleOf(h))?.whole === true);
+    x.addresses.length > 0 &&
+    x.addresses.every((h) => {
+      const one = known.get(handleOf(h));
+      return one?.whole === true && !one.isMissing;
+    });
   const isSeen = (x: { addresses: string[] }): boolean => x.addresses.some((h) => known.has(handleOf(h)));
   const left = people.filter((x) => !isWhole(x));
   return {

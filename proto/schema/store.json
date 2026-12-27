@@ -871,18 +871,37 @@
         },
         "labels": { "type": "json", "mark": "metadata" },
         "card_names": { "type": "json", "mark": "content" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "origin_before_card": {
+          "type": "text",
+          "optional": true,
+          "values": ["owner", "agent", "untrusted", "imported", "system"],
+          "mark": "metadata"
+        }
       },
       "primaryKey": ["id"]
     },
     "invited_starts": {
       "columns": {
         "start": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "event": { "type": "text", "mark": "metadata" },
+        "sender": { "type": "text", "optional": true, "mark": "metadata" },
+        "is_open": { "type": "flag", "mark": "metadata" },
         "day": { "type": "text", "mark": "metadata" },
-        "sender": { "type": "text", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["start"]
+    },
+    "open_invitations": {
+      "columns": {
+        "event": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "seen_at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["event"]
     },
     "contacts_sent": {
       "columns": {

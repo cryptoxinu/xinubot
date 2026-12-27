@@ -79,6 +79,11 @@ export class FakeEngine implements EngineControl {
     return Promise.resolve();
   }
 
+  lookAgain(actionId: string): Promise<void> {
+    this.told.push(`look again ${actionId}`);
+    return Promise.resolve();
+  }
+
   underWay(runId: string): boolean {
     const row = this.#h().store.readTx((r) => r.prepare('SELECT state FROM runs WHERE id = ?').get([runId]));
     return ['queued', 'running', 'needs_owner'].includes(String(row?.['state']));

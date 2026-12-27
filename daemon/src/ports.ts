@@ -72,6 +72,8 @@ export interface EngineControl {
   /** `expectedBackAt`: when the Mac is expected back, where the pause comes before a planned stop (R-343). */
   pause(by: string, expectedBackAt?: number): Promise<void>;
   resume(by: string): Promise<void>;
+  /** One look at what became of an effect of which nobody knows it. It only reads, and what it finds stands in the action. */
+  lookAgain(actionId: string): Promise<void>;
 }
 
 export interface CallContext {

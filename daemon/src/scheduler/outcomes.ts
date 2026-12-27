@@ -13,7 +13,7 @@ import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.
 import { count, deliver, deliveredBy, openResults } from './delivery.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
-import { foldedIn, move, putOff, saveState, stateAccount } from './occurrences.ts';
+import { foldedIn, move, putOff, saveState, splitOff, stateAccount } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { findJob, isOnTime, recheck } from './registries.ts';
 import { REFUSED, type Refusal, isOurs } from './right.ts';
@@ -70,7 +70,9 @@ export class Outcomes {
   }
 
   /** The code of a firing has answered. A run that is wanted is given by its id. */
-  found(t: Tx, given: Fired, found: Found): string | null {
+  found(t: Tx, asked: Fired, found: Found): string | null {
+    const { later = [] } = found;
+    const given = later.length === 0 ? asked : { ...asked, all: splitOff(t, asked.all, later) };
     const [first, ...others] = given.all;
     if (first === undefined) return null;
     if (found.is === 'gone') {

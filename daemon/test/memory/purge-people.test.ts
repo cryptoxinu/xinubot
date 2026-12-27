@@ -75,6 +75,15 @@ test('purge.people: what a forgotten address book said of somebody goes, and wha
   x.tx((tx) => people.merge(tx, two, three, 'owner'));
   reads(OTHER, card('c1', 'Ben Holt', 'ben'));
   undoRow(x, 'Quokkatown');
+  // Beside a permission of another account, the digests of people of this book.
+  x.tx((tx) =>
+    tx
+      .prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)')
+      .run([
+        ...[OTHER, 'group:grt_1', JSON.stringify({ group: 'g', book: ACCOUNT, known: ['d1'] })],
+        x.clock.now(),
+      ]),
+  );
   const places = columnsWith(x).map((c) => c.split(':')[0]);
   for (const place of ['entities.name', 'entities.handles', 'memory_audit.before', 'cursors.position'])
     assert.ok(places.includes(place), place);
@@ -82,6 +91,10 @@ test('purge.people: what a forgotten address book said of somebody goes, and wha
   await forget(x, `from:${ACCOUNT}`);
   assert.deepEqual(columnsWith(x), []);
   assert.deepEqual(traces(x.dir.root), []);
+  assert.deepEqual(
+    x.store.readTx((r) => r.prepare("SELECT 1 FROM cursors WHERE stream GLOB 'group:*'").all()),
+    [],
+  );
   assert.deepEqual(
     all()
       .filter((p) => p.name !== '')

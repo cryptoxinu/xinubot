@@ -6,11 +6,12 @@ import {
   countOf,
   instancesOf,
   keyOf,
-  lasting,
   newBudget,
   parseRule,
   ruleText,
   spend,
+  startsAmong,
+  TooMuch,
 } from '../calendar/recurrence.ts';
 import {
   type EventTime,
@@ -22,6 +23,9 @@ import {
   timedAt,
   utcOf,
 } from '../calendar/time.ts';
+import { Unreadable } from '../calendar/became.ts';
+import { type Lasts, endAfter, lasting } from '../calendar/clock.ts';
+import { isCalledByOwner } from '../calendar/whose.ts';
 import type { Attendee, EventChanges, EventDraft, FoundEvent } from '../calendar/types.ts';
 import {
   type Component,
@@ -36,9 +40,11 @@ import {
   withLines,
   written,
 } from './lines.ts';
-import { zoneComponent, zoneIn } from './zones.ts';
+import { type Years, zoneComponent, zoneIn } from './zones.ts';
 
 export { NotSaid } from '../calendar/recurrence.ts';
+
+const MINUTE_MS = 60_000;
 
 // One entry of a calendar as a server keeps it: an event, or a series with everything that was changed in it.
 
@@ -55,17 +61,37 @@ export interface Entry {
   /** The zone in which a whole day of this calendar begins. */
   days: string;
   budget: Budget;
+  /** Of which time somebody asks. Without it that is the time of each event, and some years after it. */
+  asked?: Asked;
 }
+/** `start`: left out where the time of the event itself counts, too. */
+export interface Asked {
+  start?: number;
+  end: number;
+}
+type Reading = Pick<Entry, 'file' | 'owners' | 'asked'>;
+/** So many years after an event the clocks of a zone that is not known by its name are looked at. */
+const YEARS_AFTER = 5;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+const yearOf = (at: number): number => new Date(at).getUTCFullYear();
+/** A day more at each end, for a year begins at another moment on each clock. */
+const yearsFor = (asked: Asked | undefined, year: number): Years => ({
+  from: asked?.start === undefined ? year : yearOf(asked.start - DAY_MS),
+  to: (asked === undefined ? year + YEARS_AFTER - 1 : yearOf(asked.end + DAY_MS)) + 1,
+});
 /** A file that names more zones than this is none that is read here. */
 const MOST_ZONES = 60;
-const MINUTE_MS = 60_000;
 
-const unreadable = (): XinuError => new XinuError('provider_error', 'this event cannot be read');
+const unreadable = (): XinuError => new Unreadable();
+
+/** The number that an event keeps in whichever calendar it is put. */
+export const uidOf = (v: Component): string => lineOf(v, 'UID')?.value.trim() ?? '';
 
 // -- Times
 
 /** `VALUE=DATE` or its form says that it is a day. A time that names no zone is on the clock of whoever looks. */
-function timeOf(value: string, line: Line | undefined, file: Component, owners: string): EventTime {
+function timeOf(value: string, line: Line | undefined, e: Reading): EventTime {
+  const { file, owners } = e;
   const [, y, m, d, hh, mm, z] =
     /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(?:\d{2})?(Z)?)?$/.exec(value.trim()) ?? [];
   if (y === undefined || m === undefined || d === undefined) throw unreadable();
@@ -74,7 +100,11 @@ function timeOf(value: string, line: Line | undefined, file: Component, owners: 
     if (hh === undefined || mm === undefined) return { kind: 'all_day', date } as const;
     const named = paramOf(line, 'TZID');
     const timeZone =
-      z !== undefined ? 'UTC' : named === undefined ? owners : zoneIn(named, file, owners, date);
+      z !== undefined
+        ? 'UTC'
+        : named === undefined
+          ? owners
+          : zoneIn(named, file, owners, yearsFor(e.asked, Number(y)));
     if (timeZone === null) throw unreadable();
     return { kind: 'timed', at: `${date}T${hh}:${mm}`, timeZone } as const;
   })();
@@ -85,12 +115,12 @@ function timeOf(value: string, line: Line | undefined, file: Component, owners: 
   }
   return time;
 }
-const timeIn = (c: Component, name: string, e: Pick<Entry, 'file' | 'owners'>): EventTime | null => {
+const timeIn = (c: Component, name: string, e: Reading): EventTime | null => {
   const line = lineOf(c, name);
-  return line === undefined ? null : timeOf(line.value, line, e.file, e.owners);
+  return line === undefined ? null : timeOf(line.value, line, e);
 };
-const timesIn = (c: Component, name: string, e: Pick<Entry, 'file' | 'owners'>): EventTime[] =>
-  linesOf(c, name).flatMap((l) => l.value.split(',').map((v) => timeOf(v, l, e.file, e.owners)));
+const timesIn = (c: Component, name: string, e: Reading): EventTime[] =>
+  linesOf(c, name).flatMap((l) => l.value.split(',').map((v) => timeOf(v, l, e)));
 
 const LONG = /^([+-])?P(?:(\d{1,4})W)?(?:(\d{1,5})D)?(?:T(?:(\d{1,5})H)?(?:(\d{1,6})M)?(?:(\d{1,8})S)?)?$/;
 /** How long an event says it lasts: days, which are as long as the clocks make them, and seconds. Null: it does not. */
@@ -108,7 +138,7 @@ const secondsIn = (c: Component, name: string): number =>
   Number(/T\d{4}(\d{2})/.exec(lineOf(c, name)?.value ?? '')?.[1] ?? 0);
 const DAY_SECONDS = 86_400;
 /** When it is over. Within a minute it lasts to the end of that one, for else its time would be free while it goes on. */
-function endOf(c: Component, start: EventTime, e: Pick<Entry, 'file' | 'owners'>): EventTime {
+function endOf(c: Component, start: EventTime, e: Reading): EventTime {
   const said = timeIn(c, 'DTEND', e);
   if (start.kind === 'all_day') {
     const long = said === null ? lastingOf(c) : null;
@@ -125,11 +155,18 @@ function endOf(c: Component, start: EventTime, e: Pick<Entry, 'file' | 'owners'>
   }
   const long = lastingOf(c);
   if (long === null || long.days + long.seconds === 0) return start;
-  const at = Temporal.Instant.fromEpochMilliseconds(utcOf(start, e.owners))
-    .toZonedDateTimeISO(start.timeZone)
-    .add({ days: long.days });
-  const minutes = Math.ceil((secondsIn(c, 'DTSTART') + long.seconds) / 60);
-  return timedAt(at.epochMilliseconds + minutes * MINUTE_MS, start.timeZone);
+  return endAfter(start, inMinutes(c, long));
+}
+const inMinutes = (c: Component, long: { days: number; seconds: number }): Lasts => ({
+  ...{ days: long.days, minutes: Math.ceil((secondsIn(c, 'DTSTART') + long.seconds) / 60) },
+});
+/** What it says of days itself, for whoever works out when another one of it ends. Hours are the same by any clock. */
+function lastsOf(c: Component): { lasts?: Lasts } {
+  const [begins, ends] = [lineOf(c, 'DTSTART')?.value.trim() ?? '', lineOf(c, 'DTEND')];
+  // On the clock of UTC a day is 24 hours, and there it is told on that of the owner.
+  if (ends !== undefined || !/T\d+$/.test(begins)) return {};
+  const long = lastingOf(c);
+  return long === null || long.days === 0 ? {} : { lasts: inMinutes(c, long) };
 }
 
 // -- Reading
@@ -138,7 +175,7 @@ function endOf(c: Component, start: EventTime, e: Pick<Entry, 'file' | 'owners'>
 export function entryIn(
   text: string,
   owners: string,
-  { days = owners, budget = newBudget() }: { days?: string; budget?: Budget } = {},
+  { days = owners, budget = newBudget(), asked }: Partial<Pick<Entry, 'days' | 'budget' | 'asked'>> = {},
 ): Entry | null {
   const file = componentsIn(text).find((c) => c.name === 'VCALENDAR');
   if (file === undefined || file.parts.filter((p) => p.name === 'VTIMEZONE').length > MOST_ZONES)
@@ -146,16 +183,20 @@ export function entryIn(
   const events = file.parts.filter((p) => p.name === 'VEVENT');
   if (events.length === 0) return null;
   const master = events.find((v) => lineOf(v, 'RECURRENCE-ID') === undefined) ?? null;
+  const reading: Reading = { file, owners, ...(asked === undefined ? {} : { asked }) };
   const changed = new Map(
     events.flatMap((v) => {
       const line = lineOf(v, 'RECURRENCE-ID');
       if (line === undefined) return [];
       if (paramOf(line, 'RANGE') !== undefined) throw new NotSaid();
-      return [[keyOf(timeOf(line.value, line, file, owners)), v] as const];
+      return [[keyOf(timeOf(line.value, line, reading)), v] as const];
     }),
   );
-  return { file, master, changed, owners, days, budget };
+  return { ...reading, master, changed, days, budget };
 }
+/** Days are taken out of this series, or put into it. */
+const hasOwnDays = (master: Component): boolean =>
+  ['EXDATE', 'RDATE'].some((name) => lineOf(master, name) !== undefined);
 export const repeats = (e: Entry): boolean =>
   e.master?.lines.some((l) => ['RRULE', 'RDATE', 'EXRULE'].includes(l.name)) === true;
 
@@ -179,7 +220,8 @@ function seriesOf(e: Entry, master: Component): Series {
     throw new NotSaid();
   }
   const except = new Set([...timesIn(master, 'EXDATE', e).map(keyOf), ...e.changed.keys()]);
-  return { start, end: endOf(master, start, e), rule, except, also: timesIn(master, 'RDATE', e) };
+  const span = { start, end: endOf(master, start, e), ...lastsOf(master) };
+  return { ...span, rule, except, also: timesIn(master, 'RDATE', e) };
 }
 
 const ANSWERS: Readonly<Record<string, Attendee['response']>> = {
@@ -206,6 +248,7 @@ function eventOf(
     start: EventTime;
     end: EventTime;
     rule?: string;
+    fixedDays?: true;
     comesBack: boolean;
   },
 ): FoundEvent {
@@ -229,13 +272,15 @@ function eventOf(
   const rooms = linesOf(v, 'ATTENDEE')
     .filter(isRoom)
     .map((l) => paramOf(l, 'CN') ?? (addressOf(l) || 'a room'));
-  const isMine = lineOf(v, 'ORGANIZER') === undefined || isMe(organiser);
+  const caller = lineOf(v, 'ORGANIZER') === undefined ? null : isMe(organiser) ? 'owner' : 'other';
+  const isMine = isCalledByOwner(caller, guests.length);
   const status = text('STATUS').toUpperCase();
-  const richer = (['location', 'notes'] as const).filter((k) => isRicher(v, k));
+  const richer = [...(['location', 'notes'] as const).filter((k) => isRicher(v, k)), ...finerIn(v, at.start)];
   const mine = attendees.find((a) => a.isMe);
   return {
     ...{ id: at.id, seriesId: at.seriesId, version: n.version, title: text('SUMMARY') },
-    ...{ start: at.start, end: at.end },
+    ...optional('ref', uidOf(v)),
+    ...{ start: at.start, end: at.end, ...lastsOf(v) },
     ...{ startUtc: utcOf(at.start, e.days), endUtc: utcOf(at.end, e.days) },
     ...{ ...optional('location', text('LOCATION')), ...optional('notes', text('DESCRIPTION')) },
     ...{ ...optional('organiser', organiser), isMine, attendees, rooms },
@@ -246,6 +291,7 @@ function eventOf(
     status: status === 'CANCELLED' ? 'cancelled' : status === 'TENTATIVE' ? 'tentative' : 'confirmed',
     isFree: text('TRANSP').toUpperCase() === 'TRANSPARENT',
     ...(at.comesBack ? { comesBack: true as const } : {}),
+    ...(at.fixedDays === true ? { fixedDays: true as const } : {}),
     ...(richer.length === 0 ? {} : { richer }),
   };
 }
@@ -288,6 +334,15 @@ const isRicher = (v: Component, k: keyof typeof TWICE): boolean => {
     lineOf(v, plain)?.params.some(([name]) => !PLAIN_PARAMS.has(name)) === true
   );
 };
+/** Those of its times that have seconds, which nobody is told here. */
+function finerIn(v: Component, start: EventTime): ('start' | 'end')[] {
+  if (start.kind === 'all_day') return [];
+  const isEnd = secondsIn(v, 'DTEND') !== 0 || (lastingOf(v)?.seconds ?? 0) % 60 !== 0;
+  return [
+    ...(secondsIn(v, 'DTSTART') === 0 ? [] : (['start'] as const)),
+    ...(isEnd ? (['end'] as const) : []),
+  ];
+}
 /** One of a series comes back when the series has it again as its rule makes it, with what was its own laid over it. */
 const oneComesBack = (e: Entry, own: Component | undefined): boolean =>
   e.master !== null &&
@@ -328,6 +383,7 @@ export function wholeOf(e: Entry, n: Named): FoundEvent | null {
   if (repeats(e))
     return eventOf(e.master, e, n, {
       ...{ id: n.id, seriesId: n.id, start, end, rule: ruleIn(e.master), comesBack: false },
+      ...(e.changed.size > 0 || hasOwnDays(e.master) ? { fixedDays: true as const } : {}),
     });
   const [from, to] = shownTimes(start, end, e.owners);
   const comesBack = isPlain(e.master) && e.changed.size === 0;
@@ -432,6 +488,17 @@ function ruleFor(text: string, start: EventTime): Line {
 }
 const maybe = (name: string, text: string): Line[] => (text === '' ? [] : [plainLine(name, textFor(text))]);
 
+/** One that says itself how many days it lasts goes on saying that, for as long as it does. */
+function endLines(v: Component, start: EventTime, end: EventTime): Record<string, Line[]> {
+  const { lasts } = lastsOf(v);
+  const isKept =
+    lasts !== undefined &&
+    start.kind === 'timed' &&
+    // On the clock of UTC a day would mean another length.
+    timeLine('DTSTART', start).params.length > 0 &&
+    isSameTime(endAfter(start, lasts), end);
+  return isKept ? { DTEND: [] } : { DTEND: [timeLine('DTEND', end)], DURATION: [] };
+}
 /** Lays a change over an event, and leaves everything there that it does not speak of. */
 function laid(v: Component, d: EventChanges, start: EventTime, now: number): Component {
   const count = Number(lineOf(v, 'SEQUENCE')?.value ?? 0);
@@ -444,7 +511,10 @@ function laid(v: Component, d: EventChanges, start: EventTime, now: number): Com
       : { ...{ LOCATION: maybe('LOCATION', d.location), GEO: [], 'X-APPLE-STRUCTURED-LOCATION': [] } }),
     ...(d.notes === undefined ? {} : { DESCRIPTION: maybe('DESCRIPTION', d.notes), 'X-ALT-DESC': [] }),
     ...(isMoved && d.start !== undefined && d.end !== undefined
-      ? { DTSTART: [timeLine('DTSTART', d.start)], DTEND: [timeLine('DTEND', d.end)], DURATION: [] }
+      ? {
+          DTSTART: [timeLine('DTSTART', d.start)],
+          ...endLines(v, d.start, d.end),
+        }
       : {}),
     ...(d.recurrence === undefined
       ? {}
@@ -495,39 +565,80 @@ export function wholeChanged(e: Entry, d: EventChanges, now: number): string {
   let made = laid(master, d, next, now);
   if (!repeats(e)) return fileOf(e.file, [made]);
   if (d.recurrence === '') return fileOf(e.file, [withLines(made, { RDATE: [], EXDATE: [], EXRULE: [] })]);
-  if (JSON.stringify(next) === JSON.stringify(start)) return fileOf(e.file, [made, ...e.changed.values()]);
+  const isAtOnce = JSON.stringify(next) === JSON.stringify(start);
+  if (isAtOnce && d.recurrence === undefined) return fileOf(e.file, [made, ...e.changed.values()]);
 
   const [out, also] = [timesIn(master, 'EXDATE', e), timesIn(master, 'RDATE', e)];
   if (next.kind !== start.kind && out.length + also.length + e.changed.size > 0)
     throw new XinuError(
-      'unsupported',
+      'conflict',
       'single ones of this series were changed, so it cannot become one of whole days, or of hours, from here',
     );
   // One that was added at an hour of its own has no place in the series that anybody could move.
-  if (also.some((t) => t.kind !== start.kind || !isSameTime(t, onDayOf(t, start, start))))
+  if (!isAtOnce && also.some((t) => t.kind !== start.kind || !isSameTime(t, onDayOf(t, start, start))))
     throw new XinuError(
-      'unsupported',
+      'conflict',
       'this series has days of its own at other hours, so its time is changed in the calendar app',
     );
-  const moved = (t: EventTime): EventTime => shifted(t, start, next);
-  made = withLines(made, {
-    EXDATE: out.map((t) => timeLine('EXDATE', moved(t))),
-    RDATE: also.map((t) => timeLine('RDATE', moved(t))),
-  });
-  const changed = [...e.changed.values()].map((v) => {
+  const moved = (t: EventTime): EventTime => (isAtOnce ? t : shifted(t, start, next));
+  const stands = [...e.changed.values()].map((v) => {
     const was = timeIn(v, 'RECURRENCE-ID', e);
+    if (was === null) throw unreadable();
+    return { v, was };
+  });
+  if (!isAtOnce) made = withLines(made, { RDATE: also.map((t) => timeLine('RDATE', moved(t))) });
+  const left = leftIn(e, made, [...out, ...stands.map((x) => x.was)], moved);
+  const kept = out.filter((t) => left.has(keyOf(t)));
+  if (!isAtOnce || kept.length < out.length)
+    made = withLines(made, { EXDATE: kept.map((t) => timeLine('EXDATE', moved(t))) });
+  const changed = stands.flatMap(({ v, was }) => {
+    if (!left.has(keyOf(was))) return [];
+    if (isAtOnce) return [v];
     const at = timeIn(v, 'DTSTART', e);
-    if (was === null || at === null) throw unreadable();
+    if (at === null) throw unreadable();
     const id = withLines(v, { 'RECURRENCE-ID': [timeLine('RECURRENCE-ID', moved(was))] });
     // One that was not moved itself goes with the series.
     if (keyOf(at) !== keyOf(was)) return id;
     const begins = moved(at);
-    const ends = lasting({ start: at, end: endOf(v, at, e) }, begins);
-    return withLines(id, {
-      ...{ DTSTART: [timeLine('DTSTART', begins)], DTEND: [timeLine('DTEND', ends)], DURATION: [] },
-    });
+    const ends = lasting({ start: at, end: endOf(v, at, e), ...lastsOf(v) }, begins);
+    return withLines(id, { DTSTART: [timeLine('DTSTART', begins)], ...endLines(id, begins, ends) });
   });
   return fileOf(e.file, [made, ...changed]);
+}
+/**
+ * The keys of those days that were taken out of a series or changed in it, and that it still has once it is another one.
+ * One that lies behind its new end goes with all the others there. Any other that it does not have any more has no place
+ * that somebody could name, and then nothing is changed.
+ */
+function leftIn(
+  e: Entry,
+  made: Component,
+  all: readonly EventTime[],
+  moved: (t: EventTime) => EventTime,
+): Set<string> {
+  if (all.length === 0 || e.master === null) return new Set();
+  const none = new XinuError(
+    'conflict',
+    'single days of this series were changed or taken out, and nobody can say which days those are then, so it is changed in the calendar app',
+  );
+  let [before, after, end] = [new Set<string>(), new Set<string>(), Infinity];
+  try {
+    const next = seriesOf({ ...e, budget: newBudget() }, made);
+    before = startsAmong(seriesOf({ ...e, budget: newBudget() }, e.master), all);
+    after = startsAmong(next, all.map(moved));
+    if (next.rule.count !== undefined || next.rule.until !== undefined)
+      end = countOf(next.rule, next.start, next.end, MOST)?.end ?? Infinity;
+  } catch (x) {
+    if (x instanceof NotSaid || x instanceof TooMuch) throw none;
+    throw x;
+  }
+  const left = new Set<string>();
+  for (const t of all) {
+    // One that never was in it stands there as it did.
+    if (after.has(keyOf(moved(t))) || !before.has(keyOf(t))) left.add(keyOf(t));
+    else if (utcOf(moved(t), e.days) < end) throw none;
+  }
+  return left;
 }
 /** The day of one of a series, on the clock of that series. */
 const dayOfOne = (t: EventTime, series: EventTime): string =>

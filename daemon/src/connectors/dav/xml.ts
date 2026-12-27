@@ -1,3 +1,4 @@
+import { othersFirst } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import { LIMITS } from '../../documents/limits.ts';
 import { type Attributes, readXml } from '../../documents/xml.ts';
@@ -11,6 +12,8 @@ export interface Element {
 }
 /** Elements of one answer. A calendar of ten years has fewer. */
 const MOST_ELEMENTS = 1_000_000;
+/** So much of an answer is read at a stretch, for a calendar can be 30 MB long. */
+const AT_A_TIME = 256 * 1024;
 
 /** What nobody here reads is told in one sentence, whichever way it is broken. */
 const unreadable = (): XinuError =>
@@ -21,7 +24,10 @@ async function treeOf(body: Buffer): Promise<Element> {
   const path = [top];
   let n = 0;
   const only = async function* (): AsyncGenerator<Buffer> {
-    yield await Promise.resolve(body);
+    for (let at = 0; at === 0 || at < body.length; at += AT_A_TIME) {
+      if (at > 0) await othersFirst();
+      yield body.subarray(at, at + AT_A_TIME);
+    }
   };
   try {
     await readXml('the answer', only(), {

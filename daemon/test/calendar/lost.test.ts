@@ -121,6 +121,7 @@ both(
       assert.ok(earlier.every((id) => x.action(id).state === 'confirmed'));
       earlier.push(x.actionOf(c).id);
       await w.end();
+      await pass(x, 70_000);
     }
   },
 );
@@ -158,17 +159,20 @@ both('calendar.late_change, the same once more is the same try, and never a seco
   assert.equal(live(x).length, 1);
   await tooLate(x);
   assert.deepEqual([x.actionOf(c).state, x.actionOf(again).state], ['confirmed', 'confirmed']);
-  // Once both are known, one more of the same is meant as one more.
-  assert.equal(factsOf(await x.tool(later, 'create', gym))['done'], 'create');
+  // It is there by now, so one more is made only when the owner wants one more.
+  assert.match(textOf(await x.tool(later, 'create', gym)), /is in the calendar, so nothing was made/);
+  assert.equal(live(x).length, 1);
+  assert.equal(factsOf(await x.tool(later, 'create', { ...gym, another: true }))['done'], 'create');
   assert.equal(live(x).length, 2);
   await later.end();
 });
 
-both('calendar.late_change, what has not come for ten minutes was not done', async (x) => {
+both('calendar.late_change, what has not come for ten minutes is still not known', async (x) => {
   x.book(sam).put({ title: 'Dentist', start: at('08:00') });
   const before = await x.atWork();
   const target = await named(x, before, 'Dentist');
   await before.end();
+  let n = 0;
   for (const [op, args] of [
     ['create', gym],
     ['update', { ...target, changes: { title: 'Doctor' } }],
@@ -179,12 +183,13 @@ both('calendar.late_change, what has not come for ten minutes was not done', asy
     x.calendars.holdsNext = true;
     const c = await soon(x, x.begin(w, op, args));
     const { id } = x.actionOf(c);
-    assert.deepEqual([x.action(id).state, open(x)], ['unconfirmed', 1], `${op}: ${textOf(c)}`);
+    n += 1;
+    assert.deepEqual([x.action(id).state, open(x)], ['unconfirmed', n], `${op}: ${textOf(c)}`);
     // A stop in between forgets nothing of it.
     if (op === 'create') await x.restart();
     else await w.end();
     await tooLate(x);
-    assert.deepEqual([x.action(id).state, open(x)], ['failed', 0], op);
+    assert.deepEqual([x.action(id).state, open(x)], ['unconfirmed', n], op);
   }
   assert.deepEqual([live(x).length, live(x, 'Dentist').length], [0, 1]);
 });
@@ -204,25 +209,31 @@ both('calendar.lost_answer, an answer that is looked up says for which time it w
   await w.end();
 });
 
-both('calendar.lost_answer, a deletion that the next daemon looks up has its Undo', async (x) => {
-  const e = x.book(sam).put({ title: 'Dentist', start: at('08:00') });
-  const w = await x.atWork();
-  const target = await named(x, w, 'Dentist');
-  const over = Promise.withResolvers<undefined>();
-  x.calendars.after = (one) => {
-    if (one.method === 'GET') return Promise.resolve();
-    over.resolve(undefined);
-    return new Promise(() => undefined);
-  };
-  void x.begin(w, 'delete', target).catch(() => undefined);
-  await over.promise;
-  x.calendars.after = () => Promise.resolve();
-  await x.restart();
-  await pass(x, 20_000);
-  assert.deepEqual([e.gone, x.changes().length], [true, 1]);
-  await x.undo();
-  assert.equal(live(x, 'Dentist').length, 1);
-});
+both(
+  'calendar.lost_answer, a deletion that the next daemon looks up has its Undo where the service proves it',
+  async (x, _, p) => {
+    const e = x.book(sam).put({ title: 'Dentist', start: at('08:00') });
+    const w = await x.atWork();
+    const target = await named(x, w, 'Dentist');
+    const over = Promise.withResolvers<undefined>();
+    x.calendars.after = (one) => {
+      if (one.method === 'GET') return Promise.resolve();
+      over.resolve(undefined);
+      return new Promise(() => undefined);
+    };
+    void x.begin(w, 'delete', target).catch(() => undefined);
+    await over.promise;
+    x.calendars.after = () => Promise.resolve();
+    await x.restart();
+    await pass(x, 20_000);
+    assert.equal(e.gone, true);
+    // Microsoft says no more than that it is not there, which it says of one that was moved as well.
+    assert.equal(x.changes().length, p === 'google' ? 1 : 0);
+    if (p === 'microsoft') return;
+    await x.undo();
+    assert.equal(live(x, 'Dentist').length, 1);
+  },
+);
 
 both('calendar.lost_answer, an event that was put into another calendar meanwhile is found', async (x) => {
   const book = x.book(sam);

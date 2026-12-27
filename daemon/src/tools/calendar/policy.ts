@@ -46,6 +46,7 @@ function whyAsk({ target, store, effect }: ProposedAction): Ask[] {
     // A permission names people, and nobody can have meant somebody whom the service does not name.
     ...(hidesPeople ? [signature('hidden_people')] : []),
     ...(aim.comesBack === true ? [] : [signature('no_way_back')]),
+    ...(aim.beside === undefined ? [] : [signature('second_one')]),
   ];
 }
 const digestOf = (x: unknown): string => createHash('sha256').update(JSON.stringify(x)).digest('hex');

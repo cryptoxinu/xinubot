@@ -314,6 +314,17 @@ private let makers: [String: [String]] = {
     #expect(ids(held) == ["use_now", "unfollow"])
   }
 
+  /// Nobody knows whether it was made, and no "OK" puts that away: it is looked for, or the owner says it.
+  @Test func whatNobodyCanConfirmIsLookedForOrSettledByTheOwner() {
+    func titles(_ actions: [NoticeAction]) -> [String] {
+      catalog.actions(
+        samples.card(Samples.notice("Not known.", code: "outcome_unknown", actions)), CardStatus()
+      ).map { String(localized: $0.title) }
+    }
+    #expect(titles([.lookAgain, .notThere]) == ["Look again", "It is not there"])
+    #expect(titles([.lookAgain, .notDone]) == ["Look again", "It was not done"])
+  }
+
   @Test func aLostFileSaysSoAndNothingMore() {
     let blob = String(repeating: "a", count: 64)
     let there = AttachmentBlock(blob: blob, name: "plan.pdf", mediaType: "application/pdf", size: 9)

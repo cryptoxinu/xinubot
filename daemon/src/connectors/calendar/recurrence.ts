@@ -1,6 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { textIn } from '../shared/api-reader.ts';
+import { type Lasts, lasting } from './clock.ts';
 import {
   type EventTime,
   type TimeRange,
@@ -9,9 +10,9 @@ import {
   instantOf,
   isThere,
   midnightOf,
-  timedAt,
   utcOf,
 } from './time.ts';
+import type { EventChanges, FoundEvent } from './types.ts';
 
 const DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
 type Day = (typeof DAYS)[number];
@@ -223,6 +224,7 @@ function periodsTo(r: Rule, first: Temporal.PlainDate, to: Temporal.PlainDate): 
 export interface Series {
   start: EventTime;
   end: EventTime;
+  lasts?: Lasts;
   rule: Rule;
   /** Of the rule itself, left out: the start of each, as `keyOf` writes it. */
   except: ReadonlySet<string>;
@@ -237,29 +239,6 @@ export interface Instance {
 }
 const dateOf = (t: EventTime): string => (t.kind === 'timed' ? t.at.slice(0, 10) : t.date);
 export const keyOf = (t: EventTime): string => (t.kind === 'timed' ? String(utcOf(t, 'UTC')) : t.date);
-
-/**
- * An event that begins at `start` and lasts as long as this one: whole days by the calendar, else by the clock. Its end stays
- * in a zone of its own, as that of a flight, and else goes along into the zone of the start.
- */
-export function lasting(like: Pick<Series, 'start' | 'end'>, start: EventTime): EventTime {
-  if (start.kind === 'all_day') {
-    const { days } = Temporal.PlainDate.from(dateOf(like.start)).until(dateOf(like.end), {
-      largestUnit: 'day',
-    });
-    return { kind: 'all_day', date: dayAfter(start.date, Math.max(1, days)) };
-  }
-  const long =
-    like.start.kind === 'timed' && like.end.kind === 'timed'
-      ? utcOf(like.end, 'UTC') - utcOf(like.start, 'UTC')
-      : 0;
-  const isApart =
-    like.start.kind === 'timed' && like.end.kind === 'timed' && like.start.timeZone !== like.end.timeZone;
-  return timedAt(
-    utcOf(start, 'UTC') + long,
-    isApart && like.end.kind === 'timed' ? like.end.timeZone : start.timeZone,
-  );
-}
 
 /** Whether a start still lies within `UNTIL`, which counts itself in. */
 function isWithin(r: Rule, start: EventTime): boolean {
@@ -325,6 +304,19 @@ export function instancesOf(
   }
   for (const t of s.also) add(t);
   return [...out.values()].sort((a, b) => at(a.start) - at(b.start));
+}
+/** Those of these times at which one of the series begins, as `keyOf` writes them. What was taken out of it counts, too. */
+export function startsAmong(s: Series, all: readonly EventTime[], budget?: Budget): Set<string> {
+  if (all.length === 0) return new Set();
+  const [at, wanted] = [all.map((t) => utcOf(t, 'UTC')), new Set(all.map(keyOf))];
+  const range = { start: Math.min(...at), end: Math.max(...at) + 1 };
+  const there = instancesOf(
+    { ...s, except: new Set() },
+    range,
+    'UTC',
+    budget === undefined ? {} : { budget },
+  );
+  return new Set(there.map((i) => i.key).filter((k) => wanted.has(k)));
 }
 const YEAR_MS = 366 * 86_400_000;
 const MOST_YEARS = 60;
@@ -394,6 +386,31 @@ export function movedRule(rule: Rule, from: EventTime, to: EventTime): Rule | nu
     byDay: days === 0 ? rule.byDay : rule.byDay.map((d) => ({ ...d, day: shifted(d.day) })),
     ...(rule.until === undefined ? {} : { until: lastOf(rule.until, days, from, to) }),
   };
+}
+/** The days of a rule and nothing of where it ends, with those named that it takes from its first event. */
+function patternOf(r: Rule, start: EventTime): string {
+  const first = Temporal.PlainDate.from(dateOf(start));
+  const isPlain = r.byDay.length === 0 && r.byMonthDay.length === 0;
+  const byDay = isPlain && r.every === 'WEEKLY' ? [{ day: dayOf(first) }] : r.byDay;
+  const byMonthDay = isPlain && r.every === 'MONTHLY' ? [first.day] : r.byMonthDay;
+  return JSON.stringify([
+    ...[r.every, r.interval, byDay.map((d) => `${'nth' in d ? (d.nth ?? '') : ''}${d.day}`).sort()],
+    ...[byMonthDay.toSorted(), r.byMonth.toSorted(), r.bySetPos.toSorted(), r.weekStart],
+  ]);
+}
+/**
+ * Refuses another rule for a series of which single days were changed or taken out: nobody can say to which of its new days
+ * those belong. Where it goes on or ends, and where all of it moves, says nothing of its days.
+ */
+export function requireSameDays(d: EventChanges, e: FoundEvent | null): void {
+  if (e?.fixedDays !== true || d.recurrence === undefined || d.recurrence === '') return;
+  const start = d.start ?? e.start;
+  const rule = movedRule(parseRule(e.recurrence ?? ''), e.start, start);
+  if (rule === null || patternOf(rule, start) !== patternOf(parseRule(d.recurrence), start))
+    throw new XinuError(
+      'unsupported',
+      'single days of this series were changed, put in or taken out, so how it repeats is changed in the calendar app',
+    );
 }
 /** To the end of the last day, for an end at the old hour would leave out a last event that is later now. */
 function lastOf(until: string, days: number, from: EventTime, to: EventTime): string {

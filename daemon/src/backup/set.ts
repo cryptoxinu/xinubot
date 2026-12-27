@@ -49,6 +49,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings'],
   // Without it the limits of a day for what invitations start would begin anew after a restore.
   'invited_starts',
+  // Without it a yes of the owner would pass for one that the invitation says of itself.
+  'open_invitations',
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],
   // Without them a form that was sent would be a new one after a restore, and could go twice.

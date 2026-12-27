@@ -16,6 +16,7 @@ import {
   type Stored,
   occurrencesWhere,
   patchStored,
+  readOccurrence,
 } from './rows.ts';
 
 FAULT: defineFaultPoints(
@@ -187,6 +188,37 @@ export const foldedIn = (r: Reader, o: Occurrence): Occurrence[] => [
   o,
   ...occurrencesWhere(r, 'folded_into = ?', [o.id]),
 ];
+/**
+ * Those of which nobody can say yet whether they hold wait by themselves from now on, as one, and the others go on without
+ * them. The one that is at work keeps its row: where it is among those that wait, it takes the place of one that goes on.
+ */
+export function splitOff(t: Tx, all: readonly Occurrence[], later: readonly string[]): Occurrence[] {
+  const waits = (o: Occurrence): boolean => later.includes(o.key);
+  const [first] = all;
+  const stays = all.find((o) => !waits(o));
+  if (first === undefined || stays === undefined || !all.some(waits)) return [...all];
+  if (waits(first)) {
+    const put = t.prepare(
+      'UPDATE occurrences SET trigger_key = ?, due_at = ?, event_blob = ?, labels = ? WHERE id = ?',
+    );
+    const lay = (id: string, { key, dueAt, eventBlob = null, labels }: Occurrence): void =>
+      void put.run([key, dueAt, eventBlob, labels === undefined ? null : JSON.stringify(labels), id]);
+    // A key is there once, so the one that is taken over is let go of first.
+    lay(stays.id, { ...stays, key: `moves:${stays.id}` });
+    lay(first.id, stays);
+    lay(stays.id, first);
+  }
+  const now = all.map((o) => readOccurrence(t, o.id));
+  const [next, ...others] = now.filter(waits);
+  if (next !== undefined) {
+    t.prepare(
+      "UPDATE occurrences SET state = 'due', folded_into = NULL, reason = NULL, ended_at = NULL WHERE id = ?",
+    ).run([next.id]);
+    const put = t.prepare('UPDATE occurrences SET folded_into = ? WHERE id = ?');
+    for (const o of others) put.run([next.id, o.id]);
+  }
+  return now.filter((o) => !waits(o));
+}
 export const labelsOfAll = (all: readonly Occurrence[], base: Labels): Labels =>
   all.flatMap((o) => o.labels ?? []).reduce(unionLabels, base);
 

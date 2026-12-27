@@ -10,7 +10,7 @@ export interface Kept {
    * The server names it and says nothing of what is in it, or says that it lies with somebody else, or says nothing of it
    * when it is asked for, or has no mark for it.
    */
-  odd?: 'empty' | 'elsewhere' | 'silent' | 'unmarked';
+  odd?: 'empty' | 'elsewhere' | 'hollow' | 'silent' | 'unmarked';
 }
 export interface Collection {
   name: string;
@@ -26,6 +26,8 @@ export interface Collection {
   /** The server says nothing of whose it is. */
   hidesOwner?: true;
   readOnly?: true;
+  /** Where its whole days begin, as it says itself. */
+  zone?: string;
   isPublic?: true;
   /** It says who else sees it under a second name too, and nobody there. */
   saysTwice?: true;
@@ -62,7 +64,7 @@ export class FakeDav {
   /** By which the server knows the owner. */
   addresses: string[] = [];
   /** Said in the place of an answer, each once, to the questions of this method. Nothing is done then. */
-  readonly refusals: { method: string; answer: Answer }[] = [];
+  readonly refusals: { method: string; answer: Answer; when?: RegExp }[] = [];
   /** The next change is made, and its answer is lost on the way. */
   losesNext = false;
   /** The next change is taken and its line is cut before anything of it is done. `release` does it, however late. */
@@ -123,8 +125,9 @@ export class FakeDav {
   card(c: Collection, name: string, ...lines: string[]): void {
     this.keep(c, name, ['BEGIN:VCARD', 'VERSION:3.0', ...lines, 'END:VCARD', ''].join('\r\n'));
   }
-  refuse(method: string, answer: Answer, times = 1): void {
-    for (let n = 0; n < times; n += 1) this.refusals.push({ method, answer });
+  refuse(method: string, answer: Answer, times = 1, when?: RegExp): void {
+    for (let n = 0; n < times; n += 1)
+      this.refusals.push({ method, answer, ...(when === undefined ? {} : { when }) });
   }
   /** Everything that could have changed something there, whether it did or not. */
   writes(): DavAsked[] {
@@ -151,7 +154,7 @@ export class FakeDav {
       if (/^\/\.well-known\//.test(path)) return { status: 301, headers: { location: '/' }, body: '' };
       if (given !== right)
         return { status: 401, headers: { 'www-authenticate': 'Basic realm="Calendars"' }, body: '' };
-      const at = this.refusals.findIndex((x) => x.method === r.method);
+      const at = this.refusals.findIndex((x) => x.method === r.method && (x.when?.test(path) ?? true));
       if (at >= 0) return this.refusals.splice(at, 1)[0]?.answer ?? {};
       return this.#said(r, path);
     })();
@@ -236,6 +239,11 @@ export class FakeDav {
         : [
             `<C:supported-calendar-component-set><C:comp name="${c.kind === 'tasks' ? 'VTODO' : 'VEVENT'}"/></C:supported-calendar-component-set>`,
           ]),
+      ...(c.zone === undefined
+        ? []
+        : [
+            `<C:calendar-timezone>${['BEGIN:VCALENDAR', 'BEGIN:VTIMEZONE', `TZID:${c.zone}`, 'END:VTIMEZONE', 'END:VCALENDAR'].join('\n')}</C:calendar-timezone>`,
+          ]),
       ...(c.hasStamp ? [`<CS:getctag>tag-${c.version}</CS:getctag>`] : []),
       ...(c.sharedWith === undefined && c.owner === undefined
         ? []
@@ -252,7 +260,9 @@ export class FakeDav {
       if (f.odd === 'silent') return '';
       if (f.odd === 'empty') return response(`${path}${encodeURIComponent(name)}`, '');
       if (f.odd === 'elsewhere') return response(`https://elsewhere.example/${name}`, '');
-      const text = /<c:expand /.test(body) ? (this.expanded.get(name) ?? f.body) : f.body;
+      const full = /<c:expand /.test(body) ? (this.expanded.get(name) ?? f.body) : f.body;
+      // Something stands there, and it is no entry.
+      const text = f.odd === 'hollow' ? 'X-NOTHING:here' : full;
       return response(
         `${path}${encodeURIComponent(name)}`,
         `<getetag>"v${f.version}"</getetag><${field}>${safe(text)}</${field}>`,

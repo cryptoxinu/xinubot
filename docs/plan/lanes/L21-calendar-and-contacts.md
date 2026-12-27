@@ -64,7 +64,7 @@ below.
 |---|---|
 | The field `local` of `EventTime` | It is called `at` |
 | Rule 7: a signature each time, whatever grant exists | A standing permission for exactly these people covers the next invitation; an answer to one is never covered (R-608) |
-| Rule 12: old values after a crash are `not_applied` | For ten minutes nobody knows, and it is looked at again; then it is "not done" (R-633) |
+| Rule 12: old values after a crash are `not_applied` | Nobody knows, and time alone does not change that: it is looked at again for a week, and the owner has "Look again" and "It was not done" on the card (R-633) |
 | Rules 14 and 16: the helper's change notice; `recheck` reads the event again | A change from here asks at once, any other is found within five minutes; the event is read again in `confirm` |
 | Rule 18 and `people.same_person`: the part before `@` is compared exactly | An address is compared in small letters as a whole (R-536) |
 | Rule 19: a card with two addresses joins their rows | Only when the names can be those of one person (R-609) |

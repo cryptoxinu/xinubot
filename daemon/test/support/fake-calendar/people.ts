@@ -57,7 +57,7 @@ const googleCard = (x: Card, n: number, has: (f: string, v: JsonObject) => JsonO
   }),
   ...has('phoneNumbers', {
     phoneNumbers: (x.phones ?? []).map((value) => ({
-      value,
+      ...{ value, metadata: { source: { type: 'CONTACT' } } },
       ...(value.startsWith('+') ? { canonicalForm: value.replaceAll(/[^\d+]/g, '') } : {}),
     })),
   }),

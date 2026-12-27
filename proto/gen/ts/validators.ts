@@ -37257,7 +37257,7 @@ return errors === 0;
 }
 
 const schema326 = {"type":"object","additionalProperties":false,"required":["code","text","actions"],"properties":{"code":{"type":"string"},"text":{"type":"string"},"actions":{"type":"array","items":{"$ref":"#/$defs/NoticeAction"}},"device":{"$ref":"#/$defs/NoticeDevice"},"raise":{"$ref":"#/$defs/NoticeRaise"},"opens":{"$ref":"#/$defs/NoticePlace"},"other":{"$ref":"#/$defs/NoticeOther"},"chips":{"type":"array","items":{"$ref":"#/$defs/VaultChip"},"maxItems":200}}};
-const schema327 = {"type":"string","enum":["ack","undo","undo_all","keep","raise","open","answer_now","not_me","go_on","stop_here","run_now","other","follow","unfollow","use_now"]};
+const schema327 = {"type":"string","enum":["ack","undo","undo_all","keep","raise","open","answer_now","not_me","go_on","stop_here","run_now","other","follow","unfollow","use_now","look_again","not_there","not_done"]};
 
 function validate962(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -37266,7 +37266,7 @@ if(typeof data !== "string"){
 validate962.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((((((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now")) || (data === "not_me")) || (data === "go_on")) || (data === "stop_here")) || (data === "run_now")) || (data === "other")) || (data === "follow")) || (data === "unfollow")) || (data === "use_now"))){
+if(!((((((((((((((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now")) || (data === "not_me")) || (data === "go_on")) || (data === "stop_here")) || (data === "run_now")) || (data === "other")) || (data === "follow")) || (data === "unfollow")) || (data === "use_now")) || (data === "look_again")) || (data === "not_there")) || (data === "not_done"))){
 validate962.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema327.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -55792,7 +55792,7 @@ if(typeof data !== "string"){
 validate1406.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((((((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now")) || (data === "not_me")) || (data === "go_on")) || (data === "stop_here")) || (data === "run_now")) || (data === "other")) || (data === "follow")) || (data === "unfollow")) || (data === "use_now"))){
+if(!((((((((((((((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now")) || (data === "not_me")) || (data === "go_on")) || (data === "stop_here")) || (data === "run_now")) || (data === "other")) || (data === "follow")) || (data === "unfollow")) || (data === "use_now")) || (data === "look_again")) || (data === "not_there")) || (data === "not_done"))){
 validate1406.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema327.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

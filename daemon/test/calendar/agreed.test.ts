@@ -244,11 +244,11 @@ both('calendar.permission, somebody who comes to the calendar after the yes is a
   x.decide(x.actionOf(c).id, 'once');
   team.seenBy.push({ address: LEE, role: 'reader' });
   const said = await x.goOn(w, c, 'decision');
-  assert.ok(asks(said) || /others can see this calendar/.test(textOf(said)), textOf(said));
+  // The call is gone through once more after the yes, and that finds them: the next card stands there at once.
+  assert.ok(asks(said), textOf(said));
   assert.equal(x.calendars.writes().length, 0);
-  // The next card is not the old one once more: it names whoever came, and the yes to it is one write.
-  const anew = asks(said) ? said : await make(x, w, 'Plan', { calendarId: 'Team' });
-  assert.ok(asks(anew), textOf(anew));
+  // It is not the old one once more: it names whoever came, and the yes to it is one write.
+  const anew = said;
   assert.deepEqual((x.actionOf(anew).facts.subject as { readers?: string[] }).readers, [KIM, LEE]);
   for (const who of [KIM, LEE]) assert.ok((await x.shownFor(anew)).includes(who), who);
   assert.ok(isDone(await x.answer(w, anew)));
@@ -267,9 +267,10 @@ both('calendar.permission, somebody who comes to the calendar after the yes is a
   };
   const met = await x.answer(w2, late);
   x.calendars.after = () => Promise.resolve();
-  assert.ok(asks(met) || /others can see this calendar/.test(textOf(met)), textOf(met));
+  // Then it is the last look before the write that stops it, and the call has to be made again.
+  assert.match(textOf(met), /others can see this calendar/);
   assert.ok(looks > 0 && x.calendars.writes().length === 1);
-  const last = asks(met) ? met : await make(x, w2, 'Plan 2', { calendarId: 'Team' });
+  const last = await make(x, w2, 'Plan 2', { calendarId: 'Team' });
   assert.match(await x.shownFor(last), new RegExp(DANA));
   assert.ok(isDone(await x.answer(w2, last)));
   assert.equal(x.calendars.writes().length, 2);

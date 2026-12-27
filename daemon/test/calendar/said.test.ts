@@ -111,8 +111,9 @@ test('calendar.made, one that somebody has deleted since was made', async (t) =>
     if (one.method === 'POST' && e !== undefined) e.gone = true;
     return Promise.resolve();
   };
+  // The service says of our number that it was deleted, and nobody can delete what was never made.
   const c = await x.alone('create', gym);
-  assert.equal(x.actionOf(c).state, 'unconfirmed', textOf(c));
+  assert.equal(x.actionOf(c).state, 'confirmed', textOf(c));
 });
 
 both('calendar.gone, a calendar that is not shown any more is no proof of a deletion', async (x) => {
@@ -392,21 +393,23 @@ test('calendar.own_midnight, a whole day at Microsoft begins at midnight in its 
     void x.book(sam).put({ title, start: day, more: { originalStartTimeZone } });
   put('Regatta', 'New Zealand Standard Time');
   put('Fair', 'UTC');
+  put('Walk', '');
   const { connector } = x.port('calendar');
   const a = x.account(account);
-  // Midnight in Auckland is noon of the day before in Vienna.
+  // Midnight in Auckland is noon of the day before in Vienna. Where Microsoft says no zone, it is the owner's midnight.
   const [noon, midnight] = [Date.parse('2027-01-15T11:00Z'), Date.parse('2027-01-15T23:00Z')];
-  const range = { start: noon - 60_000, end: midnight + 60_000 };
+  const range = { start: noon - 60_000, end: midnight + 61 * 60_000 };
   const { events } = await inTime(x, connector.list(a, range, { isExact: true }));
   assert.deepEqual(
     events.map((e) => [e.title, e.startUtc]),
     [
       ['Regatta', noon],
-      ['Fair', midnight],
+      ['Walk', midnight],
+      ['Fair', midnight + 60 * 60_000],
     ],
   );
   // For whoever asks for the day it is that day, wherever they are.
-  assert.equal(eventsOf(await look(x, '2027-01-16')).length, 2);
+  assert.equal(eventsOf(await look(x, '2027-01-16')).length, 3);
   assert.equal(eventsOf(await look(x, '2027-01-15')).length, 0);
 });
 
