@@ -632,6 +632,39 @@ test('doors.refused: a model that the vendor refuses to a plan is passed over fo
   assert.deepEqual((await nots()).toSorted(), open_);
 });
 
+test('doors.only_public: a key confirmed for one space alone names the other one, and that is what the policy does', async (t) => {
+  const d = await threeModels(t, []);
+  const allow = async (body: Record<string, string[] | boolean>): Promise<void> => {
+    await d.phone.change('POST', '/models/allow', { profile: ITS_ID, ...body });
+    await sign(d);
+  };
+  const goes = (space: string, isPublic: boolean): boolean => {
+    const ref = { provider: 'other', profile: ITS_ID, model: 'swift-1' };
+    const own = contextPolicy(NONE, space);
+    const context = isPublic ? { ...own, dataClass: 'public' as const, private: false } : own;
+    return d.host.port('allowedChain')([ref], context).length === 1;
+  };
+  /** What the app says of each space, against what the policy lets go there. */
+  const held = async (spaces: string[], onlyPublic: string[] | undefined): Promise<void> => {
+    const now = await at(d, ITS_ID);
+    assert.deepEqual([now.spaces?.toSorted(), now.onlyPublic?.toSorted()], [spaces, onlyPublic]);
+    for (const space of spaces)
+      assert.deepEqual(
+        [goes(space, false), goes(space, true)],
+        [onlyPublic?.includes(space) !== true, true],
+        space,
+      );
+  };
+  await allow({ spaces: [], without: ['personal'] });
+  await allow({ spaces: ['work'], every: true });
+  await held(['work'], ['work']);
+  await allow({ spaces: ['personal'], every: true, trainsNot: true });
+  await held(['personal', 'work'], ['work']);
+  assert.equal((await at(d, ITS_ID)).trainsNot, undefined, 'it is not said for each of them');
+  await allow({ spaces: ['work'], every: true, trainsNot: true });
+  await held(['personal', 'work'], undefined);
+});
+
 test('doors.without: a space that is turned off may not use the sign-in any more, once that is signed', async (t) => {
   const d = await threeModels(t, []);
   const allow = (body: Record<string, string[] | boolean>) =>

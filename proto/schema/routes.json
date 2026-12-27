@@ -3963,6 +3963,11 @@
           "description": "The owner has signed, for each of these spaces, that the vendor does not train on what it is sent.",
           "type": "boolean"
         },
+        "onlyPublic": {
+          "description": "Those of these spaces for which that is not signed. From them it gets only what is public.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "noExtraUse": {
           "description": "Of a plan: the word of the owner that nothing is paid beside it is signed and holds.",
           "type": "boolean"

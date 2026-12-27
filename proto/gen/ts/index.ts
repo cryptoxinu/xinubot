@@ -5755,6 +5755,7 @@ export interface ModelSignIn {
   extraUseAsk?: string;
   spaces?: string[];
   trainsNot?: boolean;
+  onlyPublic?: string[];
   noExtraUse?: boolean;
   address?: string;
   usedBy?: string[];

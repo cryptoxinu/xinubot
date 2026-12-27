@@ -163,6 +163,8 @@ export class SignIns {
     // What was said of training was said of the account of a plan, and so was the word on what is paid.
     const trainsNot =
       entries.length > 0 && entries.every((e) => e.trains === 'no') && (x.runtime === null || isPlanOnly);
+    // The policy looks at the word of each space alone (`refusal` of `models/policy-filter.ts`), so it is named alone too.
+    const onlyPublic = entries.filter((e) => e.trains !== 'no').map((e) => e.space);
     return {
       ...{ id: x.id, label: x.label },
       vendor: vendor?.id ?? own?.id ?? x.slug,
@@ -174,6 +176,7 @@ export class SignIns {
       ...(door === undefined ? {} : { trainingAsk: door.training.ask, trainingWhere: door.training.where }),
       spaces: entries.map((e) => e.space),
       ...(trainsNot ? { trainsNot } : {}),
+      ...(onlyPublic.length === 0 ? {} : { onlyPublic }),
       ...(isPlanOnly ? { noExtraUse: true } : {}),
       ...(address === undefined ? {} : { address }),
       usedBy: this.#usedBy(r, x),
