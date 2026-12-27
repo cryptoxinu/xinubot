@@ -136,7 +136,7 @@ of 150 ms or happens at once, and avatars hold still (section 7).
 A bot is **one solid shape in one colour with two leaning white eyes**. No face parts beyond the eyes, no outline, no
 gradient, no shadow, no symbol and no letter. The owner picks a shape and a colour when making a bot (16 x 12 = 192
 looks); both are stored in the bot's `look` as names (`shape: "egg"`, `colour: "tomato"`). The owner's own picture may
-stand instead, cut to the bot's shape, with no eyes; the pose of the frame and the word then say the state (later).
+stand instead (below).
 
 ### Shapes
 
@@ -203,6 +203,25 @@ Seven poses. Three parts move: the whole avatar, the body alone, and the pair of
 | `needs` | A question or a signed decision waits for the owner | Body leans -8°. Every 2.4 s a hop: up 10, down, up 4, down. Eyes up (1, -5), 15% taller | Leaning -8°, eyes up |
 | `done` | For 3.4 s after a result, then `idle` | Grows to 1.14, back through 0.96 to 1 in 0.6 s. Eyes up 2, 40% tall: a smile | Eyes up 2, 40% tall |
 | `asleep` | Paused, switched off or the Mac is unreachable | None. Body in `asleep` grey, eyes down 3, 14% tall | The same |
+
+**The owner's picture** fills a circle of 90 in the same box, with a `hairline` edge, so that a white photo ends on white
+and a black one on black. It is not cut to the shape and has no eyes. It lifts, hops and grows with the avatar, and never
+turns or leans. A ring in the bot's colour says the state (`ink` with Increase Contrast): 6 wide on the same circle of
+90, for which the picture shrinks to 70.
+
+| State | The picture |
+|---|---|
+| `idle` | No ring |
+| `heard` | A thin whole ring, 3.6 |
+| `working` | Four pieces with gaps of 26°, turning by a quarter as the shapes with a step do |
+| `waiting` | Four short pieces with gaps of 66°, swaying |
+| `needs` | A whole ring, and a dot of radius 10 at its top right with 3 free around it |
+| `done` | A whole ring |
+| `asleep` | No ring; the picture grey, at 55% |
+
+Up to 85 points the small copy of 256 pixels is loaded, above that the large one. While neither is there, the drawn face
+stands. Where the owner can change it, a round `raised` mark of 28 with a camera lies at its lower right, and at its lower
+left the other face the bot can have, for one tap back. In a widget of one colour the drawn face stands.
 
 - A pose changes to another in 200 ms.
 - **Where it moves.** `working`, `needs`, `heard` and `done` move wherever the avatar is shown. `idle` and `waiting`

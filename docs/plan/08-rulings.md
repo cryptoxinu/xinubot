@@ -4011,11 +4011,25 @@ that failed". Nothing is promised that is not in the plan.
 **R-340. A bot made in conversation, with a face.** "Make me a bot that ..." in any chat starts the designer of
 scenario S9 in that chat; the screen is a second door to the same thing. The sheet the owner signs holds the name,
 the voice, the tools, the model, what it remembers and its face. A face is a shape and a colour, by the names of
-`docs/design/DESIGN.md` section 7, that code picks from the slug, or a picture the owner sends, which the helper
-scales, strips and stores in the bot's folder. The picture is cut to the bot's shape, and the
-state is then said by the pose of the frame and the word; it is part of the first version (R-589). A drawn
-picture is offered only when the owner has connected a service that draws; it is stored the same way and loads
-nothing from outside (R-270). `BOT.yaml` holds it in `look`. The roster, the thread and a push show it on both apps.
+`docs/design/DESIGN.md` section 7, that code picks from the slug, or a picture the owner sends; it is part of the first
+version (R-589). A drawn picture is offered only when the owner has connected a service that draws; it is stored the
+same way and loads nothing from outside (R-270). `BOT.yaml` holds it in `look`. The roster, the thread and a push show it on both apps.
+The owner's own picture (W48, CHANGES 1368), decided on 2026-12-27:
+
+1. **It is round,** whatever the shape of the drawn face: photos of people are made for a circle, and a star cuts a face
+   apart. A ring around it says the state, which the eyes say of the drawn face (`docs/design/DESIGN.md`, section 7).
+2. **The helper on the Mac cuts it,** once and for every way in: around the faces it finds, else around what is seen
+   first, else the middle. It finds them with the system's own frameworks, on its own redrawn copy; nothing leaves the
+   Mac. Two copies are made, 828 and 256 pixels a side, without place, day or camera. The small one is `look.small` and
+   comes and goes with the large one. It is in no file.
+3. **On the bot's page** the face is tapped like the photo of a contact: Camera, Photos, Files, or a picture dropped on
+   it. It stands at once, with nothing to save, and the drawn face is one tap away.
+4. **By a sentence** ("Use this picture for Poppy") the bot calls `bot_admin.set_picture`. Code, not the model, reads the
+   owner's own newest words: they must name the bot or be said to it, order it, and speak of a picture. The picture is
+   the one the owner sent in that chat within a day. Anything else is refused with the sentence that works, so neither
+   a bot, a mail nor a page changes a face. A notice says it and has Undo for a day.
+5. **The drawn face stands** wherever the picture is missing, still loading or cannot be read.
+6. **It travels only with the owner:** in a backup and in an export of the bot's space, never in a recipe.
 
 **R-341. The order of building.** What the owner asked for most, bots that build and bots made by talking, sat in
 Phase 5 behind polish. Nothing they need is built later than Phase 3. So:
@@ -10434,7 +10448,7 @@ on or signs.
 | W38, leaving a mailing list | None | R-632, built |
 | W42, a real alarm | R-459, "Open to his word" | R-641 |
 | W46, health numbers | R-459, "later, on his word" | R-642 |
-| W48, a picture of one's own for a bot | R-340, "not in the first version" | That exclusion is gone; the picture is part of the first version, as R-340 describes it |
+| W48, a picture of one's own for a bot | R-340, "not in the first version" | That exclusion is gone; the picture is part of the first version, as R-340 describes it, round and with a small copy (CHANGES 1368) |
 | W51, Apple Watch | L91, "not built" | **Waits.** No ruling yet: it lacks what the watch can do, how it is paired and with which key, what it may show on a wrist, and what it may approve. Until those four are written nothing is built |
 | W53, calls to businesses | R-159, "Out" | R-643 |
 | A bank sign-in in an unattended run | R-159, last row, "Out" | R-316: the owner's signed choice for that one item, which starts at "Ask me" |

@@ -68,8 +68,8 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 - **L25a.** Design tokens and screen states; the full inbox; memory review and search; people records; rules and grants,
   opened at one rule by "Change this rule"; voices with edit history; usage, pace, credit and limits; the bot editor
   with archive and removal; audit search; the full health screen with "Dates".
-- **In the first version (R-589):** the owner's own picture for a bot (R-340), cut to the bot's shape; its state
-  is said by the pose of the frame and the word.
+- **In the first version (R-589):** the owner's own picture for a bot (R-340), in a circle; its state is
+  said by the ring around it and the word.
 - **L25b.** Tracker tables and trip view; the full metrics table and its drafts; the automation editor; the task board;
   live-view polish and the list of open tabs. The tracker table, the trip view and the task board are drawn with the
   kit of `08-rulings.md`, section 27 (`table`, `timeline`, `board` of `XinuKit`, L90); this slice adds their own
