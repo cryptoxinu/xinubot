@@ -40,7 +40,9 @@ test('legs.reserved: of two runs one takes the last of the day, and the other go
   assert.equal(x.legs(b.run.id).length, 1);
 
   // It ends without having used what it kept, and nobody has to say so.
-  const next = await atWork(x, () => void a.end());
+  let ended: Promise<unknown> = Promise.resolve();
+  const next = await atWork(x, () => (ended = a.end()));
+  await ended;
   assert.equal(next.run.id, b.run.id);
   assert.equal(keeps(x), 0);
   assert.equal(opens(next), null);
