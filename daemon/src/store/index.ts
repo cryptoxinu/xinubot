@@ -80,6 +80,7 @@ export interface Tx {
     holding: string | null,
     change: (payload: Json, event: Pick<EventRow, 'type' | 'at' | 'threadId'>) => Json,
     threads?: readonly string[],
+    within?: readonly [number, number],
   ): number[];
   /** Changes what the owner has typed and not sent in these threads. */
   rewriteUnsent(threads: readonly string[], change: (value: Json, threadId: string) => Json): void;

@@ -70,6 +70,8 @@ export interface SealedItem extends Outline {
   /** Where it stands first. */
   at: { blockIndex: number; range: TextRange };
 }
+/** What a message or a card notes of an item that was taken out of it. */
+export type Taking = Pick<SealedItem, 'item' | 'version' | 'how' | 'said' | 'at' | 'isTheirs'>;
 /** Whether this lies beside the value in force until the owner says "Use this one". */
 export const isOffered = (s: Pick<SealedItem, 'how' | 'isTheirs'>): boolean =>
   s.isTheirs === true && (s.how === 'version' || s.how === 'pending');
@@ -338,7 +340,7 @@ export function writeItems(
 }
 
 /** How it is told: what is only offered is no new version yet. */
-const howOf = (s: SealedItem): How | 'offered' => (isOffered(s) ? 'offered' : s.how);
+const howOf = (s: Taking): How | 'offered' => (isOffered(s) ? 'offered' : s.how);
 
 /** Makes a version the one in force, with what it showed. */
 export function inForce(t: Tx, item: string, version: number): void {
@@ -363,7 +365,10 @@ function prune(t: Tx, item: string): void {
 }
 
 /** Remembers where each item was taken from, for "Undo". */
-export function writeTakes(t: Tx, o: { source: string; items: readonly SealedItem[]; clock: Clock }): void {
+export function writeTakes(
+  t: Tx,
+  o: { source: string; items: readonly Omit<Taking, 'at'>[]; clock: Clock },
+): void {
   const add = t.prepare(
     'INSERT INTO vault_takes (source, item_id, version, how, said, created_at) VALUES (?, ?, ?, ?, ?, ?)',
   );
@@ -373,7 +378,7 @@ export function writeTakes(t: Tx, o: { source: string; items: readonly SealedIte
 /** The same for what stood in a thread, and tells the clients. */
 export function noteTakes(
   t: Tx,
-  o: { source: Source; threadId: string; items: readonly SealedItem[]; clock: Clock },
+  o: { source: Source; threadId: string; items: readonly Taking[]; clock: Clock },
 ): void {
   writeTakes(t, { source: sourceId(o.source), items: o.items, clock: o.clock });
   for (const s of o.items) {
@@ -404,7 +409,11 @@ export function askedSince(r: Reader, threads: readonly string[], since: number)
     .map((x) => ({ provider: String(x['provider']), at: Number(x['at']) }));
 }
 /** Notes it at the item, whose page says it once. A value that was there already keeps what is known of it. */
-export function noteSeen(t: Tx, items: readonly SealedItem[], seen: readonly SeenBy[]): void {
+export function noteSeen(
+  t: Tx,
+  items: readonly Pick<SealedItem, 'item' | 'how'>[],
+  seen: readonly SeenBy[],
+): void {
   if (seen.length === 0) return;
   for (const s of items) {
     const known = parsed<SeenBy[]>(row(t, s.item)?.['seen_by'] ?? '[]');

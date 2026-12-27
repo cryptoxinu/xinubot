@@ -1,14 +1,13 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Clock, Redactor } from '../ports.ts';
 import { put } from '../redact/edits.ts';
-import type { Swap } from '../redact/withheld.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import type { Belongs } from './belongs.ts';
 import { saidBefore } from './earlier.ts';
 import { endOfWords } from './doubt.ts';
 import { type Gathered, LONGER, type Place, gather, heldBack } from './gather.ts';
 import { type Known, isStillHeld, knownIn } from './holding.ts';
-import { type Other, elsewhere, keysOf, openIn, rewritten, swapsOf, wordsOf } from './elsewhere.ts';
+import { type Other, type Value, elsewhere, openIn, rewritten, swapsOf, wordsOf } from './elsewhere.ts';
 import { type SealedItem, type Source, heldIn, readTake, sourceId } from './items.ts';
 import { type LookInput, type Read, type SecondLook, holdUnread } from './reader/look.ts';
 import { KINDS } from './kinds.ts';
@@ -50,7 +49,7 @@ export interface Settled {
   /** Words that a model has not seen stand in it again. */
   isMore: boolean;
   /** Each value, and the item that has it from here on. */
-  values: Swap[];
+  values: Value[];
   /** One of them went on in plain words until now. The others were held back. */
   isOpen: boolean;
   /** The texts in which they stood. */
@@ -192,11 +191,9 @@ export class Late {
     const texts = textsOf(m.blocks);
     const groups = this.#o.belongs.of({ thread, source }, m.blocks, m.groups);
     const open = openIn(groups, texts);
-    const find = (r: Reader): ReturnType<typeof elsewhere> =>
-      elsewhere(r, said, { open, groups }, (text, at, threadId) =>
-        this.#o.redactor().isKept(text, at, threadId),
-      );
-    const others = store().readTx(find);
+    const { others, isStill } = await elsewhere(store(), said, { open, groups }, (text, at, threadId) =>
+      this.#o.redactor().isKept(text, at, threadId),
+    );
     const { sealed, stamp } = await sealing.seal({ op, space, thread }, m.blocks, texts, groups, {
       elsewhere: wordsOf(others, groups),
       apart: [source, ...others.map((o) => o.source)].map(sourceId),
@@ -205,8 +202,8 @@ export class Late {
     return {
       ...{ source, stored: JSON.stringify(said.blocks), ...written, stamp, gone: [], isMore: false },
       others: rewritten(sealing, others, groups, sealed),
-      isStill: (r) => keysOf(find(r)) === keysOf(others),
-      values: swapsOf(open, sealed, written),
+      isStill,
+      values: swapsOf(open, groups, sealed, written),
       isOpen: openIn(groups, texts, m.isOpen).length > 0,
       was: textsOf(said.blocks).filter((text) => text !== ''),
     };

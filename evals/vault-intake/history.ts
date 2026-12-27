@@ -1,7 +1,8 @@
 /**
  * What one password costs in a long history (LC-39): a daemon as it runs, 20,000 messages of the owner and of the bot in
  * one space, and a value that stands in 500 of them. `node --test evals/vault-intake/history.ts` prints for each message
- * how long the app waited for the answer that it is stored, and the longest time in which the daemon did nothing else.
+ * how long the app waited for the answer that it is stored, how long the older messages took behind it, and the longest time
+ * in which the daemon did nothing else.
  */
 import assert from 'node:assert/strict';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
@@ -55,8 +56,12 @@ test('vault.history: what a password costs when the space is full', { timeout: 1
     const state = (): unknown => d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state'];
     while (['queued', 'running'].includes(String(state()))) await sleep(20);
     assert.equal(state(), 'succeeded');
+    const answered = Math.round(performance.now() - from);
+    const isLeft = (): boolean =>
+      d.rows("SELECT key FROM meta WHERE key GLOB 'vault_withdrawal:*' LIMIT 1").length > 0;
+    while (isLeft()) await sleep(20);
     console.log(
-      `HISTORY ${MESSAGES} ${++sent}. ${what}: stored after ${waited} ms, done after ${Math.round(performance.now() - from)} ms, busy for at most ${Math.round(loop.max / 1e6)} ms`,
+      `HISTORY ${MESSAGES} ${++sent}. ${what}: stored after ${waited} ms, answered after ${answered} ms, all clean after ${Math.round(performance.now() - from)} ms, busy for at most ${Math.round(loop.max / 1e6)} ms`,
     );
   };
   await say('the first message', 'good morning');

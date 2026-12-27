@@ -3,23 +3,13 @@ import type { Helper } from '../helper/client.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { PLACEHOLDERS } from '../redact/patterns.ts';
-import type { Swap } from '../redact/withheld.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import { Belongs, type BelongsOptions } from './belongs.ts';
 import { type Earlier, earlier, saidBefore } from './earlier.ts';
 import { readingOf } from './file-text.ts';
 import { isCorrection } from './followup.ts';
 import { endOfWords } from './doubt.ts';
-import {
-  type Elsewhere,
-  type Other,
-  elsewhere,
-  keysOf,
-  openIn,
-  rewritten,
-  swapsOf,
-  wordsOf,
-} from './elsewhere.ts';
+import { type Other, type Value, elsewhere, openIn, rewritten, swapsOf, wordsOf } from './elsewhere.ts';
 import { type Gathered, type Place, gather, heldBack, moreAfter } from './gather.ts';
 import { type SealedItem, type Source, type Take, sourceId } from './items.ts';
 import { Holding, type Repeats } from './holding.ts';
@@ -50,7 +40,7 @@ export interface Taken {
   /** The net was asked as well. */
   net: boolean;
   /** Each value that was taken, by the item that has it. */
-  values: Swap[];
+  values: Value[];
   /** Other words of the owner in the space in which one of them stands, as they are from here on (R-545). */
   others: Other[];
   /** Whether those are all of them, asked in the transaction that writes them. */
@@ -236,16 +226,14 @@ export class Intake {
       };
     // What stands in a file is nowhere compared with what the owner has said.
     const open = file === undefined ? openIn(groups, texts) : [];
-    const find = (r: Pick<SqlDriver, 'prepare'>): Elsewhere[] =>
-      elsewhere(
-        r,
-        { threadId: input.thread, space: input.space, source: input.source ?? null },
-        { open, groups },
-        (text, at, thread) => redactor().isKept(text, at, thread),
-      );
     if (open.length > 0)
       await input.found?.(open.map((v) => ({ words: v.words, title: groups[v.group]?.title ?? '' })));
-    const others = this.#o.store().readTx(find);
+    const { others, isStill } = await elsewhere(
+      this.#o.store(),
+      { threadId: input.thread, space: input.space, source: input.source ?? null },
+      { open, groups },
+      (text, at, thread) => redactor().isKept(text, at, thread),
+    );
     const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, groups, {
       ...{ isFile: file !== undefined, elsewhere: wordsOf(others, groups) },
       apart: [...(input.source === undefined ? [] : [input.source]), ...others.map((o) => o.source)].map(
@@ -255,9 +243,9 @@ export class Intake {
     const written = this.#sealing.rewrite(blocks, texts, groups, sealed, gone, file?.stands);
     const taken = {
       ...{ ...written, codes: gone.length, renamed, net, stamp, ...again },
-      values: swapsOf(open, sealed, written),
+      values: swapsOf(open, groups, sealed, written),
       others: rewritten(this.#sealing, others, groups, sealed),
-      isStill: (r: Pick<SqlDriver, 'prepare'>) => repeats.isAll() && keysOf(find(r)) === keysOf(others),
+      isStill: (r: Pick<SqlDriver, 'prepare'>) => repeats.isAll() && isStill(r),
       ...(back === undefined ? {} : heldIn(back, texts, input.space)),
       ...(repeats.places.length === 0 ? {} : { repeats: repeats.over }),
     };

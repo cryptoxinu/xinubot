@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { test } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
 import { idMaker } from '../../src/ids.ts';
+import { until } from '../support/model-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { items, older, requests, says } from './catch-lab.ts';
 
@@ -22,6 +24,8 @@ const TALK = [
 ];
 /** So long at most the app waits for the answer that its message is stored. The figures are far below, also on a slow machine. */
 const MOST_MS = 60_000;
+/** So long at most the daemon does nothing else. It works in slices of a few hundredths of a second (rule 27e). */
+const MOST_BUSY_MS = 400;
 
 const texts = (d: WholeDaemon, space: string): Map<string, string> =>
   new Map(
@@ -74,6 +78,8 @@ test(
     assert.equal(before.size, MESSAGES);
     const work = digest(texts(d, 'work').values());
 
+    const loop = monitorEventLoopDelay({ resolution: 5 });
+    loop.enable();
     const from = performance.now();
     assert.equal(
       await d.ask(threads[0] ?? '', `my netflix password is ${VALUE}`),
@@ -82,6 +88,13 @@ test(
     );
     const took = performance.now() - from;
     assert.ok(took < MOST_MS, `it took ${Math.round(took)} ms`);
+
+    const isDone = (): boolean =>
+      d.rows("SELECT key FROM meta WHERE key GLOB 'vault_withdrawal:*' LIMIT 1").length === 0;
+    await until('the older messages are clean', isDone, MOST_MS);
+    loop.disable();
+    const busy = Math.round(loop.max / 1e6);
+    assert.ok(busy < MOST_BUSY_MS, `the daemon did nothing else for ${busy} ms`);
 
     const after = texts(d, 'personal');
     assert.equal(items(d).length, 1);

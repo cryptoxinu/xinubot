@@ -105,6 +105,7 @@ export function gatewayModule(o: {
           closeSync();
           closeLate();
           parts.intake.holding.stop();
+          late.stop();
           closeNewcomers();
           closeOffered();
         });
@@ -273,6 +274,7 @@ export function gatewayModule(o: {
     reconcile() {
       offers.settle();
       devices.dropLate();
+      late.wake();
       return Promise.resolve();
     },
     /** The first part to begin after the door is open: what waits for the owner is told at once and not in its turn. */
