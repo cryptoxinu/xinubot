@@ -250,7 +250,10 @@ final class ComposerState {
   func settle(useOther: Bool) {
     let taken = other
     other = nil
-    if useOther, let taken { show(taken) }
+    if useOther, let taken {
+      show(taken)
+      isSpoken = false
+    }
     Task { await workspace.ownerState.settle(id, useOther: useOther) }
   }
 
