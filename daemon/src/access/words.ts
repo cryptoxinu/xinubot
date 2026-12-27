@@ -22,6 +22,7 @@ const BROWSE =
   'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
 const LOOKUPS =
   'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
+const ON_X = 'Read your posts on X, the answers to them and a conversation there, for what X charges you';
 const MAIL = 'Search and read the mail of the accounts you connected';
 const CALENDAR = 'Look at your calendars and find free time';
 const EVENTS =
@@ -185,6 +186,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'schedule.remind': PLANS,
   'schedule.stop': PLANS,
   'schedule.start': PLANS,
+  'x.mine': ON_X,
+  'x.replies': ON_X,
+  'x.conversation': ON_X,
+  'x.hand_off':
+    'Make a card with a button that opens a page of X, filled in, for what X lets no program do. You press there yourself',
   'mandate.see': SHEETS,
   'mandate.propose': SHEETS,
 };
@@ -228,6 +234,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.enable': PLANNING,
   'calendar.respond': 'Answering an invitation in your name',
   'mail.leave_list': 'Asking a mailing list to take you off',
+  'x.delete_own': 'Taking back a post on X',
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask". What you set to "Never" stays blocked',
 };

@@ -149,6 +149,10 @@ const ON: OnRow[] = [
   op('schedule.remind', 'schedule.remind', 'by_call', 'L19a'),
   op('schedule.stop', 'schedule.disable', 'internal_write', 'L19a'),
   op('schedule.start', 'schedule.run_now', 'internal_write', 'L19a'),
+  op('x.mine', 'x.mine', 'read', 'L44'),
+  op('x.replies', 'x.replies', 'read', 'L44'),
+  op('x.conversation', 'x.conversation', 'read', 'L44'),
+  op('x.hand_off', 'x.hand_off', 'internal_write', 'L44'),
   op('mandate.see', 'mandate.status', 'read', 'L42c'),
   op('mandate.propose', 'mandate.propose', 'internal_write', 'L42c'),
 ];
@@ -201,6 +205,8 @@ const NEVER: NeverRow[] = [
   { what: 'calendar.respond', rule: 'R-154' },
   // Text of a mail asks for this too.
   { what: 'mail.leave_list', rule: 'R-632' },
+  // Others may have seen the post, so each one is the owner's own word.
+  { what: 'x.delete_own', rule: 'R-154' },
   { what: 'command_line', rule: 'R-264' },
   { what: 'always_ask', rule: 'R-154' },
 ];
