@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import HelperCore
 import HelperTestSupport
+import LinkCore
 import MacCore
 import Synchronization
 import Testing

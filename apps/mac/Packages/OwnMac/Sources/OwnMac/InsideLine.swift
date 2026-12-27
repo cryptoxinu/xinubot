@@ -27,7 +27,7 @@ import MacCore
     self.channel = channel
     self.clock = clock
     self.value = value
-    end(at: until, as: .unsupported)
+    closes(at: until, as: .unsupported)
     Task { [weak self] in
       for await line in channel.lines { self?.heard(line) }
       guard let self else { return }
@@ -60,10 +60,10 @@ import MacCore
     guard let first = row.first else { return }
     guard let line = try? JSONEncoder().encode(first.ask) else { return close(.failed) }
     channel.send(line)
-    end(at: first.until, as: .timeout)
+    closes(at: first.until, as: .timeout)
   }
 
-  private func end(at until: Int, as why: DeskFault) {
+  private func closes(at until: Int, as why: DeskFault) {
     let left = Double(until - clock.millis()) / 1000
     limit?.cancel()
     limit = Task { [weak self, clock] in
