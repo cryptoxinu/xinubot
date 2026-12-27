@@ -6,6 +6,7 @@ import { NONE } from '../../src/tools/labels.ts';
 import { calls, then } from '../documents/support/talk.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { signed } from '../support/engine-start.ts';
+import { fake } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 import { copied } from './support/eyes.ts';
 import { COST, type PainterName, type Painters, painters, shaOf } from './support/painters.ts';
@@ -204,6 +205,15 @@ test('made.key_without_pictures: a no for pictures alone leaves the key and the 
     assert.deepEqual(open, [], String(status));
     await d.shows(thread, 'And now?');
   }
+});
+
+test('made.secret: a key among the words stays here, and is not kept with them either', async (t) => {
+  const key = fake('sk-proj-', 40);
+  const { d, p } = await studio(t, [make({ prompt: `A sign that says ${key}` }), DONE], ['openai']);
+  await d.shows(await d.thread(), 'Make me a picture of the sign.');
+  assert.equal(p.orders.length, 1);
+  assert.match(String(p.orders[0]?.body['prompt']), /^A sign that says /);
+  for (const kept of [p.orders[0]?.body, made(d), cards(d)]) assert.ok(!JSON.stringify(kept).includes(key));
 });
 
 test('made.budget: where the day has no room for a picture nothing goes out, and the work waits for the owner', async (t) => {
