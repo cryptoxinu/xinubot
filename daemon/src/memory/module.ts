@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { JsonObject, Labels } from '@xinu/proto';
-import { indexAgain, isIndexed } from '../bots/import/chats/index.ts';
+import { indexAgain } from '../bots/import/chats/index.ts';
 import { chatPlace } from '../bots/import/chats/purge.ts';
 import { readSharing } from '../bots/space-files.ts';
 import { othersFirst } from '../clock.ts';
@@ -39,7 +39,7 @@ import { DocumentIndex, type Indexer } from './indexer.ts';
 import { keptOf } from './kept.ts';
 import { Ledger } from './ledger.ts';
 import { type IndexParts, indexAll, indexFile, nowhereIn } from './notes.ts';
-import { OLD_CHAT } from './old-chats.ts';
+import { OLD_CHAT, needsChatIndex } from './old-chats.ts';
 import { Capture } from './pass/capture.ts';
 import { IDLE_MS } from './pass/turns.ts';
 import { predicateOf } from './predicates.ts';
@@ -418,7 +418,7 @@ function build(h: Host, o: MemoryOptions) {
     sheet: (t, q) => sheet(t, { stems: retriever.stems, clock }, q),
     opened(ref) {
       const chat = ref.slice(OLD_CHAT.length);
-      if (!store().readTx((r) => isIndexed(r, chat))) store().tx((t) => indexAgain(t, documents, chat));
+      if (store().readTx((r) => needsChatIndex(r, chat))) store().tx((t) => indexAgain(t, documents, chat));
     },
     steered: (t) => offerSharing(t, reviewed()),
     async read(given) {

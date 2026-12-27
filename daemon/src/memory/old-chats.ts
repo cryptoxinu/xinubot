@@ -124,27 +124,48 @@ export function searchOldChats(
   return [...found.values()].slice(0, HITS);
 }
 
-/** Those that the index has let go of are looked through word for word, and only when there are any. */
+/**
+ * A chat can lose a day and keep the rest. Read each chunk's #pFirst-Last range once, looking up rowids
+ * through the (chat, position) index. This avoids scanning all of a long chat's chunks for every message.
+ */
+const missingFromIndex = (scope: 'chat' | 'space'): string => {
+  const paths =
+    scope === 'chat'
+      ? `c.path >= '${OLD_CHAT}' || ?1 || '.' AND c.path < '${OLD_CHAT}' || ?1 || '/'`
+      : `c.scope = 'space:' || ?1 AND ${isOldChat('c.path')}`;
+  const start = OLD_CHAT.length + 1;
+  return `x.rowid NOT IN (
+    WITH pieces AS (
+      SELECT substr(c.path, ${start}, instr(c.path, '.') - ${start}) AS chat,
+        substr(c.path, instr(c.path, '#p') + 2) AS positions
+      FROM chunks c WHERE c.kind = 'document' AND ${paths})
+    SELECT m.rowid FROM pieces p CROSS JOIN imported_chats m ON m.chat = p.chat
+      AND m.position BETWEEN CAST(p.positions AS INTEGER)
+        AND CAST(substr(p.positions, instr(p.positions, '-') + 1) AS INTEGER))`;
+};
+
+/** Only opening a conversation repairs its index, and only if some visible message is missing. */
+export const needsChatIndex = (r: Reader, chat: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 FROM imported_chats x WHERE x.chat = ?1 AND ${missingFromIndex('chat')} AND ${SEEN} LIMIT 1`,
+    )
+    .get([chat]) !== undefined;
+
+/** Look through the words of just the messages that the index has let go of. */
 function notIndexed(
   r: Reader,
   { space, words }: { space: string; words: readonly string[] },
 ): { chat: string; hit: JsonObject }[] {
   if (words.length === 0) return [];
-  const gone = r
-    .prepare(
-      `SELECT DISTINCT x.chat FROM imported_chats x WHERE x.space = ? AND NOT EXISTS (SELECT 1 FROM chunks c
-         WHERE c.path >= '${OLD_CHAT}' || x.chat || '.' AND c.path < '${OLD_CHAT}' || x.chat || '/')`,
-    )
-    .all([space])
-    .map((x) => String(x['chat']));
-  if (gone.length === 0) return [];
   return r
     .prepare(
-      `SELECT x.*, min(x.position) FROM imported_chats x JOIN json_each(?1) g ON g.value = x.chat
-       WHERE NOT EXISTS (SELECT 1 FROM json_each(?2) w WHERE instr(lower(x.text), lower(w.value)) = 0) AND ${SEEN}
+      `SELECT x.*, min(x.position) FROM imported_chats x
+       WHERE ${missingFromIndex('space')} AND x.space = ?1 AND ${SEEN}
+         AND NOT EXISTS (SELECT 1 FROM json_each(?2) w WHERE instr(lower(x.text), lower(w.value)) = 0)
        GROUP BY x.chat ORDER BY x.said_at DESC LIMIT ${HITS}`,
     )
-    .all([JSON.stringify(gone), JSON.stringify(words)])
+    .all([space, JSON.stringify(words)])
     .map((x) => ({
       chat: String(x['chat']),
       hit: { ref: `${OLD_CHAT}${String(x['chat'])}`, said: [said(x)] },

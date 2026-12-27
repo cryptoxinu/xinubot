@@ -5,6 +5,8 @@ import { test } from 'node:test';
 import type { ImportList, JsonObject } from '@xinu/proto';
 import { chatsIn, momentOf } from '../../src/bots/import/chats/recognise.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
+import { idMaker } from '../../src/ids.ts';
+import { DocumentIndex } from '../../src/memory/indexer.ts';
 import { plays, says, uses } from '../kept/talk.ts';
 import { type ImportLab, importStart, isKept, ticked } from '../support/import-lab.ts';
 import { until } from '../support/model-lab.ts';
@@ -19,6 +21,7 @@ import {
   oldZip,
 } from '../support/old-assistant.ts';
 import { Refused } from '../support/scripted-client.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 
 const YARD = 'agents/harbour/sessions/2026-02-14.jsonl';
@@ -419,4 +422,44 @@ test('chats.limits: a conversation that the index has let go of is found again o
   assert.equal(x.count("SELECT count(*) FROM chunks WHERE path LIKE 'och:%'"), 0);
   await sheet(x, { chat: hit.ref });
   assert.ok(x.count("SELECT count(*) FROM chunks WHERE path LIKE 'och:%'") > 0);
+});
+
+test('chats.limits: the first day is still found when only the second day is in the index', async (t) => {
+  const x = await importStart(t);
+  const messages = [
+    { role: 'user', content: 'Check the windlass.', timestamp: '2026-02-01T09:00:00Z' },
+    { role: 'assistant', content: 'The capstan is ready.', timestamp: '2026-02-02T09:00:00Z' },
+    { role: 'user', content: 'Bring the rope.', timestamp: '2026-02-02T09:01:00Z' },
+  ];
+  const root = oldFolder(t, { 'sessions/boat.json': JSON.stringify(messages) });
+  const { id } = await x.bring({ root });
+  await x.keepChats(id);
+  const days = (): number => x.count("SELECT count(*) FROM chunks WHERE path LIKE 'och:%'");
+  assert.equal(days(), 2);
+
+  // One more document makes room for itself at the expense of just the older day.
+  const { host, store } = x.d;
+  const small = new DocumentIndex({
+    ...{ clock: host.clock, store: () => store, redactor: () => host.port('redactor') },
+    newId: idMaker(host.clock),
+    most: x.count("SELECT count(*) FROM chunks WHERE kind = 'document'"),
+  });
+  const version = small.begin({ id: 'file_chart', space: 'work', labels: NO_LABELS, at: host.clock.now() });
+  small.add(version, [{ locator: 'page1', title: '', text: 'Depths in the harbour.' }]);
+  small.commit(version, { coverage: 'full' });
+  assert.equal(days(), 1);
+  assert.equal(x.count("SELECT count(*) FROM chunks WHERE path LIKE 'och:%.1#%'"), 1);
+
+  const [hit] = (await sheet(x, { q: 'windlass' })).earlier ?? [];
+  assert.ok(hit);
+  assert.equal(hit.said[0]?.text, 'Check the windlass.');
+  assert.equal((await sheet(x, { q: 'capstan' })).earlier?.[0]?.ref, hit.ref);
+  assert.equal((await sheet(x, { q: 'windlass', space: 'personal' })).earlier, undefined);
+  assert.equal(days(), 1, 'search alone rebuilt the index');
+  await sheet(x, { chat: hit.ref });
+  assert.equal(days(), 2);
+  assert.equal(x.count("SELECT count(*) FROM recall_fts WHERE recall_fts MATCH 'windlass'"), 1);
+  const rebuilt = x.d.rows("SELECT id FROM chunks WHERE path LIKE 'och:%' ORDER BY path");
+  await sheet(x, { chat: hit.ref });
+  assert.deepEqual(x.d.rows("SELECT id FROM chunks WHERE path LIKE 'och:%' ORDER BY path"), rebuilt);
 });
