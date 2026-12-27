@@ -35,6 +35,7 @@ const ASKERS = [
   'runtime/declined.ts',
   'second-opinion/ask.ts',
   'tasks/teach/one-call.ts',
+  'try/door.ts',
   'voices/writer.ts',
 ];
 test('health.every_asker: whoever asks a model is in this list and says its policy, and only one function makes a policy', () => {
@@ -47,8 +48,10 @@ test('health.every_asker: whoever asks a model is in this list and says its poli
   );
   assert.deepEqual(
     makes.map(([f]) => f),
-    ['runtime/provider-check.ts'],
+    ['runtime/provider-check.ts', 'try/door.ts'],
   );
+  // The door of a try-out makes one stricter, and passes on what it says of health.
+  assert.match(new Map(all).get('try/door.ts') ?? '', /health: said\.health,/);
 });
 
 test('health.no_cloud, health.other_stores: what a run with a number gives to a child, to another bot, or asks to be kept stays with models of this host', async (t) => {

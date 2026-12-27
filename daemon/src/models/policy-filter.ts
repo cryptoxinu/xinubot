@@ -109,12 +109,15 @@ function refusal(
   return null;
 }
 
+/** Some servers pass a model on to its maker, and say so in its name. */
+const SAYS_CLOUD = /(?<![a-z])cloud(?![a-z])/iu;
 /**
- * Whether the weights of this model are here: the installation's own process on its own socket (R-273). A server of that
- * kind may pass a model on to its maker, and says so at the end of the name.
+ * Whether this model surely answers on this host. The place decides: the installation's own process on a socket that only
+ * its account can answer at (R-273). An address is none, also one that leads here: another account can take a port, and a
+ * name can lead elsewhere tomorrow. A name never opens. One that speaks of a cloud closes, as whatever is unsure does.
  */
 const isOwnModel = (p: Profile | null, model: string): boolean =>
-  p?.kind === 'endpoint' && p.socket !== undefined && !/[:-]cloud$/iu.test(model);
+  p?.kind === 'endpoint' && p.socket !== undefined && !SAYS_CLOUD.test(model);
 const NO_CLOUD =
   'numbers from Apple Health go only to a model that runs on this host itself, and to none while they are off';
 

@@ -29,6 +29,14 @@ const TO_OWNER = new Set(['ask_owner', 'ask_secret', 'send_card', 'vault_catch']
 const ALWAYS_THERE = new Set([...TO_OWNER, 'tool_search']);
 /** A run below takes the label along, and what it answers has it too. */
 const BELOW = new Set(['consult_bot', 'spawn_task']);
+/**
+ * What only looks on this host. A search of a mailbox or of a page would carry the number out in its words, so a tool that
+ * is not here is closed to a run that has one, and so is every new tool until somebody puts it here (R-642).
+ */
+const LOOKS_HERE = new Set([
+  ...['health_numbers', 'memory', 'session_search', 'files', 'doc', 'sheet', 'look', 'file_job', 'find_file'],
+  ...['skill', 'task', 'tracker', 'schedule'],
+]);
 
 /** A refusal of an action that has no subject names its exact target. */
 export const exactTarget = (target: JsonObject): JsonObject => ({
@@ -95,11 +103,11 @@ const isOfHealth = ({ a, t, run }: Case): boolean =>
 const staysWithNumbers = (c: Case): boolean =>
   ALWAYS_THERE.has(c.a.tool) ||
   BELOW.has(c.a.tool) ||
-  (!c.external &&
+  (LOOKS_HERE.has(c.a.tool) &&
+    !c.external &&
     c.a.effect === 'read' &&
     c.account === null &&
-    sinkOf(c) === null &&
-    mcpServer(c.a.tool) === null);
+    sinkOf(c) === null);
 
 /** Whether anything in this context belongs to a space whose text goes to no search and no page reader (R-266). */
 const staysHere = (c: Case): boolean =>
