@@ -32,7 +32,8 @@ test('slack.stated: code says whom a post calls, who else reads it and that it i
 
   x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'write'));
   assert.deepEqual(kinds((await stated('C0TEAM', 'It is done.')).facts), ['readers']);
-  const [calls] = (await stated('C0TEAM', '@here and @channel: it is done. Write to me@everyone.example')).facts;
+  const [calls] = (await stated('C0TEAM', '@here and @channel: it is done. Write to me@everyone.example'))
+    .facts;
   assert.deepEqual(calls, {
     ...{ kind: 'calls_everyone', place: '#team', words: ['@here', '@channel'] },
     text: '@here and @channel call everyone in #team.',
@@ -83,7 +84,7 @@ test('daemon.slack: what the owner has to know stands on the card and on the she
   await x.sign({ in: 'C0TEAM' }, 'write');
   await d.waited(UNDO_MS + 500);
   await until('it is the owner’s again', () => x.now(one).state === 'open');
-  assert.deepEqual(there.posted, []);
+  assert.equal(there.posted.length, 0);
   assert.deepEqual(kinds(x.now(one).facts), ['readers']);
   assert.match(x.now(one).notSent ?? '', /has changed since/);
 
