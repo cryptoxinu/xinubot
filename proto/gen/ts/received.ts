@@ -4057,6 +4057,8 @@ export interface ImportedChats {
   importId?: string;
   kept?: number;
   leftOut?: number;
+  pickAgain?: boolean;
+  since?: number;
 }
 
 /** What an import asks for (L15, rules 31 and 32). `next`: more lines come after these; bots, tasks, routines and people stand on the first page alone. */

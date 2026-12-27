@@ -11,6 +11,8 @@ export const LIMITS = {
   /** Of old conversations (R-518): the file of one, all of them together, and how many there may be. */
   chatFile: 20_000_000,
   chats: 200_000_000,
+  /** So much of them is opened to say how many had no room. A file after that counts as one. */
+  chatsCounted: 1_000_000_000,
   chatCount: 50_000,
 } as const;
 
