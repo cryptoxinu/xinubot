@@ -139,19 +139,37 @@ final class TestWindow {
     return found
   }
 
-  /// Where a part of the window stands on the screen, by its identifier.
-  func place(of id: String) -> CGRect? {
-    if !isRead { read(true) }
-    func find(_ node: Any) -> CGRect? {
-      guard let node = node as? any NSAccessibilityProtocol else { return nil }
-      if node.accessibilityIdentifier() == id { return node.accessibilityFrame() }
-      for child in node.accessibilityChildren() ?? [] {
-        if let place = find(child) { return place }
-      }
-      return nil
-    }
-    return window.contentView.flatMap(find)
+  /// The elements of SwiftUI answer as the protocol says, and do not say that they are of it. A plain cast finds only the
+  /// views of AppKit, such as words that can be selected, and none of the buttons.
+  private static func element(_ one: Any) -> (any NSAccessibilityProtocol)? {
+    let one = one as AnyObject
+    let asks = ["accessibilityIdentifier", "accessibilityFrame", "accessibilityChildren"]
+    guard asks.allSatisfy({ one.responds(to: NSSelectorFromString($0)) }) else { return nil }
+    return unsafeBitCast(one, to: (any NSAccessibilityProtocol).self)
   }
+
+  /// Every part of the window that has an identifier, in the order in which it is read.
+  private var named: [(id: String, place: CGRect)] {
+    if !isRead { read(true) }
+    var found: [(id: String, place: CGRect)] = []
+    func walk(_ all: [Any]) {
+      for one in all.compactMap(Self.element) {
+        if let id = one.accessibilityIdentifier(), !id.isEmpty {
+          found.append((id, one.accessibilityFrame()))
+        }
+        walk(one.accessibilityChildren() ?? [])
+      }
+    }
+    // The view of SwiftUI lies in a plain one, which says nothing of its own.
+    walk(window.contentView?.subviews.first?.accessibilityChildren() ?? [])
+    return found
+  }
+
+  /// For the message of a test that misses one.
+  var names: [String] { named.map(\.id) }
+
+  /// Where a part of the window stands on the screen, by its identifier.
+  func place(of id: String) -> CGRect? { named.first { $0.id == id }?.place }
 
   /// What scrolls in the window, without the field to write in.
   var lists: [NSScrollView] {
@@ -363,10 +381,10 @@ final class TestWindow {
   /// The way to the rule that asked stands in the foot: in the window, and below the facts.
   private static func expectRuleBelow(_ sheet: NSScrollView, in app: TestWindow) async throws {
     try await app.wait("the way to the rule is there") { app.place(of: "signing.rule") != nil }
-    let rule = try #require(app.place(of: "signing.rule"))
+    let rule = try #require(app.place(of: "signing.rule"), "there is only \(app.names)")
     let facts = app.window.convertToScreen(sheet.convert(sheet.bounds, to: nil))
     #expect(
-      rule.height > 0 && rule.maxY <= facts.minY + 1 && rule.minY >= app.window.frame.minY,
+      rule.height > 0 && rule.maxY <= facts.minY + 1 && app.window.frame.contains(rule),
       "\(rule) below \(facts) in \(app.window.frame)")
   }
 
