@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { BlobAnswer, Labels, MediaCopy, Origin } from '@xinu/proto';
+import type { Labels, MediaCopy, Origin } from '@xinu/proto';
 import { MAX_LOAD } from '../engine/disk.ts';
 import type { HostProbe } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -44,6 +44,12 @@ interface Waiting {
   urgent: boolean;
   go: () => void;
 }
+/** `small`: the digest of the same picture for the small places. */
+export interface DrawnPhoto {
+  sha256: string;
+  size: number;
+  small?: string;
+}
 const keyOf = (blob: string, page: number, want: Want): string => `${blob} ${page} ${want}`;
 /** After the quick reader nothing is done. A picture with a secret in it gets no copy, as no model may see one. */
 const isDone = (n: PictureNote, want: Want): boolean =>
@@ -82,7 +88,7 @@ export function pictureDesk(h: Host, folder: string): { desk: PictureDesk; rows:
 export class PictureDesk {
   readonly #p: DeskParts;
   readonly #jobs = new Map<string, Promise<PictureNote>>();
-  readonly #photos = new Map<string, Promise<BlobAnswer>>();
+  readonly #photos = new Map<string, Promise<DrawnPhoto>>();
   /** Those for which the Mac had room. */
   readonly #begun = new Set<string>();
   readonly #waiting: Waiting[] = [];
@@ -100,16 +106,24 @@ export class PictureDesk {
     await Promise.allSettled([...this.#jobs.values(), ...this.#photos.values()]);
   }
 
-  /** A preview shares the queue, but never reads words or makes a model note. */
-  photo(blob: string): Promise<BlobAnswer> {
+  /** The picture of a bot, cut round what matters. It shares the queue, but never reads words or makes a model note. */
+  photo(blob: string): Promise<DrawnPhoto> {
     const running = this.#photos.get(blob);
     if (running !== undefined) return running;
     const job = this.#turn(true)
       .then(async () => {
         await this.#room();
         const made = await this.#p.helper().call('media.convert', { blob, photo: true });
-        await takeMediaCopy(this.#p, made, blob, 'bot');
-        return { sha256: made.blob, size: made.size };
+        const { width, height } = made;
+        // A picture that is small itself is the same for all places.
+        const small = made.small?.blob === made.blob ? undefined : made.small;
+        try {
+          await takeMediaCopy(this.#p, made, blob, 'bot');
+          if (small !== undefined) await takeMediaCopy(this.#p, { ...small, width, height }, blob, 'bot');
+        } finally {
+          if (small !== undefined) await rm(upload(this.#p.folder, small.blob), { force: true });
+        }
+        return { sha256: made.blob, size: made.size, ...(small === undefined ? {} : { small: small.blob }) };
       })
       .finally(() => {
         this.#photos.delete(blob);
@@ -268,6 +282,7 @@ export class PictureDesk {
   }
 }
 
+const upload = (folder: string, sha: string): string => join(folder, `.up-media-${sha}`);
 /** What Xinu Host has made lies beside the blobs under a name of its own, until it is one of them. */
 async function takeMediaCopy(
   { blobs, folder, store }: Pick<DeskParts, 'blobs' | 'folder' | 'store'>,
@@ -275,7 +290,7 @@ async function takeMediaCopy(
   of: string,
   purpose: 'model' | 'bot' = 'model',
 ): Promise<void> {
-  const at = join(folder, `.up-media-${made.blob}`);
+  const at = upload(folder, made.blob);
   try {
     const row = store().readTx((r) =>
       r.prepare('SELECT origin, labels FROM blobs WHERE sha256 = ?').get([of]),

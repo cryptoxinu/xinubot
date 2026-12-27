@@ -143,6 +143,7 @@ interface ImportJob { importId: string; deviceId: string;                // the 
 | `create` | `slug`, `spaces[]`, and one of `starter` (a recipe slug), `recipeBlob` (SHA-256), or `name`, `soul`, `memory?`, `tools?[]`, `look?`, `model?`; `reason` (at most 300) | `external_effect`, floor | `{ status: 'created', slug, commit }` |
 | `read` | `bot?` (itself), `path?` | `read`, labels per result | without `path`: `{ bot, files: { path, commit }[] }`; with it: `{ bot, path, commit, text }` |
 | `propose_edit` | `bot`, `path`, `newText`, `baseCommit`, `reason` | `internal_write` | `{ status: 'queued', proposalId }`; for another `mode` alone `{ status: 'pending', pendingId }` |
+| `set_picture` | `bot?` (itself), `which?` (of several pictures, from 1), `remove?` | `internal_write` | `{ status: 'changed', bot, commit }`. The picture is the one that the owner sent in this chat, and their own words have to order it (R-340, CHANGES 1368) |
 | `export` | `bot`, `includeNotes?` (default false) | `internal_write`, to the workspace | `{ path, cardId, removed: { kind, count }[] }` |
 
 **Recipe** (`<slug>.xinu-recipe.json`, UTF-8 JSON, at most 2 MB, schema in `proto/`). `schemaVersion: 1` and the parts
