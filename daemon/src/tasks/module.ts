@@ -8,6 +8,7 @@ import { idMaker } from '../ids.ts';
 import { promptPart } from '../prompt/parts.ts';
 import { setWorkRules } from '../policy/registries.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
+import { isGuest } from '../store/guests.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import type { QuestionPort } from '../tools/cards/ask-owner.ts';
 import type { TaskPort } from '../tools/skill/skill.ts';
@@ -27,7 +28,7 @@ import {
   shownValue,
 } from './inputs/resolve.ts';
 import { valueIn } from './inputs/values.ts';
-import { noteOfPart, rulesForPart, taskNote } from './note.ts';
+import { noteOfPart, rulesForPart, rulesToGive, taskNote } from './note.ts';
 import { keepNotFor, lastTaskRun, saysNotThis } from './pick/not-this.ts';
 import { askedByName, startTask, taskRunsOf, writeInputs } from './pick/runs.ts';
 import { rulesOfTasks } from './rules/work.ts';
@@ -182,11 +183,7 @@ export function tasksModule(): DaemonModule {
         },
         { ms: FIRST_MS },
       );
-      const blockForPart = (r: Reader, runId: string): string | null => {
-        const view = home().view(r);
-        return rulesForPart(taskRunsOf(r, runId).flatMap((x) => taskOf(view, x.bot, x.task) ?? []));
-      };
-      h.provide('taskBlock', (runId) => h.store.readTx((r) => blockForPart(r, runId)));
+      h.provide('taskBlock', (r, runId) => rulesToGive(rules.given(r, runId, clock.now())));
       promptPart(
         'volatile',
         async ({ runId }) => {
@@ -204,10 +201,11 @@ export function tasksModule(): DaemonModule {
             const read = doubtsIn(r, run, messageIds);
             const inputs = taskRunsOf(r, runId).flatMap((x) => x.inputs);
             const note = taskNote(r, home(), { ...run, runId }, { messageIds, ...read });
-            // Here and not in its order, so that they stand in each of its requests and no notes shorten them.
-            const giver = run.link === 'spawn' ? run.parentId : undefined;
+            // Here and not in its order, so that they stand in each of its requests and no notes shorten them. Whoever
+            // the owner has called into a talk does nothing of its work.
+            const above = isGuest(run) ? [] : rules.above(r, runId, clock.now());
             return {
-              task: giver === undefined ? note : noteOfPart(blockForPart(r, giver), note),
+              task: noteOfPart(rulesForPart(above), note),
               labels: labelsOfInputs(inputs, run.space),
             };
           });

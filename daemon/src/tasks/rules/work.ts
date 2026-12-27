@@ -9,9 +9,9 @@ import type { WorkCame, WorkRules, WorkSays } from '../../policy/registries.ts';
 import { wordsThatBegan } from '../pick/not-this.ts';
 import { type TaskRun, isNotFor, taskRunAt, taskRunsOf, writeNote, writeReached } from '../pick/runs.ts';
 import type { SaidWhy } from '../plan-types.ts';
-import type { Act } from '../schema/types.ts';
+import type { Act, TaskJson } from '../schema/types.ts';
 import type { Tx } from '../../store/index.ts';
-import { taskOf } from '../teach/files.ts';
+import { isUnreadable, taskOf } from '../teach/files.ts';
 import type { Proposed } from './acts.ts';
 import { type HeldTask, verdictOf } from './before.ts';
 import { isInOrder } from './order.ts';
@@ -37,12 +37,34 @@ function familyOf(r: Reader, runId: string): Run[] {
   return all;
 }
 
+/**
+ * The talk of a task that another bot has handed on is about that work alone. What the owner says there ("go on") begins a
+ * run with nothing above it, and the work is the same: the rules of the one that gave it hold until it is over.
+ */
+function handedTo(r: Reader, threadId: string, now: number): { by: string; isOver: boolean } | null {
+  const row = r
+    .prepare(
+      `SELECT x.parent_id, max(x.created_at) AS at,
+         EXISTS (SELECT 1 FROM tasks k WHERE k.thread_id = ?1 AND k.root_run_id IS NOT NULL
+           AND k.state IN ('open', 'claimed')) AS is_open
+       FROM runs x WHERE x.thread_id = ?1 AND x.link = 'handoff' AND x.parent_id IS NOT NULL`,
+    )
+    .get([threadId]);
+  if (typeof row?.['parent_id'] !== 'string') return null;
+  const isOver = row['is_open'] !== 1;
+  return isOver && Number(row['at']) <= now - LATER_MS ? null : { by: row['parent_id'], isOver };
+}
+
 /** The task runs whose rules hold for a run: its own, those of the runs above it, else what the chat did right before. */
 function rowsAtWork(r: Reader, runId: string, now: number): { row: TaskRun; isLater: boolean }[] {
   const family = familyOf(r, runId);
   const own = family.flatMap((run) => taskRunsOf(r, run.id));
-  if (own.length > 0) return own.map((row) => ({ row, isLater: false }));
   const top = family.at(-1);
+  const handed = top?.source === 'owner' ? handedTo(r, top.threadId, now) : null;
+  const given = handed === null ? [] : familyOf(r, handed.by).flatMap((run) => taskRunsOf(r, run.id));
+  const held = [...own, ...(handed?.isOver === false ? given : [])];
+  if (held.length > 0) return held.map((row) => ({ row, isLater: false }));
+  if (given.length > 0) return given.map((row) => ({ row, isLater: true }));
   if (top?.source !== 'owner') return [];
   // A reset starts anew, as for whatever else a chat has heard.
   const last = r
@@ -135,6 +157,12 @@ export interface GivenUp {
   task?: string;
 }
 
+const unread = (): XinuError =>
+  new XinuError(
+    'unsupported',
+    "the owner's rules for this work cannot be read now, so nothing of it is done or given away without them",
+    { reason: 'task_rules' },
+  );
 /** Whether the owner has said yes in this run, or in one beside it, to an action for which this rule asked. */
 const saidYes = (r: Reader, rootId: string, ruleId: string): boolean =>
   r
@@ -155,26 +183,43 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
   acted(t: Tx, a: Action, payload: () => Uint8Array, now: number): void;
   /** Closes a step of the work of a run by the bot's word, or says why not. */
   close(t: Tx, runId: string, said: GivenUp, now: number): void;
+  /**
+   * The tasks whose rules go along with whatever a run gives to another bot or run, whichever way it goes. It throws when
+   * one of them cannot be read.
+   */
+  given(r: Reader, runId: string, now: number): TaskJson[];
+  /** Of those, the tasks that this run was not asked for itself: it is told their rules, as nobody else tells it. */
+  above(r: Reader, runId: string, now: number): TaskJson[];
 } {
-  const tasksAt = (r: Reader, runId: string, now: number): AtWork[] => {
+  /** `isStrict`: a task that is there and that nobody can read is an error, and not one less. */
+  const tasksAt = (r: Reader, runId: string, now: number, isStrict = false): AtWork[] => {
     const rows = rowsAtWork(r, runId, now);
     if (rows.length === 0) return [];
     const home = view(r);
     // Not to know the rules is not to have none.
-    if (home === null) throw new XinuError('unsupported', 'the tasks of this run cannot be read');
+    if (home === null) throw unread();
     return rows.flatMap(({ row, isLater }): AtWork[] => {
       const json = taskOf(home, row.bot, row.task);
-      if (json === null) return [];
+      if (json === null) {
+        if (isStrict && !isLater && isUnreadable(home, row.bot, row.task)) throw unread();
+        return [];
+      }
       if (!isLater) return [{ row, json, ...(row.reached === undefined ? {} : { reached: row.reached }) }];
       // "Not that one": what was taken for this task had nothing to do with it.
       return isNotFor(json, wordsThatBegan(r, row.runId) ?? '') ? [] : [{ row, json, isLater }];
     });
+  };
+  const given = (r: Reader, runId: string, now: number, but: ReadonlySet<string> = new Set()): TaskJson[] => {
+    const held = tasksAt(r, runId, now, true).filter((x) => x.isLater !== true && !but.has(x.row.id));
+    return [...new Map(held.map(({ row, json }) => [`${row.bot}/${json.id}`, json])).values()];
   };
   const came: WorkRules['came'] = (t, a, how, now) => {
     noteCame(t, tasksAt(t, a.runId, now), a, how);
   };
   return {
     came,
+    given: (r, runId, now) => given(r, runId, now),
+    above: (r, runId, now) => given(r, runId, now, new Set(taskRunsOf(r, runId).map((x) => x.id))),
     holds: (r, runId, now) =>
       tasksAt(r, runId, now).some(({ json }) => json.rules.length > 0 || isInOrder(json)),
     stands(t, runId, now) {
@@ -228,7 +273,7 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
       noteCame(t, tasks, p, how, a.id);
     },
     of(r, a, now): WorkSays | null {
-      const tasks = tasksAt(r, a.runId, now);
+      const tasks = tasksAt(r, a.runId, now, true);
       if (tasks.length === 0) return null;
       const { rootId } = readRun(r, a.runId);
       const rowOf = (task: string): TaskRun => {
