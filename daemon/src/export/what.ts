@@ -33,7 +33,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   imported_chats: { in: 'its own space, apart from chats with the bots here' },
   cards: { in: 'the space of its chat, and its own labels' },
   blobs: { in: 'the messages and cards that name it, and its own labels' },
-  facts: { in: 'its own space, or the chat of its message or proposal, and its labels' },
+  facts: { in: 'its own space or that of its source chat or import, and its labels' },
   entities: { in: 'its own space, and its labels' },
   collections: { in: 'its own space' },
   records: { in: 'its own space, and its labels' },

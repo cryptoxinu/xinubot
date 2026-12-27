@@ -348,8 +348,9 @@ export class Exports {
     const [database, part] = [join(folder, 'db.sqlite'), join(folder, 'export.part')];
     this.#now = { aside, part, size: null };
     await this.#needs(statSync(dir.database).size);
-    const at = clock.now();
     await aside.copyInto(database);
+    // The online copy can include commits made between steps. Purge warnings need the end of that window.
+    const at = clock.now();
     const works = store().readTx(this.#p.works);
     const from = { database, root: dir.root, space: e.space, device: e.deviceId, works, at };
     const look = await aside.worker.do('lookAtExport', from);
