@@ -24,10 +24,27 @@ for _ in 1 2 3; do
   ui 'click (first button of sheet 1 of window 1 whose name is "Continue" or name is "Cancel")' >/dev/null
   sleep 1
 done
+# press <name>: a button wherever it lies in the sheet; fields: how many places there are to type into.
+press() { ui "repeat with e in (entire contents of sheet 1 of window 1)
+try
+if role of e is \"AXButton\" and name of e is \"$1\" then
+click e
+return \"pressed $1\"
+end if
+end try
+end repeat
+return \"no button $1\""; }
+fields() { ui 'set n to 0
+repeat with e in (entire contents of sheet 1 of window 1)
+try
+if role of e is "AXTextField" then set n to n + 1
+end try
+end repeat
+return n as text'; }
 look before; pick; look asked
-fields=$(ui 'return (count of (text fields of sheet 1 of window 1)) as text')
-echo "fields for a password: $fields"
-case "$fields" in [1-9]) ;; *) echo 'nobody asks for a password, so nothing is typed'; exit 0 ;; esac
+press 'Create Password'; look password
+count=$(fields); echo "fields to type into: $count"
+case "$count" in [2-9]) ;; *) echo 'nobody asks for a password, so nothing is typed'; exit 0 ;; esac
 ui 'keystroke "trial-pass-1"
 keystroke tab
 keystroke "trial-pass-1"

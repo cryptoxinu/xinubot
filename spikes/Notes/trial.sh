@@ -181,10 +181,12 @@ bash "$here/lock.sh" "$out" 2>&1 | sed 's/^/  [lock] /'
 part 'a locked note, if there is one'
 ask 120 both read 'Lock me'
 part 'after Notes was ended and started again'
+screencapture -x "$out/lock-before-end.png" 2>&1
 id=$(cat "$work"/said-* | sed -n 's/^a new note: [0-9]* ms: \(x-coredata[^ ]*\) .*/\1/p' | head -1)
 pkill -x Notes; sleep 5; open -g -a Notes; sleep 8
 ask 120 both still "$id"
 echo 'the locked note, closed:'; ask 120 both read 'Lock me'
+ask 60 both show 'Lock me'; sleep 2; screencapture -x "$out/lock-closed.png" 2>&1
 ask 60 both look
 if [ -z "$short" ]; then
 part 'five thousand notes'
