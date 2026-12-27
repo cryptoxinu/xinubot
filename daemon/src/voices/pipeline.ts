@@ -21,6 +21,7 @@ import { type Composed, type ComposeParts, NotWritten, compose } from './compose
 import { type StoredDrafts, flagged, replyIntent } from './drafts.ts';
 import { ownOf } from './exemplars.ts';
 import { askForFigure } from './figures.ts';
+import { samplesIn } from './from-samples.ts';
 import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, withPeople } from './placing.ts';

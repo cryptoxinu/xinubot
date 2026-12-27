@@ -82,10 +82,7 @@ function build(h: Host): { repair: () => void; stop: () => void } {
     ...([SEND.tool, SEND.operation, null] as const),
     floorsOfSend((account, handle) => contacts().isFirstContact(account, handle, [])),
   );
-  mount(
-    'POST /drafts/{id}/prepare',
-    prepareRoute({ store, clock, log, drafts, policy, effects, voices }),
-  );
+  mount('POST /drafts/{id}/prepare', prepareRoute({ store, clock, log, drafts, policy, effects, voices }));
   const taps = sendTaps({
     store,
     log,

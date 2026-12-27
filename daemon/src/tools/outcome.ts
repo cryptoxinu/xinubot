@@ -235,9 +235,7 @@ function draftBehind(
        ORDER BY d.id = ?1 DESC, is_on_card DESC LIMIT 1`,
     )
     .get([draftId, a.id, a.stepId]);
-  return found === undefined
-    ? null
-    : { state: String(found['state']), isOnCard: found['is_on_card'] === 1 };
+  return found === undefined ? null : { state: String(found['state']), isOnCard: found['is_on_card'] === 1 };
 }
 
 export function fieldsOf(args: unknown): { op: string; rest: Json } {
