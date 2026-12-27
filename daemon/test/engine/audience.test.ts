@@ -19,7 +19,7 @@ async function lab(t: TestContext) {
   return {
     ...{ x, thread },
     /** An automation that was asked for in one thread and works in another. */
-    automation(slug: string, asked: string | null, works: string | null): void {
+    automation: (slug: string, asked: string | null, works: string | null): void => {
       x.tx((tx) =>
         tx
           .prepare(

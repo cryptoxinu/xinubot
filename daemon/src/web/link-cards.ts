@@ -1,4 +1,3 @@
-import type { Audience } from '../engine/automation-visibility.ts';
 import { type CacheKey, DAY_MS, type WebCache } from './cache.ts';
 import type { FetchOrder, Page, PageFetcher } from './fetch/pipeline.ts';
 import { type Shrink, pictureType } from './fetch/pictures.ts';
