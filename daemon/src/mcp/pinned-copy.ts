@@ -1,4 +1,4 @@
-import { constants, existsSync } from 'node:fs';
+import { constants, existsSync, lstatSync, readdirSync, renameSync } from 'node:fs';
 import { chmod, lstat, mkdir, open, opendir, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -9,9 +9,14 @@ import type { Definition } from './config.ts';
 
 export const COPY_LIMITS = { files: 2000, fileBytes: 10_000_000, allBytes: 50_000_000 };
 const MAX_DEPTH = 32;
+/** Files, and the folders that they can lie in. */
+const MOST_LOOKED_AT = COPY_LIMITS.files * 3;
 /** What stands beside the copies of a server, and beside those of a plug-in. */
 const MARKS = { server: '.server', plugIn: '.plug-in' } as const;
 export type Mark = keyof typeof MARKS;
+const OTHER = { server: 'plugIn', plugIn: 'server' } as const;
+/** What is being deleted has such a name, which is no id, so whoever takes the id next loses nothing by it. */
+const GONE = '.gone-';
 /** Whether these copies are of a plug-in, which has its own source of skills. */
 export const isPlugIn = (folder: string, id: string): boolean => existsSync(join(folder, id, MARKS.plugIn));
 const CHUNK = 1 << 16;
@@ -125,24 +130,61 @@ export class PinnedCopies {
     }
   }
 
+  /** Whether this place is marked as one of the other kind. */
+  isOfOther(id: string, mark: Mark): boolean {
+    return existsSync(join(this.#folder, id, MARKS[OTHER[mark]]));
+  }
   /** Marks the place of a server or a plug-in, so that what a crash leaves of it is known from what others keep here. */
   async claim(id: string, mark: Mark = 'server'): Promise<void> {
     if (!ID.test(id)) return wrong('this names no copy');
     this.#room();
+    if (this.isOfOther(id, mark))
+      throw new XinuError('conflict', 'this name was given away meanwhile. Try again');
     await mkdir(join(this.#folder, id), { recursive: true, mode: 0o700 });
     await writeFile(join(this.#folder, id, MARKS[mark]), '', { mode: 0o600 });
   }
   /** The ids of all servers, or plug-ins, that have a place here. */
   async claimed(mark: Mark = 'server'): Promise<string[]> {
     const names = await readdir(this.#folder).catch(() => []);
+    // What a crash has left of a removal.
+    for (const name of names)
+      if (name.startsWith(GONE)) await rm(join(this.#folder, name), { recursive: true, force: true });
     return names.filter((id) => ID.test(id) && existsSync(join(this.#folder, id, MARKS[mark])));
   }
 
-  /** Deletes the copies of a server or a plug-in, all but `keep`. */
-  async remove(id: string, ...keep: string[]): Promise<void> {
+  /**
+   * What the disk says of a copy without reading it: another text as soon as anything in it was written, put there or
+   * taken away. Null when it is not there.
+   */
+  stateOf(id: string, digest: string): string | null {
+    const root = this.pathOf(id, digest);
+    const lines: string[] = [];
+    const left = [''];
+    try {
+      for (let at = left.pop(); at !== undefined; at = left.pop()) {
+        const s = lstatSync(join(root, at), { bigint: true });
+        lines.push([at, s.ino, s.mode, s.size, s.mtimeNs, s.ctimeNs].join(' '));
+        // One that has grown beyond what a copy can hold is another one already.
+        if (lines.length > MOST_LOOKED_AT) break;
+        if (s.isDirectory()) for (const name of readdirSync(join(root, at)).sort()) left.push(join(at, name));
+      }
+    } catch {
+      return null; // it is not there, or goes away at this moment
+    }
+    return lines.join('\n');
+  }
+
+  /** Deletes the copies of a server or a plug-in, all but `keep`. What the other kind has marked stays as it is. */
+  async remove(id: string, mark: Mark, ...keep: string[]): Promise<void> {
     if (!ID.test(id)) return;
     const home = join(this.#folder, id);
-    if (keep.length === 0) return rm(home, { recursive: true, force: true });
+    if (this.isOfOther(id, mark)) return;
+    if (keep.length === 0) {
+      if (!existsSync(home)) return;
+      const gone = join(this.#folder, `${GONE}${randomUUID()}`);
+      renameSync(home, gone);
+      return rm(gone, { recursive: true, force: true });
+    }
     const stays = new Set<string>([...keep, ...Object.values(MARKS)]);
     const all = await opendir(home).catch(() => null);
     if (all === null) return;

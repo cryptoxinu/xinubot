@@ -234,7 +234,13 @@ export const modules = (o: {
             }),
           },
           // Plug-ins of somebody else (L28b): their instructions alone are used, and nothing in them is run.
-          { module: extensionsModule({ folder: o.dir.root }), whenPaused: true as const },
+          {
+            module: extensionsModule({
+              ...{ folder: o.dir.root },
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+            whenPaused: true as const,
+          },
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },

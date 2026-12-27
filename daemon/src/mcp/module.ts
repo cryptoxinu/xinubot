@@ -108,7 +108,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
         ...{ clock, store, audit, connections, http, copies, locals, reach, lists, sheets, calls, changes },
         ...{ log: () => h.log, grants: () => h.optional('grants'), folders: () => h.port('folders') },
         states: () => h.port('actionStates'),
-        ids: new ServerIds(store),
+        ids: new ServerIds(store, (id) => copies.isOfOther(id, 'server')),
         isSecret: (value) => cleanOfNone(value) !== value,
       });
       hub = made;
