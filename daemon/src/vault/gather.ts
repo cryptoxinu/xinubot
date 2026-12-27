@@ -1,5 +1,5 @@
 import { LINK, isPasswordWord } from './cues.ts';
-import { isTwofold, shorter } from './edges.ts';
+import { edgeOf, isTwofold, shorter } from './edges.ts';
 import { spokenDigits } from './forms.ts';
 import { type Found, type FoundBy, type Kind, KINDS, isSecretField } from './kinds.ts';
 import { MOST_FINDS, limited } from './limit.ts';
@@ -26,6 +26,8 @@ export interface Gathered {
   corrects?: string;
   /** Nobody can say where it begins or ends: its own field has the shorter reading, and `longer` the other one. */
   isDoubtful?: true;
+  /** By what the longer one of two readings is more: signs at its end, or anything else. */
+  edge?: 'sign' | 'words';
   /** What could be a value and waits for somebody who reads it. It is no thing, and compared with none. */
   isHeld?: true;
   /** Other people's words gave it, so it replaces nothing by itself (R-529). */
@@ -125,6 +127,7 @@ function things(pieces: readonly Piece[], kept: (p: Piece) => string): Gathered[
       lastOf.set(kind, mine);
     }
     if (doubt !== undefined) mine.isDoubtful = true;
+    if (doubt !== undefined && isTwo) mine.edge = mine.edge === 'words' ? 'words' : edgeOf(value, doubt);
     if (!isSecret) continue;
     byValue.set(value, mine);
     // Once more in its shorter reading, it is the same thing as well.

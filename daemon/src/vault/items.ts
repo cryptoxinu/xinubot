@@ -267,7 +267,7 @@ function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; pla
   const isValue = s.how === 'version' || s.how === 'pending';
   // A new value has its own doubt or none.
   const hint = parsed<VaultHint>(old['hint']);
-  if (isValue) delete hint.doubtful;
+  if (isValue) for (const its of ['doubtful', 'edge', 'reads'] as const) delete hint[its];
   return {
     ...{ title, places },
     hint: { ...hint, ...(isValue ? s.hint : {}) },
@@ -627,6 +627,46 @@ export function useOffered(
   o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'used', version } });
   t.append({ type: 'vault.changed', payload: { chip: chip(t, item) ?? moved(), version } });
   return { item, kind, how: 'version' };
+}
+
+/**
+ * The owner says which of the two readings of a value is right, once or again the other way. Both stay in the envelope, and
+ * the hint says which one is used. No value is opened or shown.
+ */
+export function readAs(
+  t: Tx,
+  item: string,
+  source: Source,
+  reads: 'shorter' | 'longer',
+  o: { audit: AuditSink; clock: Clock },
+): void {
+  const its = row(t, item);
+  const take = t
+    .prepare(
+      `SELECT k.version, v.hint FROM vault_takes k JOIN vault_versions v ON v.item_id = k.item_id AND v.version = k.version
+       WHERE k.source = ? AND k.item_id = ?`,
+    )
+    .get([sourceId(source), item]);
+  if (its === undefined || take === undefined)
+    throw new XinuError('not_found', 'It is no longer in the vault. Type it here to use it.');
+  const version = Number(take['version']);
+  const { doubtful: _, ...hint } = parsed<VaultHint>(take['hint']);
+  if (hint.edge === undefined)
+    throw new XinuError('conflict', 'There is only one reading of it. Undo the save and type it again.');
+  const next = JSON.stringify({ ...hint, reads });
+  t.prepare('UPDATE vault_versions SET hint = ? WHERE item_id = ? AND version = ?').run([
+    ...[next, item, version],
+  ]);
+  // An older or an offered value is put right as well, and the item shows the one in force.
+  t.prepare('UPDATE vault_items SET hint = iif(version = ?, ?, hint), updated_at = ? WHERE id = ?').run([
+    ...[version, next, o.clock.now(), item],
+  ]);
+  const kind = its['kind'] as Kind;
+  o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'read_as', version } });
+  t.append({
+    type: 'vault.changed',
+    payload: { chip: chip(t, item) ?? moved(), version: Number(its['version']) },
+  });
 }
 
 /** Leaves of an item only that it was there. */

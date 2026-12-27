@@ -27,6 +27,10 @@ export const isTwofold = (doubt: Doubt | undefined): boolean =>
 /** The shorter reading of a value that is in doubt. */
 export const shorter = (value: string, { first, skip = 0 }: Doubt): string => value.slice(skip, first);
 
+/** What the longer reading of the whole has more, for the owner, who says which one is right. */
+export const edgeOf = (whole: string, { first, skip }: Doubt): 'sign' | 'words' =>
+  skip === undefined && !/[\p{L}\d]/u.test(whole.slice(first)) ? 'sign' : 'words';
+
 /** Fields whose value somebody made up, so any sign can be a part of it. */
 const MADE_UP = /^(?:password|text|key)$/;
 const OPENING = /["'“”„«»‘’`]/;

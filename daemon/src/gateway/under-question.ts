@@ -110,6 +110,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /memory/purge': 'refused',
   'POST /vault/items/{id}/put-back': 'refused',
   'POST /vault/items/{id}/use': 'refused',
+  'POST /vault/items/{id}/edge': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
   'POST /vault/save': 'refused',
   // What the owner writes into a tracker counts as their word, and every bot of the space reads it later.

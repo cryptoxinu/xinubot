@@ -54,6 +54,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /wiki/{space}/sources': NOT_DONE,
   'PUT /wiki/{space}/pages/{id}/lines/{line}': NOT_DONE,
   'POST /vault/items/{id}/use': NOT_DONE,
+  'POST /vault/items/{id}/edge': 'only for a password whose end is in doubt, and here each is sure',
   'POST /vault/save': NOT_DONE,
   'POST /house/act': NOT_DONE,
   'POST /house/find': NOT_DONE,
