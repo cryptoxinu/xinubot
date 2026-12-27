@@ -28,6 +28,8 @@ test('source.contract: a guest is a computer of its space, from its tap to its e
   assert.equal(phone.last('status').state, 'asleep');
   assert.equal(x.mac.orders.at(-1)?.split(' ')[0], 'stop', 'nobody keeps it ready, so it ends');
   await lab.clock.advance(10_000);
+  // A line that said nothing for so long was cut.
+  phone.line(MAC);
 
   x.mac.known = readyFacts({ guestSpace: null });
   await x.life.look('work', true);
@@ -281,6 +283,8 @@ test('restart: after a crash of the daemon in the owner`s time the guest is froz
   await x.wake();
   const phone = x.device();
   await x.take(phone);
+  // The timers of a process that is gone ring for nobody; here both have one clock.
+  x.computer.gate.stop();
   await x.lab.x.crash();
   await x.life.look('work');
   await x.wake();
