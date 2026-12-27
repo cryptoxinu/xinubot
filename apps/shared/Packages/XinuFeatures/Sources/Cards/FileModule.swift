@@ -52,6 +52,7 @@ struct FileView: View {
         FileRow(file: file, stage: stage).card
       }
     }
+    .dragsOut(file, from: stage)
     .draws(file, from: stage, into: $drawn) {
       hasPage ? try await FirstPage.draw(file, stage: stage, scale: displayScale) : nil
     }
