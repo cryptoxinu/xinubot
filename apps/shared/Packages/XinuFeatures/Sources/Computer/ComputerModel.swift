@@ -119,6 +119,10 @@ final class ComputerModel {
   var isAwake: Bool { status?.state == .awake }
   /// There is something to watch: it is awake, and its line is there.
   var isLive: Bool { line == .open && isAwake }
+  /// A tap starts it. One that cannot be seen is tried once more.
+  var canWake: Bool {
+    !isElsewhere && (status?.state == .asleep || status?.state == .unavailable)
+  }
   var canTake: Bool { line == .open && isAwake && !isSigning && !isMine }
 
   // MARK: The line
