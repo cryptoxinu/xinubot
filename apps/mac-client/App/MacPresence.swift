@@ -1,0 +1,109 @@
+import AppKit
+import Observation
+import SwiftUI
+import XinuFeatures
+import XinuSync
+
+/// Everything of the app that goes on without its main window.
+@MainActor
+final class MacPresence {
+  let around: MacAround
+  let kept = KeptWindows()
+  private(set) lazy var own = OwnWindows(around: around) { [weak self] in self?.showMain() }
+  private(set) lazy var menuBar = MenuBar(around: around) { [weak self] _ in
+    MenuActs(
+      showMain: { self?.showMain() }, ask: { self?.quick.toggle() }, quit: { NSApp.terminate(nil) },
+      close: { self?.menuBar.close() })
+  }
+  private(set) lazy var quick = QuickPanel(around: around) { [weak self] in
+    self?.showMain()
+  } said: { [weak self] in
+    self?.said($0)
+  }
+  private lazy var hotKeys = HotKeys { [weak self] in self?.quick.toggle() }
+  private let recorder = KeyRecorder()
+  private lazy var service = AskService { [weak self] arrival in
+    guard let self else { return }
+    Task { await self.quick.open(with: arrival) }
+  }
+  private var following: Task<Void, Never>?
+  private var closing: (any NSObjectProtocol)?
+  /// SwiftUI alone can bring the main window back. It says how when that window is there for the first time.
+  private var openMain: (@MainActor () -> Void)?
+
+  init(client: Client, desk: Desk, options: MacOptions) {
+    around = MacAround(client: client, desk: desk, options: options)
+  }
+
+  /// `holdsKeys` is off in a test: the keys and the Services menu belong to the whole Mac.
+  func start(holdsKeys: Bool = true) {
+    guard following == nil else { return }
+    let client = around.client
+    following = Task { [weak self] in
+      for await session in Observations({ WindowSession(client) }) {
+        guard !Task.isCancelled else { return }
+        self?.turn(to: session)
+      }
+    }
+    closing = NotificationCenter.default.addObserver(
+      forName: NSWindow.willCloseNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      // The window that closes is still there at this moment.
+      Task { @MainActor [weak self] in self?.windowClosed() }
+    }
+    guard holdsKeys else { return }
+    menuBar.start()
+    around.options.holdKeys { [hotKeys] in hotKeys.hold($0) }
+    recorder.start(around.options)
+    NSApp.servicesProvider = service
+  }
+
+  func stop() {
+    following?.cancel()
+    following = nil
+    if let closing { NotificationCenter.default.removeObserver(closing) }
+    closing = nil
+    menuBar.stop()
+    quick.close()
+    own.closeAll()
+    recorder.stop()
+    hotKeys.stop()
+  }
+
+  /// A lock closes both panels before it takes away what they show.
+  func turn(to session: WindowSession) {
+    if case .open = session {
+    } else {
+      quick.close()
+      menuBar.close()
+    }
+    around.turn(to: session)
+    own.turn(to: session)
+  }
+
+  // MARK: The main window
+
+  func mainWindow(opensWith open: @escaping @MainActor () -> Void) { openMain = open }
+
+  func showMain() {
+    NSApp.activate()
+    openMain?()
+  }
+
+  private func windowClosed() {
+    let isAnyLeft = NSApp.windows.contains {
+      $0.styleMask.contains(.titled) && ($0.isVisible || $0.isMiniaturized)
+    }
+    guard !isAnyLeft else { return }
+    lastWindowClosed()
+  }
+
+  func lastWindowClosed() { if around.options.lastWindowClosed() { menuBar.show() } }
+
+  /// The owner said it here. Another device of theirs changes nothing on this Mac.
+  func said(_ words: String) {
+    guard around.options.heard(words) else { return }
+    quick.close()
+    menuBar.show()
+  }
+}

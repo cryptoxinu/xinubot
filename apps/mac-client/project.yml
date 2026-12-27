@@ -19,7 +19,7 @@ targets:
     type: application
     platform: macOS
     # One icon for both Mac apps; the drawings are in docs/design/app-icon.
-    sources: [App, Platform, ../shared/Icon/Mac.xcassets]
+    sources: [App, Platform, MenuBar, QuickAsk, ../shared/Icon/Mac.xcassets]
     dependencies:
       - package: XinuPlatform
         product: XinuPlatform
@@ -57,6 +57,12 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: dev.example.xinubot
             CFBundleURLSchemes: [xinubot]
+        # The words that are selected in another app go into the quick question. Nothing comes back.
+        NSServices:
+          - NSMenuItem: { default: Ask Xinu Bot }
+            NSMessage: ask
+            NSPortName: Xinu Bot
+            NSSendTypes: [public.utf8-plain-text]
         # Where the page "Update" finds the newest Mac app.
         XinuRepository: $(XINU_REPOSITORY)
         # By these the app knows Xinu Host on the same Mac.

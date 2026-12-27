@@ -36,6 +36,8 @@ import XinuCompat
       packages.appending(path: "../../ios/App"), packages.appending(path: "../../ios/Platform"),
       packages.appending(path: "../../mac-client/App"),
       packages.appending(path: "../../mac-client/Platform"),
+      packages.appending(path: "../../mac-client/MenuBar"),
+      packages.appending(path: "../../mac-client/QuickAsk"),
     ].map(\.standardized)
     var seen = 0
     for folder in folders {

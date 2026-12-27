@@ -43,7 +43,7 @@ final class KeptWindows: NSObject, NSWindowDelegate {
     self.client = client
     self.desk = desk
     watching = Task { [weak self] in
-      for await (session, signing) in Observations({ (Session(client), desk.isSigning) }) {
+      for await (session, signing) in Observations({ (WindowSession(client), desk.isSigning) }) {
         guard !Task.isCancelled else { return }
         self?.changed(session, signing: signing)
       }
@@ -63,23 +63,7 @@ final class KeptWindows: NSObject, NSWindowDelegate {
 
   isolated deinit { stop() }
 
-  private enum Session: Sendable {
-    case rest, forget
-    case open(Workspace)
-
-    @MainActor init(_ client: Client) {
-      switch client.phase {
-      case .starting, .locked, .broken: self = .rest
-      case .unpaired, .removing, .notRemoved: self = .forget
-      case .open(let workspace):
-        self =
-          client.isCovered || client.offering != nil || client.pairing != nil
-          ? .rest : .open(workspace)
-      }
-    }
-  }
-
-  private func changed(_ session: Session, signing: Bool) {
+  private func changed(_ session: WindowSession, signing: Bool) {
     if case .open(let current) = session, current === workspace {
       if signing {
         if !windows.isEmpty { showMain?() }

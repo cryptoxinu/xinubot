@@ -10,6 +10,12 @@ import XinuSync
 @MainActor
 final class MacDelegate: NSObject, NSApplicationDelegate {
   let client: Client
+  /// What the window shows. It is here because the menu bar and the quick question lead there without a window too.
+  let window = Desk()
+  private(set) lazy var presence = MacPresence(
+    client: client, desk: window,
+    options: Self.isOnlyShown
+      ? MacOptions(defaults: nil, login: .none) : MacOptions(defaults: .standard, login: .system))
   private let desk: NoticeDesk
   private let catalog = Catalog(registrations)
   private let refresh = NSBackgroundActivityScheduler(
@@ -52,6 +58,17 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     guard !Self.isOnlyShown else { return }
     desk.open()
     keepFresh()
+    presence.start()
+    // Opened by the login, it waits in the menu bar.
+    if Self.isOpenedByLogin, presence.around.options.showsItem { NSApp.hide(nil) }
+  }
+
+  /// The system says so in the event that opens the app.
+  private static var isOpenedByLogin: Bool {
+    let event = NSAppleEventManager.shared().currentAppleEvent
+    return event?.eventID == AEEventID(kAEOpenApplication)
+      && event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
+        == OSType(keyAELaunchedAsLogInItem)
   }
 
   /// What this Mac holds for the time without a network is read again now and then, also when nobody opens the app.
@@ -69,6 +86,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
   /// With the app go its notices and its number in the Dock: nothing would take them back any more.
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard !Self.isOnlyShown else { return .terminateNow }
+    presence.stop()
     Task {
       await client.quit()
       sender.reply(toApplicationShouldTerminate: true)
