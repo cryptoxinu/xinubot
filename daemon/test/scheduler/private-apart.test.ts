@@ -201,36 +201,41 @@ test('apart.stops_late: what was at work when the device went ends at the next s
 });
 
 test('apart.mandate: a private talk makes one of its own of a shared mandate, and the end of its work leaves the shared one', async (t) => {
-  const { lab, b, own, open, under, remove, end, mandate } = await start(t);
+  const { lab, b, mac, theirs, open, under, remove, end, mandate } = await start(t);
+  // The phone signs it, so it does not rest with the Mac that goes.
   const shared = await jobMandate(lab, 'news', 30);
   await under(named('news', thinks), shared, open);
-  await under(named('ring', thinks), shared, own);
+  await under(named('ring', thinks), shared, theirs);
   const mandates = b.port('mandates');
   const change = async (draft: Partial<MandateDraft>): Promise<string> => {
-    const w = await b.atWork({ thread: own });
+    const w = await b.atWork({ thread: theirs });
     const { pendingId } = b.tx((x) =>
       mandates.propose(
         x,
         { bot: 'primary', space: 'personal', mandateId: shared, ...draft },
         {
-          ...{ bot: 'primary', runId: w.run.id, threadId: own, source: 'It asked in a chat' },
+          ...{ bot: 'primary', runId: w.run.id, threadId: theirs, source: 'It asked in a chat' },
           labels: NO_LABELS,
         },
       ),
     );
-    const { waiting } = await b.route<MandatesAnswer>('GET /mandates');
+    const { waiting } = await b.route<MandatesAnswer>('GET /mandates', {}, b.context(mac));
     const offer = waiting.find((x) => x.pendingId === pendingId) ?? assert.fail('it does not wait');
-    const selections = [signSheet(b.phone, offer, { now: b.clock.now() })];
-    const answer = await b.route<{ mandates: MandateChangeAnswer[] }>('POST /mandates/confirm', {
-      body: { clientOpId: `op-${pendingId}`, selections },
-    });
+    const selections = [signSheet(mac, offer, { now: b.clock.now() })];
+    const answer = await b.route<{ mandates: MandateChangeAnswer[] }>(
+      'POST /mandates/confirm',
+      {
+        body: { clientOpId: `op-${pendingId}`, selections },
+      },
+      b.context(mac),
+    );
     await w.end();
     return answer.mandates[0]?.mandateId ?? assert.fail('nothing was signed');
   };
   const ring = await change({ purpose: 'Finds the ring.' });
   assert.notEqual(ring, shared);
   assert.equal(await change({ purpose: 'Finds the ring and the box.' }), ring, 'and goes on with that');
-  const purposes = async (by = b.phone): Promise<string[]> =>
+  const purposes = async (by = mac): Promise<string[]> =>
     (await b.route<MandatesAnswer>('GET /mandates', {}, b.context(by))).mandates.map((m) => m.purpose);
   assert.deepEqual((await purposes()).toSorted(), ['Finds the ring and the box.', 'Looks after the shop.']);
   assert.deepEqual(
@@ -245,7 +250,8 @@ test('apart.mandate: a private talk makes one of its own of a shared mandate, an
     'shared work is not put under a private one',
   );
 
-  await remove(b.phone.deviceId);
+  assert.deepEqual(await purposes(b.phone), ['Looks after the shop.']);
+  await remove(mac.deviceId);
   end();
   assert.deepEqual([mandate(shared), mandate(ring)], ['in_force', 'stopped']);
   const news = lab.stored('news');
