@@ -63,11 +63,13 @@ final class UpdateModel {
     isAtWork && status?.available == nil ? (status?.news ?? []).filter { !$0.notes.isEmpty } : []
   }
 
-  /// `end`: why this device could not go on in the last one.
-  func tryOut(_ end: TryOutEnd?) -> TryOutLook? {
+  /// `end`: why this device could not go on in the last one, and `id`: which one that was. A device that came after one
+  /// copy is in the next.
+  func tryOut(_ end: TryOutEnd?, of id: String? = nil) -> TryOutLook? {
     guard isAtWork, let tryStatus else { return nil }
+    let known = end == .cameLater && id != tryStatus.id ? nil : end
     return .now(
-      tryStatus, end: end, runs: status?.current.version, offered: status?.available?.version)
+      tryStatus, end: known, runs: status?.current.version, offered: status?.available?.version)
   }
 
   /// Where the newest Mac app lies. A build that was not told has no button for it.
@@ -106,7 +108,8 @@ final class UpdateModel {
     for looks in 1... {
       guard stage.host.isInSight, !Task.isCancelled else { return }
       await read()
-      let mayMove = status?.state.map(UpdateLook.isMoving) == true && looks < Self.quickLooks
+      let isMoving = status?.state.map(UpdateLook.isMoving) == true || tryOut(nil)?.isMoving == true
+      let mayMove = isMoving && looks < Self.quickLooks
       guard (try? await clock.sleep(for: mayMove ? Self.quick : Self.slow)) != nil else { return }
     }
   }
@@ -167,7 +170,10 @@ final class UpdateModel {
     await ask("POST /try", body)
   }
 
-  func deleteTryOut() async { await ask("DELETE /try") }
+  /// The one that the page shows. Another device may have made a new one meanwhile, and that one stays.
+  func deleteTryOut() async {
+    await ask("DELETE /try", tryStatus?.id.map { ["id": .string($0)] } ?? [:])
+  }
 
   func open(_ client: Client?) async {
     problem = nil
@@ -224,7 +230,7 @@ struct UpdateScreen: View {
           }
         }
         if !model.endings.isEmpty { EndingsPart(endings: model.endings) }
-        if let tryOut = model.tryOut(client?.tryOutEnd) {
+        if let tryOut = model.tryOut(client?.tryOutEnd, of: client?.tryOutStatus?.id) {
           TryOutPart(look: tryOut) { answers, version in
             Task { await model.makeTryOut(answering: answers, version: version) }
           } open: {

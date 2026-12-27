@@ -119,6 +119,21 @@ import XinuStore
     #expect(await !mac.seen.contains { $0.path == "/try/on/sync/ledger" })
   }
 
+  /// The band says which copy this is, and an end is told of that one alone.
+  @Test func whatTheMacSaysOfTheCopyIsKept() async throws {
+    let (device, _) = try await open()
+    #expect(device.client.tryOutStatus == nil)
+    await mac.tries(on: copy, model: true, version: "1.1.0")
+    try await device.client.openTryOut()
+    let first = try #require(device.client.tryOutStatus)
+    #expect(first.version == "1.1.0" && first.model == true && first.id != nil)
+    await mac.endTryOut()
+    try await eventually("it closed") { device.client.tryOut == nil }
+    #expect(device.client.tryOutStatus?.id == first.id)
+    await mac.tries(on: copy)
+    #expect(await mac.tryStatus.id != first.id)
+  }
+
   @Test func aLockAndAWipeCloseItToo() async throws {
     let (device, _) = try await open()
     _ = try await openTryOut(device)

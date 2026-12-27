@@ -61,6 +61,8 @@ public final class Client {
   public private(set) var tryOut: Workspace?
   /// Why the last one closed by itself. Nil once another is opened.
   public private(set) var tryOutEnd: TryOutEnd?
+  /// What the Mac said of the one that was opened last. It stays after its end, which is of that one alone.
+  public private(set) var tryOutStatus: TryStatus?
 
   @ObservationIgnored public let platform: Platform
   @ObservationIgnored private let identities: any IdentityStore
@@ -221,6 +223,7 @@ public final class Client {
   public func openTryOut() async throws {
     guard case .open(let real) = phase, tryOut == nil else { return }
     guard let identity = try identities.identity()?.inTryOut else { throw KeyVaultError.noKeys }
+    let status = try? await JSONDecoder().decode(TryStatus.self, from: real.read("/try"))
     let quiet = platform.forTryOut
     let store = try Store(quiet.mirror.open(identity.pairing), of: identity.pairing)
     try await store.speak(as: identity.deviceId, former: nil, at: now().millis)
@@ -234,6 +237,7 @@ public final class Client {
       return await workspace.close()
     }
     tryOutEnd = nil
+    tryOutStatus = status
     tryOut = workspace
     workspace.onWatched = { [weak self] in self?.waitForTouch() }
     // Nobody looks at the bots meanwhile, so what they want comes as a notice.

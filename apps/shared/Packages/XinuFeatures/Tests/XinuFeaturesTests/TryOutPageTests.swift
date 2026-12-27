@@ -42,6 +42,11 @@ import XinuVerify
     let making = try look(.making)
     #expect(making.step == nil && making.canDelete && making.limit == nil)
 
+    // This version makes none, and one that goes away offers nothing until it is gone.
+    #expect(TryOutLook.now(TryStatus(state: .off, limitMicro: 0), end: nil) == nil)
+    let removing = try look(.removing)
+    #expect(removing.step == nil && !removing.canDelete && removing.isMoving && making.isMoving)
+
     let silent = try look(.on, model: false)
     #expect(silent.step == .open && silent.canDelete && silent.limit == nil)
     #expect(silent.lines.first?.contains("It goes by itself on") == true)
@@ -56,6 +61,44 @@ import XinuVerify
     let late = try look(.on, end: .cameLater)
     #expect(late.step == nil && late.canDelete && late.warns)
     #expect(TryOutLook.now(TryStatus(state: .unknown("later"), limitMicro: 0), end: nil) == nil)
+  }
+
+  /// With a model the questions of its bots leave the Mac and cost money, so the band never says that nothing is sent.
+  @Test func theBandSaysWhichCopyThisIsAndWhatLeavesTheMac() {
+    let kind = { (model: Bool?) in
+      TryOutKind(TryStatus(state: .on, limitMicro: 1_000_000, version: "1.1.0", model: model))
+    }
+    #expect(kind(false).title == "Try-out. Nothing is sent.")
+    #expect(kind(false).line == "Version 1.1.0. Its bots do not answer.")
+    for said in [kind(true), kind(nil), TryOutKind(nil)] {
+      #expect(!said.title.contains("Nothing is sent"))
+      #expect(said.line.contains("leaves your Mac, and costs up to"))
+    }
+  }
+
+  /// This device came after an earlier copy. The next one knows it, and can be opened.
+  @Test func anEndIsOfTheCopyThatItWasSaidOf() async throws {
+    let (demo, model) = try await page()
+    await demo.daemon.tries(on: FakeDaemon())
+    await model.read()
+    let id = try #require(await demo.daemon.tryStatus.id)
+    #expect(model.tryOut(.cameLater, of: id)?.step == nil)
+    #expect(model.tryOut(.cameLater, of: "another")?.step == .open)
+  }
+
+  @Test func onlyTheCopyThatThePageShowsIsDeleted() async throws {
+    let (demo, model) = try await page()
+    await demo.daemon.tries(on: FakeDaemon())
+    await model.read()
+    // Another device has deleted it and made a new one.
+    await demo.daemon.endTryOut()
+    await demo.daemon.tries(on: FakeDaemon())
+    let id = await demo.daemon.tryStatus.id
+    await model.deleteTryOut()
+    #expect(await demo.daemon.tryStatus.id == id)
+    #expect(await demo.daemon.tryStatus.state == .on)
+    await model.deleteTryOut()
+    #expect(await demo.daemon.tryStatus.state == .none)
   }
 
   @Test func eachFaultHasItsOwnWordsAndSaysThatTheBotsAreFine() throws {
@@ -161,12 +204,14 @@ import XinuVerify
   @Test func whatBelongsToTheRealBotsHasNoPageInATryOut() {
     let real: [Place] = [
       .update, .mac, .connection, .device, .rooms, .setUp, .kept, .leftOver, .folder, .waiting,
+      .export,
     ]
     #expect(real.allSatisfy(\.isRealOnly))
     let there: [Place] = [.thread("thr_1"), .bot("poppy"), .inbox, .you, .memory(nil), .limits]
     #expect(!there.contains(where: \.isRealOnly))
     let surface = { (id: String) in Place.surface(SurfaceRoute(surface: id)).isRealOnly }
     #expect([UpdateSurface.id, ConnectionsSurface.id, PutBackSurface.id].allSatisfy(surface))
+    #expect([ComputersSurface.id, ImportSurface.id].allSatisfy(surface))
     #expect(!surface("another"))
   }
 }

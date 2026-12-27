@@ -82,14 +82,16 @@ struct YouPage: View {
           PageCard("lightbulb", "Wishes", line: "What no bot can do yet", id: "you.wishes") {
             go(.surface(SurfaceRoute(surface: WishesSurface.id)))
           }
-          if hasComputers {
+          if hasComputers, !isTryOut {
             PageCard(
               "cursorarrow", "Computers", line: "What your bots do there", id: "you.computers"
             ) { go(.surface(SurfaceRoute(surface: ComputersSurface.id))) }
           }
-          PageCard(
-            "shippingbox", "Export", line: ExportWords.card(export), id: "you.export"
-          ) { go(.export) }
+          if !isTryOut {
+            PageCard(
+              "shippingbox", "Export", line: ExportWords.card(export), id: "you.export"
+            ) { go(.export) }
+          }
           PageCard(
             "hand.raised", "Without asking", line: "What your bots may do alone", id: "you.mandates"
           ) { go(.mandates) }

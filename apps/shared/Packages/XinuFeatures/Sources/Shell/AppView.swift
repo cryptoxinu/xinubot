@@ -13,7 +13,7 @@ public struct AppView: View {
   private let scanner: CodeScanner
   private let desk: Desk
   /// The window of a try-out has its own places.
-  @State private var deskOfTryOut = Desk()
+  @State private var deskOfTryOut: Desk
   /// Out of a try-out the owner comes back to the page that led there.
   @State private var wasInTryOut = false
 
@@ -25,7 +25,9 @@ public struct AppView: View {
     self.scanner = scanner
     self.desk = desk
     desk.extras = extras
-    deskOfTryOut.extras = extras
+    let other = Desk()
+    other.extras = extras
+    _deskOfTryOut = State(initialValue: other)
   }
 
   public var body: some View {
@@ -115,6 +117,7 @@ public struct AppView: View {
         }
         .background(Tint.canvas)
         .environment(client).environment(\.isTryOut, true)
+        .environment(\.tryOutKind, TryOutKind(client.tryOutStatus))
         .id(ObjectIdentifier(tryOut))
       } else {
         WorkspaceView(

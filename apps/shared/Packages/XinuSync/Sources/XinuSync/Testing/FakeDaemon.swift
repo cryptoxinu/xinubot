@@ -103,6 +103,7 @@
     /// The bots of a try-out, on a daemon of their own that is reached through this one alone (R-569).
     public private(set) var tryOut: FakeDaemon?
     public var tryStatus = TryStatus(state: .none, limitMicro: 1_000_000)
+    private var copies = 0
     /// The copy that the next one is made of. Without it one is never done.
     public var copyToTry: FakeDaemon?
     /// The parts that are on trial, and what is new for a bot whose owner had changed the same.
@@ -282,8 +283,9 @@
     public func tries(on other: FakeDaemon, model: Bool = false, version: String? = nil) async {
       await other.knows(devices)
       tryOut = other
+      copies += 1
       tryStatus = TryStatus(
-        state: .on, limitMicro: 1_000_000, at: now().millis,
+        state: .on, id: "copy\(copies)", limitMicro: 1_000_000, at: now().millis,
         endsAt: now().addingTimeInterval(7 * 24 * 60 * 60).millis,
         version: version ?? update.current.version,
         model: model, spentMicro: 0)
@@ -927,8 +929,10 @@
       case ("GET", "update", _): return try json(update)
       case ("GET", "try", 1): return try json(tryStatus)
       case ("DELETE", "try", 1):
-        await endTryOut()
-        return try json(JSONObject())
+        // One that the page still shows and that is over takes no other with it.
+        let isIt = try read(TryEnd.self, body).id.map { $0 == tryStatus.id } ?? true
+        if isIt { await endTryOut() }
+        return try json(["deleted": .bool(isIt)] as JSONObject)
       case ("POST", "try", 1):
         let asked = try read(TryStart.self, body)
         let (model, version) = (asked.model, asked.version)

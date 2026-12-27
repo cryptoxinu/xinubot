@@ -75,7 +75,8 @@ struct InboxScreen: View {
         }
         TitlePill("Needs you")
       } trailing: {
-        if model.workspace.link == .live {
+        // It would hold the copy, and the owner who reaches for it means the real bots.
+        if model.workspace.link == .live, !model.workspace.isTryOut {
           RoundButton(isPausing ? "One moment" : "Pause everything", "pause", id: "inbox.pause") {
             pause()
           }

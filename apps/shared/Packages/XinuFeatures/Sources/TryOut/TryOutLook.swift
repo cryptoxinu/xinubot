@@ -1,7 +1,17 @@
 import Foundation
+import Look
 import XinuCompat
 import XinuProtocol
 import XinuSync
+
+extension TryOutKind {
+  /// A Mac that did not say it is taken for one whose bots answer: nobody is told then that nothing leaves it.
+  init(_ status: TryStatus?) {
+    self.init(
+      version: status?.version,
+      limit: status?.model == false ? nil : Money.words(status?.limitMicro ?? 1_000_000))
+  }
+}
 
 /// What the card about the try-out says and offers, as the Mac has it now (R-569).
 struct TryOutLook: Equatable {
@@ -14,6 +24,8 @@ struct TryOutLook: Equatable {
   var limit: String?
   /// The version that is offered, which can be tried here before it is installed.
   var offered: String?
+  /// Whether the next look comes soon, as something is under way.
+  var isMoving = false
   var canDelete = false
   /// It did not go as asked.
   var warns = false
@@ -26,12 +38,20 @@ struct TryOutLook: Equatable {
     /// It is another one than the bots have.
     let newer = runs == nil || status.version == runs ? nil : status.version
     switch status.state {
+    // This version makes none, so nothing is said of it.
+    case .off: return nil
+    case .removing:
+      return TryOutLook(
+        lines: [
+          "Your Mac deletes the try-out. Until all of it is gone, a new one cannot be made.",
+          status.fault.map(said),
+        ].compactMap(\.self), isMoving: true, warns: status.fault != nil)
     case .none:
       let why = status.fault.map(said) ?? (end == .gone ? "The try-out is over." : nil)
       return TryOutLook(
         lines: [
           why,
-          "A copy of your bots, made now, to try things with. It cannot send, buy or open anything, and nothing in it reaches your bots.",
+          "A copy of your bots, made now, to try things with. It cannot send, buy or open anything, and nothing in it reaches your bots. If its bots may answer, what they are asked goes to your models, and to nobody else.",
           "What you write in it is gone when you end it, and after 7 days at the latest.",
         ].compactMap(\.self),
         step: .make, limit: limit, offered: offered, warns: status.fault != nil)
@@ -41,7 +61,7 @@ struct TryOutLook: Equatable {
           newer.map {
             "Your Mac fetches version \($0), checks it and makes the copy. That can take a while."
           } ?? "Your Mac makes the copy. That can take a few minutes."
-        ], canDelete: true)
+        ], isMoving: true, canDelete: true)
     case .on where end == .cameLater:
       return TryOutLook(
         lines: [
