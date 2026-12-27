@@ -17,7 +17,7 @@ import XinuSync
     let workspace: Workspace
     let stage: Stage
 
-    func model(into: Slug? = nil, list: String? = nil) -> ImportModel {
+    @MainActor func model(into: Slug? = nil, list: String? = nil) -> ImportModel {
       ImportModel(
         workspace, stage, space: "work", into: into, importId: list, pause: .milliseconds(1))
     }
