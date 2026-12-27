@@ -148,9 +148,13 @@ export async function slackDaemon(
     async send(s, text) {
       const answer = await tapSend(d, s, text);
       await d.waited(UNDO_MS + 500);
-      await until('it has gone, or it has not', () => !['approved', 'dispatched', 'prepared'].includes(
-        String(d.rows('SELECT state FROM actions WHERE id = ?', answer.actionId)[0]?.['state']),
-      ));
+      await until(
+        'it has gone, or it has not',
+        () =>
+          !['approved', 'dispatched', 'prepared'].includes(
+            String(d.rows('SELECT state FROM actions WHERE id = ?', answer.actionId)[0]?.['state']),
+          ),
+      );
       return answer;
     },
     notices: (code) =>

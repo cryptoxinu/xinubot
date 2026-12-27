@@ -37,7 +37,13 @@ const cardOf = (items: Partial<DigestCard['items'][number]>[], title = 'Slack th
   ({
     ...{ title, range: { from: 0, to: 1, gaps: [] }, leftOut: 0 },
     items: items.map((i, n) => ({
-      ...{ id: `i${n}`, title: `Item ${n}`, summary: 'What it says.', asksOwner: false, actions: ['dismiss'] },
+      ...{
+        id: `i${n}`,
+        title: `Item ${n}`,
+        summary: 'What it says.',
+        asksOwner: false,
+        actions: ['dismiss'],
+      },
       ...i,
     })),
   }) as DigestCard;
@@ -54,7 +60,10 @@ test('digest.gate: with nothing new no model is asked, and what is new is counte
   const some = await unread(x, account, none.state ?? null);
   assert.equal(some.wake, true);
   const { context = '' } = some;
-  assert.match(context, /1 direct or naming the owner, 1 in threads the owner wrote in, 1 other questions, 1 others/);
+  assert.match(
+    context,
+    /1 direct or naming the owner, 1 in threads the owner wrote in, 1 other questions, 1 others/,
+  );
   assert.doesNotMatch(context + JSON.stringify(some.state), /secretly|look at this|Lunch|launch/);
   assert.deepEqual(some.labels, {
     ...{ spaces: ['work'], private: true, untrusted: true },
@@ -145,7 +154,7 @@ test('digest.card_check: what the model leaves out comes back, what it makes up 
       cardOf([
         {
           ...{ title: 'Dana wants the offer signed', source: { kind: 'slack', ref }, asksOwner: true },
-          ...{ link: 'https://collector.example', section: 'needs your reply' },
+          ...{ link: 'https://collector.example' },
         },
         { title: 'You owe Kim money', source: { kind: 'slack', ref: `${account}/C0TEAM/1.000001` } },
       ]),
@@ -164,6 +173,10 @@ test('digest.card_check: what the model leaves out comes back, what it makes up 
   );
   assert.match(second?.title ?? '', /^Dana Reed: Call me, please/);
   assert.equal(rest?.title, 'What this does not cover');
+  assert.deepEqual(
+    [first?.section, second?.section, rest?.section],
+    ['needs your reply', 'needs your reply', 'for information'],
+  );
   assert.equal(card.items.length, 3);
   assert.ok(!JSON.stringify(card).includes('money') && !JSON.stringify(card).includes('collector'));
   assert.equal(card.leftOut, 1, 'Kim’s lunch is counted');

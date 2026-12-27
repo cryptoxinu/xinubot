@@ -13,8 +13,12 @@ test('digest.in_morning_card, slack.audience_only: what was gathered stands in t
   const x = await slackDaemon(t);
   const { d, there, account, next } = x;
   const now = d.host.clock.now();
-  const asked = there.say('C0TEAM', DANA, '<@U0SAM>, is the scan of your knee back?', { at: now - 9 * MINUTE });
-  const code = there.say('D0DANA', DANA, 'The sign-in code is 481 516, use it soon.', { at: now - 8 * MINUTE });
+  const asked = there.say('C0TEAM', DANA, '<@U0SAM>, is the scan of your knee back?', {
+    at: now - 9 * MINUTE,
+  });
+  const code = there.say('D0DANA', DANA, 'The sign-in code is 481 516, use it soon.', {
+    at: now - 8 * MINUTE,
+  });
   there.say('C0TEAM', KIM, 'Lunch was nice.', { at: now - 7 * MINUTE });
   const app = automationApp(d.phone);
   // As it ships: gathered on weekdays before the morning card, which alone speaks of it.
@@ -28,7 +32,7 @@ test('digest.in_morning_card, slack.audience_only: what was gathered stands in t
   if (!made.free) await app.enable(made.ref);
   const item = (title: string, room: string, ts: string): JsonObject => ({
     ...{ title, summary: 'In one line.', source: { kind: 'slack', ref: `${account}/${room}/${ts}` } },
-    ...{ section: 'needs your reply', asksOwner: true, actions: ['open', 'dismiss'] },
+    ...{ asksOwner: true, actions: ['open', 'dismiss'] },
   });
   next.push(
     {
@@ -49,7 +53,10 @@ test('digest.in_morning_card, slack.audience_only: what was gathered stands in t
   await app.run('slack');
   const states = (): unknown[] =>
     d.rows("SELECT state FROM occurrences WHERE automation = 'slack'").map((o) => o['state']);
-  await until('it is gathered', () => states().length === 1 && states()[0] !== 'due' && states()[0] !== 'running');
+  await until(
+    'it is gathered',
+    () => states().length === 1 && states()[0] !== 'due' && states()[0] !== 'running',
+  );
   assert.deepEqual(states(), ['done'], d.lines.slice(-8).join(''));
 
   const { card, takes } = await d.host.port('brief').compose();

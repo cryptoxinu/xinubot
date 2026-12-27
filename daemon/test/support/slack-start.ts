@@ -66,7 +66,10 @@ export async function slackStart(t: TestContext): Promise<SlackTest> {
   const x: SlackTest = Object.assign(c, {
     ...{ there, refusedSearches, slackPort: c.port('slack') },
     async link({ as = sam, ...o }: SignInOptions & { as?: Person } = {}) {
-      const { id } = await inTime(c, c.connect('slack', c.auth.slack, as, { space: 'work', keep: true, ...o }));
+      const { id } = await inTime(
+        c,
+        c.connect('slack', c.auth.slack, as, { space: 'work', keep: true, ...o }),
+      );
       return id;
     },
     may(id: string, of: 'starts_work' | { in: string }, value: Json) {

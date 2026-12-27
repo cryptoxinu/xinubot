@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { DigestCard, JsonObject } from '@xinu/proto';
+import type { DigestCard, JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { Automation } from '../../../daemon/src/scheduler/automation.ts';
 import { automationApp } from '../../../daemon/test/support/automation-app.ts';
 import { automation, every } from '../../../daemon/test/support/automations.ts';
 import { ANN, DANA, KIM, LEE, OWNER, SITE } from '../../../daemon/test/support/fake-slack/index.ts';
 import { until } from '../../../daemon/test/support/model-lab.ts';
-import { UNDO_MS, WROTE, call, says, slackCall, slackDaemon } from '../../../daemon/test/support/slack-daemon.ts';
+import {
+  UNDO_MS,
+  WROTE,
+  call,
+  says,
+  slackCall,
+  slackDaemon,
+} from '../../../daemon/test/support/slack-daemon.ts';
 
 // S5, on what ships: the digest of a workspace each morning, and an answer that the owner lets go. Played are the workspace,
 // the sign-in, the model and Xinu Host.
@@ -39,14 +46,18 @@ test('S5: thirty messages give one digest with questions, decisions and the rest
   const made = await app.put(digest);
   if (!made.free) await app.enable(made.ref);
 
-  const item = (title: string, ref: string, section: string, asksOwner = false): JsonObject => ({
-    ...{ title, summary: 'In one line.', source: { kind: 'slack', ref }, section, asksOwner },
-    actions: ['open', 'dismiss'],
+  const item = (title: string, ref: string, summary: string, asksOwner = false): JsonObject => ({
+    ...{ title, summary, source: { kind: 'slack', ref }, asksOwner, actions: ['open', 'dismiss'] },
   });
   const states = (): unknown[] =>
-    d.rows("SELECT state FROM occurrences WHERE automation = 'slack-morning' ORDER BY id").map((o) => o['state']);
+    d
+      .rows("SELECT state FROM occurrences WHERE automation = 'slack-morning' ORDER BY id")
+      .map((o) => o['state']);
   const over = (n: number): Promise<void> =>
-    until(`it is over ${n} times`, () => states().length >= n && !states().some((s) => s === 'due' || s === 'running'));
+    until(
+      `it is over ${n} times`,
+      () => states().length >= n && !states().some((s) => s === 'due' || s === 'running'),
+    );
   // The id of the digest stands in what the run is given, and only there.
   next.push(
     {
@@ -58,11 +69,16 @@ test('S5: thirty messages give one digest with questions, decisions and the rest
     call('send_card', {
       ...{ op: 'digest', title: 'Everything from Slack', range: { from: 1, to: 2 }, leftOut: 0 },
       items: [
-        item('Dana wants the offer signed today', refOf('C0TEAM', asks[0]?.ts ?? ''), 'needs your reply', true),
-        item('Kim asks which room', refOf('C0PLAN', asks[1]?.ts ?? ''), 'needs your reply', true),
-        item('Dana asks for the key', refOf('D0DANA', asks[2]?.ts ?? ''), 'needs your reply', true),
-        item('The launch is on Monday', refOf('C0PLAN', decided[0]?.ts ?? ''), 'decisions'),
-        item('It is the blue one', refOf('C0TEAM', decided[1]?.ts ?? ''), 'decisions'),
+        item(
+          'Dana wants the offer signed today',
+          refOf('C0TEAM', asks[0]?.ts ?? ''),
+          'In one line.',
+          true,
+        ),
+        item('Kim asks which room', refOf('C0PLAN', asks[1]?.ts ?? ''), 'In one line.', true),
+        item('Dana asks for the key', refOf('D0DANA', asks[2]?.ts ?? ''), 'In one line.', true),
+        item('The launch is on Monday', refOf('C0PLAN', decided[0]?.ts ?? ''), 'Decided: in one line.'),
+        item('It is the blue one', refOf('C0TEAM', decided[1]?.ts ?? ''), 'Decided: in one line.'),
       ],
     }),
     says('Done.'),

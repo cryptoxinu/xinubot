@@ -28,7 +28,7 @@ test('slack.connect: reading is all that is asked for at first, and the owner se
     ['T0ACORN', OWNER, SITE],
   );
   const v = await x.view(account);
-  assert.deepEqual([v.status, v.space], ['connected', 'work']);
+  assert.deepEqual([v.words, v.space], ['working', 'work']);
   assert.match(JSON.stringify(v), /Sam Doe at Acorn/);
   assert.deepEqual(x.there.writes(), []);
 
@@ -58,7 +58,9 @@ test('slack.contract: conversations, a history, a thread and a search, oldest fi
   const { x, account } = await linked(t);
   const { there } = x;
   const at = x.clock.now() - 5 * HOUR;
-  const first = there.say('C0TEAM', DANA, 'Shall we move the <#C0PLAN|planning> to Friday, <@U0SAM>?', { at });
+  const first = there.say('C0TEAM', DANA, 'Shall we move the <#C0PLAN|planning> to Friday, <@U0SAM>?', {
+    at,
+  });
   there.say('C0TEAM', KIM, 'Fine with me.', { at: at + 1000, thread: first.ts });
   there.say('C0TEAM', OWNER, 'Yes, Friday.', { at: at + 2000, thread: first.ts });
   there.say('C0TEAM', null, 'Kim has joined the channel', { at: at + 3000, subtype: 'channel_join' });
@@ -141,7 +143,7 @@ test('slack.labels: 2,000 long messages stay within the cap, the newest whole, a
   const all = messagesOf(got);
   assert.ok(all.reduce((n, m) => n + m.text.length, 0) <= 20_500, 'the cap holds');
   assert.match(all.at(-1)?.text ?? '', /^Number 1999\. /);
-  assert.match(String(factsOf(got)['leftOut']), /^\d+ older messages did not fit/);
+  assert.match(JSON.stringify(factsOf(got)['leftOut']), /^"\d+ older messages did not fit/);
 });
 
 test('slack.readable: a conversation that is closed or not joined is not read, whoever asks for it', async (t) => {
@@ -158,7 +160,10 @@ test('slack.readable: a conversation that is closed or not joined is not read, w
   );
   assert.equal(x.there.asked.slice(before).filter((a) => a.args['channel'] === 'C0PLAN').length, 0);
   assert.deepEqual(messagesOf(await x.alone('search', { account, query: 'ten percent' })), []);
-  blocked(await x.alone('history', { account, channelId: 'C0ELSE' }), /the owner is not in this conversation/);
+  blocked(
+    await x.alone('history', { account, channelId: 'C0ELSE' }),
+    /the owner is not in this conversation/,
+  );
   blocked(await x.alone('history', { account, channelId: 'C0NONE' }), /no such/);
   // One of another space is not there, and nothing more is told of it.
   const w = await x.atWork({ thread: x.thread('personal') });
@@ -197,7 +202,10 @@ test('slack.limits: each method has a limit of its own, and an answer of 429 sto
   await x.soon(Promise.all(Array.from({ length: 25 }, () => read('users.list'))).catch(() => undefined));
   const lists = x.there.asked.slice(seen).filter((q) => q.method === 'users.list');
   for (const q of lists)
-    assert.ok(lists.filter((o) => o.at > q.at - 60_000 && o.at <= q.at).length <= 20, 'more than 20 in a minute');
+    assert.ok(
+      lists.filter((o) => o.at > q.at - 60_000 && o.at <= q.at).length <= 20,
+      'more than 20 in a minute',
+    );
   assert.ok(x.clock.now() >= began);
 
   await x.clock.advance(HOUR);

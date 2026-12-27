@@ -33,7 +33,12 @@ test('slack.text: names stand beside their ids, and a link says where it leads',
   ];
   for (const [raw, text] of cases) assert.equal(readable(raw, names).text, text, raw);
   assert.deepEqual(idsIn('<@U0DANA> <@U0DANA|dana> <@W0KIM>'), ['U0DANA', 'W0KIM']);
-  assert.deepEqual(['<!channel>', '<!subteam^S0OPS>', '@here', 'here'].map(callsMany), [true, true, false, false]);
+  assert.deepEqual(['<!channel>', '<!subteam^S0OPS>', '@here', 'here'].map(callsMany), [
+    true,
+    true,
+    false,
+    false,
+  ]);
 });
 
 test('slack.broadcast: what calls everybody is found, and nothing that looks a little like it', () => {
@@ -49,11 +54,16 @@ test('slack.text: a text of ours is words alone, but for a name with its own id 
     // Another name before the id of somebody, and somebody who is not there.
     ['Hello @Kim Lee (U0DANA)', 'Hello @Kim Lee (U0DANA)'],
     ['Hello @Kim Lee (U0KIM)', 'Hello @Kim Lee (U0KIM)'],
-    ['<!channel> <@U0DANA> <https://x.example|y>', '&lt;!channel&gt; &lt;@U0DANA&gt; &lt;https://x.example|y&gt;'],
+    [
+      '<!channel> <@U0DANA> <https://x.example|y>',
+      '&lt;!channel&gt; &lt;@U0DANA&gt; &lt;https://x.example|y&gt;',
+    ],
     ['@here lunch & more', '<!here> lunch &amp; more'],
   ];
   for (const [text, sent] of cases) assert.equal(outgoing(text, nameOf), sent, text);
-  assert.deepEqual(mentionedIn('@Dana Reed (U0DANA), @Dana Reed (U0DANA)'), [{ id: 'U0DANA', name: 'Dana Reed' }]);
+  assert.deepEqual(mentionedIn('@Dana Reed (U0DANA), @Dana Reed (U0DANA)'), [
+    { id: 'U0DANA', name: 'Dana Reed' },
+  ]);
 });
 
 test('slack.text: ids of messages stand in the order of their times', () => {

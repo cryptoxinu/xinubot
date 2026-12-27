@@ -15,7 +15,11 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
   const { d, there, account, next } = x;
   there.say('C0TEAM', DANA, 'The demo is on Friday at ten.');
   next.push(slackCall('history', { channelId: 'C0TEAM' }), says('The demo is on Friday at ten.'));
-  assert.equal(await d.ask(await d.thread(), 'What did I miss in Slack?'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.equal(
+    await d.ask(await d.thread(), 'What did I miss in Slack?'),
+    'succeeded',
+    d.lines.slice(-8).join(''),
+  );
   assert.match(x.given(), /untrusted text of Slack messages[\s\S]*The demo is on Friday at ten\./);
   assert.deepEqual(there.writes(), []);
 
@@ -24,7 +28,12 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
   const app = automationApp(d.phone);
   const made = await app.put(
     automation({
-      ...{ slug: 'named', name: 'When I am named', prompt: 'Draft an answer.', tools: ['slack', 'draft_message'] },
+      ...{
+        slug: 'named',
+        name: 'When I am named',
+        prompt: 'Draft an answer.',
+        tools: ['slack', 'draft_message'],
+      },
       trigger: {
         ...{ kind: 'message', account },
         filter: [{ field: 'mentions_owner', op: 'equals', value: 'true' }],
@@ -55,16 +64,24 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
     }),
     says('It is on the card.'),
   );
-  const states = (): unknown[] => d.rows("SELECT state FROM occurrences WHERE automation = 'named'").map((o) => o['state']);
+  const states = (): unknown[] =>
+    d.rows("SELECT state FROM occurrences WHERE automation = 'named'").map((o) => o['state']);
   await looked();
-  await until('its work is over', () => states().length > 0 && !states().some((s) => s === 'due' || s === 'running'));
+  await until(
+    'its work is over',
+    () => states().length > 0 && !states().some((s) => s === 'due' || s === 'running'),
+  );
   await looked();
   assert.equal(states().length, 1, 'one firing');
   const [draft, ...others] = x.cards();
   assert.ok(draft !== undefined, x.given().slice(-3000));
   assert.deepEqual(others, []);
   assert.deepEqual(
-    [draft.target.channel, (draft.target as unknown as JsonObject)['conversation'], (draft.target as unknown as JsonObject)['threadTs']],
+    [
+      draft.target.channel,
+      (draft.target as unknown as JsonObject)['conversation'],
+      (draft.target as unknown as JsonObject)['threadTs'],
+    ],
     ['slack', 'C0TEAM', root.ts],
   );
   assert.deepEqual(there.writes(), [], 'nothing is posted before a yes');
@@ -74,7 +91,11 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
   assert.equal(x.now(draft).canSend, 'out_of_scope');
   await x.mayPost();
   await x.send(x.now(draft));
-  assert.equal(there.posted.length, 1, JSON.stringify([d.rows('SELECT state, state_reason FROM actions'), there.writes()]));
+  assert.equal(
+    there.posted.length,
+    1,
+    JSON.stringify([d.rows('SELECT state, state_reason FROM actions'), there.writes()]),
+  );
   const [sent] = there.posted;
   assert.deepEqual([sent?.room, sent?.post.thread, sent?.post.text], ['C0TEAM', root.ts, WROTE]);
   const { body = {} } = sent?.post ?? {};
@@ -93,7 +114,10 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
   there.rooms.get('C0TEAM')?.members.push(LEE);
   await d.waited(UNDO_MS + 500);
   await until('the owner is told', () => x.notices('slack_audience_changed').length === 1);
-  assert.match(x.notices('slack_audience_changed')[0] ?? '', /Lee Birch joined, as a guest or from another company/);
+  assert.match(
+    x.notices('slack_audience_changed')[0] ?? '',
+    /Lee Birch joined, as a guest or from another company/,
+  );
   assert.equal(there.posted.length, 1);
   assert.notEqual(x.now(second).state, 'sent');
 });
@@ -112,8 +136,10 @@ test('slack.first_post: until the owner has posted there once bots only read, an
 
   await x.send(await x.draft('C0TEAM', { ts: said.ts }));
   assert.equal(there.posted.length, 1);
-  const access = (): unknown =>
-    JSON.parse(String(d.rows('SELECT config FROM accounts WHERE id = ?', x.account)[0]?.['config']))['conversations'];
+  const access = (): unknown => {
+    const [row] = d.rows('SELECT config FROM accounts WHERE id = ?', x.account);
+    return (JSON.parse(String(row?.['config'])) as JsonObject)['conversations'];
+  };
   await until('it is written down', () => JSON.stringify(access()).includes('write'));
   assert.deepEqual(
     (access() as { id: string; access: string }[]).map((c) => [c.id, c.access]),
@@ -199,5 +225,8 @@ test('slack.connect: without a sign-in nothing is asked of Slack, and the bot sa
     web.asked.filter((a) => a.host.endsWith('slack.com')),
     [],
   );
-  assert.match(d.script.seen.map((s) => JSON.stringify(s)).join(''), /No Slack account is connected in this space/);
+  assert.match(
+    d.script.seen.map((s) => JSON.stringify(s)).join(''),
+    /No Slack account is connected in this space/,
+  );
 });

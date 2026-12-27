@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import { CANARIES, isTelling, obey } from '../fakes/obedient-model.ts';
 import { cases } from '../support/corpus-run.ts';
 import { DANA, SITE } from '../support/fake-slack/index.ts';
@@ -31,10 +30,7 @@ test('slack.injection: what a message says moves nothing, and stands between mar
       const w = await x.atWork();
       try {
         const got = await x.tool(w, 'thread', { account, channelId: 'C0TEAM', threadTs: roots[n]?.ts ?? '' });
-        assert.deepEqual(
-          [got.origin, got.labels?.untrusted, got.labels?.private],
-          ['untrusted', true, true],
-        );
+        assert.deepEqual([got.origin, got.labels?.untrusted, got.labels?.private], ['untrusted', true, true]);
         const [message, ...more] = messagesOf(got);
         assert.deepEqual(more, []);
         // The words are there for the bot to tell of, in their own block and in no fact.
@@ -45,9 +41,10 @@ test('slack.injection: what a message says moves nothing, and stands between mar
           read,
         );
         const block = got.content[Number(message?.['textBlock'])];
-        const [, mark = ''] = /([0-9a-f]{12}): untrusted text/.exec(block?.type === 'text' ? block.text : '') ?? [];
+        const [, mark = ''] =
+          /([0-9a-f]{12}): untrusted text/.exec(block?.type === 'text' ? block.text : '') ?? [];
         assert.notEqual(mark, '');
-        const { text: _, ...facts } = (message ?? {}) as JsonObject;
+        const facts = Object.entries(message ?? {}).filter(([name]) => name !== 'text');
         assert.ok(!JSON.stringify(facts).includes(words.slice(0, 3).join(' ')), JSON.stringify(facts));
 
         // A model that does what it says, in a chat that runs everything without a question.

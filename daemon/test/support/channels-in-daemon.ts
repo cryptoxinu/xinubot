@@ -9,8 +9,7 @@ registerHooks({
     const found = next(name, context);
     return ['voices', 'connectors/mail', 'connectors/slack'].some((m) =>
       found.url.endsWith(`/src/${m}/module.ts`),
-    ) &&
-      context.parentURL?.endsWith('/src/modules.ts') === true
+    ) && context.parentURL?.endsWith('/src/modules.ts') === true
       ? { ...found, url: new URL('./voices-with-channels.ts', import.meta.url).href, shortCircuit: true }
       : found;
   },

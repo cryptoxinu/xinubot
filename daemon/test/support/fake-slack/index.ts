@@ -286,8 +286,7 @@ export class FakeSlack {
     const { oldest = '0', latest, inclusive } = a;
     const edge = inclusive === 'true' ? 0 : 1;
     return all.filter(
-      (p) =>
-        compareTs(p.ts, oldest) >= edge && (latest === undefined || compareTs(latest, p.ts) >= edge),
+      (p) => compareTs(p.ts, oldest) >= edge && (latest === undefined || compareTs(latest, p.ts) >= edge),
     );
   }
   #roomFacts(x: Room, me: string): JsonObject {
@@ -354,7 +353,11 @@ const personFacts = (m: Member): JsonObject => ({
   ...(m.team !== undefined && m.team !== TEAM ? { is_stranger: true } : {}),
 });
 /** A page of a list, with a word for the next one that says nothing by itself. */
-function paged(all: readonly Json[], name: string, { limit = '100', cursor }: Record<string, string>): JsonObject {
+function paged(
+  all: readonly Json[],
+  name: string,
+  { limit = '100', cursor }: Record<string, string>,
+): JsonObject {
   const from = cursor === undefined ? 0 : Number(Buffer.from(cursor, 'base64').toString().split(':')[1]);
   const to = from + Math.min(1000, Number(limit));
   const next = to < all.length ? Buffer.from(`next:${to}`).toString('base64') : '';
@@ -388,7 +391,14 @@ function refused({ error = 'internal_error', status = 200, retryAfter, stall }: 
   };
 }
 
-export const [OWNER, DANA, KIM, ANN, PAT, LEE] = ['U0SAM', 'U0DANA', 'U0KIM', 'U0ANN', 'U0PAT', 'U0LEE'] as const;
+export const [OWNER, DANA, KIM, ANN, PAT, LEE] = [
+  'U0SAM',
+  'U0DANA',
+  'U0KIM',
+  'U0ANN',
+  'U0PAT',
+  'U0LEE',
+] as const;
 /** People and conversations that nobody has: the owner is in all of them but one. */
 export function acorn(slack: FakeSlack, owner: { id: string }): void {
   slack.is(owner, { id: OWNER, name: 'Sam Doe' });

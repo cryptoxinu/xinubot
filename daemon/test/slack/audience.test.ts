@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { SendTarget, SlackTarget } from '@xinu/proto';
+import type { SlackTarget } from '@xinu/proto';
 import { setAccess } from '../../src/connectors/slack/access.ts';
 import { factsOf } from '../../src/outbound/facts.ts';
-import type { ProposedAction } from '../../src/policy/types.ts';
 import type { Draft } from '../../src/voices/types.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { ANN, DANA, KIM, LEE, OWNER, PAT } from '../support/fake-slack/index.ts';
@@ -15,13 +14,13 @@ interface At {
   x: SlackTest;
   account: string;
   /** What a draft for this conversation is bound to. */
-  written(id: string, threadTs?: string): Promise<SlackTarget>;
+  written: (id: string, threadTs?: string) => Promise<SlackTarget>;
   /** What it is bound to now, as whoever sends it asks. */
-  live(target: SlackTarget): Promise<SlackTarget>;
+  live: (target: SlackTarget) => Promise<SlackTarget>;
   /** A yes of the owner for each post in this conversation, also after a text from outside. */
-  allow(id: string): string;
+  allow: (id: string) => string;
   /** What the policy makes of a post, with the facts that the real way out hands it. */
-  asks(w: AtWork, target: SlackTarget, text: string): Promise<{ answer: string; rules: string }>;
+  asks: (w: AtWork, target: SlackTarget, text: string) => Promise<{ answer: string; rules: string }>;
 }
 async function at(t: TestContext): Promise<At> {
   const x = await slackStart(t);
@@ -32,11 +31,10 @@ async function at(t: TestContext): Promise<At> {
     ...{ x, account },
     async written(id, threadTs) {
       const thread = threadTs && { channel: 'slack', account, conversation: id, threadTs, ts: threadTs };
-      const target = targets.build(voice, [{ handle: id }] as never, undefined, (thread || undefined) as never);
+      const target = targets.build(voice, [{ handle: id }] as never, undefined, thread || undefined);
       return (await x.soon(target)) as unknown as SlackTarget;
     },
-    live: async (target) =>
-      (await x.soon(sender.liveTarget(target as unknown as SendTarget))) as unknown as SlackTarget,
+    live: async (target) => (await x.soon(sender.liveTarget(target))) as unknown as SlackTarget,
     allow: (conversation) =>
       x.grant({
         ...{ tool: 'draft_message', operation: 'send', coversTainted: true },
@@ -45,8 +43,8 @@ async function at(t: TestContext): Promise<At> {
     async asks(w, target, text) {
       const payload = new TextEncoder().encode(text);
       const draft = { context: { untouched: false }, lint: { rough: false } } as unknown as Draft;
-      const facts = await factsOf(draft, { id: account, kind: 'slack' }, target as unknown as SendTarget, payload);
-      const judged = await x.judge(w.ctx, { ...facts, payload } as unknown as ProposedAction & { account: string });
+      const facts = await factsOf(draft, { id: account, kind: 'slack' }, target, payload);
+      const judged = await x.judge(w.ctx, { ...facts, payload });
       return { answer: judged.answer, rules: JSON.stringify(judged) };
     },
   };
@@ -64,7 +62,12 @@ test('slack.audience: a draft is bound to the name, the people and the state of 
   const { rooms } = x.there;
   const room = rooms.get('C0TEAM') ?? assert.fail('the team has a room');
   const target = await written('C0TEAM');
+  // A draft, its yes and its post come within a minute, and Slack answers only so many questions about people in one.
+  const people = (): number => x.there.asked.filter((q) => q.method === 'users.info').length;
+  const members = (): number => x.there.asked.filter((q) => q.method === 'conversations.members').length;
+  const [asked, listed] = [people(), members()];
   assert.equal((await live(target)).audienceDigest, target.audienceDigest);
+  assert.deepEqual([people() - asked, members() - listed], [0, 1], 'who is there is asked each time');
   const was = { ...room, members: [...room.members] };
   const changes: [string, () => void][] = [
     ['a new name', () => (room.name = 'crew')],
@@ -180,7 +183,7 @@ test('slack.sampler: only what the owner wrote themselves within the time, where
   ];
   const samples = x.slackPort.samples;
   const got = await x.soon(
-    samples({ id: account, kind: 'slack', label: 'Acorn' } as never, { since: now - year, limit: 500 }),
+    samples({ id: account, kind: 'slack', label: 'Acorn' }, { since: now - year, limit: 500 }),
   );
   assert.deepEqual(
     got.map((b) => [b.space, b.channel, b.audience, b.items.map((i) => i.text)]),
@@ -188,6 +191,9 @@ test('slack.sampler: only what the owner wrote themselves within the time, where
   );
   // Reading them asks no model and changes nothing, here or at Slack.
   assert.equal(there.writes().length, writes);
-  assert.equal(x.read((r) => JSON.stringify(r.prepare('SELECT * FROM proposals ORDER BY rowid').all())), tables);
+  assert.equal(
+    x.read((r) => JSON.stringify(r.prepare('SELECT * FROM proposals ORDER BY rowid').all())),
+    tables,
+  );
   assert.deepEqual(x.service.done, []);
 });

@@ -38,7 +38,14 @@ class SlackWatch {
     return found.firings.map((f) => f.key);
   }
   still = (when: 'start' | 'delivery') =>
-    this.#x.read((r) => this.source.recheck?.(r, this.watch, this.got.map((f) => f.key), when));
+    this.#x.read((r) =>
+      this.source.recheck?.(
+        r,
+        this.watch,
+        this.got.map((f) => f.key),
+        when,
+      ),
+    );
 }
 const ANY = [{ field: 'authenticated', op: 'equals', value: 'true' }];
 const ready = async (t: TestContext, filter: JsonObject[] = ANY) => {
@@ -51,11 +58,11 @@ const ready = async (t: TestContext, filter: JsonObject[] = ANY) => {
   return { x, account, w };
 };
 const noticesOf = (x: SlackTest): string[] =>
-  x.cards('notice').flatMap((c) => (c.body['code'] === 'slack_gap' ? [String(c.body['text'])] : []));
+  x.cards('notice').flatMap((c) => (c.body['code'] === 'slack_gap' ? [JSON.stringify(c.body['text'])] : []));
 
 test('slack.trigger_table: a message starts the work once, and an edit, a reaction, a notice or a word of the owner nothing', async (t) => {
   const { x, account, w } = await ready(t);
-  assert.deepEqual(w.got, [], 'what was there before is no news');
+  assert.equal(w.got.length, 0, 'what was there before is no news');
   const said = x.there.say('C0TEAM', DANA, 'Where is the key?');
   const key = `slack:${account}:C0TEAM:${said.ts}`;
   assert.deepEqual(await w.look(), [key]);
@@ -69,7 +76,11 @@ test('slack.trigger_table: a message starts the work once, and an edit, a reacti
   const cases: [what: string, change: () => void, starts: number][] = [
     ['nothing', () => undefined, 0],
     ['edited', () => void Object.assign(said, { text: 'Where is my key?', edited: true }), 0],
-    ['a reaction', () => void x.there.reactions.push({ room: 'C0TEAM', ts: said.ts, name: 'eyes', user: KIM }), 0],
+    [
+      'a reaction',
+      () => void x.there.reactions.push({ room: 'C0TEAM', ts: said.ts, name: 'eyes', user: KIM }),
+      0,
+    ],
     ['somebody joined', () => void x.there.say('C0TEAM', KIM, 'joined', { subtype: 'channel_join' }), 0],
     ['the owner writes', () => void x.there.say('C0TEAM', OWNER, 'On the desk.', { thread: said.ts }), 0],
     ['a reply in the thread', () => void x.there.say('C0TEAM', KIM, 'I have it.', { thread: said.ts }), 1],
@@ -122,6 +133,8 @@ test('slack.socket_gap: what came while Slack was away starts the work once it i
 
 test('slack.poll_fallback: with more than can be read the owner is told of which times nothing started', async (t) => {
   const { x, w } = await ready(t);
+  // There is a chat in which the owner can read of it.
+  x.thread();
   for (let n = 0; n < 1500; n += 1) x.there.say('C0TEAM', DANA, `Number ${n}`);
   const keys = await w.look();
   assert.ok(keys.length > 0 && keys.length < 1500, `${keys.length}`);
@@ -146,9 +159,11 @@ test('slack.trigger_table: switched off, closed or deleted before the work, a me
   const said = x.there.say('C0TEAM', DANA, 'Where is the key?');
   await w.look();
   assert.equal(w.still('start')?.keys.length, 1);
-  const { confirm } = w.source;
-  assert.ok(confirm !== undefined);
-  const asked = () => x.soon(confirm.call(w.source, w.watch, w.got.map((f) => f.key), new AbortController().signal));
+  const asked = () => {
+    const keys = w.got.map((f) => f.key);
+    const said = w.source.confirm?.(w.watch, keys, new AbortController().signal);
+    return x.soon(said ?? assert.fail('nobody looks at a message once more'));
+  };
   assert.equal((await asked()).keys.length, 1);
   const { posts } = x.there.rooms.get('C0TEAM') ?? assert.fail();
   posts.splice(posts.indexOf(said), 1);
