@@ -22,6 +22,8 @@ export function confirm(
   // Whoever was meant may have been joined to another since.
   const known = p.entity === undefined ? null : (o.people()?.get(t, p, p.entity)?.entityId ?? p.entity);
   const entity = known ?? personAt(t, o, p);
+  const people = o.people();
+  if (people !== null) return people.says(t, entity, p.audience).entityId;
   t.prepare('UPDATE entities SET audience = ?, audience_confirmed = 1 WHERE id = ? AND space = ?').run([
     ...[p.audience, entity, p.space],
   ]);

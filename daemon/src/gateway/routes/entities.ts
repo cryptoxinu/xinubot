@@ -47,6 +47,7 @@ const shown = (r: Reader, people: People, all: readonly Person[], into?: string)
 const partFrom = (p: PersonPart): EntityPart => ({
   ...(p.entityId === null ? {} : { entityId: p.entityId }),
   ...fieldsOf(p),
+  ...(p.isUnsure === true ? { isUnsure: true } : {}),
 });
 
 /**
