@@ -170,6 +170,52 @@ private final class Booth {
   }
 }
 
+@MainActor @Suite struct OfflineSpokenTests {
+  @Test func whatWasSaidWithoutAConnectionGoesOnceWhenItIsBack() async throws {
+    let booth = try await Booth()
+    defer { booth.leave() }
+    let before = await booth.said().count
+    await booth.demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("the line is gone") { !booth.workspace.link.isLive }
+    try await booth.say("The boat at noon")
+    #expect(booth.model.text == "The boat at noon", "listening needs no connection")
+    await booth.model.send()
+    try await eventually("it waits") { try await booth.workspace.store.outbox().count == 1 }
+    #expect(await booth.said().count == before)
+    await booth.demo.daemon.turn { $0.unreachable = nil }
+    try await eventually("it went") { await booth.said().count == before + 1 }
+    try await eventually("nothing waits") { try await booth.workspace.store.outbox().isEmpty }
+    let went = await booth.said().dropFirst(before).map(\.blocks)
+    #expect(went == [[.text(TextBlock(text: "The boat at noon", inputKind: .spoken))]])
+  }
+}
+
+@MainActor @Suite struct NoAudioLeavesTests {
+  /// What the real microphone hears never comes this far: `BannedApiTests` keeps sound in the package for speech.
+  @Test func aWholeTurnByVoiceSendsNothingButText() async throws {
+    let booth = try await Booth()
+    defer { booth.leave() }
+    let before = await booth.demo.daemon.seen.count
+    try await booth.say("The boat at noon")
+    await booth.model.send()
+    try await eventually("answered") {
+      booth.voice.hear()
+      return booth.reply("Noted: The boat at noon")
+    }
+    try await eventually("read") { !booth.output.said.isEmpty }
+    let seen = await booth.demo.daemon.seen.dropFirst(before)
+    #expect(seen.contains { $0.method == "POST" && $0.path.hasSuffix("/messages") })
+    for request in seen where !request.body.isEmpty {
+      let body = String(decoding: request.body, as: UTF8.self)
+      #expect((try? JSONDecoder().decode(JSONValue.self, from: request.body)) != nil)
+      #expect(!body.lowercased().contains("audio"), "\(request.method) \(request.path)")
+    }
+  }
+}
+
 @MainActor @Suite struct SaidToTheDeviceTests {
   @Test(arguments: [true, false])
   func aSettingIsSetAndGoesToNoBot(isTyped: Bool) async throws {
