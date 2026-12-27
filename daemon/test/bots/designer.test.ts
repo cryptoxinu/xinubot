@@ -359,7 +359,9 @@ test('designer.asks_open: what the wish says is not asked, and with the last ans
 
 /** The way to make a bot was loaded a day earlier. The clock stands, since a run at work would lose its place by a jump. */
 const dayGoesBy = (x: DesignerLab): void =>
-  x.tx((tx) => tx.prepare('UPDATE skill_loads SET created_at = created_at - ?').run([DAY + 1000]));
+  x.tx((tx) => {
+    tx.prepare('UPDATE skill_loads SET created_at = created_at - ?').run([DAY + 1000]);
+  });
 
 test('designer.asks_open: one count for the whole interview, also the next day and in another run', async (t) => {
   const x = await designerLab(t);
