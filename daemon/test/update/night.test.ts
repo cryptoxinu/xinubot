@@ -133,6 +133,8 @@ test('tonight: when the night ends in the middle of the work, nothing is install
     ['after_update_copied', 'before_update_asked'],
   ] as const;
   for (const [n, [long, next]] of steps.entries()) {
+    // By day, or the word would end before this night does.
+    await goesTo(u, 12);
     await signsForTonight(u);
     await goesTo(u, 5, 55);
     const passed: string[] = [];
