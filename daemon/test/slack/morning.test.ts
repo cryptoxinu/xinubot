@@ -21,6 +21,12 @@ test('digest.in_morning_card, slack.audience_only: what was gathered stands in t
   });
   there.say('C0TEAM', KIM, 'Lunch was nice.', { at: now - 7 * MINUTE });
   const app = automationApp(d.phone);
+  // The morning card comes within the hour, so what is gathered before it waits for it.
+  const soon = new Date(now + 30 * MINUTE);
+  const card = automation({
+    ...{ slug: 'morning', name: 'The day', prompt: 'Write about the day.', brief: true },
+    trigger: every(`${soon.getUTCMinutes()} ${soon.getUTCHours()} * * *`, 'UTC'),
+  });
   // As it ships: gathered on weekdays before the morning card, which alone speaks of it.
   const made = await app.put(
     automation({
@@ -30,6 +36,8 @@ test('digest.in_morning_card, slack.audience_only: what was gathered stands in t
     }),
   );
   if (!made.free) await app.enable(made.ref);
+  const morning = await app.put(card);
+  if (!morning.free) await app.enable(morning.ref);
   const item = (title: string, room: string, ts: string): JsonObject => ({
     ...{ title, summary: 'In one line.', source: { kind: 'slack', ref: `${account}/${room}/${ts}` } },
     ...{ asksOwner: true, actions: ['open', 'dismiss'] },
@@ -59,10 +67,10 @@ test('digest.in_morning_card, slack.audience_only: what was gathered stands in t
   );
   assert.deepEqual(states(), ['done'], d.lines.slice(-8).join(''));
 
-  const { card, takes } = await d.host.port('brief').compose();
+  const { card: composed, takes } = await d.host.port('brief').compose();
   const [own] = d.rows("SELECT id FROM cards WHERE kind = 'digest'");
   assert.deepEqual(takes, [own?.['id']]);
-  const items = card.items.filter((i) => i.source.kind === 'slack');
+  const items = composed.items.filter((i) => i.source.kind === 'slack');
   assert.deepEqual(
     items.filter((i) => i.asksOwner).map((i) => [i.section, i.title, i.actions.includes('open')]),
     [

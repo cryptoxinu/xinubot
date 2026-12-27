@@ -86,7 +86,9 @@ export async function slackDaemon(
       (await d.phone.change('POST', `/accounts/${id}/oauth/finish`, body)) as unknown as SignInAnswer;
     const said = await finish(back);
     const done =
-      said.status === 'pending_identity' ? await finish({ choiceId: said.choiceId, choice: 'keep' }) : said;
+      said.status === 'pending_identity'
+        ? await finish({ choiceId: said.choiceId ?? '', choice: 'keep' })
+        : said;
     assert.equal(done.status, 'connected', JSON.stringify(done));
   };
   const viewOf = async (id: string) => {

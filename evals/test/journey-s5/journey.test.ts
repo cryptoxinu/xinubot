@@ -109,7 +109,7 @@ test('S5: thirty messages give one digest with questions, decisions and the rest
     d.phone.answer(cardId, { action: 'dismiss', item: away?.id ?? '' });
   await putAway();
   await assert.rejects(putAway(), { code: 'conflict' }, 'that item is done');
-  assert.deepEqual(d.rows('SELECT state FROM cards WHERE id = ?', cardId), [{ state: 'open' }]);
+  assert.equal(d.rows('SELECT state FROM cards WHERE id = ?', cardId)[0]?.['state'], 'open');
 
   // The next one has nothing new, and no model is asked.
   const asked = d.script.seen.length;
