@@ -43,7 +43,9 @@ test(
       says('That is all.'),
     ]);
     const blob = (): string =>
-      String(d.rows("SELECT picked ->> 'blob' AS blob FROM find_picks WHERE used_at IS NOT NULL")[0]?.['blob']);
+      String(
+        d.rows("SELECT picked ->> 'blob' AS blob FROM find_picks WHERE used_at IS NOT NULL")[0]?.['blob'],
+      );
     mayConnect();
     const world = sheetsWorld(d.web);
     const body = Buffer.from('%PDF-1.4 an invented deck');
@@ -61,7 +63,11 @@ test(
     const run = d.run();
     const [listed, read] = d.script.seen.slice(-3, -1).map((s) => textOf(s).replaceAll('\\', ''));
     const news = (all = '', before = ''): string => all.slice(before.length);
-    assert.doesNotMatch(news(listed, heard(-4)), /Harbour deck-[0-9a-f]{6}\.pdf/, 'a stored choice was enough');
+    assert.doesNotMatch(
+      news(listed, heard(-4)),
+      /Harbour deck-[0-9a-f]{6}\.pdf/,
+      'a stored choice was enough',
+    );
     assert.match(news(read, listed), /not_found: there is no such file in this conversation/);
 
     await d.fills({ 'Full name': { text: 'Robin Lark' }, Deck: { file: blob() } }, true);

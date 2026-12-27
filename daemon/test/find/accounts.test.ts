@@ -140,7 +140,10 @@ for (const provider of ['google', 'microsoft'] as const satisfies MailProvider[]
 
     const { ref } = one;
     assert.deepEqual(await inTime(x, source.check(ref, to.signal)), { size: lease.data.length });
-    const { blob, labels } = await inTime(x, source.fetch(ref, { maxBytes: 1e6, signal: to.signal, expected: { size: lease.data.length } }));
+    const { blob, labels } = await inTime(
+      x,
+      source.fetch(ref, { maxBytes: 1e6, signal: to.signal, expected: { size: lease.data.length } }),
+    );
     assert.equal(await bytesOf(x, blob), lease.data.toString());
     assert.deepEqual(labels, one.labels);
     const other = ref.replace(/^[^/]+/, 'another-thread');

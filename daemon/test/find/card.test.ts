@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { RunWorkspaces } from '../../src/engine/workspace.ts';
 import { XinuError } from '../../src/errors.ts';
 import { textTokens } from '../../src/prompt/estimate.ts';
 import { heldFile, placeAttachments } from '../../src/tools/files/attachments.ts';
-import { type EngineTest, queueRun } from '../support/engine-start.ts';
+import { queueRun } from '../support/engine-start.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { type FindTest, findStart, textAt } from '../support/find-start.ts';
 
@@ -344,6 +345,13 @@ test('find.pick.draft_first: a draft that goes to somebody else by now is seen b
       return { audience: draft.audience };
     },
     attach: () => ({ rev: 2 }),
+    read: () => ({
+      channel: 'mail',
+      context: {
+        subject: 'The lease',
+        recipients: [{ kind: 'to', handle: 'dana@firm.example', name: 'Dana' }],
+      },
+    }),
   };
   const f = await findStart(t, {
     modules: [fakeModule('voices', { wire: (h) => void h.provide('drafts', drafts as never) })],
@@ -376,14 +384,14 @@ test('find.unattended.stored: what the owner chose for one run is not there for 
   const chat = await f.chat();
   const handed = await f.use(chat, 'hand_over', { pickId: await tapped(f, chat, { for: { kind: 'work' } }) });
   const [path, digest] = [textAt(handed, 'path'), textAt(handed, 'sha256')];
+  const parts = { blobs: () => f.x.port('blobs'), store: () => f.x.store };
+  const workspaces = new RunWorkspaces({ dataRoot: f.x.f.dir.root, ...parts });
   const has = async (runId: string): Promise<[boolean, boolean]> => {
-    const workspaces = f.x.port('workspaces');
     await placeAttachments({ store: () => f.x.store, workspaces }, { runId, threadId: chat });
     const isPlaced = workspaces.look(runId).has(`files/${path}`);
     return [isPlaced, f.x.store.readTx((r) => heldFile(r, digest, { runId, threadId: chat })) !== null];
   };
-  const run = (attended: boolean): string =>
-    queueRun(f.x as unknown as EngineTest, { thread: chat, attended });
+  const run = (attended: boolean): string => queueRun(f.x, { thread: chat, attended });
   assert.deepEqual(await has(run(true)), [true, true], 'the owner is there and goes on with it');
   const alone = run(false);
   assert.deepEqual(await has(alone), [false, false], 'a stored choice was enough');

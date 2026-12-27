@@ -9,7 +9,7 @@ import { makePdf } from '../fixtures/workbooks/docs.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { FakeGoogleDrive, type Stored } from '../support/fake-cloud.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { type MailDaemon, mailDaemon } from '../support/mail-daemon.ts';
+import { type MailDaemon, allowMail, mailDaemon } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
@@ -34,6 +34,8 @@ const paper = (words: string): Buffer => makePdf([[[50, 800, words]]]);
 const LEASE = paper('Rent for the harbour flat is 900 a month.');
 
 interface Day extends MailDaemon {
+  /** The mail of the same account. */
+  mail: string;
   drive: FakeGoogleDrive;
   /** The paths at Google Drive that were asked for since the last look. */
   since(): string[];
@@ -51,7 +53,7 @@ async function dayWith(t: TestContext, ...steps: ((seen: Seen) => Turn)[]): Prom
   });
   const { d, web } = x;
   const drive = new FakeGoogleDrive(web, x.auth.google, sam);
-  await x.connect('google', sam, 'personal', ['google_files']);
+  const { mail } = await x.connect('google', sam, 'personal', ['google_files']);
   let from = 0;
   const card = (): { id: string; body: FilesCard } => {
     const [row] = d.rows("SELECT id, body FROM cards WHERE kind = 'files' ORDER BY id DESC LIMIT 1");
@@ -59,7 +61,7 @@ async function dayWith(t: TestContext, ...steps: ((seen: Seen) => Turn)[]): Prom
     return { id: String(row['id']), body: JSON.parse(String(row['body'])) as FilesCard };
   };
   return {
-    ...{ ...x, drive, card },
+    ...{ ...x, mail, drive, card },
     since() {
       const all = web.asked.filter((a) => a.host === 'www.googleapis.com').map((a) => a.path);
       const mine = all.slice(from);
@@ -128,7 +130,11 @@ test('daemon.find.version: what is saved between the last look and the copy is n
   const isOver = (): boolean => d.rows("SELECT 1 FROM runs WHERE state = 'succeeded'").length > 0;
   await until('the owner is asked again', () => cards() === 2 || isOver());
   assert.ok(looks >= 2, 'nobody has saved it');
-  assert.deepEqual([isKept(d, LEASE), isKept(d, other)], [false, false], 'a version that nobody chose is here');
+  assert.deepEqual(
+    [isKept(d, LEASE), isKept(d, other)],
+    [false, false],
+    'a version that nobody chose is here',
+  );
   const { id, body } = x.card();
   assert.notEqual(id, first);
   assert.match(body.problem ?? '', /has changed since I looked/);
@@ -151,6 +157,8 @@ test('daemon.find.draft_moved: a draft that the owner has rewritten since gets n
     () => says('The draft is another one by now.'),
   );
   const { d, drive } = x;
+  // The phone prepares a draft only for an account that may send. Nothing is sent here.
+  await allowMail(x, 'google', sam, x.mail);
   drive.add({ id: 'lease', name: 'Harbour lease.pdf', body: LEASE });
   const chat = await d.thread();
   assert.equal(await d.ask(chat, 'Write to Dana and attach the harbour lease.'), 'needs_owner', story(d));
