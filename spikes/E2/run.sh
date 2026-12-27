@@ -16,6 +16,7 @@ sudo unshare --net bash -c '
   ip link set lo up
   "$1" "$2/names.mjs" "$3" 53 & names=$!
   shift 3
+  sleep 1; getent hosts this-is-the-control.example # has to stand in the list below, or the list says nothing
   sudo -u "$0" env "$@"; end=$?
   kill $names; exit $end' "$(id -un)" "$(command -v node)" "$here" "$names" \
   PATH="$PATH" GITHUB_ACTIONS=true ONLY="${ONLY:-}" TMPDIR="$at" node "$here/look.ts" "$program" "$out"

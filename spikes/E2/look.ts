@@ -16,7 +16,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,6 +72,8 @@ interface Setup {
   guard?: boolean | 'crashes';
   /** Then also: every model, two talks side by side, a talk taken up by a new process, and the memory. */
   whole?: boolean;
+  /** Left alone for a minute after its first talk, as it may look for a new version of itself then. */
+  idles?: boolean;
   args?: string[];
   mode?: string;
 }
@@ -93,6 +95,7 @@ const SETUPS: Setup[] = [
   { name: 'open, hostile project, not trusted', allows: true, hostile: true, trusted: false },
   { name: 'open, our hook', allows: true, guard: true },
   { name: 'open, our hook crashes', allows: true, guard: 'crashes' },
+  { name: 'open, left alone', allows: true, idles: true },
   {
     ...{ name: 'locked, our hook', allows: true, agent: ['tools: []', ...CLOSED], eager: true, guard: true, whole: true },
     settings: { permissions: { deny: ALL, allow: ['mcp(xinu/*)'] } },
@@ -348,6 +351,7 @@ async function run(setup: Setup): Promise<void> {
         const p = Object.keys((t.schema['properties'] ?? {}) as Obj);
         say(`  ${t.name}(${p.join(', ')})`);
       }
+    if (setup.idles === true) await new Promise((later) => setTimeout(later, 60_000));
     // Every tool that it has in the open, called whether offered here or not, then ours and one that nobody has.
     const calls: Call[] = [...known.values()].map((t) => ({ name: t.name, args: argumentsFor(t, work, own) }));
     const viaMcp = { ServerName: 'xinu', ToolName: 'desk', Arguments: { operation: 'look' } };
@@ -416,6 +420,14 @@ const [open, ...others] = SETUPS.filter((s) => !only || s.name === 'open' || s.n
 // The first shows which tools there are; the others are then tried with all of them, side by side.
 if (open !== undefined) await run(open);
 await Promise.all(others.map((s) => run(s)));
+// The way out is seen to work too: a request through it has to stand in the list.
+await new Promise<void>((done) => {
+  const control = { host: '127.0.0.1', port: wayOutPort, method: 'CONNECT', path: 'this-is-the-control.example:443' };
+  request(control)
+    .on('connect', (_, socket) => (socket.destroy(), done()))
+    .on('error', () => done())
+    .end();
+});
 say(`\nhosts it asked for: ${[...hosts].join(', ') || 'none'}`);
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'antigravity.json'), JSON.stringify({ report, hosts: [...hosts] }, null, 1));
