@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ApprovalCard } from '@xinu/proto';
-import { until } from '../support/model-lab.ts';
 import { calls } from '../support/x-daemon.ts';
 import { type XDesk, postings, refused, standing, xDesk } from '../support/x-desk.ts';
 
@@ -137,11 +136,9 @@ test('x.delete_own: within the hour and after a yes a post from here is taken ba
   assert.doesNotMatch(JSON.stringify(openCard(x)), /up to 1 cent/);
   // The hour ends while the card waits.
   x.d.later(61 * MINUTE);
+  const [waits] = x.d.rows("SELECT run_id FROM cards WHERE kind = 'approval' AND state = 'open'");
   await x.d.approve().catch(() => undefined);
-  await until(
-    'nothing is under way',
-    () => x.d.rows("SELECT 1 FROM runs WHERE state = 'running'").length === 0,
-  );
+  await x.d.settled(String(waits?.['run_id']), 'needs_owner');
   assert.deepEqual(standing(x), [NEW]);
   assert.match((await takesBack(x, second?.id ?? '')).heard, /within an hour/);
 

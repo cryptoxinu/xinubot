@@ -35,13 +35,14 @@ function destination(
   }
 }
 
-/** A post goes to everybody, so what it answers, corrects or follows is all that tells two places apart. */
+/**
+ * A post goes to everybody, whatever it answers, corrects or follows. So each of an account has one place, and the same
+ * words there are a copy. What is done by hand and is no post goes to that person or post.
+ */
 function placeOnX(t: XTarget): string {
   if (t.byHand !== undefined)
     return t.byHand.follow === undefined ? `like:${t.byHand.like ?? ''}` : `follow:${t.byHand.follow}`;
-  if (t.edits !== undefined) return `edit:${t.edits}`;
-  if (t.follows !== undefined) return `follows:${t.follows}`;
-  return t.replyTo === undefined ? 'public' : `post:${t.replyTo.postId}`;
+  return 'public';
 }
 
 /** Two texts that a reader takes for the same give the same words. */

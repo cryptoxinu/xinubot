@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { onPhone, postings, refused, settle, standing, xDesk } from '../support/x-desk.ts';
-import { KILLS, killsAt, quiet } from '../support/x-kills.ts';
+import { BOUND, KILLS, killsAt, quiet } from '../support/x-kills.ts';
 import { Website } from '../support/x-website.ts';
 
 const TEXT = 'The garden is open on Sunday.';
 
 for (const k of KILLS)
-  test(`x.post_once: killed ${k.name}, it goes no second time`, async (t) => {
+  test(`x.post_once: killed ${k.name}, it goes no second time`, BOUND, async (t) => {
     const x = await xDesk(t);
     const s = await x.draft(TEXT);
     const copy = await x.draft(TEXT);
@@ -46,21 +46,25 @@ for (const k of KILLS)
     await quiet(x, 1);
   });
 
-test('x.hold: a daemon that ends right after a press in the browser leaves a doubt that holds everything like it', async (t) => {
-  const x = await xDesk(t);
-  const site = new Website(x);
-  const s = await x.draft(TEXT);
-  await x.d.phone.snapshot();
-  site.press(TEXT);
-  assert.deepEqual(
-    x.d.rows('SELECT "from", state FROM x_holds').map((h) => [h['from'], h['state']]),
-    [['browser', 'claimed']],
-  );
-  // Nobody writes anything more of it, as after a kill.
-  await x.process();
-  const e = await refused(x.prepare(s, TEXT), 'duplicate_unresolved');
-  assert.match(e.message, /was posted on X’s website from here, and nobody knows/);
-  const now = await onPhone(x.d, s.cardId, 'the draft', () => true);
-  await refused(x.open(now), 'duplicate_unresolved');
-  await quiet(x, 0);
-});
+test(
+  'x.hold: a daemon that ends right after a press in the browser leaves a doubt that holds everything like it',
+  BOUND,
+  async (t) => {
+    const x = await xDesk(t);
+    const site = new Website(x);
+    const s = await x.draft(TEXT);
+    await x.d.phone.snapshot();
+    site.press(TEXT);
+    assert.deepEqual(
+      x.d.rows('SELECT "from", state FROM x_holds').map((h) => [h['from'], h['state']]),
+      [['browser', 'claimed']],
+    );
+    // Nobody writes anything more of it, as after a kill.
+    await x.process();
+    const e = await refused(x.prepare(s, TEXT), 'duplicate_unresolved');
+    assert.match(e.message, /was posted on X’s website from here, and nobody knows/);
+    const now = await onPhone(x.d, s.cardId, 'the draft', () => true);
+    await refused(x.open(now), 'duplicate_unresolved');
+    await quiet(x, 0);
+  },
+);

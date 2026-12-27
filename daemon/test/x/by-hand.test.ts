@@ -56,9 +56,9 @@ test('x.hand_off: before the press nothing is open; after it X’s own page hold
   assert.deepEqual(holds(x), [['handoff', 'claimed', null]]);
 
   // Nobody else opens a second one, and nothing like it goes any other way.
-  const mac = x.d.device('mac');
-  await mac.pair(x.d.host.port('pairing').begin().qr);
-  await assert.rejects(x.open(x.card(s), mac), /conflict/);
+  const tablet = x.d.device('phone');
+  await tablet.pair(x.d.host.port('pairing').begin().qr);
+  await assert.rejects(x.open(x.card(s), tablet), /conflict/);
   const other = await x.draft(TEXT);
   await refused(x.prepare(other, TEXT), 'duplicate_unresolved');
 

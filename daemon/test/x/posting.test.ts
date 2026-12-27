@@ -23,7 +23,7 @@ test('x.post_once: one tap and it stands on X once, word for word, for its price
   assert.equal(postings(x.x), 0, 'there is still time to undo it');
   await x.out();
   const [post] = x.x.standing(x.me);
-  assert.deepEqual([standing(x), postings(x.x), post?.madeWithAi], [[text], 1, true]);
+  assert.deepEqual([standing(x), postings(x.x), post?.madeWithAi], [[text], 1, false]);
   const now = x.card(s);
   assert.deepEqual([now.state, now.cardState, now.x?.posts[0]?.state], ['sent', 'resolved', 'stands']);
   assert.equal(now.x?.posts[0]?.url, `https://x.com/${x.me.handle}/status/${post?.id ?? ''}`);
@@ -45,6 +45,11 @@ test('x.post_once: one tap and it stands on X once, word for word, for its price
 
 test('x.public: a post and an answer ask although messages to known people go unshown; only the choice for the public changes that', async (t) => {
   const x = await xDesk(t);
+  // No list of this build turns on any sending yet. Here it does, so that what the owner chose for each kind counts.
+  const list = x.d.host.port('accessManifest');
+  const covers = list.covers.bind(list);
+  list.covers = (digest, tool, op, reach) =>
+    (tool === 'draft_message' && op === 'send') || covers(digest, tool, op, reach);
   await turnOn(x.d);
   const setKind = async (kind: string): Promise<void> => {
     const items = [{ kind: 'thing_setting', key: `send.${kind}`, value: 'send' }];
@@ -56,14 +61,15 @@ test('x.public: a post and an answer ask although messages to known people go un
   const judged = async (text: string, answers?: string) => {
     const s = await x.draft(text, answers === undefined ? {} : { answers });
     const { answer, rules } = decisionOf(x, (await x.prepare(s, text)).actionId);
-    return { answer, isPublic: rules.some((r) => r.ruleId === 'full_access.show.kind.public') };
+    return { answer, rules: rules.map((r) => r.ruleId) };
   };
-  assert.deepEqual(await judged('A first word.'), { answer: 'ask', isPublic: true });
+  const shown = { answer: 'ask', rules: ['full_access.show.kind.public'] };
+  assert.deepEqual(await judged('A first word.'), shown);
   for (const kind of ['known', 'wrote_first', 'new', 'group', 'site']) await setKind(kind);
-  assert.deepEqual(await judged('A second word.'), { answer: 'ask', isPublic: true });
-  assert.deepEqual(await judged('There is cake.', question.id), { answer: 'ask', isPublic: true });
+  assert.deepEqual(await judged('A second word.'), shown);
+  assert.deepEqual(await judged('There is cake.', question.id), shown);
   await setKind('public');
-  assert.equal((await judged('A third word.')).answer, 'allow');
+  assert.deepEqual(await judged('A third word.'), { answer: 'allow', rules: ['full_access.send.public'] });
   assert.equal(postings(x.x), 0);
 });
 

@@ -9,6 +9,9 @@ export const quiet = async (x: XDesk, n: number): Promise<void> => {
   assert.equal(postings(x.x), n, 'it was sent once more');
 };
 
+/** A daemon that is never killed ends its own test, and not the whole run. */
+export const BOUND = { timeout: 150_000 };
+
 export interface Kill {
   name: string;
   /** Ends the daemon at a point of its own, for the so-manieth send. */

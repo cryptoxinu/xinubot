@@ -75,6 +75,8 @@ export function xHandoff(p: HandoffParts): HandoffWay {
   return {
     channel: X,
     asShown(t, d) {
+      // Said first, for a card from before the restore does not say it yet.
+      mustBeLooked(t, d.accountId);
       const text = p.drafts().textOf(t, d);
       const card = t.prepare("SELECT body -> 'x' AS x FROM cards WHERE id = ?").get([d.cardId])?.['x'];
       const now = p.card(t, d, text, p.drafts().labelsOf(t, d)).x;

@@ -84,7 +84,8 @@ export async function xDaemon(
   });
   assert.equal(await d.host.need('x'), 'ready', d.lines.slice(-8).join(''));
   const talk = async (turns: Turn[], words = 'Look at X for me.'): Promise<Talk> => {
-    next.push(...turns, says('Done.'));
+    // What a run that waits for the owner has left is not for this one.
+    next.splice(0, next.length, ...turns, says('Done.'));
     const [before, thread] = [heard.length, await d.thread()];
     const state = await d.ask(thread, words);
     return { thread, state, heard: heard.slice(before).join('\n') };
