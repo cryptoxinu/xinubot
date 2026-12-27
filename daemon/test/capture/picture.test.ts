@@ -262,3 +262,26 @@ test('capture.picture: the line of a bank joins a receipt as it joins a payment 
       'Paid: 11.20 EUR, Café Morgenrot, today.',
     );
 });
+
+test('capture.picture: a line that puts a photographed entry right shows the words of the picture as words from outside', async (t) => {
+  const p = await photos(t);
+  const { x } = p;
+  p.shows = () => Promise.resolve(seen(receiptOn(today(x))));
+  const thread = x.chat();
+  const marks = (): unknown[] =>
+    x.store.readTx((r) =>
+      r
+        .prepare(
+          `SELECT json_extract(labels, '$.untrusted') AS n FROM cards
+           WHERE kind = 'notice' AND json_extract(body, '$.code') = 'tracker_entry' ORDER BY rowid`,
+        )
+        .all()
+        .map((c) => c['n']),
+    );
+  await p.logs(thread);
+  for (const text of ['no, 250', 'no, 260']) assert.equal(await x.hears(thread, text), 0, text);
+  assert.equal(x.lines().at(-1), 'Paid: 260.00 EUR, Café Morgenrot, today. It was 250.00 EUR.');
+  assert.deepEqual(marks(), [1, 1, 1], 'the name of the shop is in each of them');
+  assert.equal(await x.hears(x.chat(), 'paid the plumber 240 euros'), 0);
+  assert.deepEqual(marks(), [1, 1, 1, 0], 'and what the owner says is their own');
+});

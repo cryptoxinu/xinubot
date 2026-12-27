@@ -31,7 +31,7 @@ import {
   tellEntry,
   valueWords,
 } from './entry.ts';
-import { type Fit, fitting } from './fitting.ts';
+import { type Fit, fitting, fittingIn } from './fitting.ts';
 import { hasOtherHome } from './one-home.ts';
 import type { Photo } from './photo.ts';
 import { type Wish, meantBy, wishOf } from './words.ts';
@@ -39,6 +39,9 @@ import { type Wish, meantBy, wishOf } from './words.ts';
 /** A tracker was put away, or is kept again, by the owner's own words. */
 export const TRACKER_STOPPED = 'tracker_stopped';
 export const TRACKER_AGAIN = 'tracker_again';
+/** The owner has chosen, and it could not be written. */
+const NOT_WRITTEN = 'I could not write that down. Say it once more, please.';
+const CHANGED = 'I wrote nothing down, as that log has changed since. Say it once more, please.';
 /** Of more trackers than this no question is short. */
 const MOST_ASKED = 4;
 
@@ -171,6 +174,8 @@ export class CaptureTalk {
     const trackers = this.#p.trackers();
     const changeId = trackers.newChange();
     const [field = ''] = Object.keys(values);
+    // The line shows the whole row again and what stood there before: one word of another hand in either is enough.
+    const isRead = row.labels.untrusted;
     const { record } = trackers.writeRecord(t, {
       ...{ space: c.space, collection: c.slug, key: {}, recordId: row.id, rev: row.rev, values, changeId },
       ...{ said: m.id, origin: 'owner', labels: labelsOf(c) },
@@ -178,7 +183,13 @@ export class CaptureTalk {
     });
     if (record.change === 'unchanged')
       throw new XinuError('conflict', 'nothing was written of it', { reason: 'unchanged' });
-    this.#tell(t, m, { slug: c.slug, recordId: row.id, changeId, was: valueWords(c, field, row.data) });
+    this.#tell(t, m, {
+      slug: c.slug,
+      recordId: row.id,
+      changeId,
+      isRead,
+      was: valueWords(c, field, row.data),
+    });
   }
 
   // -- Which of them
@@ -216,24 +227,25 @@ export class CaptureTalk {
     putAway(t, c, now);
     this.#say(t, c, { code: TRACKER_STOPPED, text: stoppedLine(c), threadId });
   }
+  /** Their choice is a row or a line that says why not, whatever became of the message and the tracker meanwhile. */
   #chosen(t: Tx, messageId: string, { answer, threadId }: Choice): void {
     const said = t
       .prepare(
         `SELECT m.created_at, t.space FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.id = ?`,
       )
       .get([messageId]);
-    if (said === undefined) return;
+    if (said === undefined) return this.tells(t, { threadId }, NOT_WRITTEN);
     const [space, at] = [String(said['space']), Number(said['created_at'])];
-    if (saidOn(t, messageId, space) === null) return;
+    if (saidOn(t, messageId, space) === null) return this.tells(t, { threadId }, NOT_WRITTEN);
     const m: Said = { id: messageId, words: wordsOf(t, messageId), threadId, space };
-    const fits = fitting(t, { ...m, at, templates: this.#p.trackers().templates() }) ?? [];
-    const one = fits.find((f) => nameOf(f.c.slug) === answer);
-    if (one === undefined) return;
+    const templates = this.#p.trackers().templates();
+    const one = fittingIn(t, { ...m, at, templates }, (c) => nameOf(c.slug) === answer);
+    if (one === null) return this.tells(t, m, CHANGED);
     try {
       t.savepoint(() => this.enter(t, m, one, at));
     } catch (e) {
       if (!(e instanceof XinuError) || e.retryable) throw e;
-      this.tells(t, m, 'I could not write that down. Say it once more, please.');
+      this.tells(t, m, NOT_WRITTEN);
     }
   }
   /** Those that were answered while the daemon was down. */

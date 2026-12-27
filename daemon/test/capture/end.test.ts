@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ownersWord } from '../../src/attention/less.ts';
+import { TrackerEnds } from '../../src/capture/end.ts';
 import { dayFrom, dayNumber } from '../../src/capture/series.ts';
 import { itemOfCard } from '../../src/gateway/push/words.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
@@ -115,4 +116,63 @@ test('capture.end: a day or a goal that the owner has named is asked about once,
   await x.hears(thread, 'swam 4k');
   await x.away(DAY);
   assert.deepEqual(asked(x), []);
+});
+
+test('capture.end: a tracker that is no log ends by silence as well, and a list that reads no sentence does not', async (t) => {
+  const x = await captureLab(t);
+  const prices = `
+fields:
+  - { name: what, type: text }
+  - { name: size, type: number }
+key: [what]
+writers: [primary]
+`;
+  x.tracker(
+    'plants',
+    `${prices}capture:
+  - { words: ['{what}', 'measures', '{size}'], slots: [{ field: what, type: text }, { field: size, type: number }] }
+`,
+  );
+  x.tracker('shelves', prices);
+  const thread = x.chat();
+  assert.equal(await x.hears(thread, 'the fern measures 20'), 0);
+  await x.does(thread, 'The oak shelf is 90 wide', [
+    'tracker',
+    { op: 'upsert', collection: 'shelves', values: { what: 'oak', size: 90 } },
+  ]);
+  assert.deepEqual([x.records('plants').length, x.records('shelves').length], [1, 1]);
+  await x.away(13 * DAY);
+  // The row that is there changes, so they still keep it.
+  assert.equal(await x.hears(thread, 'the fern measures 25'), 0);
+  assert.equal(x.records('plants').length, 1);
+  await x.away(13 * DAY);
+  assert.deepEqual(asked(x), []);
+  await x.away(DAY);
+  assert.deepEqual(asked(x), ['Still tracking Plants?']);
+  await x.hears(thread, 'the fern measures 30');
+  await x.away(DAY);
+  assert.deepEqual(asked(x), [], 'a new figure in its row answers the question');
+  await x.away(14 * DAY);
+  await x.away(14 * DAY);
+  assert.equal(x.count(RESTING), 1);
+  assert.deepEqual(asked(x), []);
+});
+
+test('capture.end: a "Close" that nobody has carried out yet is not undone by the look of the day', async (t) => {
+  const x = await captureLab(t);
+  x.tracker('runs', RUNS);
+  await x.hears(x.chat(), 'ran 5k');
+  await x.away(14 * DAY);
+  const [card] = x.openCards('question');
+  assert.ok(card);
+  // The daemon stopped between the tap and what follows from it, and the look comes first after the start.
+  x.tx((tx) => {
+    tx.updateCard(card.id, {
+      ...{ state: 'resolved', resolvedBy: DEVICE, body: { ...card.body, answer: 'Close' } as never },
+    });
+    new TrackerEnds(x.clock).look(tx);
+  });
+  await x.wait(1);
+  assert.equal(x.count(RESTING), 1);
+  assert.deepEqual(x.lines('tracker_stopped'), ['Stopped: Runs. What is there stays.']);
 });
