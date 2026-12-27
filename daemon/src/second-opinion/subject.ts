@@ -42,7 +42,7 @@ const ends = (text: string, most: number): string =>
     : `${text.slice(0, Math.floor(most * 0.7))}\n[… a part is left out …]\n${text.slice(-Math.floor(most * 0.3))}`;
 
 /** Where the talk begins for its bot: nothing from before a new start is sent to anybody. */
-const beginsAt = (r: Reader, threadId: string): number =>
+export const beginsAt = (r: Reader, threadId: string): number =>
   Number(
     r.prepare('SELECT ifnull(max(from_seq), 0) AS n FROM sessions WHERE thread_id = ?').get([threadId])?.[
       'n'
@@ -103,7 +103,7 @@ export function subjectOf(r: Reader, runId: string): Subject | string {
   const cards = r
     .prepare(
       `SELECT fallback FROM cards WHERE run_id = ? AND kind IN ('view', 'text') AND created_by = 'bot'
-         AND fallback IS NOT NULL ORDER BY id`,
+         AND fallback IS NOT NULL ORDER BY rowid`,
     )
     .all([runId])
     .map((c) => String(c['fallback']));

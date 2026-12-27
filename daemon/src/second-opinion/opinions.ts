@@ -418,7 +418,7 @@ const WHY: Readonly<Record<Extract<Said, { ok: false }>['why'], (name: string) =
   policy: () => 'What this talk holds may not go to another company, so nobody else was asked.',
 };
 
-const ENDED = "SELECT id FROM runs WHERE ended_at >= ? AND state = 'succeeded' ORDER BY ended_at, id";
+const ENDED = "SELECT id FROM runs WHERE ended_at >= ? AND state = 'succeeded' ORDER BY rowid";
 const cardIn = (payload: Json): CardRecord => (payload as unknown as { card: CardRecord }).card;
 const OPEN = `SELECT id FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = '${ASKING}'
   AND (?1 IS NULL OR thread_id = ?1)`;

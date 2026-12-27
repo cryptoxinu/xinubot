@@ -115,6 +115,30 @@ test('second.inside: a question that asks for it is answered first, and the bot 
   d.script.check();
 });
 
+test('second.clock: a card shown after the clock went back reaches the next turn once', async (t) => {
+  const d = await threeModels(t, [
+    by('main', FIRST),
+    by('plain-1', SECOND),
+    compares(),
+    by('main', 'Good.'),
+    by('main', 'Bye.'),
+  ]);
+  // Keep every request later than the start of the daemon.
+  d.setClock(3 * 3_600_000);
+  const id = await d.thread();
+  await d.ask(id, QUESTION);
+  const [answer] = d.rows("SELECT id FROM messages WHERE role = 'bot'");
+  d.setClock(-3_600_000);
+  await d.phone.change('POST', `/messages/${String(answer?.['id'])}/second-opinion`);
+  await held(d);
+  await settled(d);
+  await d.ask(id, 'Thanks for that');
+  assert.match(saidTo(d, 3), /it allows nothing\.[^]*Renting is safer while prices fall/);
+  await d.ask(id, 'Good night');
+  assert.equal(saidTo(d, 4).match(/has shown the owner this second opinion/g)?.length, 1);
+  d.script.check();
+});
+
 test('second.marks: words of another hand stay marked for the second model, count as no wish, and mark the card', async (t) => {
   const d = await threeModels(t, [by('main', FIRST), by('plain-1', SECOND), compares()]);
   const id = await d.thread();
