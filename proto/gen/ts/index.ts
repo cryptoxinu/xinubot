@@ -540,6 +540,32 @@ export interface OwnerHouseNoHeat {
   name: string;
 }
 
+/** Whether the picture of this camera may be looked at, by the owner alone and one look at a time. name is what the owner read: the daemon refuses it when the camera has another name by then. It says nothing of sound. off takes the sound along. */
+export interface OwnerHouseCamera {
+  v: 1;
+  kind: "house_camera";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  part: string;
+  name: string;
+  on: boolean;
+}
+
+/** Whether a look at this camera has sound too. It is good only for a camera whose picture is on already. */
+export interface OwnerHouseCameraSound {
+  v: 1;
+  kind: "house_camera_sound";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  part: string;
+  name: string;
+  on: boolean;
+}
+
 /** One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault. */
 export interface OwnerSiteFill {
   v: 1;
@@ -887,7 +913,7 @@ export interface MandateBody {
   notAfter: number;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseCamera | OwnerHouseCameraSound | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -2269,6 +2295,14 @@ export interface HousePart {
   runs?: string;
   asked?: HouseSetting;
   untried?: boolean;
+  look?: HouseLookable;
+}
+
+/** Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. */
+export interface HouseLookable {
+  rev: number;
+  picture: boolean;
+  sound: boolean;
 }
 
 export interface HouseRoom {
@@ -2693,6 +2727,15 @@ export interface HouseNow {
   line: string;
   on: number;
   again?: boolean;
+}
+
+/** One piece of a look at a camera, sent live to the device that looks and to no other. look: its id. n: rises by one with each piece of this look. picture: a JPEG in base64. sound: in base64, 16 bits a sample, little-endian, one channel, 16,000 samples a second. over: it has ended, and nothing of this look follows. time: its end time has come. unseen: the device did not say in time that the view is still open. closed: the device closed it or opened another in the same view. device: the app is no longer in front. changed: the camera or a switch of it is another now. camera: it did not answer, or stopped. away: the server is not at home, or what speaks with the camera has ended. */
+export interface HouseFrame {
+  look: string;
+  n: number;
+  picture?: string;
+  sound?: string;
+  over?: "time" | "unseen" | "closed" | "device" | "changed" | "camera" | "away";
 }
 
 /** A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers. */
@@ -7077,6 +7120,22 @@ export interface HouseRulePatch {
   value: Json;
 }
 
+/** One tap of the owner on a camera. requestId is good for one look. partRev: the rev that its tile was drawn with. view: the open view on this device. at: the time of the tap by the clock of the daemon, as the app knows it from the pings of the stream; after 10 seconds it is stale. */
+export interface HouseLookRequest {
+  requestId: string;
+  part: PartId;
+  partRev: number;
+  view: string;
+  at: Millis;
+}
+
+/** id and until: the look has begun, and ends at until at the latest. refused: it has not. conflict: the camera is another by now or is switched off, so its tile is drawn anew. stale: the tap is too old. replayed: this request was used already. */
+export interface HouseLookAnswer {
+  id?: string;
+  until?: Millis;
+  refused?: "conflict" | "stale" | "replayed";
+}
+
 /** Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew. */
 export interface HouseSceneRequest {
   clientOpId: ClientOpId;
@@ -8617,6 +8676,7 @@ export type LiveFrame =
   | (LiveFields & { type: "message.delta"; payload: MessageDelta })
   | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry })
   | (LiveFields & { type: "house.now"; payload: HouseNow })
+  | (LiveFields & { type: "house.frame"; payload: HouseFrame })
   | (LiveFields & { type: "place.asked"; payload: PlaceAsked });
 
 export type CardRecord =
@@ -8709,6 +8769,7 @@ export interface LiveEventPayloads {
   "message.delta": MessageDelta;
   "state.changed": OwnerStateEntry;
   "house.now": HouseNow;
+  "house.frame": HouseFrame;
   "place.asked": PlaceAsked;
 }
 
@@ -8973,6 +9034,10 @@ export const ROUTES = {
   "POST /house/pair": {"method":"POST","path":"/house/pair","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /house/devices/{id}": {"method":"DELETE","path":"/house/devices/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/scenes": {"method":"POST","path":"/house/scenes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/look": {"method":"POST","path":"/house/look","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /house/look/{id}/open": {"method":"POST","path":"/house/look/{id}/open","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "DELETE /house/look/{id}": {"method":"DELETE","path":"/house/look/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /house/parts/{id}/camera": {"method":"POST","path":"/house/parts/{id}/camera","auth":"device","approvalKey":["house_camera","house_camera_sound"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /house/presence": {"method":"POST","path":"/house/presence","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PATCH /house/rules/{bot}/{slug}": {"method":"PATCH","path":"/house/rules/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/rules/{bot}/{slug}/try": {"method":"POST","path":"/house/rules/{bot}/{slug}/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

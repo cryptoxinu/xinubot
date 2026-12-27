@@ -360,6 +360,16 @@ good(
   owner('house_no_heat', { part: id('prt'), name: 'Größe 5, desk' }),
 );
 good(
+  'owner, the picture of a camera',
+  'OwnerBody',
+  owner('house_camera', { part: id('prt'), name: 'Tür, porch', on: true }),
+);
+good(
+  'owner, the sound of a camera taken back',
+  'OwnerBody',
+  owner('house_camera_sound', { part: id('prt'), name: 'Tür, porch', on: false }),
+);
+good(
   'owner, folder',
   'OwnerBody',
   owner('folder', { folderId: 'folder-1', path: '/work/Größe/日本語', access: 'read', space: 'work' }),

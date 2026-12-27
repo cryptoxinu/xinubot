@@ -1114,7 +1114,19 @@
         "untried": {
           "description": "It is reached through a description, and no act of the owner's was confirmed yet. Until then no bot and no rule moves it.",
           "type": "boolean"
-        }
+        },
+        "look": { "$ref": "#/$defs/HouseLookable" }
+      }
+    },
+    "HouseLookable": {
+      "description": "Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rev", "picture", "sound"],
+      "properties": {
+        "rev": { "type": "integer", "minimum": 0 },
+        "picture": { "type": "boolean" },
+        "sound": { "type": "boolean" }
       }
     },
     "HouseRoom": {
