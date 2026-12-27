@@ -5,6 +5,7 @@ import { ENTRY } from '../capture/mark.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
+import { masker } from '../connectors/shared/mask.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { onSent } from '../outbound/senders.ts';
@@ -27,6 +28,7 @@ import { TRIPS } from './domains.ts';
 import { TrackerFiles } from './files.ts';
 import { FRIDAY_JOB, fridayJob, fridayParts } from './friday.ts';
 import { type Keeper, Keepers } from './keeper.ts';
+import { LIST_JOB, listJob, listParts } from './list-job.ts';
 import { PARTICIPANT_GATE, participantGate } from './participant.ts';
 import { applierOfFields } from './proposals.ts';
 import { query, viewIn } from './query.ts';
@@ -170,7 +172,7 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     rename: (t, from, to) => store.rename(t, from, to),
     templates: () => templates,
     onUndone: (fn) => undo.onChange(fn),
-    sheet: sheetWriter(() => store),
+    sheet: sheetWriter(() => store, proposals),
     keep: (name, keeper) => keepers.add(name, keeper),
     rows(r, { space, collection, bot, view: name, where = [], sort, limit, after, forSums }) {
       const c = requireSight(r, findCollection(r, space, collection), collection, bot);
@@ -252,6 +254,13 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
           call: callParts(h, 'background'),
           mail: () => h.optional('mail')?.connector ?? null,
           calendar: () => h.optional('calendar')?.connector ?? null,
+          enclosed: {
+            mask: (text) => masker(h.port('redactor'))(text),
+            documents: async () => ((await h.need('documents')) === 'off' ? null : h.port('documentWork')),
+            pictures: () => h.optional('pictures'),
+            blobs: () => h.port('blobs'),
+            room: () => h.port('quotas').assertRoom('files'),
+          },
         },
         // The rows need no reader of files. Without one, a list from a file has to wait.
         workbooks: async () => {
@@ -277,6 +286,11 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     FRIDAY_JOB,
     fridayJob(() => h.store),
     fridayParts,
+  );
+  registerJob(
+    LIST_JOB,
+    listJob(() => h.store),
+    listParts(() => clock.now()),
   );
   mountTrackers({ store: () => store, undo: () => undo, clock, proposals });
   onNoticeAction(FILLED, (t, card, action, c) => {

@@ -11,6 +11,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { MessageEvent } from '../connectors/shared/message-source.ts';
 import type { ContactTime } from './contact-times.ts';
+import { type EnclosedParts, enclosedIn } from './enclosed.ts';
 
 // A mail or a meeting that may say something for a tracker: what a firing tells of it, and all of it once it is read.
 
@@ -94,12 +95,16 @@ export interface SourceItem {
   isAutomatic: boolean;
   /** The owner has written into this conversation since. */
   isAnswered: boolean;
+  /** The names of files beside it that can hold what is asked, and that nobody could read. */
+  unread?: string[];
 }
 
 export interface ItemParts {
   mail: () => MailConnector | null;
   calendar: () => CalendarConnector | null;
   read: <T>(fn: (r: Reader) => T) => T;
+  /** With it the files of a mail are read as well, for whoever looks for a booking. */
+  enclosed?: Omit<EnclosedParts, 'mail'>;
 }
 const off = (what: string): XinuError => new XinuError('unsupported', `${what} is switched off`);
 const labelsIn = (space: string, source: string): Labels => ({
@@ -138,11 +143,16 @@ async function mailAt(
   if (from === undefined || w.authenticated !== 'pass' || w.away || w.sent || ownOf(a).includes(from))
     return null;
   const m = mail.message(a, w);
-  const text = cutText(`Subject: ${m.subject}\n\n${m.text}`, MOST_TEXT);
+  const own = cutText(`Subject: ${m.subject}\n\n${m.text}`, MOST_TEXT);
+  const labels = labelsIn(space, sourceRef(a.id, at.threadId));
+  const files =
+    p.enclosed === undefined ? null : await enclosedIn({ ...p.enclosed, mail }, a, w, { labels, signal });
+  const marks = files === null || files.marks.length === 0 ? [] : [files.marks];
   return {
-    ...{ kind: 'mail', ref, accountId: a.id, at: w.date, text, subject: m.subject },
-    content: sha256Hex(JSON.stringify([from, text])),
-    labels: labelsIn(space, sourceRef(a.id, at.threadId)),
+    ...{ kind: 'mail', ref, accountId: a.id, at: w.date, subject: m.subject, labels },
+    text: files === null || files.text === '' ? own : `${own}\n\n${files.text}`,
+    content: sha256Hex(JSON.stringify([from, own, ...marks])),
+    ...(files === null || files.unread.length === 0 ? {} : { unread: files.unread }),
     senderDomain: domainOf(from),
     people: [{ address: from, name: w.from?.name ?? null }],
     ...{ link: linkOf(a, w), sender: senderOf(m.from, w), isAutomatic: w.automatic },

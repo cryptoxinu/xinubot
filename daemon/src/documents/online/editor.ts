@@ -261,14 +261,17 @@ export class OnlineEditor {
     const at = await cloud.locate(ctx.space, 'given' in ask ? ask.given : (back?.named ?? NOWHERE), signal);
     if (!cloud.mayWrite(at.account)) throw notSwitched();
     const file = await contentOf(cloud, at.account, at.file, ctx);
-    const context = this.#p.files().labels(threadId);
+    const byCode = ask.op === 'online' ? ask.byCode : undefined;
+    const context = byCode?.labels ?? this.#p.files().labels(threadId);
     const known = await file.knownOf(file.tag);
-    // An answer names what stands in the file, so the conversation must have it already.
-    if (!context.private || !context.untrusted || (isFromOutside(known.labels) && !isFromOutside(context)))
-      throw new XinuError('conflict', NOT_READ_YET);
-    // Those labels come from any private text of others, so they do not say that it was this file. An undo is of an edit
-    // of this conversation, and that began with a reading.
-    if (ask.op !== 'undo') this.#requireRead(ask.baseTag, file, threadId);
+    // An answer names what stands in the file, so the conversation must have it already. Code gives it to none.
+    if (byCode === undefined) {
+      if (!context.private || !context.untrusted || (isFromOutside(known.labels) && !isFromOutside(context)))
+        throw new XinuError('conflict', NOT_READ_YET);
+      // Those labels come from any private text of others, so they do not say that it was this file. An undo is of an edit
+      // of this conversation, and that began with a reading.
+      if (ask.op !== 'undo') this.#requireRead(ask.baseTag, file, threadId);
+    }
     const got =
       ask.op === 'undo'
         ? { plan: await this.#backIn(file, back?.watched ?? [], back?.tried, signal) }

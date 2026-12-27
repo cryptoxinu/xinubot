@@ -64,6 +64,11 @@ test('origin.triggers: a kind that does not say who fires it is fired by others,
 });
 
 const SRC = join(import.meta.dirname, '../../src');
+/** Runs that are over as they are made, and so nobody's: what a device that is nobody's wrote, and an edit by code. */
+const OVER: Readonly<Record<string, RegExp>> = {
+  'engine/disowned.ts': /INSERT INTO runs[^`]*'cancelled'/,
+  'sheet-links/writer.ts': /INSERT INTO runs[^`]*'succeeded'/,
+};
 test('origin.one_writer: one file writes the column, and whatever makes a run asks it to', () => {
   const files = globSync('**/*.ts', { cwd: SRC }).map(
     (name) => [name, readFileSync(join(SRC, name), 'utf8')] as const,
@@ -78,8 +83,12 @@ test('origin.one_writer: one file writes the column, and whatever makes a run as
   for (const [name, text] of makers) {
     for (const [, columns = ''] of text.matchAll(/INSERT INTO runs \(([^)]*)\)/g))
       assert.doesNotMatch(columns, /\borigin\b/, name);
-    // What a device that is nobody's wrote gets a run that is over already, and it stays nobody's.
-    if (name === 'engine/disowned.ts') continue;
+    const ended = OVER[name];
+    if (ended !== undefined) {
+      assert.match(text, ended, name);
+      assert.doesNotMatch(text, /writeOrigin\(/, name);
+      continue;
+    }
     const made = text.split('INSERT INTO runs').length - 1;
     assert.equal(text.split('writeOrigin(').length - 1, made, name);
   }

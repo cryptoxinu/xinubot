@@ -55,7 +55,7 @@ function fieldsOf(
   return table.columns.map((_, i) => c.schema.fields.find((f) => f.name === by.get(i)) ?? null);
 }
 /** Without the fields that the tracker has lost since, or that the owner alone sets now. */
-const writable = (c: Collection, columns: Readonly<Record<string, string>>): Record<string, string> =>
+export const writable = (c: Collection, columns: Readonly<Record<string, string>>): Record<string, string> =>
   Object.fromEntries(
     Object.entries(columns).filter(
       ([, f]) => c.schema.fields.some((x) => x.name === f) && !c.schema.owner_only.includes(f),
