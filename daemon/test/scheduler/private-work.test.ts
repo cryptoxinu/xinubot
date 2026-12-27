@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AutomationsAnswer, DigestCard, UpcomingAnswer } from '@xinu/proto';
+import type { AutomationPutAnswer, AutomationsAnswer, DigestCard, UpcomingAnswer } from '@xinu/proto';
 import { audienceOfAutomation } from '../../src/engine/automation-visibility.ts';
 import { Visibility } from '../../src/gateway/private.ts';
 import { meant } from '../../src/reminders/which.ts';
@@ -308,6 +308,34 @@ test('private.link: what goes wrong with a sheet that a private talk follows is 
   b.tx((x) => x.prepare('UPDATE threads SET archived_at = NULL').run());
   say(open, 'The list of shops is gone.');
   assert.deepEqual(cards('notice', 'list of shops'), [null]);
+});
+
+test('private.name: a short name of private work is no news to another device, whose own work gets another one', async (t) => {
+  const { lab, b, mac, own, from, listed } = await start(t);
+  await lab.make(automation({ ...GIFT, script: LOOKS }), from(own));
+  const put = (
+    by: typeof mac,
+    name: string,
+    more: { baseVersion?: number } = {},
+  ): Promise<AutomationPutAnswer> =>
+    b.route<AutomationPutAnswer>(
+      'PUT /automations/{bot}/{slug}',
+      {
+        params: { bot: 'primary', slug: 'gift' },
+        body: { clientOpId: `op-${name}`, automation: automation({ ...GIFT, name, script: OTHER }), ...more },
+      },
+      b.context(by),
+    );
+  const made = await put(mac, 'The boat', { baseVersion: 0 });
+  await rest();
+  assert.match(made.ref.slug, /^gift-[0-9a-f]{6}$/);
+  assert.deepEqual(
+    (await listed(mac)).map((a) => [a.slug, a.name]),
+    [[made.ref.slug, 'The boat']],
+  );
+  assert.equal((await put(mac, 'The ship')).ref.slug, made.ref.slug, 'and the same one again');
+  assert.equal((await listed()).find((a) => a.slug === 'gift')?.name, 'The gift');
+  await assert.rejects(put(mac, 'The raft', { baseVersion: 1 }), codeIs('not_found'));
 });
 
 test('private.left: work of a device that was removed pauses, and one card says so without its name', async (t) => {
