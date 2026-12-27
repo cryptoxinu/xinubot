@@ -174,6 +174,7 @@ Package manager: pnpm workspaces. Xcode projects are generated from a checked-in
 | `live.yml` | hosted Linux | manual only | real-provider evals on synthetic prompts only, with a spending cap; uses secrets | L10 |
 | `testflight.yml` | hosted macOS | manual only, on `main` | archive, sign, upload a beta build to TestFlight; uses secrets | L09b |
 | `release-mac.yml` | hosted macOS | started by hand on a protected tag | for Xinu Host and for the Mac chat app a build job without secrets (`host_app_build`, `mac_client_build`) and a signing job (`host_app`, `mac_client`) that signs, notarises and attaches the artefact with its digest | L08, L35a |
+| `release-offer.yml` | hosted Linux and macOS | started by the owner on the same tag, after the trials by hand | checks every line of rule 19 of L33 on what was signed, waits for the owner's word and makes the draft the latest release | L33 |
 
 Lane L00 creates the other six; the last four start as stubs. L08 makes the first notarised Mac build and L09b the first phone
 build. L33 hardens both release workflows and adds the in-app update check to both Mac programs.
