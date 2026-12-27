@@ -39,8 +39,11 @@ import XinuSync
       return
     }
     #expect(ChangeWords.isFullAccess(text) && words.isEmpty, "the whole text is shown")
+    #expect(OwnerWords.act(body, text) == "Turn on")
+    #expect(model.change != nil && model.leave == "Not now", "Decline and Not now are separate")
     #expect(!model.canSign, "it has not been read")
     model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
     await model.sign()
     #expect(model.problem == nil && model.isDone)
     #expect(faces(demo) == ["Turn on full access"])
@@ -188,6 +191,11 @@ import XinuSync
     #expect(lead.contains("while you’re away"))
     #expect(lead.contains("change files"))
     #expect(lead.contains("run programs"))
+    #expect(page.risks.count == 3)
+    #expect(page.risks.contains { $0.contains("Outside text") })
+    #expect(page.risks.contains { $0.contains("all your permissions") })
+    #expect(page.risks.contains { $0.contains("promises") })
+    #expect(!page.risks.contains { $0.contains("Accepted risk") })
     #expect(page.turnOff.contains("What bots may do") && page.turnOff.contains("Ask first again"))
 
     // BR8-17: all three warnings, both lists and the exact settings still stand on the open sheet.
@@ -195,7 +203,8 @@ import XinuSync
     let shown = AddedHyphens.look(
       at: WholeChange(text: Samples.access, fullAccess: true), size: .large)
     #expect(signed.texts > Samples.access.split(separator: "\n").count)
-    #expect(shown.texts == signed.texts + 3 && shown.cut == 0)
+    // Two headings with examples of what asks and what stays off, then a heading for the signed risks.
+    #expect(shown.texts == signed.texts + 5 && shown.cut == 0)
   }
 
   @Test func theLeadFollowsTheNewChoiceForEachRecipient() throws {
@@ -227,7 +236,7 @@ import XinuSync
 
   @Test func aNewWebPermissionDoesNotAnnounceFilesProgramsOrSending() throws {
     let page = try #require(FullAccessWords(Samples.newAccess))
-    #expect(page.consequences.isEmpty)
+    #expect(page.consequences.isEmpty && page.risks.isEmpty)
   }
 
   @Test func aDaemonWithoutTheListOffersNothing() async throws {

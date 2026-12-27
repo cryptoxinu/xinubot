@@ -563,6 +563,15 @@ struct OwnerPage: View {
           ForEach(Array(access.consequences.enumerated()), id: \.offset) { _, line in
             Text(verbatim: line)
           }
+          if !access.risks.isEmpty {
+            Text("Risks if you sign").font(Letters.second.semibold).accessibilityAddTraits(
+              .isHeader
+            )
+            .padding(.top, Space.s)
+            ForEach(Array(access.risks.enumerated()), id: \.offset) { _, risk in
+              Text(verbatim: risk)
+            }
+          }
           Text(verbatim: access.turnOff)
           Hairline().padding(.vertical, Space.s)
         }

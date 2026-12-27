@@ -81,10 +81,15 @@ struct WholeChange: View {
     } else {
       let lines = ChangeWords.lines(text)
       let settings = lines.compactMap { if case .exact(let words) = $0 { words } else { nil } }
+      let firstRisk = lines.firstIndex { line in
+        guard case .plain(let words) = line else { return false }
+        return words.hasPrefix("Accepted risk ")
+      }
       VStack(alignment: .leading, spacing: Space.s) {
-        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
           switch line {
           case .heading(let words):
+            if fullAccess, words == "What stays off, or still asks:" { limits }
             whole(words).font(Letters.second.semibold).padding(.top, Space.s)
               .accessibilityAddTraits(.isHeader)
           case .point(let words):
@@ -94,8 +99,8 @@ struct WholeChange: View {
             }
             .font(Letters.second)
           case .plain(let words):
-            if fullAccess, let heading = FullAccessWords.heading(for: words) {
-              SheetHeading(heading)
+            if fullAccess, index == firstRisk {
+              SheetHeading("You accept these risks only if you sign")
             }
             whole(words).font(Letters.second)
           case .exact: EmptyView()
@@ -117,6 +122,17 @@ struct WholeChange: View {
       .foregroundStyle(Tint.ink)
       .accessibilityElement(children: .contain).accessibilityIdentifier("signing.change")
     }
+  }
+
+  @ViewBuilder private var limits: some View {
+    SheetHeading("Still needs your approval")
+    Text(
+      "Bots must ask before spending money, deleting files for good or getting more permissions. “Ask me” and “Always ask” still apply."
+    )
+    .font(Letters.second).fixedSize(horizontal: false, vertical: true)
+    SheetHeading("Stays off")
+    Text("Anything set to “Never” stays blocked. Permissions you turned off on your Mac stay off.")
+      .font(Letters.second).fixedSize(horizontal: false, vertical: true)
   }
 
   private func whole(_ words: String) -> some View {

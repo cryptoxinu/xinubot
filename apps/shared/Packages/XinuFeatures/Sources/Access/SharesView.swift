@@ -58,7 +58,7 @@ struct SharesView: View {
         ) {
           EmptyView()
         } end: {
-          Pill("End it", .pale, id: "access.grant.\(grant.id).end") {
+          Pill("End permission", .pale, id: "access.grant.\(grant.id).end") {
             act { try await access.end(grant) }
           }
         }
@@ -111,7 +111,7 @@ struct SharesView: View {
     let name = Self.name(of: body.bot, in: bots)
     let action = GrantWords.what(body)
     let who = "\(name), \(place(grant, body.subject))"
-    let revoke = permission.group == .inactive ? "End it" : "Take back permission"
+    let revoke = permission.group == .inactive ? "End permission" : "Take back permission"
     return row(
       Text(address: MarkedText.attributed(action)), Text(address: MarkedText.attributed(who)),
       status: permission.status, id: "access.grant.\(grant.id)"
@@ -134,9 +134,12 @@ struct SharesView: View {
       }
     } end: {
       if let now = grant.folder?.now {
-        WordButton("Turn it on again", .ink, id: "access.grant.\(grant.id).again") {
+        WordButton("Review and sign", .ink, id: "access.grant.\(grant.id).again") {
           act { try await access.change(body, folder: now) }
         }
+        .accessibilityLabel(
+          Text(verbatim: MarkedText.legible("Review and sign. \(action). \(who)"))
+        )
         .padding(.trailing, Space.xs)
       }
       Pill(.pale, id: "access.grant.\(grant.id).end") {
@@ -178,8 +181,8 @@ struct SharesView: View {
         if let folder = grant.folder {
           status =
             folder.now == nil
-            ? "Stopped because folder access changed. Share it again, then turn this permission back on."
-            : "Stopped when you shared this folder again."
+            ? "Folder access changed. Share it again, then sign to restart this permission."
+            : "Off since you shared this folder again. You can sign again to restore this permission or end it for good."
         } else {
           status = grant.state == "suspended" ? "Paused until you sign again" : "Stopped"
         }

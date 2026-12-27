@@ -98,10 +98,14 @@ import XinuSync
     let old = try #require(access.grants(of: nil).first { !$0.counts })
     let paused = try #require(SharesView.Permission(old, now: workspace.now()))
     #expect(paused.group == .inactive && paused.status.contains("shared this folder again"))
+    #expect(paused.status.contains("sign again"))
     #expect(!paused.status.contains("Allowed until"))
     let (body, now) = (try #require(old.body), try #require(old.folder?.now))
     let request = try #require(try await access.change(body, folder: now))
     let model = await sheet(request, workspace)
+    #expect(faces(demo) == 0)
+    await access.load()
+    #expect(access.grants(of: nil).contains { $0.id == old.id && !$0.counts })
     await model.sign()
     #expect(model.problem == nil && model.isDone)
     await access.load()
@@ -115,6 +119,7 @@ import XinuSync
     #expect(stopped.folder?.label == "Plans" && stopped.folder?.now == nil)
     let closed = try #require(SharesView.Permission(stopped, now: workspace.now()))
     #expect(closed.group == .inactive && closed.status.contains("Share it again"))
+    #expect(closed.status.contains("sign"))
   }
 
   @Test func oneTapMakesItAskAgain() async throws {

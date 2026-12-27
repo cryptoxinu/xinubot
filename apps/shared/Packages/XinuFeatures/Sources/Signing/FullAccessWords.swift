@@ -5,6 +5,7 @@ import Foundation
 struct FullAccessWords {
   let title: String
   let consequences: [String]
+  let risks: [String]
   let turnOff: String
 
   init?(_ change: String) {
@@ -30,16 +31,25 @@ struct FullAccessWords {
       messages.append("Message choices apply to all bots with full access.")
     }
     consequences = messages + Self.unattended(signed, who: who)
+    risks = signed.compactMap { line in
+      guard case .plain(let text) = line else { return nil }
+      return Self.risk(text)
+    }
   }
 
-  // The numbered warnings are part of the signed text. Give them headings without
-  // replacing or folding a single line (CHANGES 667 and 797).
-  static func heading(for text: String) -> String? {
-    if text.hasPrefix("Accepted risk 23:") { return "Outside text can trick a bot" }
-    if text.hasPrefix("Accepted risk 25:") {
-      return "A script you start can use all your permissions"
+  // Summarize only the warnings in this request. The numbered text stays whole below (CHANGES 667 and 797).
+  private static func risk(_ text: String) -> String? {
+    if text.hasPrefix("Accepted risk 23:") {
+      return
+        "Outside text can trick a bot into changing files or messaging people you set to “send”."
     }
-    if text.hasPrefix("Accepted risk 26:") { return "A sender can influence the reply" }
+    if text.hasPrefix("Accepted risk 25:") {
+      return
+        "If you or an app starts a bot’s script from your folders, it can use all your permissions."
+    }
+    if text.hasPrefix("Accepted risk 26:") {
+      return "A sender can steer a bot’s reply. Checks can miss amounts or promises."
+    }
     return nil
   }
 
