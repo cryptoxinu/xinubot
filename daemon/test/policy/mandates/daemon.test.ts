@@ -84,6 +84,32 @@ test('mandate.daemon: what the owner allows on a card holds from then on, until 
   d.script.check();
 });
 
+/** The page of the rules ends one permission, not its whole sheet. It goes over the wire as the app sends it. */
+test('mandate.daemon_grant: a permission that is taken back holds no more, from the first device and a later one', async (t) => {
+  const { d, post } = await withBoard(t, [posts, says('Posted.'), posts, posts, says('Posted.'), posts]);
+  const later = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
+  for (const [n, phone] of [d.phone, later].entries()) {
+    const app = mandateApp(d, phone);
+    const thread = await d.thread();
+    const grants = async () =>
+      ((await phone.call('GET', '/policy')) as unknown as { grants: { id: string }[] }).grants;
+    const asked = () => cardsOf<ApprovalCard>(d, 'approval').filter((c) => c.state === 'open');
+    assert.equal(await d.ask(thread, 'Tell the board.'), 'needs_owner', d.lines.slice(-8).join(''));
+    const [card] = asked().slice(-1);
+    assert.ok(card !== undefined);
+    await app.fromNowOn(card.body);
+    assert.equal(await d.settled(card.run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    const [grant, ...others] = await grants();
+    assert.ok(grant !== undefined && others.length === 0);
+
+    assert.deepEqual(await phone.change('POST', `/grants/${grant.id}/revoke`), { grantId: grant.id });
+    assert.deepEqual(await grants(), []);
+    assert.equal(await d.ask(thread, 'And again.'), 'needs_owner', 'the next one asks');
+    assert.equal(post.ran.length, n + 1);
+  }
+  d.script.check();
+});
+
 test('mandate.daemon: a bot lays a sheet before the owner, and only the owner gives it force', async (t) => {
   const wish = {
     purpose: 'Keeps the board up to date.',

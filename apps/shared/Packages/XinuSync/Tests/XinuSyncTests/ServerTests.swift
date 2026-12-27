@@ -253,6 +253,12 @@
         try await workspace.readPermissions()
         return workspace.takenBack.isEmpty && workspace.permissions?.grants.isEmpty == true
       }
+      let left = try await workspace.store.outbox().map {
+        "\($0.mutation.kind) \($0.state) \($0.lastError?.rawValue ?? "")"
+      }
+      #expect(left.isEmpty)
+      #expect(workspace.permissions?.grants.map(\.state) == [])
+      #expect(workspace.link.isLive)
       #expect(try await ask().id != card.id)
       await workspace.close()
     }
@@ -689,11 +695,15 @@
     within time: Duration = .seconds(15), _ holds: () async throws -> Bool
   ) async throws {
     let end = ContinuousClock.now + time
+    var fault: (any Error)?
     while ContinuousClock.now < end {
-      if (try? await holds()) == true { return }
+      do {
+        if try await holds() { return }
+        fault = nil
+      } catch { fault = error }
       try await Task.sleep(for: .milliseconds(50))
     }
-    Issue.record(what, sourceLocation: location)
+    Issue.record(fault.map { "\(what.rawValue): \($0)" } ?? what, sourceLocation: location)
   }
 
   @MainActor
