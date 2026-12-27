@@ -619,6 +619,28 @@ test('owner-setup: a newer model key can be read at every moment while another t
     }
 });
 
+test('owner-setup: Apple Health is switched on for the phone alone, once, and it says so', async (t) => {
+  const asked = (x: Awaited<ReturnType<typeof lab>>): string[] =>
+    x.apple.of('bundleIdCapabilities').map((c) => String(c.attributes['capabilityType']));
+  const x = await lab(t);
+  await sitting(x.outside);
+  assert.equal(asked(x).filter((c) => c === 'HEALTHKIT').length, 1);
+  assert.match(x.said.join('\n'), /HealthKit: switched on for "Xinu Bot Phone"/);
+  const [phone] = x.apple.of('bundleIds').filter((b) => b.attributes['name'] === 'Xinu Bot Phone');
+  const on = x.apple.of('bundleIdCapabilities').find((c) => c.attributes['capabilityType'] === 'HEALTHKIT');
+  assert.deepEqual(on?.relationships?.['bundleId'], { data: { id: phone?.id, type: 'bundleIds' } });
+  const profile = Buffer.from(x.github.secrets.get('testflight/XINU_PHONE_PROFILE') ?? '', 'base64');
+  assert.match(profile.toString(), /com\.apple\.developer\.healthkit/);
+
+  // One that has it already is read, and nothing is made for it.
+  const y = await lab(t);
+  const there = y.apple.add('bundleIds', { identifier: `${PREFIX}.phone`, name: 'Xinu Bot Phone' });
+  y.apple.add('bundleIdCapabilities', { capabilityType: 'HEALTHKIT' }, { bundleId: { data: there } });
+  await sitting(y.outside);
+  assert.equal(asked(y).filter((c) => c === 'HEALTHKIT').length, 1);
+  assert.match(y.said.join('\n'), /HealthKit: was on already/);
+});
+
 test('owner-setup: a tick that is missing is asked for again, and leaves one profile more at the most', async (t) => {
   /** The profiles of the phone app that are left at Apple. */
   const left = (x: Awaited<ReturnType<typeof lab>>): number =>
@@ -630,7 +652,7 @@ test('owner-setup: a tick that is missing is asked for again, and leaves one pro
   await sitting(x.outside);
   assert.equal(left(x), 2, 'the one that showed it, and the good one');
   const profile = Buffer.from(x.github.secrets.get('testflight/XINU_PHONE_PROFILE') ?? '', 'base64');
-  assert.match(profile.toString(), / 2 com\.apple\.developer\.usernotifications\.time-sensitive$/);
+  assert.match(profile.toString(), / 2 com\.apple\.\S+healthkit com\.apple\.\S+\.time-sensitive$/);
 
   // Who never saves it leaves no row of them, also not by starting again.
   const y = await lab(t);

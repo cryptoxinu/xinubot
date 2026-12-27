@@ -10,6 +10,8 @@ import { type Outside, appears, wait } from './outside.ts';
 import { type Request, type Wanted, belongsTo, faultOf, packed, requestIn, teamOf } from './signing.ts';
 
 const TIME_SENSITIVE = 'com.apple.developer.usernotifications.time-sensitive';
+/** Four numbers a day go from the phone to its owner's own Mac (R-642). The app only reads. */
+const HEALTH = 'com.apple.developer.healthkit';
 const PORTAL = 'https://developer.apple.com/account/resources';
 
 /** What needs a name at Apple now: how its list calls each, and how the identifier ends. */
@@ -66,6 +68,12 @@ async function abilities(o: Outside, apple: Apple, phone: Item): Promise<void> {
   const add = (capabilityType: string): Promise<Item> =>
     apple.create('bundleIdCapabilities', { capabilityType }, { bundleId: phone });
   if (!has.includes('PUSH_NOTIFICATIONS')) await add('PUSH_NOTIFICATIONS');
+  if (has.includes('HEALTHKIT')) o.say('  HealthKit: was on already');
+  else {
+    // Apple calls the profiles of this name invalid with that, and new ones are made below.
+    await add('HEALTHKIT');
+    o.say(`  HealthKit: switched on for "${NAMES.phone.name}", so that it may ask to read Apple Health`);
+  }
   if (has.includes('USERNOTIFICATIONS_TIMESENSITIVE')) return;
   try {
     // Apple's list of names for its API does not have this one, so it may be refused.
@@ -227,14 +235,17 @@ const isWhole = (p: Item): boolean => p.attributes['profileState'] !== 'INVALID'
 async function profile(
   o: Outside,
   apple: Apple,
-  p: { name: string; type: string; id: Item; signer: Signer; needs?: string },
+  p: { name: string; type: string; id: Item; signer: Signer; needs?: readonly string[] },
 ): Promise<string> {
   const base = `${p.name} ${text(p.signer.item.attributes['serialNumber']).slice(-8) || p.signer.item.id}`;
   const nameOf = (n: number): string => (n === 1 ? base : `${base} ${n}`);
   const called = async (n: number): Promise<Item | undefined> =>
     (await apple.list('profiles', { name: nameOf(n) })).find((x) => x.attributes['name'] === nameOf(n));
-  const isGood = (x: Item): boolean =>
-    isWhole(x) && (p.needs === undefined || Buffer.from(content(x), 'base64').includes(p.needs));
+  const lacks = (x: Item): string[] => {
+    const paper = Buffer.from(content(x), 'base64');
+    return (p.needs ?? []).filter((what) => !paper.includes(what));
+  };
+  const isGood = (x: Item): boolean => isWhole(x) && lacks(x).length === 0;
 
   let n = 0;
   let last: Item | undefined;
@@ -243,7 +254,8 @@ async function profile(
     [last, n] = [next, n + 1];
   }
   for (let isSure = true; n < PROFILES;) {
-    if (last !== undefined && isWhole(last)) isSure = await ticked(o, p, async () => called(n));
+    if (last !== undefined && isWhole(last) && lacks(last).includes(TIME_SENSITIVE))
+      isSure = await ticked(o, p, async () => called(n));
     n++;
     last = await apple.create(
       'profiles',
@@ -264,6 +276,8 @@ async function profile(
     if (isGood(last)) return content(last);
     if (!isSure)
       throw new Error(`"${p.name}" lacks "Time Sensitive Notifications": tick it at Apple, then start again`);
+    if (!lacks(last).includes(TIME_SENSITIVE))
+      throw new Error(`Apple made a profile for "${p.name}" without HealthKit. Start again in some minutes`);
   }
   throw new Error(`There are too many profiles called "${base}". Nothing is broken; tell us`);
 }
@@ -336,7 +350,7 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
       ...store,
       name: NAMES.phone.name,
       id: ids.phone,
-      needs: TIME_SENSITIVE,
+      needs: [HEALTH, TIME_SENSITIVE],
     }),
     notices: await profile(o, apple, { ...store, name: NAMES.notices.name, id: ids.notices }),
     host: await profile(o, apple, { ...direct, name: NAMES.host.name, id: ids.host }),
