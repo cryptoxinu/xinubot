@@ -144,12 +144,16 @@ async function readOne<T, With>(
     const pending = read(due);
     if (pending !== null) {
       const refs = new Set(pending.map((d) => d.mail.ref));
+      // A flight can have prompted the draft. Even a later intake reclaiming an expired lease
+      // needs that message as well as the rental mail.
+      if (pending.length > 0) refs.add(listed.ref);
       const mails = await deskMails(p, ctx, refs);
       return ctx.commit((t) => {
         checkRights(t);
         const current = due(t);
-        const drafts =
-          current === null ? [] : offerDeskDrafts(t, ctx, listed, ctx.clock.now(), current, mails);
+        if (current === null) return answer(UNCHANGED);
+        const live = mails.has(listed.ref) ? current : [];
+        const drafts = offerDeskDrafts(t, ctx, listed, ctx.clock.now(), live, mails);
         return withDrafts(answer(UNCHANGED), drafts);
       });
     }
@@ -177,11 +181,11 @@ async function readOne<T, With>(
     const of = { runId, bot, space, threadId: ctx.threadId };
     said = await extracted(p.call, extractor, { of, stepId: ctx.stepId, item, more: known.more }, ctx.signal);
   } catch (e) {
-    // The owner looks at this one themself. The run ends by the same limit, and the rest of its list waits for the next.
+    // Tell the owner, but leave a booking unread for the scheduler's follow-up.
     if (e instanceof XinuError && e.code === 'out_of_budget')
       p.store().tx((t) => {
         if (duplicate(t)) return skip(t);
-        noteRead(t, is, item, { state: 'failed', now: ctx.clock.now() });
+        if (extractor.name !== BOOKING) noteRead(t, is, item, { state: 'failed', now: ctx.clock.now() });
         const why = 'the limit on what it may cost was reached';
         putCard(t, ctx, item, { ...leftOver(item, why), title: f.unread });
       });

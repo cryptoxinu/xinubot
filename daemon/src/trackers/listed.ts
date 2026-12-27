@@ -78,15 +78,18 @@ export function listGate(
             return told === null ? [] : [{ ...told, event }];
           })
           .filter((x) => findAccount(t, x.accountId)?.space === space);
-        o.note?.(t, space, heard, i.now);
-        const wants = o.wants(t, space);
         const shelf: Shelf = { space, extractor: o.extractor };
-        for (const x of heard) if (wants(x)) putWaiting(t, shelf, x, i.now);
+        // On a retry these events only prove which leases may be taken. Never reinsert a purged item.
+        if (i.retryOf === undefined) {
+          o.note?.(t, space, heard, i.now);
+          const wants = o.wants(t, space);
+          for (const x of heard) if (wants(x)) putWaiting(t, shelf, x, i.now);
+        }
         const listed = takeWaiting(t, shelf, {
           by: i.occurrenceId,
           most: MOST_ITEMS,
           now: i.now,
-          retryOf: i.retryOf,
+          ...(i.retryOf === undefined ? {} : { retry: { of: i.retryOf, refs: heard.map((x) => x.ref) } }),
         }).map((x, n): Listed => ({ ...x, no: `item-${n + 1}` }));
         if (listed.length === 0) return { wake: false };
         const state: State = { extractor: o.extractor, listed };

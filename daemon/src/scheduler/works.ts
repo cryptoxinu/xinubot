@@ -7,7 +7,7 @@ import { NONE } from '../tools/labels.ts';
 import { readJson } from '../tools/stored.ts';
 import type { Automation, Script } from './automation.ts';
 import { isScript, nameOf } from './automation.ts';
-import { retryOf, stateOf, triggerKeys } from './occurrences.ts';
+import { retryOf, stateOf, triggerOccurrences } from './occurrences.ts';
 import { BRIEF_GATE, type Sections, askSections } from './brief.ts';
 import type { Parts } from './parts.ts';
 import {
@@ -80,33 +80,35 @@ export async function doWork(
 ): Promise<Found> {
   const [o] = all;
   if (o === undefined) throw failed('nothing fired it', 'none');
-  const kept: { key: string; event: JsonObject }[] = [];
-  for (const { key, eventBlob } of all)
-    if (eventBlob !== undefined) kept.push({ key, event: await readJson<JsonObject>(p.blobs(), eventBlob) });
   const prior = retryOf(o);
-  const keys = p.store().readTx((r) => triggerKeys(r, a, all));
+  const sources = p.store().readTx((r) => triggerOccurrences(r, a, all));
+  const keys = sources.map((source) => source.key);
   if (keys.length === 0) return { is: 'gone' };
   const asked = await confirmed(p, s, a, keys, signal);
   if (asked === null) return { is: 'unknown' };
   if (asked.isGone) return { is: 'gone' };
   if (prior !== undefined && asked.later?.length) return { is: 'unknown' };
   const later = asked.later === undefined ? {} : { later: asked.later };
+  const kept: { key: string; event: JsonObject }[] = [];
+  for (const { key, eventBlob } of sources)
+    if (eventBlob !== undefined && asked.keys.includes(key))
+      kept.push({ key, event: asked.as?.[key] ?? (await readJson<JsonObject>(p.blobs(), eventBlob)) });
   const { still, state } = p.store().readTx((r) => ({
     still: recheck(r, s, a, asked.keys, 'start'),
     state: stateOf(r, s) as GateInput['state'],
   }));
   if (still.unknown === true) return { is: 'unknown' };
-  if (prior !== undefined && !keys.every((key) => still.keys.includes(key))) return { is: 'gone' };
   if (still.isGone && (asked.events ?? []).length === 0) return { is: 'gone', ...later };
   const events = [
-    ...kept.filter((k) => still.keys.includes(k.key)).map((k) => asked.as?.[k.key] ?? k.event),
+    ...kept.filter((k) => still.keys.includes(k.key)).map((k) => k.event),
     ...(asked.events ?? []),
     ...(still.events ?? []),
   ];
   const input: GateInput = {
     ...{ v: 1, bot: s.bot, automation: s.slug, occurrenceId: o.id, dueAt: o.dueAt, now: p.clock.now() },
     state,
-    ...(prior === undefined ? { events } : { events: [], retryOf: prior }),
+    events,
+    ...(prior === undefined ? {} : { retryOf: prior }),
   };
   // The first of those that hold stands for all of them, as it will once the others wait by themselves.
   const now = all.filter((x) => asked.later?.includes(x.key) !== true);
@@ -145,7 +147,7 @@ async function answerOf(
   signal: AbortSignal,
 ): Promise<Extract<Answer, { is: 'gate' | 'job' }>> {
   const { events } = input;
-  const told = events.length === 0 ? {} : { context: shortened(events) };
+  const told = input.retryOf !== undefined || events.length === 0 ? {} : { context: shortened(events) };
   if (a.prompt !== undefined) {
     const gate = a.brief === true ? { builtin: BRIEF_GATE, params: {} } : a.gate;
     if (gate === undefined) return { is: 'gate', wake: true, ...told };

@@ -48,19 +48,26 @@ export const retryOf = (o: Occurrence | undefined): string | undefined =>
 const isBooking = (a: Automation): boolean =>
   a.brief !== true && a.gate !== undefined && 'builtin' in a.gate && a.gate.builtin === 'booking.candidate';
 
-/** A retry must pass the original mailbox and message checks, even for a folded batch. */
-export function triggerKeys(r: Reader, a: Automation, all: readonly Occurrence[]): string[] {
+/** The original firings pair each mailbox check with the event it vouches for. */
+export function triggerOccurrences(
+  r: Reader,
+  a: Automation,
+  all: readonly Occurrence[],
+): readonly Occurrence[] {
   const [first] = all;
   const prior = retryOf(first);
-  if (prior === undefined) return all.map((o) => o.key);
+  if (prior === undefined) return all;
   if (first === undefined || !isBooking(a)) return [];
   const [old] = occurrencesWhere(r, "id = ? AND bot = ? AND automation = ? AND reason = 'out_of_budget'", [
     prior,
     first.bot,
     first.slug,
   ]);
-  return old === undefined ? [] : foldedIn(r, old).map((o) => o.key);
+  return old === undefined ? [] : foldedIn(r, old).filter((o) => o.eventBlob !== undefined);
 }
+
+export const triggerKeys = (r: Reader, a: Automation, all: readonly Occurrence[]): string[] =>
+  triggerOccurrences(r, a, all).map((o) => o.key);
 
 /** The failed run keeps its own result and cost. At most one follow-up can come from it. */
 export function retryBooking(p: Parts, t: Tx, s: Stored, a: Automation, o: Occurrence): void {
@@ -68,7 +75,7 @@ export function retryBooking(p: Parts, t: Tx, s: Stored, a: Automation, o: Occur
   const pending = t
     .prepare(
       `SELECT 1 FROM extracted_items WHERE space = ? AND extractor = 'booking' AND state = 'open'
-       AND listed_by = ? AND pending_desks <> '[]' LIMIT 1`,
+       AND listed_by = ? LIMIT 1`,
     )
     .get([s.space, o.id]);
   if (pending === undefined) return;
