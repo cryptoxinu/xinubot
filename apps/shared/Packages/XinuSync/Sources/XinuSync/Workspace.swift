@@ -73,6 +73,9 @@ public final class Workspace {
   /// The Face ID prompt of a signature is up. It makes the app inactive for a moment.
   @ObservationIgnored private(set) var isAskingOwner = false
 
+  /// The stage of a sign-in at a site that still waits for something of this device (`SiteSignIn.swift`).
+  @ObservationIgnored var openSignIn: String?
+
   @ObservationIgnored public let now: @Sendable () -> Date
   @ObservationIgnored let engine: SyncEngine
   @ObservationIgnored private let uploads: Uploads
@@ -90,7 +93,7 @@ public final class Workspace {
   @ObservationIgnored private var registering: Task<Void, Never>?
   @ObservationIgnored private var registersAgain = false
   /// It never opens again. What was on its way to it may still arrive.
-  @ObservationIgnored private var isClosed = false
+  @ObservationIgnored private(set) var isClosed = false
   /// Whether the system lets the app show notices.
   public private(set) var noticePermission: NoticePermission = .notAsked
   /// Whether notices on this device have the bot's name and words. Off at the start (S2).
@@ -337,6 +340,8 @@ public final class Workspace {
   func close() async {
     isClosed = true
     for task in watching { task.cancel() }
+    // The page of a site waits for a login that this device will not type any more.
+    if let openSignIn { await dropSignIn(openSignIn) }
     connection.close()
     idling?.cancel()
     earlier?.close()
@@ -1111,7 +1116,20 @@ public final class Workspace {
   public func signTake(
     _ take: OwnerTakeover, reason: String, ifStill isAsked: StillAsked
   ) async throws -> OwnerSigned {
-    let filled = try fill(.takeover(take), epoch: try await store.link().epoch)
+    try await signOne(.takeover(take), reason: reason, ifStill: isAsked)
+  }
+
+  /// The signature that lets one login into one page. It goes with `fill(_:shown:at:as:)` and nowhere else.
+  public func signFill(
+    _ fill: OwnerSiteFill, reason: String, ifStill isAsked: StillAsked
+  ) async throws -> OwnerSigned {
+    try await signOne(.siteFill(fill), reason: reason, ifStill: isAsked)
+  }
+
+  private func signOne(
+    _ body: OwnerBody, reason: String, ifStill isAsked: StillAsked
+  ) async throws -> OwnerSigned {
+    let filled = try fill(body, epoch: try await store.link().epoch)
     guard
       let signed = try await signing(
         ifStill: isAsked, { try await $0.sign([filled], reason: reason) }
