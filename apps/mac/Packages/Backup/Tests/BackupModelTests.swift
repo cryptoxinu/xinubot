@@ -343,8 +343,9 @@ import XinuSigning
     #expect(bench.control.params(.daemonBackupConfigure).isEmpty)
   }
 
-  @Test(arguments: [true, false])
-  func aMissedRefreshIsTriedAgainWithoutAnotherBackup(windowOpen: Bool) async throws {
+  @Test(arguments: [true, false], [true, false])
+  func aMissedRefreshIsTriedAgainWithoutAnotherBackup(windowOpen: Bool, restart: Bool) async throws
+  {
     let paper = RecoveryKey.make()
     _ = try await beginLegacyDrill(paper)
     bench.control.now.withLock { $0.answers[.daemonBackupLook] = nil }
@@ -359,19 +360,33 @@ import XinuSigning
     bench.killer.after(1)
     try bench.control.says(.daemonBackupLook, #"{"ok":false}"#)
     await model.follow(isPaused: false)
-    #expect(model.fault != nil)
-    let secrets = bench.service.secrets
+    #expect(model.fault != nil && !bench.killer.hasKilled)
+    let host = restart ? try bench.restarted() : bench
+    let next = restart ? BackupModel(host.parts) : model
+    if restart {
+      // Round-trip the setting as the real Host does. No backup or ledger copy is due.
+      let reminder = try #require(host.place.load())
+      let saved = try JSONEncoder().encode(reminder)
+      host.place.save(try JSONDecoder().decode(BackupPlace.self, from: saved))
+      let set = #"{"name":"20270115T080000Z-e7-s1","at":1800000000000,"kept":false,"stale":false}"#
+      try host.control.says(
+        .daemonBackupStatus,
+        #"{"state":"ok","lastGoodAt":1800000000000,"sets":[\#(set)],"destination":"ok","ledger":"ok"}"#
+      )
+    }
+    host.killer.after(2)  // Only clearing the reminder may write.
+    let secrets = host.service.secrets
     let published = Mutex<String?>(nil)
-    bench.control.onBackupLook.withLock { look in
+    host.control.onBackupLook.withLock { look in
       look = {
         let bytes = Data(try secrets.get("backup.key").utf8)
         let key = try JSONDecoder().decode(KeyBundle.self, from: bytes)
         published.withLock { $0 = key.exportPub }
       }
     }
-    try bench.control.says(.daemonBackupLook, #"{"ok":true}"#)
-    if windowOpen { await model.look() } else { await model.follow(isPaused: false) }
-    #expect(model.fault == nil)
+    try host.control.says(.daemonBackupLook, #"{"ok":true}"#)
+    if windowOpen { await next.look() } else { await next.follow(isPaused: false) }
+    #expect(next.fault == nil)
     let recipient = try #require(published.withLock { $0 })
     let key = ExportKey()
     let locks = ExportLocks(key: try key.recipient, recovery: recipient)
@@ -380,12 +395,32 @@ import XinuSigning
     #expect(try RecoveryKey(typed: paper.text).derive().exportPub == locks.recovery)
     #expect(locks.key != locks.recovery)
 
-    await model.follow(isPaused: false)
-    await model.look()
-    #expect(bench.control.params(.daemonBackupLook).count == 3)
-    #expect(bench.control.params(.daemonBackupConfigure).isEmpty)
+    await next.follow(isPaused: false)
+    await next.look()
+    #expect(host.control.params(.daemonBackupLook).count == (restart ? 1 : 3))
+    #expect(host.control.params(.daemonBackupConfigure).isEmpty)
+    if restart { #expect(host.control.params(.daemonRestoreDrill).isEmpty) }
     #expect(bench.control.params(.daemonRestoreDrill) == [[:]])
-    #expect(bench.opening.tries.withLock { $0 } == 1 && !bench.killer.hasKilled)
+    #expect(bench.opening.tries.withLock { $0 } == 1 && !host.killer.hasKilled)
+    let later = try host.restarted()
+    await BackupModel(later.parts).follow(isPaused: false)
+    #expect(later.control.params(.daemonBackupLook).isEmpty)
+  }
+
+  @Test func aRestartChecksTheRecipientEvenWhenTheBackupFingerprintMatches() async throws {
+    let legacy = try await beginLegacyDrill(.make())
+    bench.control.now.withLock { $0.answers[.daemonBackupLook] = nil }
+    await model.follow(isPaused: false)
+    #expect(model.fault != nil)
+    let other = KeyBundle(
+      ageIdentity: legacy.ageIdentity, macKey: legacy.macKey, fingerprint: legacy.fingerprint,
+      vaultPoint: legacy.vaultPoint, exportPub: try RecoveryKey.make().derive().exportPub)
+    try bench.service.secrets.keepBackupKey(other)
+    let later = try bench.restarted()
+    await BackupModel(later.parts).follow(isPaused: false)
+    #expect(later.control.params(.daemonBackupLook).isEmpty)
+    #expect(try later.service.secrets.backupKey() == other)
+    #expect(later.place.load()?.pendingRecipientHash == nil)
   }
 
   @Test func aRefreshIsNoLongerOwedForAReplacedKey() async throws {
@@ -458,15 +493,18 @@ import XinuSigning
     #expect(bench.control.params(.daemonBackupLook).isEmpty)
   }
 
-  @Test func aFailedWriteDoesNotAnnounceAnUpgrade() async throws {
+  @Test(arguments: [1, 2])
+  func aFailedWriteDoesNotAnnounceAnUpgrade(failure: Int) async throws {
     let legacy = try await beginLegacyDrill(.make())
-    bench.killer.after(1)
+    bench.killer.after(failure)  // The reminder, then the upgraded key.
     await model.look()
     #expect(bench.killer.hasKilled && model.fault != nil)
-    bench.killer.after(nil)
-    await model.follow(isPaused: false)
+    let later = try bench.restarted()
+    await BackupModel(later.parts).follow(isPaused: false)
     #expect(try bench.service.secrets.backupKey() == legacy)
     #expect(bench.control.params(.daemonBackupLook).isEmpty)
+    #expect(later.control.params(.daemonBackupLook).isEmpty)
+    #expect(later.place.load()?.pendingRecipientHash == nil)
     #expect(bench.opening.held.withLock { $0.last } == .some(nil))
   }
 

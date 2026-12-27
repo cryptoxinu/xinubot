@@ -2,6 +2,13 @@ import Foundation
 import HelperCore
 import Observation
 import XinuProtocol
+import XinuSigning
+
+extension KeyBundle {
+  fileprivate var recipientHash: String? {
+    exportPub.map { sha256Hex("\(fingerprint):\($0)") }
+  }
+}
 
 /// What the window "Backup" shows: how the backups are, and how they begin.
 @MainActor @Observable
@@ -57,8 +64,6 @@ public final class BackupModel {
     let exportPub: String?
   }
   private var pendingDrill: PendingDrill?
-  /// Only the public recipient waits for the daemon once the key has been saved.
-  @ObservationIgnored private var pendingRecipient: String?
   @ObservationIgnored private var isRefreshing = false
   private static let refreshFault =
     "Your key is saved. Xinu Bot will try again to use it for exports."
@@ -388,31 +393,42 @@ public final class BackupModel {
     }
     // The owner may have changed keys since the drill began. Add only the missing public half.
     guard let recipient = pending.exportPub, let key = try parts.service.secrets.backupKey(),
-      key.fingerprint == pending.fingerprint, key.exportPub == nil
+      key.fingerprint == pending.fingerprint, key.exportPub == nil, var saved = parts.memory.load()
     else { return }
-    try parts.service.secrets.keepBackupKey(
-      KeyBundle(
-        ageIdentity: key.ageIdentity, macKey: key.macKey, fingerprint: key.fingerprint,
-        vaultPoint: key.vaultPoint, exportPub: recipient))
-    pendingRecipient = recipient
+    let upgraded = KeyBundle(
+      ageIdentity: key.ageIdentity, macKey: key.macKey, fingerprint: key.fingerprint,
+      vaultPoint: key.vaultPoint, exportPub: recipient)
+    // Save the reminder first. If Host stops before the Keychain write, the old key won't match.
+    saved.pendingRecipientHash = upgraded.recipientHash
+    parts.memory.save(saved)
+    guard parts.memory.load() == saved else {
+      throw HelperFailure(.toolFailed, "the backup setting could not be saved")
+    }
+    place = saved
+    try parts.service.secrets.keepBackupKey(upgraded)
   }
 
   /// The window and the menu both look. One request at a time, until the daemon answers yes.
   private func refreshRecipient() async {
-    guard let recipient = pendingRecipient, !isRefreshing else { return }
+    guard !isRefreshing, let pending = parts.memory.load()?.pendingRecipientHash else { return }
     isRefreshing = true
     defer { isRefreshing = false }
     do {
       // The owner may have replaced the key while the daemon was away.
-      if try parts.service.secrets.backupKey()?.exportPub == recipient {
+      if try parts.service.secrets.backupKey()?.recipientHash == pending {
         let answer: Done = try await parts.control.daemon().call(.daemonBackupLook, Nothing())
         guard answer.ok else { throw HelperFailure(.toolFailed, "the key was not refreshed") }
       }
-      guard pendingRecipient == recipient else { return }
-      pendingRecipient = nil
+      // Keep any newer choice or drill made while the daemon was answering.
+      guard var saved = parts.memory.load(), saved.pendingRecipientHash == pending else { return }
+      saved.pendingRecipientHash = nil
+      parts.memory.save(saved)
+      place = saved
       if fault == Self.refreshFault { fault = nil }
     } catch {
-      if pendingRecipient == recipient && fault == nil { fault = Self.refreshFault }
+      if parts.memory.load()?.pendingRecipientHash == pending && fault == nil {
+        fault = Self.refreshFault
+      }
     }
   }
 

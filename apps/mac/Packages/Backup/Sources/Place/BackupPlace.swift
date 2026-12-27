@@ -11,6 +11,9 @@ public struct BackupPlace: Codable, Sendable, Equatable {
   /// The daemon has not heard yet that the owner chose this place, or a new key for it. It lies in here so that it is
   /// kept together with the choice, and comes back with it.
   private(set) var owesTelling: Bool?
+  /// A verified drill added a recipient the daemon has yet to read. Only its digest with the
+  /// backup fingerprint belongs here. Older settings have no reminder.
+  var pendingRecipientHash: String?
 
   init(_ folder: URL) throws {
     bookmark = try folder.bookmarkData()
