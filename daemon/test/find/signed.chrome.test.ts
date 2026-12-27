@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FilesCard } from '@xinu/proto';
 import { calls } from '../documents/support/talk.ts';
-import { errandDay, says } from '../errands/support/day.ts';
+import { type Bot, errandDay, says } from '../errands/support/day.ts';
 import { SITE } from '../errands/support/forms.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -22,7 +22,7 @@ test(
       },
     });
     const look = calls('files', { op: 'list', path: 'in' });
-    const d = await errandDay(t, (bot) => [
+    const turns = (bot: Bot): Turn[] => [
       calls('find_file', { op: 'search', query: { words: ['harbour', 'deck'] }, for: { kind: 'work' } }),
       late(() => {
         pickId = /"pickId":"([^"]+)"/.exec(heard(-1))?.[1] ?? '';
@@ -41,12 +41,12 @@ test(
       bot.ask(),
       look,
       says('That is all.'),
-    ]);
+    ];
+    const d = await errandDay(t, turns, undefined, mayConnect);
     const blob = (): string =>
       String(
         d.rows("SELECT picked ->> 'blob' AS blob FROM find_picks WHERE used_at IS NOT NULL")[0]?.['blob'],
       );
-    mayConnect();
     const world = sheetsWorld(d.web);
     const body = Buffer.from('%PDF-1.4 an invented deck');
     world.drive.add({ id: 'deck', name: 'Harbour deck.pdf', body });
