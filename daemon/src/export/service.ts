@@ -121,15 +121,18 @@ export class Exports {
   }
   async #look(space: string, device: string): Promise<ExportPreview> {
     const folder = this.#attemptFolder('look');
-    const { counts, size, leftOut } = await this.#p.runner().aside({ folder, waits: false }, async (a) => {
+    const { look, short } = await this.#p.runner().aside({ folder, waits: false }, async (a) => {
       await this.#needs(statSync(this.#p.dir.database).size);
       const database = join(folder, 'db.sqlite');
       await a.copyInto(database);
       const works = this.#p.store().readTx(this.#p.works);
       const at = this.#p.clock.now();
-      return a.worker.do('lookAtExport', { database, root: this.#p.dir.root, space, device, works, at });
+      const from = { database, root: this.#p.dir.root, space, device, works, at };
+      const look = await a.worker.do('lookAtExport', from);
+      // As in #make, the archive needs room while the database copy is still here.
+      return { look, short: await this.#short(look.size) };
     });
-    const short = await this.#short(size);
+    const { counts, size, leftOut } = look;
     const recovery = this.#p.store().readTx(exportPubOf);
     return {
       ...{ ...counts, size, leftOut },

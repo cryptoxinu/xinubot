@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { globSync } from 'node:fs';
 import { test } from 'node:test';
 import { DISK_FLOOR } from '../../src/engine/disk.ts';
 import { worksOf } from '../../src/export/notes.ts';
@@ -9,7 +10,7 @@ import { onEnd } from '../support/on-end.ts';
 import { insert } from '../support/seed-rows.ts';
 import { DEVICE } from '../support/temp-store.ts';
 
-test('export.look: the notes and the archive around them need room even with one message', async (t) => {
+test('export.look: freeing exactly the shortage covers the database copy and the archive', async (t) => {
   const lab = await backupLab(t);
   const { clock, log, newId, dir, store } = lab;
   insert(store, 'devices', [
@@ -26,6 +27,7 @@ test('export.look: the notes and the archive around them need room even with one
   await lab.edit(...notes);
 
   const mb = 1024 * 1024;
+  const copyBytes = 2 * mb;
   let room = 6 * mb;
   const service = new Exports({
     ...{ clock, log, newId, dir, store: () => store },
@@ -33,7 +35,10 @@ test('export.look: the notes and the archive around them need room even with one
     works: (r) => worksOf(r, lab.home.view(r)),
     waitsAfterRestore: () => false,
     ledgerLacks: () => false,
-    free: () => Promise.resolve(DISK_FLOOR + room),
+    free: () => {
+      const copies = globSync('exports/*/db.sqlite', { cwd: dir.root }).length;
+      return Promise.resolve(DISK_FLOOR + room - copies * copyBytes);
+    },
   });
   service.start();
   onEnd(t, () => service.close());
@@ -43,7 +48,7 @@ test('export.look: the notes and the archive around them need room even with one
   const look = await service.preview('work', DEVICE);
   assert.equal(look.notes, notes.length);
   assert.ok(look.size > 8 * mb);
-  assert.equal(look.short, Math.ceil(1.5 * look.size) - room);
+  assert.equal(look.short, copyBytes + Math.ceil(1.5 * look.size) - room);
   const first = begin();
   await service.idle();
   const failed = store.readTx((r) => service.state(r, first, DEVICE));
