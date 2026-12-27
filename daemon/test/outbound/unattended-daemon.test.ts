@@ -85,6 +85,8 @@ const answering = (slug: string, trigger: Automation['trigger']): Automation =>
     ...{ slug, name: 'Answers to Dana', prompt: 'Answer Dana if you may.', why: WHY, trigger },
     ...{ tools: ['mail', 'draft_message'], delivery: { space: 'work', notify: 'inbox' } },
   });
+/** The scheduler goes by the results that the owner is shown, and a mail that went out alone is none of them. */
+const TOLD_NOTHING = 'nothing_to_do';
 /** One mail to Dana in that conversation, by the grant, and nothing that waits for the owner. */
 function wentAlone({ d, mails }: Desk, slug: string): void {
   const log = d.lines.slice(-8).join('');
@@ -120,7 +122,7 @@ test('daemon.routine_sends: work at its time reads a mail, answers it by the gra
   const x = await desk(t);
   x.answers('m-1');
   await x.make(answering('routine', { kind: 'once', at: x.d.host.clock.now() + 5000 }));
-  assert.deepEqual(await x.over('routine', 1), ['done'], x.d.lines.slice(-8).join(''));
+  assert.deepEqual(await x.over('routine', 1), [TOLD_NOTHING], x.d.lines.slice(-8).join(''));
   wentAlone(x, 'routine');
 });
 
@@ -154,14 +156,14 @@ test('daemon.trigger_sends: a mail that comes starts the work, which answers it 
   const x = await desk(t, true);
   const { d, mails } = x;
   const looked = await comes(x);
-  assert.deepEqual(await x.over('named', 1), ['done'], d.lines.slice(-8).join(''));
+  assert.deepEqual(await x.over('named', 1), [TOLD_NOTHING], d.lines.slice(-8).join(''));
   wentAlone(x, 'named');
 
   // The next look finds the same mail, and the bot's own, and answers nothing.
   const before = looked();
   await d.waited(MINUTE + 1000);
   await until('it has looked again', () => looked() > before);
-  assert.deepEqual([await x.over('named', 1), mails.taken.length], [['done'], 1]);
+  assert.deepEqual([await x.over('named', 1), mails.taken.length], [[TOLD_NOTHING], 1]);
 });
 
 test('daemon.trigger_asks: by a grant that does not cover private things its answer waits, and the card says why', async (t) => {
