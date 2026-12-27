@@ -45,7 +45,6 @@ const ACTS: Readonly<Record<string, string>> = {
   'mail.label': 'label your mail',
   'mail.leave_list': 'ask mailing lists to take you off',
   'notes.create': 'create notes',
-  'notes.append': 'add to your notes',
   'reminders.create': 'create reminders',
   'reminders.update': 'change your reminders',
   'schedule.create': 'create automations',

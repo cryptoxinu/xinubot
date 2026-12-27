@@ -14,7 +14,7 @@ const TOOLS: Readonly<Record<string, readonly string[]>> = {
   mail: ['label', 'archive', 'trash'],
   calendar: ['create', 'respond'],
   reminders: ['create'],
-  notes: ['create', 'append'],
+  notes: ['create'],
 };
 /** Those that the real core tools bring themselves. */
 const SHIPPED: readonly string[] = ['notes'];

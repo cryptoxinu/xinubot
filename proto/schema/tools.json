@@ -351,8 +351,7 @@
       "labels": ["per_result", "private"],
       "operations": {
         "list": { "effect": "read" },
-        "create": { "effect": "external_effect" },
-        "append": { "effect": "external_effect" }
+        "create": { "effect": "external_effect" }
       }
     },
     "bot_admin": {

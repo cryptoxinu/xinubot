@@ -28,7 +28,6 @@ const ITEMS: readonly [tool: string, op: string, rule: string][] = [
   ['calendar', 'create', 'free.event'],
   ['reminders', 'create', 'free.reminder'],
   ['notes', 'create', 'free.note'],
-  ['notes', 'append', 'free.note'],
 ];
 const PRIVATE: Partial<Labels> = { private: true, privateSources: ['mail:box'] };
 

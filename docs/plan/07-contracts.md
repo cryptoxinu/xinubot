@@ -721,7 +721,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `messages` | deferred | read: `search`, `history` | private, untrusted | L23 |
 | `telegram` | deferred | read: `chats`, `history`, `search`. internal_write: `save_attachment` | private, untrusted | L37a |
 | `reminders` | deferred | read: `list`. external_effect: `create`, `update` | per_result; private | L23 |
-| `notes` | deferred | read: `list`. external_effect: `create`, `append`. L23's first commit takes `append` out; from then on through the owner's own Mac (R-640) | per_result; private | L23, L91b |
+| `notes` | deferred | read: `list`. external_effect: `create`. Both answer `own_mac` until L91b brings the way through the owner's own Mac (R-640) | per_result; private | L23, L91b |
 | `bot_admin` | deferred | internal_write: `propose_edit`, `export` (to the workspace). external_effect, floor: `create` | none | L11, L27 |
 | `skill_admin` | deferred | read: `list`, `show`. internal_write: `propose` | none | L27 |
 | `wish` | deferred | read: `list`: what the bot's own conversations in this space asked for and no tool can do yet | none | L87 |
