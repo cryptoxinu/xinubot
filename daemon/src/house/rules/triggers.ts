@@ -197,7 +197,7 @@ export class Starts {
     });
   }
   #heardOne(t: Tx, w: Waiting, n: News): void {
-    const { when, state, row, s, a } = w;
+    const { when, state, row, a } = w;
     const word = typeof n.value === 'object' ? (n.press ?? '') : String(n.value);
     // It may have turned as long ago as nobody had heard of it, and what is older than its window starts nothing.
     const isOld = n.since !== undefined && this.#p.clock.now() - n.since > windowOf(a);
