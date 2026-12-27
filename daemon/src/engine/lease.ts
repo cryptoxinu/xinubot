@@ -27,7 +27,7 @@ import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
 import { automationGate, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
-import { PARKED, actionsWhere, isPaused, readRun } from './rows.ts';
+import { PARKED, PARKING, actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
 import { forWorker, moveRun, storedInputs, writeInputs } from './run-states.ts';
 import {
@@ -324,9 +324,9 @@ export class Workers {
         const { changes } = this.#e.store.tx((t) =>
           t
             .prepare(
-              `UPDATE runs SET lease_until = ? WHERE id = ? AND state = 'running' AND generation = ? AND lease_owner = ?`,
+              `UPDATE runs SET lease_until = ? WHERE id = ? AND state = 'running' AND generation = ? AND lease_owner IN (?, ?)`,
             )
-            .run([this.#e.clock.now() + LEASE_MS, h.run.id, h.run.generation, this.#e.self]),
+            .run([this.#e.clock.now() + LEASE_MS, h.run.id, h.run.generation, this.#e.self, PARKING]),
         );
         if (changes === 0) return this.#lost(h);
       } catch (e) {
@@ -506,6 +506,13 @@ export class Workers {
   /** Whether what it has on its way may take the longer time. */
   isParked(runId: string): boolean {
     return this.#held.get(runId)?.isParked === true;
+  }
+  /** With the pause itself: from its commit on none of them counts as crashed, whether it can be put down or not. */
+  noteParking(t: Tx): void {
+    t.prepare("UPDATE runs SET lease_owner = ? WHERE state = 'running' AND lease_owner = ?").run([
+      PARKING,
+      this.#e.self,
+    ]);
   }
   /** Tells every run at work to put down what it does. Resolves when all have. */
   parkAll(): Promise<unknown> {

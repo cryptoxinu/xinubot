@@ -1,16 +1,16 @@
 import type { HostRestartView, OwnerBody } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
-import { OF_AN_UPDATE, PAUSED_BY, type Reader, isPaused, meta } from '../engine/rows.ts';
+import { type Reader, isHeldBy, isPaused } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import { timeWords } from '../model-control/labels.ts';
 import type { CallContext } from '../ports.ts';
-import type { Tx } from '../store/index.ts';
+import { type Tx, openOf } from '../store/index.ts';
 import { type HostState, hostState, setHostState } from './state.ts';
 
 const MINUTE = 60_000;
-/** Whose word the pause is. */
+/** Whose hold it is. */
 export const PAUSED_BY_RESTART = 'restart';
 export const HOST_RESTART = 'host_restart';
 /** How far ahead the Mac is expected back where nothing was measured (L85, rule 13). */
@@ -20,6 +20,10 @@ export const MOST_MINUTES = 120;
 const SLACK_MS = MINUTE;
 /** So long after the expected time a Mac that still runs will not be restarted any more, and all goes on. */
 const GIVES_UP_MS = 30 * MINUTE;
+/** So often it is looked at while a restart is prepared, or the card of a return is still to come. */
+const LOOK_MS = 30_000;
+/** So long the card waits for what is made up for. What is not over then is said to be at work. */
+const MADE_UP_MS = 30 * MINUTE;
 /** A clock that is set moves the time of the start with it, by no more than this between two looks. */
 const SAME_BOOT_MS = MINUTE;
 
@@ -51,46 +55,68 @@ const lengthWords = (ms: number): string => {
 };
 const count = (n: number, one: string, more: string): string => `${n} ${n === 1 ? one : more}`;
 
+/** The automations that were due while the Mac was away, by what became of them, and what was sent. */
 export interface Missed {
-  /** Automations that were due while the Mac was away, and what became of them. */
+  done: number;
+  nothing: number;
+  failed: number;
+  atWork: number;
   left: number;
-  late: number;
+  /** Nobody has looked yet whether these were due. */
+  unread: number;
   /** Actions that were on their way and of which nobody knows the result yet. */
   unsure: number;
 }
 
-/** The one card after the Mac came back (rules 16 and 17). */
+/** The one card after the Mac came back (rules 16 and 17). Without `isKnown` nobody can say what was due. */
 export function returnWords(
   r: Pick<HostState['returned'], 'from' | 'until' | 'boot' | 'isPlanned'>,
-  { left, late, unsure }: Missed,
+  m: Missed,
   zone: string,
+  isKnown = true,
 ): string {
   const first = r.isPlanned
     ? `The Mac was restarted and Xinu Bot goes on. It was away for ${lengthWords(r.until - r.from)}.`
     : `The Mac restarted by itself ${timeWords(r.boot, r.until, zone)}. Xinu Bot was away for ${lengthWords(r.until - r.from)}.`;
-  const due = left + late;
-  const missed =
-    due === 0
-      ? 'Nothing was due in that time.'
-      : [
-          `${count(due, 'automation was', 'automations were')} due in that time.`,
-          ...(late === 0 ? [] : [`${late} ${late === 1 ? 'is' : 'are'} made up for now.`]),
-          ...(left === 0 ? [] : [`${left} ${left === 1 ? 'was' : 'were'} left out, as you set it.`]),
-        ].join(' ');
   const sent =
-    unsure === 0
+    m.unsure === 0
       ? 'Nothing was sent twice.'
-      : `${count(unsure, 'action was', 'actions were')} on the way, and it is not known yet whether it took effect. Nothing is sent twice.`;
-  return `${first} ${missed} ${sent}`;
+      : `${count(m.unsure, 'action was', 'actions were')} on the way, and it is not known yet whether it took effect. Nothing is sent twice.`;
+  return `${first} ${isKnown ? missedWords(m) : 'What was due in that time is not known.'} ${sent}`;
+}
+
+function missedWords(m: Missed): string {
+  const due = m.done + m.nothing + m.failed + m.atWork + m.left + m.unread;
+  if (due === 0) return 'Nothing was due in that time.';
+  const say = (n: number, words: string): string[] => (n === 0 ? [] : [`${n} ${words}`]);
+  return [
+    `${count(due, 'automation was', 'automations were')} due in that time.`,
+    ...say(m.done, `${m.done === 1 ? 'was' : 'were'} made up for.`),
+    ...say(m.nothing, 'had nothing to do.'),
+    ...say(m.failed, 'failed.'),
+    ...say(m.atWork, `${m.atWork === 1 ? 'is' : 'are'} still at work.`),
+    ...say(m.unread, `${m.unread === 1 ? 'has' : 'have'} not begun yet.`),
+    ...say(m.left, `${m.left === 1 ? 'was' : 'were'} left out.`),
+  ].join(' ');
 }
 
 /** What was missed, from the rows alone. */
 export function missedIn(r: Reader, { from, until }: { from: number; until: number }): Missed {
   const n = (sql: string, ...a: number[]): number => Number(r.prepare(sql).get(a)?.['n'] ?? 0);
-  const due = 'SELECT count(*) AS n FROM occurrences WHERE due_at > ? AND due_at <= ? AND state';
+  const was = (states: string): number =>
+    n(
+      `SELECT count(*) AS n FROM occurrences WHERE due_at > ? AND due_at <= ? AND state IN (${states})`,
+      from,
+      until,
+    );
   return {
-    left: n(`${due} IN ('skipped', 'coalesced', 'gated_out')`, from, until),
-    late: n(`${due} NOT IN ('skipped', 'coalesced', 'gated_out')`, from, until),
+    ...{ done: was("'done'"), nothing: was("'nothing_to_do'"), failed: was("'failed'") },
+    ...{ atWork: was("'due', 'running'"), left: was("'skipped', 'coalesced', 'gated_out'") },
+    unread: n(
+      "SELECT count(*) AS n FROM automations WHERE enabled = 1 AND holds = '[]' AND next_due_at > ? AND next_due_at <= ?",
+      from,
+      until,
+    ),
     unsure: n(
       "SELECT count(*) AS n FROM actions WHERE state = 'unconfirmed' AND dispatched_at >= ? AND dispatched_at <= ?",
       from - 60 * MINUTE,
@@ -109,6 +135,11 @@ const cardWords = (expectedBackAt: number, now: number, zone: string): string =>
 export class HostRestart {
   readonly #h: Host;
   #timer: { cancel(): void } | null = null;
+  #looking: Promise<void> | null = null;
+  #finishing: Promise<void> | null = null;
+  /** The engine and the scheduler have begun, or are known to be off. */
+  #isSettled = false;
+  #isStopped = false;
 
   constructor(h: Host) {
     this.#h = h;
@@ -120,28 +151,33 @@ export class HostRestart {
     if (signed?.kind !== 'restart') throw new TypeError('the gateway let another body through');
     const now = this.#h.clock.now();
     const expectedBackAt = timeOf(signed, now);
-    if (isPaused(t) && OF_AN_UPDATE.has(meta(t, PAUSED_BY) ?? ''))
+    if (isHeldBy(t, 'update'))
       throw new XinuError('conflict', 'a new build is being put in place', { reason: 'update' });
     const before = hostState(t, 'restart');
     setHostState(t, 'restart', { ...(before ?? {}), expectedBackAt, phase: 'stopping', at: now }, now);
     this.#h.port('pauseSwitch').write(t, true, PAUSED_BY_RESTART, expectedBackAt);
+    // From here on it is looked at, whatever becomes of the request.
+    openOf(t).afterCommit.push(() => this.watch());
   }
 
-  /** After the commit, and at a start that finds it unfinished. When it resolves the Mac may be restarted. */
-  async finish(): Promise<void> {
+  /** After the commit, and at each look that finds it unfinished. When it resolves the Mac may be restarted. */
+  finish(): Promise<void> {
+    this.#finishing ??= this.#finish().finally(() => (this.#finishing = null));
+    return this.#finishing;
+  }
+  async #finish(): Promise<void> {
     const { store, clock } = this.#h;
     await this.#h.port('pauseSwitch').after();
     store.tx((t) => {
       const s = hostState(t, 'restart');
       if (s === null || s.phase === 'ready') return;
-      if (!isPaused(t)) return setHostState(t, 'restart', null, clock.now());
+      if (!isHeldBy(t, 'restart')) return setHostState(t, 'restart', null, clock.now());
       const now = clock.now();
       t.append({ type: 'host.restarting', payload: { expectedBackAt: s.expectedBackAt } });
       const text = cardWords(s.expectedBackAt, now, ownerZone(t));
       const cardId = this.#put(t, s.cardId, text);
       setHostState(t, 'restart', { ...s, phase: 'ready', ...(cardId === null ? {} : { cardId }) }, now);
     });
-    this.watch();
   }
 
   /** The same card again while it is open, so that there is one and not two. */
@@ -156,7 +192,7 @@ export class HostRestart {
   }
 
   view(r: Reader): HostRestartView {
-    const s = isPaused(r) ? hostState(r, 'restart') : null;
+    const s = isHeldBy(r, 'restart') ? hostState(r, 'restart') : null;
     return {
       state: s?.phase ?? 'none',
       ...(s === null ? {} : { expectedBackAt: s.expectedBackAt }),
@@ -164,43 +200,64 @@ export class HostRestart {
     };
   }
 
-  /** The owner let everything go on: the Mac is not restarted now. */
-  resumed(): void {
-    const { store, clock } = this.#h;
-    if (store.readTx((r) => hostState(r, 'restart')) === null) return;
-    store.tx((t) => {
-      const s = hostState(t, 'restart');
-      if (s === null || isPaused(t)) return;
-      this.#put(t, s.cardId, 'The Mac was not restarted. Everything goes on.');
-      setHostState(t, 'restart', null, clock.now());
-    });
-    this.stop();
+  /** "Do not restart it", or nobody did. It lets go of this hold alone, and the card says what still holds. */
+  cancel(t: Tx): void {
+    const s = hostState(t, 'restart');
+    const pause = this.#h.port('pauseSwitch');
+    pause.write(t, false, PAUSED_BY_RESTART);
+    if (s === null) return;
+    this.#put(t, s.cardId, `The Mac was not restarted. ${pause.stillHeld(t) ?? 'Everything goes on.'}`);
+    setHostState(t, 'restart', null, this.#h.clock.now());
   }
 
-  /** When nobody restarts the Mac, nobody shall have to remember that all stands still. */
+  /**
+   * Looks again as long as a restart is prepared or a card is still to come. The time of the restart is stored, so nothing
+   * hangs on one timer, on one process or on a look that went well.
+   */
   watch(): void {
-    this.stop();
-    const s = this.#h.store.readTx((r) => hostState(r, 'restart'));
-    if (s === null) return;
-    const left = s.expectedBackAt + GIVES_UP_MS - this.#h.clock.now();
-    this.#timer = this.#h.clock.setTimer(Math.max(0, left), () => {
-      this.#giveUp().catch((e: unknown) => this.#h.log.error('host.restart', e));
-    });
+    this.#timer?.cancel();
+    this.#timer = null;
+    if (this.#isStopped || !this.#isOpen()) return;
+    this.#timer = this.#h.clock.setTimer(LOOK_MS, () => void this.look());
   }
-  async #giveUp(): Promise<void> {
-    const { store } = this.#h;
-    const pause = this.#h.port('pauseSwitch');
-    store.tx((t) => {
-      if (isPaused(t) && meta(t, PAUSED_BY) === PAUSED_BY_RESTART) pause.write(t, false, PAUSED_BY_RESTART);
-    });
-    await pause.after();
-    // A pause of the owner's own stays. The restart is over all the same.
-    store.tx((t) => {
-      if (isPaused(t)) setHostState(t, 'restart', null, this.#h.clock.now());
-    });
+  #isOpen(): boolean {
+    try {
+      return this.#h.store.readTx(
+        (r) => hostState(r, 'restart') !== null || hostState(r, 'returned')?.isTold === false,
+      );
+    } catch {
+      return true;
+    }
+  }
+
+  look(): Promise<void> {
+    this.#looking ??= this.#look()
+      .catch((e: unknown) => this.#h.log.error('host.restart', e))
+      .finally(() => {
+        this.#looking = null;
+        this.watch();
+      });
+    return this.#looking;
+  }
+  async #look(): Promise<void> {
+    if (this.#isStopped) return;
+    const { store, clock } = this.#h;
+    const s = store.readTx((r) => hostState(r, 'restart'));
+    if (s !== null && clock.now() >= s.expectedBackAt + GIVES_UP_MS) {
+      store.tx((t) => this.cancel(t));
+      await this.#h.port('pauseSwitch').after();
+    } else if (s?.phase === 'stopping') await this.finish();
+    this.tell();
+  }
+
+  /** The parts that make up for what was missed have begun, or never will. */
+  settled(): void {
+    this.#isSettled = true;
+    void this.look();
   }
 
   stop(): void {
+    this.#isStopped = true;
     this.#timer?.cancel();
     this.#timer = null;
   }
@@ -236,29 +293,38 @@ export class HostRestart {
     const back = hostState(t, 'returned');
     if (back === null || back.isTold || hostState(t, 'restart') === null) return;
     setHostState(t, 'restart', null, this.#h.clock.now());
-    if (!isPaused(t) || meta(t, PAUSED_BY) !== PAUSED_BY_RESTART) return;
-    try {
-      this.#h.port('pauseSwitch').write(t, false, PAUSED_BY_RESTART);
-    } catch (e) {
-      // Something else holds everything back, such as a restore that nobody has read. Then the owner lets it go on.
-      if (!(e instanceof XinuError)) throw e;
-      this.#h.log.error('host.returned', e);
-    }
+    this.#h.port('pauseSwitch').write(t, false, PAUSED_BY_RESTART);
   }
 
-  /** One card says what was missed. */
+  /**
+   * One card says what was missed, once that is known: nothing holds the work back any more, and what was due has been made
+   * up for or left out. It counts as told when there is a card, and there is none before the first talk.
+   */
   tell(): void {
     const { store, clock } = this.#h;
+    if (!this.#isSettled) return;
     store.tx((t) => {
       const back = hostState(t, 'returned');
-      if (back === null || back.isTold) return;
-      this.#put(t, back.cardId, returnWords(back, missedIn(t, back), ownerZone(t)));
-      setHostState(t, 'returned', { ...back, isTold: true }, clock.now());
+      if (back === null || back.isTold || isPaused(t)) return;
+      const now = clock.now();
+      const since = back.since ?? now;
+      const isKnown = this.#h.ready('scheduler');
+      const missed = missedIn(t, back);
+      const isOver = missed.atWork + missed.unread === 0;
+      const waits = isKnown && !isOver && now < since + MADE_UP_MS;
+      const cardId = waits
+        ? null
+        : this.#put(t, back.cardId, returnWords(back, missed, ownerZone(t), isKnown));
+      if (cardId === null && back.since !== undefined) return;
+      const { cardId: before, ...rest } = back;
+      const card = cardId ?? before;
+      setHostState(
+        t,
+        'returned',
+        { ...rest, since, isTold: cardId !== null, ...(card === undefined ? {} : { cardId: card }) },
+        now,
+      );
     });
-  }
-  /** Whether that card is still to come. */
-  hasNews(): boolean {
-    return this.#h.store.readTx((r) => hostState(r, 'returned'))?.isTold === false;
   }
 }
 

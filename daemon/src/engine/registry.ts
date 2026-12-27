@@ -78,6 +78,10 @@ export function requireResumable(r: Pick<Tx, 'prepare'>): void {
   }
 }
 
+/** The same for what lets go by itself: nobody is there to read why not. */
+export const isResumable = (r: Pick<Tx, 'prepare'>): boolean =>
+  resumeGuards.keys().every((name) => (resumeGuards.get(name)?.(r) ?? null) === null);
+
 export function registerEffect(spec: EffectSpec): void {
   if (spec.by === 'engine' && spec.run === undefined)
     throw new XinuError(
