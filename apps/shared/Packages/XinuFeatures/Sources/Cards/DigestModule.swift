@@ -243,7 +243,11 @@ private struct DigestRow: View {
         // Whoever listens hears what can be done with it before the next one is read.
         .accessibilityActions { acts }
       if way != nil || !answers.isEmpty {
-        ActRow { acts }
+        if textSize.isAccessibilitySize {
+          VStack(alignment: .leading, spacing: Space.l) { acts }
+        } else {
+          ActRow { acts }
+        }
       }
     }
     .padding(.vertical, Space.m)

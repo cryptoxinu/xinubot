@@ -133,7 +133,7 @@ private struct PickerList: View {
     ) { Task { await model.choose(nil) } }
     .disabled(!model.isLive)
     .padding(.horizontal, Space.page).padding(.top, Space.s)
-    QuietAction(to: Text("What it may take"), id: "picker.bounds") { model.show(.bounds) }
+    QuietAction(to: Text("Models Automatic can use"), id: "picker.bounds") { model.show(.bounds) }
       // As far in as the words above it.
       .padding(.leading, Space.page + Size.pointer + Space.card).padding(.bottom, Space.s)
     ForEach(answer.groups, id: \.vendor) { group in
@@ -158,7 +158,7 @@ private struct PickerList: View {
   @ViewBuilder private func nothing(_ answer: ModelPickerAnswer) -> some View {
     HeroWords(
       title: Text(verbatim: answer.now).exactly(),
-      line: Text("Sign in with a plan that you have, or with a key that is paid by use.")
+      line: Text("Sign in with an existing plan or add a pay-as-you-go key.")
     )
     .padding(.horizontal, Space.page).padding(.vertical, Space.xl)
     .frame(maxWidth: .infinity)
@@ -228,7 +228,7 @@ private struct PickerBounds: View {
   let model: ModelPicker
 
   var body: some View {
-    PickerHead(title: "Automatic may take") { model.show(.models) }
+    PickerHead(title: "Models Automatic can use") { model.show(.models) }
     if let state = model.answer?.automatic {
       ForEach(state.families, id: \.id) { family in
         AnswerRow(
@@ -239,7 +239,7 @@ private struct PickerBounds: View {
         .padding(.horizontal, Space.page)
       }
       if state.families.isEmpty {
-        Text("There is no model yet that it may take.").font(Letters.second)
+        Text("No models are available to Automatic here.").font(Letters.second)
           .foregroundStyle(Tint.text2).padding(.horizontal, Space.page).padding(.top, Space.m)
       }
       VStack(alignment: .leading, spacing: Space.l) {
@@ -271,26 +271,26 @@ private struct PickerBounds: View {
   private static let parts = [40, 60, 80, 100]
 
   private func careful(_ state: AutomaticState) -> some View {
-    VStack(alignment: .leading, spacing: Space.xs) {
-      Sentence {
-        word("From")
-        InlinePill(PickerWords.careful(state), id: "bounds.careful") {
-          if !state.carefulIsPreset {
-            Button("As at first") { Task { await model.careful(from: nil) } }
-          }
-          if let limit = state.dayLimitMicro {
-            ForEach(Self.parts, id: \.self) { part in
-              let micro = limit / 100 * part
-              Button("\(PickerWords.amount(micro)), \(Percent.words(part))") {
-                Task { await model.careful(from: micro) }
-              }
+    VStack(alignment: .leading, spacing: Space.s) {
+      Text("Daily spending threshold").font(Letters.second.semibold).foregroundStyle(Tint.ink)
+        .accessibilityAddTraits(.isHeader)
+      InlinePill(PickerWords.careful(state), id: "bounds.careful") {
+        if !state.carefulIsPreset {
+          Button("Reset to default") { Task { await model.careful(from: nil) } }
+        }
+        if let limit = state.dayLimitMicro {
+          ForEach(Self.parts, id: \.self) { part in
+            let micro = limit / 100 * part
+            Button("\(PickerWords.amount(micro)), \(Percent.words(part))") {
+              Task { await model.careful(from: micro) }
             }
           }
         }
-        word("on:")
       }
-      Text("only small models and your plans, where there are any, until the next day.")
-        .font(Letters.message).foregroundStyle(Tint.ink)
+      Text(
+        "Once you reach this amount, Automatic uses small models or models on your plans when available for the rest of the day."
+      )
+      .font(Letters.message).foregroundStyle(Tint.ink)
     }
   }
 

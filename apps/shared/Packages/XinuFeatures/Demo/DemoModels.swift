@@ -69,8 +69,8 @@
         case "models_none":
           (state.signIns, state.groups) = ([], [])
           state.automatic.families = []
-          state.automatic.words = "There is no model yet that it may take here."
-          state.now = "No model is signed in yet."
+          state.automatic.words = "No models are available to Automatic here."
+          state.now = "No model is set up yet."
         case "models_out": Self.takeOut(&state)
         case "models_careful":
           (state.automatic.isCareful, state.now) = (

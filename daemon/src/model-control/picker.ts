@@ -191,7 +191,7 @@ function wordsOf(r: Reader, o: PickerParts, where: Where): string {
   };
   const [small, middle, strong] = [first('light'), first('plain'), first('hard')];
   if (small === null || middle === null || strong === null)
-    return 'There is no model yet that it may take here.';
+    return 'No models are available to Automatic here.';
   if (small === middle && middle === strong) return `Everything goes to ${small}.`;
   if (small === middle) return `Small and ordinary things go to ${small}, hard ones to ${strong}.`;
   if (middle === strong) return `Small things go to ${small}, all others to ${strong}.`;

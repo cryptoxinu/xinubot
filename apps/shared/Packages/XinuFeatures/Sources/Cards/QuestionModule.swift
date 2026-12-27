@@ -70,7 +70,16 @@ private struct QuestionView: View {
           FieldLine("Your answer", answer)
         }
       } else if let words = Words.heldAnswer(context.card, context.status) {
-        FieldLine("Your answer", words).privacySensitive()
+        Abreast(alignment: .firstTextBaseline, spacing: Space.card) {
+          Text("Your answer").foregroundStyle(Tint.text2).layoutPriority(1)
+          Text(MarkedText.attributed(words)).exactly().foregroundStyle(Tint.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(Letters.act)
+        .padding(.vertical, Compat.isPhone ? Corner.tile : Space.ten)
+        .accessibilityElement(children: .combine)
+        .privacySensitive()
       }
       if hasField, question.allowFreeText, context.isOpen {
         HStack(alignment: .bottom, spacing: Space.s) {
