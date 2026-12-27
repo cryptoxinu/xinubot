@@ -19,13 +19,7 @@ import { requireGoing, unlessStopped } from '../../tools/limits.ts';
 import type { ToolContext } from '../../tools/types.ts';
 import { type Changed, type DocumentEditor, quoting, reachesOut, told as toldOf } from '../editor.ts';
 import type { CellChange, LocalChange } from '../edits.ts';
-import {
-  type EditJournal,
-  type EditRow,
-  type OnlineEdit,
-  type OpenEdit,
-  wasSeen,
-} from '../journal.ts';
+import { type EditJournal, type EditRow, type OnlineEdit, type OpenEdit, wasSeen } from '../journal.ts';
 import { type ParserProcess, Unread } from '../parser-process.ts';
 import { type Found, isOnceMore, whyNotAgain } from './again.ts';
 import { Alone } from './alone.ts';
@@ -42,14 +36,7 @@ import {
 import { Beside, type Copied, type PlannedCopy } from './beside.ts';
 import type { Tried } from './half.ts';
 import type { OnlineReads } from './reads.ts';
-import {
-  type Base,
-  type OnlineFile,
-  type OnlinePlace,
-  type Snapshots,
-  baseOf,
-  contentOf,
-} from './source.ts';
+import { type Base, type OnlineFile, type OnlinePlace, type Snapshots, baseOf, contentOf } from './source.ts';
 import type { Strayed } from './expected.ts';
 import type { Looked, OnlinePlan, Watched } from './steps.ts';
 import { type Asked, checkSteps } from './trusted.ts';
@@ -195,11 +182,7 @@ export class OnlineEditor {
   }
 
   /** The plan, unless that would do once more what an earlier edit has done, or may have. */
-  async #planNew(
-    ask: OnlineEditAsk,
-    ctx: ToolContext,
-    looked: readonly LookedAt[],
-  ): Promise<OnlinePlanned> {
+  async #planNew(ask: OnlineEditAsk, ctx: ToolContext, looked: readonly LookedAt[]): Promise<OnlinePlanned> {
     const planned = await this.#make(ask, ctx);
     if (ask.op === 'undo') return planned;
     const next = 'copy' in planned ? { copy: planned.copy, tag: planned.file.tag } : planned;

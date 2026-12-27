@@ -283,7 +283,8 @@ function outcomeOf(a: Action): Outcome {
         };
       if (endedUnseen(a)) return unknown('it was taken');
       const back = noUndo(a.target);
-      const of = ref?.compared === 'text' || ref?.compared === 'cells' ? `, of its ${ref.compared} alone` : '';
+      const of =
+        ref?.compared === 'text' || ref?.compared === 'cells' ? `, of its ${ref.compared} alone` : '';
       const done =
         ref?.part === true
           ? IN_PART

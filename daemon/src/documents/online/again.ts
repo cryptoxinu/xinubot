@@ -16,7 +16,12 @@ const rowsIn = (watched: readonly Watched[]): string[] =>
  */
 export function isOnceMore(
   next: { plan: OnlinePlan } | { copy: Changed; tag: string },
-  { online, afterTag, beforeTag, diff }: Pick<EditRow, 'afterTag' | 'beforeTag' | 'diff'> & { online: OnlineEdit },
+  {
+    online,
+    afterTag,
+    beforeTag,
+    diff,
+  }: Pick<EditRow, 'afterTag' | 'beforeTag' | 'diff'> & { online: OnlineEdit },
 ): boolean {
   const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   if ('copy' in next) {

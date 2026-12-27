@@ -152,7 +152,8 @@ const remarked = (f: Stored): void => {
   f.body = Buffer.concat([own, remark]);
 };
 const HEADS = ['Item', 'Price', 'Weight'];
-const book = (...rows: Content[][]): Buffer => makeBook({ sheets: [{ name: 'Data', rows: [HEADS, ...rows] }] });
+const book = (...rows: Content[][]): Buffer =>
+  makeBook({ sheets: [{ name: 'Data', rows: [HEADS, ...rows] }] });
 /** Shown without its digits behind the point. */
 const about = (v: string | number): Content => ({ v, z: '0' });
 
@@ -192,7 +193,10 @@ test('online.copy: of a letter that the service has written into only the text i
   const c = await x.call(x.w, 'doc', { op: 'edit', source: x.source, baseTag, edits });
   const answer = done(c);
   assert.equal(answer['state'], 'copy');
-  assert.match(answer['why'] as string, /the text that a bot can read .* and nothing else.*pictures and the look/);
+  assert.match(
+    answer['why'] as string,
+    /the text that a bot can read .* and nothing else.*pictures and the look/,
+  );
   assert.equal(x.actionOf(c).receipt?.ref['compared'], 'text');
 });
 

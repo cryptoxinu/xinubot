@@ -31,15 +31,15 @@ async function crossing(
     waits.resolve();
   });
   t.after(() => watchFaults(null));
-  let second: Promise<Called> | null = null;
+  const at: { second: Promise<Called> | null } = { second: null };
   x.turns = async () => {
     const last = x.web.asked.at(-1);
-    if (second !== null || last?.method !== 'GET' || !last.path.includes('ranges=')) return;
-    second = edit(x, w, theirTag, theirs);
-    await Promise.race([second, waits.promise]);
+    if (at.second !== null || last?.method !== 'GET' || !last.path.includes('ranges=')) return;
+    at.second = edit(x, w, theirTag, theirs);
+    await Promise.race([at.second, waits.promise]);
   };
   const first = await edit(x, x.w, tag, mine);
-  return { x, first, second: await (second ?? assert.fail('it never went out')), waited };
+  return { x, first, second: await (at.second ?? assert.fail('it never went out')), waited };
 }
 
 test('online.together: of two edits of one cell the later one sees what the earlier one has written', async (t) => {
