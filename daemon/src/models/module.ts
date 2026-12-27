@@ -104,6 +104,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
           if (pictures === null) throw new XinuError('unsupported', 'nothing here reads pictures now');
           return pictures.open(blob);
         },
+        dated: (who, date, askedAt) => h.optional('timeSaid')?.heard(who, date, askedAt),
         redacted: (hits) => {
           const counts = Object.fromEntries(hits.map((r) => [r.kind, r.count]));
           log().info('models.redacted', counts);

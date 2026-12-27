@@ -35,16 +35,8 @@ export function importerModule({ dir, version, free = freeAt }: ImporterOptions)
   return {
     name: 'importer',
     core: false,
-    requires: [
-      'importers',
-      'proposals',
-      'homeRepo',
-      'roster',
-      'oldMemory',
-      'blobs',
-      'toolRegistry',
-      'indexer',
-    ],
+    requires: ['importers', 'proposals', 'homeRepo', 'roster', 'blobs', 'toolRegistry'],
+    wants: ['oldMemory', 'indexer'],
     wire(h) {
       host = h;
       const { clock } = h;

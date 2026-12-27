@@ -5,7 +5,7 @@ import type { Json, JsonObject } from '@xinu/proto';
 import { digestOf } from '../../src/access/manifest.ts';
 import { PRESENT } from '../../src/access/rows.ts';
 import { wordsOfNever } from '../../src/access/words.ts';
-import { NONE_SENDS, ONLY_READS } from '../../src/policy/access.ts';
+import { ONLY_READS, noneSends } from '../../src/policy/access.ts';
 import { registerAudience } from '../../src/policy/index.ts';
 import { ofBot } from '../../src/policy/signed-words.ts';
 import type { Audience } from '../../src/policy/types.ts';
@@ -158,9 +158,12 @@ test('access.words: the sheet says whether a message can go, whatever was chosen
 });
 
 test('access.words: the apps have the same sentences, word for word', () => {
-  // The tests of the apps read this file too, so neither side can change its sentence alone.
+  // The tests of the apps read this file too, so neither side can change its sentence alone. What it says of messages is
+  // held against what goes out in `test/outbound/said-of-sending.test.ts`.
   const file = new URL('../../../proto/fixtures/access-words.json', import.meta.url);
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { noneSends: NONE_SENDS, onlyReads: ONLY_READS });
+  const { onlyReads, noneSends: built } = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
+  assert.equal(onlyReads, ONLY_READS);
+  assert.notEqual(noneSends(), built, 'here is no part that sends without a tap, and the sheet says so');
 });
 
 test('access.words: a bot that only looks things up tells a server what it looks for, and the words say so', async (t) => {

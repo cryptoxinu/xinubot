@@ -2,13 +2,14 @@ import { statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Labels } from '@xinu/proto';
 import { idMaker } from '../ids.ts';
+import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { registerSystemJob, setAutomationGate } from '../engine/module.ts';
 import { onSpaceOpened } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { AutomationWork, Run } from '../engine/types.ts';
 import { registerWritten } from '../engine/wrong-clock.ts';
-import { onCardAnswer, registerAnswerRef } from '../gateway/mount.ts';
+import { onCardAnswer, onNoticeAction, registerAnswerRef } from '../gateway/mount.ts';
 import { onClockRight, onOwnerBack } from '../gateway/owner-act.ts';
 import { ownerGate } from '../attention/gate.ts';
 import { Decisions } from '../attention/log.ts';
@@ -35,7 +36,9 @@ import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
 import { Held } from './held.ts';
+import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
+import { PRIVATE_LEFT, endLeft, pauseLeft } from './left-behind.ts';
 import {
   type Fired,
   type Firing,
@@ -106,6 +109,8 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
   let bots = (): Promise<unknown> => Promise.resolve();
   const pulse = (): void => scheduler?.pulse();
   let follow = (): (() => void) => () => undefined;
+  let pay = (): void => undefined;
+  let lookAtLeft = (): void => undefined;
   return {
     name: 'scheduler',
     core: false,
@@ -126,6 +131,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       bots = () => h.need('bots');
       const p = partsOf(h, o);
       const holds = new StoredHolds(p, pulse);
+      pay = () => h.store.tx((t) => payHolds(t, holds));
       const tools = () => h.port('toolRegistry').all();
       const versions = new Versions(p, {
         ...{ proposals: () => h.port('proposals'), holds, tools },
@@ -296,8 +302,17 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           });
         }),
       );
+      const cancel = (runId: string, by: string): void => h.port('engine').cancel(runId, by);
+      onNoticeAction(PRIVATE_LEFT, (t, _card, action, c) => {
+        if (action !== 'other') throw new XinuError('unsupported', 'this notice has no such button');
+        endLeft(t, { versions, mandates: p.mandates, cancel }, c.deviceId);
+      });
+      // A restore ends devices while nothing of this runs.
+      lookAtLeft = () => h.store.tx((t) => pauseLeft(t, holds, p.clock.now()));
       h.extend('devices', (d) => {
-        const cancel = (runId: string, by: string): void => h.port('engine').cancel(runId, by);
+        d.onRevoked((t, _, { approvalOnly }) => {
+          if (!approvalOnly) pauseLeft(t, holds, p.clock.now());
+        });
         d.onDisowned((t, gone) => takeBackAutomations(t, { holds, cancel }, gone));
       });
       h.extend('mandates', (m) => {
@@ -316,7 +331,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           }
         });
       });
-      setAutomationGate((t, run) => whyNot(p, t, run), {
+      const gate = (t: Tx, run: Run): string | null => {
+        payHolds(t, holds);
+        return whyNot(p, t, run);
+      };
+      setAutomationGate(gate, {
         accounts: (run) => accountsIn(p, run),
         work: (r, run) => workOf(p, r, run),
         takesBack: (t, run) => takesBack(p, t, run),
@@ -326,6 +345,8 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       // Before it the bots are not there, and their work would look as if it were nobody's.
       await bots();
       if (attempt.signal.aborted) return;
+      pay();
+      lookAtLeft();
       scheduler?.begin();
       const unfollow = follow();
       attempt.signal.addEventListener(

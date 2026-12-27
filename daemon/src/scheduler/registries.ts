@@ -29,7 +29,7 @@ export interface GateOutput {
   context?: string;
   /** Of a check of ours: the run is given `context` alone, and nothing of the events that fired it. */
   isAll?: true;
-  /** At most 64 KB. */
+  /** Of a script at most 64 KB, of a check of ours at most 1 MB. */
   state?: Json;
   /** Of what it has read. Without them a check of ours counts as untrusted; one that reads nothing from outside says so. */
   labels?: Labels;
@@ -58,7 +58,9 @@ export interface JobOutput {
   /** Of what it has read beside its input. */
   labels?: Labels;
   /** It did nothing, for this reason: it stands in the row of the firing as if it had never begun. */
-  over?: 'missed';
+  over?: 'missed' | 'held' | 'disabled';
+  /** It says what is not safe now because of what was done already, so the owner hears it also when it was stopped meanwhile. */
+  toldIfStopped?: true;
 }
 /** Of a sentence that says what a job does: words of ours, and names and values as they are. */
 export type Span = { text: string } | { name: string };
@@ -103,7 +105,17 @@ export type JobRunner = (i: JobInput, params: JsonObject, signal: AbortSignal) =
 export interface Job extends JobParts {
   run: JobRunner;
 }
-type Gate = (i: GateInput, params: JsonObject) => Promise<GateOutput>;
+type GateRunner = (i: GateInput, params: JsonObject) => Promise<GateOutput>;
+export interface GateParts {
+  /**
+   * In the transaction that ends a run well: whether the owner has got what this state speaks of. Until they have, it is not
+   * saved, and the next check finds the same again. A check without it takes every run that ends well for that.
+   */
+  isTold?(r: Reader, runId: string, state: Json): boolean;
+}
+interface Gate extends GateParts {
+  look: GateRunner;
+}
 
 /** What still holds of what fired it. */
 export interface StillTrue {
@@ -172,15 +184,21 @@ const notBuilt = (what: string, field: string, lane?: string): never => {
 };
 
 /** In `wire`. Code of ours that says whether a prompt is needed. */
-export const registerGate = (name: string, fn: Gate): void => gates.add(name, fn);
+export const registerGate = (name: string, look: GateRunner, parts: GateParts = {}): void =>
+  gates.add(name, { ...parts, look });
 /** In `wire`. Code of ours that an automation runs. It makes no model call. */
 export const registerJob = (name: string, run: JobRunner, parts: JobParts = {}): void =>
   jobs.add(name, { ...parts, run });
 /** In `wire`. */
 export const registerTrigger = (kind: TriggerKind, parts: TriggerParts): void => triggers.add(kind, parts);
 
-export const gateOf = (name: string): Gate =>
-  gates.get(name) ?? notBuilt(`there is no check "${name}"`, 'gate');
+export const gateOf = (name: string): GateRunner =>
+  gates.get(name)?.look ?? notBuilt(`there is no check "${name}"`, 'gate');
+/** Whether what the check before this run has found has reached the owner. */
+export function isTold(r: Reader, { gate }: Pick<Automation, 'gate'>, runId: string, state: Json): boolean {
+  const parts = gate !== undefined && 'builtin' in gate ? gates.get(gate.builtin) : undefined;
+  return parts?.isTold?.(r, runId, state) ?? true;
+}
 export const jobOf = (name: string): Job => jobs.get(name) ?? notBuilt(`there is no job "${name}"`, 'job');
 export const jobNames = (): string[] => jobs.keys();
 export const findJob = (name: string): Job | null => jobs.get(name) ?? null;

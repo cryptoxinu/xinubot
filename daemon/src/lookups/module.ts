@@ -20,10 +20,8 @@ export function lookupsModule(): DaemonModule {
   return {
     name: 'lookups',
     core: false,
-    requires: [
-      ...(['toolRegistry', 'labels', 'redactor', 'reviewedSources', 'webCache', 'circuitBreaker'] as const),
-      ...(['citations', 'openServices'] as const),
-    ],
+    requires: ['toolRegistry', 'labels', 'redactor'],
+    wants: ['reviewedSources', 'webCache', 'circuitBreaker', 'citations', 'openServices'],
     wire(h) {
       const store = (): Store => h.store;
       const services = () => h.port('openServices');

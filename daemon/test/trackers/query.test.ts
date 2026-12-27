@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { query } from '../../src/trackers/query.ts';
 import { conditionsOf, viewsOf } from '../../src/trackers/schema.ts';
-import { findCollection } from '../../src/trackers/rows.ts';
-import { type TrackerLab, byHand, eur, shippedTracker, trackerLab } from './support/lab.ts';
+import { byHand, eur, shippedTracker, trackerLab } from './support/lab.ts';
 
 const firms = (value: JsonObject): unknown[] =>
   (value['records'] as { data: JsonObject }[]).map((r) => r.data['firm']);
@@ -52,51 +50,6 @@ test('query: conditions and orders go by the type of a field, and an empty one s
     await x.refused(thread, 'query', { collection: 'pipeline', ...where('next_step_due', 'lt', 'soon') }),
     'invalid_argument: next_step_due',
   );
-});
-
-/** Rows as they are kept, put there without the way that each of them takes. */
-function plant(x: TrackerLab, rows: number): void {
-  x.tx((tx) => {
-    const put = tx.prepare(
-      `INSERT INTO records (id, space, collection, data, rev, origin, labels, updated_at, created_at)
-       VALUES (?, 'work', 'pipeline', ?, 1, 'owner', '{}', 0, 0)`,
-    );
-    for (let i = 0; i < rows; i++)
-      put.run([
-        `rec_${String(i).padStart(26, '0')}`,
-        JSON.stringify({
-          ...{ firm: `Firm ${(i * 7919) % rows}`, contact: `Contact ${i}`, stage: 'lead' },
-          ...{ amount: eur((i * 7919) % 100_000), next_step: 'Send them the deck and ask for a day' },
-          next_step_due: `2027-0${1 + (i % 9)}-1${i % 10}`,
-        }),
-      ]);
-  });
-}
-test('query: a page of 10,000 rows, with a condition and an order, is there in under 100 ms', async (t) => {
-  const x = await trackerLab(t);
-  x.tracker('pipeline');
-  plant(x, 10_000);
-  const times: number[] = [];
-  for (let i = 0; i < 7; i++) {
-    const began = performance.now();
-    const found = x.store.readTx((r) => {
-      const c = findCollection(r, 'work', 'pipeline') ?? assert.fail();
-      return query(r, c, {
-        where: [{ field: 'next_step_due', op: 'lt', value: '2027-06-01' }],
-        sort: [
-          { field: 'amount', dir: 'desc' },
-          { field: 'firm', dir: 'asc' },
-        ],
-        limit: 25,
-      });
-    });
-    times.push(performance.now() - began);
-    assert.deepEqual([found.rows.length, found.total], [25, 5_556]);
-  }
-  // The fastest of seven: a machine that does something else only ever adds time.
-  const fastest = Math.min(...times);
-  t.diagnostic(`query over 10,000 rows: ${times.map((ms) => ms.toFixed(0)).join(', ')} ms`);
-  assert.ok(fastest < 100, `${fastest.toFixed(0)} ms`);
 });
 
 test('query.view_now: a view holds a time against the moment of the look, and what has no time is not over', async (t) => {

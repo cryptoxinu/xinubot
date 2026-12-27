@@ -1283,6 +1283,25 @@ What such a talk sets going belongs to it as well (CHANGES 1344): the copy of a 
 automation, a watch or a reminder that it made or changed, with every report. Only the owner's signature in a shared
 talk opens one of these to all devices.
 
+The rest of the same rule (CHANGES 1391):
+
+1. **Answers of the weather and of places** are kept for each audience, as pages and searches are. A usual town that is
+   named in a private talk is used there and becomes nobody's usual town.
+2. **A mandate has the audience of the talk that asked for it:** its purpose, its terms, its use, its end and every
+   question about it. It covers only work of that audience. A sheet that a private talk changes is of that talk from then
+   on, and "From now on" in a private talk makes a sheet of its own.
+3. **Counts and files.** What a device counts of a bot is what it may open. A file under `home/` that belongs to private
+   work, its history and its Undo are for the device of that work, also after the work was opened to all.
+4. **The brief is shared, so private work is never in it.** Private work that is set to `brief` reports in its own talk.
+5. **A device that is removed or paired anew.** Its private work pauses, and does not start again by itself. The devices
+   that are left get one card in all, which says only that private work of a removed device is paused, and offers to end
+   it. Ending it takes away that work and the mandates of it. Nothing of it is opened to another device.
+6. **A short name that is taken** by work that the asking device may not see is no refusal and is not spoken of: the new
+   work takes another free name, the same one each time.
+
+Tests: `desk.audience`, `lookups.private`, `private.*`, `mandate.private`, `mandate.daemon_private`,
+`daemon.private_left`, `daemon.private_files`, `daemon.private_opened`, `ready.private`, `told.*`.
+
 **R-128. Nothing moves between the look and the act.** What reads outside notes first what it relies on (a draft's
 `rev`, state and action, the account's `binding`, the epoch) and compares it again in the one transaction that proposes.
 `Effects` has `freeze` for the slow part and `insert` for that transaction. A change in between proposes nothing and
@@ -10356,6 +10375,24 @@ by it; never a second dialling), `call.first_sentence`, `call.callback_number`, 
 `call.stop_kept`, `call.stop_restored`, `call.outside_starts_none`, `call.injection`, `call.cost` (a cheap line with a
 dear voice stays under the signed amount; the look-ups before the sheet stand on their own line; no price of the voice:
 0 calls).
+
+**R-664. The daemon comes up without a part that is broken or off (CHANGES 1361).** Adds to R-101, which says it of
+step 8 alone.
+
+1. **Core,** and never missing: `store`, `up`, `restore`, `helper`, `host`, `agent-loop`, `bots`, `task-rules`, `policy`,
+   `access`, `silence`, `engine`, `ledger`, `purge`, `vault`, `update`, `features` and `gateway`. The start ends where one of
+   them fails. `bots` is one of them, as every answer needs to know which bot gives it, and `task-rules` holds what the
+   owner has said of how a work is done. A rescue start (R-542) has `store`, `helper`, its own `update` and `gateway` alone.
+2. **Every other part may be missing,** also when it throws in step 5 or is not in the list. Then it is left out with its
+   ports, and with whatever requires one of them; Health has one line with its name for the owner; and the next start
+   tries it again. `daemon/src/parts.ts` is the table of these parts. The test of a backup is stricter: it ends
+   when a part cannot be wired, since a test may not look better than it is.
+3. **A module names in `requires` only ports of core modules,** and in `wants` those of the others. Whoever uses one that
+   is not there answers "Not available now". A test fails when a module requires a port that may be missing.
+4. **A protection never falls away with its part.** Whatever is judged, limited, redacted or asked for by a missing part
+   stays shut: a routine and a task that was handed on wait, a proposal stays open, a task is not begun as an ordinary
+   skill, and nothing is purged before each part that may keep some of it has been there. What would hold or free a routine
+   meanwhile is written down and counts before the first routine begins again.
 
 **R-589. Features that an older rule had ruled out or put off are taken in.** Each stays off until the owner switches it
 on or signs.

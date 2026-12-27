@@ -21,7 +21,8 @@ enum OwnerWords {
     case .purge(let purge):
       isAllOfAccounts(purge)
         ? "Delete everything read from \(account ?? "one connection")" : "Delete for good"
-    case .resume: "Let Xinu Bot work again"
+    case .resume(let resume):
+      resume.only == nil ? "Let Xinu Bot work again" : "Do not restart the Mac"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
     case .houseCamera(let camera):
@@ -64,7 +65,7 @@ enum OwnerWords {
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on" : "Bring back"
     case .purge: "Delete for good"
-    case .resume: "Let it work"
+    case .resume(let resume): resume.only == nil ? "Let it work" : "Do not restart it"
     case .houseRemove: "Remove the house"
     case .houseNoHeat: "It doesn't heat anything"
     case .houseCamera(let camera): camera.on ? "Switch on" : "Switch off"

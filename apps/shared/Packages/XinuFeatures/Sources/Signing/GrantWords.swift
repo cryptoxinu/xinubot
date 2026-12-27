@@ -149,7 +149,7 @@ enum GrantWords {
     let end = Words.moment(Date(millis: grant.notAfter), now: now)
     var pairs: [(String, String?)] = [
       ("Who", "\(bot ?? grant.bot), and no other bot, in \(Words.space(grant.space))"),
-      ("What", what(grant, target: target)), ("For now", waitsForSend(grant)),
+      ("What", what(grant, target: target)), ("Without you", withoutSend(grant)),
       ("Service", ActionWords.connector(target)),
       ("Where", place.prefix(1).uppercased() + place.dropFirst()),
       (
@@ -192,12 +192,12 @@ enum GrantWords {
     }
   }
 
-  /// A message that a bot writes has no way out but the owner's own Send, whatever is signed: `send_if_allowed` waits for
-  /// the review of the draft each time (rule 31 of L13b is not built yet).
-  private static func waitsForSend(_ grant: GrantBody) -> String? {
-    guard grant.tool == "draft_message", grant.operation == "send" else { return nil }
-    return
-      "No bot can send by itself in this version. Each message still waits for your Send. This counts once a bot can."
+  /// What a permission to send does, and what it does not. `proto/fixtures/access-words.json` holds it for both sides, and
+  /// a test of the daemon holds that file against what really goes out.
+  static let sends =
+    "A message that this covers goes out without your Send. A draft that Xinu Bot is unsure of still waits for you, and so does what always needs your signature."
+  private static func withoutSend(_ grant: GrantBody) -> String? {
+    grant.tool == "draft_message" && grant.operation == "send" ? sends : nil
   }
 
   /// The name of the number of the day, which the owner can change where it is drawn anew.

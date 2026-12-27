@@ -6,7 +6,7 @@ import { nextSun } from '../../../src/house/rules/sun.ts';
 import { finds, says } from '../../kept/talk.ts';
 import { until } from '../../support/model-lab.ts';
 import { type Turn, nothingToKeep } from '../../support/scripted-provider/script.ts';
-import { now, pair, view, withHouse } from '../support/with-daemon.ts';
+import { act, now, pair, view, withHouse } from '../support/with-daemon.ts';
 
 test('daemon.house_rule: "turn the hall light on at sunset" is a card of code, a tap without a signature turns it on, the sun does it, and "why" is answered without a model', async (t) => {
   let turns: Turn[] = [];
@@ -109,4 +109,20 @@ test('daemon.house_rule: a bot that puts something else in the place of a rule w
   assert.equal(d.rows('SELECT 1 FROM house_presence').length, 1);
   d.host.port('devices').revoke(d.phone.id, d.phone.id);
   assert.equal(d.rows('SELECT 1 FROM house_presence').length, 0);
+});
+
+test('daemon.house_rule: in a start without the scheduler the house goes on by hand, and no rule is asked', async (t) => {
+  const { d, home } = await withHouse(t, [], undefined, { missing: 'scheduler' });
+  assert.equal(await d.host.need('houseRules'), 'ready');
+  const lamp = await home.lamp('Hall light');
+  await pair(d, lamp.code);
+  const [part] = (await view(d)).parts;
+  assert.ok(part !== undefined);
+  await act(d, { part: part.id, ability: 'power', value: 'on' });
+  await until('the lamp is on, and the house has heard it', () => now(d).parts[0]?.state[0]?.value === 'on');
+  assert.equal(lamp.is('onOff')['onOff'], true);
+  assert.deepEqual(
+    d.lines.filter((l) => l.includes('house.rules.')),
+    [],
+  );
 });
