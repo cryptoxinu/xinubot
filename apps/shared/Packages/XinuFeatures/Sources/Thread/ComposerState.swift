@@ -276,6 +276,9 @@ final class ComposerState {
     return blocks
   }
 
+  /// A try-out has no vault, so nothing secret can be typed there.
+  var takesSecrets: Bool { !workspace.isTryOut }
+
   /// What was typed under the lock, behind the words of the field. Neither the store nor the outbox ever has it.
   func say(secret: String) async throws {
     let before = text

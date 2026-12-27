@@ -38,6 +38,9 @@ enum VaultWords {
     + (Compat.isPhone ? "Face ID changes" : "fingerprints change")
     + ", nobody can open them again."
 
+  static let notInTryOut =
+    "A try-out has no vault. This can be filled in only in your real Xinu Bot."
+
   // MARK: An item
 
   static func kind(_ kind: VaultKind) -> String {
