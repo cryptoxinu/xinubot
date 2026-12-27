@@ -45,13 +45,7 @@ test('access.setup: "Ask first" takes no signature, "Full access" and the kinds 
     const w = await p.atWork();
     const a = await stage(p, setting(ON, 'full_access'), setting('send', 'send.known'));
     // The sheet says what it turns on, what stays off, and the accepted risks.
-    for (const words of [
-      'What this turns on:',
-      'What stays off:',
-      'risk 23',
-      'risk 25',
-      'risk 26',
-    ])
+    for (const words of ['What this turns on:', 'What stays off:', 'risk 23', 'risk 25', 'risk 26'])
       assert.ok(a.diff.includes(words), words);
     assert.match(a.diff, /People you have written to: send without showing you first/);
     assert.equal(await answerOf(p, w), 'ask', 'nothing before the signature');
