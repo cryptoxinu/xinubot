@@ -125,7 +125,7 @@ test('import.list: the tap keeps no line by itself of which the list cannot show
     'notes/turned.md': 'The boat is \u202eder\u202c today.\n',
     'notes/tagged.md': `The oar is long.${String.fromCodePoint(0xe0061, 0xe0062)}\n`,
     'notes/headed.md': '---\ntitle: Of the oar\nkeeper: the shed\n---\n\nThe oar is short.\n',
-    'MEMORY.md': 'The rope is new.\nThe sail\u200b is old.\n',
+    'MEMORY.md': '- The rope is new.\n- The sail\u200b is old.\n',
   });
   const { id } = await x.bring({ root });
   const list = await x.list(id);

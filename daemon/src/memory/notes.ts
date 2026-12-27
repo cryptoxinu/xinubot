@@ -163,8 +163,7 @@ export function indexAll(t: Tx, p: IndexParts, view: HomeView, originOf: OriginO
     if (kind === 'note' && spaceOfNote(text) === null) nowhere.push(path);
     // A row of an older version beside those of this one is too many.
     const [first, ...older] = read.get(path) ?? [];
-    if (first?.['file_sha'] !== sha256Hex(text) || older.length > 0)
-      indexFile(t, p, path, text, originOf);
+    if (first?.['file_sha'] !== sha256Hex(text) || older.length > 0) indexFile(t, p, path, text, originOf);
     read.delete(path);
   }
   for (const path of read.keys()) indexFile(t, p, path, null, originOf);

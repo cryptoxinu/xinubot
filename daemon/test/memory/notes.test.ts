@@ -49,7 +49,10 @@ test('notes.left_over: rows of an older version beside those of the file go at t
   assert.deepEqual(ids(), before);
 });
 
-const [BOAT, THEIRS] = ['spaces/work/notes/boat.md', 'The hull was tarred at quokkatown by the brother of the smith.'];
+const [BOAT, THEIRS] = [
+  'spaces/work/notes/boat.md',
+  'The hull was tarred at quokkatown by the brother of the smith.',
+];
 const brought = (text: string): string => `---\nspace: work\nimported_from: notes/boat.md\n---\n\n${text}\n`;
 test('notes.whose: a note from outside stays that when the owner has changed a letter, at the next start and when it is taken back', async (t) => {
   const x = await memoryStart(t);

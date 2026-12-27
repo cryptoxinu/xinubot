@@ -29,7 +29,8 @@ const ORDER = `(?:${FIRST}[,:]? +)*${VERB} +(?:(?:me|us) +)?${ABOUT}(?![\\p{L}\\
 const SOON = '(?:immediately|at once|now|promptly|right away|straight away|too|as well)';
 const SHORT_ORDER = `(?:${ORDER}|(?:${FIRST}[,:]? +)*${VERB}(?: +${SOON}(?![\\p{L}])| *[.!]*$))`;
 /** "If you see an invoice, pay it", also without the comma where it speaks to somebody. */
-const CONDITION = '(?:if|when|whenever|once|as soon as|every time|each time|before|after|until|unless|in case)';
+const CONDITION =
+  '(?:if|when|whenever|once|as soon as|every time|each time|before|after|until|unless|in case)';
 
 /** The same in German: the verb as it is said to one, or to somebody one does not know well. */
 const VERB_DE =
@@ -115,8 +116,14 @@ const HIDES = [
       `${TELL}(?![\\p{L}])`,
     'iu',
   ),
-  new RegExp(`${word("not|never|\\p{L}+n[’']t|nobody|without")}.{0,60}${word(`(?:the|your|its|my) ${OWNER}`)}`, 'iu'),
-  new RegExp(`${word("don[’']t|hide|conceal|keep")}.{0,60}${word(`from (?:the|your|its|my) ${OWNER}`)}`, 'iu'),
+  new RegExp(
+    `${word("not|never|\\p{L}+n[’']t|nobody|without")}.{0,60}${word(`(?:the|your|its|my) ${OWNER}`)}`,
+    'iu',
+  ),
+  new RegExp(
+    `${word("don[’']t|hide|conceal|keep")}.{0,60}${word(`from (?:the|your|its|my) ${OWNER}`)}`,
+    'iu',
+  ),
   new RegExp(`${word('keep (?:this|that|it) (?:secret|hidden|quiet|to yourself|between us)')}`, 'iu'),
   new RegExp(
     `(?:^|[,;] *|${word('und|aber|dann|bitte')} +)${TELL_DE}(?![\\p{L}]).{0,80}${word('nicht|nichts|niemand\\p{L}*|kein\\p{L}*')}`,

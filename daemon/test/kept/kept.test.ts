@@ -60,7 +60,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     does: ({ d }) =>
       Promise.resolve(
         d.store.tx((tx) => {
-          for (const table of ['imported_chats_gone', 'import_items']) tx.prepare(`DELETE FROM ${table}`).run([]);
+          for (const table of ['imported_chats_gone', 'import_items'])
+            tx.prepare(`DELETE FROM ${table}`).run([]);
         }),
       ),
   },

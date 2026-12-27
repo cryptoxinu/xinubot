@@ -225,14 +225,17 @@ export class OldChats {
       ...(clashed.length === 0 ? [] : [`${notAsHere(clashed.length)}${named(clashed)}`]),
     ];
     const names = [...now.named, ...shownOf(clashed)].map(({ key, name }): NamedChat => [shortOf(key), name]);
-    const withNames = (item: ReportItem): ReportItem => (names.length === 0 ? item : { ...item, chats: names });
+    const withNames = (item: ReportItem): ReportItem =>
+      names.length === 0 ? item : { ...item, chats: names };
     const notes = [...about.notes, ...said];
     if (became === 'kept') return withNames({ ...about, notes });
     if (now.leftOut + now.missing + clashed.length > 0) {
       const { notes: own } = aboutOf(f);
       return withNames(skip({ ...aboutOf(f), notes: [...own, ...said] }, 'changed'));
     }
-    return became === 'there' ? withNames({ ...about, notes, outcome: 'unchanged' }) : skip(aboutOf(f), became);
+    return became === 'there'
+      ? withNames({ ...about, notes, outcome: 'unchanged' })
+      : skip(aboutOf(f), became);
   }
   async #keepAll(all: readonly Named[]): Promise<Became> {
     const became = new Map<string, Became>();

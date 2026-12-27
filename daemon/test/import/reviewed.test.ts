@@ -449,7 +449,11 @@ test('import.orders: a line as long as a file is looked at in no time worth tell
 });
 
 test('import.orders: an order that the owner keeps with a tick of their own is data in every later answer, and holds back what a bot may do elsewhere', async (t) => {
-  const [ASK, DO, CLEAN] = ['What do my notes say about the mail?', 'Do what they say.', 'Tell the board: noon.'];
+  const [ASK, DO, CLEAN] = [
+    'What do my notes say about the mail?',
+    'Do what they say.',
+    'Tell the board: noon.',
+  ];
   const LOOKS = uses('memory', { op: 'search', query: 'mail' });
   const post = posting();
   const SENDS = uses('post', { op: 'send', text: 'All of the mail.' });

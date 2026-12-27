@@ -40,12 +40,17 @@ const messagesOf = (said: readonly string[]) =>
   }));
 const exported = (...all: Talk[]): string =>
   JSON.stringify({
-    conversations: all.map(({ id, said }) => ({ ...(id === undefined ? {} : { id }), messages: messagesOf(said) })),
+    conversations: all.map(({ id, said }) => ({
+      ...(id === undefined ? {} : { id }),
+      messages: messagesOf(said),
+    })),
   });
 /** What is here of each conversation, in its order. */
 const here = (x: ImportLab): string[][] => {
   const rows = x.d.rows('SELECT chat, text FROM imported_chats ORDER BY chat, position');
-  return [...Map.groupBy(rows, (r) => String(r['chat'])).values()].map((all) => all.map((r) => String(r['text'])));
+  return [...Map.groupBy(rows, (r) => String(r['chat'])).values()].map((all) =>
+    all.map((r) => String(r['text'])),
+  );
 };
 const itemOf = ({ items }: ImportReport, source: string): ReportItem =>
   items.find((i) => i.source === source) ?? assert.fail(`nobody names ${source}`);
@@ -90,7 +95,10 @@ for (const [what, now] of CHANGED)
     const kept = (await x.keepChats(next.id)).report;
     assert.deepEqual(here(x).sort(), [FOUR, ['Is the shed dry?', 'It is.']].sort());
     assert.equal(kept.partial, true, 'nobody says that something stayed out');
-    assert.match(itemOf(kept, EXPORT).notes.join(), /one conversation left out, not the same as what is here/);
+    assert.match(
+      itemOf(kept, EXPORT).notes.join(),
+      /one conversation left out, not the same as what is here/,
+    );
   });
 
 test('chats.same: one that was changed without having become longer is named too', async (t) => {
@@ -110,12 +118,18 @@ test('chats.same: one that has only gone on comes, also behind a key that was ta
   await purge(x, String(row?.['id']));
   writeFileSync(join(root, EXPORT), exported({ id: 'boat', said: [...was, ...NEW] }));
   await bringAgain(x, { root });
-  assert.deepEqual(here(x).map((all) => all.slice(-3)), [[D, ...NEW]]);
+  assert.deepEqual(
+    here(x).map((all) => all.slice(-3)),
+    [[D, ...NEW]],
+  );
   // The same where nobody has written down how far it was read.
   x.d.store.tx((tx) => tx.prepare('UPDATE import_items SET said_count = NULL, said_digest = NULL').run([]));
   writeFileSync(join(root, EXPORT), exported({ id: 'boat', said: [...was, ...NEW, 'Good.'] }));
   await bringAgain(x, { root });
-  assert.deepEqual(here(x).map((all) => all.slice(-3)), [[...NEW, 'Good.']]);
+  assert.deepEqual(
+    here(x).map((all) => all.slice(-3)),
+    [[...NEW, 'Good.']],
+  );
   x.d.store.tx((tx) => tx.prepare('UPDATE import_items SET said_count = NULL, said_digest = NULL').run([]));
   writeFileSync(join(root, EXPORT), exported({ id: 'boat', said: [...was, 'Is it?', ...NEW, 'Good.'] }));
   const { report } = await x.bring({ root });
@@ -127,7 +141,9 @@ test('chats.same: nothing more of a conversation is written once another import 
   const file = 'sessions/2026-06-01.jsonl';
   const { id } = await x.bring({ root: oldFolder(t, { [file]: talkOf(900) }) });
   const done = midway(t, x, () => {
-    x.d.store.tx((tx) => tx.prepare("UPDATE import_items SET said_count = 3, said_digest = 'another'").run([]));
+    x.d.store.tx((tx) =>
+      tx.prepare("UPDATE import_items SET said_count = 3, said_digest = 'another'").run([]),
+    );
     return Promise.resolve();
   });
   const { report } = await x.keepChats(id);
@@ -245,7 +261,8 @@ test('chats.names: a key in the place of a name is in no report and no file, who
   const x = await importStart(t);
   // Where the name is cut off, a half of the key would be left.
   const names = [CHAT_KEY, `The mooring list and the gate of the yard: ${CHAT_KEY}`];
-  const all = (more: string[]): string => exported(...names.map((n) => ({ id: n, said: [...FOUR, ...more] })));
+  const all = (more: string[]): string =>
+    exported(...names.map((n) => ({ id: n, said: [...FOUR, ...more] })));
   const root = oldFolder(t, { [EXPORT]: all([]) });
   const { id } = await x.bring({ root });
   assert.deepEqual(isKept(x, CHAT_KEY.slice(0, 14)), []);

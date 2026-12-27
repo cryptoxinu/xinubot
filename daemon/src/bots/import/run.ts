@@ -595,10 +595,7 @@ export class Run {
       some.map(({ p, item }): ReportItem => {
         const said: About = {
           ...{ ...item, as: 'fact', target: `space:${space}` },
-          notes: [
-            ...item.notes,
-            ...(hasOddCharacters(p.text) ? [ODD_NOTE] : []),
-          ],
+          notes: [...item.notes, ...(hasOddCharacters(p.text) ? [ODD_NOTE] : [])],
         };
         if (++this.#facts > MOST_FACTS) return skip(said, 'over_limit', `more than ${MOST_FACTS} things`);
         const fact = memory().read({
@@ -722,8 +719,12 @@ export class Run {
       return {
         path,
         replaces: [
-          ...(there === null ? [] : ['it takes the place of the note that an earlier import of this file brought']),
-          ...(waiting.length === 0 ? [] : ['it takes the place of an older line of this file that still waited']),
+          ...(there === null
+            ? []
+            : ['it takes the place of the note that an earlier import of this file brought']),
+          ...(waiting.length === 0
+            ? []
+            : ['it takes the place of an older line of this file that still waited']),
         ],
       };
     }
