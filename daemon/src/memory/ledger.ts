@@ -166,9 +166,7 @@ export class Ledger {
     // One name can be that of the dentist and of the therapist.
     const isTwin = (x: Fact): boolean =>
       isOneKey(x.predicate, clean.predicate) || [x, clean].some((f) => secondOf(f.predicate) === '');
-    const twin = rivals.find(
-      (x) => this.same(t, x.value, clean.value) && isOneMatter(x, clean) && isTwin(x),
-    );
+    const twin = rivals.find((x) => this.same(t, x.value, clean.value) && isOneMatter(x, clean) && isTwin(x));
     if (twin !== undefined && (there === null || !this.same(t, there.value, clean.value))) {
       there = twin;
       clean = { ...clean, predicate: twin.predicate };
