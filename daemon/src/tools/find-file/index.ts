@@ -34,8 +34,10 @@ const TIMEOUT_MS = 45_000;
 const HAND_MS = 120_000;
 /** As long as a question to the owner. */
 const ANSWER_MS = 24 * 60 * 60_000;
-/** For one request (rule 1). */
+/** For one run, whether its card was answered, put away or replaced since (rule 1). */
 const MOST_SEARCHES = 3;
+/** The runs whose searches are remembered beside the rows, for those that are under way or have failed. */
+const MOST_RUNS = 200;
 
 export interface FindToolParts {
   store: () => Store;
@@ -81,6 +83,22 @@ const FOR = {
 
 /** Finds a file of the owner by its name and its facts, and opens none before the owner has tapped it (R-180). */
 export function findFileTool(p: FindToolParts): Tool {
+  /** Two searches of a run can go on at once, and one that broke off has asked every place and left no row. */
+  const begun = new Map<string, number>();
+  function nextTurn(runId: string): number {
+    const turn = Math.max(begun.get(runId) ?? 0, p.store().readTx((r) => p.picks().searchesOf(r, runId))) + 1;
+    if (turn > MOST_SEARCHES)
+      throw new XinuError(
+        'conflict',
+        'that were three searches for one request. Tell the owner what was not found and where you looked, and ask for a name, a date, a sender or another place',
+      );
+    begun.delete(runId);
+    begun.set(runId, turn);
+    const [oldest] = begun.keys();
+    if (begun.size > MOST_RUNS && oldest !== undefined) begun.delete(oldest);
+    return turn;
+  }
+
   /** From the row of the draft and never from the model: to whom it goes, and that it is as the model saw it. */
   function goalOf(to: SearchArgs['for'], ctx: ToolContext): Goal {
     if (to === undefined) return { kind: 'chat' };
@@ -99,14 +117,17 @@ export function findFileTool(p: FindToolParts): Tool {
     const { runId, threadId, bot, space, signal } = ctx;
     const goal = goalOf(a.for, ctx);
     const before = p.store().readTx((r) => p.picks().openOf(r, runId));
-    const turn = (before?.searches ?? 0) + 1;
-    if (turn > MOST_SEARCHES)
-      throw new XinuError(
-        'conflict',
-        'that were three searches for one request. Tell the owner what was not found and where you looked, and ask for a name, a date, a sender or another place',
-      );
+    const turn = nextTurn(runId);
     const { askedBy } = p.contextOf(runId);
-    const found = await p.finder().find(a.query, { runId, threadId, bot, space, askedBy }, signal);
+    const found = await p
+      .finder()
+      .find(a.query, { runId, threadId, bot, space, askedBy }, signal)
+      .catch((e: unknown) => {
+        // Such a query was sent to no place, so it was no search.
+        if (e instanceof XinuError && e.code === 'invalid_argument')
+          begun.set(runId, (begun.get(runId) ?? 1) - 1);
+        throw e;
+      });
     const zone = p.store().readTx(ownerZone);
     const mine = labelsOf(found, space);
     const labels = before === null ? mine : unionLabels(mine, before.labels);

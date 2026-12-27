@@ -174,7 +174,7 @@ export class Drives implements CloudFiles {
   keep(
     a: CloudAccount,
     fileId: string,
-    o: { maxBytes: number; signal?: AbortSignal },
+    o: { maxBytes: number; signal?: AbortSignal; expected?: string },
   ): Promise<{ blob: string; name: string; labels: Labels }> {
     return this.#bring(a, fileId, { ...o, mayPrint: true }, async ({ path, file, labels, maxBytes }) => {
       const mediaType = isOnlyThere(file) ? PDF : typeOf(file.mediaType);
@@ -188,7 +188,7 @@ export class Drives implements CloudFiles {
   #bring<T>(
     a: CloudAccount,
     fileId: string,
-    o: { runId?: string; maxBytes: number; signal?: AbortSignal; mayPrint?: true },
+    o: { runId?: string; maxBytes: number; signal?: AbortSignal; mayPrint?: true; expected?: string },
     keep: (one: Brought) => Promise<T>,
   ): Promise<T> {
     const { signal, runId } = o;
@@ -196,6 +196,8 @@ export class Drives implements CloudFiles {
     const by = { fileId, signal, ...(runId === undefined ? {} : { runId }) };
     return this.#work(a, by, async (drive, line) => {
       const before = await drive.meta(line, fileId);
+      if (o.expected !== undefined && stateIn(before) !== o.expected)
+        throw new XinuError('conflict', 'the file has changed since it was chosen');
       const isPrint = o.mayPrint === true && isPrinted(before);
       if (isOnlyThere(before) && !isPrint) throw onlyThere();
       const quarantine = this.#mine + randomUUID();

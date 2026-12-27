@@ -86,6 +86,12 @@ export interface Checked {
   size: number;
 }
 
+/** `expected`: what `check` has just said. Of a file that is another one by now nothing is kept, and `conflict` is thrown. */
+export interface Fetching {
+  maxBytes: number;
+  signal: AbortSignal;
+  expected: Checked;
+}
 export interface Fetched {
   blob: string;
   labels: Labels;
@@ -117,7 +123,7 @@ export interface FileSource {
   /** Of an account with files: what the tools for sheets and texts call this file, to read and to change it there. */
   onlineOf?(ref: string): OnlineAt;
   /** The bytes, as a stored file. Only after a pick of the owner. */
-  fetch(ref: string, o: { maxBytes: number; signal: AbortSignal }): Promise<Fetched>;
+  fetch(ref: string, o: Fetching): Promise<Fetched>;
 }
 
 export type Why = 'name' | 'content' | 'kind' | 'date' | 'who' | 'picked_before' | 'used_before';

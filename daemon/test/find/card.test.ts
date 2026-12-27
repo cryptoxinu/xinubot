@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { XinuError } from '../../src/errors.ts';
 import { textTokens } from '../../src/prompt/estimate.ts';
-import { findStart, textAt } from '../support/find-start.ts';
+import { heldFile, placeAttachments } from '../../src/tools/files/attachments.ts';
+import { type EngineTest, queueRun } from '../support/engine-start.ts';
+import { fakeModule } from '../support/fake-start.ts';
+import { type FindTest, findStart, textAt } from '../support/find-start.ts';
 
 const names = (files: readonly { name: string }[]): string[] => files.map((f) => f.name);
 const STRANGER = 'dev_01JZ0000000000000000000009';
@@ -302,4 +306,118 @@ test('find.purge: the words, the names and the choice go with their chat', async
   await purger.written(f.x.tx((tx) => purger.begin(tx, gone, false)));
   await purger.idle();
   assert.equal(f.x.count('SELECT count(*) AS n FROM find_picks'), 0);
+});
+
+/** The owner searches for a file and taps the first one. Gives the id of the tap. */
+async function tapped(f: FindTest, chat: string, to: Parameters<FindTest['finds']>[2]): Promise<string> {
+  await f.finds(chat, ['lease'], to);
+  f.answers(f.cards(chat).at(-1)?.id ?? '', { action: 'pick', candidate: '1-1' });
+  return textAt(await f.resumes(chat, 'answer'), 'pickId');
+}
+
+test('find.pick.version: a file that is replaced after the last look is not handed over, and the next tap means the new one', async (t) => {
+  const f = await findStart(t);
+  f.place.put('a', 'Lease flat.pdf', { bytes: 'version A' });
+  const chat = await f.chat();
+  const pickId = await tapped(f, chat, { for: { kind: 'work' } });
+  f.place.before = () => {
+    f.place.put('a', 'Lease flat.pdf', { bytes: 'version B' });
+    f.place.before = () => undefined;
+  };
+  const got = await f.use(chat, 'hand_over', { pickId });
+  assert.equal(got.value['handedOver'], false, JSON.stringify(got.value));
+  assert.deepEqual(f.given(chat), []);
+  const again = f.cards(chat).at(-1);
+  assert.match(again?.body.problem ?? '', /has changed/);
+  // One more tap is enough, for the card is bound to the file as it is now.
+  f.answers(again?.id ?? '', { action: 'pick', candidate: '1-1' });
+  const next = textAt(await f.resumes(chat, 'answer'), 'pickId');
+  assert.equal((await f.use(chat, 'hand_over', { pickId: next })).value['handedOver'], true);
+  assert.equal(f.given(chat).length, 1);
+});
+
+test('find.pick.draft_first: a draft that goes to somebody else by now is seen before its file is asked for', async (t) => {
+  const draft = { audience: 'dana', rev: 1 };
+  const drafts = {
+    boundTo(_: unknown, { rev }: { rev: number }) {
+      if (rev !== draft.rev) throw new XinuError('conflict', 'the draft has another revision');
+      return { audience: draft.audience };
+    },
+    attach: () => ({ rev: 2 }),
+  };
+  const f = await findStart(t, {
+    modules: [fakeModule('voices', { wire: (h) => void h.provide('drafts', drafts as never) })],
+  });
+  f.place.put('a', 'Lease flat.pdf');
+  const taps = async (): Promise<{ chat: string; pickId: string }> => {
+    Object.assign(draft, { audience: 'dana', rev: 1 });
+    const chat = await f.chat();
+    const pickId = await tapped(f, chat, { for: { kind: 'draft', draftId: 'drf_1', rev: 1 } });
+    f.place.calls.length = 0;
+    return { chat, pickId };
+  };
+  for (const now of [{ audience: 'eve' }, { rev: 2 }]) {
+    const { chat, pickId } = await taps();
+    Object.assign(draft, now);
+    const got = await f.use(chat, 'hand_over', { pickId });
+    assert.match(textAt(got, 'why'), /draft has changed/);
+    assert.deepEqual([f.place.calls, f.given(chat)], [[], []], 'its place was asked');
+  }
+  // It changes while the place answers that the file is still there.
+  const { chat, pickId } = await taps();
+  f.place.meanwhile = () => Promise.resolve(void Object.assign(draft, { audience: 'eve' }));
+  assert.match(textAt(await f.use(chat, 'hand_over', { pickId }), 'why'), /draft has changed/);
+  assert.deepEqual([f.place.calls, f.given(chat)], [['check a'], []], 'its bytes were read');
+});
+
+test('find.unattended.stored: what the owner chose for one run is not there for a run without them, until a tap of its own', async (t) => {
+  const f = await findStart(t);
+  f.place.put('a', 'Lease flat.pdf');
+  const chat = await f.chat();
+  const handed = await f.use(chat, 'hand_over', { pickId: await tapped(f, chat, { for: { kind: 'work' } }) });
+  const [path, digest] = [textAt(handed, 'path'), textAt(handed, 'sha256')];
+  const has = async (runId: string): Promise<[boolean, boolean]> => {
+    const workspaces = f.x.port('workspaces');
+    await placeAttachments({ store: () => f.x.store, workspaces }, { runId, threadId: chat });
+    const isPlaced = workspaces.look(runId).has(`files/${path}`);
+    return [isPlaced, f.x.store.readTx((r) => heldFile(r, digest, { runId, threadId: chat })) !== null];
+  };
+  const run = (attended: boolean): string =>
+    queueRun(f.x as unknown as EngineTest, { thread: chat, attended });
+  assert.deepEqual(await has(run(true)), [true, true], 'the owner is there and goes on with it');
+  const alone = run(false);
+  assert.deepEqual(await has(alone), [false, false], 'a stored choice was enough');
+
+  // It finds the file, and asks with a card of its own.
+  const got = await f.finds(chat, ['lease'], { for: { kind: 'work' } });
+  assert.equal(got.wait?.needs, 'question');
+  const card = f.cards(chat).at(-1);
+  f.answers(card?.id ?? '', { action: 'pick', candidate: card?.body.candidates[0]?.id ?? '' });
+  const pickId = textAt(await f.resumes(chat, 'answer'), 'pickId');
+  assert.equal((await f.use(chat, 'hand_over', { pickId })).value['handedOver'], true);
+  assert.deepEqual(await has(alone), [true, true]);
+  assert.deepEqual(await has(run(false)), [false, false], 'and the next one asks again');
+});
+
+test('find.card.runs: three searches are all that a run has, also when its card was answered, and when they go on at once', async (t) => {
+  const f = await findStart(t);
+  f.place.put('a', 'Lease flat.pdf');
+  const chat = await f.chat();
+  const searches = (): number => f.place.calls.filter((c) => c === 'search').length;
+  for (let n = 1; n <= 3; n += 1) {
+    await f.finds(chat, ['lease'], { for: { kind: 'work' } });
+    assert.equal(f.answers(f.cards(chat).at(-1)?.id ?? '', { action: 'none' }), 'final');
+    f.x.tx((tx) => void tx.prepare('UPDATE find_picks SET is_no = 0').run());
+  }
+  await assert.rejects(f.finds(chat, ['lease']), { code: 'conflict' });
+  assert.equal(searches(), 3);
+
+  const other = await f.chat();
+  const all = await Promise.allSettled([1, 2, 3, 4, 5].map(() => f.finds(other, ['lease'])));
+  assert.equal(all.filter((x) => x.status === 'fulfilled').length, 3);
+  assert.equal(searches(), 6);
+  // What cannot be asked at all is no search.
+  const third = await f.chat();
+  for (let n = 0; n < 4; n += 1) await assert.rejects(f.finds(third, []), { code: 'invalid_argument' });
+  assert.equal((await f.finds(third, ['lease'])).value['found'], true);
 });

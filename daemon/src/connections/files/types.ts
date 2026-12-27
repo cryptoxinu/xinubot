@@ -123,11 +123,12 @@ export interface CloudFiles {
   /**
    * Into the store, for a file that the owner has chosen. A document or a presentation that exists at the service alone
    * comes as a PDF that the service makes of it, and `name` says so. A sheet is never made into something else (rule 55).
+   * `expected`: its state, by `stateIn`, when it was chosen. In any other one nothing is read of it, and `conflict` is thrown.
    */
   keep(
     a: CloudAccount,
     fileId: string,
-    o: { maxBytes: number; signal?: AbortSignal },
+    o: { maxBytes: number; signal?: AbortSignal; expected?: string },
   ): Promise<{ blob: string; name: string; labels: Labels }>;
 }
 
@@ -248,7 +249,8 @@ const folded = (text: string): string =>
 
 /** What changes with what is in the file. The number of one that exists at the service alone counts every look at it. */
 export const stateIn = (f: CloudFile): string =>
-  f.size === 0 && f.mediaType.startsWith('application/vnd.google-apps.')
+  // One of which its service names no version has at least the time of its last change.
+  f.version === '' || (f.size === 0 && f.mediaType.startsWith('application/vnd.google-apps.'))
     ? `changed ${f.dates.changed}`
     : f.version;
 

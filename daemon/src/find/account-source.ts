@@ -4,7 +4,7 @@ import type { Account } from '../connections/types.ts';
 import { needsOwner } from '../connectors/mail/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
-import type { Asked, Checked, Fetched, FileSource, SourceHit } from './types.ts';
+import type { Asked, Checked, Fetched, Fetching, FileSource, SourceHit } from './types.ts';
 
 /** After a question that nothing answered: with so many of its words alone, the longest first. */
 const MOST_ALONE = 2;
@@ -79,7 +79,7 @@ export function accountSource(
     /** Whether the part of the daemon that reads such accounts is on. */
     isOn: () => Promise<boolean>;
     check(ref: string, signal: AbortSignal): Promise<Checked | null>;
-    fetch(ref: string, o: { maxBytes: number; signal: AbortSignal }): Promise<Fetched>;
+    fetch(ref: string, o: Fetching): Promise<Fetched>;
   },
 ): FileSource {
   const { id, space } = p.account;

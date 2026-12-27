@@ -282,20 +282,31 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
       return typeof at === 'string' ? at : { version: versionOf(at.s), size: at.s.size };
     },
     pathOf: (ref) => join(folder.path, ref),
-    async fetch(ref, { maxBytes, signal }) {
+    async fetch(ref, { maxBytes, signal, expected }) {
       p.files().room();
       const at = await look(ref);
       if (at === 'gone') throw new XinuError('not_found', 'this file is not there any more');
       if (at === 'not_allowed') throw new XinuError('policy_blocked', 'this file is not open to this space');
       if (at.s.size > maxBytes) throw new XinuError('invalid_argument', 'the file is too large');
       const { real } = at;
+      const mustBeSame = (s: Stats): void => {
+        if (versionOf(s) !== expected.version)
+          throw new XinuError('conflict', 'the file has changed since it was looked at');
+      };
+      mustBeSame(at.s);
       const digest = await digestOf(real, () => signal.throwIfAborted());
       const labels = await ownIn(p.files(), { folderId: folder.id }, mine.labels, {
         ...{ paths: [real], digests: [digest] },
       });
       const file = await openReal(real, constants.O_RDONLY);
+      // What it throws at its end reaches the store, which then keeps nothing.
+      const whole = async function* (): AsyncGenerator<Uint8Array> {
+        mustBeSame(await file.stat());
+        yield* file.createReadStream({ autoClose: false, signal }) as AsyncIterable<Uint8Array>;
+        mustBeSame(await file.stat());
+      };
       try {
-        const { sha256: blob } = await p.blobs().put(file.createReadStream({ autoClose: false, signal }), {
+        const { sha256: blob } = await p.blobs().put(whole(), {
           ...{ mediaType: typeByEnding(basename(real)), origin: 'untrusted', labels, maxBytes },
         });
         if (blob !== digest) throw new XinuError('conflict', 'the file has changed while it was read');

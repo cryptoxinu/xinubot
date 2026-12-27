@@ -57,6 +57,11 @@ export class NotHad extends Error {
 
 /** What a draft takes of a file that the owner has chosen for it. */
 export interface AttachPort {
+  /** Throws unless it is still at this revision and can be changed. */
+  boundTo(
+    r: Pick<Tx, 'prepare'>,
+    q: { draftId: string; rev: number; space: string; threadId: string },
+  ): { audience: string };
   attach(t: Tx, to: Extract<Goal, { kind: 'draft' }>, file: StoredFile, labels: Labels): { rev: number };
 }
 export interface HandParts {
@@ -98,7 +103,9 @@ export class Hands {
     const { store, picks } = this.#p;
     const { picked: key } = s;
     if (key === null) throw new XinuError('invalid_argument', 'the owner has not chosen a file on this card');
-    store().readTx((r) => this.#mustHold(r, s));
+    // Before its place is asked at all, and once more right before the bytes are.
+    const mustBeMeant = (): void => store().readTx((r) => this.#mustBeMeant(r, s.id));
+    mustBeMeant();
     const source = (this.#p.sources ?? sourcesFor)(this.#p.askerOf(s.runId)).find((x) => x.id === key.source);
     // Its folder, its account or its space is no longer one of this run.
     if (source === undefined) throw new NotHad('not_allowed');
@@ -112,11 +119,18 @@ export class Hands {
     const [path, online] = [source.pathOf?.(key.ref), source.onlineOf?.(key.ref)];
     const liesAt = path ?? online;
     if (now.size > MOST_BYTES) throw new NotHad('too_large', {}, path);
+    mustBeMeant();
+    const fetching = { maxBytes: MOST_BYTES, signal, expected: now };
     const {
       blob,
       labels,
       name = key.name,
-    } = await reached(signal, () => source.fetch(key.ref, { maxBytes: MOST_BYTES, signal }), online);
+    } = await reached(signal, () => source.fetch(key.ref, fetching), online).catch(async (e: unknown) => {
+      if (!(e instanceof NotHad) || e.why !== 'changed') throw e;
+      // The owner is asked again, and the next tap is bound to the file as it is by then.
+      const next = await reached(signal, () => source.check(key.ref, signal));
+      throw typeof next === 'string' ? new NotHad(next) : new NotHad('changed', next);
+    });
     // A digest of the place's own kind says nothing of ours.
     if (key.digest !== undefined && /^[0-9a-f]{64}$/.test(key.digest) && key.digest !== blob)
       throw new NotHad('changed', now);
@@ -135,7 +149,7 @@ export class Hands {
         ...{ threadId: s.threadId, runId: s.runId, createdBy: 'engine', labels, kind: 'file' },
         body: { blob, name },
       });
-      picks.used(t, there, blob);
+      picks.used(t, there, { blob, name });
       return {
         ...{ blob, name, size, labels, cardId },
         ...(draftRev === undefined ? {} : { draftRev }),
@@ -153,11 +167,25 @@ export class Hands {
       .get([s.deviceId]);
     if (by === undefined) throw new NotHad('not_allowed');
   }
+  /** The tap holds, and what the file is for is still what it was then: a draft at its revision, to the same people. */
+  #mustBeMeant(r: Pick<Tx, 'prepare'>, id: string): void {
+    const s = this.#p.picks.byId(r, id);
+    if (s === null) throw new NotHad('gone');
+    this.#mustHold(r, s);
+    if (s.goal.kind !== 'draft') return;
+    const { draftId, rev, audience } = s.goal;
+    const { space, threadId } = s;
+    const is = this.#asked((drafts) => drafts.boundTo(r, { draftId, rev, space, threadId }).audience);
+    if (is !== audience) throw new NotHad('draft_changed');
+  }
   #attach(t: Tx, to: Extract<Goal, { kind: 'draft' }>, file: StoredFile, labels: Labels): number {
+    return this.#asked((drafts) => drafts.attach(t, to, file, labels).rev);
+  }
+  #asked<T>(ask: (drafts: AttachPort) => T): T {
     const drafts = this.#p.drafts();
     if (drafts === null) throw new NotHad('draft_changed');
     try {
-      return drafts.attach(t, to, file, labels).rev;
+      return ask(drafts);
     } catch (e) {
       if (e instanceof XinuError && ['conflict', 'not_found'].includes(e.code))
         throw new NotHad('draft_changed');

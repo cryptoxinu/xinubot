@@ -47,9 +47,11 @@ function cloudSource(
       const f = await p.cloud().meta(account, ref, signal);
       return { version: stateIn(f), size: f.size };
     },
-    fetch(ref, o) {
+    fetch(ref, { maxBytes, signal, expected: { version } }) {
       p.room();
-      return p.cloud().keep(account, ref, o);
+      return p
+        .cloud()
+        .keep(account, ref, { maxBytes, signal, ...(version === undefined ? {} : { expected: version }) });
     },
   });
   return { ...source, onlineOf: (fileId) => ({ account: account.id, fileId }) };

@@ -3,6 +3,7 @@ import {
   appendFileSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -71,6 +72,8 @@ function lab(t: TestContext) {
     );
   const s = tempStore(t);
   const brought: string[] = [];
+  /** What happens in the middle of a copy, when its digest is known and its bytes are not. */
+  const midway = { does: (): void => undefined };
   const parts = {
     folders: {
       ...{ layers, list: (space?: string) => inSpace(space).filter(isThere) },
@@ -78,7 +81,12 @@ function lab(t: TestContext) {
     },
     guard: new FileGuard({ dataRoot: data, spaceOf: () => 'personal', layers }),
     room: () => undefined,
-    outside: { anyOf: (paths: string[]) => Promise.resolve(paths.some((p) => brought.includes(p))) },
+    outside: {
+      anyOf(paths: string[]) {
+        midway.does();
+        return Promise.resolve(paths.some((p) => brought.includes(p)));
+      },
+    },
   } as unknown as FileParts;
   const calls: Ask[] = [];
   const host: { says: ((p: Ask) => Told) | null; knows: Saying[] } = { says: null, knows: [] };
@@ -99,7 +107,7 @@ function lab(t: TestContext) {
       { ...asker, space },
     );
   const papers = (): FileSource => sources().find((x) => x.id === 'host:Papers') ?? assert.fail();
-  return { root, put, all, host, calls, brought, sources, papers, s };
+  return { root, put, all, host, calls, brought, midway, sources, papers, s };
 }
 const told = (paths: (string | Told['hits'][number])[], more: Partial<Told> = {}): Told => ({
   hits: paths.map((p) => (typeof p === 'string' ? { path: p, type: 'application/pdf' } : p)),
@@ -241,7 +249,7 @@ test('find.folders.taken: only the file of the hit, as it is now and while it is
   assert.ok(typeof before === 'object');
   assert.equal(before.size, 9);
   assert.equal(source.pathOf?.('flat/Lease.pdf'), at);
-  const o = { maxBytes: 100, signal: to.signal };
+  const o = { maxBytes: 100, signal: to.signal, expected: before };
   const { blob, labels } = await source.fetch('flat/Lease.pdf', o);
   const parts: Uint8Array[] = [];
   for await (const part of x.s.blobs.open(blob)) parts.push(part);
@@ -255,6 +263,8 @@ test('find.folders.taken: only the file of the hit, as it is now and while it is
   appendFileSync(at, ', signed');
   const after = await look();
   assert.ok(typeof after === 'object' && after.version !== before.version);
+  // What the owner chose is the file as it was, and none that came to lie there since is taken for it.
+  await assert.rejects(source.fetch('flat/Lease.pdf', o), codeIs('conflict'));
   for (const ref of ['../elsewhere/x', '/etc/hosts', 'firm/Lease.pdf', '.ssh/id', 'lease.pem'])
     assert.equal(await source.check(ref, to.signal), 'not_allowed', ref);
   rmSync(at);
@@ -346,4 +356,30 @@ test('daemon.find.folder: a file of an opened folder is found by its text, tappe
   assert.equal(readFileSync(path, 'utf8'), text);
   assert.deepEqual(d.rows("SELECT id FROM actions WHERE tool <> 'find_file'"), []);
   assert.equal(d.lines.join('').includes('Harbour'), false, 'no name in the log');
+});
+
+test('find.folders.version: a file that is written to between the last look and the end of the copy is not taken', async (t) => {
+  const x = lab(t);
+  const at = x.put('papers/Lease.pdf', 'version A');
+  const source = x.papers();
+  const expected = await source.check('Lease.pdf', to.signal);
+  assert.ok(typeof expected === 'object');
+  const kept = (): number => readdirSync(x.s.dir.blobs, { withFileTypes: true }).filter((f) => f.isFile()).length;
+  const before = kept();
+  // The same length, so that only the time of the change tells them apart.
+  writeFileSync(at, 'version B');
+  await assert.rejects(source.fetch('Lease.pdf', { maxBytes: 100, signal: to.signal, expected }), codeIs('conflict'));
+  assert.equal(kept(), before, 'something of it was kept');
+  const now = await source.check('Lease.pdf', to.signal);
+  assert.ok(typeof now === 'object');
+  const again = { maxBytes: 100, signal: to.signal, expected: now };
+  x.midway.does = () => writeFileSync(at, 'version C');
+  await assert.rejects(source.fetch('Lease.pdf', again), codeIs('conflict'));
+  assert.equal(kept(), before, 'the bytes of another version were kept');
+
+  x.midway.does = () => undefined;
+  const last = await source.check('Lease.pdf', to.signal);
+  assert.ok(typeof last === 'object');
+  await source.fetch('Lease.pdf', { ...again, expected: last });
+  assert.equal(kept(), before + 1);
 });
