@@ -172,7 +172,7 @@ public final class HostCore: Sendable {
           await near?.serves(daemon.pid)
           _ = await service.serve(daemon.channel) { peer in
             line.now.withLock { $0 = Greeting(peer: peer, at: clock.now()) }
-            machine?.met()
+            machine?.met(peer)
             greeted()
             Self.tell(peer, line, service)
             Task { await network?.greeted() }
