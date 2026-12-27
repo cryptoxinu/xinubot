@@ -666,7 +666,10 @@
       "additionalProperties": false,
       "required": ["place"],
       "properties": {
-        "place": { "type": "string", "enum": ["connection_sheet", "import_folder", "import_list", "editor_at"] },
+        "place": {
+          "type": "string",
+          "enum": ["connection_sheet", "import_folder", "import_list", "editor_at"]
+        },
         "id": { "type": "string" },
         "values": { "$ref": "common.json#/$defs/JsonObject" }
       }
