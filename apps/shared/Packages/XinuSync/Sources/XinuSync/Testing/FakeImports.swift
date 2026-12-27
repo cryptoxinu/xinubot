@@ -1,6 +1,7 @@
 #if DEBUG
   import Foundation
   import XinuProtocol
+  import XinuSigning
 
   /// An invented earlier assistant on the way over, with a line of every kind that the list has. It reads no file.
   public struct FakeImports: Sendable {
@@ -158,7 +159,8 @@
       guard let chats = conversations else { return nil }
       if [.open, .failed].contains(chats.state) {
         conversations?.state = isSlow ? .reading : .kept
-        (conversations?.importId, conversations?.kept) = ("imp_chats", chats.count)
+        conversations?.importId = "imp_chats"
+        conversations?.kept = chats.count
       }
       return conversations?.importId
     }
