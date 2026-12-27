@@ -162,7 +162,9 @@ export class Finder {
 const piecesOf = (url: string): string[] => {
   const at = URL.parse(url);
   if (at === null) return [];
-  return [...at.pathname.split('/').map(decoded), ...at.searchParams.values()].map(flat).filter((v) => v !== '');
+  return [...at.pathname.split('/').map(decoded), ...at.searchParams.values()]
+    .map(flat)
+    .filter((v) => v !== '');
 };
 /**
  * Whether an address has one of these values in it, or the beginning of one: a page that goes on by itself does so with

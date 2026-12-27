@@ -9,7 +9,7 @@ import type {
   Sent,
   TabLease,
 } from '../../src/browser/types.ts';
-import { XinuError } from '../../src/errors.ts';
+import { XinuError, withMore } from '../../src/errors.ts';
 
 export const FORMS = 'https://forms.example.com';
 /** What was sent to the form at `/lost` nobody can tell: no answer to it is seen. */
@@ -131,7 +131,12 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
     const to = controls.map((c) => URL.parse(c.to?.replace('POST ', '') ?? '')?.origin ?? FORMS);
     return {
       ...{ snapshotId: `snp_${p.lease.id}_${p.look}`, url: p.url, origin: FORMS, fields, controls },
-      ...{ sendsTo: [...new Set([FORMS, ...to])].sort(), sendsAt: controls.flatMap((c) => c.to ?? []), documents: [FORMS], scripts: [] },
+      ...{
+        sendsTo: [...new Set([FORMS, ...to])].sort(),
+        sendsAt: controls.flatMap((c) => c.to ?? []),
+        documents: [FORMS],
+        scripts: [],
+      },
       ...{ along: [], loose: [], unread: 0, count: fields.length, text, said: [{ origin: FORMS, text }] },
       ...{ payment: FREE, money: moneyLines([text]), ...pressedIn(p) },
     };
@@ -173,8 +178,7 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
       return { sent: site?.upload?.(files.length - 1) ?? { is: 'nothing' } };
     } else if (act.kind === 'click' && (act.ref === SEND || site !== undefined)) {
       const led = site?.press(act.ref, p.at);
-      if (led?.wanted === undefined)
-        sent.push({ url: p.url, values: [...p.typed.values()], ref: act.ref });
+      if (led?.wanted === undefined) sent.push({ url: p.url, values: [...p.typed.values()], ref: act.ref });
       if (led === undefined) p.isSent = true;
       else {
         if (led.page !== p.at) p.typed = new Map();
@@ -209,9 +213,13 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
       form: (l) => Promise.resolve(factsOf(at(l))),
       async press(l, _snapshotId, act, o) {
         const p = at(l);
-        // As the real one: before the act, and when the pointer is there.
-        for (let i = 0; i < 2; i++)
-          await o.check({ class: 'write', form: () => Promise.resolve(factsOf(p)) });
+        // As the real one: before the act, and when the pointer is there. A no proves that the page was given nothing.
+        try {
+          for (let i = 0; i < 2; i++)
+            await o.check({ class: 'write', form: () => Promise.resolve(factsOf(p)) });
+        } catch (e) {
+          throw e instanceof XinuError ? withMore(e, { applied: false }) : e;
+        }
         return does(p, act, o.files?.map((f) => f.name) ?? []) as ActResult;
       },
       capture: () => Promise.reject(new XinuError('unsupported', 'nobody takes a picture here')),

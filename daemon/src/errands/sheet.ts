@@ -1,4 +1,12 @@
-import type { ErrandButton, ErrandChange, ErrandConsent, ErrandGap, ErrandLine, ErrandRecord, Json } from '@xinu/proto';
+import type {
+  ErrandButton,
+  ErrandChange,
+  ErrandConsent,
+  ErrandGap,
+  ErrandLine,
+  ErrandRecord,
+  Json,
+} from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { MoneyLines } from '../browser/classify.ts';
 import { namesOn } from './along.ts';
@@ -236,7 +244,11 @@ export function changesOf(before: ErrandRecord, now: ErrandRecord): ErrandChange
   return [
     ...added('Typed into', before.receives, now.receives),
     ...added('Sent to', before.carries?.to ?? [], now.carries?.to ?? []),
-    ...added('Pressed', (before.carries?.buttons ?? []).map(pressed), (now.carries?.buttons ?? []).map(pressed)),
+    ...added(
+      'Pressed',
+      (before.carries?.buttons ?? []).map(pressed),
+      (now.carries?.buttons ?? []).map(pressed),
+    ),
     ...added('Sent along by the page', before.carries?.names ?? [], now.carries?.names ?? []),
     ...(before.money?.digest === now.money?.digest
       ? []

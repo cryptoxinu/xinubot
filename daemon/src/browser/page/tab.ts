@@ -1421,7 +1421,7 @@ export class Tab {
   /** The forms in which this frame stands, in the document around it and in those around that. Null: nobody can say it. */
   async #formsAround(frame: Frame): Promise<PlaceOf[] | null> {
     const found: PlaceOf[] = [];
-    for (let at = frame; ; ) {
+    for (let at = frame; ;) {
       const parent = at.parentFrame();
       if (parent === null) return found;
       const place = await this.#soon(at.frameElement().then((el) => el.evaluate(formAround)));

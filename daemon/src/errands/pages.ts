@@ -90,7 +90,8 @@ export function coveredLines(p: SourceParts, e: Errand, page: KeptPage): PlanLin
   // Its one button is known, and adds nothing but what the sheet says of another one already.
   if (page.button === undefined && page.buttons.length > 0) return null;
   const { sends } = page.button ?? {};
-  if (sends !== undefined && !(saysValue(sends) && buttonsIn(record).some((b) => b.sends === sends))) return null;
+  if (sends !== undefined && !(saysValue(sends) && buttonsIn(record).some((b) => b.sends === sends)))
+    return null;
   const lines: PlanLine[] = [];
   const files = [...record.later.files];
   for (const f of page.fields) {

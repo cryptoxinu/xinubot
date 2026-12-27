@@ -17,7 +17,7 @@ export interface WholeAt extends RawWhole {
 }
 export interface Chosen {
   /** Whether a field or a control of this document and this place belongs to what is sent. */
-  has(origin: string, place: string): boolean;
+  has: (origin: string, place: string) => boolean;
   parts: WholeAt[];
   doubt?: NonNullable<FormFacts['doubt']>;
 }

@@ -34,6 +34,8 @@ import { everywhere, says } from '../vault/catch-lab.ts';
 const AT = `${FORMS}/form`;
 const NAME = { ref: 'e1', label: 'Full name' };
 const FREE = 'Applying is free of charge.';
+/** The engine asks for the last time this long after a press of which nobody knows the end. */
+const LOOKS_MS = 30_000;
 type Do = (seen: Seen) => Turn;
 
 interface Day extends WholeDaemon {
@@ -78,6 +80,16 @@ async function goesTo(d: Day, states: string[], values: Record<string, string>):
   return id;
 }
 
+/**
+ * Lets the engine have its last look at a press in doubt, and the run its end. One that is stopped before that waits in the
+ * middle of a step, and never ends in this process.
+ */
+async function isOver(d: Day, ends = 'outcome_unknown'): Promise<void> {
+  const [run] = d.rows('SELECT id FROM runs WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1', d.talk);
+  await d.waited(LOOKS_MS);
+  assert.equal(await d.settled(String(run?.['id']), 'needs_owner'), ends, story(d));
+}
+
 const steps = (press: PlayedSite['press']): PlayedSite => ({
   pages: [
     { text: `Step 1 of 3\n${FREE}`, fields: [NAME], controls: [sends('e3', 'Next', '/2')] },
@@ -99,6 +111,7 @@ test('step.unknown: after a page that the server failed on, nothing more is sent
     STEPS,
   );
   await goesTo(d, ['unconfirmed'], { 'Full name': 'Robin Lark' });
+  await isOver(d);
   assert.equal(d.forms.sent.length, 1, story(d));
   assert.deepEqual(releases(d), ['fill done', 'step unknown']);
 });
@@ -144,9 +157,7 @@ test('sheet.button: of two buttons one is named before the sheet, stands on it, 
   assert.equal(await d.ask(d.talk, asksFor(AT)), 'needs_owner', story(d));
   assert.deepEqual(formCard(d, d.talk).body.record?.carries, {
     ...{ to: [`POST ${FORMS}/founder`], names: [] },
-    buttons: [
-      { page: 1, label: 'Send application', to: `POST ${FORMS}/founder`, sends: 'role = founder' },
-    ],
+    buttons: [{ page: 1, label: 'Send application', to: `POST ${FORMS}/founder`, sends: 'role = founder' }],
   });
   const id = await fillsForm(d, d.talk, { 'Full name': 'Robin Lark' });
   await signsForm(d, d.talk);
@@ -197,7 +208,14 @@ test('errands.key: the key of the digests is a secret of this Mac, and nothing i
   assert.equal(formDigestOf(key, canonical), digest);
   for (const row of d.rows('SELECT value FROM meta'))
     assert.notEqual(formDigestOf(String(row['value']), canonical), digest, 'a row of the store is the key');
-  assert.deepEqual(finds(key, await everywhere(d)), [], 'the key is written down');
+  const places = await everywhere(d);
+  // It is handed to Xinu Host once, which is where it lies.
+  places.delete('the calls to Xinu Host as they are noted');
+  assert.deepEqual(finds(key, places), [], 'the key is written down');
+  assert.deepEqual(
+    d.mac.calls.filter((c) => JSON.stringify(c).includes(key)).map((c) => c.method),
+    ['system.secret_put'],
+  );
 });
 
 test('errands.key: without its key no form is begun, and the bot is told why', async (t) => {
@@ -283,6 +301,7 @@ for (const [what, sent, state, ledger] of [
     await until(`the form is ${state}`, () => formState(d, id) === state).catch(() =>
       assert.fail(`it is ${formState(d, id)}\n${story(d)}`),
     );
+    await isOver(d, state === 'unconfirmed' ? 'outcome_unknown' : 'succeeded');
     assert.deepEqual([d.forms.sent, releases(d)], [[], ledger], story(d));
   });
 
@@ -322,14 +341,16 @@ test('release.lookup: the page of a press in doubt stays open for the late looks
   await d.waited(5_000);
   await until('it has arrived', () => formState(d, id) === 'accepted').catch(() => assert.fail(story(d)));
   await until('its page is let go', () => d.forms.unpinned.length > 0);
-  assert.deepEqual([d.forms.sent.length, releases(d)], [1, ['fill done', 'final done']]);
+  await isOver(d, 'succeeded');
+  // The ledger keeps that nobody knew it at the time. The errand says what came of it.
+  assert.deepEqual([d.forms.sent.length, releases(d)], [1, ['fill done', 'final unknown']]);
 });
 
 test('release.lookup: after the last look in vain the page is let go', async (t) => {
   const d = await dayOf(t, { ...after('One moment, please.'), press: () => ({ page: 1 }) }, SENDS);
   const id = await goesTo(d, ['unconfirmed'], { 'Full name': 'Robin Lark' });
   assert.deepEqual(d.forms.unpinned, []);
-  await d.waited(30_000);
+  await isOver(d);
   await until('its page is let go', () => d.forms.unpinned.length > 0).catch(() => assert.fail(story(d)));
   assert.equal(formState(d, id), 'unconfirmed');
 });
@@ -337,13 +358,18 @@ test('release.lookup: after the last look in vain the page is let go', async (t)
 const THANKS = 'Thank you, we have received your application.';
 const FAILED = 'Something went wrong. Please try again.';
 for (const [what, site] of [
-  ['a word of failure from before the press still stands there', after(`${FAILED}\n${THANKS}`, `${FAILED}\n${FREE}`)],
+  [
+    'a word of failure from before the press still stands there',
+    after(`${FAILED}\n${THANKS}`, `${FAILED}\n${FREE}`),
+  ],
   ['the page only says what is left to do', after('Complete your application.')],
 ] as const)
   test(`outcome.site_said: nobody says "sent" when ${what}`, async (t) => {
     const d = await dayOf(t, site, SENDS);
     const id = await goesTo(d, ['unconfirmed', 'accepted'], { 'Full name': 'Robin Lark' });
     assert.equal(formState(d, id), 'unconfirmed', outcomeIn(d, id));
+    await isOver(d);
+    assert.equal(formState(d, id), 'unconfirmed', 'a late look took it for sent');
     assert.equal(d.forms.sent.length, 1);
   });
 

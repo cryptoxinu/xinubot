@@ -77,7 +77,15 @@ test('chrome.identities: a process that ends while it is looked at does not make
   assert.deepEqual(mac.looks, { kernel: 2, table: 1 }, 'only what is open is looked at again');
   // Its number belongs to another one now.
   const other = { ...HELPER, startedAt: 2000 };
-  assert.deepEqual(pidsOf(await identifiedBy(macOf([[MAIN, other]], (pid) => (pid === 100 ? MAIN : other)), [MAIN, HELPER])), [100]);
+  assert.deepEqual(
+    pidsOf(
+      await identifiedBy(
+        macOf([[MAIN, other]], (pid) => (pid === 100 ? MAIN : other)),
+        [MAIN, HELPER],
+      ),
+    ),
+    [100],
+  );
 });
 
 test('chrome.identities: a process that is there and that nobody can identify never counts as gone', async () => {

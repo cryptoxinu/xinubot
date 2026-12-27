@@ -124,7 +124,10 @@ export class Errands {
     );
   }
 
-  plan({ errandId, lines = [], files, buttons = [] }: PlanArgs, who: Who): { e: Errand; problems: JsonObject[] } {
+  plan(
+    { errandId, lines = [], files, buttons = [] }: PlanArgs,
+    who: Who,
+  ): { e: Errand; problems: JsonObject[] } {
     const p = this.#p;
     return p.store().tx((t) => {
       const e = errandFor(t, errandId, who);
@@ -236,7 +239,11 @@ export class Errands {
     if (map !== undefined && c !== undefined) {
       if (c.class !== 'unknown') throw new XinuError('invalid_argument', `it is known: ${c.why}`);
       const { ref, label, why } = c;
-      return { ...{ ref, label, why, page: map.page }, fields: map.fields.map((f) => f.id), button: plainButton(c) };
+      return {
+        ...{ ref, label, why, page: map.page },
+        fields: map.fields.map((f) => f.id),
+        button: plainButton(c),
+      };
     }
     const page = [...e.plan.pages, ...e.plan.more].findLast((k) => k.buttons.some((b) => b.id === control));
     const button = page?.buttons.find((b) => b.id === control);

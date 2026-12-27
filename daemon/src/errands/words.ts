@@ -59,7 +59,9 @@ const FOR = list(`
   pour, en, de, du, au, chez, avec, para, a, con, numero
 `);
 /** Behind such a word another sentence begins, whose end says nothing of the thing. */
-const ELSE = list(`and, or, but, that, which, who, und, oder, aber, sondern, et, ou, mais, qui, que, y, o, pero`);
+const ELSE = list(
+  `and, or, but, that, which, who, und, oder, aber, sondern, et, ou, mais, qui, que, y, o, pero`,
+);
 /** Behind what was done: it is so only under a condition. */
 const ONLY_IF = list(`
   if, when, once, after, unless, until, only, before, wenn, sobald, falls, nachdem, erst, nur

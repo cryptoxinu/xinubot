@@ -167,7 +167,10 @@ const distinct = (all: readonly Control[]): Button[] =>
  * The one button that is pressed on a page: the only one that goes on or sends, or the one of several that was chosen. What
  * nobody can place is chosen by the owner alone, before they sign (rule 6). Where the last press orders, there is none.
  */
-function buttonsOf(controls: readonly Control[], chosen: readonly string[]): Pick<PageMap, 'button' | 'buttons'> {
+function buttonsOf(
+  controls: readonly Control[],
+  chosen: readonly string[],
+): Pick<PageMap, 'button' | 'buttons'> {
   const known = distinct(controls.filter((c) => PRESSED.has(c.class)));
   if (known.length > 0) {
     const button =
@@ -236,7 +239,11 @@ export function mapOf(
     });
   const { button, buttons } = buttonsOf(controls, o.chosen);
   const own = [...new Set([facts.origin, ...facts.documents])].sort();
-  const all = { own, to: [...facts.sendsAt].sort(), receives: [...new Set([...own, ...facts.sendsTo])].sort() };
+  const all = {
+    own,
+    to: [...facts.sendsAt].sort(),
+    receives: [...new Set([...own, ...facts.sendsTo])].sort(),
+  };
   const wants = wantsOf(facts, fields, step);
   return {
     page,

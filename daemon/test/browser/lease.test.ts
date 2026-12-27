@@ -77,7 +77,12 @@ test('walk.held: whoever takes a tab during the last look before a press stops t
     if (looks === 2) void x.browser.hold(o.id, 'owner_sign_in').then(() => holding.resolve());
     return Promise.resolve();
   };
-  const press = x.browser.press(x.tabs.view(o), 'snp', { kind: 'click', ref: 'e1' }, { check, sends: true, signal });
+  const press = x.browser.press(
+    x.tabs.view(o),
+    'snp',
+    { kind: 'click', ref: 'e1' },
+    { check, sends: true, signal },
+  );
   await assert.rejects(press, codeIs('lease_limit'));
   assert.deepEqual([looks, presses], [2, 0]);
   await holding.promise;

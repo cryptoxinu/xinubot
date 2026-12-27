@@ -142,7 +142,7 @@ export async function step(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): Pro
   if (map.fields.length === 0 && map.controls.length === 0) return { look, is: 'unclear' };
   const is = p.store().tx((t) => {
     const now = readErrand(t, e.id);
-    const { plan, is: how } = withPage({ r: t, space: e.space, answers: p.answers() }, now, map);
+    const { plan, is: how } = withPage(sourcesIn(p, t, now), now, map);
     change(t, e.id, p.clock.now(), { plan });
     return how;
   });

@@ -17,14 +17,7 @@ import { knownLine, proposedLine } from '../../src/errands/meaning.ts';
 import { outcomeOf, wentOn } from '../../src/errands/outcome.ts';
 import type { SourceParts } from '../../src/errands/sources.ts';
 import { stepsGone } from '../../src/errands/store.ts';
-import type {
-  Errand,
-  ErrandRecord,
-  KeptField,
-  KeptPage,
-  PageMap,
-  Release,
-} from '../../src/errands/types.ts';
+import type { Errand, ErrandRecord, KeptField, KeptPage, PageMap, Release } from '../../src/errands/types.ts';
 import { requireAsSigned, undecided } from '../../src/errands/verify.ts';
 import { referenceIn, saysReceived, stepIn, stepSaid } from '../../src/errands/words.ts';
 import type { KnownAnswer } from '../../src/trackers/answers.ts';

@@ -19,7 +19,8 @@ export const saidOn = (facts: FormFacts, receives: readonly string[]): string[] 
     .filter((l) => l !== '');
 
 /** Whoever answers so may have it all the same, or has it from another try. */
-export const isOpenStatus = (status: number): boolean => status >= 500 || [408, 409, 425, 429].includes(status);
+export const isOpenStatus = (status: number): boolean =>
+  status >= 500 || [408, 409, 425, 429].includes(status);
 /** The site has given an answer to the request, and it is a no. */
 export const isRefused = ({ pressed, lastRequest }: FormFacts): boolean => {
   const status = pressed === 'seen' ? (lastRequest?.status ?? 0) : 0;
