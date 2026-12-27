@@ -1957,7 +1957,15 @@
         "state": { "type": "string", "enum": ["open", "reading", "kept", "failed"] },
         "importId": { "type": "string" },
         "kept": { "type": "integer" },
-        "leftOut": { "type": "integer" }
+        "leftOut": { "type": "integer" },
+        "pickAgain": {
+          "type": "boolean",
+          "description": "No tap brings them any more: the folder has to be picked once more. It has neither a tick nor a second try."
+        },
+        "since": {
+          "type": "integer",
+          "description": "So many have changed, gone on or come since they were counted, and stayed out as far as they did. A new import of the folder brings them."
+        }
       }
     },
     "ImportList": {

@@ -3392,8 +3392,10 @@ public struct ImportedChats: Codable, Sendable, Equatable {
   public var importId: String?
   public var kept: Int?
   public var leftOut: Int?
+  public var pickAgain: Bool?
+  public var since: Int?
 
-  public init(count: Int, from: Millis? = nil, to: Millis? = nil, state: State, importId: String? = nil, kept: Int? = nil, leftOut: Int? = nil) {
+  public init(count: Int, from: Millis? = nil, to: Millis? = nil, state: State, importId: String? = nil, kept: Int? = nil, leftOut: Int? = nil, pickAgain: Bool? = nil, since: Int? = nil) {
     self.count = count
     self.from = from
     self.to = to
@@ -3401,6 +3403,8 @@ public struct ImportedChats: Codable, Sendable, Equatable {
     self.importId = importId
     self.kept = kept
     self.leftOut = leftOut
+    self.pickAgain = pickAgain
+    self.since = since
   }
 
   public enum State: OpenEnum {

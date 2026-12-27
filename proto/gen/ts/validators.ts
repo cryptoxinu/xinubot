@@ -98450,7 +98450,7 @@ return errors === 0;
 }
 
 const checkImportedChats = validate2405;
-const schema804 = {"type":"object","additionalProperties":false,"required":["count","state"],"properties":{"count":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"from":{"$ref":"#/$defs/Millis"},"to":{"$ref":"#/$defs/Millis"},"state":{"type":"string","enum":["open","reading","kept","failed"]},"importId":{"type":"string"},"kept":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"leftOut":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991}}};
+const schema804 = {"type":"object","additionalProperties":false,"required":["count","state"],"properties":{"count":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"from":{"$ref":"#/$defs/Millis"},"to":{"$ref":"#/$defs/Millis"},"state":{"type":"string","enum":["open","reading","kept","failed"]},"importId":{"type":"string"},"kept":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"leftOut":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"pickAgain":{"type":"boolean"},"since":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991}}};
 
 function validate2405(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -98465,7 +98465,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((((key0 === "count") || (key0 === "from")) || (key0 === "to")) || (key0 === "state")) || (key0 === "importId")) || (key0 === "kept")) || (key0 === "leftOut"))){
+if(!(func2.call(schema804.properties, key0))){
 validate2405.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -98604,6 +98604,47 @@ var valid0 = _errs12 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.pickAgain !== undefined){
+const _errs14 = errors;
+if(typeof data.pickAgain !== "boolean"){
+validate2405.errors = [{instancePath:instancePath+"/pickAgain",schemaPath:"#/properties/pickAgain/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs14 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.since !== undefined){
+let data8 = data.since;
+const _errs16 = errors;
+if(!(((typeof data8 == "number") && (!(data8 % 1) && !isNaN(data8))) && (isFinite(data8)))){
+validate2405.errors = [{instancePath:instancePath+"/since",schemaPath:"#/properties/since/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(errors === _errs16){
+if((typeof data8 == "number") && (isFinite(data8))){
+if(data8 > 9007199254740991 || isNaN(data8)){
+validate2405.errors = [{instancePath:instancePath+"/since",schemaPath:"#/properties/since/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data8 < -9007199254740991 || isNaN(data8)){
+validate2405.errors = [{instancePath:instancePath+"/since",schemaPath:"#/properties/since/minimum",keyword:"minimum",params:{comparison: ">=", limit: -9007199254740991},message:"must be >= -9007199254740991"}];
+return false;
+}
+}
+}
+}
+var valid0 = _errs16 === errors;
+}
+else {
+var valid0 = true;
+}
+}
 }
 }
 }
