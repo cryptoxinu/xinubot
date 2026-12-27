@@ -1,5 +1,6 @@
 import Foundation
 import HelperTestSupport
+import Synchronization
 import Testing
 import XinuProtocol
 import XinuSigning
@@ -342,6 +343,94 @@ import XinuSigning
     #expect(bench.control.params(.daemonBackupConfigure).isEmpty)
   }
 
+  @Test(arguments: [true, false])
+  func aMissedRefreshIsTriedAgainWithoutAnotherBackup(windowOpen: Bool) async throws {
+    let paper = RecoveryKey.make()
+    _ = try await beginLegacyDrill(paper)
+    bench.control.now.withLock { $0.answers[.daemonBackupLook] = nil }
+    await model.look()
+    #expect(model.drillSince == nil && model.fault != nil)
+    #expect(try bench.service.secrets.backupKey() == paper.derive())
+    #expect(bench.control.params(.daemonBackupLook) == [[:]])
+    #expect(bench.opening.held.withLock { $0.last } == .some(nil))
+
+    // The paper is gone. Only the request to read the saved key is still owed.
+    if !windowOpen { model.forget() }
+    bench.killer.after(1)
+    try bench.control.says(.daemonBackupLook, #"{"ok":false}"#)
+    await model.follow(isPaused: false)
+    #expect(model.fault != nil)
+    let secrets = bench.service.secrets
+    let published = Mutex<String?>(nil)
+    bench.control.onBackupLook.withLock { look in
+      look = {
+        let bytes = Data(try secrets.get("backup.key").utf8)
+        let key = try JSONDecoder().decode(KeyBundle.self, from: bytes)
+        published.withLock { $0 = key.exportPub }
+      }
+    }
+    try bench.control.says(.daemonBackupLook, #"{"ok":true}"#)
+    if windowOpen { await model.look() } else { await model.follow(isPaused: false) }
+    #expect(model.fault == nil)
+    let recipient = try #require(published.withLock { $0 })
+    let key = ExportKey()
+    let locks = ExportLocks(key: try key.recipient, recovery: recipient)
+    let (bytes, _) = try PaperForm.read(key.text, as: [.export])
+    #expect(try ExportKey(bytes: bytes)?.recipient == locks.key)
+    #expect(try RecoveryKey(typed: paper.text).derive().exportPub == locks.recovery)
+    #expect(locks.key != locks.recovery)
+
+    await model.follow(isPaused: false)
+    await model.look()
+    #expect(bench.control.params(.daemonBackupLook).count == 3)
+    #expect(bench.control.params(.daemonBackupConfigure).isEmpty)
+    #expect(bench.control.params(.daemonRestoreDrill) == [[:]])
+    #expect(bench.opening.tries.withLock { $0 } == 1 && !bench.killer.hasKilled)
+  }
+
+  @Test func aRefreshIsNoLongerOwedForAReplacedKey() async throws {
+    _ = try await beginLegacyDrill(.make())
+    bench.control.now.withLock { $0.answers[.daemonBackupLook] = nil }
+    await model.follow(isPaused: false)
+    #expect(model.fault != nil)
+    let other = try RecoveryKey.make().derive()
+    try bench.service.secrets.keepBackupKey(other)
+    try bench.control.says(.daemonBackupLook, #"{"ok":true}"#)
+    await model.follow(isPaused: false)
+    #expect(model.fault == nil)
+    #expect(try bench.service.secrets.backupKey() == other)
+    #expect(bench.control.params(.daemonBackupLook) == [[:]])
+  }
+
+  @Test func anEarlierDrillCannotStandForOneThatNeverStarted() async throws {
+    let paper = RecoveryKey.make()
+    let legacy = try legacyBundle(paper)
+    try bench.service.secrets.keepBackupKey(legacy)
+    bench.place.save(try BackupPlace(bench.disk))
+    let set = #"{"name":"20261224T033000Z-e7-s1","at":1798083000000,"kept":false,"stale":false}"#
+    try status("ok", set)
+    await model.look()
+    model.askForKey()
+    model.drill.typed = paper.text
+    bench.control.now.withLock { $0.answers[.daemonBackupStatus] = nil }
+    await model.look()
+    try bench.control.says(.daemonRestoreDrill, #"{"ok":true}"#)
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"ok","lastDrillAt":1798083000000,"sets":[\#(set)],"destination":"ok","ledger":"ok"}"#
+    )
+    await model.tryKey()
+    #expect(bench.control.params(.daemonRestoreDrill).isEmpty)
+    #expect(model.stage == .tryKey && model.fault != nil)
+    try bench.control.says(.daemonRestoreDrill, #"{"ok":false}"#)
+    await model.tryKey()
+    #expect(bench.control.params(.daemonRestoreDrill) == [[:]])
+    #expect(model.stage == .tryKey && !model.drill.typed.isEmpty)
+    #expect(bench.opening.held.withLock { $0.isEmpty })
+    #expect(try bench.service.secrets.backupKey() == legacy)
+    #expect(bench.control.params(.daemonBackupLook).isEmpty)
+  }
+
   @Test func aFailedDrillLeavesTheLegacyKeyAlone() async throws {
     let legacy = try await beginLegacyDrill(.make())
     try status("ok")
@@ -374,6 +463,8 @@ import XinuSigning
     bench.killer.after(1)
     await model.look()
     #expect(bench.killer.hasKilled && model.fault != nil)
+    bench.killer.after(nil)
+    await model.follow(isPaused: false)
     #expect(try bench.service.secrets.backupKey() == legacy)
     #expect(bench.control.params(.daemonBackupLook).isEmpty)
     #expect(bench.opening.held.withLock { $0.last } == .some(nil))

@@ -57,6 +57,11 @@ public final class BackupModel {
     let exportPub: String?
   }
   private var pendingDrill: PendingDrill?
+  /// Only the public recipient waits for the daemon once the key has been saved.
+  @ObservationIgnored private var pendingRecipient: String?
+  @ObservationIgnored private var isRefreshing = false
+  private static let refreshFault =
+    "Your key is saved. Xinu Bot will try again to use it for exports."
   /// While a drill goes on: when the one before it was, 0 for never.
   var drillSince: Int? { pendingDrill?.since }
   @ObservationIgnored private let parts: BackupParts
@@ -85,6 +90,7 @@ public final class BackupModel {
     {
       await lookAtStatus(place, key)
     }
+    await refreshRecipient()
   }
 
   /// Whether the menu may lack something that `lookAtRestore` would tell it.
@@ -119,6 +125,7 @@ public final class BackupModel {
     }
     if stage == .checking || stage == .start { stage = .kept }
     await lookAtStatus(place, key)
+    await refreshRecipient()
     await lookAtDisk(place)
   }
 
@@ -137,7 +144,7 @@ public final class BackupModel {
         parts.vault.hold(nil)
       } else {
         do {
-          try await finishDrill(pending, daemon)
+          try await finishDrill(pending)
         } catch { fault = sentence(error) }
       }
     }
@@ -357,9 +364,12 @@ public final class BackupModel {
       guard let own = try parts.service.secrets.backupKey() else { throw RecoveryKey.Fault.other }
       let typed = try drill.key(under: own.fingerprint)
       guard typed.bundle.isOfTheKey(of: own) else { throw RecoveryKey.Fault.other }
-      let before = status?.lastDrillAt ?? 0
-      let _: Done = try await parts.control.daemon().call(
+      // Without a status, the date of an earlier drill could pass for this one.
+      guard let status else { throw HelperFailure(.toolFailed, "Xinu Bot does not answer") }
+      let before = status.lastDrillAt ?? 0
+      let started: Done = try await parts.control.daemon().call(
         .daemonRestoreDrill, RestoreDrillParams())
+      guard started.ok else { throw HelperFailure(.toolFailed, "the test could not start") }
       // Not before: 56 letters are not typed twice because a backup was under way.
       drill.clear()
       parts.vault.hold(try typed.paper.vaultKey())
@@ -371,7 +381,7 @@ public final class BackupModel {
     await look()
   }
 
-  private func finishDrill(_ pending: PendingDrill, _ daemon: any DaemonCalling) async throws {
+  private func finishDrill(_ pending: PendingDrill) async throws {
     do {
       defer { parts.vault.hold(nil) }
       try await parts.vault.opensInDrill()
@@ -384,7 +394,26 @@ public final class BackupModel {
       KeyBundle(
         ageIdentity: key.ageIdentity, macKey: key.macKey, fingerprint: key.fingerprint,
         vaultPoint: key.vaultPoint, exportPub: recipient))
-    let _: Done = try await daemon.call(.daemonBackupLook, Nothing())
+    pendingRecipient = recipient
+  }
+
+  /// The window and the menu both look. One request at a time, until the daemon answers yes.
+  private func refreshRecipient() async {
+    guard let recipient = pendingRecipient, !isRefreshing else { return }
+    isRefreshing = true
+    defer { isRefreshing = false }
+    do {
+      // The owner may have replaced the key while the daemon was away.
+      if try parts.service.secrets.backupKey()?.exportPub == recipient {
+        let answer: Done = try await parts.control.daemon().call(.daemonBackupLook, Nothing())
+        guard answer.ok else { throw HelperFailure(.toolFailed, "the key was not refreshed") }
+      }
+      guard pendingRecipient == recipient else { return }
+      pendingRecipient = nil
+      if fault == Self.refreshFault { fault = nil }
+    } catch {
+      if pendingRecipient == recipient && fault == nil { fault = Self.refreshFault }
+    }
   }
 
   // -- What is damaged, and two copies of one Mac
