@@ -10,6 +10,20 @@ func say(_ line: String) {
   FileHandle.standardOutput.write(Data((line + "\n").utf8))
 }
 
+/// The words of an answer; of a record each field by its code, so that nothing the dictionary tells is left out.
+func told(_ value: NSAppleEventDescriptor) -> String {
+  guard value.isRecordDescriptor, value.numberOfItems > 0 else {
+    return value.stringValue ?? "a value without words"
+  }
+  return (1...value.numberOfItems).map { place in
+    let code = value.keywordForDescriptor(at: place)
+    let letters = String(
+      bytes: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> UInt32($0)) },
+      encoding: .macOSRoman)
+    return "\(letters ?? "?") = \(value.atIndex(place)?.stringValue ?? "no words")"
+  }.joined(separator: ", ")
+}
+
 /// Runs one script in this process and says how long it took and what came, or the number of the error.
 @discardableResult
 func run(_ what: String, _ source: String, shows: Bool = true) -> String? {
@@ -28,7 +42,7 @@ func run(_ what: String, _ source: String, shows: Bool = true) -> String? {
     say("\(what): ERROR \(number) in \(ms) ms: \(message)")
     return nil
   }
-  let text = answer?.stringValue ?? "a value of \(answer?.numberOfItems ?? 0) parts"
+  let text = answer.map(told) ?? ""
   say("\(what): \(ms) ms" + (shows ? ": \(text.prefix(1200))" : ", \(text.utf8.count) bytes"))
   return text
 }
@@ -90,7 +104,8 @@ func perform() {
       lines
         + "set found to {}\nrepeat with a in accounts\nset end of found to (name of a) & \" | \" & (id of a) & \" | upgraded \" & (upgraded of a) & \" | default folder \" & (id of default folder of a)\nend repeat\nreturn found as text"
     )
-    run("everything an account says", "return (properties of account 1) as record", shows: true)
+    run("everything an account says", "return properties of account 1")
+    run("everything a folder says", "return properties of folder \"Trial\"")
     if let folder = run("folder, its id", "return id of folder \"Trial\"") {
       run(
         "the folder renamed",
