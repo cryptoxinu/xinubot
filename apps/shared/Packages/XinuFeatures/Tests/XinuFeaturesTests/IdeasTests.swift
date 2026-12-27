@@ -85,7 +85,7 @@ import XinuSync
 
   /// What a bot has to think about is asked for by the owner alone: the words wait in the field of a new talk.
   @Test func aTryOfABotIsSentByTheOwner() async throws {
-    let (demo, _, stage, model) = try await opened()
+    let (demo, workspace, stage, model) = try await opened()
     let before = await demo.daemon.threads.count
     let sent = await demo.daemon.messages.count
     let week = try #require(model.idea("week-ahead"))
@@ -94,10 +94,23 @@ import XinuSync
     await model.goOn()
     let wish = try #require(stage.wish)
     #expect(wish.bot == "poppy" && wish.words.hasPrefix("Do this once now"))
-    #expect(await demo.daemon.threads.count == before + 1)
-    let made = await demo.daemon.threads.first { $0.id == stage.talk }
-    #expect(wish.thread != nil && wish.thread == made?.id)
-    #expect(made?.space == "personal")
+    let threads = await demo.daemon.threads
+    #expect(threads.count == before + 1)
+    let made = try #require(threads.first { $0.id == stage.talk })
+    #expect(wish.thread == made.id)
+    #expect(made.space == "personal")
+
+    // The talk opens before the roster has its bot. Only the face changes when it catches up.
+    let roster = RosterModel(workspace: workspace)
+    let first = roster.face(of: made.id)
+    #expect(stage.pendingWish(for: made.id, bot: first.slug) == nil)
+    #expect(stage.pendingWish(for: made.id, bot: "atlas") == nil)
+    #expect(stage.pendingWish(for: "another-talk", bot: made.bot) == nil)
+    #expect(stage.wish == wish)
+    let ready = try #require(stage.pendingWish(for: made.id, bot: made.bot))
+    let talk = ThreadModel(made.id, workspace: workspace)
+    talk.take(ready)
+    #expect(talk.composer.text == wish.words)
     #expect(await demo.daemon.messages.count == sent)
   }
 

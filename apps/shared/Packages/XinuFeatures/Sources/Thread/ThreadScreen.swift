@@ -126,10 +126,8 @@ public struct ThreadScreen: View {
       }
       .staysOpen(workspace, while: model.isAnswering)
       .task(id: model.lacksEarlier) { await model.bringEarlier() }
-      .onChange(of: stage.wish, initial: true) { _, wish in
-        guard let wish, wish.bot == bot.slug, wish.thread == nil || wish.thread == model.id else {
-          return
-        }
+      .onChange(of: stage.pendingWish(for: model.id, bot: bot.slug), initial: true) { _, wish in
+        guard let wish, stage.wish == wish else { return }
         stage.wish = nil
         model.take(wish)
       }
@@ -505,6 +503,14 @@ public struct ThreadScreen: View {
         openThread(try await workspace.newThread(bot: thread.bot, space: thread.space).id)
       } catch { stage.problem = Words.problem(error) }
     }
+  }
+}
+
+extension Stage {
+  /// A new talk can open before the roster knows its bot. The wish becomes visible when the bot arrives.
+  func pendingWish(for thread: ThreadId, bot: Slug) -> Wish? {
+    guard let wish, wish.bot == bot, wish.thread == nil || wish.thread == thread else { return nil }
+    return wish
   }
 }
 
