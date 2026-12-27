@@ -8,8 +8,16 @@ const CALLED = 'application/x-git-upload-pack';
 export const greeting = (body: string | Buffer): Answer => ({ type: `${CALLED}-advertisement`, body });
 export const answer = (body: string | Buffer): Answer => ({ type: `${CALLED}-result`, body });
 
-/** The real git of this machine gives out the repository in `dir`, as a public server does. `at`: host and path. */
-export function serveGit(web: FixtureWeb, at: string, dir: string): void {
+/**
+ * The real git of this machine gives out the repository in `dir`, as a public server does. `at`: host and path. `opens`:
+ * what each answer with files waits for.
+ */
+export function serveGit(
+  web: FixtureWeb,
+  at: string,
+  dir: string,
+  opens: () => Promise<void> = () => Promise.resolve(),
+): void {
   const git = (input: Buffer, ...args: string[]): Buffer =>
     execFileSync('git', ['upload-pack', '--stateless-rpc', ...args, dir], {
       env: {
@@ -19,7 +27,10 @@ export function serveGit(web: FixtureWeb, at: string, dir: string): void {
       ...{ input, maxBuffer: 100_000_000, stdio: 'pipe' },
     });
   web.set(`${at}/info/refs`, () => greeting(git(Buffer.alloc(0), '--advertise-refs')));
-  web.set(`${at}/git-upload-pack`, (_, asked) => answer(git(asked.bytes)));
+  web.set(`${at}/git-upload-pack`, async (_, asked) => {
+    if (asked.body.includes('command=fetch')) await opens();
+    return answer(git(asked.bytes));
+  });
 }
 
 const lineOf = (data: string | Buffer): Buffer => {
