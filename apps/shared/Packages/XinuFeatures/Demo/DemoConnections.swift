@@ -62,6 +62,7 @@
     public func install(links: TestLinks) async {
       await daemon.turn {
         $0.beside = { try self.answer($0, $1, $2) }
+        $0.sites.signedIn = { account in self.signedIn(at: account) }
         $0.rulesBeside = RulesBeside(
           now: { self.turn { $0.rules } }, sign: { self.confirm($0) }, drop: { self.drop($0) })
       }
@@ -103,6 +104,10 @@
             "An unfinished sign-in may still be listed at Google. Ending it there can end this connection too."
           state.rows[0].noteWhere =
             "Open myaccount.google.com, then Security, then your connections, and choose Xinu Bot."
+        // Sites with an account each, one of them lost and one with a second account.
+        case "sites":
+          state.rows = rows + Self.sites
+          state.services.append(Self.site)
         case "connections_choice":
           state.rows = rows
           state.outcome = .choice(.otherAccount, shown: "alex@example.com", takenIn: nil)
@@ -164,6 +169,10 @@
         case ("POST", "accounts", 3) where words[2] == "pause":
           Self.pause(&state, words[1], true)
           return (Empty(), words[1])
+        // The pages of sites are those of the fake daemon.
+        case ("POST", "accounts", 3)
+        where words[2] == "reauth" && (try? Self.row(state, words[1]))?.service == Self.site.id:
+          return nil
         case ("POST", "accounts", 3) where words[2] == "reauth":
           return (try Self.look(&state, words[1]), words[1])
         case ("POST", "accounts", 4) where words[3] == "start":
@@ -177,6 +186,7 @@
           return (Empty(), nil)
         case ("POST", "policy", 2) where words[1] == "pending":
           guard let items = body["items"], let rules = Self.rules(items) else { return nil }
+          if let done = Self.fewer(&state, rules) { return done }
           let change = Self.ask(&state, rules)
           return (
             PolicyPendingAnswer(
@@ -239,6 +249,7 @@
     ) throws -> (any Encodable, AccountId?) {
       if let reason = state.guardReason { throw refusal(reason) }
       if text("service") == "mcp.address" { return try addServer(&state, body, text) }
+      if text("service") == site.id { return try addSite(&state, body, text) }
       if state.services.contains(where: { $0.id == text("service") && !$0.available }) {
         throw refusal("not_supported")
       }
@@ -362,6 +373,7 @@
         pause(&state, id, false)
         return id
       }
+      if let id = letIn(&state, item) { return id }
       state.rules.items.removeAll { $0.key == item.key }
       state.rules.items.append(item)
       guard
