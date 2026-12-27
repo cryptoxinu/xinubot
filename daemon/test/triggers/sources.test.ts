@@ -448,9 +448,11 @@ test('source.away: while its source is not there a firing does not run, costs no
   assert.match(answer.why ?? '', /switched off here/);
   assert.equal(lab.runs().length, 0);
 
+  await turns(true);
+  assert.deepEqual([asked, lab.states('car').at(0), lab.notices()], [2, 'due', []], 'its day begins anew');
   feed.confirm = (_, keys) => Promise.resolve({ keys });
   lab.b.worker.usual = tells('Bring it back by six.');
-  await turns(true);
+  await lab.pass(5 * MINUTE, MINUTE);
   assert.deepEqual([lab.states('car'), lab.runs().length], [['done', 'coalesced'], 1]);
   feed.add('rental:2');
   await lab.tell('registered:places');

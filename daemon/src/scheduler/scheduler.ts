@@ -17,7 +17,7 @@ import { opened, openedIn } from './delivery.ts';
 import { formOf } from './forms.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { moved, tooLate } from './missed.ts';
-import { advance, begin, foldedIn, move, setNext, takeBack, triggerKeys } from './occurrences.ts';
+import { advance, begin, foldedIn, markKnown, move, setNext, takeBack, triggerKeys } from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
 import { awayOf, isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
@@ -429,11 +429,14 @@ export class Scheduler {
     // Its words may be some that the owner had removed, and that a restore brought back. It is told when the space opens.
     if (isClosedSpace(a.delivery.space))
       return { go: false, why: 'Its space is closed. It waits until that is open.' };
-    if (awayOf(t, s, a, triggerKeys(t, a, all)) === 'all')
+    if (awayOf(t, s, a, triggerKeys(t, a, all)) === 'all') {
+      // Its day of being asked about begins anew then, for nobody could be asked meanwhile.
+      markKnown(t, all);
       return {
         ...{ go: false, isAway: true },
         why: 'What starts it is switched off here. It waits until that is back.',
       };
+    }
     const unknown = this.#unknown.get(o.id);
     if (unknown !== undefined && now < unknown.until && all.length <= unknown.firings)
       return { go: false, again: unknown.until, why: 'Its check gave no answer. It is asked again soon.' };
