@@ -71,9 +71,7 @@ export function hasOfSamples(m: { text: string; subject?: string }, s: Shown): b
   const runs = new Set(s.samples.flatMap((t) => runsOf(wordsIn(t))));
   return [bodyWithin(m.text).body, m.subject ?? ''].some((t) => {
     const words = wordsIn(t);
-    return runsOf(words).some(
-      (run, i) => runs.has(run) && words.slice(i, i + SAME_WORDS).some(isTelling),
-    );
+    return runsOf(words).some((run, i) => runs.has(run) && words.slice(i, i + SAME_WORDS).some(isTelling));
   });
 }
 const runsOf = (words: readonly string[]): string[] =>
