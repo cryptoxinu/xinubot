@@ -27,6 +27,8 @@ final class ImportModel {
   private(set) var ticked: Set<ProposalId> = []
   /// Whether the line of the old conversations is ticked, which it is until the owner says otherwise.
   private var wantsChats = true
+  /// What stands in full in a line that is too long for the list, once the owner has opened it.
+  private(set) var wholes: [ProposalId: String] = [:]
   private(set) var isBusy = false
   /// Why the last tap did not go through.
   private(set) var problem: String?
@@ -178,6 +180,22 @@ final class ImportModel {
       all.known.filter { $0.ticked && $0.isPlain && !touched.contains($0.proposalId) }
         .map(\.proposalId))
     ticked.formIntersection(all.known.map(\.proposalId))
+  }
+
+  /// All of a line that is cut in the list, as its suggestion has it.
+  func open(_ line: ImportedLine) async {
+    guard wholes[line.proposalId] == nil else { return }
+    do {
+      guard let asked = try await workspace.suggestion(line.proposalId) else {
+        return await reread()
+      }
+      var text = asked.diff
+      if let sha = asked.diffBlob {
+        text = String(decoding: try await workspace.blob(sha), as: UTF8.self)
+      }
+      wholes[line.proposalId] = text
+      problem = nil
+    } catch is CancellationError {} catch { problem = Words.problem(error) }
   }
 
   /// Of lines that say something of the same thing one can be true.
