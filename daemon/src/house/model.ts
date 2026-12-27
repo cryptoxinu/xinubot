@@ -73,6 +73,9 @@ function isMediaAct(v: unknown, { plays = [] }: Limits): boolean {
 /** Whether an act may ask this of a part. */
 export const isAct = (ability: Ability, value: Value, limits: Limits): boolean =>
   ACTS[ability]?.(value, limits) ?? false;
+/** The next title and a step louder are done and over: nothing ever stands so, and nobody can wait for it. */
+export const isPassing = (ability: Ability, value: Value): boolean =>
+  ability === 'media' && (value === 'next' || (isObject(value) && value['step'] !== undefined));
 
 const READINGS: Readonly<Record<string, (v: unknown) => boolean>> = {
   ...Object.fromEntries(
