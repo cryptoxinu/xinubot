@@ -6917,12 +6917,15 @@ that keeps the list. The first import has gone through the folder by then and le
 1. The first import counts the conversations, says from when to when they are, and stores nothing of them.
 2. "Keep ticked" with their line ticked begins another import of the same folder, or of the same archive, which reads
    the conversations alone. An archive with conversations in it stays for that, for a day at most, as every upload does.
+   A purge of anything that came out of the archive, also of one fact, note or routine, deletes it at once; the folder
+   is then picked once more for the conversations, and the list says so (CHANGES 1337).
 3. Its report counts what was kept, what was dropped and what was left out. A stop in the middle goes on at the next
    conversation, and the same conversation is kept once, however often it is brought.
 4. The key of a conversation outlives the conversation, as a digest with the key of the installation: one that was
    purged is not brought back by the next import. It is made of the file, of the name of the conversation in it and of
-   its first message, so one that went on since is the same one, and only what is new in it is added. A single message
-   that was purged leaves an empty row, which holds its place.
+   its first message, so one that went on since is the same one, and only what is new in it is added. What was purged is
+   remembered by that key and the places of its messages, never by the id of a row, and stands in the ledger of purges
+   too, so neither the next import nor an older backup brings it back.
 5. A bot reaches them when the owner's own message, or the one before it, asks about something that was. Code decides
    that, by words such as "did we", "last spring" or a day that has passed. In every other turn, in a run of a schedule
    and in one that another bot has asked for, the same search does not say that there are any.
