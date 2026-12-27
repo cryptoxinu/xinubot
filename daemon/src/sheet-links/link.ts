@@ -1,4 +1,4 @@
-import type { Json } from '@xinu/proto';
+import type { ErrorCode, Json } from '@xinu/proto';
 import type { FolderPlace } from '../documents/files.ts';
 import type { OnlinePlace } from '../documents/online/source.ts';
 import type { TableRef } from '../documents/types.ts';
@@ -32,6 +32,9 @@ export interface Link {
    */
   agreed: string | null;
   last: LastStep | null;
+  /** `both`: what was changed in the tracker alone goes into the sheet, too (rule 12). Only the owner says so. */
+  goes: 'in' | 'both';
+  wrote: Wrote | null;
   threadId: string | null;
   cardId: string | null;
   /** The run or the device that asked for it. */
@@ -58,6 +61,20 @@ export interface LastStep extends Counts {
   change: string;
 }
 
+/** What was tried last to bring the sheet in step with the tracker. */
+export interface Wrote {
+  /** Of the version of the sheet, and of all that was to go into it. The same is not tried again. */
+  digest: string;
+  at: number;
+  cells: number;
+  /** Values that stay in the tracker, as their cell holds a formula or no cell can hold them. */
+  left: number;
+  /** By this the edit can be taken back. */
+  editId?: string;
+  /** Why nothing went out. */
+  why?: ErrorCode;
+}
+
 const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const parsed = (v: unknown): Json => JSON.parse(String(v)) as Json;
 
@@ -77,6 +94,8 @@ function linkOfRow(row: Row): Link {
     columns: parsed(row['columns']) as Record<string, string>,
     fills: parsed(row['fills']) as string[],
     last: row['last'] === null ? null : (parsed(row['last']) as unknown as LastStep),
+    goes: row['goes'] as Link['goes'],
+    wrote: row['wrote'] === null ? null : (parsed(row['wrote']) as unknown as Wrote),
     ...{ threadId: text(row['thread_id']), cardId: text(row['card_id']), askedBy: text(row['asked_by']) },
   };
 }
@@ -100,15 +119,17 @@ export function putLink(t: Tx, l: Link, now: number): void {
     : [l.file.folderId, null, null, l.file.relPath];
   t.prepare(
     `INSERT INTO sheet_links (space, collection, state, why, next, folder_id, account_id, file_id, rel_path, place, columns,
-       fills, seen, tag, agreed, last, thread_id, card_id, asked_by, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+       fills, seen, tag, agreed, last, thread_id, card_id, asked_by, goes, wrote,
+       created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
      ON CONFLICT (space, collection) DO UPDATE SET state = ?3, why = ?4, next = ?5, folder_id = ?6, account_id = ?7,
        file_id = ?8, rel_path = ?9, place = ?10, columns = ?11, fills = ?12, seen = ?13, tag = ?14, agreed = ?15,
-       last = ?16, thread_id = ?17, card_id = ?18, asked_by = ?19`,
+       last = ?16, thread_id = ?17, card_id = ?18, asked_by = ?19, goes = ?20, wrote = ?21`,
   ).run([
     ...[l.space, l.collection, l.state, l.why, l.next, ...at],
     ...[JSON.stringify(l.table), JSON.stringify(l.columns), JSON.stringify(l.fills), l.seen, l.tag, l.agreed],
-    ...[l.last === null ? null : JSON.stringify(l.last), l.threadId, l.cardId, l.askedBy, now],
+    ...[l.last === null ? null : JSON.stringify(l.last), l.threadId, l.cardId, l.askedBy],
+    ...[l.goes, l.wrote === null ? null : JSON.stringify(l.wrote), now],
   ]);
 }
 export function dropLink(t: Tx, { space, collection }: Pick<Link, 'space' | 'collection'>): void {

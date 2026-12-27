@@ -13,6 +13,11 @@ export type MetaKey =
   | `push_again:${string}`
   | `notices_heard:${string}`
   | 'device_notices'
+  /** The highest number of a command about an alarm to this phone, and what it last said of its alarms (R-641). */
+  | `alarm_command:${string}`
+  | `alarms_said:${string}`
+  /** The newest list of reminders from which a device has said what it holds. */
+  | `held_seq:${string}`
   | 'link'
   | 'successors'
   | `digest_done:${string}`
@@ -21,6 +26,8 @@ export type MetaKey =
   | `house_near:${string}`
   /** Who has a bot's computer (L54). */
   | `computer:${string}`
+  /** What the owner has said of a bot that is being made, by where it stands (L27b). */
+  | `bot_interview:${string}`
   | `card_notify:${string}`
   | `trip_desk:${string}`
   | `card_notify_op:${string}`

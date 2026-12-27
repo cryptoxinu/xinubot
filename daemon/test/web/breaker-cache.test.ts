@@ -107,7 +107,7 @@ test('breaker.cooling: three failures within five minutes, and not three in an h
   assert.equal(rest(b, s.clock.now()), 5 * MIN);
 });
 
-const key = { kind: 'search' as const, space: 'work', query: 'tides' };
+const key = { kind: 'search' as const, space: 'work', privateTo: '', query: 'tides' };
 const cacheOf = (t: TestContext, mostBytes?: number) => {
   const s = tempStore(t);
   const parts = { store: () => s.store, blobs: () => s.blobs, clock: s.clock };
@@ -121,6 +121,7 @@ test('cache.repeat: kept for its time and its space alone, with its labels', asy
   const got = await cache.get(key);
   assert.deepEqual(got, { value: { n: 1 }, labels, fetchedAt: s.clock.now() });
   assert.equal(await cache.get({ ...key, space: 'personal' }), null);
+  assert.equal(await cache.get({ ...key, privateTo: 'dev_a' }), null);
   await s.clock.advance(5 * MIN);
   assert.equal(await cache.get(key, 5 * MIN - 1), null);
   assert.notEqual(await cache.get(key, 5 * MIN), null);

@@ -47,6 +47,8 @@ export interface Run {
   deadlineAt?: number;
   /** The hour that the owner named for its end. No wait moves it. */
   untilAt?: number;
+  /** The number of the message that has set `budgetMicro`, and 0 for the plan. A limit signed since counts more. */
+  limitSeq?: number;
   budgetMicro: number;
   spentMicro: number;
   generation: number;

@@ -1264,6 +1264,10 @@ cards, drafts, blobs, events, counts and pushes to that device alone; every othe
 the same `seq`, so that its stream has no hole. The owner's review of drafts runs in such a thread, on the phone. Asking
 whether a Mac is present is no protection: it may come back later.
 
+What such a talk sets going belongs to it as well (CHANGES 1344): the copy of a page or a search that it asked for, and an
+automation, a watch or a reminder that it made or changed, with every report. Only the owner's signature in a shared
+talk opens one of these to all devices.
+
 **R-128. Nothing moves between the look and the act.** What reads outside notes first what it relies on (a draft's
 `rev`, state and action, the account's `binding`, the epoch) and compares it again in the one transaction that proposes.
 `Effects` has `freeze` for the slow part and `insert` for that transaction. A change in between proposes nothing and
@@ -6868,8 +6872,12 @@ keeps it in step, with no model request.
 5. **One Undo for each step.** It restores every row and holds the link until the file changes again.
 6. **A sheet that changed shape writes nothing:** a mapped column gone, the key column changed, or more than a
    fifth of the rows about to go. One card says what changed.
-7. **Both ways only when he says so,** and only once the edit of a workbook (L45b) or of an online sheet (L45c)
-   is merged: then a tracker value changed here is written into its cell, as one edit with its own Undo.
+7. **Both ways only when he says so:** then a tracker value changed here is written into its cell, as one edit with its own
+   Undo (CHANGES 1295). It goes into the version that the last step took and into no other, and only where the cell still
+   holds what it held then. A new or removed row, a name, a formula and a time of day are not written, and neither is what
+   came from outside, as from a mail: the sheet is the owner's own. Nobody is there to be asked, so an edit that would need a yes
+   is not made. What could not be written is told once, stays in the tracker, and is tried again only when it or the sheet
+   is another one. A workbook in a folder waits for the check by hand of E20.
 
 **R-518. Old conversations of the earlier assistant come over as history, never as facts.** L15 left them out.
 Leaving them out is worse for him: what he once worked out there could not be found again. They are slice L15b.
@@ -8242,7 +8250,11 @@ Tests: `lookups.*`, `forecast.*`, `desk.*`, `hours.*`, `places.*`, `open_service
 
 **R-591. A second opinion comes from another company, because the owner asked, and it is advice.** Adds to R-563.
 
-1. **Only the owner starts it,** with their own words or a tap, each time anew. No bot, page, routine or timer can.
+1. **Only the owner starts it,** with their own words or a tap, each time anew. No bot, page, routine or timer can. Words
+   count only when the whole message, without courtesies, is the request, with a subject at most ("on this", "about the
+   contract"). Beside anything else they buy nothing: the bot may offer a card, which costs nothing until it is tapped.
+   Until the first request has left, the owner's next message in the talk is read as an answer too. A plain no in English
+   or German ends it, also while a run is at work, and in doubt nothing is sent (CHANGES 1344).
 2. **It goes to another company also when the talk holds text from outside.** Point 7 of R-563 keeps such a talk with its
    company so that a page cannot move it. Here the owner moves it. The text keeps its marks, and what the policy of the
    space keeps from that company stays from it.
@@ -9667,8 +9679,17 @@ change, and in a sheet that somebody else can open nobody can say whose a value 
    between two looks at the same version is for looks that nobody asked for.
 6. **A list out of a sheet that others can open is a list like others,** and does not offer to be kept in step. The tracker
    forgets which sheet an older list came from, so that nobody's "keep it in step" means that one.
-7. **Reading is enough.** An account that only reads can be followed, and no tracker ever asks for more. Nothing is written into a
-   sheet.
+7. **Reading is enough.** An account that only reads can be followed, and no tracker ever asks for more. Something is written into a
+   sheet only after the owner has said "both ways" (R-517, point 7), and never into one that others can open.
+8. **A sheet that the owner shares on purpose is followed once they have signed for its people** (CHANGES 1296), each by the address
+   that the service gives, 50 at most. That is a rule of the kind `thing_setting` for this sheet alone. A tap or a word to a bot is
+   no such yes. A sheet that a group, a company, a shared drive or whoever has a link can open cannot be signed for.
+9. **It ends by itself when anybody else can open it.** Both questions of point 3 then ask who they are. One more, and nothing is
+   written, the link is held, the rule is gone, and to go on takes a new signature. One fewer is nothing. An answer that does not
+   come writes nothing, and leaves the rule as it is.
+10. **What comes out of it is from others.** Its rows have the origin `untrusted` and say "A sheet that you share". What would replace
+   a word of the owner, or stands in a field that they decide, waits on one card.
+11. **Taking the yes back is stricter,** so it needs no signature. The tracker then follows the sheet only while nobody else can open it.
 
 Not covered: a sheet that was shared and shut again between two looks, with no look in between, is taken as the owner's; the
 service tells who can open it now, and nothing of who could.

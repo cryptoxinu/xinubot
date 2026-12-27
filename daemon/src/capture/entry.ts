@@ -6,6 +6,7 @@ import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Clock } from '../ports.ts';
 import { OF_CODE } from '../money/views/same.ts';
 import type { Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { collectionsIn, liveRows } from '../trackers/rows.ts';
 import { wordsOf } from '../trackers/said.ts';
@@ -17,7 +18,7 @@ import {
   isEmpty,
   textOf,
 } from '../trackers/types.ts';
-import { shown } from '../trackers/values.ts';
+import { sameKey, shown } from '../trackers/values.ts';
 import { ENTRY, MARK, markOf } from './mark.ts';
 import type { Reading } from './patterns.ts';
 
@@ -30,8 +31,11 @@ export const isLog = ({ key }: Pick<Schema, 'key'>): boolean => key.length === 1
 /** What a sentence is read with: this day of the owner, their money and the sizes that they have had. */
 export function readingFor(r: Reader, c: Collection, at: number): Reading {
   const zone = ownerZone(r);
-  const rows = liveRows(r, c).slice(-MOST_BEFORE);
+  const there = liveRows(r, c);
+  const rows = there.slice(-MOST_BEFORE);
+  const isThere = (field: string, name: string): boolean => there.some((x) => sameKey(x.data[field], name));
   return {
+    ...(isShipped(c.slug) ? { isTheirs: isThere } : {}),
     ...{ fields: c.schema.fields, today: dayOf(at, zone).name, currencies: currenciesOf(r, c.space) },
     now: {
       local: Temporal.Instant.fromEpochMilliseconds(at)
@@ -161,13 +165,21 @@ const upper = (text: string): string => text.charAt(0).toUpperCase() + text.slic
 export function tellEntry(
   t: Tx,
   c: Collection,
-  o: { text: string; changeId: string; threadId: string; runId?: string; isRead?: boolean },
+  o: {
+    text: string;
+    changeId: string;
+    threadId: string;
+    runId?: string;
+    isRead?: boolean;
+    /** Of a row that a bot wrote in its own words: what its talk had read until then. */
+    labels?: Labels;
+  },
   rename: (t: Tx, from: string, to: string) => void,
 ): string | null {
   const card = putNotice(t, {
     ...{ code: ENTRY, text: o.text, actions: ['undo', 'ack'], threadId: o.threadId },
     // What was read in a picture is the word of whoever wrote it there.
-    labels: { ...labelsOf(c), untrusted: o.isRead === true },
+    labels: unionLabels({ ...labelsOf(c), untrusted: o.isRead === true }, o.labels ?? NONE),
     ...(o.runId === undefined ? {} : { runId: o.runId }),
   });
   if (card !== null) rename(t, o.changeId, card);

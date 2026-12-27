@@ -65,7 +65,7 @@ public struct SystemBuildCheck: BuildChecking {
 }
 
 /// Whether a start of Xinu Host can come through.
-public enum Readiness: Sendable, Equatable {
+public enum StartReadiness: Sendable, Equatable {
   /// Nobody is logged in at the screen in that account. Nothing of it can run before that.
   case nobody
   /// Somebody is, and macOS does not know the job of Xinu Host there.
@@ -77,7 +77,7 @@ public enum Readiness: Sendable, Equatable {
 
 /// Starts Xinu Host in the account of this installation.
 public protocol Starting: Sendable {
-  func readiness() async -> Readiness
+  func readiness() async -> StartReadiness
   /// `ends`: the one that runs now is ended first.
   func start(ends: Bool) async -> Bool
 }
@@ -102,7 +102,7 @@ public struct LaunchdStarter: Starting {
     guard let answer, answer.status == 0 else { return false }
     return LaunchdWords.isDisabled(label, in: answer.output) == true
   }
-  public func readiness() async -> Readiness {
+  public func readiness() async -> StartReadiness {
     if await isOff() { return .off }
     if await launchctl("print", "gui/\(account)/\(label)") { return .ready }
     return await launchctl("print", "gui/\(account)") ? .noJob : .nobody

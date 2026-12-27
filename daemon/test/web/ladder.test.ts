@@ -107,7 +107,8 @@ test('ladder.order: X is not asked about more names than it takes', async (t) =>
     const from = Array.from({ length: names }, (_, i) => `name${i}`);
     const opts = { runId: w.run.id, stepId, signal: AbortSignal.timeout(60_000), maxResults: 5, x: { from } };
     const about = { runId: w.run.id, space: SPACE, kind: 'x' as const, query: words, words };
-    return x.p.port('ladder').ask({ ...about, opts });
+    const audience = 'space' as const;
+    return x.p.port('ladder').ask({ ...about, audience, opts });
   };
   const { tries: none } = await ask(21, 'one');
   assert.match(none.find((s) => s.provider === 'xai-search')?.reason ?? '', /at most 20 names/);

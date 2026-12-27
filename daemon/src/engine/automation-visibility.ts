@@ -108,6 +108,24 @@ export function audienceOfAutomation(r: Reader, a: { bot: string; slug: string }
   return row === undefined ? 'nobody' : audienceOf(listed(row['owners']));
 }
 
+/** For whom these talks are together. Null is none; one that is gone is nobody's. */
+export function audienceOfThreads(r: Reader, ids: readonly (string | null)[]): Audience {
+  const find = r.prepare('SELECT private_to FROM threads WHERE id = ?');
+  return audienceOf(
+    ids.flatMap((id) => {
+      if (id === null) return [];
+      const row = find.get([id]);
+      return [row === undefined ? 0 : row['private_to']];
+    }),
+  );
+}
+/** Two that are nobody's have nothing in common. */
+export const isSameAudience = (x: Audience, y: Audience): boolean =>
+  typeof x === 'object' && typeof y === 'object' ? x.device === y.device : x === 'space' && y === 'space';
+/** Whether whoever reads along there may hear of something that is for `of`. */
+export const mayHear = (there: Audience, of: Audience): boolean =>
+  of === 'space' || isSameAudience(there, of);
+
 /** Only a current run carries current labels. Only shared work may use a name. */
 export const awayAudience = `CASE WHEN o.automation IS NULL THEN 'other'
   WHEN NOT (${visibleOrigin}) THEN CASE

@@ -462,7 +462,14 @@ test('step.online: a list out of a sheet that others can open is a list, and is 
   assert.deepEqual(await fills(), ['undo', 'follow', 'ack']);
   assert.equal(x.link()?.state, 'known');
 
+  // A person could be signed for, so the list is remembered. The button does not name them, so there is none.
   x.online.file.others = [SHARED['a person'] ?? assert.fail()];
+  x.types(list().slice(0, 6));
+  await x.tell(x.talk, 'Put this into the pipeline.');
+  assert.deepEqual(await fills(), ['undo', 'ack']);
+  assert.deepEqual(state(x), ['known', 'shared']);
+
+  x.online.file.others = [SHARED['a link for anyone'] ?? assert.fail()];
   x.types(list());
   await x.tell(x.talk, 'Put this into the pipeline and keep it in step.');
   assert.deepEqual(await fills(), ['undo', 'ack']);

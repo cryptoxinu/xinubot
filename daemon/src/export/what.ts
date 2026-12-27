@@ -102,8 +102,8 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ),
   ...all(
     [
-      ...['file_refs', 'file_records', 'memory_due', 'told_facts', 'held_firings', 'picture_refs'],
-      ...['run_accounts', 'online_reads'],
+      ...['file_refs', 'file_records', 'memory_due', 'told_facts', 'held_firings', 'alarms'],
+      ...['picture_refs', 'run_accounts', 'online_reads'],
     ],
     out(null, 'marks about other rows'),
   ),
@@ -116,6 +116,13 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ...all(
     ['contacts_sent', 'host_state', 'house_seen', 'house_state', 'pushes'],
     out(null, 'the state of this installation'),
+  ),
+  ...all(
+    ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'],
+    out(
+      'working_copies',
+      'what a system keeps for its steps; its code is in Notes, and its results stand in the chat',
+    ),
   ),
   ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),
   open_invitations: out(null, 'invitations seen before the owner answered'),

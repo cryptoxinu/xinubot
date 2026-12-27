@@ -2,6 +2,7 @@ import Foundation
 import Look
 import Testing
 import XinuCards
+import XinuCompat
 import XinuDemo
 import XinuProtocol
 import XinuSpeech

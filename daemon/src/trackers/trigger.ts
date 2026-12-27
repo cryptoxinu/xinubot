@@ -27,7 +27,7 @@ import { folded, shown } from './values.ts';
 type TrackerTrigger = Extract<Trigger, { kind: 'tracker' }>;
 type When = TrackerTrigger['when'];
 
-/** What the keys of these firings begin with. Behind it stands the first revision that a change wrote. */
+/** What the keys of these firings begin with. Behind it stands the change: its tracker, its name and the run that made it. */
 export const ROW_KEY = 'r';
 /** So many events are gone through at once. */
 const PAGE = 5000;
@@ -71,8 +71,8 @@ export function trackerSource(p: { store: () => Pick<Store, 'readTx'> }): Trigge
   };
 }
 /** The run that wrote what a key is of. */
-export const runBehindRow: BehindKey = (r, key) => {
-  const run = findRevision(r, key)?.runId ?? null;
+export const runBehindRow: BehindKey = (_, key) => {
+  const run = runIn(key);
   return run === null ? [] : [run];
 };
 
@@ -111,7 +111,7 @@ function look(r: Reader, w: Watch<TrackerTrigger>, { seq }: { seq: number }): Lo
   const c = sightOf(r, w);
   const last = newest(r);
   let to = Math.min(last, seq + PAGE);
-  const changes = new Map<string, [Revision, ...Revision[]]>();
+  const changes = new Map<string, Revision[]>();
   const rows = r
     .prepare(
       `SELECT e.seq, h.* FROM events e JOIN record_history h
@@ -123,18 +123,18 @@ function look(r: Reader, w: Watch<TrackerTrigger>, { seq }: { seq: number }): Lo
   for (const row of rows) {
     const x = revisionOf(row);
     if (!fits(r, x, w.trigger.when)) continue;
-    // The rows of one file are one change, and one piece of work.
-    const name = x.changeId === '' ? x.id : `${x.changeId}/${x.runId ?? ''}`;
-    const change = changes.get(name);
-    if (change !== undefined) change.push(x);
-    else if (changes.size < MOST_CHANGES) changes.set(name, [x]);
-    else {
+    const key = keyOf(c, x);
+    if (changes.has(key)) continue;
+    if (changes.size === MOST_CHANGES) {
       to = Number(row['seq']) - 1;
       break;
     }
+    // The rows of one file are one change, and one piece of work. All of them count, also those that this look does not reach:
+    // the next one finds the same key, and that starts nothing again.
+    changes.set(key, changeOf(r, key, w.trigger.when));
   }
   return {
-    firings: [...changes.values()].map((change) => firingOf(r, c, w.trigger.when, change)),
+    firings: [...changes].map(([key, change]) => firingOf(r, c, w.trigger.when, { key, change })),
     state: { seq: to },
     ...(to < last ? { more: true as const } : {}),
   };
@@ -144,15 +144,15 @@ function firingOf(
   r: Reader,
   c: Collection,
   { op }: When,
-  change: readonly [Revision, ...Revision[]],
+  { key, change }: { key: string; change: readonly Revision[] },
 ): FoundFiring {
-  const [{ id, runId }] = change;
+  const run = runIn(key);
   const ids = [...new Set(change.map((x) => x.recordId))];
   return {
-    key: `${ROW_KEY}:${id}`,
+    key,
     event: { tracker: c.slug, op, count: ids.length, records: ids.slice(0, MOST_ROWS) },
     labels: change.map((x) => x.labels).reduce(unionLabels, labelsOfRows(r, c, [])),
-    ...(runId === null ? {} : { byRun: runId }),
+    ...(run === null ? {} : { byRun: run }),
   };
 }
 
@@ -181,22 +181,26 @@ function hasValue(v: Json | undefined, { op, equals }: When): boolean {
 
 // -- What still holds of it
 
-const findRevision = (r: Reader, key: string): Revision | null => {
-  const row = r.prepare('SELECT * FROM record_history WHERE id = ?').get([key.slice(ROW_KEY.length + 1)]);
-  return row === undefined ? null : revisionOf(row);
+/** A revision from before changes had names is a change of its own. */
+const keyOf = ({ space, slug }: Pick<Collection, 'space' | 'slug'>, x: Revision): string =>
+  `${ROW_KEY}:${[space, slug, x.changeId === '' ? x.id : x.changeId, x.runId ?? ''].join('/')}`;
+const partsOf = (key: string): string[] => key.slice(ROW_KEY.length + 1).split('/');
+const runIn = (key: string): string | null => {
+  const run = partsOf(key)[3] ?? '';
+  return run === '' ? null : run;
 };
 /** All that is waited for of the change that a key is of. */
 function changeOf(r: Reader, key: string, when: When): Revision[] {
-  const first = findRevision(r, key);
-  if (first === null) return [];
-  const all =
-    first.changeId === ''
-      ? [first]
-      : r
-          .prepare('SELECT * FROM record_history WHERE change_id = ? AND run_id IS ? ORDER BY id')
-          .all([first.changeId, first.runId])
-          .map(revisionOf);
-  return all.filter((x) => fits(r, x, when));
+  const [space = '', slug = '', name = ''] = partsOf(key);
+  return r
+    .prepare(
+      `SELECT h.* FROM record_history h JOIN records x ON x.id = h.record_id
+       WHERE x.space = ?1 AND x.collection = ?2 AND h.run_id IS ?4
+         AND (h.change_id = ?3 OR (h.id = ?3 AND h.change_id = '')) ORDER BY h.id`,
+    )
+    .all([space, slug, name, runIn(key)])
+    .map(revisionOf)
+    .filter((x) => fits(r, x, when));
 }
 /** Whether a row is now as the trigger wants it. One that was deleted for good is no removed row that can be shown. */
 const isAsWanted = ({ data, deletedAt }: RowOf, when: When): boolean =>
@@ -211,13 +215,17 @@ function holds(
 ): boolean {
   const row = findRow(r, x.recordId);
   if (row === null || row.space !== c.space || row.collection !== c.slug) return false;
-  if (isAsWanted(row, w.trigger.when)) return true;
-  // The work itself may have moved the row on, and that is no reason to keep its result back.
-  return (
-    at === 'delivery' &&
-    revisionsOf(r, row.id).some((y) => y.rev > x.rev && y.runId !== null && leadsBack(r, w, y.runId))
-  );
+  const { when } = w.trigger;
+  if (isAsWanted(row, when)) return true;
+  if (at === 'start') return false;
+  // The work itself may have moved the row on, and that is no reason to keep its result back. Whoever else has a part in
+  // where it stands now has the last word.
+  const moved = revisionsOf(r, row.id).filter((y) => y.rev > x.rev && bearsOn(y, when));
+  return moved.length > 0 && moved.every((y) => y.runId !== null && leadsBack(r, w, y.runId));
 }
+/** Whether a revision has a say in whether its row is as the trigger wants it. */
+const bearsOn = ({ before, after }: Revision, { field }: When): boolean =>
+  before === null || after === null || (field !== undefined && Object.hasOwn(after, field));
 
 /** A row counts when such a change was made to it at some time. */
 const WRITTEN: Readonly<Record<When['op'], string>> = {

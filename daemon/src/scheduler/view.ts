@@ -34,8 +34,15 @@ const NOTHING: CostLine = {
 };
 
 /** One automation as a screen and a bot read it. `null`: there is nothing in force, and nothing waits. */
-export function viewOf(p: Parts, r: Reader, versions: Versions, s: Stored): AutomationView | null {
-  const waiting = versions.waitingSheet(r, s);
+export function viewOf(
+  p: Parts,
+  r: Reader,
+  versions: Versions,
+  s: Stored,
+  /** Whether whoever reads it sees this talk. A version that waits in another one is not there for them. */
+  sees?: (threadId: string) => boolean,
+): AutomationView | null {
+  const waiting = versions.waitingSheet(r, s, sees);
   const a = inForce(p, r, s);
   const shown = a ?? (waiting?.sheet.automation as Automation | undefined);
   if (shown === undefined) return null;
@@ -125,14 +132,19 @@ export const viewsOf = (
   p: Parts,
   r: Reader,
   versions: Versions,
-  o: { bot?: string; space?: string; shows?: (s: Stored) => boolean } = {},
+  o: {
+    bot?: string;
+    space?: string;
+    shows?: (s: Stored) => boolean;
+    sees?: (threadId: string) => boolean;
+  } = {},
 ): AutomationView[] =>
   automationsWhere(r, '(?1 IS NULL OR bot = ?1) AND (?2 IS NULL OR space = ?2)', [
     o.bot ?? null,
     o.space ?? null,
   ])
     .filter((s) => o.shows?.(s) !== false && inForce(p, r, s)?.job?.runner !== 'reminder')
-    .flatMap((s) => viewOf(p, r, versions, s) ?? []);
+    .flatMap((s) => viewOf(p, r, versions, s, o.sees) ?? []);
 
 /**
  * What rests since a restore, reminders too, each with the reference that a signature with the purpose `restore` takes

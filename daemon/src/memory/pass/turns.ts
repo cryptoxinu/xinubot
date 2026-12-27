@@ -87,6 +87,10 @@ export function markRead(t: Tx, m: Message, named: boolean): void {
   ).run([m.id]);
 }
 
+/** All that this message says stands somewhere else, written there by a tool in its run: nothing of it is kept twice (R-509). */
+export const keptElsewhere = (t: Tx, messageId: string): void =>
+  void t.prepare('DELETE FROM memory_due WHERE message_id = ?').run([messageId]);
+
 type Row = Record<string, unknown>;
 const blocksOf = (m: Row): MessageBlock[] => JSON.parse(String(m['blocks'])) as MessageBlock[];
 /** Nothing of memory reads a password or a code, and no place in the words moves. */

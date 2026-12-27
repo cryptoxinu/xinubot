@@ -6,6 +6,7 @@
   import XinuCardsTesting
   import XinuDemo
   import XinuProtocol
+  import XinuStore
 
   @testable import XinuFeatures
   @testable import XinuSync

@@ -1,23 +1,31 @@
 import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
 import { draftOfFiles } from '../bots/file-proposals.ts';
-import type { HomeRepo } from '../bots/home-repo.ts';
+import type { Actor, HomeRepo } from '../bots/home-repo.ts';
 import { isSlug } from '../bots/names.ts';
 import type { Proposals } from '../bots/proposals.ts';
 import type { Roster } from '../bots/roster.ts';
+import { aboutOf, remember } from '../capture/behind.ts';
 import { isPrivate } from '../capture/private.ts';
+import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { modeOf } from '../policy/settings.ts';
+import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
 import { MOST_PATTERNS } from './capture-form.ts';
 import { type TrackerFiles, pathOf } from './files.ts';
-import { countRows, findCollection, maySee, originIn } from './rows.ts';
+import { findCollection, maySee, originIn } from './rows.ts';
 import { madeSchema, refuse, writeSchema } from './schema.ts';
 import { requireRight } from './store.ts';
 import { fits } from './templates.ts';
 import type { Collection, FieldDef, Pattern, Schema, ViewDef } from './types.ts';
 
+/** A tracker is for few eyes from now on, and the owner reads that with a way back. */
+export const TRACKER_PRIVATE = 'tracker_private';
+
 export interface DefineParts {
+  clock: Pick<Clock, 'now'>;
   files: TrackerFiles;
   home: () => HomeRepo;
   roster: () => Roster;
@@ -103,25 +111,66 @@ export function define(t: Tx, p: DefineParts, a: Wanted, by: Asker): Defined {
 }
 
 /** Rule 60 of L91: a tracker of health, money or a child is private however it is made, whatever the bot has asked for. */
-const isForFew = (slug: string, { fields }: Schema, words: string): boolean =>
+const isForFew = (slug: string, { fields }: Pick<Schema, 'fields'>, words: string): boolean =>
   isPrivate([words, slug, ...fields.map((f) => f.name)].join(' '), fields);
-/** Until a tracker has its first row, nobody knows what a bot has made it for. The owner's file, and one that ships, say it. */
-const isUndecided = (r: Reader, c: Collection): boolean =>
-  !c.schema.private && ['agent', 'untrusted'].includes(originIn(r, c) ?? '') && countRows(r, c) === 0;
-/** The same for what is written into it first. */
+/**
+ * Until a tracker has a row of an earlier change, nobody knows what a bot has made it for. The owner's file, and one that
+ * ships, say it.
+ */
+function isUndecided(r: Reader, c: Collection, changeId = ''): boolean {
+  if (c.schema.private || ['owner', 'system'].includes(originIn(r, c) ?? 'owner')) return false;
+  const earlier = r
+    .prepare(
+      `SELECT 1 AS n FROM records x JOIN record_history h ON h.record_id = x.id AND h.rev = 1
+       WHERE x.space = ? AND x.collection = ? AND x.deleted_at IS NULL AND h.change_id IS NOT ? LIMIT 1`,
+    )
+    .get([c.space, c.slug, changeId]);
+  return earlier === undefined;
+}
+/**
+ * The same for what is written into it first, by whoever writes it: the store of the rows asks this before each of them. A
+ * list that comes in as one change is looked at row by row.
+ */
 export function guardFirst(
   t: Tx,
   files: TrackerFiles,
   c: Collection,
-  w: { words: readonly string[]; bot: string; runId: string },
+  w: { words: readonly string[]; changeId: string; actor: Actor },
 ): Collection {
-  if (!isUndecided(t, c) || !isForFew(c.slug, c.schema, w.words.join(' '))) return c;
-  files.put(t, {
-    ...{ space: c.space, slug: c.slug, schema: { ...c.schema, private: true } },
-    origin: originIn(t, c) ?? 'agent',
-    actor: { kind: 'bot', bot: w.bot, runId: w.runId },
-  });
+  // The words are looked at first: that asks nothing of the database.
+  if (c.schema.private || !isForFew(c.slug, c.schema, w.words.join(' '))) return c;
+  if (!isUndecided(t, c, w.changeId)) return c;
+  setPrivate(t, files, c, { isPrivate: true, actor: w.actor });
   return findCollection(t, c.space, c.slug) ?? c;
+}
+/** Whose file it is does not change by this. */
+export function setPrivate(
+  t: Tx,
+  files: TrackerFiles,
+  c: Collection,
+  w: { isPrivate: boolean; actor: Actor },
+): void {
+  files.put(t, {
+    ...{ space: c.space, slug: c.slug, schema: { ...c.schema, private: w.isPrivate } },
+    ...{ origin: originIn(t, c) ?? 'untrusted', actor: w.actor },
+  });
+}
+
+/** Whether one of the fields that are new speaks of health, money or a child, by its name, its type or its choices. */
+function addsForFew(old: Schema, next: Schema): boolean {
+  const more = next.fields.filter((f) => !old.fields.some((x) => x.name === f.name && x.type === f.type));
+  const words = more.flatMap((f) => [f.name, ...(f.also ?? []), ...(f.options ?? [])]);
+  return more.length > 0 && isPrivate(words.join(' '), more);
+}
+/** The rows that are there were seen by every bot until now, so this is never done without a word. */
+function tellPrivate(t: Tx, p: DefineParts, c: Collection, by: Asker): void {
+  const name = c.slug.charAt(0).toUpperCase() + c.slug.slice(1).replaceAll('-', ' ');
+  const cardId = putNotice(t, {
+    ...{ code: TRACKER_PRIVATE, actions: ['undo', 'ack'], threadId: by.threadId, runId: by.runId },
+    text: `${name} is private from now on, because of what was added to it. Undo shows it to your other bots again.`,
+    labels: { ...NONE, private: true, spaces: [c.space], untrusted: originIn(t, c) === 'untrusted' },
+  });
+  if (cardId !== null) remember(t, { cardId, about: aboutOf(c), now: p.clock.now() });
 }
 
 const named = (fields: readonly FieldDef[]): string[] =>
@@ -149,9 +198,10 @@ function change(t: Tx, p: DefineParts, now: Collection, a: Wanted, by: Asker): D
   const kept = (old.capture ?? []).filter((x) => x.slots.every((s) => isAmong(a.fields)(s.field)));
   const capture = [...(by.proves?.(wanted) ?? []), ...kept].slice(0, MOST_PATTERNS);
   const ends = wanted.ends ?? old.ends;
+  const [isNew, isMore] = [isUndecided(t, now), addsForFew(old, wanted)];
   const schema: Schema = {
     ...wanted,
-    private: wanted.private || (isUndecided(t, now) && isForFew(now.slug, wanted, by.sentence ?? '')),
+    private: wanted.private || isMore || (isNew && isForFew(now.slug, wanted, by.sentence ?? '')),
     ...(capture.length === 0 ? {} : { capture }),
     ...(ends === undefined ? {} : { ends }),
     // Other names of a column are kept, as no bot would think of naming them again.
@@ -168,6 +218,7 @@ function change(t: Tx, p: DefineParts, now: Collection, a: Wanted, by: Asker): D
       ...{ space, slug: now.slug, schema, origin: originOf(by) },
       actor: { kind: 'bot', bot: by.bot, runId: by.runId },
     });
+    if (isMore && !old.private && !isNew) tellPrivate(t, p, now, by);
     return { state: 'in_force' };
   }
   const files = [{ path: pathOf(space, now.slug), text }];

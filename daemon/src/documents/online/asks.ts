@@ -3,6 +3,7 @@ import { isInExcel } from '../../connections/files/excel.ts';
 import type { Proof } from '../../connections/files/types.ts';
 import type { Separator } from '../csv/read.ts';
 import { type CellChange, type LocalChange, type TextChange, valuesOf } from '../edits.ts';
+import type { ByCode } from '../editor.ts';
 import type { OwnersWord } from '../signed.ts';
 import type { Change } from '../work.ts';
 import type { OnlineFile } from './source.ts';
@@ -18,6 +19,7 @@ export type OnlineChange =
       isCopy?: boolean;
       separator?: Separator;
       onSigned?: OwnersWord;
+      byCode?: ByCode;
     }
   | {
       op: 'online_text';

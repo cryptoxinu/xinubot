@@ -183,6 +183,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /automations/ready/{id}': 'refused',
   'PUT /automations/{bot}/{slug}': 'refused',
   'POST /automations/{bot}/{slug}/state': 'named',
+  'POST /systems/{bot}/{slug}/state': 'named',
+  'POST /systems/{bot}/{slug}/steps/{step}/run': 'refused',
   'POST /automations/enable': 'refused',
   'POST /automations/{bot}/{slug}/run': 'refused',
   // Whoever holds it can start that work from any program on this Mac.
@@ -191,6 +193,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /reminders/{bot}/{slug}/state': 'kept',
   // Which firings this device says itself while Xinu Host cannot be reached.
   'POST /reminders/held': 'own',
+  // Which phone makes a sound, and for what.
+  'POST /alarms': 'refused',
+  // Which alarms stand on this device.
+  'POST /alarms/state': 'own',
   // When every later "in the morning" of the owner is.
   'POST /reminders/dayparts': 'refused',
   // What makes no sound any more, the owner would not hear of.
