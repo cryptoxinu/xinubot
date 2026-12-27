@@ -3,13 +3,22 @@ import type { GitHubFailure } from './client.ts';
 const MOST_BYTES = 64 * 1024;
 const SUMMARY_BYTES = 512;
 const SATURATED = 255;
+/** A look may take this long, so what it saw can be this much younger than its time. */
+const LOOK_MS = 60_000;
 
 // The count is the attempt or the request generation. A negative count is a
 // withdrawal, zero a PR seen without a request. The fourth field binds the key.
 export type Mark = [id: number, n: number, seen: number, previous: number | null];
 export type List = GitHubFailure | 'reviews';
 type Kind = 'runs' | 'asks';
-type Times = Partial<Record<List, number>> & { incomplete: List[] };
+type Times = Partial<Record<List, number>> & {
+  /** When a list that has never been whole was first read. */
+  began: Partial<Record<List, number>>;
+  /** The last sighting among the marks that expired. An older item may be one of them. */
+  expired?: Partial<Record<Kind, number>>;
+  /** When an unseen item was last passed over because its age did not show whether it was new. */
+  unsure?: number;
+};
 type Summary<T> = { at: number; buckets: T; legacyThrough?: number };
 export type Place = Times & Record<Kind, Mark[]> & { lost: Partial<Record<Kind, Summary<Buffer>>> };
 type Group = [n: number, seen: number, previous: number | null, deltas: number[]];
@@ -75,14 +84,41 @@ export function restore(saved: Saved | undefined, kind: Kind): Summary<Buffer> |
   return undefined;
 }
 
+/** An older checkpoint has only the names of these lists, so the time of its last look has to do. */
+export function begun(saved: Saved | undefined, list: List): number | undefined {
+  const legacy = saved as { incomplete?: List[] } | undefined;
+  if (legacy?.incomplete) return legacy.incomplete.includes(list) ? saved?.[list] : undefined;
+  return saved?.began?.[list];
+}
+
+export function expire(place: Pick<Place, 'expired'>, kind: Kind, seen: number): void {
+  place.expired = { ...place.expired, [kind]: Math.max(seen, place.expired?.[kind] ?? 0) };
+}
+
+/**
+ * Whether an item without a mark may have been there before. Only a creation after the first look at a
+ * list that was never whole, and after every expired sighting, rules that out. For a review this works
+ * in one direction: nobody is asked before the pull exists, but an old pull may have a new request.
+ */
+export function ageless(place: Place, list: List, kind: Kind, created: number): boolean {
+  const began = place.began[list];
+  const expired = place.expired?.[kind];
+  // An unknown creation is NaN, which is after nothing.
+  return (
+    (began !== undefined && !(created > began)) ||
+    (expired !== undefined && !(created > expired + LOOK_MS))
+  );
+}
+
 // One bit per review slot, one maximum attempt per run slot.
 function reviewBit(id: number): number {
   return 1 << (Math.floor(id / SUMMARY_BYTES) % 8);
 }
 
-export function forgotten(place: Place, kind: Kind, id: number): number {
+export function forgotten(place: Place, kind: Kind, id: number, created: number): number {
   const summary = place.lost[kind];
-  if (!summary) return 0;
+  // What did not exist at the last sighting of a dropped mark only shares its slot.
+  if (!summary || created > summary.at + LOOK_MS) return 0;
   if (summary.legacyThrough && id <= summary.legacyThrough) return Number.MAX_SAFE_INTEGER;
   const count = summary.buckets[id % SUMMARY_BYTES] ?? 0;
   if (kind === 'asks') return count & reviewBit(id);
@@ -101,8 +137,9 @@ export function save(place: Place): Saved {
 
 /**
  * If even the compact form overflows, retain conservative evidence for dropped
- * IDs. A collision can hide a first sighting or retry, never replay one. Report
- * that loss on every look while the summary is in use.
+ * IDs. A collision can hide a first sighting or retry of an item that is older
+ * than the summary, never replay one. Report that loss on every look while the
+ * summary is in use.
  */
 export function bound(state: State, reserved: number): void {
   let excess = Buffer.byteLength(JSON.stringify(state)) + reserved - MOST_BYTES;
@@ -115,6 +152,12 @@ export function bound(state: State, reserved: number): void {
   for (const { place, kind, group } of all) {
     if (excess <= 0) break;
     const [n, seen, , deltas] = group;
+    if (kind === 'asks' && n <= 0) {
+      // No request stands here that could be replayed. Evidence would only hide the next one.
+      excess -= JSON.stringify(group).length;
+      dropped.add(group);
+      continue;
+    }
     const prior = restore(place, kind);
     const data = prior?.buckets ?? Buffer.alloc(SUMMARY_BYTES);
     for (const id of ids(deltas)) {

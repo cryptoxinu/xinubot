@@ -29,12 +29,17 @@ const run = (id: number, attempt = 1): GitHubRun => ({
   branch: 'feature',
 });
 const pull = (id: number, insider = true): GitHubReview => ({ id, number: id + 10, insider });
+const born = <T extends object>(item: T, at: number) => ({ ...item, createdAt: new Date(at).toISOString() });
 const page = <T = never>(...items: T[]): GitHubPage<T> => ({ items, more: false, etag: null });
 const reviews = (...items: GitHubReview[]) => ({ ownerId: 7, page: page(...items) });
 const negatives = (ids: number[], more = false) => ({
   ownerId: 7,
   page: { ...page<GitHubReview>(), more, notRequested: ids },
 });
+const part = <T>(...items: T[]): GitHubPage<T> => ({ ...page(...items), more: true });
+const partReviews = (...items: GitHubReview[]) => ({ ownerId: 7, page: part(...items) });
+const idsOf = (firings: readonly { event?: Json }[]) =>
+  firings.map((f) => (f.event as { id: number } | undefined)?.id);
 const empty: GitHubPages = { failure: page(), timed_out: page(), reviews: reviews() };
 const restart = (state: Json): Json => JSON.parse(JSON.stringify(state)) as Json;
 const look = (state: Json, pages: GitHubPages, now = start + 100) =>
@@ -185,36 +190,125 @@ test('github.gap: an incomplete list reports a gap and cannot withdraw an unseen
   assert.deepEqual(failures.firings, []);
 });
 
-test('github.quiet: an incomplete baseline learns first sightings until each list is whole', () => {
-  const first = look(
-    null,
+test('github.gap: a list that is never whole still reports what was created after its first look', () => {
+  const first = look(null, { failure: part(run(1)), reviews: negatives([2], true) }, start);
+  assert.deepEqual(first.firings, []);
+  let state = first.state;
+  for (let i = 1; i <= 3; i++) {
+    const at = start + i * 300_000;
+    const pages = {
+      failure: part(born(run(900 + i), at - 60_000), run(1)),
+      reviews: partReviews(born(pull(500 + i), at - 60_000)),
+    };
+    const next = look(restart(state), pages, at);
+    assert.deepEqual(idsOf(next.firings), [900 + i, 500 + i]);
+    assert.deepEqual(next.gaps, [repo]);
+    assert.deepEqual(look(restart(state), pages, at).firings, next.firings);
+    assert.deepEqual(look(restart(next.state), pages, at + 1).firings, []);
+    state = next.state;
+  }
+  // What was recorded without a request, or at a lower attempt, needs no age.
+  const later = { failure: part(run(1, 2)), reviews: partReviews(pull(2)) };
+  const known = look(restart(state), later, start + day);
+  assert.deepEqual(idsOf(known.firings), [1, 2]);
+});
+
+test('github.gap: an item whose age settles nothing is remembered, and the gap outlives the partial list', () => {
+  const first = look(null, { failure: part<GitHubRun>(), reviews: partReviews() }, start);
+  const old = start - day;
+  const pages = {
+    failure: page(born(run(3), old), run(4), born(run(5), start + 60_000)),
+    reviews: reviews(born(pull(6), old), pull(7, false), born(pull(8), start + 60_000)),
+  };
+  const whole = look(restart(first.state), pages, start + 300_000);
+  assert.deepEqual(idsOf(whole.firings), [5, 8]);
+  assert.deepEqual(whole.outside, []);
+  assert.deepEqual(whole.gaps, [repo]);
+  const next = look(
+    restart(whole.state),
     {
-      failure: { ...page(run(1)), more: true },
-      reviews: negatives([2], true),
+      failure: page(born(run(3, 2), old), born(run(9), old)),
+      reviews: reviews(born(pull(6), old), born(pull(10), old)),
     },
-    start,
+    start + 600_000,
   );
-  const partial = look(restart(first.state), {
-    failure: { ...page(run(1, 2), run(3)), more: true },
-    reviews: { ownerId: 7, page: { ...page(pull(2), pull(4), pull(5, false)), more: true } },
-  });
-  assert.deepEqual(partial.gaps, [repo]);
-  assert.deepEqual(
-    partial.firings.map((f) => f.event?.['id']),
-    [1, 2],
+  // Once the list has been whole, an unseen item is new whatever its age.
+  assert.deepEqual(idsOf(next.firings), [3, 9, 10]);
+  assert.deepEqual(next.gaps, [repo]);
+  assert.deepEqual(look(restart(next.state), empty, start + 31 * day).gaps, []);
+});
+
+test('github.gap: a checkpoint that kept only the names of its partial lists starts from its last look', () => {
+  const saved = {
+    account: 'connection',
+    owner: 7,
+    places: {
+      11: {
+        failure: start,
+        reviews: start,
+        incomplete: ['failure', 'reviews'],
+        runs: [[1, start, null, [1]]],
+        asks: [[0, start, null, [2]]],
+        lost: {},
+      },
+    },
+  };
+  const next = look(
+    saved,
+    {
+      failure: part(run(1, 2), born(run(3), start - 1000), born(run(4), start + 1000)),
+      reviews: partReviews(pull(2), born(pull(5), start - 1000), born(pull(6), start + 1000)),
+    },
+    start + 300_000,
   );
-  assert.deepEqual(partial.outside, []);
-  const whole = look(restart(partial.state), {
-    failure: page(run(3), run(6)),
-    reviews: reviews(pull(4), pull(7)),
-  });
-  assert.deepEqual(whole.firings, []);
-  assert.deepEqual(whole.gaps, []);
-  const next = look(whole.state, { failure: page(run(8)), reviews: reviews(pull(9)) });
-  assert.deepEqual(
-    next.firings.map((f) => f.event?.['id']),
-    [8, 9],
-  );
+  assert.deepEqual(idsOf(next.firings), [1, 4, 2, 6]);
+  assert.deepEqual(next.gaps, [repo]);
+  assert.deepEqual(look(restart(next.state), empty, start + 600_000).gaps, [repo]);
+});
+
+test('github.once: a mark that expired out of sight cannot make old work new again', () => {
+  const old = start - day;
+  const before = {
+    failure: page(born(run(1), old)),
+    reviews: reviews(born(pull(2), old)),
+  };
+  let state = look(null, before, start).state;
+  for (const days of [10, 20, 31]) {
+    const quiet = look(
+      restart(state),
+      { failure: part<GitHubRun>(), reviews: negatives([3], true) },
+      start + days * day,
+    );
+    assert.deepEqual(quiet.firings, []);
+    state = quiet.state;
+  }
+  const now = start + 32 * day;
+  const pages = {
+    failure: part(born(run(1), old), born(run(4), now - 1000)),
+    reviews: partReviews(born(pull(2), old), pull(3), born(pull(5), now - 1000)),
+  };
+  const back = look(restart(state), pages, now);
+  assert.deepEqual(idsOf(back.firings), [4, 3, 5]);
+  assert.deepEqual(back.gaps, [repo]);
+  assert.deepEqual(look(restart(back.state), pages, now + 1).firings, []);
+  // Its place in the list is known again, so an explicit new request counts.
+  const removed = look(restart(back.state), { reviews: negatives([2], true) }, now + 2);
+  assert.deepEqual(idsOf(look(removed.state, { reviews: partReviews(pull(2)) }, now + 3).firings), [2]);
+});
+
+test('github.review: a forgotten mark without a request leaves nothing behind to hide the next one', () => {
+  let state = baseline();
+  for (let i = 1; i <= 10; i++)
+    state = look(state, { reviews: negatives([i * 7_000_000_000_001]) }, start + i).state;
+  const asked = look(state, { reviews: reviews(pull(9_000_000_000_001)) }, start + 11).state;
+  const withdrawn = look(asked, { reviews: negatives([9_000_000_000_001]) }, start + 12);
+  const size = Buffer.byteLength(JSON.stringify(withdrawn.state));
+  const small = githubLook(watch, restart(withdrawn.state), {}, start + 13, 64 * 1024 - size + 400);
+  assert.ok(Buffer.byteLength(JSON.stringify(small.state)) <= size - 400);
+  assert.deepEqual(small.gaps, []);
+  const ids = [...Array.from({ length: 10 }, (_, i) => (i + 1) * 7_000_000_000_001), 9_000_000_000_001];
+  const next = look(restart(small.state), { reviews: reviews(...ids.map((id) => pull(id))) }, start + 14);
+  assert.deepEqual(idsOf(next.firings), ids);
 });
 
 test('github.once: a late status baseline counts a known new attempt, never an in-poll baseline', () => {
@@ -328,4 +422,67 @@ test('github.bounded: overflow reports a gap and cannot replay forgotten marks',
   const quiet = look(state, empty, start + 20 * day);
   assert.deepEqual(quiet.gaps, [repo]);
   assert.deepEqual(look(quiet.state, empty, start + 31 * day).gaps, []);
+});
+
+test('github.bounded: a collision hides neither newer work nor the next attempt of the same run', () => {
+  const ids = Array.from({ length: 100 }, (_, i) => 1_000_000 + i * 7_000_000_000_001);
+  const full = {
+    failure: page(...ids.map((id) => run(id, 5))),
+    reviews: reviews(...ids.map((id) => pull(id))),
+  };
+  const { state, gaps } = githubLook(watch, baseline(), { [repo]: full }, start + 1, 62 * 1024);
+  assert.deepEqual(gaps, [repo]);
+  assert.ok(Buffer.byteLength(JSON.stringify(state)) <= 2 * 1024);
+  // These share a slot of the summary, and for reviews its bit as well.
+  const same = ids[0]! + 4096;
+  const later = start + 300_000;
+  const newer = look(
+    restart(state),
+    {
+      failure: page(born(run(same), later - 1000)),
+      reviews: reviews(born(pull(same), later - 1000)),
+    },
+    later,
+  );
+  assert.deepEqual(idsOf(newer.firings), [same, same]);
+  const older = look(
+    restart(state),
+    {
+      failure: page(born(run(same), start - day)),
+      reviews: reviews(born(pull(same), start - day)),
+    },
+    later,
+  );
+  assert.deepEqual(older.firings, []);
+  assert.deepEqual(older.gaps, [repo]);
+  const retry = look(restart(older.state), { failure: page(born(run(same, 2), start - day)) }, later + 1);
+  assert.deepEqual(
+    retry.firings.map((f) => f.event?.['attempt']),
+    [2],
+  );
+  // The read itself can take a minute. What it saw may be younger than its time.
+  const during = born(run(ids[0]!, 5), start + 30_000);
+  assert.deepEqual(look(restart(state), { failure: page(during) }, later).firings, []);
+});
+
+test('github.bounded: a summary that expired still cannot make old work new again', () => {
+  const ids = Array.from({ length: 100 }, (_, i) => 1_000_000 + i * 7_000_000_000_001);
+  const full = {
+    failure: page(...ids.map((id) => run(id))),
+    reviews: reviews(...ids.map((id) => pull(id))),
+  };
+  let { state } = githubLook(watch, baseline(), { [repo]: full }, start + 1, 62 * 1024);
+  const elsewhere = { failure: part<GitHubRun>(), reviews: partReviews() };
+  for (const days of [20, 31]) state = look(restart(state), elsewhere, start + days * day).state;
+  const now = start + 32 * day;
+  const back = look(
+    restart(state),
+    {
+      failure: part(born(run(ids[0]!), start - day), born(run(5), now - 1000)),
+      reviews: partReviews(born(pull(ids[0]!), start - day), born(pull(6), now - 1000)),
+    },
+    now,
+  );
+  assert.deepEqual(idsOf(back.firings), [5, 6]);
+  assert.deepEqual(back.gaps, [repo]);
 });

@@ -2,7 +2,10 @@ import type { Json, Labels } from '@xinu/proto';
 import type { FoundFiring, Look } from '../../scheduler/triggers/port.ts';
 import type { GitHubFailure, GitHubPage, GitHubReview, GitHubRun } from './client.ts';
 import {
+  ageless,
+  begun,
   bound,
+  expire,
   forgotten,
   marks,
   restore,
@@ -40,14 +43,22 @@ export interface GitHubLook extends Look {
 
 type Saved = State['places'][string];
 
-function observe(place: Place, list: List, now: number, more: boolean): boolean {
-  const first = place[list] === undefined || place.incomplete.includes(list);
+/** Returns whether this is the first look at the list. */
+function observe(place: Place, list: List, now: number): boolean {
+  const first = place[list] === undefined;
+  if (first) place.began[list] = now;
   place[list] = now;
-  if (first) {
-    place.incomplete = place.incomplete.filter((other) => other !== list);
-    if (more) place.incomplete.push(list);
-  }
   return first;
+}
+
+/** Everything on a whole list now has a mark, so from here on an unseen item is new. */
+function settle(place: Place, list: List, more: boolean): void {
+  if (!more) delete place.began[list];
+}
+
+/** NaN when the provider gave no creation time. */
+function createdAt(item: { id: number; createdAt?: string }): number {
+  return Date.parse(item.createdAt ?? '');
 }
 
 function recent(was: Saved | undefined, now: number, pages: GitHubPages, owner: number): Place {
@@ -63,11 +74,14 @@ function recent(was: Saved | undefined, now: number, pages: GitHubPages, owner: 
   }
   const failure = last(was?.failure, pages.failure?.items === null);
   const timedOut = last(was?.timed_out, pages.timed_out?.items === null);
+  const gone: Pick<Place, 'expired'> = was?.expired ? { expired: was.expired } : {};
   function keep(kind: 'runs' | 'asks'): Mark[] {
     const kept: Mark[] = [];
     for (const mark of marks(was?.[kind])) {
       if (confirmed.has(mark[2])) mark[2] = now;
       if (mark[2] >= since) kept.push(mark);
+      // A pull last seen without a request has nothing to repeat.
+      else if (kind === 'runs' || mark[1] > 0) expire(gone, kind, mark[2]);
     }
     return kept;
   }
@@ -77,6 +91,7 @@ function recent(was: Saved | undefined, now: number, pages: GitHubPages, owner: 
     if (!summary) return;
     if (confirmed.has(summary.at)) summary.at = now;
     if (summary.at >= since) lost[kind] = summary;
+    else expire(gone, kind, summary.at);
   }
   const runs = keep('runs');
   keepSummary('runs');
@@ -88,8 +103,14 @@ function recent(was: Saved | undefined, now: number, pages: GitHubPages, owner: 
     ...(timedOut === undefined ? {} : { timed_out: timedOut }),
     ...(reviews === undefined ? {} : { reviews }),
   };
-  const incomplete = (was?.incomplete ?? []).filter((list) => times[list] !== undefined);
-  return { ...times, runs, asks: keep('asks'), incomplete, lost };
+  const asks = keep('asks');
+  const began: Place['began'] = {};
+  for (const list of ['failure', 'timed_out', 'reviews'] as const) {
+    const at = times[list] === undefined ? undefined : begun(was, list);
+    if (at !== undefined) began[list] = at;
+  }
+  const unsure = was?.unsure !== undefined && was.unsure >= since ? { unsure: was.unsure } : {};
+  return { ...times, ...gone, ...unsure, runs, asks, began, lost };
 }
 
 interface Here {
@@ -112,20 +133,31 @@ function checks(h: Here, pages: GitHubPages): boolean {
     const page = pages[status];
     if (!page || page.items === null) continue;
     if (page.more) gap = true;
-    const first = observe(place, status, now, page.more);
-    for (const { id, attempt, headRepoId, actorId, branch } of page.items) {
+    const first = observe(place, status, now);
+    for (const item of page.items) {
+      const { id, attempt, headRepoId, actorId, branch } = item;
       if (headRepoId !== repo.id || (actorId !== owner && branch !== repo.defaultBranch)) continue;
-      const prior = seen.get(id)?.[1] ?? forgotten(place, 'runs', id);
+      const prior = seen.get(id)?.[1] ?? 0;
+      // The summary may answer for another run. Its count must not become this run's own.
       seen.set(id, [id, Math.max(attempt, prior), now, null]);
+      if (attempt <= prior) continue;
       // A higher attempt of a run from a committed look is new even on
       // the first successful read of the other status.
-      if (attempt <= prior || (first && !known.has(id))) continue;
+      if (!known.has(id)) {
+        const created = createdAt(item);
+        if (first || attempt <= forgotten(place, 'runs', id, created)) continue;
+        if (ageless(place, status, 'runs', created)) {
+          place.unsure = now;
+          continue;
+        }
+      }
       h.firings.push({
         key: `${h.prefix}:run:${id}:${attempt}`,
         event: { what: 'check_failed', repo: name, id, attempt, status },
         labels: h.labels,
       });
     }
+    settle(place, status, page.more);
   }
   place.runs = [...seen.values()];
   return gap;
@@ -135,7 +167,7 @@ function reviews(h: Here, page: ReviewPage, outside: string[]): void {
   const { name, place, now } = h;
   if (page.items === null) return;
   const previous = place.reviews;
-  const first = observe(place, 'reviews', now, page.more);
+  const first = observe(place, 'reviews', now);
   const seen = new Map(place.asks.map((m) => [m[0], m]));
   const asked = new Map<number, GitHubReview>();
   for (const item of page.items) {
@@ -149,7 +181,8 @@ function reviews(h: Here, page: ReviewPage, outside: string[]): void {
     const last = seen.get(id)?.[1] ?? 0;
     seen.set(id, [id, last > 0 ? -last : last, now, null]);
   }
-  for (const [id, { number, insider }] of asked) {
+  for (const [id, item] of asked) {
+    const { number, insider } = item;
     const prior = seen.get(id);
     const last = prior?.[1] ?? 0;
     if (prior && last > 0) {
@@ -157,7 +190,15 @@ function reviews(h: Here, page: ReviewPage, outside: string[]): void {
       continue;
     }
     const n = 1 - last;
-    const quiet = !prior && (first || forgotten(place, 'asks', id) > 0);
+    let quiet = false;
+    if (!prior) {
+      const created = createdAt(item);
+      quiet = first || forgotten(place, 'asks', id, created) > 0;
+      if (!quiet && ageless(place, 'reviews', 'asks', created)) {
+        quiet = true;
+        place.unsure = now;
+      }
+    }
     seen.set(id, [id, n, now, quiet ? null : (previous ?? null)]);
     if (previous === undefined || quiet) continue;
     if (!insider) {
@@ -173,6 +214,7 @@ function reviews(h: Here, page: ReviewPage, outside: string[]): void {
     });
   }
   place.asks = [...seen.values()];
+  settle(place, 'reviews', page.more);
 }
 
 /** A firing can reach the scheduler before the final batch commits its position. */
@@ -232,7 +274,9 @@ export function githubLook(
   bound(state, reservedBytes);
   for (const [name, repo] of Object.entries(repos)) {
     const place = state.places[repo.id];
-    if (place && (place.lost.runs || place.lost.asks || place.incomplete.length)) gaps.add(name);
+    if (!place) continue;
+    const { lost, began, unsure } = place;
+    if (lost.runs || lost.asks || Object.keys(began).length || unsure !== undefined) gaps.add(name);
   }
   return { state, firings, outside, gaps: [...gaps] };
 }
