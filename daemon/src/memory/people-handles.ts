@@ -74,8 +74,12 @@ function withFrom(
     ...(late === undefined ? {} : { late }),
   };
 }
-export const lateOf = ({ late: _, ...e }: Entry, isLate: boolean): Entry =>
-  isLate ? { ...e, late: true } : e;
+export function lateOf(e: Entry, isLate: boolean): Entry {
+  if (isLate) return { ...e, late: true };
+  const own = { ...e };
+  delete own.late;
+  return own;
+}
 const detailsOf = (e: Entry): { from: string[]; had: string[]; isSaid: boolean } => ({
   ...{ from: e.from ?? [], had: e.had ?? [] },
   isSaid: e.said === true || (e.from ?? e.had) === undefined,

@@ -251,11 +251,11 @@ export const OF_SPACE = {
         own === null
           ? null
           : {
-              ...(swapped(own, swaps, { whole: 'all' }) as JsonObject),
-              ...{ name: swapped(String(own['name']), swaps), handles: reached(own['handles'] ?? []) },
+              ...swapped(own, swaps, { whole: 'all' }),
+              ...{ name: swapped(own['name'] ?? '', swaps), handles: reached(own['handles'] ?? []) },
             };
       t.prepare('UPDATE entities SET handles = ?, own_record = ? WHERE rowid = ?').run([
-        JSON.stringify(reached(parsed(x['handles']) as Json)),
+        JSON.stringify(reached(parsed(x['handles']))),
         ownNow === null ? null : JSON.stringify(ownNow),
         Number(x['n']),
       ]);
