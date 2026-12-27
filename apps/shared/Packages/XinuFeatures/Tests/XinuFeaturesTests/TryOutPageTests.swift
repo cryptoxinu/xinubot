@@ -26,7 +26,8 @@ import XinuVerify
     try #require(
       .now(
         TryStatus(
-          state: state, limitMicro: 2_000_000, endsAt: 1_798_100_000_000, model: model,
+          state: state, id: state == .none ? nil : "copy1", limitMicro: 2_000_000,
+          endsAt: 1_798_100_000_000, model: model,
           spentMicro: spent, fault: fault), end: end))
   }
 
@@ -55,7 +56,7 @@ import XinuVerify
     #expect(try look(.on, model: true, spent: 120_000).lines.last?.contains("have used") == true)
 
     let stopped = try look(.stopped, fault: .fell)
-    #expect(stopped.step == .startAgain && stopped.canDelete && stopped.warns)
+    #expect(stopped.step == .startAgain("copy1") && stopped.canDelete && stopped.warns)
     #expect(stopped.lines.first?.contains("stopped by itself") == true)
 
     // Opening it once more would only end the same way.
@@ -95,16 +96,22 @@ import XinuVerify
     await demo.daemon.endTryOut()
     await demo.daemon.tries(on: FakeDaemon())
     let id = await demo.daemon.tryStatus.id
-    await model.deleteTryOut()
+    // The question was asked about the first, and the page has read of the second before the owner says yes.
+    let asked = model.tryOut(nil)?.id
+    await model.read()
+    #expect(model.tryOut(nil)?.id == id && asked != id)
+    await model.deleteTryOut(asked)
     #expect(await demo.daemon.tryStatus.id == id)
     #expect(await demo.daemon.tryStatus.state == .on)
-    await model.deleteTryOut()
+    #expect(model.problem == UpdateModel.anotherIsThere)
+    await model.deleteTryOut(id)
     #expect(await demo.daemon.tryStatus.state == .none)
+    #expect(model.problem == nil)
   }
 
   @Test func eachFaultHasItsOwnWordsAndSaysThatTheBotsAreFine() throws {
     let faults: [TryFault] = [
-      .noRoom, .purgeRunning, .notReached, .macosOld, .notOurs, .notUp, .fell, .failed,
+      .noRoom, .noMemory, .purgeRunning, .notReached, .macosOld, .notOurs, .notUp, .fell, .failed,
     ]
     let words = try faults.map { try look(.none, fault: $0) }
     #expect(words.allSatisfy { $0.warns && $0.step == .make })
@@ -157,7 +164,7 @@ import XinuVerify
 
     await model.open(demo.client)
     #expect(model.problem == nil && demo.client.tryOut?.isTryOut == true)
-    await model.deleteTryOut()
+    await model.deleteTryOut(model.tryOut(nil)?.id)
     try await eventually("it closed") { demo.client.tryOut == nil }
     #expect(demo.client.tryOutEnd == .gone)
     #expect(model.tryOut(demo.client.tryOutEnd)?.lines.first == "The try-out is over.")
@@ -167,11 +174,28 @@ import XinuVerify
   @Test func oneThatStartsAgainKeepsWhatWasChosen() async throws {
     let (demo, model) = try await page()
     await demo.daemon.turn { $0.copyToTry = FakeDaemon() }
-    await demo.daemon.endTryOut(TryStatus(state: .stopped, limitMicro: 1_000_000, model: false))
+    await demo.daemon.endTryOut(
+      TryStatus(state: .stopped, id: "copy7", limitMicro: 1_000_000, model: false))
     await model.read()
-    #expect(model.tryOut(nil)?.step == .startAgain)
-    await model.makeTryOut(answering: true)
+    #expect(model.tryOut(nil)?.step == .startAgain("copy7"))
+    await model.startTryOut("copy7")
+    #expect(model.problem == nil)
     #expect(await demo.daemon.tryStatus.model == false)
+  }
+
+  /// A new one begins at nothing spent, so nobody gets one who asked for the old.
+  @Test func oneThatIsGoneDoesNotStartAsANewOne() async throws {
+    let (demo, model) = try await page()
+    await demo.daemon.turn { $0.copyToTry = FakeDaemon() }
+    await demo.daemon.endTryOut(
+      TryStatus(state: .stopped, id: "copy7", limitMicro: 1_000_000, model: true))
+    await model.read()
+    // Another device has deleted it meanwhile.
+    await demo.daemon.endTryOut()
+    await model.startTryOut("copy7")
+    #expect(model.problem == UpdateModel.isGone)
+    #expect(await demo.daemon.tryStatus.state == .none)
+    #expect(model.tryOut(nil)?.step == .make)
   }
 
   @Test func anOlderMacHasNoCardForIt() async throws {

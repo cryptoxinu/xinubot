@@ -49,7 +49,8 @@ import XinuStore
       await copy.seen.contains { $0.method == "POST" && $0.path == "/threads/thr_copy/messages" }
     }
     // Each request of it goes to the one Mac, under the one address for this.
-    #expect(await mac.seen.contains { $0.path == "/try/on/threads/thr_copy/messages" })
+    let id = try #require(device.client.tryOutStatus?.id)
+    #expect(await mac.seen.contains { $0.path == "/try/on/\(id)/threads/thr_copy/messages" })
     #expect(await !mac.seen.contains { $0.method == "POST" && $0.path.hasPrefix("/threads") })
     #expect(try await threads(real) == [thread])
     #expect(try await real.store.outbox().isEmpty)
@@ -80,8 +81,8 @@ import XinuStore
     let after = device.notifier.state.withLock { ($0.shown.count, $0.badge, $0.withdrawn.count) }
     #expect(state == after)
     #expect(try device.identities.identity() == before)
-    let asks = ["/devices", "/link", "/push", "/restore"].map { "/try/on" + $0 }
-    #expect(await copy.seen.allSatisfy { !asks.contains("/try/on" + $0.path) })
+    let asks = ["/devices", "/link", "/push", "/restore"]
+    #expect(await copy.seen.allSatisfy { !asks.contains($0.path) })
   }
 
   /// The link stays the one of the app, so the bots go on when the try-out is closed.
@@ -107,6 +108,36 @@ import XinuStore
     #expect(try device.identities.identity() != nil)
   }
 
+  /// Another device has deleted it and made a new one at once, and this one has heard of neither.
+  @Test func whatWasWrittenForOneCopyNeverGoesIntoTheNext() async throws {
+    let (device, real) = try await open()
+    let tryOut = try await openTryOut(device)
+    let next = FakeDaemon()
+    await next.turn { $0.add(thread: plainThread("thr_copy")) }
+    await mac.tries(on: next)
+    try await tryOut.outbox.enqueue(
+      Mutation(
+        kind: .message, route: "POST /threads/thr_copy/messages",
+        body: ["blocks": .array([.object(["type": .string("text"), "text": .string("Hi")])])],
+        threadId: "thr_copy"))
+    try await eventually("it closed") { device.client.tryOut == nil }
+    #expect(device.client.tryOutEnd == .gone)
+    #expect(await next.seen.isEmpty)
+    #expect(try await real.store.outbox().isEmpty)
+    // The next visit is of the new one, and brings nothing along.
+    try await device.client.openTryOut()
+    let second = try #require(device.client.tryOut)
+    try await eventually("live") { second.link.isLive }
+    #expect(try await second.store.outbox().isEmpty)
+    #expect(await !next.seen.contains { $0.method == "POST" })
+  }
+
+  @Test func oneThatIsGoneIsNotOpened() async throws {
+    let (device, _) = try await open()
+    try await device.client.openTryOut()
+    #expect(device.client.tryOut == nil && device.client.tryOutEnd == .gone)
+  }
+
   /// The copy does not know this device. That is no word about the pairing.
   @Test func aDeviceThatCameLaterStaysPaired() async throws {
     let (device, real) = try await open()
@@ -116,7 +147,7 @@ import XinuStore
     try await eventually("it closed") { device.client.tryOut == nil }
     #expect(device.client.tryOutEnd == .cameLater)
     #expect(try opened(device.client) === real)
-    #expect(await !mac.seen.contains { $0.path == "/try/on/sync/ledger" })
+    #expect(await !mac.seen.contains { $0.path.hasSuffix("/sync/ledger") })
   }
 
   /// The band says which copy this is, and an end is told of that one alone.

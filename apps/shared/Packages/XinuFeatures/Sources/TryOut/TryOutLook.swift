@@ -15,11 +15,17 @@ extension TryOutKind {
 
 /// What the card about the try-out says and offers, as the Mac has it now (R-569).
 struct TryOutLook: Equatable {
-  enum Step: Equatable { case make, startAgain, open }
+  enum Step: Equatable {
+    case make
+    case startAgain(String)
+    case open
+  }
 
   /// One paragraph each.
   var lines: [String]
   var step: Step?
+  /// Which copy this is said of.
+  var id: String?
   /// Whether the owner is asked if its bots may answer, and for how much.
   var limit: String?
   /// The version that is offered, which can be tried here before it is installed.
@@ -33,6 +39,14 @@ struct TryOutLook: Equatable {
   /// `runs`: the version at the Mac. `offered`: the one that could be installed there.
   static func now(
     _ status: TryStatus, end: TryOutEnd?, runs: String? = nil, offered: String? = nil
+  ) -> TryOutLook? {
+    var look = made(of: status, end: end, runs: runs, offered: offered)
+    look?.id = status.id
+    return look
+  }
+
+  private static func made(
+    of status: TryStatus, end: TryOutEnd?, runs: String?, offered: String?
   ) -> TryOutLook? {
     let limit = Money.words(status.limitMicro)
     /// It is another one than the bots have.
@@ -82,7 +96,7 @@ struct TryOutLook: Equatable {
           newer.flatMap { status.fault == .notUp ? unfit($0) : nil }
             ?? status.fault.map(said) ?? "The try-out stands still.",
           "What was said in it is still there. \(stays(status))",
-        ], step: .startAgain, canDelete: true, warns: status.fault != nil)
+        ], step: status.id.map(Step.startAgain), canDelete: true, warns: status.fault != nil)
     // An app of now does not know what a later Mac means by it.
     case .unknown: return nil
     }
@@ -110,6 +124,8 @@ struct TryOutLook: Equatable {
   private static func said(_ fault: TryFault) -> String {
     switch fault {
     case .noRoom: "There is not enough free space on your Mac for a copy."
+    case .noMemory:
+      "Other work on your Mac needs its memory. Try again when that is done."
     case .purgeRunning:
       "Something is being deleted for good right now. Try again when that is done."
     case .notUp: "The copy was made and did not start. Your bots are fine."

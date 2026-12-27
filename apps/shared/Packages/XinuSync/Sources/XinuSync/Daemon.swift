@@ -36,19 +36,20 @@ struct Daemon: Sendable {
   let daemonPub: String
   var epoch: Int?
   var spoken = Spoken()
-  /// It speaks to the try-out, which the same daemon leads to and signs for (R-569).
-  var isTryOut = false
+  /// The copy that it speaks to, where that is a try-out, which the same daemon leads to and signs for (R-569). Each
+  /// request and each stream names it, and the signature of this device covers that.
+  var tryOut: String?
   var now: @Sendable () -> Date = { Date() }
 
   /// The same daemon by another way, with what is known of it: an older one is spared the same things there.
   func over(_ other: any Transport) -> Daemon {
     Daemon(
       transport: other, signer: signer, deviceId: deviceId, daemonPub: daemonPub, epoch: epoch,
-      spoken: spoken, isTryOut: isTryOut, now: now)
+      spoken: spoken, tryOut: tryOut, now: now)
   }
 
   static let prefix = "/v1"
-  private static let tryOut = "/try/on"
+  var isTryOut: Bool { tryOut != nil }
 
   /// Sends nothing but a random number and the versions of this app. Throws unless the pinned key signed it, and then
   /// when the versions do not meet. Gives the newest one that the daemon speaks.
@@ -205,7 +206,7 @@ struct Daemon: Sendable {
   ) throws -> (WireRequest, nonce: String) {
     let nonce = Wire.nonce()
     let time = now().millis
-    let path = Self.prefix + (isTryOut ? Self.tryOut : "") + path
+    let path = Self.prefix + (tryOut.map { "/try/on/\($0)" } ?? "") + path
     let text = Wire.request(
       method: method, path: path, bodyDigest: digest, time: time, nonce: nonce,
       deviceId: deviceId, epoch: mutation ? epoch : nil)

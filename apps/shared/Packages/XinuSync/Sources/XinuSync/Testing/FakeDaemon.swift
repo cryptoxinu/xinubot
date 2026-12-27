@@ -316,21 +316,30 @@
       await ended?.cut(TransportError.closed(1001))
     }
 
-    private static let inTry = "/try/on"
+    private static let inTry = "/try/on/"
+    /// Of a path below it: the copy that is meant, and the path there.
+    private static func named(_ path: String) -> (copy: String, path: String)? {
+      guard path.hasPrefix(inTry) else { return nil }
+      let rest = path.dropFirst(inTry.count)
+      guard let end = rest.firstIndex(of: "/") else { return nil }
+      return (String(rest[..<end]), String(rest[end...]))
+    }
     private static let notInTry: Set<String> = [
       "accounts", "backup", "computer", "devices", "folders", "hooks", "house", "link", "node",
       "notices", "pair", "push", "restore", "runtime", "secrets", "try", "update", "vault",
     ]
 
     /// As the gateway does it: this daemon has checked who asks, and signs the answer.
-    private func answerInTry(_ method: String, _ path: String, _ body: Data, _ device: String)
-      async throws -> Data
-    {
+    private func answerInTry(
+      _ method: String, _ copy: String, _ path: String, _ body: Data, _ device: String
+    ) async throws -> Data {
       let words = path.split(whereSeparator: { "/?".contains($0) }).map(String.init)
       guard !Self.notInTry.contains(words.first ?? ""), !path.hasPrefix("/sync/ledger") else {
         throw refusal(.notFound)
       }
-      guard let tryOut else { throw refusal(.notFound, ["reason": .string("no_try")]) }
+      guard let tryOut, tryStatus.id == copy else {
+        throw refusal(.notFound, ["reason": .string("no_try")])
+      }
       return try await tryOut.asked(method, path, body, device)
     }
 
@@ -888,9 +897,8 @@
     private func answer(
       _ method: String, _ path: String, _ body: Data, _ device: String
     ) async throws -> Data {
-      if path.hasPrefix(Self.inTry + "/") {
-        return try await answerInTry(
-          method, String(path.dropFirst(Self.inTry.count)), body, device)
+      if let named = Self.named(path) {
+        return try await answerInTry(method, named.copy, named.path, body, device)
       }
       let fields = (try? JSONDecoder().decode(JSONObject.self, from: body)) ?? [:]
       if let answer = try beside?(method, path, fields) { return answer }
@@ -949,6 +957,9 @@
         return try json(["deleted": .bool(isIt)] as JSONObject)
       case ("POST", "try", 1):
         let asked = try read(TryStart.self, body)
+        if let id = asked.id, id != tryStatus.id {
+          throw refusal(.notFound, ["reason": .string("no_try")])
+        }
         let (model, version) = (asked.model, asked.version)
         tryStatus = TryStatus(
           state: .making, limitMicro: 1_000_000, version: version, model: model)
@@ -1986,8 +1997,10 @@
     // MARK: The stream
 
     fileprivate func openAnywhere(_ request: WireRequest) async throws -> any Socket {
-      guard request.path.hasPrefix("/v1" + Self.inTry) else { return try open(request) }
-      guard let tryOut else { throw TransportError.closed(1001) }
+      guard let named = Self.named(String(request.path.dropFirst("/v1".count))) else {
+        return try open(request)
+      }
+      guard let tryOut, tryStatus.id == named.copy else { throw TransportError.closed(1001) }
       return try await tryOut.open(request, signedBy: pair.rawRepresentation)
     }
 

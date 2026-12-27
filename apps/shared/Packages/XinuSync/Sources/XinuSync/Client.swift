@@ -221,18 +221,23 @@ public final class Client {
   // MARK: The try-out
 
   /// The owner looks at the try-out instead of the bots. It goes over the way of the open app, and what it says is kept
-  /// for as long as it is open and nowhere on the disk.
+  /// for as long as it is open and nowhere on the disk. It is of the one copy that the Mac names now: when another one is
+  /// there later, this visit is over, and nothing of it goes into that one.
   public func openTryOut() async throws {
     guard case .open(let real) = phase, tryOut == nil else { return }
     guard let identity = try identities.identity()?.inTryOut else { throw KeyVaultError.noKeys }
-    let status = try? await JSONDecoder().decode(TryStatus.self, from: real.read("/try"))
+    let status = try await JSONDecoder().decode(TryStatus.self, from: real.read("/try"))
+    guard status.state == .on, let copy = status.id else {
+      (tryOutEnd, tryOutStatus) = (.gone, status)
+      return
+    }
     let quiet = platform.forTryOut
     let store = try Store(quiet.mirror.open(identity.pairing), of: identity.pairing)
     try await store.speak(as: identity.deviceId, former: nil, at: now().millis)
     let workspace = try Workspace(
       platform: quiet, store: store, identity: identity, identities: LentIdentity(identity),
       transport: LentWay(real: real.way), earlier: nil, clock: clock, now: now, setsUpVault: false,
-      onEpoch: { _ in }, onRevoked: {}, onSecret: {}, onLink: { _ in },
+      onEpoch: { _ in }, onRevoked: {}, onSecret: {}, onLink: { _ in }, tryOut: copy,
       onTryOutEnd: { [weak self] in await self?.tryOutEnded($0) })
     // The app may have closed, and another tap may have been faster.
     guard case .open(let present) = phase, present === real, tryOut == nil else {
