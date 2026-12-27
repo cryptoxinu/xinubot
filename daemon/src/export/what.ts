@@ -87,7 +87,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('working_copies', 'what a bot worked with; its result stands in the chat'),
   ),
   ...all(['views', 'view_revs', 'view_state'], out('working_copies', 'its words stand on its card')),
-  ...all(['style_events', 'taught'], out('working_copies', 'what a bot learnt from')),
+  ...all(['style_events', 'taught', 'view_examples'], out('working_copies', 'what a bot learnt from')),
   ...all(
     ['meta', 'client_ops', 'tombstones', 'commit_map', 'home_paths', 'shipped_parts', 'exports'],
     out(null, 'bookkeeping of this installation'),
@@ -107,6 +107,9 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'the state of this installation'),
   ),
   ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),
+  open_invitations: out(null, 'invitations seen before the owner answered'),
+  contact_times: out('working_copies', 'dates drawn from mail and meetings'),
+  extracted_items: out(null, 'which messages and meetings a tracker has read'),
   wiki_links: out(null, 'what is still to be read'),
   wiki_nights: out(null, 'what a night cost'),
 };
