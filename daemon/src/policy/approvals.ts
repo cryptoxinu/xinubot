@@ -302,7 +302,7 @@ function grantFor(
 }
 
 /** An action, a hand-off or a draft, as a card names it: where it went, unless its content was deleted since. */
-function copyOf(t: Reader, id: string): EarlierCopy {
+export function copyOf(t: Reader, id: string): EarlierCopy {
   // One that older data have brought back, as it was then.
   const older = olderCopy(t, id);
   if (older !== null) return older;

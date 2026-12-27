@@ -22,6 +22,10 @@ import XinuSync
   @Test func text() { #expect(check(TextModule.self) == []) }
   @Test func question() { #expect(check(QuestionModule.self) == []) }
   @Test func draft() { #expect(check(DraftModule.self) == []) }
+  @Test func draftSend() {
+    let fixtures = samples.fixtures(.draft)
+    #expect(CardHarness.run(DraftSend.self, on: DraftModule.self, fixtures: fixtures) == [])
+  }
   @Test func approval() { #expect(check(ApprovalModule.self) == []) }
   @Test func file() { #expect(check(FileModule.self) == []) }
   @Test func progress() { #expect(check(ProgressModule.self) == []) }
@@ -110,8 +114,14 @@ private let makers: [String: [String]] = {
     catalog.actions(samples.card(body), status).map(\.id)
   }
 
-  @Test func aDraftHasNoSendYet() {
-    #expect(ids(Samples.draft()) == ["edit", "discard"])
+  @Test func aDraftIsSentOnlyWhileItIsThere() {
+    #expect(ids(Samples.draft()) == ["edit", "discard", "send"])
+    #expect(ids(Samples.draft(state: .prepared, action: "act_1")) == ["edit", "discard", "send"])
+    #expect(ids(Samples.draft(canSend: .hostLocked)).contains("send"))
+    #expect(!ids(Samples.draft(canSend: .copyOnly)).contains("send"))
+    #expect(ids(Samples.draft(" \n ")) == ["edit", "discard"])
+    #expect(!ids(Samples.draft(), CardStatus(draft: .discarded)).contains("send"))
+    #expect(!ids(Samples.draft(state: .prepared, action: "act_1", held: true)).contains("send"))
     #expect(ids(Samples.draft(state: .expired), CardStatus(state: .expired)) == ["reopen"])
     #expect(ids(Samples.draft(state: .sending)) == [])
   }

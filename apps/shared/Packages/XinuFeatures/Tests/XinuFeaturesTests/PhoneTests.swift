@@ -641,6 +641,7 @@ import XinuVerify
 
     let held = try after(Samples.draft(state: .prepared, action: action, held: true), status)
     #expect(held.0?.title(at: now) == "Not sent yet")
+    #expect(held.0?.title(at: now, uncertain: true) == "This send is on hold")
     #expect(held.1 == ["send_now", "undo"])
 
     let handoff = Handoff(id: "hnd_1", deviceId: "dev_2", state: .open, at: 1)

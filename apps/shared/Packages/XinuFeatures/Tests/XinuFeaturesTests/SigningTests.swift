@@ -733,7 +733,27 @@ import XinuVerify
       return
     }
     #expect(differences == [.recipients])
+    #expect(!model.canSign)
+    await model.sign()
+    #expect(try await decisions(demo).isEmpty)
     #expect(approval.content.target["to"] == .array([.string("someone@else.example")]))
+  }
+
+  @Test func anotherSenderRequiresAnotherTapAndCannotBeSigned() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.turn { daemon in
+      daemon.alterPrepared = { $0.target["from"] = .object(["address": .string("other@example.com")]) }
+    }
+    let model = await draft(demo, workspace)
+    await model.load()
+    await model.sign()
+    guard case .refused = model.content else {
+      Issue.record("the sender changed")
+      return
+    }
+    #expect(!model.canSign)
+    #expect(await demo.daemon.seen.filter { $0.path.hasPrefix("/drafts") }.count == 1)
+    #expect(try await decisions(demo).isEmpty)
   }
 
   @Test func aTextThatChangedOnTheWayIsRefused() async throws {
@@ -747,5 +767,110 @@ import XinuVerify
       return
     }
     #expect(!model.canSign)
+  }
+
+  /// The block goes out with the words, so it is read and signed with them.
+  @Test func theSignatureBlockIsSignedWithTheText() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.turn { $0.signsDraftsWith = "Robin Vale" }
+    for (block, isTaken) in [("Robin Vale", true), ("Robin Val", false), (nil, false)] {
+      let request = SigningRequest.draft(
+        draftId: "dft_1", rev: 3, target: .mail(Samples.mail), text: "Friday works.",
+        signature: block)
+      let model = SigningModel(SigningItem(request: request, card: nil), workspace: workspace) {}
+      await model.load()
+      #expect(model.approval?.payloadText == (isTaken ? "Friday works.\n\nRobin Vale" : nil))
+    }
+  }
+
+  @Test func oneEditorOnePrepareAndOneOwnerDecision() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let card = Samples().card(Samples.draft(signature: "Robin Vale", mayHaveGone: "Check Sent."))
+    await demo.daemon.add(card: card)
+    try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
+    await demo.daemon.turn { daemon in
+      daemon.signsDraftsWith = "Robin Vale"
+      daemon.alterPrepareAnswer = {
+        $0.mayHaveGone = "Check Sent."
+        $0.warnings = ["An invisible letter."]
+        $0.flags = [.youReplied]
+        $0.notes = [DraftNote(flag: .youReplied, text: "You wrote yesterday.")]
+        $0.earlier = [EarlierCopy(id: "many:1", state: "unknown", at: 1, count: 4)]
+      }
+    }
+    let stage = Stage(host: workspace, catalog: Catalog(registrations))
+    let draft = try DraftModule.model(card).draft
+    var typing = DraftTyping(draft)
+    typing.now.hidden = "hidden@example.com"
+    typing.now.text = "  Friday works.  "
+    let actions = typing.actions(card, CardStatus(), catalog: stage.catalog)
+    let action = try #require(actions.first)
+    await stage.perform(action.effect, card: card)
+    let item = try #require(stage.signing)
+    await stage.perform(action.effect, card: card)
+    #expect(stage.signing?.id == item.id)
+    let model = SigningModel(item, workspace: workspace) {}
+    await model.load()
+    await model.load()
+    let approval = try #require(model.approval)
+    #expect(approval.payloadText == "Friday works.\n\nRobin Vale")
+    #expect(approval.content.target["bcc"] == .array([.string("hidden@example.com")]))
+    #expect(approval.mayHaveGone == "Check Sent." && approval.warnings == ["An invisible letter."])
+    #expect(approval.draftNotes.first?.text == "You wrote yesterday.")
+    #expect(approval.earlier.first?.count == 4 && !model.canSign)
+    #expect(try await decisions(demo).isEmpty)
+    let mine = approval.actionId
+    await demo.daemon.update(card.id) {
+      var mail = Samples.mail
+      mail.bcc = ["hidden@example.com"]
+      $0.body = Samples.draft(
+        "Friday works.", target: .mail(mail), rev: 4, state: .prepared, action: mine,
+        signature: "Robin Vale", mayHaveGone: "Check Sent.")
+    }
+    try await eventually("the draft has this action") {
+      guard case .draft(let now)? = try await workspace.store.card(card.id)?.body else {
+        return false
+      }
+      return now.actionId == mine
+    }
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    await model.sign()
+    try await eventually("one decision") { try await decisions(demo).count == 1 }
+    let posted = try await decisions(demo)
+    let authority = try #require(posted.first?.authority)
+    guard case .approval(let body) = try parseSignedBody(authority.body, expected: [.approval])
+    else {
+      Issue.record("Missing signed decision")
+      return
+    }
+    #expect(body.despite == ["many:1"] && body.actionId == mine)
+    #expect(await demo.daemon.seen.filter { $0.path.hasSuffix("/prepare") }.count == 1)
+    #expect(demo.vault.state.withLock { $0.prompts }.count == 1)
+  }
+
+  @Test func aDifferentPrepareEvenAtTheSameRevisionEndsTheSheet() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let card = Samples().card(Samples.draft())
+    await demo.daemon.add(card: card)
+    try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
+    let actions = Catalog(registrations).actions(card, CardStatus())
+    guard case .sign(let request)? = actions.first(where: { $0.id == "send" })?.effect else {
+      Issue.record("No Send")
+      return
+    }
+    let model = SigningModel(SigningItem(request: request, card: card), workspace: workspace) {}
+    let task = Task { await model.run() }
+    defer { task.cancel() }
+    try await eventually("made ready") { model.approval != nil }
+    await demo.daemon.update(card.id) {
+      $0.body = Samples.draft(state: .prepared, action: "act_other")
+    }
+    try await eventually("the other device replaced this send") {
+      if case .refused = model.content { true } else { false }
+    }
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(try await decisions(demo).isEmpty)
   }
 }

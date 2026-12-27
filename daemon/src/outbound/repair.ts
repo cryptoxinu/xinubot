@@ -64,11 +64,12 @@ export function repairDrafts(t: Tx, o: RepairParts): number {
   );
   each(
     `SELECT d.id FROM drafts d JOIN cards c ON c.id = d.card_id
-     WHERE d.state = 'sending' AND c.state <> 'open' AND d.text_blob NOT LIKE 'purged:%' ORDER BY d.id`,
+     WHERE d.state IN ('sending', 'handed_off') AND c.state <> 'open' AND d.text_blob NOT LIKE 'purged:%' ORDER BY d.id`,
     [],
     (_, id) => {
       const d = o.drafts.read(t, id);
-      if (d.actionId === null) throw new XinuError('conflict', 'a draft is on its way without a send');
+      if (d.state === 'sending' && d.actionId === null)
+        throw new XinuError('conflict', 'a draft is on its way without a send');
       o.drafts.save(t, { ...d, cardId: o.newId('crd') });
       return true;
     },

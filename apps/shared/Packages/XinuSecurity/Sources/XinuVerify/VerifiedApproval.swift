@@ -41,13 +41,17 @@ public struct VerifiedApproval: Sendable, Equatable {
   public let taintSource: String?
   public let disclosure: String?
   public let earlier: [EarlierCopy]
+  public let draftFlags: [DraftFlag]
+  public let draftNotes: [DraftNote]
+  public let warnings: [String]
+  public let mayHaveGone: String?
 
   fileprivate init(
     actionId: ActionId, digest: Sha256, content: ActionContent, payload: Data,
     choices: [ApprovalDecision], runId: RunId?, grant: GrantBody?, selection: VerifiedOffer?,
     covers: [GrantSwitch], policyVersion: Int,
     epoch: Int, expiresAt: Millis, floor: Bool, rule: String, taintSource: String?,
-    disclosure: String?, earlier: [EarlierCopy]
+    disclosure: String?, earlier: [EarlierCopy], prepared: PrepareAnswer? = nil
   ) {
     self.actionId = actionId
     self.digest = digest
@@ -72,6 +76,10 @@ public struct VerifiedApproval: Sendable, Equatable {
     self.taintSource = taintSource
     self.disclosure = disclosure
     self.earlier = earlier
+    draftFlags = prepared?.flags ?? []
+    draftNotes = prepared?.notes ?? []
+    warnings = prepared?.warnings ?? []
+    mayHaveGone = prepared?.mayHaveGone
   }
 
   /// The permission that a decision signs too, in the form in which it is shown and signed. Nil when it makes none.
@@ -186,20 +194,28 @@ public enum DraftDifference: Sendable, Equatable, Hashable {
 /// Checks the answer of `/drafts/{id}/prepare`. The text must be byte for byte the owner's; a difference in the target
 /// is returned, and the sheet shows it.
 public func verify(
-  prepared answer: PrepareAnswer, text: String, target: SendTarget, rule: String = ""
+  prepared answer: PrepareAnswer, text: String, signature: String? = nil, target: SendTarget,
+  rule: String = ""
 ) throws -> (approval: VerifiedApproval, differences: [DraftDifference]) {
   guard try actionDigest(answer.content) == answer.digest else { throw VerifyError.digestMismatch }
-  guard sha256Hex(text) == answer.content.payloadSha256 else { throw VerifyError.payloadMismatch }
+  guard answer.content.tool == "draft_message", answer.content.operation == "send" else {
+    throw VerifyError.notAnApproval
+  }
+  let whole = signature.map { "\(text)\n\n\($0)" } ?? text
+  let bytes = Data(whole.utf8)
+  guard bytes.elementsEqual(answer.text.utf8), sha256Hex(bytes) == answer.content.payloadSha256
+  else { throw VerifyError.payloadMismatch }
   try check(answer.grant, against: answer.content, epoch: answer.epoch)
   let held = try object(target)
   let approval = VerifiedApproval(
     actionId: answer.actionId, digest: answer.digest, content: answer.content,
     // The answer names no task, so nothing is offered for one.
-    payload: Data(text.utf8), choices: answer.choices, runId: nil, grant: answer.grant,
+    payload: bytes, choices: answer.choices, runId: nil, grant: answer.grant,
     selection: nil,
     covers: answer.covers,
     policyVersion: answer.policyVersion, epoch: answer.epoch, expiresAt: answer.expiresAt,
-    floor: answer.floor, rule: rule, taintSource: nil, disclosure: nil, earlier: answer.earlier)
+    floor: answer.floor, rule: rule, taintSource: nil, disclosure: nil, earlier: answer.earlier,
+    prepared: answer)
   return (approval, differences(held, answer.content.target))
 }
 

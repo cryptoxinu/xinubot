@@ -381,6 +381,7 @@ private func card(
     var frozen = try JSONDecoder().decode(JSONObject.self, from: JSONEncoder().encode(target))
     change(&frozen)
     var content = content(text)
+    content.tool = "draft_message"
     content.target = frozen
     return PrepareAnswer(
       actionId: "act_1", content: content, text: text, digest: try actionDigest(content),
@@ -406,6 +407,22 @@ private func card(
     }
     #expect(
       try verify(prepared: changed, text: "Hi", target: target).differences == [.account])
+  }
+
+  @Test func theAnswerAndDigestBothMatchTheWholeEditorInBytes() throws {
+    let text = "Café"
+    let block = "Robin Vale"
+    var prepared = try answer("\(text)\n\n\(block)")
+    let whole = try verify(prepared: prepared, text: text, signature: block, target: target)
+    #expect(whole.approval.payloadText == prepared.text)
+    prepared.text = "Cafe\u{301}\n\nRobin Vale"
+    #expect(throws: VerifyError.payloadMismatch) {
+      try verify(prepared: prepared, text: text, signature: block, target: target)
+    }
+    prepared.text = "\(text)\n\n\(block) and more"
+    #expect(throws: VerifyError.payloadMismatch) {
+      try verify(prepared: prepared, text: text, signature: block, target: target)
+    }
   }
 
   @Test func refusesAnotherText() throws {

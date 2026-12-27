@@ -155,6 +155,11 @@ export function mountCards(p: Parts): void {
   async function owner(card: CardRecord, answer: Json): Promise<void> {
     if (isSettled(card, answer)) return;
     await p.owners.need(cardAnswers.moduleOf(card.kind));
+    if (card.kind === 'draft' && isObject(answer)) {
+      const tap = answer['action'];
+      if (tap === 'handoff' || tap === 'reported_sent' || tap === 'not_sent')
+        await p.owners.need(answerRefs.moduleOf('handoff'));
+    }
     const action = noticeAction(card, answer);
     if (card.kind !== 'notice' || action === undefined || action === 'open') return;
     if (action !== 'ack' && action !== 'keep') await p.owners.need(noticeActs.moduleOf(card.body.code));
@@ -226,8 +231,12 @@ export function mountCards(p: Parts): void {
         blind: taken !== undefined && isBlind(taken),
       };
     },
-    // A run may wait for it.
-    after: (r) => h().port('engine').notify(r.threadId),
+    async after(r) {
+      // A run may wait for it.
+      h().port('engine').notify(r.threadId);
+      // An answer that comes once more after a start is told only when the module that has the rest is there.
+      if (r.stays !== undefined) await p.owners.need(answerRefs.moduleOf(r.stays.ref));
+    },
     present(t, r, c) {
       if (r.stays === undefined) return { cardId: r.cardId };
       const expand = answerRefs.get(r.stays.ref);

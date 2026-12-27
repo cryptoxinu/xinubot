@@ -77,6 +77,7 @@ public struct CardFrame: View {
       if !redaction.isEmpty, case .question = card.body, case .sendAgain = action.effect {
         return false
       }
+      if fullScreen, case .draft = card.body, action.usesDraftWords { return false }
       return true
     }
   }
@@ -92,6 +93,24 @@ public struct CardFrame: View {
       Text(words.joined(separator: " · ")).font(Letters.small).foregroundStyle(Tint.text2)
         .fixedSize(horizontal: false, vertical: true)
     }
+  }
+}
+
+extension CardAction {
+  /// The editor draws these from the words on its screen, including changes still on this device.
+  public var usesDraftWords: Bool {
+    switch effect {
+    case .sign(.draft), .openInMessages, .copy: true
+    default: false
+    }
+  }
+}
+
+extension CardContext {
+  public func draftActions(_ actions: [CardAction]) -> some View {
+    ActionBar(
+      actions: actions, status: status, place: .foot, busy: stage.busy.contains(card.id)
+    ) { action in perform(action.effect) }
   }
 }
 

@@ -11,14 +11,15 @@ import XinuSync
 extension Stage {
   func openInMessages(_ card: CardRecord, rev: Int) async throws {
     var tap: JSONObject = ["action": .string("handoff"), "rev": .integer(Int64(rev))]
-    if let named = earlier[card.id] { tap["despite"] = .array(named.map(JSONValue.string)) }
+    if let named = earlier.removeValue(forKey: card.id), named.rev == rev {
+      tap["despite"] = .array(named.ids.map(JSONValue.string))
+    }
     let said: JSONValue
     do { said = try await host.now(Self.answer(card, tap)) } catch DaemonError.refused(let body) {
-      guard let why = await refused(body, card.id) else { throw DaemonError.refused(body) }
+      guard let why = await refused(body, card.id, rev) else { throw DaemonError.refused(body) }
       problem = why
       return
     }
-    earlier[card.id] = nil
     guard let given: HandoffAnswer = Self.read(said) else { throw DaemonError.unreadable }
     // The card tells at once where the text is. Messages stays open for as long as the owner likes.
     composing = Task { await show(given, of: card) }
@@ -32,7 +33,12 @@ extension Stage {
       done = DoneLine("Messages is open and the text is copied. Paste it there.")
       return
     case .closed: break
-    case .failed: problem = "Messages could not be opened. Nothing was sent."
+    case .failed:
+      if case .draft(let draft) = card.body, draft.mayHaveGone != nil || !draft.earlier.isEmpty {
+        problem = "Messages could not be opened. Check Messages for an earlier copy."
+      } else {
+        problem = "Messages could not be opened. Nothing was sent."
+      }
     }
     do {
       try await host.queue(
@@ -41,13 +47,13 @@ extension Stage {
   }
 
   /// Why Messages stays closed, where this card knows more than the code of the refusal.
-  private func refused(_ body: ErrorBody, _ card: CardId) async -> String? {
+  private func refused(_ body: ErrorBody, _ card: CardId, _ rev: Int) async -> String? {
     switch body.code {
     case .duplicateUnresolved:
       let copies: [EarlierCopy] = body.details?["earlier"].flatMap(Self.read) ?? []
       guard !copies.isEmpty else { return nil }
       // Only a second tap, after the owner has read this, names them.
-      earlier[card] = copies.map(\.id)
+      earlier[card] = (rev, copies.map(\.id))
       return
         "An earlier copy may have gone. Look in Messages first. If it is not there, tap the same button once more."
     case .conflict:

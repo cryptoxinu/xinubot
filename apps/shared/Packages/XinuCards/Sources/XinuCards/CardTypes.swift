@@ -224,7 +224,8 @@ public enum SigningRequest: Sendable {
   /// Several amounts of money, each a request of its own, with one look at the face for all.
   case limits([OwnerLimit])
   /// Prepare, verify, sign and decide.
-  case draft(draftId: DraftId, rev: Int, target: SendTarget, text: String)
+  case draft(
+    draftId: DraftId, rev: Int, target: SendTarget, text: String, signature: String? = nil)
 }
 
 extension ActionEffect {

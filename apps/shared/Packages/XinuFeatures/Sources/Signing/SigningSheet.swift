@@ -197,6 +197,7 @@ private struct ActPage: View {
     ForEach(Array(differences.enumerated()), id: \.offset) { _, difference in
       SheetWarning(Self.words(difference))
     }
+    if content.tool == "draft_message" { draftWarnings }
     if !approval.earlier.isEmpty { earlier }
     StrangeWarnings(strange: model.strange)
     Facts {
@@ -256,7 +257,9 @@ private struct ActPage: View {
     if let text = approval.payloadText {
       if !text.isEmpty, ShortText.of(text) == nil {
         Group {
-          if text.hasPrefix("--- ") || text.hasPrefix("@@") {
+          if approval.content.tool != "draft_message",
+            text.hasPrefix("--- ") || text.hasPrefix("@@")
+          {
             DiffView(diff: text)
           } else {
             Text(MarkedText.attributed(text)).font(Letters.message).exactly()
@@ -271,6 +274,27 @@ private struct ActPage: View {
       }
     } else {
       SheetWarning("The content is not text and cannot be shown in full. It cannot be signed.")
+    }
+  }
+
+  @ViewBuilder private var draftWarnings: some View {
+    if let warning = approval.mayHaveGone ?? model.draft?.mayHaveGone {
+      SheetWarning(marked: warning)
+    }
+    ForEach(Array(approval.warnings.enumerated()), id: \.offset) { _, warning in
+      SheetWarning(marked: warning)
+    }
+    ForEach(Array(approval.draftNotes.enumerated()), id: \.offset) { _, note in
+      if !note.text.isEmpty { SheetWarning(marked: note.text) }
+    }
+    ForEach(Array(approval.draftFlags.enumerated()), id: \.offset) { _, flag in
+      if !approval.draftNotes.contains(where: { $0.flag == flag && !$0.text.isEmpty }) {
+        SheetWarning(DraftNotes.words(flag))
+      }
+    }
+    if let why = model.draft?.noGrant {
+      Text(DraftNotes.words(why)).font(Letters.second).foregroundStyle(Tint.text2)
+        .fixedSize(horizontal: false, vertical: true).padding(.top, Space.m)
     }
   }
 
@@ -689,8 +713,10 @@ struct SignPill: View {
     if model.isSigning { return "Signing" }
     switch model.content {
     case .decision(let approval, _):
-      let act =
-        approval.earlier.isEmpty ? ActionWords.act(approval.content) : "Send anyway"
+      let again =
+        !approval.earlier.isEmpty || approval.draftFlags.contains(.youReplied)
+        || approval.mayHaveGone != nil || model.draft?.mayHaveGone != nil
+      let act = again ? "Send anyway" : ActionWords.act(approval.content)
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
     case .mandate(let sheets, _): return MandateWords.act(sheets.map(\.offer))

@@ -11,7 +11,7 @@ import type { StoredDrafts } from './drafts.ts';
 import { type Editor, accountOf } from './editing.ts';
 import { type Placing, chosenFor } from './placing.ts';
 import { confirm, withoutHandle } from './people-rows.ts';
-import { draftAnswer } from './ports.ts';
+import { draftAnswer, settlingAnswer } from './ports.ts';
 import { peopleOf } from './relations.ts';
 import { audiencesIn } from './resolve.ts';
 import type { StyleEvents } from './style-events.ts';
@@ -178,6 +178,12 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
 
   return (t, card: CardRecord, answer: Json, c) => {
     if (card.kind !== 'draft' || !isObject(answer)) return wrong('action');
+    // Beside the card of its draft: whatever became of that one since, it only says what became of a message.
+    if (card.body.settles?.handoffId !== undefined) {
+      const settle = settlingAnswer();
+      if (settle === null) throw new XinuError('unsupported', 'this version cannot do that with a draft yet');
+      return settle(t, card, answer, c);
+    }
     const d = drafts.ofCard(t, card.id);
     const { action } = answer;
     switch (typeof action === 'string' ? action : '') {
