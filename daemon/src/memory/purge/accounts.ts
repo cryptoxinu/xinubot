@@ -14,10 +14,10 @@ import { LEAST, preview } from './texts.ts';
 import { BY_PURGE, type Undone, undoneBy } from './undo.ts';
 
 /**
- * Named in a purge: everything that came from this account, whether the account is still here or not. `health` stands for
- * the numbers of Apple Health, which have no account (R-642).
+ * Named in a purge: everything that came from this account, whether the account is still here or not. `health_days` stands
+ * for the numbers of Apple Health, which have no account (R-642).
  */
-const FROM = /^from:(acc_[0-9A-Z]{26}|health)$/;
+const FROM = /^from:(acc_[0-9A-Z]{26}|health_days)$/;
 export const accountsIn = (refs: readonly string[]): string[] =>
   refs.flatMap((ref) => FROM.exec(ref)?.[1] ?? []);
 

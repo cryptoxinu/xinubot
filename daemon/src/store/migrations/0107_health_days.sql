@@ -20,10 +20,10 @@ CREATE TABLE health_runs (
   created_at INTEGER NOT NULL
 ) STRICT;
 CREATE TRIGGER health_runs_of_step AFTER INSERT ON steps
-WHEN EXISTS (SELECT 1 FROM json_each(NEW.labels, '$.privateSources') WHERE value = 'health') BEGIN
+WHEN EXISTS (SELECT 1 FROM json_each(NEW.labels, '$.privateSources') WHERE value = 'health_days') BEGIN
   INSERT OR IGNORE INTO health_runs (run_id, created_at) VALUES (NEW.run_id, NEW.created_at);
 END;
 CREATE TRIGGER health_runs_of_labels AFTER UPDATE OF labels ON steps
-WHEN EXISTS (SELECT 1 FROM json_each(NEW.labels, '$.privateSources') WHERE value = 'health') BEGIN
+WHEN EXISTS (SELECT 1 FROM json_each(NEW.labels, '$.privateSources') WHERE value = 'health_days') BEGIN
   INSERT OR IGNORE INTO health_runs (run_id, created_at) VALUES (NEW.run_id, NEW.created_at);
 END;

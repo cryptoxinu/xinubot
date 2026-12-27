@@ -18,7 +18,7 @@ import {
   withSteps,
 } from './support/lab.ts';
 
-const ALL = 'from:health';
+const ALL = 'from:health_days';
 const ASKS = 'How many steps did I walk?';
 const isOver = (d: WholeDaemon, id: string): boolean =>
   d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done' AND target = ?", id).length === 1;

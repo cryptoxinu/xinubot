@@ -35,8 +35,11 @@ export const OUTSIDE = 'outside';
 /** Whether any of it was written elsewhere, as far as acts on files in the owner's opened folders go (R-535). */
 export const isFromOutside = (l: Labels): boolean => l.untrusted && l.ownFiles !== true;
 
-/** Among the sources: a number of the owner's from Apple Health, or anything that was made with one (R-642). */
-export const HEALTH = 'health';
+/**
+ * Among the sources: a number of the owner's from Apple Health, or anything that was made with one (R-642). Not `health`: so
+ * a view calls how the parts of the installation do, and any model may read that.
+ */
+export const HEALTH = 'health_days';
 export const holdsHealth = (l: Pick<Labels, 'privateSources'>): boolean => l.privateSources.includes(HEALTH);
 /** Of a context in which one line stands in the place of every part that held such a number. */
 export function withoutHealth(l: Labels): Labels {

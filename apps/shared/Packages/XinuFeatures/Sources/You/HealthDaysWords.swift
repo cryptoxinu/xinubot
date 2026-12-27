@@ -4,7 +4,7 @@ import XinuProtocol
 /// The four numbers of Apple Health in the owner's words (R-642).
 enum HealthDaysWords {
   /// Named in a purge: every number, and all that was made with one.
-  static let all = "from:health"
+  static let all = "from:health_days"
 
   static func name(_ kind: HealthKind) -> String {
     switch kind {

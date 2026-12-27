@@ -286,7 +286,7 @@ export class DataPurger implements Purger {
     // It is there to be named, also when its row has gone already or nothing was read.
     for (const id of accounts)
       theirs.set(`from:${id}`, {
-        ...{ ref: `from:${id}`, kind: id === HEALTH ? HEALTH : 'account', at: 0, preview: '' },
+        ...{ ref: `from:${id}`, kind: id === HEALTH ? 'health' : 'account', at: 0, preview: '' },
       });
     // What another place says goes with it has no other text than what it shows, unless it is read there.
     const unread = new Set(theirs.keys());
