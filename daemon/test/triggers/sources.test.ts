@@ -407,18 +407,15 @@ test('source.learned: what a confirmation found out stands in the state of the w
 });
 
 /** Sources that can be taken away between two starts of the daemon, as one behind a switch. */
-async function switched(t: TestContext) {
+async function switched(t: TestContext, name: SourceName = 'registered:places') {
   const feed = new Feed();
-  const sources: Partial<Record<SourceName, TriggerSource>> = {
-    'registered:places': feed,
-    'message:mail': new Feed(),
-  };
+  const sources: Partial<Record<SourceName, TriggerSource>> = { [name]: feed, 'message:mail': new Feed() };
   const lab = await triggersLab(t, sources);
   return {
     ...{ lab, feed },
     turns: async (on: boolean): Promise<void> => {
-      if (on) sources['registered:places'] = feed;
-      else delete sources['registered:places'];
+      if (on) sources[name] = feed;
+      else delete sources[name];
       await lab.b.crash();
       await lab.pass(3 * MINUTE, MINUTE);
     },
@@ -461,7 +458,7 @@ test('source.away: while its source is not there a firing does not run, costs no
   assert.equal(lab.all('car').at(-1)?.key, 'rental:2', 'and its looks go on as well');
 });
 
-test('source.away: a run that had not ended is taken back, and an answer that was not out yet waits', async (t) => {
+test('source.away: a run that had not ended is taken back, and begins again once its source is there', async (t) => {
   const { lab, feed, turns } = await switched(t);
   await lab.make(watches('car', places, { prompt: 'Say when to bring it back.' }));
   lab.b.worker.next.push(untilStopped);
@@ -469,18 +466,12 @@ test('source.away: a run that had not ended is taken back, and an answer that wa
   await lab.tell('registered:places');
   assert.deepEqual(lab.states('car'), ['running']);
   await turns(false);
-  assert.deepEqual([lab.states('car'), lab.b.worker.seen.length], [['due'], 1]);
-  lab.b.worker.usual = tells('Bring it back by six.');
-  const death = dieAt(lab, 1, (point) => point === 'before_occ_settle');
-  await turns(true);
-  assert.equal(death.where(), 'before_occ_settle');
-
-  // The run is over and paid for. Nobody can say yet whether it still holds.
-  await turns(false);
   await lab.pass(DAY, HOUR);
-  assert.deepEqual([lab.states('car'), lab.pushes.sent, lab.notices()], [['running'], [], []]);
+  assert.deepEqual([lab.states('car'), lab.b.worker.seen.length, lab.notices()], [['due'], 1, []]);
+  lab.b.worker.usual = tells('Bring it back by six.');
   await turns(true);
-  assert.deepEqual([lab.states('car'), lab.pushes.sent.length, lab.runs().length], [['done'], 1, 2]);
+  assert.deepEqual([lab.states('car'), lab.runs().length], [['done'], 2]);
+  assert.deepEqual(lab.told('text'), ['Bring it back by six.']);
 });
 
 test('source.away: a run that has shown something already goes on, as it would show that twice', async (t) => {
@@ -557,6 +548,25 @@ test('source.answer: the words of a run without tools are one card in the chat o
   assert.deepEqual([card?.['thread_id'], card?.['created_by']], [lab.stored('checks').threadId, 'engine']);
   const own = JSON.parse(String(card?.['labels'])) as { privateSources: string[]; untrusted: boolean };
   assert.deepEqual([own.privateSources, own.untrusted], [['somewhere'], true]);
+});
+
+test('source.away: an answer that was not out yet waits until its source is back', async (t) => {
+  const { lab, feed, turns } = await switched(t, 'registered:github');
+  await lab.make(watches('checks', strangers, { prompt: 'Say what failed.' }));
+  lab.b.worker.usual = speaks(lab, 'The build failed.');
+  const death = dieAt(lab, 1, (point) => point === 'before_occ_settle');
+  feed.add('one');
+  await lab.tell('registered:github');
+  assert.equal(death.where(), 'before_occ_settle');
+
+  // The run is over and paid for. Nobody can say yet whether it still holds.
+  await turns(false);
+  await lab.pass(DAY, HOUR);
+  assert.deepEqual([lab.states('checks'), lab.told('text')], [['running'], []]);
+  assert.deepEqual([lab.pushes.sent, lab.notices()], [[], []]);
+  await turns(true);
+  assert.deepEqual([lab.states('checks'), lab.runs().length], [['done'], 1]);
+  assert.deepEqual([lab.told('text'), lab.pushes.sent.length], [['The build failed.'], 1]);
 });
 
 test('source.answer: without an answer the card says what it was, and what has changed since needs none', async (t) => {
