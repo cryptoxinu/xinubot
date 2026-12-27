@@ -650,7 +650,8 @@ export function readAs(
   if (its === undefined || take === undefined)
     throw new XinuError('not_found', 'It is no longer in the vault. Type it here to use it.');
   const version = Number(take['version']);
-  const { doubtful: _, ...hint } = parsed<VaultHint>(take['hint']);
+  const hint = parsed<VaultHint>(take['hint']);
+  delete hint.doubtful;
   if (hint.edge === undefined)
     throw new XinuError('conflict', 'There is only one reading of it. Undo the save and type it again.');
   const next = JSON.stringify({ ...hint, reads });

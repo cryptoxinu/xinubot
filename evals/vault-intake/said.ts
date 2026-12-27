@@ -50,7 +50,7 @@ export function saidAgain(files: readonly string[], unknown: (kind: 'find' | 'ch
     return said;
   };
   const asks: Asks = {
-    find: (said: Said) => Promise.resolve(String(answer('find', question(said)) ?? 'NONE')),
+    find: (said: Said) => Promise.resolve((answer('find', question(said)) as string | null) ?? 'NONE'),
     check: (said, piece) => Promise.resolve(Number(answer('check', checkOf(said, piece)) ?? 0)),
   };
   return { wake: () => undefined, read: (work) => work(asks), why: null };

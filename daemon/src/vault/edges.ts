@@ -21,6 +21,12 @@ import {
  */
 
 type Doubt = NonNullable<Found['doubt']>;
+/** The same find, of which nothing is open. */
+function sure(f: Found): Found {
+  const own = { ...f };
+  delete own.doubt;
+  return own;
+}
 /** Whether there is a shorter reading beside the whole. */
 export const isTwofold = (doubt: Doubt | undefined): boolean =>
   doubt?.first !== undefined || doubt?.skip !== undefined;
@@ -54,7 +60,7 @@ function inMarks(text: string, f: Found): Found | null {
     text.slice(f.end, f.end + MOST_SIGNS),
   );
   if (rest === null) return null;
-  const { doubt: _, ...own } = f;
+  const own = sure(f);
   const signs = rest[1] ?? '';
   // "The password is “Maple7.”": in print the full stop goes inside the marks.
   return /^[.,]$/.test(signs)
@@ -282,7 +288,7 @@ function withoutWords(text: string, f: Found): Found {
 }
 /** Only this part of it. No doubt stays: the words that it was about are gone. */
 function without(f: Found, start: number, end: number): Found {
-  const { doubt: _, ...own } = f;
+  const own = sure(f);
   return { ...own, start, end };
 }
 
@@ -316,7 +322,7 @@ function parted(text: string, f: Found): Found[] {
     return [{ ...f, doubt: { skip: at - f.start } }];
   if (!isOneWord && !isLogin && !/[/|]/.test(join)) return [f];
   if (isOneWord && !/:/.test(join)) return [f];
-  const { doubt: _, ...own } = f;
+  const own = sure(f);
   const kind = f.kind === 'note' ? 'login' : f.kind;
   return [
     { ...own, end: f.start + name.length, kind, field: kind === 'wifi' ? 'network' : 'user' },
@@ -330,7 +336,7 @@ function asUser(text: string, f: Found, next: Found | undefined): Found {
   const [name, secret] = [text.slice(f.start, f.end), text.slice(next.start, next.end)];
   if (!isUserName(name) || !isPasswordLike(secret) || /[\p{Lu}!#$%^&*+=?~]/u.test(name)) return f;
   if (hasDigit(name) && !/\p{Lu}/u.test(secret)) return f;
-  const { doubt: _, ...own } = f;
+  const own = sure(f);
   return { ...own, kind: 'login', field: 'user' };
 }
 
@@ -391,7 +397,7 @@ const bounded = (f: Found, end: number): Found => (end === f.end ? f : { ...f, e
 function onlyWords(text: string, f: Found): Found {
   const { first, ...rest } = f.doubt ?? {};
   if (first === undefined || /[\p{L}\d]/u.test(text.slice(f.start + first, f.end))) return f;
-  const { doubt: _, ...own } = f;
+  const own = sure(f);
   return Object.keys(rest).length === 0 ? own : { ...own, doubt: rest };
 }
 
