@@ -48,23 +48,40 @@ function record(key: string, value: string): Buffer {
   return Buffer.concat([Buffer.from(String(size)), rest]);
 }
 
+function recordsOf(path: string, size: number): { name: string; records: Buffer } {
+  const isLong = !isPlain(path) || path.length > LONGEST_NAME;
+  const records = Buffer.concat([
+    ...(isLong ? [record('path', path)] : []),
+    ...(size > MOST ? [record('size', String(size))] : []),
+  ]);
+  return { name: isLong ? 'file' : path, records };
+}
+
+/** The headers, padded records and files, and the two empty blocks at the end. Reads no file bodies. */
+export function tarSize(parts: Iterable<Part>): number {
+  const entry = (size: number): number => BLOCK + Math.ceil(size / BLOCK) * BLOCK;
+  let bytes = 2 * BLOCK;
+  for (const { path, size } of parts) {
+    const { records } = recordsOf(path, size);
+    if (records.length > 0) bytes += entry(records.length);
+    bytes += entry(size);
+  }
+  return bytes;
+}
+
 /** Each part is asked for its bytes only when its turn comes. */
 export async function* tarOf(
   parts: AsyncIterable<Part> | Iterable<Part>,
   at: number,
 ): AsyncGenerator<Uint8Array> {
   for await (const { path, size, data } of parts) {
-    const isLong = !isPlain(path) || path.length > LONGEST_NAME;
-    const records = Buffer.concat([
-      ...(isLong ? [record('path', path)] : []),
-      ...(size > MOST ? [record('size', String(size))] : []),
-    ]);
+    const { name, records } = recordsOf(path, size);
     if (records.length > 0) {
       yield header('records', records.length, at, 'x');
       yield records;
       yield filler(records.length);
     }
-    yield header(isLong ? 'file' : path, Math.min(size, MOST), at, '0');
+    yield header(name, Math.min(size, MOST), at, '0');
     let sent = 0;
     for await (const chunk of data) {
       sent += chunk.byteLength;

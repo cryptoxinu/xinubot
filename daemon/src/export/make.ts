@@ -13,21 +13,21 @@ import { openDatabase } from '../store/driver-node-sqlite.ts';
 import { type Asked, Content, type Counts, type FileOut } from './gather.ts';
 import type { Works } from './notes.ts';
 import { Dates, chatPage, knownPage, startPage } from './pages.ts';
-import { FORMAT, type Part, tarOf } from './tar.ts';
+import { FORMAT, type Part, tarOf, tarSize } from './tar.ts';
 import type { LeftOut } from './what.ts';
 
-interface From extends Asked {
+export interface LookOrder extends Asked {
   /** A copy of the database that nobody writes to. */
   database: string;
   /** The data folder. Files and the history of `home/` are read there by their digests. */
   root: string;
   works: Works;
+  at: number;
 }
-export interface MakeOrder extends From {
+export interface MakeOrder extends LookOrder {
   to: string;
   /** Public halves alone. Each of them opens the file by itself. */
   recipients: string[];
-  at: number;
 }
 export interface Look {
   counts: Counts;
@@ -43,16 +43,17 @@ export interface MadeExport {
 }
 
 const MB = 1024 * 1024;
-/** What the pages add to the plain texts, which stand in `data.json` once more. */
-const TWICE = 3;
+/** Room for the age header with both recipients and the nonce, then one tag per chunk. */
+const SEAL_HEADER = 4096;
+const SEAL_CHUNK = 64 * 1024;
+const SEAL_TAG = 16;
 
 /** What an export of this space would hold, and how large it is. It writes nothing. */
-export function lookAt(p: From): Look {
-  return reading(p.database, (db) => {
-    const content = contentOf(db, p);
-    const files = [...content.files.values()].reduce((sum, f) => sum + (f.path === null ? 0 : f.size), 0);
-    const texts = sizeOf(() => dataOf(content, p.space, 0));
-    const size = Math.ceil((files + TWICE * texts) / MB) * MB;
+export function lookAt(p: LookOrder): Promise<Look> {
+  return reading(p, (db, content) => {
+    const plain = tarSize(partsOf(db, content, p));
+    const sealed = plain + SEAL_HEADER + SEAL_TAG * Math.ceil(plain / SEAL_CHUNK);
+    const size = Math.ceil(sealed / MB) * MB;
     return { counts: content.counts, size, leftOut: content.leftOut };
   });
 }
@@ -61,32 +62,24 @@ export function lookAt(p: From): Look {
  * Writes the export as one sealed file. The archive goes into the seal as it is made, so no plain one ever lies on a
  * disk. The same copy and the same time give the same archive.
  */
-export async function makeExport(p: MakeOrder): Promise<MadeExport> {
-  const db = opened(p.database);
-  try {
-    const first = contentOf(db, p);
-    const lost = await damagedOf(first, p.root);
-    const content = lost.size === 0 ? first : contentOf(db, p, lost);
+export function makeExport(p: MakeOrder): Promise<MadeExport> {
+  return reading(p, async (db, content) => {
     const archive = ReadableStream.from<Uint8Array>(tarOf(partsOf(db, content, p), p.at));
     const { sha256, size } = await sealFor(archive, p.to, p.recipients);
     return { sha256, size, counts: content.counts, leftOut: content.leftOut };
-  } catch (e) {
-    throw diskError(e);
-  } finally {
-    db.close();
-  }
+  });
 }
 
-/** All that is read stands in one transaction, also when somebody writes meanwhile. */
-function opened(path: string): SqlDriver {
-  const db = openDatabase(path, { waitMs: 0, readOnly: true });
-  db.exec('BEGIN');
-  return db;
-}
-function reading<T>(path: string, fn: (db: SqlDriver) => T): T {
-  const db = opened(path);
+/** Both the preview and the archive count only files that read back whole. */
+async function reading<T>(p: LookOrder, fn: (db: SqlDriver, content: Content) => T | Promise<T>): Promise<T> {
+  const db = openDatabase(p.database, { waitMs: 0, readOnly: true });
   try {
-    return fn(db);
+    db.exec('BEGIN');
+    const first = contentOf(db, p);
+    const lost = await damagedOf(first, p.root);
+    return await fn(db, lost.size === 0 ? first : contentOf(db, p, lost));
+  } catch (e) {
+    throw diskError(e);
   } finally {
     db.close();
   }
@@ -97,7 +90,7 @@ const commitOf = (db: SqlDriver): string | null => {
   const row = db.prepare("SELECT value FROM meta WHERE key = 'home_commit'").get();
   return row === undefined ? null : String(row['value']);
 };
-const contentOf = (db: SqlDriver, p: From, lost?: ReadonlySet<string>): Content =>
+const contentOf = (db: SqlDriver, p: LookOrder, lost?: ReadonlySet<string>): Content =>
   new Content(db, {
     ...{ space: p.space, device: p.device, blobs: join(p.root, 'blobs'), git: gitOf(p.root) },
     ...{ commit: commitOf(db), works: p.works },
@@ -139,10 +132,11 @@ function botNames(db: SqlDriver, root: string): (bot: string) => string {
   };
 }
 
-const textPart = (path: string, text: string): Part => {
-  const data = Buffer.from(text);
-  return { path, size: data.length, data: [data] };
-};
+const textPart = (path: string, text: string): Part => ({
+  path,
+  size: Buffer.byteLength(text),
+  data: bytesOf([text]),
+});
 const sizeOf = (texts: () => Iterable<string>): number => {
   let size = 0;
   for (const text of texts()) size += Buffer.byteLength(text);
@@ -152,20 +146,24 @@ function* bytesOf(texts: Iterable<string>): Generator<Uint8Array> {
   for (const text of texts) yield Buffer.from(text);
 }
 
-function* partsOf(db: SqlDriver, content: Content, p: MakeOrder): Generator<Part> {
+function* partsOf(db: SqlDriver, content: Content, p: LookOrder): Generator<Part> {
   const written: { path: string; size: number; sha256: string }[] = [];
-  /** Takes the digest while the bytes go by. */
-  const noted = (part: Part): Part => ({
-    ...part,
-    data: (async function* () {
-      const hash = createHash('sha256');
-      for await (const chunk of part.data) {
-        hash.update(chunk);
-        yield chunk;
-      }
-      written.push({ path: part.path, size: part.size, sha256: hash.digest('hex') });
-    })(),
-  });
+  /** The preview needs only the length of the digest. The writer fills it in as the bytes go by. */
+  const noted = (part: Part): Part => {
+    const entry = { path: part.path, size: part.size, sha256: '0'.repeat(64) };
+    written.push(entry);
+    return {
+      ...part,
+      data: (async function* () {
+        const hash = createHash('sha256');
+        for await (const chunk of part.data) {
+          hash.update(chunk);
+          yield chunk;
+        }
+        entry.sha256 = hash.digest('hex');
+      })(),
+    };
+  };
   const dates = new Dates(content.zone);
   const nameOf = botNames(db, p.root);
   const { chats, notes, leftOut } = content;

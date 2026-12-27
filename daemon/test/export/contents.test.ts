@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Labels } from '@xinu/proto';
 import { cleanCopy } from '../../src/backup/snapshot.ts';
-import { lookAt } from '../../src/export/make.ts';
+import { type Look, lookAt } from '../../src/export/make.ts';
 import { worksOf } from '../../src/export/notes.ts';
 import {
   type ExportLab,
@@ -178,6 +178,14 @@ test('export.contents: all of one space, and nothing of the other, of the vault 
   );
 });
 
+async function preview(lab: ExportLab): Promise<Look> {
+  const database = join(lab.outside, 'copy.sqlite');
+  await lab.store.snapshotInto(database);
+  cleanCopy(database);
+  const works = lab.store.readTx((r) => worksOf(r, lab.home.view(r)));
+  return lookAt({ database, root: lab.dir.root, space: 'work', device: DEVICE, works, at: lab.clock.now() });
+}
+
 test('export.look: what is shown before the signature is what the export then holds', async (t) => {
   const lab = await exportLab(t);
   const chat = lab.chat('work', 'Plans');
@@ -185,11 +193,7 @@ test('export.look: what is shown before the signature is what the export then ho
   await lab.say(id, 'closed');
   await lab.say(chat, 'words', { name: 'a.txt', data: Buffer.alloc(300_000, 'a') });
   lab.fact({ value: 'a fact of work', space: 'work' });
-  const database = join(lab.outside, 'copy.sqlite');
-  await lab.store.snapshotInto(database);
-  cleanCopy(database);
-  const works = lab.store.readTx((r) => worksOf(r, lab.home.view(r)));
-  const look = lookAt({ database, root: lab.dir.root, space: 'work', device: DEVICE, works });
+  const look = await preview(lab);
   const { made } = await lab.export('work');
   assert.deepEqual([look.counts, look.leftOut], [made.counts, made.leftOut]);
   assert.ok(look.size >= made.size, `${look.size} is not less than ${made.size}`);
@@ -231,7 +235,12 @@ test('export.lost: a file that is damaged or gone is named in its chat, and does
   spoil(lab, bent);
   rmSync(join(lab.dir.blobs, gone), { force: true });
 
+  const look = await preview(lab);
   const { files, made } = await lab.export('work');
+  assert.deepEqual(look.counts, made.counts);
+  assert.deepEqual(look.leftOut, made.leftOut);
+  assert.deepEqual(leftOutOf(files), look.leftOut);
+  assert.match(files.get('Start Here.html') ?? '', /2 files that were damaged/);
   assert.deepEqual(
     [...files.keys()].filter((p) => p.startsWith('Files/')).map((p) => p.slice(-8)),
     ['good.txt'],
