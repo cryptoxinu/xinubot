@@ -111,7 +111,7 @@ test('two-currencies: rows are put in order by a figure of code, and each shows 
   assert.deepEqual(idsOf(c), [['mistral', 'farefinch', 'farefinch']]);
   const said = pickText(c);
   assert.match(said, /^Flights: Mistral, 250 USD \(about 200 EUR\), about 41 EUR under Farefinch\./);
-  assert.match(said, /Worked out with the rates of the European Central Bank of 27 December 2026\./);
+  assert.match(said, /Worked out with the rates of the European Central Bank of 27 December\./);
   assert.deepEqual(c.groups[0]?.rows[0]?.offer.total, { amount: '250', currency: 'USD', taxes: 'in' });
   assert.match(JSON.stringify(view(c)), /250 USD \(about 200 EUR\)/);
 
