@@ -673,6 +673,41 @@ test('EN-31: a resumed call that still waits takes neither the owner follow-up n
   assert.equal(toldCalled, false, 'a call that still waits is not marked told');
 });
 
+// R-637 point 5: a run the owner did not start (here unattended, so not `isOwnersTurn`), whose work a leave would carry
+// on the plan sign-in, must NOT draw on it while the owner is working or waiting on that very sign-in. It parks BEFORE the
+// turn is begun -- taking neither the owner's message nor any reservation -- as a real wait with ref `plan_busy`, needs
+// `limit`, no card. It goes on when the sign-in comes free or at its deadline (both the engine's to decide). RED before
+// the gate: the run reserved and pushed to the model while the owner was mid-turn on his own plan.
+test('R-637.5: an unattended run waits on `plan_busy` while the owner is on its sign-in, consuming nothing', async () => {
+  const calls: string[] = [];
+  const planLeaves = {
+    probe: () => true,
+    ownerBusy: () => true,
+    beginWait: () => 1_800_000_000_000, // the first-wait time; well before its 15-minute deadline, so it waits
+    dropWait: () => calls.push('dropWait'),
+    reserve: () => (calls.push('reserve'), { refused: 'no_leave' }),
+    send: () => ({ ok: true }),
+    settle: () => undefined,
+    release: () => undefined,
+  } as unknown as NonNullable<RuntimeDeps['planLeaves']>;
+  const m = makeRuntime({ onTurn: () => [say('this must never reach the model'), resultOk()], planLeaves });
+  const { events, taken } = await turn(m, {
+    run: { attended: false },
+    input: [
+      userEntry(part('owner', { type: 'text', text: 'run under the leave while the owner is busy' }, HOME)),
+    ],
+  });
+
+  const wait = events.find((e): e is Extract<RuntimeEvent, { type: 'waiting' }> => e.type === 'waiting');
+  assert.ok(wait !== undefined, `the turn ends as a wait; got ${types(events).join(',')}`);
+  assert.equal(wait.needs, 'limit');
+  assert.equal(wait.ref, 'plan_busy');
+  assert.equal(m.transport.sessions.length, 0, 'nothing was pushed to the model');
+  assert.equal(taken, false, 'the owner message stays unread, taken by nothing before the wait');
+  assert.ok(!calls.includes('reserve'), 'it waits before it would reserve a turn');
+  assert.ok(!calls.includes('dropWait'), 'before the deadline the wait mark stays');
+});
+
 // EN-18: a restart re-drives the run with nothing new and no resumed call. When this run's OWN last step ENDED cleanly
 // (`reason === 'end'`), the answer is already stored and `screen.repair` re-delivers it on a crash, so the turn must
 // finish without opening a child or asking again -- the owner must not be answered twice. The test is the step's

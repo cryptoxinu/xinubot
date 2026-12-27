@@ -21,6 +21,7 @@
 import { randomUUID } from 'node:crypto';
 import { putNotice } from '../engine/health.ts';
 import { openPeriods, periodAt, timeFor } from '../engine/periods.ts';
+import { beginPlanWait, dropPlanWait, ownerBusyOn } from '../engine/plan-busy.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
@@ -208,6 +209,25 @@ export class PlanLeaves {
   /** `look` on its own read transaction, for a caller that holds none (the plan runtime's model gate). */
   probe(run: { id: string; attended: boolean }, account?: string): boolean {
     return this.#store().readTx((r) => this.look(r, run, account));
+  }
+
+  /**
+   * Whether the owner is working or waiting on this sign-in now, so a run the owner did not start must wait rather than
+   * draw on it (R-637 point 5). Read-only; `runId` is the asking run, which never counts against itself.
+   */
+  ownerBusy(account: string, runId: string): boolean {
+    return this.#store().readTx((r) => ownerBusyOn(r, account, runId));
+  }
+
+  /** Marks that a run first waited on a sign-in, keeping the earliest time, and returns the time its deadline counts
+   * from (R-637 point 5). A later wait of the same run keeps the first time, so the deadline is never renewed. */
+  beginWait(runId: string, account: string): number {
+    return this.#store().tx((t) => beginPlanWait(t, runId, account, this.#clock.now()));
+  }
+
+  /** The run goes on or falls to its chain, so it will not wait again: its wait mark is dropped (R-637 point 5). */
+  dropWait(runId: string): void {
+    this.#store().tx((t) => dropPlanWait(t, runId));
   }
 
   look(r: Reader, run: { id: string; attended: boolean }, account?: string): boolean {

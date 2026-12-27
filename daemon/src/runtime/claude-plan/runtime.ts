@@ -46,6 +46,7 @@ import {
   textPart,
   withVolatile,
 } from '../history.ts';
+import { PLAN_BUSY, PLAN_BUSY_WAIT_MS } from '../../engine/plan-busy.ts';
 import { NONE } from '../../tools/labels.ts';
 import { refOf } from '../../tools/outcome.ts';
 import type { Resumed } from '../../tools/types.ts';
@@ -561,6 +562,33 @@ export class ClaudePlanRuntime implements AgentRuntime {
     };
   }
 
+  /**
+   * The owner-first wait (R-637 point 5). A run the owner did not start, whose work a leave would otherwise cover on this
+   * plan sign-in, must NOT draw on it while the owner himself is working or waiting on that very sign-in. Before the turn
+   * is begun — so the owner's message is not consumed and no approved call is marked delivered (the same care as a call
+   * that still waits, EN-31) — it parks as a real `needs_owner`, needs `limit`, ref `plan_busy`: no card, no push, nothing
+   * that says the owner must act. It goes on when the sign-in comes free (oldest waiter first, the engine decides) or when
+   * the owner writes in its thread. A total deadline counted from its FIRST wait, never renewed across the running
+   * interludes between waits, sends it down its chain this turn instead (never `out_of_budget`). Null: go on as usual.
+   */
+  #planBusyWait(ctx: RunContext): RuntimeEvent | null {
+    const leaves = this.#deps.planLeaves;
+    // A turn already holding its reservation proceeds; an exempt owner turn and a foreign-origin run never wait on a leave.
+    if (leaves === undefined || this.#planTurn !== null || isOwnersTurn(ctx.run)) return null;
+    if (ctx.run.origin !== 'owner') return null;
+    const account = this.#here().plan.profile;
+    // Only a run a leave would actually carry waits; one with no leave falls to its chain the ordinary way (no_leave).
+    if (!leaves.probe({ id: ctx.run.id, attended: ctx.run.attended }, account)) return null;
+    if (!leaves.ownerBusy(account, ctx.run.id)) return null;
+    const until = leaves.beginWait(ctx.run.id, account) + PLAN_BUSY_WAIT_MS;
+    if (this.#deps.clock.now() >= until) {
+      // The wait has run its whole span: it drops the mark and falls to its chain this turn.
+      leaves.dropWait(ctx.run.id);
+      return null;
+    }
+    return { type: 'waiting', needs: 'limit', stepId: ctx.run.id, ref: PLAN_BUSY, expiresAt: until };
+  }
+
   #policy(ctx: RunContext): ContextPolicy {
     const { labels } = this.#deps.labels.read(ctx.run.threadId);
     return contextPolicy(labels, ctx.run.space);
@@ -654,6 +682,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
         yield { type: 'done', reason: 'end' };
         return;
       }
+    }
+
+    // A run the owner did not start waits here, before anything is consumed, while the owner is on its plan sign-in
+    // (R-637 point 5): it takes neither the owner's message nor the resumed results, so its follow-up is never lost.
+    const busy = this.#planBusyWait(ctx);
+    if (busy !== null) {
+      yield busy;
+      return;
     }
 
     // Before a child is opened, which would only wait, and before the step is kept, so that its tools stand right behind it.

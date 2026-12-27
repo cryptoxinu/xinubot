@@ -3,6 +3,7 @@ import type { Tx } from '../store/index.ts';
 import { GO_ON, goOnEnd, isAskedToGoOn } from './after-break.ts';
 import type { Engine } from './engine.ts';
 import { begunBy } from './links.ts';
+import { PLAN_BUSY, planBusyEnd } from './plan-busy.ts';
 import { ACTIVE, isActive } from './rows.ts';
 import { storedInputs } from './run-states.ts';
 import type { ResumedBy, Run } from './types.ts';
@@ -27,6 +28,9 @@ export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): R
     .prepare("SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL LIMIT 1")
     .get([run.threadId]);
   if (unread !== undefined) return 'owner_message';
+  // The owner-first wait (R-637 point 5): it goes on when the sign-in comes free (oldest first) or its deadline falls,
+  // and the deadline hands it to its chain, never to `out_of_budget` — so it returns `limit` (resume), never `expired`.
+  if (w.needs === 'limit' && w.ref === PLAN_BUSY) return planBusyEnd(t, run, e.clock.now());
   return (
     answered(e, t, run, w.needs, w.ref) ?? (w.until !== null && w.until <= e.clock.now() ? 'expired' : null)
   );
