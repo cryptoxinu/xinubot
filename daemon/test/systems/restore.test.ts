@@ -8,7 +8,7 @@ import { TABLES } from '../../src/export/what.ts';
 import { says } from '../support/loop-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import { tempRoot } from '../support/temp-store.ts';
-import { onNewMac, rested } from '../support/used-daemon.ts';
+import { onNewMac, pairAgain, rested } from '../support/used-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { logOf, reads, systemDay, tries } from './day.ts';
 import { MARKET, marketOf, picker } from './samples.ts';
@@ -56,7 +56,8 @@ test('backup.keep: a set brings back what is in force, its code, its runs and th
   const d = await onNewMac(t, newMac(t, { disk, key, set }), []);
   assert.deepEqual(tables(d), before);
   assert.ok(existsSync(join(d.root, 'home/bots/primary/systems/stock-picker/src/pick.mjs')));
-  const { system: now } = (await d.phone.call('GET', '/systems/primary/stock-picker')) as unknown as {
+  const phone = await pairAgain(d, was.phone);
+  const { system: now } = (await phone.call('GET', '/systems/primary/stock-picker')) as unknown as {
     system: typeof seen;
   };
   assert.deepEqual(
