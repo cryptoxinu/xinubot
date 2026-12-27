@@ -602,22 +602,35 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     try await eventually("stopped") { !model.canStop }
   }
 
-  @Test func aHeldAnswerNamesItsItem() async throws {
+  /// The item can still be discarded when its answer is missing or only part of it is readable.
+  @Test(arguments: [
+    [:],
+    ["answer": .object(["option": .string("First"), "text": .string("Second")])],
+    ["answer": .object(["text": .string("Private"), "action": .string("edit")])],
+  ] as [JSONObject])
+  func aHeldAnswerThatCannotBeReviewedCanOnlyBeDiscarded(_ body: JSONObject) async throws {
     let (_, workspace) = try await open()
     let id = try #require(try await first("poppy", workspace))
     let content = try await workspace.store.thread(id)
     let card = try #require(content.cards.first { $0.kind == "question" })
     try await workspace.store.enqueue(
       Mutation(
-        kind: .answer, route: "POST /cards/\(card.id)/answer", threadId: id, cardId: card.id),
+        kind: .answer, route: "POST /cards/\(card.id)/answer", body: body, threadId: id,
+        cardId: card.id),
       id: UUID(), at: Date().millis)
     let item = try #require(try await workspace.store.outbox().last).id
     try await workspace.store.settle(item, .held)
     let status = Timeline.status(
       of: card, try await workspace.store.thread(id), link: .live, canApprove: true, now: Date())
     #expect(status.held == item)
-    #expect(
-      Catalog(registrations).actions(card, status).map(\.id) == ["send_again", "discard"])
+    #expect(status.heldWords == nil)
+    let actions = Catalog(registrations).actions(card, status)
+    #expect(actions.map(\.id) == ["discard"])
+    guard case .discard(let discarded)? = actions.first?.effect else {
+      Issue.record("The held answer must still be removable")
+      return
+    }
+    #expect(discarded == item)
   }
 
   @Test func aMessageThatIsTooLongStaysInTheField() async throws {

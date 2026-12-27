@@ -210,8 +210,8 @@ enum Timeline {
       default: nil
       }
     return CardStatus(
-      state: card.state, outbox: item?.state, held: item?.held?.id, heldWords: item?.held?.answer,
-      link: link, draft: draft?.state,
+      state: card.state, outbox: item?.state, held: item?.held?.id,
+      heldWords: item?.held?.answer(to: card), link: link, draft: draft?.state,
       action: action.flatMap { content.actions[$0] }, refusal: item?.lastError,
       saidNo: item?.mutation.kind == .denial && item?.lastError == .conflict,
       canApprove: canApprove, now: now)
@@ -222,10 +222,14 @@ extension OutboxItem {
   /// Itself when only the owner can send it now.
   var held: OutboxItem? { state == .held ? self : nil }
 
-  /// What an answer to a question says: the option, or the owner's own words.
-  var answer: String? {
-    guard case .object(let answer)? = mutation.body["answer"] else { return nil }
-    guard case .string(let words)? = answer["option"] ?? answer["text"] else { return nil }
+  /// Only a whole answer to this question. Other cards can have a field named "text" too.
+  fileprivate func answer(to card: CardRecord) -> String? {
+    guard case .question = card.body, card.state == .open, mutation.kind == .answer,
+      mutation.route == "POST /cards/\(card.id)/answer", mutation.threadId == card.threadId,
+      mutation.body.keys.allSatisfy({ $0 == "answer" || $0 == "clientOpId" }),
+      case .object(let answer)? = mutation.body["answer"], answer.count == 1,
+      case .string(let words)? = answer["option"] ?? answer["text"]
+    else { return nil }
     return words
   }
 }
