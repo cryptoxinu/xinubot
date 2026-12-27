@@ -324,11 +324,14 @@ test('trigger.calendar: a calendar with more in it than one look reads is read o
   await lab.make(watches('soon', before(30)));
   await lab.pass(MINUTE);
   for (let n = 0; n < 23; n += 1) diary.put(`one${n}`, from + HOUR);
-  const looks = diary.looks;
-  await lab.pass(29 * MINUTE, MINUTE);
+  await lab.pass(28 * MINUTE, MINUTE);
   assert.equal(lab.all('soon').length, 0);
-  await lab.pass(2 * MINUTE, MINUTE);
-  assert.equal(lab.all('soon').length, 23);
+  const looks = diary.looks;
+  await lab.pass(MINUTE);
+  const due = lab.all('soon');
+  assert.equal(due.length, 23);
+  assert.equal(new Set(due.map((o) => o.key)).size, 23);
+  assert.ok(due.every((o) => o.dueAt === from + 30 * MINUTE));
   assert.ok(diary.looks >= looks + 5);
 });
 

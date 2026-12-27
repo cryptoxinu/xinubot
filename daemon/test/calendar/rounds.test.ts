@@ -33,7 +33,7 @@ function watched({ x, account }: Side) {
     still: (...keys: string[]): Promise<StillTrue> =>
       inTime(x, source.confirm?.(w, keys, signal) ?? assert.fail('it asks nobody')),
     /** Look after look, for as long as there is more. */
-    async round(state: Json | null) {
+    async round(this: void, state: Json | null) {
       const keys: string[] = [];
       for (let looks = 1; ; looks += 1) {
         assert.ok(looks < 20, 'it comes to an end');
@@ -113,4 +113,17 @@ for (const p of SERVICES) {
     s.mend();
     assert.deepEqual(await still(far, near), { keys: [far, near] });
   });
+
+  if (p !== 'dav')
+    test(`rounds.right_before, no event can be read without more access: ${p}`, async (t) => {
+      const s = await sideOf(t, p);
+      const { look, still } = watched(s);
+      const { state } = await look(null);
+      s.put('Far');
+      s.move('Far');
+      const [key = ''] = (await look(state)).firings.map((f) => f.key);
+      assert.notEqual(key, '');
+      s.shutTeam();
+      await assert.rejects(still(key), { reason: 'more_access_needed' });
+    });
 }

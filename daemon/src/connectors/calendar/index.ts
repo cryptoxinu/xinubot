@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { ConnectionError } from '../../connections/oauth.ts';
 import { findRow } from '../../connections/rows.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -236,18 +237,24 @@ export class CalendarConnector {
       a,
       async (b, c) => {
         const { calendars, all } = await this.calendarsIn(a, b, c);
+        let denied: ConnectionError | undefined;
         const one = async (id: string): Promise<CalendarEvent | 'gone' | 'unsure'> => {
           const cal = calendars.find((x) => id.startsWith(`${tagOf(x.id)}.`));
           if (cal === undefined) return all ? 'gone' : 'unsure';
           if (!isOwners(cal)) return cal.ofNobodySaid === true ? 'unsure' : 'gone';
           const found = await shownBy(() => b.get(c, cal, ownId({ id }), zone)).catch((e: unknown): Shown => {
-            if (!isOneCalendars(e, c)) throw e;
+            if (e instanceof ConnectionError && e.reason === 'more_access_needed' && c.signal?.aborted !== true)
+              denied = e;
+            else if (!isOneCalendars(e, c)) throw e;
             return { is: 'unreadable' };
           });
           if (found.is === 'there') return this.shown(a, cal, found.event);
           return found.is === 'unreadable' ? 'unsure' : 'gone';
         };
-        return new Map(await eachOf(ids, AT_ONCE, async (id) => [id, await one(id)] as const));
+        const answers = await eachOf(ids, AT_ONCE, async (id) => [id, await one(id)] as const);
+        // Only a readable event shows that the refusal need not hold for the whole account.
+        if (denied !== undefined && !answers.some(([, event]) => typeof event === 'object')) throw denied;
+        return new Map(answers);
       },
       o,
     );
