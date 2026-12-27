@@ -6,6 +6,7 @@ import { registerSystemJob } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { findServer, isInForce } from '../mcp/rows.ts';
+import { mountBotPictures } from '../gateway/routes/bot-pictures.ts';
 import { mountBots } from '../gateway/routes/bots.ts';
 import { mountHome } from '../gateway/routes/home.ts';
 import { mountImports } from '../gateway/routes/imports.ts';
@@ -37,6 +38,8 @@ import { recipeImporter } from './import/recipe.ts';
 import { Imports } from './import/registry.ts';
 import { type Makers, onBotCreated } from './new-bot.ts';
 import { OutsideEdits } from './outside-edits.ts';
+import { showPictures } from './picture-disk.ts';
+import { changePicture, reconcilePictures } from './picture-refs.ts';
 import { modelsOf, promptParts } from './prompt.ts';
 import { ProposalQueue } from './proposals.ts';
 import { putAwayAgain } from './put-away.ts';
@@ -188,12 +191,13 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
       }
     }),
   );
-  home.onChange((t, { proposalId }, { commit, paths }) => {
+  home.onChange((t, change, { commit, paths, at }) => {
     const again = (x: Tx, file: HomeFile): void => outside.askAgain(x, file);
-    lapseStale(t, { home, proposals: queue, again }, paths, proposalId);
+    lapseStale(t, { home, proposals: queue, again }, paths, change.proposalId);
     for (const path of paths) {
       const bot = /^bots\/([^/]+)\/BOT\.yaml$/.exec(path)?.[1];
       if (bot === undefined) continue;
+      changePicture(t, blobs(), home, change, { slug: bot, path, commit, at });
       t.append({ type: 'bot.changed', payload: { bot, path, commit } });
       stopRuns(t);
     }
@@ -261,7 +265,8 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
     words,
     knowledge: () => h.optional('knowledge'),
   });
-  mountNewBots({ ...makers, repo, queue });
+  mountBotPictures(h, dir.blobs);
+  mountNewBots({ ...makers, repo, queue, blobs });
   mountHome({ home: repo, edits, ends, words });
   mountProposals({
     ...{ store, queue, words },
@@ -329,11 +334,20 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
       }
     };
     health.saw(events);
+    if (has('purge.applied'))
+      safely('bots.picture', () => {
+        store().tx((t) => reconcilePictures(t, blobs()));
+        showPictures(root, store(), blobs(), h.log);
+      });
     if (has('home.changed')) safely('bots.show', () => home.show());
     // With a key ends what it signed, and a rule can say which keys count.
     if (has('bot.changed') || has('device.changed') || has('proposal.resolved')) safely('bots.runs', endRuns);
     if (has('account.changed')) safely('bots.copy', () => store().tx((t) => rights.copy(t, system)));
     for (const e of events) {
+      if (e.type === 'bot.changed') {
+        const { bot } = e.payload as { bot: string };
+        safely('bots.picture', () => showPictures(root, store(), blobs(), h.log, bot));
+      }
       if (e.type !== 'proposal.resolved') continue;
       const { id, state } = (e.payload as unknown as { proposal: ProposalRecord }).proposal;
       // Taken or not, the file on the disk says now what is in force. A lapsed one was changed again.
@@ -352,11 +366,17 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
       follows = true;
       home.show();
       s.tx((t: Tx) => {
+        reconcilePictures(t, blobs());
         seed(t, home, version());
         rights.copy(t, system);
         policy().offerAgain(t);
       });
       home.show();
+      try {
+        showPictures(root, s, blobs(), h.log);
+      } catch (e) {
+        h.log.error('bots.picture', e);
+      }
       await look();
       endRuns();
       await imports.resume();

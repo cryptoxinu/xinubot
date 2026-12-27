@@ -25,6 +25,7 @@ import { saysWithheld } from '../store/talks.ts';
 import { requireNoValueIn } from '../vault/file-text.ts';
 import { shownDiff } from './long-diff.ts';
 import { needsKey } from './needs-proposal.ts';
+import { releasePicture } from './picture-refs.ts';
 
 /** Something that holds only when the owner says so. Code made all of it; `source` says where the words are from. */
 export interface ProposalDraft {
@@ -123,7 +124,7 @@ export interface QueueParts {
   newId: ReturnType<typeof idMaker>;
   policy: () => Pick<PolicyChanges, 'decline'>;
   authority: () => OwnerAuthority;
-  blobs: () => Pick<BlobStore, 'putIn' | 'addRef'>;
+  blobs: () => Pick<BlobStore, 'putIn' | 'addRef' | 'dropRef'>;
   redactor: () => Pick<Redactor, 'isKept'>;
   /** What a file of `home/` holds now. */
   inForce: (r: Reader, path: string) => string | null;
@@ -361,6 +362,7 @@ export class ProposalQueue implements Proposals {
     return proposalRecord(r.prepare('SELECT * FROM proposals WHERE id = ?').get([id]) ?? {});
   }
   #settle(t: Tx, id: string, state: 'accepted' | 'rejected' | 'lapsed', by: string | null): void {
+    releasePicture(t, this.#o.blobs(), id);
     t.prepare('UPDATE proposals SET state = ?, decided_by = ? WHERE id = ?').run([state, by, id]);
     tell(t, 'proposal.resolved', id);
     settleCards(t, id, state, by);

@@ -123,6 +123,8 @@ export function folderOf(
     name?: string;
     /** The first takes the memory. */
     spaces: string[];
+    /** Chosen here by the owner. A portable recipe cannot supply a local file. */
+    picture?: string;
     /** A bot of this Mac wrote it for the owner, who has not seen it yet. Any other recipe came from elsewhere. */
     isDraft?: true;
     /** Throws for a text that cannot stand at this path. */
@@ -147,7 +149,7 @@ export function folderOf(
   };
   must(
     `${root}/BOT.yaml`,
-    botText({ ...profile, name: o.name ?? profile.name }, voices, spaces, recipe.tools ?? []),
+    botText({ ...profile, name: o.name ?? profile.name }, voices, spaces, recipe.tools ?? [], o.picture),
   );
   must(`${root}/SOUL.md`, profile.soul);
   for (const s of spaces) must(`${root}/memory/${s}/MEMORY.md`, s === space ? memory.core : '');
@@ -225,8 +227,14 @@ const botText = (
   voices: NonNullable<RecipeProfile['voices']>,
   spaces: string[],
   allow: string[],
+  picture?: string,
 ): string =>
   writeBot(
-    { name, voices, ...(role === undefined ? {} : { role }), ...(look === undefined ? {} : { look }) },
+    {
+      name,
+      voices,
+      ...(role === undefined ? {} : { role }),
+      ...(look === undefined ? {} : { look: picture === undefined ? look : { ...look, picture } }),
+    },
     { spaces, primary: false, mode: 'ask', allow, pinned: [], peers: [] },
   );

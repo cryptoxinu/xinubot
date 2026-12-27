@@ -1601,13 +1601,24 @@
       "required": ["starters"],
       "properties": { "starters": { "type": "array", "items": { "$ref": "#/$defs/StarterBot" } } }
     },
+    "BotPictureRequest": {
+      "description": "Draw a local JPEG from this device's recent image upload. Preview the returned sha256 before choosing it in look.picture.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "blob"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "blob": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
     "NewBotLook": {
       "type": "object",
       "additionalProperties": false,
       "required": ["shape", "colour"],
       "properties": {
         "shape": { "type": "string", "maxLength": 32 },
-        "colour": { "type": "string", "maxLength": 32 }
+        "colour": { "type": "string", "maxLength": 32 },
+        "picture": { "$ref": "common.json#/$defs/Sha256" }
       }
     },
     "NewBotRequest": {
@@ -5115,6 +5126,12 @@
       "auth": "device",
       "mutation": false,
       "response": { "$ref": "#/$defs/StartersAnswer" }
+    },
+    "POST /bot-pictures": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/BotPictureRequest" },
+      "response": { "$ref": "#/$defs/BlobAnswer" }
     },
     "POST /bots": {
       "auth": "device",

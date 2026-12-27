@@ -35,6 +35,8 @@ const MAX_BYTES = 4 * MAX_TEXT;
 const REPLACED = `${FRESH}replaced`;
 const NONE = '-';
 const DONE = '.done';
+/** Like the temporary files it stays out of Git, but the bot keeps this one. */
+export const PICTURE_FILE = `${FRESH}picture.jpg`;
 
 /** A file that was moved out of the way. */
 export interface Replaced {
@@ -104,7 +106,7 @@ export class WorkFiles {
       }
       for (const e of entries) {
         // Left by a write that a crash cut off. Nobody else writes here, so none is under way now.
-        if (e.name.startsWith(FRESH)) dropLeft(join(this.#root, folder, e.name));
+        if (e.name.startsWith(FRESH) && e.name !== PICTURE_FILE) dropLeft(join(this.#root, folder, e.name));
         if (e.name.startsWith('.')) continue;
         const path = `${folder}/${e.name}`;
         if (e.isDirectory()) walk(path);

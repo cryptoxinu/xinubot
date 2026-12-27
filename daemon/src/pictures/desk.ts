@@ -14,6 +14,7 @@ import type { ModelCopy, PictureNote } from './types.ts';
 
 /** A copy of 1,568 pixels has a tenth of that. */
 const MAX_COPY_BYTES = 10 * 1024 * 1024;
+const MAX_COPY_SIDE = 1568;
 const MAX_TEXT = 200_000;
 const AGAIN_MS = 5_000;
 const BEGIN_MS = 30_000;
@@ -208,7 +209,7 @@ export class PictureDesk {
       page === 0
         ? await helper.call('media.convert', { blob })
         : await helper.call('media.page', { blob, page });
-    await this.#takeOver(made, blob);
+    await takeMediaCopy(this.#p, made, blob);
     const { width, height, takenAt, pages } = made;
     return {
       copy: { blob: made.blob, width, height },
@@ -216,29 +217,43 @@ export class PictureDesk {
       ...(pages === undefined ? {} : { pages }),
     };
   }
+}
 
-  /** What Xinu Host has made lies beside the blobs under a name of its own, until it is one of them. */
-  async #takeOver(made: MediaCopy, of: string): Promise<void> {
-    const { blobs, folder, store } = this.#p;
-    const at = join(folder, `.up-media-${made.blob}`);
-    const row = store().readTx((r) =>
-      r.prepare('SELECT origin, labels FROM blobs WHERE sha256 = ?').get([of]),
-    );
-    try {
-      if (row === undefined) throw new XinuError('not_found', 'the file is gone');
-      const file = await open(at, constants.O_RDONLY | constants.O_NOFOLLOW);
-      const about = {
-        ...{ origin: row['origin'] as Origin, labels: JSON.parse(String(row['labels'])) as Labels },
-        ...{ maxBytes: MAX_COPY_BYTES, mediaType: 'image/jpeg' },
-      };
-      try {
-        const { sha256 } = await blobs().put(file.createReadStream({ autoClose: false }), about);
-        if (sha256 !== made.blob) throw new XinuError('tool_failed', 'the copy is not the one that was made');
-      } finally {
-        await file.close();
-      }
-    } finally {
-      await rm(at, { force: true });
+/** What Xinu Host has made lies beside the blobs under a name of its own, until it is one of them. */
+export async function takeMediaCopy(
+  { blobs, folder, store }: Pick<DeskParts, 'blobs' | 'folder' | 'store'>,
+  made: MediaCopy,
+  of: string,
+  purpose: 'model' | 'bot' = 'model',
+): Promise<void> {
+  const at = join(folder, `.up-media-${made.blob}`);
+  const row = store().readTx((r) => r.prepare('SELECT origin, labels FROM blobs WHERE sha256 = ?').get([of]));
+  try {
+    if (row === undefined) throw new XinuError('not_found', 'the file is gone');
+    if (purpose === 'bot') {
+      if (made.pages !== undefined) throw new XinuError('invalid_file', 'choose a picture, not a document');
+      if (made.width > MAX_COPY_SIDE || made.height > MAX_COPY_SIDE || made.size > MAX_COPY_BYTES)
+        throw new XinuError('too_large', 'the picture is too large');
     }
+    const file = await open(at, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const about = {
+      ...{ origin: row['origin'] as Origin, labels: JSON.parse(String(row['labels'])) as Labels },
+      ...{ maxBytes: MAX_COPY_BYTES, mediaType: 'image/jpeg' },
+    };
+    try {
+      if (purpose === 'bot') {
+        const head = Buffer.alloc(3);
+        await file.read(head, 0, head.length, 0);
+        if (!head.equals(Buffer.from('ffd8ff', 'hex')))
+          throw new XinuError('invalid_file', 'no JPEG was drawn');
+      }
+      const { sha256, size } = await blobs().put(file.createReadStream({ autoClose: false }), about);
+      if (sha256 !== made.blob || (purpose === 'bot' && size !== made.size))
+        throw new XinuError('tool_failed', 'the copy is not the one that was made');
+    } finally {
+      await file.close();
+    }
+  } finally {
+    await rm(at, { force: true });
   }
 }

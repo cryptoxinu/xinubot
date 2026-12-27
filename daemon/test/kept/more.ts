@@ -9,6 +9,7 @@ import { mandateApp } from '../support/mandate-app.ts';
 import { until } from '../support/model-lab.ts';
 import { SCREEN } from '../support/scripted-source.ts';
 import type { World } from './part.ts';
+import { eyes } from './parts/pictures.ts';
 import { tripOf } from './parts/tasks.ts';
 import { CABIN, putsBack } from './parts/vault.ts';
 import { RENAMES } from './parts/views.ts';
@@ -124,11 +125,19 @@ async function doesMore(w: World): Promise<void> {
       await phone.change('POST', `${trip}/undo`, { version: gone as string });
     },
     async bot() {
+      const { bytes, blob } = eyes.picture();
+      await phone.call('POST', '/blobs', new Uint8Array(bytes), { headers: { 'content-type': 'image/png' } });
+      const { sha256 } = await phone.change('POST', '/bot-pictures', { blob });
+      assert.ok(typeof sha256 === 'string');
+      const preview = await phone.raw('GET', `/blobs/${sha256}`);
+      assert.equal(preview.headers['content-type'], 'image/jpeg');
+      assert.equal(sha256Hex(preview.bytes), sha256);
       const wish = {
         ...{ name: 'Pantry', job: 'Plan dinners for the week.', spaces: ['personal'] },
-        look: { shape: 'bloom', colour: 'honey' },
+        look: { shape: 'bloom', colour: 'honey', picture: sha256 },
       };
       const { proposal } = (await phone.change('POST', '/bots', wish)) as unknown as NewBotAnswer;
+      assert.ok(proposal.diff.includes(sha256));
       const signed = { proposalId: proposal.id, diffDigest: sha256Hex(proposal.diff), confirmReplace: false };
       const authority = phone.own({ kind: 'proposal', ...signed }) as unknown as JsonObject;
       await phone.change('POST', `/proposals/${proposal.id}/resolve`, { decision: 'accept', authority });

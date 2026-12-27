@@ -84,7 +84,9 @@ export class Roster implements BotList {
     const home = this.#home();
     const last = home.lastChange(r, filePath(slug));
     const text = last === null ? null : (home.sides(r, last.changeId).before?.read(filePath(slug)) ?? null);
-    return { ...lookOf(slug, (text === null ? null : fileOf(text))?.look), gone: true };
+    // Its last shape and colour stay with the thread. Removal released the picture.
+    const { shape, colour } = lookOf(slug, (text === null ? null : fileOf(text))?.look);
+    return { shape, colour, gone: true };
   }
 
   /** The bot, when something new may begin with it in this space. */

@@ -1,3 +1,4 @@
+import { forgetPreviews, forgetPreviewsOf, showsPicture } from '../bots/picture-refs.ts';
 import type { SqlDriver, Store, Tx } from '../store/index.ts';
 import { PART_TYPE } from '../store/blob-rows.ts';
 import { type BlobStore, MAX_BLOB_BYTES, SWEEP_AGE_MS } from '../store/blobs.ts';
@@ -66,10 +67,20 @@ export class Files {
     return u.isPart === true ? 'part' : 'file';
   }
 
+  /** The type this device supplied for a whole upload, independent of any other use of the bytes. */
+  uploadType(sha: string): string | null {
+    return this.#uploaded(sha)?.mediaType ?? null;
+  }
+
   /** To read it. */
   held(sha: string): Held | null {
     return (
-      this.#uploaded(sha) ?? this.#shown(sha, (id) => this.#seen.thread(id), null) ?? this.#proposed(sha)
+      this.#uploaded(sha) ??
+      this.#shown(sha, (id) => this.#seen.thread(id), null) ??
+      this.#proposed(sha) ??
+      (showsPicture(this.#r, this.#deviceId, sha, this.#now, (id) => this.#seen.shows('proposalId', id))
+        ? { mediaType: 'image/jpeg' }
+        : null)
     );
   }
 
@@ -177,9 +188,11 @@ export function eraseAll(blobs: Pick<BlobStore, 'erase'>, t: Tx, names: readonly
 /** Of a device that was never the owner's: nothing that it sent up can be named any more. */
 export function forgetUploadsOf(t: Tx, deviceId: string): void {
   t.prepare('DELETE FROM meta WHERE key GLOB ?').run([uploadKey(deviceId, '*')]);
+  forgetPreviewsOf(t, deviceId);
 }
 
 export function forgetUploads(t: Tx, now: number): void {
+  forgetPreviews(t, now);
   t.prepare("DELETE FROM meta WHERE key GLOB 'blob_upload:*' AND json_extract(value, '$.at') <= ?").run([
     now - SWEEP_AGE_MS,
   ]);

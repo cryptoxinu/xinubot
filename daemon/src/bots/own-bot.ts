@@ -1,7 +1,7 @@
 import type { BotRecipe, NewBotAnswer, NewBotRequest, StarterBot } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import type { Tx } from '../store/index.ts';
+import type { BlobStore, Tx } from '../store/index.ts';
 import { MAX_NAME, isLine } from './bot-file.ts';
 import { spacesOfFiles } from './file-spaces.ts';
 import type { Home } from './home-repo.ts';
@@ -9,6 +9,7 @@ import { isFreeSlug } from './like-names.ts';
 import { colourIn, lookOf, shapeIn } from './look.ts';
 import { isBotSlug, isSpace } from './names.ts';
 import { type Makers, requireNew, shortOfNew, textOfNew } from './new-bot.ts';
+import { holdPicture } from './picture-refs.ts';
 import type { ProposalQueue } from './proposals.ts';
 import { folderOf, readRecipe } from './recipe.ts';
 import { starter, starters } from './starters.ts';
@@ -36,6 +37,7 @@ export const starterBots = (): StarterBot[] =>
   });
 
 export interface OwnBotParts extends Makers {
+  blobs: () => BlobStore;
   repo: () => Home;
   queue: ProposalQueue;
 }
@@ -50,8 +52,10 @@ export function askForBot(t: Tx, o: OwnBotParts, wish: NewBotRequest, deviceId: 
   if (!isLine(name, MAX_NAME)) wrong('name', 'is no name');
   if (!spaces.every(isSpace) || new Set(spaces).size < spaces.length) wrong('spaces', 'are work, personal');
   const slug = freeSlug(t, o, name);
+  const { picture } = wish.look;
   const { bot } = folderOf(recipeOf(wish, name), {
     ...{ slug, name, spaces },
+    ...(picture === undefined ? {} : { picture }),
     check: (path, text) => o.repo().check(path, text),
   });
   requireNew(t, o, bot);
@@ -66,10 +70,11 @@ export function askForBot(t: Tx, o: OwnBotParts, wish: NewBotRequest, deviceId: 
       ...(wish.starter === undefined ? {} : { starter: startsFrom(wish.starter, o.version()) }),
     },
     // The owner may want today what they turned down yesterday.
-    same: { text, wish: wish.clientOpId },
+    same: { text, wish: wish.clientOpId, ...(picture === undefined ? {} : { deviceId }) },
     spaces: spacesOfFiles(t, { home: o.repo(), roster: o.roster }, bot.files, spaces),
     oneLine: `A new bot: ${name}`,
   });
+  if (picture !== undefined) holdPicture(t, o.blobs(), id, deviceId, picture, o.clock.now());
   const found = o.queue.find(t, id);
   if (found === null) throw new Error('a proposal that was just made is not there');
   const { change, ...proposal } = found;
