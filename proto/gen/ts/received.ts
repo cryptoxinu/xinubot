@@ -6394,10 +6394,11 @@ export interface ReleaseEntry {
   safety?: string;
 }
 
-/** The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. */
+/** The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. until: the end of the night that it was given for. From then on Xinu Host does not begin with it. None: the owner wants it now. */
 export interface UpdateOrderParams {
   authority: OwnerSigned;
   release: ReleaseEntry;
+  until?: Millis;
 }
 
 /** The build that was ordered. For verify its image lies in update/staging of the data folder, under this digest. */

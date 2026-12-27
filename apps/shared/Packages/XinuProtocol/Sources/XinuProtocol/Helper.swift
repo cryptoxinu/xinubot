@@ -916,14 +916,16 @@ public struct ReleaseEntry: Codable, Sendable, Equatable {
   }
 }
 
-/// The owner's word for one build, as it comes in. It counts for this digest, for a day and one install.
+/// The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. until: the end of the night that it was given for. From then on Xinu Host does not begin with it. None: the owner wants it now.
 public struct UpdateOrderParams: Codable, Sendable, Equatable {
   public var authority: OwnerSigned
   public var release: ReleaseEntry
+  public var until: Millis?
 
-  public init(authority: OwnerSigned, release: ReleaseEntry) {
+  public init(authority: OwnerSigned, release: ReleaseEntry, until: Millis? = nil) {
     self.authority = authority
     self.release = release
+    self.until = until
   }
 }
 
