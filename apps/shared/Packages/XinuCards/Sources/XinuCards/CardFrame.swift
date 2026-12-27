@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCompat
 import XinuProtocol
+import XinuStore
 import XinuSync
 import XinuVerify
 
@@ -14,6 +15,7 @@ public struct CardFrame: View {
   private let labels: Labels?
   private let thisDevice: DeviceId?
   private let fullScreen: Bool
+  @Environment(\.redactionReasons) private var redaction
   /// Only the harness lets a module draw past its box, to find one that does.
   package var isBounded = true
 
@@ -71,7 +73,11 @@ public struct CardFrame: View {
     var status = status
     status.fillsInMessages = stage.host.fillsInMessages
     return stage.catalog.actions(card, status).filter { action in
-      if fullScreen, case .open(Stage.cardSurface, _) = action.effect { false } else { true }
+      if fullScreen, case .open(Stage.cardSurface, _) = action.effect { return false }
+      if !redaction.isEmpty, case .question = card.body, case .sendAgain = action.effect {
+        return false
+      }
+      return true
     }
   }
 
@@ -199,14 +205,22 @@ public struct CardActs: View {
   }
 
   public var body: some View {
-    ActionBar(
-      actions: stage.catalog.actions(card, status), status: status, place: .list,
-      busy: stage.busy.contains(card.id)
-    ) { action in
-      if action.putsAway {
-        later(action)
-      } else {
-        Task { await stage.perform(action.effect, card: card) }
+    if case .question = card.body, status.state == .open, status.outbox == .held {
+      // The owner's words stay in the talk. Open the whole question before offering to send them.
+      Pill("Review answer", .pale, id: "inbox.review_answer") {
+        stage.open(card.id, in: card.threadId)
+      }
+      .frame(maxWidth: .infinity, alignment: .trailing)
+    } else {
+      ActionBar(
+        actions: stage.catalog.actions(card, status), status: status, place: .list,
+        busy: stage.busy.contains(card.id)
+      ) { action in
+        if action.putsAway {
+          later(action)
+        } else {
+          Task { await stage.perform(action.effect, card: card) }
+        }
       }
     }
   }
