@@ -64,9 +64,9 @@ const cardOf = (x: LegsTest, id: string): NoticeCard => {
   return open[0]?.body as unknown as NoticeCard;
 };
 
-/** The columns of the two tables, and all indexes and triggers. */
+/** The columns of these tables, and all indexes and triggers. */
 const shapeOf = (db: Pick<DatabaseSync, 'prepare'>): unknown[] => [
-  ...['run_legs', 'reservations'].map((table) =>
+  ...['run_legs', 'reservations', 'runs', 'policy_items'].map((table) =>
     db
       .prepare(`PRAGMA table_xinfo(${table})`)
       .all()
@@ -77,7 +77,7 @@ const shapeOf = (db: Pick<DatabaseSync, 'prepare'>): unknown[] => [
 /** The daemon ends without a word, and its database is as the state before migration 0097 has left it. */
 function before0097(x: LegsTest): void {
   const file = x.dir.database;
-  const earlier = shippedMigrations().filter((m) => m.version !== 97 && m.version !== 113);
+  const earlier = shippedMigrations().filter((m) => ![97, 113, 139].includes(m.version));
   x.e.stopping = true;
   x.e.queue.close();
   x.e.wakes.close();
@@ -85,9 +85,9 @@ function before0097(x: LegsTest): void {
   const db = new DatabaseSync(file);
   const guard = db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'meta_no_delete'").get()?.['sql'];
   db.exec(`DROP TRIGGER meta_no_delete; DROP INDEX run_legs_open; DROP INDEX usage_of_reservation;
-    ALTER TABLE run_legs DROP COLUMN reserved_micro; ALTER TABLE run_legs DROP COLUMN reserved_from;
-    ALTER TABLE reservations DROP COLUMN leg;
-    DELETE FROM meta WHERE key IN ('migration:97', 'migration:113');
+    ALTER TABLE run_legs DROP COLUMN reserved_from; ALTER TABLE reservations DROP COLUMN leg;
+    ALTER TABLE runs DROP COLUMN limit_seq; ALTER TABLE policy_items DROP COLUMN seq;
+    DELETE FROM meta WHERE key IN ('migration:97', 'migration:113', 'migration:139');
     UPDATE meta SET value = '${Math.max(...earlier.map((m) => m.version))}' WHERE key = 'schema_version';
     ${String(guard)}`);
   const old = openDatabase(':memory:', { waitMs: 0 });
@@ -102,6 +102,8 @@ test('legs.upgrade: a leg from before there were reservations gets one as a star
     const x = await legsLab(t, { stepLimit: 3 });
     x.limit('day', 3.5);
     const a = await inSecond(x);
+    // That state did not write down whose a request is, so only its time says that it is one of the second leg.
+    x.clock.set(1000);
     x.spend(a.ctx, 0.25 * DOLLAR);
     before0097(x);
     const again = await atWork(x, () => x.start());
@@ -116,6 +118,7 @@ test('legs.upgrade: a leg from before there were reservations gets one as a star
       const x = await legsLab(t, { stepLimit: 3 });
       x.limit('day', 3);
       const a = await inSecond(x);
+      x.clock.set(1000);
       x.spend(a.ctx, 0.25 * DOLLAR);
       x.limit('day', 1.5);
       before0097(x);
@@ -149,9 +152,12 @@ test('legs.period: over midnight a leg keeps its money anew, and an open request
   const other = out(b, 1);
   assert.equal(day(x).leftMicro, 0);
 
-  // Its bill is smaller than what was held for it, and gives the leg nothing more in this day.
+  // Its bill is smaller than what was held for it, and gives the leg nothing more in this day: it has cost that much.
   costs(a, open, 0.1);
-  assert.deepEqual([keeps(x), day(x).spentMicro, day(x).leftMicro], [DOLLAR, 0, 0]);
+  assert.deepEqual(
+    [keeps(x), day(x).spentMicro, day(x).leftMicro],
+    [0.9 * DOLLAR, 0, 2 * DOLLAR - 1.9 * DOLLAR],
+  );
   const [yesterday, today] = x.e.budget.report().byDay.slice(-2);
   assert.deepEqual([yesterday?.costMicro, today?.costMicro], [1.1 * DOLLAR, 0]);
   costs(b, other, 1);
