@@ -8,6 +8,7 @@ import {
 } from '@xinu/proto/signing';
 import { countingAccess, isAccessKey, isWideAccess, SEND_KEY } from './access-items.ts';
 import { type Reader, epochOf, findRun, isActive } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 import { sameJson } from './case.ts';
 import { SIGNS_RULES, type SignedBody, revisionOf, untoldBefore } from './earlier.ts';
@@ -284,9 +285,11 @@ export function noteSigned<T extends { body: string }>(
   const signed = parseSignedBody(body, SIGNS_RULES);
   const earlier = untoldBefore(t, i.kind, i.key);
   const last = hostRule(t, i.kind, i.key);
-  const now = effective(t, i.kind, i.key);
-  // Of two that it has not heard of, the first may have let more happen already.
-  const before = last?.told === false ? narrower(i.kind, i.key, last.before, now) : now;
+  const run = runOf(t, i);
+  const now = run === null ? effective(t, i.kind, i.key) : { ceilingMicro: runLimit(t, run) };
+  // Of two that it has not heard of, the first may have let more happen already. Not where a word came after it.
+  const isUnheard = last?.told === false && !isOverruled(t, i.kind, i.key);
+  const before = isUnheard ? narrower(i.kind, i.key, last.before, now) : now;
   t.prepare(
     `INSERT INTO host_rules (kind, key, epoch, revision, digest, removed, told, before) VALUES (?, ?, ?, ?, ?, ?, 0, ?)
      ON CONFLICT (kind, key) DO UPDATE SET epoch = excluded.epoch, digest = excluded.digest,
@@ -331,9 +334,32 @@ export const signedSeq = (r: Reader, key: string): number =>
       )
       .get([key])?.['seq'] ?? 0,
   );
+/** Whether the owner has said another limit for this run since they signed one. */
+const isSaidSince = (r: Reader, run: Run): boolean => signedSeq(r, `run:${run.id}`) < (run.limitSeq ?? 0);
+/**
+ * What this run may spend: the latest word of the owner on it, up or down, whether they signed it or said it. Without one,
+ * what it was given.
+ */
+export function runLimit(r: Reader, run: Run): number {
+  const signed = isSaidSince(r, run) ? null : ceilingOf(r, `run:${run.id}`);
+  return signed ?? run.budgetMicro;
+}
+/** The run whose own limit this rule is. */
+const runOf = (r: Reader, { kind, key }: { kind: string; key: string }): Run | null =>
+  kind === 'limit' && key.startsWith('run:') ? findRun(r, key.slice('run:'.length)) : null;
+/** What spending is held to under this key now, by a signature or by a word. Null: by nothing. */
+export function limitNow(r: Reader, key: string): number | null {
+  const run = runOf(r, { kind: 'limit', key });
+  return run === null ? ceilingOf(r, key) : runLimit(r, run);
+}
+/** Whether what the owner has said since they signed this rule counts in its place. */
+export function isOverruled(r: Reader, kind: string, key: string): boolean {
+  const run = runOf(r, { kind, key });
+  return run !== null && isSaidSince(r, run);
+}
 /** Whether more may be spent under this ceiling than under what counts now. */
 export function raises(r: Reader, key: string, ceilingMicro: number): boolean {
-  const now = ceilingOf(r, key);
+  const now = limitNow(r, key);
   return now === null ? isWidening(key) : ceilingMicro > now;
 }
 function statedCeiling(value: unknown): number {

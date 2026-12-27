@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { XinuError } from '../errors.ts';
 import { isSilent } from '../policy/host-view.ts';
 import { inForce, readMandate } from '../policy/mandates/rows.ts';
-import { ceilingOf, findItem, signedSeq } from '../policy/signed-items.ts';
+import { ceilingOf, findItem, runLimit } from '../policy/signed-items.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
@@ -68,17 +68,13 @@ export interface Limit {
   isPart?: boolean;
 }
 
+/** `inTime`: only what holds for a day or a month is looked at. */
+interface Asked {
+  quiet?: boolean;
+  inTime?: boolean;
+}
 type InTime = Period & Partial<Pick<StoredPeriod, 'unsure'>>;
 const doubted = ({ unsure }: InTime): Pick<Limit, 'unsure'> => (unsure == null ? {} : { unsure });
-/**
- * What this run may spend: the latest word of the owner on it, up or down, whether they signed it or said it. Without one,
- * what it was given.
- */
-export function runLimit(r: Reader, run: Run): number {
-  const key = `run:${run.id}`;
-  const signed = ceilingOf(r, key);
-  return signed !== null && signedSeq(r, key) >= (run.limitSeq ?? 0) ? signed : run.budgetMicro;
-}
 const above = (r: Reader, run: Run): Run | null =>
   run.id === run.rootId || run.parentId === undefined ? null : findRun(r, run.parentId);
 /** The runs whose reserved money this one works with: its own, and that of each one above it. */
@@ -98,10 +94,14 @@ export function leftToday(r: Reader, run: Run | null, now: number): number {
   return Math.max(0, day - spent(r, today) - kept(r, today, run === null ? [] : lineOf(r, run)));
 }
 
+/** What long work waits for that may go on and finds no free worker. Its card stays, for the money may go meanwhile. */
+export const PLACE = 'place';
+/** Whether a run waits for money, or with a card that says how much is left. */
 const waitsForMoney = (r: Reader): boolean =>
   r
     .prepare(
-      `SELECT 1 AS n FROM runs WHERE ${OF_ACTIVE} state = 'needs_owner' AND wait_ref = 'budget' LIMIT 1`,
+      `SELECT 1 AS n FROM runs WHERE ${OF_ACTIVE} state = 'needs_owner' AND needs = 'limit'
+         AND wait_ref IN ('budget', 'deadline', 'no_progress', '${PLACE}') LIMIT 1`,
     )
     .get() !== undefined;
 
@@ -273,35 +273,40 @@ export class Budgets implements Budget {
     return markOf(row === undefined ? 'normal' : row['priority']);
   }
 
+  /** Why a request of this size may not go out at that time; null when it may. */
+  #refusal(r: Reader, run: Run, amount: number, at: number, o: Asked = {}): Refused | null {
+    return this.#refusals(r, run, amount, at, o)[0] ?? null;
+  }
   /**
-   * Why a request of this size may not go out at that time; null when it may. `inTime`: only what holds for a day or a
-   * month is looked at.
+   * Every limit that has no room for a request of this size at that time, the narrowest first. What lets nothing through,
+   * whatever is left, stands alone.
    */
-  #refusal(
+  #refusals(
     r: Reader,
     run: Run,
     amount: number,
     at: number,
-    { quiet = false, inTime = false }: { quiet?: boolean; inTime?: boolean } = {},
-  ): Refused | null {
+    { quiet = false, inTime = false }: Asked = {},
+  ): Refused[] {
     // Quiet work of a talk has the money of unattended work, but is as sure as the talk: what the owner says is read on
     // the day they say it, or never as well.
     const here = run.attended;
     // What depends on the time waits until it is known (rule 26 of L42).
     if (!here && isSetBack(r, this.#e.clock.now()))
-      return { ok: false, limit: 'unattended_day', scope: CLOCK, spent: 0, ceiling: 0 };
+      return [{ ok: false, limit: 'unattended_day', scope: CLOCK, spent: 0, ceiling: 0 }];
     // Work of a mandate that was stopped, or has ended, asks nobody for anything more, free or not.
     if (run.mandate !== undefined && !quiet && !inForce(r, run.mandate, at))
-      return { ok: false, limit: 'mandate_day', scope: `${OVER}:${run.mandate}`, spent: 0, ceiling: 0 };
-    if (amount === 0) return null;
+      return [{ ok: false, limit: 'mandate_day', scope: `${OVER}:${run.mandate}`, spent: 0, ceiling: 0 }];
+    if (amount === 0) return [];
     // Until the owner has set both, nothing that costs money goes out.
     for (const name of ['day', 'month'] as const) {
       if (ceilingOf(r, name) !== null) continue;
       // It is set, and nobody can say whether it is the newest. Each day the owner hears of that once.
       const isUnread = isSilent(r) && findItem(r, 'limit', name) !== null;
       const scope = isUnread ? `${UNREAD}${this.#periods(r, at).day.name}` : name;
-      return { ok: false, limit: name, scope, spent: 0, ceiling: 0 };
+      return [{ ok: false, limit: name, scope, spent: 0, ceiling: 0 }];
     }
+    const found: Refused[] = [];
     const mark = quiet ? 100 : this.#mark(r, run);
     // Quiet work is no part of the leg, so it takes nothing of what that keeps.
     const line = quiet ? [] : lineOf(r, run);
@@ -313,13 +318,13 @@ export class Budgets implements Budget {
         ...(l.threadId === undefined ? {} : { threadId: l.threadId }),
         ...(l.isPart === undefined ? {} : { isPart: true }),
       };
-      if (l.unsure !== undefined && !here)
-        return { ...refused, scope: `${l.scope}:unsure`, unsure: l.unsure };
       const most = quiet && !isUnattended(l.name) ? l.ceiling * (1 - LEFT_BY_QUIET) : l.ceiling;
-      if (now + amount > most) return refused;
-      if (mark !== 100 && now * 100 >= l.ceiling * mark) return { ...refused, mark };
+      if (l.unsure !== undefined && !here)
+        found.push({ ...refused, scope: `${l.scope}:unsure`, unsure: l.unsure });
+      else if (now + amount > most) found.push(refused);
+      else if (mark !== 100 && now * 100 >= l.ceiling * mark) found.push({ ...refused, mark });
     }
-    return null;
+    return found;
   }
 
   hasRoom(r: Reader, runId: string, amount: number): boolean {
@@ -327,8 +332,12 @@ export class Budgets implements Budget {
   }
   /** Which limit has no room for this much more, if one has none. */
   refusal(r: Reader, runId: string, amount: number): Refused | null {
+    return this.refusals(r, runId, amount)[0] ?? null;
+  }
+  /** All of them, the narrowest first. */
+  refusals(r: Reader, runId: string, amount: number): Refused[] {
     const run = readRun(r, runId);
-    return this.#refusal(r, run, amount, this.#now(r, run));
+    return this.#refusals(r, run, amount, this.#now(r, run));
   }
 
   /** Since when the day and the month run that hold for this run now. */
@@ -522,6 +531,7 @@ export class Budgets implements Budget {
     t.prepare('UPDATE reservations SET state = ?, settled_at = ? WHERE id = ?').run([
       ...[usage === null ? 'released' : 'settled', this.#e.clock.now(), id],
     ]);
+    this.#wake(t);
     if (usage === null) return;
     const run = readRun(t, String(row['run_id']));
     const quiet = isQuiet(String(row['step_id']));
@@ -553,9 +563,12 @@ export class Budgets implements Budget {
     this.#recorded(t, run, usage.costMicro);
     // Under the limits of the day and the month in which it counts, which may be over.
     this.#warn(t, run, quiet, Number(row['created_at']));
-    // Work that waits for money may have room now, and its card says how much is left.
-    if (waitsForMoney(t)) openOf(t).afterCommit.push(() => this.#e.queue.pulse());
     this.#creditNotice(t, usage.provider);
+  }
+
+  /** After a bill, or a hold that ended without one: work that waits for money may have room now, and its card says so. */
+  #wake(t: Tx): void {
+    if (waitsForMoney(t)) openOf(t).afterCommit.push(() => this.#e.queue.pulse());
   }
 
   /** The proof that nothing was sent came after its hold had been counted in full: it cost nothing after all. */
@@ -571,6 +584,7 @@ export class Budgets implements Budget {
       run.id,
     ]);
     this.#recorded(t, run, 0);
+    this.#wake(t);
   }
 
   #recorded(t: Tx, run: Run, costMicro: number): void {

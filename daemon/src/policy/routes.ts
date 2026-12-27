@@ -4,6 +4,7 @@ import type {
   GrantBody,
   Json,
   JsonObject,
+  LimitRaise,
   Operation,
   OwnerSigned,
   PolicyConfirmRequest,
@@ -20,6 +21,7 @@ import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import { ownerActed } from '../gateway/owner-act.ts';
 import { Visibility } from '../gateway/private.ts';
+import { visibleCard } from '../gateway/routes/cards.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, CallContext, Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
@@ -39,6 +41,7 @@ import {
   isBroken,
   itemsInForce,
   limitKey,
+  limitNow,
   noteSigned,
   raises,
 } from './signed-items.ts';
@@ -122,12 +125,18 @@ export function mountPolicy(o: RouteParts): void {
     after: () => o.confirmed(),
   });
 
-  mount<RouteInput<SignedOperation>, Answer>('POST /limits/raise', {
+  mount<RouteInput<LimitRaise>, Answer>('POST /limits/raise', {
     handle(t, { body }, c) {
       const { limit, runId, ceilingMicro } = o.authority.require(c, 'limit', {});
       const key = keyOfLimit(t, limit, runId);
       const now = o.clock.now();
       ownerActed(t, c.deviceId, now);
+      const card = body.card === undefined ? null : visibleCard(t, body.card, c.deviceId);
+      // A card offers more. Its figures may be those of a while ago, and its button never takes anything away.
+      if (card !== null && !raises(t, key, ceilingMicro)) {
+        o.signals().raiseTapped(t, card);
+        return ok({ limit: key, ceilingMicro: limitNow(t, key) ?? 0, stands: true });
+      }
       const newest = hostRule(t, 'limit', key);
       const { epoch, expiresAt } = parseSignedBody(body.authority.body, ['limit']);
       if (expiresAt > now + LIMIT_AHEAD_MS)
@@ -159,12 +168,13 @@ export function mountPolicy(o: RouteParts): void {
         kind: 'limit',
         body: { limit: key, ceilingMicro, deviceId: c.deviceId, keyId: body.authority.keyId },
       });
+      if (card !== null) o.signals().raiseTapped(t, card);
       return ok({ limit: key, ceilingMicro });
     },
-    async after({ limit }) {
-      await o.confirmed();
+    async after({ limit, stands }) {
+      if (stands !== true) await o.confirmed();
       o.signals().limitChanged();
-      o.counts([`limit ${limit as string}`]);
+      if (stands !== true) o.counts([`limit ${limit as string}`]);
     },
   });
 
@@ -235,8 +245,10 @@ function confirmChange(t: Tx, o: RouteParts, authority: OwnerSigned, c: CallCont
   return o.changes.confirm(t, o.authority.require(c, 'policy', {}), authority);
 }
 
-/** Whether this limit lets no more out than the one that the owner signed before. */
+/** Whether this limit lets no more out than what counts before it. */
 function isLower(r: Reader, key: string, ceilingMicro: number): boolean {
+  // The limit of a run may be one that was said, and it always has one.
+  if (key.startsWith('run:')) return !raises(r, key, ceilingMicro);
   const item = findItem(r, 'limit', key);
   if (item === null) return !isWidening(key);
   const { ceilingMicro: before } = (item.value ?? {}) as { ceilingMicro?: unknown };
