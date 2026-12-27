@@ -25,6 +25,7 @@ public let registrations: [Registration] = [
   .card(PickerModule.self),
   .surface(PurgeSurface.self),
   .card(HouseModule.self),
+  .surface(VaultItemSurface.self),
   .surface(VaultOpeners.self),
   .surface(VaultTurnOn.self),
   .surface(VaultCopy.self),

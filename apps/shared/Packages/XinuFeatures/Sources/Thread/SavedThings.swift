@@ -213,6 +213,12 @@ private struct SavedPieces<Said: View>: View {
       id: "saved.\(chip.kind.rawValue)"
     ) {
       if let read, let edge = chip.hint.edge { readings(of: chip, edge, read) }
+      Button {
+        act(VaultItemSurface.open(chip.item))
+      } label: {
+        Text("Open in the vault")
+        Text("There you can look at it.")
+      }
       if let undo {
         Button {
           act(undo(chip.item))

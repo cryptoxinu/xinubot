@@ -123,6 +123,16 @@ import XinuSync
     #expect(try await text(message, workspace, id) == "It is [vault: Hulu]")
   }
 
+  /// The chip leads to the page of its item, where Face ID shows both readings.
+  @Test func theChipLeadsToItsItem() {
+    #expect(Catalog(registrations).hasSurface(VaultItemSurface.id))
+    guard case .open(let surface, let parameters) = VaultItemSurface.open("itm_3") else {
+      return Issue.record("it opens nothing")
+    }
+    #expect(surface == VaultItemSurface.id && parameters == ["id": "itm_3"])
+    #expect(VaultWords.field("longer") != VaultWords.field("password"))
+  }
+
   /// After ten minutes only the Mac knows how to go on, so its own sentence is shown.
   @Test func undoAfterTenMinutesSaysWhatToDo() async throws {
     let (demo, workspace, id) = try await talk()
