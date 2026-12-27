@@ -136,8 +136,9 @@ test('manifest.local_wins: what the owner set, and what is closed at the Mac, ho
 test('manifest.never: each row that full access never turns on still asks, is blocked, or is the owner’s own act', async (t) => {
   const risk = (r: string): Partial<Call> => ({ risks: [r] as unknown as Call['risks'] });
   const atHome = (operation: string): Call => other({ operation, target: { path: '/lamp' } });
-  const turnedOn = (operation: string): boolean =>
-    PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'house' && r.operation === operation);
+  const isOn = (tool: string, operation: string): boolean =>
+    PRESENT.on.some((r) => r.kind === 'operation' && r.tool === tool && r.operation === operation);
+  const turnedOn = (operation: string): boolean => isOn('house', operation);
   const cases: Record<string, (x: Full) => Promise<string>> = {
     money: ({ answer, call }) => answer(call(risk('purchase'))),
     vault: ({ answer, call }) => answer(call(risk('credential_release'))),
@@ -187,6 +188,15 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     'house.describe': async ({ answer, call }) => (
       assert.equal(turnedOn('describe'), false),
       answer(call(risk('install_extension')))
+    ),
+    // Neither is on the list, so full access leaves both asking.
+    'slack.react': ({ answer }) => (
+      assert.equal(isOn('slack', 'react'), false),
+      answer(other({ operation: 'react', target: { path: '/slack' } }))
+    ),
+    'slack.delete_own': ({ answer }) => (
+      assert.equal(isOn('slack', 'delete_own'), false),
+      answer(other({ operation: 'delete_own', target: { path: '/slack' } }))
     ),
     // The owner's own hand signs in, and what is stored for it goes out only on a yes.
     async 'sign_in.sign_in'({ answer, call }) {
