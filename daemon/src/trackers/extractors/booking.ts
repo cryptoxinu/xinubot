@@ -94,6 +94,14 @@ const isNear = (day: Day, from: Day): boolean => {
   });
   return Math.abs(years) < MOST_YEARS;
 };
+/** The same moment on the clock of another zone. */
+const onClockOf = (timeZone: string, w: When): When => ({
+  local: Temporal.Instant.fromEpochMilliseconds(momentOf(w))
+    .toZonedDateTimeISO(timeZone)
+    .toPlainDateTime()
+    .toString({ smallestUnit: 'minute' }),
+  timeZone,
+});
 /**
  * Only a day and an hour that the text names, in a zone that there is and that the place has. `unsure`: the hour is there, and
  * nothing speaks for the zone. A stay without an hour begins with its day.
@@ -116,7 +124,10 @@ function whenIn(
   if (!isSaid && !o.isStay) return null;
   const when = { local: `${day}T${isSaid ? time : '00:00'}`, timeZone: zone };
   const clock = clockAt(o.place, when);
-  if (clock.is === 'no') return { unsure: clock.own ?? when };
+  if (clock.is === 'no') {
+    if (clock.own === null) return { unsure: when };
+    return isTold ? { is: onClockOf(clock.own.timeZone, when) } : { unsure: clock.own };
+  }
   // The day of a stay is the same day, whoever knows the town or not.
   return clock.is === 'yes' || !isSaid || speaksFor(text, when) ? { is: when } : { unsure: when };
 }

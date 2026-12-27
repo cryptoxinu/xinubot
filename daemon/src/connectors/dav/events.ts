@@ -398,8 +398,8 @@ export interface SaidEvent {
   start: EventTime;
   /** Null: it names none. */
   end: EventTime | null;
-  /** Its times name no zone, so each is on the clock of the place that it is about. */
-  isOnItsClock: boolean;
+  /** Those of its times that name no zone, so that they are on the clock of the place that they are about. */
+  onItsClock: ('start' | 'end')[];
   isOff: boolean;
 }
 /** The single events of a file, in its order. What comes again and again was not booked, and is left out. */
@@ -414,15 +414,17 @@ export function saidEvents(text: string, most: number): SaidEvent[] {
     const start = timeIn(v, 'DTSTART', e);
     if (start === null) throw unreadable();
     const said = (name: string): string => textIn(lineOf(v, name)?.value ?? '').trim();
-    const begins = lineOf(v, 'DTSTART');
     const hasEnd = lineOf(v, 'DTEND') !== undefined || lineOf(v, 'DURATION') !== undefined;
+    const isFloating = (l: Line | undefined): boolean =>
+      l !== undefined && paramOf(l, 'TZID') === undefined && !/z$/i.test(l.value.trim());
+    const begins = lineOf(v, 'DTSTART');
     return {
       ...{ title: said('SUMMARY'), place: said('LOCATION'), notes: said('DESCRIPTION') },
       ...{ start, end: hasEnd ? endOf(v, start, e) : null },
-      isOnItsClock:
-        start.kind === 'timed' &&
-        paramOf(begins, 'TZID') === undefined &&
-        begins?.value.trim().endsWith('Z') === false,
+      onItsClock: [
+        ...(isFloating(begins) ? (['start'] as const) : []),
+        ...(isFloating(lineOf(v, 'DTEND') ?? begins) ? (['end'] as const) : []),
+      ],
       isOff: isAllOff || said('STATUS').toUpperCase() === 'CANCELLED',
     };
   });

@@ -180,7 +180,7 @@ test('trips.many_files: long terms hide no ticket behind them, and a file too ma
   ]);
 });
 
-test('trips.file_gate: a logo, a calendar entry and a pass wake nobody, and a file wakes nobody without a word of a booking', async (t) => {
+test('trips.file_gate: a logo wakes nobody, and a file wakes nobody without a word of a booking', async (t) => {
   const kind = (name: string, mediaType: string, size = 50_000) => bookingFile({ name, mediaType, size });
   assert.deepEqual(
     [
@@ -190,13 +190,14 @@ test('trips.file_gate: a logo, a calendar entry and a pass wake nobody, and a fi
         kind('a.jpg', 'image/jpeg'),
       ],
       ...[kind('a.html', 'text/html'), kind('a.docx', 'application/octet-stream')],
+      ...[kind('invite', 'text/calendar; method=REQUEST'), kind('trip.ics', 'application/octet-stream')],
+      ...[kind('pass', 'application/vnd.apple.pkpass'), kind('all.pkpasses', 'application/octet-stream')],
+      ...[kind('old.doc', 'application/msword')],
     ],
-    ['pdf', 'pdf', 'picture', 'words', 'closed'],
+    ['pdf', 'pdf', 'picture', 'words', 'word', 'calendar', 'calendar', 'pass', 'closed', 'closed'],
   );
   for (const [name, type, size] of [
     ['logo.png', 'image/png', 4000],
-    ['trip.ics', 'text/calendar', 900],
-    ['pass.pkpass', 'application/vnd.apple.pkpass', 90_000],
     ['smime.p7s', 'application/pkcs7-signature', 5000],
     ['a.mp3', 'audio/mpeg', 90_000],
     ['empty.pdf', 'application/pdf', 0],

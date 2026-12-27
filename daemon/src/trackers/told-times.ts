@@ -33,15 +33,17 @@ function timeLine(label: string, t: EventTime, isOnItsClock: boolean): string {
 export function wordsOfEvents(events: readonly SaidEvent[]): ToldWords {
   const times: ToldTime[] = [];
   const text = events.map((e) => {
-    const time = (label: string, t: EventTime | null): string => {
+    const time = (label: string, side: 'start' | 'end'): string => {
+      const t = e[side];
       if (t === null) return '';
-      const line = timeLine(label, t, e.isOnItsClock);
-      if (t.kind === 'timed' && !e.isOnItsClock) times.push({ line, minute: minuteOf(utcOf(t, 'UTC')) });
+      const isOnItsClock = e.onItsClock.includes(side);
+      const line = timeLine(label, t, isOnItsClock);
+      if (t.kind === 'timed' && !isOnItsClock) times.push({ line, minute: minuteOf(utcOf(t, 'UTC')) });
       return line;
     };
     return [
       `Event: ${e.title}`,
-      ...[e.place === '' ? '' : `Place: ${e.place}`, time('Begins', e.start), time('Ends', e.end)],
+      ...[e.place === '' ? '' : `Place: ${e.place}`, time('Begins', 'start'), time('Ends', 'end')],
       ...[e.isOff ? 'Status: cancelled' : '', e.notes],
     ]
       .filter(isLine)
