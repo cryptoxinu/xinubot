@@ -463,6 +463,9 @@ public final class Talk: TalkSession {
       if isLeaving { keepHere() }
       interrupt()
       if event == .interrupted { stopSpeaking() }
+    case .leftFront:
+      if isLeaving { keepHere() }
+      interrupt()
     case .routeChanged:
       // It never moves over to the loudspeaker, also when replies may be heard there.
       if state.isSpeaking, spokePrivately, !audio.privateRoute { stopSpeaking() }

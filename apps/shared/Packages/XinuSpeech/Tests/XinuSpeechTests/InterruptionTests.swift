@@ -7,7 +7,9 @@ import XinuSpeechTesting
 /// A lock, sleep, a closed lid, another app in front, a call, a lost microphone: the words stay, and nothing is sent.
 @MainActor
 @Suite struct InterruptionTests {
-  enum Way: String, CaseIterable, Sendable { case leaves, call, otherApp, lostInput, brokenStream }
+  enum Way: String, CaseIterable, Sendable {
+    case leaves, call, otherApp, leftFront, lostInput, brokenStream
+  }
 
   @Test(arguments: Way.allCases)
   func theWordsStayAndNothingIsSent(way: Way) async throws {
@@ -20,6 +22,7 @@ import XinuSpeechTesting
     case .leaves: bench.talk.leave()
     case .call: bench.audio.call(true)
     case .otherApp: bench.audio.happens(.interrupted)
+    case .leftFront: bench.audio.happens(.leftFront)
     case .lostInput: bench.audio.happens(.inputLost)
     case .brokenStream: bench.input.breaks()
     }
@@ -69,6 +72,18 @@ import XinuSpeechTesting
     try await eventually("it speaks on") { bench.output.stops == 1 && !bench.audio.isSpeaking }
     bench.talk.read([line("Three.")])
     #expect(bench.output.said == ["One."] && !bench.talk.state.isSpeaking)
+  }
+
+  @Test func aReplyIsReadOnWhileAnotherAppIsInFront() async throws {
+    let bench = try await Bench()
+    defer { bench.end() }
+    bench.output.holds()
+    bench.talk.read([line("One."), line("Two.")])
+    try await eventually("nothing is said") { bench.output.said == ["One."] }
+    bench.audio.happens(.leftFront)
+    bench.output.ends()
+    try await eventually("it fell silent") { bench.output.said == ["One.", "Two."] }
+    bench.output.ends()
   }
 
   @Test func duringACallNobodyListens() async throws {

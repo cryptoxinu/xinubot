@@ -154,9 +154,9 @@
       var isSpeaking = false
       var permission = MicrophonePermission.granted
       var allows = true
-      var listeners: [AsyncStream<AudioEvent>.Continuation] = []
     }
     private let state = Mutex(State())
+    private let listeners = AudioEvents()
 
     public init(permission: MicrophonePermission = .granted, allows: Bool = true) {
       state.withLock { ($0.permission, $0.allows) = (permission, allows) }
@@ -164,7 +164,7 @@
 
     public var isListening: Bool { state.withLock { $0.isListening } }
     public var isSpeaking: Bool { state.withLock { $0.isSpeaking } }
-    public var hasListener: Bool { state.withLock { !$0.listeners.isEmpty } }
+    public var hasListener: Bool { listeners.hasListener }
     public var privateRoute: Bool { state.withLock { $0.isPrivate } }
     public var isInCall: Bool { state.withLock { $0.isInCall } }
 
@@ -176,14 +176,8 @@
       state.withLock { $0.isInCall = isOn }
       happens(.callChanged)
     }
-    public func happens(_ event: AudioEvent) {
-      for listener in state.withLock({ $0.listeners }) { listener.yield(event) }
-    }
-    public var events: AsyncStream<AudioEvent> {
-      let (stream, listener) = AsyncStream<AudioEvent>.makeStream()
-      state.withLock { $0.listeners.append(listener) }
-      return stream
-    }
+    public func happens(_ event: AudioEvent) { listeners.tell(event) }
+    public var events: AsyncStream<AudioEvent> { listeners.stream() }
 
     public func beginListening() async throws { state.withLock { $0.isListening = true } }
     public func endListening() async { state.withLock { $0.isListening = false } }
