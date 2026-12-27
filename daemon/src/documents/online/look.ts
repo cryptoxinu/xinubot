@@ -241,6 +241,8 @@ const wordsOf = (cells: readonly KeptCell[]): string =>
 function rowsOut(now: Book, pages: Pages, page: Page, w: Rows): Back | null {
   const count = w.wanted.reduce((a, b) => a + b, 0);
   const { within, formulas } = w;
+  // An empty list says no formulas were carried. Without a list we cannot tell.
+  if (formulas === undefined) return null;
   const cellsIn = (row: number): KeptCell[] =>
     cellsOf(page, [{ row, count: 1 }]).filter(
       ({ column: c }) => within === undefined || (c >= within.left && c <= within.right),
@@ -249,11 +251,11 @@ function rowsOut(now: Book, pages: Pages, page: Page, w: Rows): Back | null {
     const cells = cellsIn(row);
     const [typed, own] = [true, false].map((is) => cells.filter((c) => c.holds.startsWith('f:') !== is));
     if (typed === undefined || own === undefined) return -1;
-    // A formula or a note that somebody has put there since would go with the row.
+    // A note that somebody has put there since would go with the row.
     if (within === undefined && hasMarks(page, row)) return -1;
     const isCarried = ({ column, holds }: KeptCell): boolean =>
-      formulas === undefined || formulas.some((f) => f.column === column && f.reads === fromRow(holds, row));
-    if (!own.every(isCarried)) return -1;
+      formulas.some((f) => f.column === column && f.reads === fromRow(holds, row));
+    if (own.length !== formulas.length || !own.every(isCarried)) return -1;
     return w.rows.findIndex(
       (r) =>
         r.length === typed.length &&

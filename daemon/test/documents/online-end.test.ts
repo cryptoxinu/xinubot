@@ -190,6 +190,25 @@ test('online.end: undo needs the right count of each item in the rows it removes
   assert.deepEqual([x.s.at('A4'), x.s.at('A5'), x.s.at('A7')], ['Bread', 'Bread', 'Jam']);
 });
 
+test('online.end: matching groceries without every carried balance do not belong to a lost append', async (t) => {
+  for (const first of [null, '=C6+B7']) {
+    const x = await lab(t, { rows: balances });
+    const { editId, actionId } = await lostBefore(x, groceries);
+    x.s.type('A7', 'Bread');
+    x.s.type('B7', 7);
+    if (first !== null) x.s.type('C7', first);
+    x.s.type('A8', 'Jam');
+    x.s.type('B8', 8);
+    // The counts settle the lookup, but the rows somebody typed must stay.
+    assert.equal(await lookedUp(x, actionId), 'applied');
+    await nextRun(x);
+    refusedWith(await x.undo(x.w, { editId }), 'conflict', /changed these rows since/);
+    assert.deepEqual([x.sent(), x.s.batches.length, x.s.at('C6')], [1, 0, '=C5+B6']);
+    assert.deepEqual([x.s.at('A7'), x.s.at('B7'), x.s.at('C7')], ['Bread', 7, first]);
+    assert.deepEqual([x.s.at('A8'), x.s.at('B8'), x.s.at('C8')], ['Jam', 8, null]);
+  }
+});
+
 test('online.end: a balance stays while a note keeps the added rows from going', async (t) => {
   const x = await lab(t, { rows: balances });
   const more = done(await x.edit(x.w, x.source, groceries));
