@@ -152,11 +152,10 @@ after the other.
   whether accounts and folders have ids that last, whether the script says for certain that a folder is the owner's
   alone, who reads a shared one, and whether it gives back the id of a new note. A no is written down, and the tool
   keeps saying why.
-- **Then L91b,** with the way that it builds for Reminders: the connection `apple_notes`, `notes.find`, `get` and
-  `create`. The order for a new note names Mac, account, folder, the names that were shown, generation, readers and
-  digest; the Mac app reads them again right before and answers `conflict` when one is another. Where the readers cannot
-  be compared it makes nothing, and the share sheet is offered. It writes the attempt under the id of the order before
-  it makes the note, and the id that Notes gave back after it. An unknown outcome is said and not tried again.
+- **Then L91b (built, CHANGES 1415):** the connection `apple_notes`, and `find`, `get` and `folders` by a live question to
+  the Mac app, as the phone is asked where it is. The way for Reminders is not built yet and can use the same one
+  (`daemon/src/gateway/device-asks.ts`). The trial showed that the readers of a folder cannot be compared, so no note is
+  made: `hand_over` offers the text with the share sheet.
 - **Do not** change a note that exists, copy notes to the host, or use the helper of the host.
 
 ## 8. L92k: a look at a camera (R-639)

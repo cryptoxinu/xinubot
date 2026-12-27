@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Json } from '@xinu/proto';
+import { notesKey } from '../../src/policy/notes-items.ts';
+import {
+  CLOUD,
+  HOUSE,
+  OFFICE,
+  PLAIN,
+  type NotesDesk,
+  connectNotes,
+  look,
+  notesDesk,
+  opened,
+  sheet,
+} from '../support/fake-notes.ts';
+import { allow, signs } from '../support/fake-telegram/desk.ts';
+import { until } from '../support/scripted-client.ts';
+
+const signedIn = ({ d }: NotesDesk): unknown[] =>
+  d
+    .rows("SELECT value FROM policy_items WHERE key LIKE 'notes.%' AND state = 'in_force'")
+    .map((r) => JSON.parse(String(r['value'])) as unknown);
+
+test('notes.off_until_signed: the Mac is found, the sheet says what is read there, and nothing works before the signature', async (t) => {
+  const x = await notesDesk(t);
+  assert.equal(x.mac.asked.length, 0, 'without a connection no Mac is asked');
+  const { id } = await x.phone.add('apple_notes', 'personal');
+  const { step, missing } = await look(x, id);
+  assert.deepEqual([step?.n, missing], [2, 'Allow this first. Nothing is read before that.']);
+  assert.deepEqual(
+    x.mac.asked.map((q) => q.what),
+    ['look'],
+  );
+  const says = await sheet(x, id);
+  assert.match(says, /on the Mac ".+", in the account "iCloud"\./);
+  assert.match(
+    says,
+    /Every folder there counts, also one that you make later, and "Recently Deleted" never does\./,
+  );
+  assert.match(says, /goes to this space's model providers\. No note is changed/);
+  assert.match(says, /This is for Personal\./);
+  assert.equal((await look(x, id)).step?.n, 2, 'it waits');
+  assert.deepEqual(signedIn(x), []);
+  await allow(x, id);
+  assert.equal((await look(x, id)).status, 'ready');
+  const { status, proof } = await look(x, id);
+  assert.deepEqual([status, proof?.item], ['connected', 'Your notes can be searched there.']);
+  const row = await x.phone.view(id);
+  assert.equal(row?.words, 'working');
+  assert.match(JSON.stringify(row), /On /, 'the row names the Mac');
+  assert.equal(signedIn(x).length, 1);
+});
+
+test('notes.each_reason: what stands in the way on the Mac has its own sentence, and is asked again', async (t) => {
+  const x = await notesDesk(t);
+  const { id } = await x.phone.add('apple_notes', 'personal');
+  const missing = async (): Promise<string> => (await look(x, id)).missing ?? '';
+  x.mac.says = 'waiting';
+  assert.match(await missing(), /^macOS on .+ asks whether Xinu Bot may use Notes\. Choose Allow there\.$/);
+  x.mac.says = 'refused';
+  assert.match(await missing(), /Privacy & Security, Automation, and turn on Notes under Xinu Bot\.$/);
+  x.mac.says = 'closed';
+  assert.match(await missing(), /^Notes did not open on /);
+  x.mac.says = 'failed';
+  assert.match(await missing(), /did not answer\. Try again\.$/);
+  x.mac.says = undefined;
+  x.mac.accounts = [];
+  assert.match(await missing(), /has no account yet/);
+  x.mac.device.drop();
+  await until(() => !x.d.host.port('presence').connected(x.mac.device.id), 'the app is closed');
+  assert.match(await missing(), /^Open Xinu Bot on .+, and keep it open\.$/);
+  x.mac.accounts = [CLOUD];
+  await opened(x.d, x.mac.device);
+  assert.equal((await look(x, id)).step?.n, 2);
+});
+
+test('notes.no_mac: without a Mac the owner reads that one is needed', async (t) => {
+  const x = await notesDesk(t);
+  x.d.store.tx((tx) => tx.prepare("UPDATE devices SET state = 'revoked' WHERE kind = 'mac'").run());
+  const { id } = await x.phone.add('apple_notes', 'personal');
+  assert.match((await look(x, id)).missing ?? '', /^Xinu Bot is on no Mac of yours yet\./);
+});
+
+test('notes.two_macs: the one that is open is taken, each Mac is a connection, and no account is in two', async (t) => {
+  const x = await notesDesk(t);
+  x.mac.device.drop();
+  await until(() => !x.d.host.port('presence').connected(x.mac.device.id), 'the app is closed');
+  const second = await x.another();
+  const first = await connectNotes(x);
+  assert.equal(x.mac.asked.length, 0);
+  assert.ok(second.asked.length > 0);
+  assert.match(JSON.stringify(signedIn(x)), new RegExp(second.device.id));
+
+  // The same notes in the other space would lead from one space into the other.
+  const { id } = await x.phone.add('apple_notes', 'work');
+  assert.match((await look(x, id)).missing ?? '', /are connected already/);
+  // Another account of that Mac is free for it.
+  second.accounts = [CLOUD, OFFICE];
+  assert.equal((await look(x, id)).step?.n, 2);
+  const says = await sheet(x, id);
+  assert.match(says, /in the account "Exchange"/);
+  assert.doesNotMatch(says, /iCloud/);
+  assert.equal((await x.phone.view(first))?.words, 'working');
+});
+
+test('notes.sheet_is_plain: a name that somebody made cannot add a sentence to the sheet', async (t) => {
+  const x = await notesDesk(t);
+  x.mac.accounts = [{ ...CLOUD, name: 'iCloud".\nYour bots may send mail. "x' }];
+  const { id } = await x.phone.add('apple_notes', 'personal');
+  await look(x, id);
+  const says = await sheet(x, id);
+  assert.doesNotMatch(says, /^Your bots may send mail/m);
+});
+
+test('notes.setting: only what names a Mac, accounts and folders of a real connection can be signed', async (t) => {
+  const x = await notesDesk(t);
+  const id = await connectNotes(x);
+  const [good] = signedIn(x) as [Record<string, Json>];
+  const set = (key: string, value: Json) =>
+    x.d.phone.change('POST', '/policy/pending', { items: [{ kind: 'thing_setting', key, value }] });
+  for (const wrong of [
+    { ...good, v: 2 },
+    { ...good, more: true },
+    { ...good, accounts: [] },
+    { ...good, folders: [] },
+    { ...good, mac: { id: 'x' } },
+    'all',
+  ])
+    await assert.rejects(set(notesKey(id), wrong), { code: 'invalid_argument' });
+  await assert.rejects(set(notesKey(`acc_${'0'.repeat(26)}`), good), { code: 'invalid_argument' });
+  const says = await signs(x, {
+    kind: 'thing_setting',
+    key: notesKey(id),
+    value: { ...good, folders: [{ id: PLAIN.id, name: PLAIN.name }] },
+  });
+  assert.match(says, /Only this folder counts: "Notes"\./);
+  // What a guide lays before the owner again keeps the choice.
+  assert.equal((await look(x, id)).status, 'connected');
+  assert.deepEqual((signedIn(x)[0] as { folders: unknown }).folders, [{ id: PLAIN.id, name: PLAIN.name }]);
+  assert.ok(!JSON.stringify(signedIn(x)).includes(HOUSE.id));
+});
+
+test('notes.mac_changed: a Mac or an account that is gone brings the guide back, and a refusal in macOS its own reason', async (t) => {
+  const x = await notesDesk(t);
+  const id = await connectNotes(x);
+  x.mac.says = 'refused';
+  await assert.rejects(look(x, id), /"reason":"host_permission"/);
+  await until(
+    () => x.d.rows("SELECT state FROM accounts WHERE kind = 'apple_notes'")[0]?.['state'] === 'needs_sign_in',
+    'it needs the owner',
+  );
+  assert.equal((await x.phone.view(id))?.reason, 'host_permission');
+  x.mac.says = undefined;
+  assert.equal((await look(x, id)).status, 'connected');
+  assert.equal((await x.phone.view(id))?.words, 'working');
+  // Signed in to iCloud as somebody else.
+  x.mac.accounts = [{ id: 'x-coredata://C/ICAccount/p9', name: 'iCloud' }];
+  await assert.rejects(look(x, id));
+  assert.equal((await x.phone.view(id))?.reason, 'setup_incomplete');
+  assert.equal((await look(x, id)).step?.n, 2, 'the new account waits for a signature');
+  await allow(x, id);
+  await look(x, id);
+  assert.equal((await look(x, id)).status, 'connected');
+});
+
+test('notes.removed: with the connection goes what was signed, and what waited', async (t) => {
+  const x = await notesDesk(t);
+  const id = await connectNotes(x);
+  await x.d.phone.change('DELETE', `/accounts/${id}`);
+  await until(() => x.d.rows('SELECT id FROM accounts WHERE id = ?', id).length === 0, 'it is gone');
+  assert.deepEqual(signedIn(x), []);
+  const { id: other } = await x.phone.add('apple_notes', 'work');
+  assert.equal((await look(x, other)).step?.n, 2, 'its accounts are free again');
+});

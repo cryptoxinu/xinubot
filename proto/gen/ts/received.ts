@@ -1924,6 +1924,20 @@ export interface PlaceAsked {
   askId: string;
 }
 
+/** A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but "Recently Deleted". */
+export interface NotesAsked {
+  askId: string;
+  what: "look" | "find" | "get" | "unknown";
+  accounts?: string[];
+  folders?: string[];
+  text?: string;
+  within?: string;
+  since?: Millis;
+  until?: Millis;
+  limit?: number;
+  id?: string;
+}
+
 export interface HousePartNow {
   id: PartId;
   reach: HouseReach;
@@ -1967,6 +1981,7 @@ export interface CardFields {
 
 export interface TextCard {
   markdown: string;
+  saveIn?: "notes" | "unknown";
 }
 
 export interface QuestionCard {
@@ -3160,6 +3175,44 @@ export interface PhonePoint {
 export interface PlaceAnswer {
   askId: string;
   place?: PhonePoint;
+}
+
+export interface NotesAccount {
+  id: string;
+  name: string;
+}
+
+export interface NotesFolder {
+  id: string;
+  name: string;
+  account: string;
+  shared?: boolean;
+}
+
+/** excerpt: some words around what was looked for. A locked note has its title alone. */
+export interface FoundNote {
+  id: string;
+  title: string;
+  account: string;
+  folder: string;
+  folderName: string;
+  changed: Millis;
+  created?: Millis;
+  locked?: boolean;
+  shared?: boolean;
+  excerpt?: string;
+}
+
+/** askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on. */
+export interface NotesAnswer {
+  askId: string;
+  reason?: "waiting" | "refused" | "closed" | "gone" | "failed" | "unknown";
+  accounts?: NotesAccount[];
+  folders?: NotesFolder[];
+  notes?: FoundNote[];
+  text?: string;
+  cut?: boolean;
+  more?: boolean;
 }
 
 export interface LedgerRequest {
@@ -8034,6 +8087,7 @@ export type LiveFrame =
   | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry })
   | (LiveFields & { type: "house.now"; payload: HouseNow })
   | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
+  | (LiveFields & { type: "notes.asked"; payload: NotesAsked })
   | (LiveFields & { type: 'unknown'; raw: JsonObject });
 
 export type CardRecord =
@@ -8427,6 +8481,7 @@ export interface ReceivedTypes {
   "MandateChanged": MandateChanged;
   "HouseNow": HouseNow;
   "PlaceAsked": PlaceAsked;
+  "NotesAsked": NotesAsked;
   "HousePartNow": HousePartNow;
   "ComputerChanged": ComputerChanged;
   "HouseChanged": HouseChanged;
@@ -8591,6 +8646,10 @@ export interface ReceivedTypes {
   "SyncPage": SyncPage;
   "PhonePoint": PhonePoint;
   "PlaceAnswer": PlaceAnswer;
+  "NotesAccount": NotesAccount;
+  "NotesFolder": NotesFolder;
+  "FoundNote": FoundNote;
+  "NotesAnswer": NotesAnswer;
   "LedgerRequest": LedgerRequest;
   "LedgerAnswer": LedgerAnswer;
   "StateQuery": StateQuery;

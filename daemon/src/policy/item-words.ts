@@ -4,6 +4,7 @@ import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.
 import { isLocalOnlyKey } from './host-view.ts';
 import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 import { mailSwitchIn } from './mail-items.ts';
+import { NOTES_KEYS } from './notes-items.ts';
 import { SETUP_WORDS, TELEGRAM_KEYS } from './telegram-items.ts';
 import { slackItemIn } from './slack-items.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
@@ -45,8 +46,6 @@ const ACTS: Readonly<Record<string, string>> = {
   'mail.archive': 'archive your mail',
   'mail.label': 'label your mail',
   'mail.leave_list': 'ask mailing lists to take you off',
-  'notes.create': 'create notes',
-  'notes.append': 'add to your notes',
   'reminders.create': 'create reminders',
   'reminders.update': 'change your reminders',
   'schedule.create': 'create automations',
@@ -152,6 +151,10 @@ function setting(key: string, value: Json): string {
     return value === null
       ? 'Xinu Bot may no longer read the chats of your Telegram bot'
       : SETUP_WORDS.replace(/\.$/, '');
+  if (key.startsWith(NOTES_KEYS))
+    return value === null
+      ? "Your bots may no longer read your notes in Apple's Notes"
+      : "Your bots may read your notes in Apple's Notes";
   const slack = slackItemIn(key);
   if (slack?.of === 'starts_work')
     return `New messages in one of your Slack accounts ${value === true ? 'may start work' : 'start no work any more'}`;

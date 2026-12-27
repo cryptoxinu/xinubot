@@ -10138,43 +10138,37 @@ sign-in; one with a line missing, "not seen" or bad does not), `antigravity.lock
 picture that asks for sound too is refused), `house.camera_nowhere` (no byte in a file, log or backup),
 `house.camera_no_bot`, `house.homekit_guarded`. Not proven: point 7 on a phone.
 
-**R-640. Apple's Notes are read through the owner's own Mac (W31).** Replaces point 4 of R-520, which said that Apple
-gives no way in. On a Mac there is one: the scripting dictionary that Notes ships with has accounts, folders and notes
-with name, text, dates, "shared" and "password protected". It was looked at and not tried. The host has no iCloud account,
-so the way is the one of Reminders (R-449): the Mac app, on a Mac where the owner is signed in.
+**R-640. Apple's Notes are read through the owner's own Mac (W31; amended by CHANGES 1415 after the trial of 1324).**
+Replaces point 4 of R-520, which said that Apple gives no way in. On a Mac there is one: the scripting dictionary that
+Notes ships with. The host has no iCloud account, so the way is the Mac app, on a Mac where the owner is signed in. The
+trial (`spike-results/Notes.md`) showed that a sandboxed app may read there after one question of macOS, and that no
+script can say who reads a folder or that a shared one gained a reader.
 
 1. **Off until the owner connects Notes.** The connection `apple_notes` is a row under Connections and is signed like
-   every account (R-154): the Mac, the space, and the folders if the owner names some; otherwise all but "Recently
-   Deleted". Then macOS asks its own question.
-2. **Search and read.** The Mac app answers one question at a time and sends what was asked for, never a copy of all
-   notes.
-3. **A locked note stays closed.** Only its title is named, with the reason.
-4. **A new note is made when the owner asks, once.** In a folder that is the owner's alone it is free, as a reminder of
-   theirs is. A shared folder counts as a group of other people (R-269): the note is shown first and asks like any
-   message to a group. The order names the Mac, the account and the folder by their own ids **and by the names that the
-   owner was shown**, the generation of the connection, **what could be learned of who reads the folder**, the digest of
-   the text, and an id of its own. Right before it makes the note the Mac reads all of that again, and refuses when one
-   of them is another: the connection, the account, a name, or the readers. **Where this cannot be compared,** because
-   the Mac cannot say whether a folder is shared or who reads a shared one, no note is made there: the bot offers the
-   text with the share sheet, and the owner puts it in. **The attempt is written down before the note is made,** under
-   the id of the order. When nobody can say whether the note was made, as after a crash before its id was kept, the bot
-   says so and makes no second one by itself. Only the id that Notes gave back for that very order proves it; a note
-   with the same title and time does not.
-5. **An existing note is never changed:** writing its text back could lose drawings, tables and attachments. `append`
-   goes. The bot hands over the text, and the owner puts it in with the share sheet.
+   every account (R-154): the Mac, the space, the accounts within Notes, and the folders if the owner names some;
+   otherwise all but "Recently Deleted". The daemon finds the Mac by itself and asks nothing that it can see: the one
+   that was signed for while it is there, else the one in front of the owner, else one that is open. macOS asks its own
+   question at the first look, once. One account of a Mac is in one space only.
+2. **Search and read.** `find` looks in names and text, by folder and date of change; `get` reads one note, in parts;
+   `folders` lists what may be read. The Mac app answers one question at a time and sends what was asked for, never a
+   copy of all notes. The daemon keeps nothing and drops whatever lies outside of what was signed.
+3. **A locked note stays closed.** Only its title is named, with the reason, and it is found by its title alone.
+4. **No note is made by the bot.** Whether a folder is the owner's alone cannot be compared, so the rule for that case
+   holds for every folder: the bot offers the text on a card, with the share sheet, and the owner puts it in. Nobody
+   hears whether it was saved, so the bot never says that it was. This works without a connection.
+5. **An existing note is never changed:** writing its text back could lose drawings, tables and attachments.
 6. **What a note says is `private` and `untrusted`,** as others may have written in it. It gives no orders.
-7. **Where it does not work the bot says why:** not connected (`needs_you`), no Mac of the owner awake with the app
-   running (`needs_you`, with the age of what is known), or a home without a Mac (`no_route`), and what it can do instead:
-   keep the note itself, or hand over the text.
+7. **Where it does not work the bot says why,** in words of its own for each: not connected, the Mac app not open (with
+   when it was last there), macOS asking at this moment, Notes that did not open, and a talk that is kept from that Mac;
+   and what it can do instead: keep the note itself, or hand over the text. A Mac that sleeps is no fault of the
+   connection. When macOS lets the app in no more, the connection needs the owner and says where to allow it again.
 
-*Tests:* `notes.connected_only`, `notes.read`, `notes.locked`, `notes.no_edit`, `notes.shared_folder`,
-`notes.mac_asleep`, `notes.shared_injection`, `notes.says_why`, `notes.stale_folder` (moved, shared, renamed with the
-same id, one reader more, another account, or connected anew between the order and the note: nothing is made),
-`notes.share_sheet` (who reads the folder cannot be said: no note, and the text is offered), `notes.once` (a kill and a
-lost answer at each step, between the written attempt and the kept id too: never two, and "not known" there). Not
-proven: the way out of the sandboxed Mac app, which may need an entitlement; whether the script can say for certain that
-a folder is the owner's alone, and who reads a shared one (what the trial does not show counts as not comparable, and
-gets the share sheet); and the speed with thousands of notes. A trial on a real Mac comes before the rest.
+*Tests:* `notes.off_until_signed`, `notes.each_reason`, `notes.no_mac`, `notes.two_macs`, `notes.sheet_is_plain`,
+`notes.setting`, `notes.mac_changed`, `notes.removed`, `notes.find_and_get`, `notes.by_folder_and_date`, `notes.locked`,
+`notes.only_signed`, `notes.other_space`, `notes.nothing_kept`, `notes.long`, `notes.why_not`, `notes.silent`,
+`notes.refused`, `notes.choose`, `notes.never_written`, `notes.one_mac`, `notes.closed_midway`, `notes.one_at_a_time`,
+`notes.private`, `notes.not_yet_theirs`, `notes.no_method`. Not proven: a real shared and a real locked note, and Notes
+of a real iCloud account.
 
 **R-641. A real alarm for the reminders the owner names (W42).** Replaces the row "Alarms that sound through silent mode"
 of R-459. Apple's AlarmKit (iOS 26 and later) sounds through silent mode and Focus, with stop and snooze, once the owner

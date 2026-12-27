@@ -102,8 +102,8 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 `import AppKit` outside `XinuPlatform/Sources/Compat/`; `tools/check-seams.ts` fails on any other. The target is `Xinu
 Bot.app`, macOS 27, Apple silicon: Developer ID, notarised, hardened runtime, App Sandbox, library validation, an
 embedded Developer ID profile for the Keychain access group. Its only entitlements: sandbox, outgoing network, files the
-owner selects, the access group, the application group of rule 4; L36a adds incoming network for its loopback listener
-and L26 the microphone.
+owner selects, the access group, the application group of rule 4; L36a adds incoming network for its loopback listener,
+L26 the microphone, and L91b Apple Events with the one exception `com.apple.Notes`, to read Notes (R-640).
 ```
 apps/shared/Packages/   XinuProtocol XinuPlatform XinuSecurity XinuStore XinuSync XinuCards XinuDesign XinuFeatures
                         XinuSpeech, each built and tested for iOS 27 and macOS 27

@@ -431,6 +431,63 @@
         "place": { "$ref": "#/$defs/PhonePoint" }
       }
     },
+    "NotesAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "name": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "NotesFolder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "account"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "name": { "type": "string", "maxLength": 500 },
+        "account": { "type": "string", "maxLength": 512 },
+        "shared": { "type": "boolean" }
+      }
+    },
+    "FoundNote": {
+      "description": "excerpt: some words around what was looked for. A locked note has its title alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "account", "folder", "folderName", "changed"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 512 },
+        "title": { "type": "string", "maxLength": 500 },
+        "account": { "type": "string", "maxLength": 512 },
+        "folder": { "type": "string", "maxLength": 512 },
+        "folderName": { "type": "string", "maxLength": 500 },
+        "changed": { "$ref": "common.json#/$defs/Millis" },
+        "created": { "$ref": "common.json#/$defs/Millis" },
+        "locked": { "type": "boolean" },
+        "shared": { "type": "boolean" },
+        "excerpt": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "NotesAnswer": {
+      "description": "askId: that of the notes.asked which it answers. reason: why the Mac has nothing to give. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed it there; closed: Notes did not open; gone: there is no such note where the bot may read; failed: Notes did not answer as it should. more: there are more than these. cut: the text goes on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "reason": {
+          "type": "string",
+          "enum": ["waiting", "refused", "closed", "gone", "failed"]
+        },
+        "accounts": { "type": "array", "items": { "$ref": "#/$defs/NotesAccount" }, "maxItems": 20 },
+        "folders": { "type": "array", "items": { "$ref": "#/$defs/NotesFolder" }, "maxItems": 500 },
+        "notes": { "type": "array", "items": { "$ref": "#/$defs/FoundNote" }, "maxItems": 50 },
+        "text": { "type": "string", "maxLength": 100000 },
+        "cut": { "type": "boolean" },
+        "more": { "type": "boolean" }
+      }
+    },
     "LedgerRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -7168,6 +7225,12 @@
       "auth": "device",
       "mutation": false,
       "request": { "$ref": "#/$defs/PlaceAnswer" },
+      "response": { "x-json": true }
+    },
+    "POST /notes/answers": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/NotesAnswer" },
       "response": { "x-json": true }
     },
     "GET /computers": {
