@@ -173,13 +173,14 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     of which leaves right what it touched. From the first moment, and after a start before any run goes on, the redactor
     keeps the value out of everything that is stored or sent. A stop or a kill loses nothing: what is left is looked for once
     more. The note holds the value until the last slice, no longer than the older messages of the same database do, and goes
-    in the same transaction as the end. The apps are told once, at the end. "That is no secret" ends it at any time.
+    in the same transaction as the end. What was sealed of the older messages is sealed anew with its item when the key or
+    the choice of the owner changes meanwhile. The apps are told once, at the end. "That is no secret" ends it at any time.
 27f. **The owner says with one tap where it ends.** The chip of such an item says "check its end", and its menu has the two
     readings in words: with the sign or without it, all of it or the shorter one. `POST /vault/items/{id}/edge` writes the
     choice into the hint (`reads`) and takes "end in doubt" out of the stand-in; no value is opened, there is no end of ten
-    minutes, and the other choice can be made later. Whoever signs in then tries that reading alone. To see the value itself
-    on the chip needs Face ID and is L81a. The card of an answered question knows only the names of its things, so it has no
-    such choice yet.
+    minutes, and the other choice can be made later. Whoever signs in then tries that reading alone. The menu
+    also opens the page of the item, where Face ID shows both readings (`longer` is the longer one). The card of an answered
+    question knows only the names of its things, so it has no such choice yet.
 28. The reader is macOS's on-device model where it meets the gate on the auditor's set; where it is not there or
     misses the gate, it is the local model E15 chose, as a job under R-168, started when the owner begins to type or
     speak and kept for ten minutes after its last use. Where neither can run, step 4 is left out and Health says so.
@@ -342,5 +343,5 @@ What L80b leaves to others:
 | Undo of a caught item puts the words back into the message alone; answers and results keep the stand-in | L81 |
 | `text_digest` and `target_key` of an action, and the digest in the audit row of an approval, stay after a catch, as they stop the same thing from being sent twice. Made with a key of the host, nobody could try guesses against them | L05, L06 |
 | A login with the field `longer` tries `password` first and `longer` after it, and with `hint.reads` that one alone; a hint with `doubtful` lets the bot ask where the password ends. Nothing signs in with either yet | L18a, L81 |
-| The value of a chip in doubt, hidden and shown after a tap with Face ID, beside the choice of rule 27f; the same choice on the card of an answered question | L81a |
+| The choice of rule 27f on the card of an answered question, and on the page of the item beside the two readings | L81a |
 | The page of an item says once which providers saw it (`seen_by`), and an item "Held back" has a line that says why | L81 |
