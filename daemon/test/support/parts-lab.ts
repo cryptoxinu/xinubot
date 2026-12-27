@@ -74,17 +74,19 @@ async function isAway(d: WholeDaemon, o: { part: string; way: Way; thread: strin
 
 /** One test for each part, which is away in each of the ways, one start after the other, and then is there again. */
 export function table(parts: readonly string[]): void {
-  for (const part of parts)
+  for (const part of parts) {
+    // It is switched off until somebody asks for it.
+    const has = part === 'importer' ? { importer: true as const } : {};
     test(`parts.away: without ${part} the daemon starts, answers and says so, and all is back at the next good start`, async (t) => {
-      let d = await wholeDaemon(t, bot);
+      let d = await wholeDaemon(t, bot, has);
       const thread = await d.thread();
       assert.equal(await d.ask(thread, 'Are you there?'), 'succeeded');
       for (const way of WAYS) {
-        d = await next(t, d, { [way]: part });
+        d = await next(t, d, { ...has, [way]: part });
         await isAway(d, { part, way, thread });
       }
       const kept = messages(d);
-      d = await next(t, d, {});
+      d = await next(t, d, has);
       // Asked for, it begins at once. A clock that jumps would end its ten seconds before it has read a file.
       assert.equal(await d.host.need(part), 'ready', d.lines.slice(-6).join(''));
       assert.deepEqual(d.host.without(), []);
@@ -102,4 +104,5 @@ export function table(parts: readonly string[]): void {
         d.lines.slice(-6).join(''),
       );
     });
+  }
 }

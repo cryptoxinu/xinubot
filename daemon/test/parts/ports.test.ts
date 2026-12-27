@@ -7,6 +7,7 @@ import { wholeDaemon } from '../support/whole-daemon.ts';
 test('parts.ports: a part requires ports of core parts alone, wants those of the others, and has a name for the owner', async (t) => {
   const all: DaemonModule[] = [];
   const d = await wholeDaemon(t, [], {
+    importer: true,
     swap(m) {
       all.push(m);
       return m;
