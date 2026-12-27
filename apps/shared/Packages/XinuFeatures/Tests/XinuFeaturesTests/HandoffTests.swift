@@ -10,6 +10,33 @@ import XinuSync
 
 /// A text that is open in Messages on one device of the owner, as both of them show it (L35, rule 45).
 @MainActor @Suite struct HandoffTests {
+  @Test func aSettledCopySaysWhatTheOwnerReported() throws {
+    var handoff = Handoff(id: "hnd_1", deviceId: "dev_1", state: .unknown("unknown"), at: 1)
+    let body = Samples.textMessage(state: .expired, handoff: handoff)
+    var draft = try DraftModule.model(Samples().card(body)).draft
+    draft.settles = Settles(handoffId: handoff.id)
+    let waiting = try #require(AfterSend(draft, CardStatus()))
+    #expect(waiting.actions.map(\.id) == ["reported_sent", "not_sent"])
+
+    // Older resolved cards have no record of which answer was given.
+    let status = CardStatus(state: .resolved, draft: .open)
+    let answers: [(HandoffState, String)] = [
+      (.unknown("unknown"), "Closed"),
+      (.reported, "You said you sent this message"),
+      (.notSent, "You said you didn’t send this message"),
+    ]
+    for (state, title) in answers {
+      handoff.state = state
+      draft.handoff = handoff
+      let result = try #require(AfterSend(draft, status))
+      #expect(result.title(at: status.now) == title)
+      #expect(result.line(thisDevice: "dev_2") == nil)
+      #expect(result.actions.isEmpty)
+    }
+    draft.settles = Settles(handoffId: "hnd_2")
+    #expect(AfterSend(draft, status)?.title(at: status.now) == "Closed")
+  }
+
   /// What one device shows of the card, and what a tap on it does.
   @MainActor private final class Screen {
     let demo: Demo

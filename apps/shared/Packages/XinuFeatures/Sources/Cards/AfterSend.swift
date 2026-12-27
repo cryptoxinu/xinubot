@@ -16,6 +16,8 @@ enum AfterSend: Equatable {
   /// An earlier message of the same draft of which nobody knows whether it went: from this draft's own action, or one
   /// that the owner sent by hand.
   case unsure(Settles)
+  /// The owner's answer about this copy. Older cards kept only that the question was closed.
+  case settled(HandoffState?)
   /// This draft's own message may have gone. `canLook`: the Mac can ask the service once more. It cannot for a message
   /// whose words were deleted meanwhile.
   case unconfirmed(ActionId, canLook: Bool)
@@ -23,7 +25,9 @@ enum AfterSend: Equatable {
   init?(_ draft: DraftCard, _ status: CardStatus) {
     let state = status.draft ?? draft.state
     if let settles = draft.settles {
-      if let action = settles.actionId, state == .sending {
+      if let id = settles.handoffId, status.state == .resolved {
+        self = .settled(draft.handoff?.id == id ? draft.handoff?.state : nil)
+      } else if let action = settles.actionId, state == .sending {
         self = .unconfirmed(action, canLook: draft.actionId == action)
       } else {
         self = .unsure(settles)
@@ -64,7 +68,7 @@ enum AfterSend: Equatable {
           effect: .answer(CardAnswerBody(action: "send_now", ["actionId": .string(action)]))),
         Self.undo(action),
       ]
-    case .sending: []
+    case .sending, .settled: []
     case .open(let handoff): Self.byHand(handoff.id)
     case .unsure(let settles):
       if let handoff = settles.handoffId {
@@ -127,13 +131,16 @@ enum AfterSend: Equatable {
     case .sending: return "Sending"
     case .open: return "Open in Messages \(place ?? "on another device")"
     case .unsure: return "An earlier copy may have gone"
+    case .settled(.reported): return "You said you sent this message"
+    case .settled(.notSent): return "You said you didn’t send this message"
+    case .settled: return "Closed"
     case .unconfirmed: return "It may have gone"
     }
   }
 
   func line(thisDevice: DeviceId?, uncertain: Bool = false) -> String? {
     switch self {
-    case .goes, .sending: nil
+    case .goes, .sending, .settled: nil
     case .held: "Xinu Bot was stopped before it went."
     case .open(let handoff) where uncertain:
       handoff.deviceId == thisDevice ? "Did you send this copy?" : "Did you send this copy there?"

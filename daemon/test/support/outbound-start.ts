@@ -151,8 +151,10 @@ export async function outboundStart(
       const card = visibleCard(tx, cardId, device);
       const c = { deviceId: device, kind: 'phone', epoch: 1 } as const;
       if (card.state !== 'open') throw new XinuError('conflict', 'the card is closed');
-      if (cardAnswers.get('draft')?.(tx, card, answer, c) === 'final')
-        tx.updateCard(cardId, { state: 'resolved', resolvedBy: device });
+      const outcome = cardAnswers.get('draft')?.(tx, card, answer, c);
+      if (outcome === 'final') tx.updateCard(cardId, { state: 'resolved', resolvedBy: device });
+      else if (typeof outcome === 'object' && 'final' in outcome)
+        tx.updateCard(cardId, { body: outcome.final, state: 'resolved', resolvedBy: device });
     });
     await x.wait(1);
   };
