@@ -21,9 +21,15 @@ export class Results {
   readonly #o: { clock: Clock; store: () => Store };
   readonly #ends = new Map<number, HouseActOutcome>();
   readonly #waiting = new Map<number, (() => void)[]>();
+  #onEnd: (t: Tx, row: number) => void = () => undefined;
 
   constructor(o: { clock: Clock; store: () => Store }) {
     this.#o = o;
+  }
+
+  /** Called in the transaction of each end, also of one that comes late. */
+  onEnd(fn: (t: Tx, row: number) => void): void {
+    this.#onEnd = fn;
   }
 
   /** Ends a row of the log, once or, when the device answers late, once more. */
@@ -36,6 +42,7 @@ export class Results {
     if (this.#ends.size > MOST) this.#ends.delete(this.#ends.keys().next().value as number);
     for (const fn of this.#waiting.get(row) ?? []) fn();
     this.#waiting.delete(row);
+    this.#onEnd(t, row);
   }
 
   /** Null while it is under way, and when its part has gone and the row with it. */

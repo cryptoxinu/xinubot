@@ -25,6 +25,7 @@ import { ABILITIES, type Ability, type Value, isAct, isOfNow } from './model.ts'
 import { asWords, wordsOf } from './grammar.ts';
 import { MAX_ALIAS, Names } from './names.ts';
 import { OWNER, readGroups, readPart, readParts, readRoomRows } from './rows.ts';
+import { receiptOf } from './receipts.ts';
 import { movedBy, saysWhatItMoves } from './runs.ts';
 import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
 import { SAY_WHAT, refusal, saying, showsOnly, wouldDo } from './words.ts';
@@ -34,6 +35,8 @@ const NAME = 'house';
 const LISTEN_MS = 4_000;
 /** A lock or a blind takes longer than a lamp. What is not over by then is said to be under way. */
 const ANSWER_MS = 25_000;
+const NOT_YET =
+  'sent, and not everything is confirmed yet: read those parts again before you say that it is done, and do not send it a second time';
 const MOST_LOG = 30;
 const AROUND_MS = 30 * 60_000;
 /** Of his words, for finding the names in them. */
@@ -166,22 +169,23 @@ export function houseTool(p: HouseToolParts): Tool {
     const started = p.store().tx((t) => talk.do(t, at, targets, `bot:${ctx.runId}`));
     const outcomes = await house.ended(started, ANSWER_MS);
     const rows = read((r) => targets.flatMap((x) => readPart(r, x.part) ?? []));
-    const result = answer({ outcomes: outcomes as unknown as JsonObject[] }, labelsOf(rows));
-    const done = outcomes.filter((o) => o.result === 'confirmed').length;
     // Refused or out of reach: it never left, and that is proved.
-    if (done === 0 && outcomes.every((o) => o.result === 'refused' || o.result === 'away')) {
+    if (outcomes.every((o) => o.result === 'refused' || o.result === 'away')) {
       const { code = 'house_refused', words = '' } = house.answerOf(outcomes);
       return { ...answer({ error: code, words }, labelsOf(rows)), isError: true, applied: false };
     }
     if (outcomes.length === 0) throw new EffectNotApplied();
-    const receipt = {
-      level: 'read_back' as const,
-      at: ctx.clock.now(),
-      ref: { confirmed: done, of: outcomes.length },
-    };
+    // Each device has said what it is now, or it has not, and then its late word corrects the receipt. Nobody is asked.
+    const receipt = read((r) => receiptOf(r, started, ctx.clock.now()));
     return {
-      ...result,
-      receipt: { ...receipt, level: done === outcomes.length ? 'read_back' : 'submitted' },
+      ...answer(
+        {
+          outcomes: outcomes as unknown as JsonObject[],
+          ...('awaits' in receipt.ref ? { note: NOT_YET } : {}),
+        },
+        labelsOf(rows),
+      ),
+      receipt,
     };
   }
 

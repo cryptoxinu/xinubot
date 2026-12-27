@@ -166,6 +166,11 @@ export class Acts {
     this.#onLate = fn;
   }
 
+  /** Called in the transaction of each end of an act, and once more when the device says late that it was done. */
+  onEnd(fn: (t: Tx, row: number) => void): void {
+    this.#results.onEnd(fn);
+  }
+
   /**
    * Writes what is wanted, in the transaction of the caller, and sends it when that has committed. Nothing is sent for a
    * change that was taken back. Throws for a part or a value that cannot be; what may not be done is an outcome. What
