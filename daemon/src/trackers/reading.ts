@@ -20,6 +20,27 @@ export interface Shelf {
   extractor: string;
 }
 
+/** A connector confirmed the new address of this exact mail. Move the lease in place, never
+ * recreating purged work, overwriting another item or taking a lease from a later firing. */
+export function moveBookingLease(
+  t: Tx,
+  space: string,
+  by: string,
+  prior: string,
+  old: Waiting,
+  ref: string,
+): boolean {
+  return (
+    t
+      .prepare(
+        `UPDATE OR IGNORE extracted_items SET ref = ?
+         WHERE space = ? AND extractor = 'booking' AND kind = 'mail' AND state = 'open'
+           AND account_id = ? AND at = ? AND ref = ? AND listed_by IN (?, ?)`,
+      )
+      .run([ref, space, old.accountId, old.at, old.ref, by, prior]).changes === 1
+  );
+}
+
 /** Puts one down to be read, once. */
 export function putWaiting(t: Tx, s: Shelf, x: Waiting & { handles: readonly string[] }, now: number): void {
   t.prepare(

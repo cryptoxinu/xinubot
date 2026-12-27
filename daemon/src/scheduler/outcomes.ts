@@ -343,9 +343,9 @@ export class Outcomes {
   #outOfBudget(t: Tx, { s, a, all }: Fired, why: string, offered?: Automation['budget']): void {
     const [o] = all;
     if (o === undefined) return;
-    move(this.#p, t, o.id, 'failed', { reason: 'out_of_budget' });
-    retryBooking(this.#p, t, s, a, o);
     const [limit, sent] = why.split('.', 2);
+    if (retryBooking(this.#p, t, s, a, o, sent === 'no_request')) return;
+    move(this.#p, t, o.id, 'failed', { reason: 'out_of_budget' });
     // Any other limit is not of its making, and whoever keeps it tells of it.
     if (limit !== 'run' && limit !== 'automation') return;
     const [name, unit] =

@@ -4,10 +4,12 @@ import { XinuError } from '../errors.ts';
 import { unionLabels } from '../store/tx.ts';
 import { type FetchPage, fairly, pieceOf } from '../tools/web/fetch-tool.ts';
 import { NONE } from '../tools/labels.ts';
-import { readJson } from '../tools/stored.ts';
+import { jsonBlob, readJson } from '../tools/stored.ts';
+import { toldBy } from '../trackers/items.ts';
+import { moveBookingLease } from '../trackers/reading.ts';
 import type { Automation, Script } from './automation.ts';
 import { isScript, nameOf } from './automation.ts';
-import { retryOf, stateOf, triggerOccurrences } from './occurrences.ts';
+import { isBooking, retryOf, stateOf, triggerOccurrences } from './occurrences.ts';
 import { BRIEF_GATE, type Sections, askSections } from './brief.ts';
 import type { Parts } from './parts.ts';
 import {
@@ -70,7 +72,58 @@ const FROM_OUTSIDE: Labels = { ...NONE, untrusted: true };
 
 const failed = (what: string, reason: string): XinuError => new XinuError('tool_failed', what, { reason });
 
-/** Does the part of a firing that is code (rules 15 to 18). It writes nothing: its answer goes into one transaction. */
+interface ConfirmedEvent {
+  source: Occurrence;
+  event: JsonObject;
+  before?: JsonObject;
+}
+
+/** Keep the key the connector recognizes. Its saved event and the leased item must agree even
+ * after another move or a restart between confirmation and the gate. */
+function bookingEvents(
+  p: WorkParts,
+  s: Stored,
+  o: Occurrence,
+  kept: readonly ConfirmedEvent[],
+): JsonObject[] {
+  const prior = retryOf(o);
+  const pairs = kept.map(({ source, event, before }) => ({
+    source,
+    event,
+    old: before === undefined ? undefined : toldBy(before),
+    current: toldBy(event),
+  }));
+  return p.store().tx((t) =>
+    pairs.flatMap(({ source, event, old, current }) => {
+      if (current?.kind !== 'mail' || source.eventBlob === undefined) return [];
+      if (old === undefined) return [event];
+      if (
+        old?.kind !== 'mail' ||
+        old.accountId !== current.accountId ||
+        old.at !== current.at ||
+        old.handles[0] !== current.handles[0]
+      )
+        return [];
+      if (old.ref === current.ref) return [event];
+      // Neither end of a move may also name another message in this folded firing.
+      const overlaps = (ref?: string) => ref === old.ref || ref === current.ref;
+      if (pairs.some((p) => p.source !== source && (overlaps(p.current?.ref) || overlaps(p.old?.ref))))
+        return [];
+      const saved = t
+        .prepare('SELECT event_blob FROM occurrences WHERE id = ? AND trigger_key = ?')
+        .get([source.id, source.key]);
+      if (saved?.['event_blob'] !== source.eventBlob) return [];
+      if (prior !== undefined && !moveBookingLease(t, s.space, o.id, prior, old, current.ref)) return [];
+      const blob = jsonBlob(p.blobs(), event, { origin: 'untrusted', labels: source.labels ?? s.labels });
+      blob.put(t);
+      t.prepare('UPDATE occurrences SET event_blob = ? WHERE id = ?').run([blob.sha256, source.id]);
+      p.blobs().dropRef(t, source.eventBlob);
+      return [event];
+    }),
+  );
+}
+
+/** Does the part of a firing that is code (rules 15 to 18). */
 export async function doWork(
   p: WorkParts,
   s: Stored,
@@ -89,21 +142,29 @@ export async function doWork(
   if (asked.isGone) return { is: 'gone' };
   if (prior !== undefined && asked.later?.length) return { is: 'unknown' };
   const later = asked.later === undefined ? {} : { later: asked.later };
-  const kept: { key: string; event: JsonObject }[] = [];
-  for (const { key, eventBlob } of sources)
-    if (eventBlob !== undefined && asked.keys.includes(key))
-      kept.push({ key, event: asked.as?.[key] ?? (await readJson<JsonObject>(p.blobs(), eventBlob)) });
+  const kept: ConfirmedEvent[] = [];
+  for (const source of sources) {
+    const { key, eventBlob } = source;
+    if (eventBlob === undefined || !asked.keys.includes(key)) continue;
+    const replacement = asked.as?.[key];
+    const event = replacement ?? (await readJson<JsonObject>(p.blobs(), eventBlob));
+    if (replacement !== undefined && isBooking(a))
+      kept.push({ source, event, before: await readJson<JsonObject>(p.blobs(), eventBlob) });
+    else kept.push({ source, event });
+  }
   const { still, state } = p.store().readTx((r) => ({
     still: recheck(r, s, a, asked.keys, 'start'),
     state: stateOf(r, s) as GateInput['state'],
   }));
   if (still.unknown === true) return { is: 'unknown' };
   if (still.isGone && (asked.events ?? []).length === 0) return { is: 'gone', ...later };
-  const events = [
-    ...kept.filter((k) => still.keys.includes(k.key)).map((k) => k.event),
-    ...(asked.events ?? []),
-    ...(still.events ?? []),
-  ];
+  signal.throwIfAborted();
+  const live = kept.filter(({ source }) => still.keys.includes(source.key));
+  const events = live.some((k) => k.before !== undefined)
+    ? bookingEvents(p, s, o, live)
+    : live.map((k) => k.event);
+  // Only a keyed confirmation can release a booking lease.
+  if (prior === undefined) events.push(...(asked.events ?? []), ...(still.events ?? []));
   const input: GateInput = {
     ...{ v: 1, bot: s.bot, automation: s.slug, occurrenceId: o.id, dueAt: o.dueAt, now: p.clock.now() },
     state,

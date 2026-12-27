@@ -43,9 +43,10 @@ const GROUP_WINDOW_MS = 60_000;
 /** A follow-up has no event of its own. Keep new mail out of it, even while it waits for budget. */
 const BOOKING_RETRY = 'booking-retry:';
 const RETRY_AFTER_MS = 60_000;
+const MAX_RETRY_MS = 15 * RETRY_AFTER_MS;
 export const retryOf = (o: Occurrence | undefined): string | undefined =>
   o?.key.startsWith(BOOKING_RETRY) === true ? o.key.slice(BOOKING_RETRY.length) : undefined;
-const isBooking = (a: Automation): boolean =>
+export const isBooking = (a: Automation): boolean =>
   a.brief !== true && a.gate !== undefined && 'builtin' in a.gate && a.gate.builtin === 'booking.candidate';
 
 /** The original firings pair each mailbox check with the event it vouches for. */
@@ -69,16 +70,34 @@ export function triggerOccurrences(
 export const triggerKeys = (r: Reader, a: Automation, all: readonly Occurrence[]): string[] =>
   triggerOccurrences(r, a, all).map((o) => o.key);
 
-/** The failed run keeps its own result and cost. At most one follow-up can come from it. */
-export function retryBooking(p: Parts, t: Tx, s: Stored, a: Automation, o: Occurrence): void {
-  if (!isBooking(a) || retryOf(o) !== undefined || !s.enabled) return;
+/** The failed run keeps its own result and cost. True if its one follow-up is still waiting to begin. */
+export function retryBooking(
+  p: Parts,
+  t: Tx,
+  s: Stored,
+  a: Automation,
+  o: Occurrence,
+  noRequest: boolean,
+): boolean {
+  if (!isBooking(a) || !s.enabled) return false;
+  const followUp = retryOf(o) !== undefined;
+  if (followUp && !noRequest) return false;
   const pending = t
     .prepare(
       `SELECT 1 FROM extracted_items WHERE space = ? AND extractor = 'booking' AND state = 'open'
        AND listed_by = ? LIMIT 1`,
     )
     .get([s.space, o.id]);
-  if (pending === undefined) return;
+  if (pending === undefined) return false;
+  if (followUp) {
+    // The priority check admitted it but its first reservation did not fit. Keep its lease and
+    // original trigger keys. Double the time since creation up to a quarter hour between attempts.
+    const delay = Math.min(MAX_RETRY_MS, Math.max(RETRY_AFTER_MS, o.dueAt - o.createdAt));
+    t.prepare(
+      `UPDATE occurrences SET state = 'due', started_at = NULL, run_id = NULL, due_at = ? WHERE id = ?`,
+    ).run([p.clock.now() + delay, o.id]);
+    return true;
+  }
   fire(
     p,
     t,
@@ -90,6 +109,7 @@ export function retryBooking(p: Parts, t: Tx, s: Stored, a: Automation, o: Occur
     },
     { alone: true },
   );
+  return false;
 }
 
 export const STATE_STREAM = 'state';
@@ -276,10 +296,12 @@ export function splitOff(t: Tx, all: readonly Occurrence[], later: readonly stri
     );
     const lay = (id: string, { key, dueAt, eventBlob, labels }: Occurrence): void =>
       void put.run([key, dueAt, eventBlob ?? null, labels === undefined ? null : JSON.stringify(labels), id]);
+    // A confirmed move may have updated the event while the group was being checked.
+    const [current, waiting] = [readOccurrence(t, stays.id), readOccurrence(t, first.id)];
     // A key is there once, so the one that is taken over is let go of first.
-    lay(stays.id, { ...stays, key: `moves:${stays.id}` });
-    lay(first.id, stays);
-    lay(stays.id, first);
+    lay(stays.id, { ...current, key: `moves:${stays.id}` });
+    lay(first.id, current);
+    lay(stays.id, waiting);
   }
   const now = all.map((o) => readOccurrence(t, o.id));
   const [next, ...others] = now.filter(waits);
