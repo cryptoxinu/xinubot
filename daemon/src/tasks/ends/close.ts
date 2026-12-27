@@ -148,7 +148,7 @@ export function closeRunOf(t: Tx, view: View, runId: string, over: RunIsOver, no
   const how = isStopped ? 'stopped' : isWell ? 'well' : 'broken';
   const all: Said[] = [];
   // Nobody needs a second stretch to speak of a task, so such a run was at work on it, also where it came to none of its places.
-  const isLong = run.leg > 1;
+  const isLong = (run.leg ?? 1) > 1;
   for (const x of tasksIn(t, view, runId)) {
     const at = { ...atEnd(x, answers), hasWorked: isLong };
     const closing = closingOf(x.task, at);
