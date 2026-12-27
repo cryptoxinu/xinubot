@@ -82,7 +82,7 @@ export function askOwnerTool(o: {
         );
       const { prompt: asked, options, allowFreeText: free = true, missing } = args as AskArgs;
       o.store().readTx((r) => {
-        requireFewAsks(r, { threadId: ctx.threadId, now: ctx.clock.now() });
+        requireFewAsks(r, { threadId: ctx.threadId, runId: ctx.runId, prompt: asked });
       });
       const whole = o.tasks?.()?.question(ctx.runId, asked) ?? null;
       // For what a task needs, the owner can always answer in a sentence, and a chip is only a guess.
