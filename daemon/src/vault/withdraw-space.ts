@@ -1,5 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { purgeRows } from '../audit/purge.ts';
+import { dropFromIndex, indexAgain, isIndexed } from '../bots/import/chats/index.ts';
 import { DROP_ENTRIES } from '../documents/purge.ts';
 import { putNotice } from '../engine/health.ts';
 import { idMaker } from '../ids.ts';
@@ -317,6 +318,12 @@ export const OF_SPACE = {
       if (typeof x['source_blob'] === 'string') blobs.dropNow(t, x['source_blob']);
     },
   },
+  imported_chats: {
+    ...{ columns: ['text'], from: `imported_chats x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
+    change: ({ t, chats }, x, swaps) => {
+      if (rewrite(t, 'imported_chats', x, ['text'], swaps).length > 0) chats.add(String(x['chat']));
+    },
+  },
   ...OF_HOUSE,
   ...OF_ERRANDS,
   grants: {
@@ -343,7 +350,7 @@ export const OF_SPACE = {
 
 /** The rows that were found, as they are now. */
 export function rewriteSpace(parts: Parts, found: readonly Found[], reach: Reach): void {
-  const p: Changing = { ...parts, stays: [], least: reach.least(null) };
+  const p: Changing = { ...parts, stays: [], least: reach.least(null), chats: new Set() };
   for (const { table, n } of found) {
     const of: OfSpace = OF_SPACE[table];
     const x = p.t
@@ -355,6 +362,12 @@ export function rewriteSpace(parts: Parts, found: readonly Found[], reach: Reach
     if (x === undefined) continue;
     const thread = typeof x['of_thread'] === 'string' ? x['of_thread'] : null;
     of.change(p, x, reach.at(thread, Number(x['of_time'])));
+  }
+  // An entry can join several messages or split one. Rebuild once from the visible rows after all edits.
+  // With memory off, discard the old entries. Opening the conversation will index it again.
+  for (const chat of p.chats) {
+    if (p.indexer === null) dropFromIndex(p.t, [chat]);
+    else if (isIndexed(p.t, chat)) indexAgain(p.t, p.indexer, chat);
   }
   // Pages and answers of a search are asked for again. To look through all of them would take longer.
   for (const { blob } of p.t.prepare('DELETE FROM cache WHERE space = ? RETURNING blob').all([p.space]))

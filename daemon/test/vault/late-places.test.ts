@@ -55,6 +55,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   outward_text: ['origin', 'learned_from'],
   leases: ['resource'],
   imports: ['source_blob', 'report'],
+  imported_chats: ['text'],
   occurrences: ['event_blob'],
   cache: ['blob'],
   accounts: ['label', 'config'],
@@ -94,7 +95,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   chunks: {
     path: 'names a file of `home/`, a document or a picture',
     heading: 'follows the files, which stay; of a picture it goes with its words',
-    text: 'the same',
+    text: 'follows the source, rebuilt with a changed picture or imported conversation',
   },
   wiki_sources: { blob: 'the bytes of a file that the owner added, which stays as it is' },
   vectors: { v: 'worked out from chunks and facts, and made anew with them' },

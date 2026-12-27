@@ -1,3 +1,4 @@
+import type { Indexer } from '../memory/indexer.ts';
 import type { Clock, RedactKind } from '../ports.ts';
 import { placeholder } from '../redact/patterns.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
@@ -10,6 +11,7 @@ import { isSame, parsed } from './withdraw-values.ts';
 export interface Parts {
   t: Tx;
   blobs: Pick<BlobStore, 'dropNow'>;
+  indexer: Pick<Indexer, 'put'> | null;
   clock: Clock;
   space: string;
   /** The conversation in which the value was given. */
@@ -19,7 +21,7 @@ export interface Parts {
   threads: readonly string[];
 }
 /** `stays`: what has the words and keeps them, of which the owner is told. `least`: what goes whenever a thing was written. */
-export type Changing = Parts & { stays: StaysKind[]; least: readonly Swap[] };
+export type Changing = Parts & { stays: StaysKind[]; least: readonly Swap[]; chats: Set<string> };
 export interface OfSpace {
   columns: readonly string[];
   /** The column that names a file with words. */

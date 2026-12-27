@@ -81,6 +81,7 @@ export class LateWords {
       blobs: () => o.host().port('blobs'),
       actions: () => o.host().port('actionPurge'),
       redactor: () => o.host().port('redactor'),
+      indexer: () => o.host().optional('indexer'),
       clock: () => o.host().clock,
       purger: () => o.host().port('purger'),
     });
