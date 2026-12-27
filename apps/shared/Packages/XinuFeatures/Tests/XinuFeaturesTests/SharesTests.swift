@@ -96,7 +96,9 @@ import XinuSync
   @Test func aPermissionOfAFolderThatWasSharedAgain() async throws {
     let (demo, workspace, access) = try await opened()
     let old = try #require(access.grants(of: nil).first { !$0.counts })
-    #expect(SharesView.why(old).contains("shared this folder again"))
+    let paused = try #require(SharesView.Permission(old, now: workspace.now()))
+    #expect(paused.group == .inactive && paused.status.contains("shared this folder again"))
+    #expect(!paused.status.contains("Allowed until"))
     let (body, now) = (try #require(old.body), try #require(old.folder?.now))
     let request = try #require(try await access.change(body, folder: now))
     let model = await sheet(request, workspace)
@@ -111,7 +113,8 @@ import XinuSync
     _ = try await access.close(folder)
     let stopped = try #require(access.grants(of: nil).first { !$0.counts })
     #expect(stopped.folder?.label == "Plans" && stopped.folder?.now == nil)
-    #expect(SharesView.why(stopped).contains("Share it again"))
+    let closed = try #require(SharesView.Permission(stopped, now: workspace.now()))
+    #expect(closed.group == .inactive && closed.status.contains("Share it again"))
   }
 
   @Test func oneTapMakesItAskAgain() async throws {
@@ -139,20 +142,69 @@ import XinuSync
     #expect(SharesView.name(of: "old-helper", in: [poppy]) == "Old Helper")
   }
 
-  /// What ends within a week stands apart, with what stopped, and says when it ends and how often it can still be used.
-  @Test func whatEndsSoonStandsApart() throws {
+  @Test func theRenewalWeekIncludesItsFirstInstantAndEndsAtExpiry() throws {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
-    var body = try #require(Samples().grants.first?.body)
-    body.notAfter = now.addingTimeInterval(8 * 86_400).millis
-    #expect(!SharesView.isLate(Rules.Grant(id: "g", counts: true, body: body), now: now))
-    #expect(SharesView.isLate(Rules.Grant(id: "g", counts: false, body: body), now: now))
-    body.notAfter = now.addingTimeInterval(6 * 86_400).millis
+    var body = try #require(Samples(now: now).grants.first?.body)
+    let end = now.addingTimeInterval(7 * 86_400)
+    body.notAfter = end.millis
+    let grant = Rules.Grant(id: "g", counts: true, body: body)
+    let early = try #require(SharesView.Permission(grant, now: now.addingTimeInterval(-1)))
+    #expect(early.group == .active)
+    let due = try #require(SharesView.Permission(grant, now: now))
+    #expect(due.group == .expiring)
+    #expect(due.status == "Allowed until \(Words.moment(end, now: now))")
+    let expired = try #require(SharesView.Permission(grant, now: end))
+    #expect(expired.group == .inactive)
+    #expect(expired.status == "Expired \(Words.at(end, now: end))")
+  }
+
+  @Test func aFutureDateDoesNotMakeAStoppedPermissionActive() throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    var body = try #require(Samples(now: now).grants.first?.body)
     body.maxUses = 5
-    let used = Rules.Grant(id: "g", counts: true, body: body, uses: 3)
-    #expect(SharesView.isLate(used, now: now))
-    #expect(SharesView.end(used, body, now: now).hasSuffix(", 2 times more at most"))
+    for uses in [3, 4, 5] {
+      let grant = Rules.Grant(id: "g", counts: true, body: body, uses: uses)
+      let permission = try #require(SharesView.Permission(grant, now: now))
+      #expect(permission.group == (uses == 5 ? .inactive : .active))
+      if uses == 3 { #expect(permission.status.hasSuffix("2 uses left")) }
+      if uses == 4 { #expect(permission.status.hasSuffix("1 use left")) }
+      if uses == 5 { #expect(permission.status == "No uses left") }
+    }
+    let limited = Rules.Grant(id: "g", counts: true, body: body)
+    let unknown = try #require(SharesView.Permission(limited, now: now))
+    #expect(unknown.status.hasSuffix("5 uses in total"))
     let stopped = Rules.Grant(id: "g", counts: false, body: body, state: "suspended")
-    #expect(SharesView.why(stopped) == "This waits for a new signature. Until then it asks.")
+    let paused = try #require(SharesView.Permission(stopped, now: now))
+    #expect(paused.group == .inactive && paused.status == "Paused until you sign again")
+  }
+
+  @Test func calendarLimitsFollowTheSignedConditions() throws {
+    var body = try #require(Samples().grants.first?.body)
+    body.perDay = 3
+    let options: [[Condition]] = [
+      [], [.invitation], [.sharedCalendar], [.invitation, .sharedCalendar],
+    ]
+    for covers in options {
+      body.covers = covers
+      let words = SharesView.conditions(body)
+      #expect(words.contains("visible only to you") == !covers.contains(.sharedCalendar))
+      #expect(words.contains("no guests") == !covers.contains(.invitation))
+      #expect(words.contains("Up to 3 a day"))
+    }
+  }
+
+  @Test func automaticApprovalNamesBothConditions() throws {
+    var body = try #require(Samples().grants.first?.body)
+    for outside in [false, true] {
+      for privateInfo in [false, true] {
+        body.coversTainted = outside
+        body.coversDisclosure = privateInfo
+        let words = SharesView.conditions(body)
+        #expect(words.contains(outside ? "even after" : "hasn’t read"))
+        #expect(words.contains(privateInfo ? "may share" : "won’t share"))
+        #expect(words.contains("outside text") && words.contains("private information"))
+      }
+    }
   }
 
   @Test func howItLooks() async throws {
