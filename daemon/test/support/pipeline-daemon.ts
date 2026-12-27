@@ -78,7 +78,8 @@ export async function pipelineDaemon(
   const base = await fillingDaemon(t, {
     ...{ bot: BOT, space: 'work', fills: { collection: 'pipeline', extractor: 'pipeline' }, only },
     clockOff: o.clockOff ?? 0,
-    ...{ parts: ['google_calendar'], needs: ['calendar-contacts'] },
+    needs: ['calendar-contacts'],
+    connect: (m) => m.connect('google', samAtWork, 'work', ['google_calendar']),
     reads(asked) {
       const said = x.reads(asked);
       if (typeof said === 'string') return says(said);
@@ -104,7 +105,7 @@ export async function pipelineDaemon(
       return { calendar };
     },
   });
-  const { d, quiet } = base;
+  const { d } = base;
   const { calendar, calendars = assert.fail('no calendar') } = beside;
   const book = calendars.book(samAtWork);
   const calendarAt = (): number => base.place('calendar:calendar', 'from');
@@ -132,7 +133,7 @@ export async function pipelineDaemon(
       await d.waited(AFTER_MEETING);
       await until('the calendar was looked at', () => calendarAt() > before, 60_000);
       await d.waited(CAUGHT_UP);
-      await quiet();
+      await base.quiet();
     },
     async row(contact) {
       const all = (await rowsOf()).filter((r) => r.data['contact'] === contact);

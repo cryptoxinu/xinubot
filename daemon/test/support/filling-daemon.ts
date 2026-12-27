@@ -74,8 +74,8 @@ export async function fillingDaemon(
     reads: (asked: string) => Turn;
     /** What it says to anything else, before the run does as its list tells it. */
     also?: (seen: Seen) => Turn | null;
-    /** Beside the mailbox. */
-    parts?: string[];
+    /** The owner's sign-in and the mailbox it connects. */
+    connect: (m: MailDaemon) => Promise<{ mail: string }>;
     /** What stands beside the mail on the internet of the test, before anything is connected. */
     world?: (m: MailDaemon) => void;
     /** In the time before the automations are made. Gives the account of a trigger that is not of mail. */
@@ -111,10 +111,10 @@ export async function fillingDaemon(
   });
   const { d } = m;
   o.world?.(m);
-  for (const name of ['bots', 'trackers', 'scheduler', 'triggers', 'mail', ...(o.needs ?? [])])
+  for (const name of ['bots', 'trackers', 'scheduler', 'triggers', 'connections', 'mail', ...(o.needs ?? [])])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
   d.store.tx((tx) => tx.prepare('UPDATE devices SET time_zone = ?').run([morningAt(d.host.clock.now())]));
-  const { mail: account } = await m.connect('google', samAtWork, o.space, o.parts);
+  const { mail: account } = await o.connect(m);
   const others = (await o.before?.(m)) ?? {};
   await switchMail(d, account, 'starts_work');
   const recipe = starter(o.bot);
@@ -131,7 +131,8 @@ export async function fillingDaemon(
   });
   for (const { slug, automation } of recipe.automations.filter((a) => o.only.includes(a.slug))) {
     const trigger = automation['trigger'] as JsonObject;
-    const kind = String(trigger['kind']);
+    const kind = trigger['kind'];
+    assert.ok(typeof kind === 'string', `no trigger kind for ${slug}`);
     const of = kind === 'message' ? account : others[kind];
     const mine = {
       ...{ model: 'background', tools: [] },

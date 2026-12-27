@@ -79,7 +79,8 @@ test('daemon.trips_fill: a booking mail becomes a row with its source and one ca
   const [row, ...more] = await x.rowsOf();
   assert.deepEqual(more, []);
   const { trip, ...data } = filled(row?.data ?? {});
-  assert.match(String(trip), /^Lisbon, \p{L}+ \d{4}$/u);
+  assert.ok(typeof trip === 'string');
+  assert.match(trip, /^Lisbon, \p{L}+ \d{4}$/u);
   assert.deepEqual(data, {
     ...{ kind: 'flight', provider: 'Blue Air', reference: 'QX7K2M', service: 'BA 212', status: 'booked' },
     ...{ start: { ...times.start }, end: { ...times.end } },
@@ -189,8 +190,17 @@ test('trips.desk: a desk that is closed at the landing gets one draft, which the
   const brief = x.d.script.seen.map(textOf).find((s) => /^BRIEF /m.test(s)) ?? assert.fail('nobody wrote');
   for (const words of ['SC9921', at(lands)]) assert.ok(brief.includes(words), words);
   // Another mail of the same landing asks nobody again.
-  x.comes({ ...booked, subject: 'Your car is waiting', text: `${booked.text} We are glad to see you.` });
+  const repeat = {
+    ...booked,
+    subject: 'Your rental car is waiting',
+    text: `${booked.text} We are glad to see you.`,
+  };
+  x.comes(repeat);
   await x.looked();
+  assert.ok(
+    x.asked.some((text) => text.includes(repeat.text)),
+    'the second rental mail was read',
+  );
   assert.equal(x.drafts().length, 1);
   isQuiet(x);
 });

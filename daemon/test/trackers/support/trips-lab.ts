@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { CallContext } from '../../../src/gateway/ports.ts';
 import { actOnAnswer } from '../../../src/gateway/asked.ts';
 import { idMaker } from '../../../src/ids.ts';
 import { cardRecord } from '../../../src/store/index.ts';
@@ -51,8 +50,7 @@ export const car = (o: Partial<Booked> = {}): Booked =>
   });
 
 export interface TripsLab extends TrackerLab {
-  thread: string;
-  /** One mail with these parts, a minute after the one before unless `ago` says how old it is. */
+  /** A new mail arrives a minute later unless `ago` gives its age. The same input replays the same mail. */
   mail(parts: Booked[], domain: string, o?: { ago?: number }): WrittenTrips;
   segments(): Segment[];
   segment(kind: Segment['kind']): Segment;
@@ -65,33 +63,36 @@ export interface TripsLab extends TrackerLab {
 export async function tripsLab(t: TestContext): Promise<TripsLab> {
   const x = (await trackerLab(t)) as TripsLab;
   x.put(shippedTracker('personal', 'trips'));
-  x.thread = x.chat({ space: 'personal' });
-  await x.tell(x.thread, 'Hello.');
+  const threadId = x.chat({ space: 'personal' });
+  await x.tell(threadId, 'Hello.');
   const read: typeof x.store.readTx = (fn) => x.store.readTx(fn);
-  const runId = read((r) =>
-    String(r.prepare('SELECT id FROM runs WHERE thread_id = ?').get([x.thread])?.['id']),
-  );
+  const runId = read((r) => r.prepare('SELECT id FROM runs WHERE thread_id = ?').get([threadId])?.['id']);
+  assert.ok(typeof runId === 'string', 'no run in the trip chat');
   const nobody = (): null => null;
   const store = new RecordStore({
     ...{ clock: x.clock, newId: idMaker(x.clock) },
     ...{ saidOn: nobody, givenOn: nobody, keeperOf: nobody, fromTemplate: nobody },
     ask: (tx, c, asks, from) => askOwner(tx, x.port('proposals'), c, asks, from),
   });
-  let n = 0;
+  const mails = new Map<string, { ref: string; at: number }>();
   x.mail = (parts, domain, { ago } = {}) => {
-    n += 1;
     const now = x.clock.now();
-    const at = ago === undefined ? now - 600 * MINUTE + n * MINUTE : now - ago;
-    const ref = `${ACCOUNT}/t${n}/m${n}`;
+    // A rejected proposal is identified by its source. Replay it through writeBooked with that source intact.
+    const key = JSON.stringify([domain, parts, ago]);
+    const n = mails.size + 1;
+    const source = mails.get(key) ?? {
+      ref: `${ACCOUNT}/t${n}/m${n}`,
+      at: ago === undefined ? now - 600 * MINUTE + n * MINUTE : now - ago,
+    };
+    mails.set(key, source);
+    const { ref, at } = source;
     const item: SourceItem = {
       ...{ kind: 'mail', ref, accountId: ACCOUNT, at, text: '', content: ref, subject: 'Your booking' },
       ...{ senderDomain: domain, people: [{ address: `bookings@${domain}`, name: null }] },
       labels: { ...NONE, untrusted: true, private: true, spaces: ['personal'], privateSources: [ACCOUNT] },
       ...{ link: '', sender: '', isAutomatic: true, isAnswered: false },
     };
-    return x.tx((tx) =>
-      writeBooked(tx, store, parts, { space: 'personal', threadId: x.thread, runId, item, now }),
-    );
+    return x.tx((tx) => writeBooked(tx, store, parts, { space: 'personal', threadId, runId, item, now }));
   };
   x.segments = () =>
     x
@@ -116,7 +117,7 @@ export async function tripsLab(t: TestContext): Promise<TripsLab> {
       const card = cardRecord(tx.prepare('SELECT * FROM cards WHERE id = ?').get([id]) ?? assert.fail());
       assert.ok(card.kind === 'question');
       tx.updateCard(id, { body: { ...card.body, answer }, state: 'resolved', resolvedBy: DEVICE });
-      actOnAnswer(tx, card, answer, { deviceId: DEVICE } as CallContext);
+      actOnAnswer(tx, card, answer, { deviceId: DEVICE, kind: 'phone', epoch: 1 });
     });
   };
   return x;

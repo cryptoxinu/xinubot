@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { DigestCard, DraftCard, Json, JsonObject, TripCard } from '@xinu/proto';
+import type { AccountAnswer, DigestCard, DraftCard, Json, JsonObject, TripCard } from '@xinu/proto';
 import { refText } from '../../src/connectors/mail/waiting.ts';
 import { REMINDERS } from '../../src/trackers/reminders.ts';
 import { type When, dayOfWhen, hourOfWhen } from '../../src/trackers/segments.ts';
+import { app } from './connections-journey.ts';
+import { samAtWork } from './fake-auth/profiles.ts';
 import type { Mail } from './fake-mail/box.ts';
 import { CAUGHT_UP, type FillingDaemon, type Row, fillingDaemon, says } from './filling-daemon.ts';
 import { textOf } from './loop-lab.ts';
+import { type MailDaemon, knowsWhose, setUp } from './mail-daemon.ts';
 import { until } from './model-lab.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
 
@@ -155,6 +158,32 @@ const toDraft = (seen: Seen): Turn | null => {
   };
 };
 
+/** Sam explicitly keeps the firm's mailbox in Personal for travel. */
+async function travelMail({ d, auth }: MailDaemon): Promise<{ mail: string }> {
+  const owner = app(d.phone);
+  const made = await d.phone.change('POST', '/accounts', {
+    service: 'google',
+    space: 'personal',
+    parts: ['google_mail'],
+  });
+  const [suite] = (made as unknown as AccountAnswer).accounts;
+  assert.ok(suite);
+  const { id } = suite;
+  await setUp(d, 'google', id);
+  const { url } = await owner.open(id);
+  const asked = await owner.finish(id, auth.google.consent(url, { as: samAtWork }));
+  assert.deepEqual([asked.status, asked.why, asked.shown], ['pending_identity', 'space', samAtWork.email]);
+  assert.ok(asked.choiceId && asked.choices?.includes('keep'));
+  const done = await owner.finish(id, { choiceId: asked.choiceId, choice: 'keep' });
+  assert.equal(done.status, 'connected');
+  const connected = await owner.view(id);
+  assert.equal(connected?.space, 'personal');
+  const mail = connected?.parts?.find((p) => p.service === 'google_mail')?.id;
+  assert.ok(mail);
+  await knowsWhose(d, mail);
+  return { mail };
+}
+
 /** The Travel bot with a mailbox of Personal. */
 export async function tripsDaemon(
   t: TestContext,
@@ -170,6 +199,7 @@ export async function tripsDaemon(
     ...{ bot: BOT, space: 'personal', fills: { collection: 'trips', extractor: 'booking' } },
     only: o.only ?? ['booking-mail', 'car-reminders'],
     clockOff: o.clockOff ?? 0,
+    connect: travelMail,
     needs: ['voices'],
     reads(asked) {
       const said = x.reads(asked);
@@ -180,6 +210,10 @@ export async function tripsDaemon(
       /^BRIEF /m.test(textOf(seen)) ? says(JSON.stringify({ text: WROTE, missing: [] })) : toDraft(seen),
   });
   const { d } = base;
+  // All legs count days from the same calendar date, even when New York is still a day behind.
+  const today = Temporal.Instant.fromEpochMilliseconds(d.host.clock.now())
+    .toZonedDateTimeISO('Europe/Lisbon')
+    .toPlainDate();
   const cards = (kind: string): string[] =>
     d
       .rows("SELECT body FROM cards WHERE kind = ? AND state = 'open' ORDER BY id", kind)
@@ -214,8 +248,7 @@ export async function tripsDaemon(
       assert.equal(told().length, n);
     },
     on(days, hour, zone = 'Europe/Lisbon') {
-      const today = Temporal.Instant.fromEpochMilliseconds(d.host.clock.now()).toZonedDateTimeISO(zone);
-      return { local: `${today.toPlainDate().add({ days }).toString()}T${hour}`, timeZone: zone };
+      return { local: `${today.add({ days }).toString()}T${hour}`, timeZone: zone };
     },
     ref: (m) => refText({ account: base.account, threadId: m.thread, messageId: m.id }),
     trips: () => cards('trip').map((c) => JSON.parse(c) as TripCard),
