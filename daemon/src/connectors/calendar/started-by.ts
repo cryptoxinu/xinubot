@@ -28,6 +28,7 @@ const idsOf = (e: Behind): string[] => [own(e.id), ...(e.seriesId === null ? [] 
 
 /** What was done from here to the events of one account, by the event. */
 interface Ours {
+  binding: number | null;
   /** By the event, with its calendar, that the receipt of the action names. */
   made: Map<string, (string | null)[]>;
   /**
@@ -53,11 +54,11 @@ function oursOf(r: Reader, accountId: string): Ours {
   known.set(r, all);
   const there = all.get(accountId);
   if (there !== undefined) return there;
-  const ours: Ours = { made: new Map(), numbered: new Map(), moved: new Map(), answered: new Map() };
-  const from = (what: string): Record<string, unknown>[] => r.prepare(`SELECT ${what}`).all([accountId]);
   const account = findRow(r, accountId);
-  if (account === null) return ours;
-  const { binding } = rootOf(r, account);
+  const binding = account === null ? null : rootOf(r, account).binding;
+  const ours: Ours = { binding, made: new Map(), numbered: new Map(), moved: new Map(), answered: new Map() };
+  if (binding === null) return ours;
+  const from = (what: string): Record<string, unknown>[] => r.prepare(`SELECT ${what}`).all([accountId]);
   const owner = { id: accountId, binding };
   const current = (what: string): Record<string, unknown>[] =>
     r.prepare(`SELECT ${what} AND binding = ?2`).all([accountId, binding]);
@@ -177,15 +178,13 @@ export const isOpen = (e: CalendarEvent): boolean =>
 
 /** Whether the owner has said yes to it, by more than what the event says of itself. */
 function isAnswered(r: Reader, e: CalendarEvent, by: Vouches, space: string): boolean {
-  const account = findRow(r, e.accountId);
-  if (account === null) return false;
-  const { binding } = rootOf(r, account);
+  const { binding, answered } = oursOf(r, e.accountId);
+  if (binding === null) return false;
   const open = r
     .prepare('SELECT 1 AS n FROM open_invitations WHERE event = ?')
     .get([invitationOf(r, e, binding)]);
   if (open !== undefined) return true;
   // It went out through here.
-  const { answered } = oursOf(r, e.accountId);
   if (idsOf(e).some((id) => answered.get(`${binding}:${id}`)?.includes(calendarOf(e.id)) === true))
     return true;
   // Somebody to whom the owner writes is no stranger, where the service itself says that it was them.
@@ -216,21 +215,28 @@ export function countStart(
 ): 'too_many' | null {
   const standing = standingOf(e, by);
   if (standing === 'own' || madeBy(t, e).length > 0) return null;
+  const { binding } = oursOf(t, e.accountId);
   const isYes = standing === 'answered' || (standing === 'says_answered' && isAnswered(t, e, by, space));
   // The watcher adds the member to the key after this check. A retry belongs to that member alone.
-  const start = digest(t, 'start', bot, slug, String(member), key, space);
-  const oldStart = digest(t, 'start', bot, slug, String(member), key);
+  const parts = ['start', bot, slug, String(member), key];
+  const start = digest(t, ...parts, space, String(binding));
+  // Starts kept without a binding can be attributed only while the first identity is still in place.
+  const earlier = binding === 1 ? [digest(t, ...parts, space), digest(t, ...parts)] : [];
   const seen = t
-    .prepare('SELECT 1 AS n FROM invited_starts WHERE start IN (?, ?) AND space = ?')
-    .get([start, oldStart, space]);
+    .prepare(
+      'SELECT 1 AS n FROM invited_starts WHERE start IN (SELECT value FROM json_each(?)) AND space = ?',
+    )
+    .get([JSON.stringify([start, ...earlier]), space]);
   if (seen !== undefined) return null;
   const name = nameOf(t, e);
-  const event = digest(t, name, bot, slug);
-  // Earlier starts named the side and one of up to five members, even if the group has since changed.
-  const earlier = ['0', '1', '2', '3', '4'].flatMap((i) => [
-    digest(t, name, bot, slug, i, 'before'),
-    digest(t, name, bot, slug, i, 'after'),
-  ]);
+  const event = digest(t, name, bot, slug, String(binding));
+  const events = [event];
+  if (binding === 1) {
+    events.push(digest(t, name, bot, slug));
+    // Earlier starts named the side and one of up to five members, even if the group has since changed.
+    for (const i of ['0', '1', '2', '3', '4'])
+      events.push(digest(t, name, bot, slug, i, 'before'), digest(t, name, bot, slug, i, 'after'));
+  }
   // One that says it is the owner's names no sender, so it is one of all of them and of nobody.
   const sender = standing === 'says_own' ? null : digest(t, 'sender', handleOf(e.organiser ?? ''));
   // Migration 75 cannot assign old starts to a space or sender. Each uses one place for all of them.
@@ -241,7 +247,7 @@ export function countStart(
          count(*) FILTER (WHERE is_open = 1 AND (sender = ? OR account_id = '')) AS own
        FROM invited_starts WHERE day = ? AND (space = ? OR account_id = '')`,
     )
-    .get([JSON.stringify([event, ...earlier]), sender, day, space]);
+    .get([JSON.stringify(events), sender, day, space]);
   const has = (what: string): number => Number(said?.[what]);
   if (has('same') >= OF_ONE_EVENT) return 'too_many';
   if (!isYes && (has('own') >= OF_ONE_SENDER || has('n') >= OF_ALL_SENDERS)) return 'too_many';
