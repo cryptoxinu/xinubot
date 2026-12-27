@@ -21,6 +21,8 @@ enum TalkWords {
     rate == 1 ? "normal" : "\(rate.formatted(.number.precision(.fractionLength(0...2))))×"
   }
 
+  static func speed(_ rate: Double) -> String { "\(self.rate(rate)) speed" }
+
   static func failure(_ failure: TalkFailure) -> String {
     switch failure {
     case .microphoneDenied: "Xinu Bot may not use the microphone. You can allow it in Settings."
@@ -58,6 +60,7 @@ enum TalkWords {
     "Do you wear “\(device)”? I cannot tell headphones from a loudspeaker here."
   }
   static func isWorn(_ worn: Bool) -> String { worn ? "on my ears" : "a loudspeaker" }
+  static let isUnsaid = "not known yet"
   static let overBluetooth =
     "Over Bluetooth I read aloud only on a device that you have said you wear."
 

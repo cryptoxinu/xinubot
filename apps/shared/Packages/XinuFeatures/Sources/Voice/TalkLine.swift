@@ -57,6 +57,16 @@ extension TalkPrompt {
   }
 }
 
+extension TalkPrompt {
+  /// Its answers weigh the same, and each looks like one.
+  fileprivate var isChoice: Bool {
+    switch self {
+    case .readAloud, .worn, .language: true
+    default: false
+    }
+  }
+}
+
 struct TalkLine: View {
   let voice: Voice
 
@@ -73,7 +83,11 @@ struct TalkLine: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("composer.talk.said")
         }
-        HStack(spacing: Space.s) { buttons(prompt) }
+        // Beside each other as long as each of them stays on one line.
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: prompt.isChoice ? Space.s : Space.l) { buttons(prompt) }
+          VStack(alignment: .leading, spacing: Space.s) { buttons(prompt) }
+        }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .contain)
@@ -130,15 +144,15 @@ struct TalkLine: View {
     case .failed, .note, .inCall: EmptyView()
     case .told: word("Undo", "undo") { voice.undo() }
     case .readAloud:
-      word("With headphones", "headphones") { voice.reads(.headphones) }
-      word("Always", "always") { voice.reads(.always) }
-      word("No", "never") { voice.reads(.off) }
+      choice("With headphones", "headphones") { voice.reads(.headphones) }
+      choice("Always", "always") { voice.reads(.always) }
+      choice("No", "never") { voice.reads(.off) }
     case .worn(let device):
-      word("Yes, only I hear it", "worn") { voice.says(isWorn: true, device) }
-      word("No, a loudspeaker", "aloud") { voice.says(isWorn: false, device) }
+      choice("Yes, only I hear it", "worn") { voice.says(isWorn: true, device) }
+      choice("No, a loudspeaker", "aloud") { voice.says(isWorn: false, device) }
     case .language(let language):
-      word("Yes", "language.yes") { voice.answer(language: language, listens: true) }
-      word("No", "language.no") { voice.answer(language: language, listens: false) }
+      choice("Yes", "language.yes") { voice.answer(language: language, listens: true) }
+      choice("No", "language.no") { voice.answer(language: language, listens: false) }
     }
   }
 
@@ -149,6 +163,12 @@ struct TalkLine: View {
 
   private var later: some View {
     WordButton("Not now", id: "composer.talk.later") { talk.dropQuestion() }
+  }
+
+  private func choice(
+    _ title: LocalizedStringKey, _ id: String, act: @escaping () -> Void
+  ) -> some View {
+    Pill(title, .pale, size: .small, id: "composer.talk.\(id)", action: act)
   }
 
   private func word(

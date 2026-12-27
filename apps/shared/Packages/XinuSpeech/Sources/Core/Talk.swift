@@ -139,6 +139,9 @@ public final class Talk: TalkSession {
     }
   }
 
+  /// Whether `cancel` has something to end.
+  public var canTakeBack: Bool { isLeaving || state.isHearing || state.isSpeaking }
+
   public func cancel() {
     if isLeaving { return keepHere() }
     guard state.isHearing else { return stopSpeaking() }

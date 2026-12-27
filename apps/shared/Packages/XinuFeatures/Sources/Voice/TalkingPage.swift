@@ -75,25 +75,28 @@ struct TalkingPage: View {
           when in Button(TalkWords.when(when)) { voice.reads(when) }
         }
       }
-      Text("at")
-      InlinePill(TalkWords.rate(values.rate), id: "talking.rate") {
-        ForEach(Self.rates.filter { $0 != values.rate }, id: \.self) { rate in
-          Button(TalkWords.rate(rate)) { voice.settings.values.rate = rate }
+      if values.speakReplies != .off {
+        Text("at")
+        InlinePill(TalkWords.speed(values.rate), id: "talking.rate") {
+          ForEach(Self.rates.filter { $0 != values.rate }, id: \.self) { rate in
+            Button(TalkWords.speed(rate)) { voice.settings.values.rate = rate }
+          }
         }
       }
-      Text("speed.")
     }
   }
 
   /// Only while something plays of which the system cannot tell what it is.
   @ViewBuilder private var wearing: some View {
     if case .unsure(let device) = voice.talk.way {
-      let isWorn = values.wears(device) == true
+      let isWorn = values.wears(device)
       Sentence {
         Text(verbatim: "“\(device.name)”")
         Text("is")
-        InlinePill(TalkWords.isWorn(isWorn), id: "talking.worn") {
-          Button(TalkWords.isWorn(!isWorn)) { voice.says(isWorn: !isWorn, device) }
+        InlinePill(isWorn.map(TalkWords.isWorn) ?? TalkWords.isUnsaid, id: "talking.worn") {
+          ForEach([true, false].filter { $0 != isWorn }, id: \.self) { answer in
+            Button(TalkWords.isWorn(answer)) { voice.says(isWorn: answer, device) }
+          }
         }
       }
     }
