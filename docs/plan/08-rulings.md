@@ -293,8 +293,9 @@ flags, both in a message and in an `owner`-scope fact made from them. The flags 
 private it is: which provider may read it follows from the space of the thread (R-262), and what of it may go into a
 composed address or a page is limited by R-261.
 
-**R-023. Disclosure.** Text that goes outward is classed in code by where it goes. There is no matching of names or
-phrases.
+**R-023. Disclosure.** Text that goes outward is classed in code by where it goes. No name and no phrase in it is
+looked for, and none makes it a disclosure or keeps it from being one. The last point below compares words, for one
+thing only: whether the owner ordered exactly this.
 
 - **Listed search providers.** A query to a search provider on the space's provider list runs without a prompt in any
   context. It is cut to 200 characters and recorded in redacted form in `audit_log`. In a `private` context code takes
@@ -320,8 +321,21 @@ phrases.
   `coversDisclosure`, private content from elsewhere asks before it leaves, in every mode, also in a context that is only
   `private`; so does an act that asks anyway, and its card offers to cover it. "From elsewhere" is for a send what the
   line on sends names, and for any other sink whatever is private and not that service's own. One thing asks nothing
-  more: what the owner's own words of this turn ordered, naming what and where, with nothing `untrusted` in the context
-  (R-547). What is unclear is one question.
+  more: what the owner's own words of this turn ordered, with nothing `untrusted` in the context (R-547). What is
+  unclear is one question.
+- **What an order of the owner is (CHANGES 1356).** A model that sees only the owner's own messages of the run and the
+  act that waits says which words of the newest one order it: the act, each receiver and each text, all quoted. That
+  alone lets nothing go. Code then holds the quotations against the message and the act. The message is typed or spoken
+  by the owner, in this run, with nothing pasted, quoted, forwarded or attached. Each receiver is compared whole: every
+  address, `Cc` and `Bcc`, and for an MCP server its name and each address in the arguments. Every text that goes out
+  stands in a quotation, whole. No word is left over that puts it off, sets a condition, reports it or takes it back,
+  there or later in the run. No answer, a late one or any doubt is one card. Files, groups, whatever a source holds
+  ("my list") and anything else that the owner did not type always ask. An order covers this question alone: what asks
+  for another reason still asks.
+- **Who else can read it.** An entry of a calendar goes outward when anybody but the owner can read it: with guests from
+  outside in the owner's own calendar, and in a calendar that others see also without guests.
+- **The log.** Each disclosure, also one that is allowed because the context is only `private`, has a line of its own in
+  `policy_log`, and so has an order that let one go.
 
 A space's `providers.yaml` lists model, search and page-reading providers alike.
 
@@ -1268,6 +1282,25 @@ whether a Mac is present is no protection: it may come back later.
 What such a talk sets going belongs to it as well (CHANGES 1344): the copy of a page or a search that it asked for, and an
 automation, a watch or a reminder that it made or changed, with every report. Only the owner's signature in a shared
 talk opens one of these to all devices.
+
+The rest of the same rule (CHANGES 1391):
+
+1. **Answers of the weather and of places** are kept for each audience, as pages and searches are. A usual town that is
+   named in a private talk is used there and becomes nobody's usual town.
+2. **A mandate has the audience of the talk that asked for it:** its purpose, its terms, its use, its end and every
+   question about it. It covers only work of that audience. A sheet that a private talk changes is of that talk from then
+   on, and "From now on" in a private talk makes a sheet of its own.
+3. **Counts and files.** What a device counts of a bot is what it may open. A file under `home/` that belongs to private
+   work, its history and its Undo are for the device of that work, also after the work was opened to all.
+4. **The brief is shared, so private work is never in it.** Private work that is set to `brief` reports in its own talk.
+5. **A device that is removed or paired anew.** Its private work pauses, and does not start again by itself. The devices
+   that are left get one card in all, which says only that private work of a removed device is paused, and offers to end
+   it. Ending it takes away that work and the mandates of it. Nothing of it is opened to another device.
+6. **A short name that is taken** by work that the asking device may not see is no refusal and is not spoken of: the new
+   work takes another free name, the same one each time.
+
+Tests: `desk.audience`, `lookups.private`, `private.*`, `mandate.private`, `mandate.daemon_private`,
+`daemon.private_left`, `daemon.private_files`, `daemon.private_opened`, `ready.private`, `told.*`.
 
 **R-128. Nothing moves between the look and the act.** What reads outside notes first what it relies on (a draft's
 `rev`, state and action, the account's `binding`, the epoch) and compares it again in the one transaction that proposes.
@@ -5942,7 +5975,7 @@ device, or read a file. Its digest is what he signed, and a change asks again.
 | `lock` | locked, unlocked, jammed | lock, unlock |
 | `cover` | 0 (closed) to 100 (open); moving | set, stop |
 | `sensor` | motion, contact, temperature, humidity, light, leak, smoke, gas, battery, a button's press | none |
-| `media` | playing, paused, volume 0 to 100, a title | play, pause, volume |
+| `media` | playing, paused, volume 0 to 100, a title; of a speaker that says so also who it is by, whether it is the radio, and which parts play along | play, pause, volume; where `limits.plays` names them also the next title, the radio, a step louder or quieter, and playing along or alone (CHANGES 1380) |
 | `vacuum` | docked, cleaning, paused, returning, stuck | start, pause, dock |
 | `energy` | watts now, kilowatt-hours counted | none |
 | `camera` | present | none for a bot, a rule or a view; the owner's own look (R-639) |
@@ -6956,18 +6989,30 @@ the others. It amends R-514, point 3, and L15's rules 7, 9, 12 and 18.
 **R-603. Old conversations are a second import of the same folder, begun by the same tap.** R-518 has them kept by the tap
 that keeps the list. The first import has gone through the folder by then and let go of it.
 
-1. The first import counts the conversations, says from when to when they are, and stores nothing of them.
+1. The first import counts the conversations, says from when to when they are, and stores nothing of them. Beside what
+   names the folder it writes down, for each file, every conversation in it with its key, the number of its messages and
+   a digest of them, also of those that are here already (CHANGES 1383). What the owner has looked at is what is kept:
+   one that went on since is kept up to where it was counted, and the report and the list say that more has come. One
+   that is not the same, shorter or new stays out and is named, and the import is partial. What was counted has the room
+   first, and conversations are counted as left out, never files.
 2. "Keep ticked" with their line ticked begins another import of the same folder, or of the same archive, which reads
    the conversations alone. An archive with conversations in it stays for that, for a day at most, as every upload does.
    A purge of anything that came out of the archive, also of one fact, note or routine, deletes it at once; the folder
-   is then picked once more for the conversations, and the list says so (CHANGES 1337).
+   is then picked once more for the conversations, and the list says so (CHANGES 1337). So does a purge of a
+   conversation that was here before and stands in a later archive too. A list whose folder or archive is needed again
+   says that before the tap (`pickAgain`), and offers neither a tick nor a second try for them.
 3. Its report counts what was kept, what was dropped and what was left out. A stop in the middle goes on at the next
-   conversation, and the same conversation is kept once, however often it is brought.
+   conversation, and the same conversation is kept once, however often it is brought, also by two imports at a time. How
+   far each file has come is read from the messages that are here, which are written in one transaction with it, so it
+   is true after any stop of the program, and without the folder.
 4. The key of a conversation outlives the conversation, as a digest with the key of the installation: one that was
    purged is not brought back by the next import. It is made of the file, of the name of the conversation in it and of
-   its first message, so one that went on since is the same one, and only what is new in it is added. What was purged is
+   its first message with its time as the file writes it, else with the day in the name of the file. The noon that is
+   shown for such a day hangs on a time zone and is no part of the key. So one that went on since is the same one, and
+   only what is new in it is added. What was purged is
    remembered by that key and the places of its messages, never by the id of a row, and stands in the ledger of purges
-   too, so neither the next import nor an older backup brings it back.
+   too, so neither the next import nor an older backup brings it back. Over an older database the words of the ledger
+   hold: a stretch with an end stays one, and only a purge that ran on the living data makes one without an end.
 5. A bot reaches them when the owner's own message, or the one before it, asks about something that was. Code decides
    that, by words such as "did we", "last spring" or a day that has passed. In every other turn, in a run of a schedule
    and in one that another bot has asked for, the same search does not say that there are any.
@@ -7500,8 +7545,10 @@ a person taps without reading. Settled:
    One private thing from anywhere else makes it a question too.
 3. What a server has said stays outside text for everything else, and for acts at the same server, because somebody
    else may have written it there. With "Always" on a tool that reads nothing asks. With "Always" on one that acts, it
-   goes without a question while the chat has read nothing from outside. After that it asks once for the task: "for
-   this task" stands first on the card, and the page that is signed says what it lets in.
+   goes without a question while the chat has read nothing from outside and holds nothing private from elsewhere, or
+   the page that was signed covers private information too, or the owner ordered exactly this (R-023, CHANGES 1356).
+   After text from outside it asks once for the task: "for this task" stands first on the card, and the page that is
+   signed says what it lets in.
 4. "Always" ends with the digest of the tool: another description or shape is another tool, and the grant is revoked in
    the transaction that puts the new one in force.
 5. The owner's own settings stay. "Ask me" asks at every call. "Always" with "also when it has read text from outside"
@@ -9517,8 +9564,9 @@ program of its own does it, `xinu-near`.
     interface on which the thing was heard. With a VPN the same numbers can lead to a machine somewhere else.
 12. **A key goes to another address only after a yes.** The first address needs none. An address is known from the moment the key
     is handed over for it, whether anything answers or not, and in each home by itself. At any other nothing is sent, and a card
-    asks the owner: one an hour at most for each thing, and after a no the same address is not asked about for a day, whatever
-    was asked in between (amended by CHANGES 1238). Whether the address is known is asked once more right before the line is
+    asks the owner: one an hour at most for each thing, in all homes together (CHANGES 1367), and after a no the same address
+    is not asked about for a day, whatever was asked in between (amended by CHANGES 1238). When nothing of what is kept can be
+    read, each home waits for a yes of its own (CHANGES 1367). Whether the address is known is asked once more right before the line is
     written. Without a key the request goes, and the owner gets one line. At the first use, at another address and before the
     owner signs, the house listens for both of its two seconds, as the real thing may be silent for the first. Place and name
     count only when one answer has both.
@@ -10366,3 +10414,34 @@ yes and once after it), `place.one_request` (few results, none, and a service th
 time), `place.away` (lock, background, permission taken back, each before and after the question), `place.whose_run` (a
 child, a hand-off, an automation, another run of the owner, a message from a Mac), `place.not_kept` (no coordinate at
 either rounding in the database, the files, the logs, a backup set or a model request), `place.usual_town`.
+
+**R-663. GitHub may start work, and only code speaks to GitHub (W50).** Off in what ships (`connectors/github/open.ts`),
+until the desk has seen it work with a real account.
+
+1. **What counts.** A failed check of the owner's own, or one on the default branch, and a review that somebody inside asks
+   the owner for. With one more signed choice the checks of everybody inside count too. A fork is always outside, and so is
+   a pull request from a branch of one, whoever wrote it. A review from outside starts nothing; it is told once a day.
+2. **The signature is over repositories, not over names.** The sheet shows the names, and the id that GitHub gave for each
+   is signed with them. Every answer about a run or a pull request says of which repository it is, and one of another
+   repository is not used, also when it has the name now.
+3. **A token that only reads.** It is a connection of its own, with Actions, Pull requests and Contents to read. The
+   connection test reads one thing of each kind and says in plain words what is missing. A token with less is not refused.
+4. **Code reads, the model gets no tools.** Before the run code reads the end of the log and the change of the very commit
+   that failed, and says so when the branch has moved on. That is text from outside, and private: secrets are masked, and
+   its labels go wherever it goes.
+5. **The answer reaches the owner.** Code makes one card of the words of such a run, in the chat of its bot, and the
+   attention budget decides whether it makes a sound. An empty or broken answer gives a card that names the failed check,
+   with its link. This holds for every source whose runs have no tools.
+6. **Off is off.** Without its source nothing runs, is spent or is told, and what was found goes on once it is back. A
+   run that was at work begins again then, unless it has shown or done something already: that one is finished. This holds
+   for every source: missing is never the same as confirmed.
+7. **Nothing is lost in silence.** What cannot be confirmed for a day ends, and the owner is told once, with where to look.
+   A request that waits keeps its place, however full the memory is; new ones then wait on the list at GitHub. A withdrawal
+   seen at the confirmation counts, so the next request is a new one. A list not seen whole for a day by the clock is told.
+8. **Limits.** One to twenty runs a day, five without a choice. The limit is looked at before anything is read. A
+   confirmation takes at most 40 reads and the details at most 28, and the repositories take turns.
+9. **Everything from the account can go** (R-042): also the message of a run that never took a step, and the notices.
+
+*Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
+`github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
+`source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.

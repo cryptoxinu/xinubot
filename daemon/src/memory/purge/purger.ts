@@ -645,7 +645,8 @@ export class DataPurger implements Purger {
     const refs = both(g.match.refs, o.as?.from.refs);
     const others = both(g.match.others, old?.others);
     // They stand beside the tombstone, as every search reads what is in it.
-    const kept = new Set(this.#given.flatMap((p) => p.bars?.(t, refs, id, others) ?? []));
+    const said = o.as === undefined ? null : others;
+    const kept = new Set(this.#given.flatMap((p) => p.bars?.(t, refs, id, said) ?? []));
     const match: PurgeMatch = {
       refs,
       keyDigests: both(g.match.keyDigests, old?.keyDigests),

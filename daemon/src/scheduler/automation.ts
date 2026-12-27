@@ -290,11 +290,13 @@ export function requireZone(tz: string): void {
 
 const WORK = ['prompt', 'script', 'job', 'task'] as const;
 
-/** A group can fold several firings into one run. The restriction covers the whole run. */
-export const hasGitHubNotices = (t: Trigger): boolean =>
+/** Registered sources that bring what strangers write. It stands here, as a signed file is judged where none is registered. */
+const WITHOUT_TOOLS: ReadonlySet<string> = new Set(['github']);
+/** Its runs have no tools. A group can fold several firings into one run, so one member is enough. */
+export const runsWithoutTools = (t: Trigger): boolean =>
   t.kind === 'group'
-    ? t.any.some(hasGitHubNotices)
-    : t.kind === 'event_source' && t.source.type === 'registered' && t.source.name === 'github';
+    ? t.any.some(runsWithoutTools)
+    : t.kind === 'event_source' && t.source.type === 'registered' && WITHOUT_TOOLS.has(t.source.name);
 /** Notices come from what others do, and cheap runs would let any number of them through its money. */
 export const NOTICE_RUNS = { usual: 5, most: 20 } as const;
 export const isNoticeRuns = (n: unknown): n is number =>
@@ -302,7 +304,7 @@ export const isNoticeRuns = (n: unknown): n is number =>
 /** What the owner has signed with the repositories. Anything else is no number of theirs, and the usual one holds. */
 function noticeRunsOf(t: Trigger): number {
   if (t.kind === 'group') return Math.min(...t.any.map(noticeRunsOf));
-  if (!hasGitHubNotices(t) || t.kind !== 'event_source' || t.source.type !== 'registered') return Infinity;
+  if (!runsWithoutTools(t) || t.kind !== 'event_source' || t.source.type !== 'registered') return Infinity;
   const { selection } = t.source.params;
   const isGiven = typeof selection === 'object' && selection !== null && !Array.isArray(selection);
   const n = isGiven ? selection['maxRunsPerDay'] : undefined;
@@ -318,7 +320,7 @@ export function readAutomation(v: unknown): Automation {
   if (WORK.filter((k) => a[k] !== undefined).length !== 1)
     refuse('an automation has exactly one of prompt, script, job and task', 'automation');
   checkTrigger(a.trigger, 'trigger');
-  if (hasGitHubNotices(a.trigger)) {
+  if (runsWithoutTools(a.trigger)) {
     // Until a dedicated reader can prove which firing it serves, even a tool named github is outside.
     if (a.tools.length > 0) refuse('GitHub notices cannot use tools', 'tools');
     if (a.prompt === undefined || a.gate !== undefined || a.brief === true)

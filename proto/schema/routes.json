@@ -1957,7 +1957,15 @@
         "state": { "type": "string", "enum": ["open", "reading", "kept", "failed"] },
         "importId": { "type": "string" },
         "kept": { "type": "integer" },
-        "leftOut": { "type": "integer" }
+        "leftOut": { "type": "integer" },
+        "pickAgain": {
+          "type": "boolean",
+          "description": "No tap brings them any more: the folder has to be picked once more. It has neither a tick nor a second try."
+        },
+        "since": {
+          "type": "integer",
+          "description": "So many have changed, gone on or come since they were counted, and stayed out as far as they did. A new import of the folder brings them."
+        }
       }
     },
     "ImportList": {
@@ -4420,7 +4428,7 @@
       }
     },
     "ModelAllowRequest": {
-      "description": "Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.",
+      "description": "Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "profile", "spaces"],
@@ -4433,6 +4441,7 @@
         "models": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 100 },
         "automatic": { "type": "boolean" },
         "trainsNot": { "type": "boolean" },
+        "trainsNotIn": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 20 },
         "noExtraUse": { "type": "boolean" }
       }
     },
@@ -5702,6 +5711,12 @@
           "description": "A name he once used for it, which means it no more: the undo of its line in \"What it knows about you\".",
           "type": "string",
           "maxLength": 40
+        },
+        "loudest": {
+          "description": "Of a speaker: the volume above which nothing here sets it.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
         },
         "leaveAlone": { "type": "boolean" },
         "order": { "type": "integer", "minimum": 0 }

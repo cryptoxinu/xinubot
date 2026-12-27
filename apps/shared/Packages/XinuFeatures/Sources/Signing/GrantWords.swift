@@ -149,7 +149,7 @@ enum GrantWords {
     let end = Words.moment(Date(millis: grant.notAfter), now: now)
     var pairs: [(String, String?)] = [
       ("Who", "\(bot ?? grant.bot), and no other bot, in \(Words.space(grant.space))"),
-      ("What", what(grant, target: target)),
+      ("What", what(grant, target: target)), ("For now", waitsForSend(grant)),
       ("Service", ActionWords.connector(target)),
       ("Where", place.prefix(1).uppercased() + place.dropFirst()),
       (
@@ -190,6 +190,14 @@ enum GrantWords {
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
     }
+  }
+
+  /// A message that a bot writes has no way out but the owner's own Send, whatever is signed: `send_if_allowed` waits for
+  /// the review of the draft each time (rule 31 of L13b is not built yet).
+  private static func waitsForSend(_ grant: GrantBody) -> String? {
+    guard grant.tool == "draft_message", grant.operation == "send" else { return nil }
+    return
+      "No bot can send by itself in this version. Each message still waits for your Send. This counts once a bot can."
   }
 
   /// The name of the number of the day, which the owner can change where it is drawn anew.

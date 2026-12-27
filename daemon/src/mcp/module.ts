@@ -131,7 +131,10 @@ export function mcpModule(o: McpOptions): DaemonModule {
       registerSystemJob('connections.directory', 'weekly@sun@04:15', () => made.probeListed());
       registerGuide(OWN_APP);
       registerGuide(OWN_APP_SECRET);
-      registerSettings({ bots, after: (t, servers, deviceId) => made.signed(t, servers, deviceId) });
+      registerSettings({
+        ...{ bots, after: (t, servers, deviceId) => made.signed(t, servers, deviceId) },
+        refuses: (r, s) => made.refuses(r, s),
+      });
       registerSubjectRule('mcp:*', '*', 'mcp', ({ account }) =>
         typeof account === 'string' ? [{ kind: 'account', account }] : [],
       );
