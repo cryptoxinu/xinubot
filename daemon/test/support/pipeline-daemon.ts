@@ -104,7 +104,11 @@ const statesOf = (d: WholeDaemon, slug: string): string[] =>
  */
 export async function pipelineDaemon(
   t: TestContext,
-  o: { only?: string[]; people?: { name: string; address: string; audience?: string }[] } = {},
+  o: {
+    only?: string[];
+    people?: { name: string; address: string; audience?: string }[];
+    clockOff?: number;
+  } = {},
 ): Promise<PipelineDaemon> {
   const asked: string[] = [];
   const x = { reads: (() => ({})) as Reads };
@@ -132,7 +136,10 @@ export async function pipelineDaemon(
   };
   // Start the watch before delivery, including for the restarted daemon that uses the real clock.
   const lead = NEAR_MS + PRECISION_MS;
-  const m = await mailDaemon(t, answers, { spaces: ['personal', 'work'], clockOff: -lead });
+  const m = await mailDaemon(t, answers, {
+    spaces: ['personal', 'work'],
+    clockOff: (o.clockOff ?? 0) - lead,
+  });
   const { d } = m;
   const calendars = new FakeCalendars(m.web, systemClock, m.auth);
   for (const name of ['bots', 'trackers', 'scheduler', 'triggers', 'mail', 'calendar-contacts'])
