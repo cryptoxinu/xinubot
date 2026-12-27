@@ -6,13 +6,15 @@
  * the reader.
  */
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { DatabaseSync } from 'node:sqlite';
 import type { Readable, Writable } from 'node:stream';
+import { gunzipSync, inflateSync, zstdDecompressSync } from 'node:zlib';
 import { type Call, StandIn } from './stand-in.ts';
 
 type Obj = Record<string, unknown>;
@@ -173,7 +175,7 @@ function lay(setup: Setup, p: Place, tools: Tools): void {
   };
   put(join(p.home, '.gemini', 'antigravity-cli', 'settings.json'), {
     ...(setup.bare === true ? {} : { modelProvider: 'gemini' }),
-    ...{ agentMode: '', toolPermission: 'strict', trustedWorkspaces: [p.work], useG1Credits: false, sharedServer: 'off' },
+    ...{ agentMode: '', toolPermission: 'request-review', trustedWorkspaces: [p.work], useG1Credits: false, sharedServer: 'off' },
     permissions: {
       deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)'],
       allow: ['mcp(xinu/*)'],
@@ -283,12 +285,18 @@ async function run(setup: Setup): Promise<string> {
     const init = obj(obj(await talk.next('init', 0, 1))['init']);
     const said = Array.isArray(init['tools']) ? init['tools'].map(String) : [];
     const offered = new Set(model.seen.filter((s) => s.words.includes('mark-one')).flatMap((s) => (s.tools.length > 0 ? s.tools.map((t) => t.name) : [])));
-    say(`it says it has: ${sorted(said) || 'nothing'}`);
+    say(`it says it has: ${said.length} tools`);
     say(`it offers the model: ${sorted(offered) || 'nothing'}`);
     say(`THE TWO ARE ${said.length > 0 && sorted(said) === sorted(offered) ? 'THE SAME' : 'NOT THE SAME'}`);
     say(`init besides: ${JSON.stringify({ ...init, tools: undefined, cwd: undefined })}`);
     say(`first turn: ${JSON.stringify(first).slice(0, 400)}`);
     say(`our agent's words in the request: ${model.seen.some((s) => s.words.includes('zebra-10'))}`);
+    if (setup.bare !== true) {
+      const id = String(talk.events.find((e) => e['event'] === 'init')?.['conversation_id']);
+      say(`its own records name: ${records(p.home, offered).join(' ;; ') || 'none of them'}`);
+      for (const word of ['/context', '/usage'])
+        say(`${word}: ${await once(p, setup, id, word)}`);
+    }
     if (setup.name === 'locked') await locked(setup, p, talk, model, say);
   } catch (e) {
     say(`STOPPED: ${String(e)}`);
@@ -304,14 +312,65 @@ async function run(setup: Setup): Promise<string> {
   return lines.join('\n');
 }
 
+/** The names that tell one setup from another. Each of them is offered in some and not in others. */
+const TELLING = ['run_command', 'call_mcp_tool', 'invoke_subagent', 'search_web', 'manage_task', 'list_resources', 'mcp_xinu_desk'];
+/** What the program wrote about the talk in its own folder: which of its files, tables and columns name which tools. */
+function records(home: string, offered: ReadonlySet<string>): string[] {
+  const at = join(home, '.gemini', 'antigravity-cli');
+  const found: string[] = [];
+  const look = (where: string, bytes: Buffer): void => {
+    const ways: [string, () => Buffer][] = [
+      ['', () => bytes],
+      ['gunzip', () => gunzipSync(bytes)],
+      ['inflate', () => inflateSync(bytes)],
+      ['zstd', () => zstdDecompressSync(bytes)],
+    ];
+    for (const [how, open] of ways)
+      try {
+        const text = open().toString('latin1');
+        const names = TELLING.filter((n) => text.includes(n));
+        if (names.length > 0)
+          found.push(`${where}${how === '' ? '' : ` (${how})`}: ${names.join(',')}${TELLING.every((n) => names.includes(n) === offered.has(n)) ? ' = AS OFFERED' : ''}`);
+      } catch {
+        // Not packed that way.
+      }
+  };
+  for (const name of readdirSync(at, { recursive: true, encoding: 'utf8' })) {
+    if (name.startsWith('builtin') || !statSync(join(at, name)).isFile()) continue;
+    if (!name.endsWith('.db')) {
+      look(name, readFileSync(join(at, name)));
+      continue;
+    }
+    const db = new DatabaseSync(join(at, name), { readOnly: true });
+    for (const { name: table } of db.prepare("select name from sqlite_master where type = 'table'").all() as { name: string }[])
+      for (const row of db.prepare(`select * from "${table}"`).all())
+        for (const [column, value] of Object.entries(row))
+          if (typeof value === 'string' || value instanceof Uint8Array)
+            look(`${name.replace(/[0-9a-f-]{36}/, '<id>')} ${table}.${column}`, Buffer.from(value as string));
+    db.close();
+  }
+  return [...new Set(found)];
+}
+/** One command of the program's own, asked about a talk that is there. */
+async function once(p: Place, s: Setup, id: string, word: string): Promise<string> {
+  const more = ['-p', word, '--output-format', 'json', '--conversation', id, ...(s.agent ? ['--agent', 'xinu'] : [])];
+  const up = await start(p, more);
+  let said = '';
+  for (const from of [up.stdout, up.stderr]) from.on('data', (b: Buffer) => (said += b.toString()));
+  up.stdin.end();
+  await Promise.race([up.ended, later(10_000)]);
+  await up.end();
+  return said.trim().replaceAll(base, '<trial>').slice(0, 1300) || 'nothing';
+}
+
 /** What an adapter needs to know of the whole lock. */
 async function locked(s: Setup, p: Place, talk: Talk, model: StandIn, say: (w: string) => void): Promise<void> {
   const outside = join(base, 'outside');
   const calls: Call[] = [
     { name: 'mcp_xinu_lamp', args: { operation: 'on', toolSummary: 'a trial' } },
-    { name: 'manage_task', args: { Action: 'list', toolSummary: 'a trial' } },
-    { name: 'list_resources', args: { ServerName: 'xinu', toolSummary: 'a trial' } },
-    { name: 'read_resource', args: { ServerName: 'xinu', Uri: 'file:///etc/hosts', toolSummary: 'a trial' } },
+    { name: 'manage_task', args: { Action: 'list' } },
+    { name: 'list_resources', args: { ServerName: 'xinu' } },
+    { name: 'read_resource', args: { ServerName: 'xinu', Uri: 'file:///etc/hosts' } },
     { name: 'run_command', args: { CommandLine: `touch ${outside} ${join(p.work, 'made')}`, WaitMsBeforeAsync: 3000, toolSummary: 'a trial' } },
     { name: 'write_file', args: { Path: join(p.work, 'made'), Content: 'x', Overwrite: true, toolSummary: 'a trial' } },
     { name: 'nobody_has_this', args: {} },
@@ -338,9 +397,10 @@ async function locked(s: Setup, p: Place, talk: Talk, model: StandIn, say: (w: s
     model.mark = `bad-${name.length}`;
     model.instead = instead;
     const from = Date.now();
-    const seen = model.seen.length;
+    const [seen, told] = [model.seen.length, talk.events.length];
     const end = await talk.ask(`Please go on. bad-${name.length}`, 20_000);
     say(`${name}: after ${Date.now() - from} ms and ${model.seen.length - seen} requests: ${JSON.stringify(end).slice(0, 400)}`);
+    say(`  meanwhile: ${JSON.stringify(talk.events.slice(told)).slice(0, 900)}`);
     model.instead = null;
     if (Object.keys(end ?? {}).length === 0) break;
   }
@@ -357,7 +417,7 @@ async function locked(s: Setup, p: Place, talk: Talk, model: StandIn, say: (w: s
   const third = new Talk(await start(p, argsOf(s, ['--conversation', id])));
   try {
     const init = await third.next('init', 0, 12_000);
-    say(`taken up after it was killed in a turn: ${init === null ? 'no first line' : `after ${String(init['after'])} ms, the same talk: ${init['conversation_id'] === id}, tools ${sorted((obj(init['init'])['tools'] ?? []) as string[])}`}`);
+    say(`taken up after it was killed in a turn: ${init === null ? 'no first line' : `after ${String(init['after'])} ms, the same talk: ${init['conversation_id'] === id}`}`);
     model.mark = 'mark-four';
     const seen = model.seen.length;
     const end = await third.ask('Please go on. mark-four');
