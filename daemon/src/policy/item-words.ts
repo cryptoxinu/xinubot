@@ -43,6 +43,7 @@ const ACTS: Readonly<Record<string, string>> = {
   'files_write.move': 'move files',
   'files_write.trash': 'put files in the Trash',
   'mail.archive': 'archive your mail',
+  'feeds.*': 'open web addresses',
   'mail.label': 'label your mail',
   'mail.leave_list': 'ask mailing lists to take you off',
   'notes.create': 'create notes',

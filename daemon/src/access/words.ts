@@ -126,6 +126,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.x_search': WEB,
   'web.fetch': WEB,
   'web.check': WEB,
+  'web.feeds': WEB,
   'browse.open': BROWSE,
   'browse.read': BROWSE,
   'browse.picture': BROWSE,

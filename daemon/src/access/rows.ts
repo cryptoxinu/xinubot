@@ -79,6 +79,7 @@ const ON: OnRow[] = [
   op('web.x_search', 'web_search.x_search', 'read', 'L16'),
   op('web.fetch', 'web_fetch.fetch', 'read', 'L16'),
   op('web.check', 'web_check.check', 'read', 'W40'),
+  op('web.feeds', 'feeds.find', 'read', 'W41'),
   op('browse.open', 'browser.open', 'by_call', 'L17'),
   op('browse.read', 'browser.snapshot', 'read', 'L17'),
   op('browse.picture', 'browser.screenshot', 'read', 'L17'),

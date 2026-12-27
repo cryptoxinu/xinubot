@@ -425,6 +425,15 @@
       "lane": "W40"
     },
     {
+      "rowId": "web.feeds",
+      "kind": "operation",
+      "tool": "feeds",
+      "operation": "find",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W41"
+    },
+    {
       "rowId": "browse.open",
       "kind": "operation",
       "tool": "browser",
