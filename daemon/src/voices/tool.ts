@@ -1,6 +1,7 @@
 import type { Json, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
+import { forAnswer } from '../tools/cards/ask-owner.ts';
 import { NONE } from '../tools/labels.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import { requireSizes } from '../tools/memory/index.ts';
@@ -10,7 +11,6 @@ import { type DraftArgs, type Made, NoWay, type Pipeline } from './pipeline.ts';
 import { type SentOrNot, hasChannel, sendIfAllowed } from './ports.ts';
 import { Ambiguous } from './who.ts';
 
-const ANSWER_MS = 24 * 60 * 60_000;
 /** Two calls of a model at their longest, what is read around them, and a send that is let go. */
 const TIMEOUT_MS = 300_000;
 const READ_MS = 30_000;
@@ -161,7 +161,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     const cardId = ctx.cards.create('question', body as unknown as Json);
     return {
       ...{ origin: 'system', content: facts({ status: 'waiting', code: 'ambiguous_target', cardId }) },
-      wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+      wait: forAnswer(ctx),
     };
   }
   /** One that the run was to send. What did not go waits for the owner, and the run waits with its card (R-109). */
