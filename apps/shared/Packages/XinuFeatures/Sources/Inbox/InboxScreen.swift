@@ -31,28 +31,27 @@ struct InboxScreen: View {
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 20)) { _ in
+      let rows = model.suggestions.inbox(cards)
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
           if model.workspace.link == .paused { paused }
           ForEach(newDevices, id: \.id) { device in
             newDevice(device)
-            if device.id != newDevices.last?.id || !kept.isEmpty || !alone.isEmpty || !cards.isEmpty
-            {
+            if device.id != newDevices.last?.id || !kept.isEmpty || !rows.isEmpty {
               Hairline().padding(.horizontal, Space.page)
             }
           }
           if !kept.isEmpty {
             neverSent
-            if !cards.isEmpty { Hairline().padding(.horizontal, Space.page) }
-          }
-          if !alone.isEmpty {
-            suggestions
-            if !cards.isEmpty { Hairline().padding(.horizontal, Space.page) }
+            if !rows.isEmpty { Hairline().padding(.horizontal, Space.page) }
           }
           if isQuiet, !isCentred { nothing.padding(.top, Space.l) }
-          ForEach(cards, id: \.id) { card in
-            block(card)
-            if card.id != cards.last?.id { Hairline().padding(.horizontal, Space.page) }
+          ForEach(rows) { row in
+            switch row {
+            case .card(let card): block(card)
+            case .suggestions(let count): suggestions(count)
+            }
+            if row.id != rows.last?.id { Hairline().padding(.horizontal, Space.page) }
           }
           if !isCentred { past.padding(.top, Space.xl) }
         }
@@ -103,10 +102,8 @@ struct InboxScreen: View {
   private var cards: [CardRecord] { model.needs }
   private var newDevices: [DeviceRecord] { model.workspace.newDevices }
   private var kept: [OutboxItem] { model.workspace.kept }
-  /// Suggestions that no card shows.
-  private var alone: [ProposalRecord] { model.suggestions.alone(beside: cards) }
   private var isQuiet: Bool {
-    cards.isEmpty && newDevices.isEmpty && kept.isEmpty && alone.isEmpty
+    cards.isEmpty && newDevices.isEmpty && kept.isEmpty && model.suggestions.all.isEmpty
   }
 
   private var ranOut: [CardRecord] { model.ranOut(now: model.workspace.now()) }
@@ -189,12 +186,12 @@ struct InboxScreen: View {
     .accessibilityElement(children: .combine).accessibilityIdentifier("inbox.kept")
   }
 
-  private var suggestions: some View {
+  private func suggestions(_ count: Int) -> some View {
     Button {
       go(.suggestions)
     } label: {
       ListRow(
-        Text(alone.count == 1 ? "1 suggestion" : "\(alone.count) suggestions"),
+        Text(count == 1 ? "1 suggestion" : "\(count) suggestions"),
         line: Text("What your bots would like to remember or change.")
       ) {
         Tile("lightbulb")
@@ -248,9 +245,25 @@ struct InboxScreen: View {
       .accessibilityIdentifier("inbox.\(card.kind)")
       let state = status(card)
       let canAnswer = card.state == .open && !state.isWaiting && !stage.busy.contains(card.id)
+      let proposal = model.suggestions.match(card)
+      if let proposal {
+        SuggestionSource(proposal: proposal, roster: model, go: go).padding(.top, Space.m)
+      }
       if canAnswer, case .question(let question) = card.body, (question.options ?? []).count > 2 {
         // More than two answers are read before one is chosen, so they stand in the talk.
         answer(card)
+      } else if canAnswer, case .proposal = card.body, proposal == nil {
+        // A card can arrive before its source. Never fall through to a one-tap acceptance.
+        VStack(alignment: .leading, spacing: Space.s) {
+          Text("The source of this suggestion is not available yet.")
+            .font(Letters.small).foregroundStyle(Tint.text2)
+          if model.workspace.link.isLive {
+            QuietAction(to: Text("Look again"), id: "inbox.proposal.reload") {
+              Task { await model.suggestions.load() }
+            }
+          }
+        }
+        .padding(.top, Space.m)
       } else if canAnswer, let proposal = model.suggestions.record(of: card),
         proposal.kind != .rule
       {

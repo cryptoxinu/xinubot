@@ -146,13 +146,88 @@ import XinuSync
     let other = Samples().card(card.body, by: .bot)
     #expect(model.record(of: other) == nil && model.alone(beside: [other]).count == 75)
     card.body = .proposal(ProposalCard(proposalId: "prp_100", diff: "thing 100", fullAccess: true))
+    #expect(model.match(card)?.id == "prp_100")
     #expect(model.record(of: card) == nil, "only the card offers to turn on full access")
     card.body = .proposal(ProposalCard(proposalId: "prp_100", diff: "thing 100", items: []))
+    #expect(model.match(card)?.id == "prp_100")
     #expect(model.record(of: card) == nil, "the card lets the owner pick individual rows")
     card.body = .proposal(ProposalCard(proposalId: "prp_100", diff: "something else"))
     #expect(model.record(of: card) == nil, "the card shows another text")
     #expect(model.alone(beside: [card]).count == 75)
   }
+
+  @Test func theMostWantedComeFirstAcrossPagesAndOnlyAmongProposals() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let counts: [Int: Int64] = [172: 2, 173: 2, 174: 5]
+    let many = (100..<175).map { n in
+      Self.fact("prp_\(n)", source: ["wantedCount": .integer(counts[n] ?? 0)])
+    }
+    await demo.daemon.turn { daemon in
+      for proposal in many { daemon.suggest(proposal) }
+    }
+    let roster = RosterModel(workspace: workspace)
+    await roster.suggestions.load()
+    let ids = roster.suggestions.all.map(\.id)
+    #expect(ids.count == many.count)
+    #expect(Array(ids.prefix(4)) == ["prp_174", "prp_172", "prp_173", "prp_100"])
+
+    let samples = Samples()
+    var content = RosterContent()
+    content.waiting = [
+      samples.card(Samples.notice(), id: "notice"),
+      samples.card(samples.renewal(2), id: "renewal"),
+      samples.card(samples.approval(expiresIn: 50), id: "a"),
+      samples.card(samples.approval(expiresIn: 5), id: "b"),
+      samples.card(samples.digest(), id: "digest"),
+    ]
+    roster.take(content)
+    let model = roster.suggestions
+    #expect(model.inbox(roster.needs).map(\.id) == ["b", "a", "digest", nil, "renewal", "notice"])
+    for id in ["prp_100", "prp_174"] {
+      let body = ProposalCard(proposalId: id, diff: "walnuts")
+      content.waiting.append(samples.card(.proposal(body), id: id))
+    }
+    roster.take(content)
+    let rows = model.inbox(roster.needs)
+    #expect(rows.map(\.id) == ["b", "a", "digest", "prp_174", nil, "prp_100", "renewal", "notice"])
+    guard case .suggestions(let count) = rows.first(where: { $0.id == nil }) else {
+      Issue.record("The suggestions that have no card are missing")
+      return
+    }
+    #expect(count == 73)
+  }
+
+  #if os(macOS)
+    @Test func theInboxReadsTheSourceAndWarningBeforeItOffersToKeep() async throws {
+      let (demo, workspace) = try await open(.empty)
+      let proposal = Self.fact(
+        tainted: true, source: ["url": .string("https://blog.example/a"), "bot": .string("atlas")])
+      await demo.daemon.suggest(proposal)
+      let roster = RosterModel(workspace: workspace)
+      let stage = Stage(host: workspace, catalog: Catalog(registrations))
+      var content = RosterContent()
+      let body = ProposalCard(proposalId: proposal.id, diff: proposal.diff)
+      content.waiting = [Samples().card(.proposal(body))]
+      roster.take(content)
+      await roster.suggestions.load()
+      let inbox = Heard(InboxScreen(model: roster, stage: stage) { _ in })
+      let words = inbox.words
+      let outside = "Drawn from content you did not write"
+      let warning = try #require(words.firstIndex { $0.contains(outside) })
+      #expect(words[warning].contains("https://blog.example/a"))
+      let origin = SuggestionWords.origin(proposal, now: workspace.now()) { roster.name(of: $0) }
+      let source = try #require(words.firstIndex { $0.contains(origin) })
+      let keep = try #require(words.firstIndex { $0.contains("Keep") })
+      #expect(warning < keep && source < keep)
+      #expect(words.contains { $0.contains("Decline") })
+
+      content.waiting[0].body = .proposal(ProposalCard(proposalId: proposal.id, diff: "other"))
+      roster.take(content)
+      let changed = Heard(InboxScreen(model: roster, stage: stage) { _ in })
+      #expect(changed.words.contains { $0.contains("The source of this suggestion") })
+      #expect(!changed.words.contains { $0.contains("Keep") || $0.contains(origin) })
+    }
+  #endif
 
   @Test func theWordsSayWhereItComesFrom() {
     let name = { (bot: Slug) in Words.space(bot) }

@@ -61,15 +61,7 @@ struct SuggestionCard: View {
       if let reason = SuggestionWords.reason(proposal) {
         Text(MarkedText.attributed(reason)).font(Letters.second).foregroundStyle(Tint.text2)
       }
-      if let words = SuggestionWords.tainted(proposal) {
-        NoteLine(symbol: "exclamationmark.triangle", text: Text(MarkedText.attributed(words)))
-      }
-      let origin = SuggestionWords.origin(proposal, now: workspace.now()) { name($0) }
-      if let thread = SuggestionWords.thread(proposal), roster.threads[thread] != nil {
-        QuietAction(to: Text(verbatim: origin), id: "suggestion.talk") { go(.thread(thread)) }
-      } else {
-        Text(verbatim: origin).font(Letters.small).foregroundStyle(Tint.text2)
-      }
+      SuggestionSource(proposal: proposal, roster: roster, go: go)
       SuggestionActs(proposal: proposal, roster: roster, stage: stage, go: go)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -79,6 +71,29 @@ struct SuggestionCard: View {
   }
 
   private func name(_ bot: Slug) -> String { roster.name(of: bot) }
+}
+
+/// Read before the answer in both Suggestions and Needs you.
+struct SuggestionSource: View {
+  let proposal: ProposalRecord
+  let roster: RosterModel
+  let go: (Place) -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      if let words = SuggestionWords.tainted(proposal) {
+        NoteLine(symbol: "exclamationmark.triangle", text: Text(MarkedText.attributed(words)))
+      }
+      let origin = SuggestionWords.origin(proposal, now: roster.workspace.now()) {
+        roster.name(of: $0)
+      }
+      if let thread = SuggestionWords.thread(proposal), roster.threads[thread] != nil {
+        QuietAction(to: Text(verbatim: origin), id: "suggestion.talk") { go(.thread(thread)) }
+      } else {
+        Text(verbatim: origin).font(Letters.small).foregroundStyle(Tint.text2)
+      }
+    }
+  }
 }
 
 extension RosterModel {

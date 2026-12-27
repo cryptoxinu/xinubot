@@ -13,7 +13,10 @@ public final class Suggestions {
     fileprivate let task: Task<Void, Never>
   }
 
-  private(set) var all: [ProposalRecord] = []
+  private(set) var all: [ProposalRecord] = [] {
+    didSet { byId = Dictionary(all.map { ($0.id, $0) }) { first, _ in first } }
+  }
+  private var byId: [ProposalId: ProposalRecord] = [:]
   private(set) var isLoaded = false
   private(set) var problem: String?
   /// Answered here a moment ago, and not sent yet.
@@ -37,10 +40,19 @@ public final class Suggestions {
 
   func load() async {
     do {
-      all = try await workspace.openProposals()
+      // Pages come in id order. Keep that order for ties, including older servers with no count.
+      let proposals = try await workspace.openProposals()
+      all = proposals.sorted { Self.wanted($0) > Self.wanted($1) }
       isLoaded = true
       problem = nil
     } catch is CancellationError {} catch { problem = Words.problem(error) }
+  }
+
+  static func wanted(_ proposal: ProposalRecord) -> Int64 {
+    guard case .integer(let count)? = SuggestionWords.source(proposal, "wantedCount") else {
+      return 0
+    }
+    return max(0, count)
   }
 
   /// The inbox and the list take their choices only from a proposal card made by the engine.
@@ -58,11 +70,19 @@ public final class Suggestions {
     }
   }
 
+  /// Even a card with its own actions needs the source of the exact change it shows.
+  func match(_ card: CardRecord) -> ProposalRecord? {
+    guard let body = Self.shown(card), let proposal = byId[body.proposalId],
+      proposal.diff == body.diff
+    else { return nil }
+    return proposal
+  }
+
   /// Full access and individual rows have choices of their own on the card.
   func record(of card: CardRecord) -> ProposalRecord? {
-    guard let body = Self.shown(card), body.fullAccess != true, body.items == nil
+    guard case .proposal(let body) = card.body, body.fullAccess != true, body.items == nil
     else { return nil }
-    return all.first { $0.id == body.proposalId && $0.diff == body.diff }
+    return match(card)
   }
 
   /// What runs later without another question, and what the daemon would not take otherwise.
