@@ -58,6 +58,18 @@ describe('checks.each', () => {
     it(`${name} fails for its fault, and nothing else does`, () => assert.deepEqual(each[name](), [name]));
 });
 
+describe('placeholder_left', () => {
+  for (const text of ['{{name}}', '[date]', 'TODO', 'Lorem ipsum dolor', 'Name: ______'])
+    it(`"${text}" is no text`, () =>
+      assert.deepEqual(found([withOwn(text)], { more: [para(text)] }), ['placeholder_left']));
+  it('a word of another language is none', () =>
+    assert.deepEqual(found([withOwn('Es todo.')], { more: [para('Es todo.')] }), []));
+  it('a field without a value stands as its name, and keeps the document open', () => {
+    const page = PAGE.replace('3 March 2027', '[day]');
+    assert.deepEqual(found([page], { values: { sum: '480.00 EUR' } }), ['placeholder_left']);
+  });
+});
+
 describe('field.place', () => {
   it('a value that stands elsewhere on the page and not at its place does not count', () =>
     assert.deepEqual(found([`${PAGE.replace('3 March 2027', '4 March 2027')}\n3 March 2027`]), [

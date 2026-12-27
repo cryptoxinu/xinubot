@@ -37,7 +37,8 @@ export interface Wanted {
 
 /** Of a letter and a one-pager (rule 8). */
 const MOST_PAGES: Partial<Record<DocKind, number>> = { one_pager: 1, letter: 2 };
-const PLACEHOLDER = /\{\{[^}]*\}\}|\[[^\]]{1,60}\]|\b(?:TBD|TODO|XXX+)\b|lorem ipsum|_{4,}/i;
+/** In capitals alone: "todo" is a word in Spanish. */
+const PLACEHOLDER = /\{\{[^}]*\}\}|\[[^\]]{1,60}\]|\b(?:TBD|TODO|XXX+)\b|[Ll]orem ipsum|_{4,}/;
 const shortly = (text: string): string => (text.length > 60 ? `${text.slice(0, 60)}…` : text);
 
 /** Everything that keeps a file from being finished (rules 7 to 9, 12). Empty: it is. */
