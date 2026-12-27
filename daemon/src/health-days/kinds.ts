@@ -124,7 +124,7 @@ export function countOn(t: Tx, now: number): HealthState {
   return put(t, { ...kept, revision: kept.revision + 1 }, now);
 }
 function put(t: Tx, kept: Kept, now: number): HealthState {
-  writeMeta(t, 'health_kinds', kept as unknown as Json, now);
+  writeMeta(t, 'health_kinds', kept, now);
   return tell(t);
 }
 /** Each app drops the numbers that it shows, and asks again. */

@@ -21,7 +21,14 @@ import { IS_CHECKPOINT } from '../store/purge.ts';
 import { unionLabels } from '../store/tx.ts';
 import { restoredAt } from '../restore/restored.ts';
 import type { Executor } from '../tools/executor.ts';
-import { HEALTH, NONE, holdsEarlierHealth, holdsHealth, withoutHealth } from '../tools/labels.ts';
+import {
+  HEALTH,
+  NONE,
+  holdsEarlierHealth,
+  holdsHealth,
+  ofHealthRun,
+  withoutHealth,
+} from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { besideOf } from './beside.ts';
 import type { Checkpoints } from './checkpoint.ts';
@@ -530,6 +537,10 @@ export class Worker implements RunWorker {
   #mayNotRead(run: Run, { code }: ErrorBody): boolean {
     return code === 'provider_not_allowed' && this.#holdsHealth(run);
   }
+  /** The model that was at it with such a number is out of reach, and no other may take its place. */
+  #isLeftAlone({ id }: Run, { code }: ErrorBody): boolean {
+    return OUT_OF_REACH.has(code) && this.#p.store().readTx((r) => holdsHealth(ofHealthRun(r, id)));
+  }
   /** Code answers in the place of a model: with the numbers as they are, and why nobody says more (R-642). */
   #plainNumbers(ctx: RunContext, screen: Screen | null): RunOutcome {
     const { run } = ctx;
@@ -551,7 +562,7 @@ export class Worker implements RunWorker {
   #ended(ctx: RunContext, screen: Screen | null, error: ErrorBody): RunOutcome {
     const { run } = ctx;
     const { code, message, details, retryable } = error;
-    if (this.#mayNotRead(run, error)) return this.#plainNumbers(ctx, screen);
+    if (this.#mayNotRead(run, error) || this.#isLeftAlone(run, error)) return this.#plainNumbers(ctx, screen);
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
     // Long work does not end with a lost line or a plan that is used up: it waits, and tries again by itself.
@@ -814,6 +825,7 @@ const roleOf = (run: Run): 'background' | 'talk' => (run.tier === 'background' ?
 const LONG_CALLS = 10;
 /** The provider does not answer now, and may later. */
 const AWAY: ReadonlySet<string> = new Set(['provider_capacity', 'provider_quota', 'timeout']);
+const OUT_OF_REACH: ReadonlySet<string> = new Set([...AWAY, 'provider_error', 'provider_auth']);
 const GOES_ON =
   ': your work on this goes on from the record above. Do what comes next in it, and nothing that is done a second time.';
 /** On the subscription a turn begins with a message, also when nothing has come and the work only goes on. */
