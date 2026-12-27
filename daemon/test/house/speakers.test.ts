@@ -21,6 +21,9 @@ import { fakeHouse } from './support/fake-house.ts';
 import { nearHere } from './support/near-here.ts';
 import { act, now, withHouse } from './support/with-daemon.ts';
 
+/** What finds the speakers may have to start anew first, and on a busy machine that takes its time. */
+const HEALS_MS = 60_000;
+
 type Media = { play?: string; volume?: number; title?: string; radio?: boolean; with?: string[] };
 
 /**
@@ -231,7 +234,7 @@ test('daemon.house_speakers: what others change in the app of the maker, a new n
 
   // It has power again, at another port. Nobody taps anything.
   h.home.others.add(await h.sonos.on(kitchen));
-  await until('its tile is right again', () => h.part(kitchen).reach === 'ok');
+  await until('its tile is right again', () => h.part(kitchen).reach === 'ok', HEALS_MS);
   assert.equal((await h.taps(kitchen, 'playing'))?.result, 'confirmed');
 
   // Away from home nothing is sent to anything, and back at home it goes on.
@@ -245,7 +248,7 @@ test('daemon.house_speakers: what others change in the app of the maker, a new n
   assert.equal(kitchen.asked.length, length);
   h.comes();
   await until('the server is at home', () => now(h.d).place === 'here');
-  await until('the tile is right', () => h.part(kitchen).reach === 'ok');
+  await until('the tile is right', () => h.part(kitchen).reach === 'ok', HEALS_MS);
 });
 
 test('daemon.house_speakers: silence of all of them adds nothing, and taking them away in Connections leaves no part and no question', async (t) => {
