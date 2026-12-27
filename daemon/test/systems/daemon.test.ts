@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -69,22 +68,25 @@ test('system.propose, tells.tested: a draft that does not show what it says is n
     [{ ...s, manifest: { ...s.manifest, uses: ['a key'] } }, /not built yet/],
     [withFile(s, 'src/pull.mjs', "import { request } from 'node:https';"), /cannot use node:https/],
   ];
+  // A run rests after five calls in a row that failed, so there are three of them, and each reads the page.
+  const calls: [Turn, RegExp][] = [
+    ...drafts.map(([draft, what]): [Turn, RegExp] => [tries(draft), what]),
+    [system('propose', { slug: 'morning-prices' }), /there is no such draft/],
+    [tries(s, { step: 'pull' }), /tried, and not kept/],
+  ];
+  const parts = [calls.slice(0, 4), calls.slice(4, 8), calls.slice(8)];
   const y = await systemDay(
     t,
-    [
-      reads(PRICES),
-      ...drafts.map(([draft]) => tries(draft)),
-      system('propose', { slug: 'morning-prices' }),
-      tries(s, { step: 'pull' }),
-      says('It does not work yet.'),
-    ],
+    parts.flatMap((part) => [reads(PRICES), ...part.map(([turn]) => turn), says('It does not work yet.')]),
     sites,
   );
-  assert.equal(await y.d.ask(await y.d.thread(), `Watch ${PRICES}`), 'succeeded', logOf(y.d));
-  const back = answers(y, 2);
-  drafts.forEach(([, what], i) => assert.match(back[i] ?? '', what, `draft ${i}`));
-  assert.match(back[drafts.length] ?? '', /there is no such draft/);
-  assert.match(back[drafts.length + 1] ?? '', /tried, and not kept/);
+  const thread = await y.d.thread();
+  for (const [n, part] of parts.entries()) {
+    const from = y.d.script.seen.length;
+    assert.equal(await y.d.ask(thread, `Watch ${PRICES}`), 'succeeded', logOf(y.d));
+    const back = answers(y, from + 2);
+    part.forEach(([, what], i) => assert.match(back[i] ?? '', what, `part ${n}, call ${i}`));
+  }
   assert.deepEqual(y.d.rows('SELECT 1 FROM system_versions'), []);
   assert.deepEqual([y.notices('system_keep'), y.cards()], [[], []]);
   y.d.script.check();
@@ -231,10 +233,10 @@ test('step.manual, remove.undo: kept with one tap, started once for each tap, pa
   );
   const back = answers(y, 3);
   assert.match(back[0] ?? '', /started|at work/);
-  assert.match(back[2] ?? '', /"health":"ok"/);
+  assert.match(back[2] ?? '', /health\W+ok\W/);
   assert.match(back[3] ?? '', /src\/count\.mjs/);
   assert.match(back[5] ?? '', /A system is a small folder/);
-  assert.match(back[6] ?? '', /"status":"removed"/);
+  assert.match(back[6] ?? '', /status\W+removed\W/);
   await until(
     'the last one is over',
     () => d.rows("SELECT 1 FROM occurrences WHERE state IN ('due', 'running')").length === 0,
@@ -333,21 +335,26 @@ gives({
       d.phone.drop();
       const child = join(import.meta.dirname, 'child.ts');
       const first = await d.asProcess({ XINU_FAULT: `${point}:1` }, child);
+      let end: unknown = null;
+      void first.ended.then((e) => (end = e));
+      t.diagnostic('the first one works');
       await beginNow(d.phone);
-      const tapped = await refused(y.start('counter', 'count'));
+      t.diagnostic(`tapped: ${await refused(y.start('counter', 'count'))}`);
       // A point that this work never passes would else be waited for without an end.
-      const late = AbortSignal.timeout(90_000);
-      const alive = once(late, 'abort').then(
-        () => `it still runs: ${tapped} ${first.lines().slice(-20).join('')}`,
-      );
-      assert.deepEqual(await Promise.race([first.ended, alive]), { code: null, signal: 'SIGKILL' });
+      await until('the first one is killed', () => end !== null, 90_000).catch((e: unknown) => {
+        throw new Error(first.lines().slice(-20).join('\n'), { cause: e });
+      });
+      assert.deepEqual(end, { code: null, signal: 'SIGKILL' });
+      t.diagnostic('it was killed');
       const second = await d.asProcess({}, child);
       await beginNow(d.phone);
-      const end = performance.now() + 90_000;
+      t.diagnostic('the second one works');
+      const late = performance.now() + 90_000;
       while ((await y.one('counter')).runs.filter((r) => r.result === 'report').length === 0) {
-        if (performance.now() > end) assert.fail(second.lines().slice(-30).join(''));
+        if (performance.now() > late) assert.fail(second.lines().slice(-30).join('\n'));
         await d.phone.sync();
       }
+      t.diagnostic('the run is there');
       await second.helper.call('daemon.shutdown', {});
       await second.ended;
       const one = (sql: string): number => d.rows(sql).length;

@@ -35,6 +35,7 @@ test('backup.keep: a set brings back what is in force, its code, its runs and th
     logOf(was),
   );
   await was.phone.answer(y.notices('system_keep')[0]?.id ?? '', { action: 'other' });
+  await y.noon();
   await y.morning(2);
   await y.morning(2);
   const tables = (d: WholeDaemon) =>

@@ -41,13 +41,14 @@ test('journey.OJ75: one sentence, and then thirty mornings that say only the thr
   const thread = await d.thread();
   const words = `Pull ${PRICES} every morning and tell me only when something matters, say under 100.`;
   assert.equal(await d.ask(thread, words), 'succeeded', logOf(d));
-  assert.match(y.back(), /"status":"on"/, y.back());
+  assert.match(y.back(), /status\W+on\W/, y.back());
   assert.equal(y.asked(), 0, 'nobody signs for an address that they gave themselves');
   assert.deepEqual(y.cards(), [], 'nothing was under 100, so there is no report');
   assert.match(y.notices('system_made')[0]?.text ?? '', /pull runs .*7:00.* only when: A price is under 100/);
   assert.equal(y.notices('system_keep')[0]?.state, 'superseded', 'the offer is over once it runs');
   const requests = d.script.seen.length;
 
+  await y.noon();
   for (day = 1; day <= 30; day++) await y.morning(1);
   const told = y.cards();
   assert.equal(told.length, 3, JSON.stringify(told));
@@ -62,7 +63,7 @@ test('journey.OJ75: one sentence, and then thirty mornings that say only the thr
   assert.match(view.system.steps[0]?.line ?? '', /^Ran .*, nothing to tell$/);
 
   assert.equal(await d.ask(thread, 'Also tell me when a row is new.'), 'succeeded', logOf(d));
-  assert.match(y.back(), /"version":2/, y.back());
+  assert.match(y.back(), /version\W+2\W/, y.back());
   hasRice = true;
   await y.morning(1);
   assert.match(y.cards().at(-1) ?? '', /Rice costs 140/);
@@ -127,6 +128,7 @@ test('journey.OJ74: "be my stock picker" shows its first pick at once, and one t
   assert.equal(y.stored('stock-picker')?.['state'], 'on');
   assert.equal(y.asked(), 0);
   const requests = d.script.seen.length;
+  await y.noon();
   for (day = 1; day <= 30; day++) await y.morning(2);
 
   const told = y.cards().slice(1);
@@ -198,6 +200,7 @@ test('journey.S14: from a wish to thirty reports with one signature', async (t) 
   assert.deepEqual({ ...authority, keyId: '' }, { by: 'signed', keyId: '', inputs: [own] });
   const requests = d.script.seen.length;
   const before = y.cards().length;
+  await y.noon();
   for (day = 1; day <= 30; day++) await y.morning(2);
   assert.equal(y.cards().length - before, 30, 'each report has come');
   assert.deepEqual([y.asked(), d.script.seen.length], [1, requests]);
