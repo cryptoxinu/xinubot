@@ -398,6 +398,15 @@
       "lane": "L16"
     },
     {
+      "rowId": "web.check",
+      "kind": "operation",
+      "tool": "web_check",
+      "operation": "check",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W40"
+    },
+    {
       "rowId": "browse.open",
       "kind": "operation",
       "tool": "browser",

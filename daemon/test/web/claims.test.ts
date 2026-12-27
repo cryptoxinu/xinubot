@@ -54,7 +54,14 @@ test('claims.quote: changed digits, changed words and joined pieces are not foun
 test('claims.quote: a word or a number that is cut in two is another one', () => {
   for (const quote of [
     ...['The Fjell weighs 1', 'The Fjell weighs 1,2', '200 g and costs', '349 - it isn', 'it isn’t sugar'],
-    ...['Revenue rose by 12', 'to €4.5', '4.5 million in 2024', 'million in 2024', 'en under 3', '20 people came'],
+    ...[
+      'Revenue rose by 12',
+      'to €4.5',
+      '4.5 million in 2024',
+      'million in 2024',
+      'en under 3',
+      '20 people came',
+    ],
     ...['Between 10', 'came at 10', '10 of B12', 'and 2**10 of B1'],
   ])
     assert.ok(!has(quote), quote);
@@ -71,9 +78,35 @@ test('claims.quote: where no space stands between words, a quote begins and ends
 });
 
 test('claims.number: a number is found as a number of its own, with the unit that it has', () => {
-  for (const n of ['1,200 g', '1200 g', '1200', '$349', '12%', '12 percent', '€4.5 million', '14', '900g', '1300', 'about 1300'])
+  for (const n of [
+    '1,200 g',
+    '1200 g',
+    '1200',
+    '$349',
+    '12%',
+    '12 percent',
+    '€4.5 million',
+    '14',
+    '900g',
+    '1300',
+    'about 1300',
+  ])
     assert.equal(number(n), 'found', n);
-  for (const n of ['349', '€349', '12', '4.5', '€4.5', '€4.5 billion', '900', '-14', '10', '20', '2024', '14 of iron', 'under 1300'])
+  for (const n of [
+    '349',
+    '€349',
+    '12',
+    '4.5',
+    '€4.5',
+    '€4.5 billion',
+    '900',
+    '-14',
+    '10',
+    '20',
+    '2024',
+    '14 of iron',
+    'under 1300',
+  ])
     assert.equal(number(n), 'as_part', n);
   for (const n of ['1,201 g', '120', '34', '23', '210', '1.200', '45']) assert.equal(number(n), 'absent', n);
   for (const n of ['many', '10-20', '3 May 2026']) assert.equal(number(n), 'not_one', n);
@@ -81,7 +114,12 @@ test('claims.number: a number is found as a number of its own, with the unit tha
 
 test('claims.number: each number of a claim stands in its proof', () => {
   const proof = 'Revenue rose by 12% to €4.5 million in 2024';
-  for (const claim of ['It rose by 12 percent', 'In 2024 it was 4.5 million', 'It rose [s3]', 'It was €4.5 mn'])
+  for (const claim of [
+    'It rose by 12 percent',
+    'In 2024 it was 4.5 million',
+    'It rose [s3]',
+    'It was €4.5 mn',
+  ])
     assert.equal(unprovedNumber(claim, proof), null, claim);
   assert.equal(unprovedNumber('It rose by 21% to €4.5 million', proof), '21%');
   assert.equal(unprovedNumber('It was $4.5 million', proof), '$4.5 million');
@@ -114,7 +152,13 @@ test('claims.outline: names and texts of a page count, and what a field holds do
 });
 
 test('claims.linear: a page that is made to be slow is not', () => {
-  for (const text of ['['.repeat(48_000), '1,'.repeat(24_000), '`'.repeat(48_000), '1 234'.repeat(9_000), 'aa-'.repeat(16_000)]) {
+  for (const text of [
+    '['.repeat(48_000),
+    '1,'.repeat(24_000),
+    '`'.repeat(48_000),
+    '1 234'.repeat(9_000),
+    'aa-'.repeat(16_000),
+  ]) {
     const began = performance.now();
     const page = passagesOf(text);
     quoteIn(page, 'aa-aa-aa-aa');

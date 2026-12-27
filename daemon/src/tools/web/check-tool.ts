@@ -1,5 +1,5 @@
 import type { JsonObject, Labels } from '@xinu/proto';
-import type { BlobStore, Store } from '../../store/index.ts';
+import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { FROM_WEB, citedIn, factsIn, webResult } from '../../web/results.ts';
 import { type StoredCall, type StoredResult, readJson } from '../stored.ts';
@@ -130,7 +130,9 @@ function proofOf({ claim, quote, number }: Claim, read: Read | undefined): Spot 
   if (figure === 'as_part')
     return `This number stands there only with another sign or unit, or as a part of a span, a time or a name.${more}`;
   if (figure === 'absent')
-    return quote === undefined ? `This number does not stand there.${more}` : 'The quote has not this number.';
+    return quote === undefined
+      ? `This number does not stand there.${more}`
+      : 'The quote has not this number.';
   const other = unprovedNumber(claim, `${quote ?? ''}\n${number ?? ''}`);
   if (other !== null) return `The claim says ${other}, and its proof does not. Prove each number of a claim.`;
   return spot ?? figure ?? 'It has nothing to look for.';

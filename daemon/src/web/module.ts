@@ -201,6 +201,7 @@ export function webModule(o: WebOptions): DaemonModule {
       });
       registerFacts(FETCH_TOOL, 'fetch', ['address']);
       registerLinks(FETCH_TOOL, pageLinks);
+      registerFacts(CHECK_TOOL, 'check', []);
       // Its excerpts are pieces of pages whose links the reading of them has given already.
       registerLinks(CHECK_TOOL, () => [], { opens: false });
       registerFacts(SEARCH_TOOL, '*', ['sink']);

@@ -39,8 +39,7 @@ export function passagesOf(text: string): Passage[] {
 }
 
 const FIELD = /^(?:textbox|searchbox|combobox|spinbutton|slider)$/;
-const OUTLINED =
-  /^ *(?:- )?([\w-]+)(?: ("(?:[^"\\]|\\.)*"))?(?: \[[^\]]*\])*(?: <[^>\s]*>)?(?:: (.*))?$/;
+const OUTLINED = /^ *(?:- )?([\w-]+)(?: ("(?:[^"\\]|\\.)*"))?(?: \[[^\]]*\])*(?: <[^>\s]*>)?(?:: (.*))?$/;
 /** The same for the outline of a browser. What stands in a field is left out: the bot may have typed it there itself. */
 export const passagesInOutline = (outline: string): Passage[] =>
   outline.split('\n').flatMap((row) => {
@@ -146,10 +145,7 @@ function cuts(p: Passage, from: number, to: number, figures: readonly Figure[]):
   return figures.some((f) => {
     const isIn = f.start >= from && f.end <= to;
     if (!isIn) return f.start < to && f.end > from;
-    return (
-      (f.start === from && isLed(p.slice(0, from))) ||
-      (f.end === to && isFollowed(p.slice(to)))
-    );
+    return (f.start === from && isLed(p.slice(0, from))) || (f.end === to && isFollowed(p.slice(to)));
   });
 }
 
@@ -192,7 +188,8 @@ export function numberIn(passages: readonly Passage[], number: string): NumberFo
       const [left, right] = [passage.slice(0, f.start).trimEnd(), passage.slice(f.end).trimStart()];
       if (!isSame || !left.endsWith(before) || !right.startsWith(after)) continue;
       const isCut =
-        goesOn(left.slice(0, left.length - before.length), before) || goesOn(after, right.slice(after.length));
+        goesOn(left.slice(0, left.length - before.length), before) ||
+        goesOn(after, right.slice(after.length));
       if (!isCut) return { passage, from: f.start, to: f.end };
     }
   return isNear ? 'as_part' : 'absent';

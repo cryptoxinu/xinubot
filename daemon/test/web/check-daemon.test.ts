@@ -24,7 +24,12 @@ test('daemon.web_check: a bot finds the check, and reads what is proved and what
       call('tool_search', { op: 'search', query: 'check the quotes and numbers' }),
       call('web_fetch', { op: 'fetch', urls: ['https://example.org/dal'] }),
       call('tool_call', { op: 'call', name: 'web_check', operation: 'check', args: { claims } }),
-      { events: [{ text: 'It weighs 900 g [s1].\n\n## Not proved\n\nThat it weighs 800 g.' }, { stop: 'end' }] },
+      {
+        events: [
+          { text: 'It weighs 900 g [s1].\n\n## Not proved\n\nThat it weighs 800 g.' },
+          { stop: 'end' },
+        ],
+      },
     ],
     { web },
   );
