@@ -83,7 +83,7 @@ test('daemon.reply: a mail of the morning becomes a draft, waits without a grant
   await until('the card of the morning is there', () => digests().length === 1);
   const [morning] = digests();
   const [asks] = (JSON.parse(String(morning?.['body'])) as DigestCard).items;
-  assert.deepEqual(asks?.actions, ['open', 'draft_reply', 'dismiss']);
+  assert.deepEqual(asks?.actions, ['draft_reply', 'open', 'dismiss']);
 
   // -- One tap: a chat of its own, in which a draft lies on its card.
   const letter = {
