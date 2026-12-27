@@ -17,7 +17,7 @@ import { takeValueBack, useOffered } from '../vault/items.ts';
 import { usedLine } from '../vault/replaced.ts';
 import type { Kind } from '../vault/kinds.ts';
 import { closeLegOf, closeRunOf, mendedFor } from './ends/close.ts';
-import { answeredEnd, answeredEnds, closeOldEnds } from './ends/offer.ts';
+import { answeredEnd, answeredEnds, closeOldEnds, withdrawEnd } from './ends/offer.ts';
 import { valuesFrom } from './inputs/ask.ts';
 import {
   type InputValue,
@@ -234,8 +234,9 @@ export function tasksModule(): DaemonModule {
       function notThis(
         t: Tx,
         m: { id: string; threadId: string; bot: string; runId: string },
-        last: { task: string; words: string },
+        last: { runId: string; task: string; words: string },
       ): undefined {
+        withdrawEnd(t, last.runId);
         const deviceId = String(
           t.prepare('SELECT device_id FROM messages WHERE id = ?').get([m.id])?.['device_id'],
         );

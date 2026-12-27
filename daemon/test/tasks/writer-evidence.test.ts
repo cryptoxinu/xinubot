@@ -168,6 +168,27 @@ test('writer-evidence: one word that the writer has left out is enough to be ask
   assert.deepEqual(missedBy({ ...p, steps, rules: [{ words: 'Never book' }] }, said), []);
 });
 
+test('writer-evidence: a moment that the writer tells in its own words is kept in those of the owner, and is no step', () => {
+  const read = (words: string) => {
+    const said = [typed(words)];
+    const whole = [{ messageId: 'msg_1', start: 0, end: words.length }];
+    const o = { id: TASK_ID, places: NO_PLACES, at: 0, taken: new Set<string>(), madeBy: 'owner' as const };
+    const p = {
+      ...{ ...TRAVEL_WRITTEN, title: 'Meal plan', when: 'Whenever I ask for a meal plan', inputs: [] },
+      ...{ sources: [{ label: 'Ladle' }], steps: [], rules: [] },
+    };
+    const { task, missed } = madeOf(p, said, { ...o, whole });
+    return [task.when, task.steps.map((s) => s.text), task.rules.map((r) => r.words), missed];
+  };
+  assert.deepEqual(read('I would like it if you kept to this: for a meal plan, check Ladle.'), [
+    'I would like it if you kept to this: for a meal plan',
+    ...[[], [], []],
+  ]);
+  // What is a rule stays one, and what the writer said nothing of is handed back.
+  assert.deepEqual(read('Never order anything: for a meal plan, check Ladle.')[2], ['Never order anything']);
+  assert.deepEqual(read('Keep to this: with my codes, check Ladle.')[3], ['with my codes']);
+});
+
 test('writer-evidence: a number with a comma is kept whole, whether the writer leaves it out or is away', () => {
   const words =
     'Whenever I ask for a hotel, look at Innfinder, never go below $1,200, then tell me what 1,500 euros would get me.';

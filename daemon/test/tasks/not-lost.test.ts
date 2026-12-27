@@ -82,13 +82,10 @@ test('what a stop left open is worked after the next start: what is too long is 
   assert.match(told[1] ?? '', /I could not keep that: it is too long\. Say it in fewer words\./);
   assert.match(told[0] ?? '', /Learnt as \*\*Meal plan\*\*/);
   // The run has ended long ago, and the model is asked to write it up all the same.
-  // "I would like it if you kept to this" stood nowhere in what it made of it, so that is handed back to it once.
-  const [first = '', ...more] = after
-    .writers()
-    .map((seen) => seen.blocks.map((b) => b.text ?? b.body).join('\n'));
-  assert.doesNotMatch(first, /<missed>/);
-  assert.equal(more.length, 1);
-  assert.match(more[0] ?? '', /<missed>[^]*I would like it if you kept to this/);
+  assert.equal(after.writers().length, 1);
+  // It told the moment in its own words. Those of the owner are kept, and no part of them became a step.
+  const { when, steps } = after.task('meal-plan') ?? {};
+  assert.deepEqual([when, steps], ['I would like it if you kept to this: for a meal plan', []]);
   assert.equal(after.task('trip')?.rules.length, 0);
   assert.deepEqual(after.rows("SELECT 1 FROM taught WHERE state = 'open'"), []);
 });

@@ -16,6 +16,7 @@ import { bannedActs, isOnlySites, siteBansIn } from './bans.ts';
 import { boundIn, checkFor, isPartlyOnly, isPartlyWithout, mayBeLimit } from './checks.ts';
 import {
   besideIt,
+  clauses,
   isNamed,
   isRule,
   leftOut,
@@ -28,7 +29,7 @@ import {
 import { giveItem, isOfAnother } from './items.ts';
 import type { KeptItem, Said } from './said.ts';
 import { withoutStandIns } from './voice.ts';
-import { COMMA } from './words.ts';
+import { COMMA, isAsking, meant } from './words.ts';
 
 /** What the writer answers, or code by itself. Nothing in it counts before it was held against the owner's words. */
 export interface Proposal {
@@ -138,6 +139,27 @@ export function titleFrom(said: string): string {
   return words === '' ? 'New task' : words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/**
+ * "I would like it if you kept to this: for a meal plan, check Ladle." The writer tells the moment in words of its own,
+ * and the owner says it right after the words that lead up to it. Both are kept together, so that nothing is lost.
+ */
+function momentAfterLead(said: readonly Said[], when: string): Span | null {
+  const [first] = said;
+  if (first === undefined) return null;
+  const { messageId, words } = first;
+  const [lead, next] = clauses(words, { messageId, start: 0, end: words.length });
+  if (lead === undefined || next === undefined) return null;
+  const at = { ...lead, end: next.end };
+  if (isRule(wordsAt(said, at))) return null;
+  return isToldBy(when, wordsAt(said, next)) ? at : null;
+}
+/** Whether what the writer says of the moment holds all that these words are about. */
+function isToldBy(when: string, words: string): boolean {
+  const told = meant(when);
+  const about = [...meant(words)].filter((w) => !isAsking(w));
+  return about.length > 0 && about.every((w) => told.has(w));
+}
+
 /** Makes a task of a proposal: only what the owner's words hold, with where each part stands in them (R-371, point 4). */
 export function madeOf(
   p: Proposal,
@@ -165,10 +187,12 @@ export function madeOf(
     if (at === null && clean(words) !== '') doubt(`${what} "${short(words, 60)}"`);
     return at;
   };
-  const whenAt = placeOf(said, p.when);
+  const whenAt = placeOf(said, p.when) ?? momentAfterLead(said, p.when);
   const when = short(whenAt === null ? firstWords(said) : wordsAt(said, whenAt), LIMITS.text);
   const title = titleOf(said, p.title, when);
-  used.push(whenAt ?? placeOf(said, when) ?? { messageId: '', start: 0, end: 0 });
+  // Where the writer quoted nothing, the first words stand in for the moment. A rule among them is still a rule.
+  const isOwnRule = whenAt === null && isRule(when) && !isToldBy(p.when, when);
+  used.push(...(isOwnRule ? [] : [whenAt ?? placeOf(said, when) ?? []].flat()));
 
   const sites = sitesSaid(said);
   const sources: TaskSource[] = [];
