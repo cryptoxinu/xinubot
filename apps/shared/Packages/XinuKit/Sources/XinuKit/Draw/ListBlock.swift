@@ -68,7 +68,7 @@ struct ListView: View {
   ) -> some View {
     let line = RowView(row: row, ends: ends)
     if let swaps, let place = swaps.place(of: row) {
-      WordMenu(id: "kit.swap.\(block.id).\(place)") {
+      let menu = WordMenu(id: "kit.swap.\(block.id).\(place)") {
         swaps.buttons(place, in: model, reduceMotion: reduceMotion)
       } words: {
         HStack(spacing: KitSpace.row) {
@@ -77,7 +77,12 @@ struct ListView: View {
         }
       }
       .accessibilityLabel(Text(verbatim: row.spoken(clock)))
-      .accessibilityActions { swaps.buttons(place, in: model, reduceMotion: reduceMotion) }
+      // The closed menu itself offers each swap, on the same element that speaks the row.
+      swaps.others(place).reduce(menu) { menu, other in
+        menu.accessibilityAction(named: Text(verbatim: swaps.actionName(other))) {
+          swaps.swap(place, other, in: model, reduceMotion: reduceMotion)
+        }
+      }
     } else {
       line
     }

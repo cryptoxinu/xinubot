@@ -85,6 +85,10 @@ struct TreeSwaps {
         .prefix(Self.most))
   }
 
+  func actionName(_ other: Int) -> String {
+    KitWords.swap(with: block.nodes[shown[other]].treeName)
+  }
+
   @MainActor func swap(_ one: Int, _ other: Int, in model: KitModel, reduceMotion: Bool) {
     let order = Rules.swapped(block.nodes.map(\.id), shown[one], shown[other])
     withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
@@ -94,7 +98,7 @@ struct TreeSwaps {
 
   @MainActor func buttons(_ place: Int, in model: KitModel, reduceMotion: Bool) -> some View {
     ForEach(others(place), id: \.self) { other in
-      Button(KitWords.swap(with: block.nodes[shown[other]].treeName)) {
+      Button(actionName(other)) {
         swap(place, other, in: model, reduceMotion: reduceMotion)
       }
     }

@@ -46,14 +46,19 @@
           return element.responds(to: read)
             ? element.perform(read)?.takeUnretainedValue() : nil
         }
+        func text(_ name: String) -> String? {
+          let value = get(name)
+          let words = value as? String ?? (value as? NSAttributedString)?.string
+          return words?.isEmpty == false ? words : nil
+        }
+        // A Mac menu button can give its name as a title instead of a label.
         let words = [
-          get("accessibilityLabel"), get("accessibilityValue"),
-          get("accessibilityValueDescription"),
-        ]
-        .compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: " | ")
-        if !words.isEmpty {
+          text("accessibilityLabel") ?? text("accessibilityTitle"),
+          text("accessibilityValue"), text("accessibilityValueDescription"),
+        ].compactMap(\.self).joined(separator: " | ")
+        let actions = get("accessibilityCustomActions") as? [NSAccessibilityCustomAction] ?? []
+        if !words.isEmpty || !actions.isEmpty {
           let place = (element as? NSObject)?.value(forKey: "accessibilityFrame") as? NSValue
-          let actions = get("accessibilityCustomActions") as? [NSAccessibilityCustomAction] ?? []
           found.append(
             Part(
               role: get("accessibilityRole") as? String ?? "", words: words,

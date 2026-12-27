@@ -39,7 +39,14 @@ import XinuProtocol
       }
       let before = read()
       let swap = KitWords.swap(with: "Elm")
-      #expect(before.contains { $0.words.contains("Oak") && $0.actions.contains(swap) })
+      let heard = before.map { "\($0.role) \($0.words) \($0.actions)" }
+      #expect(before.contains { $0.words.contains("Oak") && $0.actions.contains(swap) }, "\(heard)")
+      let back = KitWords.swap(with: "Oak")
+      // Oak also names Elm as the next step. Elm must have its own action.
+      #expect(
+        before.contains {
+          $0.words.contains("Elm") && !$0.words.contains("Oak") && $0.actions.contains(back)
+        }, "\(heard)")
       let reset = String(localized: QuietAction.Act.putBack.words)
       #expect(!before.contains { $0.words.contains(reset) })
       model.arrange("t", as: ["b", "a"])
