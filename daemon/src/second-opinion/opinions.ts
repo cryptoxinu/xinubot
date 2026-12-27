@@ -5,6 +5,7 @@ import type { LinkedRunsPort } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { putQuestion } from '../gateway/asked.ts';
 import { IN_HAND, isInTheirHand } from '../gateway/owner-act.ts';
+import type { QuestionKind } from '../gateway/ports.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Logger } from '../log.ts';
 import { sameRef } from '../model-control/labels.ts';
@@ -188,16 +189,24 @@ export class SecondOpinions {
     if (about === null || askingIn(t, threadId) !== null || isDenied(t, threadId, w.since)) return;
     if (typeof this.#whom(t, w) === 'string') return;
     endOffers(t, threadId);
-    putQuestion(
-      t,
-      {
-        ...{ kind: OFFER, threadId, runId, labels: NONE, options: [YES, NO] },
-        prompt: 'Shall another model look at this too? Nobody has been asked yet.',
-        kept: { threadId, runId, about },
-      },
-      this.#p.clock.now(),
-    );
+    putQuestion(t, {
+      ...{ kind: OFFER, asks: about, threadId, runId, labels: NONE, options: [YES, NO] },
+      prompt: 'Shall another model look at this too? Nobody has been asked yet.',
+      kept: { threadId, runId, about },
+    });
   }
+  /** It stands for as long as that answer is one that another model can look at. A tap always tells what became of it. */
+  readonly offer: QuestionKind = {
+    tells: true,
+    inTalk: true,
+    act: (t, card, w, c) => {
+      this.offered(t, card.id, w, c.deviceId);
+    },
+    over: (r, { kept }) => {
+      const subject = subjectOf(r, kept['about'] as string);
+      return typeof subject === 'string' ? subject : null;
+    },
+  };
   /** The answer on that card. */
   offered(
     t: Tx,

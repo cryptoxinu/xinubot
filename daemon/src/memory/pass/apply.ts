@@ -1,6 +1,8 @@
 import type { Labels } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../../errors.ts';
 import { putNotice } from '../../engine/health.ts';
+import { putQuestion } from '../../gateway/asked.ts';
 import type { Tx } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
@@ -421,6 +423,16 @@ function doubted(t: Tx, ledger: Ledger, g: Group, there: Fact, fact: NewFact, m:
   const id = question(t, ledger, g, prompt, [REPLACE, LEAVE], { do: 'replace', fact, messageId: m.id });
   return { messageId: m.id, id, status: 'asked' };
 }
+/** The kind of all questions of this part. */
+export const MEMORY = 'memory';
+/** What a question is about: the rows that it may change, and to what. */
+function about(p: Pending): unknown[] {
+  if (p.do === 'replace') return [p.do, p.fact.instead ?? '', p.fact.value];
+  if (p.do === 'sheet') return [p.do, p.ref];
+  const ids = [...new Set(Object.values(p.options).flat())].sort();
+  if (p.do === 'amend') return [p.do, ids, p.fact.value];
+  return [p.do, ids, ...(p.do === 'audience' ? [p.to] : [])];
+}
 /** A card whose answer goes on with what waits. */
 export function question(
   t: Tx,
@@ -430,10 +442,16 @@ export function question(
   options: string[],
   pending: Pending,
 ): string {
-  const id = t.putCard({
-    ...{ kind: 'question', threadId: g.threadId, createdBy: 'engine', labels: g.labels },
-    body: { prompt, options, allowFreeText: false },
-  });
+  const asks = JSON.stringify([g.threadId, about(pending)]);
+  const older = t
+    .prepare(
+      `SELECT c.id FROM cards c JOIN cursors x ON x.stream = 'card:' || c.id AND x.account_id = 'question:${MEMORY}'
+       WHERE c.state = 'open' AND x.position ->> '$.asks' = ?`,
+    )
+    .all([sha256Hex(asks)]);
+  const id = putQuestion(t, { kind: MEMORY, asks, threadId: g.threadId, labels: g.labels, prompt, options });
+  // The new card asks it now, so nobody waits for a word on the older one.
+  for (const c of older) ledger.audit(t, { op: 'answered', target: String(c['id']), origin: 'system' });
   ledger.audit(t, { op: 'asked', target: id, after: JSON.stringify(pending), origin: 'owner' });
   return id;
 }

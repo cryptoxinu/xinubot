@@ -413,8 +413,7 @@ export class Pipeline {
     const made = (d: Draft): Made => {
       const [what] = needs;
       if (what === undefined || !context.flags.includes('claim_open')) return this.#made(t, d);
-      const now = this.#p.clock.now();
-      return this.#made(t, askForFigure(t, this.#p, { d, labels, what, now }));
+      return this.#made(t, askForFigure(t, this.#p, { d, labels, what }));
     };
     const said = {
       ...{ target, language: w.language, claims, lint: w.lint, voice: w.voice.slug },

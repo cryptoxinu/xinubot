@@ -1,7 +1,7 @@
 import { onSpaceOpened } from '../engine/registry.ts';
 import type { DaemonModule } from '../host.ts';
 import { registerReadyView } from '../views/ready.ts';
-import { Payments } from './pairs.ts';
+import { Payments, onMoneyPair } from './pairs.ts';
 import { MoneyRows } from './views/rows.ts';
 import { MONEY_VIEW, moneyView } from './views/view.ts';
 
@@ -43,6 +43,7 @@ export function moneyModule(): DaemonModule {
           h.log.error('money.pairs', e);
         }
       };
+      onMoneyPair();
       registerReadyView(MONEY_VIEW, moneyView);
       onSpaceOpened('money', () => {
         if (unfollow !== null) safely(() => payments.settle());
