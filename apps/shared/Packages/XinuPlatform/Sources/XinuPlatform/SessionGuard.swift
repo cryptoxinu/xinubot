@@ -35,11 +35,13 @@ public struct Platform: Sendable {
   public let buildEnds: Date?
   /// Nil where the app never says where it is, as on a Mac.
   public let whereabouts: (any Whereabouts)?
+  /// Nil on a device that has no alarms of its own.
+  public let alarms: (any AlarmSetter)?
 
   public init(
     keys: any KeyVault, mirror: any MirrorVault, notifier: any Notifier, links: any LinkOpener,
     session: any SessionGuard, buildEnds: Date? = nil,
-    whereabouts: (any Whereabouts)? = nil
+    whereabouts: (any Whereabouts)? = nil, alarms: (any AlarmSetter)? = nil
   ) {
     self.keys = keys
     self.mirror = mirror
@@ -48,5 +50,6 @@ public struct Platform: Sendable {
     self.session = session
     self.buildEnds = buildEnds
     self.whereabouts = whereabouts
+    self.alarms = alarms
   }
 }

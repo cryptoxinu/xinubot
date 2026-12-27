@@ -67,6 +67,8 @@ export interface Asked {
   threadId?: string;
   deviceId?: string;
   provenance?: Provenance;
+  /** Of a reminder: code has read in the owner's own words that they want a real alarm (R-641). */
+  alarmAsked?: true;
   /** Set in `own-jobs.ts` alone. */
   isCode?: true;
   /** The owner saves it in an app. That switches nothing on: only what they sign does, whatever it costs. */

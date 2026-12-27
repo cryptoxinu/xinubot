@@ -1932,6 +1932,27 @@
       },
       "primaryKey": ["key"]
     },
+    "alarms": {
+      "columns": {
+        "firing_id": { "type": "text", "mark": "metadata" },
+        "command": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["reserved", "asked", "set", "refused", "unknown", "rang", "stopped", "gone"],
+          "mark": "metadata"
+        },
+        "at": { "type": "integer", "mark": "metadata" },
+        "rev": { "type": "text", "mark": "metadata" },
+        "due_at": { "type": "integer", "mark": "metadata" },
+        "is_wanted": { "type": "flag", "mark": "metadata" },
+        "sent": { "type": "integer", "mark": "metadata" },
+        "reason": { "type": "text", "optional": true, "mark": "metadata" },
+        "tries": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["firing_id"]
+    },
     "system_jobs": {
       "columns": {
         "name": { "type": "text", "mark": "metadata" },
