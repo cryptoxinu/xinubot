@@ -7,6 +7,7 @@ import { handleFrom } from '../../src/memory/people.ts';
 import { noteContact } from '../../src/trackers/contact-times.ts';
 import { listedFor } from '../../src/trackers/listed.ts';
 import { readSchema, writeSchema } from '../../src/trackers/schema.ts';
+import { repliesTo } from '../../src/voices/reply-to.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { samAtWork } from '../support/fake-auth/profiles.ts';
 import type { Mail } from '../support/fake-mail/box.ts';
@@ -116,7 +117,7 @@ test('daemon.trackers_fill: a mail of an investor becomes a row with its source,
   assert.deepEqual(others, []);
   assert.deepEqual(
     card?.items.map((i) => [i.title, i.source, i.asksOwner, i.actions]),
-    [[`Dana Reed asks: “${asks}”`, { kind: 'mail', ref }, true, ['open', 'dismiss']]],
+    [[`Dana Reed asks: “${asks}”`, { kind: 'mail', ref }, true, ['draft_reply', 'open', 'dismiss']]],
   );
   assert.deepEqual([card?.createdBy, card?.labels.untrusted], ['engine', true]);
   assert.ok(card?.labels.privateSources.includes(`${x.account}/${mail.thread}`));
@@ -136,6 +137,15 @@ test('daemon.trackers_fill: a mail of an investor becomes a row with its source,
   const { rev } = await x.row('Dana Reed');
   await d.phone.change('POST', `/records/${row.id}/undo`, { rev });
   assert.deepEqual((await x.row('Dana Reed')).data, { ...row.data });
+  // -- One tap on the card begins a chat of its bot that answers this mail.
+  assert.equal(await d.host.need('outbound'), 'ready');
+  const [asking] = d.rows("SELECT id FROM cards WHERE kind = 'digest'");
+  const tapped = { item: card?.items[0]?.id ?? '', action: 'draft_reply' };
+  const { threadId } = (await d.phone.answer(String(asking?.['id']), tapped)) as { threadId: string };
+  assert.deepEqual(
+    d.store.readTx((r) => repliesTo(r, threadId)),
+    { channel: 'mail', account: x.account, threadId: mail.thread, messageId: mail.id },
+  );
   assert.deepEqual([x.mails.taken, x.mails.writes(), d.rows('SELECT id FROM actions')], [[], [], []]);
 });
 
