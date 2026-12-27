@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setClockRight } from '../../src/engine/periods.ts';
 import { reconcilePlanTurns } from '../../src/engine/recovery.ts';
 import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
 import { tempStore } from '../support/temp-store.ts';
@@ -362,6 +363,29 @@ test('plan-leaves.handed_on: a hand-off draws on the leave of the automation tha
     'turn' in res && res.turn.work === 'helper/morning',
     'the hand-off draws on the starter automation leave',
   );
+});
+
+test('plan-leaves.clock_right: a turn on a day that never came moves onto the day that counts now', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  const leaveId = pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
+  const now = s.clock.now();
+  const future = now + 3 * 24 * 60 * 60_000; // the clock was once trusted three days ahead, so `now` is a set-back
+  s.store.tx((tx) => {
+    tx.prepare(
+      "INSERT INTO meta (key, value, created_at) VALUES ('trusted_time', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    ).run([String(future), future]);
+    tx.prepare(
+      `INSERT INTO plan_turns (id, leave_id, account_id, work, day, run_id, root_id, step_id, attempt, state, created_at)
+       VALUES ('plt_future', ?, 'acc', 'all', '2099-01-01', 'run_x', 'run_x', 'stp_1', 0, 'used', ?)`,
+    ).run([leaveId, future]);
+  });
+  s.store.tx((tx) => setClockRight(tx, now));
+  const row = s.store.readTx((r) =>
+    r.prepare('SELECT day, created_at AS at FROM plan_turns WHERE id = ?').get(['plt_future']),
+  );
+  assert.notEqual(String(row?.['day']), '2099-01-01', 'no longer sits on the day the correction took away');
+  assert.equal(Number(row?.['at']), now, 're-dated to the moment the clock was set right');
 });
 
 test('plan-leaves.idle: no reservation is written for an idle look (still day stays at 0)', (t) => {
