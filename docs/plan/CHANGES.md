@@ -1716,6 +1716,8 @@ the home network, and `list` shows which it is. With none named it is the operat
 | 12 | "First runs are shown" would send a message for each step of each version. | Every step runs once in `try`, and that is shown in the chat before anybody keeps it. |
 | 13 | After three failures the scheduler says so, and the brief wants a line in the morning card too. | A step with `delivery: brief` is named by the scheduler's own line. Only the others get one from here, so nothing is said twice. |
 | 14 | A rolled-back version, a removed one and a draft nobody kept hold the owner's words, and no table for them is named. | `system_versions` and `system_runs` are tables of their own, both content, with a purge, a line in the backup and one in the export. |
+| 15 | A purge looks for the owner's words in `home/`, and the code of a system has none of them, so it would stay in the folder and in every older version of it. | After a purge the systems look through the history themselves: only texts of versions that are still there stay. A note in the database, written as the purge ends, makes a start go on with it after a stop. |
+| 16 | `try` runs on what the task has read, and a chat that has read something from outside may not open an address that the bot found itself. So a bot could never repair a system that the owner had signed. | `try` reads the addresses of the version in force itself, as the clock does each day: these very ones and no other. |
 
 **What is refused until its lane:** `uses` and keys, POST questions, feeds, `judge`, reading folders or trackers, writing trackers,
 starts by a form, a mail or a file, pages (L41b), repair under a mandate, real orders (L43b). Each says `unsupported` with `not_built`, and
