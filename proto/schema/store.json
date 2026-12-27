@@ -1350,6 +1350,7 @@
         "cost_micro": { "type": "integer", "optional": true, "mark": "metadata" },
         "why": { "type": "text", "optional": true, "mark": "metadata" },
         "labels": { "type": "json", "mark": "metadata" },
+        "after_n": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" }
       },

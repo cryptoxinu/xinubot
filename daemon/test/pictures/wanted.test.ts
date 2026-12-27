@@ -119,6 +119,17 @@ test('made.once: a picture that was there when the daemon ended is given to the 
   assert.equal(before.lost(runId), null, 'one that is under way is not lost');
   // Another daemon knows of no such request, so it may have been paid.
   assert.deepEqual(rows().lost(runId), { provider: 'openai', costMicro: null });
+  // The owner's next word in this work begins anew, also when the clock was put back meanwhile.
+  const word = {
+    thread_id: threadId,
+    role: 'owner',
+    source: 'owner',
+    blocks: '[]',
+    origin: 'owner',
+    run_id: runId,
+  };
+  insert(s.store, 'messages', [{ ...word, id: s.newId('msg'), created_at: 0 }]);
+  assert.equal(rows().lost(runId), null);
 
   const how = { mediaType: 'image/png', origin: 'agent' as const, labels: NO_LABELS, maxBytes: 100 };
   const { sha256: blob } = await s.blobs.put([Buffer.from('a boat')] as never, how);

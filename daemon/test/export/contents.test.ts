@@ -329,7 +329,13 @@ test('export.contents: a picture that a model made has the words for it beside i
     {
       ...{ id: lab.newId('mpc'), space: 'work', thread_id: chat, run_id: 'r', root_id: 'r', step_id: 's' },
       ...{ op: 'make', prompt: 'A mill by a stream', provider: 'openai', model: 'm', state: 'made' },
-      ...{ blob: 'c'.repeat(64), card_id: made, labels: JSON.stringify(NO_LABELS), created_at: 0 },
+      ...{
+        blob: 'c'.repeat(64),
+        card_id: made,
+        labels: JSON.stringify(NO_LABELS),
+        after_n: 0,
+        created_at: 0,
+      },
     },
   ]);
   const all = everythingIn((await lab.export('work')).files);

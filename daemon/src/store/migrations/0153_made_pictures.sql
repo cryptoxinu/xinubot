@@ -2,6 +2,7 @@
 -- owner's or a bot's: they go with their conversation and with the card of the picture. `asked`: a request may have left,
 -- and nobody knows what came of it. `lost`: it left, no whole answer came, and it may have been paid. `source_blob`: the
 -- picture that was changed. `cost_micro`: what was booked for it. `why`: words out of our own lists, and none of an answer.
+-- `after_n`: the number of the newest message when it was asked for, and when it ended.
 CREATE TABLE made_pictures (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'mpc_*' AND length(id) = 30),
   space TEXT NOT NULL,
@@ -21,6 +22,7 @@ CREATE TABLE made_pictures (
   cost_micro INTEGER,
   why TEXT,
   labels TEXT NOT NULL CHECK (json_valid(labels)),
+  after_n INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
   ended_at INTEGER
 ) STRICT;

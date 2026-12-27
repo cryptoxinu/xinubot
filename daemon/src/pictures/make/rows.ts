@@ -37,6 +37,8 @@ export interface LostPicture {
   provider: string;
   costMicro: number | null;
 }
+/** The number of the newest message: the clock can be put back, and what was said later still has a higher one. */
+const NEWEST = '(SELECT ifnull(max(n), 0) FROM messages)';
 
 /** The pictures that models were asked for, each with its words (X57). */
 export class MadeRows {
@@ -61,8 +63,8 @@ export class MadeRows {
       const made = this.#newId('mpc');
       t.prepare(
         `INSERT INTO made_pictures (id, space, thread_id, run_id, root_id, step_id, op, prompt, shape, source_blob,
-           provider, model, state, labels, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'asked', ?, ?)`,
+           provider, model, state, labels, created_at, after_n)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'asked', ?, ?, ${NEWEST})`,
       ).run([
         ...[made, by.space, by.threadId, by.runId, by.rootId, by.stepId, w.op],
         ...[t.clean(w.prompt, by.threadId), w.shape, w.source, provider, model],
@@ -78,7 +80,8 @@ export class MadeRows {
     this.#waiting.delete(id);
     this.#store().tx((t) => {
       t.prepare(
-        "UPDATE made_pictures SET state = ?, cost_micro = ?, why = ?, ended_at = ? WHERE id = ? AND state = 'asked'",
+        `UPDATE made_pictures SET state = ?, cost_micro = ?, why = ?, ended_at = ?, after_n = ${NEWEST}
+         WHERE id = ? AND state = 'asked'`,
       ).run([o.state, o.costMicro, o.why, this.#clock.now(), id]);
     });
   }
@@ -104,7 +107,7 @@ export class MadeRows {
              JOIN steps s ON s.id = m.step_id JOIN cards c ON c.id = m.card_id
            WHERE m.run_id = ? AND m.step_id <> ? AND m.state = 'made' AND s.status IN ('started', 'interrupted')
              AND m.op = ? AND m.prompt = ? AND m.shape IS ? AND m.source_blob IS ?
-           ORDER BY m.created_at, m.id LIMIT 1`,
+           ORDER BY m.rowid LIMIT 1`,
         )
         .get([by.runId, by.stepId, w.op, t.clean(w.prompt, by.threadId), w.shape, w.source]);
       if (row === undefined) return null;
@@ -132,9 +135,8 @@ export class MadeRows {
         .prepare(
           `SELECT provider, cost_micro FROM made_pictures l WHERE root_id = ?1 AND state = 'lost' AND NOT EXISTS (
              SELECT 1 FROM messages m JOIN runs r ON r.id = m.run_id
-             WHERE r.root_id = ?1 AND m.role = 'owner' AND m.source = 'owner'
-               AND m.created_at > ifnull(l.ended_at, l.created_at))
-           ORDER BY created_at DESC, id DESC LIMIT 1`,
+             WHERE r.root_id = ?1 AND m.role = 'owner' AND m.source = 'owner' AND m.n > l.after_n)
+           ORDER BY rowid DESC LIMIT 1`,
         )
         .get([rootId]);
       if (row === undefined) return null;
