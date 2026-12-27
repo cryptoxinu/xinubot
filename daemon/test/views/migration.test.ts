@@ -305,3 +305,46 @@ test('migration.views: kept views that lost their cards before the upgrade keep 
     for (const row of revisions) assert.ok(validateView(JSON.parse(String(row['body']))));
   });
 });
+
+test('migration.views: a bot keeps a view shaped like a comparison if its first revision is still there', (t) => {
+  const shipped = shippedMigrations();
+  const old = tempStore(t, { migrations: shipped.filter((m) => m.version < 79) });
+  const thread = old.thread();
+  const blocks = [
+    { type: 'list', id: 'both', rows: [{ title: 'Train' }, { title: 'Bus' }] },
+    { type: 'text', id: 'note', text: 'Both leave in the morning.' },
+    { type: 'text', id: 'whole', text: 'The train is faster.' },
+  ];
+  old.raw((db) => {
+    const put = (n: number, by: 'bot' | 'code', rev: number, first: number): void => {
+      putView(db, thread, n, 5);
+      const id = viewId(n);
+      const whole = viewOf(blocks, { id, rev, title: 'Two ways', lead: 'both' });
+      db.prepare('UPDATE views SET rev = ?, title = ?, body = ? WHERE id = ?').run(
+        rev,
+        whole.title,
+        JSON.stringify(whole),
+        id,
+      );
+      db.prepare('UPDATE view_revs SET rev = ?, by = ?, body = ? WHERE view_id = ?').run(
+        rev,
+        by,
+        JSON.stringify({ ...whole, rev: first }),
+        id,
+      );
+    };
+    put(1, 'bot', 1, 1);
+    put(2, 'bot', 5, 1);
+    put(3, 'code', 1, 1);
+    put(4, 'bot', 12, 12);
+    db.exec('DELETE FROM cards');
+    assert.deepEqual(all(db, "SELECT type FROM events WHERE type = 'card.created'"), []);
+  });
+  const next = tempStore(t, { dir: old.dir, migrations: shipped });
+  next.store.readTx((r) => {
+    assert.equal(isOfCode(r, viewId(1)), false, 'the bot’s first revision remains');
+    assert.equal(isOfCode(r, viewId(2)), false, 'the bot’s first revision was redrawn');
+    assert.equal(isOfCode(r, viewId(3)), true, 'the engine’s first revision remains');
+    assert.equal(isOfCode(r, viewId(4)), true, 'a later change by a bot does not say who made the view');
+  });
+});
