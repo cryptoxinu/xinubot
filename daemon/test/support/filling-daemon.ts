@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { DigestCard, Json, JsonObject, Labels } from '@xinu/proto';
 import { folderOf } from '../../src/bots/recipe.ts';
+import { documentsModule } from '../../src/documents/module.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import { starter } from '../../src/bots/starters.ts';
 import { NEAR_MS, PRECISION_MS } from '../../src/connectors/mail/news.ts';
+import { PlainRunner } from '../documents/support/runner.ts';
+import type { Eyes } from '../pictures/support/eyes.ts';
 import { signed } from './engine-start.ts';
 import { samAtWork } from './fake-auth/profiles.ts';
 import type { Mail, MailBox } from './fake-mail/box.ts';
@@ -81,6 +85,8 @@ export async function fillingDaemon(
     /** In the time before the automations are made. Gives the account of a trigger that is not of mail. */
     before?: (m: MailDaemon) => Promise<Readonly<Record<string, string>>>;
     needs?: string[];
+    /** What Xinu Host finds in pictures. With it files are read too, by a plain child in the place of the sandbox. */
+    eyes?: Eyes;
   },
 ): Promise<FillingDaemon> {
   const asked: string[] = [];
@@ -108,8 +114,16 @@ export async function fillingDaemon(
   const m = await mailDaemon(t, answers, {
     spaces: ['personal', 'work'],
     clockOff: (o.clockOff ?? 0) - lead,
+    ...(o.eyes === undefined
+      ? {}
+      : {
+          fixtures: o.eyes.fixtures,
+          swap: (module, folder) =>
+            module.name === 'documents' ? documentsModule({ folder, sandbox: new PlainRunner() }) : module,
+        }),
   });
   const { d } = m;
+  if (o.eyes !== undefined) o.eyes.folder = dataDir(d.root).blobs;
   o.world?.(m);
   for (const name of ['bots', 'trackers', 'scheduler', 'triggers', 'connections', 'mail', ...(o.needs ?? [])])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));

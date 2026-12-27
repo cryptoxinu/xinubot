@@ -3,6 +3,7 @@ import { ENTRY } from '../capture/mark.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
+import { masker } from '../connectors/shared/mask.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { onSent } from '../outbound/senders.ts';
@@ -232,6 +233,13 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
           call: callParts(h, 'background'),
           mail: () => h.optional('mail')?.connector ?? null,
           calendar: () => h.optional('calendar')?.connector ?? null,
+          enclosed: {
+            mask: (text) => masker(h.port('redactor'))(text),
+            documents: async () => ((await h.need('documents')) === 'off' ? null : h.port('documentWork')),
+            pictures: () => h.optional('pictures'),
+            blobs: () => h.port('blobs'),
+            room: () => h.port('quotas').assertRoom('files'),
+          },
         },
         // The rows need no reader of files. Without one, a list from a file has to wait.
         workbooks: async () => {

@@ -97,7 +97,7 @@ export interface TrackerToolParts extends DefineParts {
   /** Null: nothing here reads pictures. */
   pictures: () => Pick<Pictures, 'attachmentNote'> | null;
   /** What reads a mail or a meeting that the check of a run has found. */
-  extracting: Pick<ExtractParts, 'call' | 'mail' | 'calendar'>;
+  extracting: Pick<ExtractParts, 'call' | 'mail' | 'calendar' | 'enclosed'>;
   clock: Clock;
 }
 

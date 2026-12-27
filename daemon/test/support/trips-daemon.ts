@@ -4,6 +4,7 @@ import type { AccountAnswer, DigestCard, DraftCard, Json, JsonObject, TripCard }
 import { refText } from '../../src/connectors/mail/waiting.ts';
 import { REMINDERS } from '../../src/trackers/reminders.ts';
 import { type When, dayOfWhen, hourOfWhen } from '../../src/trackers/segments.ts';
+import type { Eyes } from '../pictures/support/eyes.ts';
 import { app } from './connections-journey.ts';
 import { samAtWork } from './fake-auth/profiles.ts';
 import type { Mail } from './fake-mail/box.ts';
@@ -187,7 +188,7 @@ async function travelMail({ d, auth }: MailDaemon): Promise<{ mail: string }> {
 /** The Travel bot with a mailbox of Personal. */
 export async function tripsDaemon(
   t: TestContext,
-  o: { only?: string[]; clockOff?: number } = {},
+  o: { only?: string[]; clockOff?: number; eyes?: Eyes } = {},
 ): Promise<TripsDaemon> {
   const known: Booking[] = [];
   const x = {
@@ -200,7 +201,8 @@ export async function tripsDaemon(
     only: o.only ?? ['booking-mail', 'car-reminders'],
     clockOff: o.clockOff ?? 0,
     connect: travelMail,
-    needs: ['voices'],
+    needs: ['voices', ...(o.eyes === undefined ? [] : ['documents', 'pictures'])],
+    ...(o.eyes === undefined ? {} : { eyes: o.eyes }),
     reads(asked) {
       const said = x.reads(asked);
       if (typeof said === 'string') return says(said);
