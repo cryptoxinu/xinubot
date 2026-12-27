@@ -132,12 +132,12 @@ export function memoryModule(o: MemoryOptions): DaemonModule {
       'roster',
       'spaceContext',
       'proposals',
-      'modelClient',
       'budget',
       'promptSources',
       'toolRegistry',
       'labels',
     ],
+    wants: ['modelClient'],
     wire(h) {
       parts = build(h, o);
     },

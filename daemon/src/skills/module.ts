@@ -56,7 +56,8 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
   return {
     name: 'skills',
     core: false,
-    requires: ['toolRegistry', 'homeRepo', 'policy', 'workspace'],
+    requires: ['toolRegistry', 'homeRepo', 'policy'],
+    wants: ['workspace'],
     wire(h) {
       const store = (): Store => h.store;
       const made = new Library({

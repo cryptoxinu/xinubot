@@ -33,9 +33,18 @@ export function voicesModule(): DaemonModule {
     name: 'voices',
     core: false,
     requires: [
-      ...(['homeRepo', 'roster', 'spaceContext', 'proposals', 'importers', 'modelClient', 'budget'] as const),
-      ...(['allowedChain', 'promptSources', 'toolRegistry', 'labels', 'purger'] as const),
+      'homeRepo',
+      'roster',
+      'spaceContext',
+      'proposals',
+      'importers',
+      'budget',
+      'promptSources',
+      'toolRegistry',
+      'labels',
+      'purger',
     ],
+    wants: ['modelClient', 'allowedChain'],
     wire(h) {
       parts = build(h);
     },

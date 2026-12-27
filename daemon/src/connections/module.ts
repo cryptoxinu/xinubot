@@ -54,7 +54,8 @@ export function connectionsModule(o: {
   return {
     name: 'connections',
     core: false,
-    requires: ['helper', 'policy', 'guardedDialer', 'toolRegistry', 'labels'],
+    requires: ['helper', 'policy', 'toolRegistry', 'labels'],
+    wants: ['guardedDialer'],
     wire(h) {
       const store = (): Store => h.store;
       const { clock } = h;

@@ -87,7 +87,7 @@ export function botsModule(o: BotsOptions): DaemonModule {
   };
   return {
     name: 'bots',
-    core: false,
+    core: true,
     requires: ['policyChanges', 'grants', 'ownerAuthority', 'toolRegistry', 'labels', 'engine', 'blobs'],
     wire(h) {
       parts = build(h, o);
