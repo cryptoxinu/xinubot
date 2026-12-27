@@ -4105,6 +4105,11 @@
         "title": { "type": "string" },
         "body": { "type": "string" },
         "url": { "type": "string" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "picture": {
+          "description": "The named bot's current picture for a preview. Without it no cached picture is shown.",
+          "$ref": "common.json#/$defs/Sha256"
+        },
         "cardId": { "$ref": "common.json#/$defs/CardId" },
         "actionId": { "$ref": "common.json#/$defs/ActionId" },
         "badge": { "type": "integer", "minimum": 0 },

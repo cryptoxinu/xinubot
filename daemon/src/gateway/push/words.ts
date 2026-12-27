@@ -1,13 +1,14 @@
-import type { CardRecord, MessageBlock } from '@xinu/proto';
+import type { BotRecord, CardRecord, MessageBlock } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { ownerStopped } from '../../engine/links.ts';
 import { isGuest } from '../../store/guests.ts';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import { readRow } from '../../computers/rows.ts';
+import type { Visibility } from '../private.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
-export type NameOf = (bot: string) => string;
+type FindBot = (slug: string) => BotRecord | undefined;
 
 /** Of the words on a lock screen: enough to know what it is about. The rest is read in the app. */
 const MOST = 400;
@@ -47,49 +48,68 @@ function linkOf(card: CardRecord): string {
   return `${link}?reminder=${bot}/${slug}&firing=${encodeURIComponent(firingId)}`;
 }
 
-function ofCard(card: CardRecord, name: string): Pick<PushMessage, 'title' | 'body'> {
+/** Only a notice that names a bot can show its face. The app decides whether to show a preview. */
+function faceOf(bot: BotRecord | undefined): Pick<PushMessage, 'bot' | 'picture'> {
+  if (bot === undefined) return {};
+  const picture = bot.look?.picture;
+  return { bot: bot.slug, ...(picture === undefined ? {} : { picture }) };
+}
+
+function ofCard(
+  card: CardRecord,
+  bot: BotRecord | undefined,
+): Pick<PushMessage, 'title' | 'body' | 'bot' | 'picture'> {
+  const name = bot?.name ?? APP;
+  const named = (title: string, body: string) => ({ title, body, ...faceOf(bot) });
   // Of every other kind it is enough that it is there.
   // eslint-disable-next-line @typescript-eslint/switch-exhaustiveness-check
   switch (card.kind) {
     case 'approval':
-      return { title: `${name} asks for your OK`, body: card.body.summary };
+      return named(`${name} asks for your OK`, card.body.summary);
     case 'question':
-      return { title: `${name} has a question`, body: card.body.prompt };
+      return named(`${name} has a question`, card.body.prompt);
     case 'draft':
-      return { title: `${name} wrote a draft for you`, body: card.body.text };
+      return named(`${name} wrote a draft for you`, card.body.text);
     case 'challenge':
-      return { title: `${name} needs a hand`, body: `${card.body.site} wants to see that you are there.` };
+      return named(`${name} needs a hand`, `${card.body.site} wants to see that you are there.`);
     case 'sign_in':
-      return { title: `${name} needs you to sign in again`, body: 'An account is no longer signed in.' };
+      return named(`${name} needs you to sign in again`, 'An account is no longer signed in.');
     case 'screen_help':
-      return { title: `${name} needs you at its computer`, body: card.body.question };
+      return named(`${name} needs you at its computer`, card.body.question);
     case 'notice':
       return { title: APP, body: card.body.text };
     case 'files':
-      return { title: `${name} found files for you`, body: 'Which one is it?' };
+      return named(`${name} found files for you`, 'Which one is it?');
     case 'reminder':
       return { title: 'A reminder', body: card.body.text };
     // Of work that began by itself, when code wrote what it found.
     case 'text':
-      return { title: name, body: card.body.markdown };
+      return named(name, card.body.markdown);
     case 'digest':
-      return { title: name, body: card.body.title };
+      return named(name, card.body.title);
     default:
       return { title: name, body: GENERIC };
   }
 }
 
 /** What a push would say about its subject as it is now; null when there is nothing left to tell. */
-export function messageOf(r: Reader, subject: string, nameOf: NameOf): PushMessage | null {
+export function messageOf(
+  r: Reader,
+  subject: string,
+  visible: Visibility,
+  find: FindBot,
+): PushMessage | null {
   const [what = '', id = '', how = ''] = subject.split(':');
   if (what === 'card') {
     const row = r.prepare('SELECT * FROM cards WHERE id = ?').get([id]);
     if (row === undefined || row['state'] !== 'open') return null;
     const card = cardRecord(row);
-    const { title, body } = ofCard(card, nameOf(botOf(r, card.threadId)));
+    if (!visible.card(card)) return null;
+    const { title, body, ...face } = ofCard(card, botOf(r, card, find));
     const actionId = card.kind === 'approval' ? card.body.actionId : undefined;
     return {
       ...{ kind: card.kind, title: cut(title, 80), body: cut(body), cardId: card.id },
+      ...face,
       url: linkOf(card),
       ...(actionId === undefined ? {} : { actionId }),
     };
@@ -103,26 +123,35 @@ export function messageOf(r: Reader, subject: string, nameOf: NameOf): PushMessa
       )
       .get([id]);
     if (row === undefined) return null;
+    const called = isGuest({ link: String(row['link']), linkStep: String(row['link_step']) });
+    const thread = row[called ? 'talk' : 'thread_id'];
+    if (typeof thread !== 'string' || !visible.thread(thread)) return null;
+    if (called && !visible.thread(String(row['thread_id']))) return null;
     const blocks = row['blocks'];
     const said = typeof blocks === 'string' ? firstText(JSON.parse(blocks) as MessageBlock[]) : '';
-    const called = isGuest({ link: String(row['link']), linkStep: String(row['link_step']) });
+    const bot = find(String(row['bot']));
     const whatElse = row['state'] === 'succeeded' ? 'It is done.' : 'It stopped before it was done.';
     return {
       ...{
         kind: called || row['source'] === 'owner' ? 'answer' : 'result',
-        title: cut(nameOf(String(row['bot'])), 80),
+        title: cut(bot?.name ?? APP, 80),
         body: cut(said === '' ? whatElse : said),
       },
-      url: `xinubot://thread/${String(row[called ? 'talk' : 'thread_id'])}`,
+      ...faceOf(bot),
+      url: `xinubot://thread/${thread}`,
     };
   }
   if (what === 'computer') {
     const row = readRow(r, id);
     if (row?.barred !== true) return null;
-    const bot = row.bot === undefined ? null : nameOf(row.bot);
+    const bot =
+      row.bot !== undefined && row.runs.every((run) => visible.shows('runId', run))
+        ? find(row.bot)
+        : undefined;
     return {
       ...{ kind: 'hand_back', url: `xinubot://computer/${id}` },
-      title: cut(bot === null ? `Hand back ${row.name}?` : `Hand back to ${bot}?`, 80),
+      ...faceOf(bot),
+      title: cut(row.bot === undefined ? `Hand back ${row.name}?` : `Hand back to ${bot?.name ?? APP}?`, 80),
       body: 'You had control of its computer. It waits until you give it back.',
     };
   }
@@ -138,8 +167,22 @@ export function messageOf(r: Reader, subject: string, nameOf: NameOf): PushMessa
   };
 }
 
-const botOf = (r: Reader, threadId: string): string =>
-  String(r.prepare('SELECT bot FROM threads WHERE id = ?').get([threadId])?.['bot'] ?? '');
+function botOf(r: Reader, card: CardRecord, find: FindBot): BotRecord | undefined {
+  // System notices and connection warnings may be put in any available thread.
+  if (
+    card.kind === 'notice' ||
+    card.kind === 'reminder' ||
+    (card.kind === 'sign_in' && card.body.name !== undefined)
+  )
+    return undefined;
+  const slug = r.prepare('SELECT bot FROM threads WHERE id = ?').get([card.threadId])?.['bot'];
+  if (typeof slug !== 'string') return undefined;
+  if (card.runId !== undefined) {
+    const run = r.prepare('SELECT bot, thread_id FROM runs WHERE id = ?').get([card.runId]);
+    if (run === undefined || run['bot'] !== slug || run['thread_id'] !== card.threadId) return undefined;
+  }
+  return find(slug);
+}
 
 /** The facts of a card on which it is decided whether it speaks: ids and kinds, and no word of it. */
 export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { CardRecord, DeviceRecord, HeldGone, JsonObject, PushBody, RunStateChanged } from '@xinu/proto';
+import { validateBotRecord, validateRoster } from '@xinu/proto/validators';
 import { mayPush } from '../../connections/cards.ts';
 import { XinuError } from '../../errors.ts';
 import type { Host } from '../../host.ts';
@@ -687,7 +688,10 @@ export class Sender implements PushSender, NotifyPort {
     const { store, clock } = this.#h();
     const [id, deviceId, subject] = [String(row['id']), String(row['device_id']), String(row['subject'])];
     if (subject.startsWith(HELD)) return this.#correct(row, subject.slice(HELD.length));
-    const found = store.readTx((r) => ({ to: this.#to(r, deviceId), m: this.#message(r, subject) }));
+    const found = store.readTx((r) => ({
+      to: this.#to(r, deviceId),
+      m: this.#message(r, subject, deviceId),
+    }));
     const onLine = found.to !== null && 'line' in found.to;
     // A Mac can have its window open on a desk where nobody sits. There the app itself knows whether it is read.
     const isLive = !onLine && subject.startsWith('run:') && this.#h().port('presence').connected(deviceId);
@@ -864,10 +868,17 @@ export class Sender implements PushSender, NotifyPort {
     });
   }
 
-  #message(r: Reader, subject: string): PushMessage | null {
-    return messageOf(r, subject, (bot) => {
-      const known = this.#h().optional('botList')?.list(r) ?? [];
-      return known.find((b) => b.slug === bot)?.name ?? APP;
+  #message(r: Reader, subject: string, deviceId: string): PushMessage | null {
+    return messageOf(r, subject, new Visibility(r, deviceId), (slug) => {
+      const h = this.#h();
+      const bot = h
+        .optional('botList')
+        ?.list(r)
+        .find((b) => b.slug === slug);
+      if (!validateBotRecord(bot) || bot.state !== 'active' || bot.look?.gone === true) return undefined;
+      const roster = h.store.ownerState({ key: 'roster' })[0]?.value;
+      if (roster != null && (!validateRoster(roster) || roster.hidden.includes(slug))) return undefined;
+      return bot;
     });
   }
 
@@ -930,6 +941,9 @@ export class Sender implements PushSender, NotifyPort {
   }
 
   async send(deviceId: string, m: PushMessage, o: PushOptions): Promise<void> {
+    // A direct push has no subject from which to establish who is speaking.
+    if (m.bot !== undefined || m.picture !== undefined)
+      throw new XinuError('invalid_argument', 'a direct push cannot name a bot or a picture');
     const to = this.#h().store.readTx((r) => this.#to(r, deviceId));
     if (to === null) return;
     const { clock } = this.#h();
@@ -996,7 +1010,7 @@ export class Sender implements PushSender, NotifyPort {
     const subject = `card:${cardId}`;
     const found = store.readTx((r) => ({
       to: this.#to(r, deviceId),
-      m: this.#message(r, subject),
+      m: this.#message(r, subject, deviceId),
       card: r.prepare('SELECT * FROM cards WHERE id = ?').get([cardId]),
     }));
     if (found.to === null || found.m === null || found.card === undefined) return null;
@@ -1010,7 +1024,7 @@ export class Sender implements PushSender, NotifyPort {
     const answer = await this.#out(found.to, id, found.m, how, () =>
       store.tx((t) => {
         // Answered or forgotten since its words were read.
-        if (JSON.stringify(this.#message(t, subject)) !== words) return false;
+        if (JSON.stringify(this.#message(t, subject, deviceId)) !== words) return false;
         claim.before = t
           .prepare('SELECT * FROM pushes WHERE device_id = ? AND subject = ?')
           .get([deviceId, subject]);
