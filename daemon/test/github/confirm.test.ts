@@ -152,9 +152,10 @@ const STRANGE = [
 ];
 
 test('github.event: a run on the default branch that a stranger can cause does not hold, and one of the owner does', async () => {
-  const of = async (everyonesChecks: boolean, change: object) => {
+  const of = async (isEveryones: boolean, change: object) => {
+    const signed: GitHubWatch = { ...watch, ...(isEveryones ? { everyonesChecks: true } : {}) };
     const { client, clock } = start({ ...run, head_branch: 'main', ...change }, successes());
-    return (await githubConfirm(client, c, { ...watch, everyonesChecks }, [check], position, clock)).keys;
+    return (await githubConfirm(client, c, signed, [check], position, clock)).keys;
   };
   const stranger = { actor: { id: 9 } };
   for (const event of STRANGE)
