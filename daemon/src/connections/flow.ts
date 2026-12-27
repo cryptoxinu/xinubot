@@ -63,7 +63,7 @@ const PROOF_LETTERS = 80;
  * changed their mind, or the page showed an error that leads nowhere. So no reason is written down.
  */
 const WINDOW_CLOSED = 'closed';
-FAULT: defineFaultPoints('connections.flow', [...['exchanged', 'proved']]);
+FAULT: defineFaultPoints('connections.flow', [...['exchanged', 'proved', 'sign_in_signed']]);
 
 /** What a sign-in is for: the row with the bundle, and the rows that it asks for. */
 interface Target {
@@ -90,7 +90,7 @@ export class Flow {
     this.#p = p;
     [this.#access, this.#guides] = [o.access, o.guides];
     this.#registrations = new Registrations(p);
-    this.attempts = new Attempts(p);
+    this.attempts = new Attempts(p, o.removals.sharing);
     this.taking = new Taking(p, { ...o, attempts: this.attempts });
     this.#choosing = new Choosing(p, { ...o, attempts: this.attempts, taking: this.taking });
   }
@@ -219,6 +219,7 @@ export class Flow {
     if ('choiceId' in q) {
       const { attempt, pending } = this.#choosing.claimed(root.id, q.choiceId, by);
       try {
+        if (q.choice !== 'cancel') await this.#mustStillWork(attempt, pending);
         return await this.#choosing.chosen(attempt, pending, q.choice, by);
       } catch (e) {
         await this.attempts.cameToNothing(attempt, pending);
@@ -241,8 +242,7 @@ export class Flow {
       throw new XinuError('conflict', 'this sign-in is over');
     }
     // One answer, whatever it is: the first one wins and a repeated one finds nothing.
-    attempt.secret = null;
-    attempt.phase = 'exchange';
+    this.attempts.answered(attempt);
     try {
       this.#checkIssuer(attempt.q, 'iss' in q ? q.iss : undefined, 'error' in q);
       if ('error' in q) throw new ConnectionError(refusalOf(q.error));
@@ -270,13 +270,51 @@ export class Flow {
   /** The owner has signed for the service that a new sign-in waits for: now it is stored and works (L36 rule 34). */
   async signed(rootId: string): Promise<void> {
     const { attempt, staged } = this.attempts.signed(rootId);
+    FAULT: fault('sign_in_signed');
     try {
+      await this.#mustStillWork(attempt, staged);
       await this.#choosing.signed(attempt, staged);
     } catch (e) {
-      await this.attempts.cameToNothing(attempt, staged);
+      await this.attempts.wasNotStored(attempt, staged);
       throw this.#failed(rootId, attempt, e);
     } finally {
       this.attempts.over(attempt);
+    }
+  }
+  /** Whether access waits here for the signature. It works, or nothing is said and nobody can sign for it any more. */
+  async isStaged(rootId: string): Promise<boolean> {
+    const waits = this.attempts.stagedOf(rootId);
+    if (waits === null) return false;
+    try {
+      await this.#mustStillWork(waits.attempt, waits.staged);
+    } catch (e) {
+      // It may have been signed or given up meanwhile, and whoever did that knows what became of it.
+      if (this.attempts.stagedOf(rootId)?.staged === waits.staged) this.attempts.end(rootId);
+      throw this.#failed(rootId, waits.attempt, e);
+    }
+    return true;
+  }
+
+  /**
+   * Another access of the same program was ended at the service since this one was shown to work, and many services end
+   * all of them then. So it is tried by a real call before anybody says that it works.
+   */
+  async #mustStillWork(attempt: Attempt, x: Passed): Promise<void> {
+    while (await this.attempts.sharing.isInDoubt(attempt)) {
+      const { parts } = await this.#targetOf(attempt.rootId);
+      const good = parts.find(({ row }) => x.allowed.get(row.id) === 'yes');
+      if (good === undefined) throw new ConnectionError('denied_by_owner');
+      const { tokens } = x.slot;
+      const isOver = tokens?.lasts !== undefined && tokens.at + tokens.lasts <= this.#p.clock.now();
+      try {
+        if (isOver && attempt.client !== null)
+          x.slot.tokens = await this.#p.tokens.renew(attempt.client, attempt.q, tokens);
+        await good.d.proof(good.row, draftOf(x.slot), x.identity);
+      } catch (e) {
+        const reason = reasonOf(e);
+        x.hasEnded = reason === 'expired' || reason === 'revoked';
+        throw e;
+      }
     }
   }
 
@@ -416,6 +454,7 @@ export class Flow {
         ...(registration === undefined ? {} : { registration }),
         ...{ proof: shownProof(proof, identity), keep: proof.keep },
       };
+      await this.#mustStillWork(attempt, passed);
       const claim = this.#p.store().readTx((r) => claims(r, rowOf(r, root.id), identity, person));
       if (claim.kind === 'refused') throw new ConnectionError('already_connected', claim.details);
       if (claim.kind !== 'clear') return this.attempts.ask(attempt, passed, claim);
