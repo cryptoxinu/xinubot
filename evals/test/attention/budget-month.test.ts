@@ -139,10 +139,26 @@ test('attention.budget_month: a month at four times the normal day never rings m
   }
 
   assert.equal(cards().length, DAYS * A_DAY);
+  /** What counted as a ring on a day that has another number of them, and what became of it. */
+  const counted = perDay.flatMap((n, day) =>
+    n === MOST
+      ? []
+      : d
+          .rows(
+            `SELECT l.item_id, l.kind, l.channel, l.reason, l.created_at, p.state, p.reason AS why FROM attention_log l
+             LEFT JOIN pushes p ON p.subject LIKE '%' || l.item_id
+             WHERE l.channel <> 'card' AND l.created_at >= ? AND l.created_at < ? ORDER BY l.id`,
+            ...[start + day * DAY, start + (day + 1) * DAY],
+          )
+          .map(
+            (x) =>
+              `day ${day + 1}, ${n} rang: ${JSON.stringify({ ...x, rang: rang.includes(String(x['item_id'])) })}`,
+          ),
+  );
   assert.deepEqual(
     perDay,
     Array.from({ length: DAYS }, () => MOST),
-    'there was more to tell on each day than may ring, and never one more did',
+    `there was more to tell on each day than may ring, and never one more did\n${counted.join('\n')}`,
   );
   assert.equal(new Set(rang).size, rang.length, 'nothing rang twice');
   const night = cards().filter((c) => new Date(c.at).getUTCHours() < 7);
