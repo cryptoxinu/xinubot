@@ -1629,6 +1629,7 @@
         "ref": { "type": "text", "mark": "metadata" },
         "kind": { "type": "text", "values": ["mail", "event"], "mark": "metadata" },
         "content": { "type": "text", "mark": "content" },
+        "pending_handles": { "type": "text", "mark": "content" },
         "account_id": { "type": "text", "mark": "metadata" },
         "at": { "type": "integer", "mark": "metadata" },
         "state": { "type": "text", "values": ["open", "done", "nothing", "failed"], "mark": "metadata" },

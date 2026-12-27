@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { watchFaults } from '../../src/engine/fault.ts';
+import { noteContact } from '../../src/trackers/contact-times.ts';
+import { putWaiting, takeWaiting } from '../../src/trackers/reading.ts';
 import { columnsWith } from '../support/canary.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
@@ -156,4 +158,39 @@ test('records.crash: whatever the moment, a row and its history are both there o
     same('a first row');
   }
   assert.deepEqual(await x.undo(id, 1), { id, rev: 2, change: 'removed' });
+});
+
+test('contact.purge: both unread mails go with their sender across a restart', async (t) => {
+  const x = await trackerLab(t);
+  const id = 'ent_00000000000000000000000001';
+  const shelf = { space: 'work', extractor: 'pipeline' };
+  const handles = ['dana@firm.example'];
+  const now = x.clock.now();
+  x.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
+      VALUES (?, 'work', 'person', 'Dana', ?, 0, 'owner', '{}', ?)`,
+    ).run([id, JSON.stringify(handles), now]);
+    for (const n of [1, 2]) {
+      const mail = {
+        kind: 'mail' as const,
+        accountId: 'acc_1',
+        ref: `acc_1/t/m${n}`,
+        at: now - 2 + n,
+        handles,
+      };
+      noteContact(tx, { ...mail, space: shelf.space, now });
+      putWaiting(tx, shelf, mail, now);
+    }
+  });
+  const waiting = () => x.tx((tx) => takeWaiting(tx, shelf, { by: 'first', most: 20, now }));
+  assert.equal(waiting().length, 2);
+  await x.crash();
+  await purge(x, [id]);
+  await x.crash();
+  assert.deepEqual(waiting(), []);
+  assert.deepEqual(
+    x.store.readTx((r) => r.prepare('SELECT ref FROM extracted_items').all()),
+    [],
+  );
 });

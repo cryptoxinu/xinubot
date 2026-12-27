@@ -61,9 +61,14 @@ export function quoted(item: SourceItem): string {
   const text = item.text.replaceAll('<<<', '< < <').replaceAll('>>>', '> > >');
   return `<<<TEXT\n${text}\nTEXT>>>`;
 }
+const BREAK = /[\r\n\u2028\u2029]/u;
+export const linesOf = (text: string): string[] => text.split(BREAK);
+
 /** Words that stand in the text just so, on one line. Null: they do not, or they are too long to be a quotation. */
 export function literal(text: string, v: Json | undefined, most: number): string | null {
-  if (typeof v !== 'string') return null;
+  if (typeof v !== 'string' || BREAK.test(v)) return null;
   const line = v.replaceAll(/\s+/g, ' ').trim();
-  return line === '' || line.length > most || !folded(text).includes(folded(line)) ? null : line;
+  if (line === '' || line.length > most) return null;
+  const words = folded(line);
+  return linesOf(text).some((source) => folded(source).includes(words)) ? line : null;
 }

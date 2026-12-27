@@ -104,7 +104,7 @@ export function askOwner(
           ? `${short(title(first))}: ${first.field} becomes ${short(shown(first.after))}`
           : `${asks.length} values of ${c.slug} that you decide`,
       ...(asks.length === 1 ? { recordId: first.recordId } : {}),
-      ...(asks.length < 2 || asks.length > MOST_TICKED
+      ...(first.together !== undefined || asks.length < 2 || asks.length > MOST_TICKED
         ? {}
         : {
             items: asks.map((a) => ({
@@ -138,9 +138,17 @@ export const applierOfFields = (store: () => RecordStore, now: () => number): Pr
       });
     const changeId = store().newChange();
     const wanted = asks.filter((a) => o.drop?.includes(tickOf(a)) !== true);
+    if (asks[0]?.together !== undefined && wanted.length !== asks.length)
+      throw new XinuError('invalid_argument', 'the step and its day are decided together', { field: 'drop' });
     const holds = wanted.filter((a) => {
       const row = findRow(t, a.recordId);
-      return row !== null && row.deletedAt === null && same(row.data[a.field] ?? null, a.before);
+      return (
+        row !== null &&
+        row.deletedAt === null &&
+        Object.entries(a.together ?? { [a.field]: a.before }).every(([field, before]) =>
+          same(row.data[field] ?? null, before),
+        )
+      );
     });
     // Of many, those go through that still hold. One that does not says so, and the proposal stays.
     if (holds.length === 0 && wanted.length > 0)

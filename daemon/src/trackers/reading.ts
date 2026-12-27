@@ -1,6 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
-import type { ContactTime } from './contact-times.ts';
+import { type ContactTime, addressOf } from './contact-times.ts';
 
 // Which mails and meetings wait to be read for a tracker, and which were.
 
@@ -21,12 +21,21 @@ export interface Shelf {
 }
 
 /** Puts one down to be read, once. */
-export function putWaiting(t: Tx, s: Shelf, x: Waiting, now: number): void {
+export function putWaiting(t: Tx, s: Shelf, x: Waiting & { handles: readonly string[] }, now: number): void {
   t.prepare(
-    `INSERT OR IGNORE INTO extracted_items (space, extractor, ref, kind, content, account_id, at, state, created_at)
-     SELECT ?1, ?2, ?3, ?4, '', ?5, ?6, 'open', ?7 WHERE (
+    `INSERT OR IGNORE INTO extracted_items (space, extractor, ref, kind, content, account_id, at, state, created_at, pending_handles)
+     SELECT ?1, ?2, ?3, ?4, '', ?5, ?6, 'open', ?7, ?8 WHERE (
        SELECT count(*) FROM extracted_items WHERE space = ?1 AND extractor = ?2 AND state = 'open') < ${MOST_WAITING}`,
-  ).run([s.space, s.extractor, x.ref, x.kind, x.accountId, x.at, now]);
+  ).run([
+    s.space,
+    s.extractor,
+    x.ref,
+    x.kind,
+    x.accountId,
+    x.at,
+    now,
+    JSON.stringify(x.handles.flatMap((h) => addressOf(h) ?? [])),
+  ]);
 }
 
 /**
@@ -36,18 +45,19 @@ export function putWaiting(t: Tx, s: Shelf, x: Waiting, now: number): void {
 export function takeWaiting(t: Tx, s: Shelf, o: { by: string; most: number; now: number }): Waiting[] {
   const free = [s.space, s.extractor, o.now - LISTED_MS, o.by];
   const isFree =
-    "space = ?1 AND extractor = ?2 AND state = 'open' AND (ifnull(listed_at, 0) <= ?3 OR listed_by = ?4)";
-  t.prepare(`UPDATE extracted_items SET state = 'failed' WHERE ${isFree} AND tries >= ${MOST_TRIES}`).run(
-    free,
-  );
+    "space = ?1 AND extractor = ?2 AND state = 'open' AND (listed_at IS NULL OR listed_at <= ?3 OR listed_by = ?4)";
+  t.prepare(
+    `UPDATE extracted_items SET state = 'failed', pending_handles = '[]'
+     WHERE ${isFree} AND listed_by IS NOT ?4 AND tries >= ${MOST_TRIES}`,
+  ).run(free);
   const all = t
     .prepare(
       `SELECT ref, kind, account_id, at FROM extracted_items WHERE ${isFree} ORDER BY at, ref LIMIT ${o.most}`,
     )
     .all(free);
   const mark = t.prepare(
-    `UPDATE extracted_items SET tries = tries + 1, listed_at = ?, listed_by = ?
-     WHERE space = ? AND extractor = ? AND ref = ?`,
+    `UPDATE extracted_items SET tries = tries + (listed_by IS NOT ?2), listed_at = ?1, listed_by = ?2
+     WHERE space = ?3 AND extractor = ?4 AND ref = ?5`,
   );
   return all.map((row) => {
     const ref = String(row['ref']);
@@ -59,15 +69,26 @@ export function takeWaiting(t: Tx, s: Shelf, o: { by: string; most: number; now:
   });
 }
 
+// A saved run may still name an item after the owner has had it forgotten.
+export function stillWaiting(r: Reader, s: Shelf, ref: string): boolean {
+  return (
+    r
+      .prepare(
+        `SELECT 1 FROM extracted_items WHERE space = ? AND extractor = ? AND ref = ? AND state = 'open'`,
+      )
+      .get([s.space, s.extractor, ref]) !== undefined
+  );
+}
+
 /** Whether this item, or another one with the same words a short while ago, was read before. */
-export function wasRead(r: Reader, s: Shelf, w: { ref: string; content?: string; now: number }): boolean {
+export function wasRead(r: Reader, s: Shelf, w: { ref: string; content?: string; at: number }): boolean {
   return (
     r
       .prepare(
         `SELECT 1 AS n FROM extracted_items WHERE space = ?1 AND extractor = ?2 AND state <> 'open'
-           AND (ref = ?3 OR (content <> '' AND content = ?4 AND created_at > ?5)) LIMIT 1`,
+           AND (ref = ?3 OR (content <> '' AND content = ?4 AND abs(at - ?5) < ${SAME_MS})) LIMIT 1`,
       )
-      .get([s.space, s.extractor, w.ref, w.content ?? '', w.now - SAME_MS]) !== undefined
+      .get([s.space, s.extractor, w.ref, w.content ?? '', w.at]) !== undefined
   );
 }
 
@@ -81,7 +102,7 @@ export function noteRead(
   t.prepare(
     `INSERT INTO extracted_items (space, extractor, ref, kind, content, account_id, at, state, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (space, extractor, ref)
-     DO UPDATE SET content = excluded.content, state = excluded.state, created_at = excluded.created_at`,
+     DO UPDATE SET pending_handles = '[]', content = excluded.content, state = excluded.state, created_at = excluded.created_at`,
   ).run([s.space, s.extractor, x.ref, x.kind, x.content ?? '', x.accountId, x.at, o.state, o.now]);
   t.prepare('DELETE FROM extracted_items WHERE created_at < ?').run([o.now - KEPT_MS]);
 }

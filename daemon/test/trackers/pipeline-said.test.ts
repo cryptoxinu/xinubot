@@ -13,8 +13,8 @@ const MORE = {
 };
 const TEXT = `Subject: Next steps
 
-Firm Partners would like to go on. Please send us
-the deck by 12 February. We are in diligence now.
+Firm Partners would like to go on. Please send us the deck by 12 February.
+We are in diligence now.
 The conference is on 30 February.`;
 const item = (o: Partial<SourceItem> = {}): SourceItem => ({
   ...{ kind: 'mail', ref: 'r', accountId: 'acc_1', at: 1, text: TEXT, content: 'd', people: [DANA] },
@@ -140,4 +140,23 @@ test('contact.told: a meeting counts when it is over and the owner called it or 
     ...[DANA.address, KIM.address],
   ]);
   assert.equal(told({ people: [] }), null);
+});
+
+test('pipeline.fields: a quotation cannot join words from separate lines', () => {
+  for (const separator of ['\n', '\r\n', '\r', '\u2028', '\u2029']) {
+    const text = `Firm${separator}Partners asks for the deck by 12${separator}February`;
+    const words = 'Firm Partners';
+    const got = said(
+      {
+        firm: words,
+        next_step: words,
+        stage: 'lead',
+        stage_because: words,
+        asks_owner: words,
+      },
+      { text },
+    );
+    assert.deepEqual(got, { who: DANA, firm: null, nextStep: null, due: null, stage: null, asks: null });
+    assert.equal(said({ next_step: 'the deck', next_step_due: '2027-02-12' }, { text }).due, null);
+  }
 });

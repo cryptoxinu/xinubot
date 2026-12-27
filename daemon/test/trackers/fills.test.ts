@@ -5,6 +5,8 @@ import { refText } from '../../src/connectors/mail/waiting.ts';
 import { dayOf, ownerZone } from '../../src/engine/zone.ts';
 import { handleFrom } from '../../src/memory/people.ts';
 import { noteContact } from '../../src/trackers/contact-times.ts';
+import { readSchema, writeSchema } from '../../src/trackers/schema.ts';
+import { codeIs } from '../support/temp-store.ts';
 import { samAtWork } from '../support/fake-auth/profiles.ts';
 import type { Mail } from '../support/fake-mail/box.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -387,4 +389,113 @@ test('records.purge: what the mail account has brought goes with it, and so does
     .filter((name) => /Pelican/.test(JSON.stringify(d.rows(`SELECT * FROM "${name}"`))));
   assert.deepEqual(held, []);
   for (const r of await x.rowsOf()) assert.equal(r.data['next_step'] ?? null, null);
+});
+
+test('pipeline.fields: a proposed step and its deadline are accepted or rejected together', async (t) => {
+  const x = await pipelineDaemon(t, { people: PEOPLE });
+  const { id } = await x.byHand({ firm: 'Firm', contact: 'Dana Reed', next_step: 'wait' });
+  await x.aged();
+  const due = dayIn(x, 5);
+  const send = async (step: string) => {
+    x.reads = () => ({ next_step: step, next_step_due: due });
+    x.mail({ from: FROM_DANA, subject: step, text: `Please ${step} by ${due}.` });
+    await x.looked();
+    const ask = x.proposals().at(-1) ?? assert.fail('no proposal');
+    assert.match(ask.diff, /next_step_due/);
+    return ask.id;
+  };
+  const pair = async () => {
+    const { data } = await x.row('Dana Reed');
+    return [data['next_step'], data['next_step_due'] ?? null];
+  };
+  const first = await send('call us');
+  assert.deepEqual(await pair(), ['wait', null]);
+  await assert.rejects(
+    x.d.phone.change('POST', `/proposals/${first}/resolve`, {
+      decision: 'accept',
+      drop: [`${id}:next_step`],
+    }),
+    codeIs('invalid_argument'),
+  );
+  await resolve(x, first, 'reject');
+  assert.deepEqual(await pair(), ['wait', null]);
+  const stale = await send('meet us');
+  await x.byHand({ next_step: 'hold' }, await x.row('Dana Reed'));
+  await assert.rejects(resolve(x, stale, 'accept'), codeIs('conflict'));
+  assert.deepEqual(await pair(), ['hold', null]);
+  await x.looked();
+  await resolve(x, await send('send the deck'), 'accept');
+  assert.deepEqual(await pair(), ['send the deck', due]);
+});
+
+test('pipeline.older: a later deadline for the same step survives a delayed mail', async (t) => {
+  const x = await pipelineDaemon(t, { people: PEOPLE });
+  await x.aged();
+  const now = x.d.host.clock.now();
+  const newest = dayIn(x, 3);
+  for (const n of [1, 3, 2]) {
+    const due = dayIn(x, n);
+    x.reads = () => ({ next_step: 'send the deck', next_step_due: due });
+    x.mail({
+      from: FROM_DANA,
+      at: now - (4 - n) * 60_000,
+      subject: `Mail ${n}`,
+      text: `send the deck by ${due}`,
+    });
+    await x.looked();
+  }
+  assert.equal(x.asked.length, 3);
+  assert.equal((await x.row('Dana Reed')).data['next_step_due'], newest);
+});
+
+test('pipeline.asks_owner: a suppressed repeat at 36 hours does not hide a request at 72 hours', async (t) => {
+  const x = await pipelineDaemon(t, { people: PEOPLE });
+  const line = 'Please send the deck';
+  x.reads = () => ({ asks_owner: line });
+  const start = x.d.host.clock.now();
+  for (const hours of [0, 36, 72]) {
+    const at = start + hours * 3_600_000;
+    if (hours > 0) {
+      await x.d.waited(at - x.d.host.clock.now());
+      await x.aged();
+    }
+    x.mail({ from: FROM_DANA, subject: 'Deck', text: line, at });
+    await x.looked();
+  }
+  assert.deepEqual(items(x), ['done', 'nothing', 'done']);
+  assert.equal(x.asked.length, 2);
+  assert.equal(x.digests().length, 2);
+  assert.deepEqual(x.d.rows("SELECT ref FROM extracted_items WHERE pending_handles <> '[]'"), []);
+});
+
+test('extract.gate: the owner is told how to grant an older pipeline access and must do it themselves', async (t) => {
+  const x = await pipelineDaemon(t, { people: PEOPLE });
+  const { d } = x;
+  await x.byHand({ firm: 'Firm', contact: 'Dana Reed' });
+  const path = 'spaces/work/trackers/pipeline.yaml';
+  const home = d.host.port('homeRepo');
+  const schema = () => d.store.readTx((r) => readSchema(home.view(r)?.read(path) ?? ''));
+  const original = schema();
+  const edit = (writers: string[]) =>
+    d.store.tx((tx) => {
+      home.commitIn(tx, {
+        verb: 'edit',
+        origin: 'owner',
+        actor: { kind: 'system', job: 'test' },
+        files: [{ path, text: writeSchema({ ...original, writers }) }],
+      });
+    });
+  const before = original.writers.filter((bot) => bot !== 'fundraising');
+  edit(before);
+  x.mail({ from: FROM_DANA, subject: 'First' });
+  await x.looked();
+  assert.deepEqual([schema().writers, x.asked, items(x)], [before, [], []]);
+  assert.match(
+    JSON.stringify(d.rows("SELECT body FROM cards WHERE kind = 'notice'")),
+    /fundraising.*writers/,
+  );
+  edit([...before, 'fundraising']);
+  x.mail({ from: FROM_DANA, subject: 'Second' });
+  await x.looked();
+  assert.equal(x.asked.length, 1);
 });

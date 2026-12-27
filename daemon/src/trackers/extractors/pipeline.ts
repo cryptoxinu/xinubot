@@ -1,6 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { type Day, withIsoDays } from '../../memory/dates.ts';
-import { type Extractor, literal, quoted } from '../extract.ts';
+import { type Extractor, linesOf, literal, quoted } from '../extract.ts';
 import type { Participant } from '../items.ts';
 import { folded, isDay } from '../values.ts';
 
@@ -56,7 +56,12 @@ function isNamed(text: string, firm: string): boolean {
 }
 /** Only a day that the text names, and no day of long ago or of a far year. */
 function dayIn(text: string, v: Json | undefined, day: Day): Day | null {
-  if (typeof v !== 'string' || !isDay(v) || !withIsoDays(text, day).includes(v)) return null;
+  if (
+    typeof v !== 'string' ||
+    !isDay(v) ||
+    !linesOf(text).some((source) => withIsoDays(source, day).includes(v))
+  )
+    return null;
   const from = Temporal.PlainDate.from(day);
   const isNear = (years: number): boolean =>
     Temporal.PlainDate.compare(Temporal.PlainDate.from(v), from.add({ years })) * Math.sign(years) <= 0;
@@ -99,7 +104,10 @@ export const pipelineExtractor: Extractor<Said | 'nobody', Known> = {
     const because = literal(text, why, MOST_LINE);
     return {
       who: about,
-      firm: named !== null && named.length >= LEAST_FIRM && isNamed(text, named) ? named : null,
+      firm:
+        named !== null && named.length >= LEAST_FIRM && linesOf(text).some((source) => isNamed(source, named))
+          ? named
+          : null,
       nextStep,
       // A day alone says nothing: it is that of the step beside it.
       due: nextStep === null ? null : dayIn(text, due, day),

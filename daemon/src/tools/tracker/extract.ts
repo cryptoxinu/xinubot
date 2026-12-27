@@ -11,7 +11,7 @@ import { type Said, pipelineExtractor } from '../../trackers/extractors/pipeline
 import { type ItemParts, type SourceItem, itemAt } from '../../trackers/items.ts';
 import { investorsOf, listedFor } from '../../trackers/participant.ts';
 import { writeSaid } from '../../trackers/pipeline-rows.ts';
-import { noteRead, wasRead } from '../../trackers/reading.ts';
+import { noteRead, stillWaiting, wasRead } from '../../trackers/reading.ts';
 import { findCollection } from '../../trackers/rows.ts';
 import { refuse } from '../../trackers/schema.ts';
 import { type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
@@ -44,29 +44,27 @@ export async function extractOne(
     if (c !== null) requireRight(r, requireSight(r, c, PIPELINE, bot), bot);
   });
   const known = { records: [], proposals: [], unchanged: true };
-  const isRead = (r: Reader, content?: string): boolean =>
-    wasRead(r, is, {
-      ...{ ref: listed.ref, now: ctx.clock.now() },
-      ...(content === undefined ? {} : { content }),
-    });
-  /** Nothing is written, and no run looks at it again. */
-  const nothing = (note?: string, content?: string): ToolResult =>
+  const waiting = (r: Reader): boolean => stillWaiting(r, is, listed.ref);
+  /** Record the ref alone for a duplicate. Only a reading starts a two-day window. */
+  const skip = (t: Tx): void => {
+    if (waiting(t)) noteRead(t, is, listed, { state: 'nothing', now: ctx.clock.now() });
+  };
+  const nothing = (note?: string): ToolResult =>
     ctx.commit((t) => {
-      const x = content === undefined ? listed : { ...listed, content };
-      if (!isRead(t)) noteRead(t, is, x, { state: 'nothing', now: ctx.clock.now() });
+      skip(t);
       return answer(note === undefined ? known : { ...known, note });
     });
-  if (read((r) => isRead(r))) return answer(known);
+  if (!read(waiting)) return answer(known);
   const item = await itemAt(p, space, listed, ctx.signal);
   if (item === null) return nothing('It is not there any more, so nothing was written.');
-  // The same words under another id.
-  if (read((r) => isRead(r, item.content))) return nothing(undefined, item.content);
+  const duplicate = (r: Reader): boolean => !waiting(r) || wasRead(r, is, item);
+  if (read(duplicate)) return nothing();
   const { who, day, stages } = read((r) => ({
     who: item.people.filter(({ address }) => investorsOf(r, space)(address)),
     day: dayOf(item.at, ownerZone(r)).name,
     stages: p.stagesOf(r, space),
   }));
-  if (who.length === 0) return nothing('Nobody in it is an investor.', item.content);
+  if (who.length === 0) return nothing('Nobody in it is an investor.');
 
   let said: Said | 'nobody' | null;
   try {
@@ -77,6 +75,7 @@ export async function extractOne(
     // The owner looks at this one themself. The run ends by the same limit, and the rest of its list waits for the next.
     if (e instanceof XinuError && e.code === 'out_of_budget')
       p.store().tx((t) => {
+        if (duplicate(t)) return skip(t);
         noteRead(t, is, item, { state: 'failed', now: ctx.clock.now() });
         putCard(t, ctx, item, leftOver(item, 'the limit on what it may cost was reached'));
       });
@@ -86,7 +85,10 @@ export async function extractOne(
     t.savepoint(() => {
       const now = ctx.clock.now();
       // Another run may have read it meanwhile.
-      if (isRead(t, item.content)) return answer(known);
+      if (duplicate(t)) {
+        skip(t);
+        return answer(known);
+      }
       if (said === null) {
         noteRead(t, is, item, { state: 'failed', now });
         putCard(t, ctx, item, leftOver(item, 'no model gave an answer that could be used'));

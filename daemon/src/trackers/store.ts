@@ -113,6 +113,8 @@ export const inTheWay = (row: RowOf, reason: string): XinuError =>
   });
 
 interface Way {
+  /** Changes to these fields of one row need a single decision. */
+  together?: readonly string[];
   /** Asks for many rows at once are collected by the caller. */
   asks?: Ask[];
   keys?: Keys;
@@ -247,6 +249,14 @@ export class RecordStore {
     const evidence: Evidence[] = w.evidence.filter((e) => e.field === undefined);
     // What the owner approved stays as they approved it, whoever wants it otherwise. Code counts beside it.
     const stands = keepsDrafts(c) && isApproved(was) && w.origin !== 'system';
+    const together = way.together ?? [];
+    const waitsTogether = together.some(
+      (field) =>
+        field in wanted &&
+        !same(was[field] ?? null, wanted[field] ?? null) &&
+        (by.get(field)?.origin === 'owner' || schema.protected.includes(field)),
+    );
+    const snapshot = Object.fromEntries(together.map((field) => [field, was[field] ?? null]));
     for (const [field, after] of Object.entries(wanted)) {
       const before = was[field] ?? null;
       if (same(before, after)) continue;
@@ -259,7 +269,8 @@ export class RecordStore {
         empty.push(field);
         continue;
       }
-      const theirs = by.get(field)?.origin === 'owner';
+      const linked = waitsTogether && together.includes(field);
+      const theirs = linked || by.get(field)?.origin === 'owner';
       const fromOutside =
         way.isNote !== true && (w.origin === 'untrusted' || w.origin === 'imported' || w.labels.untrusted);
       const waits =
@@ -270,6 +281,7 @@ export class RecordStore {
       if (waits)
         asks.push({
           ...{ field, before, after, origin: w.origin, labels: w.labels },
+          ...(linked ? { together: snapshot } : {}),
           evidence: own.length > 0 ? own : evidence,
           ...(because === undefined ? {} : { because }),
         });
@@ -285,8 +297,14 @@ export class RecordStore {
     const waiting = asks.map((a) => ({ ...a, recordId: record.id }));
     if (way.asks !== undefined) way.asks.push(...waiting);
     const from = w.runId === undefined ? {} : { runId: w.runId };
+    const linked = waiting.filter((a) => a.together !== undefined);
     const proposals =
-      way.asks === undefined ? waiting.flatMap((a) => this.#p.ask(t, c, [a], from) ?? []) : [];
+      way.asks === undefined
+        ? waiting.flatMap((a) => {
+            if (a.together === undefined) return this.#p.ask(t, c, [a], from) ?? [];
+            return a === linked[0] ? (this.#p.ask(t, c, linked, from) ?? []) : [];
+          })
+        : [];
     return { record, proposals, empty };
   }
 

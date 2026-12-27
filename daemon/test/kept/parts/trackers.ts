@@ -21,7 +21,7 @@ function writes({ d }: World): number {
   d.host.store.tx((t) => {
     noteContact(t, { ...mail, ref: READ, space: SHELF.space, handles: [DANA], now });
     noteRead(t, SHELF, { ...mail, ref: READ, content: 'its digest' }, { state: 'done', now });
-    putWaiting(t, SHELF, { ...mail, ref: WAITS }, now);
+    putWaiting(t, SHELF, { ...mail, ref: WAITS, handles: [DANA] }, now);
   });
   return now;
 }
@@ -30,8 +30,8 @@ function knowsMails({ d }: World, at: number): void {
   const now = d.host.clock.now();
   const [newest, isRead, waits] = d.host.store.readTx((r) => [
     newestContact(r, SHELF.space, [DANA], 0),
-    wasRead(r, SHELF, { ref: READ, now }),
-    wasRead(r, SHELF, { ref: WAITS, now }),
+    wasRead(r, SHELF, { ref: READ, at: now }),
+    wasRead(r, SHELF, { ref: WAITS, at: now }),
   ]);
   assert.deepEqual([newest?.ref, newest?.at], [READ, at], 'nobody knows when they were last in touch');
   assert.deepEqual([isRead, waits], [true, false], 'which mails were read is forgotten');

@@ -245,6 +245,15 @@ export const OF_SPACE = {
     // The next send to it is a first one again.
     change: ({ t }, x) => void t.prepare('DELETE FROM contacts_sent WHERE rowid = ?').run([Number(x['n'])]),
   },
+  extracted_items: {
+    ...{
+      columns: ['pending_handles'],
+      from: `extracted_items x ${NO_TALK}`,
+      space: 'x.space',
+      at: 'x.created_at',
+    },
+    change: ({ t }, x) => void t.prepare('DELETE FROM extracted_items WHERE rowid = ?').run([Number(x['n'])]),
+  },
   contact_times: {
     ...{ columns: ['address'], from: `contact_times x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
     change: ({ t }, x) => void t.prepare('DELETE FROM contact_times WHERE rowid = ?').run([Number(x['n'])]),

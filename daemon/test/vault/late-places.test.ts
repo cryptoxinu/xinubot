@@ -53,6 +53,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   entities: ['name', 'handles', 'card_names'],
   contacts_sent: ['handle'],
   contact_times: ['address'],
+  extracted_items: ['pending_handles'],
   outward_text: ['origin', 'learned_from'],
   leases: ['resource'],
   imports: ['source_blob', 'report'],

@@ -74,13 +74,11 @@ function changesOf(t: Tx, row: RowOf, { said, item }: From): Values {
   const isNewer = (field: string): boolean => item.at > saidAt(by.get(field));
   const out: Values = {};
   if (said.firm !== null && isEmpty(row.data['firm'])) out['firm'] = said.firm;
-  if (said.nextStep !== null && isNewer('next_step')) {
+  if (said.nextStep !== null && isNewer('next_step') && isNewer('next_step_due')) {
     const isAnother = folded(said.nextStep) !== folded(textOf(row.data['next_step']));
     if (isAnother) out['next_step'] = said.nextStep;
-    // The day of the step before is not that of this one. A day that the owner has set stays theirs.
-    if (said.due !== null) out['next_step_due'] = said.due;
-    else if (isAnother && !isEmpty(row.data['next_step_due']) && by.get('next_step_due')?.origin !== 'owner')
-      out['next_step_due'] = null;
+    // A different step retires the previous day. If either change needs consent, both wait.
+    if (said.due !== null || isAnother) out['next_step_due'] = said.due;
   }
   if (said.stage !== null && isNewer('stage') && said.stage.to !== row.data['stage'])
     out['stage'] = said.stage.to;
@@ -116,15 +114,24 @@ export function writeSaid(t: Tx, store: RecordStore, w: From): WrittenRow {
           ...(said.stage === null ? {} : { stage: said.stage.to }),
         }
       : { ...changesOf(t, row, w), ...(isEmpty(row.data['contact']) ? { contact } : {}) };
-  const { record, proposals } = store.write(t, {
-    ...{ space, collection: PIPELINE, changeId, runId, values },
-    ...(row === null
-      ? { key: { ...(said.firm === null ? {} : { firm: said.firm }), contact } }
-      : { key: {}, recordId: row.id }),
-    ...{ origin: 'untrusted', labels: item.labels },
-    evidence: [of, ...('stage' in values ? [{ ...of, field: 'stage' }] : [])],
-    ...(said.stage === null ? {} : { because: { stage: said.stage.because } }),
-  });
+  const { record, proposals } = store.write(
+    t,
+    {
+      ...{ space, collection: PIPELINE, changeId, runId, values },
+      ...(row === null
+        ? { key: { ...(said.firm === null ? {} : { firm: said.firm }), contact } }
+        : { key: {}, recordId: row.id }),
+      ...{ origin: 'untrusted', labels: item.labels },
+      evidence: [
+        of,
+        ...Object.keys(values)
+          .filter((field) => field === 'stage' || c?.schema.protected.includes(field))
+          .map((field) => ({ ...of, field })),
+      ],
+      ...(said.stage === null ? {} : { because: { stage: said.stage.because } }),
+    },
+    { together: ['next_step', 'next_step_due'] },
+  );
   // A contact that is new here was heard from just now.
   settleContacts(t, { store, now }, space);
   return { record, proposals, empty: missing, name };

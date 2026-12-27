@@ -174,6 +174,8 @@ export interface WriteRequest {
 
 /** A change of one field that waits for the owner. */
 export interface Ask {
+  /** Fields that must still hold together when this proposal is taken. */
+  together?: Values;
   recordId: string;
   field: string;
   before: Json;

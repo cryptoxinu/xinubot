@@ -15,7 +15,7 @@ export interface ContactTime {
 }
 
 /** An address as it stands in the table and with a person. Null for a number or a name. */
-const addressOf = (handle: string): string | null => parseHandle('email', handle)?.value ?? null;
+export const addressOf = (handle: string): string | null => parseHandle('email', handle)?.value ?? null;
 
 /** Notes when these people were last heard from. An older time never takes the place of a newer one. */
 export function noteContact(
