@@ -31,7 +31,7 @@ test('recipe.starters: each is whole, inside every cap and switched off', (t) =>
     assert.deepEqual([says.mode, says.primary, says.spaces, file.archived], ['ask', false, spaces, false]);
     assert.deepEqual(says.allow, recipe.tools);
     const jobs = bot.files.filter((f) => f.path.endsWith('/automation.json'));
-    assert.equal(jobs.length, 2, slug);
+    assert.equal(jobs.length, slug === 'fundraising' ? 4 : 2, slug);
     for (const { text } of jobs)
       assert.equal((JSON.parse(text ?? '') as { provenance: string }).provenance, 'imported');
   }

@@ -39,6 +39,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     part: 'trackers',
     does: "UPDATE records SET data = json_set(data, '$.status', 'draft')",
   },
+  { letter: 'b', part: 'trackers', does: 'DELETE FROM contact_times' },
+  { letter: 'b', part: 'trackers', does: 'DELETE FROM extracted_items' },
   // A task is a file and no row, so the new build itself takes it away.
   { letter: 'c', part: 'tasks', does: async (w) => w.d.phone.change('DELETE', await tripOf(w)) },
   {

@@ -1,4 +1,5 @@
 import type { JsonObject, Labels } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
 import { BudgetGate } from '../../runtime/budget-gate.ts';
 import { checked, contextPolicy } from '../../runtime/provider-check.ts';
 import type { WriterParts } from './writer.ts';
@@ -25,6 +26,11 @@ export async function askOnce(
     labels: Labels;
     maxOutputTokens: number;
     ms: number;
+    /**
+     * The step of a tool that asks inside its run. The request counts under the limits of that run then, and one that is
+     * reached is thrown.
+     */
+    stepId?: string;
   },
   signal: AbortSignal,
 ): Promise<string | null> {
@@ -37,8 +43,8 @@ export async function askOnce(
   };
   if (refusal !== null) return none(refusal);
   // It is asked after the turn as well, when the run has ended and no other account of it is open.
-  const gate = new BudgetGate(p.budget().quiet());
-  gate.step = { runId: of.runId, stepId: `task:${of.runId}` };
+  const gate = new BudgetGate(o.stepId === undefined ? p.budget().quiet() : p.budget());
+  gate.step = { runId: of.runId, stepId: o.stepId ?? `task:${of.runId}` };
   const body = p.redactor().redact(o.body, 'provider', { thread: of.threadId }).text;
   const stop = new AbortController();
   const timer = p.clock.setTimer(o.ms, () => stop.abort());
@@ -57,8 +63,13 @@ export async function askOnce(
     );
     for await (const e of answer) {
       if (e.type === 'text') said += e.text;
-      else if (e.type === 'error') return none(e.code);
-      else if (e.type === 'stop' && e.reason === 'refused') return none('refused');
+      else if (e.type === 'error') {
+        if (o.stepId !== undefined && gate.refusal !== null)
+          throw new XinuError('out_of_budget', `the limit "${gate.refusal.limit}" is reached`, {
+            limit: gate.refusal.limit,
+          });
+        return none(e.code);
+      } else if (e.type === 'stop' && e.reason === 'refused') return none('refused');
     }
   } catch (e) {
     if (both.aborted) return none('late');

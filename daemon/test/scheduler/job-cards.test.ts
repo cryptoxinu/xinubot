@@ -5,6 +5,7 @@ import { type JobOutput, jobNames, registerJob } from '../../src/scheduler/regis
 import { REMINDER } from '../../src/scheduler/reminder-job.ts';
 import { FOLLOW } from '../../src/sheet-links/starts.ts';
 import { isMaker } from '../../src/store/index.ts';
+import { FRIDAY_JOB } from '../../src/trackers/friday.ts';
 import { automation, every } from '../support/automations.ts';
 import { sample } from '../support/routes.ts';
 import { HOUR, schedulerLab } from '../support/scheduler-lab.ts';
@@ -14,6 +15,7 @@ import { wholeDaemon } from '../support/whole-daemon.ts';
 const SHOWS: Readonly<Record<string, readonly CardKind[]>> = {
   [REMINDER]: ['reminder'],
   [FOLLOW]: [],
+  [FRIDAY_JOB]: ['table'],
 };
 
 test('job.cards: what any job of the daemon can show is taken from code by the apps', async (t) => {

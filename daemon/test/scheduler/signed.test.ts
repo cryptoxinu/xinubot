@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import type { AutomationRef, Json, MandateOffer } from '@xinu/proto';
 import type { Automation, Script } from '../../src/scheduler/automation.ts';
 import { registerJob } from '../../src/scheduler/registries.ts';
+import type { Asked } from '../../src/scheduler/versions.ts';
+import type { EffectOf, Tool } from '../../src/tools/types.ts';
 import { WHY, automation, every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
 import { signSheet } from '../support/mandates.ts';
@@ -17,6 +19,7 @@ import {
   tells,
 } from '../support/scheduler-lab.ts';
 import { NO_LABELS, codeIs } from '../support/temp-store.ts';
+import { triggersLab } from '../support/triggers-lab.ts';
 
 const HOURLY = every('0 * * * *');
 /** One that asks a model whenever its check says so, so it is never free. */
@@ -55,6 +58,65 @@ test('version.approved_keeps_running: an edit waits for its signature, and the v
   await lab.pass(HOUR);
   assert.equal(lab.scripts.seen.at(-1)?.script.source, 'exit 0');
   assert.deepEqual(lab.states(), ['gated_out', 'gated_out', 'gated_out']);
+});
+
+test('version.tools: a bot has what only works in here, and what can act outside only when the owner has put it in its list', async (t) => {
+  const has = (name: string, effects: Record<string, EffectOf>): Tool => ({
+    ...{ name, description: 'A tool of this test.', load: 'deferred' },
+    operations: Object.fromEntries(
+      Object.entries(effects).map(([op, effect]) => [
+        op,
+        { schema: { type: 'object' }, effect, labels: { readsPrivate: false, returnsUntrusted: false } },
+      ]),
+    ),
+    facts: () => Promise.reject(new Error('nobody calls it here')),
+    run: () => Promise.reject(new Error('nobody calls it here')),
+  });
+  const all = [
+    has('fixture_rows', { list: 'read', write: 'internal_write' }),
+    has('fixture_post', { read: 'read', send: 'external_effect' }),
+    // It has a harmless name, and says itself what it does.
+    has('fixture_reads', { read: 'external_effect' }),
+    has('fixture_opens', { open: () => 'read' }),
+  ];
+  const x = await triggersLab(
+    t,
+    {},
+    {
+      wire(h) {
+        h.extend('toolRegistry', (r) => {
+          for (const tool of all) r.register(tool);
+        });
+      },
+    },
+  );
+  await x.putBots('ada');
+  const makes = (tools: string[], from: Partial<Asked> = {}) =>
+    x.propose(asks({ tools }), { bot: 'ada', ...from });
+  const isRefused = { code: 'invalid_argument', message: /this bot does not have/ };
+  const inside = ['fixture_rows', 'fixture_rows.write', 'fixture_post.read'];
+  for (const tool of inside) assert.equal(makes([tool]).free, false, tool);
+  const outside = [
+    ...['fixture_post', 'fixture_post.send', 'fixture_reads', 'fixture_reads.read', 'fixture_opens.open'],
+    ...['mcp:notes', 'mcp:notes:list', 'fixture_none', 'fixture_none.read', 'fixture_rows.other'],
+  ];
+  for (const tool of outside) assert.throws(() => makes(['fixture_rows', tool]), isRefused, tool);
+
+  // A helper has what it was given.
+  x.scripts.answer = () => ({ wake: true });
+  await x.makeFor('ada', asks());
+  await x.pass(HOUR);
+  const runId = x.runs()[0]?.id ?? assert.fail('it has not run');
+  assert.equal(makes(['fixture_rows'], { runId }).free, false);
+  x.b.tx((tx) => tx.prepare("UPDATE runs SET parent_id = id, link = 'spawn' WHERE id = ?").run([runId]));
+  for (const tool of inside) assert.throws(() => makes([tool], { runId }), isRefused, tool);
+
+  await x.b.right('ada.tools.allow', ['fixture_post', 'mcp:notes']);
+  for (const tool of ['fixture_post', 'fixture_post.send', 'mcp:notes', 'fixture_rows'])
+    assert.equal(makes([tool]).free, false, tool);
+  // One that may only read gets nothing beside its list.
+  await x.b.right('ada.mode', 'read_only');
+  assert.throws(() => makes(['fixture_rows']), isRefused);
 });
 
 test('enable.one_signature: four with one signature, and none when one of them is not as it was shown', async (t) => {

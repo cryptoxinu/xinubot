@@ -32,10 +32,7 @@
         "priority": "normal",
         "prompt": "Read the corrections that the owner gave this bot in its first seven days. Propose at most three changes to its texts, each with the correction it comes from. With no corrections, do nothing.",
         "slug": "after-the-first-week",
-        "tools": [
-          "bot_admin",
-          "memory"
-        ],
+        "tools": ["bot_admin.propose_edit", "bot_admin.read", "memory"],
         "trigger": {
           "kind": "cron",
           "expr": "0 10 * * *",
@@ -61,11 +58,7 @@
         "priority": "normal",
         "prompt": "List the bots and automations that were not used for 30 days, with the date of their last use. Propose to pause each one, and say what would be lost.",
         "slug": "what-nobody-uses",
-        "tools": [
-          "bot_admin",
-          "memory",
-          "schedule"
-        ],
+        "tools": ["bot_admin.propose_edit", "bot_admin.read", "memory", "schedule.list"],
         "trigger": {
           "kind": "cron",
           "expr": "0 10 1 * *",
@@ -77,9 +70,5 @@
   ],
   "plugins": [],
   "gettingStarted": "Tell me about something you do every week and would like to hand over. We make a bot for it together.\n",
-  "tools": [
-    "bot_admin.create",
-    "bot_admin.propose_edit",
-    "bot_admin.read"
-  ]
+  "tools": ["bot_admin.create", "bot_admin.propose_edit", "bot_admin.read"]
 }

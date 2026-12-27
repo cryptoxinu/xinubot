@@ -9437,6 +9437,49 @@ The card says the second one in half a sentence.
 *Tests:* `leave.header`, `leave.vouched`, `leave.asks`, `leave.one_request`, `leave.private`, `leave.elsewhere`, `leave.changed`,
 `leave.unknown`, `leave.no_address_told`, `mail.injection_leave`.
 
+**R-635. The pipeline fills itself: code finds what an investor wrote, a model reads one item at a time, and only what stands
+there is written.** Settles what rules 13 to 16 and 19 to 22 of L24 leave open. Everything in a mail or an invitation is from
+outside and counts as data.
+
+1. **Whose a mail is.** It counts as somebody's only when the receiving server has proved the sender (`authenticated` in
+   `MessageEvent`), and for the sender alone, not for the others in it. A meeting counts once it has ended, when the owner called
+   it or said yes to it; whoever declined was not there. Anybody can send an invitation with any names in it.
+2. **Who is an investor:** a contact of the pipeline, by an address that stands in the row or by the one person of that name whom
+   the owner knows, or somebody of whom the owner has said it (`investor`). A name that is known from mails alone is nobody's here.
+3. **The gate `pipeline.participant` asks no model.** It takes mails and meetings only, not the words of a hook or a page that say
+   they are one. It notes when each proved person was in touch, by their address, and puts the items of investors down
+   to be read. They wait in a table, so a run that fails loses none. One run is given twenty at most, the oldest first; an item
+   that three runs have not read is given up.
+4. **The run hears no word of an item.** It gets numbers and calls `tracker.upsert` with `extractor` and `source`. The events that
+   fired it name people and mails, so the check says that its list is all (`GateOutput.isAll`), and the scheduler hands none of
+   them over. Code reads the item at its service, as it is then, and asks one question with no tool, no memory and a closed
+   form. The client asks a model once more by itself when an answer has not that form. After two, or when the limit on costs is
+   reached, one card names the item for the owner, and it is not tried again.
+5. **Each value has to stand in the text,** word for word on one line; a firm as a word of its own; a day as a day that the text
+   names, within two years; a stage as one of the tracker's, with the words that say so. Anything else stays empty. Of one
+   investor alone code says who it is, whatever the model says; of several the model names one by number, or nothing is written.
+6. **What it may write:** `firm` where there is none, `contact`, `next_step` and `next_step_due`, as `untrusted`, each with its
+   source. A new row is made only for somebody who is an investor already. What is older than what stands there changes
+   nothing, another step takes the day of the last one with it, and what the owner wrote is only proposed to be changed. A stage is
+   always a proposal, with the words from the text. `notes` are not written. With several rows for one person the firm decides,
+   and without it nothing is written.
+7. **`last_contact`** also counts the newest proved mail and ended meeting. It holds no word of theirs, so it is not marked as from
+   outside, and it goes with its account. Somebody who is written down or linked later has it at once. The address and the time
+   are something about a person: they go with that person, at each address of theirs, with the account, and with the mail. What
+   was read of a person's newest mail goes too. That an older one was read names nobody and is let go after 90 days.
+8. **What they ask of the owner** is one card of the engine for a mail: "{name} asks: “{line}”", in their words, without links. A mail
+   by a program, one the owner has answered and one with the same words within two days raise none.
+9. **Friday** is a job of code (`pipeline.friday`): what is overdue, whom nobody was in touch with for 14 days, and each stage that is
+   another one than a week ago. Somebody with no contact at all counts from the day on which they came into the list. Who has
+   `passed` is neither late nor quiet. With nothing to say there is no card.
+
+Not covered: a day in a language other than English in the text leaves the due day empty; "Draft a reply" on the card waits for
+`startReplyDraft` (L13b), and "I sent it" for the handover of L13b; two mails that ask for the same stage are two proposals.
+
+*Tests:* `extract.gate`, `extract.bad_output`, `extract.injection`, `pipeline.fields`, `pipeline.older`, `pipeline.asks_owner`,
+`pipeline.friday`, `pipeline.killed`, `contact.told`, `contact.meeting`, `contact.linked_later`, `contact.purge`,
+`records.purge`, `daemon.trackers_fill`, journey S3.
+
 ## 37. Signing in without the bot seeing it
 
 **R-618. While the owner signs in by hand, the page is theirs alone, wherever the site leads them.** L17 kept a tab with
