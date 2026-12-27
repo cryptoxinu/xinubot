@@ -494,7 +494,7 @@ import XinuVerify
     let daemon = FakeDaemon()
     let workspace = try await Device(daemon, id: "dev_1").open()
     let pause = Mutation(kind: .other, route: "POST /pause")
-    await daemon.turn { $0.lostRoutes = ["/pause": 1000] }
+    await daemon.turn { $0.lostRoutes = ["/pause": .max] }
     await #expect(throws: NoWord()) {
       try await workspace.engine.now(pause, patience: .milliseconds(500))
     }

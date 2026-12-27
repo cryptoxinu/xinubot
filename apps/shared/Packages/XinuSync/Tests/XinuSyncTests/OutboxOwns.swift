@@ -10,14 +10,15 @@ import XinuStore
 /// The way of the fake daemon, on which the word that a transfer is over takes as long as a test wants.
 private final class SlowEnd: Transport {
   private let inner: any Transport
-  private let state = Mutex<(isHeld: Bool, waiting: CheckedContinuation<Void, Never>?)>((true, nil))
+  private let state = Mutex<(ends: Int, waiting: CheckedContinuation<Void, Never>?)>((0, nil))
   init(_ inner: any Transport) { self.inner = inner }
   var path: PathState { inner.path }
   var pathChanges: AsyncStream<PathState> { inner.pathChanges }
-  var isWaiting: Bool { state.withLock { $0.waiting != nil } }
+  /// How often a transfer was said to be over.
+  var ends: Int { state.withLock { $0.ends } }
   func letGo() {
     state.withLock {
-      defer { $0 = (false, nil) }
+      defer { $0.waiting = nil }
       return $0.waiting
     }?.resume()
   }
@@ -34,8 +35,9 @@ private final class SlowEnd: Transport {
   func endUpload(_ name: String) async {
     await withCheckedContinuation { end in
       let isHeld = state.withLock {
-        guard $0.isHeld else { return false }
-        $0 = (false, end)
+        $0.ends += 1
+        guard $0.ends == 1 else { return false }
+        $0.waiting = end
         return true
       }
       if !isHeld { end.resume() }
@@ -202,12 +204,19 @@ private final class SlowEnd: Transport {
     let workspace = try await Device(
       daemon, id: "dev_1", mirror: FolderVault(folder: folder), way: way
     ).open()
+    // An app that is just live sends what waits. That is over when a message has gone, and hides nothing here.
+    try await workspace.send([words("before")], in: thread)
+    try await eventually("nothing is left of the start") {
+      let isEmpty = try await workspace.store.outbox().isEmpty
+      return await daemon.messages.count == 1 && isEmpty
+    }
     let blocks = try await files(1, workspace)
     try await workspace.send(blocks, in: thread)
-    try await eventually("the file is up") { way.isWaiting }
+    try await eventually("the file is up") { way.ends == 1 }
     await workspace.uploads.look()
+    try await eventually("the look has ended its task") { way.ends == 2 }
     way.letGo()
-    try await eventually("it arrives") { await daemon.messages.map(\.blocks) == [blocks] }
+    try await eventually("it arrives") { await daemon.messages.last?.blocks == blocks }
     try await eventually("nothing waits") { try await workspace.store.outbox().isEmpty }
     await workspace.close()
   }
