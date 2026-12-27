@@ -1144,7 +1144,8 @@ it, with "keep" and "drop", and one that no recall wanted for 30 days closes by 
 fact in force needs `confirmReplace`, edited or not. The owner is asked in one case only: a statement of theirs, in a
 conversation that has read outside text, that would replace what they said before (R-305). There is no weekly list.
 (Amended by R-305: the first text believed at once only what named subject and predicate itself, made a proposal of
-everything said in an `untrusted` session, and showed ten proposals each Monday.)
+everything said in an `untrusted` session, and showed ten proposals each Monday. What a newer statement does to an older
+one is R-644.)
 
 **R-117. A day that costs what it should.** (a) The owner's next message in a thread whose last request is more than 30
 minutes old starts a new session: the prefix, the thread's digest (at most 1,500 tokens, with the labels of its sources)
@@ -2751,8 +2752,9 @@ In chat the plain words do the same: "only you", "tell everyone", "forget that",
 question is put to the owner for a single fact. When the owner has made the same change three times for one kind of
 sensitive thing in a space, one proposal offers to make it the rule for that kind (`spaces/<space>/sharing.yaml`,
 readable, under git, changed by the owner only): a pattern becomes a visible preference and never a hidden one. One
-subject and predicate has one value in force in a space, whoever knows it: a newer statement of the owner replaces it
-for every bot that knows it, the old value stays as history, and each live session that still shows the old one is
+subject and predicate has one value in force in a space, whoever knows it, once it is settled (R-644): a newer statement
+of the owner stands beside it until then, for every bot that knows it, afterwards the old value stays as history, and
+each live session that still shows the old one is
 given the new one at its next turn (L12 rule 11). Tests: `audience.moves`, `audience.sticky`, `audience.teaches`,
 `memory.correction`.
 
@@ -2773,9 +2775,10 @@ every decision, and would put text that a model sorted into the files that only 
 whether it is open. They are written by the same pass as any fact (R-305) and by nothing else. **Evidence:** the stored
 value, and a reason, stand word for word in a message of the session, which the row names; code drops a row whose words
 it cannot find, so no model can invent one. A promise the bot made is a row of origin `agent` from the bot's own message.
-**Corrections:** as for facts: a newer statement of the owner on the same subject replaces the row and the old one is
-history. **Open and closed:** a promise closes by the owner's words or tap, or when the task that L14 made from it is
-done; a closed one leaves the kept places of R-296. **Contradiction:** one row in force for a key; a row from anything
+**Corrections:** as for facts (R-644): a newer statement of the owner on the same subject stands beside the row, and the
+old one is history once their words are found to end it. **Open and closed:** a promise closes in the same way, by the
+owner's tap, or when the task that L14 made from it is
+done; a closed one leaves the kept places of R-296. **Contradiction:** what may not both hold is told together; a row from anything
 but the owner's own words that contradicts one in force is a proposal with `contradicts` and changes nothing.
 **A false row from a misleading mail** is kept out by origin and by the word-for-word rule together: text that came
 from outside is never the evidence of a row in force, a value the owner did not type or speak never becomes one, and
@@ -2789,7 +2792,7 @@ longer holds. A round is one message of the owner with the bot's answer, at most
 that had read outside text enters a block by itself. In E8 the kept places lifted the right thing in front from 69 to
 84 percent of 1,895 moments for 2 percent more money; that figure assumes a writer that notes nine lines in ten, so the
 gate is the lane's own story with a real writer. This replaces six items. Tests: `recall.block_golden`,
-`recall.kept_places`, the continuity story in L12's gate.
+`recall.kept_places`, the continuity story in L12's gate. What may not both hold is one item of the ten (R-644).
 
 **R-297. Notes are added to by code and never written again by a model.** The digest a session opens with is put
 together by code: the open promises, the decisions in force with their reasons, the exact identifiers and the changed
@@ -2890,8 +2893,8 @@ and corrections, each with what it is about (R-291) and, where it changes a row 
 the answer and holds a turn for at most 2 seconds, and only when the words hold a phrase such as "remember that", so
 that the bot can confirm. When a session ends, the same call reads once more what has no row yet. **Code keeps what the
 call returns** when its value stands word for word in the owner's typed or spoken words: a row at once, origin `owner`,
-with no question and no card. A value that is already in force for that subject makes no second row; one that changes
-it replaces it, and the old one is history. A guess is kept and marked as unsure, and never replaces a value the owner
+with no question and no card. A value that is already in force for that subject makes no second row; one that may change
+it stands beside it, tied to it, until it is settled (R-644). A guess is kept and marked as unsure, and never replaces a value the owner
 was sure of. A question states nothing and makes no row. Every kept row shows as a small "Noted" under the message, and
 there and in "What it knows about you" one tap undoes it. **In doubt it keeps.** A question is put to the owner in one
 case only: the conversation has read text from outside and the statement would replace what the owner said before;
@@ -2903,6 +2906,36 @@ kept without being told to, against 45 as first planned, with 0.5 questions for 
 100 rows were chatter, which stays unseen under R-294. The gate is L12's own set with the model in use: at least 95 of
 100 kept without being told to, at most 20 rows of chatter in 100, and no question outside the one case. Tests:
 `capture.by_itself`, `capture.no_double`, `capture.one_question`, the keep set in L12's gate.
+
+**R-644. What may not both hold is told together, and nothing the owner said is lost to a sentence that was misread.**
+Three rounds of word lists each let a true fact go whenever a sentence was put in another way ("Lena van Dijk moved to
+Leeds" ended where Lena lives), and kept both sides as certain where they failed to match. So words decide no end.
+
+1. **Tied, not closed.** A statement that seems to change or end a row stands beside it, and the two are tied as rivals
+   (`fact_rivals`), each with its day and the owner's own words. An end without a new value is kept as the owner's
+   sentence, in the place, for the bots and as sensitive as the row that it speaks of.
+2. **Told as one.** Recall, a search, "what do you know about me", the sheet and an export give rivals together: the
+   newest first, each with the day on which it was said, with the hour when both are of one day, and marked "not settled".
+   They are one item, so no order and no limit parts them. Where such an item has no room the block says that there is
+   more.
+3. **Settled by meaning.** Only where a reading names a stored row, one narrow question goes to the model of the pass:
+   do the new words themselves say that this row, all of it, no longer holds, now? It answers settled, later (from which
+   day), a part or a condition, another subject, or not said, with the words on which that rests. Code believes "settled"
+   only when those words stand in that very message of the owner and the row is still open; then the older one is told
+   as earlier, and still found. "Later" keeps both, with the day from which the new one holds. Everything else, no
+   answer and an error leave them rivals.
+4. **Money and health** are never settled that way. Of health the one card of before asks, once for a message and about
+   every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
+   has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
+5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
+6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
+   under the budget of the pass; a reading that names none asks nothing.
+
+The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
+"a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
+`settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
+`settled.quote`, `settled.health`, `settled.together`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
+the suite `ends` of `evals/live/memory`.
 
 ## 22. The bot's own computer
 
