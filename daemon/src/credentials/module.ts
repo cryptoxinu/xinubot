@@ -35,14 +35,13 @@ export function credentialsModule(): DaemonModule {
           signedIn: (t, tab) => {
             browser().challenges.signedIn(t, tab.id);
           },
-          refused: (account) => {
-            browser().sites.refused(account);
+          claim: (t, seen) => browser().sites.claim(t, seen),
+          refused: (t, account) => {
+            browser().sites.refused(t, account);
           },
         });
         const made = signIns;
-        browser().challenges.onEnd((t, e) => {
-          made.cardEnded(t, e);
-        });
+        browser().challenges.onEnd((t, e) => made.cardEnded(t, e));
         return signIns;
       };
       const ok = <T>(response: unknown): { status: number; response: T } => ({
@@ -74,7 +73,8 @@ export function credentialsModule(): DaemonModule {
           const [stage, field] = [params['stageId'] ?? '', params['field'] ?? ''];
           return ok<Json>(await all().put(stage, field, body.value, deviceId, named));
         },
-        // The stage that it was typed into belongs to one sign-in, so a newer one says nothing here.
+        // The operation is known by its address, so this is the stage that it was typed into. That one belongs to one sign-in,
+        // and a newer one says nothing here.
         present({ status }, c, { params }) {
           const isCode = status === 'code';
           const result = isCode ? all().answerOf(params['stageId'] ?? '', c.deviceId) : null;
@@ -101,6 +101,8 @@ export function credentialsModule(): DaemonModule {
       });
     },
     work(h) {
+      // Also while everything is paused, when the browser itself has no turn: nothing of the last process stays open.
+      h.port('signInBrowser').recover();
       unhook ??= h.store.onCommit((events) => {
         if (events.some((e) => e.type === 'system.paused')) void signIns?.endAll();
         for (const e of events) {

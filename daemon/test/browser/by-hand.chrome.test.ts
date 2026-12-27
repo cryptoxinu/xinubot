@@ -47,8 +47,8 @@ describe('signing in by hand', { skip: noChrome }, () => {
       isIn = true;
       return { body: `<title>Hello ${CANARY}</title><h1>Your password is ${CANARY}</h1>` };
     });
-    x.connections.onSignedIn = (id) => {
-      x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]));
+    x.connections.onSignedIn = (id, t) => {
+      t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]);
     };
   });
   beforeEach(async () => {
@@ -227,6 +227,22 @@ describe('signing in by hand', { skip: noChrome }, () => {
     const between = await signIn();
     assert.equal(between.wait?.needs, 'sign_in', words(between));
     assert.equal(pageOf(o).url(), `https://${DOOR}/wait`, 'the page was not led away');
+  });
+
+  test('byhand.code_beside_name: a name beside a field for a code is no sign-in that is over', async () => {
+    x.p.tx((t) => t.prepare("DELETE FROM accounts WHERE kind = 'site'").run([]));
+    account = x.site('club', HOST, { state: 'needs_sign_in' });
+    const { call, o } = await begun();
+    const code =
+      '<form><input name=otp autocomplete=one-time-code aria-label=Code><button>Verify</button></form>';
+    x.web.set(`${HOST}/me`, { body: `<p id=who>Alex@example.com</p>${code}` });
+    await pageOf(o).goto(`https://${HOST}/me`);
+    assert.equal(said(await x.goOn(w, call, 'owner_message'))['reason'], 'needs_owner');
+    const again = await signIn();
+    assert.equal(again.wait?.needs, 'sign_in', words(again));
+    x.web.set(`${HOST}/me`, { body: '<p id=who>Alex@example.com</p>' });
+    await pageOf(o).reload();
+    assert.equal((await signIn()).wait, undefined, 'without the field it is');
   });
 
   test('byhand.still: a run that asks again moves nothing under the hands of the owner', async () => {

@@ -42,12 +42,6 @@ export function signInTool(p: SignInParts): Tool {
     };
   };
 
-  /** The page is gone. What code knows of the sign-in holds all the same. */
-  const without = (how: 'ok' | SignInFailure | null): ToolResult => {
-    if (how === 'ok') return answer({ ok: true, how: 'owner' }, null, NO_TAB);
-    return answer({ ok: false, reason: how ?? 'challenge_lost' }, null, how === 'unconfirmed' ? SENT : LOST);
-  };
-
   function waits(
     tab: OpenTab,
     site: Site,
@@ -89,7 +83,7 @@ export function signInTool(p: SignInParts): Tool {
         const r = await t.run({ actionId: ctx.key ?? '', leaseId: tab.id, accountId: account });
         if (r.ok) return { ...answer(r, tab), receipt: receipt(r.how, ctx) };
         if (isSent(r.reason)) sent.add(tried);
-        if (r.reason === 'rejected') browser.sites.refused(account);
+        if (r.reason === 'rejected') browser.refused(account);
         if (r.reason !== 'needs_owner') {
           await browser.drop(tab);
           return { ...answer(r, null), applied: false };
@@ -152,35 +146,32 @@ export function signInTool(p: SignInParts): Tool {
     },
     async resume(_op, _args, ctx, end) {
       const h = held.get(end.stepId);
-      // The daemon began anew meanwhile. The sign-in itself may have come to its end before that.
-      if (h === undefined) return without(p.outcome({ run: ctx.runId }));
-      const { tab, cardId, site } = h;
       const { challenges } = browser;
-      if (challenges.isWaiting(tab.id) && end.by !== 'expired') {
+      if (h !== undefined && challenges.isWaiting(h.tab.id) && end.by !== 'expired') {
         // The run asks here. What the owner said on the card has been looked at for them.
-        if (end.by !== 'owner_message') await challenges.look(tab.id, { asked: 'run' });
-        if (challenges.isWaiting(tab.id)) {
-          const note = `the owner has not signed in to ${site.label} yet: they do it on that page and tap Done on its card; sign_in waits for that again`;
+        if (end.by !== 'owner_message') await challenges.look(h.tab.id, { asked: 'run' });
+        if (challenges.isWaiting(h.tab.id)) {
+          const note = `the owner has not signed in to ${h.site.label} yet: they do it on that page and tap Done on its card; sign_in waits for that again`;
           return answer({ ok: false, reason: 'needs_owner' }, null, note);
         }
       }
       held.delete(end.stepId);
-      const how = challenges.endOf(cardId);
-      if (how === 'solved') {
+      // Told from what is written, whether this process saw the end of the card or the daemon began anew meanwhile.
+      const went = p.outcome(h === undefined ? { run: ctx.runId } : { card: h.cardId });
+      const isThere = h !== undefined && challenges.endOf(h.cardId) !== 'lost';
+      if (went === 'ok') {
+        if (!isThere) return answer({ ok: true, how: 'owner' }, null, NO_TAB);
         try {
-          await browser.signedIn(tab);
+          await browser.signedIn(h.tab);
         } catch {
           return answer({ ok: true, how: 'owner' }, null, NO_TAB);
         }
-        return answer({ ok: true, how: 'owner' }, tab);
+        return answer({ ok: true, how: 'owner' }, h.tab);
       }
-      const went = p.outcome({ card: cardId });
-      if (how === 'lost') return without(went);
-      await browser.drop(tab);
-      // The phone says the same: a login that was sent may have worked, whoever ended the card then.
-      if (went === 'unconfirmed') return without(went);
-      const reason = challenges.wasGivenUp(cardId) ? 'denied' : 'expired';
-      return answer({ ok: false, reason }, null);
+      if (isThere) await browser.drop(h.tab);
+      const reason = went ?? (end.by === 'expired' ? 'expired' : 'challenge_lost');
+      const note = reason === 'unconfirmed' ? SENT : reason === 'challenge_lost' ? LOST : undefined;
+      return answer({ ok: false, reason }, null, note);
     },
   };
 }

@@ -11,9 +11,12 @@ export type Outcome = 'ok' | SignInFailure;
 
 /** From the first password on that went, or was about to. */
 const isOut = (phase: Phase): boolean => ['sent', 'code', 'confirm'].includes(phase);
-/** What was sent may have worked, so whatever ends it then, nobody says that nothing was typed (rule f). */
-export const endedBy = (phase: Phase, why: SignInFailure): SignInFailure =>
-  isOut(phase) ? 'unconfirmed' : why;
+/**
+ * What was sent may have worked, so whatever ends it then, nobody says that nothing was typed (rule f). Only the site's own
+ * clear word says more.
+ */
+export const endedBy = <T extends Outcome>(phase: Phase, wanted: T): T | 'unconfirmed' =>
+  isOut(phase) && wanted !== 'ok' && wanted !== 'rejected' ? 'unconfirmed' : wanted;
 
 export interface NewAttempt {
   id: string;
@@ -33,6 +36,7 @@ export interface AttemptRow {
   phase: Phase;
   outcome: Outcome | null;
   isToKeep: boolean;
+  codes: number;
 }
 
 /** A row stays so long after its end: whoever sends a request again hears how it went. */
@@ -66,15 +70,15 @@ export function changeAttempt(
   ]);
 }
 
-/** The one end. False: it had one already, and that one stands. */
-export function endAttempt(t: Tx, id: string, outcome: Outcome, at: number): boolean {
-  const { changes } = t
-    .prepare(
-      `UPDATE sign_ins SET generation = generation + 1, phase = 'over', outcome = ?, ended_at = ?
-       WHERE id = ? AND phase <> 'over'`,
-    )
-    .run([outcome, at, id]);
-  return Number(changes) > 0;
+/** The one end, by what the row says of the phase. Gives the outcome that is written. Null: it had one already, and that one stands. */
+export function endAttempt(t: Tx, id: string, wanted: Outcome, at: number): Outcome | null {
+  const row = attemptOf(t, id);
+  if (row === null || row.phase === 'over') return null;
+  const outcome = endedBy(row.phase, wanted);
+  t.prepare(
+    `UPDATE sign_ins SET generation = generation + 1, phase = 'over', outcome = ?, ended_at = ? WHERE id = ?`,
+  ).run([outcome, at, id]);
+  return outcome;
 }
 
 const read = (row: Record<string, unknown> | undefined): AttemptRow | null =>
@@ -83,6 +87,7 @@ const read = (row: Record<string, unknown> | undefined): AttemptRow | null =>
     : {
         ...{ id: String(row['id']), account: String(row['account_id']), phase: row['phase'] as Phase },
         ...{ outcome: row['outcome'] as Outcome | null, isToKeep: row['is_to_keep'] === 1 },
+        codes: Number(row['codes']),
       };
 export const attemptOf = (r: Reader, id: string): AttemptRow | null =>
   read(r.prepare('SELECT * FROM sign_ins WHERE id = ?').get([id]));
@@ -96,31 +101,45 @@ export const attemptOfStage = (r: Reader, stage: string, device: string): Attemp
       )
       .get([device, stage]),
   );
-/**
- * How the sign-in of this card went, of the last such card of a run, or the last one of a run to this account. Null: there
- * was none. One that is still open is of a process that is gone, or of one that asks too early: it ends as every other.
- */
+/** Of a card, of the last such card of a run, or of a run at this account. */
 export type SignInOf = { card: string } | { run: string } | { run: string; account: string };
+/**
+ * How a sign-in went, for a run that goes on and for one that asks again, in the process that saw it and in a later one alike:
+ * it is read from the card and from its attempts, and from nothing else.
+ *
+ * A card that code has settled is a sign-in that worked, by hand or by an attempt, whatever an earlier attempt had come to. Else
+ * the last login that went counts, and one that was never sent takes nothing from it. `denied`: the owner gave up. Null: none of
+ * this.
+ */
 export function outcomeFor(r: Reader, of: SignInOf): Outcome | null {
-  if ('account' in of) {
-    const last = r
-      .prepare('SELECT * FROM sign_ins WHERE run_id = ? AND account_id = ? ORDER BY rowid DESC LIMIT 1')
-      .get([of.run, of.account]);
-    return endOfRow(read(last));
-  }
+  if ('account' in of) return lastSent(r, 'run_id = ? AND account_id = ?', [of.run, of.account]);
   const card =
     'card' in of
-      ? of.card
+      ? r.prepare("SELECT id, state, resolved_by FROM cards WHERE id = ? AND kind = 'sign_in'").get([of.card])
       : r
-          .prepare("SELECT id FROM cards WHERE run_id = ? AND kind = 'sign_in' ORDER BY rowid DESC LIMIT 1")
-          .get([of.run])?.['id'];
-  if (typeof card !== 'string') return null;
-  return endOfRow(
-    read(r.prepare('SELECT * FROM sign_ins WHERE card_id = ? ORDER BY rowid DESC LIMIT 1').get([card])),
-  );
+          .prepare(
+            "SELECT id, state, resolved_by FROM cards WHERE run_id = ? AND kind = 'sign_in' ORDER BY rowid DESC LIMIT 1",
+          )
+          .get([of.run]);
+  if (card === undefined) return null;
+  // Only the owner's "Give up" settles it in the name of a device. "Done" is followed by a look, and that one is code's.
+  const isSettled = card['state'] === 'resolved';
+  if (isSettled && card['resolved_by'] === null) return 'ok';
+  return lastSent(r, 'card_id = ?', [String(card['id'])]) ?? (isSettled ? 'denied' : null);
 }
-const endOfRow = (row: AttemptRow | null): Outcome | null =>
-  row === null ? null : (row.outcome ?? endedBy(row.phase, 'expired'));
+/** One that is still open is of a process that is gone, or of one that asks too early: it ends as every other. */
+function lastSent(r: Reader, where: string, of: string[]): Outcome | null {
+  const row = read(
+    r
+      .prepare(
+        `SELECT * FROM sign_ins WHERE ${where}
+           AND (outcome IN ('ok', 'rejected', 'unconfirmed') OR phase IN ('sent', 'code', 'confirm'))
+         ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get(of),
+  );
+  return row === null ? null : (row.outcome ?? 'unconfirmed');
+}
 
 /**
  * At the start: nobody goes on with what the last process had under way. What was sent may have worked, and is never sent

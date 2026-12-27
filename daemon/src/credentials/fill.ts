@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Browser } from '../browser/service.ts';
-import type { Claimed, Site } from '../browser/sites.ts';
-import type { OpenTab, PageView } from '../browser/tabs.ts';
+import type { Seen, Site } from '../browser/sites.ts';
+import { NO_PAGE, type OpenTab, type PageView } from '../browser/tabs.ts';
 import type { SignInFailure, SignInResult } from '../browser/types.ts';
 import { type LoginField, LoginPage, type LoginSeen, isTraced } from '../browser/page/login.ts';
 import { XinuError } from '../errors.ts';
@@ -66,8 +66,8 @@ export interface Opened {
   close(): void;
 }
 export type Filled =
-  /** `claimed`: which account it was noted for. */
-  | { result: SignInResult & { ok: true }; flow: FlowStep[]; claimed: Claimed }
+  /** `seen`: who is signed in. It is noted nowhere yet: whoever has the attempt does that with its end. */
+  | { result: SignInResult & { ok: true }; flow: FlowStep[]; seen: Seen }
   /** The site shows no name and asks for no login any more. The owner says whether it is them. */
   | { result: { ok: false; reason: 'to_confirm' }; flow: FlowStep[] }
   | { result: SignInResult & { ok: false } }
@@ -293,11 +293,6 @@ class Attempt {
         const value = this.#value(name);
         if (value !== undefined) values[name] = value;
       }
-      const before = [this.#hasSentPassword, this.#hasSentCode] as const;
-      const wasNotSent = (reason: SignInFailure): Promise<Filled> => {
-        [this.#hasSentPassword, this.#hasSentCode] = before;
-        return this.#fail(reason);
-      };
       // The last word before the call that types, with no wait between them.
       const may = (): boolean => {
         if (this.#halted() !== null) return false;
@@ -309,10 +304,11 @@ class Attempt {
       };
       const how = { isFirst: isFirst && at === first, may };
       const done = await this.#in((p) => p.type(this.#origin, at, values, how));
-      if (!done.sent) return wasNotSent(this.#halted() ?? done.why ?? 'unsafe_page');
+      // Did it stand in the page for a moment, a script there can have sent it.
+      if (!done.sent) return this.#fail(this.#halted() ?? done.why ?? 'unsafe_page');
       if (isNew) this.#flow.push(page);
       const answer = await this.#in((p) => p.answered({ ...at, origin: this.#origin }));
-      if (this.#p.browser.wasKeptOut(this.#o.tab)) return wasNotSent('unsafe_page');
+      if (this.#p.browser.wasKeptOut(this.#o.tab)) return this.#fail('unsafe_page');
       if (answer === 'refused' && step !== 'code') return this.#fail('rejected');
       if (answer === 'silent') return this.#fail('no_form');
       const halted = this.#halted();
@@ -321,7 +317,7 @@ class Attempt {
       // Before the password went, only its field is a way on: a page that has none yet is waited for. After it many a site
       // brings a field for a code a moment later.
       const next = await this.#in((p) =>
-        this.#hasSentPassword ? p.later(this.#origin, at.document) : p.next(this.#origin),
+        this.#hasSentPassword ? p.later(this.#origin) : p.next(this.#origin),
       );
       if (next.why === 'new_account') return this.#fail('new_account');
       // Behind the sign-in a hidden field for a password is that of the settings, and nothing more is typed there.
@@ -332,8 +328,9 @@ class Attempt {
         at = next;
         continue;
       }
-      // The form is there again. Only the site's own clear word says that the login is wrong (rule 27).
-      const isRefused = await this.#in((p) => p.isRefused());
+      // The form is there again. Only the site's own clear word says that the login is wrong (rule 27), and after a code that
+      // word is about the code.
+      const isRefused = step !== 'code' && (await this.#in((p) => p.isRefused()));
       return this.#fail(isRefused ? 'rejected' : 'unconfirmed');
     }
   }
@@ -376,9 +373,9 @@ class Attempt {
     const { tab, site } = this.#o;
     const flow = this.#flow;
     if (site.identity !== null) {
-      const claimed = await browser.inDark(tab, (page) => browser.sites.claim(site, page));
-      if (claimed === null) return this.#fail('unconfirmed');
-      return this.#end({ result: { ok: true, how: 'owner' }, flow, claimed });
+      const seen = await browser.inDark(tab, (page) => browser.sites.see(site, page));
+      if (seen === null) return this.#fail('unconfirmed');
+      return this.#end({ result: { ok: true, how: 'owner' }, flow, seen });
     }
     const asksNoMore = await browser.inDark(tab, async (page) => {
       // The page that came after the form can be one that still waits for something, so one is loaded anew.
@@ -405,6 +402,8 @@ class Attempt {
           tells(await new LoginPage(view, clock).everything().catch(() => told), told),
         );
         isCovered = true;
+        // The owner goes on in that page by hand, and what they do there is not for the bot (R-618).
+        if (!end.result.ok) tab.covered = NO_PAGE;
       }
     } catch {
       // Nobody can say what stands there now. The tab goes, and whoever asks hears no more than that is sure.
