@@ -208,6 +208,8 @@ test('step.book: of two that have read the same book, the second looks again bef
         log: () => ({ error: () => undefined, info: () => undefined }),
       },
       ...{ home: () => host.port('homeRepo'), jobs: () => host.port('ownJobs'), root: join(d.root, 'home') },
+      halts: (tx, id) => host.port('ownJobs').halt(tx, id),
+      talkOf: (tx, id) => host.port('ownJobs').talkOf(tx, id),
     },
     runner: () =>
       new StepRunner({

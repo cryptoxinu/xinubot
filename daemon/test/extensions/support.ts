@@ -13,8 +13,9 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { ExtensionShown, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { validateExtensionsAnswer } from '@xinu/proto/validators';
 import type { TrustReport } from '../../src/mcp/extensions/types.ts';
 import { sign } from '../support/choice.ts';
 import { onEnd } from '../support/on-end.ts';
@@ -151,9 +152,12 @@ export const skillsOn = async (d: WholeDaemon): Promise<string[]> =>
     .filter((s) => s.origin === 'plugin')
     .map((s) => s.qualifiedName);
 
-type Shown = JsonObject & { id: string; state: string; digest: string; items: JsonObject[] };
-export const shown = async (d: WholeDaemon): Promise<Shown[]> =>
-  (await d.phone.call('GET', '/extensions'))['extensions'] as unknown as Shown[];
+/** `GET /extensions`, held against the contract each time. */
+export async function shown(d: WholeDaemon): Promise<ExtensionShown[]> {
+  const answer: unknown = await d.phone.call('GET', '/extensions');
+  if (validateExtensionsAnswer(answer)) return answer.extensions;
+  return assert.fail(JSON.stringify([validateExtensionsAnswer.faults, answer]));
+}
 
 /** What lies in the folder of the copies: `<id>/<digest>`, and nothing for an id without any. */
 export function copies(d: Pick<WholeDaemon, 'root'>): string[] {

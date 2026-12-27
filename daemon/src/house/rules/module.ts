@@ -7,6 +7,7 @@ import { watchedParts } from '../../scheduler/triggers/kinds.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import { RuleMaker } from './maker.ts';
 import { mountRules } from './routes.ts';
+import { forgetPresence } from './presence.ts';
 import { Runs } from './runner.ts';
 import { AWAY, NO_ANSWER, Still } from './still.ts';
 import { Starts } from './triggers.ts';
@@ -25,6 +26,9 @@ export function houseRulesModule(): DaemonModule {
       const { clock } = h;
       const store = () => h.store;
       const log = () => h.log;
+      h.extend('devices', (d) =>
+        d.onRevoked((t, id, { approvalOnly }) => (approvalOnly ? undefined : forgetPresence(t, id))),
+      );
       // No port is there yet while the modules are wired, and all of this works on the house itself.
       h.extend('house', (house) => {
         const talk = () => h.port('houseTalk');
@@ -69,7 +73,10 @@ export function houseRulesModule(): DaemonModule {
         registerTurnHandler(
           'house_why',
           41,
-          whyHandler({ house, talk, now: () => clock.now(), ranBy: (r, id) => maker.ranBy(r, id) }),
+          whyHandler({
+            ...{ house, talk, now: () => clock.now() },
+            ranBy: (r, id, there) => maker.ranBy(r, id, there),
+          }),
         );
         mountRules({ maker, starts, clock });
         follow = () =>

@@ -18,7 +18,7 @@ import {
   automationText,
   readAutomation,
 } from '../../scheduler/automation.ts';
-import { digestFor, isOurs } from '../../scheduler/right.ts';
+import { digestFor, isOurs, takesTap } from '../../scheduler/right.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import { type FirstCost, LEARN_LOOP, offeredBudget } from '../../scheduler/offer.ts';
 import { fire } from '../../scheduler/occurrences.ts';
@@ -325,6 +325,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
     return { s, sheet, isWaiting: waiting !== null };
   }
 
+  /** The owner turned this one on with a tap, so they hear of it whenever a bot stops it or starts it again. */
+  const tapped = (a: Automation | null, bot: string): boolean => a !== null && takesTap(a, bot);
   /** Only what its bot stopped is started again without a question: what holds it, or put it off, had a reason. */
   const startsFree = ({ s, sheet, isWaiting }: ReturnType<typeof again>): boolean =>
     !isWaiting &&
@@ -485,7 +487,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
         if (!startsFree(found)) throw asksNow();
         const { labels } = p.labels().read(ctx.threadId);
         const name = inForce(p, t, s)?.name ?? s.slug;
-        if (!s.enabled && labels.untrusted) tellStarted(t, p.clock, { s, name, ctx, labels });
+        const isTapped = tapped(inForce(p, t, s), s.bot);
+        if (!s.enabled && (labels.untrusted || isTapped)) tellStarted(t, p.clock, { s, name, ctx, labels });
         p.versions.enableAgain(t, s, s.approvedDigest ?? '');
         return { status: 'on', ...shownOf(t, sheet.ref, ctx) };
       });
@@ -650,7 +653,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
       const name = a?.name ?? slug;
       if (slug.startsWith('r-')) p.reminders.remove(t, s, null);
       else p.versions.disable(t, s, 'disabled', true);
-      if (labels.untrusted) tellStopped(t, p.clock, { s, name, ctx, labels });
+      if (labels.untrusted || tapped(a, s.bot)) tellStopped(t, p.clock, { s, name, ctx, labels });
       return { status: 'off', slug };
     });
   }

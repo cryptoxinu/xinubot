@@ -136,6 +136,7 @@ export function compareTs(a: string, b: string): number {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 export const newestOf = (a: string, b: string): string => (compareTs(a, b) >= 0 ? a : b);
+export const oldestOf = (a: string, b: string): string => (compareTs(a, b) <= 0 ? a : b);
 export const tsAt = (ms: number): string =>
   `${Math.floor(ms / 1000)}.${String(Math.floor(ms % 1000) * 1000).padStart(6, '0')}`;
 /** What a message or a thread is named by. Anything else names none. */

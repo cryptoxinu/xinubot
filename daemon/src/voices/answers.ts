@@ -42,6 +42,8 @@ const textIn = (a: JsonObject, field: string): string => {
   return typeof v === 'string' && v.trim() !== '' && v.length <= MOST_TEXT ? v : wrong(field);
 };
 
+const byThem = (d: Draft): Draft => ({ ...d, context: { ...d.context, touched: true } });
+
 /** What the owner does with a draft. Nothing here is an approval, and nothing goes out by it (SEC-037). */
 export function draftAnswers(o: AnswerParts): CardAnswer {
   const { drafts, styles, placing, book } = o;
@@ -64,7 +66,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
       throw new XinuError('unsupported', 'this account has no signature block');
     if (on === d.withSignature) return 'stays';
     const now = drafts.changes(t, d, 'edit');
-    const context = without(now.context, 'notSent', 'canSend');
+    const context = { ...without(now.context, 'notSent', 'canSend', 'copies'), touched: true as const };
     drafts.save(t, { ...now, context, withSignature: on, rev: d.rev + 1, editedAt: o.clock.now() });
     return 'stays';
   }
@@ -73,7 +75,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
     drafts.mustBeAt(t, seen, a['rev']);
     const d = drafts.changes(t, seen, 'discard');
     styles.record(t, d, 'discarded');
-    const ended = { ...d, state: 'discarded' as const, rev: d.rev + 1 };
+    const ended = { ...byThem(d), state: 'discarded' as const, rev: d.rev + 1 };
     return { final: drafts.save(t, ended, { card: 'later' }).body };
   }
 
@@ -95,7 +97,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
     return change(t, d, placing.again(t, d, recipients, d.context.samePerson ?? null));
   }
   function change(t: Tx, d: Draft, next: Draft): 'stays' {
-    if (JSON.stringify(next) !== JSON.stringify(d)) drafts.save(t, next);
+    drafts.save(t, byThem(next));
     o.later(d.id);
     return 'stays';
   }
@@ -164,7 +166,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
       ...{
         ...next,
         // Whether it could be sent was asked before it was over, and nobody has told it since of what the owner allowed.
-        context: without(next.context, 'canSend'),
+        context: { ...without(next.context, 'canSend', 'copies'), touched: true },
         state: 'open',
         actionId: null,
         cardId: o.newId('crd'),
