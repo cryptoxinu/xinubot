@@ -192,12 +192,7 @@ export class Versions implements Automations, AutomationDigests {
       throw new XinuError('not_found', 'there is no such bot at work', { bot });
     if (!spacesOf(r, bot).includes(a.delivery.space))
       refuse(`this bot does not work in the space ${a.delivery.space}`, 'delivery.space');
-    if (
-      a.provenance === 'template' &&
-      a.slug === 'receipts' &&
-      !canRunReceipts(r, bot, a.delivery.space, this.#tools())
-    )
-      refuse('this bot needs access to mail and permission to save receipts in this space', 'tools');
+    this.#checkStart(r, a, bot);
     const own = toolsOf(r, bot);
     const hasMore = this.#hasMore(r, from);
     const isTheirs = (x: string): boolean =>
@@ -228,14 +223,25 @@ export class Versions implements Automations, AutomationDigests {
     const strange = addressesOf(a).find((url) => !from.given.some((g) => g.url === url));
     if (strange !== undefined)
       refuse(`nobody gave the address ${strange} here. Read the page first, or ask for the link`, 'reads');
-    if (a.brief === true) this.#checkBrief(r, a, bot);
   }
-  #checkBrief(r: Reader, a: Automation, bot: string): void {
-    if (primaryOf(r) !== bot) refuse('the morning card is the primary bot’s', 'brief');
+  /** These can change without changing the approved digest, even while a sheet waits or a job is off. */
+  #startProblem(r: Reader, a: Automation, bot: string): [message: string, field: string] | null {
+    if (
+      a.provenance === 'template' &&
+      a.slug === 'receipts' &&
+      !canRunReceipts(r, bot, a.delivery.space, this.#tools())
+    )
+      return ['this bot needs access to mail and permission to save receipts in this space', 'tools'];
+    if (a.brief !== true) return null;
+    if (primaryOf(r) !== bot) return ['the morning card is the primary bot’s', 'brief'];
     const other = automationsWhere(r, 'enabled = 1').find(
       (s) => !(s.bot === bot && s.slug === a.slug) && inForce(this.#p, r, s)?.brief === true,
     );
-    if (other !== undefined) refuse(`${nameOf(other)} is the morning card already`, 'brief');
+    return other === undefined ? null : [`${nameOf(other)} is the morning card already`, 'brief'];
+  }
+  #checkStart(r: Reader, a: Automation, bot: string): void {
+    const problem = this.#startProblem(r, a, bot);
+    if (problem !== null) refuse(...problem);
   }
 
   /** As code sets it: nobody says themself whose wish it is. */
@@ -485,6 +491,7 @@ export class Versions implements Automations, AutomationDigests {
     const a = inForce(this.#p, r, s);
     if (a === null || version === null || approvedDigest === null || authority === null) return null;
     if (a.job?.runner === REMINDER && !s.enabled) return null;
+    if (this.#startProblem(r, a, s.bot) !== null) return null;
     const ref = this.#ref(r, s, version, a, authority.by);
     return ref.digest === approvedDigest
       ? { ...this.#withText(r, this.sheetOf(r, a, s.bot, version), a), ref }
@@ -511,11 +518,11 @@ export class Versions implements Automations, AutomationDigests {
     }
   }
   #restore(t: Tx, s: Stored, ref: AutomationRef): void {
-    if (s.approvedVersion !== ref.version || s.approvedDigest === null || s.authority === null)
+    if (s.approvedVersion !== ref.version || s.approvedDigest !== ref.digest || s.authority === null)
       throw mismatch(ref);
     const a = this.#p.files.read(s);
-    const now = a === null ? null : digestFor(t, s.bot, a, s.authority.by);
-    if (ref.digest !== s.approvedDigest || now !== ref.digest) throw mismatch(ref);
+    if (a === null || digestFor(t, s.bot, a, s.authority.by) !== ref.digest) throw mismatch(ref);
+    this.#checkStart(t, a, s.bot);
     this.#holds.end(t, s, 'restore');
   }
   #enable(t: Tx, s: Stored, ref: AutomationRef, o: { deviceId: string; keyId?: string }): void {
@@ -556,6 +563,7 @@ export class Versions implements Automations, AutomationDigests {
       given: w.given,
       provenance: a.provenance,
     };
+    this.check(t, a, from);
     this.put(t, a, from, why, { version, proposalId: p.id });
     this.#proposals().lapse(t, p.id);
   }
@@ -631,7 +639,9 @@ export class Versions implements Automations, AutomationDigests {
     if (s.approvedDigest !== digest) throw new XinuError('conflict', 'it has changed since');
     if (s.enabled) return;
     const a = inForce(this.#p, t, id);
-    if (a !== null) this.#arm(t, id, null, a, true);
+    if (a === null) throw mismatch(id);
+    this.#checkStart(t, a, id.bot);
+    this.#arm(t, id, null, a, true);
     patchStored(t, id, { enabled: true, offByBot: false });
     announce(t, id);
   }
@@ -644,6 +654,7 @@ export class Versions implements Automations, AutomationDigests {
       ...{ bot: id.bot, by: 'owner', deviceId: o.deviceId, labels: NONE, provenance: a.provenance },
       given: addressesOf(a).map((url) => ({ url, from: 'owner' })),
     };
+    this.#checkStart(t, a, id.bot);
     this.put(t, a, from, { by: 'free' });
   }
   /** Takes it away with its file. What it did stays. */

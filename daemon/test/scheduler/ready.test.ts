@@ -10,6 +10,7 @@ import type {
   UpcomingAnswer,
 } from '@xinu/proto';
 import { XinuError } from '../../src/errors.ts';
+import { noticeActs } from '../../src/gateway/ports.ts';
 import {
   automationText,
   fileOf,
@@ -22,12 +23,15 @@ import { IDEAS } from '../../src/scheduler/ready/ideas.ts';
 import type { Filled } from '../../src/scheduler/ready/made.ts';
 import { automationsWhere } from '../../src/scheduler/rows.ts';
 import { cronWords } from '../../src/scheduler/words.ts';
+import { cardRecord } from '../../src/store/index.ts';
+import { botCards } from '../../src/tools/bot-cards.ts';
+import type { ToolContext } from '../../src/tools/types.ts';
 import { automation } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
 import { FakePages } from '../support/fake-pages.ts';
 import { fakeModule } from '../support/fake-start.ts';
-import { accountId } from '../support/policy-start.ts';
-import { DAY, HOUR, MINUTE, NINE, id, schedulerLab } from '../support/scheduler-lab.ts';
+import { TAINTED, accountId } from '../support/policy-start.ts';
+import { DAY, HOUR, MINUTE, NINE, type SchedulerLab, id, schedulerLab } from '../support/scheduler-lab.ts';
 import type { Signer } from '../support/signer.ts';
 import { NO_LABELS, codeIs } from '../support/temp-store.ts';
 import { fakeTool } from '../support/tool-start.ts';
@@ -79,8 +83,8 @@ async function start(t: TestContext, o: { tools?: string[] } = {}) {
       await rest();
       return done;
     },
-    async sign(ref: AutomationRef) {
-      const body = { kind: 'automation', items: [{ ...ref }], purpose: 'enable' };
+    async sign(ref: AutomationRef, purpose: 'enable' | 'restore' = 'enable') {
+      const body = { kind: 'automation', items: [{ ...ref }], purpose };
       await b.signedRoute('POST /automations/enable', body, { beside: { clientOpId: `sign-${++n}` } });
       await rest();
     },
@@ -105,6 +109,16 @@ async function start(t: TestContext, o: { tools?: string[] } = {}) {
     },
     connect(space: string) {
       b.tx((t) => t.prepare('UPDATE accounts SET space = ? WHERE id = ?').run([space, accountId('mail')]));
+    },
+    tracker(space: string, writers: string[]) {
+      b.tx((tx) =>
+        tx
+          .prepare(
+            `INSERT INTO collections (space, slug, schema, views, created_at) VALUES (?, 'receipts', ?, '[]', ?)
+             ON CONFLICT (space, slug) DO UPDATE SET schema = excluded.schema`,
+          )
+          .run([space, JSON.stringify({ fields: [], private: true, writers }), b.clock.now()]),
+      );
     },
   };
   return x;
@@ -193,22 +207,153 @@ test('ready.receipts: only a writer in this space can try or start it, even from
   await x.b.right('primary.mode', 'read_only');
   await refused();
   await x.b.right('primary.mode', 'ask');
-  const tracker = (space: string, writers: string[]) =>
-    x.b.tx((tx) =>
-      tx
-        .prepare(
-          `INSERT INTO collections (space, slug, schema, views, created_at) VALUES (?, 'receipts', ?, '[]', ?)
-         ON CONFLICT (space, slug) DO UPDATE SET schema = excluded.schema`,
-        )
-        .run([space, JSON.stringify({ fields: [], private: true, writers }), x.b.clock.now()]),
-    );
-  tracker('work', []);
+  x.tracker('work', []);
   assert.ok((await x.ids()).includes('receipts'));
-  tracker('personal', ['ada']);
+  x.tracker('personal', ['ada']);
   await refused();
-  tracker('personal', ['primary']);
+  x.tracker('personal', ['primary']);
   assert.ok((await x.act('receipts', 'on', { at: '20:00' })).sheet);
   assert.equal(x.lab.stored('receipts').enabled, false);
+});
+
+/** Exercise the registered tool with the exact sheet the owner saw before access or another brief changed. */
+async function schedule(
+  lab: SchedulerLab,
+  operation: 'enable' | 'disable',
+  slug: string,
+  whileWaiting?: () => void | Promise<void>,
+) {
+  const { b } = lab;
+  const { space } = lab.stored(slug);
+  const tool =
+    b
+      .port('toolRegistry')
+      .all()
+      .find((t) => t.name === 'schedule') ?? assert.fail('schedule');
+  const threadId = b.thread(space);
+  const w = await b.atWork({ thread: threadId });
+  const runId = w.run.id;
+  const ctx: ToolContext = {
+    ...{ runId, threadId, space, bot: w.run.bot, attended: true, stepId: 'stp_schedule' },
+    ...{ signal: w.ctx.signal, stopping: w.ctx.signal, clock: b.clock, blobs: b.port('blobs') },
+    cards: botCards({
+      runId,
+      threadId,
+      labels: () => b.labels.read(threadId).labels,
+      commit: (fn) => w.ctx.commit(fn),
+    }),
+    progress: () => undefined,
+    commit: () => assert.fail('no step here'),
+  };
+  try {
+    if (operation === 'disable') {
+      b.tx((tx) => b.labels.add(tx, threadId, TAINTED, ctx.stepId));
+      await tool.run('disable', { slug }, ctx);
+      return;
+    }
+    const facts = (await tool.facts?.('enable', { slug }, ctx)) ?? assert.fail('no sheet');
+    const { action } = await b.propose(w.ctx, {
+      ...facts,
+      tool: 'schedule',
+      operation: 'enable',
+      effect: 'external_effect',
+    });
+    assert.ok(action);
+    assert.equal(action.target['waiting'], true);
+    await whileWaiting?.();
+    b.decide(action.id, 'once');
+    assert.equal(b.action(action.id).state, 'approved');
+    await tool.run('enable', { slug }, { ...ctx, key: action.id, approved: facts });
+  } finally {
+    await w.end();
+  }
+}
+
+function undoStop({ b }: SchedulerLab): void {
+  const code = 'automation_stopped';
+  const { act } = noticeActs.get(code) ?? assert.fail('missing Undo');
+  const context = b.context();
+  b.tx((tx) => {
+    const row = tx
+      .prepare("SELECT * FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ?")
+      .get([code]);
+    act(tx, cardRecord(row ?? assert.fail('no stop notice')), 'undo', context);
+  });
+}
+
+for (const lost of ['writer', 'mail'] as const) {
+  test(`ready.receipts: schedule.enable keeps the signed version when the edit loses ${lost} access`, async (t) => {
+    const x = await start(t);
+    x.connect('personal');
+    x.tracker('personal', ['primary']);
+    const slug = 'receipts';
+    const first = (await x.act(slug, 'on', { at: '20:00' })).sheet ?? assert.fail();
+    await x.sign(first.ref);
+    const edit = (await x.act(slug, 'on', { at: '21:00' })).sheet ?? assert.fail();
+    const before = x.lab.stored(slug);
+    const file = x.b.text(fileOf(id(slug)));
+    await assert.rejects(
+      schedule(x.lab, 'enable', slug, () => {
+        if (lost === 'writer') x.tracker('personal', ['ada']);
+        else x.b.tx((tx) => tx.prepare("UPDATE accounts SET paused = 1 WHERE kind = 'mail'").run([]));
+      }),
+      { code: 'invalid_argument', details: { field: 'tools' } },
+    );
+    assert.deepEqual(x.lab.stored(slug), before);
+    assert.equal(x.b.text(fileOf(id(slug))), file);
+    assert.deepEqual(
+      x.b.read((r) => x.lab.versions.waitingSheet(r, id(slug))?.sheet.ref),
+      edit.ref,
+    );
+  });
+}
+
+test('ready.receipts: Undo leaves receipts off until the bot can write again', async (t) => {
+  const x = await start(t);
+  x.connect('personal');
+  x.tracker('personal', ['primary']);
+  const sheet = (await x.act('receipts', 'on', { at: '20:00' })).sheet ?? assert.fail();
+  await x.sign(sheet.ref);
+  await schedule(x.lab, 'disable', 'receipts');
+  x.tracker('personal', ['ada']);
+  assert.throws(() => undoStop(x.lab), { code: 'invalid_argument', details: { field: 'tools' } });
+  assert.equal(x.lab.stored('receipts').enabled, false);
+  x.tracker('personal', ['primary']);
+  undoStop(x.lab);
+  assert.equal(x.lab.stored('receipts').enabled, true);
+});
+
+test('ready.receipts: restore waits for sign-in and writer access without holding up other work', async (t) => {
+  const x = await start(t);
+  x.connect('personal');
+  x.tracker('personal', ['primary']);
+  const sheet = (await x.act('receipts', 'on', { at: '20:00' })).sheet ?? assert.fail();
+  await x.sign(sheet.ref);
+  const other = await x.lab.make(automation());
+  x.b.tx((tx) => {
+    x.b.port('holds').add(tx, 'all', 'restore');
+    tx.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE kind = 'mail'").run([]);
+  });
+  const resting = async () =>
+    (await x.b.route<AutomationsAnswer>('GET /automations')).resting?.map((s) => s.ref) ?? [];
+  const held = () => x.lab.stored('receipts').holds.map((h) => h.cause);
+  assert.deepEqual(await resting(), [other.ref]);
+  await assert.rejects(x.sign(sheet.ref, 'restore'), codeIs('invalid_argument'));
+  await x.sign(other.ref, 'restore');
+  assert.deepEqual(x.lab.stored(other.ref.slug).holds, []);
+  assert.deepEqual(held(), ['restore']);
+
+  x.b.tx((tx) => tx.prepare("UPDATE accounts SET state = 'ok' WHERE kind = 'mail'").run([]));
+  const [shown] = await resting();
+  assert.ok(shown);
+  assert.deepEqual(shown, sheet.ref);
+  x.tracker('personal', ['ada']);
+  assert.deepEqual(await resting(), []);
+  await assert.rejects(x.sign(shown, 'restore'), codeIs('invalid_argument'));
+  assert.deepEqual(held(), ['restore']);
+  x.tracker('personal', ['primary']);
+  await x.sign(shown, 'restore');
+  assert.deepEqual(held(), []);
 });
 
 test('ready.meetings: only an active calendar here is read, without permission to edit it', async (t) => {
@@ -343,6 +488,37 @@ test('ready.starter: signing and editing both Personal templates preserves both 
   }
   assert.deepEqual(x.added().map(nameOf), ['primary/ready-morning-brief', 'primary/ready-week-ahead']);
   assert.deepEqual(files(), before);
+});
+
+test('ready.brief: schedule.enable refuses the pending Personal card once Work is on', async (t) => {
+  const x = await start(t);
+  const work = 'morning-brief';
+  const personal = (await x.act(work, 'on', { at: '08:00' })).sheet?.ref ?? assert.fail();
+  const starter = (await x.automations()).find((a) => a.slug === work)?.again?.ref ?? assert.fail();
+  await assert.rejects(
+    schedule(x.lab, 'enable', personal.slug, () => x.sign(starter)),
+    { code: 'invalid_argument', details: { field: 'brief' } },
+  );
+  assert.equal(x.lab.stored(work).enabled, true);
+  assert.equal(x.lab.stored(personal.slug).enabled, false);
+  assert.equal(x.b.text(fileOf(personal)), null);
+  assert.deepEqual(
+    x.b.read((r) => x.lab.versions.waitingSheet(r, personal)?.sheet.ref),
+    personal,
+  );
+});
+
+test('ready.brief: Undo cannot restart the Work morning card while the Personal one is on', async (t) => {
+  const x = await start(t);
+  const work = 'morning-brief';
+  const starter = (await x.automations()).find((a) => a.slug === work)?.again?.ref ?? assert.fail();
+  await x.sign(starter);
+  await schedule(x.lab, 'disable', work);
+  assert.equal(x.lab.stored(work).enabled, false);
+  const personal = (await x.act(work, 'on', { at: '08:00' })).sheet?.ref ?? assert.fail();
+  await x.sign(personal);
+  assert.throws(() => undoStop(x.lab), { code: 'invalid_argument', details: { field: 'brief' } });
+  assert.deepEqual([x.lab.stored(work).enabled, x.lab.stored(personal.slug).enabled], [false, true]);
 });
 
 test('ready.unindexed: an older morning starter that the scheduler could not read keeps its file', async (t) => {
