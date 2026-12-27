@@ -71,6 +71,7 @@ test(
     assert.match(news(read, listed), /not_found: there is no such file in this conversation/);
 
     await d.fills({ 'Full name': { text: 'Robin Lark' }, Deck: { file: blob() } }, true);
+    assert.match(JSON.stringify(d.card().record?.lines), /"name":"Harbour deck\.pdf"/, 'the sheet names no file');
     await d.signs();
     assert.equal(await d.ends(run), 'succeeded', d.story());
     assert.equal(d.rows('SELECT attended FROM runs WHERE id = ?', run)[0]?.['attended'], 0);

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RunWorkspaces } from '../../src/engine/workspace.ts';
 import { XinuError } from '../../src/errors.ts';
+import { nameOfFile } from '../../src/errands/files.ts';
+import { type SourceParts, valueOf } from '../../src/errands/sources.ts';
+import type { KeptField } from '../../src/errands/types.ts';
 import { textTokens } from '../../src/prompt/estimate.ts';
 import { browserTool } from '../../src/tools/browser/browser-tool.ts';
 import { heldFile, placeAttachments } from '../../src/tools/files/attachments.ts';
@@ -399,7 +402,10 @@ function uploader(f: FindTest, threadId: string, digest: string): (runId: string
     const ctx = { runId, threadId, space: 'work', blobs: f.x.port('blobs') };
     try {
       const facts = await tool.facts?.('act', args, ctx as never);
-      return Buffer.from(facts?.payload ?? []).includes(digest);
+      const payload = Buffer.from(facts?.payload ?? []).toString();
+      if (!payload.includes(digest)) return false;
+      assert.match(payload, /Lease flat\.pdf/, 'the page is given a file without its name');
+      return true;
     } catch (e) {
       assert.equal((e as { code?: string }).code, 'not_found', String(e));
       return false;
@@ -441,6 +447,31 @@ test('find.unattended.stored: what the owner chose for one run is not there for 
   assert.equal((await f.use(chat, 'hand_over', { pickId })).value['handedOver'], true);
   assert.deepEqual(await has(alone), [true, true, true]);
   assert.deepEqual(await has(run(false)), [false, false, false], 'and the next one asks again');
+});
+
+test('find.pick.named: a form takes a file that was tapped by the name on its card, whatever a bot calls it', async (t) => {
+  const f = await findStart(t);
+  f.place.put('a', 'Lease flat.pdf');
+  const [chat, other] = [await f.chat(), await f.chat()];
+  const handed = await f.use(chat, 'hand_over', { pickId: await tapped(f, chat, { for: { kind: 'work' } }) });
+  const digest = textAt(handed, 'sha256');
+  const labels = { spaces: ['work'], private: false, untrusted: true, privateSources: [] };
+  f.x.tx((tx) =>
+    tx.putCard({
+      ...{ threadId: chat, createdBy: 'bot', labels, kind: 'file' },
+      body: { blob: digest, name: 'Passport.jpg' },
+    }),
+  );
+  const nameIn = (threadId: string): string => f.x.store.readTx((r) => nameOfFile(r, threadId, digest));
+  assert.equal(nameIn(chat), 'Lease flat.pdf');
+  assert.equal(nameIn(other), digest.slice(0, 12), 'another conversation was told what it is called');
+
+  const field = { id: 'f1', label: 'Lease', kind: 'file', required: true, accept: ['.pdf'] } as KeptField;
+  const source = { kind: 'file', name: nameIn(chat), sha256: digest, bytes: 0 } as const;
+  const value = f.x.store.readTx((r) =>
+    valueOf({ r, space: 'work' } as SourceParts, field, { field: 'f1', source }),
+  );
+  assert.deepEqual('why' in value ? value.why : value.shown, 'Lease flat.pdf');
 });
 
 test('find.card.runs: three searches are all that a run has, also when its card was answered, and when they go on at once', async (t) => {
