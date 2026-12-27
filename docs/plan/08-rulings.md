@@ -8130,8 +8130,16 @@ the telephone of a household, and joining by it would give one person the messag
     owner gave each of the two a name of its own, and only there, they are asked which one stands: on the page before the
     merge, and by a bot with the same tap that says "Yes". Code joins no two such people. A request of `/merge` that has
     `seen` and does not say it is refused.
+11. What a person was stays (CHANGES 1370). Each record that is joined keeps its own id, addresses, cards, name with where
+    it comes from, relationship and voice, and a join only says who belongs together. What holds of all of them, what a
+    split makes, and the `state` that the owner has seen, are worked out from these records by one function, however many
+    were joined and in however many steps they are parted. What the owner says after a join holds for each field by itself,
+    and in a split it stays with the record that was at hand when they said it. A removal takes what its source has told
+    out of every record. It never takes the identity or the join of somebody whom another source or the owner knows. A record of
+    which nothing else knows goes whole. Whoever was joined before this is converted once, at the start of the daemon, as
+    far as the notes go. Where a note is missing the page says before the split that it cannot be given back.
 
-Tests: `people.names`, `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, `people.split`, `people.same_person`,
+Tests: `people.states`, `people.older`, `people.names`, `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, `people.split`, `people.same_person`,
 `purge.people`, `voice.known`, `voice.retired`.
 
 **R-630. A permission for a group reaches whom the owner knows to be in it.** The subject `contacts_group` of a mandate
