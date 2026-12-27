@@ -98,6 +98,11 @@ public struct FlatButton: View {
   }
 }
 
+extension FocusedValues {
+  /// The menu uses the same computer as the header, even while the composer has the keyboard.
+  @Entry public var toggleBotComputer: (() -> Void)?
+}
+
 /// Opens the bot's computer. It has the bot's colour while that is in view.
 public struct ComputerButton: View {
   private let bot: BotFace
@@ -128,5 +133,6 @@ public struct ComputerButton: View {
     .accessibilityLabel(Text(name))
     .accessibilityAddTraits(isOpen ? .isSelected : [])
     .accessibilityIdentifier("header.computer")
+    .focusedSceneValue(\.toggleBotComputer, action)
   }
 }

@@ -21,15 +21,17 @@ struct Sidebar: View {
       ScrollView {
         LazyVStack(spacing: 0) {
           if desk.isSearching {
+            let archived = model.archived(matching: search)
             rows(found)
             if let kept {
               KeptSideRows(
                 model: kept, views: foundKept, roster: model, stage: stage, desk: desk)
             }
-            if found.isEmpty, foundKept.isEmpty {
+            if found.isEmpty, foundKept.isEmpty, archived.isEmpty {
               Text("Nothing matches").font(Letters.second).foregroundStyle(Tint.text2)
                 .padding(.top, Space.xl)
             }
+            ArchivedBots(bots: archived, workspace: model.workspace, stage: stage)
           } else {
             if !model.pinned.isEmpty { pins }
             if let kept {

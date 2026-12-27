@@ -3,6 +3,7 @@ import Look
 import SwiftUI
 import Testing
 import XinuCompat
+import XinuDemo
 import XinuFeatures
 
 @testable import XinuMac
@@ -32,7 +33,7 @@ extension WindowTests {
     try await app.wait("the composer has the keyboard") {
       app.window.firstResponder is NSTextView
     }
-    app.desk.togglePanel(Desk.computer)
+    app.desk.show(layer: Desk.computer)
     try await app.wait("the talk is out of reach") {
       !(app.window.firstResponder is NSTextView)
     }

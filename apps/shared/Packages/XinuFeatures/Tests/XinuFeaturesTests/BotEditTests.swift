@@ -89,6 +89,9 @@ import XinuSync
     try await eventually("she left the list") {
       roster.entry("mara") == nil && roster.archived.map(\.slug) == ["mara"]
     }
+    #expect(roster.archived(matching: "  mAr ").map(\.slug) == ["mara"])
+    #expect(roster.archived(matching: " ").map(\.slug) == ["mara"])
+    #expect(roster.archived(matching: "Poppy").isEmpty)
     await editor.bringBack()
     #expect(editor.end == nil)
     try await eventually("she is back") {

@@ -33,6 +33,7 @@ public struct RosterScreen: View {
     ScrollView {
       LazyVStack(spacing: 0) {
         if isSearching {
+          let archived = model.archived(matching: search)
           rows(found)
           if let kept { foundViews(kept) }
           if found.isEmpty, foundKept.isEmpty, archived.isEmpty { nothingFound }
@@ -132,11 +133,6 @@ public struct RosterScreen: View {
       .contextMenu { KeptViewItems(id: view.id, bot: bot, model: kept, stage: stage) }
       .accessibilityIdentifier("found.view.\(view.id)")
     }
-  }
-
-  private var archived: [BotRecord] {
-    let words = search.trimmingCharacters(in: .whitespaces)
-    return model.archived.filter { words.isEmpty || $0.name.localizedStandardContains(words) }
   }
 
   private var nothingFound: some View {

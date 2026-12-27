@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCompat
 import XinuFeatures
@@ -5,6 +6,7 @@ import XinuFeatures
 /// The menus. Every main act of the window can be reached from here and has its key.
 struct MacCommands: Commands {
   let desk: Desk
+  @FocusedValue(\.toggleBotComputer) private var toggleComputer
 
   var body: some Commands {
     CommandGroup(replacing: .appSettings) {
@@ -27,8 +29,12 @@ struct MacCommands: Commands {
       Button("Show or Hide Sidebar") { desk.toggleSidebar() }
         .keyboardShortcut("s", modifiers: [.command, .control])
       if desk.hasScreen(Desk.computer) {
-        Button("Computer") { desk.togglePanel(Desk.computer) }
-          .keyboardShortcut("i", modifiers: [.command, .option]).disabled(!isInTalk)
+        let isOpen = desk.panel?.surface == Desk.computer
+        Button("Computer") {
+          if isOpen { desk.closePanel() } else { toggleComputer?() }
+        }
+        .keyboardShortcut("i", modifiers: [.command, .option])
+        .disabled(!isInTalk || (!isOpen && toggleComputer == nil))
       }
       Button("Close Panel") { desk.closePanel() }
         .keyboardShortcut("w", modifiers: [.command, .option]).disabled(isBusy || desk.isPlain)

@@ -238,7 +238,7 @@ final class TestWindow {
   @Test func escapeInTheComposerKeepsTheDraft() async throws {
     let app = try await TestWindow()
     let before = app.lists.count
-    app.desk.togglePanel(Desk.computer)
+    app.desk.show(layer: Desk.computer)
     try await app.wait("the computer is beside the talk") { app.lists.count > before }
     let composer = try #require(app.window.firstResponder as? EntryTextView)
     app.press("h", code: 4)
@@ -325,7 +325,7 @@ final class TestWindow {
       TextSize.shared.show(size)
       try await app.settle()
       let before = app.all(NSScrollView.self)
-      app.desk.togglePanel(Desk.computer)
+      app.desk.show(layer: Desk.computer)
       try await app.settle(.milliseconds(900))
       let panel = try #require(app.all(NSScrollView.self).first { !before.contains($0) })
       let parts = try #require(panel.documentView).frame

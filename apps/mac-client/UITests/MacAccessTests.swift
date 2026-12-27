@@ -116,7 +116,37 @@ final class MacAccessTests: MacCase {
     XCTAssertEqual(try see("roster.search.text").value as? String ?? "", "")
   }
 
-  // MARK: The pointer
+  // MARK: The keyboard and pointer
+
+  func testTheComputerShortcutOpensTheWorkingBotsComputer() throws {
+    try start("scene.mac.work", at: "bot.poppy")
+    try see("header.computer")
+    app.typeKey("i", modifierFlags: [.option, .command])
+    try see("computer.stop")
+    app.typeKey("i", modifierFlags: [.option, .command])
+    isGone("computer.panel")
+    try see("header.computer").click()
+    try see("computer.stop")
+  }
+
+  func testAnArchivedBotComesBackFromSidebarSearch() throws {
+    try start("scene.quiet", at: "page.mara")
+    try see("bot.change").click()
+    try see("bot.edit.archive").click()
+    try see("bot.edit.archive.yes").click()
+    try see("bot.edit.back")
+    try go("bot.poppy")
+    isGone("bot.mara")
+    try see("roster.search").click()
+    let search = try see("roster.search.text")
+    search.click()
+    search.typeText("mara")
+    let bringBack = try see("archived.mara.back")
+    XCTAssertFalse(app.staticTexts["Nothing matches"].exists)
+    bringBack.click()
+    isGone("archived.mara")
+    try see("bot.mara")
+  }
 
   /// A field takes the click anywhere in its frame, and not on its one line alone.
   func testAFieldTakesClicksAroundItsWords() throws {

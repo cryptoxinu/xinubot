@@ -157,8 +157,8 @@ public final class RosterModel {
     }
   }
   private static let order: [CardKind] = [
-    .approval, .challenge, .signIn, .screenHelp, .question, .files, .draft, .reminder, .digest, .proposal,
-    .mandate, .errand, .grantRenewal, .notice,
+    .approval, .challenge, .signIn, .screenHelp, .question, .files, .draft, .reminder, .digest,
+    .proposal, .mandate, .errand, .grantRenewal, .notice,
   ]
   private static func rank(_ card: CardRecord) -> Int {
     order.firstIndex { $0.rawValue == card.kind } ?? order.count
@@ -197,6 +197,11 @@ public final class RosterModel {
   var archived: [BotRecord] {
     content.bots.filter { $0.state == .archived }
       .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
+
+  func archived(matching search: String) -> [BotRecord] {
+    let words = search.trimmingCharacters(in: .whitespaces)
+    return archived.filter { words.isEmpty || $0.name.localizedStandardContains(words) }
   }
 
   /// All that are not archived, in the order of the list.
