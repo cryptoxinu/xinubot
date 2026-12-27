@@ -53,9 +53,15 @@ const holds = (d: TrackerDay, firm: string, field: string, value: string): Promi
       ).length > 0,
     SOON_MS,
   );
-/** What to read when nothing came into the sheet. */
+/** What to read when nothing came into the sheet: the link, its edits, its steps and whatever went wrong. */
 const state = (d: TrackerDay): string =>
-  `${JSON.stringify(d.rows('SELECT * FROM sheet_links'))} ${JSON.stringify(d.rows('SELECT kind, state, path FROM doc_edits'))} ${d.lines.slice(-6).join('')}`;
+  [
+    ...['SELECT * FROM sheet_links', 'SELECT kind, state, path FROM doc_edits'],
+    'SELECT state, reason FROM occurrences ORDER BY id DESC LIMIT 5',
+  ]
+    .map((sql) => JSON.stringify(d.rows(sql)))
+    .concat(d.lines.filter((line) => !line.includes('"level":"info"')).slice(-8))
+    .join('\n');
 /** The step after an edit has found what the edit has written, so that both sides know the same. */
 const isEven = (d: TrackerDay, firm: string, field: string, value: string): Promise<void> =>
   until(
