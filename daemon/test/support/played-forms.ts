@@ -16,12 +16,22 @@ export const LOST = `${FORMS}/lost`;
 /** This one sends something along that is too long for a sheet, which therefore only keeps its digest. */
 export const KEEPS = `${FORMS}/keeps`;
 export const KEPT = `The club knows me as Heron#Lamp, and has done so for ${'very '.repeat(8)}long`;
-const [NAME, WHY, SEND] = ['e1', 'e2', 'e3'];
+/** What stands in a field of that page before anybody has touched it. */
+export const PRESET = 'Heron#Lamp of the club';
+/** This one has the key of its own mailbox in it, as many a form has that a service takes in for a site. */
+export const KEYED = `${FORMS}/keyed`;
+export const MAILBOX = ['q7Rm2xT9', 'vK4pL8wZ', '3nB6'].join('');
+const [NAME, WHY, SEND, CLUB] = ['e1', 'e2', 'e3', 'e4'];
 const [ASKS, SAYS, THANKS] = [
   'Applying is free of charge.',
   'Request',
   'Thank you for your application. Reference number: AB-20417',
 ];
+
+const ALONG: Readonly<Record<string, [name: string, text: string][]>> = {
+  [KEEPS]: [['known', KEPT]],
+  [KEYED]: [['access_key', MAILBOX]],
+};
 
 interface Page {
   lease: TabLease;
@@ -64,11 +74,12 @@ export function playedForms(): PlayedForms {
       : [
           field(NAME, 'who', 'Full name', p.typed.get(NAME) ?? ''),
           field(WHY, 'why', 'Why do you write?', p.typed.get(WHY) ?? ''),
+          ...(p.url === KEEPS ? [field(CLUB, 'club', 'Known as', p.typed.get(CLUB) ?? PRESET)] : []),
         ];
     return {
       ...{ snapshotId: `snp_${p.lease.id}_${p.look}`, url: p.url, origin: FORMS, fields },
       ...{ sendsTo: [FORMS], sendsAt: [`POST ${p.url}/sent`], documents: [FORMS], scripts: [] },
-      along: p.url === KEEPS ? [{ name: 'known', text: KEPT, digest: sha256Hex(KEPT) }] : [],
+      along: (ALONG[p.url] ?? []).map(([name, text]) => ({ name, text, digest: sha256Hex(text) })),
       ...{ loose: [], unread: 0, count: fields.length, text, said: [{ origin: FORMS, text }] },
       controls: p.isSent ? [] : [{ ref: SEND, name: 'Send application', class: 'write', submits: true }],
       payment: {

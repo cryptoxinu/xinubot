@@ -13,7 +13,17 @@ import {
   turnsFor,
 } from '../support/form-owner.ts';
 import { newMac } from '../support/new-mac.ts';
-import { FORMS, KEEPS, KEPT, LOST, type PlayedForms, playedForms } from '../support/played-forms.ts';
+import {
+  FORMS,
+  KEEPS,
+  KEPT,
+  KEYED,
+  LOST,
+  MAILBOX,
+  PRESET,
+  type PlayedForms,
+  playedForms,
+} from '../support/played-forms.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import { finds } from '../support/spellings.ts';
 import { letIn, notMe, purges } from '../support/strangers.ts';
@@ -54,6 +64,14 @@ async function isDead(d: WholeDaemon, phone: ScriptedDevice, thread: string): Pr
   const answer = { kind: 'edit', rev: body.record?.rev ?? 1, values: [], submit: true };
   await assert.rejects(phone.change('POST', `/cards/${id}/answer`, { answer }), /conflict/);
 }
+
+const planOf = (d: WholeDaemon, id: string): string =>
+  String(d.rows('SELECT plan FROM errands WHERE id = ?', id)[0]?.['plan']);
+/** Whether any row that a form leaves behind has this in it. */
+const isKept = (d: WholeDaemon, words: string): boolean =>
+  ['errands', 'errand_lines', 'errand_releases', 'cards', 'events', 'actions'].some((table) =>
+    JSON.stringify(d.rows(`SELECT * FROM ${table}`)).includes(words),
+  );
 
 test('errand.waiting: a form that waited for a signature is over on another Mac, and is not filled in there', async (t) => {
   const now: { d?: WholeDaemon; thread?: string; id?: string } = {};
@@ -117,17 +135,38 @@ test('errand.vault: a password that is noticed late closes the form that waits w
   const waits = await fillsForm(d, second, values);
   assert.ok(finds(VALUE, await everywhere(d)).length > 0);
   // What the page sends along unseen has the value in it too, and the sheet knows it by its digest.
-  const keepsDigest = () => JSON.stringify(d.rows('SELECT plan FROM errands')).includes(sha256Hex(KEPT));
-  assert.ok(KEPT.includes(VALUE) && keepsDigest());
+  const keepsDigest = () => /"held":\["[0-9a-f]{64} known"\]/.test(planOf(d, waits));
+  assert.ok([KEPT, PRESET].every((x) => x.includes(VALUE)) && keepsDigest());
 
   await d.ask(await d.thread(), `my netflix password is ${VALUE}`);
   assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
   assert.deepEqual(finds(VALUE, await everywhere(d)), []);
-  assert.equal(keepsDigest(), false, 'the value can be guessed by the digest of what the page sends along');
+  assert.equal(keepsDigest(), false, 'the digest of what the page sends along is still there');
+  // Whoever knows the rest of a sentence, or the address, could try guesses against a plain digest of it.
+  const guesses = [KEPT, PRESET, values['Why do you write?'], `form ${KEEPS}`];
+  assert.deepEqual(
+    guesses.filter((x) => isKept(d, sha256Hex(x))),
+    [],
+    'the value can be guessed by a digest',
+  );
   assert.deepEqual([formState(d, sent), formState(d, waits)], ['accepted', 'closed']);
   await isDead(d, d.phone, second);
   assert.match(JSON.stringify(formCard(d, first).body.record), /\[vault: /);
   assert.equal(d.forms.sent.length, 1);
+});
+
+test('sheet.along: a form with the key of its own mailbox is laid out and sent, and the key is written down nowhere', async (t) => {
+  const d = await formDay(t, KEYED);
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, asksFor(KEYED)), 'needs_owner', d.lines.slice(-8).join(''));
+  assert.deepEqual(formCard(d, thread).body.record?.carries?.names, ['access_key']);
+  const id = await fillsForm(d, thread);
+  assert.match(planOf(d, id), /"held":\["[0-9a-f]{64} access_key"\]/);
+  await signsForm(d, thread);
+  await until('it is sent', () => formState(d, id) === 'accepted');
+  assert.equal(d.forms.sent.length, 1);
+  assert.deepEqual(finds(MAILBOX, await everywhere(d)), []);
+  assert.equal(isKept(d, sha256Hex(MAILBOX)), false, 'the key can be guessed by its digest');
 });
 
 test('errand.purge: a form that is forgotten leaves none of its words, and the same request is still known', async (t) => {

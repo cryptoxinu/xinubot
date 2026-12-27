@@ -108,7 +108,7 @@ export type KeptPage = Omit<
   fields: Omit<Field, 'ref' | 'refs' | 'error' | 'invalid'>[];
   /** What the page sends along, by its names, with each value that a person can read. */
   names: string[];
-  /** The name and the digest of each other value, but for what is made anew for each visit. */
+  /** The digest and the name of each other value, but for what is made anew for each visit. */
   held?: string[];
   /** Only what has come up on a page that is on the sheet already. */
   isPart?: true;

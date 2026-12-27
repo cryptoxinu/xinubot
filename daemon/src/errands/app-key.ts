@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
-import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { canonicalJson } from '@xinu/proto/signing';
+import { type Reader, meta } from '../engine/rows.ts';
 import { plainAddress } from '../web/address-record.ts';
 
 /** What counts who came from where, and says nothing of the form. */
@@ -21,11 +22,13 @@ export function canonicalAddress(address: string): string | null {
   return `${u.origin}${path === '' ? '/' : path}${query === '' ? '' : `?${query}`}`;
 }
 
-export const formDigestOf = (canonical: string): string => sha256Hex(`form ${canonical}`);
-
+export const keyOfMac = (r: Reader): string => meta(r, 'digest_key') ?? '';
 /** Without the key of this Mac nobody can try an address against it, so it may stay after a purge. */
 const under = (key: string, what: string): string =>
   createHmac('sha256', Buffer.from(key, 'base64url')).update(`errand\n${what}`).digest('hex');
+export const formDigestOf = (key: string, canonical: string): string => under(key, `form ${canonical}`);
+/** Of words that a page or the owner has put into a form: what stays of it after a purge or a withdrawal tells nobody of them. */
+export const digestOfWords = (key: string, words: string): string => under(key, `words ${words}`);
 /** Until a page of it is read: the form at this address. */
 export const appKeyOf = (key: string, o: { space: string; formDigest: string }): string =>
   under(key, canonicalJson([o.space, o.formDigest]));

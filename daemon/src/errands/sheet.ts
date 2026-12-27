@@ -2,6 +2,7 @@ import type { ErrandChange, ErrandConsent, ErrandGap, ErrandLine, ErrandRecord, 
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { MoneyLines } from '../browser/classify.ts';
 import { namesOn } from './along.ts';
+import { digestOfWords, keyOfMac } from './app-key.ts';
 import { isEmptyValue } from './canonical.ts';
 import { proposedLine } from './meaning.ts';
 import { type SourceParts, type Value, digestOfValue, questionOf, shownOf, valueOf } from './sources.ts';
@@ -27,7 +28,7 @@ export interface Sheet {
 }
 
 /** What a page brings with it: its own answer to a field, a box that is cleared, terms that the owner agrees to. */
-function ownOfPage(f: KeptField): PlanLine | null {
+function ownOfPage(p: SourceParts, f: KeptField): PlanLine | null {
   if (f.refused !== undefined) return null;
   if (f.consent === 'terms') return { field: f.id, source: { kind: 'terms', field: f.id } };
   // What the page has ticked and does not need is cleared, whatever its words are (rule 10).
@@ -36,7 +37,8 @@ function ownOfPage(f: KeptField): PlanLine | null {
   if (isEmptyValue(f.kind, f.value) || f.kind === 'password' || f.kind === 'code') return null;
   // "Please choose" is no choice.
   if (f.options !== undefined && isNoChoice(shownOf(f, f.value))) return null;
-  return { field: f.id, source: { kind: 'default', field: f.id, digest: sha256Hex(f.value) } };
+  const digest = digestOfWords(keyOfMac(p.r), f.value);
+  return { field: f.id, source: { kind: 'default', field: f.id, digest } };
 }
 
 /** Every question at its first place, as the page asked it last: it can have come to want it, or to offer something else. */
@@ -50,7 +52,7 @@ export function fieldsOf(p: Pick<Plan, 'pages'>): { page: number; field: KeptFie
 export function linesFor(p: SourceParts, plan: Pick<Plan, 'pages' | 'lines'>): PlanLine[] {
   const given = new Map(plan.lines.map((l) => [l.field, l]));
   return fieldsOf(plan).flatMap(({ field: f }) => {
-    const line = given.get(f.id) ?? proposedLine(p, f) ?? ownOfPage(f);
+    const line = given.get(f.id) ?? proposedLine(p, f) ?? ownOfPage(p, f);
     return line === null ? [] : [line];
   });
 }

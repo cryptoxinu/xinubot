@@ -100,7 +100,7 @@ export function change(t: Tx, id: string, now: number, set: ErrandPatch): Errand
   return readErrand(t, id);
 }
 
-/** Without the digests of what its pages send along unseen, since those could be tried against guesses. */
+/** Without the digests of what its pages send along unseen: what was taken out of the rest can be in it. */
 export function dropHeld(t: Tx, id: string): void {
   const plan = JSON.stringify(readErrand(t, id).plan, (name, v: unknown) =>
     name === 'held' ? undefined : v,
