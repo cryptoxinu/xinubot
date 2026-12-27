@@ -391,7 +391,12 @@ test('find.unattended.stored: what the owner chose for one run is not there for 
     const isPlaced = workspaces.look(runId).has(`files/${path}`);
     return [isPlaced, f.x.store.readTx((r) => heldFile(r, digest, { runId, threadId: chat })) !== null];
   };
-  const run = (attended: boolean): string => queueRun(f.x, { thread: chat, attended });
+  // Over at once: only one run of a chat may wait, and the engine would begin with this one.
+  const run = (attended: boolean): string => {
+    const id = queueRun(f.x, { thread: chat, attended });
+    f.x.tx((tx) => void tx.prepare("UPDATE runs SET state = 'succeeded' WHERE id = ?").run([id]));
+    return id;
+  };
   assert.deepEqual(await has(run(true)), [true, true], 'the owner is there and goes on with it');
   const alone = run(false);
   assert.deepEqual(await has(alone), [false, false], 'a stored choice was enough');
