@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ApprovalCard } from '@xinu/proto';
+import { turnOn } from '../support/choice.ts';
 import { calls } from '../support/x-daemon.ts';
 import { type XDesk, postings, refused, standing, xDesk } from '../support/x-desk.ts';
 
@@ -131,6 +132,8 @@ test('x.delete_own: within the hour and after a yes a post from here is taken ba
 
   // The price is accepted by now, so the next card does not say it again.
   await x.post(NEW);
+  // Full access leaves that question as it is.
+  await turnOn(x.d);
   const [second] = x.x.standing(x.me);
   assert.equal((await takesBack(x, second?.id ?? '')).state, 'needs_owner');
   assert.doesNotMatch(JSON.stringify(openCard(x)), /up to 1 cent/);
