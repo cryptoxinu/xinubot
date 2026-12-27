@@ -102,7 +102,7 @@ test('disk.fills: Health says it as long as it is so, and one notice a week name
     x
       .cards('notice')
       .filter((c) => c.body['code'] === 'disk_filling')
-      .map((c) => String(c.body['text']));
+      .map(({ body: { text } }) => (typeof text === 'string' ? text : ''));
   const goesOn = async (ms: number): Promise<void> => {
     await x.clock.advance(ms);
     await rest();

@@ -16,10 +16,10 @@ const CALLER: CallContext = { deviceId: DEVICE, kind: 'phone', epoch: 1 };
 interface HeldPause {
   x: EngineTest;
   /** What a phone sends, with the real route. */
-  press(route: 'POST /pause' | 'POST /resume', id: string): ReturnType<Mutations['answer']>;
+  press: (route: 'POST /pause' | 'POST /resume', id: string) => ReturnType<Mutations['answer']>;
   /** From here on the disk takes nothing, until what comes back is called. */
-  fill(): () => void;
-  written(): unknown;
+  fill: () => () => void;
+  written: () => unknown;
 }
 
 async function start(t: TestContext): Promise<HeldPause> {
@@ -35,12 +35,12 @@ async function start(t: TestContext): Promise<HeldPause> {
       ),
     fill() {
       const { store } = x;
-      const { tx, runOp } = store;
+      const before = { tx: store.tx.bind(store), runOp: store.runOp.bind(store) };
       const full = (): never => {
         throw new XinuError('disk_low', 'the disk is full');
       };
       Object.assign(store, { tx: full, runOp: full });
-      return () => void Object.assign(store, { tx, runOp });
+      return () => void Object.assign(store, before);
     },
     written: () =>
       x.store.readTx((r) => r.prepare("SELECT value FROM meta WHERE key = 'paused'").get()?.['value'] ?? '0'),
@@ -80,7 +80,7 @@ test('pause.full_disk: nothing begins while it is held, and a resume of the owne
   const mend = fill();
   await answered(x, press('POST /pause', 'one'));
   // The other way nothing is held: what cannot be written has not happened.
-  await assert.rejects(answered(x, press('POST /resume', 'two')), codeIs('disk_low'));
+  await assert.rejects(press('POST /resume', 'two'), codeIs('disk_low'));
   assert.equal(x.e.barrier, true);
   mend();
   const run = x.say(x.thread(), 'Are you there?');
