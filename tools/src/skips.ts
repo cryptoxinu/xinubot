@@ -23,6 +23,7 @@ const importLoad = { run: 'pnpm test:area import-long', job: { of: 'evals.yml', 
 export const COMMANDS: Readonly<Record<string, Command>> = {
   'evals/test/import-long/chats.test.ts': importLoad,
   'evals/test/import-long/files.test.ts': importLoad,
+  'daemon/test/backup-long/export-size.test.ts': { run: 'pnpm test:area backup-long' },
   'daemon/test/backup-long/size.test.ts': { run: 'pnpm test:area backup-long' },
   'daemon/test/house-long/rest.test.ts': { run: 'pnpm test:area house-long' },
   'daemon/test/documents/second-program.test.ts': {
