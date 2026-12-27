@@ -1,4 +1,4 @@
-import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { Json, Labels } from '@xinu/proto';
 import { during } from '../../connections/calls.ts';
 import type { Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
