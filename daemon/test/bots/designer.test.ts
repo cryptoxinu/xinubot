@@ -404,7 +404,7 @@ test('design.own_answer: the interview goes on with the answer to its own questi
   const w = await x.atWork({ words: wish });
   const { interview } = await filled(x, w, { wish, fields: { outcome: heard('trips') } });
   const waits = await asks(x, w, interview, 'Whom may it write to?', 'people');
-  const cardId = String(said(waits)['cardId']);
+  const cardId = said(waits)['cardId'] as string;
   reply(x, 'Nobody but me');
   x.tx((tx) =>
     tx.putCard({
