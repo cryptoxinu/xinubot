@@ -49,7 +49,11 @@ function cloudSource(
     },
     async check(ref, signal) {
       const f = await p.cloud().meta(account, ref, signal);
-      return { version: stateIn(f), size: f.size };
+      const { changed } = f.dates;
+      return {
+        ...{ version: stateIn(f), size: f.size, name: f.name },
+        ...(changed > 0 ? { changedAt: changed } : {}),
+      };
     },
     fetch(ref, { maxBytes, signal, expected: { version } }) {
       p.room();

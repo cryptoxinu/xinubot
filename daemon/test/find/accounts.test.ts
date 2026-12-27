@@ -205,7 +205,9 @@ test('find.sources.contract, cloud: facts and no content, the version that a tap
   assert.deepEqual(x.quarantined(), []);
 
   const before = await source.check(file.ref, to.signal);
-  assert.deepEqual(before, { version: file.version, size: file.size });
+  assert.deepEqual(before, {
+    ...{ version: file.version, size: file.size, name: 'Lease Harbour.pdf', changedAt: APRIL },
+  });
   x.google.change(lease);
   const after = await source.check(file.ref, to.signal);
   assert.ok(typeof after === 'object' && after.version !== file.version);
@@ -218,6 +220,29 @@ test('find.sources.contract, cloud: facts and no content, the version that a tap
   );
   x.google.remove(lease);
   assert.equal(await source.check(file.ref, to.signal), 'gone');
+});
+
+test('find.accounts.native_version: a document of Google is known by its version, also when its time stays as it was', async (t) => {
+  const x = await filesLab(t);
+  const type = 'application/vnd.google-apps.document';
+  const doc = x.google.add({ id: 'doc', name: 'Lease', type, changed: '2026-04-14T09:00:00Z' });
+  await x.joined('google');
+  const source = only(cloudSources({ store: storeOf(x), cloud: () => x.cloud, ...on }, asker));
+  const { hits } = await source.search(asked(['lease']), to);
+  const before = await source.check('doc', to.signal);
+  assert.ok(typeof before === 'object');
+  assert.equal(before.version, hits[0]?.version, 'the search and the look name it alike');
+  x.google.change(doc, 'other words');
+  const after = await source.check('doc', to.signal);
+  assert.ok(typeof after === 'object');
+  assert.equal(after.changedAt, before.changedAt, 'only its version tells them apart');
+  assert.notEqual(after.version, before.version);
+  x.since(DRIVE);
+  await assert.rejects(
+    source.fetch('doc', { maxBytes: 50e6, signal: to.signal, expected: before }),
+    codeIs('conflict'),
+  );
+  assert.equal(x.since(DRIVE).length, 1, 'no page of it was asked for');
 });
 
 test('find.accounts.off: a part that is off, and an account that is paused or wants a sign-in, are each said', async (t) => {

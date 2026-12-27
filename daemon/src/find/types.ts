@@ -86,6 +86,10 @@ export interface Checked {
   version?: string;
   digest?: string;
   size: number;
+  /** What the card shows of it, for one that has changed since the card was drawn. */
+  name?: string;
+  changedAt?: number;
+  notDownloaded?: boolean;
 }
 
 /** `expected`: what `check` has just said. Of a file that is another one by now nothing is kept, and `conflict` is thrown. */
