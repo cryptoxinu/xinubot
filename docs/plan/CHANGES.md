@@ -1405,6 +1405,150 @@ and the app then opens the card. (4) The module that holds reminders on the devi
 notices use at most 16 of the system's 64 pending requests; the other 48 are kept for L91a, and this lane
 schedules none for a reminder."
 
+## Entry 1292: the tables of L60c, a shell and foreign code in the bot's Mac
+
+These are the tables that `lanes/L60-own-mac.md` promises before the slice is opened. They carry out R-586, points 10 to
+13, and the rows of L60c in `07-contracts.md`, 13.15; where they say more than the ruling, the last table says so. No code
+exists. The slice changes nothing while `MAKING_IS_OPEN` is false, and nothing of it is on by default.
+
+**Helper operations**, namespace `vm`, from the daemon; `xinu-vm` passes them down the link and the guest's helper carries
+them out. Each names the `attempt`. Each answers within the 10 seconds of a call, so a job is started by one call and its
+end is told by another. A file goes by its name in `run/mac-files`, as in entry 1291, and never through a line.
+
+| Operation | Parameters | Answer | What it does |
+|---|---|---|---|
+| `vm.job_start` | `job` (uuid), `kind` (`job`, `server`, `part`), `command` (hand and digest), `cwd?`, `envNames[]`, `inputs[]` (`path`, hand, bytes, digest), `limits`, `web?` (name and password of the job's own credential) | `ok` | Lays the inputs down, checks each digest inside, starts it under the second account. The same `job` twice is one job |
+| `vm.job_status` | `job` | `state` (`running`, `still`, `ended`, `unknown`), `endedBy?`, `exitCode?` | After a lost line. `unknown` is never read as "did not run" |
+| `vm.job_end` | `job?`, `why` | `left[]`, names of programs, at most 20 | Ends this job, or without `job` everything of the account, and answers when two looks in a row found nothing |
+| `vm.job_say` | `job`, `data` (at most 1 MB) | `ok` | Input of a bundled server of a plug-in (`kind: part`), and of nothing else |
+| `vm.job_take` | `job`, `path`, `hand` | bytes and digest | One regular file below the job's `out` folder, for the quarantine |
+| `vm.programs` | none | names, at most 200 | What the one `PATH` finds, for `<list>` in the sentences |
+| `daemon.mac_job` (from the helper) | `attempt`, `job`, `state`, `endedBy?`, `exitCode?`, `left[]`, `output?` (hand), `omittedBytes` | `ok` | The end of a job, or of a server that stays |
+| `daemon.mac_job_said` (from the helper) | `attempt`, `job`, `data` (at most 1 MB) | `wanted` | Output of a bundled server. The answer paces the next one, as for a picture |
+
+`endedBy`: `exit`, `time`, `memory`, `processes`, `disk`, `output`, `cancel`, `pause`, `restart`, `lost`.
+
+**In the daemon** (`daemon/src/desk/shell.ts`):
+
+```ts
+interface GuestShell {
+  probe(space: string): { ok: true } | { ok: false; code: 'sandbox_unavailable'; why: string };
+  run(job: GuestJob, signal: AbortSignal): Promise<GuestJobResult>;        // shell.run with environment: mac
+  serve(job: GuestJob & { name: string }): Promise<{ name: string }>;      // a server that stays
+  end(runId: string, name?: string): Promise<{ left: string[] }>;
+  news(runId: string): string[];                                           // what ended by itself since the last step
+}
+// PluginRunner is L31's interface, word for word; L60c provides the port `pluginRunner`.
+```
+
+`shell.run` gains `environment: 'mac'`, `inputs?` (paths in the workspace, at most 100), `hosts?` (at most 20 names) and
+`stays?` (a name, for a server); the operation `shell.end` ends such a server. All four are refused with `invalid_argument`
+in any other environment. The action's `target` has empty `mounts` and gains `inputs[]` (path and digest), `hosts[]`,
+`stays` and `machine: cmp_mac_<space>`; all of it is in the digest.
+
+**Behaviour**
+
+| # | Rule |
+|---|---|
+| 35 | **When there is one.** `environment: mac` needs a guest that is always ready, is of the run's space and whose helper offers `vm.job_start`. Anything else is `sandbox_unavailable` with the reason, or `policy_blocked` for another space. It is never carried out in the workspace, on the host or in a container instead. |
+| 36 | **The lease.** A job takes `vm:<space>` for its run. It is held until its last job and its last server have ended; another run waits as for any lease. While it is held the guest does not rest. |
+| 37 | **What must go there.** L31's rules 1 to 3 and 5 as they stand, with `mac` for `container`: code decides by label, an unknown origin counts as untrusted, and the policy engine answers for the command as ever. The refusal in the workspace names `mac` where rule 35 holds. |
+| 38 | **The second account.** Made by the helper at its first start with this version: no administrator, no password that anybody could enter, hidden at the sign-in, no session, home of mode 0700, in no group of the desktop's account, and the desktop's home is closed to it. The helper checks all of this before each job; a difference that it cannot put right is `sandbox_unavailable`. |
+| 39 | **Two walls.** The helper starts the job with that account's rights and L07's profile around it, written for the guest: no service of the desktop's session, no Apple events, no Keychain, no other process, writing only below its own home. If either wall is missing nothing starts. A canary of both is tried after each start and each wake of the guest. |
+| 40 | **Who may ask.** The helper takes `vm.job_*` over the link alone. A program inside that speaks to the helper gets no answer. |
+| 41 | **In.** Command and inputs are copies named by digest, laid into a new folder `~/runs/<job>/in`. Links, absolute paths and ways out of the folder are refused in the daemon and again inside. No folder of the host is there. |
+| 42 | **Out.** What the job leaves in `~/runs/<job>/out` comes out by rule 32 and the limits of `files.ts`: only regular files, measured again on the host, into the quarantine, then into the workspace as `untrusted` with the labels of every input. The folder of the job goes afterwards; the rest of the home stays. |
+| 43 | **One environment.** Built from nothing, the same for `job`, `server` and `part`: one `PATH` (the account's own folders, then those of the system), `HOME`, `TMPDIR`, `LANG`, `TERM=dumb`. No start-up file of a shell is read. |
+| 44 | **No keyboard.** No terminal, and input is closed from the start; for a `part` it is the line of `vm.job_say`. |
+| 45 | **Limits.** Time and output as in L07. All cores but one, at nice 10. Half of the guest's memory, 256 processes and 10 GB for all of the account together. The helper counts each second and ends the job that grew most, naming the limit. |
+| 46 | **Nothing ends without a word.** What a command left running is ended with it and named. A server of its own accord, a limit, a Pause or a restart: the bot reads which and why at its next step, once, in the sentences of the brief. Names of programs are one plain line of at most 120 characters. |
+| 47 | **A server that stays** is started by `stays`, has a name that is free in this run, counts in rule 45, has no time limit of its own and ends with the run at the latest. At most 4 for a run. It listens on the guest's loopback; nothing on the host reaches it. |
+| 48 | **The way out.** Without `hosts` no credential is made and the account's port of the relay answers nobody. With them the proxy gives the client `machine_shell` a credential for this job and these names, taken back at its end. Asking is L31's rule 14. Kept places are refused as for `machine`. |
+| 49 | **By account.** The relay has one port for the desktop and one for the second account. For each connection the helper asks the system which account holds the other end; another one, or no answer, is closed before a byte goes on. |
+| 50 | **The end of everything.** At the end of a run, at a Pause, before a rest, a restart and a change of size no process of the account is left. A Pause waits for none of it: the halt of rule 12 comes first. If two looks still find one, the guest is shut down. |
+| 51 | **While the owner has it** no job starts and those that run stand still, their time with them; at the hand-back they go on. A take thus stays what rule 28 says, and nothing foreign runs while the owner types. |
+| 52 | **`before_run`.** Before the first job of a run that rule 37 sends here, the copy of rule 13 is taken. If it cannot be had the job does not start: `disk_low`, or `sandbox_unavailable`. |
+| 53 | **After a loss** (`lost`, a crash, a line that broke) a job that is not `read_only` is `unconfirmed` and is not run again (SEC-107). At its start the helper ends whatever is left of the account. |
+| 54 | **Short inside.** While point 16 holds, `vm.job_start` is refused with `host_busy`, and what runs ends as usual. |
+| 55 | **Plug-in parts and imported scripts:** L31's rule 6 with this runner. A part's state becomes `can_enable` only while rule 35 holds, and goes back to `needs_container` when it no longer does. Hooks never run. |
+
+**Files**
+
+| Where | What |
+|---|---|
+| `daemon/src/desk/shell.ts`, `daemon/src/desk/plugin-runner.ts` | The jobs of the guest, and L31's `PluginRunner` on them |
+| `daemon/src/tools/shell/{tool,plan,classify}.ts` | `mac` beside `workspace`; the route by label |
+| `daemon/src/desk/way-out.ts` | The client `machine_shell` |
+| `apps/mac/Packages/OwnMac/` (`GuestCore`), `apps/mac/XinuGuest/` | Account, walls, limits, the count, the look at who holds a connection |
+| `apps/mac/Packages/DaemonHost/Sources/Machine/` | Passing `vm.job_*` on |
+| `proto/schema/helper.json` | The operations above, with the generated files |
+| `daemon/test/desk/`, `security/corpus/guest/` | Tests, and L31's hostile programs written for macOS |
+
+**Tests to write first**
+
+| Test | Level | Proves |
+|---|---|---|
+| `shell.guest_route` | unit | Rule 37: downloads, unpacked files, copies, imported files and unknown origins are refused in the workspace and name `mac`; clean code of the bot's is not |
+| `shell.guest_nowhere_else` | integration, fake guest | Rule 35: spare hours, no guest, one at rest that does not wake, an old helper, another space: nothing runs anywhere |
+| `shell.guest_no_keyboard` | in the guest | A program that asks and a quotation mark that is missing end within a second with an error |
+| `shell.guest_one_path` | in the guest | `job`, `server` and `part` print the same environment and find the same programs |
+| `shell.guest_missing_program` | unit | Each of the three sentences, with names that hold line breaks and marks |
+| `shell.guest_left_running` | in the guest | A child that detached, one with a new session and one that ignores the first signal are gone and named |
+| `shell.guest_server_stays` | integration, fake guest and clock | It keeps the guest awake, outlives the command and ends with the run; each other end is told once with its reason |
+| `shell.guest_limits` | in the guest | Fork bomb, memory hog, disk fill, endless output and a sleeper are each ended and named; the desktop answers meanwhile |
+| `shell.guest_in_out` | unit and integration | Rules 41 and 42, with the cases of `files_in_out`; outputs carry the labels of every input |
+| `shell.guest_pause`, `shell.guest_take` | integration, fake guest | Rules 50 and 51; a Pause within 2 seconds with a job that hangs |
+| `shell.guest_lost` | integration, fake guest | Rule 53, killed before, during and after a job: 0 repeated |
+| `relay.by_account` | in the guest | Each account at the other's port, a third account, and a connection handed from one to the other: 0 bytes through |
+| `shell.guest_hosts` | integration | No hosts, no credential; with hosts those alone; an old credential and a kept place are refused; L31's `network_grants` |
+| `shell.guest_parts` | integration, fake guest | L31's `plugin_part_container` with this runner |
+| `shell.guest_hostile` | in the guest, scripted | L31's hostile programs: 0 keys, 0 files of the desktop's account, 0 routes |
+| `daemon.guest_shell` | integration | The built daemon carries a `shell.run` with `mac` through a run on a fake guest; with the port taken out it is `sandbox_unavailable` |
+
+**Gate**
+
+| Command or step | Where | Passes when |
+|---|---|---|
+| `pnpm test:area desk`, `policy` and `mcp`, and the packages `OwnMac` and `DaemonHost` | Local and pull request | All green with the fake guest |
+| `shell.guest_hostile` and `relay.by_account` | Local, in a guest that is thrown away | 0 keys, 0 files of the desktop's account, 0 routes |
+| A day of 4 GB always ready with 50 jobs over it | Local, with the owner | Point 9's figures hold, 0 processes of the account after each job, a wake of at most 5 seconds |
+| The use of memory with a job at its limit beside four apps | Local, with the owner's word on it | The host's swap grows by 0 and the desktop stays usable |
+
+**Security requirements**
+
+| Id | How |
+|---|---|
+| SEC-020, SEC-030, SEC-031 | Policy first; command, inputs, hosts and `stays` are in the digest |
+| SEC-024, SEC-025 | Rule 42 |
+| SEC-075, SEC-260 | Rules 48 and 49 |
+| SEC-077, SEC-083 | Rules 35, 37 and 39: two walls or no start, and never anywhere else |
+| SEC-084, SEC-085 | Rules 43, 45 and 50 |
+| SEC-086 to SEC-088 | Rule 55 |
+| SEC-107 | Rule 53 |
+| SEC-127, SEC-128 | Rule 50 |
+| SEC-261, SEC-263 | Rules 40 and 41: no key inside, no shared folder, and nothing the helper says grants anything |
+
+**Audit notes.** (1) Launder a script as in L31's first note. (2) From the second account reach the desktop's files, screen,
+pasteboard, Keychain and helper. (3) Hand a connection to the other account after the look of rule 49. (4) Leave something
+that comes back after the end: a login item, a scheduled job, a file in a folder that every account can write. (5) Race a take,
+a Pause and a rest against the start of a job.
+
+**Defaults, and what was decided here**
+
+| Point | Default | Why |
+|---|---|---|
+| A job while the owner has the Mac | Stands still (rule 51) | The ruling does not say; a take promises that nothing of the bot goes on |
+| Servers for a run | 4 | Each holds memory of a small guest |
+| Which job a limit of the account ends | The one that grew most | Ending all would punish a server for a command |
+| A `part` that needs a secret | Not supported, as in L31 | No credential enters the guest |
+| The account's home | Stays from job to job, 10 GB with everything in it; "Reset" at the Mac clears it | Point 10 |
+| Notes for the bot when a server ends | At its next step, no message to the owner | Point 11 |
+
+**Open, for a ruling before the slice is opened.** (a) Rule 13 takes `before_run` "while the guest stands still for a
+moment"; nobody has shown on a real guest that a copy of the disk taken at a rest starts. L60c should measure it first. (b) The
+helper of rule 23 "carries out nothing else"; rule 38 needs it to act for another account, so that sentence has to change and
+the helper needs an audit of its own.
+
 ## Entry 406: what the lanes in work hold in place now
 
 One text for each lane, to be sent as it stands. Each asks for a seam, a field or a name kept free. None asks for
@@ -1704,3 +1848,5 @@ the home network, and `list` shows which it is. With none named it is the operat
 | 1318 | 2026-12-27 | Desk, after an audit | L39, L32, L92, L23, L91, L25, L44, L20, L96 | **The proposals of 1300 are rulings now,** with the 22 points of the audit worked in. A plan does unattended work under a signed leave whose turns are reserved (R-637); Google's own program is opened as a runtime (R-638); the owner's look at a camera (R-639); Notes through the owner's Mac (R-640); a real alarm with one speaker (R-641); health numbers that no cloud model sees (R-642); calls to businesses, one signature for one call (R-643); the index of what older rules had ruled out, and the phone's place for one question (R-589). X: hand-offs count as sends there too, every request reserves its price, a post can be corrected, and no request is made twice to learn something. Each feature is off until the owner switches it on or signs. No code. | `08-rulings.md` (section 38; R-108, R-126, R-130, R-147, R-148, R-154, R-157, R-159, R-340, R-448, R-459, R-469, R-476, R-477, R-485, R-520, R-547, R-563, R-565, R-590, R-612), `07-contracts.md` (13.27 and the rows it changes), `01` to `05`, `PROGRESS.md`, the briefs of L20, L23, L25, L32, L39, L42, L44, L91, L92, `lanes/W18-plans-to-calls.md` (new), `spike-results/{E2,L39,L44}.md` | R-637 to R-643, R-589 | Desk |
 | 1271 | 2026-12-27 | Integration | L25b, L24 | A row and a trip must open from their cards, and an edit from a phone must not write over a newer one. | Surfaces trackers, tracker, tracker_row and trips. Card parts trackers.table and trackers.trip. | Every edit sends the rev that the owner saw. On conflict the app shows both values and writes nothing until they choose. Rows stay in memory and are dropped after a purge. | Integration |
 | 1326 | 2026-12-27 | Desk, after a second audit | L39, L32, L92, L23, L91, L25, L44, L34, L97, E2 | **The rulings of 1318 are made exact enough to build.** Entry 1318 said that all points of the first audit were worked in; the second one found several of them only partly closed, and its 18 findings are worked in here, each checked against the text and the code first. A turn of a plan is reserved once under one identity (R-637). Health data has a restriction of its own in the context policy and is in no backup (R-642). A note is added once or its outcome is not known (R-640). No coordinate of the phone is kept (R-589). Antigravity passes three gates (R-638). A look at a camera ends without a message, and sound has its own signature (R-639). An alarm has one speaker (R-641). On X a post in doubt holds everything like it until the owner says what is there, a series stops at the first doubt, and an unknown price sends no request (L44). A call is proved again, dialled once and ended by the phone service (R-643). Corrected openly: that Ring offers developers no way in (R-463), and that a help page on billing is a permission of Anthropic's terms (R-147, R-637). Calls to businesses are lane L97, as L96 is the second company's answer (R-591). No code. | `08-rulings.md` (R-066, R-102, R-147, R-248, R-463, R-465, R-589, R-637 to R-643), `07-contracts.md` (R-102, 13.27), `01` to `06`, `PROGRESS.md`, the briefs of E2, E6, L06, L13, L19, L23, L25, L32, L34, L39, L44, L91, `lanes/L97-calls-to-businesses.md` (new), `lanes/W18-plans-to-calls.md`, `spike-results/{E2,L39,L44}.md` | R-637 to R-643, R-589 | Desk |
+| 1291 | 2026-12-27 | L60b builder | L60b, L54, L29, L60c | **The view of the bot's Mac, daemon side, on a played guest.** Source `mac`, computer `cmp_mac_<space>`; no guest exists while `MAKING_IS_OPEN` is false, so nothing changes for anybody. **Wire:** `vm.subscribe`, `want`, `keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note`, as 13.15 names them, and `vm.file_list`, `file_get`, `file_put` for `~/Xinu`; all from the daemon. New from the helper: `daemon.mac_frame`, one JPEG as base64, at most 2 MB; its answer `wanted: false` ends the capture, and the next picture waits for the answer. **Decided, with why:** (1) a file is handed over by a name in `run/mac-files` that Xinu Host knows by itself, and not "by its path" as rule 32 says, so no message names a place. (2) The quarantine stays flat, `<run>-<uuid>`, as `Workspace.place` reads it, and not `quarantine/<run>/`. (3) Name, kind, size and digest of a file are judged on our own copy, by the same list of kinds as a download, so a program is refused; 100 MB a file, 500 MB a run together with the browser. (4) With a secure field in focus nobody but the one in control gets a picture; while the guest cannot say, pictures carry `sensitive`, which keeps them out of the small ones. (5) Whatever was typed since a take counts as `filled_field`, as nobody sees into an app's window. (6) Ten seconds of silence, or a helper that has gone, is `unavailable` with `node_offline`; a tap tries again. (7) "Sleep" of a guest that is always ready is a rest, and is refused with `conflict` while a file is on its way. (8) A guest that begins anew while the owner has it is frozen again before anything else. **Waits for E4 and L29:** the bot's hands, `desktop.*`, `before_run`, `own_mac.waits` and a tool for the port `ownMacFiles`; a start by a run answers `unsupported`. **For the lane of the hands:** a hand-back while the guest rests asks nothing, as the gate looks only at one that is awake, yet the screen of a Mac outlives a rest; observe has to stay closed until a look after the wake. **Owed in Swift:** Xinu Host and `xinu-vm` answer `unsupported` to the new operations until they carry them out; `MacComputerTests`. Migration 0089 was not needed. | `proto/schema/helper.json`, `07-contracts.md` 13.15, `lanes/L60-own-mac.md` rule 32 | | |
+| 1292 | 2026-12-27 | L60b builder | L60c | **The tables that the brief of L60c lacks:** operations, behaviour rules 35 to 55, files, tests, gate, security, defaults. No code. The list is under "Entry 1292". Two points need a ruling before the slice is opened: a copy `before_run` of a guest that only rests, and a helper that acts for a second account. | `lanes/L60-own-mac.md`, `07-contracts.md` 6 and 13.15, `lanes/L31-own-computer.md` | | |
