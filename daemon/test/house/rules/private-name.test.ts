@@ -36,7 +36,7 @@ test('house.rules.apart: a rule of a shared talk with the name of a private one 
   const mine = make(own, 'off');
   await b.accept(waits(mine)[0]?.id ?? assert.fail('nothing waits'), { plain: true });
   const latest = (slug: string): string =>
-    JSON.stringify(b.read((r) => b.port('automations').latest(r, id(slug))));
+    JSON.stringify(b.read((r) => b.port('automations').latest(r, id(slug), () => true)));
   const before = latest(mine);
 
   const shared = make(open, 'on');
