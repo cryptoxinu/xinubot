@@ -104,6 +104,8 @@ export interface Source {
   /** Throws `Unread`. */
   read(path: string): Promise<Uint8Array>;
 }
+/** Stops the import where it is, with what it has done so far. */
+export class Ended extends Error {}
 export class Unread extends Error {
   readonly reason: SkipReason;
   constructor(reason: SkipReason, why: string) {

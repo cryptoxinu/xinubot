@@ -3,6 +3,7 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ImportList, JsonObject } from '@xinu/proto';
+import { purgeImports } from '../../src/bots/import/chats/purge.ts';
 import { chatsIn, momentOf } from '../../src/bots/import/chats/recognise.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import { idMaker } from '../../src/ids.ts';
@@ -156,6 +157,27 @@ test('chats.recognised, chats.only_said: what the two have said comes over, and 
 
   for (const secret of [CHAT_KEY, CARD, CARD.replaceAll(' ', '')]) assert.deepEqual(isKept(x, secret), []);
   for (const beside of NOT_SAID) assert.deepEqual(isKept(x, beside), [], beside);
+});
+
+test('chats.recognised: a file that breaks its reader is told as that, and the others come over', async (t) => {
+  const x = await importStart(t);
+  const good = 'sessions/2026-02-01.jsonl';
+  // A message in a message, deeper than anybody can follow. By its day it is read before the other one.
+  const [bad, deep] = ['sessions/2026-06-01.jsonl', 100_000];
+  const root = oldFolder(t, {
+    [good]: String(CHAT_FILES[good]),
+    [bad]: `${'{"role":"user","message":'.repeat(deep)}"x"${'}'.repeat(deep)}`,
+  });
+  const { id, report } = await x.bring({ root });
+  assert.equal(report.items.find((i) => i.source === bad)?.reason, 'invalid');
+  assert.equal(report.chats?.count, 1);
+  const kept = await x.keepChats(id);
+  assert.deepEqual([kept.state, kept.report.partial], ['ready', false], JSON.stringify(kept.report));
+  assert.equal(kept.report.items.find((i) => i.source === bad)?.reason, 'invalid');
+  assert.deepEqual(
+    saidIn(x).map((r) => r.text),
+    ['Which oak do we take?', 'The pale one.'],
+  );
 });
 
 test('chats.only_said: a conversation that is nothing but a key is listed as that', async (t) => {
@@ -410,6 +432,33 @@ test('chats.purge: a message, a conversation and all of them go from every file,
   const last = await x.bring({ root });
   assert.deepEqual(new Set(last.report.items.map((i) => i.reason)), new Set(['forgotten']));
   assert.equal(await lineOf(x, last.id), undefined);
+});
+
+test('chats.purge: an import that is purged while it reads brings nothing more', async (t) => {
+  let looks = Number.POSITIVE_INFINITY;
+  const x = await importStart(t, {
+    free: () => {
+      if (looks-- === 0)
+        x.d.store.tx((tx) => {
+          const open = tx.prepare("SELECT id FROM imports WHERE state = 'reading'").all();
+          purgeImports(
+            tx,
+            open.map((r) => String(r['id'])),
+          );
+        });
+      return Number.MAX_SAFE_INTEGER;
+    },
+  });
+  const { id } = await x.bring({ root: oldFolder(t) });
+  // Before the second file, so that the first one is there and the second one is on its way.
+  looks = 1;
+  const by = await x.keepChats(id);
+  await x.d.stop();
+  assert.equal(looks, -1, 'it went on to the next file');
+  assert.equal(x.count('SELECT count(*) FROM imported_chats'), 0);
+  assert.equal(x.count("SELECT count(*) FROM chunks WHERE path LIKE 'och:%'"), 0);
+  const isGone = "SELECT count(*) FROM imports WHERE id = ? AND state = 'failed' AND report = '{}'";
+  assert.equal(x.count(isGone, by.id), 1, 'it is told of again');
 });
 
 test('chats.limits: a conversation that the index has let go of is found again once it was opened', async (t) => {

@@ -11,12 +11,14 @@ import type { Clock, Redactor } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { sameHandle } from '../../voices/addresses.ts';
 import { peopleOf } from '../../voices/relations.ts';
+import { MAX_NAME } from '../bot-file.ts';
 import { draftOfFiles } from '../file-proposals.ts';
 import type { FileWords } from '../file-words.ts';
 import { frontOf, withFront } from '../front-matter.ts';
 import { spaceOfLine } from '../file-spaces.ts';
 import type { HomeFile } from '../home-repo.ts';
 import { isFreeSlug } from '../like-names.ts';
+import { likeness } from '../likeness.ts';
 import { isBotSlug, isSpace } from '../names.ts';
 import { type Makers, type NewBot, requireNew, shortOfNew, textOfNew } from '../new-bot.ts';
 import type { Proposals } from '../proposals.ts';
@@ -27,15 +29,16 @@ import { type OldBot, type Sorted, botFor, sorted } from './classify.ts';
 import { REST, type OldTexts, profileOf, slugOf } from './convert/identity.ts';
 import { fitting, hasOddCharacters, partsOf, type Part } from './convert/memory.ts';
 import { audienceIn, peopleIn } from './convert/people.ts';
-import { type OldJob, automationOf, cannotBeRead, isOwnFile, jobsIn } from './convert/schedule.ts';
+import { MOST_JOBS, type OldJob, automationOf, cannotBeRead, isOwnFile, jobsIn } from './convert/schedule.ts';
 import { type OldFile, skillOf } from './convert/skill.ts';
-import { CLOSING } from './registry.ts';
+import { CLOSING, isReading } from './registry.ts';
 import { OldChats } from './chats/read.ts';
 import { ChatStore } from './chats/store.ts';
 import { Sealing } from './sealing.ts';
 import { lower } from './sorting.ts';
 import {
   type ChatSum,
+  Ended,
   type ReportItem,
   type SkipReason,
   type Source,
@@ -85,9 +88,6 @@ const ORDER: readonly SourceKind[] = [
   ...(['skill', 'schedule'] as const),
 ];
 
-/** Stops the import where it is, with what it has done so far. */
-class Ended extends Error {}
-
 /** One pass over what the owner pointed at. Nothing in it is run or followed, and all that it brings waits for a yes. */
 export class Run {
   readonly #p: RunParts;
@@ -98,11 +98,11 @@ export class Run {
   readonly #sealing: Sealing;
   readonly #items: ReportItem[] = [];
   readonly #places = new Map<OldBot, Place>();
-  /** The names of the bots that this import brings, so that no two of them are called the same. */
-  readonly #names = new Set<string>();
   /** The bot of this space, for what came with no bot. */
   readonly #bot: string;
   #facts = 0;
+  /** It ended in the middle of a file, whose other things the report names. */
+  #isCut = false;
 
   constructor(p: RunParts, o: RunOrder, source: Source, stop: AbortSignal) {
     this.#p = p;
@@ -148,6 +148,7 @@ export class Run {
       }),
       read: (f) => this.#read(f),
       turn: () => this.#requireRoom(),
+      isFault: (e) => this.#isFault(e),
       names: new Set(bots.map((b) => lower(b.folder)).filter((n) => n !== '')),
     });
   }
@@ -197,37 +198,47 @@ export class Run {
         });
       for (const f of [...left]) await take([f], () => Promise.resolve([this.#other(f)]));
       return {
-        ...{ items: this.#items, partial: false },
+        ...this.#whole(this.#items),
         ...(chats.sum.count === 0 ? {} : { chats: chats.sum }),
       };
     } catch (e) {
       if (!this.#isEnd(e)) throw e;
-      const note = e instanceof Ended ? 'you stopped the import' : 'the disk has too little room';
-      return {
-        items: [...this.#items, ...[...left].map((f) => skip(aboutOf(f), 'not_reached', note))],
-        partial: true,
-      };
+      this.#isCut = true;
+      return this.#whole([
+        ...this.#items,
+        ...[...left].map((f) => skip(aboutOf(f), 'not_reached', whyEnded(e))),
+      ]);
     }
+  }
+  /** The items for the report. One that ended early also names what it had asked for before a stop of the program. */
+  #whole(items: ReportItem[]): { items: ReportItem[]; partial: boolean } {
+    if (!this.#isCut) return { items, partial: false };
+    return { items: [...items, ...this.#ask.askedBefore(this.#source.name, items)], partial: true };
   }
 
   /** What was pasted: each line is one thing (R-293). */
   async pasted(text: string): Promise<{ items: ReportItem[]; partial: boolean; chats?: ChatSum }> {
     const about: About = { source: this.#source.name, kind: 'pasted', notes: [] };
-    return { items: await this.#known(about, text, true), partial: false };
+    return this.#whole(await this.#known(about, text, true));
   }
 
   #requireRoom(): void {
     if (this.#stop.aborted) throw new Ended();
+    if (!this.#p.store().readTx((r) => isReading(r, this.#o.importId))) throw new Ended();
     if (!this.#p.room()) throw new XinuError('disk_low', 'the disk has too little room');
   }
 
+  #isFault(e: unknown): boolean {
+    if (e instanceof Ended || (e instanceof XinuError && e.code === 'disk_low')) return false;
+    this.#p.log().error('importer.file', e, { importId: this.#o.importId });
+    return true;
+  }
   /** A fault of ours in one file is told of that file, and the others go on. */
   async #safely(files: readonly Sorted[], what: () => Promise<ReportItem[]>): Promise<ReportItem[]> {
     try {
       return await what();
     } catch (e) {
-      if (e instanceof Ended || (e instanceof XinuError && e.code === 'disk_low')) throw e;
-      this.#p.log().error('importer.file', e, { importId: this.#o.importId });
+      if (!this.#isFault(e)) throw e;
       return files.map((f) => skip(aboutOf(f), 'invalid', 'it could not be taken apart'));
     }
   }
@@ -328,24 +339,29 @@ export class Run {
       );
       return { bot, left: skipped.map((s) => `${s.what}: ${s.why}`) };
     };
+    const waiting = this.#namesThatWait(t);
+    const isFree = (name: string): boolean => {
+      if (waiting.has(likeness(name))) return false;
+      try {
+        requireNew(t, makers, made(name).bot);
+        return true;
+      } catch (e) {
+        const other = e instanceof XinuError ? e.details : undefined;
+        if (other?.['reason'] !== 'name_in_use' || other['field'] !== 'name') throw e;
+        return false;
+      }
+    };
     let name = profile.name;
-    for (let n = 2; this.#names.has(lower(name)); n++) name = `${profile.name.slice(0, 36)} ${n}`;
-    let { bot, left } = made(name);
-    try {
-      requireNew(t, makers, bot);
-    } catch (e) {
-      const other = e instanceof XinuError ? e.details : undefined;
-      if (other?.['reason'] !== 'name_in_use' || other['field'] !== 'name') throw e;
-      name = typeof other['proposed'] === 'string' ? other['proposed'] : `${name} 2`;
-      ({ bot, left } = made(name));
-      requireNew(t, makers, bot);
+    for (let n = 2; !isFree(name); n++) {
+      const end = ` ${n}`;
+      name = `${[...profile.name].slice(0, MAX_NAME - end.length).join('')}${end}`;
     }
+    const { bot, left } = made(name);
     const text = textOfNew(bot);
     const id = this.#ask.queue(t, source, {
       ...{ kind: 'bot', target: `bots/${slug}`, diff: text, short: shortOfNew(bot) },
       ...{ change: { text }, same: text },
     });
-    this.#names.add(lower(name));
     return {
       ...{ id, target: `bots/${slug}` },
       notes: [
@@ -354,6 +370,20 @@ export class Run {
         ...(name === profile.name ? [] : [`its name was taken: it is “${name}” here`]),
       ],
     };
+  }
+
+  /**
+   * What the new bots are called that wait for the owner, of this import and of any other. Two with one name could not
+   * both come: the second yes would be refused.
+   */
+  #namesThatWait(t: Tx): Set<string> {
+    return new Set(
+      t
+        .prepare("SELECT diff FROM proposals WHERE state = 'open' AND kind IN ('bot', 'recipe')")
+        .all()
+        .flatMap((x) => HEAD_OF_NEW.exec(String(x['diff']))?.slice(1) ?? [])
+        .map(likeness),
+    );
   }
 
   /** A short name that no bot has, had or is about to get (rule 17). */
@@ -444,14 +474,32 @@ export class Run {
     const plain = numbered.filter((x) => !secret.includes(x));
     const long = plain.filter(({ p }) => p.text.length > LONGEST_ENTRY);
     const short = plain.filter((x) => !long.includes(x));
+    const steps: { some: typeof numbered; take: () => ReportItem[] | Promise<ReportItem[]> }[] = [
+      ...secret.map((x) => ({
+        some: [x],
+        take: async () => [await this.#secret(x.item, path, x.p.text)],
+      })),
+      ...Array.from({ length: Math.ceil(short.length / AT_ONCE) }, (_, n) => {
+        const some = short.slice(n * AT_ONCE, (n + 1) * AT_ONCE);
+        return { some, take: () => this.#someFacts(some) };
+      }),
+      ...long.map((x) => ({ some: [x], take: () => this.#note(x.item, x.p.text, false) })),
+    ];
     const items: ReportItem[] = [];
-    for (const { p, item } of secret) items.push(await this.#secret(item, path, p.text));
-    for (let n = 0; n < short.length; n += AT_ONCE) {
-      if (n > 0) this.#requireRoom();
-      items.push(...this.#someFacts(short.slice(n, n + AT_ONCE)));
-      await othersFirst();
-    }
-    for (const { p, item } of long) items.push(...(await this.#note(item, p.text, false)));
+    for (const [n, { take }] of steps.entries())
+      try {
+        // Before a file somebody has looked already, and before a pasted text nobody has.
+        if (n > 0 || eachLine) this.#requireRoom();
+        items.push(...(await take()));
+        await othersFirst();
+      } catch (e) {
+        if (!this.#isEnd(e)) throw e;
+        // What was asked for by now stays on the list, and the rest is named as well.
+        this.#isCut = true;
+        const rest = steps.slice(n).flatMap((s) => s.some);
+        items.push(...rest.map(({ item }) => skip(item, 'not_reached', whyEnded(e))));
+        break;
+      }
     // In the report they stand as they do in the file.
     const place = new Map<string | undefined, number>(numbered.map(({ item }, n) => [item.part, n]));
     return items.sort((a, b) => (place.get(a.part) ?? 0) - (place.get(b.part) ?? 0));
@@ -738,7 +786,15 @@ export class Run {
     }
     if (jobs.length === 0) return [skip(about, 'empty', 'no job stands in it')];
     const items: ReportItem[] = [];
-    for (const job of jobs) items.push(await this.#routine(bots, f, job));
+    for (const job of jobs.slice(0, MOST_JOBS)) items.push(await this.#routine(bots, f, job));
+    if (jobs.length > MOST_JOBS)
+      items.push(
+        skip(
+          { ...about, part: `jobs ${MOST_JOBS + 1} to ${jobs.length}` },
+          'over_limit',
+          `of one file ${MOST_JOBS} jobs are looked at`,
+        ),
+      );
     return items;
   }
 
@@ -797,6 +853,10 @@ export class Run {
 
 const OF_A_BOT: readonly SourceKind[] = ['identity', 'bot_file', 'instructions'];
 const aboutOf = (f: Sorted): About => ({ source: f.entry.path, kind: f.kind, notes: [...f.entry.notes] });
+const whyEnded = (e: unknown): string =>
+  e instanceof Ended ? 'you stopped the import' : 'the disk has too little room';
+/** The first two lines of a new bot as the owner reads it: its short name and its name. */
+const HEAD_OF_NEW = /^A new bot: ([a-z0-9-]+)\nIts name: (.+)\n/;
 const isOther = (said: string | null, space: string): boolean => isSpace(said) && said !== space;
 
 /** The day that an entry names, as the time since which it is so. */

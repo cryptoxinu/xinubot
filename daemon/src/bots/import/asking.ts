@@ -129,6 +129,33 @@ export class Asking {
     });
   }
 
+  /**
+   * What this import had asked for before the program stopped, without those in `told`. One that ends before it is there
+   * again would otherwise leave them on no list. `name`: of what was handed over, for a thing that names no file.
+   */
+  askedBefore(name: string, told: readonly ReportItem[]): ReportItem[] {
+    const { store, importId } = this.#o;
+    const there = new Set(told.map((i) => i.proposalId));
+    return store()
+      .readTx((r) =>
+        r
+          .prepare(
+            `SELECT p.id, p.kind, p.target, p.source ->> '$.path' AS path
+             FROM import_items i JOIN proposals p ON p.id = i.proposal_id
+             WHERE i.import_id = ? AND p.state = 'open' ORDER BY p.id`,
+          )
+          .all([importId]),
+      )
+      .flatMap((x): ReportItem[] => {
+        const as = ASKED_AS[String(x['kind'])];
+        const proposalId = String(x['id']);
+        if (as === undefined || there.has(proposalId)) return [];
+        const source = typeof x['path'] === 'string' ? x['path'] : name;
+        const target = String(x['target']);
+        return [{ source, ...as, outcome: 'proposed', target, proposalId, notes: [] }];
+      });
+  }
+
   /** Those that wait on a path or below it, with the file that each came from. */
   waitingOn(r: Reader, target: string): { id: string; source: string | null }[] {
     return r
@@ -142,6 +169,16 @@ export class Asking {
       .map((x) => ({ id: String(x['id']), source: typeof x['path'] === 'string' ? x['path'] : null }));
   }
 }
+/** What a proposal of an import is on its list. */
+const ASKED_AS: Readonly<Partial<Record<string, Pick<ReportItem, 'kind' | 'as'>>>> = {
+  bot: { kind: 'identity', as: 'bot' },
+  soul: { kind: 'identity', as: 'bot' },
+  fact: { kind: 'core_memory', as: 'fact' },
+  memory_file: { kind: 'note', as: 'note' },
+  skill: { kind: 'skill', as: 'task' },
+  automation: { kind: 'schedule', as: 'routine' },
+  audience: { kind: 'people', as: 'person' },
+};
 const ODD = 'it holds characters that nobody sees or that turn the line around; read it with care';
 
 /** What a text that cannot be taken says in the report. What stops the whole import goes on. */

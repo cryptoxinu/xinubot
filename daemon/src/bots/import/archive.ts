@@ -62,7 +62,8 @@ export function openArchive(bytes: Buffer, name: string): Source {
     async read(path) {
       const e = byPath.get(path);
       if (e === undefined) throw new Unread('unreadable', 'it is not in the archive');
-      return bytesOf(bytes, e, mostOf(path));
+      // The room for all files was counted by what each one says of itself, so none may hold more than that.
+      return bytesOf(bytes, e, Math.min(mostOf(path), e.size));
     },
   };
 }
@@ -145,7 +146,7 @@ async function bytesOf(bytes: Buffer, e: Packed, most: number): Promise<Uint8Arr
 }
 async function inflated(raw: Uint8Array, most: number): Promise<Uint8Array> {
   try {
-    return await unpack(raw, { maxOutputLength: most });
+    return await unpack(raw, { maxOutputLength: Math.max(most, 1) });
   } catch (e) {
     if ((e as { code?: unknown }).code === 'ERR_BUFFER_TOO_LARGE')
       throw new Unread('too_large', 'it is larger than it says');

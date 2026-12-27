@@ -4,6 +4,8 @@ import type { IdPrefix } from '../../../ids.ts';
 import type { Indexer } from '../../../memory/indexer.ts';
 import type { Tx } from '../../../store/index.ts';
 import type { Keys } from '../keys.ts';
+import { isReading } from '../registry.ts';
+import { Ended } from '../types.ts';
 import { type KeptMessage, sourcesOf } from './index.ts';
 
 export interface ChatStoreParts {
@@ -43,6 +45,8 @@ export class ChatStore {
   /** Messages that follow each other in their conversations. They are found from this transaction on. */
   add(t: Tx, messages: readonly KeptMessage[]): void {
     const { newId, now, indexer, importId, space, keys } = this.#p;
+    // What the owner has just had purged does not go on coming in.
+    if (!isReading(t, importId)) throw new Ended();
     const put = t.prepare(
       `INSERT INTO imported_chats (id, chat, space, import_id, position, speaker, said_at, text, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,

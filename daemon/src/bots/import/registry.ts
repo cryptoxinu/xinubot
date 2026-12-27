@@ -48,6 +48,10 @@ declare module '../../host.ts' {
 
 const importers = new Registry<ImportKind, Importer>('importer');
 
+/** Whether an import still goes on. A purge ends one from outside, also while it is read. */
+export const isReading = (r: Reader, id: string): boolean =>
+  r.prepare("SELECT 1 AS n FROM imports WHERE id = ? AND state = 'reading'").get([id]) !== undefined;
+
 export interface ImportParts {
   store: () => Store;
   blobs: () => BlobStore;
@@ -152,10 +156,15 @@ export class Imports implements Importers {
   go(id: string): Promise<void> {
     const there = this.#running.get(id);
     if (there !== undefined) return there.done;
-    const row = this.#o.store().readTx((r) => r.prepare('SELECT kind FROM imports WHERE id = ?').get([id]));
+    const row = this.#o
+      .store()
+      .readTx((r) =>
+        r.prepare("SELECT kind, report ->> '$.stopped' AS stopped FROM imports WHERE id = ?").get([id]),
+      );
     const isLong = importers.get(row?.['kind'] as ImportKind)?.isLong === true;
     if (isLong && this.#isClosing) return Promise.resolve();
     const stop = new AbortController();
+    if (Number(row?.['stopped'] ?? 0) === 1) stop.abort();
     const done = this.#read(id, stop.signal)
       .catch((e: unknown) => this.#o.log().error('bots.import', e, { importId: id }))
       .finally(() => this.#running.delete(id));
@@ -163,9 +172,18 @@ export class Imports implements Importers {
     return done;
   }
 
-  /** What it has asked for stays, and its report says that it is not whole. One that is over takes no notice. */
+  /**
+   * What it has asked for stays, and its report says that it is not whole. One that is over takes no notice. The word is
+   * kept until that report is written: one that waits for its turn after a start, or is cut off once more, ends too.
+   */
   stop(id: string): void {
     this.#running.get(id)?.stop.abort();
+    const isOpen = this.#o.store().tx((t) => {
+      if (!isReading(t, id)) return false;
+      t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([JSON.stringify({ stopped: true }), id]);
+      return true;
+    });
+    if (isOpen) void this.go(id);
   }
 
   async #read(id: string, signal: AbortSignal): Promise<void> {
@@ -176,6 +194,8 @@ export class Imports implements Importers {
     const importer = importers.get(row['kind'] as ImportKind);
     const report: ImportJob['report'] = (r, state, { also, keepsInput } = {}) =>
       this.#o.store().tx((t) => {
+        // It was purged meanwhile, and nothing of it is told any more.
+        if (!isReading(t, id)) return;
         also?.(t);
         const { value } = this.#o.redactor().redactJson(r, 'store', { thread: null });
         t.prepare('UPDATE imports SET report = ?, state = ? WHERE id = ?').run([

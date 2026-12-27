@@ -23,6 +23,8 @@ export interface OldChatsParts {
   read: (f: Sorted) => Promise<string | ReportItem>;
   /** Before each file. It throws when the import ends here. */
   turn: () => void;
+  /** Whether an error is a fault in one file alone, which the log keeps. Any other ends the import. */
+  isFault: (e: unknown) => boolean;
   space: string;
   zone: string;
   /** What the bots of the old assistant were called. */
@@ -101,8 +103,22 @@ export class OldChats {
         );
         continue;
       }
-      this.#items.push(await this.#file(f, take));
+      this.#items.push(await this.#safely(f, take));
       await othersFirst();
+    }
+  }
+
+  /** A file that cannot be taken apart is told as that, and the others go on. */
+  async #safely(f: Sorted, take: (f: Sorted, chats: Named[]) => Promise<ReportItem>): Promise<ReportItem> {
+    try {
+      return await this.#file(f, take);
+    } catch (e) {
+      // What the vault holds for messages that nobody writes any more goes again.
+      const left = this.#batch.map((b) => b.clean);
+      [this.#batch, this.#size] = [[], 0];
+      await this.#p.sealing.undo(left);
+      if (!this.#p.isFault(e)) throw e;
+      return skip(aboutOf(f), 'invalid', 'it could not be taken apart');
     }
   }
 
