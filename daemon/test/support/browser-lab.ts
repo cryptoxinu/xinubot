@@ -70,8 +70,12 @@ export interface BrowserLab extends WebLab {
   goOn(w: AtWork, c: Called, by: 'answer' | 'expired' | 'owner_message'): Promise<Called>;
   /** Closes every tab, so that a test that failed holds none against the next one. */
   clear(): Promise<void>;
-  /** A site where the owner is signed in as `alex@example.com`, which the first bot may use. */
-  site(name: string, host: string, more?: JsonObject & { allowed?: boolean; state?: string }): string;
+  /** A site where the owner is signed in as `principal`, which the first bot may use. */
+  site(
+    name: string,
+    host: string,
+    more?: JsonObject & { allowed?: boolean; state?: string; principal?: string },
+  ): string;
 }
 export type Facts = JsonObject & { tab: string; snapshotId: string; url: string };
 
@@ -151,7 +155,7 @@ export async function browserLab(
   x.clear = async () => {
     for (const { id } of x.browser.tabs.all) await x.browser.tabs.release(id);
   };
-  x.site = (name, host, { allowed = true, state = 'ok', ...more } = {}) => {
+  x.site = (name, host, { allowed = true, state = 'ok', principal = 'alex@example.com', ...more } = {}) => {
     const id = accountId(name);
     const origin = `https://${host}`;
     const config = {
@@ -162,7 +166,7 @@ export async function browserLab(
     };
     account(x.p, id, 'site', { state, config });
     x.p.tx((t) => {
-      const who = siteIdentityKey(t, { service: origin, principal: 'alex@example.com', shown: '' });
+      const who = siteIdentityKey(t, { service: origin, principal, shown: '' });
       t.prepare('UPDATE accounts SET origin_url = ?, identity_key = ? WHERE id = ?').run([origin, who, id]);
     });
     if (allowed) x.p.item('thing_setting', `browser.account.${id}`, ['primary']);

@@ -8,6 +8,7 @@ import { SITE, SITES, SiteAccounts } from '../../src/connections/sites.ts';
 import type { ConnectionReason } from '../../src/connections/types.ts';
 import type { EngineSignals } from '../../src/engine/types.ts';
 import type { Grants } from '../../src/policy/types.ts';
+import { emptyRegistries, registeringAs } from '../../src/registry.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
 import { openSites, testChrome } from '../support/browser-lab.ts';
 import { browser, cards, says } from '../support/browser-turns.ts';
@@ -27,14 +28,14 @@ const [FIRST, SECOND, HOME] = [id(1), id(2), id(3)];
 const who = (principal: string, service = SHOP) => ({ service, principal, shown: principal });
 
 /** What holds a new account back, as a restore does whose backup is not proven yet. */
-let held: ConnectionReason | null = null;
-registerConnectGuard('sites-of-the-test', () => held);
 const heldFor = (why: ConnectionReason, fn: () => void): void => {
-  held = why;
+  registeringAs('test', () => {
+    registerConnectGuard('sites-of-the-test', () => why);
+  });
   try {
     fn();
   } finally {
-    held = null;
+    emptyRegistries();
   }
 };
 

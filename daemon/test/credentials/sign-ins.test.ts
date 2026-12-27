@@ -446,14 +446,15 @@ void test('attempt.sent: what was sent cannot be taken back, and the page says h
 });
 
 void test('attempt.out: whatever ends it after it was sent, nobody says that nothing was typed, whatever comes later', async (t) => {
-  for (const [name, [, go]] of Object.entries(CAUSES)) {
+  for (const [name, [outcome, go]] of Object.entries(CAUSES)) {
     if (name === 'the owner closes the sheet') continue;
     const x = bench(t);
     const a = await x.begin();
     const b = x.body(a, await x.enter(a.stageId));
     x.at.sent = async () => {
       await go(x, a.stageId);
-      if (name !== 'the account is another one') assert.deepEqual(x.rows(), ['over unconfirmed'], name);
+      // A row that changed is seen at the next step.
+      if (outcome !== 'account_changed') assert.deepEqual(x.rows(), ['over unconfirmed'], name);
     };
     const done = await x.fill(b);
     assert.deepEqual([done.ok, done.why], [false, 'unconfirmed'], name);
@@ -461,8 +462,8 @@ void test('attempt.out: whatever ends it after it was sent, nobody says that not
     isOver(x);
   }
   // The same while the site waits for a code.
-  for (const [name, [, go]] of Object.entries(CAUSES)) {
-    if (name === 'the account is another one') continue;
+  for (const [name, [outcome, go]] of Object.entries(CAUSES)) {
+    if (outcome === 'account_changed') continue;
     const x = bench(t);
     x.page = () => x.asksCode();
     const a = await x.begin();

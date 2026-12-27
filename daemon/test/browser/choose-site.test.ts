@@ -13,7 +13,7 @@ async function lab(t: TestContext) {
   const x: BrowserLab = await browserLab(t);
   /** An account with the name that the owner gave it, for these bots. */
   const put = (name: string, label: string, bots: string[], more: JsonObject = {}): string => {
-    const id = x.site(name, HOST, { allowed: false, ...more });
+    const id = x.site(name, HOST, { allowed: false, principal: `${name}@example.com`, ...more });
     x.p.tx((q) => q.prepare('UPDATE accounts SET label = ? WHERE id = ?').run([label, id]));
     x.p.item('thing_setting', `browser.account.${id}`, bots);
     return id;
@@ -91,7 +91,7 @@ test('choose.new: an account that the owner added and gave to nobody is taken, o
   const { x, put, rows, asks } = await lab(t);
   put('theirs', HOST, ['second']);
   const free = x.site('free', HOST, {
-    ...{ allowed: false, state: 'needs_sign_in' },
+    ...{ allowed: false, state: 'needs_sign_in', principal: 'free@example.com' },
     connection: { service: 'site.address', inForce: 0, since: 0, deadlines: [] },
   });
   assert.equal(await asks('Order it'), null, 'nobody named the site');
