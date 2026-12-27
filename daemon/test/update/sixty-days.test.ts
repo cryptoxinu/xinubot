@@ -122,6 +122,14 @@ test('60 days: each date that ends is said once and in time, there is one issue,
       d.host.clock.now(),
     ).length > 0;
 
+  /** What rings has to be gone before the day is: it is worth telling for a day alone. */
+  const isOut = (): boolean =>
+    apple.busy === 0 &&
+    d.rows(
+      "SELECT 1 FROM pushes WHERE state = 'sending' OR state = 'waiting' AND due_at <= ?",
+      d.host.clock.now(),
+    ).length === 0;
+
   const theLook = dayOfTheLook();
   const { send, there, sent } = issues();
   const have = (): Have => ({
@@ -163,6 +171,7 @@ test('60 days: each date that ends is said once and in time, there is one issue,
       said.push([day, String(text)]);
     }
     if (cards("kind = 'sign_in'").length > signIns.length) signIns.push(day);
+    await until(`all of day ${day} has gone out`, isOut);
     const morning = d.store.readTx(morningItems).map((i) => i.title);
     if (morning.length > 0) d.store.tx(morningTold);
     lines.push(...morning);
@@ -213,10 +222,6 @@ test('60 days: each date that ends is said once and in time, there is one issue,
   assert.match(months[2] ?? '', /`node` ends on /);
 
   // The daemon has found both releases by itself. Nothing rang for them, and each is one line for the morning.
-  await until(
-    'all has gone out',
-    () => apple.busy === 0 && d.rows("SELECT 1 FROM pushes WHERE state = 'waiting'").length === 0,
-  );
   const rang = await Promise.all(apple.alerts.map((p) => box.open(d.phone.id, p.payload)));
   assert.deepEqual(
     rang.map((p) => p.kind),
