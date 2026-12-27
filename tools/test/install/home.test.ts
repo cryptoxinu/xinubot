@@ -102,7 +102,7 @@ test('home-setup: an account, a locked volume, the app, and a second run changes
   const options = ['-stdinpassphrase', '-reserve', '20g', '-quota', '40g', '-nomount'];
   assert.deepEqual(volume.options, options);
   // All of it is kept free: a write that finds no room would harm the disk of that Mac.
-  assert.deepEqual(second.options, ['-stdinpassphrase', '-reserve', '64g', '-quota', '64g', '-nomount']);
+  assert.deepEqual(second.options, ['-stdinpassphrase', '-reserve', '100g', '-quota', '100g', '-nomount']);
   assert.equal(second.key, volume.key);
   assert.deepEqual(now.open, { [l.at(PLACE)]: volume.uuid, [l.at(MAC)]: second.uuid });
   assert.doesNotMatch(r.text, /a Mac of its own later/);
@@ -177,6 +177,23 @@ test('home-setup: the data gets its whole share, and the own Mac of the bot wait
   assert.deepEqual(l.mac, full);
   assert.equal(l.run(['--remove'], YES).status, 0);
   assert.deepEqual([l.mac.volumes, l.mac.open, files(l.at('Library'))], [[], {}, EMPTY]);
+});
+
+test('home-setup: the own Mac of the bot gets a third of what is free, within its limits', mac, (t) => {
+  for (const [freeGb, size] of [
+    // Then the 100 GB for the others and the 40 for the data come first.
+    [BOTH, 64],
+    [206, 66],
+    [450, 150],
+    [887, 250],
+  ] as const) {
+    const l = homeLab(t, { freeGb });
+    const r = l.run();
+    assert.equal(r.status, 0, r.text);
+    const [, own] = l.mac.volumes;
+    assert.deepEqual(own?.options.slice(1, 5), ['-reserve', `${size}g`, '-quota', `${size}g`], `${freeGb}`);
+    assert.match(r.text, new RegExp(`own Mac: ${size} GB are kept free for it, and it takes no more`));
+  }
 });
 
 test('home-setup: when one volume does not open the other one does, and the job says so', mac, (t) => {

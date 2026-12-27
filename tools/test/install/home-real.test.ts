@@ -192,7 +192,7 @@ if [ "$(cat '${at('cut')}')" = "$(grep -c '' '${at('steps')}')" ]; then kill -9 
 exec /usr/bin/sudo -n "$@"`,
     ),
   };
-  const sizes = { DATA_GB: 3, RESERVE_GB: 1, MAC_GB: 2, OTHERS_GB: 5 };
+  const sizes = { DATA_GB: 3, RESERVE_GB: 1, MAC_GB: 2, MAC_MOST_GB: 2, OTHERS_GB: 5 };
   let text = readFileSync(join(ROOT, 'scripts/home-setup.sh'), 'utf8');
   for (const [name, value] of Object.entries({ ...stand, ...sizes })) {
     const line = new RegExp(`^${name}=.*$`, 'm');
