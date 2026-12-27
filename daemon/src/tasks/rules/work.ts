@@ -44,10 +44,11 @@ function familyOf(r: Reader, runId: string): Run[] {
 function handedTo(r: Reader, threadId: string, now: number): { by: string; isOver: boolean } | null {
   const row = r
     .prepare(
-      `SELECT x.parent_id, max(x.created_at) AS at,
+      `SELECT x.parent_id, x.created_at AS at,
          EXISTS (SELECT 1 FROM tasks k WHERE k.thread_id = ?1 AND k.root_run_id IS NOT NULL
            AND k.state IN ('open', 'claimed')) AS is_open
-       FROM runs x WHERE x.thread_id = ?1 AND x.link = 'handoff' AND x.parent_id IS NOT NULL`,
+       FROM runs x WHERE x.thread_id = ?1 AND x.link = 'handoff' AND x.parent_id IS NOT NULL
+       ORDER BY x.rowid DESC LIMIT 1`,
     )
     .get([threadId]);
   if (typeof row?.['parent_id'] !== 'string') return null;
