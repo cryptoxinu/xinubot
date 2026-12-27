@@ -27480,7 +27480,7 @@ return errors === 0;
 }
 
 const checkAction = validate515;
-const schema228 = {"type":"object","additionalProperties":false,"required":["id","label","does"],"properties":{"id":{"$ref":"#/$defs/ViewActionId"},"label":{"type":"string","maxLength":40},"role":{"type":"string","enum":["main","soft","quiet"]},"does":{"$ref":"#/$defs/Does"}}};
+const schema228 = {"type":"object","additionalProperties":false,"required":["id","label","does"],"properties":{"id":{"$ref":"#/$defs/ViewActionId"},"label":{"type":"string","maxLength":40},"role":{"type":"string","enum":["main","soft","quiet"]},"confirm":{"type":"boolean"},"does":{"$ref":"#/$defs/Does"}}};
 
 function validate515(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -27495,7 +27495,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((key0 === "id") || (key0 === "label")) || (key0 === "role")) || (key0 === "does"))){
+if(!(((((key0 === "id") || (key0 === "label")) || (key0 === "role")) || (key0 === "confirm")) || (key0 === "does"))){
 validate515.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -27552,16 +27552,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.does !== undefined){
+if(data.confirm !== undefined){
 const _errs7 = errors;
-if(!(validate512(data.does, {instancePath:instancePath+"/does",parentData:data,parentDataProperty:"does",rootData}))){
-vErrors = vErrors === null ? validate512.errors : vErrors.concat(validate512.errors);
-errors = vErrors.length;
+if(typeof data.confirm !== "boolean"){
+validate515.errors = [{instancePath:instancePath+"/confirm",schemaPath:"#/properties/confirm/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
 }
 var valid0 = _errs7 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.does !== undefined){
+const _errs9 = errors;
+if(!(validate512(data.does, {instancePath:instancePath+"/does",parentData:data,parentDataProperty:"does",rootData}))){
+vErrors = vErrors === null ? validate512.errors : vErrors.concat(validate512.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs9 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

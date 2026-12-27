@@ -825,6 +825,7 @@ export interface Action {
   id: ViewActionId;
   label: string;
   role?: "main" | "soft" | "quiet" | "unknown";
+  confirm?: boolean;
   does: Does;
 }
 

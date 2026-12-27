@@ -1603,6 +1603,7 @@ export interface Action {
   id: ViewActionId;
   label: string;
   role?: "main" | "soft" | "quiet";
+  confirm?: boolean;
   does: Does;
 }
 
