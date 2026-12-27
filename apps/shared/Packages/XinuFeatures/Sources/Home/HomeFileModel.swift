@@ -29,6 +29,7 @@ final class HomeFileModel {
   @ObservationIgnored private let workspace: Workspace
   @ObservationIgnored private let stage: Stage
   @ObservationIgnored private var generation = 0
+  private var needsResave = false
 
   init(_ path: String, workspace: Workspace, stage: Stage) {
     self.path = path
@@ -36,7 +37,16 @@ final class HomeFileModel {
     self.stage = stage
   }
 
-  var isChanged: Bool { file.map { $0.text != draft } ?? false }
+  var isChanged: Bool { file.map { $0.text != draft || needsResave } ?? false }
+
+  /// Choosing a picture can restore its bytes even when the file already names it.
+  func setNeedsResave(_ needed: Bool) {
+    guard file != nil, needsResave != needed else { return }
+    // A read already in flight cannot tell from the text that the owner made a choice.
+    generation += 1
+    needsResave = needed
+    isSaved = false
+  }
 
   /// What stands below the plain data, without the line break at its end.
   var body: String {
@@ -110,6 +120,7 @@ final class HomeFileModel {
   private func take(_ now: HomeFile) {
     file = now
     draft = now.text
+    needsResave = false
     values = if case .object(let fields)? = now.data { fields } else { [:] }
     problem = nil
   }
@@ -152,6 +163,7 @@ final class HomeFileModel {
       case .waits(let change, let new): (waits, commit) = (change, new)
       }
       conflict = nil
+      needsResave = false
       isSaved = true
       // What was written while it was on its way is not saved, and stays.
       let now = try? await workspace.homeFile(path)

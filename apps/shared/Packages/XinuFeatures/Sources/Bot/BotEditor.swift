@@ -93,6 +93,8 @@ final class BotEditor {
       return digest
     }
     set {
+      // Only the picker's verified preview assigns a digest. Keep the original YAML on reselection.
+      settings.setNeedsResave(newValue != nil)
       guard newValue != picture else { return }
       settings.set(["look", "picture"], to: newValue.map(JSONValue.string))
     }

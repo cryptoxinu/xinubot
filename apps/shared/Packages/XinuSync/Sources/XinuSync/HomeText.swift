@@ -59,7 +59,7 @@ public enum PlainData {
       if case .object(let fields)? = values[name] { inner = fields }
       // The names below it stand on lines of their own, so only one of them changes.
       if let block, let first = block.dropFirst().first(where: { isContent(lines[$0]) }),
-        lines[block.lowerBound].trimmingCharacters(in: .whitespaces).hasSuffix(":"),
+        opensBlock(lines[block.lowerBound]),
         depth(lines[first]) > indent,
         !lines[first].hasPrefix(Self.spaces(depth(lines[first])) + "-")
       {
@@ -103,13 +103,22 @@ public enum PlainData {
     return !words.isEmpty && !words.hasPrefix("#")
   }
 
+  /// A remark after the colon still leaves the fields on their own lines.
+  private static func opensBlock(_ line: String) -> Bool {
+    guard let colon = line.firstIndex(of: ":") else { return false }
+    return !isContent(String(line[line.index(after: colon)...]))
+  }
+
   /// The line of a name and all that belongs to it. Remarks and empty lines after it belong to what follows.
   private static func block(of name: String, in lines: [String], indent: Int) -> Range<Int>? {
     let before = spaces(indent)
-    let starts = [name, "\"\(name)\"", "'\(name)'"].map { "\(before)\($0):" }
+    let starts = [name, "\"\(name)\"", "'\(name)'"].map { before + $0 }
     guard
       let first = lines.firstIndex(where: { line in
-        starts.contains { line == $0 || line.hasPrefix($0 + " ") }
+        starts.contains { key in
+          line.hasPrefix(key)
+            && line.dropFirst(key.count).prefixMatch(of: /[ \t]*:([ \t]|$)/) != nil
+        }
       })
     else { return nil }
     var end = first + 1

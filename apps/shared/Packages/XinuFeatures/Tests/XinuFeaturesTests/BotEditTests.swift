@@ -180,6 +180,64 @@ import XinuSync
     #expect(removed == fallback)
   }
 
+  @Test func choosingTheSamePictureAfterUndoOffersSaveWithoutChangingTheFile() async throws {
+    let (demo, workspace, _, editor) = try await opened("mara")
+    let path = HomePath.settings("mara")
+    let jpeg = DemoPictures.photo(2, width: 64, height: 64)
+    let digest = sha256Hex(jpeg)
+    // Undo restored the text, but the picture itself expired.
+    let restored = "name: Mara\nlook:\n  shape: gem\n  \"picture\" : \"\(digest)\"\n"
+    await demo.daemon.turn { daemon in
+      daemon.home.write(path, restored, at: 1, verb: "revert")
+      daemon.beside = { method, path, _ in
+        guard method == "POST", path == "/bot-pictures" else { return nil }
+        return try JSONEncoder().encode(BlobAnswer(sha256: digest, size: jpeg.count))
+      }
+    }
+    await editor.read()
+    let revision = try #require(editor.settings.file?.commit)
+    try #require(editor.picture == digest && !editor.settings.isChanged)
+    let choice = BotPictureChoice()
+    choice.choose(PickedItem(PickedFile(data: jpeg, name: "Mine.jpg", type: .jpeg)))
+    await demo.daemon.keep(jpeg)
+    try await choice.prepare(in: workspace) { editor.picture = $0 }
+    #expect(choice.preview?.digest == digest && editor.settings.isChanged)
+    #expect(editor.settings.draft == restored)
+    #expect(
+      await demo.daemon.seen.contains { $0.method == "POST" && $0.path == "/home/file" } == false)
+    #expect(await editor.settings.save())
+    let sent = try #require(
+      await demo.daemon.seen.last { $0.method == "POST" && $0.path == "/home/file" })
+    let body = try JSONDecoder().decode(JSONObject.self, from: sent.body)
+    #expect(body["path"] == .string(path) && body["baseCommit"] == .string(revision))
+    #expect(body["text"] == .string(restored))
+    #expect(!editor.settings.isChanged && editor.settings.isSaved)
+  }
+
+  @Test func aReselectedPictureKeepsItsRevisionUntilTheOwnerTakesTheOtherFile() async throws {
+    let (demo, _, _, editor) = try await opened("mara")
+    let path = HomePath.settings("mara")
+    let digest = sha256Hex("Mara's picture")
+    let original = "name: Mara\nlook:\n  picture: \(digest)\n"
+    let theirs = original.replacing("Mara", with: "Marina")
+    await demo.daemon.turn { $0.home.write(path, original, at: 1) }
+    await editor.read()
+    await demo.daemon.turn {
+      $0.home.write(path, theirs, at: 2)
+      $0.holdsAnswer = "/home/file"
+    }
+    let read = Task { await editor.settings.read() }
+    try await eventually("the other version is on its way") { await demo.daemon.waiting == 1 }
+    editor.picture = digest
+    await demo.daemon.letGo()
+    await read.value
+    #expect(editor.settings.isChanged && editor.settings.draft == original)
+    #expect(await !editor.settings.save())
+    #expect(editor.settings.conflict?.theirs == theirs && editor.settings.isChanged)
+    await editor.settings.takeTheirs()
+    #expect(!editor.settings.isChanged && editor.settings.draft == theirs)
+  }
+
   @Test(arguments: [false, true])
   func theKeptRowAndCanDoKeepTheRosterFace(gone: Bool) async throws {
     let (_, workspace, stage, _) = try await opened("mara")
@@ -206,6 +264,37 @@ import XinuSync
       let screen = CanDoSurface.screen(route.parameters, SurfaceContext(stage: stage))
       #expect(screen.bot == face)
     }
+  }
+
+  @Test func aQuotedPictureCanBeReplacedAndRemovedWithoutChangingItsNeighbours() async throws {
+    let (demo, _, _, editor) = try await opened("mara")
+    let path = HomePath.settings("mara")
+    let old = String(repeating: "a", count: 64)
+    let new = String(repeating: "b", count: 64)
+    let line = "    \"picture\" : \"\(old)\"\n"
+    let before =
+      "name: Mara\n\"look\" :\n    shape: 'gem'\n" + line + "    # Mine\n    colour: teal\n"
+    await demo.daemon.turn { $0.home.write(path, before, at: 1) }
+    await editor.read()
+    try #require(editor.picture == old)
+    editor.picture = new
+    #expect(editor.settings.draft == before.replacing(line, with: "    picture: \(new)\n"))
+    editor.settings.putAway()
+    editor.picture = nil
+    #expect(editor.settings.draft == before.replacing(line, with: ""))
+  }
+
+  @Test func aCommentOnTheLookLineLeavesTheOtherFieldsAsWritten() {
+    let line = "  'picture'  : 'old'\n"
+    let before = "'look' : # Mine\n  shape: 'gem'\n" + line + "  colour: \"teal\"\n"
+    let values: JSONObject = [
+      "look": .object([
+        "shape": .string("gem"), "picture": .string("old"), "colour": .string("teal"),
+      ])
+    ]
+    #expect(
+      PlainData.with(["look", "picture"], nil, in: before, values: values)
+        == before.replacing(line, with: ""))
   }
 
   @Test func aPictureChangesOnlyItsOwnLineAndUsesTheFileRevision() async throws {
