@@ -83,27 +83,6 @@ function made(sql: string): { table: string; column: string; at: number }[] {
 
 /** Where a statement touches a sealed column without `opened` or `sealed`. */
 function* bare(sql: string): Generator<{ at: number; column: string }> {
-  const tables = [...sql.matchAll(/\b(?:FROM|JOIN|INTO|UPDATE)\s+(\w+)/gi)]
-    .map((m) => ({ name: m[1] ?? '', at: m.index }))
-    .filter(({ name }) => name in COLUMNS);
-  const named = (tables.length > 0 ? tables.map((t) => t.name) : Object.keys(COLUMNS)).map(
-    (name) => COLUMNS[name] ?? { sealed: [], open: [] },
-  );
-  const open = new Set(named.flatMap((t) => t.open));
-  const sealed = [...new Set(named.flatMap((t) => t.sealed))].filter((column) => !open.has(column));
-  if (sealed.length === 0) return;
-
-  for (const m of sql.matchAll(/\bSELECT\s+(?:\w+\.)?\*\s+FROM\s+(\w+)/gi)) {
-    const table = m[1] ?? '';
-    if ((COLUMNS[table]?.sealed.length ?? 0) > 0 && !WHOLE_ROWS.has(table))
-      yield { at: m.index, column: '*' };
-  }
-
-  const names = sealed.join('|');
-  let left = sql;
-  const drop = (pattern: RegExp): void => {
-    left = left.replace(pattern, blank);
-  };
   // A new row: each sealed column has a sealed value, or none.
   const row =
     /\bINTO\s+\w+\s*\(([^()]*)\)\s*VALUES\s*\(((?:[^()]|\([^()]*\))*)\)/i.exec(sql) ??
@@ -111,11 +90,44 @@ function* bare(sql: string): Generator<{ at: number; column: string }> {
     (/\b(?:UNION|INTERSECT|EXCEPT)\b/i.test(sql)
       ? null
       : /\bINTO\s+\w+\s*\(([^()]*)\)\s*SELECT\s+([\s\S]+?)\s+FROM\b/i.exec(sql));
+  const target = row === null ? undefined : /\bINTO\s+(\w+)/i.exec(row[0])?.[1]?.toLowerCase();
+  // The projection reads from the source tables. Its destination has its own write rules.
+  const projection = row?.[0].search(/\bSELECT\b/i) ?? -1;
+  let statement = sql;
+  if (row !== null && projection >= 0) {
+    const start = row.index + projection;
+    const rest = sql.slice(start);
+    const end = rest.search(/\b(?:ON\s+CONFLICT|RETURNING)\b/i);
+    const source = end < 0 ? rest : rest.slice(0, end);
+    for (const { at, column } of bare(source)) yield { at: start + at, column };
+    statement = sql.slice(0, start) + blank(source) + rest.slice(source.length);
+  }
+  const tables = [...statement.matchAll(/\b(?:FROM|JOIN|INTO|UPDATE)\s+(\w+)/gi)]
+    .map((m) => ({ name: m[1]?.toLowerCase() ?? '', at: m.index }))
+    .filter(({ name }) => Object.hasOwn(COLUMNS, name));
+  const named = (tables.length > 0 ? tables.map((t) => t.name) : Object.keys(COLUMNS)).map(
+    (name) => COLUMNS[name] ?? { sealed: [], open: [] },
+  );
+  const open = new Set(named.flatMap((t) => t.open));
+  const sealed = [...new Set(named.flatMap((t) => t.sealed))].filter((column) => !open.has(column));
+
+  for (const m of statement.matchAll(/\bSELECT\s+(?:\w+\.)?\*\s+FROM\s+(\w+)/gi)) {
+    const table = m[1]?.toLowerCase() ?? '';
+    if ((COLUMNS[table]?.sealed.length ?? 0) > 0 && !WHOLE_ROWS.has(table))
+      yield { at: m.index, column: '*' };
+  }
+
+  const names = sealed.join('|');
+  let left = statement;
+  const drop = (pattern: RegExp): void => {
+    left = left.replace(pattern, blank);
+  };
   if (row !== null) {
+    const written = target === undefined ? sealed : (COLUMNS[target]?.sealed ?? sealed);
     const values = parts(row[2] ?? '');
     for (const [i, column] of parts(row[1] ?? '').entries()) {
       if (
-        sealed.includes(column) &&
+        written.includes(column.toLowerCase()) &&
         !/^(?:sealed\s*\((?:[^()]|\([^()]*\))*\)|NULL)$/i.test(values[i] ?? '')
       ) {
         yield { at: row.index, column };
@@ -123,16 +135,17 @@ function* bare(sql: string): Generator<{ at: number; column: string }> {
     }
     drop(/\bINTO\s+\w+\s*\([^()]*\)/i);
     // The two inputs must be copies of the same sealed column, never a fallback literal.
-    const table = /\bINTO\s+(\w+)/i.exec(row[0])?.[1];
-    if (table !== undefined) {
-      for (const column of COLUMNS[table]?.sealed ?? []) {
-        const kept = `(?:${table}\\.)?${column}`;
+    if (target !== undefined && Object.hasOwn(COLUMNS, target)) {
+      const update = String.raw`\bON\s+CONFLICT\s*\(\w+\)\s+DO\s+UPDATE\s+SET\s+`;
+      for (const column of written) {
+        const kept = `(?:${target}\\.)?${column}`;
         const incoming = `excluded\\.${column}`;
         const pair = `(?:${kept}\\s*,\\s*${incoming}|${incoming}\\s*,\\s*${kept})`;
-        drop(new RegExp(`\\b${column}\\s*=\\s*coalesce\\(\\s*${pair}\\s*\\)\\s*$`, 'i'));
+        drop(new RegExp(`${update}${column}\\s*=\\s*coalesce\\(\\s*${pair}\\s*\\)\\s*$`, 'i'));
       }
     }
   }
+  if (sealed.length === 0) return;
   drop(new RegExp(`\\bopened\\s*\\(\\s*(?:\\w+\\.)?(?:${names})\\s*\\)`, 'gi'));
   drop(new RegExp(`\\bAS\\s+(?:${names})\\b`, 'gi'));
   drop(new RegExp(`\\b(\\w+)\\s*=\\s*excluded\\.\\1\\b`, 'gi'));
@@ -144,7 +157,7 @@ function* bare(sql: string): Generator<{ at: number; column: string }> {
 }
 
 const IS_SQL =
-  /\b(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|WHERE|RETURNING|FROM)\b|\b(?:opened|sealed)\s*\(/;
+  /\b(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|WHERE|RETURNING|FROM)\b|\b(?:opened|sealed)\s*\(/i;
 
 /**
  * SQL of the apps that reads or writes a text which has to be sealed as it lies there. On an iPhone, where nothing is
