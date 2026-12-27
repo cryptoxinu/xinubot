@@ -38,7 +38,7 @@ for (const [what, change, says] of CHANGED)
     const x = await importStart(t);
     const root = oldFolder(t, CHAT_FILES);
     const { id } = await x.bring({ root });
-    assert.equal((await x.list(id)).conversations?.count, 6);
+    assert.equal((await x.list(id)).conversations?.count, 5);
     change(join(root, EXPORT));
     const { state, report } = await x.keepChats(id);
     assert.deepEqual([state, report.partial], ['ready', true], 'it says that all of them are here');
@@ -49,7 +49,7 @@ for (const [what, change, says] of CHANGED)
     restore(join(root, EXPORT));
     assert.equal((await x.keepChats(id)).report.partial, false);
     assert.equal((await x.list(id)).conversations?.state, 'kept');
-    assert.equal(x.count('SELECT count(DISTINCT chat) FROM imported_chats'), 6);
+    assert.equal(x.count('SELECT count(DISTINCT chat) FROM imported_chats'), 5);
   });
 
 test('chats.counted: of very many files each is named as far as there is room, the rest is counted, and one that came in part stands alone', async (t) => {

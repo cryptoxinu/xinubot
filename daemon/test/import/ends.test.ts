@@ -53,10 +53,16 @@ function atLook(what: (x: ImportLab) => void): { free: () => number; at: (n: num
 // -- A stop, a purge and a full disk
 
 const PURGED: readonly [what: string, files: Record<string, string>, count: number][] = [
-  ['facts', { 'MEMORY.md': Array.from({ length: 3_000 }, (_, n) => `- Berth ${n} is free.`).join('\n') }, 3_000],
+  [
+    'facts',
+    { 'MEMORY.md': Array.from({ length: 3_000 }, (_, n) => `- Berth ${n} is free.`).join('\n') },
+    3_000,
+  ],
   [
     'notes',
-    Object.fromEntries(Array.from({ length: 800 }, (_, n) => [`memory/berth-${n}.md`, `Berth ${n} is free.\n`])),
+    Object.fromEntries(
+      Array.from({ length: 800 }, (_, n) => [`memory/berth-${n}.md`, `Berth ${n} is free.\n`]),
+    ),
     800,
   ],
   ['routines', { 'cron/jobs.json': jobs(500) }, 500],

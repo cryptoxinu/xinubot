@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import type { ImportAnswer, JsonObject } from '@xinu/proto';
 import {
@@ -17,13 +17,37 @@ import {
   purge,
   talkOf,
 } from '../support/import-lab.ts';
-import { oldFolder, oldZip } from '../support/old-assistant.ts';
+import { CHAT_KEY, oldFolder, oldZip } from '../support/old-assistant.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
 const LOG = 'sessions/2026-06-01.jsonl';
 /** So many that they take a good while, and are written in thirty steps. */
 const MANY = 12_000;
 
+/** So many messages, with a key in one that is written with the second step. */
+const WITH_KEY = talkOf(900).replace('Line 600 of', `Line 600 with ${CHAT_KEY} of`);
+/**
+ * The vault takes the key only when this is through, so the import stands still for as long: its first messages are
+ * written and the others are not. It is given the import and the conversation.
+ */
+function atTheKey(t: TestContext, x: ImportLab, what: (by: string, chat: string) => Promise<void>): Promise<void> {
+  const vault = x.d.host.port('fileWords');
+  const take = vault.take.bind(vault);
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  let hasBegun = false;
+  t.mock.method(vault, 'take', async (...all: Parameters<typeof take>) => {
+    if (!hasBegun) {
+      hasBegun = true;
+      await Promise.try(async () => {
+        assert.equal(linesOf(x), 400);
+        const [row] = x.d.rows('SELECT DISTINCT import_id, chat FROM imported_chats');
+        await what(String(row?.['import_id']), `och:${String(row?.['chat'])}`);
+      }).then(resolve, reject);
+    }
+    return await take(...all);
+  });
+  return promise;
+}
 /** The import that keeps the conversations of this folder now. */
 async function begun(x: ImportLab, input: JsonObject): Promise<{ id: string; list: string }> {
   const { id: list } = await x.bring(input);
@@ -51,18 +75,16 @@ test('chats.gone: a stop ends an import within one long conversation, and says i
 test('chats.gone: an import that is purged within one long conversation brings nothing more, also not with the next one', async (t) => {
   const root = tempRoot(t);
   const x = await importStart(t, { root, isNew: true });
-  const files = { [LOG]: talkOf(MANY) };
+  const files = { [LOG]: WITH_KEY };
   const archive = await x.upload(oldZip(files));
-  let id = '';
-  const gone = midway(t, x, () => purge(x, id));
-  const now = await begun(x, { archive });
-  ({ id } = now);
+  const gone = atTheKey(t, x, (by) => purge(x, by));
+  const { list } = await begun(x, { archive });
   await gone;
   // Until nobody writes any more.
   await x.d.host.port('importers').close();
   assert.equal(linesOf(x), 0, 'it went on after the purge');
-  assert.equal((await x.list(now.list)).conversations, undefined, 'the list offers them once more');
-  await assert.rejects(x.keepChats(now.list), conflict('conversations_removed'));
+  assert.equal((await x.list(list)).conversations, undefined, 'the list offers them once more');
+  await assert.rejects(x.keepChats(list), conflict('conversations_removed'));
   assert.deepEqual(hasArchive(x, archive), [0, false]);
   assert.equal(x.count('SELECT count(*) FROM imports WHERE source_blob IS NOT NULL'), 0);
   await x.d.stop();
@@ -75,8 +97,8 @@ test('chats.gone: an import that is purged within one long conversation brings n
 
 test('chats.gone: a conversation that is purged while it is written stays away, and the others of its import come', async (t) => {
   const x = await importStart(t);
-  const root = oldFolder(t, { [LOG]: talkOf(MANY), 'sessions/2026-05-01.jsonl': talkOf(5, 'the yard') });
-  const gone = midway(t, x, (chat) => purge(x, chat));
+  const root = oldFolder(t, { [LOG]: WITH_KEY, 'sessions/2026-05-01.jsonl': talkOf(5, 'the yard') });
+  const gone = atTheKey(t, x, (_, chat) => purge(x, chat));
   const by = await ended(x.d, (await begun(x, { root })).id);
   await gone;
   assert.equal(by.state, 'ready');

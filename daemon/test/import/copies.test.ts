@@ -119,7 +119,10 @@ test('copies.pasted: a secret in a pasted text is in no file, not before it is r
   const { state, report } = await ended(y.d, id);
   assert.deepEqual([state, report.partial], ['ready', false]);
   const { known } = await y.list(id);
-  assert.deepEqual(known.map((k) => k.text.replace(/\.$/, '')).sort(), ['The gate sticks', 'The van is green']);
+  assert.deepEqual(known.map((k) => k.text.replace(/\.$/, '')).sort(), [
+    'The gate sticks',
+    'The van is green',
+  ]);
   const held = report.items.filter((i) => i.reason === 'secret_only').flatMap((i) => i.notes);
   assert.match(held.join(), /goes to the vault/);
   for (const s of secrets) assert.deepEqual(isKept(y, s), []);
@@ -161,7 +164,8 @@ test('copies.backup: no set holds what was handed over for an import, and one th
   const disk = await diskOf(t);
   const cut = await cutOff(t, { backup: backupOf(disk) });
   const set = await firstSet(cut.x, disk);
-  const { manifest, bytes, db } = await openSet(t, disk.root, disk.key, set);
+  const opened = await openSet(t, disk.root, disk.key, set);
+  const { manifest, bytes } = opened;
   assert.ok(bytes.includes('Line 1 of the log.'), 'what has come over is in the set');
   assert.deepEqual(
     handedOver(
@@ -172,7 +176,7 @@ test('copies.backup: no set holds what was handed over for an import, and one th
     [],
   );
   const named = 'SELECT count(*) AS n FROM imports WHERE archive IS NOT NULL OR source_blob IS NOT NULL';
-  assert.deepEqual({ ...db((one) => one.prepare(named).get()) }, { n: 0 });
+  assert.deepEqual({ ...opened.db((one) => one.prepare(named).get()) }, { n: 0 });
   await cut.x.d.stop();
 
   const y = await putBack(t, disk, set, cut.x.d);
@@ -272,7 +276,9 @@ const SINGLE: readonly [what: string, ref: (x: ImportLab, list: string) => Promi
   [
     'note',
     (x) =>
-      Promise.resolve(idOf(x, "SELECT id FROM chunks WHERE kind IN ('note', 'journal') AND text LIKE '%oak%'")),
+      Promise.resolve(
+        idOf(x, "SELECT id FROM chunks WHERE kind IN ('note', 'journal') AND text LIKE '%oak%'"),
+      ),
   ],
   ['routine', async (x, list) => (await x.list(list)).routines[0]?.proposalId ?? assert.fail('no routine')],
 ];
