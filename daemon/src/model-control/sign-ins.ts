@@ -5,6 +5,7 @@ import type { Connections } from '../connections/service.ts';
 import { periodsNow } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
 import { countBy, shownTo } from '../engine/usage.ts';
+import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { isHeld } from '../gateway/held.ts';
 import type { idMaker } from '../ids.ts';

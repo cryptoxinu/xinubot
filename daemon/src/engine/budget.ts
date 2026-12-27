@@ -326,8 +326,11 @@ export class Budgets implements Budget {
    * Lets the leg under way keep its money for the day and the month of now, or says which limit has no room for that.
    * `again`: it kept nothing for a while, so others may have taken it.
    */
-  keep(t: Tx, run: Run, again = false): Refused | null {
-    const now = this.#e.clock.now();
+  keep(
+    t: Tx,
+    run: Run,
+    { again = false, now = this.#e.clock.now() }: { again?: boolean; now?: number } = {},
+  ): Refused | null {
     const leg = keepingLeg(t, run);
     const periods = periodsNow(t, now, run.attended);
     const from = beganBoth(periods);
@@ -342,8 +345,8 @@ export class Budgets implements Budget {
     return null;
   }
   /** At the start of a day or a month, before anything is let out in it: who was at work first keeps money first. */
-  keepAll(t: Tx): void {
-    for (const id of keepingRuns(t)) this.keep(t, readRun(t, id));
+  keepAll(t: Tx, now = this.#e.clock.now()): void {
+    for (const id of keepingRuns(t)) this.keep(t, readRun(t, id), { now });
   }
   /** Whether a leg under way keeps nothing yet for the day and the month of now. */
   isStale(r: Reader): boolean {
@@ -427,13 +430,14 @@ export class Budgets implements Budget {
       throw new XinuError('price_unknown', 'a request without a price is not made');
     const run = readRun(t, q.runId);
     const quiet = isQuiet(q.stepId);
-    const open = openPeriods(t, this.#e.clock.now(), run.attended);
+    const moment = this.#e.clock.now();
+    const open = openPeriods(t, moment, run.attended);
     const { at: now } = open;
-    this.keepAll(t);
+    this.keepAll(t, moment);
     // Its own next request waits until its leg can keep what it needs. One of a run below it needs only room for itself.
     const no =
       this.#refusal(t, run, q.amountMicro, now, { quiet }) ??
-      (mode === 'beside' || quiet || q.amountMicro === 0 ? null : this.keep(t, run));
+      (mode === 'beside' || quiet || q.amountMicro === 0 ? null : this.keep(t, run, { now: moment }));
     if (no !== null) {
       // A second opinion explains its own refusal. The run it counts against may already have ended.
       if (mode === 'run') this.#reached(t, run, no);

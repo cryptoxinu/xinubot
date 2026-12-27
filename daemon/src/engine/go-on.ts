@@ -396,7 +396,7 @@ export function hold(e: Engine, t: Tx, run: Run, why: HoldReason): void {
  * that it waits, as for any money. False: it waits. What is closed for another reason meets its next request.
  */
 export function keepsAgain(e: Engine, t: Tx, run: Run): boolean {
-  const no = e.budget.keep(t, run, true);
+  const no = e.budget.keep(t, run, { again: true });
   if (no === null || whyClosed(no) !== null) return true;
   hold(e, t, run, 'budget');
   return false;
