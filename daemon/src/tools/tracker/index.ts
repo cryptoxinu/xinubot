@@ -72,10 +72,18 @@ import {
   textOf,
 } from '../../trackers/types.ts';
 import { periodName } from '../../trackers/times.ts';
-import { CHECK, PROMPTS, answerFor, figureNamed, openQuestion } from '../../voices/figure-question.ts';
+import {
+  ANY_FIGURE,
+  CHECK,
+  PROMPTS,
+  answerFor,
+  figureNamed,
+  openQuestion,
+} from '../../voices/figure-question.ts';
 import { same } from '../../trackers/values.ts';
 import type { SheetLinks } from '../../sheet-links/follow.ts';
 import { switchedOff } from '../../routes.ts';
+import { forAnswer } from '../cards/ask-owner.ts';
 import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
@@ -94,7 +102,6 @@ const EXTRACT_MS = 150_000;
 const MOST_REASON = 300;
 /** Rows that a bot chooses for one sum. */
 const MOST_IDS = 500;
-const ANSWER_MS = 24 * 60 * 60_000;
 const LEAVE_OUT = 'Leave the figure out.';
 /** `what`: a figure and its period, of which nothing is approved. */
 class NoFigure extends AskFirst {
@@ -266,7 +273,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
             .trim()
             .slice(0, 100);
         const period = periodName(named('period'), figures.today);
-        throw new NoFigure(figureNamed(named('metric') || 'the company figure', period));
+        throw new NoFigure(figureNamed(named('metric') || ANY_FIGURE, period));
       }
       const keeper = o.keepers.ifThere(slug);
       const toShow = keeper?.shows;
@@ -566,7 +573,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       const cardId = ctx.cards.create('question', body, labels);
       return {
         ...answer({ status: 'waiting', cardId }, labels),
-        wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+        wait: forAnswer(ctx),
       };
     }
   }
@@ -897,7 +904,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         if (reply?.['answer'] === CHECK) return queryRows(given as JsonObject, ctx, false);
         return answer({ records: [], total: 0, note: LEAVE_OUT }, ofSpace(ctx, slug));
       }
-      o.store().tx((t) => {
+      const wasOpen = o.store().tx((t) => {
         const open = t
           .prepare(
             `SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY rowid DESC LIMIT 1`,
@@ -905,7 +912,10 @@ export function trackerTool(o: TrackerToolParts): Tool {
           .get([ctx.runId]);
         if (open !== undefined)
           t.updateCard(String(open['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
+        return open !== undefined;
       });
+      // The figure was approved while the question stood, which has closed it (`wakeWaiting`).
+      if (op === 'query' && by === 'expired' && !wasOpen) return queryRows(given as JsonObject, ctx, false);
       const note =
         op === 'query'
           ? LEAVE_OUT

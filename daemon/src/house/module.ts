@@ -150,6 +150,7 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
     onRooms: (t) => rooms(h, t),
     live: (key, make) => h.optional('deltas')?.house(key, make),
     connections: () => h.port('connections'),
+    up: () => h.optional('upRecord'),
     onReady: (t) => helped.ready(t),
     onAdded: (t) => helped.added(t),
     onDropped: (t, slug) => copy(h, t, connectorFile(slug), null),

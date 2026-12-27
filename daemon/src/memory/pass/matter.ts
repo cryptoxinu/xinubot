@@ -4,9 +4,11 @@ import type { Fact } from '../types.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
 import { type Place, saysLittle } from './phrases.ts';
 
-const CARED = new Set(['medication', 'allergic_to', 'condition', 'blood_type']);
-/** Of these only the owner says whether one has changed or is over, on a card. */
-export const isCared = (key: string): boolean => CARED.has(predicateOf(key)?.slug ?? '');
+/** Of health only the owner says whether something has changed or is over, on a card. */
+export const isCared = (key: string): boolean => predicateOf(key)?.sensitive === 'health';
+/** Nor does a reading settle what is protected and of a kind that code does not know: it may be health. */
+export const isTheirs = (f: Pick<Fact, 'predicate' | 'sensitive'>): boolean =>
+  isCared(f.predicate) || (f.sensitive && predicateOf(f.predicate) === undefined);
 /** No reading settles anything about money. */
 export const isMoney = (key: string): boolean => predicateOf(key)?.sensitive === 'money';
 export const isDebt = (key: string): boolean => predicateOf(key)?.slug === 'debt';

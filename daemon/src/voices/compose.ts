@@ -13,6 +13,7 @@ import type { HomeRepo } from '../bots/home-repo.ts';
 import type { VoiceBook } from './book.ts';
 import { type Claim, type MetricClaims, figuresFor } from './claims.ts';
 import { lengthOf, pickExemplars } from './exemplars.ts';
+import { hasOfSamples, mayKnowSamples } from './from-samples.ts';
 import { habitWords } from './habits.ts';
 import { languageOf, wantedLanguage } from './language.ts';
 import { type Lessons, lessonsFrom } from './lessons.ts';
@@ -86,6 +87,8 @@ export interface Composed {
   model: string;
   /** What the owner has changed before showed here. */
   learnt: Lessons['teaches'];
+  /** Nothing in the text is from a sample of the voice, as far as code can tell. */
+  isFree: boolean;
   /** Of all that went into the request, the examples and the corrections with it. */
   labels: Labels;
 }
@@ -110,10 +113,12 @@ const mean = (n: readonly number[]): number => n.reduce((a, b) => a + b, 0) / Ma
 export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Promise<Composed> {
   const until = p.clock.elapsed() + MOST_MS;
   const { ask, excerpt, recipients } = q;
-  const { set, zone, owner, people, isOurs } = p.store().readTx((r) => ({
+  const ownSource = `voice:${q.resolved.voice}`;
+  const { set, zone, owner, people, isOurs, isKnownHere } = p.store().readTx((r) => ({
     ...{ set: p.book.voices(r), zone: ownerZone(r), people: peopleOf(r, q.space).map((x) => x.name) },
     isOurs: ours(r, q.space),
-    owner: ownerName(r, p.home().view(r)?.read('owner/PROFILE.md') ?? null),
+    isKnownHere: mayKnowSamples(r, q.threadId, q.resolved.voice, q.labels.privateSources.includes(ownSource)),
+    owner: ownerName(r, p.home().view(r)?.read('owner/PROFILE.md') ?? null, p.clock.now()),
   }));
   const voice = set.voices.get(q.resolved.voice);
   if (voice === undefined) throw new Unlogged('not_found', `there is no voice "${q.resolved.voice}"`);
@@ -191,7 +196,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     lessons.labels,
     exemplars.length === 0
       ? NONE
-      : { ...NONE, spaces: [voice.space ?? q.space], private: true, privateSources: [`voice:${voice.slug}`] },
+      : { ...NONE, spaces: [voice.space ?? q.space], private: true, privateSources: [ownSource] },
   ].reduce(unionLabels, q.labels);
   const policy = contextPolicy(labels, q.space);
   const clean = (t: string): string => p.redactor().redact(t, 'store', { thread: q.threadId }).text;
@@ -264,6 +269,14 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     if (!last.checked.passed) last = { ...last, ...mend(last.given) };
   }
   const { checked, text, missing, model } = last;
+  const { brief, points, verbatim, thread = '', answers = '' } = input.sources;
+  const line = last.subject ?? (excerpt === null ? ask.subject : undefined);
+  const written = { text, ...(line === undefined ? {} : { subject: line }) };
+  const isFree = !hasOfSamples(written, {
+    samples: [...exemplars.map((e) => e.text), ...lessons.texts],
+    said: isKnownHere ? [thread, answers] : [brief, ...points, ...verbatim, subject ?? '', thread, answers],
+    ...{ names: input.sources.names, people, language },
+  });
   return {
     ...{ text, missing, figures, language, hasList: isKnown, voice, model },
     ...(last.subject === undefined ? {} : { subject: last.subject }),
@@ -272,7 +285,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
       rough: !isClean && !(revised && checked.passed),
     },
     exemplars: exemplars.map((e: Exemplar) => e.id),
-    ...{ learnt: lessons.teaches, labels },
+    ...{ learnt: lessons.teaches, isFree, labels },
   };
 }
 

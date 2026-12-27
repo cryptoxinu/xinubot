@@ -133,7 +133,7 @@ export class HandoffBook implements Handoffs {
       ...[id, d.id, d.intentId, d.accountId, keys.targetKey, keys.textDigest],
       ...[c.deviceId, d.rev, now, now],
     ]);
-    const context = without(d.context, 'notSent');
+    const context = { ...without(d.context, 'notSent', 'copies'), touched: true as const };
     drafts().save(t, { ...d, context, state: 'handed_off', actionId: null, editedAt: now });
     return { stays: { ref: 'handoff', id } };
   };

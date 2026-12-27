@@ -297,7 +297,10 @@ export function tasksModule(): DaemonModule {
           });
           if (row === null) return null;
           const inputs: JsonObject = Object.fromEntries(
-            row.inputs.map((i) => [i.name, { value: i.value, from: i.from }]),
+            row.inputs.map((i) => [
+              i.name,
+              { value: i.value, from: i.from, ...(i.isOpen === true ? { notSettled: true } : {}) },
+            ]),
           );
           const labels = labelsOfInputs(row.inputs, ctx.space);
           return { head: headOf(row.json.title, row.inputs), inputs, missing: row.missing, labels };
@@ -314,7 +317,7 @@ export function tasksModule(): DaemonModule {
                 { reason: 'second_question' },
               );
             writeInputs(t, run, { ...run, asked: true });
-            return run.missing.length === 0 ? prompt : questionFor(task, run.missing);
+            return run.missing.length === 0 ? prompt : questionFor(task, run.missing, run.inputs);
           });
         },
         answered: (ctx, answer) => answered(ctx, answer),
@@ -368,7 +371,10 @@ export function tasksModule(): DaemonModule {
         if (now === null) return null;
         const { run, task } = now;
         const today = h.store.readTx((r) => dayIn(clock.now(), ownerZone(r)));
-        const wanted = task.inputs.filter((i) => run.missing.includes(i.name));
+        // The question of code asked for these too. One of the bot was about something else.
+        const inDoubt = run.missing.length === 0 ? [] : run.inputs.filter((i) => i.isOpen === true);
+        const names = [...run.missing, ...inDoubt.map((i) => i.name)];
+        const wanted = task.inputs.filter((i) => names.includes(i.name));
         const found = new Map(
           wanted.flatMap((i) => {
             const value = valueIn(i, answer, today);
@@ -394,7 +400,8 @@ export function tasksModule(): DaemonModule {
         }
         const known: InputValue[] = [...found].map(([name, value]) => ({ name, value, from: 'answer' }));
         const after = h.store.tx((t) => {
-          const next = resolveInputs(t, task, ctx, [
+          const { bot, space, threadId, runId } = ctx;
+          const next = resolveInputs(t, task, { bot, space, threadId, runId, at: clock.now() }, [
             ...run.inputs.filter((i) => i.from === 'answer'),
             ...known,
           ]);

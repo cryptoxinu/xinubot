@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { keepPresenceSmall, readPhones, writePresence } from '../../../src/house/rules/presence.ts';
+import {
+  forgetPresence,
+  keepPresenceSmall,
+  readPhones,
+  writePresence,
+} from '../../../src/house/rules/presence.ts';
 import { tempStore } from '../../support/temp-store.ts';
 import { chatHouse } from '../support/chat.ts';
 import { prt } from '../support/fake-house.ts';
@@ -36,12 +41,36 @@ test('ST-313: forty days of coming and going leave thirty, and never a place', (
   assert.ok(rows.every((x) => Number(x['at']) >= now - 30 * DAY));
   assert.deepEqual(Object.keys(rows[0] ?? {}).sort(), ['at', 'created_at', 'device_id', 'id', 'state']);
 
-  // One who stays at home for months is at home still, and since when is gone.
+  // R-485 says "30 days, then nothing", and that is the last word of a phone too.
   store.tx((x) => keepPresenceSmall(x, now + 90 * DAY));
-  const left = store.readTx((r) => r.prepare('SELECT * FROM house_presence').all([]));
-  assert.equal(left.length, 1);
-  assert.equal(left[0]?.['at'], now + 60 * DAY);
-  assert.equal(store.readTx(readPhones).get(PHONE), 'home');
+  assert.deepEqual(
+    store.readTx((r) => r.prepare('SELECT * FROM house_presence').all([])),
+    [],
+  );
+  assert.equal(store.readTx(readPhones).get(PHONE), undefined);
+});
+
+test('ST-313: what a phone has said goes when it is the owner’s no more', (t) => {
+  const { store, clock } = tempStore(t);
+  const now = clock.now();
+  const count = (): number => store.readTx((r) => r.prepare('SELECT * FROM house_presence').all([])).length;
+  store.tx((x) => {
+    phone(x);
+    writePresence(x, { device: PHONE, state: 'home', at: now }, now);
+    keepPresenceSmall(x, now);
+  });
+  assert.equal(count(), 1);
+  store.tx((x) => {
+    x.prepare("UPDATE devices SET state = 'revoked' WHERE id = ?").run([PHONE]);
+    keepPresenceSmall(x, now);
+  });
+  assert.equal(count(), 0);
+
+  store.tx((x) => {
+    writePresence(x, { device: PHONE, state: 'home', at: now }, now);
+    forgetPresence(x, PHONE);
+  });
+  assert.equal(count(), 0);
 });
 
 test('ST-313: a bot that he talks to hears that somebody is home now and no time, and one that works alone hears nothing', async (t) => {

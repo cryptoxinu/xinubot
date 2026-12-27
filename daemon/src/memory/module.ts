@@ -399,6 +399,9 @@ function build(h: Host, o: MemoryOptions) {
       }),
     );
     p.onForget((e) => forgetter.again(e));
+    p.onRecord((t, refs) => {
+      ledger.forgotten(t, refs);
+    });
     p.onDone((t) => void readFiles(t));
   });
   const reviewed = (): ReviewParts => ({

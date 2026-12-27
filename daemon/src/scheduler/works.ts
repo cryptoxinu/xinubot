@@ -23,7 +23,14 @@ import {
   recheck,
 } from './registries.ts';
 import type { Occurrence, Stored } from './rows.ts';
-import { type ReadPage, type Scripts, checkState, gateOutput, scriptOutput } from './scripts.ts';
+import {
+  OWN_STATE_BYTES,
+  type ReadPage,
+  type Scripts,
+  checkState,
+  gateOutput,
+  scriptOutput,
+} from './scripts.ts';
 
 /** A job of ours that has not ended after this has failed. */
 const JOB_MS = 5 * 60_000;
@@ -221,7 +228,7 @@ async function answerOf(
     return {
       ...{ is: 'gate', wake: found.wake },
       ...(context === '' ? {} : { context: context.slice(0, 2 * CONTEXT_CHARS) }),
-      ...checkState(found.state),
+      ...checkState(found.state, isScript(gate) ? undefined : OWN_STATE_BYTES),
       // A check of ours that does not say what its words are is taken for one that has read a stranger's.
       labels: isScript(gate) ? madeFrom(gate, input) : (found.labels ?? FROM_OUTSIDE),
       ...(a.brief === true ? { sections: await askSections(p) } : {}),

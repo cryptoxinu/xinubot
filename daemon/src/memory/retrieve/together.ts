@@ -8,12 +8,13 @@ import { ownWords, sentencesOf } from '../pass/own-words.ts';
 import { spoken } from '../predicates.ts';
 import { type Tie, lineOf, tiesOf } from '../rivals.ts';
 import { masked } from '../secrets.ts';
-import { HIDDEN, plain } from '../tombstones.ts';
+import { HIDDEN, holds as isIn, plain } from '../tombstones.ts';
 import type { Fact, NewFact, Reader, RecallItem, RecallQuery, Side } from '../types.ts';
 import { itemOf, labelled } from './block.ts';
 import { type Question, rowsOf, unanswered, wasAskedInTalk } from './unsettled.ts';
 
-type Asking = Pick<RecallQuery, 'ctx' | 'onBehalfOf' | 'ownWords' | 'asOf'>;
+type Asking = Pick<RecallQuery, 'ctx' | 'onBehalfOf' | 'ownWords' | 'asOf'> &
+  Partial<Pick<RecallQuery, 'text'>>;
 /** Rows that speak of one thing, with what each of them took the place of, and the open questions about them. */
 interface Group {
   ids: ReadonlySet<string>;
@@ -127,13 +128,17 @@ function asOne(
     told === undefined
       ? first
       : (hits.find((i) => i.ref === told.ref) ?? { ...itemOf(told.f), score: first.score });
+  const words = plain(q.text ?? '');
+  // What was asked for by its name, or found, is never one of those that are only counted.
+  const isAskedFor = (x: Saying): boolean => x.ref === first.ref || isIn(words, plain(x.f.value));
   // Also when the search found just this one.
   const past = rows
     .filter((x) => asOf === undefined && !holds(x.f) && knows(x))
     .filter((x) => x.ref !== item.ref && g.ties.some((t) => t.older === x.ref || t.newer === x.ref))
     .sort(newest)
-    .filter((x, n, of) => isFirst(x, n, of) && !mine.some((y) => says(y) === says(x)))
-    .slice(0, MOST_EARLIER);
+    .filter((x, n, of) => isFirst(x, n, of) && !mine.some((y) => says(y) === says(x)));
+  const earlier = someOf(past, MOST_EARLIER, isAskedFor);
+  const sides = someOf(mine, MOST_SIDES, (x) => x.ref === item.ref || isAskedFor(x));
   const sideOf = (x: Saying): Side => {
     const [words, from] = [heard(r, q, x.f), fromOf(x.ref)];
     const isOther = spoken(x.f.predicate) !== spoken(item.predicate ?? '');
@@ -142,12 +147,13 @@ function asOne(
       ...(isOther ? { predicate: x.f.predicate } : {}),
       ...(words === undefined ? {} : { words }),
       ...(from === undefined ? {} : { from }),
+      ...(isRow(x) && x.f.validTo !== null && !holds(x.f) ? { until: x.f.validTo } : {}),
     };
   };
   const [last] = g.questions;
   const mayAsk =
     last !== undefined && !last.isOpen && q.ownWords !== undefined && !wasAskedInTalk(r, last.cardId);
-  const others = [...mine, ...past];
+  const others = [...mine, ...earlier];
   const one: RecallItem = {
     ...item,
     score: first.score,
@@ -164,14 +170,20 @@ function asOne(
                   cardId: last.cardId,
                   asks: last.isOpen ? ('card' as const) : mayAsk ? ('talk' as const) : ('no' as const),
                 }),
-            sides: mine.slice(0, MOST_SIDES).map(sideOf),
-            ...(mine.length > MOST_SIDES ? { more: mine.length - MOST_SIDES } : {}),
+            sides: sides.map(sideOf),
+            ...(mine.length > sides.length ? { more: mine.length - sides.length } : {}),
           },
         }
       : {}),
-    ...(past.length === 0 ? {} : { earlier: past.map(sideOf) }),
+    ...(earlier.length === 0 ? {} : { earlier: earlier.map(sideOf) }),
   };
   return [one];
+}
+/** As many as there is room for, in their order: each that `must` be there, and then the first ones. */
+function someOf(all: readonly Saying[], most: number, must: (x: Saying) => boolean): Saying[] {
+  const own = all.filter(must);
+  const rest = all.filter((x) => !own.includes(x)).slice(0, Math.max(0, most - own.length));
+  return all.filter((x) => own.includes(x) || rest.includes(x));
 }
 const says = ({ f }: Saying): string => JSON.stringify([spoken(f.predicate).split(' ')[0], plain(f.value)]);
 const isFirst = (x: Saying, n: number, all: readonly Saying[]): boolean =>
