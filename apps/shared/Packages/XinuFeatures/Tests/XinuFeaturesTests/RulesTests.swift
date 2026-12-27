@@ -399,7 +399,8 @@ import XinuVerify
         roster: roster, stage: open.stage, go: { _ in })
       let words = Heard(page).words.joined(separator: "\n")
       #expect(words.contains("Full access sends no messages in this version."))
-      #expect(words.contains("Such a message waits for your Send."))
+      let waits = "Such a message waits for your OK, unless a permission that you signed covers it."
+      #expect(words.contains(waits))
       #expect(!words.contains("Without it you see each message first"))
     }
   #endif
