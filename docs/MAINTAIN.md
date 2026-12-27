@@ -199,6 +199,22 @@ A repair cannot hold a table, a change between the parts, a right, or a bot. Mak
 **When the proof is red,** the message names the release, the part and what no longer works. The new build is wrong, not the
 data: repair the build. `pnpm kept try <version>` does the same at your desk.
 
+### By hand, before a release
+
+Run these checks when their part has changed since the last release. The usual workflows leave them out.
+For the two long daemon checks, use a quiet Mac and run one at a time. The Linux runner ends a file after six minutes.
+
+| What | How | Why by hand |
+|---|---|---|
+| The daemon answers during a backup of 2,000 files | `pnpm test:area backup-long` | Measures delays during a large backup |
+| Memory, storage and logs stay bounded with 40 devices at rest | `pnpm test:area house-long` | One minute to settle, then ten minutes of measurements |
+| Documents and tables open in a second program | `SECOND_PROGRAM=$(sh daemon/test/documents/support/second-program.sh <folder>) pnpm test:area documents` | A large download |
+| The two real tax forms, W-4 and W-9 | `XINU_REAL_FORMS=<folder> pnpm test:area documents` | The forms are not in this repository |
+| The relay reads nothing, with the real app on the other side | `sh relay/test/sealed.sh` | It needs a Mac with Swift |
+| The real setup script creates users and volumes | `XINU_HOME_REAL=yes node --test tools/test/install/home-real.test.ts` | Only on a disposable GitHub-hosted Mac |
+| A picture is read by the careful reader | `swift test` in `apps/mac/Packages/Docs` | No virtual Mac has that reader |
+| How long the parts of a page take to draw | `XINU_MEASURE_KIT=1 swift test` in `apps/shared/Packages/XinuKit` | A borrowed Mac says nothing about speed |
+
 ## Never
 
 - Never change or delete anything under `releases/<version>`. It is how we know that an old installation still opens.

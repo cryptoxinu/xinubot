@@ -12,10 +12,14 @@ const WHOLE = 'runs in every whole run';
 const NOT_YET = 'runs nowhere yet';
 
 /**
- * Test files that need more than a run of all tests has, and the command that gives it to them. With `step` a step of that
- * workflow runs it; the others run when somebody types it.
+ * Test files that need more than a run of all tests has, and the command that gives it to them. With `job` that job of a
+ * workflow runs it; the others run when somebody types it, and stand in `docs/MAINTAIN.md` for whoever makes a release.
  */
-export const COMMANDS: Readonly<Record<string, { run: string; step?: string }>> = {
+interface Command {
+  run: string;
+  job?: { of: string; name: string };
+}
+export const COMMANDS: Readonly<Record<string, Command>> = {
   'daemon/test/backup-long/size.test.ts': { run: 'pnpm test:area backup-long' },
   'daemon/test/house-long/rest.test.ts': { run: 'pnpm test:area house-long' },
   'daemon/test/documents/second-program.test.ts': {
@@ -25,7 +29,10 @@ export const COMMANDS: Readonly<Record<string, { run: string; step?: string }>> 
     run: 'XINU_REAL_FORMS=<folder> pnpm test:area documents',
   },
   'daemon/test/link/sealed.test.ts': { run: 'sh relay/test/sealed.sh' },
-  'relay/test/family/family.test.ts': { run: 'sh relay/test/family.sh', step: 'ci.yml' },
+  'relay/test/family/family.test.ts': {
+    run: 'sh relay/test/family.sh',
+    job: { of: 'ci.yml', name: 'relay' },
+  },
   'tools/test/install/home-real.test.ts': {
     run: 'XINU_HOME_REAL=yes node --test tools/test/install/home-real.test.ts',
   },
@@ -45,8 +52,31 @@ export function byCommand(why: string, file: string): string {
   if (command === undefined) throw new Error(`no command runs ${file}`);
   return `${why}; ${placeOf(command)}`;
 }
-const placeOf = (c: { run: string; step?: string }): string =>
-  `runs ${c.step === undefined ? 'by hand' : `in ${c.step}`}: ${c.run}`;
+const placeOf = ({ run, job }: Command): string =>
+  `runs ${job === undefined ? 'by hand' : `in the job ${job.name} of ${job.of}`}: ${run}`;
+
+interface Job {
+  strategy?: { matrix?: Record<string, unknown[]> };
+  env?: Record<string, unknown>;
+  steps?: { run?: string }[];
+}
+/** Commands in a named job, expanding a single matrix axis passed through the job's environment. */
+export function linesOf(workflow: string, name: string): string[] {
+  const { jobs = {} } = parse(workflow) as { jobs?: Record<string, Job> };
+  const { strategy, env = {}, steps = [] } = jobs[name] ?? {};
+  const lines = steps.flatMap(({ run = '' }) => run.split('\n').map((l) => l.trim())).filter(Boolean);
+  if (strategy?.matrix === undefined) return lines;
+  const [axis, ...more] = Object.entries(strategy.matrix);
+  if (axis === undefined || more.length !== 0 || !Array.isArray(axis[1])) return [];
+  const [key, values] = axis;
+  return values.flatMap((value) =>
+    lines.map((line) =>
+      line.replaceAll(/"\$([A-Z_]+)"/g, (as: string, v: string) =>
+        env[v] === `\${{ matrix.${key} }}` ? String(value) : as,
+      ),
+    ),
+  );
+}
 
 /** Whether a step runs the test of this name in this file. */
 type Runs = (file: string, name: string) => boolean;

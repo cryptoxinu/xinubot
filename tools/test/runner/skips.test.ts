@@ -10,6 +10,7 @@ import {
   NOWHERE,
   byCommand,
   inWholeRun,
+  linesOf,
   notYet,
   onMac,
   runsOf,
@@ -77,11 +78,54 @@ test('skips.nowhere: a file that no run of all tests has is run by the Mac or by
   assert.ok(long.length >= 6);
   for (const file of long)
     assert.notEqual(onTheMac(file, 'a'), COMMANDS[file] !== undefined, `${file}: one of the two`);
-  for (const [file, { run, step }] of Object.entries(COMMANDS)) {
+  const guide = readFileSync(join(ROOT, 'docs/MAINTAIN.md'), 'utf8');
+  const [, byHand = ''] = /^### By hand, before a release\n([^]*?)^## /m.exec(guide) ?? [];
+  for (const [file, { run, job }] of Object.entries(COMMANDS)) {
     assert.doesNotThrow(() => readFileSync(join(ROOT, file)), file);
-    if (step !== undefined) assert.ok(workflow(step).includes(`run: ${run}\n`), `${step} runs ${file}`);
+    if (job === undefined) assert.ok(byHand.includes(`\`${run}\``), `the guide names ${run}`);
+    else {
+      const lines = linesOf(workflow(job.of), job.name);
+      assert.ok(lines.includes(run), `${job.name} of ${job.of} runs ${file}`);
+    }
     const script = /\S+\.sh\b/.exec(run)?.[0];
     if (script !== undefined) assert.doesNotThrow(() => readFileSync(join(ROOT, script)), script);
+  }
+});
+
+test('skips.job: the relay test names the job that runs it', () => {
+  const file = 'relay/test/family/family.test.ts';
+  const { run, job } = COMMANDS[file] ?? assert.fail(file);
+  assert.deepEqual(job, { of: 'ci.yml', name: 'relay' });
+  assert.equal(byCommand('x', file), 'x; runs in the job relay of ci.yml: sh relay/test/family.sh');
+  const ci = workflow('ci.yml');
+  assert.ok(linesOf(ci, 'relay').includes(run));
+  assert.ok(!linesOf(ci, 'test').includes(run));
+});
+
+test('skips.job: a job that has another name, or lost a part, does not run what the reason says', () => {
+  const example = `jobs:
+  long:
+    strategy:
+      matrix:
+        area: [backup-long, house-long]
+    env:
+      AREA: \${{ matrix.area }}
+    steps:
+      - run: pnpm test:area "$AREA"
+`;
+  const run = 'pnpm test:area backup-long';
+  const house = 'pnpm test:area house-long';
+  assert.deepEqual(linesOf(example, 'long'), [run, house]);
+  assert.equal(COMMANDS['daemon/test/backup-long/size.test.ts']?.run, run);
+  assert.equal(COMMANDS['daemon/test/house-long/rest.test.ts']?.run, house);
+  for (const [was, now] of [
+    ['  long:\n', '  other:\n'],
+    ['[backup-long, house-long]', '[house-long]'],
+    ['pnpm test:area "$AREA"', 'echo "$AREA"'],
+    ['AREA: ${{ matrix.area }}', 'AREA: house-long'],
+  ] as const) {
+    assert.ok(example.includes(was), was);
+    assert.ok(!linesOf(example.replace(was, now), 'long').includes(run), now);
   }
 });
 
