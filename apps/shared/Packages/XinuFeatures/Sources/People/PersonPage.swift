@@ -70,6 +70,7 @@ struct PersonPage: View {
     .onChange(of: workspace.purges) {
       model.letGo()
       others.letGo()
+      voices.letGo()
     }
     .rereads(workspace, stage, on: workspace.readings()) {
       await model.read()

@@ -99,7 +99,16 @@ final class PeopleModel {
     _ asked: Asked, _ name: String, _ host: any StageHost
   ) async throws -> ListRead<PeopleAnswer> {
     try await host.readList(name, at: Date.now.millis) {
-      try PersonModel.decoded(await host.read(asked.path))
+      do {
+        return try PersonModel.decoded(await host.read(asked.path))
+      } catch DaemonError.refused(let body)
+        where body.code == .invalidArgument && asked.into != nil
+      {
+        // A Mac of before does not know the word `into`. Its people come without the name that would stand.
+        var plain = asked
+        plain.into = nil
+        return try PersonModel.decoded(await host.read(plain.path))
+      }
     }
   }
 

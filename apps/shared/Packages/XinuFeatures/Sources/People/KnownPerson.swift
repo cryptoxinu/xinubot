@@ -227,8 +227,11 @@ enum PersonWords {
       : "\(name) has \(some(handles))."
     said += " " + kind(part.audience.value, isConfirmed: part.audienceConfirmed)
     if let pin = part.voicePin.value { said += " Their voice is \(voice(pin))." }
-    return said
+    return part.isUnsure == true ? "\(said) \(unsure)" : said
   }
+
+  private static let unsure =
+    "What they were before the two became one was not written down and cannot be given back."
 
   private static func some(_ handles: [KnownPerson.Handle]) -> String {
     handles.count > 2

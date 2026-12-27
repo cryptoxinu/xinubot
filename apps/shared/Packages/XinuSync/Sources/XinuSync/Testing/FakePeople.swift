@@ -49,6 +49,8 @@
     /// By space.
     public var persons: [Slug: [Person]] = [:]
     public var others: [Slug: [EntityOther]] = [:]
+    /// False: a daemon of before, which refuses a query with a word that it does not know.
+    public var knowsInto = true
     private var joins: [Join] = []
     private var count = 0
 
@@ -217,6 +219,7 @@
 
     func knownPeople(_ query: (String) -> String?) throws -> Data {
       guard let space = query("space") else { throw refusal(.invalidArgument) }
+      if !people.knowsInto, query("into") != nil { throw refusal(.invalidArgument) }
       let words = query("q") ?? ""
       return try json(
         People(

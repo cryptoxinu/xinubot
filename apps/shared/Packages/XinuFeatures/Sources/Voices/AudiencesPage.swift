@@ -87,6 +87,7 @@ struct AudiencesPage: View {
       await model.read()
       await voices.read()
     }
+    .onChange(of: workspace.purges) { voices.letGo() }
   }
 
   private var all: Audiences? { model.file == nil ? nil : Audiences(model.values) }

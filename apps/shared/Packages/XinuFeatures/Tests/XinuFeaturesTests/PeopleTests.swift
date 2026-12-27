@@ -191,6 +191,11 @@ import XinuSync
       split(part(new, isNew: true), from: part(orla))[1]
         == "+442079460101 goes to a new person, also called Orla Quist. You have not said who they are to you."
     )
+    var unsure = part(orla)
+    unsure.isUnsure = true
+    #expect(
+      split(part(mara), from: unsure)[0].hasSuffix(
+        "What they were before the two became one was not written down and cannot be given back."))
     // A Mac of before does not say it, so nothing is promised.
     #expect(
       PersonWords.afterSplitting(nil) { $0 } == [
@@ -242,6 +247,22 @@ import XinuSync
     #expect(read.joined == mara.joined)
     try await model.join()
     #expect(model.person?.name == "Mara Lind" && model.person?.nameFrom == .owner)
+  }
+
+  /// A phone can be newer than its Mac, and the owner can still say who somebody else is.
+  @Test func aMacOfBeforeIsAskedWithoutTheNewWord() async throws {
+    let (demo, workspace) = try await XinuFeaturesTests.open()
+    await demo.daemon.turn { $0.people.knowsInto = false }
+    let others = PeopleModel(workspace, space: "personal", into: "ent_orla")
+    await others.read()
+    #expect(others.problem == nil && others.isAnswered)
+    #expect(others.people.contains { $0.entityId == "ent_mara" && $0.joined == nil })
+    let model = PersonModel("ent_orla", in: "personal", workspace)
+    await model.read()
+    model.step = .joining(studio)
+    await model.read()
+    #expect(model.problem == nil && model.canJoin)
+    withExtendedLifetime(demo) {}
   }
 
   @Test func aSearchFindsNamesAndNumbers() async throws {
@@ -588,6 +609,9 @@ import XinuSync
     try await eventually("told") { workspace.purges == before + 1 }
     #expect(model.voices == nil && model.audiences == nil)
     #expect(model.name(of: "personal-friend") != "To friends")
+    // Nothing of it stays in the memory, although nobody has read anew.
+    model.letGo()
+    #expect(model.held == nil)
     await model.read()
     #expect(model.name(of: "personal-friend") == "To friends")
     withExtendedLifetime(demo) {}

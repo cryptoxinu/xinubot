@@ -22,25 +22,38 @@ final class VoicesModel {
     var audiences: JSONObject?
   }
 
-  private struct Held {
+  struct Held {
     let voices: [Voice]
     let audiences: Audiences?
     let purges: Int
   }
 
-  private var held: Held?
+  /// Shown only while nothing was removed since. `letGo` takes it out of the memory as well.
+  private(set) var held: Held?
   /// Nothing of before a removal.
   private var shown: Held? { held.flatMap { workspace.isClean($0.purges) ? $0 : nil } }
   var voices: [Voice]? { shown?.voices }
   var audiences: Audiences? { shown?.audiences }
   private(set) var problem: String?
+  @ObservationIgnored private var purges: Int
   @ObservationIgnored private let workspace: Workspace
 
-  init(_ workspace: Workspace) { self.workspace = workspace }
+  init(_ workspace: Workspace) {
+    self.workspace = workspace
+    purges = workspace.purges
+  }
+
+  /// Something was removed: the names and texts of before go at once, also while the Mac is away.
+  func letGo() {
+    guard purges != workspace.purges else { return }
+    (purges, held) = (workspace.purges, nil)
+  }
 
   func read() async {
+    letGo()
     do {
       let read = try await workspace.readList("voices", at: Date.now.millis) { try await files() }
+      letGo()
       let files = read.list
       let voices = Self.voices(files.paths).map { slug in
         Voice(
@@ -50,7 +63,10 @@ final class VoicesModel {
       held = Held(
         voices: voices, audiences: files.audiences.flatMap { Audiences($0) }, purges: read.purges)
       problem = nil
-    } catch is CancellationError {} catch { problem = Words.problem(error) }
+    } catch is CancellationError { letGo() } catch {
+      letGo()
+      problem = Words.problem(error)
+    }
   }
 
   private func files() async throws -> Files {
@@ -147,6 +163,7 @@ struct VoicesPage: View {
       await model.read()
       await roster.suggestions.load()
     }
+    .onChange(of: workspace.purges) { model.letGo() }
   }
 
   private var offered: [ProposalRecord] {
