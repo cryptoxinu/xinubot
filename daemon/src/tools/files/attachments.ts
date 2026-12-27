@@ -56,8 +56,7 @@ export const isOnlyChosen = (
   digest: string,
   at: { runId: string; threadId: string },
 ): boolean =>
-  isOfOtherPick(r, digest, at) &&
-  !(linkedInput()?.files(r, at.runId) ?? []).some((f) => f.blob === digest);
+  isOfOtherPick(r, digest, at) && !(linkedInput()?.files(r, at.runId) ?? []).some((f) => f.blob === digest);
 /** The same without a look at who chose it, for a search that only names it on a card. */
 export function givenFile(
   r: Pick<Tx, 'prepare'>,

@@ -203,7 +203,14 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
     for (const root of o.roots) {
       if (left <= 0 || isLate()) return { hits, truncated: true, isWithheld };
       try {
-        for await (const e of walk(root, { depth: Infinity, most: left, mayEnter, signal, leftOut, isLate })) {
+        for await (const e of walk(root, {
+          depth: Infinity,
+          most: left,
+          mayEnter,
+          signal,
+          leftOut,
+          isLate,
+        })) {
           if (e.kind === 'file' && wordsIn(q.words, basename(e.real)).some)
             hits.push({
               ...{ real: e.real, kind: kindOf(typeByEnding(basename(e.real))) },
@@ -400,7 +407,8 @@ const joined = (a: SourceHit, b: SourceHit): SourceHit => ({
   ...{ ...b, ...a, matched: [...new Set([...a.matched, ...b.matched])] },
   ...(a.holdsAll === true || b.holdsAll === true ? { holdsAll: true } : {}),
 });
-const factsOf = (real: string): Promise<BigIntStats | null> => lstat(real, { bigint: true }).catch(() => null);
+const factsOf = (real: string): Promise<BigIntStats | null> =>
+  lstat(real, { bigint: true }).catch(() => null);
 const datesOf = (s: BigIntStats): { made: number; changed: number } => ({
   ...{ made: Number(s.birthtimeMs), changed: Number(s.mtimeMs) },
 });

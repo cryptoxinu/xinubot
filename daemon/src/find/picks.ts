@@ -118,9 +118,7 @@ export class Picks {
       .prepare('UPDATE runs SET file_searches = file_searches + 1 WHERE id = ? AND file_searches < ?')
       .run([runId, most]);
     if (changes === 0) return null;
-    return Number(
-      t.prepare('SELECT file_searches FROM runs WHERE id = ?').get([runId])?.['file_searches'],
-    );
+    return Number(t.prepare('SELECT file_searches FROM runs WHERE id = ?').get([runId])?.['file_searches']);
   }
 
   add(t: Tx, n: NewPick): Search {

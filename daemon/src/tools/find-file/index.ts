@@ -133,9 +133,7 @@ export function findFileTool(p: FindToolParts): Tool {
     const first = open();
     const turn = nextTurn(runId);
     const { askedBy } = p.contextOf(runId);
-    const found = await p
-      .finder()
-      .find(a.query, { runId, threadId, bot, space, askedBy }, signal);
+    const found = await p.finder().find(a.query, { runId, threadId, bot, space, askedBy }, signal);
     const fresh = candidatesOf(found, turn);
     const isNothing = fresh.shown.length === 0;
     // The owner may have tapped it while the places were asked. Then that card is settled, and there is a new one.

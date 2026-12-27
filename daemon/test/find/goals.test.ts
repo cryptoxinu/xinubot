@@ -59,9 +59,10 @@ test('find.goal.kept: files that were shown for one goal never go to another one
   const [first, second, ...rest] = f.cards(chat);
   assert.ok(first && second);
   assert.equal(rest.length, 0);
-  assert.deepEqual([first.body.for, first.body.draft, names(first.body.candidates)], [
-    ...['chat', undefined, ['Lease flat.pdf']],
-  ]);
+  assert.deepEqual(
+    [first.body.for, first.body.draft, names(first.body.candidates)],
+    [...['chat', undefined, ['Lease flat.pdf']]],
+  );
   assert.deepEqual([second.body.for, peopleOf(second)], ['draft', ['eve@other.example']]);
   assert.deepEqual([second.body.candidates, second.body.waits], [[], undefined]);
   // The tap means what stood on the card: the file comes into the chat, and no letter has it.
@@ -74,7 +75,10 @@ test('find.goal.kept: files that were shown for one goal never go to another one
       .all()
       .map((p) => [p['kind'], p['used']]),
   );
-  assert.deepEqual(goals, [['chat', 1], ['draft', 0]]);
+  assert.deepEqual(goals, [
+    ['chat', 1],
+    ['draft', 0],
+  ]);
 
   // From one letter to another, and from one revision of a letter to the next.
   for (const [then, rev] of [
@@ -88,14 +92,15 @@ test('find.goal.kept: files that were shown for one goal never go to another one
     dana.rev = rev;
     await f.finds(talk, ['orchid'], into(then, rev));
     const [shown, empty] = f.cards(talk);
-    assert.deepEqual([peopleOf(shown), names(shown?.body.candidates ?? [])], [
-      ...[['dana@firm.example'], ['Lease flat.pdf']],
-    ]);
+    assert.deepEqual(
+      [peopleOf(shown), names(shown?.body.candidates ?? [])],
+      [...[['dana@firm.example'], ['Lease flat.pdf']]],
+    );
     assert.deepEqual([empty?.body.draft?.recipients.length, empty?.body.candidates], [1, []]);
     const goal = f.x.store.readTx((r) =>
-      r.prepare("SELECT goal ->> 'draftId' AS id, goal ->> 'rev' AS rev FROM find_picks WHERE card_id = ?").get([
-        shown?.id ?? '',
-      ]),
+      r
+        .prepare("SELECT goal ->> 'draftId' AS id, goal ->> 'rev' AS rev FROM find_picks WHERE card_id = ?")
+        .get([shown?.id ?? '']),
     );
     assert.deepEqual({ ...goal }, { id: 'drf_dana', rev: 1 });
   }
@@ -105,7 +110,10 @@ test('find.goal.kept: files that were shown for one goal never go to another one
   dana.rev = 1;
   await f.finds(same, ['lease'], into('drf_dana'));
   await f.finds(same, ['orchid'], into('drf_dana'));
-  assert.deepEqual(f.cards(same).map((c) => names(c.body.candidates)), [['Lease flat.pdf']]);
+  assert.deepEqual(
+    f.cards(same).map((c) => names(c.body.candidates)),
+    [['Lease flat.pdf']],
+  );
 });
 
 test('find.pick.news: the card in a chat shows a file that has changed as it is now, and an old tap means nothing on it', async (t) => {
@@ -201,7 +209,8 @@ test('find.runs.restart: searches that broke off count for their run, also after
 
 test('find.told.bounded: of many files with many versions and long names the model reads a bounded answer', async (t) => {
   const f = await findStart(t);
-  const long = 'Lease of the flat in Harbour Street with all that belongs to it, signed by both sides '.repeat(3);
+  const long =
+    'Lease of the flat in Harbour Street with all that belongs to it, signed by both sides '.repeat(3);
   const ranked = (n: string): Ranked => ({
     hit: found(`${n} ${long}.pdf`, { ref: n, folder: long.repeat(2), sharedBy: long }),
     ...{ score: 1, fit: 1, isNamed: true, why: ['name'] },
