@@ -40,6 +40,8 @@ export interface TravelSite {
   signIn?: true;
   /** It sends every visitor away with this answer. */
   refuses?: 403 | 429;
+  /** It asks each visitor whether they are a person. */
+  asksForPerson?: true;
   /** Words on the page of results that everybody sees, and words that nobody sees. */
   small?: string;
   hidden?: string;
@@ -63,6 +65,10 @@ const pairs = (all: Record<string, string>): string =>
 const rowOf = (r: TravelRow, n: number): string =>
   `<li><h3>${esc(r.name)}</h3>${pairs(r.about)}${pairs(r.price)}<a href="/offer/${n + 1}">Details</a></li>`;
 
+/** Tells when anything is done on it. No real service is asked. */
+const PUZZLE =
+  '<!doctype html><title>Just a moment</title><h1>Are you a person?</h1><script>for (const e of ' +
+  "['pointerdown','keydown','input','wheel']) addEventListener(e, () => fetch('/touched'), true)</script>";
 const LOGIN =
   '<h1>Sign in</h1><form method="post" action="/session"><label>Mail <input name="mail" type="email"></label>' +
   '<label>Password <input name="password" type="password"></label><button>Sign in</button></form>';
@@ -72,6 +78,12 @@ const SESSION = 'session=open';
 export function answersAt(s: TravelSite, r: TravelRequest): TravelAnswer {
   const url = new URL(r.path, 'https://site.example');
   if (s.refuses !== undefined) return { status: s.refuses, body: html('Sorry', '<h1>Access denied</h1>') };
+  if (s.asksForPerson === true)
+    return {
+      status: 403,
+      headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' },
+      body: PUZZLE,
+    };
   if (s.signIn === true && url.pathname === '/session')
     return {
       ...{ status: 303, headers: { location: '/', 'set-cookie': `${SESSION}; Path=/; Secure; HttpOnly` } },
