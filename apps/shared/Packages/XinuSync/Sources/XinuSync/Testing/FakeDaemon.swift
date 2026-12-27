@@ -56,6 +56,8 @@
     public var signsDraftsWith: String?
     public var alterPrepareAnswer: (@Sendable (inout PrepareAnswer) -> Void)?
     public var alterPrepared: (@Sendable (inout ActionContent) -> Void)?
+    /// A test delivers the saved edit and the prepared action itself, one at a time.
+    public var keepsDraftsQuiet = false
     /// Lists end after so many entries, as those of a daemon with much to say.
     public var partSize = Int.max
     /// The next request for a later part finds that the snapshot is gone.
@@ -1538,6 +1540,22 @@
         rules: .array([]), choices: [.once, .deny], covers: [], earlier: [], flags: [])
       alterPrepareAnswer?(&answer)
       prepared[answer.actionId] = FakePolicy.Offer(answer)
+      if !keepsDraftsQuiet {
+        for card in cards where card.state == .open {
+          guard case .draft(var body) = card.body, body.draftId == draft, body.rev == request.rev
+          else { continue }
+          if !body.text.utf8.elementsEqual(request.text.utf8) || body.target != request.target {
+            body.rev += 1
+            body.text = request.text
+            body.target = request.target
+            (body.state, body.actionId) = (.open, nil)
+            update(card.id) { [body] in $0.body = .draft(body) }
+          }
+          (body.state, body.actionId) = (.prepared, answer.actionId)
+          update(card.id) { [body] in $0.body = .draft(body) }
+          break
+        }
+      }
       return try json(answer)
     }
 

@@ -742,7 +742,9 @@ import XinuVerify
   @Test func anotherSenderRequiresAnotherTapAndCannotBeSigned() async throws {
     let (demo, workspace) = try await open(.empty)
     await demo.daemon.turn { daemon in
-      daemon.alterPrepared = { $0.target["from"] = .object(["address": .string("other@example.com")]) }
+      daemon.alterPrepared = {
+        $0.target["from"] = .object(["address": .string("other@example.com")])
+      }
     }
     let model = await draft(demo, workspace)
     await model.load()
@@ -789,6 +791,7 @@ import XinuVerify
     await demo.daemon.add(card: card)
     try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
     await demo.daemon.turn { daemon in
+      daemon.keepsDraftsQuiet = true
       daemon.signsDraftsWith = "Robin Vale"
       daemon.alterPrepareAnswer = {
         $0.mayHaveGone = "Check Sent."
@@ -810,7 +813,9 @@ import XinuVerify
     await stage.perform(action.effect, card: card)
     #expect(stage.signing?.id == item.id)
     let model = SigningModel(item, workspace: workspace) {}
-    await model.load()
+    let task = Task { await model.run() }
+    defer { task.cancel() }
+    try await eventually("the answer is here") { model.approval != nil }
     await model.load()
     let approval = try #require(model.approval)
     #expect(approval.payloadText == "Friday works.\n\nRobin Vale")
@@ -820,20 +825,29 @@ import XinuVerify
     #expect(approval.earlier.first?.count == 4 && !model.canSign)
     #expect(try await decisions(demo).isEmpty)
     let mine = approval.actionId
+    model.end(of: model.reading, isVisible: true)
+    #expect(!model.canSign)
+    await model.sign()
+
+    // Prepare saves the edit first. Let the sheet see that card before the action reaches it.
+    let target = typing.target(of: draft)
     await demo.daemon.update(card.id) {
-      var mail = Samples.mail
-      mail.bcc = ["hidden@example.com"]
       $0.body = Samples.draft(
-        "Friday works.", target: .mail(mail), rev: 4, state: .prepared, action: mine,
+        "Friday works.", target: target, rev: 4, signature: "Robin Vale", mayHaveGone: "Check Sent."
+      )
+    }
+    try await eventually("the sheet saw the edit") { model.draftProgress == .saved }
+    #expect(model.approval?.actionId == mine && !model.canSign)
+    await model.sign()
+    #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+    #expect(try await decisions(demo).isEmpty)
+
+    await demo.daemon.update(card.id) {
+      $0.body = Samples.draft(
+        "Friday works.", target: target, rev: 4, state: .prepared, action: mine,
         signature: "Robin Vale", mayHaveGone: "Check Sent.")
     }
-    try await eventually("the draft has this action") {
-      guard case .draft(let now)? = try await workspace.store.card(card.id)?.body else {
-        return false
-      }
-      return now.actionId == mine
-    }
-    model.end(of: model.reading, isVisible: true)
+    try await eventually("the sheet saw its action") { model.canSign }
     await model.sign()
     await model.sign()
     try await eventually("one decision") { try await decisions(demo).count == 1 }
@@ -849,6 +863,37 @@ import XinuVerify
     #expect(demo.vault.state.withLock { $0.prompts }.count == 1)
   }
 
+  private func editedDraft(_ card: CardRecord, in workspace: Workspace) throws -> SigningModel {
+    let draft = try DraftModule.model(card).draft
+    let request = SigningRequest.draft(
+      draftId: draft.draftId, rev: draft.rev, target: draft.target, text: "Friday works.")
+    return SigningModel(SigningItem(request: request, card: card), workspace: workspace) {}
+  }
+
+  @Test(arguments: [
+    Samples.draft("Saturday works.", rev: 4),
+    Samples.draft("Friday works.", rev: 5),
+    Samples.draft("Friday works.", rev: 4, signature: "Robin Vale"),
+  ])
+  func aDifferentEditEndsTheSheetBeforeTheActionArrives(_ other: CardRecord.Body) async throws {
+    let (demo, workspace) = try await open(.empty)
+    let card = Samples().card(Samples.draft())
+    await demo.daemon.turn { $0.keepsDraftsQuiet = true }
+    await demo.daemon.add(card: card)
+    let model = try editedDraft(card, in: workspace)
+    let task = try await follow(model, demo)
+    defer { task.cancel() }
+    try await eventually("made ready") { model.approval != nil }
+    await demo.daemon.update(card.id) { $0.body = other }
+    try await eventually("another edit ends this send") {
+      if case .refused = model.content { true } else { false }
+    }
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+    #expect(try await decisions(demo).isEmpty)
+  }
+
   @Test func aDifferentPrepareEvenAtTheSameRevisionEndsTheSheet() async throws {
     let (demo, workspace) = try await open(.empty)
     let card = Samples().card(Samples.draft())
@@ -862,7 +907,7 @@ import XinuVerify
     let model = SigningModel(SigningItem(request: request, card: card), workspace: workspace) {}
     let task = Task { await model.run() }
     defer { task.cancel() }
-    try await eventually("made ready") { model.approval != nil }
+    try await eventually("this action reached the sheet") { model.draftProgress == .prepared }
     await demo.daemon.update(card.id) {
       $0.body = Samples.draft(state: .prepared, action: "act_other")
     }
@@ -871,6 +916,31 @@ import XinuVerify
     }
     model.end(of: model.reading, isVisible: true)
     await model.sign()
+    #expect(try await decisions(demo).isEmpty)
+  }
+
+  @Test func aPrepareCancelledDuringThePromptIsNotSigned() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let card = Samples().card(Samples.draft())
+    await demo.daemon.add(card: card)
+    let model = try editedDraft(card, in: workspace)
+    let task = try await follow(model, demo)
+    defer { task.cancel() }
+    try await eventually("the edit has its action") { model.draftProgress == .prepared }
+    model.end(of: model.reading, isVisible: true)
+    let reopened = Samples.draft("Friday works.", rev: 4)
+    demo.vault.state.withLock {
+      $0.whileAsked = {
+        await demo.daemon.update(card.id) { $0.body = reopened }
+        for await now in workspace.store.observeCard(card.id) where now?.body == reopened { break }
+      }
+    }
+    await model.sign()
+    guard case .refused = model.content else {
+      Issue.record("the cancelled send is still offered")
+      return
+    }
+    #expect(try await workspace.store.outbox().isEmpty)
     #expect(try await decisions(demo).isEmpty)
   }
 }
