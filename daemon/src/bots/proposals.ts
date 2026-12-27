@@ -286,14 +286,15 @@ export class ProposalQueue implements Proposals {
     return { ...done, proposal: this.#record(t, id) };
   }
 
-  /** What an import brought for a bot that came with it: without the bot it is nothing, so its "no" is one to all. */
+  /** A pending bot reserves its slug. Later imports can add work that waits on that same bot. */
   broughtWith(r: Reader, p: ProposalRecord): string[] {
-    if (p.kind !== 'bot' || p.origin !== 'imported') return [];
+    if (p.kind !== 'bot' || p.origin !== 'imported' || p.state !== 'open') return [];
+    if (this.#o.inForce(r, `${p.target}/BOT.yaml`) !== null) return [];
     return r
       .prepare(
         `SELECT id FROM proposals WHERE state = 'open' AND origin = 'imported' AND kind IN ('skill', 'automation')
          AND target >= ?1 || '/' AND target < ?1 || '0'
-         AND source ->> '$.importId' = (SELECT source ->> '$.importId' FROM proposals WHERE id = ?2)
+         AND source ->> '$.space' = (SELECT source ->> '$.space' FROM proposals WHERE id = ?2)
          ORDER BY id`,
       )
       .all([p.target, p.id])

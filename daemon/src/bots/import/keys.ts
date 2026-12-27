@@ -27,7 +27,7 @@ export class Keys {
     return digests(r)(sha256Hex(JSON.stringify([source, sha256Hex(text), target])));
   }
 
-  before(r: Reader, key: string): Before {
+  before(r: Reader, key: string, root?: string): Before {
     const row = r
       .prepare(
         `SELECT i.import_id, i.proposal_id, p.state, p.target FROM import_items i
@@ -41,6 +41,7 @@ export class Keys {
     const proposalId = String(row['proposal_id']);
     // A purge leaves the row of a proposal without its words.
     if (typeof state !== 'string' || row['target'] === '') return { was: 'gone', reason: 'forgotten' };
+    if (root !== undefined && !String(row['target']).startsWith(`${root}/`)) return { was: 'new' };
     if (state === 'rejected') return { was: 'gone', reason: 'previously_rejected', proposalId };
     if (state === 'lapsed') return isMine ? { was: 'asked', proposalId } : { was: 'new' };
     return isMine ? { was: 'asked', proposalId } : { was: 'there', proposalId };

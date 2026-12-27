@@ -567,15 +567,27 @@ export class Run {
     );
   }
 
-  /** The note of the same file from an earlier import, or a name that is free. An older wish for it gives way. */
+  /** Only reuse the exact text we imported. An owner edit can leave the source marker intact. */
   #freeNote(t: Tx, name: string, from: string): string {
-    const view = this.#p.makers().home().view(t);
+    const home = this.#p.makers().home();
+    const view = home.view(t);
     for (let n = 1; ; n++) {
       const path = `spaces/${this.#o.space}/notes/${n === 1 ? name : `${name}-${n}`}.md`;
       const there = view?.read(path) ?? null;
+      if (there !== null) {
+        const last = home.lastChange(t, path);
+        if (last?.origin !== 'imported' || last.proposalId === undefined) continue;
+        const prior = t
+          .prepare(
+            `SELECT change ->> '$.files[0].text' AS text FROM proposals
+             WHERE id = ? AND state = 'accepted' AND kind = 'memory_file' AND target = ?
+               AND origin = 'imported' AND source ->> '$.path' = ?`,
+          )
+          .get([last.proposalId, path, from]);
+        if (prior?.['text'] !== there) continue;
+      }
       const waiting = this.#ask.waitingOn(t, path);
-      const isMine = there === null || frontIn(there)?.['imported_from'] === from;
-      if (!isMine || waiting.some((w) => w.source !== from)) continue;
+      if (waiting.some((w) => w.source !== from)) continue;
       for (const w of waiting) this.#p.proposals().lapse(t, w.id);
       return path;
     }
@@ -666,13 +678,17 @@ export class Run {
       return none('other_space', 'it is for the other space');
     const { place, isOwn } = this.#placeFor(bots, main.f.home);
     if ('none' in place) return none(place.none, place.note);
+    const root = isOwn ? `bots/${place.slug}/skills` : 'skills';
     const item = await this.#ask.one(
       { ...aboutOf(main.f), as: 'task', target: made.name },
-      { text: JSON.stringify(files.map((x) => [x.path, x.text])), target: `task:${space}` },
+      {
+        text: JSON.stringify(files.map((x) => [x.path, x.text])),
+        target: `task:${space}:${root}`,
+        previous: { target: `task:${space}`, root },
+      },
       made.files.map((x) => ({ path: x.path, text: x.text ?? '' })),
       (t, clean) => {
         const { home, roster } = this.#p.makers();
-        const root = isOwn ? `bots/${place.slug}/skills` : 'skills';
         const name = this.#freeName(t, root, made.name);
         const moved = made.files.map(({ path }, n): HomeFile => {
           const below = path.slice(`skills/${made.name}/`.length);
@@ -735,12 +751,14 @@ export class Run {
     if ('reason' in first) return skip(item, first.reason, first.why);
     const { place, isOwn } = this.#placeFor(bots, f.home, job.bot);
     if ('none' in place) return skip(item, place.none, place.note);
+    const root = `bots/${place.slug}/automations`;
     const notes = isOwn ? [] : [`it came with no bot, so it would be one of ${place.slug}`];
     return await this.#ask.one(
       { ...item, notes: [...first.notes, ...notes] },
       {
         text: JSON.stringify([job.prompt, job.when, job.zone ?? null] satisfies Json),
-        target: `routine:${space}:${isOwn ? (job.bot ?? f.home) : ''}`,
+        target: `routine:${space}:${root}`,
+        previous: { target: `routine:${space}:${isOwn ? (job.bot ?? f.home) : ''}`, root },
       },
       [
         { path: `spaces/${space}/notes/routine.md`, text: job.prompt },
@@ -748,7 +766,6 @@ export class Run {
       ],
       (t, [prompt = '', name = '']) => {
         const { home, roster } = this.#p.makers();
-        const root = `bots/${place.slug}/automations`;
         const made = as({ ...job, prompt, name }, this.#taken(t, root));
         if ('reason' in made) throw new XinuError('invalid_argument', made.why);
         const file = { path: `${root}/${made.slug}/automation.json`, text: made.text };
