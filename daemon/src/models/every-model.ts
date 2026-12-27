@@ -54,9 +54,7 @@ export class Covering {
     if (yes.at !== placeOf(p)) return 'other_place';
     const vendor = vendorAt(list, p);
     if (familyOf(vendor, model)?.strength === 'top') return 'top';
-    const known: { ownTerms?: boolean } | undefined =
-      vendor?.models.find((m) => m.id === model || m.id === model.replace(/-\d{8}$/, '')) ??
-      (p.kind === 'endpoint' ? vendor?.makers?.find((m) => m.id === model) : undefined);
+    const known = vendor?.models.find((m) => m.id === model || m.id === model.replace(/-\d{8}$/, ''));
     if (p.kind === 'endpoint') {
       const upTo = yes.outputUpTo * 1_000_000;
       const now = prices.current(ref);
@@ -65,7 +63,8 @@ export class Covering {
       const rates = [now, ...now.steps];
       if (rates.some((r) => (r.output ?? 0) > upTo || (r.input ?? 0) > upTo)) return 'dearer';
       // Our own list and the owner's own price are not the vendor's word.
-      const isOurs = known !== undefined || prices.from('owner', ref)?.output != null;
+      const isMaker = vendor?.makers?.some((m) => m.id === model) === true;
+      const isOurs = known !== undefined || isMaker || prices.from('owner', ref)?.output != null;
       if (!isOurs && prices.highestOutput(ref.provider, (id) => bare(id) === bare(model)) > upTo)
         return 'once_dearer';
     }

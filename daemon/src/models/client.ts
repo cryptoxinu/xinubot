@@ -617,8 +617,10 @@ function ofPicture(f: Failure, status: number | null): Failure {
       cools: null,
       detail: 'it makes no pictures for this key yet (status 403)',
     };
-  const { nothingThere: _, ...own } = f;
-  return f.code === 'provider_quota' ? f : { ...own, cools: null };
+  if (f.code === 'provider_quota') return f;
+  const own: Failure = { ...f, cools: null };
+  delete own.nothingThere;
+  return own;
 }
 
 /** An end that is no answer: the stream broke, or reasoning is seen to have used up the room. */

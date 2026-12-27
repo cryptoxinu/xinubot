@@ -70,7 +70,8 @@ async function* stream(c: WireCall): AsyncGenerator<WireEvent> {
     yield { type: 'declined', refusal: { stage: 'unknown', about: ['no_image'] }, usage };
     return;
   }
-  yield { type: 'picture', mediaType: String(made?.['mime_type'] ?? 'image/png'), bytes };
+  const mediaType = made?.['mime_type'];
+  yield { type: 'picture', mediaType: typeof mediaType === 'string' ? mediaType : 'image/png', bytes };
   yield { type: 'finish', reason: 'end', usage };
 }
 export const adapter: Adapter = { stream };

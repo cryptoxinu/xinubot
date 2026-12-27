@@ -20,7 +20,7 @@ export function pictureMakers(o: {
     now: () =>
       o.profiles
         .read()
-        .filter((p) => !p.paused && !p.signInLost)
+        .profiles.filter((p) => !p.paused && !p.signInLost)
         .flatMap((p) =>
           makersAt(o.list, p).map(({ id, name, does, outputTokens }) => {
             const ref = { provider: p.provider, profile: p.profile, model: id };
