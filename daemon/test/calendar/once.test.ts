@@ -96,18 +96,21 @@ for (const op of ['create', 'delete'] as const)
     assert.equal(x.action(id).state, 'confirmed');
     await inTime(x, x.port('effects').reconcile(id));
     assert.equal(x.calendars.writes().length, 1);
-    const told = x
-      .cards('notice')
-      .filter((card) => /^(calendar|outcome)_/.test(String(card.body['code'])) && card.state === 'open');
+    const told = x.cards('notice').filter((card) => {
+      const code = card.body['code'];
+      return typeof code === 'string' && /^(calendar|outcome)_/.test(code) && card.state === 'open';
+    });
     assert.deepEqual(
       told.map((card) => card.body['code']),
       [op === 'delete' ? 'calendar_changed' : 'outcome_done'],
     );
+    const notice = told[0]?.body['text'];
+    assert.ok(typeof notice === 'string');
     if (op === 'create') {
-      assert.match(String(told[0]?.body['text']), /^A change to your calendar was done after all\./);
+      assert.match(notice, /^A change to your calendar was done after all\./);
       assert.equal(x.changes().length, 0);
     } else {
-      assert.match(String(told[0]?.body['text']), /Gym/);
+      assert.match(notice, /Gym/);
       await x.undo();
     }
     assert.equal(x.book(sam).entries.filter((e) => e.title === 'Gym' && !e.gone).length, 1);

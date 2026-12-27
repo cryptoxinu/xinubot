@@ -617,7 +617,7 @@ async function lookedUp<T extends LookedUp>(t: TestContext) {
   assert.match(textIn(mine?.result ?? words('')), LOOKED_UP);
   return {
     ...{ x, w },
-    async ends(how: T): Promise<void> {
+    async ends(this: void, how: T): Promise<void> {
       found.resolve(how);
       await until('it is known', () => states(x)[0] !== 'unconfirmed');
     },
