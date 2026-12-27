@@ -3,6 +3,8 @@ export const MOST_TEXT = 2_000_000;
 
 /** So many places of one page at most. */
 export const MOST_PARTS = 5000;
+/** So many feeds of one page at most. */
+export const MOST_FEEDS = 12;
 
 /** What is asked of the program that reads pages, as one line before the bytes, and what it says. */
 export interface ExtractJob {
@@ -42,6 +44,8 @@ export interface Read {
   signIn?: boolean;
   /** The text of each place that was wanted, in the order of the page. */
   parts?: string[];
+  /** The addresses of feeds that the page names, those in its head first. */
+  feeds?: string[];
 }
 export type Unreadable = 'broken' | 'too_large' | 'too_slow' | 'no_reader' | 'no_selector';
 export type ExtractAnswer = { read: Read } | { failed: Unreadable };

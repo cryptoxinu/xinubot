@@ -51,6 +51,8 @@ export interface Page {
   note?: string;
   /** The places that were asked for. */
   parts?: string[];
+  /** The addresses of feeds that it names. */
+  feeds?: string[];
   card?: { site: string; icon?: string; picture?: string };
 }
 export type Fetched =
@@ -293,6 +295,7 @@ export class PageFetcher {
       ...(publishedAt === undefined ? {} : { publishedAt }),
       ...(author === undefined ? {} : { author }),
       ...(read.parts === undefined ? {} : { parts: read.parts }),
+      ...(read.feeds === undefined ? {} : { feeds: read.feeds }),
     };
     const noted = (...more: string[]): Page => {
       const notes = [...(cut === undefined ? [] : [cut]), ...more, ...notesOf(read)];

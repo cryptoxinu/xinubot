@@ -13,6 +13,7 @@ import type { Store } from '../store/index.ts';
 import { PackageFetcher } from '../tools/packages/fetcher.ts';
 import type {} from '../tools/ports.ts';
 import { CHECK_TOOL, checkTool } from '../tools/web/check-tool.ts';
+import { FEEDS_TOOL, feedLinks, feedsTool } from '../tools/web/feeds-tool.ts';
 import { FETCH_TOOL, type FetchPage, fetchTool, pageForOwner } from '../tools/web/fetch-tool.ts';
 import { searchTool } from '../tools/web/search-tool.ts';
 import { type AddressRecord, StoredAddresses, registerLinks } from './address-record.ts';
@@ -199,9 +200,12 @@ export function webModule(o: WebOptions): DaemonModule {
         r.register(search);
         r.register(fetch);
         r.register(checkTool({ store, citations }));
+        r.register(feedsTool(fetching));
       });
       registerFacts(FETCH_TOOL, 'fetch', ['address']);
       registerLinks(FETCH_TOOL, pageLinks);
+      registerFacts(FEEDS_TOOL, 'find', ['address']);
+      registerLinks(FEEDS_TOOL, feedLinks);
       registerFacts(CHECK_TOOL, 'check', []);
       // Its excerpts are pieces of pages whose links the reading of them has given already.
       registerLinks(CHECK_TOOL, () => [], { opens: false });

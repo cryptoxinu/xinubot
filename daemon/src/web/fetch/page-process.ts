@@ -7,7 +7,14 @@ import type { Clock } from '../../ports.ts';
 import { KeeperLink, type KeeperParts } from '../../tools/shell/keeper-link.ts';
 import { profile } from '../../tools/shell/profile.ts';
 import { type Runtime, ownRuntime } from '../../tools/shell/runtime.ts';
-import { type ExtractAnswer, type ExtractJob, MOST_PARTS, type PageJob, type Read } from './extract-job.ts';
+import {
+  type ExtractAnswer,
+  type ExtractJob,
+  MOST_FEEDS,
+  MOST_PARTS,
+  type PageJob,
+  type Read,
+} from './extract-job.ts';
 
 /** Rule 21. */
 const HEAP_MB = 256;
@@ -81,6 +88,7 @@ function answerIn(line: string, id: string): ExtractAnswer | null {
       ...only(read, ['icon', 'picture', 'publishedAt', 'author', 'edge'], 'string'),
       ...only(read, ['pagesLeft', 'hidden', 'beside'], 'number'),
       ...(Array.isArray(read.parts) ? { parts: read.parts.slice(0, MOST_PARTS).map(text) } : {}),
+      ...(Array.isArray(read.feeds) ? { feeds: read.feeds.slice(0, MOST_FEEDS).map(text) } : {}),
     },
   };
 }
