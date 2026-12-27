@@ -158,13 +158,11 @@ test('check.wanted: only the results that have the sources of the claims are ope
   const { x, w } = await lab(t);
   await open(x, w, FJELL);
   await open(x, w, DAL);
-  const steps = x.p
-    .port('store')
-    .readTx((r) =>
-      r
-        .prepare("SELECT result_blob FROM steps WHERE run_id = ? AND tool = 'web_fetch' ORDER BY n")
-        .all([w.run.id]),
-    );
+  const steps = x.p.read((r) =>
+    r
+      .prepare("SELECT result_blob FROM steps WHERE run_id = ? AND tool = 'web_fetch' ORDER BY n")
+      .all([w.run.id]),
+  );
   const [fjell = '', dal = ''] = steps.map((s) => String(s['result_blob']));
   const opened: string[] = [];
   const blobs = x.p.port('blobs');
