@@ -1,5 +1,6 @@
 import './not-the-owners.ts';
 import assert from 'node:assert/strict';
+import type { Phone } from '../../src/calls/line.ts';
 import type { BrowserOptions } from '../../src/browser/module.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
@@ -199,6 +200,8 @@ export async function wholeDaemon(
     browser?: Omit<BrowserOptions, 'folder'>;
     /** Bots fill in forms on the web, whatever the switch of the build says. */
     forms?: true;
+    /** A phone line that is not real. Without one no bot can call. */
+    phone?: Phone;
     importer?: true;
     /** Who plays Apple's push service. Its key is the secret `push.apns`. */
     apple?: PushOptions;
@@ -366,6 +369,7 @@ export async function wholeDaemon(
           },
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
+          ...(o.phone === undefined ? {} : { phone: o.phone }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.ages === undefined ? {} : { ages: o.ages }),
           ...(o.update === undefined ? {} : { proves: o.update.proves }),

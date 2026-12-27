@@ -11,7 +11,11 @@ export const IMAGE_TOKENS = 5_000;
 export const PLAIN_RATIO = 1 / 4;
 /** Without a history: 1.5 times the plain estimate (R-117). */
 export const FIRST_RATIO = 1.5 * PLAIN_RATIO;
-export const UNITS: readonly UnitName[] = ['search_call', 'x_post', 'image', 'second'];
+export const UNITS: readonly UnitName[] = [
+  ...(['search_call', 'x_post', 'image', 'second'] as const),
+  // Of a phone service (L97).
+  ...(['call_minute', 'number_lookup'] as const),
+];
 
 type Micro = number | null;
 /** Micro-dollars for a million tokens. `writeLong` is a cache write that lives longer. */

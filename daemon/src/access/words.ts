@@ -36,6 +36,8 @@ const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
+const CALLS =
+  'Put one sheet for a call to a business before you. Nothing is dialled without your signature on it';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 /**
  * Full access leaves these to the mode of the bot, which can let them go. A press on a site is none of them: whatever a
@@ -169,6 +171,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'errands.ask': FORMS,
   'errands.status': FORMS,
   'errands.close': FORMS,
+  'calls.propose': CALLS,
   'trackers.link': TRACKERS,
   'trackers.unlink': TRACKERS,
   'house.find': HOME,

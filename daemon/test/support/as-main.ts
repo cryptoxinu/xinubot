@@ -18,6 +18,8 @@ type Entries = ReturnType<typeof shipped>;
  */
 export async function asMain(p: {
   web?: Parameters<typeof shipped>[0]['web'];
+  /** A phone line that is not real. */
+  phone?: Parameters<typeof shipped>[0]['phone'];
   entries: (all: Entries, root: string) => Entries;
 }): Promise<void> {
   const { values } = parseArgs({ options: { data: { type: 'string' }, port: { type: 'string' } } });
@@ -35,6 +37,7 @@ export async function asMain(p: {
     redactor,
     address: { port: Number(port) },
     ...(p.web === undefined ? {} : { web: p.web }),
+    ...(p.phone === undefined ? {} : { phone: p.phone }),
   };
   daemon = await start({
     ...{ clock: systemClock, log },

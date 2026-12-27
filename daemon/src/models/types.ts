@@ -109,7 +109,7 @@ export interface ContextPolicy {
   private: boolean;
 }
 
-export type UnitName = 'search_call' | 'x_post' | 'image' | 'second';
+export type UnitName = 'search_call' | 'x_post' | 'image' | 'second' | 'call_minute' | 'number_lookup';
 /** `input` is fresh input only. */
 export interface TokenUsage {
   input: number;

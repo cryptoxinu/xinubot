@@ -58,6 +58,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /actions/{id}/resolve": { body: validateSignedOperation, query: null, whole: [] },
   "POST /grants/{id}/revoke": { body: validateOperation, query: null, whole: [] },
   "GET /errands": { body: null, query: validateErrandsQuery, whole: ["before","limit"] },
+  "POST /calls/{id}/sign": { body: validateSignedOperation, query: null, whole: [] },
   "GET /mandates": { body: null, query: null, whole: [] },
   "POST /mandates/pending": { body: validateMandatePendingRequest, query: null, whole: [] },
   "POST /mandates/confirm": { body: validateMandateConfirmRequest, query: null, whole: [] },
