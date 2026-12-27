@@ -344,6 +344,31 @@ public enum Origin: OpenEnum {
   }
 }
 
+/// What a question for the place of the phone is for. It sets how the phone rounds: a tenth of a degree for the weather, a hundredth for places.
+public enum PlacePurpose: OpenEnum {
+  case weather
+  case places
+  case unknown(String)
+
+  public static let known: [Self] = [.weather, .places]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "weather": self = .weather
+    case "places": self = .places
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .weather: "weather"
+    case .places: "places"
+    case .unknown(let value): value
+    }
+  }
+}
+
 public enum Effect: OpenEnum {
   case read
   case internalWrite
