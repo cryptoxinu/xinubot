@@ -193,7 +193,7 @@ private struct ConnectedRow: View {
   /// What the owner has to do, when they have to.
   private var act: LocalizedStringResource? {
     switch row.words {
-    case .needsYou: ConnectionWords.repair(row.reason)
+    case .needsYou: ConnectionWords.repair(row.isSite ? nil : row.reason)
     case .notFinished:
       ConnectionWords.ofServers.contains(row.reason ?? "")
         ? ConnectionWords.repair(row.reason) : "Continue"

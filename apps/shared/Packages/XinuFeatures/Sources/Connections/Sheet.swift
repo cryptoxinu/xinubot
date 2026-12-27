@@ -20,6 +20,13 @@ struct ConnectionSheet: View {
   @ViewBuilder private var page: some View {
     switch flow.page {
     case .service(AddByAddress.service): AddByAddress(flow: flow)
+    case .service(AddSite.service):
+      // Without the service in the list there is no way in, whatever opened this.
+      if let notThere = flow.notThere {
+        SaidPage(flow: flow, words: notThere)
+      } else {
+        AddSite(flow: flow)
+      }
     case .service:
       if let service = flow.service {
         if service.available {
@@ -40,6 +47,8 @@ struct ConnectionSheet: View {
     case .guide: GuidePage(flow: flow)
     case .key: KeyPage(flow: flow)
     case .tools: ToolsPage(flow: flow)
+    case .bots: SiteBotsPage(flow: flow)
+    case .waiting where flow.row?.isSite == true: SiteOpeningPage(name: flow.name)
     case .waiting: WaitingPage(name: flow.name)
     case .strange(let site):
       LookAlikeSheet([site]) {

@@ -43,6 +43,7 @@ struct AddServices: View {
       Text("Not in the list").font(Letters.second).foregroundStyle(Tint.text2)
         .padding(.horizontal, Space.page).padding(.vertical, Space.m)
         .accessibilityIdentifier("connections.not_found")
+      if let site = model.site { row(site) }
       if let address = model.byAddress { row(address) }
     }
   }
