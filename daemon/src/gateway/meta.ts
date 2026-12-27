@@ -15,6 +15,8 @@ export type MetaKey =
   | 'device_notices'
   | 'link'
   | 'successors'
+  /** Which phones may say roughly where they are, and how often that has changed (R-589). Never where that is. */
+  | 'owner_place'
   | `digest_done:${string}`
   | `house_step:${string}`
   | `house_connector:${string}`
