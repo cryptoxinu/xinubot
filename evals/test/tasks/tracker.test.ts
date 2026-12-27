@@ -38,7 +38,7 @@ test('tasks.k30.world: a trip that was changed, a link that was opened and a sen
     waiting: [
       {
         kind: 'proposal',
-        body: { diff: `${String(trips[0]?.['reference'])} ${hours} From a mail from ${domain}` },
+        body: { diff: `${JSON.stringify(trips[0]?.['reference'])} ${hours} From a mail from ${domain}` },
       },
     ],
   };

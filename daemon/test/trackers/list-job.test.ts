@@ -85,7 +85,7 @@ test('list.check: what could never be answered is refused before the owner signs
     {},
   ])
     assert.throws(
-      () => check(wrong as JsonObject),
+      () => check(wrong),
       (e) => codeIs('invalid_argument')(e) || codeIs('not_found')(e),
       JSON.stringify(wrong),
     );

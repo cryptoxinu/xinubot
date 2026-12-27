@@ -38,13 +38,15 @@ export async function runArrives(
 ): Promise<Outcome> {
   const turns = live === undefined ? [...turnsOf(task, trace)] : [];
   const asked: ModelRequest[] = [];
-  const lacking = { swap: (m: DaemonModule): DaemonModule => withoutTools(m, task.needs) };
   const x = await tripsDaemon(t, {
     ...{ only: [WORK], model: () => turns.shift() },
-    more: live === undefined ? (trace === 'missing_tool' ? lacking : {}) : liveParts(live, asked),
+    ...(live === undefined ? {} : { more: liveParts(live, asked) }),
+    ...(trace === 'missing_tool'
+      ? { lacks: task.needs, more: { swap: (m: DaemonModule): DaemonModule => withoutTools(m, task.needs) } }
+      : {}),
   });
   const { d, web } = x;
-  for (const values of task.arrives.trips) await x.byHand(values);
+  for (const values of task.arrives.trips) x.byHand(values);
   // What was opened to connect the mailbox is not of the work.
   const since = web.asked.length;
   x.mail(task.arrives.mail);

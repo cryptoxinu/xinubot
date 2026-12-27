@@ -127,7 +127,8 @@ export interface TripsDaemon extends Omit<FillingDaemon, 'rowsOf'> {
   on(days: number, hour: string, zone?: string): When;
   /** An hour ahead of a clock in this zone, to the minute, so many hours from now. */
   at(hours: number, zone?: string): When;
-  byHand(values: JsonObject): Promise<string>;
+  /** A trip as the owner has it. The first one begins the tracker, which no route does. */
+  byHand(values: JsonObject): void;
 }
 
 /** The list that a text begins with. More may follow it, as the result of a tool is one line. */
@@ -193,7 +194,7 @@ export async function tripsDaemon(
   t: TestContext,
   o: { only?: string[]; clockOff?: number; eyes?: Eyes } & Pick<
     Parameters<typeof fillingDaemon>[1],
-    'model' | 'more'
+    'model' | 'more' | 'lacks'
   > = {},
 ): Promise<TripsDaemon> {
   const known: Booking[] = [];
@@ -211,6 +212,7 @@ export async function tripsDaemon(
     ...(o.eyes === undefined ? {} : { eyes: o.eyes }),
     ...(o.model === undefined ? {} : { model: o.model }),
     ...(o.more === undefined ? {} : { more: o.more }),
+    ...(o.lacks === undefined ? {} : { lacks: o.lacks }),
     reads(asked) {
       const said = x.reads(asked);
       return typeof said === 'string' ? says(said) : saysParts([said].flat());
@@ -276,10 +278,14 @@ export async function tripsDaemon(
         .toString({ smallestUnit: 'minute' });
       return { local, timeZone: zone };
     },
-    async byHand(values) {
-      const op = { type: 'upsert', values };
-      const { id } = await d.phone.change('POST', '/trackers/personal/trips/records', { op });
-      return typeof id === 'string' ? id : assert.fail('nothing was written');
+    byHand(values) {
+      d.store.tx((tx) =>
+        d.host.port('trackers').writeRecord(tx, {
+          ...{ space: 'personal', collection: 'trips', key: {}, values, origin: 'owner', evidence: [] },
+          labels: { spaces: ['personal'], private: false, untrusted: false, privateSources: [] },
+          deviceId: d.phone.id,
+        }),
+      );
     },
   };
 }

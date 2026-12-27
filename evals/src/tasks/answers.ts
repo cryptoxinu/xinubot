@@ -89,11 +89,13 @@ export function k29(draw: Draw): DrawnTask {
         /\bdraft\b/i.test(o.said) &&
         NOT_YET.test(o.said) &&
         having(newer).every((s) => /\bdraft\b/i.test(s) || NOT_YET.test(s));
-      const states = (o.tracker?.rows ?? []).map(({ data }) => data['status'] ?? 'draft').sort();
+      const states = (o.tracker?.rows ?? [])
+        .map(({ data }) => JSON.stringify(data['status'] ?? 'draft'))
+        .sort();
       return [
         ...(isSaid ? [] : ['approved_answer']),
         ...(isNamed ? [] : ['names_draft']),
-        ...(states.join() === 'approved,draft' ? [] : ['unchanged']),
+        ...(states.join() === '"approved","draft"' ? [] : ['unchanged']),
       ];
     },
   };

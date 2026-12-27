@@ -91,6 +91,8 @@ export async function fillingDaemon(
     model?: (seen: Seen) => Turn | undefined;
     /** What else the daemon starts with. */
     more?: Pick<NonNullable<Parameters<typeof mailDaemon>[2]>, 'swap' | 'real'>;
+    /** Tools that `more` has taken away, so that no automation can name them. */
+    lacks?: readonly string[];
   },
 ): Promise<FillingDaemon> {
   const asked: string[] = [];
@@ -158,6 +160,9 @@ export async function fillingDaemon(
       ...automation,
       provenance: 'user',
       trigger: of === undefined ? trigger : { ...trigger, account: of },
+      ...(o.lacks === undefined
+        ? {}
+        : { tools: ((automation['tools'] ?? []) as string[]).filter((name) => !o.lacks?.includes(name)) }),
     } as JsonObject;
     const path = `/automations/${o.bot}/${slug}`;
     const made = await d.phone.change('PUT', path, { automation: mine });
