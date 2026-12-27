@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Labels } from '@xinu/proto';
+import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
+import { automationForbidsTools } from '../policy/settings.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { type PrefixTexts, assemble } from '../prompt/assemble.ts';
 import type { Prefix, PromptSources } from '../prompt/types.ts';
@@ -93,7 +95,7 @@ export class Sessions {
   }
 
   /** Builds the prefix of a new session from the files as they are now, with the labels that the session begins with. */
-  async build(bot: string, space: string): Promise<BuiltPrefix> {
+  async build(bot: string, space: string, run?: Run): Promise<BuiltPrefix> {
     const { sources, harness, log } = this.#p;
     const s = sources();
     const [owner, identity, memory, indexes] = await Promise.all([
@@ -108,7 +110,11 @@ export class Sessions {
       ...{ memory: memory.memory, spaceIndex: memory.spaceIndex },
       ...{ skills: indexes.skills, connectors: indexes.connectors },
     };
-    const { prefix, over } = assemble({ tools: s.tools(bot), texts });
+    const withoutTools = run !== undefined && this.#p.store().readTx((r) => automationForbidsTools(r, run));
+    const { prefix, over } = assemble({
+      tools: withoutTools ? { core: [], pinned: [] } : s.tools(bot),
+      texts,
+    });
     if (over.length > 0) log().info('prompt.over', { bot, parts: over.join(), ...prefix.tokens });
     const labels = [owner, identity, memory, indexes].map((x) => x.labels).reduce(unionLabels);
     return { prefix, labels };

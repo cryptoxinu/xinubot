@@ -6,6 +6,7 @@ import { XinuError, errorFields } from '../errors.ts';
 import type { Lost } from '../models/errors.ts';
 import type { ContextPolicy, ModelControl, ModelInfo, ModelRef, Skipped } from '../models/types.ts';
 import { PER_REQUEST, type Pictures } from '../pictures/types.ts';
+import { automationForbidsTools } from '../policy/settings.ts';
 import type { Prefix } from '../prompt/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -788,6 +789,9 @@ export class NativeRuntime implements AgentRuntime {
 
     const calls = callsOf(output);
     if (calls.length > 0) {
+      // An unsolicited call must not even look up a deferred tool on a server.
+      if (this.#p.store().readTx((r) => automationForbidsTools(r, turn.ctx.run)))
+        return failed({ code: 'policy_blocked', message: 'This automation has no tools.', retryable: false });
       const results = yield* this.#call(turn, calls);
       if (turn.ctx.signal.aborted) return done('interrupted');
       const wait = waitOf(results);

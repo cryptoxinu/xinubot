@@ -15,7 +15,7 @@ import { hardBlock } from './hard-blocks.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { bareSubject } from './readers.ts';
-import { isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
+import { automationForbidsTools, isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
 import { refusalFor } from './untold.ts';
 
@@ -91,6 +91,7 @@ const staysHere = (c: Case): boolean =>
 /** What an automation began has the tools that its version names and what tells the owner, and so has all below it. */
 function inAutomation(c: Case): boolean {
   const { a, t, run } = c;
+  if (automationForbidsTools(t, run)) return false;
   const root = run.rootId === run.id ? run : findRun(t, run.rootId);
   const work = root === null ? null : automationWork(t, root);
   return work === null || ALWAYS_THERE.has(a.tool) || names(work.tools, a.tool, a.operation);

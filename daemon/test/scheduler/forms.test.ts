@@ -19,6 +19,33 @@ const page: Trigger = {
   ...{ extract: { type: 'text' }, state: 'changed', cooldown: 0 },
 };
 
+test('github.tools: a notice permits only a prompt without tools, even in a group', () => {
+  const notice: Trigger = {
+    ...{ kind: 'event_source', source: { type: 'registered', name: 'github', params: {} } },
+    ...{ extract: { type: 'text' }, state: 'new_items', cooldown: 0 },
+  };
+  const group: Trigger = { kind: 'group', any: [page, notice] };
+  for (const trigger of [notice, group]) {
+    const valid = automation({ prompt, trigger });
+    assert.deepEqual(parseAutomation(automationText(valid)), valid);
+    for (const tool of ['github', 'github.read', 'mcp:github', 'spawn_task', 'shell', 'tool_call'])
+      assert.throws(() => readAutomation({ ...valid, tools: [tool] }), /GitHub notices/);
+    const other: Partial<Automation>[] = [
+      { script },
+      { task: { name: 'read', inputs: {} } },
+      { job: { runner: 'other', params: {} } },
+      { prompt, gate },
+      { prompt, gate: { builtin: 'other', params: {} } },
+      { prompt, brief: true },
+    ];
+    for (const work of other)
+      assert.throws(() => readAutomation(automation({ trigger, ...work })), /GitHub notices/);
+  }
+  const source = { ...notice.source, name: 'another' };
+  const ordinary = automation({ prompt, trigger: { ...notice, source }, tools: ['shell'] });
+  assert.deepEqual(readAutomation(ordinary), ordinary);
+});
+
 test('forms.order: code first, then a check, then a model each time', () => {
   const once: Trigger = { kind: 'once', at: 1 };
   const table: [Form, Partial<Automation>][] = [
