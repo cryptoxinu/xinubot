@@ -125,7 +125,7 @@ export const modules = (o: {
   /** Only a test gives it: the bytes that are free on the disk. */
   freeForUpdate?: () => Promise<number>;
   /** Only a test gives it: the program of a try-out, and what is free for one. */
-  tries?: Pick<TryOutParts, 'program' | 'laid' | 'free'>;
+  tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free'>;
   /** Only a test gives it: where other programs of this Mac call. */
   hookPort?: number;
   /** Only a test gives it: how long the bots work on a new build before it is good. */
