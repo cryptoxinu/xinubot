@@ -12,7 +12,6 @@ import { calls, says } from '../../support/teach-day.ts';
 import {
   ASKS,
   OF_CARS,
-  awards,
   cars,
   compares,
   fares,
@@ -73,13 +72,19 @@ test(
   async (t) => {
     const d = await travelDay(t, {
       sites: (all) => {
-        delete all[LARKWING].signIn;
         all[RONDO].asksForPerson = true;
       },
     });
     const [, ...afterwards] = cars('Rondo');
     const { run, state } = await d.asks(
-      ...[await d.thread(), ASKS, takesUp(), opens('Rondo'), opens(LARKWING), ...awards(), ...fares()],
+      ...[
+        await d.thread(),
+        ASKS,
+        takesUp(),
+        opens('Rondo'),
+        lookup('close', { source: LARKWING, why: 'nothing_found' }),
+        ...fares(),
+      ],
       ...[...cars('Kestrel'), ...cars('Wayline'), opens('Rondo'), ...afterwards, compares()],
       says('Rondo is the best car.'),
     );
@@ -87,7 +92,7 @@ test(
     const lines = Object.fromEntries(d.cardLines(run).map((x) => [x.label, x]));
     assert.equal(lines['Rondo']?.note, 'Needs you: a puzzle');
     assert.match(JSON.stringify(lines['Rondo']), /"kind":"open_computer"/);
-    for (const label of [LARKWING, 'Farefinch', 'Kestrel', 'Wayline'])
+    for (const label of ['Farefinch', 'Kestrel', 'Wayline'])
       assert.equal(lines[label]?.state, 'done', JSON.stringify(lines[label]));
     assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'challenge'").length, 1);
     assert.deepEqual(d.hitsAt(RONDO), ['/']);
@@ -99,7 +104,7 @@ test(
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.heard.at(-1)?.slice(-3000));
     assert.match(d.table(run), /180 EUR/);
     assert.ok(!d.hitsAt(RONDO).includes('/touched'));
-    assert.equal(d.rows('SELECT end FROM task_runs WHERE run_id = ?', run)[0]?.['end'], 'done');
+    assert.equal(d.rows('SELECT end FROM task_runs WHERE run_id = ?', run)[0]?.['end'], 'partly');
   },
 );
 
