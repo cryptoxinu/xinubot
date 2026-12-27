@@ -3,11 +3,11 @@ import type { Json, JsonObject, Labels, SendTarget } from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
 import type { SpaceContext } from '../bots/space-context.ts';
 import { SPACE_NAMES } from '../bots/names.ts';
-import { sourceRef } from '../connections/registry.ts';
 import { intentIn } from '../engine/intent.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { ModelChoice } from '../model-control/module.ts';
+import { toldTo } from '../policy/disclosure.ts';
 import { repliedToRule } from '../policy/registries.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -138,7 +138,7 @@ export class Pipeline {
       unionLabels(this.#p.labels(by.threadId), { ...NONE, spaces: [by.space] }),
       excerpt,
       ownLast,
-      account,
+      toldTo(account.id, handles),
     );
 
     const ask = {
@@ -576,7 +576,15 @@ export class Pipeline {
           quiet: true,
         },
         ...{ key: `${d.id}:${d.rev}:${resolved.voice}`, recipients, resolved, ask, excerpt },
-        labels: around(labels, excerpt, ownLast, account),
+        labels: around(
+          labels,
+          excerpt,
+          ownLast,
+          toldTo(
+            account.id,
+            recipients.map((x) => x.handle),
+          ),
+        ),
         ownLast: ownLast.slice(0, MOST_OWN_LAST),
       },
       signal,
@@ -676,14 +684,9 @@ function chosenBefore(r: Reader, account: string, conversation: string | null): 
   const { recipients } = JSON.parse(String(row['context'])) as DraftContext;
   return { audience: String(row['thread_audience']), recipients };
 }
-/** The labels of a chat, with those of the thread and of the owner's own messages that are read for a draft. */
-const around = (
-  chat: Labels,
-  excerpt: Excerpt | null,
-  ownLast: readonly string[],
-  account: Account,
-): Labels =>
+/** The labels of a chat, with those of the thread and of the owner's own messages that are read for a draft (`told`). */
+const around = (chat: Labels, excerpt: Excerpt | null, ownLast: readonly string[], told: string): Labels =>
   [
     excerpt?.labels ?? NONE,
-    ownLast.length === 0 ? NONE : { ...NONE, private: true, privateSources: [sourceRef(account.id)] },
+    ownLast.length === 0 ? NONE : { ...NONE, private: true, privateSources: [told] },
   ].reduce(unionLabels, chat);

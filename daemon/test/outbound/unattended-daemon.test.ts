@@ -31,7 +31,7 @@ interface Desk extends MailDaemon {
   wentOut(slug: string): Promise<string[] | undefined>;
 }
 /** A conversation with Dana, whom the bot may answer there without the owner: they have signed that. */
-async function desk(t: TestContext, coversDisclosure = false): Promise<Desk> {
+async function desk(t: TestContext): Promise<Desk> {
   const turns: Turn[] = [];
   const x = await mailDaemon(
     t,
@@ -51,7 +51,12 @@ async function desk(t: TestContext, coversDisclosure = false): Promise<Desk> {
     ...{ id: 'm-1', thread: 't-1', at: d.host.clock.now() - HOUR, subject: 'The plan' },
     ...{ text: 'When does the plan come?', headers: proofLines('google', 'firm.example') },
   });
-  await mayAnswerDana(d, account, 't-1', coversDisclosure);
+  // What the owner has told Dana before, in another conversation, goes into the writing of each answer to them.
+  mails.box(samAtWork).sent({
+    ...{ id: 's-1', thread: 's-1', at: d.host.clock.now() - 24 * HOUR, subject: 'The hall' },
+    text: 'The hall is free on Thursday, and I will meet you there at nine.',
+  });
+  await mayAnswerDana(d, account, 't-1');
   const app = automationApp(d.phone);
   return {
     ...{ ...x, account },
@@ -129,8 +134,11 @@ test('daemon.routine_sends: work at its time reads a mail, answers it by the gra
   assert.deepEqual(await x.wentOut('routine'), SENT);
 });
 
-/** Work that starts by a mail of Dana, and then one comes. Gives when the mailbox was last looked at. */
-async function comes(x: Desk): Promise<() => number> {
+/**
+ * Work that starts by a mail of Dana, and then one comes: in the conversation that the bot answers, or in another one. Gives
+ * when the mailbox was last looked at.
+ */
+async function comes(x: Desk, thread = 't-1'): Promise<() => number> {
   const { d, mails, account } = x;
   await switchMail(d, account, 'starts_work');
   await x.make(
@@ -145,18 +153,18 @@ async function comes(x: Desk): Promise<() => number> {
   };
   await until('it knows its place', () => looked() > 0);
   assert.deepEqual(mails.taken, []);
-  x.answers('m-2');
+  x.answers(thread === 't-1' ? 'm-2' : 'm-1');
   mails.box(samAtWork).put({
-    ...{ id: 'm-2', thread: 't-1', at: d.host.clock.now() + 10_000, subject: 'Re: The plan' },
+    ...{ id: 'm-2', thread, at: d.host.clock.now() + 10_000, subject: 'Re: The plan' },
     ...{ text: 'Is there any news of it?', headers: proofLines('google', 'firm.example') },
   });
   await d.waited(MINUTE + 1000);
   return looked;
 }
 
-// The run of a trigger has the whole mailbox among its private sources, and not this conversation alone (CHANGES 1304).
-test('daemon.trigger_sends: a mail that comes starts the work, which answers it once by a grant that covers private things', async (t) => {
-  const x = await desk(t, true);
+// Its run has this conversation among its private sources, and not the whole mailbox (CHANGES 1408).
+test('daemon.trigger_sends: a mail that comes starts the work, which answers it once by the grant of the owner', async (t) => {
+  const x = await desk(t);
   const { d, mails } = x;
   const looked = await comes(x);
   assert.deepEqual(await x.over('named', 1), ['done'], d.lines.slice(-8).join(''));
@@ -170,10 +178,10 @@ test('daemon.trigger_sends: a mail that comes starts the work, which answers it 
   assert.deepEqual([await x.over('named', 1), mails.taken.length], [['done'], 1]);
 });
 
-/** The same with a grant that does not cover private things: its answer waits on this card. */
+/** The mail that starts it is of another conversation than the one that it answers, so its answer waits on this card. */
 async function waits(t: TestContext): Promise<{ x: Desk; card: DraftCard & { cardId: string } }> {
   const x = await desk(t);
-  await comes(x);
+  await comes(x, 't-2');
   const held = (): (DraftCard & { cardId: string }) | undefined => {
     const [row] = x.d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND state = 'open'");
     if (row === undefined) return undefined;
@@ -184,7 +192,7 @@ async function waits(t: TestContext): Promise<{ x: Desk; card: DraftCard & { car
   return { x, card: held() ?? assert.fail('it is gone') };
 }
 
-test('daemon.trigger_asks: by a grant that does not cover private things its answer waits, and once the owner sends it the work has done something', async (t) => {
+test('daemon.trigger_asks: with something of another conversation in it its answer waits, and once the owner sends it the work has done something', async (t) => {
   const { x, card } = await waits(t);
   const { d, mails } = x;
   assert.match(card.notSent ?? '', /This could tell others something private\./);
