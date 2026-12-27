@@ -181,6 +181,57 @@ private final class HeldClock: Clock {
     #expect(Words.reason(reason, about) == sentence)
   }
 
+  /// An app on the owner's Mac has no page to sign in at, and Xinu Host has nothing to grant.
+  @Test func whatIsOnTheMacIsPutRightThere() {
+    var about = Words.About(service: "Notes")
+    about.isOnMac = true
+    #expect(
+      Words.reason("host_permission", about)
+        == "macOS does not let Xinu Bot into Notes. On that Mac open System Settings, Privacy & Security, Automation, and turn on Notes under Xinu Bot."
+    )
+    #expect(
+      Words.reason("setup_incomplete", about)
+        == "Notes on your Mac is not what you allowed any more: another Mac, or another account. Look at it once more."
+    )
+    #expect(
+      Words.reason("server_unreachable", about)
+        == "Notes could not be reached on your Mac. Wake it, open Xinu Bot there, and try again.")
+  }
+
+  /// One tap on "Connect", one signature, and it works.
+  @Test func notesAreFoundOnTheMacAndThenOnlySigned() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = scene.flow(.service("apple_notes"))
+    await flow.connect(to: "personal")
+    #expect(flow.isDone, "the sheet makes room for the one that signs")
+    flow.closed()
+    try await eventually("the sheet") { scene.stage.signing != nil }
+    guard case .owner(let body)? = scene.stage.signing?.request, case .policy = body else {
+      Issue.record("something else is signed")
+      return
+    }
+    #expect(await scene.asked("/reauth").count == 1, "nobody pressed Check")
+    try await scene.workspace.submit(body, reason: "Confirm")
+    await scene.model.load()
+    #expect(flow.row?.words == .working && flow.row?.label == "On Desk")
+  }
+
+  @Test func whatStandsInTheWayOnTheMacIsSaidAndLookedAtAgain() async throws {
+    let scene = try await ConnectionsScene()
+    let asks = "macOS on Desk asks whether Xinu Bot may use Notes. Choose Allow there."
+    scene.demo.connections.turn { $0.missingOnMac = asks }
+    let flow = scene.flow(.service("apple_notes"))
+    await flow.connect(to: "personal")
+    #expect(flow.page == .guide && flow.missing == asks && !flow.isDone)
+    scene.demo.connections.turn { $0.missingOnMac = nil }
+    await flow.check()
+    #expect(flow.isDone)
+    // Whoever closes the sheet unsigned finds it again at the row.
+    let again = scene.flow(.detail, id: flow.id)
+    await again.repair()
+    #expect(again.isDone)
+  }
+
   /// Nobody keeps trying what never worked.
   @Test func aServerThatNeverAnsweredIsTriedByTheOwner() {
     var about = Words.About(service: "Lists")
@@ -842,7 +893,7 @@ private final class HeldClock: Clock {
     let scene = try await ConnectionsScene()
     #expect(
       scene.model.services.map(\.id)
-        == ["google", "microsoft", "imap", "notes", "lists", "mcp.address"])
+        == ["google", "microsoft", "imap", "apple_notes", "notes", "lists", "mcp.address"])
   }
 
   // MARK: Search

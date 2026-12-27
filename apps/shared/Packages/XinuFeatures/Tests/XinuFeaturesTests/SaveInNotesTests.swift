@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import XinuProtocol
 
@@ -30,6 +31,16 @@ import XinuProtocol
   @Test(arguments: [[], [MessageBlock.text(TextBlock(text: " \n"))]])
   func aMessageWithoutWordsHasNothingToSave(_ blocks: [MessageBlock]) {
     #expect(!isOffered(message(.bot, blocks)))
+  }
+
+  /// A text that a bot hands over for Notes keeps that mark on its card, and any other text has none.
+  @Test func aTextForNotesSaysSoOnItsCard() throws {
+    func card(_ body: String) throws -> TextCard {
+      try JSONDecoder().decode(TextCard.self, from: Data(body.utf8))
+    }
+    #expect(try card(#"{"markdown":"A tent","saveIn":"notes"}"#).saveIn == .notes)
+    #expect(try card(#"{"markdown":"A tent"}"#).saveIn == nil)
+    #expect(try card(#"{"markdown":"A tent","saveIn":"elsewhere"}"#).saveIn != .notes)
   }
 
   @Test func theOtherOffersStayAsTheyWere() {

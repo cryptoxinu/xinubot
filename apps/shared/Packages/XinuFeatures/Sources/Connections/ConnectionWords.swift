@@ -148,6 +148,8 @@ enum ConnectionWords {
     var keeps = false
     /// It never worked, so nobody tries it again but the owner.
     var isNew = false
+    /// An app on the owner's Mac, which macOS lets Xinu Bot into.
+    var isOnMac = false
     /// The host to which an address leads.
     var leadsTo: String?
   }
@@ -167,6 +169,8 @@ enum ConnectionWords {
     case "already_connected":
       x.space.map { "\(x.account) is already connected in \(Words.space($0))." }
         ?? "\(x.account) is already connected here."
+    case "setup_incomplete" where x.isOnMac:
+      "\(s) on your Mac is not what you allowed any more: another Mac, or another account. Look at it once more."
     case "setup_incomplete":
       x.account.isEmpty
         ? "This account needs its own set-up at \(s), once."
@@ -178,6 +182,8 @@ enum ConnectionWords {
     case "issuer_changed" where x.isNew: notAvailable(s)
     case "issuer_changed":
       "\(s) changed where it signs people in. Xinu Bot stopped until you have looked."
+    case "server_unreachable" where x.isOnMac:
+      "\(s) could not be reached on your Mac. Wake it, open Xinu Bot there, and try again."
     case "server_unreachable" where x.isNew: "\(s) does not answer. Try it again later."
     case "server_unreachable":
       x.since.map { "\(s) has not answered since \($0). Xinu Bot keeps trying." }
@@ -193,6 +199,8 @@ enum ConnectionWords {
     case "restore_not_proven": "Finish the backup step first. Then connect your accounts."
     case "drill_overdue":
       "Test your backup once, then add more accounts. Nothing on your Mac is replaced by the test."
+    case "host_permission" where x.isOnMac:
+      "macOS does not let Xinu Bot into \(s). On that Mac open System Settings, Privacy & Security, Automation, and turn on \(s) under Xinu Bot."
     case "host_permission": "Click Grant once in Xinu Host, at the Mac."
     case "access_unknown": "Xinu Bot could not tell what \(s) allows."
     case "no_server": "There is no MCP server at this address. Look at the address again."

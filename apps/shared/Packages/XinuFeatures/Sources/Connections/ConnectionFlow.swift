@@ -457,12 +457,13 @@ final class ConnectionFlow {
     if row.pendingId != nil { return try await lookAtWhatWaits() }
     let service = model.service(of: row)
     switch row.next {
+    // What macOS allows on the owner's own Mac is found out there, so nobody has to press "Check" first.
+    case .guide where service?.signIn == .macPermission, .mac: try await look()
     case .guide: show(.guide)
     case .key: show(.key)
     // With nothing to sign, only the daemon knows what is wrong.
     case .signature: if row.step == nil { try await look() } else { show(.guide) }
     case .resume: show(.detail)
-    case .mac: show(.trouble(Trouble(sentence: sentence("host_permission"))))
     case .code, .liveView, .unknown: show(.trouble(Trouble(sentence: sentence("not_supported"))))
     // A choice of an earlier sheet is gone with it, so the owner signs in again.
     case .signIn, .choose, nil:
@@ -580,6 +581,8 @@ final class ConnectionFlow {
       page = .guide
       missing = looked.missing
       ownPage = looked.url.flatMap { URL(string: $0) }
+      // The step that is left is the owner's signature, and its sheet says the rest.
+      if row?.pendingId != nil, row?.settings == nil { try await lookAtWhatWaits() }
     // The set-up is done, and the sign-in follows by itself.
     case "ready":
       if let row { try await go(on: row) }
@@ -609,16 +612,19 @@ final class ConnectionFlow {
   }
 
   private func lookAtWhatWaits() async throws {
-    guard let row, let thing = row.settings else {
+    guard let row, row.settings != nil || row.pendingId != nil else {
       return show(row?.step == nil ? .detail : .guide)
     }
     let choices: ToolChoices
     do {
-      choices = try ToolChoices(try await host.policy(), of: thing, waiting: row.pendingId)
+      // One without tools has only the change that waits.
+      choices = try ToolChoices(
+        try await host.policy(), of: row.settings ?? row.id, waiting: row.pendingId)
     } catch is ToolChoices.Unreadable {
       return show(.trouble(Trouble(sentence: ConnectionWords.unreadable)))
     }
     if choices.waiting.isEmpty, let change = choices.change { return sign(change, choices) }
+    if row.settings == nil { return show(row.step == nil ? .detail : .guide) }
     guard !choices.tools.isEmpty else { return show(.said(ConnectionWords.noTools(name))) }
     tools = choices
     show(.tools)
@@ -719,6 +725,7 @@ final class ConnectionFlow {
   func sentence(_ reason: String, _ details: JSONObject = [:]) -> String {
     let known = details["accountId"]?.text.flatMap { model.row($0) }
     var about = ConnectionWords.About(service: name)
+    about.isOnMac = service?.signIn == .macPermission
     // The account whose set-up was tried for this one.
     let first = model.connected.first { $0.service == row?.service && $0.id != id }
     about.account = (reason == "setup_incomplete" ? first : known)?.label ?? ""
@@ -754,6 +761,7 @@ final class ConnectionFlow {
     case "files_changed": .remove
     case "key_missing", "key_rejected": .enterKey
     case "restore_not_proven", "drill_overdue": canOpenBackup ? .openBackup : nil
+    case "host_permission" where service?.signIn == .macPermission: .checkAgain
     case "not_supported", "not_available", "host_permission", "issuer_changed": nil
     default: .signIn
     }
