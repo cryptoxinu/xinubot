@@ -66,6 +66,19 @@ test('second.words_last: only the last request or withdrawal in the owner’s wo
     assert.equal(wantsSecond(text), 'inside', text);
 });
 
+test('second.withdrawn: polite or wrapped withdrawals supersede a request', () => {
+  for (const withdrawal of [
+    'Never\nmind.',
+    'Please cancel the second opinion.',
+    'Please, cancel\nthe second opinion.',
+  ]) {
+    assert.equal(takesBack(withdrawal), true, withdrawal);
+    assert.equal(lastWish('Is this fair? Get a second opinion. ' + withdrawal), 'back');
+    assert.equal(lastWish('Get a second opinion\n' + withdrawal + '\nExplain the fees.'), 'back');
+    assert.equal(lastWish(withdrawal + ' Get a second opinion.'), 'inside');
+  }
+});
+
 test('second.words_steered: a withdrawal differs from steering that says nothing about the wish', () => {
   for (const text of ['Never\nmind.', 'Include fees. Never mind.', 'Cancel the second opinion. Explain why.'])
     assert.equal(lastWish(text), 'back', text);

@@ -76,6 +76,7 @@ const isBack = (text: string): boolean =>
     plain(text)
       .replaceAll(/[\p{P}\p{S}]/gu, '')
       .replaceAll(/\s+/g, ' ')
+      .replace(/^please /, '')
       .replace(/ please$/, ''),
   );
 
@@ -86,13 +87,21 @@ export const takesBack = (text: string): boolean => isBack(text) && ownWords(tex
 export function lastWish(text: string): Wish | 'back' {
   if (text.length <= 200 && !text.trim().includes('\n') && isWish(bare(text))) return 'alone';
   const own = ownWords(text);
-  const sentences = own.split(/(?<=[.!?;])\s+|\n+/);
-  for (const sentence of sentences.reverse()) {
-    if (isBack(sentence)) return 'back';
-    if (standsIn(sentence)) return 'inside';
+  for (const sentence of own.split(/(?<=[.!?;])\s+/).reverse()) {
+    const lines = sentence.split(/\n+/);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i] ?? '';
+      // A short withdrawal may wrap across lines, even after a request on the preceding line.
+      let words = line;
+      for (let j = i; words.length <= 60;) {
+        if (isBack(words)) return 'back';
+        if (++j === lines.length) break;
+        words += ' ' + (lines[j] ?? '');
+      }
+      if (standsIn(line)) return 'inside';
+    }
   }
-  // A short withdrawal can itself span two lines ("never\nmind").
-  return sentences.length > 1 && isBack(own) ? 'back' : null;
+  return null;
 }
 
 export function wantsSecond(text: string): Wish {
