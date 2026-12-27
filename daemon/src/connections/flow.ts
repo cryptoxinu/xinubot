@@ -24,7 +24,7 @@ import {
 import type { Parts } from './parts.ts';
 import { descriptorOf, guideOf, suiteOf } from './registry.ts';
 import { type Access, draftOf, serviceOf } from './renewal.ts';
-import { Registrations, waysBack } from './registrations.ts';
+import { Registrations, entersItself, waysBack } from './registrations.ts';
 import type { Removals } from './remove.ts';
 import {
   allRows,
@@ -173,9 +173,10 @@ export class Flow {
     const { guide } = await serviceOf(root);
     let registration = await this.#registrationOf(root, guide);
     const isRefused = (id: string): boolean => this.attempts.isRefused(root.id, id);
-    // The service does not know it any more, so this program enters itself once more.
-    if (q.client?.kind === 'dynamic' && isRefused(registration?.['client_id'] ?? ''))
-      registration = undefined;
+    // The service does not know it any more, so this program goes there anew. Only a guide stores an app of the owner,
+    // and it does so where the service wants one: whatever else is stored was entered by this program itself, also in
+    // the place of its document. What works goes on with the old one until the new sign-in is in force.
+    if (entersItself(q) && isRefused(registration?.['client_id'] ?? '')) registration = undefined;
     if (registration === undefined && (await this.#registers(q))) {
       const enter = async (): Promise<Record<string, string>> => {
         const { register: address } = await this.#access.endpointsOf(q);
@@ -184,6 +185,8 @@ export class Flow {
         return register(this.#p.ask, address, waysBack(q, redirect.kind));
       };
       registration = await this.#registrations.of(q, redirect.kind, { enter, isRefused });
+      if (q.client?.kind === 'metadata_document')
+        this.#p.log().info('connections.instead_of_document', { account: root.id });
     }
     if (registration === undefined && q.client?.kind !== 'metadata_document') {
       if (guide !== undefined) this.#guides.begin(root.id, guide);
