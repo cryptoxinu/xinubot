@@ -91,7 +91,17 @@ export const STAND_INS = {
 } as const;
 
 /** The jobs of `release-mac.yml` whose logs are read: all that ran before the check. */
-export const LOGS = ['host_app_build', 'mac_client_build', 'host_app_questions', 'host_app'] as const;
+export const LOGS = [
+  ...(['host_app_build', 'mac_client_build', 'directory_probe', 'host_app_questions', 'host_app'] as const),
+] as const;
+/**
+ * The folder for scratch files on a machine of GitHub, which is thrown away after the job. No job runs anywhere else, and
+ * an app from anywhere else has no proof of its build. The linker writes it into every program.
+ */
+export const ON_THE_RUNNER = /^\/var\/folders\//;
+
+/** What the owner hands in after the trials: the settings of GitHub, and what was tried on the signed draft. */
+export const BY_HAND = ['rooms', 'st69'] as const;
 
 /** ST-69: where, with which build, and what the agent tries on both apps. */
 export const PLACES = ['host', 'node'] as const;

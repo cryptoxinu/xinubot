@@ -8,6 +8,7 @@ import { idMaker } from '../ids.ts';
 import type { ModelFacts } from '../models/facts.ts';
 import { planDoors } from '../models/plan-door.ts';
 import type { ContextPolicy, ModelControl, ModelRef, Skipped } from '../models/types.ts';
+import { PlanLeaves } from '../runtime/plan-leaves.ts';
 import { planLanes } from '../runtime/runtimes.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
@@ -78,7 +79,12 @@ export function modelControlModule(): DaemonModule {
       const facts = (): ModelFacts | null => h.optional('modelFacts');
       const policy = () => h.port('policyChanges');
       const places = new Places({ clock, home: () => h.optional('homeRepo'), roster });
-      const resolver = new Resolver({ clock, places, roster, control: maybeControl, facts });
+      // R-637: the one place that decides whether a leave covers a run. The gates and the resolver only ask it; its
+      // `look` reads through the caller's own reader and writes nothing.
+      const planLeaves = new PlanLeaves({ store: () => h.store, clock });
+      const leaveCovers = (r: Reader, run: { id: string; attended: boolean }): boolean =>
+        planLeaves.look(r, run);
+      const resolver = new Resolver({ clock, places, roster, control: maybeControl, facts, leaveCovers });
       const changes = new Changes({
         clock,
         newId: idMaker(clock),
@@ -101,7 +107,8 @@ export function modelControlModule(): DaemonModule {
         answered: (ctx, a) => noteStandIn(ctx, { clock, control: maybeControl, store: () => h.store }, a),
         answeredBy: (a) => answeredBy(facts()?.all() ?? [], a),
         turnedDown: (t, run, by) => talk.turnedDown(t, run, by),
-        otherMaker: (r, where, o) => otherMaker(r, { clock, control: maybeControl, facts }, where, o),
+        otherMaker: (r, where, o) =>
+          otherMaker(r, { clock, control: maybeControl, facts, leaveCovers }, where, o),
         nameOf: (ref) => shownName(facts()?.all() ?? [], ref),
         chosenAt: (r, run) => chosenAt(r, resolver, run),
         askForWriting: (t, a) => talk.askForWriting(t, a),

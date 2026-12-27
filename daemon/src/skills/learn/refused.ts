@@ -1,12 +1,16 @@
 import type { Reader } from '../../engine/rows.ts';
 import { digests, putTombstone } from '../../memory/tombstones.ts';
 import type { Tx } from '../../store/index.ts';
-import type { Finding } from './collect.ts';
+import type { Finding, Place } from './collect.ts';
 
 /** So long a "No" holds (rules 22 and 35). */
 export const REFUSED_MS = 90 * 86_400_000;
 const PROPOSED = 'skill_proposal';
 const OFFERED = 'learn_offer';
+
+/** What was refused belongs to the bot and the space whose cases it had: the same key elsewhere is another finding. */
+const placed = (digest: (text: string) => string, { bot, space }: Place, key: string): string =>
+  digest(`${bot}\n${space}\n${key}`);
 
 interface Refused {
   keys: ReadonlySet<string>;
@@ -25,9 +29,14 @@ export function refusedOnes(r: Reader, now: number): Refused {
   };
 }
 /** The same finding with one more case is still the same one. */
-export function isRefused(r: Reader, f: Pick<Finding, 'key' | 'refs'>, { keys, refs }: Refused): boolean {
-  if (keys.has(f.key)) return true;
+export function isRefused(
+  r: Reader,
+  at: Place,
+  f: Pick<Finding, 'key' | 'refs'>,
+  { keys, refs }: Refused,
+): boolean {
   const digest = digests(r);
+  if (keys.has(placed(digest, at, f.key))) return true;
   const known = f.refs.filter((id) => refs.has(digest(id))).length;
   return known > 0 && known * 2 >= f.refs.length;
 }
@@ -40,8 +49,10 @@ export function refuseProposal(
   t: Tx,
   o: {
     id: string;
+    bot: string;
     evidence: readonly string[];
-    findings: readonly Pick<Finding, 'key' | 'refs'>[];
+    /** Of this bot, each with the space that it was found in. */
+    findings: readonly (Pick<Finding, 'key' | 'refs'> & { space: string })[];
     at: number;
   },
 ): void {
@@ -51,7 +62,9 @@ export function refuseProposal(
     ...{ id: o.id, kind: PROPOSED, reason: '', mode: 'suppress', at: o.at },
     match: {
       refs: [],
-      keyDigests: o.findings.filter((f) => f.refs.filter((id) => cited.has(id)).length > 1).map((f) => f.key),
+      keyDigests: o.findings
+        .filter((f) => f.refs.filter((id) => cited.has(id)).length > 1)
+        .map((f) => placed(digest, { bot: o.bot, space: f.space }, f.key)),
       valueDigests: [...cited].map(digest),
     },
   });

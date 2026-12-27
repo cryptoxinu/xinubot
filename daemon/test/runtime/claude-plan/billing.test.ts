@@ -19,7 +19,7 @@ import { openDataDir } from '../../../src/store/datadir.ts';
 import type { OpenedStore } from '../../../src/store/index.ts';
 import { signed } from '../../support/engine-start.ts';
 import { quickStore } from '../../support/quick-store.ts';
-import { withoutHost } from '../../support/without-host.ts';
+import { withoutHost } from '../../../src/policy/host-view.ts';
 
 const ACCOUNT = 'acc_00000000000000000000000001';
 

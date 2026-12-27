@@ -25,6 +25,20 @@ const A_DAY = SLOTS.reduce((n, s) => n + s.things, 0);
 /** The Mac wakes so long after something was due, and stays awake for longer than what was missed waits then. */
 const LATE = 2 * MINUTE;
 const AWAKE = 3 * MINUTE;
+/** What tells the owner something. */
+const PARTS = ['scheduler', 'push', 'attention'];
+/**
+ * Minutes pass at one stroke here, so whatever asks Xinu Host or starts in that moment has no answer in its time. That is
+ * no fault of the month, unless it is said of one of the three parts. Any other error is one.
+ */
+const isOfTheClock = (line: string): boolean => {
+  // Nobody has signed in to it here.
+  if (line.includes('claude-plan')) return true;
+  const { event, module, error } = JSON.parse(line) as { event: string; module?: string; error?: string };
+  // These say in their own words that Xinu Host did not answer. The scheduler asks it how busy the Mac is, and goes on.
+  if (event.endsWith('.host_probe') || event === 'dates.source') return true;
+  return error === 'timeout' && !PARTS.some((part) => module === part || event.startsWith(`${part}.`));
+};
 /** Each thing is a run of the scheduler, a card and perhaps a push, and the other tests share the machine. */
 const PATIENCE = 60_000;
 
@@ -39,8 +53,7 @@ test('attention.budget_month: a month at four times the normal day never rings m
         effectOf: () => 'free',
       }),
   });
-  for (const part of ['scheduler', 'push', 'attention'])
-    assert.equal(await d.host.need(part), 'ready', d.lines.slice(-8).join(''));
+  for (const part of PARTS) assert.equal(await d.host.need(part), 'ready', d.lines.slice(-8).join(''));
   d.store.tx((tx) => tx.prepare("UPDATE devices SET time_zone = 'UTC' WHERE kind = 'phone'").run([]));
   await d.phone.change('POST', '/push/register', {
     ...{ kind: 'alert', token: 'the-phone', environment: 'production', topic: 'bot.xinu.test' },
@@ -77,9 +90,9 @@ test('attention.budget_month: a month at four times the normal day never rings m
 
   /** What was held back in the last week, as the page shows it, is every card that did not ring, and no other. */
   const checkHeld = async (): Promise<HeldBackAnswer['rows']> => {
-    // The page counts its week from the moment at which it is asked, a little later than this. What came right on
-    // that edge may be on either side of it, so the hour there is left out.
-    const from = now() - 7 * DAY + HOUR;
+    // The daemon looks at its own clock a moment later, so nothing may lie where the week begins.
+    d.later(HOUR);
+    const from = now() - 7 * DAY;
     const { rows } = (await d.phone.call('GET', '/attention/held?days=7')) as unknown as HeldBackAnswer;
     const offered = cards().filter((c) => c.at >= from);
     const silent = offered.filter((c) => !rang.includes(c.id)).map((c) => c.id);
@@ -93,6 +106,19 @@ test('attention.budget_month: a month at four times the normal day never rings m
     return rows;
   };
 
+  /**
+   * No time passes at one stroke while a push is on its way: its key would come too late, and it would go out a minute
+   * after that.
+   */
+  const atRest = (): Promise<void> =>
+    until(
+      'nothing is on its way',
+      () =>
+        apple.busy === 0 &&
+        count("SELECT count(*) AS n FROM pushes WHERE state IN ('waiting', 'sending')") === 0,
+      PATIENCE,
+    );
+
   let due = 0;
   for (let day = 0; day < DAYS; day++) {
     perDay.push(0);
@@ -100,12 +126,14 @@ test('attention.budget_month: a month at four times the normal day never rings m
       due += things;
       const at = start + day * DAY + hour * HOUR;
       const wanted = due;
+      await atRest();
       await d.waited(at + LATE - now());
       await until(
         'it is due',
         () => count(`SELECT count(*) AS n FROM occurrences WHERE due_at >= ${at}`) >= things,
         PATIENCE,
       );
+      await atRest();
       await d.waited(AWAKE);
       await until(
         `all is told of day ${day + 1} at ${hour}`,
@@ -121,28 +149,40 @@ test('attention.budget_month: a month at four times the normal day never rings m
           ) === wanted,
         PATIENCE,
       );
-      await until(
-        'nothing is on its way',
-        () =>
-          apple.busy === 0 &&
-          count("SELECT count(*) AS n FROM pushes WHERE state IN ('waiting', 'sending')") === 0,
-        PATIENCE,
-      );
-      for (const p of apple.alerts.slice(opened)) {
+      await atRest();
+      // The line about the night can come while these are opened. Then it is one of the next.
+      const came = apple.alerts.slice(opened);
+      opened += came.length;
+      for (const p of came) {
         const body = await box.open(d.phone.id, p.payload);
         rang.push(body.cardId ?? body.url);
         perDay[day] = (perDay[day] ?? 0) + 1;
       }
-      opened = apple.alerts.length;
     }
     if ((day + 1) % 7 === 0) await checkHeld();
   }
 
   assert.equal(cards().length, DAYS * A_DAY);
+  /** What counted as a ring on a day that has another number of them, and what became of it. */
+  const counted = perDay.flatMap((n, day) =>
+    n === MOST
+      ? []
+      : d
+          .rows(
+            `SELECT l.item_id, l.kind, l.channel, l.reason, l.created_at, p.state, p.reason AS why FROM attention_log l
+             LEFT JOIN pushes p ON p.subject LIKE '%' || l.item_id
+             WHERE l.channel <> 'card' AND l.created_at >= ? AND l.created_at < ? ORDER BY l.id`,
+            ...[start + day * DAY, start + (day + 1) * DAY],
+          )
+          .map(
+            (x) =>
+              `day ${day + 1}, ${n} rang: ${JSON.stringify({ ...x, rang: rang.includes(String(x['item_id'])) })}`,
+          ),
+  );
   assert.deepEqual(
     perDay,
     Array.from({ length: DAYS }, () => MOST),
-    'there was more to tell on each day than may ring, and never one more did',
+    `there was more to tell on each day than may ring, and never one more did\n${counted.join('\n')}`,
   );
   assert.equal(new Set(rang).size, rang.length, 'nothing rang twice');
   const night = cards().filter((c) => new Date(c.at).getUTCHours() < 7);
@@ -161,8 +201,9 @@ test('attention.budget_month: a month at four times the normal day never rings m
     `I held back ${rows.length} things in the last 7 days: ${by('quiet_hours')} came while it was quiet and ${by('budget')} came after the last notification of a day. Everything is in the inbox and in its talk.`,
   );
   assert.equal(d.script.seen.length, 0);
+  for (const part of PARTS) assert.equal(await d.host.need(part), 'ready', part);
   assert.deepEqual(
-    d.lines.filter((l) => l.includes('"level":"error"') && !l.includes('claude-plan')),
+    d.lines.filter((l) => l.includes('"level":"error"') && !isOfTheClock(l)),
     [],
   );
 });

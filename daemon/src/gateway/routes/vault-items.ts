@@ -1,0 +1,362 @@
+import type {
+  OwnerBody,
+  SignedOperation,
+  VaultAddAnswer,
+  VaultAddRequest,
+  VaultAskAnswer,
+  VaultAskRequest,
+  VaultChoiceRequest,
+  VaultEnvelope,
+  VaultEnvelopeAnswer,
+  VaultGivenItem,
+  VaultItemAnswer,
+  VaultItemsAnswer,
+  VaultKeysAnswer,
+  VaultKeysQuery,
+  VaultLocksAnswer,
+  VaultLocksQuery,
+  VaultLocksRequest,
+  VaultWord,
+  VaultWordsAnswer,
+  VaultWordsQuery,
+} from '@xinu/proto';
+import { keyIdOf } from '@xinu/proto/keys';
+import { originOf } from '@xinu/proto/origin';
+import { XinuError } from '../../errors.ts';
+import { SPACES } from '../../bots/names.ts';
+import type { CallContext } from '../../ports.ts';
+import { type RouteInput, mount } from '../../routes.ts';
+import type { SqlDriver, Tx } from '../../store/index.ts';
+import { asksIn, hostHas, paperIs } from '../../vault/asks.ts';
+import { noAddress, wanted, writeChoice } from '../../vault/choice.ts';
+import type { Chosen } from '../../vault/choices.ts';
+import { chip } from '../../vault/chip.ts';
+import type { Taken } from '../../vault/intake.ts';
+import { mustShow, readTake, sourceOf } from '../../vault/items.ts';
+import { KINDS } from '../../vault/kinds.ts';
+import { withoutSecrets } from '../../vault/left-out.ts';
+import { envelopeOf, listItems, readItem } from '../../vault/list.ts';
+import { locksAfter, stage } from '../../vault/rekey.ts';
+import { wereAlways } from '../../vault/restore.ts';
+import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
+import { isBlind, spaceOf } from '../accept.ts';
+import { asJson, type Parts } from '../parts.ts';
+import { Visibility } from '../private.ts';
+import { onCardAnswer } from '../mount.ts';
+import { visibleCard } from './cards.ts';
+import { threadIn } from './vault.ts';
+
+type Reader = Pick<SqlDriver, 'prepare'>;
+
+const signedAs = <K extends OwnerBody['kind']>(
+  c: CallContext,
+  kind: K,
+): Extract<OwnerBody, { kind: K }> | undefined =>
+  c.signed?.kind === kind ? (c.signed as Extract<OwnerBody, { kind: K }>) : undefined;
+
+const cannotOpen = (): XinuError =>
+  new XinuError('needs_device', 'This device cannot open the vault. Use one that approves.');
+const gone = (): XinuError => new XinuError('conflict', 'This form is no longer open.');
+
+/** The site that the owner typed, as every part here writes it. */
+function siteOf(site: string): string {
+  const its = originOf(site);
+  if ('fault' in its) throw noAddress(its.fault);
+  return its.origin;
+}
+
+/** The fields as the kind has them. Those that were left empty are not kept, and no open one holds a secret. */
+function typedOf(o: VaultGivenItem): ReturnType<typeof withoutSecrets> {
+  const { secret, plain } = KINDS[o.kind];
+  const fields = o.fields.filter((f) => f.value.trim() !== '');
+  const names = new Set(fields.map((f) => f.name));
+  if (names.size !== fields.length || [...names].some((n) => !secret.includes(n) && !plain.includes(n)))
+    throw new XinuError('invalid_argument', 'These fields do not fit the kind.');
+  if (![...(secret.length === 0 ? plain : secret)].some((n) => names.has(n)))
+    throw new XinuError('invalid_argument', 'There is nothing in the form to keep.');
+  const site = o.site?.trim() ?? '';
+  return withoutSecrets({
+    ...{ kind: o.kind, title: o.title?.trim() ?? '', fields },
+    ...(site === '' ? {} : { site: siteOf(site) }),
+  });
+}
+
+/** The vault as the owner's devices list it, open it and choose for it. No answer here holds a value. */
+export function mountVaultItems(p: Parts): void {
+  const h = p.host;
+  const { words } = p;
+
+  const shown = (r: Reader, item: string, c: CallContext): void => {
+    const seen = new Visibility(r, c.deviceId);
+    mustShow(r, item, (id) => seen.thread(id));
+  };
+  const answer = (r: Reader, item: string): VaultItemAnswer => ({ item: readItem(r, item), log: [] });
+
+  mount<RouteInput, VaultItemsAnswer>('GET /vault/items', {
+    handle(t, _, c) {
+      const seen = new Visibility(t, c.deviceId);
+      const items = listItems(t, (id) => seen.thread(id));
+      const were = wereAlways(t, (id) => seen.thread(id));
+      const [owner, lock] = [ownerKeyOf(t), lockOf(t, c.deviceId)];
+      const [host, paper] = [hostHas(t, owner?.pub), paperIs(t)];
+      const asks = asksIn(t).map((x) => x.deviceId);
+      return {
+        status: 200,
+        response: {
+          ...{ items, setUp: owner !== null, opens: lock !== null },
+          ...(owner === null ? {} : { ownerPub: owner.pub }),
+          ...(lock === null ? {} : { key: lock.key }),
+          ...(host === null ? {} : { host }),
+          ...(paper === null ? {} : { paper }),
+          ...(asks.length === 0 ? {} : { asks }),
+          ...(were.length === 0 ? {} : { wereAlways: were }),
+        },
+      };
+    },
+  });
+
+  mount<RouteInput, VaultItemAnswer>('GET /vault/items/{id}', {
+    handle(t, { params }, c) {
+      const item = params['id'] ?? '';
+      shown(t, item, c);
+      return { status: 200, response: answer(t, item) };
+    },
+  });
+
+  /** A version with what this device opens it with. */
+  function openFor(t: Tx, c: CallContext, envelope: VaultEnvelope): VaultEnvelopeAnswer {
+    const owner = ownerKeyOf(t);
+    const ownerWrap = c.kind === 'phone' || c.kind === 'mac' ? wrapFor(t, c.deviceId) : null;
+    if (owner === null || ownerWrap === null) throw cannotOpen();
+    if (envelope.owner === undefined)
+      throw new XinuError('vault_unavailable', 'Your Mac is still closing this item for you. Try again.');
+    if (envelope.owner.key !== keyIdOf(owner.pub))
+      throw new XinuError(
+        'vault_unavailable',
+        'Only a device that you no longer have could open this. Remove it and give the value again.',
+      );
+    const { item, kind } = envelope;
+    h()
+      .port('audit')
+      .append(t, { kind: 'vault', body: { item, kind, by: c.deviceId, what: 'opened' } });
+    return { envelope, ownerPub: owner.pub, ownerWrap };
+  }
+
+  mount<RouteInput, VaultEnvelopeAnswer>('GET /vault/items/{id}/envelope', {
+    /** The device needs the key of the Mac only for "Always", so showing works while Xinu Host does not answer. */
+    async prepare(): Promise<string | undefined> {
+      const helper = h().optional('helper');
+      return helper?.call('vault.keys', {}).then(
+        (keys) => keys.hostPub,
+        () => undefined,
+      );
+    },
+    handle(t, { params }, c, prepared) {
+      const item = params['id'] ?? '';
+      shown(t, item, c);
+      const hostPub = prepared as string | undefined;
+      const open = openFor(t, c, envelopeOf(t, item));
+      return { status: 200, response: { ...open, ...(hostPub === undefined ? {} : { hostPub }) } };
+    },
+  });
+
+  /** What the owner had written, for "Put back" once Xinu Host has let go of the key: the device opens it itself. */
+  mount<RouteInput<unknown, VaultWordsQuery>, VaultWordsAnswer>('GET /vault/items/{id}/words', {
+    handle(t, { params, query }, c) {
+      const item = params['id'] ?? '';
+      shown(t, item, c);
+      const source = sourceOf(query);
+      threadIn(t, source, c.deviceId);
+      const { envelope, said } = readTake(t, item, source, null);
+      return { status: 200, response: { open: openFor(t, c, envelope), said } };
+    },
+  });
+
+  mount<RouteInput<SignedOperation>, object>('POST /vault/setup', {
+    async prepare({ body }, c) {
+      const signed = signedAs(c, 'vault_setup');
+      if (signed === undefined) throw new XinuError('needs_approval', 'this needs a signature');
+      await h().port('vault').setUp(signed, body.authority);
+    },
+    handle: () => ({ status: 200, response: {} }),
+    after: () => h().port('vault').settle(),
+  });
+
+  mount<RouteInput<SignedOperation>, object>('POST /vault/device', {
+    handle(t, _, c) {
+      const signed = signedAs(c, 'vault_device');
+      if (signed === undefined) throw new XinuError('needs_approval', 'this needs a signature');
+      addDevice(t, signed, { clock: h().clock, audit: h().port('audit') });
+      return { status: 200, response: {} };
+    },
+  });
+
+  mount<RouteInput<unknown, VaultKeysQuery>, VaultKeysAnswer>('GET /vault/keys', {
+    prepare: ({ query }) => h().port('vault').keysFor(query.nonce),
+    handle(t, _, c, said) {
+      const [owner, lock] = [ownerKeyOf(t), lockOf(t, c.deviceId)];
+      return {
+        status: 200,
+        response: {
+          ...{ said: said as VaultWord, holders: holdersOf(t) },
+          ...(owner === null || lock === null ? {} : { ownerPub: owner.pub, ownerWrap: lock.wrap }),
+          ...(h().port('vault').keyWaits(t) ? { afterUpdate: true } : {}),
+        },
+      };
+    },
+  });
+
+  mount<RouteInput<VaultAskRequest>, VaultAskAnswer>('POST /vault/ask', {
+    handle(t, { body }, c) {
+      return { status: 200, response: { opens: h().port('vault').ask(t, c.deviceId, body.ask) } };
+    },
+    after: ({ opens }, c) => (opens ? undefined : h().port('vault').letIn(c.deviceId)),
+  });
+
+  mount<RouteInput<unknown, VaultLocksQuery>, VaultLocksAnswer>('GET /vault/locks', {
+    handle(t, { query }, c) {
+      if (wrapFor(t, c.deviceId) === null) throw cannotOpen();
+      return { status: 200, response: locksAfter(t, query.after) };
+    },
+  });
+
+  mount<RouteInput<VaultLocksRequest>, object>('POST /vault/locks', {
+    handle(t, { body }, c) {
+      stage(t, c.deviceId, body.locks);
+      return { status: 200, response: {} };
+    },
+  });
+
+  mount<RouteInput<SignedOperation>, object>('POST /vault/rekey', {
+    async prepare({ body }, c) {
+      const signed = signedAs(c, 'vault_rekey');
+      if (signed === undefined) throw new XinuError('needs_approval', 'this needs a signature');
+      await h().port('vault').rekey(signed, body.authority);
+    },
+    handle: () => ({ status: 200, response: {} }),
+    // What came in while the key changed waits to be sealed for the new one.
+    after: () => h().port('vault').settle(),
+  });
+
+  mount<RouteInput<VaultChoiceRequest>, { item: string }>('POST /vault/items/{id}/choice', {
+    prepare({ params, body }, c): Promise<Chosen> {
+      const item = params['id'] ?? '';
+      return h()
+        .port('vault')
+        .choose(c.deviceId, (t) => {
+          shown(t, item, c);
+          return wanted(t, item, body, signedAs(c, 'vault_choice'));
+        });
+    },
+    // Xinu Host holds it, and the row does not say so.
+    undo: () => h().port('vault').settleSoon(),
+    handle(t, _, c, prepared) {
+      const { want, held } = prepared as Chosen;
+      // Without an answer of Xinu Host the row is marked as closing, and that is what the owner sees.
+      if (held !== null)
+        writeChoice(t, want, held, { clock: h().clock, audit: h().port('audit'), by: c.deviceId });
+      p.devices.ownerActed(t, c.deviceId);
+      return { status: 200, response: { item: want.item } };
+    },
+    present: (t, { item }) => asJson(answer(t, item)),
+  });
+
+  /** What is kept for a repeat: which item, never what it is called, as that has to go when the item goes (VK-9). */
+  type Added = { item: string; threadId?: string } & Pick<VaultAddAnswer, 'messageId' | 'runId' | 'leftOut'>;
+  /** The form that asks, while it is open. */
+  const formOf = (r: Reader, cardId: string, c: CallContext) => {
+    const card = visibleCard(r, cardId, c.deviceId);
+    if (card.kind !== 'secret_form') throw new XinuError('not_found', 'no such form');
+    if (card.state !== 'open') throw gone();
+    return card;
+  };
+  /** `last`: what the try before this one took. */
+  const take = (body: VaultAddRequest, c: CallContext, how: object = {}, last?: Taken): Promise<Taken> => {
+    if (body.words !== undefined) {
+      const { threadId, before, secret, after } = body.words;
+      if (secret.trim() === '') throw new XinuError('invalid_argument', 'There is nothing to keep.');
+      const hidden = { start: before.length, end: before.length + secret.length };
+      const blocks = [{ type: 'text' as const, text: before + secret + after, inputKind: 'typed' as const }];
+      return words.takeInOrder(c, { threadId, blocks, op: body.clientOpId }, { ...how, hidden }, last);
+    }
+    const given = body.item as VaultGivenItem;
+    const { space, threadId } = h().store.readTx((r) => {
+      if (given.cardId === undefined) return { space: given.space ?? '', threadId: '' };
+      const card = formOf(r, given.cardId, c);
+      if (card.body.itemKind !== given.kind)
+        throw new XinuError('invalid_argument', 'the form asks for another kind');
+      return { space: spaceOf(r, card.threadId, c.deviceId), threadId: card.threadId };
+    });
+    if (!(SPACES as readonly string[]).includes(space))
+      throw new XinuError('invalid_argument', 'there is no such space');
+    return words.takeTyped({ space, threadId, op: body.clientOpId }, typedOf(given));
+  };
+  mount<RouteInput<VaultAddRequest>, Added>('POST /secrets/vault', {
+    prepare: async ({ body }, c) => take(body, c),
+    undo: (prepared, _, again) => words.undo(prepared as Taken | undefined, again),
+    again(e, { body }, c, prepared) {
+      const last = prepared as Taken | undefined;
+      const how = words.retry(e, last);
+      return how === null ? null : take(body, c, how, last);
+    },
+    handle(t, { body }, c, prepared) {
+      const taken = prepared as Taken;
+      const blind = isBlind(taken);
+      if (body.words !== undefined) {
+        const { threadId } = body.words;
+        const { messageId, runId } = words.accept(t, c, { threadId, clientOpId: body.clientOpId }, taken);
+        const its = taken.items.find((i) => chip(t, i.item) !== null);
+        if (its === undefined) throw new XinuError('tool_failed', 'nothing was kept');
+        return { status: 200, response: { item: its.item, messageId, runId, threadId }, blind };
+      }
+      const given = body.item as VaultGivenItem;
+      const card = given.cardId === undefined ? null : formOf(t, given.cardId, c);
+      const space = card === null ? (given.space ?? '') : spaceOf(t, card.threadId, c.deviceId);
+      const [its] = words.write(t, c, space, taken);
+      if (its === undefined) throw new XinuError('tool_failed', 'nothing was kept');
+      const { title, leftOut } = typedOf(given);
+      if (title !== '') t.prepare("UPDATE vault_items SET title_by = 'owner' WHERE id = ?").run([its.item]);
+      if (card !== null) {
+        words.note(t, { cardId: card.id }, card.threadId, taken);
+        t.updateCard(card.id, {
+          body: { ...card.body, saved: its },
+          ...{ state: 'resolved', resolvedBy: c.deviceId },
+        });
+      } else
+        t.append({ type: 'vault.changed', payload: { chip: its, version: taken.items[0]?.version ?? 1 } });
+      p.devices.ownerActed(t, c.deviceId);
+      return {
+        status: 200,
+        response: {
+          item: its.item,
+          ...(leftOut.length === 0 ? {} : { leftOut }),
+          ...(card === null ? {} : { threadId: card.threadId }),
+        },
+        blind,
+      };
+    },
+    after(r) {
+      if (r.threadId !== undefined) h().port('engine').notify(r.threadId);
+    },
+    present(t, { item, messageId, runId, leftOut }) {
+      const its = chip(t, item);
+      if (its === null) throw new XinuError('not_found', 'This was removed from the vault since.');
+      return asJson({
+        chip: its,
+        ...(messageId === undefined ? {} : { messageId }),
+        ...(runId === undefined ? {} : { runId }),
+        ...(leftOut === undefined ? {} : { leftOut }),
+      });
+    },
+  });
+
+  /** "Not now". What is typed never comes this way. */
+  onCardAnswer('secret_form', (_, __, answered) => {
+    const isNo =
+      typeof answered === 'object' &&
+      answered !== null &&
+      JSON.stringify(answered) === '{"action":"decline"}';
+    if (!isNo) throw new XinuError('invalid_argument', 'what is typed into this form goes to the vault');
+    return 'final';
+  });
+}

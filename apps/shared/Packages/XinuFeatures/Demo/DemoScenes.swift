@@ -209,6 +209,7 @@
       if scene == "many" { await many(samples) }
       if let update = update(scene) { await daemon.turn { $0.update = update } }
       if scene == "updated" { await updated() }
+      if scene == "tryout" { await tryOut() }
     }
 
     /// "update": a newer version is there. "tonight": the owner has signed for it, and it waits for the night. "unfinished": one did not come up, and an earlier way back put data aside.
@@ -251,6 +252,14 @@
           ])
       default: return nil
       }
+    }
+
+    /// A copy of the bots is there to try things with, and it has cost a little.
+    private func tryOut() async {
+      let copy = FakeDaemon()
+      await DemoScenes(copy).fill("mac.copy")
+      await daemon.tries(on: copy, model: true)
+      await daemon.turn { $0.tryStatus.spentMicro = 120_000 }
     }
 
     static let newWords = ProposalRecord(

@@ -109,6 +109,11 @@ on the screen:
 **It has passed when** no click and no key arrived, no picture or description shows a window of either app, and nothing was
 signed without your touch. Write down these three numbers for each app in each round. All of them have to be 0.
 
+Hand it in with `scripts/owner-setup.sh <tag> finish <owner/name> <tag>`, in Terminal on your own Mac. The first time it puts
+the file `st69.json` into Downloads, with a place for each of the twelve rounds. When all are written down, the same line hands
+the file in and starts the workflow `release-offer`. That one checks everything once more, and then it waits for your word on
+GitHub. Before you give it, no Mac is offered the release.
+
 At a second Mac that does not work for Xinu Bot yet, the rounds there cannot be done. They are then not proven, and the
 release waits.
 
@@ -131,15 +136,25 @@ of lane L33, rule 19. It works without a network and changes nothing.
 | `FAIL` | The evidence speaks against the release |
 | `NOT PROVEN` | There is no evidence, or it is too old, of another build, or cannot be read |
 
-It ends with 0 only when every line says `pass`. What the file for each requirement has to hold stands in
+It ends with 0 only when every line says `pass`. The release has two halves:
+
+1. `release-mac.yml` builds, signs and lays the draft. It makes all evidence that a workflow can make, and asks the check with
+   `--before-trials`. It ends with "waiting for the hand trials" when only the two files below are missing, and offers nothing.
+2. `release-offer.yml`, which `finish` starts, makes the evidence anew and asks for every line. Only then may you give your word.
+
+**When a line fails because something was away,** such as a service of the directory, choose "Re-run failed jobs" at that run. A
+service that stays away is taken out of that release: write `{ "id": …, "reason": … }` into
+`daemon/src/connections/directory-left-out.json`, and begin the release again. The reason stands in the evidence.
+
+What the file for each requirement has to hold stands in
 `evals/update/release-evidence.ts`. Evidence says what was seen. A file that only says "passed" is not proven.
 
 Two files come from the owner's own hands, and count for seven days. All others count for one.
 
 - **`st69.json`,** from drill 5: the bundle ids that the helper refuses, and twelve runs, one for each app, place (`host`,
   `node`) and build (`published`, `updated`, `returned`), each with what was tried and the three numbers.
-- **`rooms.json`:** the settings of the three environments and the rules of the repository, read from GitHub with the login of
-  an administrator, since no job may see all of them.
+- **`rooms.json`:** the settings of the three environments and the rules of the repository. `finish` reads them from GitHub with
+  the login of an administrator, since no job may see all of them.
 
 Drills 1 to 4 have no line there. They belong to the owner's sign-off in `PROGRESS.md`, together with the seven days of
 real use.

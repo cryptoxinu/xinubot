@@ -26,6 +26,7 @@ let package = Package(
       name: "OwnMacTests",
       dependencies: [
         "GuestCore", "MacCore", "OwnMac",
+        .product(name: "HelperCore", package: "HelperCore"),
         .product(name: "HelperTestSupport", package: "HelperCore"),
       ],
       path: "Tests"),

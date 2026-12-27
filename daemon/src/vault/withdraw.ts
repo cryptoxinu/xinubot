@@ -46,6 +46,8 @@ export interface Words {
   was: readonly string[];
   /** Other messages and answers of the owner that `first` changes as well. */
   others: readonly Source[];
+  /** From a device that may be a stranger's: only what was made of these words here goes, and nothing before or elsewhere. */
+  isInQuestion?: boolean;
 }
 interface Blob {
   table: 'steps' | 'sessions' | (typeof DRAFT_FILES)[number][0];
@@ -312,7 +314,7 @@ export class Withdrawals {
    * and the transaction the vault must stay as it is.
    */
   look(
-    o: Omit<Words, 'swaps' | 'others'>,
+    o: Omit<Words, 'swaps' | 'others' | 'isInQuestion'>,
     values: readonly { words: string; title: string }[],
   ): Promise<Looked> {
     const swaps = values.map(({ words, title }) => ({ words, item: '', standIn: `[vault: ${title}]` }));

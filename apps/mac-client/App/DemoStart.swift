@@ -24,7 +24,7 @@
     let place: String?
     /// "computer", "computer.full", "comparison", "sign", "search", "sidebar" or "held.Big lamp", a thing of the rooms,
     /// with commas between them. Alone: "offer", the code of this Mac, or "digits-here", the number that Xinu Host on
-    /// it shows too.
+    /// it shows too, or "tryout", the copy of the bots.
     let layers: [Substring]
     /// The microphone hears these words. Without them there is no button to talk.
     let hears: String?
@@ -84,11 +84,16 @@
     private func arrange() async {
       await wait { desk.spot != nil || [.empty, .unpaired].contains(start.scenario) }
       let pairs = [["offer"], ["digits-here"]].contains(start.layers)
+      let tries = start.layers == ["tryout"]
       if pairs { await demo?.pair(upTo: String(start.layers[0])) }
       if let place = start.place { desk.show(place) }
       try? await Task.sleep(for: .milliseconds(600))
       if let size = start.size { TextSize.shared.show(size) }
-      for layer in start.layers where !pairs { desk.show(layer: String(layer)) }
+      if tries {
+        try? await demo?.client.openTryOut()
+        await wait { demo?.client.tryOut?.link.isLive == true }
+      }
+      for layer in start.layers where !pairs && !tries { desk.show(layer: String(layer)) }
       await start.picture?.take()
       await follow()
     }

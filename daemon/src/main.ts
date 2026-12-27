@@ -8,6 +8,7 @@ import { type Address, EXIT_BUSY, PORT } from './gateway/loopback.ts';
 import { runProgram } from './program.ts';
 import { dataDir } from './store/datadir.ts';
 import { ownersTrash } from './tools/files/trash.ts';
+import { runTry } from './try/program.ts';
 
 /**
  * Xinu Host says where the data lies. Without that a release takes the usual place, and a development build never
@@ -55,10 +56,18 @@ const { values } = parseArgs({
     name: { type: 'string' },
     // Xinu Host sets it when the daemon has fallen five times.
     rescue: { type: 'boolean' },
+    // The daemon itself starts its second one with these, for a try-out (L95).
+    door: { type: 'string' },
+    key: { type: 'string' },
+    as: { type: 'string' },
+    try: { type: 'boolean' },
   },
 });
 if (values.version === true) {
   console.log(versionLine('xinud'));
+} else if (values.try === true) {
+  // Nobody reads what it says, and what it could say is of the copy.
+  await runTry(values).catch(() => process.exit(1));
 } else {
   try {
     const { rescue = false } = values;

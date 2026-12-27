@@ -32,6 +32,7 @@ import { refOf } from './digest.ts';
 import { formOf, requireForm } from './forms.ts';
 import { FREE_A_DAY, countFree, freeMade } from './free-count.ts';
 import { type StoredHolds, inForce } from './holds.ts';
+import { mindsOf } from './minds.ts';
 import { lostModels } from './models.ts';
 import { nextFiring, nextTimes } from './missed.ts';
 import { setNext, skipWaiting } from './occurrences.ts';
@@ -68,6 +69,8 @@ export interface Asked {
   provenance?: Provenance;
   /** Set in `own-jobs.ts` alone. */
   isCode?: true;
+  /** The owner saves it in an app. That switches nothing on: only what they sign does, whatever it costs. */
+  isSave?: true;
   /**
    * Code offers it, in words of ours that go before the sheet and stand in the place of its cost line. One without a chat
    * waits in the list alone, and nothing rings.
@@ -316,7 +319,9 @@ export class Versions implements Automations, AutomationDigests {
   }
   sheetOf(r: Reader, a: Automation, bot: string, version: number): AutomationSheet {
     const owner = ownerZone(r);
+    const models = mindsOf(this.#p, r, a, bot);
     return {
+      ...(models === null ? {} : { models }),
       ref: this.#ref(r, { bot, slug: a.slug }, version, a, 'signed'),
       automation: a as unknown as AutomationSheet['automation'],
       ...{ cost: this.costLine(a, bot), when: whenWords(a.trigger, owner, r), addresses: addressesOf(a) },
@@ -349,8 +354,8 @@ export class Versions implements Automations, AutomationDigests {
   }
 
   /**
-   * Puts a version in force: the file and the row together, or neither. One that is new, or that the owner signs, is
-   * switched on; any other stays as it was.
+   * Puts a version in force: the file and the row together, or neither. One that a bot has made, or that the owner signs,
+   * is switched on; any other stays as it was, and so does one that the owner only saves.
    */
   put(
     t: Tx,
@@ -386,6 +391,7 @@ export class Versions implements Automations, AutomationDigests {
     });
     const ref = this.#ref(t, id, version, a, why.by);
     const isNew = s.approvedVersion === null;
+    const starts = why.by !== 'free' || (isNew && from.isSave !== true);
     patchStored(t, id, {
       ...{ fileSha: info.commit, version: Math.max(version, s.version), approvedVersion: version },
       ...{ approvedDigest: ref.digest, authority: why, addresses: [...from.given], labels: from.labels },
@@ -393,7 +399,7 @@ export class Versions implements Automations, AutomationDigests {
       ...{ perRunMicro: a.budget.perRunMicro, perDayMicro: a.budget.perDayMicro },
       ...(why.by === 'mandate' ? { mandateId: why.mandateId } : {}),
       ...(why.by === 'signed' ? { mandateId: null } : {}),
-      ...(isNew || why.by !== 'free' ? { enabled: true, offByBot: false } : {}),
+      ...(starts ? { enabled: true, offByBot: false } : {}),
     });
     lapseOffers(t, id, this.#proposals());
     this.#arm(t, id, before, a, isNew || !s.enabled);
@@ -420,9 +426,9 @@ export class Versions implements Automations, AutomationDigests {
   #arm(t: Tx, id: AutomationId, before: Automation | null, a: Automation, isStart: boolean): void {
     const same = before !== null && JSON.stringify(before.trigger) === JSON.stringify(a.trigger);
     if (same && !isStart) return;
-    if (before !== null && !isTimed(before.trigger))
-      triggerOf(before.trigger.kind).disarm(t, readStored(t, id), before.trigger);
     if (isTimed(a.trigger)) {
+      if (before !== null && !isTimed(before.trigger))
+        triggerOf(before.trigger.kind).disarm(t, readStored(t, id), before.trigger);
       // What fired up to now has its row already, so an old time that is written again does not come twice.
       setNext(t, id, a, nextFiring(a.trigger, ownerZone(t), this.#p.clock.now()));
     } else {
@@ -530,8 +536,9 @@ export class Versions implements Automations, AutomationDigests {
     const w = p === undefined ? null : waitingOf(p);
     const isWaiting = p !== undefined && w?.version === ref.version;
     const a = isWaiting ? textIn(p) : inForce(this.#p, t, s);
-    if (a === null || (!isWaiting && ref.version !== (s.approvedVersion ?? s.version))) throw mismatch(ref);
-    if (this.#ref(t, s, ref.version, a, 'signed').digest !== ref.digest) throw mismatch(ref);
+    if (a === null || (!isWaiting && ref.version !== (s.approvedVersion ?? s.version)))
+      throw mismatch(ref, s);
+    if (this.#ref(t, s, ref.version, a, 'signed').digest !== ref.digest) throw mismatch(ref, s);
     if (isOurs(a)) {
       // The signature starts it again and gives it no right: that is what the owner asked for elsewhere.
       if (s.approvedDigest === null || s.authority?.by !== 'free') throw mismatch(ref);
@@ -776,8 +783,13 @@ export class Versions implements Automations, AutomationDigests {
   }
 }
 
-const mismatch = (ref: AutomationId): XinuError =>
-  new XinuError('approval_mismatch', `${nameOf(ref)} is not as it was signed`, { automation: nameOf(ref) });
+/** `now`: what is there in its place. */
+const mismatch = (ref: AutomationId, now?: Stored): XinuError =>
+  new XinuError('approval_mismatch', `${nameOf(ref)} is not as it was signed`, {
+    automation: nameOf(ref),
+    ...(now === undefined ? {} : { version: now.version }),
+    ...(now?.approvedVersion == null ? {} : { approvedVersion: now.approvedVersion }),
+  });
 function isReadable(text: string): boolean {
   try {
     parseAutomation(text);

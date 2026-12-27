@@ -128,8 +128,9 @@ export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: 
       h.provide('ownMac', life);
       const node = new GuestNode({ call: (m, p) => h.port('helper').call(m, p) });
       files = new GuestFiles({
-        ...{ node, folder: o.folder, life: () => life },
+        ...{ node, folder: o.folder, life: () => life, store, clock: h.clock, log: () => h.log },
         computers: () => h.optional('computers'),
+        allowance: () => h.optional('downloads'),
         room: () => h.port('quotas').assertRoom('files'),
       });
       h.provide('ownMacFiles', files);

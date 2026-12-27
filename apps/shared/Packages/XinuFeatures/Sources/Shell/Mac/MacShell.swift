@@ -296,7 +296,7 @@ struct MacShell: View {
   }
 
   private func surface(_ route: SurfaceRoute) -> some View {
-    stage.catalog.screen(route, stage).environment(\.botFaces, roster.faces).id(route)
+    stage.screen(route).environment(\.botFaces, roster.faces).id(route)
       .accessibilityHidden(desk.isSigning)
   }
 }

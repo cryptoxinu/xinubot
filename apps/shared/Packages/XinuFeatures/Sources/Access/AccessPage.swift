@@ -87,11 +87,13 @@ struct AccessContent: View {
   private var access: AccessModel { roster.access }
   private var face: BotFace? { bot.flatMap { roster.entry($0)?.face } }
   private var isFull: Bool { access.isFull(bot) }
+  private var waits: Bool { access.waitsForMode(bot) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Hero(
-        face ?? roster.pinned.first?.face ?? .app, state: isFull ? .done : .idle, title: title,
+        face ?? roster.pinned.first?.face ?? .app, state: isFull && !waits ? .done : .idle,
+        title: title,
         line: line)
       if access.rules != nil {
         if let bot { follows(bot) }
@@ -124,6 +126,7 @@ struct AccessContent: View {
       return Text(access.isOutOfReach ? "Not known right now" : "One moment")
     }
     if let face {
+      if waits { return Text("\(face.name) only looks things up") }
       if isUnchosen { return Text("What may \(face.name) do?") }
       return isFull ? Text("\(face.name) works without asking") : Text("\(face.name) asks first")
     }
@@ -135,10 +138,20 @@ struct AccessContent: View {
     guard access.rules != nil else {
       return access.isOutOfReach ? LinkWords(roster.workspace).map { Text($0.title) } : nil
     }
+    if waits {
+      return Text("Full access is on, and counts once you give this bot another mode.")
+    }
     if isFull {
-      return access.hasNews(bot)
-        ? Text("This version can do more. What is new asks until you turn it on.")
-        : Text("Most work on your own things needs no question, also when you are away.")
+      if access.hasNews(bot) {
+        return Text("This version can do more. What is new asks until you turn it on.")
+      }
+      let reading =
+        bot == nil ? access.onlyReading.map { SharesView.name(of: $0, in: roster.faces) } : []
+      return reading.isEmpty
+        ? Text("Most work on your own things needs no question, also when you are away.")
+        : Text(
+          "Most work on your own things needs no question, also when you are away. Not so for \(reading.formatted(.list(type: .and))), set to only look things up."
+        )
     }
     if access.isOfOtherVersion(bot) {
       return Text("You turned it on in another version. Here it does not count.")
@@ -249,7 +262,9 @@ struct AccessContent: View {
         } label: {
           ListRow(
             Text(verbatim: entry.face.name),
-            line: Text(access.isFull(entry.id) ? "Full access" : "Asks first")
+            line: Text(
+              access.waitsForMode(entry.id)
+                ? "Only looks things up" : access.isFull(entry.id) ? "Full access" : "Asks first")
           ) {
             Avatar(entry.face, size: Size.Avatar.list)
           }

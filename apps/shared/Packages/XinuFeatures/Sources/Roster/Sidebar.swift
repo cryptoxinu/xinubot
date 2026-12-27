@@ -28,7 +28,10 @@ struct Sidebar: View {
               KeptSideRows(
                 model: kept, views: foundKept, roster: model, stage: stage, desk: desk)
             }
-            if found.isEmpty, foundPlaces.isEmpty, foundKept.isEmpty, archived.isEmpty {
+            FoundSideTrackers(found: foundTrackers, roster: model, desk: desk)
+            if found.isEmpty, foundPlaces.isEmpty, foundKept.isEmpty, foundTrackers.isEmpty,
+              archived.isEmpty
+            {
               Text("Nothing matches").font(Letters.second).foregroundStyle(Tint.text2)
                 .padding(.top, Space.xl)
             }
@@ -55,6 +58,9 @@ struct Sidebar: View {
           colors: [Tint.side.opacity(0), Tint.side], startPoint: .top, endPoint: .bottom
         )
         .frame(height: Space.l).allowsHitTesting(false)
+      }
+      .task(id: desk.isSearching) {
+        if desk.isSearching { await TrackersModel.on(stage)?.load() }
       }
       .accessibilityIdentifier("roster")
       notes.padding(.horizontal, Space.s)
@@ -145,6 +151,10 @@ struct Sidebar: View {
   }
 
   private var foundKept: [KeptView] { kept?.found(search) ?? [] }
+
+  private var foundTrackers: TrackersFound {
+    TrackersModel.on(stage)?.found(search) ?? TrackersFound()
+  }
 
   // MARK: The bots
 

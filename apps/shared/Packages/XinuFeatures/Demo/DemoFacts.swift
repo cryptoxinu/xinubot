@@ -162,8 +162,16 @@
     public static let inventedCode = String(
       repeating: "This is an invented code. ", count: 30)
 
-    /// For pictures: the pairing stands at "scan" or at "digits", and that of a Mac at "offer".
+    /// For pictures: the pairing stands at "scan" or at "digits", and that of a Mac at "offer". At "vault.copy" a file
+    /// costs little, as this build has no speed.
     public func pair(upTo step: String?) async {
+      while step == "vault.copy" {
+        if case .open(let workspace) = client.phase {
+          workspace.secrets.exportWork = 10
+          return
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+      }
       if step == "offer" || step == "digits-here" {
         // One that is paired asks for a new key on a live line.
         while case .open(let workspace) = client.phase, !workspace.link.isLive {

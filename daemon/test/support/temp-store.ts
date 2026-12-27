@@ -15,7 +15,7 @@ import type { OpenedStore, StoreOptions } from '../../src/store/index.ts';
 import { FakeClock } from './fake-clock.ts';
 import { GONE, onEnd } from './on-end.ts';
 import { readyStore } from './ready-store.ts';
-import { withoutHost } from './without-host.ts';
+import { withoutHost } from '../../src/policy/host-view.ts';
 
 /** A data folder that is gone when the test ends. */
 export function tempRoot(t: TestContext): string {

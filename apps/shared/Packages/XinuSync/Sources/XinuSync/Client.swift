@@ -57,6 +57,12 @@ public final class Client {
   public private(set) var offering: Offering?
   /// Set after a wipe that the daemon asked for.
   public private(set) var wasRevoked = false
+  /// The try-out on the Mac, over the open app.
+  public private(set) var tryOut: Workspace?
+  /// Why the last one closed by itself. Nil once another is opened.
+  public private(set) var tryOutEnd: TryOutEnd?
+  /// What the Mac said of the one that was opened last. It stays after its end, which is of that one alone.
+  public private(set) var tryOutStatus: TryStatus?
 
   @ObservationIgnored public let platform: Platform
   @ObservationIgnored private let identities: any IdentityStore
@@ -71,6 +77,7 @@ public final class Client {
   @ObservationIgnored private var mayListen = true
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
+  @ObservationIgnored private let setsUpVault: Bool
   @ObservationIgnored private var leftAt: Date?
   /// Ends when nobody touched the app for the time in `locks`.
   @ObservationIgnored private var idling: Task<Void, Never>?
@@ -107,7 +114,7 @@ public final class Client {
     carrier: UploadCarrier = UploadCarrier(), transport: @escaping Ways, offers: OfferWays = .none,
     locks: LockRules = .phone, notices: NoticeWay = .push,
     clock: any Clock<Duration> = ContinuousClock(),
-    now: @escaping @Sendable () -> Date = { Date() }
+    now: @escaping @Sendable () -> Date = { Date() }, setsUpVault: Bool = VaultSetUp.isOn
   ) {
     self.platform = platform
     self.identities = identities
@@ -118,6 +125,7 @@ public final class Client {
     noticeWay = notices
     self.clock = clock
     self.now = now
+    self.setsUpVault = setsUpVault
   }
 
   public func start() async {
@@ -185,7 +193,7 @@ public final class Client {
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
       transport: transport, earlier: identity.earlier.flatMap { watch($0, by: identity.keys) },
-      clock: clock, now: now,
+      clock: clock, now: now, setsUpVault: setsUpVault,
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { [weak self] in await self?.revoked(identity.keys) },
       onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
@@ -208,6 +216,50 @@ public final class Client {
     workspace.onWatched = { [weak self] in self?.waitForTouch() }
     workspace.isInSight = isSeen
     waitForTouch()
+  }
+
+  // MARK: The try-out
+
+  /// The owner looks at the try-out instead of the bots. It goes over the way of the open app, and what it says is kept
+  /// for as long as it is open and nowhere on the disk.
+  public func openTryOut() async throws {
+    guard case .open(let real) = phase, tryOut == nil else { return }
+    guard let identity = try identities.identity()?.inTryOut else { throw KeyVaultError.noKeys }
+    let status = try? await JSONDecoder().decode(TryStatus.self, from: real.read("/try"))
+    let quiet = platform.forTryOut
+    let store = try Store(quiet.mirror.open(identity.pairing), of: identity.pairing)
+    try await store.speak(as: identity.deviceId, former: nil, at: now().millis)
+    let workspace = try Workspace(
+      platform: quiet, store: store, identity: identity, identities: LentIdentity(identity),
+      transport: LentWay(real: real.way), earlier: nil, clock: clock, now: now, setsUpVault: false,
+      onEpoch: { _ in }, onRevoked: {}, onSecret: {}, onLink: { _ in },
+      onTryOutEnd: { [weak self] in await self?.tryOutEnded($0) })
+    // The app may have closed, and another tap may have been faster.
+    guard case .open(let present) = phase, present === real, tryOut == nil else {
+      return await workspace.close()
+    }
+    tryOutEnd = nil
+    tryOutStatus = status
+    tryOut = workspace
+    workspace.onWatched = { [weak self] in self?.waitForTouch() }
+    // Nobody looks at the bots meanwhile, so what they want comes as a notice.
+    await real.left()
+    await workspace.open()
+  }
+
+  /// Back to the bots. The try-out itself stays on the Mac.
+  public func closeTryOut() async {
+    guard let workspace = tryOut else { return }
+    tryOut = nil
+    await workspace.close()
+    if case .open(let real) = phase { await real.touched() }
+  }
+
+  private func tryOutEnded(_ end: TryOutEnd) {
+    guard tryOut != nil else { return }
+    tryOutEnd = end
+    // Its engine is the caller, so that is not waited for.
+    Task { await closeTryOut() }
   }
 
   private func watch(_ earlier: EarlierPairing, by keys: KeyRef) -> EarlierMacWatch? {
@@ -427,7 +479,7 @@ public final class Client {
     let revoked = Mutex(false)
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
-      transport: transport, earlier: nil, clock: clock, now: now,
+      transport: transport, earlier: nil, clock: clock, now: now, setsUpVault: setsUpVault,
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { revoked.withLock { $0 = true } },
       onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
@@ -467,6 +519,7 @@ public final class Client {
     }
     // The first touch may come at once, and must not find the store half closed.
     try? await alone {
+      await self.closeTryOut()
       // Nothing of it is on a disk, so what the daemon has not got yet would be gone with it.
       if !workspace.keepsData, await workspace.hasUnsent {
         // A wipe may have begun meanwhile.
@@ -525,13 +578,13 @@ public final class Client {
   private func waitForTouch(isLast: Bool = false) {
     idling?.cancel()
     guard let limit = locks.idle, case .open(let workspace) = phase,
-      !(isSeen && workspace.isWatched)
+      !(isSeen && (workspace.isWatched || tryOut?.isWatched == true))
     else { return }
     idling = Task { [weak self, weak workspace, clock] in
       guard (try? await clock.sleep(for: limit)) != nil, !Task.isCancelled else { return }
       // From here on it closes the app, and that must not end with the wait.
       self?.idling = nil
-      if !isLast, workspace?.isSending == true {
+      if !isLast, workspace?.isSending == true || self?.tryOut?.isSending == true {
         self?.waitForTouch(isLast: true)
       } else {
         await self?.closeWorkspace()
@@ -544,7 +597,8 @@ public final class Client {
     isSeen = areSeen
     guard case .open(let workspace) = phase else { return }
     workspace.isInSight = areSeen
-    if workspace.isWatched { waitForTouch() }
+    tryOut?.isInSight = areSeen
+    if workspace.isWatched || tryOut?.isWatched == true { waitForTouch() }
   }
 
   func take(_ event: SessionEvent) async {
@@ -555,12 +609,12 @@ public final class Client {
       // Face ID itself makes the app inactive for a moment.
       guard !asking, !isSigning else { return }
       isCovered = true
-      if case .open(let workspace) = phase { await workspace.left() }
+      await inFront?.left()
     case .input:
       // It closed by itself on an unlocked Mac, or the owner has just unlocked it.
       if case .locked = phase, locks.trustsDevice, wasOpen { return await unlock() }
       waitForTouch()
-      if case .open(let workspace) = phase { await workspace.touched() }
+      await inFront?.touched()
     case .sleep:
       isCovered = true
       isAway = true
@@ -569,8 +623,7 @@ public final class Client {
       mayListen = false
       if locks.onSleep { await closeWorkspace() } else { sendLastWords() }
       stopListening()
-    case .behind:
-      if case .open(let workspace) = phase { await workspace.left() }
+    case .behind: await inFront?.left()
     case .active:
       isAway = false
       await comeBack(asks: true)
@@ -591,6 +644,11 @@ public final class Client {
     }
   }
 
+  /// What the owner looks at: the bots, or the try-out over them.
+  private var inFront: Workspace? {
+    if case .open(let workspace) = phase { tryOut ?? workspace } else { nil }
+  }
+
   /// So long a message still goes out after the app left the screen. Larger files the system carries on.
   static let lastWords: Duration = .seconds(25)
 
@@ -601,6 +659,7 @@ public final class Client {
     carrying += 1
     leaving = Task {
       let release = platform.session.stayAwake { self.leaving?.cancel() }
+      await tryOut?.pauseSync()
       await workspace.sendWhatWaits(within: Self.lastWords)
       await carried(over: workspace)
       release()
@@ -636,9 +695,10 @@ public final class Client {
     switch phase {
     case .open(let workspace):
       await workspace.resumeSync()
+      await tryOut?.resumeSync()
       if asks {
         waitForTouch()
-        await workspace.touched()
+        await inFront?.touched()
       }
     case .locked where asks && !hasAsked: await unlock()
     default: break
@@ -824,6 +884,7 @@ public final class Client {
     (wasRevoked, isLeaving) = (false, false)
     // An old key that stays belongs to a device that is about to be revoked. The next start tries again.
     try? platform.keys.destroy(allBut: identity.allKeys)
+    await closeTryOut()
     if case .open(let workspace) = phase { await workspace.close() }
     do { try await openWorkspace(former: former) } catch {
       if isPresent(identity.keys) { phase = .broken }
@@ -918,6 +979,7 @@ public final class Client {
       return
     }
     stopListening()
+    await closeTryOut()
     if let workspace = before {
       // The engine is the caller when the daemon ended the pairing, so it is not waited for then.
       if !revoked { await workspace.pauseSync() }

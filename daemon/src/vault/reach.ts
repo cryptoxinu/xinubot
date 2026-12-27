@@ -15,11 +15,19 @@ export class Reach {
   readonly #family: ReadonlySet<string>;
   readonly #finds = new Map<readonly Swap[], Finds>();
 
-  /** `since`: from then on somebody may have repeated the words. */
-  constructor(o: { swaps: readonly Swap[]; since: number }, family: readonly string[]) {
+  /**
+   * `since`: from then on somebody may have repeated the words. `isInQuestion`: a device said them of which the owner has
+   * still to say that it is theirs. A withdrawal cannot be undone, so it takes out only what was made of them (R-530).
+   */
+  constructor(
+    o: { swaps: readonly Swap[]; since: number; isInQuestion?: boolean },
+    family: readonly string[],
+  ) {
     this.all = o.swaps.filter((s) => s.words !== '');
     const only = (isIt: (words: string) => boolean): Swap[] =>
-      this.all.map((s) => (isIt(s.words) ? s : { ...s, where: namedAs(s.standIn) }));
+      (o.isInQuestion === true ? [] : this.all).map((s) =>
+        isIt(s.words) ? s : { ...s, where: namedAs(s.standIn) },
+      );
     [this.#here, this.#there] = [only(isMarked), only(isUnique)];
     this.#since = o.since;
     this.#family = new Set(family);

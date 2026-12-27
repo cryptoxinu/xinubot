@@ -115,6 +115,19 @@ export class UpRecord {
   }
 }
 
+/** When a daemon wrote its last line, or null. A line of a clock that was ahead counts as any other. */
+export function lastUp(dir: DataDir): number | null {
+  try {
+    const at = readFileSync(join(dir.root, 'logs', 'up.jsonl'), 'utf8')
+      .split('\n')
+      .findLast((line) => atOf(line) > 0);
+    return at === undefined ? null : atOf(at);
+  } catch (e) {
+    if (isAway(e)) return null;
+    throw e;
+  }
+}
+
 /** 0 for a line that cannot be read. */
 function atOf(line: string): number {
   try {

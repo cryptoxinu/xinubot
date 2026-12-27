@@ -314,7 +314,7 @@ import XinuSync
   }
 
   @Test func fullAccessDoesNotAssumeWhoCanReceiveMessages() throws {
-    let choice = try #require(Samples.access.components(separatedBy: "thing_setting send.").first)
+    let choice = try #require(sending.components(separatedBy: "thing_setting send.").first)
     let lead = try #require(FullAccessWords(choice)).consequences.joined(separator: " ")
     #expect(lead.contains("existing message choices"))
     #expect(!lead.contains("without your review"))
@@ -324,9 +324,58 @@ import XinuSync
     #expect(!review.contains("without your review") && !review.contains("can’t recall"))
   }
 
+  /// What was chosen for messages before is no part of the change. The sheet still says that nothing goes out by itself.
+  @Test func theSheetSaysWhereNoMessageGoesWithoutAChoiceForMessages() throws {
+    let alone = try #require(
+      Samples.access.components(separatedBy: "thing_setting send.").first)
+    for text in [Samples.access, alone] {
+      let first = try #require(FullAccessWords(text)?.consequences.first)
+      #expect(first.hasPrefix("Full access alone sends no messages or posts in this version."))
+    }
+  }
+
   @Test func aNewWebPermissionDoesNotAnnounceFilesProgramsOrSending() throws {
     let page = try #require(FullAccessWords(Samples.newAccess))
-    #expect(page.consequences.isEmpty && page.risks.isEmpty)
+    #expect(page.consequences.count == 1 && page.risks.isEmpty)
+    #expect(page.consequences[0].hasPrefix("Full access alone sends no messages or posts"))
+  }
+
+  /// The mode comes first: a bot that only looks things up changes nothing, whatever is signed.
+  @Test func theSheetTellsASignedPermissionFromABotThatOnlyLooksThingsUp() throws {
+    let names = "Only looking things up is the mode of poppy. Whatever you sign here, such a bot"
+    let every = Samples.access.replacing(
+      "What this turns on:", with: "\(names) changes nothing.\nWhat this turns on:")
+    let all = try #require(FullAccessWords(every))
+    #expect(all.title == "Bots can do more without asking")
+    #expect(all.consequences.contains { $0.hasPrefix("Poppy only looks things up.") })
+    let one = every.replacing(
+      "thing_setting full_access:", with: "thing_setting poppy.full_access:")
+    let page = try #require(FullAccessWords(one))
+    #expect(page.title == "This bot still only looks things up")
+    #expect(page.consequences.first == "Nothing changes until you give this bot another mode.")
+    #expect(!page.consequences.contains { $0.hasPrefix("This bot can") })
+    #expect(page.consequences.contains { $0.hasPrefix("Then this bot can change files") })
+    // Without the line of the daemon nothing is held back.
+    let free = try #require(
+      FullAccessWords(
+        Samples.access.replacing(
+          "thing_setting full_access:", with: "thing_setting poppy.full_access:")))
+    #expect(free.title == "This bot can do more without asking")
+  }
+
+  @Test func aBotThatOnlyLooksThingsUpHasNothingTurnedOn() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let access = AccessModel(workspace: workspace)
+    try await turnedOn(access, workspace)
+    let bots = await demo.daemon.bots
+    let bot = try #require(bots.first?.slug)
+    #expect(access.isFull(bot) && !access.waitsForMode(bot))
+    let mode = Rules.Item(
+      kind: "bot_permission", key: "\(bot).mode", value: .string("read_only"))
+    await demo.daemon.set { $0.items.append(mode) }
+    await access.load()
+    #expect(access.isFull(bot) && access.waitsForMode(bot), "it is signed, and it waits")
+    #expect(access.onlyReading == [bot] && !access.waitsForMode(nil))
   }
 
   @Test func aDaemonWithoutTheListOffersNothing() async throws {

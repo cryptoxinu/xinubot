@@ -307,10 +307,13 @@ struct SettingRow: View {
           .foregroundStyle(Tint.text2)
       }
       Sentence {
-        Text(verbatim: RuleWords.act(parts?.act ?? item.key))
-        InlinePill(RuleWords.setting(item.value), id: "rules.set.\(item.key)") {
-          ForEach(choices, id: \.self) { value in
-            Button(RuleWords.setting(value)) {
+        Text(
+          verbatim: ConnectorKey(item.key).map { RuleWords.act($0.key, "call") }
+            ?? RuleWords.act(parts?.act ?? item.key))
+        InlinePill(RuleWords.setting(chosen), id: "rules.set.\(item.key)") {
+          ForEach(choices, id: \.self) { choice in
+            Button(RuleWords.setting(choice)) {
+              let value = RuleWords.value(of: item, choosing: choice)
               Task { await model.change(item.kind, item.key, value) }
             }
           }
@@ -323,10 +326,12 @@ struct SettingRow: View {
     .accessibilityElement(children: .contain)
   }
 
+  private var chosen: JSONValue { RuleWords.chosen(in: item) }
+
   /// One that no longer counts can be chosen again, which signs it.
   private var choices: [JSONValue] {
-    let others = RuleWords.settings.filter { $0 != item.value }
-    return item.counts ? others : others + [item.value]
+    let others = RuleWords.settings.filter { $0 != chosen }
+    return item.counts ? others : others + [chosen]
   }
 }
 

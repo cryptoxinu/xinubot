@@ -27,7 +27,7 @@ test('manifest.complete: what must fail', async (t) => {
       { ...real, operations: [...real.operations, extra] },
       /mail\.send is neither turned on nor kept off/,
     ],
-    'a namespace without a row': [{ ...real, namespaces: ['apple.notes'] }, /apple\.notes is neither/],
+    'a namespace without a row': [{ ...real, namespaces: ['apple.messages'] }, /apple\.messages is neither/],
     'a source of tools without a row': [
       { ...real, operations: [...real.operations, { ...extra, place: 'plugin:*.*' }] },
       /plugin:\*\.\* is neither/,
@@ -94,8 +94,8 @@ test('manifest.complete: what was shipped', async (t) => {
 test('manifest.namespaces: read from the assembly of Xinu Host', () => {
   const list = (inside: string): string => `let handlers: [String: any NamespaceHandling] = [${inside}]`;
   assert.deepEqual(installedNamespaces(list(':')), []);
-  assert.deepEqual(installedNamespaces(list('\n "apple.notes": Notes(),\n "files": Files(a: 1)\n')), [
-    'apple.notes',
+  assert.deepEqual(installedNamespaces(list('\n "apple.messages": Texts(),\n "files": Files(a: 1)\n')), [
+    'apple.messages',
     'files',
   ]);
   assert.throws(() => installedNamespaces('nothing'));

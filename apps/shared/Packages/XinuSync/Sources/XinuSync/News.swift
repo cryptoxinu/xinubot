@@ -58,6 +58,8 @@ public final class News {
   public private(set) var exports = 0
   /// Reminders and other work that begins by itself.
   public private(set) var automations = 0
+  /// Rows of a tracker that were added, changed or removed, by the space and the name of the tracker.
+  public private(set) var records: [String: Int] = [:]
   /// How far an update is, and a new version that can be had.
   public private(set) var updates = 0
   /// The log of the Mac no longer goes back to what this device heard last, so something may have been deleted for good
@@ -65,6 +67,8 @@ public final class News {
   public private(set) var isUnsure = false
   /// So often the log was jumped over. What changed in between came as no event of its own.
   public private(set) var jumps = 0
+  /// When the Mac is expected back from the restart that the owner prepared. Nil: none is on its way.
+  public private(set) var macBackAt: Millis?
   @ObservationIgnored var onDevices: (() -> Void)?
   @ObservationIgnored var onArrival: ((DeviceId, Millis) -> Void)?
 
@@ -86,6 +90,13 @@ public final class News {
       case .healthChanged(let change) where change.component == "library_files":
         library.fileChanged(in: nil)
       case .healthChanged: health += 1
+      case .hostRestarting(let restart):
+        macBackAt = restart.expectedBackAt
+        health += 1
+      case .hostReturned, .systemResumed:
+        macBackAt = nil
+        health += 1
+      case .hostLowPower: health += 1
       case .usageRecorded, .budgetWarning, .budgetReached: spending += 1
       case .homeChanged(let change):
         rules += 1
@@ -100,6 +111,8 @@ public final class News {
       case .computerChanged: computers += 1
       case .exportState: exports += 1
       case .automationChanged: automations += 1
+      case .recordChanged(let change):
+        records["\(change.space)/\(change.collection)", default: 0] += 1
       case .updateState: updates += 1
       case .taskChanged(let change):
         let task = change.task

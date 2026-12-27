@@ -10,7 +10,7 @@ import type { Engine } from './engine.ts';
 import { failPart, faultAt } from './fault.ts';
 import { freeze, insert, payloadOf } from './freeze.ts';
 import { putNotice } from './health.ts';
-import { GRACE_MS } from './lease.ts';
+import { GRACE_MS, PARK_MS } from './lease.ts';
 import { askAgain, duplicateDecision } from './reask.ts';
 import { byOwner, sentByEngine, specOf } from './registry.ts';
 import { tryLater } from './retry.ts';
@@ -401,7 +401,10 @@ export class StoredEffects implements Effects {
     const stopped = 'run' in holder ? e.workers.signal(a.runId) : undefined;
     const cut = `cut:${a.id}`;
     // What is on its way may still end: a request cut off at once would leave nobody knowing what it did (rules 17, 18).
-    const pass = (): void => e.wakes.set(cut, e.clock.now() + GRACE_MS, () => abort.abort());
+    const pass = (): void =>
+      e.wakes.set(cut, e.clock.now() + (e.workers.isParked(a.runId) ? PARK_MS : GRACE_MS), () =>
+        abort.abort(),
+      );
     FAULT: await faultAt('before_effect_call');
     // From here to the call without a pause. A stop that came after the commit still keeps the call from happening.
     if (e.barrier || (stopped === undefined ? 'run' in holder : stopped.aborted))

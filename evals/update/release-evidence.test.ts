@@ -8,24 +8,12 @@ import { type TestContext, test } from 'node:test';
 import { because } from '../../daemon/src/update/release.ts';
 import { filled } from '../../tools/src/host-app.ts';
 import { ROOT } from '../../tools/src/lib.ts';
-import { ENVIRONMENTS, RULESETS } from '../../tools/src/owner-setup/github.ts';
-import {
-  APPS,
-  type App,
-  BUILDS,
-  LOGS,
-  PERMISSIONS,
-  PLACES,
-  PROGRAMS,
-  RIGHTS,
-  STAND_INS,
-  TRIES,
-} from './evidence-lists.ts';
+import { type Body, PREFIX, TEAM, evidenceOf, run as runOf } from '../test/update/evidence-fixture.ts';
+import { type App, LOGS, PERMISSIONS, PROGRAMS, RIGHTS, STAND_INS, TRIES } from './evidence-lists.ts';
 import type { Tree } from './evidence-tree.ts';
 import { type Given, REQUIREMENTS, type Result, checkEvidence, lineOf, mayGoOn } from './release-evidence.ts';
 
 const [TAG, COMMIT, OTHER] = ['mac-v1.2.0', 'c0'.repeat(20), 'd1'.repeat(20)];
-const [TEAM, PREFIX] = ['ABCDE12345', 'org.example'];
 const NOW = Date.parse('2027-01-10T12:00:00Z');
 const IMAGES: Readonly<Record<App, Buffer>> = {
   host: Buffer.alloc(3_000, 7),
@@ -34,7 +22,6 @@ const IMAGES: Readonly<Record<App, Buffer>> = {
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 const DIGESTS = { host: sha256(IMAGES.host), client: sha256(IMAGES.client) };
 
-type Body = Record<string, unknown>;
 type Bend = (e: Body) => void;
 type Path = readonly (string | number)[];
 /** Where the last step of the path lies: an object, or a list by its numbers. */
@@ -59,92 +46,30 @@ const pop =
   (e) =>
     void listAt(e, path).pop();
 
-const run = (name: string, more: object = {}): object => ({
-  ...{ name, head_sha: COMMIT, status: 'completed', conclusion: 'success' },
-  ...{ started_at: '2027-01-10T08:00:00Z', app: { slug: 'github-actions' } },
-  ...more,
-});
-const perApp = (of: (app: App) => object): object => Object.fromEntries(APPS.map((app) => [app, of(app)]));
-const perProgram = (app: App, of: (id: string, rights: keyof typeof RIGHTS) => object): object =>
-  Object.fromEntries(Object.entries(PROGRAMS[app]).map(([path, p]) => [path, of(p.id, p.rights)]));
+const RAN = '2027-01-10T08:00:00Z';
+const run = (name: string, more: object = {}): object => runOf(name, COMMIT, RAN, more);
 const PACKAGES = [
   { name: 'shipped-one', version: '1.0.0', shipped: true, licence: 'MIT' },
   { name: 'tool-one', version: '2.0.0', shipped: false, licence: 'ISC' },
 ];
 const PART = { name: 'a-model', version: '3' };
+const FILES = (app: App): string[] => ['Contents/Info.plist', `Contents/MacOS/${app}`, 'Contents/PkgInfo'];
+const flowOf = (flow: string): string => readFileSync(join(ROOT, '.github/workflows', flow), 'utf8');
 
 /** The evidence of a release in which all is right, made anew for each test. */
-const evidence = (): Record<string, Body> => ({
-  gates: { checks: { ci: [run('ci')], mac: [run('mac')] } },
-  signature: {
-    apps: perApp((app) => ({
-      ...{ valid: 0, developerId: 0 },
-      programs: perProgram(app, (id) => ({ identifier: `${PREFIX}.${id}`, team: TEAM, timestamp: true })),
-    })),
-  },
-  'hardened-runtime': {
-    apps: perApp((app) => ({ programs: perProgram(app, () => ({ flags: ['runtime'] })) })),
-  },
-  notarisation: { apps: perApp(() => ({ app: 0, image: 0 })) },
-  ticket: { apps: perApp(() => ({ app: 0, image: 0 })) },
-  entitlements: {
-    team: TEAM,
-    apps: perApp((app) => ({ programs: perProgram(app, (_, rights) => RIGHTS[rights](TEAM, PREFIX)) })),
-  },
-  'permission-texts': {
-    apps: perApp((app) => ({ texts: Object.fromEntries(PERMISSIONS[app].map((k) => [k, 'Why.'])) })),
-  },
-  'stand-ins': {
-    apps: perApp(() => ({
-      files: 9,
-      found: Object.fromEntries(
-        Object.values(STAND_INS)
-          .flat()
-          .map((w) => [w, 0]),
-      ),
-    })),
-  },
-  'schema-version': { schemaVersion: 41 },
-  dependencies: { packages: [...PACKAGES, { ...PART, shipped: true, licence: 'MIT' }] },
-  faults: { audit: { advisories: {} }, relay: [] },
-  leaks: {
-    apps: perApp(() => ({ files: 9, findings: 0 })),
-    logs: Object.fromEntries(LOGS.map((job) => [job, { lines: 100, findings: 0 }])),
-  },
-  directory: { rows: ['one', 'two'].map((id) => ({ id, faults: [] })) },
-  'client-document': { address: null, sha256: null },
-  rooms: {
-    environments: Object.fromEntries(
-      ['release', 'offer', 'testflight'].map((name) => [
-        name,
-        {
-          can_admins_bypass: false,
-          deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
-          protection_rules: [
-            { type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { id: 1 } }] },
-            { type: 'wait_timer', wait_timer: ENVIRONMENTS[name]?.wait },
-          ],
-          branch_policies: [{ name: ENVIRONMENTS[name]?.name, type: ENVIRONMENTS[name]?.type }],
-        },
-      ]),
-    ),
-    rulesets: structuredClone(RULESETS),
-  },
-  st69: {
-    refused: [`${PREFIX}.host`, `${PREFIX}.client`],
-    runs: APPS.flatMap((app) =>
-      PLACES.flatMap((place) =>
-        BUILDS.map((build) => ({ app, place, build, tries: [...TRIES], posted: 0, seen: 0, signed: 0 })),
-      ),
-    ),
-  },
-});
+const evidence = (): Record<string, Body> =>
+  evidenceOf({
+    ...{ commit: COMMIT, ran: RAN, files: FILES, schemaVersion: 41, document: null },
+    packages: [...PACKAGES, { ...PART, shipped: true, licence: 'MIT' }],
+    services: { ids: ['one', 'two'], leftOut: [] },
+    workflow: flowOf('release-mac.yml'),
+  });
 const tree: Tree = {
   ...{ commit: () => COMMIT, isClean: () => true, schemaVersion: () => 41 },
   ...{ packages: () => PACKAGES, parts: () => [PART] },
   ...{ licenceExceptions: () => [], faultExceptions: () => [], relay: () => '1.7.0' },
-  ...{ services: () => ({ ids: ['one', 'two'], faults: [] }), document: () => null },
-  workflow: (flow) => readFileSync(join(ROOT, '.github/workflows', flow), 'utf8'),
+  ...{ services: () => ({ ids: ['one', 'two'], faults: [], leftOut: [] }), document: () => null },
+  ...{ files: FILES, workflow: flowOf },
 };
 const entry = (app: App): Body => ({
   ...{ bundleId: `${PREFIX}.${app}`, version: '1.2.0', build: 7, commit: COMMIT, minMacos: '26.0' },
@@ -333,7 +258,10 @@ const WRONG: Readonly<Record<string, Bend[]>> = {
     put(['apps', 'client', 'texts', 'NSCameraUsageDescription'], 'Why.'),
     cut('apps', 'host', 'texts', 'NSContactsUsageDescription'),
   ],
-  'stand-ins': Object.values(STAND_INS).map(([word]) => put(['apps', 'client', 'found', word], 1)),
+  'stand-ins': [
+    ...Object.values(STAND_INS).map(([word]) => put(['apps', 'client', 'found', word], 1)),
+    add(['apps', 'client', 'files'], 'Contents/MacOS/another'),
+  ],
   'schema-version': [put(['schemaVersion'], 40)],
   dependencies: [
     pop('packages'),
@@ -347,11 +275,14 @@ const WRONG: Readonly<Record<string, Bend[]>> = {
     put(['packages', 2, 'shipped'], false),
   ],
   faults: [put(['audit', 'advisories'], HIGH), put(['relay'], [OF_RELAY])],
-  leaks: [put(['apps', 'host', 'findings'], 1), put(['logs', 'host_app', 'findings'], 2)],
+  leaks: [put(['apps', 'host', 'findings'], 1), add(['apps', 'host', 'files'], 'Contents/more')],
+  logs: LOGS.map((job) => put(['logs', job, 'findings'], 2)),
   directory: [
     put(['rows', 1, 'faults'], ['another issuer']),
     add(['rows'], { id: 'one', faults: ['another issuer'] }),
     add(['rows'], { id: 'client document', faults: ['another one'] }),
+    // It says that a service is not in the build, and the build offers it.
+    add(['leftOut'], { id: 'two', reason: 'it was away' }),
   ],
   'client-document': [put(['address'], 'https://xinubot.example/client.json')],
   rooms: [
@@ -385,7 +316,14 @@ const UNSEEN: Readonly<Record<string, Bend[]>> = {
   ticket: [cut('apps', 'host', 'image')],
   entitlements: [cut(...HOST, DAEMON)],
   'permission-texts': [put(['apps', 'client', 'texts', 'NSLocalNetworkUsageDescription'], '')],
-  'stand-ins': [put(['apps', 'host', 'files'], 0), cut('apps', 'host', 'found', 'SoftwareHostKey')],
+  // A search that stopped early has read some files, and says so.
+  'stand-ins': [
+    pop('apps', 'host', 'files'),
+    put(['apps', 'host', 'files'], []),
+    put(['apps', 'host', 'files'], 3),
+    put(['apps', 'client', 'files', 1], 'Contents/PkgInfo'),
+    cut('apps', 'host', 'found', 'SoftwareHostKey'),
+  ],
   'schema-version': [put(['schemaVersion'], '41')],
   dependencies: [put(['packages'], {})],
   faults: [
@@ -394,12 +332,15 @@ const UNSEEN: Readonly<Record<string, Bend[]>> = {
     put(['audit', 'advisories'], { 1: { ...HIGH[1], severity: 'HIGH' } }),
     put(['audit', 'advisories'], { 1: { ...HIGH[1], findings: [] } }),
   ],
-  leaks: [
-    cut('logs', 'host_app'),
-    put(['apps', 'client', 'files'], 0),
-    put(['logs', 'host_app', 'lines'], 0),
-  ],
-  directory: [pop('rows')],
+  leaks: [pop('apps', 'client', 'files'), put(['apps', 'client', 'files'], 3)],
+  logs: LOGS.flatMap((job) => [
+    cut('logs', job),
+    pop('logs', job, 'steps'),
+    put(['logs', job, 'steps'], []),
+    put(['logs', job, 'ended'], false),
+    put(['logs', job, 'steps'], 7),
+  ]),
+  directory: [pop('rows'), cut('leftOut')],
   'client-document': [cut('address')],
   rooms: [cut(...OFFER)],
   st69: [
@@ -477,7 +418,9 @@ test('release_evidence: the checkout is held to the tag, and one that cannot be 
   await blocks(t, 'source', 'FAIL', { tree: { isClean: () => false } });
   await blocks(t, 'schema-version', 'FAIL', { tree: { schemaVersion: () => 42 } });
   await blocks(t, 'dependencies', 'NOT PROVEN', { tree: { packages: () => [] } });
-  await blocks(t, 'directory', 'FAIL', { tree: { services: () => ({ ids: ['one'], faults: ['wrong'] }) } });
+  await blocks(t, 'directory', 'FAIL', {
+    tree: { services: () => ({ ids: ['one'], faults: ['wrong'], leftOut: [] }) },
+  });
   const fails = (): never => {
     throw new Error('ENOENT: /somebody/somewhere');
   };
@@ -488,10 +431,15 @@ test('release_evidence: the checkout is held to the tag, and one that cannot be 
     ['faults', { relay: fails }],
     ['directory', { services: fails }],
     ['client-document', { document: fails }],
-    ['workflows', { workflow: fails }],
+    ['workflows', { workflow: (flow) => (flow === 'testflight.yml' ? fails() : flowOf(flow)) }],
   ];
   for (const [id, bad] of broken)
     await blocks(t, id, 'NOT PROVEN', { tree: bad }, /^it could not be looked at$/);
+
+  // A build whose files nobody knows was not searched, whatever the search says.
+  assert.deepEqual(openOf(await resultsOf(t, { tree: { files: () => [] } })), {
+    ...{ 'stand-ins': 'NOT PROVEN', leaks: 'NOT PROVEN' },
+  });
 
   const published = { address: 'https://xinubot.example/client.json', sha256: 'a'.repeat(64) };
   const document = (): typeof published => published;
@@ -504,23 +452,75 @@ test('release_evidence: the checkout is held to the tag, and one that cannot be 
 });
 
 test('release_evidence: a workflow that breaks rule 10 is refused', async (t) => {
+  const [MAC, OFFER, PHONE] = ['release-mac.yml', 'release-offer.yml', 'testflight.yml'];
+  const check = '      - run: >-\n          scripts/release-check.sh "$RUNNER_TEMP/out"';
+  const other = '      - run: >-\n          node evals/update/release-check.ts "$RUNNER_TEMP/out"';
+  const command = '"$GITHUB_REPOSITORY"\n\n  # The last step';
   const changed: [string, string, string][] = [
-    ['release-mac.yml', 'workflow_dispatch:', 'workflow_dispatch:\n  push:'],
-    ['testflight.yml', 'workflow_dispatch:', 'workflow_dispatch:\n  push:'],
-    ['release-mac.yml', 'runs-on: ubuntu-24.04', 'runs-on: self-hosted'],
-    ['release-mac.yml', 'environment: offer', 'environment: release'],
-    ['release-mac.yml', '    environment: offer\n', ''],
-    ['release-mac.yml', 'needs: [publish, release_check]', 'needs: [publish]'],
+    [MAC, 'workflow_dispatch:', 'workflow_dispatch:\n  push:'],
+    [OFFER, '\non:\n', '\non:\n  push:\n'],
+    [PHONE, 'workflow_dispatch:', 'workflow_dispatch:\n  push:'],
+    [MAC, 'runs-on: ubuntu-24.04', 'runs-on: self-hosted'],
+    [OFFER, 'environment: offer', 'environment: release'],
+    [OFFER, '    environment: offer\n', ''],
+    [OFFER, 'needs: release_check\n', 'needs: release_facts\n'],
+    // Another program in the place of the check, and the right one that is asked or heard in another way.
+    [MAC, check, other],
+    [OFFER, check, other],
+    [OFFER, check, check.replace('run:', 'continue-on-error: true\n        run:')],
+    [OFFER, check, check.replace('run:', 'shell: bash {0} || true\n        run:')],
+    [OFFER, command, command.replace('\n', ' --before-trials\n')],
+    [OFFER, command, command.replace('\n', ' || true\n')],
+    [OFFER, command, command.replace('\n', '\n      - run: echo done\n')],
+    [OFFER, '\njobs:\n', '\nenv:\n  NODE_OPTIONS: --import=./other.ts\n\njobs:\n'],
+    [OFFER, '\njobs:\n', '\ndefaults:\n  run:\n    shell: bash {0} || true\n\njobs:\n'],
+    [OFFER, '  release_check:\n', '  release_check:\n    continue-on-error: true\n'],
+    // A second way out.
+    [
+      MAC,
+      'gh release create "$GITHUB_REF_NAME" --draft ',
+      'gh release create "$GITHUB_REF_NAME" --draft=false ',
+    ],
   ];
   for (const [file, from, to] of changed) {
     const workflow = (flow: string): string => {
-      const text = readFileSync(join(ROOT, '.github/workflows', flow), 'utf8');
+      const text = flowOf(flow);
       if (flow !== file) return text;
       assert.ok(text.includes(from), from);
-      return text.replace(from, to);
+      return text.replace(from, () => to);
     };
     await blocks(t, 'workflows', 'FAIL', { tree: { workflow } });
   }
+});
+
+test('release_evidence: before the trials only the two records of the owner may be missing', async (t) => {
+  const gone =
+    (...ids: string[]) =>
+    (lab: Lab): void => {
+      for (const id of ids) rmSync(join(lab.evidence, `${id}.json`));
+    };
+  const waits = await resultsOf(t, { after: gone('rooms', 'st69') });
+  assert.deepEqual(openOf(waits), { rooms: 'NOT PROVEN', st69: 'NOT PROVEN' });
+  assert.deepEqual([mayGoOn(waits), mayGoOn(waits, true)], [false, true]);
+  // One of them speaks against the release, or something else is missing too.
+  const bad = await resultsOf(t, { bend: (lab) => put(['runs', 0, 'seen'], 1)(lab.files['st69'] ?? {}) });
+  assert.equal(mayGoOn(bad, true), false);
+  assert.equal(mayGoOn(await resultsOf(t, { after: gone('rooms', 'st69', 'gates') }), true), false);
+});
+
+test('release_evidence: a service that this build leaves out is not asked for, with its reason', async (t) => {
+  const leftOut = [{ id: 'two', reason: 'Its sign-in has moved' }];
+  const services = (): ReturnType<Tree['services']> => ({ ids: ['one'], faults: [], leftOut });
+  await blocks(t, 'directory', 'FAIL', { tree: { services } }, /leaves out other services/);
+  const told = (reason: string): Change => ({
+    tree: { services },
+    bend: (lab) =>
+      void Object.assign(lab.files['directory'] ?? {}, {
+        ...{ rows: [{ id: 'one', faults: [] }], leftOut: [{ id: 'two', reason }] },
+      }),
+  });
+  assert.deepEqual(openOf(await resultsOf(t, told('Its sign-in has moved'))), {});
+  await blocks(t, 'directory', 'FAIL', told('Another reason'));
 });
 
 test('release_evidence: a line stays one line, whatever the evidence says', () => {

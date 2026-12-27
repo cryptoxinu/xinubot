@@ -1,10 +1,6 @@
 /**
  * The release checks (lane L33, rule 19) that need nothing but the files of a release and what GitHub knows of its commit.
- *
- *   node evals/update/release-check.ts <folder with the files of the release>
- *
- * It prints one line for each and ends with 1 when one of them fails. `release-mac.yml` runs it before the owner is asked
- * whether the release may be offered.
+ * `release-evidence.ts` asks them, together with all others.
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -15,7 +11,6 @@ import { systemClock } from '../../daemon/src/clock.ts';
 import { IMAGE, type Releases, releasesOver } from '../../daemon/src/update/fetch.ts';
 import { type ProvenanceCheck, checkProvenance, claimOf } from '../../daemon/src/update/provenance.ts';
 import { type Http, tooLarge } from '../../daemon/src/web/http.ts';
-import { isMain } from '../../tools/src/lib.ts';
 
 /** The checks that `main` requires (lane L00). */
 export const GATES = ['ci', 'mac'] as const;
@@ -29,16 +24,14 @@ export interface CheckRun {
   started_at: string | null;
   app: { slug: string } | null;
 }
-export interface Asked {
+/** What the files alone can answer. */
+export interface AskedOfBuild {
   folder: string;
   repository: string;
   tag: string;
   commit: string;
-  runsOf: (gate: string) => Promise<CheckRun[]>;
   proves?: ProvenanceCheck;
 }
-/** What the files alone can answer. */
-export type AskedOfBuild = Omit<Asked, 'runsOf'>;
 export interface Line {
   what: string;
   /** Why it fails. Nothing: it passes. */
@@ -70,11 +63,8 @@ function shelfOf({ folder, repository, tag }: AskedOfBuild): Pick<Http, 'ask'> {
 }
 
 /** The newest run counts: an older one may be of a time when the change was still a draft. */
-export async function gateWrong(
-  { runsOf }: Pick<Asked, 'runsOf'>,
-  gate: string,
-): Promise<string | undefined> {
-  const ours = (await runsOf(gate)).filter((r) => r.app?.slug === 'github-actions');
+export function gateWrong(runs: readonly CheckRun[]): string | undefined {
+  const ours = runs.filter((r) => r.app?.slug === 'github-actions');
   const began = (r: CheckRun): number => (r.started_at === null ? Infinity : Date.parse(r.started_at));
   const [newest] = ours.sort((a, b) => began(b) - began(a));
   if (newest === undefined) return 'it never ran on this commit';
@@ -125,13 +115,6 @@ async function lineOf(what: string, look: () => Promise<string | undefined>): Pr
   return { what, ...(wrong === undefined ? {} : { wrong }) };
 }
 
-export async function checkRelease(o: Asked): Promise<Line[]> {
-  const lines: Line[] = [];
-  for (const gate of GATES)
-    lines.push(await lineOf(`the check "${gate}" of the commit`, () => gateWrong(o, gate)));
-  return [...lines, ...(await checkBuild(o))];
-}
-
 /** Without an entry that can be read, nothing can be said of the images. */
 export const UNKNOWN = 'nobody knows which build it is';
 
@@ -153,39 +136,4 @@ export async function checkBuild(o: AskedOfBuild): Promise<[Line, Line, Line]> {
     entry === undefined ? UNKNOWN : clientWrong(o, entry),
   );
   return [list, host, client];
-}
-
-/** Asks GitHub for the runs of a check on a commit. */
-const runsOver =
-  (repository: string, commit: string, token: string) =>
-  async (gate: string): Promise<CheckRun[]> => {
-    const url = `https://api.github.com/repos/${repository}/commits/${commit}/check-runs?check_name=${gate}&per_page=100`;
-    const got = await fetch(url, {
-      headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json' },
-      signal: AbortSignal.timeout(30_000),
-    });
-    if (!got.ok) throw new Error(`GitHub answers ${String(got.status)}`);
-    return ((await got.json()) as { check_runs: CheckRun[] }).check_runs;
-  };
-
-if (isMain(import.meta.url)) {
-  const [folder] = process.argv.slice(2);
-  const {
-    GITHUB_REPOSITORY: repository,
-    GITHUB_REF_NAME: tag,
-    GITHUB_SHA: commit,
-    GH_TOKEN: token,
-  } = process.env;
-  if (!folder || !repository || !tag || !commit || !token)
-    throw new Error('usage: release-check.ts <folder>, in a run of release-mac.yml');
-  const lines = await checkRelease({
-    folder,
-    repository,
-    tag,
-    commit,
-    runsOf: runsOver(repository, commit, token),
-  });
-  for (const { what, wrong } of lines)
-    console.log(wrong === undefined ? `pass  ${what}` : `FAIL  ${what}: ${wrong}`);
-  if (lines.some((l) => l.wrong !== undefined)) process.exitCode = 1;
 }

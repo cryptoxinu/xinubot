@@ -227,11 +227,15 @@ struct ComputerView: View {
           if model.line == .full || model.line == .gone {
             Pill("Try again", .pale, id: "computer.again") { model.tryAgain() }
           }
-          if model.line == .open, model.status?.state == .asleep {
+          if model.line == .open, model.canWake {
             Pill(id: "computer.wake") {
               Task { await model.wake() }
             } words: {
-              if model.isWaking { ProgressView() } else { Text("Wake") }
+              if model.isWaking {
+                ProgressView()
+              } else {
+                Text(model.status?.state == .asleep ? "Wake" : "Try again")
+              }
             }
             .disabled(model.isWaking)
           }
@@ -269,7 +273,10 @@ struct ComputerView: View {
       )
     }
     switch model.status?.state {
-    case .asleep: return (Text("Asleep"), nil)
+    case .asleep:
+      return (
+        Text("Asleep"), ComputerWords.refused(model.status?.reason).map { Text(verbatim: $0) }
+      )
     case .starting:
       return (
         Text("Starting"), Text(verbatim: ComputerWords.starting(model.status?.startsWithinMs))

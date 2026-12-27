@@ -89,8 +89,16 @@ struct RulePage: View {
       }
     case .setting:
       let set = model.settings(for: rule)
-      if set.isEmpty { note("You have taken this back since. It goes as the bot usually does.") }
+      if set.isEmpty, rule.tool == nil {
+        note("You have taken this back since. It goes as the bot usually does.")
+      }
       ForEach(set) { SettingRow(item: $0, model: model) }
+      if let tool = rule.tool {
+        note("When the service changes this tool, it stays off until you allow it again.")
+        lead("Open the connection", id: "rule.connection") {
+          go(.surface(ConnectionsSurface.route(to: tool)))
+        }
+      }
     case .search: search(rule)
     case .access:
       note(

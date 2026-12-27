@@ -397,7 +397,17 @@
         "jobId": { "$ref": "common.json#/$defs/FileJobId" },
         "state": {
           "type": "string",
-          "enum": ["queued", "running", "review", "stopping", "done", "declined", "failed", "cancelled", "unknown"]
+          "enum": [
+            "queued",
+            "running",
+            "review",
+            "stopping",
+            "done",
+            "declined",
+            "failed",
+            "cancelled",
+            "unknown"
+          ]
         }
       }
     },
@@ -480,6 +490,31 @@
           "description": "Of a pause before a planned stop: when the Mac is expected back (R-332).",
           "$ref": "common.json#/$defs/Millis"
         }
+      }
+    },
+    "HostRestarting": {
+      "description": "Everything has stopped, and the Mac may be restarted by its administrator (L85b, rule 13).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expectedBackAt"],
+      "properties": { "expectedBackAt": { "$ref": "common.json#/$defs/Millis" } }
+    },
+    "HostLowPower": {
+      "description": "The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["percent"],
+      "properties": { "percent": { "type": "integer", "minimum": 0, "maximum": 100 } }
+    },
+    "HostReturned": {
+      "description": "The first event after a restart of the Mac: how long it was away, and whether the owner had asked for it (L85b, rules 16 and 17).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "until", "isPlanned"],
+      "properties": {
+        "from": { "$ref": "common.json#/$defs/Millis" },
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "isPlanned": { "type": "boolean" }
       }
     },
     "Withheld": {
@@ -613,6 +648,9 @@
     "view.kept": { "payload": { "$ref": "#/$defs/ViewKept" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
+    "host.restarting": { "payload": { "$ref": "#/$defs/HostRestarting" } },
+    "host.low_power": { "payload": { "$ref": "#/$defs/HostLowPower" } },
+    "host.returned": { "payload": { "$ref": "#/$defs/HostReturned" } },
     "update.state": { "payload": { "$ref": "#/$defs/UpdateState" } },
     "features.changed": { "payload": { "$ref": "#/$defs/FeaturesChanged" } },
     "export.state": { "payload": { "$ref": "common.json#/$defs/ExportState" } },

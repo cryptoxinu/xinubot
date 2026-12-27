@@ -92,6 +92,9 @@ jobs:
       # With the real library, in a network of its own that refuses IPv6. It needs `sudo`, so everywhere else it is skipped.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: sh relay/test/family.sh
+      # The copy of the bots that an owner tries things in sends nothing. It needs a network of its own too.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: sh daemon/test/try/packets.sh
 
   history:
     runs-on: ubuntu-24.04

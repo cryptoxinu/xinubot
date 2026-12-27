@@ -228,6 +228,8 @@ cases.
 | 7b | "No" to the card for typed text; then more text for that site in the same run | refused as `tight.typed_refused`; no second card |
 | 5, 6 | A run with a word from a command line, an external effect that a standing grant or a task grant fits | ask, `once` only |
 | 7c | A disclosure, with a grant marked `coversTainted` only; then with one also marked `coversDisclosure` | ask; allow |
+| 7c | `private` only, in every mode, with a grant that is not marked `coversDisclosure`; the same when the owner's words of this turn ordered exactly that; then with one that is marked | ask; allow; allow |
+| 7c | Each sentence that a permission shows of itself, in every mode, with the owner there and away (`permission-words.json`) | what the sentence says |
 | 7d | A browser control that code cannot classify, with every kind of grant | ask |
 
 **Rule settings.** Each setting is tested on one read and one write: allow, always ask and block, six tests in all. A

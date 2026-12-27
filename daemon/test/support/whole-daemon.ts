@@ -18,6 +18,7 @@ import { placeRestore } from '../../src/restore/place.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
+import type { TryOutParts } from '../../src/try/out.ts';
 import type { Known } from '../../src/update/ages.ts';
 import type { ProvenanceCheck } from '../../src/update/provenance.ts';
 import type { Tool } from '../../src/tools/types.ts';
@@ -199,6 +200,8 @@ export async function wholeDaemon(
     browser?: Omit<BrowserOptions, 'folder'>;
     /** Bots fill in forms on the web, whatever the switch of the build says. */
     forms?: true;
+    /** GitHub may start work, whatever the switch of the build says. */
+    github?: true;
     importer?: true;
     /** Who plays Apple's push service. Its key is the secret `push.apns`. */
     apple?: PushOptions;
@@ -212,8 +215,12 @@ export async function wholeDaemon(
     };
     /** What is known of the things outside that end one day, in the place of what this build knows. */
     ages?: () => Known;
+    /** The program of a try-out, and what is free on the disk for one. */
+    tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free'>;
     /** The version of Xinu Host where no update is played. */
     appVersion?: string;
+    /** When the Mac has started. Without it Xinu Host says what it said before, or nothing. */
+    bootTime?: number;
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
@@ -295,6 +302,7 @@ export async function wholeDaemon(
   });
   let { secrets } = mac;
   mac.memory.now = () => clock.now();
+  mac.memory.bootTime = o.bootTime ?? mac.memory.bootTime;
   macs.set(root, mac.memory);
   let link!: HelperLink;
 
@@ -366,8 +374,10 @@ export async function wholeDaemon(
           },
           ...browser,
           ...(o.forms === undefined ? {} : { forms: o.forms }),
+          ...(o.github === undefined ? {} : { github: o.github }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.ages === undefined ? {} : { ages: o.ages }),
+          ...(o.tries === undefined ? {} : { tries: o.tries }),
           ...(o.update === undefined ? {} : { proves: o.update.proves }),
           ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
           ...(o.update?.trialMs === undefined ? {} : { trialMs: o.update.trialMs }),

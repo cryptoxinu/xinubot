@@ -109,14 +109,20 @@ export interface StillTrue {
   as?: Readonly<Record<string, JsonObject>>;
   /** At the start: of these nobody can say it now. They are asked about again by themselves, and keep no other waiting. */
   later?: readonly string[];
-  /** At the start: nobody can say it now, so nothing begins and it is asked again. */
+  /**
+   * Of some that are not among the keys nobody can say it, so they are not gone. At the start nothing begins, and it is
+   * asked again. At delivery nothing goes out, and the owner is told.
+   */
   unknown?: true;
 }
 /** A kind of trigger that a lane brings. `cron` and `once` are those of the clock. */
 export interface TriggerParts {
   /** Throws for one that cannot be armed here. */
   check(trigger: Trigger, id: AutomationId, at: { r: Reader; a: Automation }): void;
-  /** In the transaction that puts a version in force, and in the one that takes it out. It begins with what comes now. */
+  /**
+   * In the transaction that puts a version in force. It begins with what comes now, and what stood there of a version
+   * before it goes. `disarm`: when a time takes its place.
+   */
   arm(t: Tx, s: Stored, trigger: Trigger, a: Automation): void;
   disarm(t: Tx, s: Stored, trigger: Trigger): void;
   /** `r`: for the names of what it speaks of. */
@@ -187,7 +193,9 @@ export const triggerOf = (kind: TriggerKind): TriggerParts =>
   triggers.get(kind) ?? notBuilt(`nothing starts an automation by "${kind}" yet`, 'trigger', 'L19b');
 /** `n:` is the owner's or the bot's own "now", which speaks of nothing that can have changed. */
 export const isByHand = (key: string): boolean => key.startsWith('n:');
-const isNothing = (s: StillTrue): boolean => s.keys.length + (s.events?.length ?? 0) === 0;
+/** What nobody can say is not gone. */
+const isNothing = (s: StillTrue): boolean =>
+  s.unknown !== true && s.keys.length + (s.events?.length ?? 0) === 0;
 /** What the service behind it says of these firings now. */
 export async function confirm(
   id: AutomationId,

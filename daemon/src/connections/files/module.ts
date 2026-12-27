@@ -6,6 +6,7 @@ import { bringSuites } from '../suites/bring.ts';
 import { Drives } from './drives.ts';
 import { googleDrive } from './google.ts';
 import { microsoftDrive } from './microsoft.ts';
+import { pickedDrive } from './picked.ts';
 import type { CloudFiles } from './types.ts';
 
 declare module '../../host.ts' {
@@ -23,6 +24,11 @@ export function cloudFilesModule(o: {
   folder: string;
   /** Only a test gives it: who signed the certificates of its internet. */
   ca?: string;
+  /**
+   * Google with single files that the owner picks, for the day on which Google does not let this program read all of a
+   * drive. Only a test gives it: it stays off until it was tried with a real account.
+   */
+  picks?: true;
 }): DaemonModule {
   let made: Drives | null = null;
   return {
@@ -35,19 +41,21 @@ export function cloudFilesModule(o: {
         ...{ dialer: () => h.port('guardedDialer'), clock },
         ...(o.ca === undefined ? {} : { ca: o.ca }),
       });
-      const all = [googleDrive, microsoftDrive];
+      const parts = [googleDrive, microsoftDrive];
+      const isPicking = o.picks === true;
       const drives = new Drives(
         {
           ...{ clock, http, quarantine: join(o.folder, 'quarantine'), store: () => h.store },
           ...{ connections: () => h.port('connections'), workspace: () => h.port('workspace') },
           blobs: () => h.port('blobs'),
         },
-        all,
+        isPicking ? [...parts, pickedDrive] : parts,
       );
       made = drives;
       h.provide('cloudFiles', drives);
       bringSuites(() => h.port('connections').ask);
-      for (const drive of all) registerConnection(drives.descriptor(drive));
+      for (const drive of parts) registerConnection(drives.descriptor(drive));
+      if (isPicking) registerConnection(drives.picked());
     },
     work() {
       made?.sweep();

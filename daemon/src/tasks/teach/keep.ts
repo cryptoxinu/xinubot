@@ -11,6 +11,7 @@ import type { BlobStore, Tx } from '../../store/index.ts';
 import type { Source } from '../../vault/items.ts';
 import { type ReplacedLine, offer } from '../../vault/replaced.ts';
 import { revise } from '../pick/runs.ts';
+import { STARTS_DO } from '../route/cues.ts';
 import { type ReadStatement, namedTask, tasksAt } from '../route/read.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import type { Home, Span, TaskJson } from '../schema/types.ts';
@@ -391,10 +392,17 @@ export class Keep {
     if (old != null) {
       const more = joined(old, task);
       if (same(old, more)) return iDoThat(old);
+      const isMore = this.#isBeingTaught(t, w, old);
       const info = this.#write(t, w, more, 'edit');
+      const unchecked = uncheckedIn(old, more);
+      if (isMore)
+        return {
+          ...{ text: learntLine(more), home: 'task' as const, task: old.id },
+          receipt: receiptOf('learnt', info, more, notSure, unchecked),
+        };
       return {
         ...{ text: `Done. ${learntLine(more).replace(/^Learnt as /u, 'I changed ')}`, home: 'task' as const },
-        ...{ task: old.id, receipt: receiptOf('changed', info, more, notSure, uncheckedIn(old, more)) },
+        ...{ task: old.id, receipt: receiptOf('changed', info, more, notSure, unchecked) },
       };
     }
     const info = this.#write(t, w, task, 'create');
@@ -402,6 +410,12 @@ export class Keep {
       ...{ text: learntLine(task), home: 'task' as const, task: task.id },
       receipt: receiptOf('learnt', info, task, notSure, uncheckedIn(null, task)),
     };
+  }
+
+  /** The owner goes on teaching it: its first receipt is all that was answered, so the next one says the whole of it. */
+  #isBeingTaught(r: Reader, w: Where, task: TaskJson): boolean {
+    const { last } = this.around(r, w);
+    return last.isFresh && last.receipt?.change === 'learnt' && last.receipt.task === task.id;
   }
 
   /** "Save what you just did": a task by the record of the last work and the words that asked for it (rule 39). */
@@ -461,6 +475,17 @@ export class Keep {
     if (same(task, to.task)) return () => ({ ...about, text: `That is so already in **${task.title}**.` });
     const { line, task: now } = to;
     const [stricter, unchecked] = [stricterIn(task, now), uncheckedIn(task, now)];
+    // "Fares on Farefinch too." adds to what is being taught. "Add Farefinch" is an order to change it.
+    const isMore =
+      now.sources.length > task.sources.length &&
+      now.rules.length === task.rules.length &&
+      !STARTS_DO.test(words.trim().toLowerCase()) &&
+      this.#isBeingTaught(r, w, task);
+    if (isMore)
+      return (t) => ({
+        ...{ ...about, text: learntLine(now) },
+        receipt: receiptOf('learnt', this.#write(t, w, now, 'edit'), now, stricter, unchecked),
+      });
     return (t) => ({
       ...{ ...about, text: `Done. ${line}` },
       receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now, stricter, unchecked),

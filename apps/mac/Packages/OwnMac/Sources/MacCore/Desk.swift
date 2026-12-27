@@ -1,0 +1,167 @@
+import Foundation
+
+/// One capture of the guest's screen, by the number that the daemon gave it.
+public struct ScreenLook: Codable, Equatable, Sendable {
+  public var number: Int
+  /// Of the packed picture, in pixels.
+  public var maxEdge: Int
+  public var fps: Double
+  public var kbps: Int
+
+  public init(number: Int, maxEdge: Int, fps: Double, kbps: Int) {
+    self.number = number
+    self.maxEdge = maxEdge
+    self.fps = fps
+    self.kbps = kbps
+  }
+}
+
+/// One picture for one capture. `app` and `isSecret` are the guest's own word. Nil: nobody inside can say.
+public struct ScreenPicture: Codable, Equatable, Sendable {
+  public var look: Int
+  /// A JPEG.
+  public var data: Data
+  public var app: String?
+  public var isSecret: Bool?
+  /// Where the owner's pointer stands, in points of the guest's screen.
+  public var x: Double?
+  public var y: Double?
+
+  public init(
+    look: Int, data: Data, app: String? = nil, isSecret: Bool? = nil, x: Double? = nil,
+    y: Double? = nil
+  ) {
+    self.look = look
+    self.data = data
+    self.app = app
+    self.isSecret = isSecret
+    self.x = x
+    self.y = y
+  }
+}
+
+/// What the owner does there. Places are points of the guest's screen, from its top left corner.
+public enum Touch: Codable, Equatable, Sendable {
+  public enum Phase: String, Codable, Sendable { case down, move, up }
+  public enum Button: String, Codable, Sendable { case left, right }
+
+  case pointer(phase: Phase, x: Double, y: Double, button: Button)
+  /// Positive: what lies further down or to the right comes into sight.
+  case scroll(x: Double, y: Double, dx: Double, dy: Double)
+  /// `code`: as the web calls the key.
+  case key(code: String, isDown: Bool)
+  case text(String)
+}
+
+/// Why something was not done.
+public enum DeskFault: String, Codable, Error, Sendable {
+  case unsupported, conflict, invalid, timeout, failed
+  case notFound = "not_found"
+}
+
+/// What the view and the one folder need of `xinu-vm`. Each has a number, and gets one answer.
+public enum DeskAsk: Codable, Equatable, Sendable {
+  /// Begins a capture, or changes one. The first picture comes at once, also of a still screen.
+  case show(ScreenLook)
+  /// The next picture comes although nothing has changed.
+  case again(look: Int)
+  case hide(look: Int)
+  /// `gen`: the number of the control. One that is older than the last changes nothing.
+  case freeze(gen: Int, isFrozen: Bool)
+  case touch(Touch)
+  case releaseAll
+  /// Something that only a program inside knows or does.
+  case inside(InsideAsk)
+  /// The same for one file on its way, over a connection of its own, which goes with the file.
+  case file(number: Int, ask: InsideAsk)
+  case dropFile(number: Int)
+}
+
+public enum DeskAnswer: Codable, Equatable, Sendable {
+  case says(InsideSays)
+  case refused(DeskFault)
+
+  public static let done = DeskAnswer.says(.done)
+}
+
+/// What the guest's helper is asked at `LinkPort.desk`, one JSON object a line. The next one comes only after the answer.
+public enum InsideAsk: Codable, Equatable, Sendable {
+  /// Which app is in front, and whether a field for a secret has the focus.
+  case front
+  /// Whether something of the owner's is still there.
+  case left
+  /// Ends the apps that the owner opened.
+  case closeOwnerItems
+  /// Which apps were in front when the owner began, and now.
+  case note
+  /// Characters that no key of the host has.
+  case type(String)
+  /// What lies in `~/Xinu`, without what lies in folders there.
+  case files
+  /// Opens a plain file of the folder, never through a link. Then `next` until the last piece.
+  case open(name: String)
+  case next
+  /// A new file of the folder. A name that is taken, as the disk compares, is a `conflict`, also when it is taken while the
+  /// bytes come: nothing is replaced and no link is followed. It has its name only once size and digest are right, which is
+  /// the answer to the last piece. When the connection ends before, nothing of it is left.
+  case lay(name: String, bytes: Int, sha256: String)
+  case piece(Data, isLast: Bool)
+}
+
+/// One entry of `~/Xinu`, as the guest says it.
+public struct InsideFile: Codable, Equatable, Sendable {
+  public enum Kind: String, Codable, Sendable { case file, folder, link, other }
+  public var name: String
+  public var kind: Kind
+  public var bytes: Int
+
+  public init(name: String, kind: Kind, bytes: Int) {
+    self.name = name
+    self.kind = kind
+    self.bytes = bytes
+  }
+}
+
+/// A line of the guest's helper. Whatever owns the guest can write it: it is only ever shown, counted or refused.
+public enum InsideSays: Codable, Equatable, Sendable {
+  /// Bytes of a file in one line.
+  public static let largestPiece = 256 * 1024
+  /// With room for a piece in base64, and for a thousand names.
+  public static let longest = 8 * 1024 * 1024
+  static let mostNames = 100
+  static let nameLength = 1000
+  static let mostFiles = 1000
+  static let fileNameLength = 1024
+
+  case done
+  case front(app: String?, isSecret: Bool?)
+  case left(isSecret: Bool?, hasOwnerApps: Bool?)
+  case apps(before: [String], after: [String])
+  case files([InsideFile])
+  case piece(Data, isLast: Bool)
+  case refused(DeskFault)
+
+  /// Whether this answers that, and holds the measures of the contract.
+  public func isAnswer(to ask: InsideAsk) -> Bool {
+    switch (ask, self) {
+    case (_, .refused): true
+    case (.front, .front(let app, _)): app.map(Self.isName) ?? true
+    case (.left, .left): true
+    case (.note, .apps(let before, let after)):
+      [before, after].allSatisfy { $0.count <= Self.mostNames && $0.allSatisfy(Self.isName) }
+    case (.files, .files(let all)):
+      all.count <= Self.mostFiles
+        && all.allSatisfy {
+          $0.name.utf16.count <= Self.fileNameLength && (0...(1 << 50)).contains($0.bytes)
+        }
+    case (.next, .piece(let data, let isLast)):
+      // One without an end or without a byte would never be over.
+      data.count <= Self.largestPiece && (isLast || !data.isEmpty)
+    case (.closeOwnerItems, .done), (.type, .done), (.open, .done), (.lay, .done), (.piece, .done):
+      true
+    default: false
+    }
+  }
+
+  private static func isName(_ text: String) -> Bool { text.utf16.count <= nameLength }
+}

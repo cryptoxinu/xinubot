@@ -144,7 +144,8 @@ export class Chain {
 
   /** Decides about one entry, just before its attempt. Throws only for a key that must never be used. */
   async target(asked: ModelRef, req: ModelRequest): Promise<Target | Skipped> {
-    const { profiles, catalogue, health } = this.#o;
+    const { profiles, catalogue } = this.#o;
+    const health: Pick<Health, 'set'> = req.aside === true ? { set: () => undefined } : this.#o.health;
     const p = profiles.find(asked);
     if (p !== null && !p.paused) catalogue.want(p);
     const seen = this.look(asked, req.policy, req);
@@ -168,7 +169,7 @@ export class Chain {
         health.set(profileKey(profile), 'misconfigured', e.message);
         throw e;
       }
-      this.signInLost(profile, 'there is no key');
+      if (req.aside !== true) this.signInLost(profile, 'there is no key');
       return { ref, why: 'auth', detail: 'there is no key for it' };
     }
   }

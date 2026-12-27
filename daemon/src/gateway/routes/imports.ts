@@ -8,7 +8,7 @@ import type {
   ImportStarted,
 } from '@xinu/proto';
 import type { Folder, ImportLists } from '../../bots/import/list.ts';
-import type { Imports } from '../../bots/import/registry.ts';
+import type { Imports, Prepared } from '../../bots/import/registry.ts';
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 
@@ -17,9 +17,15 @@ const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, 
 /** What the owner hands over is kept and answered at once. The report says what became of it. */
 export function mountImports(o: { imports: Imports; lists: ImportLists }): void {
   mount<RouteInput<ImportRequest>, ImportStarted>('POST /imports', {
-    handle: (t, { body }, c) => ({
+    prepare: ({ body }) => o.imports.prepare(body.kind, body.input),
+    undo: (prepared) => (prepared as Prepared | null | undefined)?.undo(),
+    handle: (t, { body }, c, prepared) => ({
       status: 202,
-      response: { importId: o.imports.add(t, body.kind, body.input, c.deviceId) },
+      response: {
+        importId: o.imports.add(t, body.kind, body.input, c.deviceId, {
+          prepared: prepared as Prepared | null,
+        }),
+      },
     }),
     after({ importId }) {
       void o.imports.go(importId);
@@ -51,9 +57,14 @@ export function mountImports(o: { imports: Imports; lists: ImportLists }): void 
     },
   });
   mount<RouteInput, ImportStarted>('POST /imports/{id}/stop', {
-    handle: (t, { params }) => ok({ importId: o.imports.read(t, params['id'] ?? '').id }),
+    // The word is kept with the answer, so it holds also when the program ends right after it.
+    handle(t, { params }) {
+      const { id: importId } = o.imports.read(t, params['id'] ?? '');
+      o.imports.stop(t, importId);
+      return ok({ importId });
+    },
     after({ importId }) {
-      o.imports.stop(importId);
+      o.imports.stopped(importId);
     },
   });
 }

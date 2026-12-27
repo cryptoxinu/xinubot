@@ -4,9 +4,9 @@ import { toolTokens } from '../../src/prompt/estimate.ts';
 import { argsFault, modelSchema } from '../../src/tools/schema.ts';
 import { webLab } from '../support/web-lab.ts';
 
-test('schemas: the two tools of the web take little of every prompt, and no field that is not theirs', async (t) => {
+test('schemas: the two web tools that every prompt has take little of it, and no field that is not theirs', async (t) => {
   const x = await webLab(t);
-  const all = x.tools.all().filter((tool) => tool.name.startsWith('web_'));
+  const all = x.tools.all().filter((tool) => tool.name.startsWith('web_') && tool.load === 'always');
   assert.deepEqual(
     all.map((tool) => [tool.name, tool.load, Object.keys(tool.operations)]),
     [

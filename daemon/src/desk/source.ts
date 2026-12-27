@@ -1,4 +1,4 @@
-import type { ErrorCode, HelperParams, VmLook } from '@xinu/proto';
+import type { ErrorCode, HelperParams } from '@xinu/proto';
 import { SPACE_NAMES, isSpace } from '../bots/names.ts';
 import type {
   ChangeNote,
@@ -15,6 +15,7 @@ import type {
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
+import { Captures, type Look, type There } from './captures.ts';
 import { type GuestNode, SCREEN_SIZE, handsWait, isSilence, lostBy } from './guest-node.ts';
 import type { MacLife, MacState } from './lifecycle.ts';
 
@@ -46,20 +47,7 @@ export interface MacSourceParts {
   isKept(): boolean;
   node: GuestNode;
   /** The one folder: it stands still with everything else, and a guest whose files are on their way does not sleep. */
-  files: { readonly isBusy: boolean; cut(): void };
-}
-
-/** One capture that the view has asked for. */
-interface Look {
-  n: number;
-  viewer: Viewer;
-  want: StreamWant;
-  sink: Sink;
-  /** The guest does not rest while somebody looks. */
-  letGo: () => void;
-  isOpen: boolean;
-  /** Its calls, one behind the other. */
-  line: Promise<void>;
+  files: { readonly isBusy: boolean; cut(by: 'owner' | 'away'): void };
 }
 
 /** The bot's own Mac as a computer of the view (L60b): the owner looks at it and uses it. A bot has no hands in it yet. */
@@ -68,15 +56,21 @@ export class MacSource implements ComputerSource {
   /** The tool of the hands comes with them. */
   readonly tools: readonly string[] = [];
   readonly #p: MacSourceParts;
-  readonly #looks = new Map<number, Look>();
+  readonly #captures: Captures;
+  readonly #looks = new Set<Look>();
   readonly #told: ((c: ComputerInfo) => void)[] = [];
-  #n = 0;
-  /** The attempt that is awake. Everything that goes inside names it. */
-  #awake: number | null = null;
+  /** The guest that is awake. Everything that goes inside names its attempt. After a loss a tap makes another one of it. */
+  #there: There | null = null;
   /** The one in control and since which number. A `keep` of null: nobody, and the bot may not go on either. */
   #frozen: { gen: number; keep: string | null } | null = null;
-  /** Something may have been typed since the owner took it, so a field may hold it still. */
+  /** Something may have been typed since the owner took it, so a field may hold it still, also after a rest or a silence. */
   #isTyped = false;
+  /** The number of a hand-back that nobody inside has confirmed yet. It is said once more when somebody is there. */
+  #owed: number | null = null;
+  /** The guest whose screen that is, awake or not. */
+  #guest: number | null = null;
+  /** The computer that all of this is about. */
+  #id: ComputerId | null = null;
   /** Awake as far as Xinu Host knows, but not for us. */
   #lost: ErrorCode | null = null;
   /** Why the last start was refused. */
@@ -86,13 +80,19 @@ export class MacSource implements ComputerSource {
 
   constructor(p: MacSourceParts) {
     this.#p = p;
+    this.#captures = new Captures({
+      ...{ clock: p.clock, node: p.node, there: () => (this.#lost === null ? this.#there : null) },
+      lose: (at, e, reason) => this.#lose(at, e, reason),
+      log: (e) => p.log().error('desk.view', e),
+    });
   }
 
   /** The daemon ends. */
   close(): void {
     this.#isClosed = true;
-    this.#awake = null;
-    for (const look of [...this.#looks.values()]) this.#end(look);
+    this.#there = null;
+    this.#captures.drop();
+    for (const look of [...this.#looks]) this.#end(look);
   }
 
   // -- Which there is
@@ -102,7 +102,7 @@ export class MacSource implements ComputerSource {
     const space = facts?.guestSpace;
     if (!isSpace(space) || facts?.role !== 'operator' || state === 'not_configured') return [];
     // Awake is what `look` has seen, so nobody is told of a desktop that could not be shown yet.
-    const isSeen = state !== 'awake' || attempt?.id === this.#awake;
+    const isSeen = state !== 'awake' || attempt?.id === this.#there?.id;
     const is = this.#lost !== null ? 'unavailable' : isSeen ? STATES[state] : 'starting';
     const reason = this.#lost ?? (state === 'failed' ? 'tool_failed' : this.#refused);
     return [
@@ -122,21 +122,51 @@ export class MacSource implements ComputerSource {
   look(): void {
     if (this.#isClosed) return;
     const { state, attempt } = this.#p.life();
+    this.#forgetsWhatEnded(attempt?.id ?? null);
     const now = state === 'awake' ? (attempt?.id ?? null) : null;
-    const before = this.#awake;
+    const before = this.#there?.id ?? null;
     if (now !== before) {
-      this.#awake = now;
+      this.#captures.drop();
+      if (before !== null) this.#p.files.cut('away');
+      this.#there = now === null ? null : { id: now };
       // It was there, and its helper is gone: it has a minute to come back, and nobody sees or steers it meanwhile.
       this.#lost = before !== null && state === 'starting' && attempt?.id === before ? 'node_offline' : null;
-      for (const look of this.#looks.values()) look.isOpen = false;
       // Inside nobody remembers who had it.
-      if (now !== null && this.#frozen !== null) this.#freezeAgain(now, this.#frozen.gen);
+      this.#freezeAgain();
     } else if (state !== 'starting' && state !== 'awake') this.#lost = null;
     if (state === 'awake' || state === 'starting') this.#refused = null;
     this.#tell();
+    this.#settle();
   }
-  #freezeAgain(attempt: number, gen: number): void {
-    this.#p.node.freeze(attempt, gen, true).catch((e: unknown) => this.#lose(attempt, e));
+  /** The screen of a guest ends with it, and what the owner did in one Mac says nothing about another. */
+  #forgetsWhatEnded(guest: number | null): void {
+    const id = this.list()[0]?.id ?? null;
+    const isOther = id !== null && this.#id !== null && id !== this.#id;
+    if (isOther) this.#frozen = null;
+    if (isOther || (this.#guest !== null && guest !== this.#guest)) {
+      this.#isTyped = false;
+      this.#owed = null;
+    }
+    this.#guest = guest;
+    this.#id = id ?? this.#id;
+  }
+  #freezeAgain(): void {
+    const there = this.#there;
+    const gen = this.#frozen?.gen ?? this.#owed;
+    if (there === null || gen === null) return;
+    const isFrozen = this.#frozen !== null;
+    // Given back, or taken once more: another call answers for that.
+    const isLast = (): boolean =>
+      (this.#frozen?.gen ?? this.#owed) === gen && isFrozen === (this.#frozen !== null);
+    this.#p.node.freeze(there.id, gen, isFrozen).then(
+      () => {
+        if (isLast()) this.#owed = null;
+      },
+      (e: unknown) => {
+        if (isLast() && (isFrozen || isSilence(e))) this.#lose(there, e);
+        else this.#p.log().error('desk.view', e);
+      },
+    );
   }
 
   #tell(): void {
@@ -150,10 +180,12 @@ export class MacSource implements ComputerSource {
     for (const one of all) for (const fn of this.#told) fn(one);
   }
   /** Nobody answers inside, or there is no view: the owner is told so, and may tap to try again. */
-  #lose(attempt: number, error: unknown): void {
+  #lose(there: There, error: unknown, reason: ErrorCode = lostBy(error)): void {
     this.#p.log().error('desk.view', error);
-    if (this.#isClosed || this.#awake !== attempt || this.#lost !== null) return;
-    this.#lost = lostBy(error);
+    if (this.#isClosed || this.#there !== there || this.#lost !== null) return;
+    this.#lost = reason;
+    this.#captures.drop();
+    this.#p.files.cut('away');
     this.#tell();
   }
 
@@ -162,14 +194,17 @@ export class MacSource implements ComputerSource {
   async start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo> {
     const { space } = this.#one(id);
     if (by !== 'owner') throw handsWait();
+    // What is still on its way of the time before the loss says nothing about this try.
+    if (this.#lost !== null && this.#there !== null) this.#there = { id: this.#there.id };
     this.#lost = null;
     this.#refused = null;
     // The try before may have been the one that was to stop everything inside.
-    if (this.#awake !== null && this.#frozen !== null) this.#freezeAgain(this.#awake, this.#frozen.gen);
+    this.#freezeAgain();
     this.#p.wanted();
     const answer = await this.#p.life().start(space);
     if (!answer.ok) this.#refused = answer.code;
     this.#tell();
+    this.#settle();
     if (!answer.ok) throw new XinuError(answer.code, answer.why);
     return this.#one(id);
   }
@@ -180,7 +215,7 @@ export class MacSource implements ComputerSource {
     if (!this.#p.isKept()) return life.stop();
     if (life.state === 'starting') throw new XinuError('conflict', 'it is starting; try again in a minute');
     // Who looks holds it awake, and the owner has just said that it may sleep.
-    for (const look of this.#looks.values()) look.letGo();
+    for (const look of this.#looks) look.letGo();
     await life.rest();
   }
   #one(id: ComputerId): ComputerInfo {
@@ -188,12 +223,11 @@ export class MacSource implements ComputerSource {
     if (info === undefined) throw new XinuError('not_found', 'there is no such computer');
     return info;
   }
-  /** The attempt that is awake. */
-  #mustBeAwake(id: ComputerId): number {
+  #mustBeAwake(id: ComputerId): There {
     this.#one(id);
-    if (this.#awake === null || this.#lost !== null)
+    if (this.#there === null || this.#lost !== null)
       throw new XinuError('node_offline', "the bot's Mac is not there now");
-    return this.#awake;
+    return this.#there;
   }
 
   // -- The picture
@@ -206,29 +240,19 @@ export class MacSource implements ComputerSource {
         throw new XinuError('not_found', "this is no part of the bot's Mac");
     };
     isWhole(want);
-    this.#n += 1;
-    const look: Look = {
-      ...{ n: this.#n, viewer, want, sink, isOpen: false },
-      ...{ letGo: this.#p.life().hold(), line: Promise.resolve() },
-    };
-    this.#looks.set(look.n, look);
+    const look: Look = { viewer, want, sink, letGo: this.#p.life().hold(), capture: null };
+    this.#looks.add(look);
     this.#settle();
     return {
       want: (w) => {
         isWhole(w);
         const isSame = JSON.stringify(w) === JSON.stringify(look.want);
         look.want = w;
-        if (!isSame && look.isOpen) this.#send(look, (at) => this.#p.node.want(this.#asked(at, look)));
+        if (!isSame) this.#captures.changed(look);
       },
-      keyframe: () => {
-        if (look.isOpen) this.#send(look, (at) => this.#p.node.keyframe(at, look.n));
-      },
+      keyframe: () => this.#captures.keyframe(look),
       close: () => this.#end(look),
     };
-  }
-  #asked(attempt: number, { n, viewer, want }: Look): VmLook {
-    const { maxEdge, fps, kbps } = want;
-    return { attempt, look: n, small: viewer.kind === 'small', maxEdge, fps, kbps };
   }
   /** While the owner has it only they see it. The view judges that too; here nothing is drawn for anybody else. */
   #maySee({ viewer }: Look): boolean {
@@ -236,48 +260,33 @@ export class MacSource implements ComputerSource {
   }
   /** Opens and closes what follows from who has it. */
   #settle(): void {
-    if (this.#awake === null) return;
-    for (const look of this.#looks.values()) {
-      const may = this.#maySee(look);
-      if (may === look.isOpen) continue;
-      look.isOpen = may;
-      if (may) this.#send(look, (at) => this.#p.node.subscribe(this.#asked(at, look)), true);
-      else this.#send(look, (at) => this.#p.node.close(at, look.n));
-    }
-  }
-  /** `isFirst`: without this one there is no picture at all, so any refusal of it counts. */
-  #send(look: Look, call: (attempt: number) => Promise<void>, isFirst = false): void {
-    const attempt = this.#awake;
-    if (attempt === null) return;
-    look.line = look.line
-      .then(() => (this.#awake === attempt ? call(attempt) : undefined))
-      .catch((e: unknown) => {
-        if (isFirst || isSilence(e)) this.#lose(attempt, e);
-        else this.#p.log().error('desk.view', e);
-      });
+    for (const look of this.#looks)
+      if (this.#maySee(look)) this.#captures.begin(look);
+      else this.#captures.end(look);
   }
   #end(look: Look): void {
-    if (!this.#looks.delete(look.n)) return;
+    if (!this.#looks.delete(look)) return;
     look.letGo();
-    if (look.isOpen) this.#send(look, (at) => this.#p.node.close(at, look.n));
-    look.isOpen = false;
+    this.#captures.end(look);
   }
 
   /** A picture from Xinu Host. False: nobody looks through this capture any more, so it ends. */
   frame(p: HelperParams['daemon.mac_frame']): boolean {
-    const look = this.#looks.get(p.look);
-    if (look?.isOpen !== true || p.attempt !== this.#awake || this.#lost !== null) return false;
+    const capture = this.#captures.find(p.attempt, p.look);
+    if (capture === null) return false;
     const picture = this.#p.node.picture(p);
     if (picture === null) {
       this.#p.log().info('desk.no_picture', { characters: p.data.length });
       return true;
     }
+    // One that nobody may see says too that there are pictures.
+    this.#captures.shown(capture);
     const isHolder = this.#frozen !== null;
     // Where a secret is being typed nobody looks but the one who types it (rule 30).
     if (picture.isSecret === true && !isHolder) return true;
     // While nobody inside can say, it counts as secret for everybody but the owner in control.
     const isSecret = picture.isSecret ?? !isHolder;
-    look.sink(
+    capture.look.sink(
       {
         // Number and control are the view's own. Each picture is a whole one.
         ...{ n: 0, gen: 0, t: this.#p.clock.now(), key: true },
@@ -294,11 +303,12 @@ export class MacSource implements ComputerSource {
   async freeze(id: ComputerId, gen: number, keep: Viewer | null): Promise<void> {
     this.#one(id);
     this.#frozen = { gen, keep: keep?.deviceId ?? null };
+    this.#owed = null;
     // After a start of the daemon nobody knows any more what the owner did.
     if (keep === null) this.#isTyped = true;
-    this.#p.files.cut();
+    this.#p.files.cut('owner');
     this.#settle();
-    if (this.#awake !== null) await this.#p.node.freeze(this.#awake, gen, true);
+    if (this.#there !== null) await this.#p.node.freeze(this.#there.id, gen, true);
   }
   async thaw(id: ComputerId, gen: number): Promise<void> {
     this.#one(id);
@@ -306,7 +316,10 @@ export class MacSource implements ComputerSource {
     this.#frozen = null;
     this.#isTyped = false;
     this.#settle();
-    if (this.#awake !== null) await this.#p.node.freeze(this.#awake, gen, false);
+    this.#owed = gen;
+    if (this.#there === null) return;
+    await this.#p.node.freeze(this.#there.id, gen, false);
+    if (this.#owed === gen) this.#owed = null;
   }
   /** The screen of a Mac has no part that could be given alone, so every take of it is signed (rule 25). */
   allowed(): boolean {
@@ -317,21 +330,23 @@ export class MacSource implements ComputerSource {
   }
 
   async input(id: ComputerId, e: InputEvent): Promise<void> {
-    const attempt = this.#mustBeAwake(id);
+    const there = this.#mustBeAwake(id);
     if (this.#frozen?.keep == null) throw new XinuError('stale_control', 'nobody has taken this computer');
     if (e.kind === 'text' || (e.kind === 'key' && e.down)) this.#isTyped = true;
-    await this.#answered(attempt, this.#p.node.input(attempt, e));
+    await this.#answered(there, this.#p.node.input(there.id, e));
   }
   /** Xinu Host holds the keys, so it lets go of them also while nobody inside answers. A rest and an end do it by themselves. */
   async releaseAll(id: ComputerId): Promise<void> {
     this.#one(id);
     const { state, attempt } = this.#p.life();
     if (attempt === null || (state !== 'awake' && state !== 'starting')) return;
-    await this.#answered(attempt.id, this.#p.node.releaseAll(attempt.id));
+    const there = this.#there;
+    const call = this.#p.node.releaseAll(attempt.id);
+    await (there?.id === attempt.id ? this.#answered(there, call) : call);
   }
   async lookCheck(id: ComputerId): Promise<LookCheck> {
-    const attempt = this.#mustBeAwake(id);
-    const { isSecret, hasOwnerApps } = await this.#answered(attempt, this.#p.node.left(attempt));
+    const there = this.#mustBeAwake(id);
+    const { isSecret, hasOwnerApps } = await this.#answered(there, this.#p.node.left(there.id));
     const isUnknown = isSecret === null || hasOwnerApps === null;
     const why: LookCheck['why'] = [
       // What stands half-filled in the window of an app nobody can see, so whatever was typed counts as such.
@@ -341,21 +356,28 @@ export class MacSource implements ComputerSource {
     ];
     return { ok: why.length === 0, why };
   }
+  /**
+   * It rests, or nobody inside answers: its screen stands there still, and nobody can say what is on it. So the owner is
+   * asked, whatever was typed. With the guest its screen has gone.
+   */
+  leftOver(): LookCheck {
+    return this.#p.life().attempt === null ? { ok: true, why: [] } : { ok: false, why: ['filled_field'] };
+  }
   async closeOwnerItems(id: ComputerId): Promise<void> {
-    const attempt = this.#mustBeAwake(id);
-    await this.#answered(attempt, this.#p.node.closeOwnerItems(attempt));
+    const there = this.#mustBeAwake(id);
+    await this.#answered(there, this.#p.node.closeOwnerItems(there.id));
   }
   async note(id: ComputerId, fromGen: number): Promise<ChangeNote> {
-    const attempt = this.#mustBeAwake(id);
-    const names = await this.#answered(attempt, this.#p.node.note(attempt));
+    const there = this.#mustBeAwake(id);
+    const names = await this.#answered(there, this.#p.node.note(there.id));
     return { fromGen, toGen: this.#frozen?.gen ?? fromGen, ...names };
   }
   /** Who says nothing for ten seconds is not there (rule 33). */
-  async #answered<T>(attempt: number, call: Promise<T>): Promise<T> {
+  async #answered<T>(there: There, call: Promise<T>): Promise<T> {
     try {
       return await call;
     } catch (error) {
-      if (isSilence(error)) this.#lose(attempt, error);
+      if (isSilence(error)) this.#lose(there, error);
       throw error;
     }
   }

@@ -40,7 +40,7 @@ export function standIn(kind: Kind, title: string, hint: VaultHint): string {
 }
 
 /** The stand-ins of an item in a text, in their order. */
-const placesOf = (ranges: readonly TextRange[], item: string): TextRange[] =>
+export const placesOf = (ranges: readonly TextRange[], item: string): TextRange[] =>
   ranges.filter((r) => r.kind === 'vault' && r.item === item).sort((a, b) => a.start - b.start);
 
 /** Text with the item's stand-ins replaced: by the owner's own words, or by the marker that the item is gone. */
@@ -80,7 +80,7 @@ export function forgotten(v: Json, item: string): Json {
   for (const [name, inner] of Object.entries(v)) {
     if (name === 'chips' && Array.isArray(inner))
       out[name] = inner.filter((c) => !isObject(c) || c['item'] !== item);
-    else if (name === 'chip' && isObject(inner) && inner['item'] === item)
+    else if ((name === 'chip' || name === 'saved') && isObject(inner) && inner['item'] === item)
       out[name] = { ...inner, title: 'removed', hint: {} };
     else out[name] = forgotten(inner, item);
   }

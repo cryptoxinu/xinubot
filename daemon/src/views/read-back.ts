@@ -2,6 +2,7 @@ import type { Block, Json, JsonObject, View } from '@xinu/proto';
 import { MAX_RESULT_CHARS } from '../tools/cut.ts';
 import { DRAWN } from './compose.ts';
 import { ROWS_IN, rowsIn } from './one-row.ts';
+import { leansOn } from './rows.ts';
 
 /** A stored view for the bot that made it, once its own words have left its context (rule 20). */
 
@@ -58,6 +59,38 @@ function partly(b: Block, from: number, room: number): JsonObject {
   const rowsHere = `${from} to ${from + some.length} of ${rows.length}`;
   return { ...(frame as unknown as JsonObject), [key]: some, rowsHere };
 }
+
+/**
+ * The view without all that was read or worked out from these sources, also by way of another block. `left`: the blocks
+ * that this has taken out.
+ */
+export function withoutSources(
+  view: View,
+  sources: ReadonlySet<string>,
+): { view: View; left: Pick<Block, 'id' | 'type'>[] } {
+  if (sources.size === 0) return { view, left: [] };
+  const gone = new Set<string>();
+  for (let n = -1; n < gone.size;) {
+    n = gone.size;
+    for (const b of view.blocks) if (leansOn(b, sources, gone)) gone.add(b.id);
+  }
+  const isFree = (part: unknown): boolean => !leansOn(part, sources, gone);
+  const { aside, actions, ...rest } = view;
+  return {
+    view: {
+      ...{ ...rest, blocks: view.blocks.filter((b) => !gone.has(b.id)) },
+      ...(aside === undefined || !isFree(aside) ? {} : { aside }),
+      ...(actions === undefined ? {} : { actions: actions.filter(isFree) }),
+    },
+    left: view.blocks.filter((b) => gone.has(b.id)).map(({ id, type }) => ({ id, type })),
+  };
+}
+
+const MAY_NOT =
+  'The blocks in `mayNotShow` have rows that you may not read here, so they are left out. The owner sees them. Say so in your answer if they were asked for, and guess none of it.';
+/** Says which blocks are left out for want of a right. */
+export const saysLeft = (left: readonly Pick<Block, 'id' | 'type'>[]): JsonObject =>
+  left.length === 0 ? {} : { mayNotShow: left.map((b) => ({ ...b })), mayNotSays: MAY_NOT };
 
 /** The whole view as it stands, for `change` without operations. */
 export function readBack(view: View, asked: Asked): JsonObject {

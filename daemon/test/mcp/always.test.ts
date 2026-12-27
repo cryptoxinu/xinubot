@@ -8,7 +8,7 @@ import { fakeServer } from '../fakes/mcp-server.ts';
 import type { JsonObject } from '@xinu/proto';
 import { confirm, stage } from '../support/policy-changes.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
-import { TAINTED } from '../support/policy-start.ts';
+import { PRIVATE, TAINTED } from '../support/policy-start.ts';
 import { enrol, newSigner } from '../support/signer.ts';
 
 /** R-539: what "Always" and "for this task" mean for the tools of a server, and what goes back to where it came from. */
@@ -100,6 +100,44 @@ test('always.act: "Always" holds while the chat has read nothing, and then asks 
   x.taint(next, TAINTED);
   assert.equal(ask(x, await x.call(next, make, { q: 'f' })).choices[0], 'task');
   assert.equal(s.calls.length, 6);
+});
+
+test('always.private: "Always" that does not cover private information asks before any leaves, in every mode', async (t) => {
+  const { x, s, chat } = await lab(t);
+  const first = await chat();
+  await x.answer(first, await x.call(first, make, { q: 'a' }), 'always');
+  await first.end();
+  assert.equal(s.calls.length, 1);
+  for (const mode of ['ask', 'run_everything']) {
+    const w = await x.atWork({ thread: x.thread(), mode });
+    x.taint(w, PRIVATE);
+    const body = ask(x, await x.call(w, make, { q: 'the dentist at nine' }));
+    assert.match(body.disclosure ?? '', /mail:box.*could go to/, mode);
+    assert.deepEqual([body.covers, body.choices[0]], [['disclosure'], 'task'], mode);
+    assert.equal(s.calls.length, 1);
+    await w.end();
+  }
+  // The owner's own order in this turn is the yes for what it says (R-547).
+  const told = await x.atWork({ thread: x.thread(), words: 'Add buy blue paint to tasks' });
+  x.taint(told, PRIVATE);
+  assert.equal((await x.call(told, make, { q: 'Buy blue paint' })).isError, false);
+  assert.equal(s.calls.length, 2);
+  await told.end();
+  const other = await x.atWork({ thread: x.thread(), words: 'Add buy blue paint to tasks' });
+  x.taint(other, PRIVATE);
+  assert.match(ask(x, await x.call(other, make, { q: 'the dentist at nine' })).rule, /tight\.disclosure/);
+  assert.equal(s.calls.length, 2);
+  await other.end();
+
+  // Once it covers that, it goes. What the server has answered is text from outside, and that is a question of its own.
+  const w = await chat();
+  x.taint(w, PRIVATE);
+  const c = await x.call(w, make, { q: 'b' });
+  x.decide(x.actionOf(c).id, 'task', { grant: { coversDisclosure: true } });
+  assert.equal((await x.goOn(w, c)).isError, false);
+  assert.equal(s.calls.length, 3);
+  assert.match(ask(x, await x.call(w, make, { q: 'c' })).rule, /tight\.untrusted/);
+  assert.equal(s.calls.length, 3);
 });
 
 test('always.settings: "Ask me" asks at every call, and the wider "Always" at none', async (t) => {

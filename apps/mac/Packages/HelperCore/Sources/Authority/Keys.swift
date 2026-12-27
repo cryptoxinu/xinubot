@@ -6,14 +6,6 @@ extension Data {
   var base64urlText: String { base64url(self) }
 }
 
-/// The id of a key: base64url of the SHA-256 of its public bytes. Nil when they are not a key's.
-public func keyId(of publicKey: String) -> String? {
-  guard let point = bytes(ofBase64url: publicKey), point.count == 65,
-    (try? P256.Signing.PublicKey(x963Representation: point)) != nil
-  else { return nil }
-  return base64url(Data(SHA256.hash(data: point)))
-}
-
 /// The hash by which a new device knows the daemon's key.
 public func daemonKeyHash(of publicKey: String) -> String {
   sha256Hex(bytes(ofBase64url: publicKey) ?? Data())

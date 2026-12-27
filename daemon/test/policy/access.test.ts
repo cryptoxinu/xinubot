@@ -90,7 +90,7 @@ test('access.words: the mode of the bot is named where it lets something go, and
   assert.match(wordsOfNever('mcp:*.*') ?? '', /set to "Ask each time" asks at every call/);
   assert.match(
     wordsOfNever('mcp:*.*') ?? '',
-    /"Off" stays off, and a new one whose name says that it sends, posts/,
+    /"Off" stays off\. A new one begins as "Off" when its name sounds like sending.* guess by the name alone and can miss one/,
   );
   // Whatever comes from a tab is text from outside, so no mode answers a press: `errand.full_access`.
   assert.doesNotMatch(wordsOfNever('browser.act') ?? '', /own mode/);
@@ -127,6 +127,71 @@ test('access.words: a choice to send says what it does in this version, and what
   assert.doesNotMatch(sends, /lets no bot send/);
   assert.match(sends, /After a bot has read .* its message still asks you first/);
   assert.match(await said(t, FIXTURES, 'show'), /People you have written to: show me first\.$/);
+});
+
+test('access.words: the sheet says whether a message can go, whatever was chosen for messages before', async (t) => {
+  const NONE = /^In this version full access lets no bot send by itself/gm;
+  for (const [m, sends] of [
+    [PRESENT, false],
+    [FIXTURES, true],
+  ] as const) {
+    const on = setting({ choice: 'on', manifest: digestOf(m) }, 'full_access');
+    const p = await start(t, manifests(m));
+    const w = await p.atWork();
+    const said = async (...items: JsonObject[]): Promise<number> =>
+      [...(await stage(p, ...items)).diff.matchAll(NONE)].length;
+    const once = sends ? 0 : 1;
+    assert.equal(await said(on, setting('send', 'send.known')), once, 'beside the first choice');
+    turnOn(p, ['known'], m);
+    assert.equal(await answerOf(p, w), sends ? 'allow' : 'ask', 'and so it is');
+    p.item('thing_setting', 'full_access', 'ask_first');
+    // The choice for messages stands already, so only full access is signed.
+    assert.equal(await said(on), once, 'alone');
+  }
+});
+
+test('access.words: the sheet and the page tell a signed permission from a bot that only looks things up', async (t) => {
+  const p = await start(t);
+  const ONLY =
+    /^Only looking things up is the mode of (.+)\. Whatever you sign here, such a bot changes nothing/m;
+  const every = setting(ON, 'full_access');
+  const alone = setting(ON, 'primary.full_access');
+  const shown = async (item: JsonObject): Promise<string> => (await stage(p, item)).diff;
+  /** The bots that the page says only look things up. */
+  const page = async (): Promise<string[]> => {
+    const { fullAccess } = await p.route<{ fullAccess: { bots: { bot: string; onlyReads?: boolean }[] } }>(
+      'GET /policy',
+      {},
+    );
+    return fullAccess.bots.filter((b) => b.onlyReads === true).map((b) => b.bot);
+  };
+  for (const mode of ['read_only', 'ask', 'run_everything']) {
+    p.item('thing_setting', 'full_access', 'ask_first');
+    p.item('bot_permission', 'primary.mode', mode);
+    const reads = mode === 'read_only';
+    assert.equal(ONLY.exec(await shown(every))?.[1], reads ? 'primary' : undefined, mode);
+    const own = await shown(alone);
+    assert.equal(ONLY.test(own), reads, mode);
+    assert.equal(
+      /It works without asking about your own things, also when you are away/.test(own),
+      !reads,
+      mode,
+    );
+    assert.deepEqual(await page(), reads ? ['primary'] : [], mode);
+
+    turnOn(p, ['known']);
+    for (const attended of [1, 0]) {
+      const w = await p.atWork({ thread: p.thread(), mode, attended });
+      const { answer, rules } = await p.judge(w.ctx, draft(p));
+      assert.equal(answer, reads ? 'block' : 'allow', `${mode} ${String(attended)}`);
+      if (reads)
+        assert.deepEqual(
+          rules.map((r) => r.ruleId),
+          ['mode.read_only'],
+        );
+      await w.end();
+    }
+  }
 });
 
 test('access.settings: only a signature turns it on, and each narrowing holds at once', async (t) => {

@@ -255,8 +255,8 @@
       }
     },
     {
-      "method": "apple.notes.list",
-      "params": { "limit": 5 },
+      "method": "apple.messages.search",
+      "params": { "text": "a", "limit": 5 },
       "error": { "code": "permission_missing", "details": { "reason": "switched_off" } }
     },
     {

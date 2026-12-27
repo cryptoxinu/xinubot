@@ -146,10 +146,9 @@ export function connectionsModule(o: {
       made?.access.renewDue().catch((e: unknown) => log.error('connections.renew', e, {}));
     },
     stop() {
-      made?.flow.attempts.stop();
       made?.health.stop();
       made?.removals.stop();
-      return Promise.resolve();
+      return made?.flow.attempts.stop() ?? Promise.resolve();
     },
   };
 }

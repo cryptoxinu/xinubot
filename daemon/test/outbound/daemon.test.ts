@@ -81,8 +81,8 @@ async function begin(t: TestContext): Promise<{ d: WholeDaemon; service: Service
   const d = await wholeDaemon(t, answers, {
     swap: (m: DaemonModule) => (m.name === 'voices' ? withChannels(m, channel) : m),
     spaces: ['personal', 'work'],
-    // The channels here are made up, so the mail that ships stays away.
-    without: ['mail'],
+    // The channels here are made up, so the mail and the Slack that ship stay away.
+    without: ['mail', 'slack'],
   });
   d.store.tx((tx) => FixtureChannel.connect(tx, 'work', 'sam@work.example'));
   assert.equal(await d.host.need('outbound'), 'ready', d.lines.slice(-8).join(''));

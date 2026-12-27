@@ -18,6 +18,8 @@ import XinuProtocol
     let page = try #require(LossPage.read())
     let written = LossPage(page: page, losses: [], day: "25 December 2026").written.string
     #expect(!written.contains("**") && !written.contains("`") && !written.contains("\n#"))
+    // A table would come out as one line of bars.
+    #expect(!written.contains("|"))
     for words in [
       "If something is lost, and how to leave", "For now: trial data only",
       "What Xinu Bot cannot delete", "1.\tFrom another paired device: remove the lost one",

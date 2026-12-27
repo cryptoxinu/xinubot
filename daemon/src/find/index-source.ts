@@ -5,7 +5,7 @@ import { ofMemory } from '../tools/memory/index.ts';
 import type { Reader, Retriever } from '../memory/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
-import { heldFile } from '../tools/files/attachments.ts';
+import { givenFile } from '../tools/files/attachments.ts';
 import { threadsOf } from '../tools/session-search/index.ts';
 import { without } from '../voices/without.ts';
 import { CHAT_FILES } from './chat-files.ts';
@@ -95,8 +95,11 @@ export function indexSource(p: IndexParts, a: Asker): FileSource {
     });
   }
 
-  /** What this run may know of the bytes, by the right with which it reads them. Null: they are not there for it. */
-  const knownIn = (r: Reader, digest: string): Labels | null => heldFile(r, digest, a)?.labels ?? null;
+  /**
+   * What this run may know of the bytes, by the right with which it reads them. Null: they are not there for it. What was
+   * chosen for another run is found here too: it stands on the card, and only a new tap gives it to a run without the owner.
+   */
+  const knownIn = (r: Reader, digest: string): Labels | null => givenFile(r, digest, a)?.labels ?? null;
 
   async function search(q: Asked, limit: number): Promise<SourceAnswer> {
     const content = await byContent(q);

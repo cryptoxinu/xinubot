@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DraftCard, JsonObject, PrepareAnswer } from '@xinu/proto';
+import { insertRow } from '../../src/connections/rows.ts';
 import { epochChanged } from '../../src/engine/module.ts';
 import { ownerZone } from '../../src/engine/zone.ts';
 import type { StoredDrafts } from '../../src/voices/drafts.ts';
@@ -222,16 +223,25 @@ test('outbound.not_applied: proof that nothing left opens the draft again and sa
 
 test('outbound.stopped_first: what is found just before the send stops it, and the card says why', async (t) => {
   const x = await outboundStart(t);
-  const asks = (reason: string): void => {
-    const connection = { service: 'x', inForce: 1, since: 0, deadlines: [], reason };
-    x.tx((tx) =>
-      tx
-        .prepare(
-          "UPDATE accounts SET state = 'needs_sign_in', config = json_set(config, '$.connection', json(?))",
-        )
-        .run([JSON.stringify(connection)]),
-    );
-  };
+  // Every account here is a part of one suite. What the suite has met stands in the row of the suite alone.
+  const suite = `acc_${'0'.repeat(25)}9`;
+  const connection = { service: 'x', inForce: 1, since: 0, deadlines: [] };
+  x.tx((tx) => {
+    tx.prepare("UPDATE accounts SET config = json_set(config, '$.connection', json(?))").run([
+      JSON.stringify({ ...connection, suite }),
+    ]);
+    insertRow(tx, x.clock, {
+      ...{ id: suite, space: 'personal', kind: 'suite', label: 'Suite', state: 'ok' },
+      ...{ connection, config: {} },
+    });
+  });
+  const asks = (reason: string): void =>
+    x.tx((tx) => {
+      tx.prepare("UPDATE accounts SET state = 'needs_sign_in'").run();
+      tx.prepare("UPDATE accounts SET config = json_set(config, '$.connection.reason', ?) WHERE id = ?").run([
+        ...[reason, suite],
+      ]);
+    });
   const cases: [() => void, RegExp][] = [
     [() => void (x.channel.can = 'host_locked'), /The Mac was locked/],
     [() => asks('server_unreachable'), /did not answer in time/],

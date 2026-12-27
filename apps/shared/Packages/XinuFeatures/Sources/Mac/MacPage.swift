@@ -35,6 +35,9 @@ struct MacPage: View {
             go(.log)
           }
           PageCard(
+            "powerplug", "Leave it alone", line: "Power, sleep and a restart", id: "mac.host"
+          ) { go(.surface(HostSurface.page)) }
+          PageCard(
             "iphone", "Devices", line: "Who may read and approve", id: "mac.devices"
           ) { go(.device) }
           if let view = workspace.connection.view {
@@ -114,7 +117,7 @@ struct MacPage: View {
   // MARK: Its parts
 
   private var lines: [HealthLine] { (health.value?.components ?? []).map(HealthLine.init) }
-  private var faults: [HealthLine] { lines.filter { !$0.isFine } }
+  private var faults: [HealthLine] { lines.filter { !$0.isFine && !$0.isOpen } }
 
   /// Those that need something within two weeks stand first on the page, the next one on top.
   private var dates: [DateRow] { (health.value?.dates ?? []).sorted { $0.at < $1.at } }
@@ -125,6 +128,7 @@ struct MacPage: View {
     VStack(alignment: .leading, spacing: 0) {
       group("Needs you at the Mac", faults.filter(\.needsMac), "display")
       group("Off right now", faults.filter { !$0.needsMac }, "exclamationmark.circle")
+      group("Not known yet", lines.filter(\.isOpen), "questionmark.circle")
       DateRows(dates: later, now: workspace.now(), isSoon: false, go: go)
       let fine = lines.filter(\.isFine)
       if !fine.isEmpty {

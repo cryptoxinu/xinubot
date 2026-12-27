@@ -109,7 +109,10 @@
         manifest: manifest, reaches: reaches, every: every,
         bots: bots.map { bot in
           let own = standing("\(bot.slug).\(FakeAccess.every)")
-          return .init(bot.slug, own: own != nil, own ?? every)
+          let mode = right("mode", of: bot.slug, else: .string("ask"))
+          return .init(
+            bot.slug, own: own != nil, own ?? every,
+            onlyReads: mode == .string("read_only") ? true : nil)
         })
     }
 

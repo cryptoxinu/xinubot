@@ -6,12 +6,22 @@ import { Files } from '../../gateway/files.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
 import { isBotSlug, isSpace } from '../names.ts';
 import { MAX_ARCHIVE, openArchive } from './archive.ts';
-import { dropArchive } from './chats/purge.ts';
-import { CLOSING, type Importer, faultOf, forgetInput, isCutOff, isPurged } from './registry.ts';
+import { forgetInput, settleArchives, withPickAgain } from './archives.ts';
+import { PASTED, type PastedLine, asMore, linesIn, takeApart } from './pasted.ts';
+import {
+  CLOSING,
+  type ImportJob,
+  type Importer,
+  faultOf,
+  folderGone,
+  isCutOff,
+  isPurged,
+} from './registry.ts';
 import { putReport } from './report-card.ts';
 import { reportOf } from './report.ts';
-import { Run, type RunParts } from './run.ts';
+import { Run, type RunMade, type RunParts } from './run.ts';
 import { rootOf, scanFolder } from './scan.ts';
+import { Sealing } from './sealing.ts';
 import { Told } from './told.ts';
 import { type ImportReport, type ReportItem, type Source, asJson } from './types.ts';
 
@@ -79,14 +89,45 @@ export interface FolderParts extends RunParts {
 }
 
 /** What came of one import, before it is counted. */
-type Made = Pick<ImportReport, 'partial' | 'chats' | 'error' | 'message'> & { items: ReportItem[] };
+type Made = RunMade & Pick<ImportReport, 'error' | 'message'>;
 const hasAsked = (items: readonly ReportItem[]): boolean => items.some((i) => i.proposalId !== undefined);
 
 /** The list whose conversations this import has kept, or that were purged, has no more use for the name of the folder. */
-function forgetFolder(t: Tx, blobs: BlobStore, importId: string): void {
+function forgetFolder(t: Tx, blobs: Pick<BlobStore, 'dropNow'>, importId: string): void {
   const lists = t.prepare("SELECT id FROM imports WHERE report ->> '$.chatsBy' = ?").all([importId]);
   for (const { id } of lists) forgetInput(t, blobs, String(id));
 }
+
+/** Takes the secrets out of a pasted text. */
+const apart = (o: FolderParts, { space, dryRun: isDry }: FolderInput, text: string) =>
+  takeApart(
+    {
+      sealing: new Sealing({ redactor: o.redactor, words: o.words, isDry }),
+      ...{ store: o.store, now: () => o.clock.now(), space, isDry },
+    },
+    text,
+  );
+/** The lines of a pasted text. One from before they were taken apart at once has the text itself in what it was given. */
+async function linesOf(
+  o: FolderParts,
+  input: FolderInput,
+  job: ImportJob,
+  text: string,
+): Promise<PastedLine[]> {
+  const there = linesIn(job.more);
+  if (there !== null) return there;
+  const made = await apart(o, input, text);
+  try {
+    o.store().tx((t) => made.write(t, job.importId));
+  } catch (e) {
+    await made.undo();
+    throw e;
+  }
+  return made.lines;
+}
+/** Whether the archive that it reads was taken away meanwhile, as a purge does. */
+const isArchiveGone = (r: Reader, importId: string): boolean =>
+  r.prepare('SELECT 1 FROM imports WHERE id = ? AND archive IS NOT NULL').get([importId]) === undefined;
 
 /** The bots, the memory, the tasks and the routines of an earlier assistant (L15). All of it only asks. */
 export const folderImporter = (o: FolderParts): Importer => ({
@@ -94,6 +135,13 @@ export const folderImporter = (o: FolderParts): Importer => ({
   readOnce: true,
   isLong: true,
   archiveOf: (body) => inputOf(body).archive ?? null,
+  async prepare(body) {
+    const input = inputOf(body);
+    if (input.text === undefined) return null;
+    const made = await apart(o, input, input.text);
+    const { write, undo } = made;
+    return { input: { ...body, text: PASTED }, more: asMore(made), write, undo };
+  },
   check(r: Reader, body, deviceId) {
     const { archive, targetBot, space } = inputOf(body);
     if (targetBot !== undefined) o.makers().roster.require(r, targetBot, space);
@@ -117,7 +165,7 @@ export const folderImporter = (o: FolderParts): Importer => ({
     told.begin();
     let made: Made;
     try {
-      made = await madeOf(o, input, importId, signal, told);
+      made = await madeOf(o, input, job, told);
     } catch (e) {
       // What it has said so far is there for the next run, or for the list when there can be none.
       told.flush();
@@ -127,42 +175,44 @@ export const folderImporter = (o: FolderParts): Importer => ({
       const { error, message } = faultOf(e);
       made = { items, partial: true, error, message };
     }
-    const { wasPurged, wasCutOff } = o.store().readTx((r) => ({
+    const { wasPurged, wasCutOff, hasNoArchive } = o.store().readTx((r) => ({
       ...{ wasPurged: isPurged(r, importId), wasCutOff: isCutOff(r, importId) },
+      hasNoArchive: archive !== undefined && isArchiveGone(r, importId),
     }));
     // A value that was taken back has ended it. What is written holds that no more, and what this run remembers may.
     if (wasCutOff) made = { items: told.written(), partial: true };
-    const { items, ...rest } = made;
-    const report = reportOf(items, { ...{ importId, startedAt, dryRun, space }, ...rest });
+    const { items: all, counted, ...rest } = made;
     // The list says what became of the conversations. They are no news for a chat.
     const isTold = !dryRun && !conversations;
+    const items = isTold && hasNoArchive ? withPickAgain(all) : all;
+    const report = reportOf(items, { ...{ importId, startedAt, dryRun, space }, ...rest });
     // The tap that keeps the conversations begins with the same folder once more.
-    const comesAgain = !wasPurged && isTold && rest.chats !== undefined;
+    const comesAgain = isTold && rest.chats !== undefined && !hasNoArchive;
     if (!wasPurged && (!wasCutOff || hasAsked(items)))
       job.report(asJson(report), 'ready', {
         also(t) {
           if (isTold) putReport(t, o.blobs(), report);
           if (conversations && !rest.partial) forgetFolder(t, o.blobs(), importId);
         },
-        ...(comesAgain ? { keepsInput: true } : {}),
+        ...(comesAgain ? { keepsInput: asCounted(counted) } : {}),
       });
-    if (wasPurged) o.store().tx((t) => forgetFolder(t, o.blobs(), importId));
-    // An archive may hold secrets. After a dry run, and while its conversations wait for the tap or were not all read, it
-    // stays a day at most, as any upload does. After a purge nobody waits for anything in it.
-    const isWanted = dryRun || comesAgain || (conversations && rest.partial);
-    if (archive !== undefined && (wasPurged || !isWanted))
-      o.store().tx((t) => dropArchive(t, o.blobs(), archive));
+    else
+      o.store().tx((t) => {
+        if (wasPurged) forgetFolder(t, o.blobs(), importId);
+        settleArchives(t, o.blobs());
+      });
   },
 });
 
-async function madeOf(
-  o: FolderParts,
-  input: FolderInput,
-  importId: string,
-  signal: AbortSignal,
-  told: Told,
-): Promise<Made> {
+/** Which files the conversations were counted in, for the import after the tap. */
+const asCounted = (counted: RunMade['counted']): JsonObject =>
+  counted === undefined ? {} : { counted: Object.fromEntries(counted) };
+const countedIn = ({ counted }: JsonObject): ReadonlyMap<string, number> | null =>
+  counted === undefined ? null : new Map(Object.entries(counted as Record<string, number>));
+
+async function madeOf(o: FolderParts, input: FolderInput, job: ImportJob, told: Told): Promise<Made> {
   const { space, text, targetBot, dryRun, defaultZone, conversations } = input;
+  const { importId, signal, more } = job;
   const run = new Run(
     o,
     {
@@ -174,14 +224,20 @@ async function madeOf(
     signal,
     told,
   );
-  if (text !== undefined) return await run.pasted(text);
-  return conversations ? await run.conversations() : await run.all();
+  if (text !== undefined) return await run.pasted(await linesOf(o, input, job, text));
+  return conversations ? await run.conversations(countedIn(more)) : await run.all();
 }
 
 async function sourceOf(o: FolderParts, { root, archive }: FolderInput): Promise<Source> {
   if (root !== undefined) return await scanFolder(await rootOf(root, o.own), o.own);
-  if (archive !== undefined) return openArchive(await bytesOf(o.blobs(), archive), 'archive');
-  return { name: 'pasted text', entries: [], read: () => Promise.reject(new Error('nothing to read')) };
+  if (archive !== undefined) {
+    const isThere = o
+      .store()
+      .readTx((r) => r.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([archive]) !== undefined);
+    if (!isThere) throw folderGone();
+    return openArchive(await bytesOf(o.blobs(), archive), 'archive');
+  }
+  return { name: PASTED, entries: [], read: () => Promise.reject(new Error('nothing to read')) };
 }
 async function bytesOf(blobs: BlobStore, sha256: string): Promise<Buffer> {
   const parts: Uint8Array[] = [];

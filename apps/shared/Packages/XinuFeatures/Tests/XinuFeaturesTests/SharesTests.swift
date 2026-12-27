@@ -202,17 +202,36 @@ import XinuSync
     }
   }
 
-  @Test func automaticApprovalNamesBothConditions() throws {
-    var body = try #require(Samples().grants.first?.body)
-    for outside in [false, true] {
-      for privateInfo in [false, true] {
-        body.coversTainted = outside
-        body.coversDisclosure = privateInfo
-        let words = SharesView.conditions(body)
-        #expect(words.contains(outside ? "even after" : "hasn’t read"))
-        #expect(words.contains(privateInfo ? "may share" : "won’t share"))
-        #expect(words.contains("outside text") && words.contains("private information"))
-      }
+  /// The sentences are held against the policy of the daemon in `daemon/test/policy/sentences.test.ts`. Both sides read
+  /// the same file, so none of them can say something else here.
+  @Test func aPermissionSaysWhatThePolicyDoes() throws {
+    struct Row: Decodable {
+      let kind: String
+      let coversTainted: Bool
+      let coversDisclosure: Bool
+      let words: String
+    }
+    var root = URL(filePath: #filePath)
+    for _ in 0..<7 { root.deleteLastPathComponent() }
+    let file = root.appending(path: "proto/fixtures/permission-words.json")
+    let rows = try JSONDecoder().decode([Row].self, from: Data(contentsOf: file))
+    #expect(rows.count == 9)
+    let samples = Samples()
+    let account = Subject.account(AccountSubject(account: "me@example.com"))
+    let person = Subject.contact(ContactSubject(account: "me@example.com", handle: "a@example.com"))
+    for row in rows {
+      var body =
+        switch row.kind {
+        case "send": samples.grant(samples.action(), person)
+        case "disclose":
+          samples.grant(samples.action(tool: "mcp:tickets", operation: "disclose"), account)
+        default: samples.grant(samples.action(tool: "mcp:tickets:add", operation: "call"), account)
+        }
+      (body.coversTainted, body.coversDisclosure) = (row.coversTainted, row.coversDisclosure)
+      #expect(SharesView.conditions(body) == row.words)
+      let fields = GrantWords.fields(body, bot: "Poppy", now: samples.now, saysCovers: true)
+      let said = fields.suffix(row.kind == "disclose" ? 1 : 2).map(\.value)
+      #expect(said.joined(separator: " ") == row.words)
     }
   }
 

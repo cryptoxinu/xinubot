@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { registerTodayPart } from '../attention/today-parts.ts';
+import { besideSkill } from '../bots/designer/interview.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { registerSystemJob } from '../engine/module.ts';
 import type { DaemonModule } from '../host.ts';
@@ -146,6 +147,8 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
         skillTool({
           ...{ library: made, store },
           tasks: () => h.optional('tasks'),
+          beside: (key, { threadId, runId }) =>
+            h.store.readTx((r) => besideSkill(r, key, { threadId, runId })),
           lacking: (names, ctx) => lacking({ tools: new Tools(), store }, names, ctx),
         }),
         skillAdminTool({ library: made, proposals: proposing, learning }),

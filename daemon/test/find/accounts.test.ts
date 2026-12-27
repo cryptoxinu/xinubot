@@ -140,7 +140,10 @@ for (const provider of ['google', 'microsoft'] as const satisfies MailProvider[]
 
     const { ref } = one;
     assert.deepEqual(await inTime(x, source.check(ref, to.signal)), { size: lease.data.length });
-    const { blob, labels } = await inTime(x, source.fetch(ref, { maxBytes: 1e6, signal: to.signal }));
+    const { blob, labels } = await inTime(
+      x,
+      source.fetch(ref, { maxBytes: 1e6, signal: to.signal, expected: { size: lease.data.length } }),
+    );
     assert.equal(await bytesOf(x, blob), lease.data.toString());
     assert.deepEqual(labels, one.labels);
     const other = ref.replace(/^[^/]+/, 'another-thread');
@@ -186,7 +189,10 @@ test('find.sources.contract, cloud: facts and no content, the version that a tap
   assert.deepEqual((await source.search(asked([], { who: 'Nobody' }), to)).hits, []);
   assert.deepEqual(names((await source.search(asked(['agreement', 'zebra']), to)).hits), ['Agreement']);
 
-  const fetch = (h: SourceHit) => source.fetch(h.ref, { maxBytes: 50e6, signal: to.signal });
+  const fetch = ({ ref, size, version }: SourceHit) => {
+    const expected = { size, ...(version === undefined ? {} : { version }) };
+    return source.fetch(ref, { maxBytes: 50e6, signal: to.signal, expected });
+  };
   const { blob, labels, name } = await fetch(file);
   assert.deepEqual([await bytesOf(x, blob), name], ['the bytes of lease', 'Lease Harbour.pdf']);
   assert.deepEqual(labels.privateSources, [sourceRef(a.id, 'lease')]);
@@ -203,6 +209,13 @@ test('find.sources.contract, cloud: facts and no content, the version that a tap
   x.google.change(lease);
   const after = await source.check(file.ref, to.signal);
   assert.ok(typeof after === 'object' && after.version !== file.version);
+  // The one that was chosen is gone, and the bytes of the other are not even asked for.
+  x.since(DRIVE);
+  await assert.rejects(fetch(file), codeIs('conflict'));
+  assert.deepEqual(
+    x.since(DRIVE).filter((path) => path.includes('alt=media')),
+    [],
+  );
   x.google.remove(lease);
   assert.equal(await source.check(file.ref, to.signal), 'gone');
 });
@@ -228,7 +241,7 @@ test('find.accounts.off: a part that is off, and an account that is paused or wa
   const [source] = cloudSources({ ...parts, ...off }, asker);
   assert.equal(await source?.check('lease', to.signal), 'not_allowed');
   await assert.rejects(
-    async () => source?.fetch('lease', { maxBytes: 1, signal: to.signal }),
+    async () => source?.fetch('lease', { maxBytes: 1, signal: to.signal, expected: { size: 1 } }),
     codeIs('policy_blocked'),
   );
   x.google.instead = () => ({ status: 401, type: 'application/json', body: '{}' });

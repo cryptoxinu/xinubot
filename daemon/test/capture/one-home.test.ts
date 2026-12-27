@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { fitting } from '../../src/capture/fitting.ts';
 import LOOK_ALIKES from '../../src/capture/look-alikes.json' with { type: 'json' };
 import { hasOtherHome } from '../../src/capture/one-home.ts';
@@ -9,6 +9,11 @@ import { read as readModel } from '../../src/model-control/words.ts';
 import { usualParts } from '../../src/reminders/dayparts.ts';
 import { grammar } from '../../src/reminders/grammar.ts';
 import { shippedTemplates } from '../../src/trackers/templates.ts';
+import { item } from '../support/capture-lab.ts';
+import { until } from '../support/model-lab.ts';
+import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { says } from '../support/teach-day.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 import { RUNS, captureLab, today } from './support/lab.ts';
 
 /** Which code answers a sentence. `none`: a model does, which teaches, remembers and writes the wiki. */
@@ -35,7 +40,7 @@ const SENTENCES: readonly (readonly [string, Home])[] = [
   ['Always write my runs down', 'none'],
   ['Every morning I run 5k', 'none'],
   ['remember that I ran 5k', 'none'],
-  ['Remember that the plumber costs 240 euros', 'none'],
+  ['Remember: the plumber costs 240 euros', 'none'],
   ['forget that I ran 5k', 'none'],
   ['Forget the plumber', 'none'],
   ['add ran 5k to the wiki', 'none'],
@@ -59,7 +64,125 @@ const COFFEES = RUNS.replace('ran|run|jogged', 'coffee|coffees')
   .replace('type: number }', 'type: money }')
   .replace('type: number, unit: km', 'type: money, unit: EUR');
 
-test('capture.one_home: of 40 sentences none is answered by two readers, and each has the home that is meant', async (t) => {
+/** It takes any words for the name of a thing, so also "Remember: the plumber": only the look at other homes stops it. */
+const PRICES = `
+fields:
+  - { name: date, type: date }
+  - { name: what, type: text }
+  - { name: price, type: money }
+  - { name: ref, type: text }
+key: [ref]
+writers: [primary]
+capture:
+  - words: ['{what}', 'cost|costs', '{price}']
+    slots: [{ field: what, type: text }, { field: price, type: money }]
+`;
+/** The model answers, and memory takes every sentence that it is shown for a fact, which is the most it could keep. */
+const keepsAll = (seen: Seen): Turn => {
+  const text = seen.blocks.map((b) => b.text ?? '').join('\n');
+  const said = /<owner_said>\n([^]*?)\n<\/owner_said>/.exec(text)?.[1];
+  if (said === undefined) return says('Fine.');
+  return says(JSON.stringify({ items: [item({ value: said, span: said })] }));
+};
+/** Everything that a sentence of the owner can become, each counted where it is kept. */
+const KEPT = {
+  tracker: `SELECT (SELECT count(*) FROM record_history) + (SELECT count(*) FROM collections WHERE put_away_at IS NOT NULL) AS n`,
+  reminder: 'SELECT count(*) AS n FROM automations',
+  model: `SELECT (SELECT count(*) FROM model_changes) + (SELECT count(*) FROM cards WHERE kind = 'model_picker') AS n`,
+  // One that is left was looked at and not taken: it has its home elsewhere, or none.
+  task: `SELECT (SELECT count(*) FROM taught WHERE state <> 'left' AND home <> 'memory') + (SELECT count(*) FROM task_runs) AS n`,
+  memory: 'SELECT count(*) AS n FROM facts',
+} as const;
+const ANSWERS: ReadonlySet<unknown> = new Set(['capture', 'reminders', 'model-control']);
+const HANDLER = { tracker: 'capture', reminder: 'reminders', model: 'model-control' } as const;
+
+async function wholeDay(t: TestContext) {
+  const d = await wholeDaemon(t, keepsAll, { background: true });
+  for (const part of [
+    'bots',
+    'tasks',
+    'memory',
+    'model-control',
+    'attention',
+    'trackers',
+    'capture',
+  ] as const)
+    assert.equal(await d.host.need(part), 'ready', `${part}: ${d.lines.slice(-8).join('')}`);
+  const put = (slug: string, text: string): void =>
+    d.store.tx((tx) => {
+      d.host.port('homeRepo').commitIn(tx, {
+        ...{ verb: 'edit', origin: 'owner', actor: { kind: 'system', job: 'test' } },
+        files: [{ path: `spaces/personal/trackers/${slug}.yaml`, text }],
+      });
+    });
+  put('runs', RUNS);
+  put('coffees', COFFEES);
+  put('prices', PRICES);
+  const counts = (): Record<keyof typeof KEPT, number> =>
+    Object.fromEntries(
+      Object.entries(KEPT).map(([home, sql]) => [home, Number(d.rows(sql)[0]?.['n'])]),
+    ) as never;
+  /** Says it, waits until every reader is done, and gives where something was written and which code has answered. */
+  const hears = async (thread: string, words: string): Promise<{ homes: string[]; by: unknown }> => {
+    const before = counts();
+    assert.equal(await d.ask(thread, words), 'succeeded', `${words}: ${d.lines.slice(-8).join('')}`);
+    await until(
+      `memory has read "${words}"`,
+      () => d.rows('SELECT 1 FROM memory_due WHERE read = 0').length === 0,
+    );
+    await until(
+      `it is settled what "${words}" teaches`,
+      () => d.rows("SELECT 1 FROM taught WHERE state = 'open'").length === 0,
+    );
+    const after = counts();
+    const homes = Object.keys(KEPT).filter(
+      (h) => after[h as keyof typeof KEPT] !== before[h as keyof typeof KEPT],
+    );
+    const [run] = d.rows(
+      'SELECT handled_by FROM runs WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1',
+      thread,
+    );
+    return { homes, by: run?.['handled_by'] ?? null };
+  };
+  return { d, hears };
+}
+
+test('capture.one_home: through the whole daemon each of 40 sentences is written in one place at most, and in the one that is meant', async (t) => {
+  assert.equal(SENTENCES.length, 40);
+  const { d, hears } = await wholeDay(t);
+  const wrong: string[] = [];
+  for (const [words, home] of SENTENCES) {
+    // One that an earlier sentence has ended reads this one all the same.
+    d.store.tx((tx) => tx.prepare('UPDATE collections SET put_away_at = NULL').run([]));
+    const { homes, by } = await hears(await d.thread(), words);
+    const isRight =
+      home === 'none'
+        ? homes.length <= 1 && !ANSWERS.has(by) && !homes.some((h) => h in HANDLER)
+        : homes.join() === home && by === HANDLER[home];
+    if (!isRight) wrong.push(`${words}: ${homes.join(' and ') || 'nowhere'}, by ${String(by)}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('capture.one_home: below an open reminder an entry is its answer or the model’s, and no row; behind its end it is one', async (t) => {
+  const { d, hears } = await wholeDay(t);
+  assert.deepEqual(await hears(await d.thread(), 'Remind me in 20 minutes to run 5k'), {
+    ...{ homes: ['reminder'], by: 'reminders' },
+  });
+  await d.waited(21 * 60_000);
+  const open = () => d.rows("SELECT thread_id FROM cards WHERE kind = 'reminder' AND state = 'open'");
+  await until('it comes', () => open().length === 1);
+  const there = String(open()[0]?.['thread_id']);
+  const ran = await hears(there, 'ran 5k');
+  assert.ok(!ran.homes.includes('tracker') && ran.homes.length <= 1, ran.homes.join());
+  assert.notEqual(ran.by, 'capture');
+  // In a talk of its own the same words are an entry, whatever stands open elsewhere.
+  assert.deepEqual(await hears(await d.thread(), 'ran 5k'), { homes: ['tracker'], by: 'capture' });
+  const done = await hears(there, 'I did it');
+  assert.ok(!done.homes.includes('tracker'), done.homes.join());
+});
+
+test('capture.one_home: of 40 sentences none is read by two grammars, so that no order between them decides', async (t) => {
   assert.equal(SENTENCES.length, 40);
   const x = await captureLab(t);
   x.tracker('runs', RUNS);

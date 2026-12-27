@@ -23,6 +23,7 @@ import { planSignInOf } from '../../models/profiles.ts';
 import type { AllowedChain, ModelRef } from '../../models/types.ts';
 import { Contexts } from '../context.ts';
 import { PictureReader } from '../picture-reader.ts';
+import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane, registerRuntime } from '../runtimes.ts';
 import type { AgentRuntime } from '../types.ts';
@@ -105,6 +106,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
   let logins: PlanLogins | null = null;
   let installer: Installer | null = null;
   let signer: ClaudeSignIn | null = null;
+  let planLeaves: PlanLeaves | null = null;
   // A neutral random name in the system temp folder, with no account name or thread id in the path (LN-16): the vendor
   // writes the whole cwd into its own system text, which does not pass our outbound filter, so the path must not carry
   // anything of the owner. Made and removed per session by the runtime.
@@ -146,6 +148,10 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         // signed statement it stays unproven and admission refuses, so the lane never spends real dollars by surprise.
         billing: o.billing ?? signedBilling(() => h.store),
       };
+      // The one engine both plans share (R-637). Its crash recovery runs at start (in `work`), not here: the store is
+      // not read while the modules are wired. A held turn with its mark counts as used, one without is given back
+      // (point 9), so a kill between the mark and the answer neither loses a turn nor sends it twice.
+      planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock });
 
       /**
        * Every plan is billed under a slug of its own, and a key of the vendor can hold the slug `anthropic`. So the slug
@@ -182,6 +188,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
             first === undefined
               ? admit
               : { ...admit, subscriptionProvider: providerOf(first.profile ?? first.provider) },
+          planLeaves: planLeaves ?? undefined,
           loginDir: (profile) => signIns.folder(profile),
           begins: (profile, end) => signIns.begins(profile, end),
           workDir,
@@ -273,6 +280,9 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       );
     },
     async work(h: Host, t: Try) {
+      // The one engine's crash recovery, at start now that the store may be read: a held turn with its mark counts as
+      // used, one without is given back (R-637 point 9).
+      h.store.tx((x) => planLeaves?.recover(x));
       // A folder that cannot be read keeps no plan from answering.
       await logins?.sweep().catch((e: unknown) => h.log.error('claude-plan.sweep', e));
       if (transport !== null) return; // injected in tests, or already loaded

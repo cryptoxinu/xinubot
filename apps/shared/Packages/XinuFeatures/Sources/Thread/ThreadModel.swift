@@ -399,6 +399,7 @@ public final class ThreadModel {
     var status = Timeline.status(
       of: card, content, link: workspace.link, canApprove: workspace.canApprove, now: now)
     status.noOK = workspace.whyNoOK(card)
+    status.isTryOut = workspace.isTryOut
     return status
   }
 }

@@ -57,6 +57,8 @@ struct ToolChoices: Equatable {
   }
 
   var waiting: [Tool] { tools.filter(\.waits) }
+  /// The owner has never signed for one of them.
+  var hasNew: Bool { tools.contains { $0.waits && $0.before == nil } }
   var isEdited: Bool { tools.contains(where: \.isEdited) }
   /// Without its line a bot would never find a tool.
   var canGoOn: Bool { (change != nil || isEdited) && tools.allSatisfy(\.rule.hasLine) }

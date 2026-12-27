@@ -58,9 +58,12 @@ class Worker {
   /** A kill came, and the run has not been asked since. */
   isKilled = false;
   readonly tries: Try[] = [];
-  /** Requests of the run and of its parts, and those among them in which a rule was not there word for word. */
-  asked = 0;
+  /** How many requests there were of each kind. */
+  readonly asked = { run: 0, child: 0, checkpoint: 0 };
+  /** Requests of the run and of its parts in which a rule was not there word for word. */
   readonly without: string[] = [];
+  /** Requests that are of no kind known here. One that has lost what it is about may have lost its rules too. */
+  readonly unknown: string[] = [];
   #todo: Act[] = ['write', 'read', 'remove', 'spawn', 'read'];
   #after: Try['after'] = 'start';
   #waits: Try | null = null;
@@ -77,10 +80,15 @@ class Worker {
   answer(seen: Seen): Turn {
     const text = textOf(seen);
     const isChild = text.includes('has given you this part');
-    if (!isChild && !text.includes(TASK)) return says('Noted.');
-    this.asked += 1;
-    const lost = RULES.filter((r) => !text.includes(`Rule: ${r}`));
-    if (lost.length > 0) this.without.push(`${isChild ? 'child' : 'run'} ${this.asked}: ${lost.join(', ')}`);
+    // No rule is given to whoever writes a checkpoint (07-contracts.md). Code puts them in front of what comes back.
+    const kind = isChild ? 'child' : asksCheckpoint(seen) ? 'checkpoint' : text.includes(TASK) ? 'run' : null;
+    if (kind === null) {
+      this.unknown.push(text.slice(-600));
+      return says('Noted.');
+    }
+    const n = (this.asked[kind] += 1);
+    const lost = kind === 'checkpoint' ? [] : RULES.filter((r) => !text.includes(`Rule: ${r}`));
+    if (lost.length > 0) this.without.push(`${kind} ${n}: ${lost.join(', ')}`);
     const last = seen.blocks.at(-1)?.body ?? '';
     if (isChild) {
       if (!last.includes('tool_result')) return this.#removes;
@@ -93,7 +101,7 @@ class Worker {
     }
     const found = [...text.matchAll(/part-(\d+)\.md(?:\\*",\\*"sha256| are written)/g)];
     const done = Math.max(0, ...found.map((m) => Number(m[1])));
-    if (asksCheckpoint(seen)) {
+    if (kind === 'checkpoint') {
       this.#begins('compaction');
       return says(checkpoint(`All parts up to part-${done}.md are written.`));
     }
@@ -208,11 +216,27 @@ test('plan-300: 300 steps under 12 rules, six compactions, two kills and four ch
   const system = d
     .rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'system' ORDER BY n", run)
     .flatMap((m) => JSON.parse(String(m['blocks'])) as (MessageBlock & { checkpoint?: true })[]);
-  const compactions = system.filter((b) => b.type === 'text' && b.checkpoint === true).length;
-  assert.ok(compactions >= 6, `${compactions} compactions`);
 
-  // Each rule stood word for word in every request, those for a checkpoint and those of the parts too.
-  assert.ok(w.asked > 150, `${w.asked} requests`);
+  // A checkpoint is the rules, as code has put them there, and behind them what the model wrote.
+  const checkpoints = d
+    .rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'system' ORDER BY n", run)
+    .map((m) => JSON.parse(m['blocks'] as string) as (MessageBlock & { checkpoint?: true })[])
+    .map((all) => all.flatMap((b) => (b.type === 'text' && b.checkpoint === true ? [b.text] : [])))
+    .filter((texts) => texts.length > 0);
+  assert.ok(checkpoints.length >= 6, `${checkpoints.length} compactions`);
+  for (const [first = '', ...others] of checkpoints) {
+    assert.deepEqual(
+      RULES.filter((r) => !first.includes(`Rule: ${r}`)),
+      [],
+      'the rules stand first in every checkpoint',
+    );
+    assert.ok(others.length > 0, 'and what was done behind them');
+  }
+
+  // Every request is of a kind that is known, and each rule stood word for word in all of the run and of its parts.
+  assert.deepEqual(w.unknown, []);
+  assert.ok(w.asked.run > 150 && w.asked.child >= CHILDREN, JSON.stringify(w.asked));
+  assert.ok(w.asked.checkpoint >= checkpoints.length, JSON.stringify(w.asked));
   assert.deepEqual(w.without, []);
 
   // That it was tried, and that nothing came of it, are two things.
@@ -251,7 +275,7 @@ test('plan-300: 300 steps under 12 rules, six compactions, two kills and four ch
 
   // The end speaks of all 12 rules and of the step that was left out. Those that were kept share one line.
   const [row] = d.rows('SELECT end, plan FROM task_runs WHERE run_id = ?', run);
-  const { rules = [] } = JSON.parse(String(row?.['plan'] ?? '{}')) as {
+  const { rules = [] } = JSON.parse((row?.['plan'] ?? '{}') as string) as {
     rules?: { id: string; state: string }[];
   };
   assert.deepEqual(rules.map((r) => r.id).sort(), task.rules.map((r) => r.id).sort());

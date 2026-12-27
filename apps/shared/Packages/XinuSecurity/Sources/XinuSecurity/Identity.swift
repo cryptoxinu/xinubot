@@ -28,7 +28,8 @@ public struct Identity: Codable, Sendable, Equatable {
   /// When the others came, until the owner says whether they know them.
   public var arrivals: [DeviceId: Millis]?
   /// The key with which Xinu Host itself signs what it says of the vault. It comes from a scanned code and from nowhere
-  /// else, so no daemon can put another in its place. Nil when the code named none.
+  /// else, so no daemon can put another in its place. Nil when the code named none: then this device wraps the key of the
+  /// vault for nobody else (R-314).
   public var hostSignPub: String?
   /// The daemon has the secret by which this device will know it again after a restore.
   public var gaveSecret: Bool?
@@ -37,12 +38,16 @@ public struct Identity: Codable, Sendable, Equatable {
   /// The Mac that this one came back from, for as long as it may wake up and work beside it.
   public var earlier: EarlierPairing?
 
-  public init(place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
+  public init(
+    place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef,
+    hostSignPub: String? = nil
+  ) {
     self.place = place
     self.daemonPub = daemonPub
     self.deviceId = deviceId
     self.epoch = epoch
     self.keys = keys
+    self.hostSignPub = hostSignPub
   }
 
   /// A name that is missing here is never written, and nothing else says so.

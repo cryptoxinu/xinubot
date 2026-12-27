@@ -1,6 +1,6 @@
+import { periodsNow } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
 import { type Scope, countBy, shownTo } from '../engine/usage.ts';
-import { dayOf, monthOf, ownerZone } from '../engine/zone.ts';
 import type { ModelControl, ProfileState } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import { signInNames } from './labels.ts';
@@ -62,8 +62,8 @@ export function useView(
   r: Reader,
   o: { clock: Clock; control: ModelControl; bots: readonly string[]; deviceId: string },
 ): UseView {
-  const [now, zone] = [o.clock.now(), ownerZone(r)];
-  const periods = { today: dayOf(now, zone), month: monthOf(now, zone) };
+  const { day: today, month } = periodsNow(r, o.clock.now());
+  const periods = { today, month };
   const by = (column: string): Map<string, Times> => {
     const all = new Map<string, Times>();
     for (const time of ['today', 'month'] as const) {

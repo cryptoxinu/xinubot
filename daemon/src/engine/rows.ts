@@ -128,6 +128,12 @@ export const epochOf = (r: Reader): number => Number(meta(r, 'epoch'));
 export const isPaused = (r: Reader): boolean => meta(r, 'paused') !== '0';
 /** Those who pause it to change the build, and let go of it again by themselves. */
 export const OF_AN_UPDATE: ReadonlySet<string> = new Set(['update', 'rollback']);
+/** The pauses of the host itself: before a restart of the Mac, and on an empty battery (L85b). */
+export const OF_THE_HOST: ReadonlySet<string> = new Set(['restart', 'power']);
+/** Nobody has stopped the runs then, so what is at work is put down where it is and goes on afterwards. */
+export const isParking = (r: Reader): boolean => isPaused(r) && OF_THE_HOST.has(meta(r, PAUSED_BY) ?? '');
+/** In the place of the process that holds a run: put down on purpose, so that taking it up again counts as no crash. */
+export const PARKED = 'parked';
 /** After a way back only the owner lets the bots go on. So no later update may end this pause as one of its own. */
 export const WAY_BACK = 'way_back';
 export function isPausedForUpdate(r: Reader): boolean {

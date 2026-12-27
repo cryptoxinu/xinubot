@@ -4,12 +4,14 @@ import type { HomeRepo } from '../bots/home-repo.ts';
 import { isSlug } from '../bots/names.ts';
 import type { Proposals } from '../bots/proposals.ts';
 import type { Roster } from '../bots/roster.ts';
+import { isPrivate } from '../capture/private.ts';
+import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { modeOf } from '../policy/settings.ts';
 import type { Tx } from '../store/index.ts';
 import { MOST_PATTERNS } from './capture-form.ts';
 import { type TrackerFiles, pathOf } from './files.ts';
-import { findCollection, maySee } from './rows.ts';
+import { countRows, findCollection, maySee, originIn } from './rows.ts';
 import { madeSchema, refuse, writeSchema } from './schema.ts';
 import { requireRight } from './store.ts';
 import { fits } from './templates.ts';
@@ -88,10 +90,8 @@ export function define(t: Tx, p: DefineParts, a: Wanted, by: Asker): Defined {
       ...(meant.about === undefined ? {} : { about: meant.about }),
     };
   }
-  const made = madeSchema({
-    ...asked(a),
-    ...{ writers: [by.bot], private: a.private ?? false },
-  });
+  const wanted = madeSchema({ ...asked(a), ...{ writers: [by.bot], private: a.private ?? false } });
+  const made: Schema = { ...wanted, private: wanted.private || isForFew(slug, wanted, by.sentence ?? '') };
   const capture = by.proves?.(made) ?? [];
   const schema: Schema = capture.length === 0 ? made : { ...made, capture };
   p.files.put(t, {
@@ -100,6 +100,28 @@ export function define(t: Tx, p: DefineParts, a: Wanted, by: Asker): Defined {
     actor: { kind: 'bot', bot: by.bot, runId: by.runId },
   });
   return { state: 'in_force' };
+}
+
+/** Rule 60 of L91: a tracker of health, money or a child is private however it is made, whatever the bot has asked for. */
+const isForFew = (slug: string, { fields }: Schema, words: string): boolean =>
+  isPrivate([words, slug, ...fields.map((f) => f.name)].join(' '), fields);
+/** Until a tracker has its first row, nobody knows what a bot has made it for. The owner's file, and one that ships, say it. */
+const isUndecided = (r: Reader, c: Collection): boolean =>
+  !c.schema.private && ['agent', 'untrusted'].includes(originIn(r, c) ?? '') && countRows(r, c) === 0;
+/** The same for what is written into it first. */
+export function guardFirst(
+  t: Tx,
+  files: TrackerFiles,
+  c: Collection,
+  w: { words: readonly string[]; bot: string; runId: string },
+): Collection {
+  if (!isUndecided(t, c) || !isForFew(c.slug, c.schema, w.words.join(' '))) return c;
+  files.put(t, {
+    ...{ space: c.space, slug: c.slug, schema: { ...c.schema, private: true } },
+    origin: originIn(t, c) ?? 'agent',
+    actor: { kind: 'bot', bot: w.bot, runId: w.runId },
+  });
+  return findCollection(t, c.space, c.slug) ?? c;
 }
 
 const named = (fields: readonly FieldDef[]): string[] =>
@@ -129,6 +151,7 @@ function change(t: Tx, p: DefineParts, now: Collection, a: Wanted, by: Asker): D
   const ends = wanted.ends ?? old.ends;
   const schema: Schema = {
     ...wanted,
+    private: wanted.private || (isUndecided(t, now) && isForFew(now.slug, wanted, by.sentence ?? '')),
     ...(capture.length === 0 ? {} : { capture }),
     ...(ends === undefined ? {} : { ends }),
     // Other names of a column are kept, as no bot would think of naming them again.

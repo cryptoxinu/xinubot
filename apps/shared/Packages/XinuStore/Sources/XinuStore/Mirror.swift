@@ -139,7 +139,7 @@ extension Store {
       try dropMirror(db)
       let tables = [
         "outbox", "ledger", "composer", "half_written", "uploads", "originals", "views",
-      "kept_views", "house", "permissions", "lists", "quick",
+        "kept_views", "house", "permissions", "lists", "quick",
       ]
       for table in tables {
         try db.execute(sql: "DELETE FROM \(table)")
@@ -149,6 +149,7 @@ extension Store {
           UPDATE link SET last_seq = 0, state_seq = 0, ledger_n = 0, epoch = 0, next_expected_at = NULL,
             last_contact = NULL, paused = 0, needs_snapshot = 1, needs_ledger = 0, inbox = NULL
           """)
+      try dropVault(db)
     }
     files.dropAll()
   }
@@ -231,6 +232,10 @@ extension Store {
         try db.execute(sql: "DELETE FROM views WHERE id = ?", arguments: [change.viewId])
         try db.execute(sql: "UPDATE link SET view_generation = view_generation + 1")
       }
+    case .vaultSaved, .vaultChanged: try vaultChanged(db)
+    case .vaultRemoved(let change):
+      try dropFromVault(change.item, db)
+      try vaultChanged(db)
     default: break
     }
   }
@@ -466,6 +471,7 @@ extension Store {
       try db.execute(
         sql: "DELETE FROM owner_state WHERE key = ? OR key = ?",
         arguments: ["unsent:\(ref)", "read:\(ref)"])
+      try dropFromVault(ref, db)
     }
     gone.formUnion(try gone.flatMap { try partners(of: $0, db) })
     let named = try filesNamed(where: nil, db)
@@ -524,6 +530,8 @@ extension Store {
       sql: """
         DELETE FROM kept_views; DELETE FROM house; DELETE FROM permissions; DELETE FROM uploads;
         """)
+    // What lies here of the vault was sealed for a key of this device that ends with the earlier pairing.
+    try dropVault(db)
     if move.isProven { try endEpoch(db) } else { try keepOnlyWords(db) }
     try db.execute(
       sql: """

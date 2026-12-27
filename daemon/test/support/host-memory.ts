@@ -73,12 +73,14 @@ export class HostMemory {
   readonly closedOnes = new Map<string, { at: number; value?: RefusedForGood; path?: string }>();
   /** False: an older version of Xinu Host has dropped what was kept of the rules. */
   remembers = true;
+  /** When the Mac started, in milliseconds. 0: this Xinu Host does not say it. */
+  bootTime = 0;
   now: () => number = Date.now;
 
   /** All of it as one value, for a Mac that is kept in a file. `from` reads it. */
   kept(): JsonObject {
     return {
-      ...{ epoch: this.epoch, remembers: this.remembers, asked: [...this.#asked] },
+      ...{ epoch: this.epoch, remembers: this.remembers, bootTime: this.bootTime, asked: [...this.#asked] },
       ...{ devices: [...this.devices], grants: [...this.grants] },
       keys: [...this.keys] as unknown as Json,
       aside: [...this.aside].map(([id, given]) => [id, [...given]]),
@@ -91,6 +93,7 @@ export class HostMemory {
     const m = new HostMemory();
     m.epoch = kept['epoch'] as number | null;
     m.remembers = kept['remembers'] === true;
+    m.bootTime = Number(kept['bootTime'] ?? 0);
     for (const id of list<string>('asked')) m.#asked.add(id);
     for (const id of list<string>('devices')) m.devices.add(id);
     for (const id of list<string>('grants')) m.grants.add(id);

@@ -19,6 +19,12 @@ const shipped = (await builtinSkills().list()).filter((s) => s.off !== true);
 const taught = read<Taught[]>('taught.json').map(findable);
 const skills: Findable[] = [...taught, ...shipped];
 
+/** Their examples were chosen so that words alone find each of them. */
+const WRITTEN_FOR_IT = new Set([
+  ...['checked-research', 'follow-up', 'learn-a-subject', 'meeting-preparation', 'show-it-well'],
+  'week-review',
+]);
+
 /** `right`: the skill that is meant comes first. Another one in its place is wrong, also with the right one behind it. */
 function measured(said: readonly Said[], among: readonly Findable[]) {
   const got = said.map((s) => ({ ...s, first: findSkills(s.say, among)[0]?.name ?? null }));
@@ -61,6 +67,35 @@ test('finding: the skill that is meant, by words that are not its own, misspelt,
   assert.ok(m.unseenHeld.right >= 17 && m.unseenHeld.wrong <= 1 && m.unseenHeld.quiet >= 6);
   // Most of these hold a word of a skill and do not mean it.
   assert.ok(m.everyday.quiet >= 88);
+});
+
+test('finding: each skill that ships is found by words of its own, and none is taken for another', () => {
+  for (const { name, about } of shipped.filter((s) => s.about.when.length > 0)) {
+    const firsts = about.when.map((say) => findSkills(say, shipped)[0]?.name ?? null);
+    assert.deepEqual(
+      firsts.filter((f) => f !== null && f !== name),
+      [],
+      name,
+    );
+    const found = firsts.filter((f) => f === name).length;
+    // What is said in everyday words alone is left to the meaning of the sentence.
+    assert.ok(found >= (WRITTEN_FOR_IT.has(name) ? about.when.length : 2), `${name}: ${found}`);
+    const against = about.notFor.filter((say) => findSkills(say, shipped).some((f) => f.name === name));
+    // The one word of it is the name of the skill.
+    assert.deepEqual(against, name === 'designing-a-bot' ? ['are you a bot'] : [], name);
+  }
+});
+
+test('finding: the skills that ship, by sentences that are not their own', () => {
+  const said = read<Said[]>('shipped-tuned.json');
+  for (const { name } of shipped.filter((s) => s.about.when.length > 0))
+    assert.ok(said.filter((s) => s.find === name).length >= 4, name);
+  const m = measured(said, skills);
+  console.log(
+    `finding, shipped: ${m.right} of ${m.meant} right, ${m.wrong} wrong, quiet in ${m.quiet} of ${m.none}`,
+  );
+  // Most of these share no word with their skill: this is what words alone reach, before meaning is weighed.
+  assert.ok(m.right >= 35 && m.wrong <= 11 && m.quiet >= 38);
 });
 
 test('finding: what a skill is not for weighs as much as what it is for', () => {

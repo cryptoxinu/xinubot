@@ -311,7 +311,7 @@ reason.
 | `pnpm test:area import` | all pass; every fixture item is a proposal or is listed as skipped with its reason; zero enabled things |
 | The `template.*` tests, and one local run on the owner's real export | pass, with zero fields unaccounted for and only counts reported; or the lane report says the adapter was not built, for want of an export |
 | `pnpm test:area bots`, `pnpm test:area memory` | still green |
-| `pnpm --filter evals test import-load` | 2,000 files of 10 KB within 60 seconds, with a chat turn answered in between |
+| `pnpm --filter evals test import-load` | 2,000 files of 10 KB within 120 seconds on a shared machine (33 to 51 measured), with a chat turn answered in between; four times the files write at most six times the bytes |
 | `mac.yml`: UI test and harness of the import, on iPhone and Mac | the pick, the card, the list, the report card; 0 typed fields from the sentence to the list |
 | `pnpm check:leaks`, `pnpm check` | exit 0; the fixture holds no real name, address or path |
 | L15b: `chats.*`, `daemon.import_chats`, and `import-load` with 200 MB of conversations | all pass; 0 model requests; the load ends within 5 minutes with a chat turn answered in between; `import.nothing_live` still passes |

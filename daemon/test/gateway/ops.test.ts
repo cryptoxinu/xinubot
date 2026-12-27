@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ROUTES, type JsonObject, type RouteId } from '@xinu/proto';
+import { type JsonObject, type OwnerSigned, ROUTES, type RouteId } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Budget } from '../../src/engine/types.ts';
 import { mountTransient } from '../../src/gateway/mount.ts';
@@ -11,9 +11,12 @@ import { routes } from '../../src/routes.ts';
 import { putAction, putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
 import { PhoneBox } from '../support/fake-push.ts';
+import { isTheirs } from '../support/newcomers.ts';
 import { paired } from '../support/paired.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
+import { PairOfKeys } from '../support/vault-keys.ts';
 import { vaultLab } from '../support/vault-lab.ts';
+import { askOf } from '../support/vault-owner.ts';
 
 /** All that a request can change, but the stored answers, and when a device was last seen: once a minute that is any contact. */
 const effects = (g: FakeGateway): unknown => [
@@ -30,6 +33,8 @@ const effects = (g: FakeGateway): unknown => [
     'vault_items',
     'vault_versions',
     'vault_takes',
+    'vault_keys',
+    'vault_asks',
   ].map((table) => g.rows(`SELECT * FROM ${table}`).map((row) => ({ ...row, last_seen_at: null }))),
   // The engine may be told twice, since only a change in the database makes it do anything.
   [...new Set(g.engine.told)],
@@ -152,6 +157,39 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       return [`/vault/items/${item?.id}/forget`, {}];
     },
   };
+  const signedBy = (authority: OwnerSigned): JsonObject => ({
+    authority: authority as unknown as JsonObject,
+  });
+  const vault: typeof cases = {
+    'POST /vault/setup': () => {
+      const wraps = [x.owner.letIn(phone.id, x.chip.pub)];
+      const setup = phone.own({ kind: 'vault_setup', ownerPub: x.owner.pub, wraps });
+      return Promise.resolve(['/vault/setup', signedBy(setup)]);
+    },
+    'POST /vault/device': async () => {
+      // The owner has not said yet that it is theirs, and its new key from above waits for its first word.
+      await mac.call('GET', '/inbox');
+      await isTheirs(x, mac);
+      const { deviceId: forDevice, ...of } = x.owner.letIn(mac.id, x.chip.pub);
+      const its = { ownerPub: x.owner.pub, forDevice, ...of };
+      return ['/vault/device', signedBy(phone.own({ kind: 'vault_device', ...its }))];
+    },
+    'POST /secrets/vault': () => {
+      const item = { kind: 'key', space: 'personal', fields: [{ name: 'key', value: 'under the blue pot' }] };
+      return Promise.resolve(['/secrets/vault', { item }]);
+    },
+    'POST /vault/items/{id}/choice': async () => {
+      const item = x.items().find((i) => i.kind === 'key')?.id ?? '';
+      return [`/vault/items/${item}/choice`, signedBy(await x.signChoice(item, 'always'))];
+    },
+    'POST /vault/ask': () => Promise.resolve(['/vault/ask', { ask: askOf(mac, new PairOfKeys()) }, mac]),
+    'POST /vault/locks': async () => {
+      const { locks } = await x.prepareRekey();
+      return ['/vault/locks', { locks: locks as unknown as JsonObject[] }];
+    },
+    'POST /vault/rekey': async () => ['/vault/rekey', signedBy(phone.own((await x.prepareRekey()).body))],
+  };
+  Object.assign(cases, vault);
   const mounted = (Object.keys(ROUTES) as RouteId[]).filter(
     (id) => ROUTES[id].mutation && !ROUTES[id].transient && routes.get(id) !== undefined,
   );

@@ -39,7 +39,8 @@ struct RoutinePage: View {
     SidePage("\(title)", id: "routine", isList: true) {
       if let view = model.view {
         VStack(alignment: .leading, spacing: Space.l) {
-          OutOfReach(host: stage.host).padding(.horizontal, -Space.page)
+          OutOfReach(host: stage.host, age: list.age, problem: list.problem, now: list.now)
+            .padding(.horizontal, -Space.page)
           content(view)
         }
         .padding(.horizontal, Space.page).padding(.top, Space.l)
@@ -84,6 +85,10 @@ struct RoutinePage: View {
         Task { await list.sayInWords(view, words) }
       }
       .disabled(model.isSaving)
+      if let minds = model.minds {
+        Text(verbatim: minds).font(Letters.second)
+          .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine.minds")
+      }
       if let reads, let whole = draft.whole(reads) {
         Text(MarkedText.attributed(whole)).font(Letters.message).textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
@@ -91,6 +96,10 @@ struct RoutinePage: View {
           .padding(.horizontal, Space.l).padding(.vertical, Space.card).ground(.bubble)
           .accessibilityIdentifier("routine.whole")
       }
+    } else if list.age.isCopy {
+      // All of it was never read here, or was changed since.
+      Text(verbatim: "It starts \(view.when).").font(Letters.lead)
+        .fixedSize(horizontal: false, vertical: true)
     } else if model.problem == nil {
       ComingRows("Loading the routine").padding(.horizontal, -Space.page)
     }
@@ -158,7 +167,7 @@ private struct RoutineButtons: View {
       Pill("Keep what is here", size: .large, id: "routine.keep") {
         Task { await model.keepMine() }
       }
-      .disabled(!list.isLive || model.isSaving)
+      .disabled(!list.canAct || model.isSaving)
       SheetWord("Take the other one", .ink, id: "routine.take") { model.takeTheirs() }
     } else if model.isChanged {
       // What was refused for good is not offered once more as it is.
@@ -178,7 +187,7 @@ private struct RoutineButtons: View {
       } words: {
         Text(verbatim: words)
       }
-      .disabled(!list.isLive)
+      .disabled(!list.canAct)
       if view.canStartNow { startNow }
     } else if view.canStartNow {
       startNow
@@ -201,7 +210,7 @@ private struct RoutineButtons: View {
     SheetWord("\(RoutineWords.startNow)", .ink, id: "routine.start") {
       Task { await model.list.startNow(view) }
     }
-    .disabled(!model.list.isLive || model.list.busy != nil)
+    .disabled(!model.list.canAct || model.list.busy != nil)
   }
 }
 

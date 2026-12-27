@@ -1018,6 +1018,7 @@ import XinuVerify
     await daemon.append(.purgeApplied(purge), in: nil)
     try await eventually("kept") { try await workspace.store.ledger().count == 1 }
     #expect(device.notifier.state.withLock { $0.withdrawn } == ["msg_gone"])
+    try await eventually("the vault is read") { workspace.secrets.content.isRead }
     // What the first connection still had on its way can come later than this.
     let before = await daemon.greetings
     await daemon.restore(for: "dev_1")
@@ -1109,6 +1110,9 @@ extension SyncEngine {
     try await eventually("they come in beside the file") {
       try await one.store.composer(thread).text
         == UnsentText(text: "other words", ranges: [], attachments: [file])
+    }
+    try await eventually("both have read the vault") {
+      one.secrets.content.isRead && two.secrets.content.isRead
     }
     // The whole text is over the limit of a message, so it is not put.
     // What the apps read once they are live can still be on its way.

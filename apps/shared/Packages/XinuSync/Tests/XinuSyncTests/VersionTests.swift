@@ -116,6 +116,8 @@ import XinuStore
   @Test func nothingLeavesBeforeTheNextGreeting() async throws {
     await daemon.add(thread: plainThread())
     let workspace = try await Device(daemon, id: "dev_1").open()
+    try await eventually("the vault is read") { workspace.secrets.content.isRead }
+    let (greeted, before) = await (daemon.greetings, daemon.seen.count)
     // What the phone reads right after it connected can still be on its way.
     let written = { await daemon.seen.filter { $0.method != "GET" }.count }
     let (greeted, before) = await (daemon.greetings, written())

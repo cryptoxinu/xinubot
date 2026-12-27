@@ -7,6 +7,7 @@ import { type Open, num, text } from './tx.ts';
 const WAITING = [
   'question',
   'screen_help',
+  'secret_form',
   'draft',
   'approval',
   'challenge',

@@ -82,38 +82,33 @@ import XinuProtocol
     #expect(TripKit.event(flight).title == "New York → London")
   }
 
-  @Test func aNightWithoutABedIsMarked() {
+  /// What does not fit is said by the Mac alone, and a word from outside in it is marked.
+  @Test func whatDoesNotFitComesFromTheMac() throws {
     let rows = [
       TrackerRows.part(
-        1, "flight", "Example Air", service: "EX 1",
-        TrackerRows.time("2027-05-03T09:00", Self.london),
+        1, "flight", "Example Air", TrackerRows.time("2027-05-03T09:00", Self.london),
         TrackerRows.time("2027-05-03T12:00", Self.york)),
       TrackerRows.part(
-        2, "hotel", "Pension Alder", TrackerRows.time("2027-05-03T15:00", Self.york),
-        TrackerRows.time("2027-05-04T11:00", Self.york)),
-      TrackerRows.part(
-        3, "flight", "Example Air", service: "EX 2",
-        TrackerRows.time("2027-05-05T18:00", Self.york),
-        TrackerRows.time("2027-05-06T06:00", Self.london)),
+        2, "car", "Example Cars", TrackerRows.time("2027-05-03T13:00", Self.york),
+        TrackerRows.time("2027-05-05T11:00", Self.york), origin: .untrusted),
     ]
-    let trip = Trip.of(parts(rows))
-    #expect(trip.holes.map(\.day) == ["2027-05-04"])
-    let whole = Trip.of(
-      parts(
-        rows + [
-          TrackerRows.part(
-            4, "hotel", "Lantern House", TrackerRows.time("2027-05-04T15:00", Self.york),
-            TrackerRows.time("2027-05-05T11:00", Self.york))
-        ]))
-    #expect(whole.holes.isEmpty)
+    let gaps = [
+      TripGap(date: "3 May", problem: "Example Cars is closed when you land"),
+      TripGap(date: "4 May", problem: "No room for the night"),
+    ]
+    let (ahead, _) = Trip.all(
+      rows, gaps: [TripGaps(trip: " two  Cities", gaps: gaps)], now: .distantPast)
+    let trip = try #require(ahead.first)
+    #expect(trip.gaps == gaps)
     guard case .list(let list)? = TripKit.view(trip).blocks.last else {
       Issue.record("The gap is not shown")
       return
     }
-    #expect(list.rows.count == 1)
+    #expect(list.rows.map(\.tag) == ["From outside", nil])
+    #expect(TripKit.view(Trip.of(parts(rows))).blocks.count == 1)
   }
 
-  @Test func whatWasCancelledStandsLastAndLeavesItsNightOpen() {
+  @Test func whatWasCancelledStandsLastAndIsNotNext() {
     let trip = Trip.of(
       parts([
         TrackerRows.part(
@@ -122,13 +117,33 @@ import XinuProtocol
         TrackerRows.part(
           2, "flight", "Example Air", TrackerRows.time("2027-05-01T09:00", Self.york),
           TrackerRows.time("2027-05-01T21:00", Self.london)),
-        TrackerRows.part(
-          3, "flight", "Example Air", TrackerRows.time("2027-05-02T14:00", Self.london),
-          TrackerRows.time("2027-05-02T17:00", Self.york)),
       ]))
-    #expect(trip.parts.map(\.id) == [2, 3, 1].map(TrackerRows.id))
-    #expect(TripKit.event(trip.parts[2]).tag == "Cancelled")
-    #expect(trip.holes.map(\.day) == ["2027-05-01"])
+    #expect(trip.parts.map(\.id) == [2, 1].map(TrackerRows.id))
+    let event = TripKit.event(trip.parts[1])
+    #expect(event.tag == "Cancelled")
+    #expect(event.state == .unknown("cancelled"))
+  }
+
+  /// Of the second part nobody has said when it ends, so nothing says that the trip is over.
+  @Test func aTripWithAnOpenEndIsNotOver() throws {
+    let past = TrackerRows.part(
+      1, "flight", "Example Air", TrackerRows.time("2027-04-01T09:00", Self.london),
+      TrackerRows.time("2027-04-01T11:00", Self.london))
+    let open = TrackerRows.part(
+      2, "hotel", "Pension Alder", TrackerRows.time("2027-04-01T15:00", Self.london), nil)
+    let now = try #require(PlaceTime("2027-05-02T00:00", Self.london)).moment
+    #expect(Trip.all([past, open], now: now).over.isEmpty)
+    #expect(Trip.all([past], now: now).ahead.isEmpty)
+    let lines = TripKit.lines(TripPart(open))
+    #expect(lines.contains("Until: nobody has said when"))
+    let nothing = TripPart(TrackerRows.part(3, "car", "Example Cars", nil, nil))
+    #expect(TripKit.lines(nothing).count { $0.hasSuffix("nobody has said when") } == 2)
+  }
+
+  /// The rail and the line below it say the hour in one way.
+  @Test func anHourIsWrittenInOneWay() throws {
+    let time = try #require(PlaceTime("2027-03-14T02:05", Self.london))
+    #expect(time.hourWords == KitHour.words(125))
   }
 
   @Test func tripsAreGroupedAndTheNextOneIsFirst() throws {

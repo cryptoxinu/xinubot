@@ -44,7 +44,21 @@ public enum FilesModule: CardModule {
 
   static func title(_ card: FilesCard) -> String {
     if card.candidates.isEmpty { return "I did not find “\(card.request)”" }
+    if card.draft != nil { return "Which file shall I attach?" }
     return card.waits == true ? "Which file is it?" : "Files for “\(card.request)”"
+  }
+
+  /// Which draft the chosen file goes into, and to whom that one goes.
+  static func goal(_ card: FilesCard) -> String? {
+    guard let draft = card.draft, !card.candidates.isEmpty else { return nil }
+    let people = draft.recipients.map { person in
+      person.name.map { "\($0) (\(person.handle))" } ?? person.handle
+    }
+    let others = draft.more == 0 ? [] : [draft.more == 1 ? "1 other" : "\(draft.more) others"]
+    let subject = draft.subject.flatMap { $0.isEmpty ? nil : "Your draft “\($0)”" } ?? "Your draft"
+    let all = (people + others).formatted(.list(type: .and))
+    let to = all.isEmpty ? subject : "\(subject) to \(all)"
+    return draft.accountName.map { "\(to), from \($0)" } ?? to
   }
 
   static func facts(_ file: FileCandidate) -> String {
@@ -96,6 +110,26 @@ public enum FilesModule: CardModule {
     return names.isEmpty ? nil : "I looked in \(names.formatted(.list(type: .and)))."
   }
 
+  /// What could not be found by what is in it, for each place where that is so.
+  static func limits(_ card: FilesCard) -> [String] {
+    card.looked.compactMap { place in
+      let words = (place.limits ?? []).compactMap(limit)
+      guard place.state == .searched, !words.isEmpty else { return nil }
+      return "\(place.label): \(words.formatted(.list(type: .and)))."
+    }
+  }
+  private static func limit(_ limit: LookedLimit) -> String? {
+    switch limit {
+    case .partsByName: "some folders by name only"
+    case .scans: "pages and pictures without text by name only"
+    case .archives: "nothing inside archives"
+    case .notDownloaded: "files that are not downloaded by name only"
+    case .withheld: "one folder is closed to me by the system"
+    case .pickedOnly: "no other file there can be found"
+    default: nil
+    }
+  }
+
   /// Each place that did not answer, with why: none is passed over in silence.
   static func silent(_ card: FilesCard) -> [String] {
     card.looked.filter { $0.state != .searched }.map(silence)
@@ -120,6 +154,9 @@ private struct FilesView: View {
     VStack(alignment: .leading, spacing: Space.m) {
       Text(MarkedText.attributed(FilesModule.title(card))).exactly()
         .font(Letters.message.semibold).fixedSize(horizontal: false, vertical: true)
+      if let goal = FilesModule.goal(card) {
+        NoteLine(symbol: "paperclip", text: Text(MarkedText.attributed(goal)).exactly())
+      }
       if let problem = card.problem, card.chosen == nil {
         NoteLine(symbol: "exclamationmark.circle", text: Text(verbatim: problem), tint: Tint.ink)
       }
@@ -130,6 +167,9 @@ private struct FilesView: View {
       }
       if let line = FilesModule.searched(card) {
         NoteLine(symbol: "magnifyingglass", text: Text(MarkedText.attributed(line)).exactly())
+      }
+      ForEach(Array(FilesModule.limits(card).enumerated()), id: \.offset) { _, line in
+        NoteLine(symbol: "info.circle", text: Text(MarkedText.attributed(line)).exactly())
       }
       ForEach(Array(FilesModule.silent(card).enumerated()), id: \.offset) { _, line in
         NoteLine(symbol: "minus.circle", text: Text(MarkedText.attributed(line)).exactly())

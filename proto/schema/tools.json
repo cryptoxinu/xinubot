@@ -6,6 +6,12 @@
       "labels": [],
       "operations": { "ask": { "effect": "internal_write" }, "screen_help": { "effect": "internal_write" } }
     },
+    "ask_secret": {
+      "load": "deferred",
+      "lane": "L81a",
+      "labels": [],
+      "operations": { "ask": { "effect": "internal_write" } }
+    },
     "send_card": {
       "load": "always",
       "lane": "L07",
@@ -69,6 +75,12 @@
       "lane": "L16",
       "labels": ["untrusted"],
       "operations": { "fetch": { "effect": "read" } }
+    },
+    "web_check": {
+      "load": "deferred",
+      "lane": "W40",
+      "labels": ["per_result", "untrusted"],
+      "operations": { "check": { "effect": "read" } }
     },
     "browser": {
       "load": "always",

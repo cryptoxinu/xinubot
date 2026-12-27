@@ -22,6 +22,7 @@ import { ClaudePlanRuntime } from '../claude-plan/runtime.ts';
 import { signedTrains } from '../claude-plan/trains.ts';
 import { Contexts } from '../context.ts';
 import { PictureReader } from '../picture-reader.ts';
+import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane } from '../runtimes.ts';
 import type { AgentRuntime } from '../types.ts';
@@ -55,6 +56,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
   let unfit: string | null = null;
   let signIns: SignIns | null = null;
   let installer: Installer | null = null;
+  let planLeaves: PlanLeaves | null = null;
 
   return {
     name: 'codex-plan',
@@ -63,6 +65,10 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
     wire(h: Host) {
       const { clock } = h;
       const store = (): Host['store'] => h.store;
+      // The same leave engine as the Claude plan (R-637): one engine, no rule of its own for Codex. Its crash recovery
+      // runs at start (in `work`), not here — the store is not read while the modules are wired. A marked held turn
+      // counts as used and one without the mark is given back (point 9).
+      planLeaves = new PlanLeaves({ store: () => h.store, clock });
       const files = new Installer({
         ...{ name: 'codex_plan', dataDir: o.folder, pins, platform, log: () => h.log },
         fetch: o.fetchTarball ?? guardedFetch(h, 'runtime:codex-install'),
@@ -159,6 +165,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
             allowed: (chain, policy) => h.port('allowedChain')(chain, policy),
             billing,
           },
+          planLeaves: planLeaves ?? undefined,
           loginDir: (account) => logins.folder(account),
           begins: (account, end) => logins.begins(account, end),
           // The start of the program makes the folder that it works in. This one stays empty, and goes with the session.
@@ -221,6 +228,8 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       });
     },
     async work(h, t) {
+      // The one engine's crash recovery, at start now that the store may be read (R-637 point 9).
+      h.store.tx((x) => planLeaves?.recover(x));
       if (o.start === undefined) {
         const ready = await installer?.check();
         if (!t.live()) return;

@@ -98,6 +98,42 @@ import XinuSync
     try pictures("tasks-failed", TaskBoardPage(failed))
   }
 
+  /// The next start of the app, without the Mac: all is there, with its age, and every button rests.
+  @Test func whatIsOnlyACopy() async throws {
+    let first = try answering(.samples)
+    let then = Date(timeIntervalSince1970: 1_800_000_000)
+    let before = shown(on: first)
+    await RoutineModel(bot: "poppy", slug: "letters", stage: before, now: { then }).load()
+    await TaskBoardModel(bot: nil, stage: before, now: { then }).load()
+    let host = try answering(.none)
+    (host.lists, host.link) = (first.lists, .hostSilent(then))
+    let stage = shown(on: host)
+    let list = RoutinesModel(bot: nil, stage: stage)
+    await list.load()
+    try #require(list.isLoaded && !list.canAct)
+    try pictures("routines-copy", RoutinesPage(list))
+    let one = RoutineModel(bot: "poppy", slug: "letters", stage: stage)
+    await one.load()
+    try #require(one.draft != nil)
+    try pictures("routine-copy", RoutinePage(one))
+    let board = TaskBoardModel(bot: nil, stage: stage)
+    await board.load()
+    try #require(board.isLoaded && !board.canStop)
+    try pictures("tasks-copy", TaskBoardPage(board))
+  }
+
+  /// The newest could not be read, so the change waits here.
+  @Test func oneThatWasNotSaved() async throws {
+    let host = try answering(.samples)
+    let model = RoutineModel(bot: "poppy", slug: "letters", stage: shown(on: host))
+    await model.load()
+    model.draft?.set(stopsAfter: 10)
+    host.answers["/automations"] = nil
+    await model.save()
+    try #require(model.problem?.words == RoutineModel.notRead && host.tries == 0)
+    try pictures("routine-not-saved", RoutinePage(model))
+  }
+
   private static let faces = [
     BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato),
     BotFace(slug: "atlas", name: "Atlas"),

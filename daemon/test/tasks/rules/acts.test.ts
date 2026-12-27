@@ -47,6 +47,7 @@ test('acts: the name of a tool of a server says what it does, or it may be anyth
       ['send_draft', 'send | -'],
       ['delete_event', 'delete | -'],
       ['deleteComment', 'delete | -'],
+      ['move_to_trash', 'delete | -'],
       ['remove_label', '- | delete'],
       ['cancel_event', '- | delete'],
       ['purchase_ticket', 'buy | book'],
@@ -87,6 +88,8 @@ test('acts: a control of a page is read by its name, and by what code found out 
       ['Jetzt buchen', 'book | buy'],
       ['Reserve now', 'book | buy'],
       ['Löschen', 'delete | -'],
+      ['Move to the Trash', 'delete | -'],
+      ['In den Papierkorb', 'delete | -'],
       ['Send', 'send | -'],
       ['Submit', 'submit | send'],
       ['Confirm', '- | any'],
@@ -153,6 +156,15 @@ test('acts: our own tools do what their operations say, and an unknown one may d
     shown(doingOf(call({ tool, operation, effect })));
   assert.equal(does('files_write', 'write'), '- | -');
   assert.equal(does('files_write', 'trash'), 'delete | -');
+  const moved = (to: string): string =>
+    shown(
+      doingOf(call({ tool: 'files_write', operation: 'move', effect: 'external_effect', target: { to } })),
+    );
+  assert.deepEqual(['/disk/.Trash/a.txt', '/disk/.Trashes/501/a.txt', '/disk/Trash talk/a.txt'].map(moved), [
+    'delete | -',
+    'delete | -',
+    '- | -',
+  ]);
   // In the workspace lies only what the bot itself made.
   assert.equal(does('files_write', 'trash', 'internal_write'), '- | -');
   assert.equal(does('tracker', 'remove', 'internal_write'), 'delete | -');

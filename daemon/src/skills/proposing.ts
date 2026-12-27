@@ -13,7 +13,7 @@ import { switchSkillOff } from '../policy/skill-items.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { LabelStore } from '../tools/types.ts';
-import { type PlannedChange, type SkillProposal, linesFor, planned, refused } from './change.ts';
+import { type PlannedChange, type SkillProposal, linesFor, planned, refused, wholeChange } from './change.ts';
 import { SKILL_FILE, digestOf, plainLine } from './folder.ts';
 import type { Library } from './library.ts';
 import type { Doubted, Sceptic } from './learn/challenge.ts';
@@ -156,14 +156,11 @@ export class SkillProposals {
   /** What the second opinion is given: the change, the example and the cases, and nothing of the talk about them. */
   #doubted(plan: Plan, ask: SkillProposal, by: Asking): Doubted {
     const { bot, space, threadId, runId } = by;
-    const { text } = linesFor(plan);
-    const sign = { added: '+', gone: '-' } as const;
-    const diff =
-      ask.change === 'retire'
-        ? `The skill ${ask.name} is switched off.`
-        : text.map((l) => `${l.mark === undefined ? ' ' : sign[l.mark]} ${l.text}`).join('\n');
+    const whole = wholeChange(plan);
+    const change =
+      ask.change === 'retire' ? `The skill ${ask.name} is switched off. It says:\n${whole}` : whole;
     return {
-      ...{ of: { runId, bot, space, threadId }, diff, reason: ask.reason, evidence: ask.evidence ?? [] },
+      ...{ of: { runId, bot, space, threadId }, change, reason: ask.reason, evidence: ask.evidence ?? [] },
       labels: plan.labels,
       ...(ask.example === undefined ? {} : { example: ask.example }),
     };

@@ -43,6 +43,7 @@ import { sizeOf } from './folders.ts';
 import { handWords, leftWords } from './hand-words.ts';
 import { type BackJournal, UpdateFiles, type UpdateJournal } from './journal.ts';
 import type { Waits } from './listener.ts';
+import { layToTry } from './lay.ts';
 import { type Night, isQuiet, nightAfter } from './night.ts';
 import { type ProvenanceCheck, claimOf } from './provenance.ts';
 import { FORGED, WHY, type Why, because, isWhy, waitsForWord, whyOf } from './release.ts';
@@ -94,6 +95,10 @@ const HOLDS_COPY =
   'What you removed is gone from everything that Xinu Bot works with. The copy of your data from before the update still has it, because the way back needs that copy. It goes when the update is over, and if your data comes back from it, the same things are removed again.';
 const HOLDS_ASIDE =
   'What you removed is gone from everything that Xinu Bot works with. The data that was put aside when you went back to an earlier version may still have it. Nothing deletes that but you: open "Update" to do it.';
+const NEW_KEY =
+  'Your vault has a new key, which the data from before the update does not know. So you can no longer go back to the version before.';
+const OLD_KEY =
+  'Your vault has its former key again, as your data is from before the update. Change the key once more.';
 
 export interface UpdateParts {
   host: () => Host;
@@ -112,6 +117,10 @@ export interface UpdateParts {
   free?: () => Promise<number>;
   /** Set when a newer build has changed the database and did not come up. */
   waits: Waits | null;
+}
+/** The word was for the night, so nothing changes once it is over. Null: the owner has signed for now. */
+function stillNight(night: Night | null, now: number): void {
+  if (night !== null && now >= night.until) throw because('no_quiet');
 }
 const ofSpace = (space: string): Labels => ({
   ...{ spaces: [space], private: false, untrusted: false, privateSources: [] },
@@ -189,6 +198,7 @@ export class Updates {
             },
           }),
       ...(previous === null ? {} : { previous: this.#counted(r, previous) }),
+      ...(this.#hasOldCopy(this.files.journal()) ? { noPrevious: 'vault_key' as const } : {}),
       ...(again === null ? {} : { again }),
       ...(state === null ? {} : { state }),
       ...(at === null ? {} : { checkedAt: at }),
@@ -259,6 +269,7 @@ export class Updates {
       return null;
     const { version, until, newSchema } = kept;
     if (!newSchema) return { version, until };
+    if (this.files.hasNewKey()) return null;
     const note = snapshotNote(this.#p.root);
     return note?.version === version ? { version, until, dataFrom: note.at } : null;
   }
@@ -369,6 +380,24 @@ export class Updates {
         'Open "Update" to see what it brings. With "Tonight" your Mac puts it in place while you sleep.';
       forMorning(t, 'update', { title, text }, now);
     }
+  }
+
+  // -- One that is only tried
+
+  /** The release that is offered, for whoever tries it before it is installed. */
+  offered(r: Reader, version: string): ReleaseEntry {
+    const offer = this.#p.waits === null ? rows.offerIn(r) : null;
+    if (offer?.version !== version || !isNewer(version, this.#p.version())) throw other();
+    return offer;
+  }
+  /** Lays the app of it in this folder, checked. The owner has asked for that, so a pause does not stand in its way. */
+  async layToTry(release: ReleaseEntry, folder: string, signal: AbortSignal): Promise<void> {
+    const seen = await this.see();
+    if (seen === null || !isRepository(seen.repository)) throw because('not_reached');
+    await layToTry({
+      ...{ release, folder, signal, repository: seen.repository, proves: this.#p.proves },
+      ...{ releases: this.#p.releases(), helper: this.#h.port('helper') },
+    });
   }
 
   // -- An update
@@ -540,10 +569,13 @@ export class Updates {
       if (night !== null) await this.#quietIn(night);
       otherwise = 'snapshot_failed';
       await this.#still();
+      stillNight(night, this.#h.clock.now());
       FAULT: await faultAt('before_update_copied');
       await this.#away(this.#copy());
       FAULT: await faultAt('after_update_copied');
       otherwise = 'not_placed';
+      // The copy may take long too. After this it is a matter of a moment.
+      stillNight(night, this.#h.clock.now());
       this.#h.store.tx((t) => this.#say(t, { state: 'installing', version: r.version }));
       files.write({ ...j, step: 'installing' });
       FAULT: await faultAt('before_update_asked');
@@ -571,10 +603,12 @@ export class Updates {
     this.#over('and goes on');
   }
   /** The bots worked on during the download and the backup. Nobody of them is cut off for a change that can wait. */
-  async #quietIn({ until }: Night): Promise<void> {
+  async #quietIn(night: Night): Promise<void> {
     const { clock, store } = this.#h;
-    while (!store.readTx((r) => isQuiet(r, clock.now()))) {
-      if (clock.now() >= until) throw because('no_quiet');
+    for (;;) {
+      // Also when all is quiet: the backup may have taken the rest of the night.
+      stillNight(night, clock.now());
+      if (store.readTx((r) => isQuiet(r, clock.now()))) return;
       await this.#wait(MINUTE);
       this.#stop.signal.throwIfAborted();
     }
@@ -716,6 +750,7 @@ export class Updates {
       this.#goOn(t);
     });
     await this.#h.port('pauseSwitch').after();
+    if (this.#hasOldCopy(j)) this.#tell('update_new_key', NEW_KEY);
     this.#trial = { worked: 0, verdict: 'open' };
     this.#h.log.info('update.trial', { version: j.to });
     FAULT: await faultAt('after_update_tried');
@@ -745,7 +780,7 @@ export class Updates {
   }
   /** The bots work again already, so a purge may have come in the last moment: nothing may lie between the two. */
   #over(how?: 'and goes on'): void {
-    if (this.files.owesPurge()) {
+    if (this.#owesCopy()) {
       dropSnapshot(this.#p.root);
       this.#wayGone();
     }
@@ -772,8 +807,9 @@ export class Updates {
 
   async #isGood(j: UpdateJournal, seen: UpdateSeen): Promise<void> {
     const newSchema = isNewSchema(j);
-    // What was purged meanwhile is still in the copy. It goes now, and a way back that needs it goes too.
-    const owes = this.files.owesPurge();
+    // What was purged meanwhile is still in the copy, or the vault has a key that the copy does not know. It goes now, and
+    // a way back that needs it goes too.
+    const owes = this.#owesCopy();
     const hasWay = seen.previous === j.from && !(owes && newSchema);
     const allowed = this.#h.port('hostStatus').health()?.namespaces ?? [];
     const lost = j.allowed.filter((name) => allowed.some((n) => n.name === name && n.permission !== 'ok'));
@@ -1036,6 +1072,11 @@ export class Updates {
           this.#h.log.error('update.hand_work', e);
         }
         if (holds) putNotice(t, { code: 'update_holds_aside', text: HOLDS_ASIDE });
+        if (this.files.hasNewKey())
+          putNotice(t, {
+            ...{ code: 'update_old_key', text: OLD_KEY, actions: ['open', 'ack'] },
+            opens: { place: 'lost_device' },
+          });
       }
       // It always starts paused, and only the owner ends that.
       this.#h.port('pauseSwitch').write(t, true, WAY_BACK);
@@ -1107,6 +1148,45 @@ export class Updates {
     if (files.owesPurge()) return;
     files.owePurge();
     this.#tell('update_holds_copy', HOLDS_COPY);
+  }
+  /** Whether the copy goes when the update is over, as it holds what it should not or lacks what it needs. */
+  #owesCopy(): boolean {
+    return this.files.owesPurge() || this.files.hasNewKey();
+  }
+  /** In this build, whose way back would need the copy. */
+  #hasOldCopy(j: UpdateJournal | null): boolean {
+    return j !== null && isNewSchema(j) && this.#p.waits === null && this.files.hasNewKey();
+  }
+
+  /**
+   * Whether the vault may get another key now. The data from before an update does not know a later one, so while an
+   * update is under way the change waits until that has settled. `isUrgent`: somebody has the key who may no longer open
+   * the vault. That waits for nothing but a way back that the owner has signed, or has still to choose.
+   */
+  keyMayChange(r: Reader, isUrgent: boolean): boolean {
+    const { files } = this;
+    if (this.#p.waits !== null || this.#leaves || files.back() !== null) return false;
+    return isUrgent || (this.#work === null && files.journal() === null && !rows.isUnderWay(rows.stateIn(r)));
+  }
+  /** In the step that keeps the new key, before Xinu Host takes it: from here on nothing leads back to older data. */
+  keyChanges(r: Reader, isUrgent: boolean): void {
+    const { files } = this;
+    if (!this.keyMayChange(r, isUrgent))
+      throw new XinuError('conflict', 'This can be changed once the update has settled.', {
+        reason: 'update_unsettled',
+      });
+    const j = files.journal();
+    if (j !== null) {
+      const isKnown = files.hasNewKey();
+      files.noteNewKey();
+      if (!isKnown && j.step === 'trial' && this.#hasOldCopy(j)) this.#tell('update_new_key', NEW_KEY);
+      return;
+    }
+    const kept = files.kept();
+    if (kept === null || !isNewSchema(kept)) return;
+    dropSnapshot(files.root);
+    this.#wayGone();
+    this.#tell('update_new_key', NEW_KEY);
   }
   /** The caller may be in the middle of its own transaction. */
   #tell(code: string, text: string): void {

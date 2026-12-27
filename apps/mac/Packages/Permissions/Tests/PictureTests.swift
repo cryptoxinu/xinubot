@@ -20,13 +20,11 @@ import Testing
   /// One of each: given, off, refused, asked, by hand.
   @Test func halfway() async {
     let mac = FakeMac()
-    for id in ["notifications", "login", "reminders", "contacts"] { mac.set(id, .granted) }
+    for id in ["notifications", "login", "folders", "contacts"] { mac.set(id, .granted) }
     mac.set("calendars", .denied)
     mac.set("full_disk", .missing)
-    mac.now.withLock { $0.on = ["apple.reminders"] }
-    let guide = mac.guide([
-      "apple.calendar", "apple.reminders", "apple.contacts", "apple.messages",
-    ])
+    mac.now.withLock { $0.on = ["files"] }
+    let guide = mac.guide(["files", "apple.calendar", "apple.contacts", "apple.messages"])
     await guide.open()
     expectAlike(guide, "halfway")
   }

@@ -3,12 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import type { AccountsAnswer, ConnectionView, JsonObject, OAuthStart } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
+import { handleFrom } from '../../src/memory/people.ts';
 import { type CalendarDaemon, calendarDaemon } from '../support/calendar-daemon.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import { FakeMail } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { connectOn } from '../support/mail-daemon.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { Refused } from '../support/scripted-client.ts';
 import { finds } from '../support/spellings.ts';
 import { everywhere, items } from '../vault/catch-lab.ts';
 
@@ -253,6 +255,195 @@ test('daemon.calendar_people: Dana is found in the address book, and the owner j
   await phone.change('POST', `/entities/${kim}/voice`, { voice: null });
   await phone.change('POST', `/entities/${kim}/split`, { handles: ['+12125550101'] });
   assert.equal((await people('personal')).length, 2);
+});
+
+/** Three people of the space `personal`, each with a word of the owner, and the owner's phone. */
+async function threeKnown(t: TestContext) {
+  const { d } = await played(t);
+  assert.equal(await d.host.need('voices'), 'ready');
+  const people = d.host.port('people');
+  const make = (name: string, addresses: string[], audience: string): string =>
+    d.store.tx((tx) => {
+      const [first = '', ...more] = addresses.map((a) => `${a}@post.example`);
+      const made = people.ensure(tx, { space: 'personal' }, handleFrom(first), name, 'owner');
+      const id = made?.entityId ?? assert.fail('this is the owner');
+      for (const one of more) people.give(tx, id, handleFrom(one));
+      tx.prepare('UPDATE entities SET audience = ?, audience_confirmed = 1 WHERE id = ?').run([audience, id]);
+      return id;
+    });
+  const ids = {
+    anna: make('Anna Lee', ['anna', 'anna.lee'], 'friend'),
+    ben: make('Ben Berg', ['ben'], 'family'),
+    cleo: make('Cleo Moss', ['cleo'], 'vendor'),
+  };
+  const post = (id: string, what: string, body: JsonObject): Promise<JsonObject> =>
+    d.phone.change('POST', `/entities/${id}/${what}`, body);
+  const list = async (): Promise<JsonObject[]> =>
+    (await d.phone.call('GET', '/entities?space=personal'))['people'] as JsonObject[];
+  /** As the list has them now. */
+  const person = async (id: string): Promise<JsonObject> =>
+    (await list()).find((p) => p['entityId'] === id) ?? assert.fail(`${id} is not in the list`);
+  const parts = async (id: string, addresses: string[]): Promise<Record<'picked' | 'rest', JsonObject>> => {
+    const handles = encodeURIComponent(JSON.stringify(addresses));
+    return (await d.phone.call('GET', `/entities/${id}/parts?handles=${handles}`)) as unknown as Record<
+      'picked' | 'rest',
+      JsonObject
+    >;
+  };
+  await post(ids.anna, 'voice', { voice: 'personal-friend' });
+  await post(ids.ben, 'voice', { voice: 'personal-family' });
+  return { d, ids, post, list, person, parts };
+}
+const seen = (...all: JsonObject[]): JsonObject => ({
+  seen: all.map((p) => ({ entityId: p['entityId'] ?? '', state: p['state'] ?? '' })),
+});
+const wordsOf = ({ name, audience, voicePin }: JsonObject) => [name, audience, voicePin];
+
+test('daemon.people_as_seen: what the owner says of people holds for those whom they had before them', async (t) => {
+  const { ids, post, list, person } = await threeKnown(t);
+  const { anna, ben, cleo } = ids;
+  const [a, b] = [await person(anna), await person(ben)];
+  /** Nothing happens, and the answer has whoever there is. */
+  const isRefused = async (work: () => Promise<JsonObject>, present: string[]): Promise<void> => {
+    const before = await list();
+    await assert.rejects(work, (e) => {
+      assert.ok(e instanceof Refused && e.code === 'conflict', String(e));
+      const { people } = e.answer.body['details'] as { people: JsonObject[] };
+      assert.deepEqual(
+        people,
+        present.map((id) => before.find((p) => p['entityId'] === id)),
+      );
+      return true;
+    });
+    assert.deepEqual(await list(), before);
+  };
+
+  // On another device Ben was joined to Cleo in the meantime.
+  await post(cleo, 'merge', { from: ben });
+  await isRefused(() => post(anna, 'merge', { from: ben, ...seen(a, b) }), [anna, cleo]);
+  await isRefused(() => post(ben, 'voice', { voice: null, ...seen(b) }), [cleo]);
+  await isRefused(() => post(cleo, 'split', { handles: ['ben@post.example'], ...seen(b) }), [cleo]);
+  // Whoever is left out was not seen.
+  await isRefused(() => post(anna, 'merge', { from: cleo, ...seen(a) }), [anna, cleo]);
+
+  // One word of the owner is enough to be another one.
+  await post(anna, 'voice', { voice: 'personal-neutral', ...seen(a) });
+  await isRefused(() => post(anna, 'voice', { voice: null, ...seen(a) }), [anna]);
+  const addresses = ['anna.lee@post.example'];
+  await isRefused(() => post(anna, 'split', { handles: addresses, ...seen(a) }), [anna]);
+
+  // As they are now it is done, and an app that names nobody is served as before.
+  await post(anna, 'split', { handles: addresses, ...seen(await person(anna)) });
+  const both = await post(anna, 'merge', { from: cleo, ...seen(await person(anna), await person(cleo)) });
+  assert.equal((both['handles'] as unknown[]).length, 3);
+  await post(anna, 'voice', { voice: null });
+});
+
+test('daemon.people_given_back: a split gives both what they had, whichever of them is picked, and the owner reads it before', async (t) => {
+  const { d, ids, post, person, parts } = await threeKnown(t);
+  const { anna, ben } = ids;
+  const [own, theirs] = [['anna@post.example', 'anna.lee@post.example'], ['ben@post.example']];
+  for (const picked of [theirs, own]) {
+    const one = await post(anna, 'merge', { from: ben });
+    assert.deepEqual(wordsOf(one), ['Anna Lee', null, null], 'neither of two answers holds');
+    const said = await parts(anna, picked);
+    const other = await post(anna, 'split', { handles: picked, ...seen(await person(anna)) });
+    assert.equal(other['entityId'], ben);
+    const [a, b] = [await person(anna), await person(ben)];
+    assert.deepEqual(wordsOf(a), ['Anna Lee', 'friend', 'personal-friend']);
+    assert.deepEqual(wordsOf(b), ['Ben Berg', 'family', 'personal-family']);
+    // A page before the split has no `kind` and no `state`.
+    const now = [a, b].map((p) => Object.fromEntries(Object.keys(said.picked).map((key) => [key, p[key]])));
+    assert.deepEqual(picked === own ? [said.picked, said.rest] : [said.rest, said.picked], now);
+  }
+
+  // An address that came after the join was of neither, so it goes where the owner puts it.
+  await post(anna, 'merge', { from: ben });
+  const late = 'late@post.example';
+  d.store.tx((tx) => d.host.port('people').give(tx, anna, handleFrom(late)));
+  const values = (p: JsonObject): string[] =>
+    (p['handles'] as { value: string }[]).map((h) => h.value).sort();
+  const said = await parts(anna, [...theirs, late]);
+  assert.deepEqual([values(said.picked), values(said.rest)], [[...theirs, late], own.toSorted()]);
+  assert.deepEqual([wordsOf(said.picked)[0], said.picked['entityId']], ['Ben Berg', ben]);
+  // Nobody was made of this one alone, so nothing is known of them, and the page says no more than that.
+  const alone = await parts(anna, [late]);
+  assert.deepEqual([alone.picked['entityId'], ...wordsOf(alone.picked).slice(1)], [undefined, null, null]);
+  await post(anna, 'split', { handles: [...theirs, late] });
+  assert.deepEqual(
+    [values(await person(ben)), values(await person(anna))],
+    [[...theirs, late], own.toSorted()],
+  );
+});
+
+test('daemon.calendar_names: the phone reads where a name comes from and which one will stand, and firms beside the people', async (t) => {
+  const x = await played(t);
+  const { d, calendars, next } = x;
+  await x.book('google', alex);
+  calendars
+    .book(alex)
+    .people.push(
+      { name: 'Kim Vale', mails: ['kim@firm.example'] },
+      { name: 'K. Vale', phones: ['+12125550101'] },
+    );
+  next.push(
+    () => use('contacts', 'search', { query: 'vale' }),
+    () => says('Kim is at kim@firm.example.'),
+  );
+  assert.equal(await d.ask(await d.thread(), 'How do I reach Kim?'), 'succeeded', d.lines.slice(-8).join(''));
+  const read = async (more = ''): Promise<{ people: JsonObject[]; others: JsonObject[] }> =>
+    (await d.phone.call('GET', `/entities?space=personal${more}`)) as unknown as {
+      people: JsonObject[];
+      others: JsonObject[];
+    };
+  const { people } = await read();
+  assert.deepEqual(
+    people.map((p) => [p['name'], p['nameFrom'], p['joined']]),
+    [
+      ['K. Vale', 'address_book', undefined],
+      ['Kim Vale', 'address_book', undefined],
+    ],
+  );
+  const [other, kim] = people.map((p) => p['entityId']) as [string, string];
+  const beside = async (): Promise<unknown[]> =>
+    (await read(`&into=${kim}`)).people.map((p) => [p['name'], p['nameFrom'], p['joined']]);
+  assert.deepEqual(await beside(), [
+    ['K. Vale', 'address_book', { name: 'Kim Vale', because: 'first' }],
+    ['Kim Vale', 'address_book', undefined],
+  ]);
+
+  // No way of the owner makes such rows yet: a name of their own, a firm, and a place of which nothing is written down.
+  const [firm, place] = ['1', '2'].map((n) => `ent_${n.padStart(26, '0')}`) as [string, string];
+  d.store.tx((tx) => {
+    tx.prepare("UPDATE entities SET origin = 'owner' WHERE id = ?").run([other]);
+    const add = tx.prepare(
+      `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
+       VALUES (?, 'personal', ?, ?, '[]', 0, ?, '{}', 1)`,
+    );
+    add.run([firm, 'org', 'Vale and Sons', 'imported']);
+    add.run([place, 'place', 'The old mill', 'system']);
+  });
+  assert.deepEqual((await read()).others, [
+    { entityId: place, kind: 'place', name: 'The old mill' },
+    { entityId: firm, kind: 'org', name: 'Vale and Sons', nameFrom: 'address_book' },
+  ]);
+  assert.deepEqual(
+    (await read('&q=sons')).others.map((o) => o['entityId']),
+    [firm],
+  );
+  await assert.rejects(d.phone.change('POST', `/entities/${kim}/merge`, { from: firm }), {
+    code: 'not_found',
+  });
+  await assert.rejects(d.phone.change('POST', `/entities/${firm}/voice`, { voice: null }), {
+    code: 'not_found',
+  });
+
+  assert.deepEqual((await beside())[0], ['K. Vale', 'owner', { name: 'K. Vale', because: 'source' }]);
+  await d.phone.change('POST', `/entities/${kim}/merge`, { from: other });
+  assert.deepEqual(
+    (await read()).people.map((p) => [p['name'], p['nameFrom']]),
+    [['K. Vale', 'owner']],
+  );
 });
 
 test('daemon.calendar_audience: a bot suggests who somebody is, and it holds once the owner says yes', async (t) => {

@@ -127,6 +127,10 @@ test('house.helped: for each maker the way of the list is taken, and with none t
       new RegExp(`^I cannot reach things of ${name} yet\\. .{20}`),
     );
   assert.deepEqual(open(), before, 'with no way there is no step');
+  // Ring has an interface for developers, behind a certificate (R-463, read again on 2026-12-27).
+  const ofRing = say('I have a Ring doorbell') ?? '';
+  assert.match(ofRing, /only apps that it has certified/);
+  assert.doesNotMatch(ofRing, /no way/);
   assert.match(
     say('I have a LIFX lamp') ?? '',
     /key from your LIFX account.* Current LIFX lamps speak Matter/,

@@ -88,6 +88,7 @@ struct SetUpPage: View {
     case .ask: "Ask something"
     case .access: "Choose"
     case .secondDevice: "Add a device"
+    case .hostReady: "See what it needs"
     default: "Look again"
     }
   }
@@ -102,6 +103,7 @@ struct SetUpPage: View {
     case .ask: ask()
     case .access: go(.access(nil))
     case .secondDevice: go(.device)
+    case .hostReady: go(.surface(HostSurface.page))
     default: Task { await model.read(from: workspace) }
     }
   }

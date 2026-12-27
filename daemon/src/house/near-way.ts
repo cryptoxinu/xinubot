@@ -39,6 +39,7 @@ interface One {
   what: NearAsk;
   /** The end of the time that whoever asked has, by `elapsed`. */
   until: number;
+  /** The network of whoever asked. In another one, or in the same one a second time, nothing of this goes on. */
   home: Home;
 }
 
@@ -78,12 +79,13 @@ export class ByNear implements NearWay {
     this.#o = o;
   }
 
-  ask(thing: string, q: ServiceAsk, what: NearAsk, until: number): Promise<ServiceSaid> {
+  home = (): Home => this.#o.home();
+  ask(thing: string, q: ServiceAsk, what: NearAsk, until: number, home: Home): Promise<ServiceSaid> {
     const over = this.#over.get(thing) ?? new AbortController();
     this.#over.set(thing, over);
     const signal = AbortSignal.any([over.signal, ...(q.signal === undefined ? [] : [q.signal])]);
     const before = this.#last.get(thing) ?? Promise.resolve();
-    const work = this.#inTurn({ thing, q: { ...q, signal }, what, until }, before);
+    const work = this.#inTurn({ thing, q: { ...q, signal }, what, until, home }, before);
     const end = Promise.allSettled([before, work]).then(() => {
       if (this.#last.get(thing) === end) this.#last.delete(thing);
       if (!this.#last.has(thing) && this.#over.get(thing) === over) this.#over.delete(thing);
@@ -115,17 +117,15 @@ export class ByNear implements NearWay {
     return isYes ? words.goesOnThere(nameOf(found.thing)) : words.goesNowhere(nameOf(found.thing));
   }
 
-  async #inTurn(one: Omit<One, 'home'>, before: Promise<unknown>): Promise<ServiceSaid> {
-    // The network of whoever asked. In another one, or in the same one a second time, nothing of this goes on.
-    const all: One = { ...one, home: this.#o.home() };
-    let spot = await this.#find(all);
+  async #inTurn(one: One, before: Promise<unknown>): Promise<ServiceSaid> {
+    let spot = await this.#find(one);
     await before;
-    let a = await this.#send(all, spot);
+    let a = await this.#send(one, spot);
     // It may have another address since. Only a question is asked a second time: an act may have arrived, whatever its
     // method is.
     if ('failed' in a && a.failed === 'no_answer' && one.what === 'question') {
-      spot = await this.#find(all);
-      a = await this.#send(all, spot);
+      spot = await this.#find(one);
+      a = await this.#send(one, spot);
     }
     if ('failed' in a) throw this.#fault(one.thing, a.failed);
     return { status: a.status, body: jsonOf(a.body) };

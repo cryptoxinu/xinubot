@@ -197,10 +197,7 @@ const MOST_CHARS = 1000;
  */
 export function linesFor({ before, after, files }: PlannedChange): { text: ProposedLine[]; isCut?: true } {
   const isNew = before.size === 0;
-  const paths =
-    files.length === 0
-      ? [SKILL_FILE]
-      : files.map((f) => f.path.replace(/^(?:bots\/[^/]+\/)?skills\/[^/]+\//, ''));
+  const paths = files.length === 0 ? [SKILL_FILE] : files.map((f) => nameIn(f.path));
   const words = (from: SkillFiles, path: string): string[] => {
     const text = textOf(from.get(path));
     if (path !== SKILL_FILE || text === '') return linesOf(text);
@@ -224,6 +221,25 @@ export function linesFor({ before, after, files }: PlannedChange): { text: Propo
     .map((l) => ({ ...l, text: l.text.slice(0, MOST_CHARS).toWellFormed() }));
   return isLong ? { text, isCut: true } : { text };
 }
+/**
+ * Every line of every file that is written, with the keys above the text and what goes: nothing is cut, and nothing is
+ * left to be told. Of a retirement it is the text that is not used any more.
+ */
+export function wholeChange({ before, after, files }: PlannedChange): string {
+  const sign = { added: '+', gone: '-' } as const;
+  const paths = files.length === 0 ? [SKILL_FILE] : files.map((f) => nameIn(f.path));
+  return paths
+    .map((path) => {
+      const [a, b] = [before, after].map((from) => linesOf(textOf(from.get(path))));
+      const lines = marked(a ?? [], b ?? []).map(
+        (l) => `${l.mark === undefined ? ' ' : sign[l.mark]} ${l.text.replace(/\n$/, '')}`,
+      );
+      return [`${path}${after.has(path) ? '' : ' is deleted'}:`, ...lines].join('\n');
+    })
+    .join('\n\n');
+}
+/** The path of a file inside its skill. */
+const nameIn = (path: string): string => path.replace(/^(?:bots\/[^/]+\/)?skills\/[^/]+\//, '');
 const isShown = (path: string): boolean => /\.(?:md|txt)$/i.test(path);
 /** What stands above the text besides its name, its description and the space that code writes there. */
 function keysAbove(files: SkillFiles): string {

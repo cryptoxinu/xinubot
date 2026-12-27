@@ -138,12 +138,14 @@ test('release.remote: a tag that is there is the same one, or an error', () => {
 
 test('release.remote: the secrets that a release needs are read from what uses them', () => {
   const needed = secretsNeeded(
-    ['release-mac.yml', 'testflight.yml'].map((f) =>
+    ['release-mac.yml', 'release-offer.yml', 'testflight.yml'].map((f) =>
       readFileSync(join(ROOT, '.github/workflows', f), 'utf8'),
     ),
   );
   assert.ok(needed.get('release')?.has('XINU_DEVELOPER_ID'));
   assert.ok(needed.get('release')?.has('XINU_SENTINEL'));
+  // The room of the offer has to be there, and no secret belongs into it.
+  assert.deepEqual([...(needed.get('offer') ?? ['none'])], []);
   assert.ok(needed.get('testflight')?.has('XINU_STORE_KEY'));
   assert.deepEqual([...secretsNeeded(['jobs: { a: { steps: [] } }'])], []);
 });

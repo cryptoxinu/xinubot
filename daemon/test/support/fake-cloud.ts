@@ -126,10 +126,17 @@ export class FakeGoogleDrive extends FakeCloud {
       const url = new URL(`https://${r.host}${r.path}`);
       const path = url.pathname.replace('/drive/v3/files', '');
       const usual = (): Promise<Answer> | Answer => {
-        if (path === '') return this.#list(url.searchParams);
+        const sees = this.#seenBy(r);
+        if (path === '/drive/v3/about') {
+          const { id, email } = this.person;
+          return json({
+            user: { displayName: 'Sam', emailAddress: email, permissionId: `permission-${id}` },
+          });
+        }
+        if (path === '') return this.#list(url.searchParams, sees);
         // An id of its own for each file that somebody is about to make.
         if (path === '/generateIds') return json({ ids: [`made-at-google-${++this.#ids}`] });
-        return this.#one(path.slice(1), url.searchParams);
+        return this.#one(path.slice(1), url.searchParams, sees);
       };
       const reads = ['drive.readonly', 'drive.file'].map((s) => `https://www.googleapis.com/auth/${s}`);
       return this.answer(path, r, reads, usual, {
@@ -137,6 +144,23 @@ export class FakeGoogleDrive extends FakeCloud {
         answer: () => (path === '/upload' ? this.#upload(url, r) : googleNo('notFound', 404)),
       });
     });
+  }
+
+  /** What the owner has picked for this program. With `drive.file` alone it sees this, and what it has made itself. */
+  readonly #picked = new Set<string>();
+  #seenBy(r: Asked): (f: Stored) => boolean {
+    const scopes = this.auth.grantOf(r)?.scopes ?? [];
+    const has = (s: string): boolean => scopes.includes(`https://www.googleapis.com/auth/${s}`);
+    if (has('drive.readonly') || !has('drive.file')) return () => true;
+    return (f) => this.#picked.has(f.id) || f.id.startsWith('made-at-google-');
+  }
+  /** The owner in the window of Google. It opens for this one scope alone, and only when it is asked for. */
+  pick(url: string, ids: readonly string[]): void {
+    const q = new URL(url).searchParams;
+    const isAsked = q.get('trigger_onepick') === 'true' && q.get('prompt') === 'consent';
+    if (!isAsked || q.get('scope') !== 'https://www.googleapis.com/auth/drive.file')
+      throw new Error('Google shows no window to pick files in');
+    for (const id of ids) this.#picked.add(id);
   }
 
   #ids = 0;
@@ -171,7 +195,7 @@ export class FakeGoogleDrive extends FakeCloud {
     return googleNo('insufficientPermissions');
   }
 
-  #list(q: URLSearchParams): Answer {
+  #list(q: URLSearchParams, sees: (f: Stored) => boolean): Answer {
     const query = q.get('q') ?? '';
     // Drive sorts what a search in the texts finds by itself.
     if (query.includes('fullText') && q.has('orderBy')) return googleNo('badRequest', 400);
@@ -182,7 +206,9 @@ export class FakeGoogleDrive extends FakeCloud {
       return googleNo('invalid', 400);
     }
     const all = this.files
-      .filter((f) => (f.drive === undefined || q.get('includeItemsFromAllDrives') === 'true') && fits(f))
+      .filter(
+        (f) => (f.drive === undefined || q.get('includeItemsFromAllDrives') === 'true') && sees(f) && fits(f),
+      )
       .sort((a, b) => time(b.changed) - time(a.changed));
     const most = Number(q.get('pageSize') ?? 100);
     const fields = q.get('fields') ?? '';
@@ -190,12 +216,12 @@ export class FakeGoogleDrive extends FakeCloud {
     return json({ ...more, files: all.slice(0, most).map((f) => this.#facts(f, fields)) });
   }
 
-  async #one(path: string, q: URLSearchParams): Promise<Answer> {
+  async #one(path: string, q: URLSearchParams, sees: (f: Stored) => boolean): Promise<Answer> {
     const [id = '', what] = path.split('/');
     // A folder that no test speaks of is one of Sam alone.
     const isFolder = id === TOP || this.files.some((x) => x.folder === id);
     const f = this.files.find((x) => x.id === id) ?? (isFolder ? this.#folder(id) : undefined);
-    if (f === undefined || (f.drive !== undefined && q.get('supportsAllDrives') !== 'true'))
+    if (f === undefined || !sees(f) || (f.drive !== undefined && q.get('supportsAllDrives') !== 'true'))
       return googleNo('notFound', 404);
     if (what === 'revisions') {
       const isDoc = f.type.startsWith('application/vnd.google-apps.') && f.type !== FOLDER;

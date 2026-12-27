@@ -31,6 +31,7 @@ import { fitting, hasOddCharacters, partsOf, type Part } from './convert/memory.
 import { audienceIn, peopleIn } from './convert/people.ts';
 import { MOST_JOBS, type OldJob, automationOf, cannotBeRead, isOwnFile, jobsIn } from './convert/schedule.ts';
 import { type OldFile, skillOf } from './convert/skill.ts';
+import type { PastedLine } from './pasted.ts';
 import { CLOSING, isReading } from './registry.ts';
 import { OldChats } from './chats/read.ts';
 import { ChatStore } from './chats/store.ts';
@@ -73,6 +74,24 @@ export interface RunOrder {
   ownerZone: string;
   targetBot?: string;
   isDry: boolean;
+}
+/** What came of one pass. `partial`: the disk was full, the owner has stopped it, or not all that was counted is here. */
+export interface RunMade {
+  items: ReportItem[];
+  partial: boolean;
+  chats?: ChatSum;
+  /** The files with conversations that are not kept yet, each with how many it holds. */
+  counted?: ReadonlyMap<string, number>;
+}
+/** One thing that was known, and its place in the report. */
+interface Entry {
+  p: Pick<Part, 'text' | 'day'>;
+  item: About;
+}
+/** What is taken before the next look at the disk, and the things that it is of. */
+interface Step {
+  some: About[];
+  take: () => ReportItem[] | Promise<ReportItem[]>;
 }
 /** Where the things of an old bot go. */
 type Place = { slug: string } | { none: SkipReason; note: string };
@@ -129,20 +148,22 @@ export class Run {
       'primary';
   }
 
-  /** The old conversations alone, after the owner's tap (R-603). */
-  async conversations(): Promise<{ items: ReportItem[]; partial: boolean; chats: ChatSum }> {
+  /**
+   * The old conversations alone, after the owner's tap (R-603). `counted`: how many each file had when the first import
+   * looked. Null: it did not write that down.
+   */
+  async conversations(counted: ReadonlyMap<string, number> | null): Promise<RunMade> {
     const { files, bots } = sorted(this.#source.entries);
-    const chats = this.#oldChats(bots);
-    const open = files.filter((f) => f.kind === 'conversation' && f.entry.fault === undefined);
+    const chats = this.#oldChats(bots, counted);
     try {
-      await chats.keep(open);
+      await chats.keep(files.filter((f) => f.kind === 'conversation'));
       return { items: chats.items, partial: chats.isPartial, chats: chats.whole() };
     } catch (e) {
       if (!this.#isEnd(e)) throw e;
       return { items: chats.items, partial: true, chats: chats.whole() };
     }
   }
-  #oldChats(bots: readonly OldBot[]): OldChats {
+  #oldChats(bots: readonly OldBot[], counted: ReadonlyMap<string, number> | null = null): OldChats {
     const { store, clock, newId, indexer } = this.#p;
     const { space, importId, ownerZone } = this.#o;
     return new OldChats({
@@ -153,21 +174,9 @@ export class Run {
       read: (f) => this.#read(f),
       turn: () => this.#requireRoom(),
       isFault: (e) => this.#isFault(e),
-      wasUnread: (path) => this.#wasUnread(path),
+      counted,
       names: new Set(bots.map((b) => lower(b.folder)).filter((n) => n !== '')),
     });
-  }
-  /** Whether the import that has counted the conversations could not read this file either. */
-  #wasUnread(path: string): boolean {
-    const row = this.#p
-      .store()
-      .readTx((r) =>
-        r.prepare("SELECT report FROM imports WHERE report ->> '$.chatsBy' = ?").get([this.#o.importId]),
-      );
-    const { items = [] } = JSON.parse(String(row?.['report'] ?? '{}')) as { items?: ReportItem[] };
-    // Where there are very many, one line stands for those of a folder.
-    const places = [path, path.slice(0, path.lastIndexOf('/') + 1)];
-    return items.some((i) => i.reason === 'unreadable' && places.includes(i.source));
   }
   /** Whether an import ends here, with what it has done so far. A stop of the program is none: it goes on. */
   #isEnd(e: unknown): boolean {
@@ -175,8 +184,7 @@ export class Run {
     return e instanceof Ended || (e instanceof XinuError && e.code === 'disk_low');
   }
 
-  /** `partial`: the disk was full, or the owner has stopped it. */
-  async all(): Promise<{ items: ReportItem[]; partial: boolean; chats?: ChatSum }> {
+  async all(): Promise<RunMade> {
     const { files, bots } = sorted(this.#source.entries);
     const open = files.filter((f) => {
       if (f.entry.fault === undefined) return true;
@@ -221,7 +229,7 @@ export class Run {
       for (const f of [...left]) await take([f], () => Promise.resolve([this.#other(f)]));
       return {
         ...this.#whole(this.#items),
-        ...(chats.sum.count === 0 ? {} : { chats: chats.sum }),
+        ...(chats.sum.count === 0 ? {} : { chats: chats.sum, counted: chats.counted }),
       };
     } catch (e) {
       if (!this.#isEnd(e)) throw e;
@@ -238,10 +246,16 @@ export class Run {
     return (about) => skip(about, 'not_reached', whyEnded(e));
   }
 
-  /** What was pasted: each line is one thing (R-293). */
-  async pasted(text: string): Promise<{ items: ReportItem[]; partial: boolean; chats?: ChatSum }> {
+  /** What was pasted, a thing for each line, without what was a secret (`pasted.ts`). */
+  async pasted(lines: readonly PastedLine[]): Promise<RunMade> {
     const about: About = { source: this.#source.name, kind: 'pasted', notes: [] };
-    return this.#whole(await this.#known(about, text, true));
+    if (lines.length === 0) return this.#whole([skip(about, 'empty', 'nothing in it says anything')]);
+    const secret = lines.flatMap((l) => ('item' in l ? [l.item] : []));
+    const said = lines.flatMap((l) => ('item' in l ? [] : [{ p: l, item: { ...about, part: l.part } }]));
+    this.#told.add(secret);
+    const items = [...secret, ...(await this.#inSteps(about, this.#plain(said), true))];
+    const parts = lines.map((l) => ('item' in l ? l.item.part : l.part));
+    return this.#whole(inOrder(items, parts));
   }
 
   #requireRoom(): void {
@@ -476,7 +490,7 @@ export class Run {
     const other = /^memor(?:y|ies)\/([^/]+)\/memory\.md$/.exec(f.within)?.[1];
     if (f.kind === 'core_memory' && isSpace(other) && other !== this.#o.space)
       return [skip(about, 'other_space')];
-    if (f.kind === 'core_memory' || f.kind === 'owner_profile') return await this.#known(about, text, false);
+    if (f.kind === 'core_memory' || f.kind === 'owner_profile') return await this.#known(about, text);
     return await this.#note(about, text, f.within.startsWith('journal/'));
   }
   #other(f: Sorted): ReportItem {
@@ -486,36 +500,43 @@ export class Run {
   }
 
   /** What the old assistant knew: each thing by itself, for the one list that the owner ticks (rule 31). */
-  async #known(about: About, text: string, eachLine: boolean): Promise<ReportItem[]> {
+  async #known(about: About, text: string): Promise<ReportItem[]> {
     const path = `spaces/${this.#o.space}/notes/${noteName(about.source)}.md`;
-    const values = this.#sealing.places(path, text);
-    const parts = partsOf(text, { eachLine });
+    const parts = partsOf(text);
     if (parts.length === 0) return [skip(about, 'empty', 'nothing in it says anything')];
+    const isSecret = this.#sealing.secretsIn(path, text);
     const numbered = parts.map((p, n) => ({ p, item: { ...about, part: `entry ${n + 1}` } }));
-    const isSecret = (p: Part): boolean =>
-      values.some((v) => v.start < p.end && p.start < v.end) ||
-      this.#sealing.places(path, p.text).length > 0 ||
-      this.#sealing.holdsSecret(p.text);
     const secret = numbered.filter(({ p }) => isSecret(p));
-    const plain = numbered.filter((x) => !secret.includes(x));
-    const long = plain.filter(({ p }) => p.text.length > LONGEST_ENTRY);
-    const short = plain.filter((x) => !long.includes(x));
-    const steps: { some: typeof numbered; take: () => ReportItem[] | Promise<ReportItem[]> }[] = [
+    const steps: Step[] = [
       ...secret.map((x) => ({
-        some: [x],
+        some: [x.item],
         take: async () => [await this.#secret(x.item, path, x.p.text)],
       })),
+      ...this.#plain(numbered.filter((x) => !secret.includes(x))),
+    ];
+    return inOrder(
+      await this.#inSteps(about, steps, false),
+      numbered.map(({ item }) => item.part),
+    );
+  }
+  /** Things without a secret: the short ones as facts, many at once, and each long one as a note. */
+  #plain(all: readonly Entry[]): Step[] {
+    const long = all.filter(({ p }) => p.text.length > LONGEST_ENTRY);
+    const short = all.filter((x) => !long.includes(x));
+    return [
       ...Array.from({ length: Math.ceil(short.length / AT_ONCE) }, (_, n) => {
         const some = short.slice(n * AT_ONCE, (n + 1) * AT_ONCE);
-        return { some, take: () => this.#someFacts(some) };
+        return { some: some.map(({ item }) => item), take: () => this.#someFacts(some) };
       }),
-      ...long.map((x) => ({ some: [x], take: () => this.#note(x.item, x.p.text, false) })),
+      ...long.map(({ item, p }) => ({ some: [item], take: () => this.#note(item, p.text, false) })),
     ];
+  }
+  /** `isFresh`: nobody has looked at the disk before the first of them. */
+  async #inSteps(about: About, steps: readonly Step[], isFresh: boolean): Promise<ReportItem[]> {
     const items: ReportItem[] = [];
     for (const [n, { take }] of steps.entries())
       try {
-        // Before a file somebody has looked already, and before a pasted text nobody has.
-        if (n > 0 || eachLine) this.#requireRoom();
+        if (n > 0 || isFresh) this.#requireRoom();
         if (n < steps.length - 1) this.#told.enter(about.source);
         else this.#told.leave(about.source);
         const some = await take();
@@ -527,13 +548,11 @@ export class Run {
         // What was asked for by now stays on the list, and the rest is named as well.
         this.#isCut = true;
         this.#told.leave(about.source);
-        const rest = steps.slice(n).flatMap((s) => s.some.map(({ item }) => item));
+        const rest = steps.slice(n).flatMap((s) => s.some);
         items.push(...this.#told.ofRest(rest, this.#notReached(e)));
         break;
       }
-    // In the report they stand as they do in the file.
-    const place = new Map<string | undefined, number>(numbered.map(({ item }, n) => [item.part, n]));
-    return items.sort((a, b) => (place.get(a.part) ?? 0) - (place.get(b.part) ?? 0));
+    return items;
   }
 
   /** A value is no fact. It goes to the vault with the words around it, once. */
@@ -560,7 +579,7 @@ export class Run {
     return done;
   }
 
-  #someFacts(some: readonly { p: Part; item: About }[]): ReportItem[] {
+  #someFacts(some: readonly Entry[]): ReportItem[] {
     const { store, memory, clock } = this.#p;
     const { importId, space, isDry } = this.#o;
     const each = (r: Reader, t: Tx | null) =>
@@ -918,6 +937,11 @@ const OF_A_BOT: readonly SourceKind[] = ['identity', 'bot_file', 'instructions']
 const aboutOf = (f: Sorted): About => ({ source: f.entry.path, kind: f.kind, notes: [...f.entry.notes] });
 /** The first two lines of a new bot as the owner reads it: its short name and its name. */
 const HEAD_OF_NEW = /^A new bot: ([a-z0-9-]+)\nIts name: (.+)\n/;
+/** In the report they stand as they do in the file. */
+function inOrder(items: readonly ReportItem[], parts: readonly (string | undefined)[]): ReportItem[] {
+  const place = new Map(parts.map((part, n) => [part, n]));
+  return items.toSorted((a, b) => (place.get(a.part) ?? 0) - (place.get(b.part) ?? 0));
+}
 const isOther = (said: string | null, space: string): boolean => isSpace(said) && said !== space;
 
 /** The day that an entry names, as the time since which it is so. */

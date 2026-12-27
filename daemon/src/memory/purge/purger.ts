@@ -635,16 +635,20 @@ export class DataPurger implements Purger {
     const { clock, newId, states } = this.#p;
     const id = o.as?.id ?? newId('tmb');
     const old = o.as === undefined ? null : partsOf(o.as.from);
+    const refs = both(g.match.refs, o.as?.from.refs);
+    const others = both(g.match.others, old?.others);
+    // They stand beside the tombstone, as every search reads what is in it.
+    const kept = new Set(this.#given.flatMap((p) => p.bars?.(t, refs, id, others) ?? []));
     const match: PurgeMatch = {
-      refs: both(g.match.refs, o.as?.from.refs),
+      refs,
       keyDigests: both(g.match.keyDigests, old?.keyDigests),
       valueDigests: both(g.match.valueDigests, old?.valueDigests),
       lines: both(g.match.lines, old?.lines),
       blocks: both(g.match.blocks ?? [], old?.blocks),
-      others: both(g.match.others, old?.others),
+      others: others.filter((d) => !kept.has(d)),
       ...{ left: g.match.left, mayHold: g.match.mayHold ?? [], undo: g.match.undo ?? [] },
       ...{ closed: g.match.closed ?? [], links: g.match.links ?? [] },
-      exports: exportsWith(t, both(g.match.refs, o.as?.from.refs)),
+      exports: exportsWith(t, refs),
       ...(o.keepOldSets === true || o.as?.from.keepOldSets === true ? { keepOldSets: true } : {}),
     };
     putTombstone(t, {
@@ -940,9 +944,10 @@ export class DataPurger implements Purger {
   }
   #entry(id: string): PurgeEntry {
     const { match, objects, at } = this.#read(id);
+    const barred = this.#p.store().readTx((r) => this.#given.flatMap((p) => p.barred?.(r, id) ?? []));
     return {
       ...{ v: 1, kind: 'purge', tombstoneId: id, at, refs: match.refs },
-      ...{ digests: [...asDigests(match), ...match.others], gitObjects: objects },
+      ...{ digests: [...asDigests(match), ...match.others, ...barred], gitObjects: objects },
       keepOldSets: match.keepOldSets === true,
     };
   }

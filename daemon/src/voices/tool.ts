@@ -197,7 +197,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     notYet: {
       channel: {
         ...{ kind: 'not_built', lane: 'L22' },
-        what: 'I cannot write there for you yet: this version drafts mail, and no Slack message or text.',
+        what: 'I cannot write there for you yet: this version drafts mail and Slack messages, and no text.',
         nearest: 'I can give you the text here to copy.',
       },
       account: {

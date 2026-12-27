@@ -82,12 +82,50 @@ enum RoutineWords {
     return "\(first) \(urgent.prefix(1).uppercased() + urgent.dropFirst())."
   }
 
-  static func saved(_ answer: AutomationPutAnswer, wasApproved: Bool) -> String {
-    if answer.free { return "Saved. It goes on with the change." }
-    return wasApproved
-      ? "Saved. It goes on as you approved it, until you approve the change."
-      : "Saved. It starts once you approve it."
+  /// Saving switches nothing on. `view`: how the routine stands since then.
+  static func saved(_ answer: AutomationPutAnswer, _ view: AutomationView) -> String {
+    switch view.state {
+    case .off: "Saved. It stays off until you turn it on."
+    case .needsApproval: "Saved. It starts once you approve it."
+    case .held: "Saved. It is still held."
+    case .on where answer.free: "Saved. It goes on with the change."
+    case .on: "Saved. It goes on as you approved it, until you approve the change."
+    }
   }
+
+  /// What became of "Run now". Without an answer that says it, only that it was asked for is known.
+  static func begun(_ answer: AutomationRunAnswer?) -> String {
+    guard let answer else { return "Your Mac was asked to start it." }
+    let why = answer.why.map(MarkedText.legible)
+    let joined = answer.joined == true ? "One was waiting already, and this joins it." : nil
+    let state: String? =
+      switch answer.state {
+      case .started: "Started."
+      case .next: "It is next, as soon as your Mac has room for it."
+      case .waits: why == nil ? "It waits for its turn." : nil
+      case .not: "It did not start."
+      case .unknown: "Your Mac was asked to start it."
+      }
+    return [state, joined, why].compactMap(\.self).joined(separator: " ")
+  }
+
+  /// Who is asked for it, in the order in which the Mac asks them.
+  static func minds(_ all: [AutomationModel]) -> String? {
+    func place(_ mind: AutomationModel) -> String {
+      "\(MarkedText.legible(mind.name)) \(mind.isCloud ? "in the cloud" : "on your Mac")"
+    }
+    let fixed = all.filter { $0.byTask != true }.map(place)
+    let open = all.filter { $0.byTask == true }.map(place)
+    var parts = fixed
+    if !open.isEmpty {
+      parts.append("whoever suits the task, now \(open.joined(separator: ", "))")
+    }
+    guard let first = parts.first else { return nil }
+    let rest = parts.dropFirst()
+    return rest.isEmpty
+      ? "It asks \(first)." : "It asks \(first) first, then \(rest.joined(separator: ", then "))."
+  }
+  static let mindsChange = "Who it asks then is named here once you save."
 
   /// The routine by the name that the owner knows and the one that its bot knows.
   static func about(_ view: AutomationView) -> String {
@@ -98,6 +136,9 @@ enum RoutineWords {
 
   static func problem(_ error: any Error) -> String {
     guard case DaemonError.refused(let body) = error else { return Words.problem(error) }
+    if wasChanged(error) {
+      return "It was changed on another device, so nothing was done. This is how it is now."
+    }
     switch (body.code, body.details?["field"]) {
     case (.conflict, _): return "It does not start now. Something about it changed."
     case (.notFound, _): return "This routine is no longer there."
@@ -108,8 +149,15 @@ enum RoutineWords {
     }
   }
 
+  /// Another device saved it after this one had read it. The Mac wrote nothing.
+  private static func wasChanged(_ error: any Error) -> Bool {
+    guard case DaemonError.refused(let body) = error else { return false }
+    return body.code == .conflict && body.details?["reason"] == .string("changed")
+  }
+
   /// Whether the same once more can help. What the Mac refused for good is not offered again.
   static func canTryAgain(_ error: any Error) -> Bool {
+    if wasChanged(error) { return true }
     if case DaemonError.refused(let body) = error { return body.retryable }
     return error is TransportError
   }

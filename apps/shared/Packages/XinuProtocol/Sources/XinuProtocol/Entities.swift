@@ -174,6 +174,158 @@ public struct VaultChip: Codable, Sendable, Equatable {
   }
 }
 
+public enum VaultChoice: OpenEnum {
+  case always
+  case ask
+  case never
+  case unknown(String)
+
+  public static let known: [Self] = [.always, .ask, .never]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "always": self = .always
+    case "ask": self = .ask
+    case "never": self = .never
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .always: "always"
+    case .ask: "ask"
+    case .never: "never"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// `not_paid`: a purchase that was asked about and not made.
+public enum VaultUseEnd: OpenEnum {
+  case done
+  case pending
+  case notPaid
+  case failed
+  case unknown(String)
+
+  public static let known: [Self] = [.done, .pending, .notPaid, .failed]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "done": self = .done
+    case "pending": self = .pending
+    case "not_paid": self = .notPaid
+    case "failed": self = .failed
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .done: "done"
+    case .pending: "pending"
+    case .notPaid: "not_paid"
+    case .failed: "failed"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// One line of an item's log. `amount` is in the smallest unit of `currency`, which is the shop's.
+public struct VaultUse: Codable, Sendable, Equatable {
+  public var at: Millis
+  public var bot: String
+  public var place: String
+  public var end: VaultUseEnd
+  public var amount: Int?
+  public var currency: String?
+
+  public init(at: Millis, bot: String, place: String, end: VaultUseEnd, amount: Int? = nil, currency: String? = nil) {
+    self.at = at
+    self.bot = bot
+    self.place = place
+    self.end = end
+    self.amount = amount
+    self.currency = currency
+  }
+}
+
+/// A field of an item. `value` stands only in a plain one.
+public struct VaultFieldShown: Codable, Sendable, Equatable {
+  public var name: String
+  public var secret: Bool
+  public var value: String?
+
+  public init(name: String, secret: Bool, value: String? = nil) {
+    self.name = name
+    self.secret = secret
+    self.value = value
+  }
+}
+
+/// The places and bots of a choice that the owner signed.
+public struct VaultSignedScope: Codable, Sendable, Equatable {
+  public var places: [VaultPlace]
+  public var everyBot: Bool
+  public var bots: [String]
+
+  public init(places: [VaultPlace], everyBot: Bool, bots: [String]) {
+    self.places = places
+    self.everyBot = everyBot
+    self.bots = bots
+  }
+}
+
+/// An item as its owner's devices list it. It never holds a secret value. `everyBot`: every bot of the space may ask for it; else those in `bots`. `isProvisional`: the Mac seals it for the owner once the vault is set up. `count`: how often the choice was changed; the next one signed has one more. `closing`: it is no longer on "Always", or for less, and Xinu Host has not answered yet. `lastSigned`: what the owner's last signature for "Always" covered.
+public struct VaultItem: Codable, Sendable, Equatable {
+  public var id: ItemId
+  public var space: Slug
+  public var kind: VaultKind
+  public var title: String
+  public var person: String?
+  public var hint: VaultHint
+  public var fields: [VaultFieldShown]
+  public var places: [VaultPlace]
+  public var everyBot: Bool
+  public var bots: [String]
+  public var version: Int
+  public var choice: VaultChoice
+  public var limit: CardLimit?
+  public var count: Int
+  public var closing: Bool?
+  public var lastSigned: VaultSignedScope?
+  public var isProvisional: Bool
+  public var uses: Int
+  public var lastUse: VaultUse?
+  public var createdAt: Millis
+  public var updatedAt: Millis
+
+  public init(id: ItemId, space: Slug, kind: VaultKind, title: String, person: String? = nil, hint: VaultHint, fields: [VaultFieldShown], places: [VaultPlace], everyBot: Bool, bots: [String], version: Int, choice: VaultChoice, limit: CardLimit? = nil, count: Int, closing: Bool? = nil, lastSigned: VaultSignedScope? = nil, isProvisional: Bool, uses: Int, lastUse: VaultUse? = nil, createdAt: Millis, updatedAt: Millis) {
+    self.id = id
+    self.space = space
+    self.kind = kind
+    self.title = title
+    self.person = person
+    self.hint = hint
+    self.fields = fields
+    self.places = places
+    self.everyBot = everyBot
+    self.bots = bots
+    self.version = version
+    self.choice = choice
+    self.limit = limit
+    self.count = count
+    self.closing = closing
+    self.lastSigned = lastSigned
+    self.isProvisional = isProvisional
+    self.uses = uses
+    self.lastUse = lastUse
+    self.createdAt = createdAt
+    self.updatedAt = updatedAt
+  }
+}
+
 /// Markdown.
 public struct TextBlock: Codable, Sendable, Equatable {
   public let type: String
@@ -1311,7 +1463,18 @@ public struct DraftRecord: Codable, Sendable, Equatable {
   }
 }
 
-/// body is the TaskBody of lane L14.
+/// What the work on a task has cost so far, out of the usage that was settled. estimated: some of it was reckoned here, or its details are gone.
+public struct TaskSpent: Codable, Sendable, Equatable {
+  public var costMicro: Int
+  public var estimated: Bool?
+
+  public init(costMicro: Int, estimated: Bool? = nil) {
+    self.costMicro = costMicro
+    self.estimated = estimated
+  }
+}
+
+/// body is the TaskBody of lane L14. spent is worked out when the task is asked for: without it nothing is known of its cost, and an event never has it.
 public struct TaskRecord: Codable, Sendable, Equatable {
   public var id: TaskId
   public var space: Slug
@@ -1326,8 +1489,9 @@ public struct TaskRecord: Codable, Sendable, Equatable {
   public var leaseUntil: Millis?
   public var threadId: ThreadId?
   public var createdAt: Millis
+  public var spent: TaskSpent?
 
-  public init(id: TaskId, space: Slug, title: String, body: JSONObject, state: TaskState, origin: Origin, mode: Mode, fromBot: Slug? = nil, toBot: Slug? = nil, claimedBy: String? = nil, leaseUntil: Millis? = nil, threadId: ThreadId? = nil, createdAt: Millis) {
+  public init(id: TaskId, space: Slug, title: String, body: JSONObject, state: TaskState, origin: Origin, mode: Mode, fromBot: Slug? = nil, toBot: Slug? = nil, claimedBy: String? = nil, leaseUntil: Millis? = nil, threadId: ThreadId? = nil, createdAt: Millis, spent: TaskSpent? = nil) {
     self.id = id
     self.space = space
     self.title = title
@@ -1341,6 +1505,7 @@ public struct TaskRecord: Codable, Sendable, Equatable {
     self.leaseUntil = leaseUntil
     self.threadId = threadId
     self.createdAt = createdAt
+    self.spent = spent
   }
 }
 
@@ -1460,6 +1625,7 @@ public struct ProposalRecord: Codable, Sendable, Equatable {
   }
 }
 
+/// `opensVault`: it can show what the vault keeps. Without any such device nothing of it opens. `openedVault`: it was removed, and it had the key that the vault still has. Another key for the vault takes that from it.
 public struct DeviceRecord: Codable, Sendable, Equatable {
   public var id: DeviceId
   public var name: String
@@ -1468,11 +1634,13 @@ public struct DeviceRecord: Codable, Sendable, Equatable {
   public var revokedAt: Millis?
   public var lastSeenAt: Millis?
   public var canApprove: Bool
+  public var opensVault: Bool?
+  public var openedVault: Bool?
   public var approvalKeyId: String?
   public var hostInstalled: Bool
   public var presence: Presence
 
-  public init(id: DeviceId, name: String, kind: DeviceKind, state: State, revokedAt: Millis? = nil, lastSeenAt: Millis? = nil, canApprove: Bool, approvalKeyId: String? = nil, hostInstalled: Bool, presence: Presence) {
+  public init(id: DeviceId, name: String, kind: DeviceKind, state: State, revokedAt: Millis? = nil, lastSeenAt: Millis? = nil, canApprove: Bool, opensVault: Bool? = nil, openedVault: Bool? = nil, approvalKeyId: String? = nil, hostInstalled: Bool, presence: Presence) {
     self.id = id
     self.name = name
     self.kind = kind
@@ -1480,6 +1648,8 @@ public struct DeviceRecord: Codable, Sendable, Equatable {
     self.revokedAt = revokedAt
     self.lastSeenAt = lastSeenAt
     self.canApprove = canApprove
+    self.opensVault = opensVault
+    self.openedVault = openedVault
     self.approvalKeyId = approvalKeyId
     self.hostInstalled = hostInstalled
     self.presence = presence

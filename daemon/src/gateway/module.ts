@@ -36,6 +36,7 @@ import { mountReads } from './routes/read.ts';
 import { mountSystem } from './routes/system.ts';
 import { mountTalk } from './routes/talk.ts';
 import { mountVault } from './routes/vault.ts';
+import { mountVaultItems } from './routes/vault-items.ts';
 import { GatewayServer } from './server.ts';
 import { fewApprovers } from './setup.ts';
 import { Streams } from './stream.ts';
@@ -271,6 +272,7 @@ export function gatewayModule(o: {
       registerWaking(parts);
       mountCards(parts);
       mountVault(parts);
+      mountVaultItems(parts);
       mountDevices(parts);
       mountSystem(parts);
       mountLink(parts);
