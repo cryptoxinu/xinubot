@@ -9,7 +9,7 @@ import type { SignInFailure } from '../../src/browser/types.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import { changeAttempt, endLeft, insertAttempt, outcomeFor } from '../../src/credentials/rows.ts';
 import { SignIns } from '../../src/credentials/sign-ins.ts';
-import { CODES_SPENT } from '../../src/credentials/words.ts';
+import { CODES_SPENT, nextOf } from '../../src/credentials/words.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import { FakeStage, StageRefusal } from '../support/fake-stage.ts';
@@ -71,12 +71,16 @@ function bench(t: TestContext) {
       return assert.fail(m);
     },
   } as unknown as Pick<Helper, 'call'>;
-  const site = { account: ACCOUNT, space: 'work', origin: 'https://shop.example.org' } as unknown as Site;
-  const tab = { id: 'lse_1', runId: null, hold: 'owner_sign_in', covered: null } as unknown as OpenTab;
+  const site = {
+    ...{ account: ACCOUNT, space: 'work', label: 'Shop', origin: 'https://shop.example.org' },
+  } as unknown as Site;
+  const tab = {
+    ...{ id: 'lse_01JZ0000000000000000000001', runId: null, hold: 'owner_sign_in', covered: null },
+  } as unknown as OpenTab;
   const typed: Record<string, string>[] = [];
   const bytes: Uint8Array[] = [];
   const x = {
-    ...{ clock, store, stage, tab, typed, bytes, order, at, gaveUp: 0, answered: 0, refused: 0 },
+    ...{ clock, store, stage, tab, site, typed, bytes, order, at, gaveUp: 0, answered: 0, refused: 0 },
     audits: [] as JsonObject[],
     lock: () => (isLocked = true),
     /** What the page makes of the login. */
@@ -536,6 +540,7 @@ void test('fill.refused_once: every end has its own sentence and leaves no stage
     const done = await x.whole();
     assert.deepEqual([done.ok, done.why], [false, reason]);
     said.add(done.words);
+    assert.equal(done.next, nextOf(done.why as SignInFailure));
     isOver(x);
   }
   x.lock();
@@ -887,7 +892,7 @@ function withCard(t: TestContext) {
     return decided;
   });
   x.cards = cards;
-  x.cardId = cards.signIn(x.tab, ACCOUNT).cardId;
+  x.cardId = cards.signIn(x.tab, x.site).cardId;
   return {
     ...{ x, cards, sees: (fn: typeof looks) => void (looks = fn) },
     /** From here on nothing that is decided with a card can be written. */

@@ -2,8 +2,8 @@ import type { Json, Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
-import type { Seen } from './sites.ts';
-import type { OpenTab } from './tabs.ts';
+import type { Seen, Site } from './sites.ts';
+import { type OpenTab, computerOf } from './tabs.ts';
 import type { ChallengeEnd } from './types.ts';
 
 /** Rule 11: so long a tab waits for the owner. */
@@ -93,8 +93,8 @@ export class Challenges {
       }),
     );
   }
-  signIn(tab: OpenTab, account: string): Waiting {
-    return this.#raise(tab, 'sign_in', {}, (t) => {
+  signIn(tab: OpenTab, { account, label, origin }: Pick<Site, 'account' | 'label' | 'origin'>): Waiting {
+    return this.#raise(tab, 'sign_in', {}, (t, until) => {
       // At most one card for a connection (R-157). One that another run left is written again for this one.
       const old = t
         .prepare(
@@ -102,7 +102,8 @@ export class Challenges {
         )
         .all([account]);
       for (const { id } of old) t.updateCard(String(id), { state: 'superseded' });
-      return this.#card(t, tab, 'sign_in', { accountId: account, reason: 'expired' });
+      const site = { label, address: origin, computer: computerOf(tab.space), tab: tab.id, until };
+      return this.#card(t, tab, 'sign_in', { accountId: account, reason: 'expired', of: 'site', site });
     });
   }
 

@@ -112,6 +112,7 @@ const common: Omit<ConnectionDescriptor, 'id' | 'name'> = {
   // A helper that is silent for an hour says nothing of the site.
   isOftenOff: true,
   settings: (a) => listKey(a.id),
+  botsKey: (a) => listKey(a.id),
   mayUse: (r, a, bot) => (listOf(r, a.id) ?? namedTo(r, a.id)).includes(bot),
 };
 
