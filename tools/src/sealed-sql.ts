@@ -34,6 +34,9 @@ const COLUMNS: Record<string, { sealed: readonly string[]; open: readonly string
   // Digests, which the names of the files on the disk say too. What a file is called is in the text.
   originals: { sealed: ['json'], open: ['sha256', 'copy'] },
   uploads: { sealed: [], open: ['sha256'] },
+  vault_items: { sealed: ['json'], open: ['id'] },
+  vault_kept: { sealed: ['json'], open: ['id'] },
+  vault_state: { sealed: ['said'], open: [] },
 };
 
 /** `Link` is made of a whole row, and reads its `inbox` elsewhere. */

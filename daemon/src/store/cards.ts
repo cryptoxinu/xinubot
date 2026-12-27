@@ -46,6 +46,7 @@ export const CREATORS = {
   trip: ['bot'],
   files: ['bot'],
   screen_help: ['bot'],
+  secret_form: ['bot'],
   draft: ['engine'],
   approval: ['engine'],
   challenge: ['engine'],
