@@ -3147,6 +3147,7 @@ export interface ErrandChange {
 /** The earlier one with the same request. */
 export interface ErrandAgain {
   errandId: ErrandId;
+  at?: Millis;
   ticked: boolean;
 }
 
@@ -3256,6 +3257,7 @@ export interface ErrandCard {
   offer?: MandateOffer;
   sending?: "always" | "ask_me" | "never";
   gaps: ErrandGap[];
+  editors?: ErrandGap[];
   releases: ErrandRelease[];
   unclear?: ErrandUnclear;
   actionId?: ActionId;

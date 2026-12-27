@@ -2449,10 +2449,12 @@ public struct ErrandChange: Codable, Sendable, Equatable {
 /// The earlier one with the same request.
 public struct ErrandAgain: Codable, Sendable, Equatable {
   public var errandId: ErrandId
+  public var at: Millis?
   public var ticked: Bool
 
-  public init(errandId: ErrandId, ticked: Bool) {
+  public init(errandId: ErrandId, at: Millis? = nil, ticked: Bool) {
     self.errandId = errandId
+    self.at = at
     self.ticked = ticked
   }
 }
@@ -2795,6 +2797,7 @@ public struct ErrandCard: Codable, Sendable, Equatable {
   public var offer: MandateOffer?
   public var sending: Sending?
   public var gaps: [ErrandGap]
+  public var editors: [ErrandGap]?
   public var releases: [ErrandRelease]
   public var unclear: ErrandUnclear?
   public var actionId: ActionId?
@@ -2803,7 +2806,7 @@ public struct ErrandCard: Codable, Sendable, Equatable {
   public var proof: ErrandProof?
   public var earlier: [ErrandEarlier]
 
-  public init(errandId: ErrandId, step: ErrandStep, site: String, address: String, purpose: String, proposedBy: String? = nil, record: ErrandRecord? = nil, offer: MandateOffer? = nil, sending: Sending? = nil, gaps: [ErrandGap], releases: [ErrandRelease], unclear: ErrandUnclear? = nil, actionId: ActionId? = nil, said: String? = nil, reference: String? = nil, proof: ErrandProof? = nil, earlier: [ErrandEarlier]) {
+  public init(errandId: ErrandId, step: ErrandStep, site: String, address: String, purpose: String, proposedBy: String? = nil, record: ErrandRecord? = nil, offer: MandateOffer? = nil, sending: Sending? = nil, gaps: [ErrandGap], editors: [ErrandGap]? = nil, releases: [ErrandRelease], unclear: ErrandUnclear? = nil, actionId: ActionId? = nil, said: String? = nil, reference: String? = nil, proof: ErrandProof? = nil, earlier: [ErrandEarlier]) {
     self.errandId = errandId
     self.step = step
     self.site = site
@@ -2814,6 +2817,7 @@ public struct ErrandCard: Codable, Sendable, Equatable {
     self.offer = offer
     self.sending = sending
     self.gaps = gaps
+    self.editors = editors
     self.releases = releases
     self.unclear = unclear
     self.actionId = actionId
