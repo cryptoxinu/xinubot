@@ -22,28 +22,58 @@ struct ReadingPlace: Equatable, Sendable {
   /// How far the talk is scrolled, as `ScrollPosition` counts it.
   var offset: CGFloat = 0
   private var telling: Task<Void, Never>?
+  private var pending: (@MainActor () -> Void)?
+  private var leaving: [String: Span] = [:]
 
   /// The place in a talk of these rows.
   func place(in items: [TimelineItem]) -> ReadingPlace? {
     for (index, item) in items.enumerated() {
-      if let span = spans[item.id], span.bottom > 0 {
+      if let span = spans[item.id] ?? leaving[item.id], span.bottom > 0 {
         return ReadingPlace(row: item.id, top: span.top, reach: items.count - index)
       }
     }
     return nil
   }
 
-  /// Tells once the talk has come to rest.
-  func settle(_ tell: @escaping @MainActor () -> Void) {
-    telling?.cancel()
-    telling = Task {
-      try? await Task.sleep(for: .milliseconds(150))
-      if !Task.isCancelled { tell() }
+  /// A new talk may already be open. An ended pairing, though, has forgotten every talk.
+  func remember(_ thread: ThreadId, in desk: Desk, items: [TimelineItem], follows: Bool) {
+    guard desk.spot != nil else { return }
+    if follows {
+      desk.reading[thread] = nil
+    } else if let place = place(in: items) {
+      desk.reading[thread] = place
     }
   }
 
-  /// The rows go away together with the talk, and that is no reading.
-  func end() { telling?.cancel() }
+  /// Tells once the talk has come to rest.
+  func settle(_ tell: @escaping @MainActor () -> Void) {
+    telling?.cancel()
+    leaving.removeAll()
+    pending = tell
+    telling = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(150))
+      guard !Task.isCancelled, let self else { return }
+      // Rows recycled during an ordinary scroll no longer count.
+      leaving.removeAll()
+      telling = nil
+      end()
+    }
+  }
+
+  /// SwiftUI may remove the rows before it tells the talk that it is going away.
+  func remove(_ row: String) {
+    if let span = spans.removeValue(forKey: row), pending != nil { leaving[row] = span }
+  }
+
+  /// Switching talks can come before the last scroll has settled.
+  func end() {
+    telling?.cancel()
+    telling = nil
+    let tell = pending
+    pending = nil
+    tell?()
+    leaving.removeAll()
+  }
 }
 
 extension View {
@@ -66,7 +96,7 @@ private struct ToldRow: ViewModifier {
         } action: {
           rows.spans[row] = $0
         }
-        .onDisappear { rows.spans[row] = nil }
+        .onDisappear { rows.remove(row) }
     } else {
       content
     }

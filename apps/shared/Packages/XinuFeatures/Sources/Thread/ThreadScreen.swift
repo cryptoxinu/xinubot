@@ -72,6 +72,7 @@ public struct ThreadScreen: View {
   }
 
   public var body: some View {
+    let key = readKey
     timeline
       .overlay(alignment: .bottom) { if !isAtEnd { toTheEnd } }
       .overlay { if isEmpty { empty } }
@@ -131,10 +132,11 @@ public struct ThreadScreen: View {
         stage.wish = nil
         model.take(wish)
       }
-      .task(id: ReadKey(seq: model.content.lastSeq, isAtEnd: readsEnd, phase: scenePhase)) {
-        guard readsEnd, scenePhase == .active else { return }
+      .task(id: key) {
+        guard let key else { return }
         try? await Task.sleep(for: .seconds(1))
-        if !Task.isCancelled { await model.readToTheEnd() }
+        guard !Task.isCancelled, key == readKey else { return }
+        await model.readToTheEnd()
       }
   }
 
@@ -151,12 +153,16 @@ public struct ThreadScreen: View {
   }
 
   /// A talk waiting for its saved row has not been read to the end, even if it still fits in the window.
-  private var readsEnd: Bool { wanted == nil && isAtEnd }
+  private var readKey: ReadKey? {
+    guard wanted == nil, isAtEnd,
+      ReadingVisibility(desk: desk, phase: scenePhase).showsTalk(model.id)
+    else { return nil }
+    return ReadKey(seq: model.content.lastSeq)
+  }
 
+  /// A visible talk from a snapshot can still be waiting for its first sequence number.
   private struct ReadKey: Equatable {
     let seq: Int?
-    let isAtEnd: Bool
-    let phase: ScenePhase
   }
 
   private var live: LiveText? { workspace.live.byThread[model.id] }
@@ -275,7 +281,12 @@ public struct ThreadScreen: View {
         position.scrollTo(edge: .bottom)
       }
       loadOlder(near: edges.y)
-      if desk != nil { inView.settle { remember() } }
+      if let desk {
+        inView.settle {
+          guard wanted == nil else { return }
+          inView.remember(model.id, in: desk, items: model.items, follows: follows)
+        }
+      }
     }
     .environment(
       \.openURL,
@@ -315,10 +326,6 @@ public struct ThreadScreen: View {
   private func loadOlder(near y: CGFloat) {
     guard y < Size.column, wanted == nil, !follows, !isHeld, place.owed == 0 else { return }
     Task { await model.loadOlder() }
-  }
-
-  private func remember() {
-    desk?.reading[model.id] = follows ? nil : inView.place(in: model.items)
   }
 
   /// Puts the row that was read back where it stood. When it is no longer here, or too much was said since, the talk
@@ -595,6 +602,28 @@ private struct ThreadCard: View {
   }
 }
 
+/// A panel can hide the talk while its own card is still in front.
+@MainActor struct ReadingVisibility {
+  let desk: Desk?
+  let phase: ScenePhase
+
+  private var isActive: Bool {
+    phase == .active && desk?.isSigning != true && desk?.stage?.signing == nil
+  }
+
+  func showsTalk(_ thread: ThreadId) -> Bool {
+    guard let desk else { return isActive }
+    return isActive && desk.spot == .thread(thread) && !desk.isTalkBehind
+  }
+
+  func showsCard(_ id: CardId, in thread: ThreadId, isWhole: Bool, isVisible: Bool) -> Bool {
+    guard isWhole else { return isVisible && showsTalk(thread) }
+    guard isActive else { return false }
+    guard let desk, desk.isTalkBehind else { return true }
+    return desk.panel?.surface == Stage.cardSurface && desk.panel?.parameters["id"] == id
+  }
+}
+
 /// A card counts as seen after a second on the screen, or when the Mac can be told of it again.
 struct Seen: ViewModifier {
   let cards: [CardRecord]
@@ -604,19 +633,24 @@ struct Seen: ViewModifier {
   var isWhole = false
   @State private var isVisible = false
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(Desk.self) private var desk: Desk?
 
   func body(content: Content) -> some View {
     content
       .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
-      .task(id: isInFront) {
+      .task(id: isInFront ? cards.map(\.id) : nil) {
         guard isInFront, let model else { return }
         try? await Task.sleep(for: .seconds(1))
-        guard !Task.isCancelled else { return }
-        for card in cards { await model.saw(card) }
+        for card in cards {
+          guard !Task.isCancelled, isInFront else { return }
+          await model.saw(card)
+        }
       }
   }
 
   private var isInFront: Bool {
-    (isWhole || isVisible) && scenePhase == .active && model?.workspace.link.isLive == true
+    guard let model, model.workspace.link.isLive, let first = cards.first else { return false }
+    return ReadingVisibility(desk: desk, phase: scenePhase)
+      .showsCard(first.id, in: model.id, isWhole: isWhole, isVisible: isVisible)
   }
 }
