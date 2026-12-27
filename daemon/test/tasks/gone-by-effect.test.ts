@@ -10,6 +10,7 @@ import { fakeServer } from '../fakes/mcp-server.ts';
 import { signed } from '../support/engine-start.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { ownerRoot } from '../support/folders.ts';
+import { turnOn } from '../support/choice.ts';
 import { ownerOf } from '../support/mcp-owner.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
@@ -81,6 +82,8 @@ test('gone: files and tables of the owner are changed as ever, and nothing that 
         : onOneDisk(m, root),
   });
   await openFolder(d, folder);
+  // Without it the policy asks before a file of the owner is moved, whatever their rules say.
+  await turnOn(d);
   await teach();
   const edits = (change: JsonObject): Turn => {
     const args = { source: { path: bills }, baseTag: sha256(readFileSync(bills)), changes: [change] };
@@ -137,7 +140,8 @@ test('gone: files and tables of the owner are changed as ever, and nothing that 
     ],
   ] as const) {
     const { state, answer } = await tidies(turn(), looks());
-    assert.ok(isDone(), `${what}: ${state} ${answer} ${tail(d)}`);
+    const [card] = d.rows("SELECT body FROM cards WHERE kind = 'approval'");
+    assert.ok(isDone(), `${what}: ${state} ${answer} ${String(card?.['body'])} ${tail(d)}`);
   }
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'approval'"), [], 'and nobody was asked');
 });

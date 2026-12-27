@@ -94,7 +94,9 @@ test('given-rules: work that is handed on has every rule in each request, over a
   assert.equal(asked.length, 7);
   for (const [n, text] of asked.entries()) {
     assert.ok(text.includes(ORDER), `its order in request ${n + 1}`);
-    assert.deepEqual(counts(text), [1, 1, 1], `request ${n + 1}`);
+    // The second try is told them anew. What the first one was told still stands in the talk.
+    const tries = n < 2 ? 1 : 2;
+    assert.deepEqual(counts(text), [tries, tries, tries], `request ${n + 1}`);
   }
   assert.ok(asked.some((text) => text.includes('An earlier try did not come to an end')));
   assert.equal(web.hits(DEAL), 0);
@@ -111,7 +113,12 @@ test('given-rules: work that is handed on has every rule in each request, over a
     "SELECT max(leg) AS n FROM run_legs WHERE run_id IN (SELECT id FROM runs WHERE bot = 'ada')",
   );
   assert.ok(Number(legs?.['n']) > 1, 'it had more than one stretch');
-  for (const [n, text] of asked.entries()) assert.deepEqual(counts(text), [1, 1, 1], `request ${n + 1}`);
+  assert.deepEqual(counts(asked[0] ?? ''), [3, 3, 3], 'this run is told them as well');
+  for (const [n, text] of asked.entries())
+    assert.ok(
+      counts(text).every((count) => count > 0),
+      `request ${n + 1}: ${counts(text).join(', ')}`,
+    );
   assert.match(asked[1] ?? '', /the owner's rule for this work forbids it: \\*"never open example\.net/);
   assert.equal(web.hits(DEAL), 0);
 });

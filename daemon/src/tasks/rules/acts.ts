@@ -101,7 +101,7 @@ const HARMLESS =
   set(`get list read search find fetch view show describe count query look check lookup browse open close
   edit rename move copy duplicate label tag star unstar pin unpin mark archive save sort filter append create add insert
   write update set change modify patch upload download import export sync refresh follow like merge suchen anzeigen
-  speichern umbenennen rechercher afficher buscar guardar`);
+  speichern umbenennen rechercher afficher buscar guardar relocate refile verschieben deplacer mover spostare`);
 
 const INTO_TRASH =
   /(?:^| )(?:(?:to|into) (?:the )?(?:trash|bin|recycle bin)|in den papierkorb|(?:a|vers|dans) la (?:corbeille|papelera)|nel cestino)(?: |$)/u;

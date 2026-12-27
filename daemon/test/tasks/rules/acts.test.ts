@@ -219,6 +219,7 @@ const ORDINARY: [string, JsonObject][] = [
   ['move_file', { source: '/disk/In/a.txt', destination: '/disk/Trash talk/bin/a.txt' }],
   ['move_file', { path: 'In/a.txt', to: 'My Drive/Archive/2026' }],
   ['move_message', { id: '7', from: 'Trash', mailbox: 'Invoices-2026' }],
+  ['relocate', { items: ['a'], target_folder: 'Rechnungen' }],
   ['move_card', { card: ID, list: 'Done', position: 1 }],
   ['rename_file', { path: '/disk/a.txt', new_name: 'Trash.txt' }],
   ['edit_file', { path: '/disk/a.txt', edits: [{ oldText: 'Bin', newText: 'Trash' }] }],
