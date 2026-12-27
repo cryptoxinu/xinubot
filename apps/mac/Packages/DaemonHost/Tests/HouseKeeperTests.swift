@@ -275,7 +275,7 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
 
   @Test("house.home: in another network the program hears of no home at all, and ends")
   func itEndsWhenTheNetworkIsAnotherOne() async throws {
-    let b = try await Bench()
+    let b = try await Bench(obeys: [SIGKILL])
     b.network.now.withLock { $0.home = Self.place }
     try await b.start()
     let program = b.launcher.last
@@ -294,13 +294,16 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
     await b.keeper.leaves(by: ["192.0.2.1"])
     let first = try JSONDecoder().decode(JSONValue.self, from: try #require(await lines.next()))
     #expect(first.fields == ["home": .null])
+    // The stub closes both ends on exit. Let it read the last line before it exits.
+    await until { !program.signals.isEmpty }
+    program.end(DaemonExit(code: nil))
     await until { b.roles.isEmpty }
     #expect(program.signals == [SIGTERM])
   }
 
   @Test("house.home: also a change of which nobody told is seen before the next word")
   func theMarkIsLookedAtBeforeEachWord() async throws {
-    let b = try await Bench()
+    let b = try await Bench(obeys: [SIGKILL])
     b.network.now.withLock { $0.home = Self.place }
     try await b.start()
     var lines = b.launcher.last.far.lines.makeAsyncIterator()
@@ -309,7 +312,11 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
     await until { b.clock.waits(HouseKeeper.sayHome) }
     b.clock.advance(HouseKeeper.sayHome)
     #expect(try await said("home", &lines) == .null)
-    await until { b.launcher.last.signals == [SIGTERM] }
+    let program = b.launcher.last
+    await until { !program.signals.isEmpty }
+    program.end(DaemonExit(code: nil))
+    await until { b.roles.isEmpty }
+    #expect(program.signals == [SIGTERM])
   }
 
   @Test("house.start: what changed while the one before ended counts")
