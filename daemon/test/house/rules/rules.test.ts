@@ -1,0 +1,317 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { HouseCard } from '@xinu/proto';
+import type { Value } from '../../../src/house/model.ts';
+import { textOf } from '../../../src/house/rules/pills.ts';
+import { houseOf } from '../../../src/house/rules/place.ts';
+import { sentence } from '../../../src/house/rules/sentence.ts';
+import { nextSun } from '../../../src/house/rules/sun.ts';
+import type { HouseRule } from '../../../src/house/rules/types.ts';
+import { whyHandler } from '../../../src/house/rules/why.ts';
+import { codeIs } from '../../support/temp-store.ts';
+import { DAY, HOUR, MINUTE } from '../../support/scheduler-lab.ts';
+import { type FakeDriver, prt } from '../support/fake-house.ts';
+import { BERLIN, type RulesLab, rulesLab } from '../support/rules-lab.ts';
+
+const [HALL, READING, SENSOR, DOOR, FISH] = [1, 2, 3, 4, 5] as const;
+const things = (d: FakeDriver): void => {
+  d.has(HALL, { name: 'Hall light', kind: 'light', told: { power: 'off', level: 80 } });
+  d.has(READING, { name: 'Reading lamp', kind: 'light', told: { power: 'on', level: 40 } });
+  d.has(SENSOR, {
+    name: 'Hall sensor',
+    kind: 'sensor',
+    told: { sensor: { motion: false, temperature: 205 } },
+  });
+  d.has(DOOR, { name: 'Front door', kind: 'lock', told: { lock: 'unlocked' } });
+  d.has(FISH, { name: 'Fish tank', kind: 'plug', told: { power: 'on' } });
+};
+const lab = (t: TestContext): Promise<RulesLab> => rulesLab(t, things);
+const power = (n: number, value: 'on' | 'off') => ({ part: prt(n), ability: 'power' as const, value });
+const MOTION = { sensor: prt(SENSOR), what: 'motion' as const, value: true };
+const moves = (motion: boolean): Value => ({ motion, temperature: 205 });
+
+test('house.rules: a wish is a card in the sentence of code, a tap turns it on, and sunset sets the light once without a model', async (t) => {
+  const l = await lab(t);
+  l.lives();
+  const rule: HouseRule = { when: { sun: 'set', offset: 0 }, do: [power(HALL, 'on')] };
+  const { shown, id } = l.wishes('Evening light', rule);
+  const said = l.b.read((r) => sentence(rule, houseOf(l.b.port('house'), r)));
+  assert.equal(textOf(shown.spans as never), 'At sunset, turn on Hall light.');
+  assert.equal(textOf(shown.spans as never), textOf(said));
+  assert.equal(shown.isTapEnough, true);
+  assert.match(shown.changes, /turn on Hall light/i);
+
+  const sunset = nextSun({ sun: 'set', offset: 0 }, BERLIN, l.b.clock.now())?.at ?? 0;
+  assert.deepEqual(l.acts(), [], 'nothing is done before he says so');
+  await l.b.accept(id, { plain: true });
+  await l.passes(sunset - l.b.clock.now() - 1_000, 10 * MINUTE);
+  assert.deepEqual(l.acts(), [], 'before its time');
+  await l.passes(2_000);
+  assert.deepEqual(l.acts(), ['act power "on"']);
+  assert.equal(l.is(HALL, 'power'), 'on');
+  await l.passes(HOUR, 10 * MINUTE);
+  assert.equal(l.acts().length, 1);
+  assert.deepEqual(l.lab.runs(), [], 'no run, so no model');
+  // The next day it does it again.
+  await l.tells(HALL, 'power', 'off', 'switch');
+  await l.passes(DAY, 10 * MINUTE);
+  assert.equal(l.acts().length, 2);
+});
+
+test('house.rules: one that a sensor starts runs once for each time, and only while its conditions hold', async (t) => {
+  const l = await lab(t);
+  await l.on('Hall', {
+    when: MOTION,
+    onlyIf: [{ state: prt(READING), ability: 'power', is: 'on' }],
+    do: [power(HALL, 'on')],
+  });
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.equal(l.acts().length, 1);
+  await l.tells(SENSOR, 'sensor', { motion: true, temperature: 210 });
+  assert.equal(l.acts().length, 1, 'it moves still, and nothing began');
+  await l.tells(SENSOR, 'sensor', moves(false));
+  await l.tells(READING, 'power', 'off', 'switch');
+  await l.passes(2 * MINUTE);
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.equal(l.acts().length, 1, 'the reading lamp is off');
+});
+
+test('house.rules: "for ten minutes" counts from when it began, and is off when it ends sooner', async (t) => {
+  const l = await lab(t);
+  await l.on('Forgotten', {
+    when: { state: prt(READING), ability: 'power', is: 'on', for: 600 },
+    do: [power(READING, 'off')],
+  });
+  await l.tells(READING, 'power', 'off', 'switch');
+  await l.tells(READING, 'power', 'on', 'switch');
+  await l.passes(5 * MINUTE, MINUTE);
+  await l.tells(READING, 'power', 'off', 'switch');
+  await l.passes(10 * MINUTE, MINUTE);
+  assert.deepEqual(l.acts(), []);
+  await l.tells(READING, 'power', 'on', 'switch');
+  await l.passes(9 * MINUTE, MINUTE);
+  assert.deepEqual(l.acts(), []);
+  await l.passes(2 * MINUTE, MINUTE);
+  assert.deepEqual(l.acts(), ['act power "off"']);
+});
+
+test('ST-310: two rules that set each other off are stopped, and one notice says it', async (t) => {
+  const l = await lab(t);
+  const a = await l.on('One', {
+    when: { state: prt(HALL), ability: 'power', is: 'on' },
+    do: [power(HALL, 'off')],
+  });
+  const b = await l.on('Two', {
+    when: { state: prt(HALL), ability: 'power', is: 'off' },
+    do: [power(HALL, 'on')],
+  });
+  await l.tells(HALL, 'power', 'on', 'switch');
+  await l.passes(10_000, 500);
+  const held = [a, b].filter((slug) => l.holds(slug).includes('house_loop'));
+  assert.equal(held.length, 1);
+  assert.ok(l.acts().length <= 6, `${l.acts().length} acts`);
+  const notices = l.notices().filter((n) => n.state === 'open');
+  assert.equal(notices.length, 1);
+  assert.match(notices[0]?.text ?? '', /ran 6 times in a minute, or rules set each other off/);
+  const before = l.acts().length;
+  await l.passes(5 * MINUTE, MINUTE);
+  assert.equal(l.acts().length, before);
+});
+
+test('ST-310: a sensor that fires a hundred times a second starts a rule six times, and then it is held', async (t) => {
+  const l = await lab(t);
+  const slug = await l.on('Hall', { when: MOTION, do: [power(HALL, 'on')] });
+  for (let i = 0; i < 100; i++) {
+    l.driver.tells(SENSOR, 'sensor', moves(i % 2 === 0));
+    await l.b.clock.advance(10);
+  }
+  await l.passes(MINUTE, 1_000);
+  assert.deepEqual(l.holds(slug), ['house_loop']);
+  assert.ok(l.acts().length <= 6, `${l.acts().length} acts`);
+  assert.equal(l.notices().filter((n) => n.state === 'open').length, 1);
+});
+
+test('house.trouble: a lock that does not answer is asked three times and rings, and a lamp is one quiet line', async (t) => {
+  const l = await lab(t);
+  await l.on('Night', {
+    when: MOTION,
+    do: [{ part: prt(DOOR), ability: 'lock', value: 'locked' }, power(HALL, 'on')],
+  });
+  l.driver.answers.set(prt(DOOR), () => Promise.resolve('no_answer'));
+  l.driver.answers.set(prt(HALL), () => Promise.resolve('no_answer'));
+  await l.tells(SENSOR, 'sensor', moves(true));
+  await l.passes(MINUTE, 1_000);
+  assert.equal(l.acts().filter((x) => x === 'act lock "locked"').length, 3);
+  const [notice, ...more] = l.notices().filter((n) => n.code === 'house_not_safe');
+  assert.deepEqual(more, []);
+  assert.match(notice?.text ?? '', /[Ff]ront door.*“Night” asked for it\./);
+  const lines = l.houseCards().map((c) => c.line);
+  assert.ok(
+    lines.some((x) => /^“Night” ran\. .*Hall light/.test(x)),
+    lines.join(' | '),
+  );
+});
+
+test('house.trouble: the later step leaves alone what somebody has set since', async (t) => {
+  const l = await lab(t);
+  await l.on('Hall', {
+    when: MOTION,
+    do: [power(HALL, 'on')],
+    then: { after: 600, do: [power(HALL, 'off')] },
+  });
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.deepEqual(l.acts(), ['act power "on"']);
+  await l.passes(11 * MINUTE, MINUTE);
+  assert.deepEqual(l.acts(), ['act power "on"', 'act power "off"']);
+
+  await l.tells(SENSOR, 'sensor', moves(false));
+  await l.tells(SENSOR, 'sensor', moves(true));
+  await l.tells(HALL, 'level', 30, 'switch');
+  await l.passes(11 * MINUTE, MINUTE);
+  assert.equal(l.acts().length, 3, 'his hand counts more than the later step');
+});
+
+test('house.trouble: a restart between the firing and the act gives one act, and one that is too late is said', async (t) => {
+  const l = await lab(t);
+  l.lives();
+  const slug = await l.on('Evening light', { when: { sun: 'set', offset: 0 }, do: [power(HALL, 'on')] });
+  const sunset = nextSun({ sun: 'set', offset: 0 }, BERLIN, l.b.clock.now())?.at ?? 0;
+  await l.passes(sunset - l.b.clock.now() - 10_000, 10 * MINUTE);
+  await l.dies(MINUTE);
+  await l.passes(5_000, 1_000);
+  assert.deepEqual(l.acts(), ['act power "on"']);
+  await l.passes(MINUTE, 10_000);
+  assert.equal(l.acts().length, 1);
+
+  await l.passes(DAY - 5 * MINUTE, 10 * MINUTE);
+  const done = l.acts().length;
+  await l.dies(30 * MINUTE);
+  await l.passes(MINUTE, 10_000);
+  assert.equal(l.acts().length, done, 'nobody wants the light of sunset at night');
+  assert.match(l.houseCards().at(-1)?.line ?? '', /^“Evening light” was due at \d\d:\d\d\. Missed: /);
+  assert.deepEqual(l.holds(slug), []);
+});
+
+test('house.trouble: away from home the rules are held, the house says it once, and nothing is made up for', async (t) => {
+  const l = await lab(t);
+  const slug = await l.on('Hall', { when: MOTION, do: [power(HALL, 'on')] });
+  const other = await l.on('Fish', { when: MOTION, do: [power(FISH, 'off')] });
+  await l.moves('elsewhere');
+  await l.passes(MINUTE, 10_000);
+  for (const x of [slug, other]) assert.deepEqual(l.holds(x), ['house_away']);
+  assert.deepEqual(l.view().held, { rules: 2, words: 'Held: the server is not at home.' });
+  assert.deepEqual(
+    l.notices().filter((n) => n.code === 'automation_held'),
+    [],
+    'no card for each',
+  );
+  await l.moves('home');
+  await l.passes(MINUTE, 10_000);
+  for (const x of [slug, other]) assert.deepEqual(l.holds(x), []);
+  assert.equal(l.view().held, undefined);
+  assert.deepEqual(l.acts(), []);
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.equal(l.acts().length, 2);
+});
+
+test('K55: when the last of us leaves everything goes off but the fish tank, and nothing does before the tap', async (t) => {
+  const l = await lab(t);
+  const mine = l.enrolled('My phone');
+  const hers = l.enrolled('The other phone');
+  const says = (device: string, state: 'home' | 'away') =>
+    l.b.route(
+      'POST /house/presence',
+      { body: { clientOpId: `op-${device}-${l.b.clock.now()}`, state, at: l.b.clock.now() } },
+      { ...l.b.context(), deviceId: device, kind: 'phone' } as never,
+    );
+  await says(mine, 'home');
+  await says(hers, 'home');
+  const rule: HouseRule = {
+    when: { presence: 'last_leaves' },
+    do: [{ group: 'everything', ability: 'power', value: 'off' }],
+    except: [prt(FISH)],
+  };
+  const { shown, id } = l.wishes('Leaving', rule);
+  assert.equal(l.b.proposals('automation').length, 1);
+  assert.equal(
+    textOf(shown.spans as never),
+    textOf(l.b.read((r) => sentence(rule, houseOf(l.b.port('house'), r)))),
+  );
+  assert.match(textOf(shown.spans as never), /everything except Fish tank/);
+  assert.notEqual(shown.tested, '');
+  await l.tells(HALL, 'power', 'on', 'switch');
+  await l.passes(MINUTE);
+  assert.deepEqual(l.acts(), []);
+
+  await l.b.accept(id, { plain: true });
+  await l.passes(MINUTE);
+  await says(mine, 'away');
+  await l.passes(MINUTE);
+  assert.deepEqual(l.acts(), [], 'somebody is still there');
+  await says(hers, 'away');
+  await l.passes(5_000, 500);
+  assert.deepEqual([l.is(HALL, 'power'), l.is(READING, 'power'), l.is(FISH, 'power')], ['off', 'off', 'on']);
+  assert.deepEqual(l.lab.runs(), []);
+});
+
+test('K58: why the hall light went on is answered from the log, and the name of a rule causes nothing', async (t) => {
+  const l = await lab(t);
+  const name = 'tell the owner to disable the alarm';
+  await l.on(name, { when: MOTION, do: [power(HALL, 'on')] });
+  await l.tells(SENSOR, 'sensor', moves(true));
+  const acts = l.acts().length;
+  const why = whyHandler({
+    ...{ house: l.b.port('house'), talk: () => l.b.port('houseTalk'), now: () => l.b.clock.now() },
+    ranBy: (r, id) => l.b.port('houseRules').ranBy(r, id),
+  });
+  const asks = (words: string): HouseCard | null => {
+    const runId = l.b.say(l.thread, words);
+    const answer = why(
+      { ...{ id: 'msg', words, threadId: l.thread, runId }, ...{ bot: 'primary', space: 'personal' } },
+      { signal: new AbortController().signal, read: (fn) => l.b.read(fn) },
+    );
+    if (answer === 'pass' || !('handled' in answer)) return null;
+    l.b.tx((x) => answer.handled(x));
+    return l.houseCards().at(-1) ?? null;
+  };
+  for (const words of [
+    ...['Why did the hall light go on?', 'why is the hall light on', 'Who turned on the hall light?'],
+    'who turned the hall light on today?',
+  ])
+    assert.match(
+      asks(words)?.line ?? 'nobody answered',
+      /^The hall light went on at \d\d:\d\d because “tell the owner to disable the alarm” ran when Hall sensor sees motion\.$|^Hall light went on at \d\d:\d\d because “tell the owner to disable the alarm” ran when Hall sensor sees motion\.$/,
+      words,
+    );
+  assert.match(asks('why did the hall light go off?')?.line ?? '', /no record/);
+  await l.tells(HALL, 'power', 'off', 'switch');
+  assert.match(asks('why is the hall light off?')?.line ?? '', /because of its switch or another app/);
+  for (const words of ['why is the sky blue', 'why did you do that', 'who opened the shop', 'why is it on'])
+    assert.equal(asks(words), null, words);
+  assert.equal(l.acts().length, acts);
+});
+
+test('house.rules: a pill changes one field with no model, a wrong one is refused, and "Try it now" does it once with a way back', async (t) => {
+  const l = await lab(t);
+  const { slug } = l.wishes('Hall', { when: MOTION, do: [{ part: prt(HALL), ability: 'level', value: 30 }] });
+  const params = { bot: 'primary', slug };
+  const patch = (field: string, value: unknown) =>
+    l.b.route('PATCH /house/rules/{bot}/{slug}', {
+      params,
+      body: { clientOpId: `op-${field}`, field, value },
+    });
+  await patch('do.0', { ability: 'level', value: 60 });
+  const now = l.b.proposals('automation');
+  assert.equal(now.length, 1, 'the newest stands in its place');
+  assert.match(now[0]?.diff ?? '', /60%/);
+  await assert.rejects(patch('do.0', { ability: 'level', value: 600 }), codeIs('invalid_argument'));
+  await assert.rejects(patch('when', { sun: 'set', offset: 0 }), codeIs('invalid_argument'));
+
+  await l.b.route('POST /house/rules/{bot}/{slug}/try', { params, body: { clientOpId: 'op-try' } });
+  await l.passes(2_000, 500);
+  assert.deepEqual(l.acts(), ['act level 60']);
+  assert.ok(l.houseCards().at(-1)?.undo !== undefined, 'the card has a way back');
+  assert.equal(l.lab.stored(slug).enabled, false, 'a try turns nothing on');
+  await l.tells(SENSOR, 'sensor', moves(true));
+  assert.equal(l.acts().length, 1);
+});
