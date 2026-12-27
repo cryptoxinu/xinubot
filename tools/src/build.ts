@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, globSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  globSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative } from 'node:path';
 import { build } from 'esbuild';
@@ -111,6 +120,36 @@ function madeAt(commit: string): number | null {
   return Number(seconds) * 1000;
 }
 
+/** What the daemon reads as files, beside the bundle: where each comes from, and its place there. */
+const placed = (): { from: string; name: string }[] => [
+  ...FILES.map(([from, name]) => ({ from: join(ROOT, from, name), name })),
+  ...notes().map((name) => ({ from: join(ROOT, name), name })),
+  ...WASM.map((from) => ({ from, name: basename(from) })),
+  { from: playwright, name: `node_modules/${PLAYWRIGHT}` },
+  { from: join(PDFJS, 'cmaps'), name: 'cmaps' },
+  ...FOXIT.map((name) => ({
+    from: join(PDFJS, 'standard_fonts', name),
+    name: join('standard_fonts', name),
+  })),
+  ...OF_SCANS.map((name) => ({ from: join(PDFJS, 'wasm', name), name: join('wasm', name) })),
+];
+const isTaken = (path: string): boolean => !LEFT_OUT.has(relative(playwright, path));
+const LICENCES = 'licences/packages.txt';
+
+/** Every file that a release build writes, without building it: what the app is held against. */
+export function releaseFiles(): string[] {
+  const under = (from: string, name: string): string[] => {
+    if (!isTaken(from)) return [];
+    if (!lstatSync(from).isDirectory()) return [name];
+    return readdirSync(from).flatMap((one) => under(join(from, one), join(name, one)));
+  };
+  return [
+    ...PROGRAMS.map(({ out }) => out),
+    ...placed().flatMap(({ from, name }) => under(from, name)),
+    LICENCES,
+  ].sort();
+}
+
 export async function buildBundles(o: {
   kind: BuildKind;
   outDir: string;
@@ -142,31 +181,18 @@ export async function buildBundles(o: {
       }),
     ),
   );
-  // The daemon reads these as files, beside the bundle.
-  const files = [
-    ...FILES.map(([from, name]) => ({ from: join(ROOT, from, name), name })),
-    ...notes().map((name) => ({ from: join(ROOT, name), name })),
-    ...WASM.map((from) => ({ from, name: basename(from) })),
-    { from: playwright, name: `node_modules/${PLAYWRIGHT}` },
-    { from: join(PDFJS, 'cmaps'), name: 'cmaps' },
-    ...FOXIT.map((name) => ({
-      from: join(PDFJS, 'standard_fonts', name),
-      name: join('standard_fonts', name),
-    })),
-    ...OF_SCANS.map((name) => ({ from: join(PDFJS, 'wasm', name), name: join('wasm', name) })),
-  ];
   rmSync(join(o.outDir, 'releases'), { recursive: true, force: true });
-  for (const { from, name } of files) {
+  for (const { from, name } of placed()) {
     const to = join(o.outDir, name);
     rmSync(to, { recursive: true, force: true });
-    cpSync(from, to, { recursive: true, filter: (path) => !LEFT_OUT.has(relative(playwright, path)) });
+    cpSync(from, to, { recursive: true, filter: isTaken });
   }
-  const licences = join(o.outDir, 'licences');
-  rmSync(licences, { recursive: true, force: true });
+  const licences = join(o.outDir, LICENCES);
+  rmSync(dirname(licences), { recursive: true, force: true });
   if (o.kind !== 'release') return;
-  mkdirSync(licences, { recursive: true });
+  mkdirSync(dirname(licences), { recursive: true });
   const used = built.flatMap((b) => Object.keys(b.metafile.inputs));
-  writeFileSync(join(licences, 'packages.txt'), licenceTexts([...used, ...WASM, join(PDFJS, 'LICENSE')]));
+  writeFileSync(licences, licenceTexts([...used, ...WASM, join(PDFJS, 'LICENSE')]));
 }
 
 if (isMain(import.meta.url)) {

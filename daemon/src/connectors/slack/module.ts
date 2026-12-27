@@ -1,0 +1,155 @@
+import type { JsonObject, SlackTarget, Subject } from '@xinu/proto';
+import { registerConnection, registerGuide } from '../../connections/registry.ts';
+import { slackGuide } from '../../connections/guides/slack.ts';
+import { findRow } from '../../connections/rows.ts';
+import type { DaemonModule } from '../../host.ts';
+import { registerSendFacts } from '../../outbound/facts.ts';
+import { onSent, registerSender } from '../../outbound/senders.ts';
+import {
+  registerFacts,
+  registerFloor,
+  registerRepliedTo,
+  registerSubjectRule,
+  signature,
+  term,
+} from '../../policy/index.ts';
+import { registerGate } from '../../scheduler/registries.ts';
+import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
+import type { Store } from '../../store/index.ts';
+import { registerDigestCheck, registerDigestGaps, registerDigestThread } from '../../tools/cards/digest.ts';
+import { SLACK_TOOL, slackTool } from '../../tools/slack/index.ts';
+import { registerSampleSource, registerTargetBuilder, registerThreadSource } from '../../voices/ports.ts';
+import { registerAccountTool } from '../../web/accounts.ts';
+import { registerLinks } from '../../web/address-record.ts';
+import { Http } from '../../web/http.ts';
+import { sourceRef } from '../shared/handles.ts';
+import { type MaskSecrets, masker } from '../shared/mask.ts';
+import { accessOf, registerSlackSettings, setAccess } from './access.ts';
+import { SlackApi } from './api.ts';
+import { READ_SCOPES, WRITE_SCOPES, slackDescriptor } from './descriptor.ts';
+import { SlackUnread, UNREAD_GATE, threadOfRef } from './digest.ts';
+import { SlackConnector, slackRow } from './index.ts';
+import { linksIn } from './links.ts';
+import { SlackSender } from './send.ts';
+import { SlackSource } from './source.ts';
+import { broadcastsIn } from './text.ts';
+import { slackSamples, slackTargets, slackThreads } from './voices.ts';
+
+/** What this part gives to others. */
+export interface SlackPort {
+  connector: SlackConnector;
+  /** For the one way out of the daemon, and for nobody else: it asks nobody. */
+  sender: SlackSender;
+  unread: SlackUnread;
+  /** For the writer of drafts. */
+  threads: ReturnType<typeof slackThreads>;
+  targets: ReturnType<typeof slackTargets>;
+  samples: ReturnType<typeof slackSamples>;
+}
+declare module '../../host.ts' {
+  interface PortMap {
+    slack: SlackPort;
+  }
+}
+
+const SEND = ['draft_message', 'send', 'slack'] as const;
+const textOf = (payload: Uint8Array): string => new TextDecoder().decode(payload);
+/** The conversation that a post is for, which is all that a permission can name. One that calls everybody has none (rule 21). */
+export function slackSubjects(target: JsonObject, payload: Uint8Array): Subject[] {
+  const { account, conversation } = target as unknown as SlackTarget;
+  return broadcastsIn(textOf(payload)).length > 0 ? [] : [{ kind: 'conversation', account, conversation }];
+}
+
+/** The owner's Slack: read, searched, gathered into a digest, and posted to after a yes. Nothing of it is there before a sign-in. */
+export function slackModule(o: {
+  /** Only a test gives it: who signed the certificates of its internet. */
+  ca?: string;
+}): DaemonModule {
+  let sender: SlackSender | null = null;
+  return {
+    name: 'slack',
+    core: false,
+    requires: [
+      ...(['connections', 'policy', 'toolRegistry', 'guardedDialer', 'redactor'] as const),
+      ...(['refusedSearches', 'grants'] as const),
+    ],
+    wire(h) {
+      const { clock } = h;
+      const store = (): Store => h.store;
+      const http = new Http({
+        ...{ dialer: () => h.port('guardedDialer'), clock },
+        ...(o.ca === undefined ? {} : { ca: o.ca }),
+      });
+      const mask: MaskSecrets = (text) => masker(h.port('redactor'))(text);
+      const connections = () => h.port('connections');
+      const slack = new SlackConnector({
+        clock,
+        store,
+        connections,
+        mask,
+        api: new SlackApi({ http, clock }),
+      });
+      const waited = (): void => h.optional('sourceChanged')?.('message:slack');
+
+      registerGuide(slackGuide([...READ_SCOPES, ...WRITE_SCOPES]));
+      registerConnection(slackDescriptor({ clock, slack, mask, waited, ask: () => connections().ask }));
+      registerSlackSettings({ clock, waited });
+
+      const unread = new SlackUnread({ clock, store, slack, log: () => h.log });
+      registerGate(UNREAD_GATE, unread.gate);
+      registerDigestCheck('slack', unread.checked);
+      registerDigestThread('slack', threadOfRef);
+      registerDigestGaps(unread.gaps);
+      registerTriggerSource('message:slack', new SlackSource({ clock, store, slack }));
+
+      const tool = slackTool({ store, slack, unread, refused: () => h.port('refusedSearches') });
+      h.extend('toolRegistry', (r) => r.register(tool));
+      registerFacts(SLACK_TOOL, '*', []);
+      // An address in a message is one that somebody else chose, so no page is opened by itself to show it.
+      registerLinks(SLACK_TOOL, linksIn, { opens: false });
+      registerAccountTool('slack', SLACK_TOOL);
+
+      const record = { clock, store, grants: () => h.port('grants') };
+      sender = new SlackSender({ ...record, slack, connections });
+      registerSender('slack', sender);
+      registerSendFacts('slack', (target) => {
+        if (target.channel !== 'slack') return Promise.resolve({});
+        const { account, conversation } = target;
+        return Promise.resolve({
+          recipients: [{ account, handle: conversation }],
+          // Whoever is in a conversation can have joined to be written to, so nobody counts as having asked first.
+          ...{ repliedTo: [], destination: sourceRef(account, conversation), ownRecords: [] },
+        });
+      });
+      registerRepliedTo('slack', () => Promise.resolve([]));
+      registerSubjectRule(...SEND, slackSubjects);
+      registerFloor(...SEND, ({ target, payload }) => {
+        const { account, conversation } = target as unknown as SlackTarget;
+        const isFirst = store().readTx((r) => accessOf(r, slackRow(r, account), conversation) !== 'write');
+        return [
+          // The first signature there lets bots draft and post there from then on (rule 18).
+          ...(isFirst ? [signature('more_authority')] : []),
+          ...(broadcastsIn(textOf(payload)).length > 0 ? [term('several_people')] : []),
+        ];
+      });
+      onSent((t, d, how) => {
+        if (d.channel !== 'slack' || how !== 'confirmed') return;
+        const { account, conversation } = d.target as unknown as SlackTarget;
+        const row = findRow(t, account);
+        // Whoever has closed it since, or has removed the account, has the last word.
+        if (row !== null && accessOf(t, row, conversation) === 'read')
+          setAccess(t, clock, account, conversation, 'write');
+      });
+
+      const parts = { ...record, slack };
+      const [threads, targets, samples] = [slackThreads(parts), slackTargets(parts), slackSamples(parts)];
+      registerThreadSource('slack', threads);
+      registerTargetBuilder('slack', targets);
+      registerSampleSource('slack', samples);
+      h.provide('slack', { connector: slack, sender, unread, threads, targets, samples });
+    },
+    async stop() {
+      await sender?.stop();
+    },
+  };
+}

@@ -1,6 +1,6 @@
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
-import type { Attempt, Attempts, By, Pending } from './attempt.ts';
+import type { Attempt, Attempts, By, Pending, Staged } from './attempt.ts';
 import { ConnectionError } from './oauth.ts';
 import type { Parts } from './parts.ts';
 import { descriptorNow } from './registry.ts';
@@ -35,6 +35,20 @@ export class Choosing {
     attempt.choice = null;
     this.#attempts.drop(attempt);
     return { attempt, pending };
+  }
+
+  /** The owner has signed for the service, so what waited comes into force. */
+  async signed(attempt: Attempt, x: Staged): Promise<void> {
+    const isBack = await this.#taking.waits(attempt.rootId);
+    if (isBack) throw new XinuError('conflict', 'the signature was taken back');
+    const { from } = x;
+    const { status } =
+      from === undefined ? await this.#taking.take(attempt, x) : await this.#transfer.to(attempt, x, from);
+    if (status === 'connected') return;
+    // The other connection changed meanwhile. Nobody waits for a question now, so the owner signs in again.
+    attempt.choice = null;
+    this.#attempts.drop(attempt);
+    throw new ConnectionError('already_connected');
   }
 
   async chosen(attempt: Attempt, x: Pending, choice: Choice, by: By): Promise<SignInAnswer> {

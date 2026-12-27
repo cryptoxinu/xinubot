@@ -37,6 +37,8 @@ export interface Words {
   was: readonly string[];
   /** Other messages and answers of the owner that `first` changes as well. */
   others: readonly Source[];
+  /** From a device that may be a stranger's: only what was made of these words here goes, and nothing before or elsewhere. */
+  isInQuestion?: boolean;
 }
 export interface Blob {
   table: 'steps' | 'sessions' | (typeof DRAFT_FILES)[number][0];

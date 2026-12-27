@@ -9,9 +9,9 @@ import { checkView } from './check.ts';
 import { DRAWN, shown } from './compose.ts';
 import { nameOf } from './operations.ts';
 import { filesOf } from './pictures.ts';
-import { readSources } from './read-sources.ts';
+import { closedIn, readSources } from './read-sources.ts';
 import { readyViews } from './ready.ts';
-import { isWorked } from './rows.ts';
+import { isWorked, leansOn } from './rows.ts';
 import { viewSources } from './source-registry.ts';
 import { type StoredView, type ViewRows, readView } from './store.ts';
 
@@ -24,13 +24,15 @@ import { type StoredView, type ViewRows, readView } from './store.ts';
 /** Of a view that was looked at: the sources that could not be read, so that it stands as it was (R-621). */
 export interface Looked {
   unread: string[];
+  /** Those of them that the bot of the view may read no more. The owner sees what was read; no bot does. */
+  closed: string[];
 }
 interface Read {
   whole: View;
   labels: Labels;
 }
 
-const ALL_READ: Looked = { unread: [] };
+const ALL_READ: Looked = { unread: [], closed: [] };
 /** A file that takes longer than this is not waited for: the view stands as it was. */
 const READ_MS = 8_000;
 /** A view that is the same is written again for its age alone when it is this much older. */
@@ -75,7 +77,7 @@ export class LiveViews {
         t,
         view,
         view.rev + 1,
-        view.whole.blocks.filter((b) => readsFrom(b, ids)).map((b) => b.id),
+        view.whole.blocks.filter((b) => leansOn(b, ids)).map((b) => b.id),
       );
       this.#told.set(v.id, view.rev + 1);
     }
@@ -118,7 +120,7 @@ export class LiveViews {
       // Whoever looks gets the view as it stood, and which of its sources are to blame is not known.
       log.error('views.live', e);
       this.#stands(id);
-      return { unread: (composed?.sources ?? sources).map((s) => s.id) };
+      return { unread: (composed?.sources ?? sources).map((s) => s.id), closed: [] };
     }
   }
 
@@ -146,7 +148,7 @@ export class LiveViews {
       const got = answers.get(id) ?? null;
       return got === null || 'refused' in got ? [id] : [];
     });
-    if (unread.length > 0) return { unread };
+    if (unread.length > 0) return { unread, closed: closedIn(answers) };
     const now = clock.now();
     const held = new Set(filesOf(was));
     const around = store.readTx((r) => ({ zone: ownerZone(r), name: nameOf(h, r, bot) }));
@@ -163,7 +165,7 @@ export class LiveViews {
       // Such as a field that the tracker has no more.
       const [fault] = faults;
       log.info('views.live', { view: before.id, code: fault?.code ?? '' });
-      return { unread: atFault(view, sources, fault?.path ?? '') };
+      return { unread: atFault(view, sources, fault?.path ?? ''), closed: [] };
     }
     const { simple, ready } = was;
     // Keep an empty ready page in views_with_sources so its first new row still reaches an open app.
@@ -262,18 +264,11 @@ const touchedIn = (v: Standing, events: readonly EventRow[]): ReadonlySet<string
       .map((s) => s.id),
   );
 
-/** Whether anything of a block, at whatever depth, names one of these sources. */
-function readsFrom(part: unknown, ids: ReadonlySet<string>): boolean {
-  if (typeof part !== 'object' || part === null) return false;
-  if ('source' in part && typeof part.source === 'string' && ids.has(part.source)) return true;
-  return Object.values(part).some((p) => readsFrom(p, ids));
-}
-
 /** The source behind the block that a fault names, or all of them where it names none. */
 function atFault(view: View, sources: readonly Source[], path: string): string[] {
   const block = view.blocks.find((b) => path === `blocks.${b.id}` || path.startsWith(`blocks.${b.id}.`));
   const ids = sources.map((s) => s.id);
-  const own = ids.filter((id) => readsFrom(block, new Set([id])));
+  const own = ids.filter((id) => leansOn(block, new Set([id])));
   return own.length > 0 ? own : ids;
 }
 

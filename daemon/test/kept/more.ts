@@ -56,6 +56,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /vault/items/{id}/use': NOT_DONE,
   'POST /vault/items/{id}/edge': 'only for a password whose end is in doubt, and here each is sure',
   'POST /vault/save': NOT_DONE,
+  'POST /vault/ask': 'only a device that approves, once the vault has a key of the owner',
   'POST /house/act': NOT_DONE,
   'POST /house/find': NOT_DONE,
   'DELETE /house/devices/{id}': NOT_DONE,
@@ -227,6 +228,16 @@ async function doesMore(w: World): Promise<void> {
     },
     secret: () =>
       phone.change('POST', `/vault/items/${only('SELECT item_id AS id FROM vault_takes')}/forget`),
+    // Typed into the vault by the owner, who then keeps it from every bot. That is narrower, so nobody signs it.
+    async typed() {
+      const fields = [{ name: 'text', value: 'Quillmast#7431' }];
+      const { chip } = await phone.change('POST', '/secrets/vault', {
+        item: { kind: 'note', title: 'Boathouse', space: 'personal', fields },
+      });
+      await phone.change('POST', `/vault/items/${(chip as { item: string }).item}/choice`, {
+        choice: 'never',
+      });
+    },
     archive: () => phone.change('POST', '/bots/fundraising/archive', { archived: true }),
     remove: () => phone.change('DELETE', '/bots/life-admin', { keepKnowledge: true }),
     run: () => phone.change('POST', `/runs/${only('SELECT id FROM runs ORDER BY created_at DESC')}/cancel`),

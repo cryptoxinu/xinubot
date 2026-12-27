@@ -23,6 +23,9 @@ const BROWSE =
 const LOOKUPS =
   'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
 const MAIL = 'Search and read the mail of the accounts you connected';
+const TELEGRAM =
+  'Read and search the private chats of the Telegram bot you connected, and keep a file from them for the task';
+const SLACK = 'Read and search the Slack conversations you opened to your bots';
 const CALENDAR = 'Look at your calendars and find free time';
 const EVENTS =
   'Make, change and delete single events in calendars that only you can see. What others can see or are told of still asks, and so do whole series and what cannot be undone';
@@ -62,6 +65,7 @@ const PLANNING = 'Planning new work that begins by itself, except a reminder or 
 const ROWS: Readonly<Record<string, string>> = {
   'talk.ask': TALK,
   'talk.screen_help': TALK,
+  'talk.ask_secret': 'Ask you for something secret in a form, which goes into your vault and not to the bot',
   'talk.card_model': TALK,
   'talk.card_text': TALK,
   'talk.card_file': TALK,
@@ -74,6 +78,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'talk.view_change': VIEWS,
   'talk.view_help': VIEWS,
   'talk.draft': 'Write mails and messages for you as drafts, the way you write. Drafting sends nothing',
+  'talk.conversation': 'Read the one conversation that you tapped to have it answered',
   'tools.search': TOOLS,
   'tools.call': TOOLS,
   'tools.wishes': 'Look up what you asked for that it cannot do yet',
@@ -127,6 +132,14 @@ const ROWS: Readonly<Record<string, string>> = {
   'find.hand_over': FIND,
   'mail.read': MAIL,
   'mail.thread': MAIL,
+  'telegram.chats': TELEGRAM,
+  'telegram.history': TELEGRAM,
+  'telegram.search': TELEGRAM,
+  'telegram.save': TELEGRAM,
+  'slack.channels': SLACK,
+  'slack.history': SLACK,
+  'slack.thread': SLACK,
+  'slack.search': SLACK,
   'calendar.list': CALENDAR,
   'calendar.free_time': CALENDAR,
   'calendar.create': EVENTS,
@@ -229,6 +242,8 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.enable': PLANNING,
   'calendar.respond': 'Answering an invitation in your name',
   'mail.leave_list': 'Asking a mailing list to take you off',
+  'slack.react': 'Putting a reaction on a Slack message in your name',
+  'slack.delete_own': 'Taking back something you wrote in Slack',
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask". What you set to "Never" stays blocked',
 };

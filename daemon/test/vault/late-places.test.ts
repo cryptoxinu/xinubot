@@ -88,8 +88,14 @@ const SIGNED =
 const TOOL = 'out of the table of the tool itself, and no words of anybody';
 /** Nothing is taken out of these, and why that is right. */
 const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  vault_items: { title: VAULT, person: VAULT, places: VAULT, hint: VAULT, plain: VAULT },
-  vault_versions: { envelope: VAULT, host_wrap: VAULT, blob: VAULT, hint: VAULT, plain: VAULT },
+  vault_items: {
+    ...{ title: VAULT, person: VAULT, places: VAULT, hint: VAULT, plain: VAULT },
+    ...{ choice_body: VAULT, signed_scope: VAULT },
+    held_names: 'the title and person that a device in question gave an item, until the owner has answered',
+  },
+  vault_versions: {
+    ...{ envelope: VAULT, host_wrap: VAULT, next_owner: VAULT, blob: VAULT, hint: VAULT, plain: VAULT },
+  },
   vault_takes: { said: VAULT },
   vault_files: { stand_in: VAULT, kept: VAULT },
   devices: { continuity: 'a number by chance, made by the device' },

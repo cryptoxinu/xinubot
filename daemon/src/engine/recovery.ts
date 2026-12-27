@@ -1,6 +1,7 @@
 import type { Tx } from '../store/index.ts';
 import { laneAfterBreak } from './after-break.ts';
 import type { Engine } from './engine.ts';
+import { keepsAgain } from './go-on.ts';
 import { cancelAll, cancelTree } from './cancel.ts';
 import { cancelledBy } from './fence.ts';
 import { noteUnchecked } from './health.ts';
@@ -105,12 +106,14 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   }
   const lane = laneAfterBreak(t, run, { lane: run.lane, now, since: worked });
   endWork(e, t, run, 'goes_on');
-  return moveRun(t, run, 'running', {
+  const next = moveRun(t, run, 'running', {
     set: {
       ...{ generation: run.generation + 1, lease_owner: e.self, lease_until: now + LEASE_MS },
       ...{ recoveries: run.recoveries + crashes, deadline_at: deadline, lane },
     },
   });
+  // A leg from before there were reservations has none, and one of yesterday has none for today.
+  return keepsAgain(e, t, next) ? next : null;
 }
 
 /** Actions that nobody can answer: the process died between the row and its card. Their run may be over. */

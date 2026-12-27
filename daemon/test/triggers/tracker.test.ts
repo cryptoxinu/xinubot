@@ -360,7 +360,14 @@ test('tracker.restart: killed around each look, and paused, every change starts 
     }),
   );
   assert.ok(changes.length > 1);
-  assert.deepEqual(lab.all('new').map((o) => o.key).sort(), wanted.sort(), 'none is lost and none doubled');
+  assert.deepEqual(
+    lab
+      .all('new')
+      .map((o) => o.key)
+      .sort(),
+    wanted.sort(),
+    'none is lost and none doubled',
+  );
   assert.deepEqual(
     lab.all('new').filter((o) => !['nothing_to_do', 'coalesced'].includes(o.state)),
     [],

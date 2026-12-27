@@ -2,6 +2,8 @@ import CryptoKit
 import Foundation
 import Synchronization
 import XinuProtocol
+import XinuSigning
+import XinuVaultBox
 
 /// The keys of what was sealed in the last 10 minutes, in memory alone, so that a wrong catch goes back without the
 /// owner's face. A restart of the helper ends it early.

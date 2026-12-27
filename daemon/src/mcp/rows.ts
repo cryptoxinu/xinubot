@@ -174,6 +174,8 @@ export function isInForce(r: Reader, s: Server): boolean {
 }
 /** Whether it was ever connected with success. */
 export const hasWorked = (s: Server): boolean => stateOf(s.account).inForce > 0;
+/** Somebody has signed in, and the access waits in memory for the signature of the owner (L36 rule 34). */
+export const isStaged = (s: Server): boolean => stateOf(s.account).staged !== undefined;
 
 /** A tool that a bot can find: signed as the server offers it now, and not blocked. */
 export interface OpenTool {

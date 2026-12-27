@@ -1,12 +1,10 @@
 import type { Mode } from '@xinu/proto';
-import { ceilingOf, runCeiling } from '../policy/signed-items.ts';
+import { runCeiling } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { isNews } from './links.ts';
 import { findRun } from './rows.ts';
 import type { Run, RunPlan, RunPlanner } from './types.ts';
-import { ALL, spent } from './usage.ts';
-import { dayOf, ownerZone } from './zone.ts';
 
 const SUGGESTED_MICRO = 1_000_000;
 const STRICTEST: readonly Mode[] = ['read_only', 'ask', 'run_everything'];
@@ -45,15 +43,11 @@ export class Planning {
   }
 
   #plain(t: Pick<Tx, 'prepare'>, run: Run): RunPlan {
-    return { mode: 'ask', model: run.model, lane: 'native', budgetMicro: this.#budget(t) };
-  }
-
-  #budget(t: Pick<Tx, 'prepare'>): number {
-    return runCeiling(t, () => {
-      const day = ceilingOf(t, 'day');
-      if (day === null) return SUGGESTED_MICRO;
-      const today = { ...ALL, period: dayOf(this.#e.clock.now(), ownerZone(t)) };
-      return Math.min(SUGGESTED_MICRO, Math.max(0, day - spent(t, today)));
-    });
+    return {
+      mode: 'ask',
+      model: run.model,
+      lane: 'native',
+      budgetMicro: runCeiling(t, () => SUGGESTED_MICRO),
+    };
   }
 }

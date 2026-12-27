@@ -13,7 +13,9 @@ import { type Other, type Value, elsewhere, openIn, rewritten, swapsOf, wordsOf 
 import { type Gathered, type Place, gather, heldBack, moreAfter } from './gather.ts';
 import { type SealedItem, type Source, type Take, sourceId } from './items.ts';
 import { Holding, type Repeats } from './holding.ts';
+import { isSecretField } from './kinds.ts';
 import { Late, type Pending } from './late.ts';
+import type { Typed } from './left-out.ts';
 import { anotherAnswer } from './question.ts';
 import type { Turn } from './reader/ask.ts';
 import type { VaultReader } from './reader/child.ts';
@@ -71,6 +73,8 @@ interface How {
   net?: boolean;
   file?: FileHow;
   look?: Look;
+  /** Typed under the lock: this part of the first block is a value, whatever it looks like. */
+  hidden?: { start: number; end: number };
 }
 export interface TakeInput {
   blocks: readonly MessageBlock[];
@@ -81,6 +85,11 @@ export interface TakeInput {
   asked?: string;
   /** They stand here already, and the owner saves them. */
   source?: Source;
+  /**
+   * From a device of which the owner has still to say that it is theirs (R-541). What it gives changes no other words of
+   * theirs, as nothing could take that back.
+   */
+  isInQuestion?: boolean;
   /** Called with the values that are found, before they are sealed. */
   found?(values: { words: string; title: string }[]): Promise<void>;
 }
@@ -195,8 +204,11 @@ export class Intake {
         (byCode[i] ?? []).filter((f) => !drop[i]?.some((d) => d.start === f.start && d.end === f.end)),
         (more[i] ?? []).filter((f) => isOpen(text, f)).map((f) => endOfWords(text, f)),
       );
-      return net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
+      const all = net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
+      return i === 0 && how.hidden !== undefined ? withHidden(all, how.hidden) : all;
     });
+    // What was typed under the lock is kept, also when it looks like the code of a sign-in.
+    if (how.hidden !== undefined) codes[0] = (codes[0] ?? []).filter((c) => !meets(c, how.hidden));
     if (net && file === undefined) this.#count.missed += 1;
     const things = gather(texts, found);
     let groups =
@@ -225,7 +237,7 @@ export class Intake {
         isStill: repeats.isAll,
       };
     // What stands in a file is nowhere compared with what the owner has said.
-    const open = file === undefined ? openIn(groups, texts) : [];
+    const open = file === undefined && input.isInQuestion !== true ? openIn(groups, texts) : [];
     if (open.length > 0)
       await input.found?.(open.map((v) => ({ words: v.words, title: groups[v.group]?.title ?? '' })));
     const { others, isStill } = await elsewhere(
@@ -252,6 +264,26 @@ export class Intake {
     if (look?.how !== 'late') return taken;
     const m = { blocks, texts, byCode, groups: groups.filter((g) => g !== back), sealed, gone };
     return { ...taken, late: { answer: look.answer, of: (read) => this.#lateOf(m, read) } };
+  }
+
+  /** One thing from a form. It stood in no message, so nothing is rewritten and only the seal is made. */
+  async takeTyped(input: Omit<TakeInput, 'blocks'>, typed: Typed): Promise<Taken> {
+    const texts = typed.fields.map((f) => f.value);
+    const fields = typed.fields.map((f, block) => ({
+      ...{ name: f.name, secret: isSecretField(typed.kind, f.name) },
+      ...{ block, start: 0, end: f.value.length },
+    }));
+    const places = fields.map(({ block, start, end }) => ({ block, start, end }));
+    const group: Gathered = { kind: typed.kind, by: 'owner', fields, places, title: typed.title };
+    // The site is read as it would be in a message, from words that hold no value.
+    const words = [...texts.map(() => ''), typed.site ?? ''];
+    const blocks = words.map((text): MessageBlock => ({ type: 'text', text, inputKind: 'typed' }));
+    const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, [group]);
+    const at = { blockIndex: 0, range: { start: 0, end: 0, kind: 'vault' as const } };
+    return {
+      ...{ blocks: [], items: sealed.map((s) => ({ ...s, at })) },
+      ...{ codes: 0, renamed: false, net: false, stamp, ...NOWHERE, isStill: () => true },
+    };
   }
 
   /** What was said just before: in the thread, or on the card that is answered. */
@@ -364,8 +396,8 @@ export class Intake {
   putBack(op: string, take: Take): Promise<string[]> {
     return this.#sealing.putBack(op, take);
   }
-  forget(item: string): Promise<void> {
-    return this.#sealing.forget(item);
+  countForgotten(): void {
+    this.#sealing.countForgotten();
   }
 
   #withNet(
@@ -386,6 +418,16 @@ export class Intake {
 const heldIn = (back: Gathered, texts: readonly string[], space: string): Pick<Taken, 'holds'> => ({
   holds: { space, words: back.places.map((p) => texts[p.block]?.slice(p.start, p.end) ?? '') },
 });
+const meets = (a: { start: number; end: number }, b: { start: number; end: number } | undefined): boolean =>
+  b !== undefined && a.start < b.end && b.start < a.end;
+/** What was found where the owner typed under the lock, if one find is the whole of it; else all of it is a note. */
+function withHidden(found: readonly Found[], hidden: { start: number; end: number }): Found[] {
+  const its = found.filter((f) => meets(f, hidden));
+  if (its.length === 1 && its[0] !== undefined && its[0].start <= hidden.start && its[0].end >= hidden.end)
+    return [...found];
+  const note: Found = { ...hidden, kind: 'note', field: 'text', by: 'owner' };
+  return [...found.filter((f) => !its.includes(f)), note].sort((a, b) => a.start - b.start);
+}
 const overlaps = (a: Place, b: Place): boolean => a.block === b.block && a.start < b.end && b.start < a.end;
 
 /** As long as the name of a file in a message may be. */

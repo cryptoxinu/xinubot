@@ -99,6 +99,7 @@ function comparer(c: Collection, sort: readonly SortBy[]): (a: Light, b: Light) 
     const f = c.schema.fields.find((x) => x.name === field);
     return f === undefined ? [] : [{ f, sign: dir === 'asc' ? 1 : -1 }];
   });
+  const currencyOf = (amount: Json | undefined): string => (amount as { currency: string }).currency;
   return (a, b) => {
     for (const { f, sign } of by) {
       const [x, y] = [a.data[f.name], b.data[f.name]];
@@ -107,8 +108,8 @@ function comparer(c: Collection, sort: readonly SortBy[]): (a: Light, b: Light) 
       if (isEmpty(y)) return -1;
       const order =
         orderOf(f, x, y) ??
-        // Amounts of two currencies have no order, so each currency stands by itself.
-        folded(JSON.stringify(x)).localeCompare(folded(JSON.stringify(y)));
+        // Amounts of two currencies have no order, so the rows of each currency stand together.
+        currencyOf(x).localeCompare(currencyOf(y), 'en');
       if (order !== 0) return order * sign;
     }
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;

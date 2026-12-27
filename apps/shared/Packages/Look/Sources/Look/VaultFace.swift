@@ -4,25 +4,57 @@ import XinuCompat
 /// The face of a thing in the vault, drawn on a grid of 44 so it is known before its name is read.
 public struct VaultFace: View {
   public enum Kind: Sendable, Equatable {
-    /// A login: the first letter of the site on the site's own colour, as 0xRRGGBB.
+    /// A login: the first letter of its name on the site's own colour, as 0xRRGGBB.
     case letter(Character, UInt32)
     case card, paper, code, form
+
+    /// A login whose site has sent no icon: the letter that its name starts with, as in the row beside it, on the ground
+    /// that the site has everywhere.
+    public static func login(_ name: String, site: String?) -> Kind {
+      .letter(
+        name.first { $0.isLetter || $0.isNumber } ?? "?", SiteIcon.rgb(site ?? name))
+    }
+  }
+
+  public enum Place: Sendable {
+    case small, row, page
+
+    var side: CGFloat {
+      switch self {
+      case .small: 32
+      case .row: 44
+      case .page: 72
+      }
+    }
+    var corner: CGFloat {
+      switch self {
+      case .small: Corner.tileSmall
+      case .row: Corner.face
+      case .page: Corner.pinned
+      }
+    }
+    var letter: Font {
+      switch self {
+      case .small: Letters.faceLetterSmall
+      case .row: Letters.faceLetter
+      case .page: Letters.faceLetterPage
+      }
+    }
   }
 
   private let kind: Kind
-  private let isSmall: Bool
+  private let place: Place
 
-  public init(_ kind: Kind, isSmall: Bool = false) {
+  public init(_ kind: Kind, _ place: Place = .row) {
     self.kind = kind
-    self.isSmall = isSmall
+    self.place = place
   }
 
   /// A service that is connected or could be: its first letter, on a ground that its name picks. White has 4.5 to 1 on
   /// each of them.
-  public init(service name: String, isSmall: Bool = false) {
+  public init(service name: String) {
     let sum = name.unicodeScalars.reduce(UInt32(7)) { ($0 &* 31) &+ $1.value }
-    self.init(
-      .letter(name.first ?? "?", Self.grounds[Int(sum) % Self.grounds.count]), isSmall: isSmall)
+    self.init(.letter(name.first ?? "?", Self.grounds[Int(sum) % Self.grounds.count]))
   }
 
   private static let grounds: [UInt32] = [
@@ -30,10 +62,10 @@ public struct VaultFace: View {
   ]
 
   public var body: some View {
-    let side = Compat.grown(isSmall ? 32 : 44)
+    let side = Compat.grown(place.side)
     face
       .frame(width: side, height: side)
-      .clipShape(.rect(cornerRadius: hasGround ? (isSmall ? Corner.tileSmall : Corner.face) : 0))
+      .clipShape(.rect(cornerRadius: hasGround ? place.corner : 0))
       .accessibilityHidden(true)
   }
 
@@ -48,7 +80,7 @@ public struct VaultFace: View {
     switch kind {
     case .letter(let letter, let ground):
       Text(verbatim: String(letter).uppercased())
-        .font(isSmall ? Letters.faceLetterSmall : Letters.faceLetter).dynamicTypeSize(.large)
+        .font(place.letter).dynamicTypeSize(.large)
         .foregroundStyle(Color.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(rgb: ground))

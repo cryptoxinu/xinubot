@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Json, JsonObject, RecordHistoryAnswer, TrackerPage } from '@xinu/proto';
+import type { Json, JsonObject, RecordHistoryAnswer, TrackerPage, TrackersAnswer } from '@xinu/proto';
 import { Refused } from '../support/scripted-client.ts';
 import { type TrackerDay, trackerDay } from './support/day.ts';
-import { shippedTracker } from './support/lab.ts';
+import { PIPELINE, shippedTracker } from './support/lab.ts';
 
 // What the table and the trips of the apps stand on (L25, rules 29 to 32), as a paired phone gets it over HTTP.
 
@@ -46,7 +46,7 @@ test('daemon.table: a stale edit changes nothing and brings the other value, and
   const details = said['details'] as JsonObject;
   assert.deepEqual(
     { ...details, data: (details['data'] as JsonObject)['stage'] },
-    { reason: 'changed_since', id: alder, rev: 2, data: 'meeting', removed: false },
+    { reason: 'changed_since', id: alder, rev: 2, data: 'meeting', origin: 'owner', removed: false },
   );
   assert.deepEqual(await pageOf(d, TABLE), before);
   assert.deepEqual(await historyOf(d, alder), past);
@@ -68,6 +68,25 @@ test('daemon.table: a stale edit changes nothing and brings the other value, and
   assert.deepEqual(views, ['overdue']);
   const view = await pageOf(d, `${TABLE}?view=overdue`);
   assert.deepEqual([view.columns, view.rows.map((r) => r.id)], [['firm', 'next_step_due'], [alder]]);
+});
+
+test('daemon.table: the amounts of each currency stand together, in both directions', async (t) => {
+  const d = await trackerDay(t, []);
+  const by = (name: string, dir: string): string =>
+    `  - { name: ${name}, columns: [firm], sort: [{ field: amount, dir: ${dir} }] }\n`;
+  d.tracker('pipeline', PIPELINE.replace('views:\n', `views:\n${by('up', 'asc')}${by('down', 'desc')}`));
+  // By the figure alone 95 USD would stand before 96 EUR, and by its text after 100 EUR.
+  const amounts: [string, number, string][] = [
+    ['Old Mill', 9500, 'USD'],
+    ['Alder Partners', 10_000, 'EUR'],
+    ['Lantern Fund', 9600, 'EUR'],
+  ];
+  for (const [firm, minor, currency] of amounts) await add(d, TABLE, { firm, amount: { minor, currency } });
+  await add(d, TABLE, { firm: 'Without one' });
+  const firms = async (view: string): Promise<unknown[]> =>
+    (await pageOf(d, `${TABLE}?view=${view}`)).rows.map((r) => r.data['firm']);
+  assert.deepEqual(await firms('up'), ['Lantern Fund', 'Alder Partners', 'Old Mill', 'Without one']);
+  assert.deepEqual(await firms('down'), ['Old Mill', 'Alder Partners', 'Lantern Fund', 'Without one']);
 });
 
 test('daemon.trip_zones: a trip over a change of the clocks comes in its true order, each time with its own zone', async (t) => {
@@ -96,5 +115,39 @@ test('daemon.trip_zones: a trip over a change of the clocks comes in its true or
       ['second train', at('06:50', london)],
       ['late bus', at('02:10', york)],
     ],
+  );
+});
+
+test('daemon.trip_gaps: the page of all trips says what does not fit, with the hours of the desk, and the list names who keeps a tracker', async (t) => {
+  const d = await trackerDay(t, []);
+  d.tracker('trips', Object.values(shippedTracker('personal', 'trips'))[0]);
+  const at = (local: string, timeZone = 'Europe/Lisbon'): Json => ({ local, timeZone });
+  const part = (values: JsonObject): Promise<string> => add(d, TRIPS, { status: 'booked', ...values });
+  const trip = 'Lisbon';
+  await part({
+    ...{ trip, kind: 'flight', provider: 'Blue Air', service: 'BA 212' },
+    ...{ start: at('2035-05-06T21:30', 'America/New_York'), end: at('2035-05-07T21:15') },
+    ...{ start_place: 'New York (JFK)', end_place: 'Lisbon (LIS)' },
+  });
+  await part({
+    ...{ trip, kind: 'hotel', provider: 'Casa Verde', start_place: 'Lisbon' },
+    ...{ start: at('2035-05-07T00:00'), end: at('2035-05-10T00:00') },
+  });
+  await part({
+    ...{ trip, kind: 'car', provider: 'Sun Cars', start_place: 'Lisbon Airport', hours: '08:00 - 20:00' },
+    ...{ start: at('2035-05-07T11:00'), end: at('2035-05-10T10:00') },
+  });
+  // A booking that belongs to no trip leaves nothing open.
+  await part({ kind: 'hotel', provider: 'Hill House', start: at('2035-07-01T15:00') });
+  const problem = 'Blue Air BA 212 lands at 21:15, and the desk of Sun Cars closes at 20:00.';
+  const whole = await pageOf(d, TRIPS);
+  assert.deepEqual(whole.gaps, [{ trip, gaps: [{ date: '7 May', problem }] }]);
+  // A view has only some of the rows, and a later page tells the same again.
+  assert.equal((await pageOf(d, `${TRIPS}?view=upcoming`)).gaps, undefined);
+  assert.equal((await pageOf(d, `${TRIPS}?after=${whole.rows[0]?.id}`)).gaps, undefined);
+  const { trackers } = (await d.phone.call('GET', '/trackers')) as unknown as TrackersAnswer;
+  assert.deepEqual(
+    trackers.map((x) => [x.slug, x.writers]),
+    [['trips', whole.writers]],
   );
 });

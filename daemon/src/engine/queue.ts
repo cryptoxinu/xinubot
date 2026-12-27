@@ -3,6 +3,7 @@ import { sayLowDisk } from './disk.ts';
 import { expireDue } from './expiry.ts';
 import { isClosedSpace } from './registry.ts';
 import { OF_ACTIVE, runsWhere } from './rows.ts';
+import { periodsNow } from './periods.ts';
 import type { Run } from './types.ts';
 import { lookAtWords } from './word-waits.ts';
 
@@ -96,8 +97,20 @@ export class Queue {
       e.workers.startRecovered(run, e.host.room !== 'enough');
       this.#recovered.delete(run.id);
     }
+    this.#newPeriod();
     this.#resumeWaiting();
     await this.#startQueued();
+  }
+
+  /** At the start of a day or a month the legs under way keep their money for it, before those that wait for some. */
+  #newPeriod(): void {
+    const e = this.#e;
+    if (e.store.readTx((r) => e.budget.isStale(r))) e.store.tx((t) => e.budget.keepAll(t));
+    const next = e.store.readTx((r) => {
+      const { day, month } = periodsNow(r, e.clock.now());
+      return Math.min(day.to, month.to);
+    });
+    e.wakes.set('period', next > e.clock.now() ? next : null, () => this.pulse());
   }
 
   get #free(): boolean {

@@ -28,7 +28,7 @@ import type { HomeRepo } from '../home-repo.ts';
 import { newFrom } from '../new-bot.ts';
 import type { Proposal, ProposalQueue } from '../proposals.ts';
 import { skillFront } from '../skill-front.ts';
-import type { Imports } from './registry.ts';
+import { type Imports, folderGone } from './registry.ts';
 import type { ChatSum, ImportReport, ReportItem } from './types.ts';
 
 /** So many lines on one page, and so much of one note. */
@@ -137,18 +137,26 @@ export class ImportLists {
         reason: 'conversations_removed',
       });
     if (by !== null && by.state !== 'failed') return by.id;
-    if (folder === null) throw gone();
+    if (folder === null) throw folderGone();
     const input = Object.fromEntries(Object.entries(folder.input).filter(([k]) => OF_THE_FOLDER.includes(k)));
     let started: string;
     try {
-      started = this.#o.imports.add(t, 'folder', { ...input, conversations: true }, folder.deviceId);
+      started = this.#o.imports.add(t, 'folder', { ...input, conversations: true }, folder.deviceId, {
+        more: folder.more ?? {},
+      });
     } catch (e) {
       // The archive was there for a day.
-      if (e instanceof XinuError && e.code === 'not_found') throw gone();
+      if (e instanceof XinuError && e.code === 'not_found') throw folderGone();
       throw e;
     }
-    this.#o.imports.note(t, id, { chatsBy: started });
+    // What an earlier one has kept came out of the same archive, and a purge of that finds it by this.
+    const were = [...this.#before(t, id), ...(by === null ? [] : [by.id])];
+    this.#o.imports.note(t, id, { chatsBy: started, ...(were.length === 0 ? {} : { chatsWere: were }) });
     return started;
+  }
+  #before(r: Reader, id: string): string[] {
+    const { chatsWere = [] } = this.#o.imports.read(r, id).report as { chatsWere?: string[] };
+    return chatsWere;
   }
   /** The conversations that an import has counted, and the later one that keeps them. */
   #chatsBy(
@@ -306,10 +314,6 @@ export class ImportLists {
 
 /** What of an import names the folder. The rest of it was for what is on the list. */
 const OF_THE_FOLDER = ['root', 'archive', 'space', 'defaultZone'];
-const gone = (): XinuError =>
-  new XinuError('conflict', 'the folder has to be picked once more for its conversations', {
-    reason: 'folder_gone',
-  });
 
 function personOf({ item, p }: Asked): ImportedWork {
   const { name, handle, audience } = p.change as { name: string; handle: string; audience: string };

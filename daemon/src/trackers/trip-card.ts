@@ -48,7 +48,7 @@ export function tripOf(r: Reader, space: string, name: string): Trip | null {
   const ids = new Set(parts.map((s) => s.id));
   return {
     card: {
-      ...{ trip: first.trip, segments: parts.map(partOf) },
+      ...{ trip: first.trip, space, segments: parts.map(partOf) },
       gaps: gaps.map(({ date, problem }) => ({ date, problem })),
     },
     gaps,

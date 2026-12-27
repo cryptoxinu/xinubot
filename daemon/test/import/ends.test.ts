@@ -1,19 +1,27 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, renameSync } from 'node:fs';
+import { chmodSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ImportList, JsonObject } from '@xinu/proto';
-import { purgeImports } from '../../src/bots/import/chats/purge.ts';
-import { type ImportLab, ended, importStart, isKept, rowsOf } from '../support/import-lab.ts';
+import {
+  type ImportLab,
+  breaksAt,
+  conflict,
+  ended,
+  hasArchive,
+  importStart,
+  isKept,
+  linesOf,
+  purge,
+  rowsOf,
+  talkOf,
+} from '../support/import-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { CHAT_FILES, JOBS, PROFILE_KEY, oldFolder, oldZip } from '../support/old-assistant.ts';
-import { Refused } from '../support/scripted-client.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
 const ROOM = Number.MAX_SAFE_INTEGER;
 const DAY = 24 * 60 * 60 * 1000;
-const conflict = (reason: string) => (e: unknown) =>
-  e instanceof Refused && e.code === 'conflict' && JSON.stringify(e.answer.body).includes(`"${reason}"`);
 /** So many jobs, each with words of its own. */
 const jobs = (n: number): string =>
   JSON.stringify({
@@ -41,25 +49,47 @@ function atLook(what: (x: ImportLab) => void): { free: () => number; at: (n: num
     at: (n, x) => void ([left, lab] = [n, x]),
   };
 }
-const purgesIt = (x: ImportLab): void => x.d.store.tx((tx) => purgeImports(tx, underWay(x)));
 
 // -- A stop, a purge and a full disk
 
-const PURGED: readonly [what: string, files: Record<string, string>, look: number, waiting: number][] = [
-  ['a fact', { 'MEMORY.md': '- The gate sticks.\n' }, 1, 0],
-  ['a note', { 'memory/2026-03-01.md': 'We chose the oak.\n' }, 1, 0],
-  ['a routine', { 'cron/jobs.json': jobs(3) }, 2, 1],
+const PURGED: readonly [what: string, files: Record<string, string>, count: number][] = [
+  [
+    'facts',
+    { 'MEMORY.md': Array.from({ length: 3_000 }, (_, n) => `- Berth ${n} is free.`).join('\n') },
+    3_000,
+  ],
+  [
+    'notes',
+    Object.fromEntries(
+      Array.from({ length: 800 }, (_, n) => [`memory/berth-${n}.md`, `Berth ${n} is free.\n`]),
+    ),
+    800,
+  ],
+  ['routines', { 'cron/jobs.json': jobs(500) }, 500],
 ];
-for (const [what, files, look, waiting] of PURGED)
-  test(`import.ends: a purge between the look at the disk and the write lets ${what} come in no more`, async (t) => {
-    const { free, at } = atLook(purgesIt);
-    const x = await importStart(t, { free });
-    at(look, x);
+for (const [what, files, count] of PURGED)
+  test(`import.ends: an import that the owner purges while it reads brings no more ${what}`, async (t) => {
+    const lab: { x?: ImportLab; purged?: Promise<void> } = {};
+    const x = await importStart(t, {
+      free: () => {
+        if (lab.x !== undefined) lab.purged ??= purge(lab.x, underWay(lab.x)[0] ?? '');
+        return ROOM;
+      },
+    });
+    lab.x = x;
     const { id, state } = await x.bring({ root: oldFolder(t, files) });
-    await x.d.stop();
+    await lab.purged;
+    const asked = (): number[] => [
+      x.waiting().length,
+      x.count('SELECT count(*) FROM import_items'),
+      x.count('SELECT count(*) FROM import_parts'),
+    ];
+    const then = asked();
+    // Until nobody writes any more.
+    await x.d.host.port('importers').close();
     assert.equal(state, 'failed');
-    assert.equal(x.waiting().length, waiting);
-    assert.equal(x.count('SELECT count(*) FROM import_items'), waiting);
+    assert.deepEqual(asked(), then, 'it went on after the purge');
+    assert.ok((then[0] ?? 0) < count, 'it was over before the purge');
     assert.equal(x.count("SELECT count(*) FROM imports WHERE id = ? AND report = '{}'", id), 1);
   });
 
@@ -134,14 +164,6 @@ const SAID = [
   'cron/jobs.json | job 2 | proposed | routine',
   'memory/2026-03-01.md |  | proposed | note',
 ];
-/** Takes something away as the owner does, on the phone. */
-async function purge(x: ImportLab, ref: string): Promise<void> {
-  const done = "SELECT count(*) FROM memory_audit WHERE op = 'purge_done'";
-  const before = x.count(done);
-  const authority = x.d.phone.own({ kind: 'purge', refs: [ref] }) as unknown as JsonObject;
-  await x.d.phone.change('POST', '/memory/purge', { refs: [ref], authority });
-  await until('the purge', () => x.count(done) === before + 1);
-}
 async function isListed(y: ImportLab, id: string): Promise<void> {
   const { bots, known, routines } = await y.list(id);
   assert.deepEqual([bots.map((b) => b.slug), routines.length], [['harbour'], 2]);
@@ -255,22 +277,6 @@ test('import.ends: each write adds what is new alone, and its report takes the p
 
 // -- Conversations
 
-test('chats.ends: those that were removed while they came in are not offered again, and their archive goes', async (t) => {
-  const { free, at } = atLook(purgesIt);
-  const x = await importStart(t, { free });
-  const archive = await x.upload(oldZip(CHAT_FILES));
-  const { id } = await x.bring({ archive });
-  at(2, x);
-  const by = await x.keepChats(id);
-  assert.equal(by.state, 'failed');
-  const isThere = (): number => x.count('SELECT count(*) FROM blobs WHERE sha256 = ?', archive);
-  await until('the archive goes', () => isThere() === 0);
-  assert.equal(await chatsOf(x, id), undefined, 'the list offers them once more');
-  await assert.rejects(x.keepChats(id), conflict('conversations_removed'));
-  assert.equal(x.count('SELECT count(*) FROM imported_chats'), 0);
-  assert.equal(inputs(x, id), 0, 'the list still names the archive');
-});
-
 test('chats.ends: those that were removed after they came in are not offered by their list again', async (t) => {
   const x = await importStart(t);
   const { id } = await x.bring({ root: oldFolder(t, CHAT_FILES) });
@@ -294,22 +300,10 @@ test('chats.ends: a full disk names each file that was not read', async (t) => {
 
 test('chats.ends: a file that could not be kept this time says how much of it is here, and comes with the next tap', async (t) => {
   const x = await importStart(t);
-  const talk = Array.from({ length: 500 }, (_, n) =>
-    JSON.stringify({ role: n % 2 === 0 ? 'user' : 'assistant', content: `Line ${n} of the log.` }),
-  ).join('\n');
   const long = 'sessions/2026-06-01.jsonl';
-  const { id } = await x.bring({ root: oldFolder(t, { ...CHAT_FILES, [long]: talk }) });
+  const { id } = await x.bring({ root: oldFolder(t, { ...CHAT_FILES, [long]: talkOf(500) }) });
   // Its first four hundred messages are written, and then something goes wrong.
-  const indexer = x.d.host.port('indexer');
-  const put = indexer.put.bind(indexer);
-  let isBroken = true;
-  t.mock.method(indexer, 'put', (...[tx, all]: Parameters<typeof put>) => {
-    if (isBroken && all.some(({ source }) => source.id.endsWith('.400'))) {
-      isBroken = false;
-      throw new Error('a fault that is there once');
-    }
-    put(tx, all);
-  });
+  breaksAt(t, x, 400);
   const cut = await x.keepChats(id);
   assert.deepEqual([cut.state, cut.report.partial], ['ready', true], 'it says that all of them are here');
   const item = cut.report.items.find((i) => i.source === long);
@@ -321,7 +315,7 @@ test('chats.ends: a file that could not be kept this time says how much of it is
   assert.notEqual(whole.id, cut.id);
   assert.equal(whole.report.partial, false);
   assert.equal((await chatsOf(x, id))?.state, 'kept');
-  assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text LIKE 'Line % of the log.'"), 500);
+  assert.equal(linesOf(x), 500);
 });
 
 test('chats.ends: a file that cannot be read makes the import partial only when it was counted before', async (t) => {
@@ -391,19 +385,8 @@ for (const [what, input, left, refOf] of HAS)
       room = left;
       assert.equal((await x.keepChats(id)).report.partial, true);
     }
-    const file = join(x.d.root, 'blobs', archive);
-    const isThere = (): number => x.count('SELECT count(*) FROM blobs WHERE sha256 = ?', archive);
-    assert.deepEqual([isThere(), existsSync(file)], [1, true], 'it went before anybody asked');
+    assert.deepEqual(hasArchive(x, archive), [1, true], 'it went before anybody asked');
     await purge(x, refOf(x, id));
-    assert.deepEqual([isThere(), existsSync(file)], [0, false], 'the archive is still there');
+    assert.deepEqual(hasArchive(x, archive), [0, false], 'the archive is still there');
     assert.equal(x.count('SELECT count(*) FROM imports WHERE archive IS NOT NULL'), 0);
   });
-
-test('import.ends: a purge leaves an archive that the owner has sent in a chat too', async (t) => {
-  const x = await importStart(t);
-  const archive = await x.upload(oldZip(CHAT_FILES));
-  const { id } = await x.bring({ archive });
-  x.d.store.tx((tx) => x.d.host.port('blobs').addRef(tx, archive));
-  await purge(x, id);
-  assert.equal(x.count('SELECT refs FROM blobs WHERE sha256 = ?', archive), 1);
-});

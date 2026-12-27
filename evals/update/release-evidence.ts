@@ -1,17 +1,22 @@
 /**
  * The release checks (lane L33, rule 19), all of them and without a network. `scripts/release-check.sh` starts it:
  *
- *   scripts/release-check.sh <files of the release> <evidence> <tag> <commit> <owner/name>
+ *   scripts/release-check.sh <files of the release> <evidence> <tag> <commit> <owner/name> [--before-trials]
  *
  * It prints one line for each requirement: `pass`, `FAIL` when the evidence speaks against the release, and `NOT PROVEN`
  * when there is none that counts. It ends with 0 only when every line says `pass`. It signs, publishes and asks nothing.
+ * With `--before-trials` the two that only the owner can hand in may still be missing, and the last line says that the
+ * release waits for them. The workflow that signs asks it so, and nothing in that one can publish.
  *
  * The evidence of a requirement is `<its id>.json` in the folder of the evidence. Whoever makes it writes down what was
  * seen, never "passed". Each file has these fields, and those that stand at its requirement below:
  *
  *   v: 1, tag, commit, made: "2027-01-02T03:04:05Z", images: { host, client } with the SHA-256 of both images
  *
- * It proves what its maker saw and not who the maker was. So only the run that signed the release may hand it over, and the
+ * `evidence-mac.ts` and `evidence-asked.ts` make all but those two, in the workflows. A search names every file that it has
+ * read, and is held against the files that the release has: one that stopped early proves nothing.
+ *
+ * It proves what its maker saw and not who the maker was. So only the run that checks the release may hand it over, and the
  * owner what was tried by hand.
  */
 import { lstatSync, readFileSync } from 'node:fs';
@@ -32,6 +37,7 @@ import {
   APP_NAMES,
   type App,
   BUILDS,
+  BY_HAND,
   LOGS,
   PERMISSIONS,
   PLACES,
@@ -59,6 +65,7 @@ import {
   timeOf,
 } from './evidence-record.ts';
 import { FLOWS, type Flow, type Tree, ourTree } from './evidence-tree.ts';
+import { BEFORE, checksWrong } from './evidence-flows.ts';
 import { type CheckRun, GATES, type Line, UNKNOWN, checkBuild, gateWrong } from './release-check.ts';
 
 export interface Given {
@@ -133,7 +140,7 @@ function teamOf(v: unknown): string {
 }
 
 /** { checks: { ci, mac } }: each the `check_runs` that GitHub gives for the commit, as they came. */
-async function gates(c: Case, id: string): Promise<void> {
+function gates(c: Case, id: string): void {
   const checks = fieldsOf(c.record(id)['checks']);
   for (const gate of GATES) {
     const runs = listOf(checks[gate]).map((v): CheckRun => {
@@ -148,7 +155,7 @@ async function gates(c: Case, id: string): Promise<void> {
         app: run['app'] === null ? null : { slug: textOf(fieldsOf(run['app'])['slug']) },
       };
     });
-    const wrong = await gateWrong({ runsOf: () => Promise.resolve(runs) }, gate);
+    const wrong = gateWrong(runs);
     if (wrong !== undefined) throw new Refused(`"${gate}": ${wrong}`);
   }
 }
@@ -214,10 +221,22 @@ function permissions(c: Case, id: string): void {
   }
 }
 
-/** { apps }, each { files, found: { <word>: <in how many files> } }: a search of every file for every word of the list. */
+/** The files that were read, held against those that the release has. One too few, and nothing is known of it. */
+function wholeOf(c: Case, app: App, v: unknown): void {
+  const [read, wanted] = [new Set(listOf(v).map(textOf)), c.tree.files(app)];
+  if (wanted.length === 0) throw new Unproven(`nobody knows which files ${APP_NAMES[app]} has`);
+  const missed = wanted.filter((file) => !read.has(file)).length;
+  if (missed > 0)
+    throw new Unproven(
+      `${String(missed)} of ${String(wanted.length)} files of ${APP_NAMES[app]} were not read`,
+    );
+  if (read.size > wanted.length) throw new Refused(`${APP_NAMES[app]} holds a file that nobody knows`);
+}
+
+/** { apps }, each { files: [<path>], found: { <word>: <in how many files> } }: every file, for every word of the list. */
 function standIns(c: Case, id: string): void {
   for (const [app, given] of ofApps(c.record(id))) {
-    if (countOf(given['files']) === 0) throw new Unproven(`no file of ${APP_NAMES[app]} was searched`);
+    wholeOf(c, app, given['files']);
     const found = fieldsOf(given['found']);
     for (const [kind, words] of Object.entries(STAND_INS))
       for (const word of words) {
@@ -287,22 +306,11 @@ function faults(c: Case, id: string): void {
   if (found[0] !== undefined) throw new Refused(`${found[0].file} has a known fault of high severity`);
 }
 
-/**
- * { apps: each { files, findings }, logs: { <job>: { lines, findings } } }: the rules of `leak-rules.ts` over every file of
- * both apps and over the log of each job that ran before. The notes are read here.
- */
+/** { apps }, each { files: [<path>], findings }: the rules of `leak-rules.ts` over every file. The notes are read here. */
 function leaks(c: Case, id: string): void {
-  const record = c.record(id);
-  for (const [app, given] of ofApps(record)) {
-    if (countOf(given['files']) === 0) throw new Unproven(`no file of ${APP_NAMES[app]} was read`);
+  for (const [app, given] of ofApps(c.record(id))) {
+    wholeOf(c, app, given['files']);
     if (countOf(given['findings']) > 0) throw new Refused(`${APP_NAMES[app]} holds something private`);
-  }
-  const logs = fieldsOf(record['logs']);
-  for (const job of LOGS) {
-    if (!Object.hasOwn(logs, job)) throw new Unproven(`nobody read the log of ${job}`);
-    const log = fieldsOf(logs[job]);
-    if (countOf(log['lines']) === 0) throw new Unproven(`nobody read the log of ${job}`);
-    if (countOf(log['findings']) > 0) throw new Refused(`the log of ${job} holds something private`);
   }
   for (const app of APPS)
     for (const part of ['notes', 'safety']) {
@@ -312,11 +320,48 @@ function leaks(c: Case, id: string): void {
     }
 }
 
-/** { rows: [{ id, faults }] }: what `pnpm directory:probe` found at each service. */
+/**
+ * { logs: { <job>: { steps: [<how each step began>], ended, findings } } }: the same rules over the log of each job that ran
+ * before the check. The workflow says which steps a whole log has, and `ended` is whether the runner's last words stand in it.
+ */
+function logs(c: Case, id: string): void {
+  const read = fieldsOf(c.record(id)['logs']);
+  const { jobs } = fieldsOf(parsed(c.tree.workflow('release-mac.yml')));
+  for (const job of LOGS) {
+    if (!Object.hasOwn(read, job)) throw new Unproven(`nobody read the log of ${job}`);
+    const log = fieldsOf(read[job]);
+    const seen = listOf(log['steps']).map(textOf);
+    let at = 0;
+    for (const step of stepsOf(fieldsOf(fieldsOf(jobs)[job]))) {
+      at = seen.indexOf(step, at) + 1;
+      if (at === 0) throw new Unproven(`the log of ${job} was not read as a whole`);
+    }
+    if (at === 0 || !flagOf(log['ended'])) throw new Unproven(`the log of ${job} was not read to its end`);
+    if (countOf(log['findings']) > 0) throw new Refused(`the log of ${job} holds something private`);
+  }
+}
+/** What a runner writes at the beginning of each step: the action, or the first line of the script. */
+const stepsOf = (job: Fields): string[] =>
+  listOf(job['steps']).map((v) => {
+    const { uses, run } = fieldsOf(v);
+    return textOf(uses ?? textOf(run).trimStart().split('\n')[0]).trimEnd();
+  });
+
+/**
+ * { rows: [{ id, faults }], leftOut: [{ id, reason }] }: what `pnpm directory:probe` found at each service that this build
+ * offers, and what it was told to leave out. A service that is away may be asked again: the check is started once more.
+ */
 function directory(c: Case, id: string): void {
   const services = c.tree.services();
   if (services.faults.length > 0) throw new Refused('the directory of this build is not whole');
-  const rows = listOf(c.record(id)['rows']).map((v) => {
+  const record = c.record(id);
+  const leftOut = listOf(record['leftOut']).map((v) => {
+    const { id, reason } = fieldsOf(v);
+    return { id: textOf(id), reason: textOf(reason) };
+  });
+  if (!isDeepStrictEqual(leftOut, services.leftOut))
+    throw new Refused('it leaves out other services than this build');
+  const rows = listOf(record['rows']).map((v) => {
     const row = fieldsOf(v);
     return { id: textOf(row['id']), isGood: listOf(row['faults']).length === 0 };
   });
@@ -338,7 +383,8 @@ function clientDocument(c: Case, id: string): void {
 
 /** Rule 10, as far as the files show it. That the rooms are locked is a setting of GitHub, and the next line. */
 const ROOMS: Readonly<Record<Flow, readonly string[]>> = {
-  'release-mac.yml': ['offer', 'release'],
+  'release-mac.yml': ['release'],
+  'release-offer.yml': ['offer'],
   'testflight.yml': ['testflight'],
 };
 function workflows(c: Case): void {
@@ -346,19 +392,14 @@ function workflows(c: Case): void {
     const source = c.tree.workflow(flow);
     const [wrong] = checkWorkflow(`.github/workflows/${flow}`, source);
     if (wrong !== undefined) throw new Refused(`${flow}: ${wrong.rule}`);
-    const { on, jobs } = fieldsOf(parsed(source));
-    if (!isDeepStrictEqual(Object.keys(fieldsOf(on)), ['workflow_dispatch']))
+    const doc = fieldsOf(parsed(source));
+    if (!isDeepStrictEqual(Object.keys(fieldsOf(doc['on'])), ['workflow_dispatch']))
       throw new Refused(`${flow} is not started by hand alone`);
-    const all = Object.entries(fieldsOf(jobs)).map(([name, job]) => ({ name, job: fieldsOf(job) }));
-    const rooms = all.flatMap(({ job }) => (job['environment'] === undefined ? [] : [job['environment']]));
+    const rooms = Object.values(fieldsOf(doc['jobs'])).flatMap((job) => fieldsOf(job)['environment'] ?? []);
     if (!same(rooms.map(textOf), ROOMS[flow]))
       throw new Refused(`${flow} does not wait for each approval once`);
-    // Whatever makes the draft public waits for the owner, and for this check.
-    for (const { name, job } of all.filter((j) => JSON.stringify(j.job).includes('--draft=false'))) {
-      const needs = [job['needs']].flat();
-      if (job['environment'] !== 'offer' || !needs.includes('release_check'))
-        throw new Refused(`${flow}: ${name} publishes without this check or without an approval`);
-    }
+    const why = checksWrong(flow, doc);
+    if (why !== undefined) throw new Refused(`${flow}: ${why}`);
   }
 }
 
@@ -458,10 +499,15 @@ export const REQUIREMENTS: readonly Requirement[] = [
     look: dependencies,
   },
   { id: 'faults', what: 'no known fault of high severity is without a dated exception', look: faults },
-  { id: 'leaks', what: 'nothing private is in the apps, the notes or the logs', look: leaks },
+  { id: 'leaks', what: 'nothing private is in the apps or the notes', look: leaks },
+  { id: 'logs', what: 'nothing private is in the logs of the jobs before', look: logs },
   { id: 'directory', what: 'every service of the directory is as recorded', look: directory },
   { id: 'client-document', what: 'the published client.json is the one of the build', look: clientDocument },
-  { id: 'workflows', what: 'both release workflows are as rule 10 says', look: workflows },
+  {
+    id: 'workflows',
+    what: 'the release workflows are as rule 10 says, and nothing is published without this check',
+    look: workflows,
+  },
   { id: 'rooms', what: 'the tag is protected, and every environment waits for the owner', look: rooms },
   { id: 'st69', what: 'the agent cannot drive or see either app (ST-69)', look: ownApps },
 ];
@@ -511,10 +557,16 @@ export async function checkEvidence(o: Given): Promise<Result[]> {
 }
 const isFile = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
 
+/** Before the trials the owner has nothing to hand in yet. Whatever speaks against the release blocks it then too. */
+const waitsFor = ({ id, state }: Result): boolean =>
+  state === 'NOT PROVEN' && (BY_HAND as readonly string[]).includes(id);
 /** Whether the release may go on: every requirement was looked at, and every one passes. */
-export const mayGoOn = (results: readonly Result[]): boolean =>
+export const mayGoOn = (results: readonly Result[], isBeforeTrials = false): boolean =>
   results.length === REQUIREMENTS.length &&
-  REQUIREMENTS.every(({ id }, i) => results[i]?.id === id && results[i]?.state === 'pass');
+  REQUIREMENTS.every(({ id }, i) => {
+    const r = results[i];
+    return r?.id === id && (r.state === 'pass' || (isBeforeTrials && waitsFor(r)));
+  });
 
 /** A name out of the evidence may stand in it, so nothing gets through that a log would take for an order or a new line. */
 export const lineOf = ({ id, what, state, why }: Result): string =>
@@ -522,6 +574,7 @@ export const lineOf = ({ id, what, state, why }: Result): string =>
 
 if (isMain(import.meta.url)) {
   const [release, evidence, tag, commit, repository, ...more] = process.argv.slice(2);
+  const isBeforeTrials = more[0] === BEFORE;
   const isRight =
     release !== undefined &&
     evidence !== undefined &&
@@ -529,9 +582,11 @@ if (isMain(import.meta.url)) {
     isVersion((tag ?? '').slice('mac-v'.length)) &&
     /^[0-9a-f]{40}$/.test(commit ?? '') &&
     isRepository(repository ?? '') &&
-    more.length === 0;
+    more.length === (isBeforeTrials ? 1 : 0);
   if (!isRight || tag === undefined || commit === undefined || repository === undefined) {
-    console.error('usage: release-check.sh <files of the release> <evidence> <tag> <commit> <owner/name>');
+    console.error(
+      `usage: release-check.sh <files of the release> <evidence> <tag> <commit> <owner/name> [${BEFORE}]`,
+    );
     process.exitCode = 2;
   } else {
     // Until every line has passed the answer is no, also when something ends this program midway.
@@ -542,6 +597,9 @@ if (isMain(import.meta.url)) {
     for (const r of results) console.log(lineOf(r));
     const open = results.filter((r) => r.state !== 'pass').length;
     console.log(`release-check: ${String(open)} of ${String(results.length)} requirements block the release`);
-    if (mayGoOn(results)) process.exitCode = 0;
+    if (mayGoOn(results, isBeforeTrials)) {
+      process.exitCode = 0;
+      if (open > 0) console.log('release-check: waiting for the hand trials. Nothing is offered');
+    }
   }
 }

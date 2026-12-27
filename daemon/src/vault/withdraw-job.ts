@@ -24,6 +24,8 @@ export interface Job {
   /** Null: nobody has seen the words in the message itself. */
   since: number | null;
   was: string[];
+  /** The words are of a device that may be a stranger's: see `Words`. */
+  isInQuestion?: boolean;
   values: Value[];
   by: By;
   sealed: Pick<SealedItem, 'item' | 'how'>[];
@@ -48,10 +50,12 @@ export interface Waiting {
 
 const KEY = 'vault_withdrawal:';
 const keyOf = (tombstone: string): string => `${KEY}${tombstone}`;
-const parsed = <T>(x: Row): T => JSON.parse(String(x['value'])) as T;
+const parsedOf = <T>(v: unknown): T => JSON.parse(String(v)) as T;
+const parsed = <T>(x: Row): T => parsedOf<T>(x['value']);
 
-export const wordsOfJob = ({ threadId, space, source, since, was, values }: Job): Words => ({
+export const wordsOfJob = ({ threadId, space, source, since, was, isInQuestion, values }: Job): Words => ({
   ...{ threadId, space, source, since: since ?? Infinity, was, others: [] },
+  isInQuestion: isInQuestion === true,
   swaps: values.map(({ words, item, standIn }): Swap => ({ words, item, standIn })),
 });
 /** `others`: with how often each value stands there. */
@@ -86,6 +90,30 @@ export const waitingOf = (r: Reader, { tombstone }: Job): string[] =>
 export function take(t: Tx, key: string): Waiting | null {
   const row = t.prepare('DELETE FROM meta WHERE key = ? RETURNING value').get([key]);
   return row === undefined ? null : parsed<Waiting>(row);
+}
+/** What was sealed of the words of others, and is written with them later. A new key for the item needs it as well. */
+export interface Sealed {
+  key: string;
+  source: Source;
+  said: string;
+}
+export const sealedOf = (r: Reader, item: string, version: number): Sealed[] =>
+  r
+    .prepare(
+      `SELECT m.key, m.value -> '$.source' AS source, i.value ->> '$.said' AS said
+       FROM meta m, json_each(m.value, '$.items') i
+       WHERE m.key GLOB '${KEY}*:*' AND i.value ->> '$.item' = ? AND i.value ->> '$.version' = ? ORDER BY m.key`,
+    )
+    .all([item, version])
+    .map((x) => ({ key: String(x['key']), source: parsedOf(x['source']), said: String(x['said']) }));
+/** It is sealed anew. False: it is on no list any more, as it was written meanwhile. */
+export function sealAnew(t: Tx, { key, said }: Sealed, next: string): boolean {
+  const row = t.prepare('SELECT value FROM meta WHERE key = ?').get([key]);
+  if (row === undefined) return false;
+  const { source, items } = parsed<Waiting>(row);
+  const now: Waiting = { source, items: items.map((i) => (i.said === said ? { ...i, said: next } : i)) };
+  t.prepare('UPDATE meta SET value = ? WHERE key = ?').run([JSON.stringify(now), key]);
+  return true;
 }
 /** Whether each item is still in the vault. The owner can say meanwhile that it is no secret. */
 export const areThere = (r: Reader, { values }: Job): boolean => goneOf(r, values).size === 0;

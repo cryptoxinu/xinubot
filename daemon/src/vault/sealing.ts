@@ -17,10 +17,12 @@ import type { Clock } from '../ports.ts';
 import { put } from '../redact/edits.ts';
 import { placeholder } from '../redact/patterns.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
+import { checkPaper } from './asks.ts';
 import { type TextRange, standIn } from './chip.ts';
 import { type Gathered, type Place, LONGER, brandOf, isMore, valueOf } from './gather.ts';
-import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
+import { type Outline, type SealedItem, type Take, knownFor, shownAs } from './items.ts';
 import { KINDS } from './kinds.ts';
+import { sealsFor } from './rekey.ts';
 import { atMost, isAddress, isStrong } from './text.ts';
 
 /*
@@ -60,6 +62,7 @@ const MOST_CHARS = 1024 * 1024;
 const MOST_PLACES = 1000;
 /** So many other messages in one call. A value that stands in more of them takes more calls (LC-36). */
 const MOST_OTHERS = 199;
+const LONGEST_TITLE = 200;
 const SLOW_MS = 200;
 /** How far back the thread is looked through for the site it is about. */
 const MESSAGES_BACK = 20;
@@ -104,7 +107,10 @@ export class Sealing {
     });
     const others = groups.map((_, i) => [...inParts(o.elsewhere?.[i] ?? [], MOST_OTHERS)]);
     const parts = groups.map((g, i): VaultSealItem =>
-      sealItem(g, texts, newId('itm'), { known: known[i] ?? [], elsewhere: others[i]?.[0] }),
+      sealItem(g, texts, {
+        ...{ item: newId('itm'), title: outlines[i]?.title ?? '', known: known[i] ?? [] },
+        elsewhere: others[i]?.[0],
+      }),
     );
     FAULT: await faultAt('intake.before_seal');
     const answers = await this.#ask(
@@ -142,8 +148,13 @@ export class Sealing {
     const sealed: VaultSealed[] = [];
     try {
       if (helper === null) throw unavailable();
+      await checkPaper(this.#o.store(), helper, clock);
       for (const items of inParts(parts, MOST_ITEMS)) {
-        const answer = await helper.call('vault.seal', { op: input.op, space: input.space, items });
+        const ownerPub = this.#o.store().readTx(sealsFor);
+        const answer = await helper.call('vault.seal', {
+          ...{ op: input.op, space: input.space, items },
+          ...(ownerPub === undefined ? {} : { ownerPub }),
+        });
         sealed.push(...answer.items);
         if (answer.items.length !== items.length) throw unavailable();
       }
@@ -246,7 +257,7 @@ export class Sealing {
       });
     };
     const answer = await ask().catch((e: unknown) => {
-      if (e instanceof XinuError && e.code === 'needs_device') throw tooLate(take.isInFile);
+      if (e instanceof XinuError && e.code === 'needs_device') throw new XinuError('needs_device', take.late);
       this.#o.log().error('vault.put_back_failed', e);
       throw new XinuError(
         'vault_unavailable',
@@ -257,11 +268,10 @@ export class Sealing {
     return answer.said;
   }
 
-  /** The item is gone. The helper holds nothing of it for longer than 10 minutes, so a failure is only logged. */
-  async forget(item: string): Promise<void> {
+  countForgotten(): void {
     this.#count.forgotten += 1;
-    await this.#forget(item);
   }
+  /** Of a value that was never written. The helper holds nothing of it for longer than 10 minutes. */
   async #forget(item: string): Promise<void> {
     try {
       await this.#o.helper()?.call('vault.forget', { item });
@@ -392,14 +402,25 @@ const isSameName = (title: string, host: string): boolean =>
 function sealItem(
   g: Gathered,
   texts: readonly string[],
-  item: string,
-  { known, elsewhere = [] }: { known: VaultKnown[]; elsewhere?: readonly MessageWords[] | undefined },
+  {
+    item,
+    title,
+    known,
+    elsewhere = [],
+  }: {
+    item: string;
+    title: string;
+    known: VaultKnown[];
+    elsewhere?: readonly MessageWords[] | undefined;
+  },
 ): VaultSealItem {
   const said = g.places.map((p) => texts[p.block]?.slice(p.start, p.end) ?? '');
   if (said.length > MOST_PLACES)
     throw new XinuError('invalid_argument', 'The same value stands here too often to save. Send it once.');
+  // Bound into the seal, so that a device can tell what it opens from what it is called here (VK-15).
+  const name = atMost(title === '' ? KINDS[g.kind].title : title, LONGEST_TITLE);
   return {
-    ...{ item, kind: g.kind, fields: valuesOf(g, texts), said, known },
+    ...{ item, kind: g.kind, title: name, fields: valuesOf(g, texts), said, known },
     ...(g.isHeld === true ? { held: true } : {}),
     ...(elsewhere.length === 0 ? {} : { elsewhere: elsewhere.map((w) => [...w]) }),
   };

@@ -38,7 +38,7 @@ import XinuSync
     }
     #expect(await model.save(.string("contacted"), in: stage, of: row) == .conflict)
 
-    let conflict = try #require(model.conflict)
+    let conflict = try #require(model.conflicts(of: alder).first)
     #expect(conflict.yours == .string("contacted"))
     #expect(conflict.now == .string("passed"))
     #expect(conflict.also.map(\.field.name) == ["next_step_due"])
@@ -60,11 +60,13 @@ import XinuSync
     #expect(await model.save(.string("contacted"), in: stage, of: row) == .conflict)
     // A still newer change is asked about again, even though this device has read it by now.
     host.before = { host.change(alder, ["stage": .string("lead")]) }
-    #expect(await model.takeMine() == .conflict)
-    #expect(model.conflict?.now == .string("lead"))
+    let first = try #require(model.conflicts(of: alder).first)
+    #expect(await model.takeMine(first) == .conflict)
+    let second = try #require(model.conflicts(of: alder).first)
+    #expect(second.now == .string("lead"))
     #expect(host.page.rows[0].data["stage"] == .string("lead"))
-    #expect(await model.takeMine() == .saved)
-    #expect(model.conflict == nil)
+    #expect(await model.takeMine(second) == .saved)
+    #expect(model.conflicts(of: alder).isEmpty)
     #expect(host.page.rows[0].data["stage"] == .string("contacted"))
     #expect(model.copy?.row(alder)?.rev == 4)
   }
@@ -75,13 +77,13 @@ import XinuSync
     let row = try #require(copy.row(alder))
     host.before = { host.change(alder, ["stage": .string("passed")]) }
     #expect(await model.save(.string("contacted"), in: field("stage"), of: row) == .conflict)
-    let asked = model.conflict
+    let asked = try #require(model.conflicts(of: alder).first)
     host.isCutOff = true
-    #expect(await model.takeMine() == .failed)
-    #expect(model.refusal != nil)
-    #expect(model.conflict == asked)
+    #expect(await model.takeMine(asked) == .failed)
+    #expect(model.refusal(asked.id) != nil)
+    #expect(model.conflicts(of: alder) == [asked])
     host.isCutOff = false
-    #expect(await model.takeMine() == .saved)
+    #expect(await model.takeMine(asked) == .saved)
     #expect(host.page.rows[0].data["stage"] == .string("contacted"))
   }
 
@@ -91,8 +93,8 @@ import XinuSync
     let row = try #require(copy.row(alder))
     host.before = { host.change(alder, ["stage": .string("passed")]) }
     await model.save(.string("lead"), in: field("stage"), of: row)
-    model.keepTheirs()
-    #expect(model.conflict == nil)
+    model.keepTheirs(try #require(model.conflicts(of: alder).first))
+    #expect(model.conflicts(of: alder).isEmpty)
     #expect(host.sent.count == 1)
     #expect(model.copy?.row(alder)?.data["stage"] == .string("passed"))
   }
@@ -121,7 +123,7 @@ import XinuSync
     let row = try #require(copy.row(alder))
     host.before = { host.change(alder, ["stage": .string("passed")]) }
     #expect(await model.save(.string("passed"), in: field("stage"), of: row) == .saved)
-    #expect(model.conflict == nil)
+    #expect(model.conflicts(of: alder).isEmpty)
   }
 
   @Test func aFigureOfTheCompanyIsNotChangedInItsTable() async throws {
@@ -172,10 +174,10 @@ import XinuSync
     host.before = { host.change(alder, ["stage": .string("passed")]) }
     let row = try #require(copy.row(alder))
     await model.save(.string("lead"), in: field("stage"), of: row)
-    #expect(model.conflict != nil)
-    host.trackerPurges += 1
+    #expect(!model.conflicts(of: alder).isEmpty)
+    host.purges += 1
     #expect(model.copy == nil)
-    #expect(model.conflict == nil)
+    #expect(model.conflicts(of: alder).isEmpty)
     await model.load()
     #expect(model.copy != nil)
   }
@@ -218,7 +220,9 @@ import XinuSync
     let host = TrackerRows.dealsHost()
     host.others = [("personal", "pipeline"), ("personal", "books")]
     let trackers = TrackersModel(host: host)
-    #expect(await trackers.space(of: "books", record: nil) == "personal")
+    // One of this name is not the one that is meant, only because it is the only one.
+    #expect(await trackers.space(of: "books", record: nil) == nil)
+    #expect(trackers.spaces(of: "books") == ["personal"])
     #expect(await trackers.space(of: "pipeline", record: nil) == nil)
     #expect(await trackers.space(of: "pipeline", record: alder) == "work")
   }

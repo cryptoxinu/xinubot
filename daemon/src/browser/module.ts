@@ -66,7 +66,16 @@ export function browserModule(o: BrowserOptions): DaemonModule {
   return {
     name: 'browser',
     core: false,
-    requires: ['toolRegistry', 'leases', 'quotas', 'workspace', 'pathGuard', 'ladder', 'egressProxy'],
+    requires: [
+      'toolRegistry',
+      'leases',
+      'quotas',
+      'workspace',
+      'downloads',
+      'pathGuard',
+      'ladder',
+      'egressProxy',
+    ],
     wire(h) {
       const { clock } = h;
       const store = () => h.store;
@@ -87,6 +96,7 @@ export function browserModule(o: BrowserOptions): DaemonModule {
         start: (how) => Chrome.start(chrome, how),
         leases: () => h.port('leases'),
         quotas: () => h.port('quotas'),
+        downloads: () => h.port('downloads'),
         blobs: () => h.port('blobs'),
         http: () => http,
         helper: () => h.optional('helper'),

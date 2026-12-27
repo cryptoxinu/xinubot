@@ -159,9 +159,6 @@ export class Late {
   undo(s: Settled): Promise<void> {
     return this.#o.sealing.undo(s);
   }
-  async forget(items: readonly string[]): Promise<void> {
-    for (const item of items) await this.#o.sealing.forget(item);
-  }
 
   #isKept(text: string, at: { start: number; end: number }, { threadId }: Said): boolean {
     return this.#o.redactor().isKept(text, at, threadId);
@@ -191,8 +188,13 @@ export class Late {
     const texts = textsOf(m.blocks);
     const groups = this.#o.belongs.of({ thread, source }, m.blocks, m.groups);
     const open = openIn(groups, texts);
-    const { others, isStill } = await elsewhere(store(), said, { open, groups }, (text, at, threadId) =>
-      this.#o.redactor().isKept(text, at, threadId),
+    // What a device that may be a stranger's says changes no other words of the owner, as nothing could take that back.
+    const spread = said.stranger === undefined ? open : [];
+    const { others, isStill } = await elsewhere(
+      store(),
+      said,
+      { open: spread, groups },
+      (text, at, threadId) => this.#o.redactor().isKept(text, at, threadId),
     );
     const { sealed, stamp } = await sealing.seal({ op, space, thread }, m.blocks, texts, groups, {
       elsewhere: wordsOf(others, groups),

@@ -136,7 +136,7 @@ export class Withdrawals {
    * and the transaction the vault must stay as it is.
    */
   look(
-    o: Omit<Words, 'swaps' | 'others'>,
+    o: Omit<Words, 'swaps' | 'others' | 'isInQuestion'>,
     values: readonly { words: string; title: string }[],
   ): Promise<Looked> {
     const swaps = values.map(({ words, title }) => ({ words, item: '', standIn: `[vault: ${title}]` }));

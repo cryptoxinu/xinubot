@@ -5,38 +5,14 @@ import XinuProtocol
 
 /// The one question of a change: what the value is to be. How it is asked follows the type of the field.
 struct TrackerQuestion: View {
-  let asked: TrackerRowPage.Asked
+  /// What the owner has written so far lies with the page, so that it is still there after a moment without rows.
+  @Binding var asked: TrackerAsked
   let model: TrackerModel
   let copy: TrackerCopy
   let cancel: () -> Void
   let done: (TrackerModel.Saved) -> Void
-  /// What stands in the entry, or the option or the person that is picked.
-  @State private var text: String
-  @State private var date: Date
-  @State private var zone: String
   @FocusState private var typing: Bool
   @Environment(\.locale) private var locale
-
-  init(
-    asked: TrackerRowPage.Asked, model: TrackerModel, copy: TrackerCopy,
-    cancel: @escaping () -> Void, done: @escaping (TrackerModel.Saved) -> Void
-  ) {
-    (self.asked, self.model, self.copy) = (asked, model, copy)
-    (self.cancel, self.done) = (cancel, done)
-    let was = asked.row.data[asked.field.name]
-    let time = PlaceTime(was)
-    var day: Date?
-    if case .string(let text)? = was { day = PlaceTime.date("\(text)T00:00") }
-    _text = State(initialValue: TrackerEntry.text(was, asked.field))
-    _date = State(initialValue: time.flatMap { PlaceTime.date($0.shown) } ?? day ?? Self.today)
-    _zone = State(initialValue: time?.zone.identifier ?? TimeZone.current.identifier)
-  }
-
-  /// Now on the clock of this device, read as if it were that of Greenwich, as the entry shows every time.
-  private static var today: Date {
-    let now = Date.now
-    return now.addingTimeInterval(TimeInterval(TimeZone.current.secondsFromGMT(for: now)))
-  }
 
   var body: some View {
     let read = self.read
@@ -48,12 +24,12 @@ struct TrackerQuestion: View {
       if case .problem(let words) = read {
         note(words, Tint.text2).accessibilityIdentifier("tracker.entry.problem")
       }
-      if let refusal = model.refusal {
+      if let refusal = model.refusal(asked.spot) {
         note(refusal, Tint.danger).accessibilityIdentifier("tracker.refusal")
       }
       if let why { note(why, Tint.text2).accessibilityIdentifier("tracker.why_not") }
       Acts {
-        if was != nil, !copy.head.key.contains(asked.field.name) {
+        if was != nil, copy.mayEmpty(asked.field, of: asked.row) {
           WordButton("Leave it empty", id: "tracker.clear") { save(.null) }
             .disabled(why != nil || model.isSaving)
         }
@@ -70,19 +46,14 @@ struct TrackerQuestion: View {
     .accessibilityElement(children: .contain).accessibilityIdentifier("tracker.question")
   }
 
-  private var was: JSONValue? {
-    asked.row.data[asked.field.name].flatMap { $0 == .null ? nil : $0 }
-  }
+  private var was: JSONValue? { asked.was }
 
   private var read: TrackerEntry.Read {
-    switch asked.field.type {
-    case .select, .person: .value(text.isEmpty ? .null : .string(text))
-    case .date: .value(.string(String(PlaceTime.words(date).prefix(10))))
-    case .datetime:
-      .value(
-        .object(["local": .string(PlaceTime.words(date)), "timeZone": .string(zone)]))
-    default: TrackerEntry.read(text, asked.field, was: was, locale: locale)
+    let read = asked.read(locale)
+    guard read == .value(.null), was != nil, !copy.mayEmpty(asked.field, of: asked.row) else {
+      return read
     }
+    return .problem(TrackerWords.names)
   }
 
   private func isChange(_ read: TrackerEntry.Read) -> Bool {
@@ -120,7 +91,7 @@ struct TrackerQuestion: View {
       picker(name, [.date, .hourAndMinute])
       zones
     default:
-      TextField(name, text: $text, axis: .vertical)
+      TextField(name, text: $asked.text, axis: .vertical)
         .focused($typing).font(Letters.message).entryLook()
         .autocorrectionDisabled(asked.field.type != .text)
         .accessibilityIdentifier("tracker.entry")
@@ -131,16 +102,16 @@ struct TrackerQuestion: View {
     VStack(alignment: .leading, spacing: 0) {
       ForEach(all, id: \.id) { answer in
         AnswerRow(
-          Text(MarkedText.attributed(answer.name)), isPicked: text == answer.id,
+          Text(MarkedText.attributed(answer.name)), isPicked: asked.text == answer.id,
           id: "tracker.answer.\(answer.id)"
-        ) { text = answer.id }
+        ) { asked.text = answer.id }
       }
     }
   }
 
   /// It works on the clock of the place, so this device must not move the time to its own zone.
   private func picker(_ name: String, _ parts: DatePickerComponents) -> some View {
-    DatePicker(selection: $date, displayedComponents: parts) {
+    DatePicker(selection: $asked.date, displayedComponents: parts) {
       Text(parts == .date ? "Day" : "Day and time")
     }
     .environment(\.timeZone, .gmt).environment(\.calendar, Self.calendar)
@@ -157,15 +128,15 @@ struct TrackerQuestion: View {
   private var zones: some View {
     Sentence {
       Text("On the clock of")
-      InlinePill(PlaceTime.town(of: zone), id: "tracker.zone") {
+      InlinePill(PlaceTime.town(of: asked.zone), id: "tracker.zone") {
         ForEach(nearZones, id: \.self) { name in
-          Button(PlaceTime.town(of: name)) { zone = name }
+          Button(PlaceTime.town(of: name)) { asked.zone = name }
         }
         Menu("Another place") {
           ForEach(Self.regions, id: \.name) { region in
             Menu(region.name) {
               ForEach(region.zones, id: \.self) { name in
-                Button(PlaceTime.town(of: name)) { zone = name }
+                Button(PlaceTime.town(of: name)) { asked.zone = name }
               }
             }
           }
@@ -177,10 +148,7 @@ struct TrackerQuestion: View {
 
   /// Those that this tracker already has, and that of this device.
   private var nearZones: [String] {
-    let used = copy.rows.flatMap { row in
-      copy.head.fields.compactMap { PlaceTime(row.data[$0.name])?.zone.identifier }
-    }
-    return Set(used + [zone, TimeZone.current.identifier]).sorted {
+    Set(copy.zones + [asked.zone, TimeZone.current.identifier]).sorted {
       PlaceTime.town(of: $0) < PlaceTime.town(of: $1)
     }
   }

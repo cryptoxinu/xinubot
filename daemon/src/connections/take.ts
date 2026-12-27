@@ -1,14 +1,15 @@
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
-import type { Attempt, Attempts, Passed } from './attempt.ts';
+import type { Attempt, Attempts, Passed, Staged } from './attempt.ts';
+import { untyped } from './bundle.ts';
 import { family } from './cards.ts';
 import type { Health } from './health.ts';
 import { plain } from './identity.ts';
 import { ConnectionError } from './oauth.ts';
 import type { Parts } from './parts.ts';
-import { allGuards, descriptorNamed, descriptorNow } from './registry.ts';
-import { type Access, deadlinesOf } from './renewal.ts';
+import { allGuards, descriptorNamed, descriptorNow, descriptorOf } from './registry.ts';
+import { type Access, deadlinesOf, draftOf } from './renewal.ts';
 import { changeRow, findRow, holderOf, partRows, rowOf, stateOf, stillHolds } from './rows.ts';
 import type { Account, ConnectionReason, SignInAnswer, Use } from './types.ts';
 
@@ -45,18 +46,61 @@ export class Taking {
     if (reason !== null) throw new ConnectionError(reason);
   }
 
-  /** Puts new access in force beside the old, and takes the old out (rule 49). */
+  /** Whether the owner has yet to sign for this service. Then nothing of a first sign-in is stored (L36 rule 34). */
+  async waits(rootId: string): Promise<boolean> {
+    const root = this.#p.store().readTx((r) => rowOf(r, rootId));
+    return stateOf(root).inForce === 0 && (await descriptorOf(root))?.isUnsigned?.(root) === true;
+  }
+  /** Keeps new access in memory for the signature. The row says whose it is and what it has read, for the sheet. */
+  async stage(attempt: Attempt, x: Staged, space?: string): Promise<SignInAnswer> {
+    const { clock, store } = this.#p;
+    const keep = x.keep ?? (await this.#readFor(attempt, x));
+    // From here on it is in the access that waits.
+    await this.#p.bundles.change(attempt.rootId, untyped);
+    attempt.root = store().tx((t) => {
+      const root = this.still(t, attempt);
+      if (x.from === undefined) this.#mustBeFree(t, root, x);
+      const c = stateOf(root);
+      this.guard(space ?? root.space, c.service);
+      const shown = x.identity === null ? undefined : plain(x.identity.shown);
+      changeRow(t, clock, root.id, {
+        ...(space === undefined ? {} : { space }),
+        ...(shown === undefined || c.named === true ? {} : { label: shown }),
+        connection: {
+          ...{ staged: { at: x.at }, reason: undefined, guide: undefined, setupStep: undefined },
+          ...{ leadsTo: undefined, shown },
+        },
+      });
+      keep?.(t);
+      return rowOf(t, root.id);
+    });
+    return this.#attempts.stage(attempt, { ...x, keep });
+  }
+  /** Of a row beside the one that the proof was for: what this access may see is on its sheet as well. */
+  async #readFor(attempt: Attempt, x: Passed): Promise<Passed['keep']> {
+    const root = this.#p.store().readTx((r) => rowOf(r, attempt.rootId));
+    const d = await descriptorOf(root);
+    // Of one that is signed before anything is read, there is nothing to show yet.
+    if (d === null || d.signIn === 'none') return undefined;
+    return (await d.proof(root, draftOf(x.slot))).keep;
+  }
+  /** A new account is taken in only once. The same person is not a new one. */
+  #mustBeFree(t: Tx, root: Account, { key }: Passed): void {
+    if (key === null || root.identityKey === key) return;
+    const holder = holderOf(t, key);
+    if (holder !== null) throw new ConnectionError('already_connected', { accountId: holder.id });
+  }
+
+  /** Puts new access in force beside the old, and takes the old out (rule 49). Before the signature it waits. */
   async take(attempt: Attempt, x: Passed, space?: string): Promise<SignInAnswer> {
+    if (await this.waits(attempt.rootId)) return this.stage(attempt, x, space);
     const back = await this.#p.bundles.add(attempt.rootId, x.slot, x.registration, {
       inForce: () => this.inForceNow(attempt.rootId),
       commit: (n) =>
         this.#p.store().tx((t) => {
           const root = this.still(t, attempt);
-          // A new account is taken in only while the guards let one in. The same person is not a new one.
-          if (x.key !== null && root.identityKey !== x.key) {
-            const holder = holderOf(t, x.key);
-            if (holder !== null) throw new ConnectionError('already_connected', { accountId: holder.id });
-          }
+          this.#mustBeFree(t, root, x);
+          // It is let in only while the guards let one in.
           if (stateOf(root).inForce === 0) this.guard(space ?? root.space, stateOf(root).service);
           return this.inForce(t, attempt, x, n, space);
         }),
@@ -113,11 +157,12 @@ export class Taking {
       ...(shown === undefined || c.named === true ? {} : { label: shown }),
       connection: {
         ...{ inForce: n, reason: undefined, slotsUnknown: undefined, guide: undefined, setupStep: undefined },
+        staged: undefined,
         // Whoever ended what was left at the service ended this one with it, and signs in again now.
         ...(root.state === 'ok' ? {} : { left: undefined }),
         ...{
           lastCheck: now,
-          deadlines: deadlinesOf(x.slot.tokens, lasts, now),
+          deadlines: deadlinesOf(x.slot.tokens, lasts, x.at),
           ...(shown === undefined ? {} : { shown }),
         },
         ...(open.length === 0 ? {} : { entries }),

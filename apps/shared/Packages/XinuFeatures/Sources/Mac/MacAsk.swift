@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// What a key asked for. The window asks about it once more before anything happens.

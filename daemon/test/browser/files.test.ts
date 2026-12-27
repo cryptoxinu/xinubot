@@ -7,14 +7,16 @@ import { type TestContext, test } from 'node:test';
 import type { Download, Page } from 'playwright-core';
 import { TabFiles } from '../../src/browser/files.ts';
 import type { PageView } from '../../src/browser/tabs.ts';
+import { Downloads } from '../../src/engine/downloads.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
 
 function lab(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'xinu-files-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  const downloads = new Downloads(join(root, 'quarantine'));
   const files = new TabFiles({
     ...{ clock: new FakeClock(), quarantine: join(root, 'quarantine'), scratch: join(root, 'scratch') },
-    room: () => undefined,
+    ...{ room: () => undefined, allowance: () => downloads },
   });
   mkdirSync(files.downloads, { recursive: true });
   const cancelled: string[] = [];

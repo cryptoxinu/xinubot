@@ -28,7 +28,7 @@
       ).kind
       let fromBot = [
         "text", "question", "file", "progress", "table", "trip", "view", "digest", "files",
-        "screen_help",
+        "screen_help", "secret_form",
       ]
       .contains(kind)
       return CardRecord(
@@ -121,6 +121,18 @@
             LookedPlace(label: "Your space Work", state: .otherSpace, found: 0),
           ], waits: waits && !isEmpty ? true : nil, chosen: chosen, problem: problem))
     }
+
+    public static let secretForm = CardRecord.Body.secretForm(
+      SecretFormCard(
+        itemKind: .login,
+        fields: [
+          VaultFieldShown(name: "user", secret: false),
+          VaultFieldShown(name: "password", secret: true),
+        ], why: "To sign in at rail.example for the Sunday train.", bot: "poppy"))
+    public static let outsideForm = CardRecord.Body.secretForm(
+      SecretFormCard(
+        itemKind: .code, fields: [VaultFieldShown(name: "code", secret: true)],
+        why: "For the gate at the cabin.", bot: "poppy", outside: true))
 
     public static let table = CardRecord.Body.table(
       TableCard(
@@ -901,18 +913,27 @@
     public static let people: [Slug: [FakePeople.Person]] = [
       "personal": [
         FakePeople.Person(
-          "ent_orla", "Orla Quist", ["orla@quist.example", "+442079460101"], audience: "friend",
-          isConfirmed: true),
-        FakePeople.Person("ent_studio", "studio@quist.example", ["studio@quist.example"]),
+          "ent_orla", "Orla Quist", ["orla@quist.example", "+442079460101"],
+          nameFrom: .addressBook, audience: "friend", isConfirmed: true),
+        FakePeople.Person(
+          "ent_studio", "studio@quist.example", ["studio@quist.example"], nameFrom: .message),
         FakePeople.Person(
           "ent_mara", "Mara Lind", ["mara@example.com", "mara.lind@north.example"],
-          audience: "family", isConfirmed: true, voicePin: "personal-friend"),
+          nameFrom: .owner, audience: "family", isConfirmed: true, voicePin: "personal-friend"),
         FakePeople.Person("ent_kim", "Kim", ["+12025550143"], audience: "friend"),
       ],
       "work": [
         FakePeople.Person(
-          "ent_tom", "Tom Barr", ["tom@barr.example"], audience: "colleague", isConfirmed: true)
+          "ent_tom", "Tom Barr", ["tom@barr.example"], nameFrom: .addressBook,
+          audience: "colleague", isConfirmed: true)
       ],
+    ]
+
+    public static let others: [Slug: [EntityOther]] = [
+      "personal": [
+        EntityOther(entityId: "ent_market", kind: .place, name: "Harbour Market"),
+        EntityOther(entityId: "ent_pottery", kind: .org, name: "Quist Pottery", nameFrom: .owner),
+      ]
     ]
 
     public static func notice(
@@ -1067,6 +1088,19 @@
           .question(QuestionCard(prompt: "?", allowFreeText: true, answer: trick)),
           .question(
             QuestionCard(prompt: Self.lookAlike, options: ["Approve", trick], allowFreeText: false)),
+        ]
+      case .secretForm:
+        return [
+          Self.secretForm, Self.outsideForm,
+          .secretForm(SecretFormCard(itemKind: .note, fields: [], why: "")),
+          .secretForm(
+            SecretFormCard(
+              itemKind: .unknown("retina"),
+              fields: [VaultFieldShown(name: word, secret: true)], why: long, bot: trick)),
+          .secretForm(
+            SecretFormCard(
+              itemKind: .login, fields: [], why: trick,
+              saved: VaultChip(item: "itm_1", kind: .login, title: trick, hint: VaultHint()))),
         ]
       case .draft:
         var many = Self.mail

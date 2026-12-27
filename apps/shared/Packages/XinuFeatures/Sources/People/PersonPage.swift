@@ -23,7 +23,7 @@ struct PersonPage: View {
     self.stage = stage
     self.go = go
     _model = State(initialValue: PersonModel(id, in: space, workspace))
-    _others = State(initialValue: PeopleModel(workspace, space: space))
+    _others = State(initialValue: PeopleModel(workspace, space: space, into: id))
     _voices = State(initialValue: VoicesModel(workspace))
   }
 
@@ -35,6 +35,7 @@ struct PersonPage: View {
           OfflinePeople(isKnown: model.person != nil)
         }
         if let person = model.person {
+          if model.hasChanged { PersonChanged() }
           step(person)
         } else if model.isGone {
           Text("Your bots do not know this person any more.")
@@ -52,7 +53,7 @@ struct PersonPage: View {
       }
       .padding(.top, Space.l)
     } buttons: {
-      switch model.step {
+      switch model.person == nil ? .looking : model.step {
       case .looking: EmptyView()
       case .picking: cancel
       case .joining:
@@ -65,14 +66,19 @@ struct PersonPage: View {
         cancel
       }
     }
-    .rereads(workspace, stage) {
+    .task { await model.showCopy() }
+    .onChange(of: workspace.purges) {
+      model.letGo()
+      others.letGo()
+    }
+    .rereads(workspace, stage, on: workspace.readings()) {
       await model.read()
       await voices.read()
       if model.step == .picking { await others.read() }
     }
   }
 
-  private var isIdle: Bool { workspace.link.isLive && !model.isBusy }
+  private var isIdle: Bool { workspace.link.isLive && !model.isBusy && model.canChange }
 
   private var cancel: some View {
     WordButton("Cancel", id: "person.cancel") { turn(to: .looking) }.disabled(model.isBusy)
@@ -102,7 +108,22 @@ struct PersonPage: View {
       ) { turn(to: .joining($0)) }
     case .joining(let other): JoinWords(into: person, from: other) { voices.name(of: $0) }
     case .splitting(let picked):
-      SplitWords(person: person, picked: picked) { model.toggle($0) }
+      SplitWords(
+        person: person, picked: picked,
+        after: model.preview.map {
+          PersonWords.afterSplitting($0.parts) { voices.name(of: $0) }
+        } ?? []
+      ) { model.toggle($0) }
+      .task(id: model.question) { await model.readPreview() }
+      if model.question != nil, model.preview == nil, let problem = model.previewProblem,
+        workspace.link.isLive
+      {
+        VStack(alignment: .leading, spacing: Space.s) {
+          Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.text2)
+          QuietAction(.tryNow, id: "person.split.again") { Task { await model.readPreview() } }
+        }
+        .padding(.horizontal, Space.page)
+      }
     }
   }
 
@@ -125,7 +146,12 @@ struct PersonPage: View {
   private func turn(to step: PersonModel.Step) {
     isTyping = false
     withAnimation(Motion.unless(reduceMotion, Motion.settle)) { model.step = step }
-    if step == .picking { Task { await others.read() } }
+    switch step {
+    case .picking: Task { await others.read() }
+    // The list may be older than the person of this page.
+    case .joining: Task { await model.read() }
+    case .looking, .splitting: break
+    }
   }
 
   private func run(_ work: @escaping @MainActor () async throws -> Void) {
@@ -141,6 +167,17 @@ enum PersonAct {
   /// Nil: the one that goes with who they are.
   case voice(Slug?)
   case join, split
+}
+
+/// Above what the owner decides on, when it is no longer what they had before them.
+struct PersonChanged: View {
+  var body: some View {
+    Text("Something has changed since you opened this. This is how it is now, so decide again.")
+      .font(Letters.second).foregroundStyle(Tint.text2)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, Space.page)
+      .accessibilityIdentifier("person.changed")
+  }
 }
 
 private struct StepHead: View {
@@ -169,6 +206,7 @@ struct PersonRecord: View {
       VStack(alignment: .leading, spacing: Space.xs) {
         Text(address: MarkedText.attributed(PersonWords.name(person)))
           .font(Letters.title).foregroundStyle(Tint.ink).accessibilityAddTraits(.isHeader)
+        Text(verbatim: PersonWords.source(person)).font(Letters.second).foregroundStyle(Tint.text2)
         Text(verbatim: PersonWords.kind(person)).font(Letters.second).foregroundStyle(Tint.text2)
       }
       .fixedSize(horizontal: false, vertical: true)
@@ -265,6 +303,7 @@ struct JoinWords: View {
         Text(address: MarkedText.attributed(PersonWords.address(handle)))
       }
       if person.handles.isEmpty { Text("No address yet") }
+      Text(verbatim: PersonWords.source(person))
       Text(verbatim: PersonWords.kind(person))
       if let pin = person.voicePin { Text(verbatim: "Voice: \(voice(pin))") }
     }
@@ -281,6 +320,8 @@ struct JoinWords: View {
 struct SplitWords: View {
   let person: KnownPerson
   let picked: Set<KnownPerson.Handle>
+  /// What each of the two will have. Empty until the Mac has said it.
+  let after: [String]
   let toggle: (KnownPerson.Handle) -> Void
 
   var body: some View {
@@ -303,7 +344,7 @@ struct SplitWords: View {
         .font(Letters.second).foregroundStyle(Tint.text2).padding(.horizontal, Space.page)
         .accessibilityIdentifier("person.all_picked")
       }
-      WhatChanges(lines: PersonWords.afterSplitting(person, picked))
+      WhatChanges(lines: after)
     }
   }
 }

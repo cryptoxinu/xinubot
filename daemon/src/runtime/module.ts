@@ -161,7 +161,6 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         'planner',
         new Planner({
           store,
-          clock,
           models: () => h.optional('botModels'),
           lane: (model) => (canRun(model) ? 'runtime' : null),
           laneModel,

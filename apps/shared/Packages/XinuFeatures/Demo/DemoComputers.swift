@@ -13,10 +13,11 @@
     let daemon: FakeDaemon
     public static let booking: ComputerId = "cmp_browser_personal"
     public static let asleep: ComputerId = "cmp_browser_work"
+    public static let mac: ComputerId = "cmp_mac_personal"
     public static let size = (width: 1280, height: 800)
 
     /// `kind`: "taken", "check", "waits" and "away" stand for another device, a check of the site, a computer that has
-    /// to be given back, and one that cannot start.
+    /// to be given back, and one that cannot start. "mac.<how it is>" adds the own Mac of the bots.
     func fill(_ kind: String, run: RunId) async {
       let now = Date().millis
       let work = ComputerWork(bot: "poppy", runId: run, task: "Booking the table")
@@ -55,8 +56,28 @@
           id: Self.asleep, source: "browser", space: "work", name: "The computer for work",
           machine: "Mac", state: .asleep, control: still), picture: picture, size: Self.size)
       if kind == "away" { (other.info.state, other.info.reason) = (.unavailable, .diskLow) }
-      let all = [booking, other]
+      let mac = kind.hasPrefix("mac.") ? [Self.own(String(kind.dropFirst(4)), still)] : []
+      let all = [booking, other] + mac
       await daemon.turn { $0.computers = all }
+    }
+
+    /// As `daemon/src/desk/source.ts` tells of it, in each of its states.
+    private static func own(_ kind: String, _ control: ControlState) -> FakeComputer {
+      let (state, reason): (ComputerState, ErrorCode?) =
+        switch kind {
+        case "starting": (.starting, nil)
+        case "awake": (.awake, nil)
+        case "busy": (.asleep, .hostBusy)
+        case "failed": (.unavailable, .toolFailed)
+        case "no_view": (.unavailable, .unsupported)
+        default: (.asleep, nil)
+        }
+      return FakeComputer(
+        ComputerInfo(
+          id: mac, source: "mac", space: "personal", name: "Mac (Personal)", machine: mac,
+          state: state, reason: reason, startsWithinMs: 60_000,
+          size: ComputerSize(width: 1440, height: 900, scale: 1), control: control), picture: page,
+        size: size)
     }
 
     /// A page on which a table is chosen, as large as the window of the bot.

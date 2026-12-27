@@ -59,7 +59,19 @@ export const WHOLE: ReadonlySet<string> = new Set([
 export const FORM: ReadonlySet<string> = new Set([
   ...['approvalKeyId', 'at', 'audienceDigest', 'body', 'bot', 'brand', 'bundleId', 'by', 'candidates'],
   ...['card', 'cause', 'claimedBy', 'code', 'codeSource', 'commit', 'component', 'control', 'counts'],
-  ...['current', 'date', 'day', 'decidedBy', 'deviceId', 'emoji', 'ending', 'field', 'folderId', 'from'],
+  ...[
+    'current',
+    'date',
+    'day',
+    'decidedBy',
+    'deviceId',
+    'edge',
+    'emoji',
+    'ending',
+    'field',
+    'folderId',
+    'from',
+  ],
   ...['grantId', 'handoffId', 'icon', 'id', 'key', 'keyId', 'kind', 'language', 'letter', 'lines', 'lint'],
   ...['machine', 'marks', 'mediaType', 'membersDigest', 'messageId', 'model', 'nodeId', 'nonce', 'of'],
   ...['operation', 'origin', 'pick', 'privateSources', 'profile', 'provider', 'range', 'readAt', 'ref'],
@@ -75,6 +87,8 @@ export const FORM: ReadonlySet<string> = new Set([
   // Of what the owner signs: digests, ids, the names of tools and of a slot in the Keychain, and a site.
   ...['digest', 'domain', 'firingId', 'grants', 'mandateId', 'packages', 'pendingId', 'replaces', 'secret'],
   'tools',
+  // The id of a question to the phone, and by which way a draft goes out.
+  ...['askId', 'channel'],
   // Of a proposed way of doing something: what becomes of it, how its programs were tried, and the names of tools.
   ...['becomes', 'mark', 'trial', 'wants'],
 ]);

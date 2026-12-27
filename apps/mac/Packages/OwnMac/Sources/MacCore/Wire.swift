@@ -1,12 +1,14 @@
 import Darwin
 import Foundation
 
-/// The two ports of the socket device. Nothing else answers there.
+/// The ports of the socket device. Nothing else answers there.
 public enum LinkPort {
   /// At the host: the way out.
   public static let relay: UInt32 = 3128
   /// In the guest: its helper.
   public static let helper: UInt32 = 3129
+  /// In the guest: its helper, for what the view and the one folder ask. A helper without it refuses the connection.
+  public static let desk: UInt32 = 3130
 }
 
 /// The one page that the daemon's proxy answers itself. The helper asks for it through the way that all programs of the guest

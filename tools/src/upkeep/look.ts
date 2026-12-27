@@ -42,9 +42,14 @@ const newestOf = (out: readonly Out[]): Out | undefined =>
     (best, one) => (best && !isNewer(one.version, best.version) ? best : one),
     undefined,
   );
-/** Those that have been out for a week. */
-const aged = (out: readonly Out[], now: number): Out[] =>
-  out.filter(({ at }) => at !== undefined && Date.parse(at) <= now - AGED_MS);
+/** Those that have been out for a week. A day that cannot be read is an answer in a new form, and no "nothing new". */
+function aged(out: readonly { version: string; at?: unknown }[], now: number): Out[] {
+  return out.flatMap(({ version, at }) => {
+    const day = typeof at === 'string' ? Date.parse(at) : NaN;
+    if (typeof at !== 'string' || Number.isNaN(day)) throw new Error(`it says no day for ${version}`);
+    return day <= now - AGED_MS ? [{ version, at }] : [];
+  });
+}
 
 function newerThan(
   { kind, name, have }: Pick<Thing, 'kind' | 'name' | 'have'>,
@@ -61,37 +66,31 @@ interface Release {
   draft: boolean;
   prerelease: boolean;
 }
-async function released(ask: Ask, { repository }: Pinned, now: number): Promise<Out | undefined> {
-  let early: Out | undefined;
+/** The newest full one. What its maker calls a draft or a first try is never named, also when there is nothing else. */
+async function released(ask: Ask, { repository }: Pinned, now: number): Promise<Out> {
   for (let page = 1; page <= PAGES; page += 1) {
     const url = `https://api.github.com/repos/${repository}/releases?per_page=100&page=${page}`;
     const releases = JSON.parse(await ask(url)) as Release[];
-    const of = (isEarly: boolean): Out[] =>
-      releases.flatMap(({ tag_name, published_at: at, draft, prerelease }) => {
-        const version = plain(tag_name);
-        return version === undefined || draft || prerelease !== isEarly ? [] : [{ version, at }];
-      });
-    const full = newestOf(aged(of(false), now));
-    if (full !== undefined) return full;
-    // Some makers call each of theirs a first try.
-    early ??= newestOf(aged(of(true), now));
+    const full = releases.flatMap(({ tag_name, published_at: at, draft, prerelease }) => {
+      const version = plain(tag_name);
+      return version === undefined || draft !== false || prerelease !== false ? [] : [{ version, at }];
+    });
+    const newest = newestOf(aged(full, now));
+    if (newest !== undefined) return newest;
     if (releases.length < 100) break;
   }
-  if (early === undefined) throw new Error('it has no release');
-  return early;
+  throw new Error('it has no full release that has been out for a week');
 }
 
 async function onNpm(ask: Ask, name: string, now: number): Promise<Out | undefined> {
   const { time } = JSON.parse(await ask(`https://registry.npmjs.org/${name.replace('/', '%2f')}`)) as {
-    time: Record<string, string>;
+    time: Record<string, unknown>;
   };
-  const out = Object.entries(time).map(([version, at]) => ({ version, at }));
-  return newestOf(
-    aged(
-      out.filter(({ version }) => /^\d+\.\d+\.\d+$/.test(version)),
-      now,
-    ),
+  const full = Object.entries(time).flatMap(([version, at]) =>
+    /^\d+\.\d+\.\d+$/.test(version) ? [{ version, at }] : [],
   );
+  if (full.length === 0) throw new Error('it names no full version');
+  return newestOf(aged(full, now));
 }
 
 interface NodeRelease {

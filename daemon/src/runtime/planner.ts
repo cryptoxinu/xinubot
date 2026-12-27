@@ -1,11 +1,9 @@
 import type { MessageBlock } from '@xinu/proto';
-import { leftToday } from '../engine/budget.ts';
 import { isOwnersTurn } from '../engine/rows.ts';
 import type { Run, RunPlan, RunPlanner } from '../engine/types.ts';
 import { automationWork } from '../engine/module.ts';
 import type { ModelRef } from '../models/types.ts';
 import { runCeiling } from '../policy/signed-items.ts';
-import type { Clock } from '../ports.ts';
 import { modeOf } from '../policy/settings.ts';
 import { modelsInForce } from '../prompt/built-in-sources.ts';
 import type { BotModel } from '../prompt/types.ts';
@@ -30,14 +28,12 @@ declare module '../host.ts' {
 /** What each bot may do and with which model. */
 export class Planner implements RunPlanner {
   readonly #store: () => Store;
-  readonly #clock: Clock;
   readonly #models: () => BotModels | null;
   readonly #lane: (model: ModelRef) => Run['lane'] | null;
   readonly #laneModel: (run: Run) => ModelRef | null;
 
   constructor(o: {
     store: () => Store;
-    clock: Clock;
     models?: () => BotModels | null;
     /**
      * The non-native lane a model asks for, or null for the native loop. Chosen from the model's profile, so a plan
@@ -59,7 +55,6 @@ export class Planner implements RunPlanner {
   }) {
     this.#models = o.models ?? (() => null);
     this.#store = o.store;
-    this.#clock = o.clock;
     this.#lane = o.lane ?? (() => null);
     this.#laneModel =
       o.laneModel ??
@@ -87,14 +82,15 @@ export class Planner implements RunPlanner {
   }
 
   /**
-   * The owner's limit for a run, else the usual one, and never more than is left of the day, whoever set it (rule 15 of
-   * L87). An automation says itself what one of its runs may cost (rule 22), and that takes the place of the usual one.
+   * The owner's limit for a run, else the usual one (rule 15 of L87). What the day has left is no part of it: that holds
+   * for each request, and changes while the run is at work. An automation says itself what one of its runs may cost
+   * (rule 22), and that takes the place of the usual one.
    */
   #budget(run: Run, suggested: number): number {
     return this.#store().readTx((r) => {
       const own = automationWork(r, run)?.perRunMicro;
       const ceiling = runCeiling(r, () => own ?? suggested);
-      return Math.min(own ?? ceiling, ceiling, leftToday(r, run, this.#clock.now()));
+      return Math.min(own ?? ceiling, ceiling);
     });
   }
 

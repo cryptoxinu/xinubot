@@ -96,8 +96,10 @@ export class DraftStates {
     for (const { account, handle } of recipientsOf(d.target as unknown as SendTarget, []))
       this.#o.contacts().record(t, account, handle, at, by);
     const drafts = this.#o.drafts();
-    if (d.context.untouched) this.#o.styles().record(t, d, 'accepted');
-    else this.#o.styles().record(t, d, 'edited', { text: drafts.textOf(t, d), blob: d.textBlob });
+    // One that the owner did not see says nothing of how they write.
+    if (by === 'owner' && d.context.untouched) this.#o.styles().record(t, d, 'accepted');
+    else if (by === 'owner')
+      this.#o.styles().record(t, d, 'edited', { text: drafts.textOf(t, d), blob: d.textBlob });
     const context = without(d.context, 'notSent', 'canSend', 'mayHaveGone');
     const { d: gone, body } = drafts.save(t, { ...d, context, state: 'sent' }, { card: 'later' });
     const card = t.prepare('SELECT state FROM cards WHERE id = ?').get([d.cardId]);

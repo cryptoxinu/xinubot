@@ -37,11 +37,15 @@ let maker = GuestMaker(
     hostOs: ProcessInfo.processInfo.operatingSystemVersion, report: report, leave: leave))
 
 Task { @MainActor in
+  var isApp = false
   for await line in host.lines {
     // A line that is no order says nothing.
     guard let order = try? JSONDecoder().decode(Order.self, from: line) else { continue }
-    // Only the making has a window, and only for that is this program an app.
-    if case .make = order { CFRunLoopStop(CFRunLoopGetMain()) }
+    // The making has a window, and so has a guest that somebody looks at. Only then is this program an app.
+    if order.needsWindow, !isApp {
+      isApp = true
+      CFRunLoopStop(CFRunLoopGetMain())
+    }
     run.take(order)
     maker.take(order)
   }

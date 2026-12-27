@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FilePlace, Json, Operation } from '@xinu/proto';
+import { Downloads } from '../engine/downloads.ts';
 import { onArchive, registerSystemJob } from '../engine/module.ts';
 import { ACTIVE, type Reader, readRun } from '../engine/rows.ts';
 import { RunWorkspaces, type Workspace } from '../engine/workspace.ts';
@@ -18,6 +19,7 @@ import {
   registerSubjectRule,
 } from '../policy/index.ts';
 import { askOwnerTool, closeQuestions } from './cards/ask-owner.ts';
+import { askSecretTool } from './cards/ask-secret.ts';
 import { registerOwnKinds } from './cards/own-kinds.ts';
 import { sendCardTool } from './cards/send-card.ts';
 import type { StoreAccess } from '../policy/facts.ts';
@@ -45,6 +47,8 @@ export { registerFilePreview } from './files/previews.ts';
 declare module '../host.ts' {
   interface PortMap {
     workspace: Workspace;
+    /** What a run may bring in from outside, from a page and from the bot's own Mac together. */
+    downloads: Downloads;
     pathGuard: PathGuard;
     folders: Folders;
     /** What the file tools have in common, for the shell. */
@@ -120,6 +124,7 @@ export function coreToolsModule(o: {
         }),
       };
       h.provide('workspace', workspaces);
+      h.provide('downloads', new Downloads(join(o.folder, 'quarantine')));
       h.provide('pathGuard', guard);
       h.provide('folders', folders);
       given = folders;
@@ -140,6 +145,7 @@ export function coreToolsModule(o: {
           ...{ store: () => h.store, tasks: () => h.optional('tasks') },
           computers: () => h.optional('computers'),
         }),
+        askSecretTool({ store: () => h.store, labels: parts.labels }),
         ...[filesTool(parts), filesWriteTool(parts)],
         wishTool({ store: () => h.store, tools: () => h.port('toolRegistry').all() }),
         mandateTool({
@@ -212,6 +218,10 @@ export function coreToolsModule(o: {
       });
       // Not waited for: many files to put back must not keep the tools from their start.
       void kept?.resume();
+      void h
+        .port('downloads')
+        .begin()
+        .catch((e: unknown) => h.log.error('downloads.begin', e));
       return Promise.resolve();
     },
     stop() {

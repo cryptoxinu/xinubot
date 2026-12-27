@@ -105,18 +105,18 @@ test('catch.purge: a question, an action that the owner allowed and a long resul
     },
   );
   const long = `${'A line of a long list.\n'.repeat(20_000)}${VALUE}\n`;
-  const notes = fakeTool('notes', { read: { does: () => words(long) } });
+  const jotter = fakeTool('jotter', { read: { does: () => words(long) } });
   const d = await wholeDaemon(
     t,
     [
       calls('ask_owner', { op: 'ask', prompt: `Is it ${VALUE}?`, options: ['Yes', 'No'] }),
-      calls('notes', { op: 'read' }),
+      calls('jotter', { op: 'read' }),
       calls('post', { op: 'send', text: `The word is ${VALUE}` }),
       says('It is sent.'),
       catches(VALUE),
       says('I put it into the vault.'),
     ],
-    { tools: [post, notes] },
+    { tools: [post, jotter] },
   );
   const threadId = await d.thread();
   const { runId } = await d.phone.send(threadId, SAID);

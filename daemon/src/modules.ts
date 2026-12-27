@@ -31,6 +31,7 @@ import { calendarModule } from './connectors/calendar/module.ts';
 import { githubNoticesModule } from './connectors/github/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
 import { telegramModule } from './connectors/telegram/module.ts';
+import { slackModule } from './connectors/slack/module.ts';
 import { lookupsModule } from './lookups/module.ts';
 import { extensionsModule } from './mcp/extensions/module.ts';
 import { mcpModule } from './mcp/module.ts';
@@ -242,6 +243,8 @@ export const modules = (o: {
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
             }),
           },
+          // The owner's Slack workspaces (L22). Nothing of it is asked before the owner has signed in there.
+          { module: slackModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
           { module: lookupsModule() },
         ]
@@ -291,7 +294,10 @@ export const modules = (o: {
       : []),
     // Nothing is read in the copy of a daemon that waits, as nobody says anything there.
     {
-      module: vaultModule(o.waits === undefined ? { reader: (h) => localReader(h, o.dir) } : {}),
+      module: vaultModule({
+        isCopy: o.waits !== undefined,
+        ...(o.waits === undefined ? { reader: (h) => localReader(h, o.dir) } : {}),
+      }),
       whenPaused: true,
     },
     { module: viewsModule(), whenPaused: true },

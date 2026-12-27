@@ -2408,7 +2408,7 @@ public struct VaultWrap: Codable, Sendable, Equatable {
   }
 }
 
-/// One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional.
+/// One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional; `recovery` is then its key for the paper key, so that it opens on another Mac. `title`: what the item was called when it was sealed; a device compares it before the owner signs.
 public struct VaultEnvelope: Codable, Sendable, Equatable {
   public let v: Int
   public var installation: String
@@ -2416,26 +2416,30 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
   public var version: Int
   public var space: Slug
   public var kind: VaultKind
+  public var title: String?
   public var fields: [VaultFieldName]
   public var sealed: String
   public var held: Bool?
   public var owner: VaultWrap?
+  public var recovery: VaultWrap?
 
-  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], sealed: String, held: Bool? = nil, owner: VaultWrap? = nil) {
+  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, title: String? = nil, fields: [VaultFieldName], sealed: String, held: Bool? = nil, owner: VaultWrap? = nil, recovery: VaultWrap? = nil) {
     self.v = 1
     self.installation = installation
     self.item = item
     self.version = version
     self.space = space
     self.kind = kind
+    self.title = title
     self.fields = fields
     self.sealed = sealed
     self.held = held
     self.owner = owner
+    self.recovery = recovery
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, installation, item, version, space, kind, fields, sealed, held, owner
+    case v, installation, item, version, space, kind, title, fields, sealed, held, owner, recovery
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2447,10 +2451,12 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
     self.version = try values.decode(Int.self, forKey: .version)
     self.space = try values.decode(Slug.self, forKey: .space)
     self.kind = try values.decode(VaultKind.self, forKey: .kind)
+    self.title = try values.decodeIfPresent(String.self, forKey: .title)
     self.fields = try values.decode([VaultFieldName].self, forKey: .fields)
     self.sealed = try values.decode(String.self, forKey: .sealed)
     self.held = try values.decodeIfPresent(Bool.self, forKey: .held)
     self.owner = try values.decodeIfPresent(VaultWrap.self, forKey: .owner)
+    self.recovery = try values.decodeIfPresent(VaultWrap.self, forKey: .recovery)
   }
 }
 
@@ -2473,15 +2479,17 @@ public struct VaultKnown: Codable, Sendable, Equatable {
 public struct VaultSealItem: Codable, Sendable, Equatable {
   public var item: ItemId
   public var kind: VaultKind
+  public var title: String?
   public var fields: [VaultField]
   public var said: [String]
   public var elsewhere: [[String]]?
   public var held: Bool?
   public var known: [VaultKnown]
 
-  public init(item: ItemId, kind: VaultKind, fields: [VaultField], said: [String], elsewhere: [[String]]? = nil, held: Bool? = nil, known: [VaultKnown]) {
+  public init(item: ItemId, kind: VaultKind, title: String? = nil, fields: [VaultField], said: [String], elsewhere: [[String]]? = nil, held: Bool? = nil, known: [VaultKnown]) {
     self.item = item
     self.kind = kind
+    self.title = title
     self.fields = fields
     self.said = said
     self.elsewhere = elsewhere
@@ -2490,14 +2498,17 @@ public struct VaultSealItem: Codable, Sendable, Equatable {
   }
 }
 
+/// `ownerPub`: the key of the owner that the devices hold by what the daemon knows. With another one than here the items are provisional, as nobody could open them else.
 public struct VaultSealParams: Codable, Sendable, Equatable {
   public var op: ClientOpId
   public var space: Slug
+  public var ownerPub: String?
   public var items: [VaultSealItem]
 
-  public init(op: ClientOpId, space: Slug, items: [VaultSealItem]) {
+  public init(op: ClientOpId, space: Slug, ownerPub: String? = nil, items: [VaultSealItem]) {
     self.op = op
     self.space = space
+    self.ownerPub = ownerPub
     self.items = items
   }
 }
@@ -2627,6 +2638,135 @@ public struct VaultSettleItem: Codable, Sendable, Equatable {
   }
 }
 
+public struct VaultSetupParams: Codable, Sendable, Equatable {
+  public var owner: OwnerSigned
+
+  public init(owner: OwnerSigned) {
+    self.owner = owner
+  }
+}
+
+/// With `nonce` the answer has `said`, for a device that checks it. `asks`: the devices that want to be let in. `item`: the answer has `chosen`, what Xinu Host holds for that item.
+public struct VaultKeysParams: Codable, Sendable, Equatable {
+  public var nonce: String?
+  public var asks: [VaultWord]?
+  public var item: ItemId?
+
+  public init(nonce: String? = nil, asks: [VaultWord]? = nil, item: ItemId? = nil) {
+    self.nonce = nonce
+    self.asks = asks
+    self.item = item
+  }
+}
+
+/// The choice for an item as Xinu Host holds it, which is what a release is checked against.
+public struct VaultHeld: Codable, Sendable, Equatable {
+  public var choice: VaultChoice
+  public var count: Int
+
+  public init(choice: VaultChoice, count: Int) {
+    self.choice = choice
+    self.count = count
+  }
+}
+
+/// The first device after the paper key was typed at Xinu Host (rule 31). `ownerPub` and `wrap`: the owner's key as the paper key opens it.
+public struct VaultLetInParams: Codable, Sendable, Equatable {
+  public var ask: VaultWord
+  public var ownerPub: String
+  public var wrap: String
+
+  public init(ask: VaultWord, ownerPub: String, wrap: String) {
+    self.ask = ask
+    self.ownerPub = ownerPub
+    self.wrap = wrap
+  }
+}
+
+public struct VaultLetInResult: Codable, Sendable, Equatable {
+  public var ownerPub: String
+  public var `let`: OwnerKeyWrap
+
+  public init(ownerPub: String, `let`: OwnerKeyWrap) {
+    self.ownerPub = ownerPub
+    self.`let` = `let`
+  }
+}
+
+/// The owner's key as the paper key opens it. Without it the vault was never set up for the paper.
+public struct VaultPaperResult: Codable, Sendable, Equatable {
+  public var ownerPub: String?
+  public var wrap: String?
+
+  public init(ownerPub: String? = nil, wrap: String? = nil) {
+    self.ownerPub = ownerPub
+    self.wrap = wrap
+  }
+}
+
+/// The public halves that this Mac holds. Without `ownerPub` the vault is not set up, and without `recoveryPub` there is no paper key.
+public struct VaultKeysResult: Codable, Sendable, Equatable {
+  public var hostPub: String
+  public var ownerPub: String?
+  public var recoveryPub: String?
+  public var chosen: VaultHeld?
+  public var said: VaultWord?
+
+  public init(hostPub: String, ownerPub: String? = nil, recoveryPub: String? = nil, chosen: VaultHeld? = nil, said: VaultWord? = nil) {
+    self.hostPub = hostPub
+    self.ownerPub = ownerPub
+    self.recoveryPub = recoveryPub
+    self.chosen = chosen
+    self.said = said
+  }
+}
+
+/// For what a choice holds, as in `vault_choice`.
+public struct VaultScope: Codable, Sendable, Equatable {
+  public var places: [VaultPlace]
+  public var everyBot: Bool
+  public var bots: [String]
+  public var limit: CardLimit?
+
+  public init(places: [VaultPlace], everyBot: Bool, bots: [String], limit: CardLimit? = nil) {
+    self.places = places
+    self.everyBot = everyBot
+    self.bots = bots
+    self.limit = limit
+  }
+}
+
+/// With `owner` the choice is the signed one. Without it only what is narrower than the choice in force is taken. `count`: only a newer choice than the one in force is taken; of two with the same count the narrower one holds. `envelope`: the version that `always` opens. `open`: the versions with a wrap for this Mac, which are sealed anew when `always` ends.
+public struct VaultChooseParams: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var choice: VaultChoice
+  public var count: Int
+  public var scope: VaultScope
+  public var owner: OwnerSigned?
+  public var envelope: VaultEnvelope?
+  public var open: [VaultSettleItem]
+
+  public init(item: ItemId, choice: VaultChoice, count: Int, scope: VaultScope, owner: OwnerSigned? = nil, envelope: VaultEnvelope? = nil, open: [VaultSettleItem]) {
+    self.item = item
+    self.choice = choice
+    self.count = count
+    self.scope = scope
+    self.owner = owner
+    self.envelope = envelope
+    self.open = open
+  }
+}
+
+public struct VaultChooseResult: Codable, Sendable, Equatable {
+  public var hostWrap: VaultWrap?
+  public var items: [VaultSettled]
+
+  public init(hostWrap: VaultWrap? = nil, items: [VaultSettled]) {
+    self.hostWrap = hostWrap
+    self.items = items
+  }
+}
+
 /// Provisional versions, sealed again under new keys for the owner alone.
 public struct VaultSettleParams: Codable, Sendable, Equatable {
   public var items: [VaultSettleItem]
@@ -2641,12 +2781,14 @@ public struct VaultSettled: Codable, Sendable, Equatable {
   public var item: ItemId
   public var version: Int
   public var envelope: VaultEnvelope?
+  public var hostWrap: VaultWrap?
   public var said: [String]?
 
-  public init(item: ItemId, version: Int, envelope: VaultEnvelope? = nil, said: [String]? = nil) {
+  public init(item: ItemId, version: Int, envelope: VaultEnvelope? = nil, hostWrap: VaultWrap? = nil, said: [String]? = nil) {
     self.item = item
     self.version = version
     self.envelope = envelope
+    self.hostWrap = hostWrap
     self.said = said
   }
 }
@@ -3377,16 +3519,18 @@ public struct VmFiles: Codable, Sendable, Equatable {
   }
 }
 
-/// hand: the name under which the file is laid down in run/mac-files of the data folder, which Xinu Host knows by itself. No bytes of a file go through a line.
+/// hand: the name under which the file is laid down in run/mac-files of the data folder, which Xinu Host knows by itself. No bytes of a file go through a line. most: how many bytes may come. Xinu Host counts them as they arrive, whatever the guest said of the size; at one more it stops, removes what it has laid down and answers unsupported.
 public struct VmFileGetParams: Codable, Sendable, Equatable {
   public var attempt: Int
   public var name: String
   public var hand: String
+  public var most: Int
 
-  public init(attempt: Int, name: String, hand: String) {
+  public init(attempt: Int, name: String, hand: String, most: Int) {
     self.attempt = attempt
     self.name = name
     self.hand = hand
+    self.most = most
   }
 }
 
@@ -3401,7 +3545,7 @@ public struct VmFileWhole: Codable, Sendable, Equatable {
   }
 }
 
-/// The file lies under hand, as for vm.file_get. It counts in the guest only once size and digest are right.
+/// The file lies under hand, as for vm.file_get. It counts in the guest only once size and digest are right. A name that is taken in ~/Xinu, compared as the disk there compares, is a conflict, whatever stands under it: nothing is replaced and no link is followed, also when the name is taken while the bytes come.
 public struct VmFilePutParams: Codable, Sendable, Equatable {
   public var attempt: Int
   public var name: String
@@ -3724,6 +3868,11 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vaultSealMore = "vault.seal_more"
   case vaultPutBack = "vault.put_back"
   case vaultForget = "vault.forget"
+  case vaultKeys = "vault.keys"
+  case vaultRekey = "vault.rekey"
+  case vaultLetIn = "vault.let_in"
+  case vaultSetup = "vault.setup"
+  case vaultChoose = "vault.choose"
   case vaultSettle = "vault.settle"
   case credStageBegin = "cred.stage_begin"
   case credStagePut = "cred.stage_put"
@@ -3808,6 +3957,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonBackupPutBack = "daemon.backup_put_back"
   case daemonBackupLetGo = "daemon.backup_let_go"
   case daemonRestoreDrill = "daemon.restore_drill"
+  case daemonVaultPaper = "daemon.vault_paper"
+  case daemonVaultOpened = "daemon.vault_opened"
   case daemonRestoreStatus = "daemon.restore_status"
   case daemonRestoreSeen = "daemon.restore_seen"
   case daemonMacLook = "daemon.mac_look"

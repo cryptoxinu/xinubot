@@ -87,7 +87,10 @@ test('legs.reserved: a new day begins with what a leg from the day before keeps'
     x.clock.set(24 * HOUR);
     x.say(x.thread(), 'Good morning');
   });
-  assert.equal(x.run(next.run.id).budgetMicro, 2.5 * DOLLAR);
+  assert.equal(keeps(x), DOLLAR);
+  const no = asks(next, 2.6 * DOLLAR);
+  assert.ok(!no.ok && no.limit === 'day');
+  assert.ok(asks(next, 2.5 * DOLLAR).ok);
 });
 
 test('legs.reserved: it ends with a stop', async (t) => {

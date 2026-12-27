@@ -3,7 +3,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, globSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { FILES, buildBundles, commitAt } from '../../src/build.ts';
+import { FILES, buildBundles, commitAt, releaseFiles } from '../../src/build.ts';
+import { filesIn } from '../../src/host-contents.ts';
 import { ROOT } from '../../src/lib.ts';
 import { cleanEnv, scratchDir } from '../helpers.ts';
 
@@ -30,6 +31,8 @@ for (const kind of ['development', 'release'] as const) {
 test('build.browser_driver: what drives Chrome lies beside the bundle, with its licences and without its installers', async (t) => {
   const outDir = scratchDir(t);
   await buildBundles({ kind: 'release', outDir });
+  // What the app is held against is told without a build, and it is what a build writes.
+  assert.deepEqual(releaseFiles(), filesIn(outDir));
   const at = join(outDir, 'node_modules/playwright-core');
   const has = (name: string): boolean => existsSync(join(at, name));
   assert.deepEqual(['LICENSE', 'NOTICE', 'ThirdPartyNotices.txt'].filter(has).length, 3);

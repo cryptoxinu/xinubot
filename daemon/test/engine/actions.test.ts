@@ -144,7 +144,9 @@ test('run.transition_table', async (t) => {
   x.tx((tx) => tx.prepare("UPDATE runs SET state = 'running', generation = 3 WHERE id = ?").run([id]));
   const old = { ...x.run(id), generation: 2 };
   assert.throws(() => x.tx((tx) => moveRun(tx, old, 'succeeded')), codeIs('conflict'));
-  assert.deepEqual(filesWith(/UPDATE runs SET (\$\{|state =)/), ['engine/run-states.ts']);
+  // `try/strip.ts` ends what was at work in the copy for a try-out, before anything has begun on it.
+  const writers = ['engine/run-states.ts', 'try/strip.ts'];
+  assert.deepEqual(filesWith(/UPDATE runs SET (\$\{|state =)/), writers);
 });
 
 test('digest.fields', async (t) => {

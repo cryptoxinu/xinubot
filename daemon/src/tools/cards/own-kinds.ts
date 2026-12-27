@@ -197,7 +197,7 @@ export function registerOwnKinds(p: FileParts): void {
         `row ${wrong + 1} has ${args.rows[wrong]?.length} cells for ${args.columns.length} columns`,
       );
     requireRecords(args, ctx);
-    return made(ctx.cards.create('table', args));
+    return made(ctx.cards.create('table', args.tracker === undefined ? args : { ...args, space: ctx.space }));
   }
 
   async function digest(args: DigestArgs, ctx: ToolContext): Promise<ToolResult> {

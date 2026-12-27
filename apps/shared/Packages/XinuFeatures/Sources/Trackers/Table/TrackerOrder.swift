@@ -87,6 +87,23 @@ enum TrackerOrder {
     }
   }
 
+  /// A number with all its digits and no exponent: "0.00001".
+  static func plain(_ value: JSONValue) -> String {
+    decimal(value).map { NSDecimalNumber(decimal: $0).stringValue } ?? text(value)
+  }
+
+  /// Every digit that the daemon wrote. Nil: it is no number, or beyond any that is counted with.
+  static func decimal(_ value: JSONValue?) -> Decimal? {
+    switch value {
+    case .integer(let whole): return Decimal(whole)
+    case .number(let number):
+      // The shortest text that is read as this very number again.
+      let found = Decimal(string: String(number), locale: Locale(identifier: "en_US_POSIX"))
+      return found?.isNaN == false ? found : nil
+    default: return nil
+    }
+  }
+
   static func text(_ value: JSONValue) -> String {
     switch value {
     case .string(let text): text

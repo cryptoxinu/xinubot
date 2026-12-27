@@ -7,6 +7,8 @@ import XinuCompat
 /// The plus of the composer: every way to add something to a message.
 struct AddMenu: View {
   let composer: ComposerState
+  /// Opens the field for something secret.
+  let lock: () -> Void
   @Environment(\.attachmentSources) private var sources
   @State private var picksPhotos = false
   @State private var picksFiles = false
@@ -36,6 +38,9 @@ struct AddMenu: View {
         }
       }
       Button("Files", systemImage: "paperclip") { picksFiles = true }
+      Divider()
+      Button("Something secret", systemImage: "lock", action: lock)
+        .disabled(!composer.workspace.link.isLive)
     } label: {
       RoundLabel("Add", "plus")
     }

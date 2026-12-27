@@ -34,6 +34,7 @@ const { on: FORM_ROWS, never: FORM_NEVER } = FORMS.open ? FORM_MANIFEST : { on: 
 const ON: OnRow[] = [
   op('talk.ask', 'ask_owner.ask', 'internal_write', 'L07'),
   op('talk.screen_help', 'ask_owner.screen_help', 'internal_write', 'L54'),
+  op('talk.ask_secret', 'ask_secret.ask', 'internal_write', 'L81a'),
   op('talk.card_model', 'send_card.model', 'internal_write', 'L40'),
   op('talk.card_text', 'send_card.text', 'internal_write', 'L07'),
   op('talk.card_file', 'send_card.file', 'internal_write', 'L07'),
@@ -46,6 +47,7 @@ const ON: OnRow[] = [
   op('talk.view_change', 'send_card.change', 'internal_write', 'L90a'),
   op('talk.view_help', 'send_card.help', 'read', 'L90a'),
   op('talk.draft', 'draft_message.draft', 'internal_write', 'L13a'),
+  op('talk.conversation', 'draft_message.conversation', 'read', 'L13b'),
   op('tools.search', 'tool_search.search', 'read', 'L05'),
   op('tools.call', 'tool_call.call', 'by_call', 'L05'),
   op('tools.wishes', 'wish.list', 'read', 'L87'),
@@ -87,6 +89,14 @@ const ON: OnRow[] = [
   op('mail.search', 'mail.search', 'read', 'L20a'),
   op('mail.read', 'mail.read', 'read', 'L20a'),
   op('mail.thread', 'mail.thread', 'read', 'L20a'),
+  op('telegram.chats', 'telegram.chats', 'read', 'L37a'),
+  op('telegram.history', 'telegram.history', 'read', 'L37a'),
+  op('telegram.search', 'telegram.search', 'read', 'L37a'),
+  op('telegram.save', 'telegram.save_attachment', 'internal_write', 'L37a'),
+  op('slack.channels', 'slack.channels', 'read', 'L22'),
+  op('slack.history', 'slack.history', 'read', 'L22'),
+  op('slack.thread', 'slack.thread', 'read', 'L22'),
+  op('slack.search', 'slack.search', 'read', 'L22'),
   op('calendar.list', 'calendar.list', 'read', 'L21'),
   op('calendar.free_time', 'calendar.free_busy', 'read', 'L21'),
   op('calendar.create', 'calendar.create', 'by_call', 'L21'),
@@ -202,6 +212,9 @@ const NEVER: NeverRow[] = [
   { what: 'calendar.respond', rule: 'R-154' },
   // Text of a mail asks for this too.
   { what: 'mail.leave_list', rule: 'R-632' },
+  // Others see both, and text of a message can ask for them.
+  { what: 'slack.react', rule: 'R-154' },
+  { what: 'slack.delete_own', rule: 'R-154' },
   { what: 'command_line', rule: 'R-264' },
   { what: 'always_ask', rule: 'R-154' },
 ];
