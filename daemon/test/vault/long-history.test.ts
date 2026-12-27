@@ -80,9 +80,10 @@ test(
     assert.equal(before.size, MESSAGES);
     const work = digest(texts(d, 'work').values());
 
-    // The first question of a daemon's life takes longer, whatever it asks: memory and the runs do some things for the
-    // first time. A mere greeting would leave a part of that to the next message.
-    assert.equal(await d.ask(threads[2] ?? '', 'when does the train on tuesday leave?'), 'succeeded');
+    // The first question of a daemon's life takes half a second longer, whatever it asks: the phrases that memory looks for
+    // are compiled then, and once more for the first text with a sign beyond Latin-1, as the dash here is.
+    const first = 'when does the train on tuesday leave – and who has the folder?';
+    assert.equal(await d.ask(threads[2] ?? '', first), 'succeeded');
     const loop = monitorEventLoopDelay({ resolution: 5 });
     loop.enable();
     const from = performance.now();
