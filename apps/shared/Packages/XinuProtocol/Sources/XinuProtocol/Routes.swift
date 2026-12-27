@@ -5112,15 +5112,17 @@ public struct RecordHistoryQuery: Codable, Sendable, Equatable {
   }
 }
 
-/// automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared.
+/// automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. baseTag: the tag of what it began from, and absent for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared.
 public struct AutomationPutRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var baseVersion: Int?
+  public var baseTag: AutomationTag?
   public var automation: JSONObject
 
-  public init(clientOpId: ClientOpId, baseVersion: Int? = nil, automation: JSONObject) {
+  public init(clientOpId: ClientOpId, baseVersion: Int? = nil, baseTag: AutomationTag? = nil, automation: JSONObject) {
     self.clientOpId = clientOpId
     self.baseVersion = baseVersion
+    self.baseTag = baseTag
     self.automation = automation
   }
 }
@@ -5577,14 +5579,18 @@ public struct AutomationStateRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// The versions that the owner had on the screen when they acted. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared.
+public typealias AutomationTag = String
+
+/// The versions that the owner had on the screen when they acted, and the tag of the view, if it had one. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared.
 public struct AutomationSeen: Codable, Sendable, Equatable {
   public var version: Int
   public var approvedVersion: Int?
+  public var tag: AutomationTag?
 
-  public init(version: Int, approvedVersion: Int? = nil) {
+  public init(version: Int, approvedVersion: Int? = nil, tag: AutomationTag? = nil) {
     self.version = version
     self.approvedVersion = approvedVersion
+    self.tag = tag
   }
 }
 
@@ -5598,7 +5604,7 @@ public struct AutomationRunRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// What became of it at once. started: it begins now. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun.
+/// What became of it at once. started: somebody has taken it up, so this was asked before. soon: it begins in a moment. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun.
 public struct AutomationRunAnswer: Codable, Sendable, Equatable {
   public var fired: Fired
   public var state: State
@@ -5644,16 +5650,18 @@ public struct AutomationRunAnswer: Codable, Sendable, Equatable {
 
   public enum State: OpenEnum {
     case started
+    case soon
     case next
     case waits
     case not
     case unknown(String)
 
-    public static let known: [Self] = [.started, .next, .waits, .not]
+    public static let known: [Self] = [.started, .soon, .next, .waits, .not]
 
     public init(rawValue: String) {
       switch rawValue {
       case "started": self = .started
+      case "soon": self = .soon
       case "next": self = .next
       case "waits": self = .waits
       case "not": self = .not
@@ -5664,6 +5672,7 @@ public struct AutomationRunAnswer: Codable, Sendable, Equatable {
     public var rawValue: String {
       switch self {
       case .started: "started"
+      case .soon: "soon"
       case .next: "next"
       case .waits: "waits"
       case .not: "not"
@@ -5696,14 +5705,16 @@ public struct TaskCancelRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Who had the task, and how it stood, on the screen of the owner. When either is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared.
+/// Who had the task, how it stood, and the run that had claimed it, on the screen of the owner. When one of them is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared.
 public struct TaskSeen: Codable, Sendable, Equatable {
   public var toBot: Slug?
   public var state: TaskState
+  public var claimedBy: String?
 
-  public init(toBot: Slug? = nil, state: TaskState) {
+  public init(toBot: Slug? = nil, state: TaskState, claimedBy: String? = nil) {
     self.toBot = toBot
     self.state = state
+    self.claimedBy = claimedBy
   }
 }
 
@@ -5796,6 +5807,7 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var name: String
   public var space: Slug
   public var version: Int
+  public var tag: AutomationTag?
   public var approvedVersion: Int?
   public var enabled: Bool
   public var holds: [AutomationHold]
@@ -5818,12 +5830,13 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var again: AutomationSheet?
   public var hooks: [HookView]?
 
-  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, models: [AutomationModel]? = nil, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, tag: AutomationTag? = nil, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, models: [AutomationModel]? = nil, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
     self.space = space
     self.version = version
+    self.tag = tag
     self.approvedVersion = approvedVersion
     self.enabled = enabled
     self.holds = holds
@@ -5910,16 +5923,18 @@ public struct AutomationsAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// free: it runs. Without it a version waits, and ref is what to sign.
+/// free: it runs. Without it a version waits, and ref is what to sign. tag: how it stands now, for the next change.
 public struct AutomationPutAnswer: Codable, Sendable, Equatable {
   public var free: Bool
   public var ref: AutomationRef
   public var proposalId: String?
+  public var tag: AutomationTag?
 
-  public init(free: Bool, ref: AutomationRef, proposalId: String? = nil) {
+  public init(free: Bool, ref: AutomationRef, proposalId: String? = nil, tag: AutomationTag? = nil) {
     self.free = free
     self.ref = ref
     self.proposalId = proposalId
+    self.tag = tag
   }
 }
 

@@ -220,6 +220,8 @@ export const namesOf = (r: Reader, id: AutomationId, a: Automation, keys: readon
     a,
     keys.filter((k) => !isByHand(k)),
   ) ?? [];
+/** By the step of a run that asked for it. An owner's names their device's operation, or a card. */
+export const isOfBot = (key: string): boolean => key.startsWith('n:stp_');
 /** What nobody can say is not gone. */
 const isNothing = (s: StillTrue): boolean =>
   s.unknown !== true && s.keys.length + (s.events?.length ?? 0) === 0;
