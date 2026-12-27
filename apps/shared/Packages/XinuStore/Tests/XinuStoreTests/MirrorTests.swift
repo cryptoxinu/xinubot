@@ -217,6 +217,26 @@ import XinuProtocol
     #expect(await plain.next()?.notes.isEmpty == true)
   }
 
+  /// An act that is done names the message that ordered it. When that message is purged the act stays, and names none.
+  @Test func anActKeepsItsOrderWhenTheMessageIsGone() async throws {
+    let id = ulid("msg", 1)
+    func act(_ seq: Int, _ state: ActionState) -> EventFrame {
+      let by = OrderedBy(messageId: id, text: "You ordered this")
+      return event(
+        seq, .actionState(ActionStateChanged(actionId: "act_1", state: state, ordered: by)))
+    }
+    try await store.apply([said(1), act(2, .dispatched)])
+    #expect(try await store.thread(thread).orders.isEmpty, "it is not done yet")
+    try await store.apply([act(3, .confirmed), said(4)])
+    let order = try #require(try await store.thread(thread).orders.first)
+    #expect(order.message?.id == id && order.back == 2 && order.at == 3)
+    let purge = XinuProtocol.PurgeApplied(
+      n: 1, tombstoneId: "tmb_1", refs: [id], seqs: [1], proof: proof)
+    try await store.apply([event(5, .purgeApplied(purge), in: nil)])
+    let after = try await store.thread(thread).orders
+    #expect(after.map(\.text) == ["You ordered this"] && after.first?.message == nil)
+  }
+
   /// Every part of long work comes with its thread, and a wait says until when.
   @Test func thePartsOfLongWorkComeWithTheThread() async throws {
     func part(_ seq: Int, _ number: Int) -> EventFrame {

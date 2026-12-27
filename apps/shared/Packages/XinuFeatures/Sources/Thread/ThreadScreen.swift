@@ -186,6 +186,13 @@ public struct ThreadScreen: View {
       let isKnown = model.content.isKnown
       rows.task(id: isKnown) { if isKnown { await bringBack(scroll) } }
         .task(id: desk?.find.hit) { await show(desk?.find.hit, scroll) }
+        .task(id: model.sought) {
+          guard let sought = model.sought else { return }
+          await show(sought, scroll)
+          // Long enough to see which message is meant.
+          try? await Task.sleep(for: .seconds(2))
+          if !Task.isCancelled { model.endSeeking() }
+        }
     }
     // It goes there in a step or two, which nobody has to see.
     .opacity(wanted == nil ? 1 : 0)
@@ -203,7 +210,7 @@ public struct ThreadScreen: View {
             item: item, model: model, bot: bot, stage: stage, live: item.own(live),
             face: face, goOn: goOn
           )
-          .background { if let hit = desk?.find.hit, hit.row == item.id { FoundMark() } }
+          .background { if (model.sought ?? desk?.find.hit)?.row == item.id { FoundMark() } }
           .told(as: item.id, to: desk == nil ? nil : inView)
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))
@@ -610,6 +617,8 @@ private struct TimelineRowView: View {
         .padding(.horizontal, Space.l).frame(maxWidth: .infinity, alignment: .trailing)
     case .asked(_, let words): AskedLine(words: words)
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
+    case .ordered(let order):
+      OrderedLine(order: order, isOwners: item.isOwners) { model.seek(order) }
     case .answered(_, let answered):
       AnsweredLine(
         answered: answered, opens: PickerSurface.route(thread: model.id, bot: bot.slug),

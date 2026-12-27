@@ -463,6 +463,14 @@ extension Store {
         ("composer", "thread_id"), ("half_written", "card_id"), ("half_written", "thread_id"),
         ("history", "thread_id"), ("asides", "thread_id"), ("views", "id"), ("views", "thread_id"),
       ] { try db.execute(sql: "DELETE FROM \(table) WHERE \(column) = ?", arguments: [ref]) }
+      // An act that this message had ordered stays, as on the Mac. It only forgets which message that was.
+      try db.execute(
+        sql: """
+          UPDATE events SET json = sealed(json_set(
+            json_remove(opened(json), '$.payload.receipt'), '$.payload.ordered.messageId', ''))
+          WHERE type = 'action.state' AND thread_id != ?1
+            AND opened(json) ->> '$.payload.ordered.messageId' = ?1
+          """, arguments: [ref])
       try db.execute(
         sql:
           "UPDATE events SET type = 'purged', json = NULL WHERE thread_id = ? OR instr(opened(json), ?)",
