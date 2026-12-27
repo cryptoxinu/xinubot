@@ -153,6 +153,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,
+  'bots.design': 'Note what you say about a bot that you want, and ask you what is missing',
   'memory.search': MEMORY,
   'memory.save': MEMORY,
   'memory.forget': MEMORY,
