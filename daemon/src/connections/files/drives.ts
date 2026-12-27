@@ -17,6 +17,7 @@ import type { Account, ConnectionDescriptor, ConnectionReason, Credentials, Use 
 import { isInExcel } from './excel.ts';
 import { PDF, isOnlyThere, isPrinted } from './google.ts';
 import { Line, Met, noSuchFile } from './line.ts';
+import { pickedDrive, pickedOnly } from './picked.ts';
 import {
   type CloudAccount,
   type CloudFile,
@@ -424,11 +425,8 @@ export class Drives implements CloudFiles {
 
   /** The part "Files" of the suite of this service. */
   descriptor(drive: Drive): ConnectionDescriptor {
-    const lineOf = (a: Account, c: Credentials): Line =>
-      this.#line(drive, a.id, c, c.signal ?? new AbortController().signal);
     return {
-      ...{ id: drive.id, name: 'Files', suite: drive.suite, group: 'files', accountKind: 'files' },
-      ...{ route: 'built_in', signIn: 'oauth', redirect: 'loopback' },
+      ...{ ...this.#base(drive), name: 'Files', suite: drive.suite },
       ...{ isWrittenOnlyIfAllowed: true, can: { reads: [drive.reads], asks: [drive.writes.asks] } },
       oauth: (_a, use) => ({ scopes: scopesFor(drive, use) }),
       granted: (_a, _c, scopes, use) =>
@@ -439,6 +437,26 @@ export class Drives implements CloudFiles {
               ? 'yes'
               : 'no',
         ),
+    };
+  }
+  /** The files that the owner picks one by one, as a service of its own. */
+  picked(): ConnectionDescriptor {
+    return { ...this.#base(pickedDrive), ...pickedOnly(this.#lineOf(pickedDrive)) };
+  }
+  #lineOf(drive: Drive): (a: Account, c: Credentials) => Line {
+    return (a, c) => this.#line(drive, a.id, c, c.signal ?? new AbortController().signal);
+  }
+  /** What every account with files has in common. */
+  #base(
+    drive: Drive,
+  ): Pick<
+    ConnectionDescriptor,
+    'id' | 'group' | 'accountKind' | 'route' | 'signIn' | 'redirect' | 'proof' | 'health'
+  > {
+    const lineOf = this.#lineOf(drive);
+    return {
+      ...{ id: drive.id, group: 'files', accountKind: 'files' },
+      ...{ route: 'built_in', signIn: 'oauth', redirect: 'loopback' },
       async proof(a, c) {
         const { email, preferred_username: name } = c.claims() ?? {};
         const account = [email, name, stateOf(a).shown].find((x) => typeof x === 'string') ?? '';

@@ -1,5 +1,8 @@
+import type { LookedLimit } from '@xinu/proto';
 import { type CloudFile, type CloudFiles, type CloudQuery, stateIn } from '../connections/files/types.ts';
+import { PICKED } from '../connections/files/picked.ts';
 import { sourceRef } from '../connections/registry.ts';
+import { stateOf } from '../connections/rows.ts';
 import type { Account } from '../connections/types.ts';
 import type { Store } from '../store/index.ts';
 import { type Question, accountSource, accountsOf, asking, labelOf, labelsOf } from './account-source.ts';
@@ -21,13 +24,14 @@ export interface CloudSourceParts {
 /** The owner's files at Google and Microsoft: one place for each account of the space of this run. */
 export const cloudSources = (p: CloudSourceParts, a: Asker): FileSource[] =>
   accountsOf(p.store(), a.space, 'files').map((account) => {
-    const about = {
-      id: `cloud:${account.id}`,
-      label: labelOf(p.store(), 'Your cloud files', account),
-      account,
-    };
+    const what = isPicked(account) ? 'The files you picked in Google Drive' : 'Your cloud files';
+    const about = { id: `cloud:${account.id}`, label: labelOf(p.store(), what, account), account };
     return cloudSource(p, about);
   });
+
+/** Of this account the service shows us single files alone, and never says that there are others. */
+const isPicked = (a: Account): boolean => stateOf(a).service === PICKED;
+const ONLY_PICKED: LookedLimit[] = ['picked_only'];
 
 function cloudSource(
   p: CloudSourceParts,
@@ -41,7 +45,7 @@ function cloudSource(
         const { hits, truncated } = await p.cloud().search(account, queryOf(q, one), limit, signal);
         return { hits: hits.map((f) => hitOf(account, f, one, q)), truncated };
       });
-      return { ...got, coverage: 'content' };
+      return { ...got, coverage: 'content', ...(isPicked(account) ? { limits: ONLY_PICKED } : {}) };
     },
     async check(ref, signal) {
       const f = await p.cloud().meta(account, ref, signal);
