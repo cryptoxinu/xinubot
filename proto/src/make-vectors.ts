@@ -7,6 +7,7 @@ import {
   hostTag,
   namesItsTerms,
   offerProofText,
+  resumeProof,
   sha256Hex,
   successorProof,
 } from './signing.ts';
@@ -313,6 +314,26 @@ good(
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),
 );
 good('owner, no relay of its own', 'OwnerBody', owner('link_relay'));
+const takeover = {
+  computer: 'cmp_browser_personal',
+  takeId: 'take-1',
+  gen: 4,
+  resumeHash: digest('a secret of the device'),
+  force: false,
+  scope: 'full',
+  record: false,
+};
+good('owner, control of a computer', 'OwnerBody', owner('takeover', takeover));
+good(
+  'owner, control of one check alone',
+  'OwnerBody',
+  owner('takeover', { ...takeover, takeId: 'take-2', scope: 'challenge' }),
+);
+good(
+  'owner, control with the steps recorded',
+  'OwnerBody',
+  owner('takeover', { ...takeover, takeId: 'take-3', force: true, record: true }),
+);
 good(
   'owner, a login for one page',
   'OwnerBody',
@@ -589,6 +610,29 @@ for (const [name, input, why] of [
   });
 }
 
+const lost = {
+  ...{ computer: 'cmp_browser_personal', takeId: 'take-1', gen: 8, fresh: 'CQkJCQkJCQkJCQkJCQkJCQ' },
+};
+const resumed = resumeProof(secret, lost);
+for (const [name, input, why] of [
+  ['resume proof', lost],
+  ['resume proof, another line', { ...lost, fresh: 'CAgICAgICAgICAgICAgICA' }, 'made for another line'],
+  ['resume proof, another take', { ...lost, takeId: 'take-2' }, 'made for another take'],
+  ['resume proof, after a change', { ...lost, gen: 9 }, 'control has changed since'],
+] as const) {
+  const canonical = canonicalJson(input);
+  cases.push({
+    name,
+    type: 'ResumeProof',
+    input: { ...input, secret: secret.toString('base64url') },
+    canonical,
+    sha256: sha256Hex(canonical),
+    signature: resumed,
+    valid: why === undefined,
+    ...(why === undefined ? {} : { why }),
+  });
+}
+
 const plain = canonicalJson(approval());
 const without = (o: JsonObject, name: string): JsonObject =>
   Object.fromEntries(Object.entries(o).filter(([k]) => k !== name));
@@ -659,6 +703,23 @@ bad(
   matched,
   'not what was signed',
   canonicalJson({ ...matched, match: false }),
+);
+
+const lacking = (field: 'scope' | 'record') =>
+  Object.fromEntries(Object.entries(takeover).filter(([name]) => name !== field));
+const [noScope, noRecord] = [lacking('scope'), lacking('record')];
+bad('refused, control without its scope', 'OwnerBody', owner('takeover', noScope), 'a field is missing');
+bad(
+  'refused, control that does not say whether it is recorded',
+  'OwnerBody',
+  owner('takeover', noRecord),
+  'a field is missing',
+);
+bad(
+  'refused, control of public pages with a signature',
+  'OwnerBody',
+  owner('takeover', { ...takeover, scope: 'public' }),
+  'a value that is not known',
 );
 
 const offeredLink = { id: linkPub, relays: [{ kind: 'free' as const, url: 'https://relay.example/' }] };

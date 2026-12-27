@@ -856,6 +856,13 @@ public actor SyncEngine {
     return try await daemon.send("GET", path)
   }
 
+  /// A socket of its own beside the stream, on a live, verified link.
+  func line(_ path: String) async throws -> any Socket {
+    let daemon = try proven()
+    guard let epoch = daemon.epoch else { throw TransportError.hostSilent }
+    return try await daemon.stream(path, epoch: epoch, after: 0)
+  }
+
   /// The same for a file, which goes to the disk as it comes. Gives the digest of its bytes.
   func fetch(_ path: String, to file: BodyFile, isUnasked: Bool) async throws -> Sha256 {
     let limit = daemon.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked

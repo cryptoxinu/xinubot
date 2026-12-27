@@ -6,6 +6,7 @@ import { type Open, num, text } from './tx.ts';
 /** The kinds that wait for the owner. A digest does while one of its items asks for something, and found files when a run waits for one. */
 const WAITING = [
   'question',
+  'screen_help',
   'draft',
   'approval',
   'challenge',

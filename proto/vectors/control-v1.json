@@ -1,0 +1,211 @@
+{
+  "v": 1,
+  "about": "Who holds a computer (L54): each step is done at its time and then holds is and barred. by: the device and its session. error: it is refused with this code and nothing has changed.",
+  "computer": "cmp_scripted_work",
+  "cases": [
+    {
+      "name": "a whole take, and the hand-back to the bot",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "back", "by": ["dev_a", "a1"], "to": "agent", "is": {"holder": "agent", "gen": 6}, "barred": false}
+      ]
+    },
+    {
+      "name": "a take with a recording is a whole take",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": true}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "back", "by": ["dev_a", "a1"], "to": "none", "is": {"holder": "none", "gen": 6}, "barred": false}
+      ]
+    },
+    {
+      "name": "a signature for another computer, another device or an old number is none",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_other", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "error": "approval_mismatch", "is": {"holder": "none", "gen": 4}, "barred": false},
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_b", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "error": "approval_mismatch", "is": {"holder": "none", "gen": 4}, "barred": false},
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 3, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "error": "stale_control", "is": {"holder": "none", "gen": 4}, "barred": false},
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 5, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "error": "stale_control", "is": {"holder": "none", "gen": 4}, "barred": false}
+      ]
+    },
+    {
+      "name": "another device takes it only by force",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "take", "by": ["dev_b", "b1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_b", "takeId": "t2", "gen": 5, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "error": "owner_in_control", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 3000, "do": "take", "by": ["dev_b", "b1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_b", "takeId": "t2", "gen": 5, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": true, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 6, "deviceId": "dev_b", "takeId": "t2", "scope": "full"}, "barred": true},
+        {"at": 4000, "do": "back", "by": ["dev_a", "a1"], "to": "agent", "error": "owner_in_control", "is": {"holder": "owner", "gen": 6, "deviceId": "dev_b", "takeId": "t2", "scope": "full"}, "barred": true}
+      ]
+    },
+    {
+      "name": "the same device takes it again in a second session, and the first one has lost it",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "take", "by": ["dev_a", "a2"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t2", "gen": 5, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 6, "deviceId": "dev_a", "takeId": "t2", "scope": "full"}, "barred": true},
+        {"at": 3000, "do": "back", "by": ["dev_a", "a1"], "to": "agent", "error": "stale_control", "is": {"holder": "owner", "gen": 6, "deviceId": "dev_a", "takeId": "t2", "scope": "full"}, "barred": true}
+      ]
+    },
+    {
+      "name": "a signed check gives the computer back by its end",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "challenge", "record": false}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "challenge"}, "barred": false},
+        {"at": 2000, "do": "drop", "is": {"holder": "none", "gen": 6}, "barred": false}
+      ]
+    },
+    {
+      "name": "no narrow scope takes the place of a whole take",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t2", "gen": 5, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "challenge", "record": false}, "error": "owner_in_control", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 3000, "do": "solve", "by": ["dev_a", "a1"], "scope": "public", "takeId": "t3", "error": "owner_in_control", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 4000, "do": "drop", "is": {"holder": "none", "gen": 6}, "barred": true},
+        {"at": 5000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t4", "gen": 6, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "challenge", "record": false}, "error": "owner_in_control", "is": {"holder": "none", "gen": 6}, "barred": true},
+        {"at": 6000, "do": "solve", "by": ["dev_a", "a1"], "scope": "challenge", "takeId": "t5", "error": "owner_in_control", "is": {"holder": "none", "gen": 6}, "barred": true}
+      ]
+    },
+    {
+      "name": "a check without a signature ends with its line, and nothing resumes it",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "solve", "by": ["dev_a", "a1"], "scope": "challenge", "takeId": "t1", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "challenge"}, "barred": false},
+        {"at": 2000, "do": "solve", "by": ["dev_b", "b1"], "scope": "challenge", "takeId": "t2", "error": "owner_in_control", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "challenge"}, "barred": false},
+        {"at": 3000, "do": "lose", "session": "a1", "is": {"holder": "none", "gen": 6}, "barred": false},
+        {"at": 4000, "do": "resume", "by": ["dev_a", "a2"], "takeId": "t1", "proves": true, "error": "stale_control", "is": {"holder": "none", "gen": 6}, "barred": false}
+      ]
+    },
+    {
+      "name": "a page without a sign-in",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "solve", "by": ["dev_a", "a1"], "scope": "public", "takeId": "t1", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "public"}, "barred": false},
+        {"at": 2000, "do": "back", "by": ["dev_a", "a1"], "to": "agent", "is": {"holder": "agent", "gen": 6}, "barred": false}
+      ]
+    },
+    {
+      "name": "a lost line is resumed with the proof, under a new number",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "lose", "session": "a1", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 3000, "do": "resume", "by": ["dev_a", "a2"], "takeId": "t1", "proves": false, "error": "bad_signature", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 3000, "do": "resume", "by": ["dev_b", "b1"], "takeId": "t1", "proves": true, "error": "stale_control", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 3000, "do": "resume", "by": ["dev_a", "a2"], "takeId": "t9", "proves": true, "error": "stale_control", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 4000, "do": "resume", "by": ["dev_a", "a2"], "takeId": "t1", "proves": true, "is": {"holder": "owner", "gen": 6, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 5000, "do": "lose", "session": "a1", "is": {"holder": "owner", "gen": 6, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true}
+      ]
+    },
+    {
+      "name": "ten seconds of silence lose the line, ten minutes more end the take, and the bot stays out",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 10999, "do": "tick", "says": null, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 11000, "do": "tick", "says": "lost", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 610999, "do": "tick", "says": null, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 611000, "do": "tick", "says": "ended", "is": {"holder": "none", "gen": 6}, "barred": true},
+        {"at": 86400000, "do": "tick", "says": null, "is": {"holder": "none", "gen": 6}, "barred": true},
+        {"at": 86400000, "do": "works", "works": true, "is": {"holder": "none", "gen": 6}, "barred": true},
+        {"at": 86400000, "do": "act", "gen": 6, "error": "owner_in_control", "is": {"holder": "none", "gen": 6}, "barred": true},
+        {"at": 86401000, "do": "back", "by": ["dev_b", "b1"], "to": "agent", "is": {"holder": "agent", "gen": 7}, "barred": false}
+      ]
+    },
+    {
+      "name": "a beat keeps the line, and only that of the session in control",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 9000, "do": "beat", "by": ["dev_a", "a1"], "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 18000, "do": "beat", "by": ["dev_a", "a2"], "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 18999, "do": "tick", "says": null, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 19000, "do": "tick", "says": "lost", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true}
+      ]
+    },
+    {
+      "name": "silence ends a check without a signature at once",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "solve", "by": ["dev_a", "a1"], "scope": "challenge", "takeId": "t1", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "challenge"}, "barred": false},
+        {"at": 11000, "do": "tick", "says": "ended", "is": {"holder": "none", "gen": 6}, "barred": false}
+      ]
+    },
+    {
+      "name": "the background ends a take, nothing resumes it, and the owner gives it back later",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "drop", "is": {"holder": "none", "gen": 6}, "barred": true},
+        {"at": 3000, "do": "resume", "by": ["dev_a", "a1"], "takeId": "t1", "proves": true, "error": "stale_control", "is": {"holder": "none", "gen": 6}, "barred": true},
+        {"at": 4000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "error": "stale_control", "is": {"holder": "none", "gen": 6}, "barred": true},
+        {"at": 5000, "do": "back", "by": ["dev_a", "a1"], "to": "agent", "is": {"holder": "agent", "gen": 7}, "barred": false},
+        {"at": 6000, "do": "back", "by": ["dev_a", "a1"], "to": "agent", "error": "conflict", "is": {"holder": "agent", "gen": 7}, "barred": false}
+      ]
+    },
+    {
+      "name": "after a start of the daemon the owner still has to give it back",
+      "from": {"gen": 9, "since": 0, "barred": true},
+      "steps": [
+        {"at": 1000, "do": "look", "error": "owner_in_control", "is": {"holder": "none", "gen": 9}, "barred": true},
+        {"at": 2000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 9, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 10, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 3000, "do": "back", "by": ["dev_a", "a1"], "to": "none", "is": {"holder": "none", "gen": 11}, "barred": false}
+      ]
+    },
+    {
+      "name": "each batch counts once; the numbers that never came are refused",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "input", "by": ["dev_a", "a1"], "batch": {"gen": 5, "takeId": "t1", "seq": 1}, "known": false, "answer": {"applied": 1, "refused": []}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "input", "by": ["dev_a", "a1"], "batch": {"gen": 5, "takeId": "t1", "seq": 1}, "known": true, "answer": {"applied": 1, "refused": []}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "input", "by": ["dev_a", "a1"], "batch": {"gen": 5, "takeId": "t1", "seq": 4}, "known": false, "answer": {"applied": 4, "refused": [2, 3]}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "input", "by": ["dev_a", "a1"], "batch": {"gen": 5, "takeId": "t1", "seq": 3}, "known": true, "answer": {"applied": 4, "refused": [2, 3]}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "input", "by": ["dev_a", "a1"], "batch": {"gen": 5, "takeId": "t1", "seq": 1005}, "error": "invalid_argument", "answer": {"applied": 4, "refused": [2, 3]}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "input", "by": ["dev_a", "a1"], "batch": {"gen": 5, "takeId": "t1", "seq": 1004}, "known": false, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true}
+      ]
+    },
+    {
+      "name": "input of another session, take or number is refused, and is no batch that was lost",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "input", "by": ["dev_a", "a2"], "batch": {"gen": 5, "takeId": "t1", "seq": 1}, "error": "stale_control", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "input", "by": ["dev_b", "b1"], "batch": {"gen": 5, "takeId": "t1", "seq": 1}, "error": "stale_control", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "input", "by": ["dev_a", "a1"], "batch": {"gen": 5, "takeId": "t0", "seq": 1}, "error": "stale_control", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "input", "by": ["dev_a", "a1"], "batch": {"gen": 4, "takeId": "t1", "seq": 1}, "error": "stale_control", "answer": {"applied": 0, "refused": []}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "input", "by": ["dev_a", "a1"], "batch": {"gen": 5, "takeId": "t1", "seq": 1}, "known": false, "answer": {"applied": 1, "refused": []}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true}
+      ]
+    },
+    {
+      "name": "after a resume the same numbers go on under the new one",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 4, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "input", "by": ["dev_a", "a1"], "batch": {"gen": 5, "takeId": "t1", "seq": 1}, "known": false, "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 3000, "do": "lose", "session": "a1", "is": {"holder": "owner", "gen": 5, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 4000, "do": "resume", "by": ["dev_a", "a2"], "takeId": "t1", "proves": true, "is": {"holder": "owner", "gen": 6, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 5000, "do": "input", "by": ["dev_a", "a2"], "batch": {"gen": 5, "takeId": "t1", "seq": 2}, "error": "stale_control", "is": {"holder": "owner", "gen": 6, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 5000, "do": "input", "by": ["dev_a", "a2"], "batch": {"gen": 6, "takeId": "t1", "seq": 1}, "known": true, "answer": {"applied": 1, "refused": []}, "is": {"holder": "owner", "gen": 6, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 5000, "do": "input", "by": ["dev_a", "a2"], "batch": {"gen": 6, "takeId": "t1", "seq": 2}, "known": false, "answer": {"applied": 2, "refused": []}, "is": {"holder": "owner", "gen": 6, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true}
+      ]
+    },
+    {
+      "name": "the bot acts on what it saw under the present number alone",
+      "from": {"gen": 4, "since": 0, "barred": false},
+      "steps": [
+        {"at": 1000, "do": "works", "works": true, "is": {"holder": "agent", "gen": 5}, "barred": false},
+        {"at": 1000, "do": "act", "gen": 5, "is": {"holder": "agent", "gen": 5}, "barred": false},
+        {"at": 2000, "do": "take", "by": ["dev_a", "a1"], "body": {"computer": "cmp_scripted_work", "deviceId": "dev_a", "takeId": "t1", "gen": 5, "resumeHash": "0000000000000000000000000000000000000000000000000000000000000000", "force": false, "scope": "full", "record": false}, "is": {"holder": "owner", "gen": 6, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "act", "gen": 5, "error": "owner_in_control", "is": {"holder": "owner", "gen": 6, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 2000, "do": "look", "error": "owner_in_control", "is": {"holder": "owner", "gen": 6, "deviceId": "dev_a", "takeId": "t1", "scope": "full"}, "barred": true},
+        {"at": 3000, "do": "back", "by": ["dev_a", "a1"], "to": "agent", "is": {"holder": "agent", "gen": 7}, "barred": false},
+        {"at": 4000, "do": "act", "gen": 5, "error": "stale_control", "is": {"holder": "agent", "gen": 7}, "barred": false},
+        {"at": 4000, "do": "look", "is": {"holder": "agent", "gen": 7}, "barred": false},
+        {"at": 4000, "do": "act", "gen": 7, "is": {"holder": "agent", "gen": 7}, "barred": false}
+      ]
+    }
+  ]
+}

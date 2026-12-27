@@ -1,22 +1,23 @@
 import SwiftUI
 
-/// The owner has the bot's computer: the picture on black, with controls of dark glass.
-public struct TakeOver<Picture: View, Items: View>: View {
+/// The owner has the bot's computer: the picture on black, with controls of dark glass. Escape is a key of that computer
+/// here, and does not close this.
+public struct TakeOver<Picture: View, Items: View, Foot: View>: View {
   private let bot: BotFace
   private let picture: Picture
   private let items: Items
+  private let foot: Foot
   private let close: () -> Void
-  private let handBack: () -> Void
 
   public init(
-    bot: BotFace, close: @escaping () -> Void, handBack: @escaping () -> Void,
-    @ViewBuilder picture: () -> Picture, @ViewBuilder items: () -> Items
+    bot: BotFace, close: @escaping () -> Void, @ViewBuilder picture: () -> Picture,
+    @ViewBuilder items: () -> Items, @ViewBuilder foot: () -> Foot
   ) {
     self.bot = bot
     self.close = close
-    self.handBack = handBack
     self.picture = picture()
     self.items = items()
+    self.foot = foot()
   }
 
   public var body: some View {
@@ -28,13 +29,7 @@ public struct TakeOver<Picture: View, Items: View>: View {
             .horizontal, place.size.width >= Size.Mac.window.width ? Size.Mac.fullSide : side
           )
           .frame(maxHeight: .infinity, alignment: .top)
-        Button(action: handBack) {
-          Text("Hand back to \(bot.name)").font(Letters.note.medium)
-            .foregroundStyle(Color(rgb: Tint.inkLight))
-            .padding(.horizontal, Size.Mac.takeOverAvatar).frame(height: Size.Mac.fullPill)
-            .background(Color.white, in: .capsule).contentShape(.capsule)
-        }
-        .buttonStyle(RowStyle()).accessibilityIdentifier("computer.hand_back")
+        foot
       }
       .padding(.top, Size.Mac.fullTop).padding(.bottom, Size.Mac.fullFoot)
       .overlay(alignment: .top) { head }
@@ -48,7 +43,6 @@ public struct TakeOver<Picture: View, Items: View>: View {
       Button(action: close) { symbol("xmark") }
         .buttonStyle(.plain).help("Leave the full screen")
         .accessibilityLabel("Leave the full screen").accessibilityIdentifier("computer.close")
-        .keyboardShortcut(.cancelAction)
       HStack(spacing: Space.paragraph) {
         Avatar(bot, state: .waiting, size: Size.Mac.takeOverAvatar)
         Text(verbatim: bot.name).font(Letters.row)

@@ -731,6 +731,770 @@ public struct StreamHello: Codable, Sendable, Equatable {
   }
 }
 
+public struct ComputersAnswer: Codable, Sendable, Equatable {
+  public var computers: [ComputerInfo]
+
+  public init(computers: [ComputerInfo]) {
+    self.computers = computers
+  }
+}
+
+/// What the app can show. at: the tab; without one, the tab of the last act. small: the picture of a row in the list.
+public struct ComputerWant: Codable, Sendable, Equatable {
+  public let kind: String
+  public var maxEdge: Int
+  public var fps: Int
+  public var kbps: Int
+  public var at: LeaseId?
+  public var small: Bool?
+
+  public init(maxEdge: Int, fps: Int, kbps: Int, at: LeaseId? = nil, small: Bool? = nil) {
+    self.kind = "want"
+    self.maxEdge = maxEdge
+    self.fps = fps
+    self.kbps = kbps
+    self.at = at
+    self.small = small
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, maxEdge, fps, kbps, at, small
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "want", "kind")
+    self.maxEdge = try values.decode(Int.self, forKey: .maxEdge)
+    self.fps = try values.decode(Int.self, forKey: .fps)
+    self.kbps = try values.decode(Int.self, forKey: .kbps)
+    self.at = try values.decodeIfPresent(LeaseId.self, forKey: .at)
+    self.small = try values.decodeIfPresent(Bool.self, forKey: .small)
+  }
+}
+
+public struct ComputerBeat: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "beat"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "beat", "kind")
+  }
+}
+
+/// The picture of this number is on the screen: the next may come.
+public struct ComputerSeen: Codable, Sendable, Equatable {
+  public let kind: String
+  public var n: Int
+
+  public init(n: Int) {
+    self.kind = "seen"
+    self.n = n
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, n
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "seen", "kind")
+    self.n = try values.decode(Int.self, forKey: .n)
+  }
+}
+
+public struct ComputerTake: Codable, Sendable, Equatable {
+  public let kind: String
+  public var owner: OwnerSigned
+
+  public init(owner: OwnerSigned) {
+    self.kind = "take"
+    self.owner = owner
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, owner
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "take", "kind")
+    self.owner = try values.decode(OwnerSigned.self, forKey: .owner)
+  }
+}
+
+/// Without a signature, and only where nobody is signed in.
+public struct ComputerSolve: Codable, Sendable, Equatable {
+  public let kind: String
+  public var scope: Scope
+
+  public init(scope: Scope) {
+    self.kind = "solve"
+    self.scope = scope
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, scope
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "solve", "kind")
+    self.scope = try values.decode(Scope.self, forKey: .scope)
+  }
+
+  public enum Scope: OpenEnum {
+    case challenge
+    case `public`
+    case unknown(String)
+
+    public static let known: [Self] = [.challenge, .`public`]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "challenge": self = .challenge
+      case "public": self = .`public`
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .challenge: "challenge"
+      case .`public`: "public"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// After a lost line. proof: made from the secret of the take and the fresh value of hello.
+public struct ComputerResume: Codable, Sendable, Equatable {
+  public let kind: String
+  public var takeId: String
+  public var proof: String
+
+  public init(takeId: String, proof: String) {
+    self.kind = "resume"
+    self.takeId = takeId
+    self.proof = proof
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, takeId, proof
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "resume", "kind")
+    self.takeId = try values.decode(String.self, forKey: .takeId)
+    self.proof = try values.decode(String.self, forKey: .proof)
+  }
+}
+
+public struct ComputerInput: Codable, Sendable, Equatable {
+  public let kind: String
+  public var batch: InputBatch
+
+  public init(batch: InputBatch) {
+    self.kind = "input"
+    self.batch = batch
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, batch
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "input", "kind")
+    self.batch = try values.decode(InputBatch.self, forKey: .batch)
+  }
+}
+
+/// The app is no longer in front, or the device is locked.
+public struct ComputerBackground: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "background"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "background", "kind")
+  }
+}
+
+/// line: a word of the owner for the bot. see and close answer the check of what is still there.
+public struct ComputerHandBack: Codable, Sendable, Equatable {
+  public let kind: String
+  public var line: String?
+  public var see: Bool?
+  public var close: Bool?
+
+  public init(line: String? = nil, see: Bool? = nil, close: Bool? = nil) {
+    self.kind = "hand_back"
+    self.line = line
+    self.see = see
+    self.close = close
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, line, see, close
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "hand_back", "kind")
+    self.line = try values.decodeIfPresent(String.self, forKey: .line)
+    self.see = try values.decodeIfPresent(Bool.self, forKey: .see)
+    self.close = try values.decodeIfPresent(Bool.self, forKey: .close)
+  }
+}
+
+public struct ComputerRecordStop: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "record_stop"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "record_stop", "kind")
+  }
+}
+
+public struct ComputerPause: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "pause"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "pause", "kind")
+  }
+}
+
+public struct ComputerResumeRun: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "resume_run"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "resume_run", "kind")
+  }
+}
+
+public struct ComputerStop: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "stop"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "stop", "kind")
+  }
+}
+
+public struct ComputerStepsGet: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "steps_get"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "steps_get", "kind")
+  }
+}
+
+/// What a device says on WS /computer/{id}.
+public indirect enum ComputerAsk: Codable, Sendable, Equatable {
+  case want(ComputerWant)
+  case beat(ComputerBeat)
+  case seen(ComputerSeen)
+  case take(ComputerTake)
+  case solve(ComputerSolve)
+  case resume(ComputerResume)
+  case input(ComputerInput)
+  case background(ComputerBackground)
+  case handBack(ComputerHandBack)
+  case recordStop(ComputerRecordStop)
+  case pause(ComputerPause)
+  case resumeRun(ComputerResumeRun)
+  case stop(ComputerStop)
+  case stepsGet(ComputerStepsGet)
+  case unknown(String, JSONValue)
+
+  public init(from decoder: any Decoder) throws {
+    let tag = try decoder.tag("kind")
+    switch tag {
+    case "want": self = .want(try ComputerWant(from: decoder))
+    case "beat": self = .beat(try ComputerBeat(from: decoder))
+    case "seen": self = .seen(try ComputerSeen(from: decoder))
+    case "take": self = .take(try ComputerTake(from: decoder))
+    case "solve": self = .solve(try ComputerSolve(from: decoder))
+    case "resume": self = .resume(try ComputerResume(from: decoder))
+    case "input": self = .input(try ComputerInput(from: decoder))
+    case "background": self = .background(try ComputerBackground(from: decoder))
+    case "hand_back": self = .handBack(try ComputerHandBack(from: decoder))
+    case "record_stop": self = .recordStop(try ComputerRecordStop(from: decoder))
+    case "pause": self = .pause(try ComputerPause(from: decoder))
+    case "resume_run": self = .resumeRun(try ComputerResumeRun(from: decoder))
+    case "stop": self = .stop(try ComputerStop(from: decoder))
+    case "steps_get": self = .stepsGet(try ComputerStepsGet(from: decoder))
+    default: self = .unknown(tag, try JSONValue(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    switch self {
+    case .want(let value): try value.encode(to: encoder)
+    case .beat(let value): try value.encode(to: encoder)
+    case .seen(let value): try value.encode(to: encoder)
+    case .take(let value): try value.encode(to: encoder)
+    case .solve(let value): try value.encode(to: encoder)
+    case .resume(let value): try value.encode(to: encoder)
+    case .input(let value): try value.encode(to: encoder)
+    case .background(let value): try value.encode(to: encoder)
+    case .handBack(let value): try value.encode(to: encoder)
+    case .recordStop(let value): try value.encode(to: encoder)
+    case .pause(let value): try value.encode(to: encoder)
+    case .resumeRun(let value): try value.encode(to: encoder)
+    case .stop(let value): try value.encode(to: encoder)
+    case .stepsGet(let value): try value.encode(to: encoder)
+    case .unknown(_, let value): try value.encode(to: encoder)
+    }
+  }
+}
+
+/// The first word. fresh goes into the proof of a resume.
+public struct ComputerHello: Codable, Sendable, Equatable {
+  public let kind: String
+  public var info: ComputerInfo
+  public var viewers: Int
+  public var fresh: String
+
+  public init(info: ComputerInfo, viewers: Int, fresh: String) {
+    self.kind = "hello"
+    self.info = info
+    self.viewers = viewers
+    self.fresh = fresh
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, info, viewers, fresh
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "hello", "kind")
+    self.info = try values.decode(ComputerInfo.self, forKey: .info)
+    self.viewers = try values.decode(Int.self, forKey: .viewers)
+    self.fresh = try values.decode(String.self, forKey: .fresh)
+  }
+}
+
+/// The next binary message is this picture.
+public struct ComputerFrame: Codable, Sendable, Equatable {
+  public let kind: String
+  public var meta: FrameMeta
+  public var bytes: Int
+
+  public init(meta: FrameMeta, bytes: Int) {
+    self.kind = "frame"
+    self.meta = meta
+    self.bytes = bytes
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, meta, bytes
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "frame", "kind")
+    self.meta = try values.decode(FrameMeta.self, forKey: .meta)
+    self.bytes = try values.decode(Int.self, forKey: .bytes)
+  }
+}
+
+/// step is written by code from the act in work; next is the plan of the bot as plain text.
+public struct ComputerStatus: Codable, Sendable, Equatable {
+  public let kind: String
+  public var state: ComputerState
+  public var reason: ErrorCode?
+  public var startsWithinMs: Int?
+  public var work: ComputerWork?
+  public var paused: Bool?
+  public var step: String?
+  public var next: String?
+
+  public init(state: ComputerState, reason: ErrorCode? = nil, startsWithinMs: Int? = nil, work: ComputerWork? = nil, paused: Bool? = nil, step: String? = nil, next: String? = nil) {
+    self.kind = "status"
+    self.state = state
+    self.reason = reason
+    self.startsWithinMs = startsWithinMs
+    self.work = work
+    self.paused = paused
+    self.step = step
+    self.next = next
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, state, reason, startsWithinMs, work, paused, step, next
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "status", "kind")
+    self.state = try values.decode(ComputerState.self, forKey: .state)
+    self.reason = try values.decodeIfPresent(ErrorCode.self, forKey: .reason)
+    self.startsWithinMs = try values.decodeIfPresent(Int.self, forKey: .startsWithinMs)
+    self.work = try values.decodeIfPresent(ComputerWork.self, forKey: .work)
+    self.paused = try values.decodeIfPresent(Bool.self, forKey: .paused)
+    self.step = try values.decodeIfPresent(String.self, forKey: .step)
+    self.next = try values.decodeIfPresent(String.self, forKey: .next)
+  }
+}
+
+/// device: the name of the one in control. check: what holds a hand-back.
+public struct ComputerControl: Codable, Sendable, Equatable {
+  public let kind: String
+  public var control: ControlState
+  public var device: String?
+  public var check: LookCheck?
+  public var challenge: ComputerChallenge?
+  public var also: [ComputerTab]?
+  public var recording: Bool?
+
+  public init(control: ControlState, device: String? = nil, check: LookCheck? = nil, challenge: ComputerChallenge? = nil, also: [ComputerTab]? = nil, recording: Bool? = nil) {
+    self.kind = "control"
+    self.control = control
+    self.device = device
+    self.check = check
+    self.challenge = challenge
+    self.also = also
+    self.recording = recording
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, control, device, check, challenge, also, recording
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "control", "kind")
+    self.control = try values.decode(ControlState.self, forKey: .control)
+    self.device = try values.decodeIfPresent(String.self, forKey: .device)
+    self.check = try values.decodeIfPresent(LookCheck.self, forKey: .check)
+    self.challenge = try values.decodeIfPresent(ComputerChallenge.self, forKey: .challenge)
+    self.also = try values.decodeIfPresent([ComputerTab].self, forKey: .also)
+    self.recording = try values.decodeIfPresent(Bool.self, forKey: .recording)
+  }
+}
+
+public struct ComputerSteps: Codable, Sendable, Equatable {
+  public let kind: String
+  public var steps: [ComputerStep]
+
+  public init(steps: [ComputerStep]) {
+    self.kind = "steps"
+    self.steps = steps
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, steps
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "steps", "kind")
+    self.steps = try values.decode([ComputerStep].self, forKey: .steps)
+  }
+}
+
+/// The next binary message is the picture of this step.
+public struct ComputerStepPicture: Codable, Sendable, Equatable {
+  public let kind: String
+  public var n: Int
+  public var bytes: Int
+
+  public init(n: Int, bytes: Int) {
+    self.kind = "step"
+    self.n = n
+    self.bytes = bytes
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, n, bytes
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "step", "kind")
+    self.n = try values.decode(Int.self, forKey: .n)
+    self.bytes = try values.decode(Int.self, forKey: .bytes)
+  }
+}
+
+public struct ComputerInputAnswer: Codable, Sendable, Equatable {
+  public let kind: String
+  public var takeId: String
+  public var answer: InputAnswer
+
+  public init(takeId: String, answer: InputAnswer) {
+    self.kind = "input_answer"
+    self.takeId = takeId
+    self.answer = answer
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, takeId, answer
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "input_answer", "kind")
+    self.takeId = try values.decode(String.self, forKey: .takeId)
+    self.answer = try values.decode(InputAnswer.self, forKey: .answer)
+  }
+}
+
+public struct ComputerMode: Codable, Sendable, Equatable {
+  public let kind: String
+  public var mode: Mode
+
+  public init(mode: Mode) {
+    self.kind = "mode"
+    self.mode = mode
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, mode
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "mode", "kind")
+    self.mode = try values.decode(Mode.self, forKey: .mode)
+  }
+
+  public enum Mode: OpenEnum {
+    case live
+    case stills
+    case unknown(String)
+
+    public static let known: [Self] = [.live, .stills]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "live": self = .live
+      case "stills": self = .stills
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .live: "live"
+      case .stills: "stills"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ComputerClosed: Codable, Sendable, Equatable {
+  public let kind: String
+  public var reason: Reason
+
+  public init(reason: Reason) {
+    self.kind = "closed"
+    self.reason = reason
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, reason
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "closed", "kind")
+    self.reason = try values.decode(Reason.self, forKey: .reason)
+  }
+
+  public enum Reason: OpenEnum {
+    case gone
+    case viewers
+    case silent
+    case unknown(String)
+
+    public static let known: [Self] = [.gone, .viewers, .silent]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "gone": self = .gone
+      case "viewers": self = .viewers
+      case "silent": self = .silent
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .gone: "gone"
+      case .viewers: "viewers"
+      case .silent: "silent"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// what: the kind of the message that was refused.
+public struct ComputerRefused: Codable, Sendable, Equatable {
+  public let kind: String
+  public var what: String
+  public var code: ErrorCode
+  public var message: String
+
+  public init(what: String, code: ErrorCode, message: String) {
+    self.kind = "refused"
+    self.what = what
+    self.code = code
+    self.message = message
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, what, code, message
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "refused", "kind")
+    self.what = try values.decode(String.self, forKey: .what)
+    self.code = try values.decode(ErrorCode.self, forKey: .code)
+    self.message = try values.decode(String.self, forKey: .message)
+  }
+}
+
+/// What the daemon says on WS /computer/{id}.
+public indirect enum ComputerTell: Codable, Sendable, Equatable {
+  case hello(ComputerHello)
+  case frame(ComputerFrame)
+  case status(ComputerStatus)
+  case control(ComputerControl)
+  case steps(ComputerSteps)
+  case step(ComputerStepPicture)
+  case inputAnswer(ComputerInputAnswer)
+  case mode(ComputerMode)
+  case beat(ComputerBeat)
+  case closed(ComputerClosed)
+  case refused(ComputerRefused)
+  case unknown(String, JSONValue)
+
+  public init(from decoder: any Decoder) throws {
+    let tag = try decoder.tag("kind")
+    switch tag {
+    case "hello": self = .hello(try ComputerHello(from: decoder))
+    case "frame": self = .frame(try ComputerFrame(from: decoder))
+    case "status": self = .status(try ComputerStatus(from: decoder))
+    case "control": self = .control(try ComputerControl(from: decoder))
+    case "steps": self = .steps(try ComputerSteps(from: decoder))
+    case "step": self = .step(try ComputerStepPicture(from: decoder))
+    case "input_answer": self = .inputAnswer(try ComputerInputAnswer(from: decoder))
+    case "mode": self = .mode(try ComputerMode(from: decoder))
+    case "beat": self = .beat(try ComputerBeat(from: decoder))
+    case "closed": self = .closed(try ComputerClosed(from: decoder))
+    case "refused": self = .refused(try ComputerRefused(from: decoder))
+    default: self = .unknown(tag, try JSONValue(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    switch self {
+    case .hello(let value): try value.encode(to: encoder)
+    case .frame(let value): try value.encode(to: encoder)
+    case .status(let value): try value.encode(to: encoder)
+    case .control(let value): try value.encode(to: encoder)
+    case .steps(let value): try value.encode(to: encoder)
+    case .step(let value): try value.encode(to: encoder)
+    case .inputAnswer(let value): try value.encode(to: encoder)
+    case .mode(let value): try value.encode(to: encoder)
+    case .beat(let value): try value.encode(to: encoder)
+    case .closed(let value): try value.encode(to: encoder)
+    case .refused(let value): try value.encode(to: encoder)
+    case .unknown(_, let value): try value.encode(to: encoder)
+    }
+  }
+}
+
 public struct StreamPresence: Codable, Sendable, Equatable {
   public var presence: Presence
   public var timeZone: String
@@ -7484,6 +8248,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/continuity", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/computers", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/computers/{id}/start", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/computers/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/put-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/use", auth: .device, approvalKey: nil, mutation: true, transient: false),

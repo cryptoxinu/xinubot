@@ -493,6 +493,46 @@
       await workspace.close()
     }
 
+    /// The hello is signed, a picture comes as bytes, the approval key takes the computer, and each input has its answer.
+    @Test(.timeLimit(.minutes(2))) func aComputerIsWatchedTakenAndGivenBack() async throws {
+      let server = try Server(asks: true)
+      defer { server.stop() }
+      let workspace = try await App(Cuts()).pair(.first, try await server.code())
+      let computer = try #require(try await workspace.computers().first).id
+      let line = try await workspace.watch(computer)
+      func heard<T>(_ find: (ComputerWord) -> T?) async throws -> T {
+        while true { if let found = find(try await line.next()) { return found } }
+      }
+      func control(_ isRight: (ControlState) -> Bool) async throws -> ControlState {
+        try await heard {
+          if case .control(let word) = $0.tell, isRight(word.control) { word.control } else { nil }
+        }
+      }
+      let first = try await control { _ in true }
+      try await line.send(.want(ComputerWant(maxEdge: 640, fps: 5, kbps: 4000)))
+      let picture = try await heard { word in word.picture }
+      #expect(picture == Data("picture".utf8))
+
+      let body = OwnerTakeover(
+        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", computer: computer, takeId: "take-1",
+        gen: first.gen, resumeHash: TakeSecret().hash, force: false, scope: .full, record: false)
+      let owner = try await workspace.signTake(body, reason: "Take over") { true }
+      try await line.send(.take(ComputerTake(owner: owner)))
+      let mine = try await control { $0.holder == .owner }
+      #expect(mine.takeId == "take-1" && mine.deviceId == workspace.deviceId)
+      let batch = InputBatch(
+        gen: mine.gen, takeId: "take-1", seq: 1, frame: 1, events: [.text(InputText(text: "Sam"))])
+      try await line.send(.input(ComputerInput(batch: batch)))
+      let answer = try await heard {
+        if case .inputAnswer(let word) = $0.tell { word.answer } else { nil }
+      }
+      #expect(answer == InputAnswer(applied: 1, refused: []))
+      try await line.send(.handBack(ComputerHandBack()))
+      #expect(try await control { $0.holder != .owner }.gen > mine.gen)
+      line.close()
+      await workspace.close()
+    }
+
     /// The other devices learn of a new one, and each of them can end it.
     @Test func aNewDeviceIsToldToTheOthersAndCanBeEnded() async throws {
       let server = try Server()

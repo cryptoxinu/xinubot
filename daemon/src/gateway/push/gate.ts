@@ -10,7 +10,10 @@ import type {
 import { XinuError } from '../../errors.ts';
 
 /** What cannot go on without the owner. A bot has no say in this, and no tool a parameter for it. */
-const NEEDS_OWNER = new Set(['approval', 'question', 'draft', 'challenge', 'sign_in', 'reminder', 'files']);
+const NEEDS_OWNER = new Set([
+  ...['approval', 'question', 'draft', 'challenge', 'sign_in', 'reminder', 'files'],
+  ...['screen_help', 'hand_back'],
+]);
 /** What the owner has to know at once: something here is not as they left it. */
 const SAFETY = new Set([
   'approval_flood',

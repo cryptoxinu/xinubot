@@ -52,6 +52,7 @@ enum NeedWords {
     case .errand(let errand): return ErrandWords.question(errand)
     case .modelPicker(let picker): return picker.title
     case .house(let house): return house.line
+    case .screenHelp(let help): return first(help.question) ?? "Your bot needs your hand"
     case .file(let file): return file.name
     case .files(let files): return FilesModule.title(files)
     case .notice(let notice): return notice.text

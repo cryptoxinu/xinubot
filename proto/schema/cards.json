@@ -25,7 +25,8 @@
         "view",
         "reminder",
         "errand",
-        "files"
+        "files",
+        "screen_help"
       ]
     },
     "CardState": {
@@ -895,6 +896,17 @@
         "taintSource": { "type": "string" }
       }
     },
+    "ScreenHelpCard": {
+      "description": "A stuck bot asks the owner to look at its computer (R-198). question is the bot's, plain text. at: the tab. The app opens the computer; the card ends when control has gone back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["computer", "question"],
+      "properties": {
+        "computer": { "$ref": "common.json#/$defs/ComputerId" },
+        "question": { "type": "string", "maxLength": 200 },
+        "at": { "$ref": "common.json#/$defs/LeaseId" }
+      }
+    },
     "ViewCard": {
       "description": "A view that a bot made (R-401). The view itself is read with GET /views/{id}.",
       "type": "object",
@@ -1642,6 +1654,7 @@
     "view": { "$ref": "#/$defs/ViewCard" },
     "reminder": { "$ref": "#/$defs/ReminderCard" },
     "errand": { "$ref": "#/$defs/ErrandCard" },
-    "files": { "$ref": "#/$defs/FilesCard" }
+    "files": { "$ref": "#/$defs/FilesCard" },
+    "screen_help": { "$ref": "#/$defs/ScreenHelpCard" }
   }
 }

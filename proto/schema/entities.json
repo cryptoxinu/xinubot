@@ -492,7 +492,7 @@
         "id": { "$ref": "common.json#/$defs/LeaseId" },
         "kind": {
           "type": "string",
-          "enum": ["tab", "desktop", "runtime_session", "container", "vm", "live_view", "action"]
+          "enum": ["tab", "desktop", "runtime_session", "container", "vm", "action"]
         },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "resource": { "type": "string" },
@@ -629,6 +629,219 @@
       "additionalProperties": false,
       "required": ["cause", "since"],
       "properties": { "cause": { "type": "string" }, "since": { "$ref": "common.json#/$defs/Millis" } }
+    },
+    "ComputerState": { "type": "string", "enum": ["awake", "asleep", "starting", "unavailable"] },
+    "ComputerHolder": { "type": "string", "enum": ["agent", "owner", "none"] },
+    "ControlScope": {
+      "description": "full: the whole computer. challenge: the check that waits for the owner, and nothing beside it. public: a page without any sign-in.",
+      "type": "string",
+      "enum": ["full", "challenge", "public"]
+    },
+    "ControlState": {
+      "description": "Who holds a computer. gen rises at every change. takeId is told to the device that holds it alone. waits: the owner had it, nobody holds it now, and no bot goes on there before the owner gives it back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["holder", "gen", "since"],
+      "properties": {
+        "holder": { "$ref": "#/$defs/ComputerHolder" },
+        "gen": { "type": "integer", "minimum": 0 },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "takeId": { "type": "string", "maxLength": 64 },
+        "scope": { "$ref": "#/$defs/ControlScope" },
+        "waits": { "type": "boolean" }
+      }
+    },
+    "ComputerSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "scale"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "scale": { "type": "number", "minimum": 0 }
+      }
+    },
+    "ComputerWork": {
+      "description": "The bot at work in it, and its task as the owner knows it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "runId"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "task": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "ComputerInfo": {
+      "description": "A bot's computer (R-197). reason says why it cannot start; startsWithinMs, how long a start takes at most.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source", "space", "name", "machine", "state", "control"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/ComputerId" },
+        "source": { "type": "string", "maxLength": 40 },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "name": { "type": "string", "maxLength": 120 },
+        "machine": { "type": "string", "maxLength": 120 },
+        "state": { "$ref": "#/$defs/ComputerState" },
+        "reason": { "$ref": "common.json#/$defs/ErrorCode" },
+        "startsWithinMs": { "type": "integer", "minimum": 0 },
+        "size": { "$ref": "#/$defs/ComputerSize" },
+        "control": { "$ref": "#/$defs/ControlState" },
+        "work": { "$ref": "#/$defs/ComputerWork" }
+      }
+    },
+    "ComputerCursor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+    },
+    "FrameMeta": {
+      "description": "What a picture shows. origin is read by code and drawn by the app; without one the place is not known. sensitive: it is not shown while the screen of the device is recorded or mirrored, whatever the owner chose. secureFocus: the keys go into a field for a secret.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "t", "gen", "width", "height", "key", "sensitive", "secureFocus"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 0 },
+        "t": { "$ref": "common.json#/$defs/Millis" },
+        "gen": { "type": "integer", "minimum": 0 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "key": { "type": "boolean" },
+        "origin": { "type": "string", "maxLength": 300 },
+        "sensitive": { "type": "boolean" },
+        "secureFocus": { "type": "boolean" },
+        "cursor": { "$ref": "#/$defs/ComputerCursor" }
+      }
+    },
+    "InputPointer": {
+      "description": "x and y are pixels of the frame that the batch names.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "phase", "x", "y"],
+      "properties": {
+        "kind": { "const": "pointer" },
+        "phase": { "type": "string", "enum": ["down", "move", "up"] },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "button": { "type": "string", "enum": ["left", "right"] }
+      }
+    },
+    "InputScroll": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "x", "y", "dx", "dy"],
+      "properties": {
+        "kind": { "const": "scroll" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "dx": { "type": "number" },
+        "dy": { "type": "number" }
+      }
+    },
+    "InputKey": {
+      "description": "code: the name of the key as the web calls it (KeyboardEvent.code).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "code", "down"],
+      "properties": {
+        "kind": { "const": "key" },
+        "code": { "type": "string", "maxLength": 32 },
+        "down": { "type": "boolean" }
+      }
+    },
+    "InputText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text"],
+      "properties": { "kind": { "const": "text" }, "text": { "type": "string", "maxLength": 4000 } }
+    },
+    "InputEvent": {
+      "oneOf": [
+        { "$ref": "#/$defs/InputPointer" },
+        { "$ref": "#/$defs/InputScroll" },
+        { "$ref": "#/$defs/InputKey" },
+        { "$ref": "#/$defs/InputText" }
+      ]
+    },
+    "InputBatch": {
+      "description": "seq counts from 1 within a take. frame: the picture the owner saw.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gen", "takeId", "seq", "frame", "events"],
+      "properties": {
+        "gen": { "type": "integer", "minimum": 0 },
+        "takeId": { "type": "string", "maxLength": 64 },
+        "seq": { "type": "integer", "minimum": 1 },
+        "frame": { "type": "integer", "minimum": 0 },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/InputEvent" }, "maxItems": 200 }
+      }
+    },
+    "InputAnswer": {
+      "description": "Every number up to applied was carried out, but for those in refused, which go back over the last 1,000.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applied", "refused"],
+      "properties": {
+        "applied": { "type": "integer", "minimum": 0 },
+        "refused": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "maxItems": 1000 }
+      }
+    },
+    "LookReason": { "type": "string", "enum": ["filled_field", "password_field", "owner_tab"] },
+    "LookCheck": {
+      "description": "What of the owner's is still on the computer before it goes back to the bot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "why"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "why": { "type": "array", "items": { "$ref": "#/$defs/LookReason" }, "maxItems": 3 }
+      }
+    },
+    "ChangeNote": {
+      "description": "Where things stood before and after the owner's time, by site or name of an app alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fromGen", "toGen", "before", "after"],
+      "properties": {
+        "fromGen": { "type": "integer", "minimum": 0 },
+        "toGen": { "type": "integer", "minimum": 0 },
+        "before": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 20 },
+        "after": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 20 }
+      }
+    },
+    "ComputerTab": {
+      "description": "Another tab of the run, by the name of its site as code knows it, never the title of a page.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "name"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/LeaseId" },
+        "name": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "ComputerChallenge": {
+      "description": "A check that waits for the owner in this tab. signed: it takes one Face ID (R-501).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "name", "signed"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/LeaseId" },
+        "name": { "type": "string", "maxLength": 120 },
+        "signed": { "type": "boolean" }
+      }
+    },
+    "ComputerStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "at", "label"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 1 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "label": { "type": "string", "maxLength": 160 }
+      }
     },
     "HouseAbility": {
       "type": "string",

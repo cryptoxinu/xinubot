@@ -586,6 +586,41 @@
         "billDay": { "type": "integer", "minimum": 1, "maximum": 31 }
       }
     },
+    "OwnerTakeover": {
+      "description": "Control of a bot's computer, once (R-199, R-500). gen is the number it replaces. resumeHash: SHA-256 of a secret that stays in the memory of the device. force takes it from another device.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "computer",
+        "takeId",
+        "gen",
+        "resumeHash",
+        "force",
+        "scope",
+        "record"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "takeover" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "computer": { "type": "string", "maxLength": 100 },
+        "takeId": { "type": "string", "maxLength": 64 },
+        "gen": { "type": "integer", "minimum": 0 },
+        "resumeHash": { "type": "string", "maxLength": 64 },
+        "force": { "type": "boolean" },
+        "scope": { "type": "string", "enum": ["full", "challenge"] },
+        "record": { "type": "boolean" }
+      }
+    },
     "OwnerResume": {
       "type": "object",
       "additionalProperties": false,
@@ -836,7 +871,8 @@
         { "$ref": "#/$defs/OwnerHouseRemove" },
         { "$ref": "#/$defs/OwnerHouseNoHeat" },
         { "$ref": "#/$defs/OwnerLinkRelay" },
-        { "$ref": "#/$defs/OwnerSiteFill" }
+        { "$ref": "#/$defs/OwnerSiteFill" },
+        { "$ref": "#/$defs/OwnerTakeover" }
       ]
     },
     "OfferedRelay": {

@@ -59,11 +59,27 @@
       // The window of the Mac shows more bots at once.
       case _ where scene.hasPrefix("mac."):
         await morning(String(scene.dropFirst(4)), bots: Self.bots + Self.more)
+        await DemoComputers(daemon: daemon).fill("", run: daemon.id("run"))
       case "long": await long()
       case "strange": await strange()
       case _ where scene.hasPrefix("house"): await house(String(scene.dropFirst(6)))
+      case _ where scene.hasPrefix("computer"): await computer(String(scene.dropFirst(9)))
       default: await morning(scene)
       }
+    }
+
+    // MARK: The computer
+
+    private func computer(_ kind: String) async {
+      await quiet()
+      let talk = await talk("poppy", "Booking the table", "9:38")
+      await talk.say("9:38", .owner, "A table for four on Friday, around seven.")
+      let run = await daemon.id("run")
+      await daemon.run(run, .running, in: talk.id)
+      if kind == "help" {
+        await talk.show("9:39", Samples(now: now), Samples.screenHelp())
+      }
+      await DemoComputers(daemon: daemon).fill(kind, run: run)
     }
 
     // MARK: The house

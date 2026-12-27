@@ -23,8 +23,8 @@ import XinuCompat
     ("movement", #"Animation\.|\.(snappy|smooth|spring|bouncy|ease[A-Z]\w*|linear)\b"#),
   ]
 
-  /// Drawn by hand, line for line: the app's mark with its colour, and the pictures of the invented pages in the demo.
-  private static let drawings = ["SealMark.swift", "SealTint.swift", "Drawings.swift"]
+  /// Drawn by hand, line for line: the app’s mark with its colour.
+  private static let drawings = ["SealMark.swift", "SealTint.swift"]
 
   @Test func onlyTheLookNamesLiterals() throws {
     let packages = URL(filePath: #filePath).appending(path: "../../../..").standardized

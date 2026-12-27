@@ -997,6 +997,20 @@ public final class Workspace {
     return allCount
   }
 
+  /// The signature by which this device takes a computer of a bot. It goes over the line of the view (`ComputerLine`).
+  public func signTake(
+    _ take: OwnerTakeover, reason: String, ifStill isAsked: StillAsked
+  ) async throws -> OwnerSigned {
+    let filled = try fill(.takeover(take), epoch: try await store.link().epoch)
+    guard
+      let signed = try await signing(
+        ifStill: isAsked, { try await $0.sign([filled], reason: reason) }
+      )
+      .first
+    else { throw DaemonError.unreadable }
+    return signed
+  }
+
   /// Lets the Mac in whose code was scanned (L35, rule 3). It is told nothing here: the host calls it, and it knows the
   /// host by the tag that goes with this.
   public func letIn(
@@ -1055,6 +1069,8 @@ public final class Workspace {
     case .mandate: throw GateError.notOffered
     // `letIn` sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
+    // It goes over the view's own line, on which the control then stays.
+    case .takeover: throw GateError.notOffered
     case .release: ("POST /update/start", [:])
     case .rollback: ("POST /update/back", [:])
     }

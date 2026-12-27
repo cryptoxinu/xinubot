@@ -98,6 +98,13 @@ struct PhoneShell: View {
       stage.page = nil
       go(.card(card))
     }
+    .onChange(of: stage.pageSurface) { _, route in
+      guard let route else { return }
+      stage.pageSurface = nil
+      stage.open(nil)
+      showsYou = false
+      if path.last != .surface(route) { go(.surface(route)) }
+    }
     .sheet(isPresented: $showsYou) {
       YouPage(workspace: workspace, roster: roster) {
         showsYou = false
@@ -206,6 +213,20 @@ struct PhoneShell: View {
   }
 #endif
 
+/// A thing that a screen can do, for the environment.
+struct Act {
+  private let work: @MainActor () -> Void
+  init(_ work: @escaping @MainActor () -> Void) { self.work = work }
+  @MainActor func callAsFunction() { work() }
+}
+
+/// What a page that is registered cannot know by itself.
+extension EnvironmentValues {
+  /// Back to where the owner was. A window of the Mac has nothing to dismiss.
+  @Entry var leavesPage: Act?
+  @Entry var botFaces: [BotFace] = []
+}
+
 /// The page of a place.
 struct PlaceView: View {
   let place: Place
@@ -265,7 +286,10 @@ struct PlaceView: View {
       NewBotPage(workspace: workspace, roster: roster, stage: stage, open: replace)
     case .access(let bot): AccessPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
     case .update: UpdateScreen(stage: stage)
-    case .surface(let route): stage.catalog.screen(route, stage)
+    case .surface(let route):
+      stage.catalog.screen(route, stage)
+        .environment(\.leavesPage, Act(back)).environment(\.botFaces, roster.faces)
+        .id(route)
     }
   }
 }

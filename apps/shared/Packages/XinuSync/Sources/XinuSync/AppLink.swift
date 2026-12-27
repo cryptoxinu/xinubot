@@ -9,12 +9,19 @@ public enum AppLink: Hashable, Sendable {
   case device(DeviceId)
   case mac
   case phone
+  /// A computer of a bot, for the notice that it waits to be given back.
+  case computer(ComputerId)
 
   public static let scheme = "xinubot"
 
   public init?(_ url: URL) {
     guard url.scheme == Self.scheme, let place = url.host() else { return nil }
     let parts = url.pathComponents.filter { $0 != "/" }
+    if place == "computer" {
+      guard parts.count == 1, Self.isComputer(parts[0]) else { return nil }
+      self = .computer(parts[0])
+      return
+    }
     guard parts.allSatisfy(Self.isId) else { return nil }
     switch (place, parts.count) {
     case ("thread", 1): self = .thread(parts[0])
@@ -34,8 +41,16 @@ public enum AppLink: Hashable, Sendable {
       case .device(let id): "device/\(id)"
       case .mac: "mac"
       case .phone: "phone"
+      case .computer(let id): "computer/\(id)"
       }
     return URL(string: "\(Self.scheme)://\(path)")!
+  }
+
+  private static func isComputer(_ part: String) -> Bool {
+    part.hasPrefix("cmp_") && part.count <= 100
+      && part.allSatisfy {
+        $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "_" || $0 == "-")
+      }
   }
 
   private static func isId(_ part: String) -> Bool {

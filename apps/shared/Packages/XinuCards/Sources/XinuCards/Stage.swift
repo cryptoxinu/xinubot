@@ -149,6 +149,8 @@ public final class Stage {
   public private(set) var openedThread: ThreadId?
   /// A card opened as a page. The shell of the app takes it from here and gives it a place.
   public var page: CardId?
+  /// The same for a screen that is no card.
+  public var pageSurface: SurfaceRoute?
   public var link: LinkPrompt?
   /// It waits here until the talk with that bot takes it.
   public var wish: Wish?
@@ -234,7 +236,8 @@ public final class Stage {
       guard catalog.hasSurface(surface) else { return }
       // On the phone both are sheets, and one of them goes before the other comes.
       open(nil)
-      self.surface = SurfaceRoute(surface: surface, parameters: parameters)
+      let route = SurfaceRoute(surface: surface, parameters: parameters)
+      if catalog.opensAsPage(surface) { pageSurface = route } else { self.surface = route }
     case .system(let action):
       // One effect may follow, and only one, so that no chain can grow behind the owner's back.
       guard let next = try await action.run() else { return }

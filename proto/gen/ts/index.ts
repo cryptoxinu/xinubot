@@ -58,6 +58,9 @@ export type WikiPageId = string;
 
 export type WikiLineId = string;
 
+/** A bot's computer: its source and its space. */
+export type ComputerId = string;
+
 export type LeaseId = string;
 
 export type GrantId = string;
@@ -134,7 +137,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "route_unavailable" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "route_unavailable" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device" | "owner_in_control" | "stale_control";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -530,6 +533,23 @@ export interface OwnerLinkRelay {
   billDay?: number;
 }
 
+/** Control of a bot's computer, once (R-199, R-500). gen is the number it replaces. resumeHash: SHA-256 of a secret that stays in the memory of the device. force takes it from another device. */
+export interface OwnerTakeover {
+  v: 1;
+  kind: "takeover";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  computer: string;
+  takeId: string;
+  gen: number;
+  resumeHash: string;
+  force: boolean;
+  scope: "full" | "challenge";
+  record: boolean;
+}
+
 export interface OwnerResume {
   v: 1;
   kind: "resume";
@@ -671,7 +691,7 @@ export interface MandateBody {
   notAfter: number;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -1674,7 +1694,7 @@ export interface TaskRecord {
 
 export interface LeaseRecord {
   id: LeaseId;
-  kind: "tab" | "desktop" | "runtime_session" | "container" | "vm" | "live_view" | "action";
+  kind: "tab" | "desktop" | "runtime_session" | "container" | "vm" | "action";
   runId?: RunId;
   resource: string;
   pinned: boolean;
@@ -1766,6 +1786,152 @@ export interface Roster {
 export interface AutomationHold {
   cause: string;
   since: Millis;
+}
+
+export type ComputerState = "awake" | "asleep" | "starting" | "unavailable";
+
+export type ComputerHolder = "agent" | "owner" | "none";
+
+/** full: the whole computer. challenge: the check that waits for the owner, and nothing beside it. public: a page without any sign-in. */
+export type ControlScope = "full" | "challenge" | "public";
+
+/** Who holds a computer. gen rises at every change. takeId is told to the device that holds it alone. waits: the owner had it, nobody holds it now, and no bot goes on there before the owner gives it back. */
+export interface ControlState {
+  holder: ComputerHolder;
+  gen: number;
+  since: Millis;
+  deviceId?: DeviceId;
+  takeId?: string;
+  scope?: ControlScope;
+  waits?: boolean;
+}
+
+export interface ComputerSize {
+  width: number;
+  height: number;
+  scale: number;
+}
+
+/** The bot at work in it, and its task as the owner knows it. */
+export interface ComputerWork {
+  bot: Slug;
+  runId: RunId;
+  task?: string;
+}
+
+/** A bot's computer (R-197). reason says why it cannot start; startsWithinMs, how long a start takes at most. */
+export interface ComputerInfo {
+  id: ComputerId;
+  source: string;
+  space: Slug;
+  name: string;
+  machine: string;
+  state: ComputerState;
+  reason?: ErrorCode;
+  startsWithinMs?: number;
+  size?: ComputerSize;
+  control: ControlState;
+  work?: ComputerWork;
+}
+
+export interface ComputerCursor {
+  x: number;
+  y: number;
+}
+
+/** What a picture shows. origin is read by code and drawn by the app; without one the place is not known. sensitive: it is not shown while the screen of the device is recorded or mirrored, whatever the owner chose. secureFocus: the keys go into a field for a secret. */
+export interface FrameMeta {
+  n: number;
+  t: Millis;
+  gen: number;
+  width: number;
+  height: number;
+  key: boolean;
+  origin?: string;
+  sensitive: boolean;
+  secureFocus: boolean;
+  cursor?: ComputerCursor;
+}
+
+/** x and y are pixels of the frame that the batch names. */
+export interface InputPointer {
+  kind: "pointer";
+  phase: "down" | "move" | "up";
+  x: number;
+  y: number;
+  button?: "left" | "right";
+}
+
+export interface InputScroll {
+  kind: "scroll";
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+}
+
+/** code: the name of the key as the web calls it (KeyboardEvent.code). */
+export interface InputKey {
+  kind: "key";
+  code: string;
+  down: boolean;
+}
+
+export interface InputText {
+  kind: "text";
+  text: string;
+}
+
+export type InputEvent = InputPointer | InputScroll | InputKey | InputText;
+
+/** seq counts from 1 within a take. frame: the picture the owner saw. */
+export interface InputBatch {
+  gen: number;
+  takeId: string;
+  seq: number;
+  frame: number;
+  events: InputEvent[];
+}
+
+/** Every number up to applied was carried out, but for those in refused, which go back over the last 1,000. */
+export interface InputAnswer {
+  applied: number;
+  refused: number[];
+}
+
+export type LookReason = "filled_field" | "password_field" | "owner_tab";
+
+/** What of the owner's is still on the computer before it goes back to the bot. */
+export interface LookCheck {
+  ok: boolean;
+  why: LookReason[];
+}
+
+/** Where things stood before and after the owner's time, by site or name of an app alone. */
+export interface ChangeNote {
+  fromGen: number;
+  toGen: number;
+  before: string[];
+  after: string[];
+}
+
+/** Another tab of the run, by the name of its site as code knows it, never the title of a page. */
+export interface ComputerTab {
+  at: LeaseId;
+  name: string;
+}
+
+/** A check that waits for the owner in this tab. signed: it takes one Face ID (R-501). */
+export interface ComputerChallenge {
+  at: LeaseId;
+  name: string;
+  signed: boolean;
+}
+
+export interface ComputerStep {
+  n: number;
+  at: Millis;
+  label: string;
 }
 
 export type HouseAbility = "power" | "level" | "colour" | "white" | "target" | "mode" | "lock" | "cover" | "sensor" | "media" | "vacuum" | "energy" | "camera";
@@ -2209,6 +2375,15 @@ export interface HousePartNow {
   asked?: HouseSetting;
 }
 
+/** No address and no title: an app that wants more reads GET /computers. */
+export interface ComputerChanged {
+  id: ComputerId;
+  state: ComputerState;
+  holder: ComputerHolder;
+  gen: number;
+  deviceId?: DeviceId;
+}
+
 /** Ids only, never a value. For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm. A reading is no event: it is in house.now alone. */
 export interface HouseChanged {
   parts?: PartId[];
@@ -2218,7 +2393,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "errand" | "files";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "errand" | "files" | "screen_help";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -2711,6 +2886,13 @@ export interface HouseCard {
   undo?: HouseUndo;
   ask?: HouseAsk;
   taintSource?: string;
+}
+
+/** A stuck bot asks the owner to look at its computer (R-198). question is the bot's, plain text. at: the tab. The app opens the computer; the card ends when control has gone back. */
+export interface ScreenHelpCard {
+  computer: ComputerId;
+  question: string;
+  at?: LeaseId;
 }
 
 /** A view that a bot made (R-401). The view itself is read with GET /views/{id}. */
@@ -3398,6 +3580,166 @@ export interface StreamHello {
   protocol: ProtocolRange;
   signature: string;
 }
+
+export interface ComputersAnswer {
+  computers: ComputerInfo[];
+}
+
+/** What the app can show. at: the tab; without one, the tab of the last act. small: the picture of a row in the list. */
+export interface ComputerWant {
+  kind: "want";
+  maxEdge: number;
+  fps: number;
+  kbps: number;
+  at?: LeaseId;
+  small?: boolean;
+}
+
+export interface ComputerBeat {
+  kind: "beat";
+}
+
+/** The picture of this number is on the screen: the next may come. */
+export interface ComputerSeen {
+  kind: "seen";
+  n: number;
+}
+
+export interface ComputerTake {
+  kind: "take";
+  owner: OwnerSigned;
+}
+
+/** Without a signature, and only where nobody is signed in. */
+export interface ComputerSolve {
+  kind: "solve";
+  scope: "challenge" | "public";
+}
+
+/** After a lost line. proof: made from the secret of the take and the fresh value of hello. */
+export interface ComputerResume {
+  kind: "resume";
+  takeId: string;
+  proof: string;
+}
+
+export interface ComputerInput {
+  kind: "input";
+  batch: InputBatch;
+}
+
+/** The app is no longer in front, or the device is locked. */
+export interface ComputerBackground {
+  kind: "background";
+}
+
+/** line: a word of the owner for the bot. see and close answer the check of what is still there. */
+export interface ComputerHandBack {
+  kind: "hand_back";
+  line?: string;
+  see?: boolean;
+  close?: boolean;
+}
+
+export interface ComputerRecordStop {
+  kind: "record_stop";
+}
+
+export interface ComputerPause {
+  kind: "pause";
+}
+
+export interface ComputerResumeRun {
+  kind: "resume_run";
+}
+
+export interface ComputerStop {
+  kind: "stop";
+}
+
+export interface ComputerStepsGet {
+  kind: "steps_get";
+}
+
+/** What a device says on WS /computer/{id}. */
+export type ComputerAsk = ComputerWant | ComputerBeat | ComputerSeen | ComputerTake | ComputerSolve | ComputerResume | ComputerInput | ComputerBackground | ComputerHandBack | ComputerRecordStop | ComputerPause | ComputerResumeRun | ComputerStop | ComputerStepsGet;
+
+/** The first word. fresh goes into the proof of a resume. */
+export interface ComputerHello {
+  kind: "hello";
+  info: ComputerInfo;
+  viewers: number;
+  fresh: string;
+}
+
+/** The next binary message is this picture. */
+export interface ComputerFrame {
+  kind: "frame";
+  meta: FrameMeta;
+  bytes: number;
+}
+
+/** step is written by code from the act in work; next is the plan of the bot as plain text. */
+export interface ComputerStatus {
+  kind: "status";
+  state: ComputerState;
+  reason?: ErrorCode;
+  startsWithinMs?: number;
+  work?: ComputerWork;
+  paused?: boolean;
+  step?: string;
+  next?: string;
+}
+
+/** device: the name of the one in control. check: what holds a hand-back. */
+export interface ComputerControl {
+  kind: "control";
+  control: ControlState;
+  device?: string;
+  check?: LookCheck;
+  challenge?: ComputerChallenge;
+  also?: ComputerTab[];
+  recording?: boolean;
+}
+
+export interface ComputerSteps {
+  kind: "steps";
+  steps: ComputerStep[];
+}
+
+/** The next binary message is the picture of this step. */
+export interface ComputerStepPicture {
+  kind: "step";
+  n: number;
+  bytes: number;
+}
+
+export interface ComputerInputAnswer {
+  kind: "input_answer";
+  takeId: string;
+  answer: InputAnswer;
+}
+
+export interface ComputerMode {
+  kind: "mode";
+  mode: "live" | "stills";
+}
+
+export interface ComputerClosed {
+  kind: "closed";
+  reason: "gone" | "viewers" | "silent";
+}
+
+/** what: the kind of the message that was refused. */
+export interface ComputerRefused {
+  kind: "refused";
+  what: string;
+  code: ErrorCode;
+  message: string;
+}
+
+/** What the daemon says on WS /computer/{id}. */
+export type ComputerTell = ComputerHello | ComputerFrame | ComputerStatus | ComputerControl | ComputerSteps | ComputerStepPicture | ComputerInputAnswer | ComputerMode | ComputerBeat | ComputerClosed | ComputerRefused;
 
 export interface StreamPresence {
   presence: "active" | "idle";
@@ -6872,6 +7214,7 @@ export type EventFrame =
   | (EventFields & { type: "update.state"; payload: UpdateState })
   | (EventFields & { type: "features.changed"; payload: FeaturesChanged })
   | (EventFields & { type: "withheld"; payload: Withheld })
+  | (EventFields & { type: "computer.changed"; payload: ComputerChanged })
   | (EventFields & { type: "house.changed"; payload: HouseChanged })
   | (EventFields & { type: "vault.saved"; payload: VaultSaved })
   | (EventFields & { type: "vault.changed"; payload: VaultChanged })
@@ -6903,7 +7246,8 @@ export type CardRecord =
   | (CardFields & { kind: "view"; body: ViewCard })
   | (CardFields & { kind: "reminder"; body: ReminderCard })
   | (CardFields & { kind: "errand"; body: ErrandCard })
-  | (CardFields & { kind: "files"; body: FilesCard });
+  | (CardFields & { kind: "files"; body: FilesCard })
+  | (CardFields & { kind: "screen_help"; body: ScreenHelpCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;
@@ -6951,6 +7295,7 @@ export interface EventPayloads {
   "update.state": UpdateState;
   "features.changed": FeaturesChanged;
   "withheld": Withheld;
+  "computer.changed": ComputerChanged;
   "house.changed": HouseChanged;
   "vault.saved": VaultSaved;
   "vault.changed": VaultChanged;
@@ -6965,9 +7310,9 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","system.paused","system.resumed","update.state","features.changed","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","system.paused","system.resumed","update.state","features.changed","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
@@ -7148,6 +7493,9 @@ export const ROUTES = {
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /computers": {"method":"GET","path":"/computers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /computers/{id}/start": {"method":"POST","path":"/computers/{id}/start","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /computers/{id}/stop": {"method":"POST","path":"/computers/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "WS /computer/{id}": {"method":"WS","path":"/computer/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /vault/items/{id}/put-back": {"method":"POST","path":"/vault/items/{id}/put-back","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/items/{id}/use": {"method":"POST","path":"/vault/items/{id}/use","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

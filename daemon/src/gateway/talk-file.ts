@@ -165,6 +165,7 @@ function cardWords(card: CardRecord): { title: string; words: string } | null {
         words: `It ${ENDS[card.state]}. This file only says that it was asked. Decisions are made in the app alone.`,
       };
     case 'progress':
+    case 'screen_help':
     case 'challenge':
     case 'sign_in':
     case 'model_picker':

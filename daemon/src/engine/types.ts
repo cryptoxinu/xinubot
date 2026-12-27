@@ -1,6 +1,7 @@
 import type {
   ActionState,
   CardRecord,
+  ChangeNote,
   Json,
   JsonObject,
   Labels,
@@ -295,6 +296,16 @@ export interface ReviewEnd {
   actionId?: string;
 }
 
+/** What the run reads when the owner has given a computer back: where things stood, and the owner's own line. */
+export interface GivenBack {
+  computer: string;
+  name: string;
+  note: ChangeNote;
+  /** Of the note alone. The line is the owner's. */
+  labels: Labels;
+  line?: string;
+}
+
 /** What other lanes tell the engine. */
 export interface EngineSignals {
   /** After the commit of a decision. */
@@ -318,7 +329,9 @@ export interface EngineSignals {
    * In the transaction in which the owner gives a computer back. Nothing else ends the wait `owner_takeover` of that run,
    * except a cancel or a stop. It may come before the run waits.
    */
-  handedBack(t: Tx, runId: string): void;
+  handedBack(t: Tx, runId: string, back?: GivenBack): void;
+  /** In the transaction in which the owner takes a computer of this run: an earlier hand-back ends no wait any more. */
+  takenOver(t: Tx, runId: string): void;
   /**
    * In the transaction that decides that long work goes on: the next leg of the same run, whose number it answers. The
    * present one is closed if it was not, and the counters of its steps and its recoveries start afresh; budget, deadline and generation stay. Throws `paused` during a

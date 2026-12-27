@@ -135,7 +135,10 @@ export function coreToolsModule(o: {
       });
 
       const tools = [
-        askOwnerTool({ store: () => h.store, tasks: () => h.optional('tasks') }),
+        askOwnerTool({
+          ...{ store: () => h.store, tasks: () => h.optional('tasks') },
+          computers: () => h.optional('computers'),
+        }),
         ...[filesTool(parts), filesWriteTool(parts)],
         wishTool({ store: () => h.store, tools: () => h.port('toolRegistry').all() }),
         mandateTool({

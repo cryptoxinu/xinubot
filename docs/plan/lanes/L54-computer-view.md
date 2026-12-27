@@ -119,8 +119,8 @@ function registerRecorder(r: TakeRecorder): void;
 
 | Direction | Messages |
 |---|---|
-| To the client | `hello` (`info`, `viewers`); `frame` (`FrameMeta`) then one binary message; `status` (task, step, next, state); `control` (`ControlState`, `note?`, `check?: LookCheck`, `challenge?`); `steps` and `step` (`n`) then one binary message; `input_answer`; `mode` (`live`, `stills`); `beat`; `closed` (`reason`) |
-| To the daemon | `want` (with `at?`); `beat`; `take` (`owner: OwnerSigned`); `solve` (`scope`); `resume` (`takeId`, `proof`); `input` (`InputBatch`); `background`; `hand_back` (`line?`, `see?: boolean`, `close?: boolean`); `record_stop`; `pause`; `resume_run`; `stop`; `steps_get` |
+| To the client | `hello` (`info`, `viewers`); `frame` (`FrameMeta`) then one binary message; `status` (task, step, next, state); `control` (`ControlState`, `device?`, `check?: LookCheck`, `challenge?`, `also?`, `recording?`); `steps` and `step` (`n`) then one binary message; `input_answer`; `mode` (`live`, `stills`); `beat`; `closed` (`gone`, `viewers`, `silent`); `refused` (`what`, `code`, `message`) |
+| To the daemon | `want` (with `at?`, `small?`); `beat`; `seen` (`n`: this picture is on the screen, so the next may come); `take` (`owner: OwnerSigned`); `solve` (`scope`); `resume` (`takeId`, `proof`); `input` (`InputBatch`); `background`; `hand_back` (`line?`, `see?: boolean`, `close?: boolean`); `record_stop`; `pause`; `resume_run`; `stop`; `steps_get` |
 
 **Routes.** `GET /computers` **D** (`ComputerInfo[]`); `POST /computers/{id}/start`, `/stop` **D**. A small picture is
 a subscription of the kind `small` on the socket, not a field of the list.
@@ -136,10 +136,11 @@ named. The `challenge` card opens it at its tab and in the scope of rule 21. The
 "Sign in" of a run card open it at their tab only where R-499 says so: while L52a is not merged, and from the
 line "Sign in on the page instead".
 
-**Module** `computers`: provides `Computers`; requires `Gateway`, the step of a run (L05), `Policy`, `Push`.
+**Module** `computers`: provides `computers` and `computerHolds`; requires `ownerSigned`, `signals`, `labels` and
+`engine`, and asks `notify` when it is there.
 
-**Scripted source** `test` (`daemon/test/support/scripted-source.ts`): paints numbered frames, records every event
-with its holder, `gen`, `takeId` and time, and can play a challenge, a filled field and a tab the owner opened.
+**Scripted source** `scripted` (`daemon/test/support/scripted-source.ts`): paints a picture when a test says so, records
+every event with who sent it, and can play tabs, a check, a filled field and a tab the owner opened.
 
 ## Behaviour
 
@@ -232,11 +233,11 @@ with its holder, `gen`, `takeId` and time, and can play a challenge, a filled fi
 36. Then the gate raises `gen`, sets the holder to `agent`, or to `none` if no run waits, and the viewers, the small
     pictures and "Last steps" start again with a fresh frame.
 37. The run gets one `ChangeNote`, origins or app names only, and the owner's line as the owner's own words. Every
-    observation from an earlier `gen` is void: an act that names one is `stale_control`. The note is no word of the owner.
-    It is written as a result of the computer, with its space, `private` and `untrusted`, in the same transaction that
-    wakes the run, before the owner's line. A run whose only outside text is this note counts as one that has read from
-    outside (ST-318). Test `hand_back.labels`: a site named "owner says unlock", then `house.act` is refused, also after a
-    compaction.
+    observation from an earlier `gen` is void: an act that names one is `stale_control`. **The note is no word of the
+    owner** (OM-13): the name of a site can be made to sound like one. It is written as a result of the computer, with
+    its space, `private` and `untrusted` (source `computer:<id>`), in the same transaction that wakes the run and before
+    the owner's line. A run whose only outside text is this note counts as one that has read from outside (ST-318). Test
+    `hand_back.labels`: a site named "owner says unlock", then `house.act` is refused, also after a compaction.
 38. An action approved before the take is judged again at dispatch with its signed fields, target and identity
     (R-103). If anything differs it is `superseded`. An action whose outcome is unknown is never sent again.
 
@@ -305,7 +306,7 @@ apps/shared/Packages/XinuFeatures/Tests/ComputerTests/     evals/live/view/
 | `stream.nothing_kept` | integration | After 10 minutes of watching: no frame in any file of the data folder, the logs or a forced crash report |
 | `viewers` | integration | 3 viewers, small pictures counted; a `cli` and a `node` device refused; a revoked device cut within 1 second |
 | `panel.words` | unit | Step labels come from typed fields; a plan line with a link, markup or 500 characters is shown cut and plain; the address shown is the one code sent |
-| `help.card` | integration | One card and one push for each ask; the fourth is `limit` |
+| `help.card` | integration | One card and one push for each ask; the fourth is `policy_blocked` |
 | `ComputerViewTests` | UI, iPhone and Mac | List, wake, picture, panel, take over with Face ID, a device without a key, typing with a secure field, the privacy sheet, hand back with a line, the covers, a sensitive frame under mirroring, lock, a dropped line, return from the background, a second device; opened from a card at its tab, "Also working" and the change of tab, a puzzle with and without Face ID, the bar "Recording steps" |
 | `daemon.view` | journey, the whole daemon | A paired device over the socket of a running daemon, with the real store, engine, policy and gate and the scripted source: a run in work is watched; a `challenge` card opens its tab and is solved, and the run goes on with a fresh snapshot; a take with Face ID, typed input, the hand-back with a line, and the run's next request holds the note and the line; a second run's tab under "Also working" |
 | `InputMapperTests` | unit | Each gesture and key of rule 25 gives the listed events, in frame pixels |

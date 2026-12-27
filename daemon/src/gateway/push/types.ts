@@ -25,11 +25,11 @@ export interface AttentionItem {
   id: string;
   bot: string | null;
   space: string | null;
-  /** The kind of the card, `answer`, `result` of work that nobody asked for just now, or `device`. */
+  /** The kind of the card, `answer`, `result` of work that nobody asked for just now, `hand_back` or `device`. */
   kind: string;
   /** Of a notice: its code. */
   class?: string;
-  /** `card:<id>`, `run:<id>` or `device:<id>:<what>`. */
+  /** `card:<id>`, `run:<id>`, `computer:<id>:<gen>` or `device:<id>:<what>`. */
   subject: string;
   /** Whether the owner waits for it: what they began cannot go on, or is done. */
   asked: boolean;

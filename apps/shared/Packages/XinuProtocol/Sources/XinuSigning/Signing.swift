@@ -140,6 +140,18 @@ public func successorProof(_ secret: Data, nonce: String, daemonKeyHash: String)
   try tag(secret, over: ["daemonKeyHash": .string(daemonKeyHash), "nonce": .string(nonce)])
 }
 
+/// What this device answers to go on with its take after a lost line. `key`: the SHA-256 of the secret of that take.
+public func resumeProof(
+  _ key: Data, computer: String, takeId: String, gen: Int, fresh: String
+) throws -> String {
+  try tag(
+    key,
+    over: [
+      "computer": .string(computer), "fresh": .string(fresh), "gen": .integer(Int64(gen)),
+      "takeId": .string(takeId),
+    ])
+}
+
 private func tag(_ secret: Data, over fields: JSONObject) throws -> String {
   let text = try canonicalJson(.object(fields))
   let code = HMAC<SHA256>.authenticationCode(
@@ -155,7 +167,7 @@ public enum SignedBody: Sendable, Equatable {
 
 public enum SignedKind: String, Sendable, CaseIterable {
   case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
-  case release, rollback, device, mandate
+  case release, rollback, device, mandate, takeover
   case houseRemove = "house_remove"
   case houseNoHeat = "house_no_heat"
   case linkRelay = "link_relay"

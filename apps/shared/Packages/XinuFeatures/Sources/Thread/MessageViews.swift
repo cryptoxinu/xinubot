@@ -307,7 +307,7 @@ struct WorkingLine: View {
     case .unlock: return "This step needs your Mac unlocked"
     case .signIn: return "Waits for a sign-in"
     case .child: return "Waits for a helper"
-    case .ownerTakeover: return "You have control"
+    case .ownerTakeover: return "Waits until you hand its computer back"
     case .limit: return limit(run)
     case .unknown, nil: break
     }

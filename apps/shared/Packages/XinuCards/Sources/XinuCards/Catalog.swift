@@ -11,7 +11,8 @@ public struct Registration {
     case card(ErasedModule)
     case part(id: String, kind: CardKind, (CardRecord, CardStatus) -> [CardAction])
     case surface(
-      id: String, SurfacePlace, @MainActor ([String: String], SurfaceContext) -> AnyView)
+      id: String, SurfacePlace, isPage: Bool,
+      @MainActor ([String: String], SurfaceContext) -> AnyView)
     case line(event: String, @MainActor (JSONObject) -> MessageLine?)
     case notices(
       NoticeCategory, @MainActor (NoticeReply) -> Mutation?,
@@ -30,7 +31,8 @@ public struct Registration {
   }
 
   public static func surface<S: Surface>(_ surface: S.Type) -> Self {
-    Self(entry: .surface(id: S.id, S.place, { AnyView(S.screen($0, $1)) }))
+    Self(
+      entry: .surface(id: S.id, S.place, isPage: S.opensAsPage, { AnyView(S.screen($0, $1)) }))
   }
 
   /// A line under a message, made by an event.
@@ -95,7 +97,8 @@ public final class Catalog {
     [(id: String, kind: CardKind, actions: (CardRecord, CardStatus) -> [CardAction])] = []
   private var surfaces:
     [String: (
-      place: SurfacePlace, screen: @MainActor ([String: String], SurfaceContext) -> AnyView
+      place: SurfacePlace, isPage: Bool,
+      screen: @MainActor ([String: String], SurfaceContext) -> AnyView
     )] = [:]
   private(set) var lineKinds: [String: @MainActor (JSONObject) -> MessageLine?] = [:]
   private var noticeKinds:
@@ -124,9 +127,9 @@ public final class Catalog {
       } else {
         parts.append((id, kind, actions))
       }
-    case .surface(let id, let place, let screen):
+    case .surface(let id, let place, let isPage, let screen):
       if surfaces[id] == nil {
-        surfaces[id] = (place, screen)
+        surfaces[id] = (place, isPage, screen)
       } else {
         problems.append(.twoSurfaces(id))
       }
@@ -184,7 +187,7 @@ public final class Catalog {
     switch body {
     // Code hands over what a job has found, what a bot has gathered and what it has to ask.
     case .text, .question, .file, .table, .digest, .view: [.bot, .engine]
-    case .progress, .trip, .files: [.bot]
+    case .progress, .trip, .files, .screenHelp: [.bot]
     case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker,
       .mandate, .reminder, .house, .errand:
       [.engine]
@@ -214,6 +217,7 @@ public final class Catalog {
   }
 
   public func hasSurface(_ id: String) -> Bool { surfaces[id] != nil }
+  func opensAsPage(_ surface: String) -> Bool { surfaces[surface]?.isPage == true }
 
   /// Nil for one that nobody registered.
   public func place(of id: String) -> SurfacePlace? { surfaces[id]?.place }

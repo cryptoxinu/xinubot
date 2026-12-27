@@ -26,6 +26,7 @@ const listed = (
 /** The smallest arguments that pass, for each operation. */
 const LEAST: Record<string, JsonObject> = {
   'ask_owner.ask': { prompt: 'x' },
+  'ask_owner.screen_help': { question: 'x' },
   'send_card.text': { markdown: 'x' },
   'send_card.file': { path: 'x' },
   'send_card.progress': { title: 'x', steps: [{ label: 'x', state: 'todo' }] },
@@ -148,5 +149,5 @@ test('schemas: a table, a trip and the steps of a progress card say what is, and
 test('schemas: what the five tools take of every prompt stays small', async (t) => {
   const all = await toolsOf(await coreTools(t, { canary: () => Promise.resolve([]) }));
   const tokens = toolTokens(all.map(modelSchema));
-  assert.ok(tokens <= 1100, `${tokens} tokens`);
+  assert.ok(tokens <= 1155, `${tokens} tokens`);
 });

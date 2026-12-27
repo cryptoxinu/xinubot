@@ -86,7 +86,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `run_accounts` | `run_id`, `account_id`, `created_at`; primary key (`run_id`, `account_id`). In which accounts a run has read, written by a trigger when one of its steps goes, whose labels say so until then: "Also forget what it read" finds what was made of it after the 30 days too (L12) |
 | `run_legs` | `run_id`, `leg`, `started_at`, `ended_at?`, `steps?`, `ended_by?` (step_limit, repeated_call, failure_limit, deadline, end), `checkpoint_digest?`, `spent_micro?`; primary key (`run_id`, `leg`). One row for each leg of a run that works in legs. Ended and without a digest: its checkpoint is still to be written; with one: whether the next leg may begin is still to be decided |
 | `wishes` | `id`, `day`, `kind` (not_built), `tool`, `operation`, `lane?`, `count`, `thread_id`; unique (`thread_id`, `day`, `tool`, `operation`). What was asked for and no tool can do yet. Both names come from the daemon's own tables, so no word of the owner is here; a row goes when a message of its thread is purged |
-| `leases` | `id`, `kind` (tab, desktop, runtime_session, container, vm, live_view, action), `run_id?`, `resource` (an action id for `action`), `pinned`, `expires_at` |
+| `leases` | `id`, `kind` (tab, desktop, runtime_session, container, vm, action), `run_id?`, `resource` (an action id for `action`), `pinned`, `expires_at` |
 | `actions` | `id`, `run_id`, `step_id`, `intent_id?` (every send has one), `bot`, `space`, `tool`, `operation`, `account?`, `binding` (that of the account, 0 with no account), `target` (json), `target_key?`, `machine`, `payload_blob`, `text_digest?`, `digest` (of the `ActionContent`, section 7), `labels` (json, of the context when it was proposed), `facts` (json, what step 1 to 7 need to run again: subject, risks and sources, as L06 stores them), `policy_version`, `decision` (json: `answer`, `floor`, `rules`, `covers`), `epoch`, `state` (proposed, approved, dispatched, confirmed, unconfirmed, failed, refused, expired, superseded), `state_reason?`, `dispatched_at?`, `confirmed_at?`, `offer?` (json: what the owner was last offered, without content), `authorised_by?` (`policy`, `grant:<id>` or `approval:<id>`), `undo_until?`, `idempotency_key?`, `receipt?` (json), `receipt_level?` (submitted, read_back), `expires_at`. For a send, `target_key` is an HMAC under `digest_key` over account and destination alone (all recipients of a mail, or the conversation, or the chat), and `text_digest` one over the normalised text, so both outlive a purge |
 | `approvals` | `id`, `action_id`, `decision` (once, task, always, never, deny), `device_id`, `body?` (the signed canonical JSON), `key_id?`, `signature?` (all three empty only for deny), `consumed_at?`, `expires_at`, `seq` (the last event there was when it was given: what came first is asked of it, whatever the clock showed; it is no part of what is signed) |
 | `grants` | `id`, `tool`, `operation`, `subject` (json), `bot`, `space`, `covers_tainted`, `covers_disclosure`, `scope` (standing, task), `run_id?`, `state` (in_force, suspended, revoked), `max_uses?`, `uses`, `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `binding`, `revoked_at?`, `state_reason?`, `mandate_id?` (a standing grant counts only as a term of a mandate in force, R-162), `covers` (json: the conditions it meets, R-154), `per_day?`, `same_text?`, `errand?` (json), `line?` (the first grant of a term that was signed again, so that its uses are counted together). The row may allow less than its body, never more |
@@ -315,6 +315,7 @@ Every persisted event is one row in `events` and one WebSocket frame. Clients ap
 | `record.changed` | space, collection, record id, `rev` (drives the `tracker` trigger and phone views) |
 | `filejob.changed` | job id, `state` (L50a) |
 | `link.changed` | `link` (`LinkView`, section 13.18): the choice between the relays, a relay or its state is another; the bytes alone make none |
+| `computer.changed` | `id`, `state`, `holder`, `gen`, `deviceId?`: no address and no title; clients read `GET /computers` (R-197) |
 | `house.changed` | `parts?`, `rooms?`, `groups?`, `links?`, `candidates?`: ids alone, never a value; clients read `GET /house` (R-471). For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm |
 | `house.now` | `parts[]` (`id`, `reach`, `since`, `state[]`, `asked?`: what a lock, a door, an alarm, a valve or a heater is being asked for and has not said yet; its `state` stays its own last word), `line`, `on`, `again?` (live only; of a part only the newest waits for a slow client; one that was away reads `GET /house`) |
 | `view.changed` | `viewId`, `rev`, `blocks[]`: the ids of the blocks that are new, changed or gone. Ids only: an open app reads the revision with `GET /views/{id}` and moves those blocks (R-410) |
@@ -474,7 +475,9 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /blobs/parts`, `POST /blobs/join` | A large file goes up in parts, so that after a cut only the missing ones go again. A part is taken like an upload and is no file: it is neither read nor named, no list, bot or backup has it, every purge takes it, and what is not joined goes after a day. A device may have 500 MB of them; over that its oldest go. Join makes one file of parts that this device brought: `{sha256, size, parts[], mediaType}`, the parts in their order, one named twice where the same bytes come twice. Length and digest are checked before the file is there. It answers as `POST /blobs` does, also a repeat after a lost answer. A part that this device did not bring, or that is gone, is `not_found`; then the client brings the file whole. Parts that do not make the file are `invalid_argument`, and one that is too large is refused as at `POST /blobs` (L48) |
 | `POST /devices/continuity` | `{secret}`: what this device will know a restored daemon by, as section 14 says |
 | `POST /push/register` | `{kind: alert or live_activity, token, environment, topic, pushKey, runId?, buildExpiresAt?}`. The form of a push: 13.18, "Push" |
-| `WS /computer/{id}` | Live view of one leased tab; input only while the owner holds a control session |
+| `GET /computers` | The computers of the bots, each with its space, its state, who works in it and who holds control (R-197) |
+| `POST /computers/{id}/start`, `POST /computers/{id}/stop` | Wakes one, or lets it sleep. It is not stopped while a bot works in it or the owner holds it |
+| `WS /computer/{id}` | The live picture of one computer, and its control (section 13.14). A paired phone or Mac only; nothing of it is stored |
 | `POST /secrets/{name}` | Secure-form entry; handed to the helper, never stored by the daemon. Its name and the device go to the audit log (kind `secret`) before the value goes to the helper. A key `provider.<vendor>` that a sign-in uses already is replaced only by one that the vendor took: the new one is tried first with the list of models, and `provider_auth` (it was refused) or `provider_error` (nobody answered) means that the old one stays. Such a key is one text, so an `entry` with it is refused (`invalid_argument`). After such a key was kept, the daemon makes the sign-in that uses it, or makes the one that is there whole again, so that the phone needs no second step. From a device that the owner is still asked about, no secret that exists is replaced (`policy_blocked`), and a new one waits at the helper: the answer is `{ waits: true }`, and the sign-in is made once the owner has said that the device is theirs (R-541). A value of a connection (`connector.<account id>`) never waits there: it is refused (`policy_blocked`), as every route under `/accounts` is |
 | `POST /secrets/stage/{stageId}/{field}` **T** | Secure entry of one field of that sign-in, handed to the helper's memory. Neither it nor its answer is stored, not even as a digest: a repeat is refused with `conflict`, and the sheet begins again (section 13.12) |
 | `DELETE /secrets/stage/{stageId}` | Its cancel (section 13.12) |
@@ -577,6 +580,7 @@ list (entry 1155).
 | `house` | `line` (also its text where nothing is drawn), `parts[]` (at most 6: id, name, room, kind, icon, what was set, `at` and `source`: the card is a record of then), `more?`, `undo?` (until when, and the values from before), `ask?` (`which` of the parts was meant, or `do` for an act on more than 8, for one that a bot asks for by itself, and for a sentence older than 2 minutes), `taintSource?` (as on `approval`) | engine, and the tool `house` | `undo` for 10 minutes; `pick` with a part; `do`; `no` |
 | `errand` | `errandId`, `step`, `site`, `address`, `purpose`, `proposedBy?`, `record?` (every line with where its value is from and whose words it holds, what goes to whom, what the page sends along by itself, what it says of money, the boxes to agree to, and what the signature lets the bot do), `offer?` (the terms to sign), `sending`, `gaps[]` (the questions that are open), `releases[]`, `unclear?` (a button that code cannot tell), `actionId?` (the last press while it waits or is in doubt), `said?`, `reference?`, `proof?`, `earlier` (the same request of before). Made and changed by code from the rows | engine | start, answer or change a line, sign the sheet, say what a button does, keep an answer, close; "It arrived" and "It did not" through `POST /actions/{id}/resolve` |
 | `view` | `viewId`, `rev`, `page?` (there is more behind the card). The view is read with `GET /views/{id}`. The `fallback` of the card is the title and the lead in words | bot, engine | the view's own through `POST /views/{id}/act`; `undo_change` with `rev`: the body before the bot's last change is the next revision; `keep` (L90b) |
+| `screen_help` | `computer`, `question` (the bot's, plain, 200 characters), `at?` (the tab) | bot (`ask_owner`, three in a run) | open the computer; it is answered when control has gone back |
 
 **Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
 unknown address bears a known person's name), `claim_open` (a figure does not match or a fact is missing),
@@ -603,7 +607,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 
 | Tool | Load | Effect of each operation | Labels | Lane |
 |---|---|---|---|---|
-| `ask_owner` | A | internal_write: `ask` | none | L07 |
+| `ask_owner` | A | internal_write: `ask`, `screen_help` | none | L07; `screen_help` L54 |
 | `send_card` | A | internal_write: `text`, `file`, `progress`, `table`, `trip`, `digest`, `model`, `view`, `page`, `change`. read: `help` | none | L07; `model` L40; the last four L90a |
 | `draft_message` | deferred | internal_write: `draft` (channel: mail, slack, text). external_effect: `send`, which only the engine calls, for a prepared draft | none | L13a; `send` L13b |
 | `files` | A | read: `read`, `list`, `search` | per_result: private outside the workspace; otherwise the labels of the file | L07 |
@@ -761,6 +765,8 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
   | { kind: 'automation'; purpose: 'enable' | 'restore'; items: AutomationRef[] }      // each digest named, R-120, R-132
   | { kind: 'purge'; refs: string[] } | { kind: 'resume' } | { kind: 'house_remove' }
   | { kind: 'house_no_heat'; part: PartId; name: string }
+  | { kind: 'takeover'; computer: ComputerId; takeId: string; gen: number; resumeHash: string; force: boolean;
+      scope: 'full' | 'challenge'; record: boolean }        // control of a bot's computer, used once; R-199, R-500
   | { kind: 'link_relay'; url?: string; billDay?: number }      // the owner's own relay, or none; R-353, point 4
   | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write'; space: string;
       copiedBy?: string; editsCopied?: boolean;  // the service found to copy it, and the owner's yes to edits all the same
@@ -1287,6 +1293,7 @@ components and states.
 `context_too_long`, `provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
 `needs_sign_in`, `challenge`, `challenge_lost`, `lease_limit`, `stale_reference`, `voice_not_qualified`, `paused`,
 `disk_low`, `host_busy`, `sandbox_unavailable`, `unsupported`, `invalid_file`, `too_large`, `needs_app`, `route_unavailable`, `client_too_old`, `daemon_too_old`, `vault_unavailable`, `intake_missed`, `needs_device`,
+`owner_in_control`, `stale_control`,
 `house_away`, `house_no_answer`, `house_refused`, `house_not_home`, `house_too_late`, `unreachable`. A `device_revoked` answer is signed by the daemon's identity key; a
 client wipes its data only on a signed one.
 
@@ -1724,33 +1731,36 @@ asked for by Xinu Host alone, from its own window; no operation of the helper ch
 | Slice | Kind | Name | Holds |
 |---|---|---|---|
 | L54 | routes | `GET /computers`; `POST /computers/{id}/start`, `/stop`; `WS /computer/{id}` | The list; wake and sleep; the picture and the owner's control. The socket takes a paired phone or Mac only and stores nothing. `WS /live/{leaseId}` goes |
-| L54 | event, card | `computer.changed`; `screen_help` | `id`, `state`, `holder`, `gen`, `deviceId?`. The card: computer, run, the bot's question, "Open" |
+| L54 | event, card | `computer.changed`; `screen_help` | `id`, `state`, `holder`, `gen`, `deviceId?`. The card: `computer`, `at?`, the bot's question, "Open" |
 | L54 | signed body | `takeover` | `computer`, `takeId`, `gen`, `resumeHash`, `force`, `scope` (`full`, `challenge`), `record`; used once. Whole from the first build; a body that lacks `scope` or `record` is refused (R-500, R-501) |
 | L54 | socket | `want` gains `at?` (a lease of that computer); `control` gains `also?` (`at`, `name`); `record_stop` | Which tab the picture shows; the run's other tabs in work, by the site's name; the end of a recording that leaves the take (R-500) |
 | L54, L89g | interface | `registerRecorder(TakeRecorder)`; `OwnerAct` (`takeId`, `n`, `origin`, `path`, `role`, `label`, `kind`, `text?`) | One recorder at most. The judge hands it each applied event of a take with `record`, never a frame, never the text of a secret field (R-385, R-500) |
-| L17 | `ComputerSource`, more | `allowed(id, scope, { at?, point?, signed })`; `target(id, at, point?)`; `shown(id, at?)`; `also(id, at?)`; `watch(id)`, all in `daemon/src/browser/computer.ts`; the first two answer with a promise | A signed scope `challenge` reaches a pinned challenge in a tab of a kept profile; what an owner's event hit: origin, path, role, label, `secret`, `otherTab` (R-500, R-501) |
+| L17 | `ComputerSource`, more | `allowed(id, scope, e, { at?, signed })`; `target(id, at, e)`; `shown(id, at?)`; `also(id, at?)`; `watch(id)`, all in `daemon/src/browser/computer.ts`; the first two answer with a promise | A signed scope `challenge` reaches a pinned challenge in a tab of a kept profile; what an owner's event hit: origin, path, role, label, `secret`, `otherTab` (R-500, R-501) |
 | L17 | function, tool | `ensureSite(space, origin, by: { runId })`; `sign_in` takes `account` or `site` | A `site` connection made by code, in the state `needs_sign_in`, only for an origin from the owner's own words or the place of a kept login (R-498). `config.namedTo` holds the bots he named it to; it counts only while he has signed no list `browser.account.<id>`, and only in runs that his own message began, in a talk without a word of a command line (R-531). An automation of such a bot stages that list once, as a `proposal` card |
 | L54 | run wait | `owner_takeover` | No end time; ended only by the control gate |
 | L54 | lease kind | `live_view` goes | Control is the gate's state, not a lease |
 | L54 | errors | `owner_in_control`; `stale_control` | A bot's act or look while the owner or nobody holds the computer; one that names an old `gen` |
 
-What any computer fills, so that the view is the same for each:
+What any computer fills, so that the view is the same for each. Built (CHANGES 983, 984); `daemon/src/computers/types.ts`
+is the whole of it:
 
 ```ts
 type ComputerId = `cmp_${string}`;
 type Holder = 'agent' | 'owner' | 'none';
 interface ControlState { holder: Holder; gen: number; since: number;          // gen rises at every change
-  deviceId?: string; takeId?: string; scope?: 'full' | 'challenge' | 'public' }
-interface ComputerInfo { id: ComputerId; source: string; space: string; name: string; machine: Machine;
+  deviceId?: string; takeId?: string; scope?: 'full' | 'challenge' | 'public' }   // known to the gate alone. A device
+                                                          // hears `waits` too: nobody has it, and it is to be given back
+interface ComputerInfo { id: ComputerId; source: string; space: string; name: string; machine: string;
   state: 'awake' | 'asleep' | 'starting' | 'unavailable';
   reason?: ErrorCode;                                     // host_locked, host_busy, disk_low, node_offline, paused
   startsWithinMs?: number;                                // how long a start takes at most; shown while `starting`
-  size?: { width: number; height: number; scale: number }; control: ControlState; work?: { bot: string; runId: string } }
+  size?: { width: number; height: number; scale: number }; work?: { bot: string; runId: string } }
 interface Viewer { deviceId: string; sessionId: string; kind: 'view' | 'small' }      // who asks, at every call
-interface StreamWant { maxEdge: number; fps: number; kbps: number; at?: string }      // at: a lease of this computer
+interface StreamWant { maxEdge: number; fps: number; kbps: number; at?: string;       // at: a lease of this computer
+  cut?: 'challenge' }                                     // the picture is cut to the check, nothing beside it is shown
 interface FrameMeta { n: number; t: number; gen: number; width: number; height: number; key: boolean;
   origin?: string;                                        // read by code from the source, drawn by the app
-  sensitive: boolean; secureFocus: boolean; cursor?: { x: number; y: number } }
+  sensitive: boolean; secureFocus: boolean; cursor?: { x: number; y: number } }       // n and gen: set by the view
 type InputEvent = { kind: 'pointer'; phase: 'down' | 'move' | 'up'; x: number; y: number; button?: 'left' | 'right' }
   | { kind: 'scroll'; x: number; y: number; dx: number; dy: number }
   | { kind: 'key'; code: string; down: boolean } | { kind: 'text'; text: string };    // text at most 4,000
@@ -1760,14 +1770,23 @@ interface LookCheck { ok: boolean; why: ('filled_field' | 'password_field' | 'ow
 interface ChangeNote { fromGen: number; toGen: number; before: string[]; after: string[] }  // origins or app names only
 interface ComputerSource {
   readonly source: string;
+  readonly tools: readonly string[];                      // whose calls are steps in its computers
   list(): ComputerInfo[];
   start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo>;
-  stop(id: ComputerId): Promise<void>;                    // refused while a lease or a holder is there
+  stop(id: ComputerId): Promise<void>;                    // refused while a bot is at work in it
   subscribe(id: ComputerId, v: Viewer, want: StreamWant, sink: (m: FrameMeta, data: Uint8Array) => void):
     { want(w: StreamWant): void; keyframe(): void; close(): void };   // capture runs only while one is open
   freeze(id: ComputerId, gen: number, keep: Viewer | null): Promise<void>;   // every other observer and mutator stops
-  allowed(id: ComputerId, scope: 'challenge' | 'public', e: InputEvent, signed: boolean): boolean;   // before every event
-  target?(id: ComputerId, at: string, e: InputEvent):                         // only in a take with `record`
+  thaw(id: ComputerId, gen: number): Promise<void>;       // the bot may look and act again
+  allowed(id: ComputerId, scope: 'challenge' | 'public', e: InputEvent,       // before every event of a narrow scope
+    o: { at?: string; signed: boolean }): boolean | Promise<boolean>;
+  scopeKey(id: ComputerId, scope: 'challenge' | 'public', at?: string): string | null;  // this check, this page; a new
+                                                          // one ends the scope, null: there is none
+  challenge?(id: ComputerId, at?: string): { at: string; name: string; signed: boolean } | null;
+  also?(id: ComputerId, at?: string): { at: string; name: string }[];         // the other tabs in work of that run
+  tabOf?(id: ComputerId, runId: string): string | null;   // for a card that opens the tab of a run
+  still?(id: ComputerId, o: { maxEdge: number; maxBytes: number }): Promise<Uint8Array | null>;   // for "Last steps"
+  target?(id: ComputerId, at: string | undefined, e: InputEvent):             // only in a take with `record`
     { origin: string; path: string; role: string; label: string; secret: boolean; otherTab: boolean } | null;
   input(id: ComputerId, e: InputEvent): Promise<void>;
   releaseAll(id: ComputerId): Promise<void>;              // every held key and button goes up
@@ -1775,8 +1794,19 @@ interface ComputerSource {
   closeOwnerItems(id: ComputerId): Promise<void>;         // only after the owner chose "Close it"
   note(id: ComputerId, fromGen: number): Promise<ChangeNote>;
   onChange(fn: (c: ComputerInfo) => void): void }
-interface Computers { register(s: ComputerSource): void; list(): ComputerInfo[]; gate(id: ComputerId): ControlGate }
+// Port `computers`. In `wire`, through `Host.extend`, a source adds itself; its tools go through the gate.
+interface Computers { add(s: ComputerSource): void; get(id: string): Computer; ofRun(runId: string): Computer | null }
+interface Gate {                                          // `computers.get(id).gate`
+  agentObserve<T>(read: () => Promise<T>): Promise<{ gen: number; value: T }>;
+  agentAct<T>(gen: number, act: () => Promise<T>): Promise<T> }   // gen: of the look on which the act rests
+// Port `computerHolds`: the executor asks it before each call of a run.
+interface ComputerHolds { stands(runId: string): boolean; join(runId: string, computer: string): boolean }
 ```
+
+A tool that lets `owner_in_control` of the gate through, with `computer` in its details, waits as `owner_takeover` until
+the computer is given back. `resumeProof(key, { computer, takeId, gen, fresh })` is HMAC-SHA256 over the canonical JSON of
+the four, with the 32 bytes of `resumeHash` as its key; `fresh` is the value of `hello`, good for one try. The cases of the
+judge are `proto/vectors/control-v1.json`, those of the proof are of the type `ResumeProof` in `signing-v1.json`.
 
 ### 13.15 L17 and L60, a bot's own computer (R-220 to R-226)
 

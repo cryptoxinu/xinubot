@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "types": ["node"], "lib": ["ES2024", "DOM"], "skipLibCheck": true,
+    "paths": { "ws": ["../../daemon/node_modules/@types/ws/index.d.ts"] } },
+  "include": ["src", "test"]
+}

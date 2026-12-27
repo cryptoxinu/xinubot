@@ -268,18 +268,29 @@ final class LinkSocket: Socket {
   }
 
   func receive() async throws -> String {
+    switch try await next() {
+    case .text(let text): text
+    case .bytes(let data): String(decoding: data, as: UTF8.self)
+    }
+  }
+
+  func next() async throws -> SocketMessage {
     do {
-      var text = Data()
+      var whole = Data()
       var hasBegun = false
+      var isText = true
       while true {
         let frame = try await input.frame()
         switch frame.code {
         case 0, 1, 2:
-          guard (frame.code == 0) == hasBegun, text.count + frame.data.count <= Self.longest
+          guard (frame.code == 0) == hasBegun, whole.count + frame.data.count <= Self.longest
           else { throw LinkError.cut }
-          text += frame.data
+          if !hasBegun { isText = frame.code == 1 }
+          whole += frame.data
           hasBegun = true
-          if frame.isLast { return String(decoding: text, as: UTF8.self) }
+          if frame.isLast {
+            return isText ? .text(String(decoding: whole, as: UTF8.self)) : .bytes(whole)
+          }
         case 8:
           let code = frame.data.prefix(2).reduce(0) { $0 << 8 | Int($1) }
           http.stream.abort(.done)

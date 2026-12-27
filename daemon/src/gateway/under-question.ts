@@ -117,6 +117,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'WS /notices': 'own',
   'WS /node': 'refused',
   'WS /computer/{id}': 'refused',
+  'POST /computers/{id}/start': 'refused',
+  'POST /computers/{id}/stop': 'refused',
   // Connections: whose account it is, only the owner can say.
   'POST /accounts': 'refused',
   'DELETE /accounts/{id}': 'refused',

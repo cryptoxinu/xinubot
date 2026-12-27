@@ -2,7 +2,7 @@ import type { Needs, RunState } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { SqlValue, Tx } from '../store/index.ts';
 import { isActive, readRun } from './rows.ts';
-import type { InputEvent, Run } from './types.ts';
+import type { GivenBack, InputEvent, Run } from './types.ts';
 
 const ENDED = [
   'succeeded',
@@ -70,10 +70,13 @@ export function moveRun(
  * `handed_back`, when the owner has given a computer back, and `go_on`, their word that long work may take one more leg.
  */
 export type StoredInput =
-  | ForWorker
-  | { kind: 'limit'; limit: string; amountMicro: number }
-  | { kind: 'handed_back' }
-  | { kind: 'go_on' };
+  ForWorker | { kind: 'limit'; limit: string; amountMicro: number } | HandedBack | { kind: 'go_on' };
+/** `past`: the owner has the computer again since, so it ends no wait any more. The run still reads what it says. */
+export interface HandedBack {
+  kind: 'handed_back';
+  back?: GivenBack;
+  past?: true;
+}
 type ForWorker = Exclude<InputEvent, { kind: 'owner_message' }>;
 export const forWorker = (i: StoredInput): i is ForWorker =>
   i.kind !== 'limit' && i.kind !== 'handed_back' && i.kind !== 'go_on';

@@ -52,6 +52,7 @@ const PLANNING = 'Planning new work that begins by itself, except a reminder or 
  */
 const ROWS: Readonly<Record<string, string>> = {
   'talk.ask': TALK,
+  'talk.screen_help': TALK,
   'talk.card_model': TALK,
   'talk.card_text': TALK,
   'talk.card_file': TALK,

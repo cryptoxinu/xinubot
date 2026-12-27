@@ -1325,11 +1325,10 @@ public struct LeaseRecord: Codable, Sendable, Equatable {
     case runtimeSession
     case container
     case vm
-    case liveView
     case action
     case unknown(String)
 
-    public static let known: [Self] = [.tab, .desktop, .runtimeSession, .container, .vm, .liveView, .action]
+    public static let known: [Self] = [.tab, .desktop, .runtimeSession, .container, .vm, .action]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -1338,7 +1337,6 @@ public struct LeaseRecord: Codable, Sendable, Equatable {
       case "runtime_session": self = .runtimeSession
       case "container": self = .container
       case "vm": self = .vm
-      case "live_view": self = .liveView
       case "action": self = .action
       default: self = .unknown(rawValue)
       }
@@ -1351,7 +1349,6 @@ public struct LeaseRecord: Codable, Sendable, Equatable {
       case .runtimeSession: "runtime_session"
       case .container: "container"
       case .vm: "vm"
-      case .liveView: "live_view"
       case .action: "action"
       case .unknown(let value): value
       }
@@ -1630,6 +1627,507 @@ public struct AutomationHold: Codable, Sendable, Equatable {
   public init(cause: String, since: Millis) {
     self.cause = cause
     self.since = since
+  }
+}
+
+public enum ComputerState: OpenEnum {
+  case awake
+  case asleep
+  case starting
+  case unavailable
+  case unknown(String)
+
+  public static let known: [Self] = [.awake, .asleep, .starting, .unavailable]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "awake": self = .awake
+    case "asleep": self = .asleep
+    case "starting": self = .starting
+    case "unavailable": self = .unavailable
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .awake: "awake"
+    case .asleep: "asleep"
+    case .starting: "starting"
+    case .unavailable: "unavailable"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public enum ComputerHolder: OpenEnum {
+  case agent
+  case owner
+  case none
+  case unknown(String)
+
+  public static let known: [Self] = [.agent, .owner, .none]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "agent": self = .agent
+    case "owner": self = .owner
+    case "none": self = .none
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .agent: "agent"
+    case .owner: "owner"
+    case .none: "none"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// full: the whole computer. challenge: the check that waits for the owner, and nothing beside it. public: a page without any sign-in.
+public enum ControlScope: OpenEnum {
+  case full
+  case challenge
+  case `public`
+  case unknown(String)
+
+  public static let known: [Self] = [.full, .challenge, .`public`]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "full": self = .full
+    case "challenge": self = .challenge
+    case "public": self = .`public`
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .full: "full"
+    case .challenge: "challenge"
+    case .`public`: "public"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// Who holds a computer. gen rises at every change. takeId is told to the device that holds it alone. waits: the owner had it, nobody holds it now, and no bot goes on there before the owner gives it back.
+public struct ControlState: Codable, Sendable, Equatable {
+  public var holder: ComputerHolder
+  public var gen: Int
+  public var since: Millis
+  public var deviceId: DeviceId?
+  public var takeId: String?
+  public var scope: ControlScope?
+  public var waits: Bool?
+
+  public init(holder: ComputerHolder, gen: Int, since: Millis, deviceId: DeviceId? = nil, takeId: String? = nil, scope: ControlScope? = nil, waits: Bool? = nil) {
+    self.holder = holder
+    self.gen = gen
+    self.since = since
+    self.deviceId = deviceId
+    self.takeId = takeId
+    self.scope = scope
+    self.waits = waits
+  }
+}
+
+public struct ComputerSize: Codable, Sendable, Equatable {
+  public var width: Int
+  public var height: Int
+  public var scale: Double
+
+  public init(width: Int, height: Int, scale: Double) {
+    self.width = width
+    self.height = height
+    self.scale = scale
+  }
+}
+
+/// The bot at work in it, and its task as the owner knows it.
+public struct ComputerWork: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var runId: RunId
+  public var task: String?
+
+  public init(bot: Slug, runId: RunId, task: String? = nil) {
+    self.bot = bot
+    self.runId = runId
+    self.task = task
+  }
+}
+
+/// A bot's computer (R-197). reason says why it cannot start; startsWithinMs, how long a start takes at most.
+public struct ComputerInfo: Codable, Sendable, Equatable {
+  public var id: ComputerId
+  public var source: String
+  public var space: Slug
+  public var name: String
+  public var machine: String
+  public var state: ComputerState
+  public var reason: ErrorCode?
+  public var startsWithinMs: Int?
+  public var size: ComputerSize?
+  public var control: ControlState
+  public var work: ComputerWork?
+
+  public init(id: ComputerId, source: String, space: Slug, name: String, machine: String, state: ComputerState, reason: ErrorCode? = nil, startsWithinMs: Int? = nil, size: ComputerSize? = nil, control: ControlState, work: ComputerWork? = nil) {
+    self.id = id
+    self.source = source
+    self.space = space
+    self.name = name
+    self.machine = machine
+    self.state = state
+    self.reason = reason
+    self.startsWithinMs = startsWithinMs
+    self.size = size
+    self.control = control
+    self.work = work
+  }
+}
+
+public struct ComputerCursor: Codable, Sendable, Equatable {
+  public var x: Double
+  public var y: Double
+
+  public init(x: Double, y: Double) {
+    self.x = x
+    self.y = y
+  }
+}
+
+/// What a picture shows. origin is read by code and drawn by the app; without one the place is not known. sensitive: it is not shown while the screen of the device is recorded or mirrored, whatever the owner chose. secureFocus: the keys go into a field for a secret.
+public struct FrameMeta: Codable, Sendable, Equatable {
+  public var n: Int
+  public var t: Millis
+  public var gen: Int
+  public var width: Int
+  public var height: Int
+  public var key: Bool
+  public var origin: String?
+  public var sensitive: Bool
+  public var secureFocus: Bool
+  public var cursor: ComputerCursor?
+
+  public init(n: Int, t: Millis, gen: Int, width: Int, height: Int, key: Bool, origin: String? = nil, sensitive: Bool, secureFocus: Bool, cursor: ComputerCursor? = nil) {
+    self.n = n
+    self.t = t
+    self.gen = gen
+    self.width = width
+    self.height = height
+    self.key = key
+    self.origin = origin
+    self.sensitive = sensitive
+    self.secureFocus = secureFocus
+    self.cursor = cursor
+  }
+}
+
+/// x and y are pixels of the frame that the batch names.
+public struct InputPointer: Codable, Sendable, Equatable {
+  public let kind: String
+  public var phase: Phase
+  public var x: Double
+  public var y: Double
+  public var button: Button?
+
+  public init(phase: Phase, x: Double, y: Double, button: Button? = nil) {
+    self.kind = "pointer"
+    self.phase = phase
+    self.x = x
+    self.y = y
+    self.button = button
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, phase, x, y, button
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "pointer", "kind")
+    self.phase = try values.decode(Phase.self, forKey: .phase)
+    self.x = try values.decode(Double.self, forKey: .x)
+    self.y = try values.decode(Double.self, forKey: .y)
+    self.button = try values.decodeIfPresent(Button.self, forKey: .button)
+  }
+
+  public enum Phase: OpenEnum {
+    case down
+    case move
+    case up
+    case unknown(String)
+
+    public static let known: [Self] = [.down, .move, .up]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "down": self = .down
+      case "move": self = .move
+      case "up": self = .up
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .down: "down"
+      case .move: "move"
+      case .up: "up"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Button: OpenEnum {
+    case left
+    case right
+    case unknown(String)
+
+    public static let known: [Self] = [.left, .right]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "left": self = .left
+      case "right": self = .right
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .left: "left"
+      case .right: "right"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct InputScroll: Codable, Sendable, Equatable {
+  public let kind: String
+  public var x: Double
+  public var y: Double
+  public var dx: Double
+  public var dy: Double
+
+  public init(x: Double, y: Double, dx: Double, dy: Double) {
+    self.kind = "scroll"
+    self.x = x
+    self.y = y
+    self.dx = dx
+    self.dy = dy
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, x, y, dx, dy
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "scroll", "kind")
+    self.x = try values.decode(Double.self, forKey: .x)
+    self.y = try values.decode(Double.self, forKey: .y)
+    self.dx = try values.decode(Double.self, forKey: .dx)
+    self.dy = try values.decode(Double.self, forKey: .dy)
+  }
+}
+
+/// code: the name of the key as the web calls it (KeyboardEvent.code).
+public struct InputKey: Codable, Sendable, Equatable {
+  public let kind: String
+  public var code: String
+  public var down: Bool
+
+  public init(code: String, down: Bool) {
+    self.kind = "key"
+    self.code = code
+    self.down = down
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, code, down
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "key", "kind")
+    self.code = try values.decode(String.self, forKey: .code)
+    self.down = try values.decode(Bool.self, forKey: .down)
+  }
+}
+
+public struct InputText: Codable, Sendable, Equatable {
+  public let kind: String
+  public var text: String
+
+  public init(text: String) {
+    self.kind = "text"
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, text
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "text", "kind")
+    self.text = try values.decode(String.self, forKey: .text)
+  }
+}
+
+public indirect enum InputEvent: Codable, Sendable, Equatable {
+  case pointer(InputPointer)
+  case scroll(InputScroll)
+  case key(InputKey)
+  case text(InputText)
+  case unknown(String, JSONValue)
+
+  public init(from decoder: any Decoder) throws {
+    let tag = try decoder.tag("kind")
+    switch tag {
+    case "pointer": self = .pointer(try InputPointer(from: decoder))
+    case "scroll": self = .scroll(try InputScroll(from: decoder))
+    case "key": self = .key(try InputKey(from: decoder))
+    case "text": self = .text(try InputText(from: decoder))
+    default: self = .unknown(tag, try JSONValue(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    switch self {
+    case .pointer(let value): try value.encode(to: encoder)
+    case .scroll(let value): try value.encode(to: encoder)
+    case .key(let value): try value.encode(to: encoder)
+    case .text(let value): try value.encode(to: encoder)
+    case .unknown(_, let value): try value.encode(to: encoder)
+    }
+  }
+}
+
+/// seq counts from 1 within a take. frame: the picture the owner saw.
+public struct InputBatch: Codable, Sendable, Equatable {
+  public var gen: Int
+  public var takeId: String
+  public var seq: Int
+  public var frame: Int
+  public var events: [InputEvent]
+
+  public init(gen: Int, takeId: String, seq: Int, frame: Int, events: [InputEvent]) {
+    self.gen = gen
+    self.takeId = takeId
+    self.seq = seq
+    self.frame = frame
+    self.events = events
+  }
+}
+
+/// Every number up to applied was carried out, but for those in refused, which go back over the last 1,000.
+public struct InputAnswer: Codable, Sendable, Equatable {
+  public var applied: Int
+  public var refused: [Int]
+
+  public init(applied: Int, refused: [Int]) {
+    self.applied = applied
+    self.refused = refused
+  }
+}
+
+public enum LookReason: OpenEnum {
+  case filledField
+  case passwordField
+  case ownerTab
+  case unknown(String)
+
+  public static let known: [Self] = [.filledField, .passwordField, .ownerTab]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "filled_field": self = .filledField
+    case "password_field": self = .passwordField
+    case "owner_tab": self = .ownerTab
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .filledField: "filled_field"
+    case .passwordField: "password_field"
+    case .ownerTab: "owner_tab"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// What of the owner's is still on the computer before it goes back to the bot.
+public struct LookCheck: Codable, Sendable, Equatable {
+  public var ok: Bool
+  public var why: [LookReason]
+
+  public init(ok: Bool, why: [LookReason]) {
+    self.ok = ok
+    self.why = why
+  }
+}
+
+/// Where things stood before and after the owner's time, by site or name of an app alone.
+public struct ChangeNote: Codable, Sendable, Equatable {
+  public var fromGen: Int
+  public var toGen: Int
+  public var before: [String]
+  public var after: [String]
+
+  public init(fromGen: Int, toGen: Int, before: [String], after: [String]) {
+    self.fromGen = fromGen
+    self.toGen = toGen
+    self.before = before
+    self.after = after
+  }
+}
+
+/// Another tab of the run, by the name of its site as code knows it, never the title of a page.
+public struct ComputerTab: Codable, Sendable, Equatable {
+  public var at: LeaseId
+  public var name: String
+
+  public init(at: LeaseId, name: String) {
+    self.at = at
+    self.name = name
+  }
+}
+
+/// A check that waits for the owner in this tab. signed: it takes one Face ID (R-501).
+public struct ComputerChallenge: Codable, Sendable, Equatable {
+  public var at: LeaseId
+  public var name: String
+  public var signed: Bool
+
+  public init(at: LeaseId, name: String, signed: Bool) {
+    self.at = at
+    self.name = name
+    self.signed = signed
+  }
+}
+
+public struct ComputerStep: Codable, Sendable, Equatable {
+  public var n: Int
+  public var at: Millis
+  public var label: String
+
+  public init(n: Int, at: Millis, label: String) {
+    self.n = n
+    self.at = at
+    self.label = label
   }
 }
 

@@ -126,7 +126,7 @@ public final class RosterModel {
     }
   }
   private static let order: [CardKind] = [
-    .approval, .challenge, .signIn, .question, .files, .draft, .reminder, .proposal,
+    .approval, .challenge, .signIn, .screenHelp, .question, .files, .draft, .reminder, .proposal,
     .mandate, .errand, .grantRenewal, .notice,
   ]
   private static func rank(_ card: CardRecord) -> Int {

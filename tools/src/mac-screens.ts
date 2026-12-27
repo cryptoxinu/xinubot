@@ -31,6 +31,7 @@ export const LOOKS: readonly Look[] = [
   { page: 'talk', scene: 'scene.mac.talk', place: 'bot.poppy', sizes },
   { page: 'talk-small', scene: 'scene.mac.talk', place: 'bot.poppy', isSmall: true, sizes },
   { page: 'computer', scene: work, place: 'bot.poppy', layer: 'computer', sizes },
+  { page: 'computers', scene: work, place: 'computers' },
   { page: 'computer-full', scene: work, place: 'bot.poppy', layer: 'computer.full' },
   { page: 'vault', scene: work, place: 'vault', sizes },
   { page: 'vault-item', scene: work, place: 'vault', layer: 'item', sizes: ['largest'] },

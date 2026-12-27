@@ -1,13 +1,15 @@
 import type { TestContext } from 'node:test';
 import { createInterface } from 'node:readline';
 import { registerSubjectRule } from '../../src/policy/registries.ts';
+import { playedComputer } from './computer-line.ts';
 import type { Turn } from './scripted-provider/script.ts';
 import { factsOf, fakeTool } from './tool-start.ts';
 import { wholeDaemon } from './whole-daemon.ts';
 
 /**
  * The daemon with every module that ships, for the tests of the apps that sign: its model answers each message of the
- * owner with a call of a tool that the policy asks about. As in `mac-server.ts`, a line `pair` gives a new QR code.
+ * owner with a call of a tool that the policy asks about. It has one computer, whose page is painted again and again. As in
+ * `mac-server.ts`, a line `pair` gives a new QR code.
  */
 const undo: (() => unknown)[] = [];
 const t = { after: (fn: () => unknown) => void undo.push(fn) } as unknown as TestContext;
@@ -31,10 +33,13 @@ const turns = Array.from({ length: 4 }, (): Turn[] => [
   { events: [{ tool_call: { name: 'post', args: { op: 'send', text: 'hi' } } }, { stop: 'tool_calls' }] },
   { events: [{ text: 'It is sent.' }, { stop: 'end' }] },
 ]).flat();
+const computer = playedComputer();
 const d = await wholeDaemon(t, turns, {
-  tools: [post],
+  ...{ tools: [post], swap: computer.swap },
   rules: () => registerSubjectRule('post', 'send', null, () => [board]),
 });
+
+setInterval(() => computer.source().paint(), 100).unref();
 
 const end = async (): Promise<never> => {
   for (const fn of undo.reverse()) await fn();

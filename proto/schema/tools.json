@@ -4,7 +4,7 @@
       "load": "always",
       "lane": "L07",
       "labels": [],
-      "operations": { "ask": { "effect": "internal_write" } }
+      "operations": { "ask": { "effect": "internal_write" }, "screen_help": { "effect": "internal_write" } }
     },
     "send_card": {
       "load": "always",

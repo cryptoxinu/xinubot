@@ -43,6 +43,13 @@ private struct ProofInput: Decodable {
   let daemonKeyHash: String
   let nonce: String
 }
+private struct ResumeInput: Decodable {
+  let secret: String
+  let computer: String
+  let takeId: String
+  let gen: Int
+  let fresh: String
+}
 
 /// The keys by which the daemon finds another copy of a send.
 private struct SendKeys: Decodable {
@@ -77,7 +84,7 @@ struct SigningTests {
     case "PairingOffer" where retired.contains(v.name):
       try canonicalJson(.object(try decode(JSONObject.self, v.value).filter { $0.key != "proof" }))
     case "PairingOffer": try offerProofText(decode(PairingOffer.self, v.value))
-    case "HostTag", "SuccessorProof":
+    case "HostTag", "SuccessorProof", "ResumeProof":
       try canonicalJson(
         .object(try decode(JSONObject.self, v.value).filter { $0.key != "secret" }))
     default: try canonicalJson(v.value)
@@ -101,6 +108,12 @@ struct SigningTests {
       let input = try decode(ProofInput.self, v.value)
       let secret = try #require(bytes(ofBase64url: input.secret))
       return try successorProof(secret, nonce: input.nonce, daemonKeyHash: input.daemonKeyHash)
+        == signature
+    case "ResumeProof":
+      let input = try decode(ResumeInput.self, v.value)
+      let key = try #require(bytes(ofBase64url: input.secret))
+      return try resumeProof(
+        key, computer: input.computer, takeId: input.takeId, gen: input.gen, fresh: input.fresh)
         == signature
     case "PairingOffer" where retired.contains(v.name):
       return (try? decode(PairingOffer.self, v.value)) != nil

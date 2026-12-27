@@ -524,12 +524,17 @@ import XinuVerify
     #expect(url("xinubot://thread/thr_1/card/crd_1") == .card("crd_1", in: "thr_1"))
     #expect(url("xinubot://device/dev_1") == .device("dev_1"))
     #expect(url("xinubot://mac") == .mac)
+    #expect(url("xinubot://computer/cmp_browser_personal") == .computer("cmp_browser_personal"))
     for wrong in [
       "https://thread/thr_1", "xinubot://thread", "xinubot://thread/thr_1/approve/act_1",
       "xinubot://thread/thr_1/card/../../x", "xinubot://thread/%00", "xinubot://approve/act_1",
-      "xinubot://thread/thr_1/card/crd_1/once",
+      "xinubot://thread/thr_1/card/crd_1/once", "xinubot://computer",
+      "xinubot://computer/cmp_browser_personal/take", "xinubot://computer/thr_1",
     ] { #expect(url(wrong) == nil, "\(wrong)") }
-    for link in [AppLink.thread("thr_1"), .card("crd_1", in: "thr_1"), .device("d"), .mac, .phone] {
+    for link in [
+      AppLink.thread("thr_1"), .card("crd_1", in: "thr_1"), .device("d"), .mac, .phone,
+      .computer("cmp_browser_personal"),
+    ] {
       #expect(AppLink(link.url) == link)
     }
   }

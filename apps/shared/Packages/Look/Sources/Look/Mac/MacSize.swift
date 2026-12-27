@@ -50,11 +50,10 @@ extension Size {
     static var hero: CGFloat { Compat.grown(420) }
     static var itemTop: CGFloat { Compat.grown(34) }
     public static var sum: CGFloat { Compat.grown(82) }
-    /// The black of taking over: above the picture, beside it, and the pill below it.
+    /// The black of taking over: above the picture, beside it, and below what stands under it.
     static var fullTop: CGFloat { Compat.grown(70) }
     static var fullSide: CGFloat { Compat.grown(176) }
     static var fullFoot: CGFloat { Compat.grown(22) }
-    static var fullPill: CGFloat { Compat.grown(40) }
     static var fullButton: CGFloat { Compat.grown(32) }
     /// The columns of a comparison after the first one: price, fees, total, seen.
     static var offerColumns: [CGFloat] { [88, 70, 150, 50].map(Compat.grown) }

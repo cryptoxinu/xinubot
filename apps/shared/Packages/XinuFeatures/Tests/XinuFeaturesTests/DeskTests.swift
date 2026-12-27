@@ -96,6 +96,21 @@ import XinuSync
     #expect(desk.panel == nil)
   }
 
+  /// A notice can open it before the bots are there. Then nothing is in the middle that it could lie beside.
+  @Test func aComputerHasAPlaceOfItsOwnUntilATalkIsOpen() async throws {
+    let route = ComputerSurface.route("cmp_browser_personal")
+    let desk = try await desk()
+    desk.go(to: .surface(route))
+    #expect(desk.panel == route && desk.isInTalk)
+    desk.closePanel()
+    desk.spot = nil
+    desk.go(to: .surface(route))
+    #expect(desk.panel == nil && desk.spot == .page(.surface(route)))
+    desk.open("poppy")
+    desk.togglePanel(ComputerSurface.id, route.parameters)
+    #expect(desk.panel?.parameters["id"] == "cmp_browser_personal")
+  }
+
   /// Behind the lock the menus name no bot and lead nowhere. The way back leads to the same place, and another pairing
   /// begins at its own.
   @Test func theDeskKeepsItsPlaceBehindTheLock() async throws {

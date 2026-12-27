@@ -130,6 +130,12 @@
           ["The Old Mill", "€81", "19 min", "No"],
         ]))
 
+    public static func screenHelp(
+      _ question: String = "The site asks for the name of your first school. Please fill it in."
+    ) -> CardRecord.Body {
+      .screenHelp(ScreenHelpCard(computer: "cmp_browser_personal", question: question))
+    }
+
     public static let progress = CardRecord.Body.progress(
       ProgressCard(
         title: "Comparing the offers",
@@ -1075,6 +1081,10 @@
           Self.proposal(oneLine: "You prefer an aisle seat"), Self.proposal("+ " + trick),
           Self.offered(), Self.offered((0..<30).map { "\($0) " + long }),
           Self.offered([trick, ""]),
+        ]
+      case .screenHelp:
+        return [
+          Self.screenHelp(), Self.screenHelp(long), Self.screenHelp(""), Self.screenHelp(trick),
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
       case .mandate: return mandates

@@ -55,6 +55,7 @@ import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { tasksModule } from './tasks/module.ts';
+import { computersModule } from './computers/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
 import type { ToTrash } from './tools/files/trash.ts';
@@ -176,6 +177,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // What the owner sends of them (L13b). Each connector below brings its own way out.
     ...(o.waits === undefined ? [{ module: outboundModule() }] : []),
+    // The bots' computers: who has one, and its picture for the owner (L54). They are looked at and given back in a pause too.
+    ...(o.waits === undefined ? [{ module: computersModule(), whenPaused: true as const }] : []),
     // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
     // leaves them alone: by its older rows it would clear away the sign-ins that the newer build has renewed.
     ...(o.waits === undefined
