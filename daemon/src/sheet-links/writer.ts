@@ -3,7 +3,6 @@ import type { ErrorCode, JsonObject, Labels } from '@xinu/proto';
 import { sourceRef } from '../connections/registry.ts';
 import type { OneCell, SetCells } from '../documents/edits.ts';
 import type { DocumentWork } from '../documents/module.ts';
-import { writeOrigin } from '../engine/origin.ts';
 import { XinuError } from '../errors.ts';
 import type { NewId } from '../ids.ts';
 import type { PolicyEngine } from '../policy/types.ts';
@@ -142,7 +141,10 @@ export class SheetWrites {
     return { target: facts.target, payload: facts.payload };
   }
 
-  /** What is kept of an edit belongs to a run. This one never worked: code did it, and it is over. */
+  /**
+   * What is kept of an edit belongs to a run. This one never worked: code did it, and it is over as it is made. So it says
+   * of no origin, and nothing goes by it.
+   */
   #runIn(threadId: string): { id: string; bot: string } | null {
     const { store, clock, newId } = this.#p;
     return store().tx((t) => {
@@ -161,7 +163,6 @@ export class SheetWrites {
          SELECT ?1, ?1, id, bot, space, 'automation', 'ask', 0, 'succeeded', '', 'native', 0, 0, 0, ?2, ?2
          FROM threads WHERE id = ?3`,
       ).run([id, clock.now(), threadId]);
-      writeOrigin(t, id, 'owner_event');
       this.#unused.set(threadId, id);
       return { id, bot };
     });
