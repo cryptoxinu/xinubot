@@ -1,0 +1,312 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Json, JsonObject } from '@xinu/proto';
+import { ConnectionError } from '../../src/connections/oauth.ts';
+import type { Credentials } from '../../src/connections/types.ts';
+import { GitHubClient } from '../../src/connectors/github/client.ts';
+import { githubConfirm } from '../../src/connectors/github/confirm.ts';
+import { type GitHubSourceParts, githubSource } from '../../src/connectors/github/source.ts';
+import type { Trigger } from '../../src/scheduler/automation.ts';
+import type { Watch } from '../../src/scheduler/triggers/port.ts';
+import type { Ask, Got } from '../../src/web/http.ts';
+import { FakeClock } from '../support/fake-clock.ts';
+
+const repo = 'sample/project';
+const other = 'example/other';
+const both = ['check_failed', 'review_asked'];
+const signal = new AbortController().signal;
+const restart = (state: Json): Json => JSON.parse(JSON.stringify(state)) as Json;
+const credentials: Credentials = {
+  entry: (name) => (name === 'token' ? ['github', 'pat', 'made_up'].join('_') : undefined),
+  token: () => assert.fail('no OAuth'),
+  claims: () => null,
+};
+
+type ByEvent = Extract<Trigger, { kind: 'event_source' }>;
+function watching(params: JsonObject = {}): Watch<ByEvent> {
+  const trigger: ByEvent = {
+    kind: 'event_source',
+    source: {
+      type: 'registered',
+      name: 'github',
+      params: { account: 'connection', repos: [repo], what: both, ...params },
+    },
+    state: 'new_items',
+    extract: { type: 'text' },
+    cooldown: 0,
+  };
+  return {
+    bot: 'bot',
+    slug: 'check',
+    member: 0,
+    space: 'work',
+    trigger,
+    a: {
+      name: 'Check',
+      slug: 'check',
+      trigger,
+      prompt: 'Review this change',
+      delivery: { space: 'work', notify: 'inbox' },
+      tools: ['github'],
+      budget: { perRunMicro: 1, perDayMicro: 5 },
+      model: 'background',
+      missed: 'skip',
+      priority: 'normal',
+      provenance: 'user',
+    },
+  };
+}
+
+const reply = (body: unknown, etag?: string, status = 200): Got => ({
+  status,
+  headers: etag === undefined ? {} : { etag },
+  body: Buffer.from(JSON.stringify(body)),
+});
+const status = (code: number) => reply(null, undefined, code);
+const run = (id: number, head = 11) => ({
+  id,
+  run_attempt: 1,
+  workflow_id: 42,
+  head_repository: { id: head },
+  head_branch: 'main',
+  status: 'completed',
+  conclusion: 'failure',
+});
+const pull = (id: number, owner = 7) => ({
+  id,
+  number: id + 1,
+  state: 'open',
+  requested_reviewers: [{ id: owner }],
+  author_association: 'MEMBER',
+});
+const empty = () => [
+  reply({ workflow_runs: [] }, '"one"'),
+  reply({ workflow_runs: [] }, '"two"'),
+  reply([], 'W/"three"'),
+];
+
+function setup(confirm: GitHubSourceParts['confirm'] = () => assert.fail('poll does not confirm')) {
+  const clock = new FakeClock();
+  const owner = { id: 7 };
+  const sent: Ask[] = [];
+  const answers: Got[] = [];
+  const http = {
+    ask(q: Ask) {
+      sent.push(q);
+      const answer = answers.shift();
+      assert.ok(answer, 'unexpected call');
+      return Promise.resolve(answer);
+    },
+  };
+  const source = githubSource({
+    clock,
+    confirm,
+    account: ({ account, repos }, space, end, use) => {
+      assert.equal(account, 'connection');
+      assert.equal(space, 'work');
+      assert.equal(end, signal);
+      return use({
+        client: new GitHubClient({ http, clock, repos }),
+        credentials,
+        owner,
+        repos: Object.fromEntries(repos.map((name, i) => [name, { id: 11 + i, defaultBranch: 'main' }])),
+      });
+    },
+  });
+  return { clock, sent, answers, source, owner };
+}
+
+test('github.source: five-minute looks use each list’s own validator only with its committed position', async () => {
+  const { source, sent, answers, clock } = setup();
+  const w = watching();
+  assert.equal(source.everyMinutes(w), 5);
+  answers.push(...empty());
+  const first = await source.poll(w, null, signal);
+  assert.deepEqual(first.firings, []);
+  clock.set(300_000);
+  const changed = () => [reply({ workflow_runs: [run(8)] }, '"four"'), status(304), status(304)];
+  answers.push(...changed(), ...changed(), status(304), status(304), status(304));
+  const next = await source.poll(w, restart(first.state), signal);
+  assert.deepEqual(
+    next.firings.map((f) => f.event?.['id']),
+    [8],
+  );
+  const retry = await source.poll(w, restart(first.state), signal);
+  assert.deepEqual(retry.firings, next.firings);
+  const quiet = await source.poll(w, restart(retry.state), signal);
+  assert.deepEqual(quiet.firings, []);
+  const tags = sent.map((q) => q.headers?.['if-none-match']);
+  assert.deepEqual(tags.slice(3, 6), ['"one"', '"two"', 'W/"three"']);
+  assert.notEqual(tags[6], '"four"');
+  assert.deepEqual(tags.slice(9), ['"four"', '"two"', 'W/"three"']);
+  assert.doesNotMatch(JSON.stringify(quiet), /four|three|main|made_up/);
+});
+
+test('github.source: a partial or unavailable list cannot withdraw a review or hide another list', async () => {
+  const { source, answers, clock } = setup();
+  const w = watching();
+  answers.push(...empty().slice(0, 2), reply([pull(1)]));
+  const first = await source.poll(w, null, signal);
+  clock.set(300_000);
+  answers.push(reply({ workflow_runs: [run(8)] }), status(503), {
+    ...reply([]),
+    headers: { link: '<https://example.com>; rel="next"', etag: '"partial"' },
+  });
+  const next = await source.poll(w, first.state, signal);
+  assert.deepEqual(
+    next.firings.map((f) => f.event?.['id']),
+    [8],
+  );
+  assert.deepEqual(next.gaps, [repo]);
+  assert.equal(next.more, undefined);
+  answers.push(...empty().slice(0, 2), status(304));
+  const quiet = await source.poll(w, next.state, signal);
+  assert.deepEqual(quiet.gaps, [repo]);
+  answers.push(...empty().slice(0, 2), reply([pull(1)]));
+  assert.deepEqual((await source.poll(w, quiet.state, signal)).firings, []);
+});
+
+test('github.source: a missing repository rests for one day while the other goes on', async () => {
+  const start = setup();
+  const w = watching({ repos: [repo, other], what: ['review_asked'] });
+  start.answers.push(status(404), reply([pull(1)]));
+  const first = await start.source.poll(w, null, signal);
+  assert.deepEqual(first.gaps, [repo]);
+  const { source, answers, clock, sent } = setup();
+  answers.push(reply([pull(1), pull(9)]), reply([pull(2)]), reply([pull(1), pull(9)]));
+  clock.set(300_000);
+  const next = await source.poll(w, restart(first.state), signal);
+  assert.deepEqual(
+    next.firings.map((f) => f.event?.['id']),
+    [9],
+  );
+  clock.set(86_400_000 - 300_000);
+  assert.deepEqual((await source.poll(w, next.state, signal)).firings, []);
+  assert.deepEqual(
+    sent.map((q) => q.url.pathname),
+    [other, repo, other].map((name) => `/repos/${name}/pulls`),
+  );
+});
+
+test('github.source: a review missing during an outage was never withdrawn', async () => {
+  const { source, answers, clock } = setup();
+  const w = watching({ repos: [repo, other], what: ['review_asked'] });
+  answers.push(
+    reply([pull(1)]),
+    reply([]),
+    status(503),
+    reply([pull(2)]),
+    reply([pull(1)]),
+    reply([pull(2)]),
+  );
+  const first = await source.poll(w, null, signal);
+  clock.set(300_000);
+  const partial = await source.poll(w, first.state, signal);
+  assert.deepEqual(partial.gaps, [repo]);
+  assert.deepEqual(
+    partial.firings.map((f) => f.event?.['repo']),
+    [other],
+  );
+  const full = await source.poll(w, partial.state, signal);
+  assert.deepEqual(full.firings, []);
+  answers.push(status(503), status(503));
+  await assert.rejects(source.poll(w, full.state, signal), { code: 'timeout' });
+});
+
+test('github.source: changed owner starts fresh, and authentication and rate limits stop a look', async () => {
+  const { source, answers, sent, owner } = setup();
+  const w = watching({ what: ['review_asked'] });
+  answers.push(reply([], '"seven"'), reply([pull(8, 9)]), status(401), status(429));
+  const first = await source.poll(w, null, signal);
+  owner.id = 9;
+  const second = await source.poll(w, first.state, signal);
+  assert.deepEqual(second.firings, []);
+  assert.equal(sent[1]?.headers?.['if-none-match'], undefined);
+  await assert.rejects(source.poll(w, second.state, signal), new ConnectionError('expired'));
+  await assert.rejects(source.poll(w, second.state, signal), { code: 'provider_capacity' });
+});
+
+test('github.source: an ended watch cannot borrow an account or confirm work', async () => {
+  const { source, sent } = setup();
+  const ended = AbortSignal.abort();
+  await assert.rejects(source.poll(watching(), null, ended), { name: 'AbortError' });
+  await assert.rejects(source.confirm(watching(), ['key'], ended), { name: 'AbortError' });
+  assert.deepEqual(sent, []);
+});
+
+test('github.source: reject ambiguous scope before asking the account, including at confirmation', async () => {
+  const { source } = setup();
+  const invalid: JsonObject[] = [
+    { account: '' },
+    { repos: [] },
+    { repos: [repo, repo.toUpperCase()] },
+    { repos: ['example/..'] },
+    { repos: Array.from({ length: 21 }, (_, i) => `example/p${i}`) },
+    { what: [] },
+    { what: ['push'] },
+    { extra: true },
+  ];
+  for (const params of invalid) {
+    await assert.rejects(source.poll(watching(params), null, signal), { code: 'invalid_argument' });
+    await assert.rejects(source.confirm(watching(params), ['key'], signal), { code: 'invalid_argument' });
+  }
+});
+
+test('github.source: confirm with the current account and return the decision unchanged', async () => {
+  const keys = ['github:connection:7:11:run:8:1'];
+  const { source, sent } = setup((client, c, watch, given) => {
+    assert.ok(client instanceof GitHubClient);
+    assert.equal(c.signal, signal);
+    assert.deepEqual(watch, {
+      account: 'connection',
+      space: 'work',
+      repos: { [repo]: { id: 11, defaultBranch: 'main' } },
+      owner: { id: 7 },
+      what: both,
+    });
+    assert.deepEqual(given, keys);
+    return Promise.resolve({ keys: [], later: given });
+  });
+  assert.deepEqual(await source.confirm(watching(), keys, signal), { keys: [], later: keys });
+  assert.deepEqual(sent, []);
+});
+
+test('github.source: a withdrawn request drops out at confirmation using the raw firing key', async () => {
+  const { source, answers, sent } = setup(githubConfirm);
+  const w = watching({ what: 'review_asked' });
+  answers.push(reply([]), reply([pull(8)]), reply(pull(8)), reply({ ...pull(8), requested_reviewers: [] }));
+  const first = await source.poll(w, null, signal);
+  const next = await source.poll(w, first.state, signal);
+  const keys = next.firings.map((f) => f.key);
+  assert.equal(keys.length, 1);
+  assert.deepEqual(await source.confirm(w, keys, signal), { keys });
+  assert.deepEqual(await source.confirm(w, keys, signal), { keys: [] });
+  assert.ok(sent.every((q) => q.signal === signal));
+});
+
+test('github.source: even full lists for twenty repositories fit the watcher budget', async () => {
+  const { source, answers } = setup();
+  const repos = Array.from({ length: 20 }, (_, i) => `example/p${i}`);
+  const w = watching({ repos });
+  for (const [i] of repos.entries()) {
+    const ids = Array.from({ length: 100 }, (_, j) => 8_000_000_000_000_000 + j);
+    const tag = '"' + 'x'.repeat(128) + '"';
+    answers.push(
+      reply({ workflow_runs: ids.map((id) => run(id, 11 + i)) }, tag),
+      reply({ workflow_runs: [] }, tag),
+      reply(
+        ids.map((id) => pull(id)),
+        tag,
+      ),
+    );
+  }
+  const first = await source.poll(w, null, signal);
+  assert.ok(Buffer.byteLength(JSON.stringify(first.state)) <= 64 * 1024);
+  assert.deepEqual(first.firings, []);
+  assert.equal(first.gaps.length, 20);
+  answers.push(...repos.map(() => status(404)));
+  const missing = await source.poll(w, restart(first.state), signal);
+  assert.ok(Buffer.byteLength(JSON.stringify(missing.state)) <= 64 * 1024);
+  assert.deepEqual(missing.firings, []);
+  assert.equal(missing.gaps.length, 20);
+});

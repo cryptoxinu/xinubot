@@ -1,0 +1,128 @@
+import type { Json } from '@xinu/proto';
+import { during } from '../../connections/calls.ts';
+import type { Credentials } from '../../connections/types.ts';
+import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
+import type { Trigger } from '../../scheduler/automation.ts';
+import type { StillTrue } from '../../scheduler/registries.ts';
+import type { TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
+import type { GitHubClient } from './client.ts';
+import type { githubConfirm } from './confirm.ts';
+import { githubPoll } from './poll.ts';
+import type { GitHubLook, GitHubWatch } from './watcher.ts';
+
+type ByEvent = Extract<Trigger, { kind: 'event_source' }>;
+
+export interface GitHubParams {
+  account: string;
+  repos: readonly string[];
+  what: GitHubWatch['what'];
+}
+
+export interface GitHubAccess {
+  client: GitHubClient;
+  credentials: Credentials;
+  owner: GitHubWatch['owner'];
+  repos: GitHubWatch['repos'];
+}
+
+export interface GitHubSourceParts {
+  clock: Pick<Clock, 'now'>;
+  /** Lend the notices account of this space only for the call, with its owner and signed repository metadata. */
+  account<T>(
+    params: GitHubParams,
+    space: string,
+    signal: AbortSignal,
+    use: (access: GitHubAccess) => Promise<T>,
+  ): Promise<T>;
+  confirm: typeof githubConfirm;
+}
+
+interface GitHubSource extends TriggerSource<ByEvent> {
+  poll(w: Watch<ByEvent>, state: Json, signal: AbortSignal): Promise<GitHubLook>;
+  confirm(w: Watch<ByEvent>, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
+}
+
+function refuse(field: string, message: string): never {
+  throw new XinuError('invalid_argument', message, { field: 'trigger.source' + field });
+}
+
+function paramsOf({ source, filter }: ByEvent): GitHubParams {
+  if (source.type !== 'registered' || source.name !== 'github') refuse('', 'choose GitHub notices');
+  if (filter?.length)
+    throw new XinuError('invalid_argument', 'choose GitHub events in what', { field: 'trigger.filter' });
+  const { account, repos, what } = source.params;
+  if (Object.keys(source.params).some((k) => !['account', 'repos', 'what'].includes(k)))
+    refuse('.params', 'give only account, repos and what');
+  if (typeof account !== 'string' || !account.trim() || account.length > 64)
+    refuse('.params.account', 'choose a GitHub notices account');
+  if (
+    !Array.isArray(repos) ||
+    !repos.length ||
+    repos.length > 20 ||
+    !repos.every(
+      (r): r is string =>
+        typeof r === 'string' && /^[\w-]{1,39}\/[\w.-]{1,100}$/.test(r) && !/\/\.+$/.test(r),
+    ) ||
+    new Set(repos.map((r) => r.toLowerCase())).size !== repos.length
+  )
+    refuse('.params.repos', 'choose 1 to 20 different repositories as owner/repository');
+  const events = Array.isArray(what) ? what : [what];
+  if (
+    !events.length ||
+    events.length > 2 ||
+    !events.every((e) => e === 'check_failed' || e === 'review_asked') ||
+    new Set(events).size !== events.length
+  )
+    refuse('.params.what', 'choose check_failed, review_asked or both');
+  return { account, repos, what: events };
+}
+
+/** An account may know more repositories than this automation is allowed to read. */
+function selected(params: GitHubParams, space: string, access: GitHubAccess): GitHubWatch {
+  const repos: Record<string, GitHubWatch['repos'][string]> = {};
+  const ids = new Set<number>();
+  for (const name of params.repos) {
+    const repo = access.repos[name];
+    if (!repo || ids.has(repo.id))
+      throw new XinuError('policy_blocked', 'the chosen GitHub repositories could not be identified');
+    ids.add(repo.id);
+    repos[name] = repo;
+  }
+  return { account: params.account, space, owner: access.owner, repos, what: params.what };
+}
+
+/** Deliberately unregistered. Polling and confirmation each borrow the current sign-in. */
+export function githubSource(parts: GitHubSourceParts): GitHubSource {
+  const poll = githubPoll();
+  async function using<T>(
+    w: Watch<ByEvent>,
+    signal: AbortSignal,
+    use: (access: GitHubAccess, watch: GitHubWatch) => Promise<T>,
+  ): Promise<T> {
+    const params = paramsOf(w.trigger);
+    signal.throwIfAborted();
+    return parts.account(params, w.space, signal, async (access) => {
+      const { credentials } = access;
+      const end = credentials.signal ? AbortSignal.any([signal, credentials.signal]) : signal;
+      end.throwIfAborted();
+      const watch = selected(params, w.space, access);
+      const answer = await use(
+        { ...access, repos: watch.repos, credentials: during(end, credentials) },
+        watch,
+      );
+      end.throwIfAborted();
+      return answer;
+    });
+  }
+  return {
+    everyMinutes: () => 5,
+    check(_, w) {
+      paramsOf(w.trigger);
+    },
+    poll: (w, state, signal) =>
+      using(w, signal, (access, watch) => poll(w, access, watch, state, parts.clock.now())),
+    confirm: (w, keys, signal) =>
+      using(w, signal, ({ client, credentials }, watch) => parts.confirm(client, credentials, watch, keys)),
+  };
+}

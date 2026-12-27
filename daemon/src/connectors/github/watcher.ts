@@ -150,6 +150,7 @@ export function githubLook(
   previous: Json,
   answers: Readonly<Record<string, GitHubPages>>,
   now: number,
+  reservedBytes = 0,
 ): GitHubLook {
   const { account, owner, space, repos, what } = watch;
   const prior = previous as State | null;
@@ -174,13 +175,13 @@ export function githubLook(
       reviews(here, requests.page, outside);
     }
   }
-  bound(state, repos, gaps);
+  bound(state, repos, gaps, reservedBytes);
   return { state, firings, outside, gaps: [...gaps] };
 }
 
 /** Drop the oldest marks first. Leave room for both numeric cutoffs of each repository to grow. */
-function bound(state: State, repos: GitHubWatch['repos'], gaps: Set<string>): void {
-  let excess = Buffer.byteLength(JSON.stringify(state)) - MOST_BYTES;
+function bound(state: State, repos: GitHubWatch['repos'], gaps: Set<string>, reservedBytes: number): void {
+  let excess = Buffer.byteLength(JSON.stringify(state)) + reservedBytes - MOST_BYTES;
   if (excess <= 0) return;
   const byId = new Map(Object.entries(repos).map(([name, { id }]) => [id, name]));
   const all = [...byId].flatMap(([id, name]) => {
