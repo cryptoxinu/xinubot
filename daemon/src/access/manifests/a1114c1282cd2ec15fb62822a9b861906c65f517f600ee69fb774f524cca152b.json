@@ -1154,6 +1154,96 @@
       "lane": "L25d"
     },
     {
+      "rowId": "systems.list",
+      "kind": "operation",
+      "tool": "system",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L41a"
+    },
+    {
+      "rowId": "systems.status",
+      "kind": "operation",
+      "tool": "system",
+      "operation": "status",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L41a"
+    },
+    {
+      "rowId": "systems.logs",
+      "kind": "operation",
+      "tool": "system",
+      "operation": "logs",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L41a"
+    },
+    {
+      "rowId": "systems.checkout",
+      "kind": "operation",
+      "tool": "system",
+      "operation": "checkout",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L41a"
+    },
+    {
+      "rowId": "systems.guide",
+      "kind": "operation",
+      "tool": "system",
+      "operation": "guide",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L41a"
+    },
+    {
+      "rowId": "systems.try",
+      "kind": "operation",
+      "tool": "system",
+      "operation": "try",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L41a"
+    },
+    {
+      "rowId": "systems.run_step",
+      "kind": "operation",
+      "tool": "system",
+      "operation": "run_step",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L41a"
+    },
+    {
+      "rowId": "systems.pause",
+      "kind": "operation",
+      "tool": "system",
+      "operation": "pause",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L41a"
+    },
+    {
+      "rowId": "systems.rollback",
+      "kind": "operation",
+      "tool": "system",
+      "operation": "rollback",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L41a"
+    },
+    {
+      "rowId": "systems.remove",
+      "kind": "operation",
+      "tool": "system",
+      "operation": "remove",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L41a"
+    },
+    {
       "rowId": "mandate.see",
       "kind": "operation",
       "tool": "mandate",
@@ -1283,6 +1373,10 @@
     },
     {
       "what": "schedule.enable",
+      "rule": "R-154"
+    },
+    {
+      "what": "system.propose",
       "rule": "R-154"
     },
     {

@@ -52,6 +52,8 @@ const CAME: Readonly<Record<string, string>> = {
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
   ...{ doc_files: NAMES, doc_edits: NAMES, file_jobs: NAMES, find_picks: NAMES },
+  // The code of a system can hold what its bot had read, and so can what its steps kept.
+  ...{ systems: NAMES, system_versions: NAMES, system_runs: NAMES },
   // An answer that described a picture can say what the same run has read there.
   picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,

@@ -1810,6 +1810,16 @@ export interface AutomationChanged {
   holds: AutomationHold[];
 }
 
+/** A system that a bot has built (L41) has another version, state or health. */
+export interface SystemChanged {
+  bot: Slug;
+  slug: Slug;
+  version: number;
+  digest: string;
+  state: "on" | "paused" | "held" | "stopped" | "removed" | "unknown";
+  health: "ok" | "late" | "failing" | "held" | "paused" | "stopped" | "unknown";
+}
+
 /** A job on files of the owner (L50) has another state. */
 export interface FileJobChanged {
   jobId: FileJobId;
@@ -4558,6 +4568,110 @@ export interface AutomationPutRequest {
   clientOpId: ClientOpId;
   baseVersion?: number;
   automation: JsonObject;
+}
+
+/** One step of a system. when, delivery and tells are its own words; line says in a sentence of code how it went last. */
+export interface SystemStep {
+  name: string;
+  when: string;
+  delivery: "none" | "inbox" | "push" | "brief" | "unknown";
+  tells?: string;
+  byHand: boolean;
+  failures: number;
+  line?: string;
+  lastAt?: Millis;
+  lastOk?: Millis;
+  lastResult?: "nothing" | "report" | "failed" | "unknown";
+  reason?: string;
+  asOf?: string;
+  next?: Millis;
+  held?: string;
+}
+
+/** The same money held in one instrument from the first day. */
+export interface SystemAgainst {
+  instrument: string;
+  value: string;
+  difference: string;
+}
+
+export interface SystemHolding {
+  instrument: string;
+  quantity: string;
+  price?: string;
+  value?: string;
+  jumped?: boolean;
+}
+
+export interface SystemReason {
+  field: string;
+  value: string;
+}
+
+/** The book on paper, beside the same money held in one instrument. Amounts are decimal texts in the currency of the book. */
+export interface SystemBook {
+  currency: string;
+  start: string;
+  value: string;
+  cash: string;
+  against?: SystemAgainst;
+  days: number;
+  held: SystemHolding[];
+  note: string;
+}
+
+/** A system that a bot has built (L41). */
+export interface SystemView {
+  bot: Slug;
+  slug: Slug;
+  name: string;
+  purpose: string;
+  space: Slug;
+  version: number;
+  digest: string;
+  state: "on" | "paused" | "held" | "stopped" | "removed" | "unknown";
+  health: "ok" | "late" | "failing" | "held" | "paused" | "stopped" | "unknown";
+  healthWords?: string;
+  since: Millis;
+  why: "free" | "signed" | "unknown";
+  inputs: string[];
+  steps: SystemStep[];
+  book?: SystemBook;
+  canRollBack: boolean;
+  threadId?: ThreadId;
+  removedAt?: Millis;
+}
+
+export interface SystemsAnswer {
+  systems: SystemView[];
+}
+
+export interface SystemRun {
+  step: string;
+  at: Millis;
+  result: "nothing" | "report" | "failed" | "unknown";
+  reason?: string;
+  asOf?: string;
+  because?: SystemReason[];
+}
+
+/** One system with its last runs, the newest first. */
+export interface SystemAnswer {
+  system: SystemView;
+  runs: SystemRun[];
+}
+
+export interface SystemStateRequest {
+  clientOpId: ClientOpId;
+  state: "pause" | "resume" | "stop" | "rollback" | "remove" | "restore" | "unknown";
+}
+
+export interface SystemStateAnswer {
+  system: SystemView;
+}
+
+export interface SystemStepAnswer {
+  fired: string;
 }
 
 export interface AutomationStateRequest {
@@ -7654,6 +7768,7 @@ export type EventFrame =
   | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
+  | (EventFields & { type: "system.changed"; payload: SystemChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
@@ -8055,6 +8170,7 @@ export interface ReceivedTypes {
   "DeviceEnrolled": DeviceEnrolled;
   "ConnectionChanged": ConnectionChanged;
   "AutomationChanged": AutomationChanged;
+  "SystemChanged": SystemChanged;
   "FileJobChanged": FileJobChanged;
   "RecordChanged": RecordChanged;
   "VaultSaved": VaultSaved;
@@ -8447,6 +8563,18 @@ export interface ReceivedTypes {
   "RecordUndoRequest": RecordUndoRequest;
   "RecordHistoryQuery": RecordHistoryQuery;
   "AutomationPutRequest": AutomationPutRequest;
+  "SystemStep": SystemStep;
+  "SystemAgainst": SystemAgainst;
+  "SystemHolding": SystemHolding;
+  "SystemReason": SystemReason;
+  "SystemBook": SystemBook;
+  "SystemView": SystemView;
+  "SystemsAnswer": SystemsAnswer;
+  "SystemRun": SystemRun;
+  "SystemAnswer": SystemAnswer;
+  "SystemStateRequest": SystemStateRequest;
+  "SystemStateAnswer": SystemStateAnswer;
+  "SystemStepAnswer": SystemStepAnswer;
   "AutomationStateRequest": AutomationStateRequest;
   "AutomationSeen": AutomationSeen;
   "AutomationRunRequest": AutomationRunRequest;

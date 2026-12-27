@@ -161,6 +161,16 @@ const ON: OnRow[] = [
   op('schedule.stop', 'schedule.disable', 'internal_write', 'L19a'),
   op('schedule.start', 'schedule.run_now', 'internal_write', 'L19a'),
   op('schedule.alarm_kind', 'schedule.alarm_kind', 'internal_write', 'L25d'),
+  op('systems.list', 'system.list', 'read', 'L41a'),
+  op('systems.status', 'system.status', 'read', 'L41a'),
+  op('systems.logs', 'system.logs', 'read', 'L41a'),
+  op('systems.checkout', 'system.checkout', 'read', 'L41a'),
+  op('systems.guide', 'system.guide', 'read', 'L41a'),
+  op('systems.try', 'system.try', 'internal_write', 'L41a'),
+  op('systems.run_step', 'system.run_step', 'internal_write', 'L41a'),
+  op('systems.pause', 'system.pause', 'internal_write', 'L41a'),
+  op('systems.rollback', 'system.rollback', 'internal_write', 'L41a'),
+  op('systems.remove', 'system.remove', 'internal_write', 'L41a'),
   op('mandate.see', 'mandate.status', 'read', 'L42c'),
   op('mandate.propose', 'mandate.propose', 'internal_write', 'L42c'),
 ];
@@ -209,6 +219,7 @@ const NEVER: NeverRow[] = [
   { what: 'schedule.create', rule: 'R-154' },
   { what: 'schedule.update', rule: 'R-154' },
   { what: 'schedule.enable', rule: 'R-154' },
+  { what: 'system.propose', rule: 'R-154' },
   // Text of an invitation asks for an answer, so each one is the owner's own word.
   { what: 'calendar.respond', rule: 'R-154' },
   // Text of a mail asks for this too.

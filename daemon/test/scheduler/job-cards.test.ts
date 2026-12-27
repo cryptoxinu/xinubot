@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { CardKind, DigestCard } from '@xinu/proto';
 import { DISK_ROOM } from '../../src/scheduler/ready/free-disk.ts';
 import { type JobOutput, jobNames, registerJob } from '../../src/scheduler/registries.ts';
+import { SYSTEM_JOB } from '../../src/systems/job.ts';
 import { REMINDER } from '../../src/scheduler/reminder-job.ts';
 import { FOLLOW } from '../../src/sheet-links/starts.ts';
 import { isMaker } from '../../src/store/index.ts';
@@ -20,6 +21,7 @@ const SHOWS: Readonly<Record<string, readonly CardKind[]>> = {
   [FOLLOW]: [],
   [FRIDAY_JOB]: ['table'],
   [REMIND_JOB]: ['digest'],
+  [SYSTEM_JOB]: ['text'],
 };
 
 test('job.cards: what any job of the daemon can show is taken from code by the apps', async (t) => {

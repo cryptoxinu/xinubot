@@ -2850,6 +2850,174 @@
         "automation": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 }
       }
     },
+    "SystemStep": {
+      "description": "One step of a system. when, delivery and tells are its own words; line says in a sentence of code how it went last.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "when", "delivery", "byHand", "failures"],
+      "properties": {
+        "name": { "type": "string" },
+        "when": { "type": "string" },
+        "delivery": { "type": "string", "enum": ["none", "inbox", "push", "brief"] },
+        "tells": { "type": "string" },
+        "byHand": { "type": "boolean" },
+        "failures": { "type": "integer", "minimum": 0 },
+        "line": { "type": "string" },
+        "lastAt": { "$ref": "common.json#/$defs/Millis" },
+        "lastOk": { "$ref": "common.json#/$defs/Millis" },
+        "lastResult": { "type": "string", "enum": ["nothing", "report", "failed"] },
+        "reason": { "type": "string" },
+        "asOf": { "type": "string" },
+        "next": { "$ref": "common.json#/$defs/Millis" },
+        "held": { "description": "Why it does not start now.", "type": "string" }
+      }
+    },
+    "SystemAgainst": {
+      "description": "The same money held in one instrument from the first day.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instrument", "value", "difference"],
+      "properties": {
+        "instrument": { "type": "string" },
+        "value": { "type": "string" },
+        "difference": { "type": "string" }
+      }
+    },
+    "SystemHolding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instrument", "quantity"],
+      "properties": {
+        "instrument": { "type": "string" },
+        "quantity": { "type": "string" },
+        "price": { "type": "string" },
+        "value": { "type": "string" },
+        "jumped": {
+          "description": "Its price jumped and nothing explains it, so nothing is done with it.",
+          "type": "boolean"
+        }
+      }
+    },
+    "SystemReason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "value"],
+      "properties": { "field": { "type": "string" }, "value": { "type": "string" } }
+    },
+    "SystemBook": {
+      "description": "The book on paper, beside the same money held in one instrument. Amounts are decimal texts in the currency of the book.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["currency", "start", "value", "cash", "days", "held", "note"],
+      "properties": {
+        "currency": { "type": "string" },
+        "start": { "type": "string" },
+        "value": { "type": "string" },
+        "cash": { "type": "string" },
+        "against": { "$ref": "#/$defs/SystemAgainst" },
+        "days": { "description": "Paper days of the version in force.", "type": "integer", "minimum": 0 },
+        "held": { "type": "array", "items": { "$ref": "#/$defs/SystemHolding" }, "maxItems": 50 },
+        "note": { "type": "string" }
+      }
+    },
+    "SystemView": {
+      "description": "A system that a bot has built (L41).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bot",
+        "slug",
+        "name",
+        "purpose",
+        "space",
+        "version",
+        "digest",
+        "state",
+        "health",
+        "since",
+        "why",
+        "inputs",
+        "steps",
+        "canRollBack"
+      ],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "name": { "type": "string" },
+        "purpose": { "type": "string" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "version": { "type": "integer", "minimum": 0 },
+        "digest": { "type": "string" },
+        "state": { "type": "string", "enum": ["on", "paused", "held", "stopped", "removed"] },
+        "health": { "type": "string", "enum": ["ok", "late", "failing", "held", "paused", "stopped"] },
+        "healthWords": { "description": "Absent when all is well.", "type": "string" },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "why": { "description": "By what right it runs.", "type": "string", "enum": ["free", "signed"] },
+        "inputs": {
+          "description": "The whole addresses that it reads.",
+          "type": "array",
+          "items": { "type": "string" },
+          "maxItems": 20
+        },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/SystemStep" }, "maxItems": 12 },
+        "book": { "$ref": "#/$defs/SystemBook" },
+        "canRollBack": { "type": "boolean" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "removedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "SystemsAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["systems"],
+      "properties": {
+        "systems": { "type": "array", "items": { "$ref": "#/$defs/SystemView" }, "maxItems": 500 }
+      }
+    },
+    "SystemRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["step", "at", "result"],
+      "properties": {
+        "step": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "result": { "type": "string", "enum": ["nothing", "report", "failed"] },
+        "reason": { "type": "string" },
+        "asOf": { "type": "string" },
+        "because": { "type": "array", "items": { "$ref": "#/$defs/SystemReason" }, "maxItems": 6 }
+      }
+    },
+    "SystemAnswer": {
+      "description": "One system with its last runs, the newest first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["system", "runs"],
+      "properties": {
+        "system": { "$ref": "#/$defs/SystemView" },
+        "runs": { "type": "array", "items": { "$ref": "#/$defs/SystemRun" }, "maxItems": 100 }
+      }
+    },
+    "SystemStateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "state"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "state": { "type": "string", "enum": ["pause", "resume", "stop", "rollback", "remove", "restore"] }
+      }
+    },
+    "SystemStateAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["system"],
+      "properties": { "system": { "$ref": "#/$defs/SystemView" } }
+    },
+    "SystemStepAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fired"],
+      "properties": { "fired": { "description": "How the scheduler took it.", "type": "string" } }
+    },
     "AutomationStateRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -6184,6 +6352,28 @@
       "mutation": false,
       "query": { "$ref": "#/$defs/RecordHistoryQuery" },
       "response": { "$ref": "#/$defs/RecordHistoryAnswer" }
+    },
+    "GET /systems": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/SystemsAnswer" }
+    },
+    "GET /systems/{bot}/{slug}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/SystemAnswer" }
+    },
+    "POST /systems/{bot}/{slug}/state": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/SystemStateRequest" },
+      "response": { "$ref": "#/$defs/SystemStateAnswer" }
+    },
+    "POST /systems/{bot}/{slug}/steps/{step}/run": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/SystemStepAnswer" }
     },
     "GET /automations": {
       "auth": "device",

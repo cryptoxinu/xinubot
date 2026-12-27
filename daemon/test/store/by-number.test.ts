@@ -171,6 +171,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/skills/learn/corrections.ts': {
     'm.created_at >=': 'a span of days',
   },
+  'daemon/src/systems/book.ts': {
+    'e.at > o.createdAt': 'the time of a market beside that of an order; they share no number',
+    'f.at <= o.createdAt': 'the time of a price beside that of an order; they share no number',
+  },
   'daemon/src/tasks/teach/said.ts': {
     '> m.created_at': 'when a device was called theirs, which has no number',
     'created_at >': 'at most an hour before; which one it is says the number',
