@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 import XinuDemo
 import XinuProtocol
 import XinuSigning
+import XinuStore
 import XinuSync
 
 @testable import XinuCards
@@ -217,14 +218,154 @@ import XinuSync
         with: look.map { "+\($0)" }.joined(separator: "\n"))
   }
 
-  private func cardSheet(_ text: String, in workspace: Workspace) -> SigningModel {
-    let card = Samples().card(.proposal(ProposalCard(proposalId: "prp_1", diff: text)))
+  private func cardSheet(_ text: String, blob: Sha256? = nil, in workspace: Workspace)
+    -> SigningModel
+  {
+    let card = Samples().card(
+      .proposal(ProposalCard(proposalId: "prp_1", diff: text, diffBlob: blob)))
     let request = OwnerProposal(
       expiresAt: 0, epoch: 1, deviceId: "", nonce: "", proposalId: "prp_1",
       diffDigest: sha256Hex(text), confirmReplace: false)
     return SigningModel(
       SigningItem(request: .owner(.proposal(request)), card: card), workspace: workspace
     ) {}
+  }
+
+  /// The daemon keeps the header and file counts on the card and puts the whole folder in a blob.
+  private static func largeImport(picture: Sha256? = nil) -> (whole: String, summary: String) {
+    let head = """
+      A new bot: pantry
+      Its name: Pantry
+      bot_permission pantry.spaces: not set -> ["personal"] (loosens)
+      bot_permission pantry.tools.allow: not set -> []
+
+
+      """
+    let count = picture == nil ? 1 : 3
+    let look = picture.map { "+look:\n+  picture: \($0)\n" } ?? ""
+    let note = String(repeating: "Café menu. ", count: 3_000)
+    let whole =
+      head + """
+        --- /dev/null
+        +++ bots/pantry/BOT.yaml
+        @@ -0,0 +1,\(count) @@
+        +name: Pantry
+        \(look)--- /dev/null
+        +++ bots/pantry/SOUL.md
+        @@ -0,0 +1,1 @@
+        +Plan dinners.
+        --- /dev/null
+        +++ bots/pantry/notes/menu.md
+        @@ -0,0 +1,1 @@
+        +\(note)
+
+        """
+    let summary =
+      head + """
+        bots/pantry/BOT.yaml: \(count) lines added, 0 taken out
+        bots/pantry/SOUL.md: 1 lines added, 0 taken out
+        bots/pantry/notes/menu.md: 1 lines added, 0 taken out
+
+        The whole text is a file of \(whole.utf8.count) bytes with the digest \(sha256Hex(whole))
+
+        """
+    return (whole, summary)
+  }
+
+  @Test func aLargeRecipeShowsTheWholeFolderAndSignsTheSummary() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let (whole, summary) = Self.largeImport()
+    let recipe = ProposalRecord(
+      id: "prp_recipe", kind: .recipe, target: "bots/pantry", diff: summary,
+      diffBlob: sha256Hex(whole), origin: .imported, source: .object([:]), tainted: true,
+      state: .open, createdAt: 0)
+    await demo.daemon.turn {
+      $0.keep(Data(whole.utf8))
+      $0.signedProposals = [recipe.id]
+      $0.suggest(recipe)
+    }
+    let model = SigningModel(
+      SigningItem(request: .owner(recipe.yes), card: nil), workspace: workspace
+    ) {}
+    await model.load()
+    guard case .owner(.proposal(let request), let shown?, _, _) = model.content else {
+      Issue.record("The recipe could not be read")
+      return
+    }
+    #expect(shown.utf8.elementsEqual(whole.utf8) && request.diffDigest == sha256Hex(summary))
+    let bot = try #require(model.newBot)
+    #expect(
+      bot.picture == nil && bot.brings.first?.text == String(repeating: "Café menu. ", count: 3_000)
+    )
+    #expect(!model.canSign)
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
+    await model.sign()
+    #expect(model.isDone && model.problem == nil)
+    #expect(await demo.daemon.suggestions.first?.state == .accepted)
+  }
+
+  @Test func aLargeCardRequiresThePictureNamedInTheWholeChange() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let jpeg = DemoPictures.photo(4, width: 64, height: 64)
+    let picture = sha256Hex(jpeg)
+    let (whole, summary) = Self.largeImport(picture: picture)
+    await demo.daemon.keep(Data(whole.utf8))
+    let missing = cardSheet(summary, blob: sha256Hex(whole), in: workspace)
+    await missing.load()
+    missing.end(of: missing.reading, isVisible: true)
+    #expect(!missing.canSign && missing.botPicture == nil)
+    await demo.daemon.keep(jpeg)
+    let model = cardSheet(summary, blob: sha256Hex(whole), in: workspace)
+    await model.load()
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.newBot?.picture == picture && model.botPicture != nil && model.canSign)
+  }
+
+  @Test func aLargeChangeMustMatchTheSignedSummaryEvenFromCache() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let (whole, summary) = Self.largeImport()
+    let digest = sha256Hex(whole)
+    let other = whole.replacing("Plan dinners.", with: "Plan lunches.")
+    await demo.daemon.keep(Data(other.utf8))
+    func refused(_ text: String, _ blob: Sha256?) async {
+      let model = cardSheet(text, blob: blob, in: workspace)
+      await model.load()
+      model.end(of: model.reading, isVisible: true)
+      #expect(!model.canSign && model.newBot == nil && model.botPicture == nil)
+      guard case .refused = model.content else {
+        Issue.record("The sheet did not refuse the unverified change")
+        return
+      }
+    }
+    await refused(summary, nil)
+    await refused(summary, sha256Hex(other))
+    await refused(summary, digest)
+    try workspace.store.keepOwnFile(Data(other.utf8), as: digest)
+    await refused(summary, digest)
+    try workspace.store.keepOwnFile(Data(whole.utf8), as: digest)
+    await refused(summary.replacing("Its name: Pantry", with: "Its name: Other"), digest)
+    await refused(summary.replacing("notes/menu.md", with: "notes/other.md"), digest)
+    await refused(summary.replacing("\(whole.utf8.count) bytes", with: "1 bytes"), digest)
+    await refused(summary + "More text\n", digest)
+    await refused(whole, digest)
+    var invalid = Data(whole.utf8)
+    invalid[invalid.count - 2] = 0xff
+    let invalidDigest = sha256Hex(invalid)
+    try workspace.store.keepOwnFile(invalid, as: invalidDigest)
+    await refused(summary.replacing(digest, with: invalidDigest), invalidDigest)
+  }
+
+  @Test func aRecipeWithAnUnreadableSummaryCannotBeSignedAsPlainText() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let (whole, summary) = Self.largeImport()
+    let recipe = ProposalRecord(
+      id: "prp_recipe", kind: .recipe, target: "bots/pantry",
+      diff: summary.replacing("A new bot: pantry\n", with: ""), diffBlob: sha256Hex(whole),
+      origin: .imported, source: .object([:]), tainted: true, state: .open, createdAt: 0)
+    await demo.daemon.keep(Data(whole.utf8))
+    await demo.daemon.suggest(recipe)
+    #expect(await sheet(recipe.yes, workspace).canSign == false)
   }
 
   @Test func alternateLookSpellingsStillRequireTheSignedPicture() async throws {

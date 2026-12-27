@@ -36,6 +36,8 @@ final class SigningModel {
 
   let item: SigningItem
   private(set) var content: Content = .loading
+  /// Parse a large folder once, when its bytes have been checked.
+  private(set) var newBot: NewBotText?
   /// The verified copy stays on the sheet through signing, even if the connection goes away.
   private(set) var botPicture: Image?
   private(set) var isSigning = false
@@ -314,7 +316,7 @@ final class SigningModel {
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
     case .owner(.policy), .owner(.automation): break
     case .owner(let body):
-      let change = change(of: body)
+      let change = change(of: body)?.diff
       // A mirror update must not replace a pending picture check or a refusal with plain text.
       if let change, NewBotText.begins(change) { break }
       show(.owner(body, change: change))
@@ -341,7 +343,8 @@ final class SigningModel {
     }
   }
 
-  private func show(_ new: Content) {
+  private func show(_ new: Content, bot: NewBotText? = nil) {
+    newBot = bot
     content = new
     termsCover = [:]
     if case .mandate(let sheets, _) = new {
@@ -419,7 +422,9 @@ final class SigningModel {
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(.proposal(let proposal)) where card == nil: await showSuggestion(proposal)
     case .owner(.automation(let automation)): await showAutomations(automation)
-    case .owner(let body): await showOwner(body, change: change(of: body))
+    case .owner(let body):
+      let card = change(of: body)
+      await showOwner(body, change: card?.diff, blob: card?.diffBlob)
     case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate(let sheets): showMandate(sheets)
@@ -464,11 +469,16 @@ final class SigningModel {
   }
 
   /// The change that a suggestion makes, only when it is the one whose digest gets signed.
-  private func change(of body: OwnerBody) -> String? {
+  private func change(of body: OwnerBody) -> ProposalCard? {
     guard case .proposal(let proposal) = body, case .proposal(let card)? = card?.body,
       sha256Hex(card.diff) == proposal.diffDigest
     else { return nil }
-    return card.diff
+    if NewBotText.begins(card.diff) {
+      guard card.proposalId == proposal.proposalId, case .proposal(let original)? = item.card?.body,
+        original.diffBlob == card.diffBlob
+      else { return nil }
+    }
+    return card
   }
 
   /// A change of the rules as the daemon has it now, only when its text is the one whose digest gets signed.
@@ -511,38 +521,77 @@ final class SigningModel {
       guard sha256Hex(asked.diff) == proposal.diffDigest else {
         return refuse("The text of this suggestion is not the one that would be signed.")
       }
-      await showOwner(.proposal(proposal), change: asked.diff)
+      if (asked.kind == .bot || asked.kind == .recipe) && !NewBotText.begins(asked.diff) {
+        return refuse("The whole change for this bot could not be verified.")
+      }
+      await showOwner(.proposal(proposal), change: asked.diff, blob: asked.diffBlob)
     } catch {
       if await wasNotRead(error, wasLive: wasLive) { await showSuggestion(proposal) }
     }
   }
 
+  /// The signature stays on the summary. Its last line binds the file, including a cached copy.
+  @concurrent nonisolated private static func wholeBot(
+    _ summary: String, blob: Sha256, in workspace: Workspace
+  ) async throws -> String {
+    guard blob.wholeMatch(of: /[a-f0-9]{64}/) != nil,
+      summary.hasSuffix(" bytes with the digest \(blob)\n")
+    else { throw WorkspaceError.wrongBytes }
+    let bytes = try await workspace.blob(blob)
+    guard sha256Hex(bytes) == blob, let whole = String(validating: bytes, as: UTF8.self) else {
+      throw WorkspaceError.wrongBytes
+    }
+
+    // Match shortOfNew and linesOfFiles too. Added lines always start with +, so even a note
+    // containing a diff cannot introduce a file boundary here.
+    let parts = whole.components(separatedBy: "\n--- /dev/null\n+++ ")
+    guard let head = parts.first, parts.count > 1 else { throw WorkspaceError.wrongBytes }
+    let files = parts.dropFirst()
+    let mostFiles = 200
+    var expected = head + "\n"
+    for file in files.prefix(mostFiles) {
+      let lines = file.unicodeScalars.split(separator: "\n")
+      guard let path = lines.first else { throw WorkspaceError.wrongBytes }
+      let added = lines.dropFirst().count { $0.first == "+" }
+      expected += "\(Substring(path)): \(added) lines added, 0 taken out\n"
+    }
+    if files.count > mostFiles { expected += "and \(files.count - mostFiles) more files\n" }
+    expected += "\nThe whole text is a file of \(bytes.count) bytes with the digest \(blob)\n"
+    guard summary.utf8.elementsEqual(expected.utf8) else { throw WorkspaceError.wrongBytes }
+    return whole
+  }
+
   /// A proposal opened from a talk and one opened by the maker show the same verified bytes.
-  private func showOwner(_ body: OwnerBody, change: String?) async {
-    if case .proposal = body, let change, NewBotText.begins(change) {
-      let bot = NewBotText(change)
-      guard bot != nil || NewBotText.isJobOnlyImport(change) else {
+  private func showOwner(_ body: OwnerBody, change: String?, blob: Sha256?) async {
+    guard case .proposal = body, let change, NewBotText.begins(change) else {
+      return show(.owner(body, change: change))
+    }
+    var wasLive = workspace.link.isLive
+    var message = "The whole change for this bot could not be verified."
+    do {
+      let whole: String
+      if let blob {
+        whole = try await Self.wholeBot(change, blob: blob, in: workspace)
+        guard case .loading = content else { return }
+      } else {
+        whole = change
+      }
+      let bot = NewBotText(whole)
+      guard bot != nil || NewBotText.isJobOnlyImport(whole) else {
         return refuse("The bot’s picture could not be verified.")
       }
       if let digest = bot?.picture {
-        let wasLive = workspace.link.isLive
-        do {
-          let picture = try await BotPicture.image(digest, in: workspace)
-          guard case .loading = content else { return }
-          botPicture = picture
-        } catch {
-          guard case .loading = content else { return }
-          if await wasNotRead(
-            error, wasLive: wasLive,
-            message: "The bot’s picture is unavailable. Try opening this again.")
-          {
-            await showOwner(body, change: change)
-          }
-          return
-        }
+        wasLive = workspace.link.isLive
+        message = "The bot’s picture is unavailable. Try opening this again."
+        let picture = try await BotPicture.image(digest, in: workspace)
+        guard case .loading = content else { return }
+        botPicture = picture
       }
+      show(.owner(body, change: whole), bot: bot)
+    } catch {
+      guard case .loading = content else { return }
+      if await wasNotRead(error, wasLive: wasLive, message: message) { await load() }
     }
-    show(.owner(body, change: change))
   }
 
   /// Everything that each version does, as the Mac says it. Only the number of exactly that version is signed.
@@ -578,11 +627,6 @@ final class SigningModel {
     // The way came while it was asked, and nobody will say so again.
     if wasLive { refuse(message ?? Words.problem(error)) }
     return !wasLive
-  }
-
-  /// The new bot that is asked for, read out of the text that gets signed.
-  var newBot: NewBotText? {
-    if case .owner(.proposal, let change?, _, _) = content { NewBotText(change) } else { nil }
   }
 
   /// Whose things a deletion is about, as the owner saw it on the page before.
