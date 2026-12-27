@@ -145,8 +145,8 @@ export function mountPolicy(o: RouteParts): void {
         key,
       ]);
       t.prepare(
-        `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-         VALUES (?, 'limit', ?, ?, 'in_force', ?, ?, ?)`,
+        `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, seq, created_at)
+         VALUES (?, 'limit', ?, ?, 'in_force', ?, ?, (SELECT ifnull(max(seq), 0) FROM events), ?)`,
       ).run([
         `limit:${key}`,
         key,
