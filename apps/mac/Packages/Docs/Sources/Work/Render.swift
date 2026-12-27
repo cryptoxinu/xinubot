@@ -76,7 +76,7 @@ func packed(_ context: CGContext) throws -> Data {
   return try (Data(out) as NSData).compressed(using: .zlib) as Data
 }
 
-private func written(_ context: CGContext, to place: URL) throws {
+func written(_ context: CGContext, to place: URL) throws {
   let data = NSMutableData()
   guard let image = context.makeImage(),
     let target = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)
