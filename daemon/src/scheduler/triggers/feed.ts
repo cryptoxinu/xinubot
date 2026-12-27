@@ -10,6 +10,7 @@ const MOST_ELEMENTS = 20_000;
 const MOST_DEPTH = 32;
 const MOST_ID = 1024;
 const MOST_URL = 2048;
+const ATOM = 'http://www.w3.org/2005/Atom';
 const JSON_VERSIONS = ['https://jsonfeed.org/version/1', 'https://jsonfeed.org/version/1.1'];
 
 const unread = (): XinuError =>
@@ -34,8 +35,8 @@ interface Entry {
   publishedAt?: string;
 }
 
-/** Keep the whole identifier for nameIn. Neither a rewritten title nor a changed date makes another entry. */
-function item(entry: Entry, base: string): Item {
+/** Keep both identifiers. Neither a rewritten title nor a changed date makes another entry. */
+function item(entry: Entry, base: string | undefined): Item {
   const id = visible(entry.id ?? '').trim();
   const link = visible(entry.url ?? '').trim();
   const url = link && link.length <= MOST_URL ? URL.parse(link, base) : null;
@@ -47,9 +48,12 @@ function item(entry: Entry, base: string): Item {
     if (url.href.length <= MOST_URL) fields['url'] = url.href;
   }
   if (!id && !fields['url']) throw unread();
-  const title = visible(entry.title ?? '').trim().replaceAll(/\s+/g, ' ');
+  const title = visible(entry.title ?? '')
+    .trim()
+    .replaceAll(/\s+/g, ' ');
   const date = visible(entry.publishedAt ?? '').trim();
-  if (title) fields['title'] = title.slice(0, 400).toWellFormed();
+  // Filters run on the whole title. The event limits what it says after matching.
+  if (title) fields['title'] = title.toWellFormed();
   if (date) fields['publishedAt'] = date.slice(0, 100).toWellFormed();
   return itemOf(fields);
 }
@@ -77,16 +81,38 @@ function jsonItems(body: string, base: string): Item[] {
   });
 }
 
+type OpenTags = ReturnType<typeof sax.parser>['tags'];
+
+/** The nearest declaration wins, including one on the element itself. */
+function namespaceOf(name: string, tags: OpenTags): string {
+  const colon = name.indexOf(':');
+  const key = colon === -1 ? 'xmlns' : `xmlns:${name.slice(0, colon)}`;
+  const uri = tags.findLast((tag) => Object.hasOwn(tag.attributes, key))?.attributes[key];
+  if (colon !== -1 && !uri) throw unread();
+  return uri ?? '';
+}
+
+/** An unusable base leaves only absolute links resolvable. */
+function linkBase(tags: OpenTags, base: string): string | undefined {
+  let current: string | undefined = base;
+  for (const { attributes } of tags) {
+    const part = attributes['xml:base'];
+    if (part === undefined) continue;
+    current = part.length <= MOST_URL ? URL.parse(visible(part), current)?.href : undefined;
+    if (current && current.length > MOST_URL) current = undefined;
+  }
+  return current;
+}
+
 /** RSS channel items and Atom entries. Read direct children only, leaving extension elements alone. */
 function xmlItems(body: string, base: string): Item[] {
   const parser = sax.parser(true, { strictEntities: true, maxTagDepth: MOST_DEPTH });
   const items: Item[] = [];
   let depth = 0;
   let elements = 0;
-  let atom = false;
-  let prefix = '';
+  let atomNamespace: string | undefined;
   let channel = false;
-  let entry: Entry | undefined;
+  let entry: (Entry & { base: string | undefined }) | undefined;
   let field: keyof Entry | undefined;
   let value = '';
   parser.ondoctype = () => {
@@ -101,46 +127,60 @@ function xmlItems(body: string, base: string): Item[] {
     if (elements > MOST_ELEMENTS || depth > MOST_DEPTH) throw unread();
     if (depth === 1) {
       if (elements !== 1) throw unread();
-      prefix = name.slice(0, name.indexOf(':') + 1);
-      atom = name === prefix + 'feed';
-      if (!atom && name !== 'rss') throw unread();
+      if (name === 'rss') return;
+      if (name.slice(name.indexOf(':') + 1) !== 'feed') throw unread();
+      atomNamespace = namespaceOf(name, parser.tags);
+      // Also accept the unqualified feeds already watched.
+      if (atomNamespace !== ATOM && atomNamespace !== '') throw unread();
       return;
     }
+    const atom = atomNamespace !== undefined;
     if (!atom && depth === 2) {
       if (name !== 'channel' || channel) throw unread();
       channel = true;
       return;
     }
     const level = atom ? 2 : 3;
-    if (depth === level && name === (atom ? prefix + 'entry' : 'item')) {
+    if (depth > level + 1) return;
+    if (atom && namespaceOf(name, parser.tags) !== atomNamespace) return;
+    const local = atom ? name.slice(name.indexOf(':') + 1) : name;
+    if (depth === level) {
+      if (local !== (atom ? 'entry' : 'item')) return;
       if (items.length >= MOST_ENTRIES) throw unread();
-      entry = {};
+      entry = { base };
+      return;
     }
-    if (!entry || depth !== level + 1) return;
-    if (name === (atom ? prefix + 'id' : 'guid')) field = 'id';
-    else if (name === prefix + 'title') field = 'title';
-    else if (name === (atom ? prefix + 'published' : 'pubDate')) field = 'publishedAt';
-    else if (!atom && name === 'link') field = 'url';
-    else if (atom && name === prefix + 'link' && (attributes['rel'] ?? 'alternate') === 'alternate')
-      entry.url ??= attributes['href'] ?? '';
+    if (!entry) return;
+    if (local === (atom ? 'id' : 'guid')) field = 'id';
+    else if (local === 'title') field = 'title';
+    else if (local === (atom ? 'published' : 'pubDate')) field = 'publishedAt';
+    else if (!atom && local === 'link') field = 'url';
+    else if (
+      local === 'link' &&
+      (attributes['rel'] ?? 'alternate') === 'alternate' &&
+      entry.url === undefined
+    ) {
+      entry.url = attributes['href'] ?? '';
+      entry.base = linkBase(parser.tags, base);
+    }
   };
   parser.ontext = parser.oncdata = (part) => {
     if (field) value += part;
   };
   parser.onclosetag = () => {
-    const level = atom ? 2 : 3;
+    const level = atomNamespace !== undefined ? 2 : 3;
     if (entry && depth === level + 1 && field) {
       entry[field] ??= value;
       field = undefined;
       value = '';
     }
     if (entry && depth === level) {
-      items.push(item(entry, base));
+      items.push(item(entry, entry.base));
       entry = undefined;
     }
     depth--;
   };
   parser.write(body).close();
-  if (depth !== 0 || (!atom && !channel)) throw unread();
+  if (depth !== 0 || (atomNamespace === undefined && !channel)) throw unread();
   return items;
 }
