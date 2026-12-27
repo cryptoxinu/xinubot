@@ -221,12 +221,31 @@ final class TestWindow {
     app.desk.openCard()
     try await app.wait("the card is beside the talk") { app.lists.count > before }
     #expect(app.window.attachedSheet == nil && app.hasKeyboard)
+    let panel = try #require(app.desk.panel)
     app.session.send(.locked)
-    try await app.wait("it is gone behind the lock") { app.lists.count <= before }
+    try await app.wait("it is gone behind the lock") {
+      app.lists.count <= before && !app.desk.isReady
+    }
+    #expect(app.desk.stops.isEmpty)
     app.session.send(.active)
     try await app.wait("it is there again") { app.lists.count > before && app.hasKeyboard }
+    #expect(app.desk.panel == panel)
+    #expect(app.window.firstResponder is EntryTextView)
     app.press(TestWindow.escape.0, code: TestWindow.escape.1)
     try await app.wait("Escape puts it away") { app.desk.isPlain }
+  }
+
+  @Test func escapeInTheComposerKeepsTheDraft() async throws {
+    let app = try await TestWindow()
+    let before = app.lists.count
+    app.desk.togglePanel(Desk.computer)
+    try await app.wait("the computer is beside the talk") { app.lists.count > before }
+    let composer = try #require(app.window.firstResponder as? EntryTextView)
+    app.press("h", code: 4)
+    #expect(composer.string == "h")
+    app.press(TestWindow.escape.0, code: TestWindow.escape.1)
+    try await app.wait("Escape puts it away") { app.desk.isPlain }
+    #expect(app.window.firstResponder === composer && composer.string == "h")
   }
 
   /// Whoever read further up finds the same words there after another bot, and after the lock.

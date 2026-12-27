@@ -172,6 +172,13 @@ public enum Compat {
   }
 }
 
+#if os(macOS)
+  extension EnvironmentValues {
+    /// The native composer and the SwiftUI controls leave the same part of the window.
+    @Entry var entryEscape: (@MainActor () -> Void)?
+  }
+#endif
+
 extension View {
   /// Titles in the bar on the iPhone; a Mac window has its own.
   @ViewBuilder public func inlineTitle() -> some View {
@@ -201,11 +208,11 @@ extension View {
   }
 
   /// The Escape key of a Mac.
-  @ViewBuilder public func onEscape(_ act: @escaping () -> Void) -> some View {
+  @ViewBuilder public func onEscape(_ act: @escaping @MainActor () -> Void) -> some View {
     #if os(iOS)
       self
     #else
-      onExitCommand(perform: act)
+      onExitCommand { act() }.environment(\.entryEscape, act)
     #endif
   }
 

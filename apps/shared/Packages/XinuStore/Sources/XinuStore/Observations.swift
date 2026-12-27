@@ -55,6 +55,8 @@ public struct RosterContent: Sendable, Equatable {
 }
 
 public struct ThreadContent: Sendable, Equatable {
+  /// The thread is here, or the snapshot has arrived and its absence means it is gone.
+  public fileprivate(set) var isKnown = false
   public var thread: ThreadRecord?
   public var messages: [MessageRecord] = []
   /// Of a thread that goes on from another one: what was said there up to that point, oldest first. It is there when
@@ -354,6 +356,11 @@ private func content(
   }
   var content = ThreadContent()
   content.thread = try rows("SELECT id, opened(json) AS json FROM threads WHERE id = ?", [id]).first
+  if content.thread != nil {
+    content.isKnown = true
+  } else {
+    content.isKnown = try Bool.fetchOne(db, sql: "SELECT needs_snapshot FROM link") == false
+  }
   let messages: [MessageRecord] = try rows(
     """
     SELECT id, opened(json) AS json FROM messages WHERE thread_id = ? ORDER BY position DESC LIMIT ?
