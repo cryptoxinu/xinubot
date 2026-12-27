@@ -357,6 +357,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "RecordChanged": RecordChanged.self,
   "VaultSaved": VaultSaved.self,
   "VaultChanged": VaultChanged.self,
+  "VaultOpeners": VaultOpeners.self,
   "VaultRemoved": VaultRemoved.self,
   "ViewChanged": ViewChanged.self,
   "ViewKept": ViewKept.self,

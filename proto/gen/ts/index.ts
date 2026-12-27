@@ -2638,6 +2638,11 @@ export interface VaultChanged {
   version: number;
 }
 
+/** Who opens the vault, or asks to, is no longer as it was, so each device reads its list again. asked: a device wants to be let in. let_in: a device or the recovery key was. left: one that opened it does so no more. new_key: the owner's key was set up or changed. */
+export interface VaultOpeners {
+  change: "asked" | "let_in" | "left" | "new_key";
+}
+
 export interface VaultRemoved {
   item: ItemId;
   why: "put_back" | "forgotten";
@@ -6775,10 +6780,11 @@ export interface VaultForgetAnswer {
   backups?: VaultInBackups;
 }
 
-/** The backup sets that still hold an item that was removed, and when they go. Without it there are none. */
+/** The backup sets that still hold an item that was removed. Without it there are none. They go once a newer set was made and read back that no longer holds it, and not before `goBy`; while the disk with the backups is away they stay. `isAway`: it cannot be reached now. */
 export interface VaultInBackups {
   sets: Millis[];
   goBy: Millis;
+  isAway?: boolean;
 }
 
 /** A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear. */
@@ -6836,10 +6842,11 @@ export interface FillAnswer {
   kept?: boolean;
 }
 
-/** `setUp`: the owner's key is there, and `ownerPub` is its public half. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that a restore took off "Always". */
+/** `setUp`: the vault was set up once. `ownerPub` is the public half of the owner's key while somebody has it. `closed`: it is set up, and no device and no recovery key opens it any more, so only a new key helps. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that are off "Always" since a restore, or since a new value came that the owner did not sign for; `renewed` names the latter among them. */
 export interface VaultItemsAnswer {
   items: VaultItem[];
   setUp: boolean;
+  closed?: boolean;
   opens: boolean;
   key?: string;
   ownerPub?: string;
@@ -6847,6 +6854,7 @@ export interface VaultItemsAnswer {
   host?: "same" | "none" | "other";
   asks?: DeviceId[];
   wereAlways?: ItemId[];
+  renewed?: ItemId[];
 }
 
 /** `log`: the newest uses first. */
@@ -6933,8 +6941,9 @@ export interface VaultWordsAnswer {
   said: string;
 }
 
-/** `ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer. */
+/** `ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer. `at`: when this version came into the vault. */
 export interface VaultEnvelopeAnswer {
+  at?: Millis;
   envelope: VaultEnvelope;
   ownerPub: string;
   ownerWrap: string;
@@ -7794,10 +7803,11 @@ export interface StageValue {
   value: string;
 }
 
-/** Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. The same `op` gets the same answer. */
+/** Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. `ownerPub`: as `vault.seal` takes it. The same `op` gets the same answer. */
 export interface StageKeepParams {
   stageId: StageId;
   op: string;
+  ownerPub?: string;
   item: ItemId;
   known?: VaultKnown;
 }
@@ -8806,6 +8816,7 @@ export type EventFrame =
   | (EventFields & { type: "house.changed"; payload: HouseChanged })
   | (EventFields & { type: "vault.saved"; payload: VaultSaved })
   | (EventFields & { type: "vault.changed"; payload: VaultChanged })
+  | (EventFields & { type: "vault.openers"; payload: VaultOpeners })
   | (EventFields & { type: "vault.removed"; payload: VaultRemoved });
 
 export type LiveFrame =
@@ -8895,6 +8906,7 @@ export interface EventPayloads {
   "house.changed": HouseChanged;
   "vault.saved": VaultSaved;
   "vault.changed": VaultChanged;
+  "vault.openers": VaultOpeners;
   "vault.removed": VaultRemoved;
 }
 
@@ -8907,7 +8919,7 @@ export interface LiveEventPayloads {
   "place.asked": PlaceAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.openers","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
