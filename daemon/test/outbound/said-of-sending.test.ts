@@ -85,7 +85,10 @@ test('said.mode: a bot that works without asking sends with no permission, as th
   assert.equal(await goes(x), true);
   assert.equal(x.count('SELECT count(*) AS n FROM grants'), 0);
   assert.match(WORDS.noneSends, /work without asking needs no permission: it sends to people you have/);
-  assert.match(ofBot('primary.mode', 'run_everything')?.join(' ') ?? '', /sends messages .* without your Send/);
+  assert.match(
+    ofBot('primary.mode', 'run_everything')?.join(' ') ?? '',
+    /sends messages .* without your Send/,
+  );
 });
 
 test('said.access: full access by itself sends none, whatever is chosen for messages, and its sheet says so', async (t) => {
@@ -95,5 +98,8 @@ test('said.access: full access by itself sends none, whatever is chosen for mess
   sign(x, 'thing_setting', 'send.known', 'send');
   assert.equal(await goes(x), false);
   assert.match(WORDS.noneSends, /^In this version full access lets no bot send by itself\./);
-  assert.match(sheet(x, 'send.known', 'send'), /This choice counts once you have signed for a version that can send/);
+  assert.match(
+    sheet(x, 'send.known', 'send'),
+    /This choice counts once you have signed for a version that can send/,
+  );
 });

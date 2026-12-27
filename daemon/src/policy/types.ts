@@ -101,6 +101,8 @@ export interface OrderRead {
   receivers: string[];
   content: string[];
   time: 'now' | 'not_now';
+  /** Set by the code alone, where the order names several things: which of them this act is. */
+  part?: string;
 }
 
 /** Kept in `actions.facts` and judged again at dispatch. */
