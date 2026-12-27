@@ -329,11 +329,6 @@ export const summaryOf = (label: string, tool: string): string =>
 export const isSummary = (v: unknown): v is string =>
   typeof v === 'string' && v.length <= MAX_SUMMARY && /^[\p{L}\p{N} ]+$/u.test(v);
 
-/** Words by which most tools that write to other people name themselves. The sheet then begins with `block`. */
-const TELLS =
-  /(?:^|[^a-z])(?:send|post|reply|invite|message|publish|share|email|tweet)(?:s|d|ed|ing)?(?:$|[^a-z])/;
-export const tellsOthers = (name: string): boolean => TELLS.test(plainWords(name, 200).toLowerCase());
-
 /** So much of the arguments of one tool a search shows. A call is held against all of it, and says what is wrong. */
 const SHOWN_SCHEMA = 1500;
 /** The arguments as `tool_search` gives them: whole, or without texts, or only what each is called and what it is. */

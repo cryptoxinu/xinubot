@@ -24,7 +24,8 @@ import {
   signedServer,
   signedTool,
 } from './rows.ts';
-import { type OfferedTool, isSummary, summaryOf, tellsOthers } from './tools.ts';
+import { tellsOthers } from './tells-others.ts';
+import { type OfferedTool, isSummary, summaryOf } from './tools.ts';
 
 export interface SheetParts {
   clock: Clock;

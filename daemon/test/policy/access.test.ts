@@ -90,7 +90,7 @@ test('access.words: the mode of the bot is named where it lets something go, and
   assert.match(wordsOfNever('mcp:*.*') ?? '', /set to "Ask each time" asks at every call/);
   assert.match(
     wordsOfNever('mcp:*.*') ?? '',
-    /"Off" stays off, and a new one whose name says that it sends, posts/,
+    /"Off" stays off\. A new one begins as "Off" when its name sounds like sending.* guess by the name alone and can miss one/,
   );
   // Whatever comes from a tab is text from outside, so no mode answers a press: `errand.full_access`.
   assert.doesNotMatch(wordsOfNever('browser.act') ?? '', /own mode/);

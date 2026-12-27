@@ -202,7 +202,7 @@ const NEVER: Readonly<Record<string, string>> = {
   near: 'Starting the program that asks one thing at home for a connector. It reaches that thing alone',
   cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
   connect: 'Installing something new, or connecting an account',
-  'mcp:*.*': `Using a tool of an outside service that you added, unless you signed that it only reads. It asks until you choose "Always" on its card. ${BY_MODE}. One that you set to "Ask each time" asks at every call. One that is "Off" stays off, and a new one whose name says that it sends, posts or shares something is "Off" until you change that`,
+  'mcp:*.*': `Using a tool of an outside service that you added, unless you signed that it only reads. It asks until you choose "Always" on its card. ${BY_MODE}. One that you set to "Ask each time" asks at every call. One that is "Off" stays off. A new one begins as "Off" when its name sounds like sending, posting or sharing. That is a guess by the name alone and can miss one, so look at what each does before you sign`,
   delete_for_good: 'Deleting anything for good, or changing a file so that Undo could not bring it back',
   starts_itself:
     'Writing a file that starts by itself, such as a git hook, a task of an editor, a .command file or a login item',
