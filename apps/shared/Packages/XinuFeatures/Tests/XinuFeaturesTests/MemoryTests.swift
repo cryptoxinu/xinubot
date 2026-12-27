@@ -264,6 +264,15 @@ import XinuSync
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 
+  @Test func aMissingReplyDoesNotSayTheCorrectionWasLost() {
+    let missing = CorrectSheet.saveProblem(NoWord())
+    #expect(missing.contains("Check the memory"))
+    #expect(!missing.contains("wasn’t saved"))
+    #expect(CorrectSheet.saveProblem(DaemonError.down).contains("wasn’t saved"))
+    #expect(
+      CorrectSheet.saveProblem(DaemonError.notVerified) == Words.problem(DaemonError.notVerified))
+  }
+
   @Test(arguments: Self.sizes) func puttingRightLooksAsDrawn(size: DynamicTypeSize) throws {
     let thing = try #require(Self.things().first)
     let page = CorrectWords(
