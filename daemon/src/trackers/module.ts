@@ -8,14 +8,18 @@ import { idMaker } from '../ids.ts';
 import { onSent } from '../outbound/senders.ts';
 import { registerFacts } from '../policy/index.ts';
 import { switchedOff } from '../routes.ts';
+import { registerGate, registerJob } from '../scheduler/registries.ts';
 import type { EventRow, Tx } from '../store/index.ts';
+import { callParts } from '../tasks/teach/call-parts.ts';
 import { FILLED, trackerTool } from '../tools/tracker/index.ts';
 import { type Answers, answersOf } from './answers.ts';
 import { metricClaimsOf } from './claims.ts';
 import { PIPELINE, settleContacts } from './contact.ts';
 import { takeBackRows } from './disowned.ts';
 import { TrackerFiles } from './files.ts';
+import { FRIDAY_JOB, fridayJob, fridayParts } from './friday.ts';
 import { type Keeper, Keepers } from './keeper.ts';
+import { PARTICIPANT_GATE, participantGate } from './participant.ts';
 import { applierOfFields, askOwner } from './proposals.ts';
 import { query, viewIn } from './query.ts';
 import { collectionsIn, findCollection } from './rows.ts';
@@ -159,6 +163,8 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
 
   const settle = (t: Tx, space: string): void => settleContacts(t, { store, now: clock.now() }, space);
   onSent((t, d) => settle(t, d.space));
+  // Somebody has one more address now, and what came from there before is theirs.
+  h.extend('people', (p) => p.onJoined((t, { space }) => settle(t, space)));
   /** A contact that is written down later has the messages that went to them before. */
   const contacts = (): void =>
     h.store.tx((t) => {
@@ -207,6 +213,11 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
         keepers,
         links: () => h.optional('sheetLinks'),
         pictures: () => h.optional('pictures'),
+        extracting: {
+          call: callParts(h, 'background'),
+          mail: () => h.optional('mail')?.connector ?? null,
+          calendar: () => h.optional('calendar')?.connector ?? null,
+        },
         // The rows need no reader of files. Without one, a list from a file has to wait.
         workbooks: async () => {
           if ((await h.need('documents')) === 'off') throw switchedOff('documents');
@@ -216,6 +227,12 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     ),
   );
   registerFacts('tracker', '*', []);
+  registerGate(PARTICIPANT_GATE, participantGate({ store: () => h.store, home, records: () => store }));
+  registerJob(
+    FRIDAY_JOB,
+    fridayJob(() => h.store),
+    fridayParts,
+  );
   mountTrackers({ store: () => store, undo: () => undo, clock });
   onNoticeAction(FILLED, (t, card, action, c) => {
     if (action === 'follow') {

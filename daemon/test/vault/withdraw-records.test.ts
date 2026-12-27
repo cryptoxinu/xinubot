@@ -222,6 +222,12 @@ test('people, whom the owner wrote to, and the addresses of a task lose it, and 
           `INSERT INTO contacts_sent (account_id, binding, handle, first_confirmed_at, last_confirmed_at, count, created_at)
            VALUES (?, 1, ?, 1, 1, 1, 1)`,
         ).run([account, handle]);
+      // Somebody whose address is the word, and somebody else.
+      for (const address of [VALUE.toLowerCase(), 'orla@post.example'])
+        db.prepare(
+          `INSERT INTO contact_times (space, address, kind, account_id, ref, at, created_at)
+           VALUES (?, ?, 'mail', ?, 'a-mail', 1, 1)`,
+        ).run([space, address, account]);
       db.prepare(
         `INSERT INTO entities (id, space, kind, name, handles, card_names, audience_confirmed, origin, labels, created_at)
          VALUES (?, ?, 'person', ?, ?, ?, 0, 'owner', '{}', 1)`,
@@ -249,6 +255,9 @@ test('people, whom the owner wrote to, and the addresses of a task lose it, and 
         space,
       )
       .map((x) => x['handle']),
+    came: d
+      .rows('SELECT address FROM contact_times WHERE space = ? ORDER BY 1', space)
+      .map((x) => x['address']),
   }));
   assert.match(String(mine?.person?.['name']), /^Orla \[vault: [^\]]+\]$/);
   assert.deepEqual(JSON.parse(String(mine?.person?.['handles'])), [other]);
@@ -256,9 +265,10 @@ test('people, whom the owner wrote to, and the addresses of a task lose it, and 
   assert.doesNotMatch(String(mine?.person?.['card_names']), /Heron/);
   assert.match(String(mine?.person?.['card_names']), /"acc_other":"Orla"/);
   assert.match(String(theirs?.person?.['card_names']), /Heron/);
-  assert.deepEqual(mine?.sent, ['orla']);
+  assert.deepEqual([mine?.sent, mine?.came], [['orla'], ['orla@post.example']]);
   assert.match(JSON.stringify(theirs?.person), /Orla Heron#Lamp/);
   assert.deepEqual(theirs?.sent, ['heron#lamp', 'orla']);
+  assert.deepEqual(theirs?.came, ['heron#lamp', 'orla@post.example']);
   const counts = d.rows('SELECT origin, learned_from, characters FROM outward_text');
   assert.equal(counts[0]?.['characters'], 40);
   assert.match(JSON.stringify(counts), GONE);

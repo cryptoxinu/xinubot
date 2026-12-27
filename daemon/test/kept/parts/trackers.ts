@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import type { JsonObject, RecordHistoryAnswer, RecordWritten, TrackerPage } from '@xinu/proto';
+import { newestContact, noteContact } from '../../../src/trackers/contact-times.ts';
+import { noteRead, putWaiting, wasRead } from '../../../src/trackers/reading.ts';
 import type { Part, World } from '../part.ts';
 import { finds, says } from '../talk.ts';
 
@@ -9,6 +11,36 @@ const READS = 'How do we say what we do?';
 const TOPIC = { topic: 'company.what_we_do', variant: 'short' };
 /** One that ships as a template, and that the first row makes. */
 const PAGE = '/trackers/personal/answers';
+
+/** Somebody who has written, and the mails of theirs that were read for a tracker and that wait. */
+const [DANA, SHELF] = ['dana@holt.example', { space: 'personal', extractor: 'pipeline' }];
+const [READ, WAITS] = ['a-mail-that-was-read', 'a-mail-that-waits'];
+function writes({ d }: World): number {
+  const now = d.host.clock.now();
+  const mail = { kind: 'mail' as const, accountId: 'acc_0000000000000000000000KEPT', at: now };
+  d.host.store.tx((t) => {
+    noteContact(t, { ...mail, ref: READ, space: SHELF.space, handles: [DANA], now });
+    noteRead(t, SHELF, { ...mail, ref: READ, content: 'its digest' }, { state: 'done', now });
+    putWaiting(t, SHELF, { ...mail, ref: WAITS, handles: [DANA] }, now);
+  });
+  return now;
+}
+/** The day of whoever is written down later, and that no mail is read and paid for twice. */
+function knowsMails({ d }: World, at: number): void {
+  const now = d.host.clock.now();
+  const [newest, isRead, waits] = d.host.store.readTx((r) => [
+    newestContact(r, SHELF.space, [DANA], 0),
+    wasRead(r, SHELF, { ref: READ, at: now }),
+    wasRead(r, SHELF, { ref: WAITS, at: now }),
+  ]);
+  assert.deepEqual([newest?.ref, newest?.at], [READ, at], 'nobody knows when they were last in touch');
+  assert.deepEqual([isRead, waits], [true, false], 'which mails were read is forgotten');
+  assert.equal(
+    d.rows('SELECT 1 FROM extracted_items WHERE ref = ?', WAITS).length,
+    1,
+    'one that waits is lost',
+  );
+}
 
 const pageOf = async ({ d }: World): Promise<TrackerPage> =>
   (await d.phone.call('GET', PAGE)) as unknown as TrackerPage;
@@ -47,9 +79,10 @@ export const trackers: Part = {
     await edits(w, await rowOf(w), { status: 'approved', as_of: '2027-01-04' });
     await thinksAgain(w);
     const { id, data } = await rowOf(w);
-    return { id, data, history: await historyOf(w, id) };
+    return { id, data, history: await historyOf(w, id), wroteAt: writes(w) };
   },
-  async tries(w, { id, data, history }) {
+  async tries(w, { id, data, history, wroteAt }) {
+    knowsMails(w, wroteAt as number);
     const { trackers: all } = await w.d.phone.call('GET', '/trackers');
     assert.deepEqual(
       (all as { space: string; slug: string; rows: number }[])

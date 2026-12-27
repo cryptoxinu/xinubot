@@ -168,10 +168,14 @@ export interface WriteRequest {
   deviceId?: string;
   /** What this is a part of, for one Undo of all of it. */
   changeId?: string;
+  /** Why a field changes, in the words of its place. The owner reads it with the proposal. */
+  because?: Readonly<Record<string, string>>;
 }
 
 /** A change of one field that waits for the owner. */
 export interface Ask {
+  /** Fields that must still hold together when this proposal is taken. */
+  together?: Values;
   recordId: string;
   field: string;
   before: Json;
@@ -179,6 +183,7 @@ export interface Ask {
   origin: Origin;
   labels: Labels;
   evidence: Evidence[];
+  because?: string;
 }
 export const isEmpty = (v: Json | undefined): v is null | undefined => v === null || v === undefined;
 /** A value as text: nothing is an empty one. */

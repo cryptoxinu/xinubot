@@ -67,6 +67,7 @@ import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import { type ExtractParts, extractOne } from './extract.ts';
 import { follow, unfollow } from './link.ts';
 import { type Told, isWhole, provenBy, toldIn, withRow } from './told.ts';
 
@@ -75,6 +76,8 @@ export const FILLED = 'tracker_filled';
 const PASTED = 'pasted';
 /** For the turn of the file, and for reading and writing it. */
 const FILL_MS = 150_000;
+/** For the look at the item, and two questions about it. */
+const EXTRACT_MS = 150_000;
 const MOST_REASON = 300;
 /** Rows that a bot chooses for one sum. */
 const MOST_IDS = 500;
@@ -91,6 +94,8 @@ export interface TrackerToolParts extends DefineParts {
   links: () => SheetLinks | null;
   /** Null: nothing here reads pictures. */
   pictures: () => Pick<Pictures, 'attachmentNote'> | null;
+  /** What reads a mail or a meeting that the check of a run has found. */
+  extracting: Pick<ExtractParts, 'call' | 'mail' | 'calendar'>;
   clock: Clock;
 }
 
@@ -249,8 +254,27 @@ export function trackerTool(o: TrackerToolParts): Tool {
     });
   }
 
+  /** What stands in a mail or a meeting, as code and one question of its own have read it. This run hears no word of it. */
+  function extract(a: JsonObject, ctx: ToolContext): Promise<ToolResult> {
+    const slug = textOf(a['collection']);
+    const odd = ['key', 'values', 'capture'].find((f) => a[f] !== undefined);
+    if (odd !== undefined) refuse(odd, 'is not given with an extractor: the source says it');
+    const { labels } = o.labels().read(ctx.threadId);
+    const stagesOf = (r: Reader, space: string): readonly string[] =>
+      (findCollection(r, space, slug)?.schema ?? o.files.template(slug))?.fields.find(
+        (f) => f.name === 'stage',
+      )?.options ?? [];
+    return extractOne(
+      { ...o.extracting, store: o.store, records: o.records, read, stagesOf },
+      { collection: slug, extractor: textOf(a['extractor']), source: textOf(a['source']) },
+      ctx,
+      (value) => answer(value, unionLabels(ofSpace(ctx, slug), labels)),
+    );
+  }
+
   function upsert(a: JsonObject, ctx: ToolContext): ToolResult {
     const slug = textOf(a['collection']);
+    if (a['values'] === undefined) refuse('values', 'are needed: the fields and what goes into them');
     const { labels } = o.labels().read(ctx.threadId);
     const source = a['source'] as string | undefined;
     const isPhoto = source !== undefined && read((r) => givenIn(r, ctx.runId, source)) !== null;
@@ -633,11 +657,15 @@ export function trackerTool(o: TrackerToolParts): Tool {
               maxLength: 500,
               description: 'id or address from a result, or the file of a photo',
             },
+            extractor: {
+              ...{ type: 'string', enum: ['pipeline'] },
+              description: 'only in a run that names its items, with source the no of one and nothing else',
+            },
             capture: CAPTURE,
           },
-          ['collection', 'values'],
+          ['collection'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', labels: 'per_result', timeoutMs: EXTRACT_MS },
       },
       remove: {
         schema: object(
@@ -725,7 +753,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         return { ...answer({}, ofSpace(ctx, textOf(a['collection']))), notYet: 'private_chat' };
       switch (op) {
         case 'upsert':
-          return upsert(a, ctx);
+          return a['extractor'] === undefined ? upsert(a, ctx) : extract(a, ctx);
         case 'remove':
           return remove(a, ctx);
         case 'define':

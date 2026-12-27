@@ -135,12 +135,16 @@ export interface MessageEvent {
   itemId: string;
   conversation: string;
   at: number;
+  /** Who sent it stands first, when that is known. */
   participants: { handle: Handle; audience?: string }[];
+  /** The receiving server says that it is of whom it names as its sender. */
+  authenticated: boolean;
   /** How the tool of this channel names it, for a run that is to read it. */
   ref?: Record<string, string>;
 }
 export const eventOf = (kind: MessageEvent['kind'], i: NewItem): MessageEvent => ({
   ...{ kind, accountId: i.accountId, itemId: i.itemId, conversation: i.conversation, at: i.at },
+  authenticated: i.facts.from !== null && i.facts.authenticated,
   ...(kind === 'mail'
     ? { ref: { channel: kind, account: i.accountId, threadId: i.conversation, messageId: i.itemId } }
     : {}),

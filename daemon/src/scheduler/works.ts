@@ -147,7 +147,9 @@ async function answerOf(
     const found = isScript(gate)
       ? gateOutput(await runScript(p, s, gate, input, signal))
       : await timed(p, gateOf(gate.builtin)(input, gate.params), signal);
-    const context = [found.context, told.context].filter((c) => c !== undefined && c !== '').join('\n\n');
+    const context = [found.context, found.isAll === true ? '' : told.context]
+      .filter((c) => c !== undefined && c !== '')
+      .join('\n\n');
     return {
       ...{ is: 'gate', wake: found.wake },
       ...(context === '' ? {} : { context: context.slice(0, 2 * CONTEXT_CHARS) }),

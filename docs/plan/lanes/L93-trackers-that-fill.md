@@ -38,24 +38,20 @@ names this lane's share; the rules themselves are read there, by their numbers, 
 |---|---|---|
 | The rows of L24 are built | `daemon/src/trackers/` | This lane writes rows only through its `writeRecord` |
 | A first part of this lane is built (CHANGES 1195): the templates `pipeline` and `company-metrics`, `MetricClaims` with its check at drafting, at an edit and at dispatch, `quote` in `query`, and `last_contact` from confirmed sends | `recipes/trackers/`, `daemon/src/trackers/{claims,times,contact}.ts`, `daemon/src/voices/figures.ts` | What is left is listed below |
-| L13b, L19b, L20b and L21 are not built | `PROGRESS.md` | `onSent`, the triggers, the mail source and `People` are taken from their "Interfaces" |
+| The pipeline fills itself (CHANGES 1227, R-635): the step that reads an item, its gate, `last_contact` from mails, meetings and people linked later, the card that asks, the list on Friday, `journey.S3` | `daemon/src/trackers/{items,extract,reading,participant,pipeline-rows,contact-times,friday}.ts`, `daemon/src/trackers/extractors/`, `daemon/src/tools/tracker/extract.ts` | Trips take the same step: an `Extractor`, a gate, and rows through `RecordStore` |
 
-## What is left after CHANGES 1195
+## What is left after CHANGES 1227
 
-1. `Extractor`, `SourceItem` and the extractors: pipeline rows from Work mail and ended meetings, the card that says what
-   an investor asks for, figures as draft rows from outside.
-2. The template `trips`, its booking mails, its card, the domains and the car reminders (rules 21 to 28).
-3. `last_contact` from a mail, an ended meeting and "I sent it" (rule 20). Today only a send counts that the service, a
-   look-up or the owner's "It went" has confirmed.
-4. Joining a contact to a person by L21's `onJoined`. Today `contact` is a text: the address or the phone number in it counts, or the one
-   known person of the space with that name. Two of one name are nobody.
+1. The template `trips`, its booking mails, its card, the domains and the car reminders (rules 21 to 28), `journey.S4` and
+   `security/corpus/booking/`: the second part (CHANGES 1228).
+2. "Draft a reply" on the card of rule 19: it needs `startReplyDraft` of L13b.
+3. `last_contact` from "I sent it": nothing writes such a handover yet (L13b).
+4. Figures from a mail as draft rows from outside, and a newer mail that makes an approved figure old (`metrics.approved`,
+   "stale with a newer mail").
 5. Rule 32: the card on which a figure is approved, in both apps. Until then the owner approves it in the list of rows.
 6. A `question` card when a bot needs a figure that has no approved row. Today the draft says that it is open.
-7. A newer mail that makes an approved figure old (`metrics.approved`, "stale with a newer mail").
-8. A time such as "last month" beside a figure counts as open; only days, months, quarters, halves and years are read.
-9. The automations of `recipes/automations/`, `journey.S3`, `journey.S4`, K24, K29, K30, `daemon.trackers_fill`,
-   `security/corpus/booking/` and the gates `cost.day` and idle hour.
-10. The meeting of Tuesday in `journey.S1`: it needs the calendar of L21, and S1 is not whole before that.
+7. A time such as "last month" beside a figure counts as open; only days, months, quarters, halves and years are read.
+8. K24, K29, K30 and the gates `cost.day` and idle hour.
 
 ## Out of scope
 

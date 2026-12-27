@@ -1651,6 +1651,41 @@
       },
       "primaryKey": ["run_id", "skill"]
     },
+    "contact_times": {
+      "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "address": { "type": "text", "mark": "content" },
+        "kind": { "type": "text", "values": ["mail", "event"], "mark": "metadata" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "ref": { "type": "text", "mark": "metadata" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["n"],
+      "unique": [["space", "address", "kind", "account_id"]]
+    },
+    "extracted_items": {
+      "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "extractor": { "type": "text", "mark": "metadata" },
+        "ref": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["mail", "event"], "mark": "metadata" },
+        "content": { "type": "text", "mark": "content" },
+        "pending_handles": { "type": "text", "mark": "content" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "state": { "type": "text", "values": ["open", "done", "nothing", "failed"], "mark": "metadata" },
+        "tries": { "type": "integer", "mark": "metadata" },
+        "listed_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "listed_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "previous_firings": { "type": "json", "mark": "metadata" }
+      },
+      "primaryKey": ["n"],
+      "unique": [["space", "extractor", "ref"]]
+    },
     "tasks": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -1919,7 +1954,8 @@
         "device_id": { "type": "text", "optional": true, "mark": "metadata" },
         "change_id": { "type": "text", "mark": "metadata" },
         "at": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "step_confirmed_at": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },

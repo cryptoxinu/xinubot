@@ -7,6 +7,10 @@ import { type Values, isEmpty, textOf } from './types.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
 const KIND = 'record';
+/** An address that a person has who goes. An entry of theirs is the address itself, or an object with more about it. */
+const ADDRESSES = `SELECT lower(iif(a.type = 'object', ifnull(a.value ->> 'value', a.value ->> 'handle'), a.value))
+  FROM entities p, json_each(p.handles) a WHERE p.id IN ${REFS}`;
+const OF_PERSON = `c.address IN (${ADDRESSES} AND p.space = c.space)`;
 
 /** For each revision the one that first gave each value it found, and for one that takes something back, each it gave. */
 function sources(all: readonly Revision[]): Map<string, { found: Values; gave: Values }> {
@@ -97,5 +101,33 @@ export const trackerRows: RowPlace[] = [
     ...{ key: "x.space || '/' || x.slug", at: 'x.created_at' },
     title: "'The columns of a tracker'",
     remove: "UPDATE collections SET schema = :marker, views = '[]' WHERE space || '/' || slug = :key",
+  },
+  {
+    // When somebody was last heard from. It goes with that person, with the mail or the meeting, and with a row or a day
+    // that was made of it, as the day would be written there again.
+    ...{ name: 'contact_times.address', table: 'contact_times', kind: 'person', ids: 'ctm:', key: 'x.n' },
+    ...{ at: 'x.at', title: "'When somebody was last in touch'" },
+    goes: `SELECT 'ctm:' || c.n AS ref FROM contact_times c WHERE c.ref IN ${REFS} OR ${OF_PERSON}
+             OR EXISTS (SELECT 1 FROM record_history h, json_each(h.evidence) e WHERE e.value ->> 'ref' = c.ref
+               AND ('rch:' || h.id IN ${REFS} OR h.record_id IN ${REFS}))`,
+    remove: 'DELETE FROM contact_times WHERE n = :key',
+  },
+  {
+    // Open items still know their participants. Once read, only the newest contact links an item to a person.
+    ...{
+      name: 'extracted_items.content extracted_items.pending_handles',
+      table: 'extracted_items',
+      kind: KIND,
+      ids: 'xit:',
+      key: 'x.n',
+    },
+    ...{ at: 'x.at', title: "'Which mails were read for a tracker'", shows: "''" },
+    goes: `SELECT 'xit:' || i.n AS ref FROM extracted_items i JOIN contact_times c ON c.space = i.space AND c.ref = i.ref
+           WHERE ${OF_PERSON}
+           UNION SELECT 'xit:' || i.n FROM extracted_items i WHERE i.ref IN ${REFS}
+             OR (i.state = 'open' AND EXISTS (
+               SELECT 1 FROM json_each(i.pending_handles) h
+               WHERE h.value IN (${ADDRESSES} AND p.space = i.space)))`,
+    remove: 'DELETE FROM extracted_items WHERE n = :key',
   },
 ];

@@ -152,6 +152,20 @@ export class Outcomes {
     const [o] = f.all;
     if (o === undefined) return null;
     const { a, s } = f;
+    // Existing tracker files keep their writers when a new recipe ships. Only the owner can extend that list.
+    if (
+      s.failures === 0 &&
+      reason === 'not_a_writer' &&
+      a.gate !== undefined &&
+      'builtin' in a.gate &&
+      a.gate.builtin === 'pipeline.participant'
+    )
+      this.tell(
+        t,
+        s,
+        'automation_failed',
+        `To let ${s.bot} update the pipeline, add it to writers in spaces/${s.space}/trackers/pipeline.yaml and confirm the edit.`,
+      );
     if ((a.script === undefined && a.task === undefined) || a.budget.perRunMicro === 0) {
       this.#badly(t, f, reason);
       return null;
