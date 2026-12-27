@@ -22,7 +22,13 @@ const ONLY = process.env['XINU_EVALS_POINT'];
  * What a story without a second try of the same send never meets, and what only work of more than one leg does. The
  * suites of L03 and L87 kill there.
  */
-const ELSEWHERE = around(['reask', 'checkpoint', 'leg']);
+const ELSEWHERE = [
+  ...around(['reask', 'checkpoint', 'leg']),
+  // export.kills restarts the daemon through all three stages and checks the resulting archive.
+  'before_export_made',
+  'after_export_made',
+  'after_export_ready',
+];
 /**
  * Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, moves, backups, updates,
  * the night, the scheduler (`occurrence.at_most_once`), what sets off its work, work that is handed on, rows of a tracker,

@@ -1,3 +1,4 @@
+import '../support/not-the-owners.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Block, Json, JsonObject, View } from '@xinu/proto';
