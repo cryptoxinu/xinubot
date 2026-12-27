@@ -38,6 +38,8 @@ export interface Host {
   ready(module: string): boolean;
   /** The state of each module, with the sentence that says why one is off. */
   health(): Health[];
+  /** The modules that this start is without: each could not be wired, or is not in the list and ought to be. */
+  without(): readonly string[];
   /** The module that registered this, also when this start is without it; null: nobody (R-143). */
   moduleOf(what: 'port' | 'connector' | 'job', key: string): string | null;
 }
@@ -53,7 +55,7 @@ export interface DaemonModule {
   name: string;
   /**
    * The daemon never starts without it. Any other module may fail while it is wired, or be missing: then the start goes on
-   * without it, and Health says so (R-660).
+   * without it, and Health says so (R-644).
    */
   core: boolean;
   /** Ports of core modules alone: whoever needs one of another module names it in `wants`. */
@@ -123,13 +125,20 @@ class Wiring implements Host {
   readonly left = new Map<string, XinuError>();
   #store: Store | null = null;
   #current: string | null = null;
+  readonly #expects: readonly string[];
+  #missing: readonly string[] = [];
   /** Set when the modules have been reconciled. */
   works: Works | null = null;
 
-  constructor(o: { clock: Clock; log: Logger; release: boolean }) {
+  constructor(o: { clock: Clock; log: Logger; release: boolean; expects?: readonly string[] }) {
     this.clock = o.clock;
     this.log = o.log;
     this.#release = o.release;
+    this.#expects = o.expects ?? [];
+  }
+
+  without(): readonly string[] {
+    return [...this.left.keys(), ...this.#missing];
   }
 
   get store(): Store {
@@ -256,6 +265,7 @@ class Wiring implements Host {
         throw named(m.name, new XinuError('invalid_argument', 'only a core module may reconcile'));
       }
     }
+    this.#missing = this.#expects.filter((name) => !names.has(name));
     const byName = new Map(modules.map((m) => [m.name, m]));
     const attempt = (m: DaemonModule, fn: () => unknown): void => {
       try {
@@ -360,7 +370,12 @@ export async function start(o: StartOptions): Promise<Running> {
     if (back !== undefined) undo.push(back);
   };
 
-  const host = new Wiring({ clock, log, release: (o.buildKind ?? BUILD_KIND) === 'release' });
+  const host = new Wiring({
+    clock,
+    log,
+    release: (o.buildKind ?? BUILD_KIND) === 'release',
+    expects: o.expects ?? [],
+  });
   await step('guard', () => steps.guard());
   await step('helper', () => keep(steps.helper()));
   await step('restore', () => keep(steps.restore()));

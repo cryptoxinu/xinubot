@@ -133,15 +133,20 @@ export class Workers {
         return null;
       }
       if (queued.link === 'handoff') {
-        const refused = linkHooks()?.starts(t, queued) ?? null;
+        const board = linkHooks();
+        // The part that hands work on is not there: the task waits for it.
+        if (board === undefined) return null;
+        const refused = board.starts(t, queued);
         if (refused !== null) {
           endRun(e, t, queued, { state: 'cancelled', reason: refused });
           return null;
         }
       }
       if (queued.automation !== undefined) {
-        const held = this.#gateSays(t, queued);
-        if (held !== null) {
+        const gate = automationGate();
+        // Without anybody to ask it may not start, and it is not lost either.
+        if (gate === undefined) return null;
+        if (gate(t, queued) !== null) {
           endRun(e, t, queued, { state: 'cancelled', reason: 'held' });
           return null;
         }
@@ -173,12 +178,6 @@ export class Workers {
     if (run === null) return false;
     this.#start(run, lowDisk);
     return true;
-  }
-
-  /** Null when a run of this automation may start now. Without anybody to ask, it may not. */
-  #gateSays(t: Tx, run: Run): string | null {
-    const gate = automationGate();
-    return gate === undefined ? 'no_gate' : gate(t, run);
   }
 
   #lease(generation: number): { generation: number; lease_owner: string; lease_until: number } {

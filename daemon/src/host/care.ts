@@ -31,6 +31,7 @@ import {
 } from './readiness.ts';
 import type { HostRestart } from './restart.ts';
 import { hostState, setHostState } from './state.ts';
+import type { TimeSaid } from './time-said.ts';
 
 export const HOST_READINESS = 'host_readiness';
 export const HOST_LID = 'host_lid';
@@ -50,6 +51,7 @@ export class HostCare {
   readonly #h: Host;
   readonly #client: HostClient;
   readonly #restart: HostRestart;
+  readonly #time: Pick<TimeSaid, 'offMs'>;
   /** Of the newest reading, in the order in which Xinu Host took them. */
   #newest = -1;
   /** How often Xinu Host has said by itself how the Mac is fed. */
@@ -63,7 +65,8 @@ export class HostCare {
   /** An older Xinu Host knows neither question, which is said once. */
   readonly #failed = new Set<string>();
 
-  constructor(h: Host, client: HostClient, restart: HostRestart) {
+  constructor(h: Host, client: HostClient, restart: HostRestart, time: Pick<TimeSaid, 'offMs'>) {
+    this.#time = time;
     this.#h = h;
     this.#client = client;
     this.#restart = restart;
@@ -139,7 +142,7 @@ export class HostCare {
       hasDisplay: set?.hasDisplay ?? null,
       restartsAfterPowerCut: set?.restartsAfterPowerCut ?? null,
       installsUpdates: installsUpdates(posture),
-      clockOffMs: null,
+      clockOffMs: this.#time.offMs(),
       loginDoorOpen: set?.loginDoorOpen ?? null,
     };
     this.#rows = store.tx((t) => {

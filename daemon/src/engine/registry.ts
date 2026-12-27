@@ -191,10 +191,15 @@ const NO_WORK: AutomationWork = {
   ...{ tools: [], perRunMicro: 0, model: 'background', models: [] },
   labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
 };
-/** Null for a run that no automation began, and while nobody knows more of its automation than its name. */
+/**
+ * Null for a run that no automation began, and while nobody knows more of its automation than its name. Without the part
+ * that keeps the automations nothing is known of its work, so it has none.
+ */
 export function automationWork(r: Reader, run: AutomationRun): AutomationWork | null {
   if (run.automation === undefined) return null;
-  const { work } = gates.get('automation') ?? {};
+  const gate = gates.get('automation');
+  if (gate === undefined) return NO_WORK;
+  const { work } = gate;
   return work === undefined ? null : (work(r, run) ?? NO_WORK);
 }
 export const automationGateOwner = (): string | null => gates.moduleOf('automation');

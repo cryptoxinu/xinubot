@@ -551,10 +551,19 @@ export class GatewayServer {
     return now;
   }
 
+  /** Of a route that nobody answers: a part of this start is missing, or the version does not have it. */
+  #nobody(): XinuError {
+    const isShort = this.#h.without().length > 0;
+    return new XinuError(
+      'unsupported',
+      isShort ? 'Not available now: a part of Xinu Bot is off' : 'no part of this version does this yet',
+    );
+  }
+
   async #plain(res: ServerResponse, caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
     const { id, route } = caller.match;
     const h = routes.get(id);
-    if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+    if (h === undefined) throw this.#nobody();
     const { owners } = this.#p;
     await (route.method === 'GET' ? owners.forRead(routes.moduleOf(id)) : owners.need(routes.moduleOf(id)));
     this.#mayStill(caller);
@@ -571,7 +580,7 @@ export class GatewayServer {
   async #mutation(req: IncomingMessage, caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
     const { id, route } = caller.match;
     const h = routes.get(id);
-    if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+    if (h === undefined) throw this.#nobody();
     const body = q.body as JsonObject;
     const clientOpId = body['clientOpId'] as string;
     const content = TAKES_A_SECRET.has(id) ? '' : caller.claims.body;
@@ -669,7 +678,7 @@ export class GatewayServer {
   /** SEC-171: claimed first, run once, and any repeat only tells the present state. */
   async #transient(req: IncomingMessage, caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
     const h = transients.get(caller.match.id);
-    if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+    if (h === undefined) throw this.#nobody();
     const clientOpId = (q.body as JsonObject)['clientOpId'] as string;
     const { store } = this.#h;
     const known = store.readTx((r) =>

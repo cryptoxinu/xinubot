@@ -34,6 +34,7 @@ import { SKILL_KEY, lineOf, settingsOf } from './settings.ts';
 import type {} from './similar.ts';
 import { lacking } from './tools-here.ts';
 import { SandboxTrials, type Trials } from './trial.ts';
+import { taskFile } from '../tasks/teach/files.ts';
 import { NONE } from './types.ts';
 import { filesAt, isOffered, skillFolders, vouching } from './vouch.ts';
 
@@ -147,6 +148,8 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
         skillTool({
           ...{ library: made, store },
           tasks: () => h.optional('tasks'),
+          isTask: (bot, name) =>
+            h.store.readTx((r) => h.port('homeRepo').view(r)?.read(taskFile(bot, name)) ?? null) !== null,
           lacking: (names, ctx) => lacking({ tools: new Tools(), store }, names, ctx),
         }),
         skillAdminTool({ library: made, proposals: proposing, learning }),

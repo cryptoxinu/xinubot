@@ -13,6 +13,7 @@ import { TITLES, readinessHealth, setUpHost } from './readiness.ts';
 import { HostRestart } from './restart.ts';
 import { HostSpace } from './room.ts';
 import { HostTalk } from './talk.ts';
+import { TimeSaid } from './time-said.ts';
 import { lastUp } from './up.ts';
 
 declare module '../host.ts' {
@@ -48,7 +49,9 @@ export function hostModule(o: { link: () => HelperLink; dir: DataDir }): DaemonM
     wire(h) {
       const { client } = o.link();
       restart = new HostRestart(h);
-      care = new HostCare(h, client, restart);
+      const time = new TimeSaid(h.clock);
+      h.provide('timeSaid', time);
+      care = new HostCare(h, client, restart, time);
       const failed = (e: unknown): void => h.log.error('host.power', e);
       h.provide('hostPower', care);
       h.provide('hostReturn', restart);
