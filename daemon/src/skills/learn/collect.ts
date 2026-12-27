@@ -15,6 +15,8 @@ export interface Finding {
   key: string;
   /** Ids of messages and runs, the newest last. */
   refs: string[];
+  /** Of corrections: for each of `refs` the digests of what it is about. It is not kept with the finding. */
+  about?: string[][];
   /** So many cases. */
   count: number;
   /** For the run that judges it: ids and names, and no word of what was said. */
@@ -23,7 +25,7 @@ export interface Finding {
 
 export const DAY_MS = 86_400_000;
 /** What the collector reads. */
-const WINDOW_MS = 28 * DAY_MS;
+export const WINDOW_MS = 28 * DAY_MS;
 const HOUR_MS = 3_600_000;
 const UNUSED_MS = 60 * DAY_MS;
 /** Fewer than these say nothing of a skill that nobody uses (rule 21). */
@@ -73,10 +75,22 @@ function runsOf(r: Reader, { bot, space }: Place, since: number): OneRun[] {
   }));
 }
 
+/** What a correction is about, as digests that say nothing outside this bot and space. */
+export const aboutDigests = (
+  digest: (s: string) => string,
+  { bot, space }: Place,
+  { about }: Pick<Correction, 'about'>,
+): string[] => [...about].map((w) => digest(`about\n${bot}\n${space}\n${w}`)).sort();
+
 /** Of a group: the word for each, and its ids. */
 const ids = (refs: readonly string[]): string => refs.slice(-MOST_REFS).join(', ');
 
-function corrected(r: Reader, all: readonly Correction[], digest: (s: string) => string): Finding[] {
+function corrected(
+  r: Reader,
+  at: Place,
+  all: readonly Correction[],
+  digest: (s: string) => string,
+): Finding[] {
   const before = r.prepare(
     `SELECT r.id FROM messages m JOIN runs r ON r.id = m.run_id
      WHERE m.thread_id = ?1 AND m.n < (SELECT n FROM messages WHERE id = ?2)
@@ -107,6 +121,7 @@ function corrected(r: Reader, all: readonly Correction[], digest: (s: string) =>
       const refs = g.map((c) => c.messageId);
       return {
         ...{ kind: 'corrected', key: digest(`corrected\n${refs[0] ?? ''}`), refs, count: g.length },
+        about: g.map((c) => aboutDigests(digest, at, c)),
         says: `The owner corrected the same thing ${g.length} times: ${ids(refs)}`,
       };
     }),
@@ -213,7 +228,7 @@ export function collect(r: Reader, at: Place & { now: number }, o: Sources): Fin
   const since = at.now - WINDOW_MS;
   const runs = runsOf(r, at, since);
   return [
-    ...corrected(r, correctionsOf(r, at.bot, at.space, since), digest),
+    ...corrected(r, at, correctionsOf(r, at.bot, at.space, since), digest),
     ...otherWays(runs, digest),
     ...series(r, runs, digest),
     ...unused(r, at, o, digest),
