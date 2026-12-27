@@ -57,7 +57,8 @@ export async function rulesLab(t: TestContext, has: (d: FakeDriver) => void) {
     return x;
   };
   const ready = async (): Promise<void> => {
-    for (const name of ['house', 'houseRules'])
+    // A daemon begins its modules over a minute, and until this one has begun nobody looks at the clock for a rule.
+    for (const name of ['house', 'houseRules', 'triggers'])
       if ((await b.f.host?.need(name)) !== 'ready') throw new Error(b.f.lines.join(''));
     await b.clock.advance(1_000);
     await rest();
