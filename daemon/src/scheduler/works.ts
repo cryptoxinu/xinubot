@@ -138,7 +138,7 @@ export async function doWork(
   const keys = sources.map((source) => source.key);
   if (keys.length === 0) return { is: 'gone' };
   const asked = await confirmed(p, s, a, keys, signal);
-  if (asked === null) return { is: 'unknown' };
+  if (asked === null || asked.unknown === true) return { is: 'unknown' };
   if (asked.isGone) return { is: 'gone' };
   if (prior !== undefined && asked.later?.length) return { is: 'unknown' };
   const later = asked.later === undefined ? {} : { later: asked.later };

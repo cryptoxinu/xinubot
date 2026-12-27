@@ -124,6 +124,10 @@ export class Outcomes {
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
     if (found.result === 'report' && (cards.length > 0 || found.cardAtDelivery !== undefined)) {
       const still = atDelivery(t, f);
+      if (still.unknown === true) {
+        this.#keptBack(t, f);
+        return null;
+      }
       const made = still.isGone ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
       if (made === null) {
         move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
@@ -251,6 +255,19 @@ export class Outcomes {
     }
     this.#countFailure(t, s, a.name);
   }
+  /**
+   * The work is done, and nobody can say whether what fired it still holds. It is not told, for it may be wrong; it is not
+   * done again, for that costs again; and the owner hears that there was something.
+   */
+  #keptBack(t: Tx, f: Fired): void {
+    this.tell(
+      t,
+      f.s,
+      'automation_failed',
+      `“${f.a.name}” is done, but nobody could check whether what started it still holds. So its result was not sent.`,
+    );
+    this.#badly(t, f, 'not_known', { mayAgain: false });
+  }
   #countFailure(t: Tx, s: Stored, name: string): void {
     const failures = s.failures + 1;
     patchStored(t, s, { failures });
@@ -318,10 +335,14 @@ export class Outcomes {
       return move(this.#p, t, o.id, e.state === 'succeeded' ? 'done' : 'skipped', { reason: 'gone' });
     }
     const f = { s, a, all: foldedIn(t, o) };
-    if (e.state === 'succeeded' && atDelivery(t, f).isGone) {
-      // What it wrote speaks of something that has changed since.
+    const still = e.state === 'succeeded' ? atDelivery(t, f) : null;
+    if (still !== null && (still.isGone || still.unknown === true)) {
+      // What it wrote speaks of something that has changed since, or of which nobody knows that.
       for (const id of openResults(t, e.runId)) t.updateCard(id, { state: 'superseded' });
-      return move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
+      if (still.isGone) return move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
+      // The run is paid for. Without this the check before it would ask for the same one again.
+      if (pending !== undefined) saveState(this.#p, t, s, pending);
+      return this.#keptBack(t, f);
     }
     const cards = deliveredBy(this.#p, t, o, e.runId);
     const wasHeldBack = e.state === 'cancelled' && e.reason === 'held';

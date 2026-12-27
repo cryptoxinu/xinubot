@@ -85,7 +85,7 @@ export interface TriggerSource<T extends Trigger = Trigger> {
   poll(w: Watch<T>, state: Json | null, signal: AbortSignal): Promise<Look>;
   /**
    * What still holds of these firings, right before the work and again before its result goes out. Nothing left: it ends
-   * without a word (rule 39).
+   * without a word (rule 39). `unknown` is for one that cannot say it: that is never taken for gone.
    */
   recheck?(r: Reader, w: Watch<T>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
   /**

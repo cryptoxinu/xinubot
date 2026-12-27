@@ -313,6 +313,121 @@ test('source.registered: what a run wrote about something that has changed since
   assert.deepEqual([lab.states('car'), lab.pushes.sent.length], [['gated_out', 'done'], 1]);
 });
 
+/** The source can say at the start that it holds, and not any more when the work is over. */
+const forgets =
+  (kept: readonly string[] = []): Feed['holds'] =>
+  (keys, when) =>
+    when === 'start' ? { keys } : { keys: keys.filter((k) => kept.includes(k)), unknown: true };
+
+test('source.unknown: what a run wrote goes out only while its cause is known to hold, and the owner is told once', async (t) => {
+  const car = new Feed();
+  const lab = await triggersLab(t, { 'registered:places': car });
+  await lab.make(watches('car', places, { prompt: 'Say when to bring it back.' }));
+  const cards = () =>
+    lab.b
+      .read((r) => r.prepare("SELECT state FROM cards WHERE kind = 'text' ORDER BY id").all([]))
+      .map((c) => c['state']);
+  const last = () => [lab.all('car').at(-1)?.state, lab.all('car').at(-1)?.reason];
+  const deliveries = () => lab.b.read((r) => r.prepare('SELECT count(*) AS n FROM deliveries').get([]))?.['n'];
+  lab.b.worker.usual = tells('Bring the car back by six.');
+  car.holds = forgets();
+  car.add('rental');
+  await lab.tell('registered:places');
+  assert.deepEqual([last(), cards(), deliveries()], [['failed', 'not_known'], ['superseded'], 0]);
+  assert.deepEqual([lab.pushes.sent, lab.stored('car').failures], [[], 1]);
+  assert.equal(lab.notices('automation_failed').length, 1);
+  assert.match(lab.notices('automation_failed').join(), /“On car” is done, but .* was not sent\./);
+
+  // Neither time nor another process pays for it again, tells of it again or lets it out.
+  await lab.b.crash();
+  car.holds = (keys) => ({ keys });
+  await lab.pass(2 * HOUR, 5 * MINUTE);
+  assert.deepEqual([lab.runs().length, cards(), deliveries()], [1, ['superseded'], 0]);
+  assert.deepEqual([lab.pushes.sent, lab.notices('automation_failed').length], [[], 1]);
+
+  // It keeps nothing that comes later waiting.
+  car.add('rental:2');
+  await lab.tell('registered:places');
+  assert.deepEqual([last()[0], cards(), lab.pushes.sent.length], ['done', ['superseded', 'open'], 1]);
+  assert.equal(lab.stored('car').failures, 0);
+
+  // What is known to be gone needs no word.
+  car.holds = (keys, when) => ({ keys: when === 'start' ? keys : [] });
+  car.add('rental:3');
+  await lab.tell('registered:places');
+  assert.deepEqual(last(), ['gated_out', 'changed']);
+  assert.equal(lab.notices('automation_failed').length, 1);
+});
+
+test('source.unknown: one cause that nobody can vouch for keeps back what was written of several', async (t) => {
+  const car = new Feed();
+  const lab = await triggersLab(t, { 'registered:places': car });
+  await lab.make(watches('car', places, { prompt: 'Say when to bring them back.' }));
+  lab.b.worker.usual = tells('Bring both back by six.');
+  car.holds = forgets(['one']);
+  car.add('one');
+  car.add('two');
+  await lab.tell('registered:places');
+  assert.deepEqual(
+    lab.all('car').map((o) => [o.key, o.state, o.reason]),
+    [
+      ['one', 'failed', 'not_known'],
+      ['two', 'coalesced', 'folded'],
+    ],
+  );
+  assert.deepEqual([lab.runs().length, lab.pushes.sent], [1, []]);
+  assert.equal(lab.notices('automation_failed').length, 1);
+});
+
+test('source.unknown: the check before a run that was kept back does not ask for the same run again', async (t) => {
+  const car = new Feed();
+  const lab = await triggersLab(t, { 'registered:places': car });
+  const gate = { language: 'sh', source: 'true' } as const;
+  await lab.make(watches('car', places, { prompt: 'Say when to bring it back.', gate }));
+  lab.scripts.answer = ({ input }) =>
+    input.state === 'six' ? { wake: false } : { wake: true, state: 'six' };
+  lab.b.worker.usual = tells('Bring the car back by six.');
+  car.holds = forgets();
+  car.add('one');
+  await lab.tell('registered:places');
+  car.holds = (keys) => ({ keys });
+  car.add('two');
+  await lab.tell('registered:places');
+  assert.deepEqual([lab.states('car'), lab.runs().length], [['failed', 'gated_out'], 1]);
+});
+
+test('source.unknown: what code found is not told either, and its next look finds it again', async (t) => {
+  const car = new Feed();
+  const lab = await triggersLab(t, { 'registered:places': car });
+  await lab.make(watches('car', places));
+  lab.scripts.answer = () => ({ result: 'report', text: 'Your car is due.', state: 'told' });
+  car.holds = forgets();
+  car.add('one');
+  await lab.tell('registered:places');
+  await lab.pass(HOUR, 5 * MINUTE);
+  const [first] = lab.all('car');
+  assert.deepEqual([first?.state, first?.reason, lab.told('text')], ['failed', 'not_known', []]);
+  assert.deepEqual([lab.scripts.seen.length, lab.notices('automation_failed').length], [1, 1]);
+  car.holds = (keys) => ({ keys });
+  car.add('two');
+  await lab.tell('registered:places');
+  assert.equal(lab.scripts.seen.at(-1)?.input.state, null);
+  assert.deepEqual(lab.told('text'), ['Your car is due.']);
+});
+
+test('source.unknown: a service that cannot say it before the work is asked again, and nothing begins', async (t) => {
+  const car = new Feed();
+  const lab = await triggersLab(t, { 'registered:places': car });
+  await lab.make(watches('car', places));
+  car.confirm = () => Promise.resolve({ keys: [], unknown: true });
+  car.add('one');
+  await lab.tell('registered:places');
+  assert.deepEqual([lab.states('car'), lab.scripts.seen], [['due'], []]);
+  car.confirm = (_, keys) => Promise.resolve({ keys });
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([lab.states('car'), lab.scripts.seen.length], [['nothing_to_do'], 1]);
+});
+
 test('tracker.current_rows: a row that changed three times during a run is handed over once, as it is now', async (t) => {
   const tracker = new Feed();
   const row = { id: 'rec_1', price: 0 };
