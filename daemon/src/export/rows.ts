@@ -1,7 +1,9 @@
 import type { ExportLocks, ExportState, LeftOut } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { OLD_CHAT } from '../memory/old-chats.ts';
 import type { Tx } from '../store/index.ts';
 import type { Row } from '../store/driver.ts';
+import { FACTS_WITH_HOME, HOME_SPACE } from './provenance.ts';
 
 /** What stands in `exports` of one of them. */
 export interface ExportRow {
@@ -134,17 +136,21 @@ export function exportsWith(r: Reader, refs: readonly string[]): number[] {
        things AS (
          SELECT space, created_at FROM threads WHERE id IN named
          UNION ALL SELECT t.space, m.created_at FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.id IN named
+         UNION ALL SELECT space, created_at FROM imported_chats
+           WHERE text <> '' AND (id IN named OR import_id IN named OR chat IN (
+             SELECT substr(id, ${OLD_CHAT.length + 1}) FROM named WHERE substr(id, 1, ${OLD_CHAT.length}) = '${OLD_CHAT}'
+           ))
          UNION ALL SELECT t.space, c.created_at FROM cards c JOIN threads t ON t.id = c.thread_id WHERE c.id IN named
-         UNION ALL SELECT space, created_at FROM facts WHERE id IN named
+         UNION ALL SELECT ifnull(home, ?), created_at FROM (${FACTS_WITH_HOME}) WHERE id IN named
          UNION ALL SELECT space, created_at FROM entities WHERE id IN named
          UNION ALL SELECT space, created_at FROM records WHERE id IN named
          UNION ALL SELECT space, created_at FROM wiki_pages WHERE id IN named
          UNION ALL SELECT p.space, l.created_at FROM wiki_lines l JOIN wiki_pages p ON p.id = l.page_id WHERE l.id IN named
        )
        SELECT DISTINCT taken_at FROM exports e WHERE state = 'saved' AND EXISTS (
-         SELECT 1 FROM things x WHERE x.created_at <= e.taken_at AND ifnull(x.space, e.space) = e.space
+         SELECT 1 FROM things x WHERE x.created_at <= e.taken_at AND x.space = e.space
        ) ORDER BY taken_at`,
     )
-    .all([JSON.stringify(refs)])
+    .all([JSON.stringify(refs), HOME_SPACE])
     .map((e) => Number(e['taken_at']));
 }

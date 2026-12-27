@@ -9,7 +9,8 @@ import type { Row } from '../store/driver.ts';
 import { type CardWords, wordsOf } from './cards.ts';
 import { type EarlierChat, earlierChatsOf } from './earlier.ts';
 import { Names } from './names.ts';
-import { HOME_SPACE, type Note, type Works, notesOf } from './notes.ts';
+import { type Note, type Works, notesOf } from './notes.ts';
+import { FACTS_WITH_HOME, HOME_SPACE } from './provenance.ts';
 import type { LeftOut, LeftOutKind } from './what.ts';
 
 export interface Asked {
@@ -344,9 +345,8 @@ export class Content {
     return this.#r
       .prepare(
         `SELECT f.id, f.kind, f.subject, f.predicate, f.value, f.reason, f.valid_from, f.valid_to, f.superseded_by,
-           coalesce(f.space, t.space) AS home, ${elsewhere('f.labels')} AS mixed, f.id IN (${HIDDEN}) AS hidden
-         FROM facts f LEFT JOIN messages m ON m.id = f.source_msg LEFT JOIN proposals p ON p.id = f.source_msg
-         LEFT JOIN threads t ON t.id = ifnull(m.thread_id, json_extract(p.source, '$.threadId'))
+           f.home, ${elsewhere('f.labels')} AS mixed, f.id IN (${HIDDEN}) AS hidden
+         FROM (${FACTS_WITH_HOME}) f
          WHERE f.value <> '(none)' ORDER BY f.subject COLLATE NOCASE, f.predicate COLLATE NOCASE, f.valid_from, f.n`,
       )
       .all({ space })

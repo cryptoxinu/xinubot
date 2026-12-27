@@ -6,6 +6,7 @@ import { HOME_FOLDERS, botOf, kindOf } from '../bots/home-paths.ts';
 import type { HomeView } from '../bots/home-repo.ts';
 import type { Reader } from '../engine/rows.ts';
 import { spacesOf } from '../policy/settings.ts';
+import { HOME_SPACE } from './provenance.ts';
 import { SETTINGS } from './what.ts';
 
 export interface Note {
@@ -29,9 +30,6 @@ export function worksOf(r: Reader, home: HomeView | null): Works {
   const bots = new Set((home?.list('bots') ?? []).flatMap((path) => botOf(path) ?? []));
   return Object.fromEntries([...bots].map((bot) => [bot, spacesOf(r, bot)]));
 }
-
-/** The space whose export takes what belongs to no single one. */
-export const HOME_SPACE = 'personal';
 
 /**
  * The files of `home/` that belong to a space, as they were at a commit (E3). It reads the objects of that commit alone,
