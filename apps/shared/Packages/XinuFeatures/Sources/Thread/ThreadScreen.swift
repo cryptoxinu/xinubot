@@ -166,6 +166,8 @@ public struct ThreadScreen: View {
   /// Nothing lies over the field, and there is one. Whether the app is in front its sound knows by itself.
   private var hasField: Bool {
     !isBlocked && model.content.thread?.archivedAt == nil
+      // On the phone every page of this kind is a sheet over the talk.
+      && (desk != nil || stage.surface == nil)
       && ReadingVisibility(stage: stage, desk: desk, phase: .active).showsTalk(model.id)
   }
 
