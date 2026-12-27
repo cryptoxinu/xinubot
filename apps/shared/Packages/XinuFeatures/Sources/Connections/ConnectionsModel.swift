@@ -18,6 +18,7 @@ protocol ConnectionsHost: AnyObject, Sendable {
   func botNames() async -> [Slug: String]
   func botNames(in space: Slug) async -> [Slug: String]
   func now(_ mutation: Mutation) async throws -> JSONValue
+  func openSite(_ account: AccountId) async throws -> SignInAnswer
   func consent(_ url: URL, callbackScheme: String) async throws -> URL
   func browse(_ url: URL) async -> Bool
 }

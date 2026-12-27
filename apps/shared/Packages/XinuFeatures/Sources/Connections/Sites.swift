@@ -117,15 +117,16 @@ struct SiteBotsPage: View {
 
 /// The Mac opens the page. The sheet that signs in there follows by itself.
 struct SiteOpeningPage: View {
-  let name: String
+  let flow: ConnectionFlow
 
   var body: some View {
     AskSheet {
       Avatar(.app, state: .working, size: Size.Avatar.sheet)
-      HeroWords(title: Text(address: name), line: nil)
+      HeroWords(title: Text(address: flow.name), line: nil)
       Say(SiteWords.opening)
     } buttons: {
-      EmptyView()
+      WordButton("Cancel", id: "connection.not_now") { flow.close() }
     }
+    .onEscape { flow.close() }
   }
 }

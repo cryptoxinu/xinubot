@@ -11,7 +11,8 @@ struct ConnectionSheet: View {
 
   var body: some View {
     page
-      .disabled(flow.isBusy)
+      // A browser that starts takes its time, and nobody has to wait for it.
+      .disabled(flow.isBusy && !flow.isOpeningSite)
       .onChange(of: flow.isDone) { _, isDone in if isDone { dismiss() } }
       .onDisappear { flow.closed() }
       .accessibilityElement(children: .contain).accessibilityIdentifier("connection.sheet")
@@ -48,7 +49,7 @@ struct ConnectionSheet: View {
     case .key: KeyPage(flow: flow)
     case .tools: ToolsPage(flow: flow)
     case .bots: SiteBotsPage(flow: flow)
-    case .waiting where flow.row?.isSite == true: SiteOpeningPage(name: flow.name)
+    case .waiting where flow.row?.isSite == true: SiteOpeningPage(flow: flow)
     case .waiting: WaitingPage(name: flow.name)
     case .strange(let site):
       LookAlikeSheet([site]) {

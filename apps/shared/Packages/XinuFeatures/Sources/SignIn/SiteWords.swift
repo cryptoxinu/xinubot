@@ -33,6 +33,7 @@ enum SiteWords {
   static let nobody = "Nobody is signed in here yet."
   static let signedIn = "You are signed in here."
   static let noAddress = "Type the address of the site, such as shop.example."
+  static let saidByTheMac: Set<String> = ["no_chat", "paused"]
   static func connection(_ reason: String, _ site: String) -> String? {
     reason == "key_rejected" ? "\(site) did not take the last password. Sign in to carry on." : nil
   }

@@ -6,6 +6,17 @@ import XinuStore
 /// The way of a login from this device into one page (section 13.12 of the contracts, R-619). Nothing here goes through
 /// the store or the outbox: a value is in the bytes of one request, and that request goes once.
 extension Workspace {
+  /// The Mac opens the page of the site and answers with its card, or with the one that waits already. A browser that
+  /// has to start first takes up to 90 seconds, which is longer than one request lasts, so the same one asks again.
+  public func openSite(_ account: AccountId) async throws -> SignInAnswer {
+    try Self.answer(
+      await engine.now(
+        Mutation(
+          kind: .other, route: "POST /accounts/\(account)/reauth",
+          body: ["mode": .string("sign_in")]),
+        patience: .seconds(100), waits: true))
+  }
+
   /// The page goes dark and says where the login would go. The answer is told once, so a request whose answer was lost
   /// throws `NoWord`, and another one takes the place of that stage.
   public func beginSignIn(

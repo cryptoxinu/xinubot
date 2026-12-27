@@ -540,10 +540,12 @@ final class ConnectionFlow {
   private func openSite() async throws {
     guard let id else { return }
     show(.waiting)
-    settle(
-      try await host.now(.connection(id, "reauth", ["mode": .string("sign_in")]))
-        .read(SignInAnswer.self))
+    let answer = try await host.openSite(id)
+    // The owner did not want to wait. The card is in the talk, and nothing opens by itself any more.
+    guard !isDone else { return }
+    settle(answer)
   }
+  var isOpeningSite: Bool { page == .waiting && row?.isSite == true }
 
   private static func redirect(_ back: Loopback?) -> JSONObject {
     back.map { ["kind": .string("loopback"), "port": .integer(Int64($0.port))] }
@@ -712,6 +714,10 @@ final class ConnectionFlow {
       else {
         let sentence = error is NotHeard ? ConnectionWords.notHeard : Words.problem(error)
         return show(.trouble(Trouble(sentence: sentence, act: row.map { _ in .tryAgain })))
+      }
+      // Only the Mac knows why a page of a site cannot open now, and it says so in a sentence.
+      if row?.isSite == true, SiteWords.saidByTheMac.contains(reason), !body.message.isEmpty {
+        return show(.trouble(Trouble(sentence: body.message)))
       }
       refused(reason, body.details ?? [:])
     }
