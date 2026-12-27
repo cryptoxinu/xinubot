@@ -131,7 +131,7 @@ type ImportSource = { kind: 'folder'; place: Place } | { kind: 'archive'; blob: 
   | { kind: 'git'; url: string; commit?: string; version?: string; subdir?: string } | { kind: 'catalogue'; slug: string; entry: string };
 interface TrustReport { id: string; name: string; version?: string; source: ImportSource; digest: string;
   items: TrustItem[]; unsupported: { kind: string; path: string }[]; skipped: { path: string; reason: string }[];
-  variables?: JsonObject; previous?: { digest: string; diff: string; git?: GitAt };
+  variables?: JsonObject; previous?: { digest: string; changes?: ExtensionDifference[]; git?: GitAt };
   git?: GitAt }                  // GitAt = { url: string; commit: string; version?: string; subdir?: string }
 type TrustItem = { id: string; text: string; state: 'can_enable' | 'needs_container' } & (
   | { kind: 'skill'; name: string; description: string } | { kind: 'script'; path: string; sha256: string }
