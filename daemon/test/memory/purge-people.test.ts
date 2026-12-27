@@ -62,10 +62,9 @@ test('purge.people: what a forgotten address book said of somebody goes, and wha
   const { x, people, knows, reads, all } = await begun(t);
   const dana = knows('Dana Reed', 'dana');
   reads(ACCOUNT, card('c1', 'Dana Reed', 'dana', 'quokkatown'));
-  // The owner knew both of these, so neither goes. The note of their join holds an address of the card all the same.
+  // The owner knew both of these, so neither goes. What the first one was by themself holds an address of the card all the same.
   const same = knows('Dana R.', 'dana.r');
   x.tx((tx) => people.merge(tx, dana, same, 'owner'));
-  // The names and addresses of both stand in the note of each join.
   const [one, two] = [
     reads(ACCOUNT, card('c2', 'Dana Quokkatown', 'd.quokkatown')),
     reads(ACCOUNT, card('c3', 'Kim Quokkatown', 'kim')),
@@ -74,6 +73,20 @@ test('purge.people: what a forgotten address book said of somebody goes, and wha
   x.tx((tx) => people.merge(tx, dana, one, 'owner'));
   x.tx((tx) => people.merge(tx, two, three, 'owner'));
   reads(OTHER, card('c1', 'Ben Holt', 'ben'));
+  // As a join of before CHANGES 1370 was noted, with the names and addresses of both.
+  x.tx((tx) => {
+    const kept = (address: string) => ({
+      ...{ name: 'K. Quokkatown', audience: null, audienceConfirmed: false, voicePin: null },
+      handles: [{ kind: 'email', value: `${address}@post.example`, from: [`${ACCOUNT}/c4`] }],
+    });
+    tx.prepare(
+      `INSERT INTO memory_audit (id, op, target, before, after, origin, created_at)
+       VALUES ('mad_older', 'people_join', ?, ?, ?, 'owner', 1)`,
+    ).run([
+      ...[dana, JSON.stringify({ into: kept('quokkatown'), from: { id: one, ...kept('d.quokkatown') } })],
+      JSON.stringify(kept('quokkatown')),
+    ]);
+  });
   undoRow(x, 'Quokkatown');
   // Beside a permission of another account, the digests of people of this book.
   x.tx((tx) =>
@@ -85,7 +98,10 @@ test('purge.people: what a forgotten address book said of somebody goes, and wha
       ]),
   );
   const places = columnsWith(x).map((c) => c.split(':')[0]);
-  for (const place of ['entities.name', 'entities.handles', 'memory_audit.before', 'cursors.position'])
+  for (const place of [
+    ...['entities.name', 'entities.handles', 'entities.own_record'],
+    ...['memory_audit.before', 'cursors.position'],
+  ])
     assert.ok(places.includes(place), place);
 
   await forget(x, `from:${ACCOUNT}`);

@@ -343,6 +343,57 @@ test('daemon.people_as_seen: what the owner says of people holds for those whom 
   await post(anna, 'voice', { voice: null });
 });
 
+test('daemon.people_seen_inside: what changed in one of several who are one is another state, though all that shows is the same', async (t) => {
+  const { d, ids, post, list, person } = await threeKnown(t);
+  const { anna, ben, cleo } = ids;
+  await post(anna, 'merge', { from: ben });
+  const was = await person(anna);
+  // On another device they are parted, Ben gets another voice, and they are joined again.
+  await post(anna, 'split', { handles: ['ben@post.example'] });
+  await post(ben, 'voice', { voice: 'personal-neutral' });
+  await post(anna, 'merge', { from: ben });
+  const now = await person(anna);
+  assert.deepEqual({ ...now, state: '' }, { ...was, state: '' });
+  const before = await list();
+  for (const [what, body] of [
+    ['split', { handles: ['ben@post.example'] }],
+    ['voice', { voice: null }],
+    ['merge', { from: cleo, name: 'into' }],
+  ] as [string, JsonObject][])
+    await assert.rejects(post(anna, what, { ...body, ...seen(was, await person(cleo)) }), {
+      code: 'conflict',
+    });
+  assert.deepEqual(await list(), before);
+
+  // A book says the name that a bot had written down, so it counts for more in a join from now on.
+  const people = d.host.port('people');
+  const bots = d.store.tx((tx) =>
+    people.ensure(tx, { space: 'personal' }, handleFrom('dora@post.example'), 'Dora', 'agent'),
+  );
+  const dora = await person(bots?.entityId ?? '');
+  const card = { id: 'c', name: 'Dora', emails: ['dora@post.example'], phones: [] };
+  d.store.tx((tx) => people.ofCard(tx, { space: 'personal', account: `acc_${'0'.repeat(26)}` }, card));
+  await assert.rejects(
+    post(cleo, 'merge', { from: String(dora['entityId']), ...seen(await person(cleo), dora) }),
+    { code: 'conflict' },
+  );
+});
+
+test('daemon.people_unsure: where nobody wrote down what one of two was, the owner reads it before a split', async (t) => {
+  const { d, ids, post, person, parts } = await threeKnown(t);
+  const { anna, ben } = ids;
+  await post(anna, 'merge', { from: ben });
+  const picked = ['ben@post.example'];
+  assert.equal('isUnsure' in (await parts(anna, picked)).rest, false);
+  // As a daemon of before CHANGES 1370 left it once a removal had taken its note.
+  d.store.tx((tx) => tx.prepare('UPDATE entities SET own_record = NULL, join_state = NULL').run());
+  const said = await parts(anna, picked);
+  assert.deepEqual([said.rest['isUnsure'], said.picked['isUnsure']], [true, undefined]);
+  assert.deepEqual(wordsOf(said.picked), ['Ben Berg', 'family', 'personal-family']);
+  await post(anna, 'split', { handles: picked, ...seen(await person(anna)) });
+  assert.deepEqual(wordsOf(await person(anna)), wordsOf(said.rest));
+});
+
 test('daemon.people_given_back: a split gives both what they had, whichever of them is picked, and the owner reads it before', async (t) => {
   const { d, ids, post, person, parts } = await threeKnown(t);
   const { anna, ben } = ids;

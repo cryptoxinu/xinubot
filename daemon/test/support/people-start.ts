@@ -3,6 +3,7 @@ import type { TestContext } from 'node:test';
 import type { Origin } from '@xinu/proto';
 import type { Handle } from '../../src/connectors/shared/handles.ts';
 import { type Person, StoredPeople, handleFrom } from '../../src/memory/people.ts';
+import { confirm } from '../../src/voices/people-rows.ts';
 import { policyStart } from './policy-start.ts';
 
 export const WORK = { space: 'work' };
@@ -24,11 +25,12 @@ export async function peopleStart(t: TestContext) {
       const made = people.ensure(x, { space }, first, name, origin) ?? assert.fail('this is the owner');
       return more.reduce((_, h) => people.give(x, made.entityId, h), made);
     });
+  /** As an answer on a draft and the page of a person do it. */
   const says = (id: string, audience: string, pin: string | null = null): void =>
     p.tx((x) => {
-      x.prepare('UPDATE entities SET audience = ?, audience_confirmed = 1, voice_pin = ? WHERE id = ?').run([
-        ...[audience, pin, id],
-      ]);
+      const parts = { clock: p.clock, newId: p.newId, people: () => people };
+      confirm(x, parts, { space: people.spaceOf(x, id), handle: '', entity: id, audience });
+      if (pin !== null) people.pinVoice(x, id, pin);
     });
   const get = (id: string, space = 'work'): Person | null => p.read((r) => people.get(r, { space }, id));
   const values = (x: Person | null): string[] => (x?.handles ?? []).map((h) => h.value).sort();
