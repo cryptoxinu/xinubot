@@ -57,6 +57,7 @@ const RANG_WORTH_MS = 60 * 60_000;
 const HELD = 'held:';
 /** The answer for a notice that a Mac did not confirm. */
 const UNHEARD = 'unheard';
+const ADDRESS_CHANGED = 'address_changed';
 const ENDED = new Set(['succeeded', 'failed', 'out_of_budget', 'outcome_unknown']);
 const SYSTEM_LEVEL: Readonly<Record<PushLevel, string>> = {
   ...{ passive: 'passive', active: 'active', time_sensitive: 'time-sensitive' },
@@ -688,40 +689,42 @@ export class Sender implements PushSender, NotifyPort {
     const { store, clock } = this.#h();
     const [id, deviceId, subject] = [String(row['id']), String(row['device_id']), String(row['subject'])];
     if (subject.startsWith(HELD)) return this.#correct(row, subject.slice(HELD.length));
-    const found = store.readTx((r) => ({
+    const { to, m } = store.readTx((r) => ({
       to: this.#to(r, deviceId),
       m: this.#message(r, subject, deviceId),
     }));
-    const onLine = found.to !== null && 'line' in found.to;
+    const expiresAt = Number(row['expires_at']);
+    const onLine = to !== null && 'line' in to;
     // A Mac can have its window open on a desk where nobody sits. There the app itself knows whether it is read.
     const isLive = !onLine && subject.startsWith('run:') && this.#h().port('presence').connected(deviceId);
     const why =
-      found.to === null
+      to === null
         ? 'no_address'
-        : found.m === null
+        : m === null
           ? 'gone'
-          : Number(row['expires_at']) <= clock.now()
+          : expiresAt <= clock.now()
             ? 'expired'
             : isLive && row['reason'] === 'live'
               ? 'live'
               : null;
-    if (why !== null || found.to === null || found.m === null)
-      return this.#settle(id, 'ended', why ?? 'gone');
+    if (why !== null || to === null || m === null) return this.#settle(id, 'ended', why ?? 'gone');
     // Perhaps nobody is at the other end of that stream any more.
     if (isLive) return this.#wait(id, LIVE_MS);
     const level = row['level'] as PushLevel;
     const isLate = onLine && level === 'active' && Number(row['due_at']) + LATE_MS < clock.now();
     // A device sets some of these by itself, and one goes out twice when nobody knows whether it arrived.
-    const isReminder = found.m.kind === 'reminder';
-    // Only a phone waits for the key. The bot or its picture may have changed in the meantime.
+    const isReminder = m.kind === 'reminder';
+    // Only a phone waits for the key. Its registration or the message may have changed in the meantime.
     const current = (t: Tx): boolean =>
-      onLine || JSON.stringify(this.#message(t, subject, deviceId)) === JSON.stringify(found.m);
+      onLine ||
+      (expiresAt > clock.now() &&
+        sameAddress(to, addressOf(t, deviceId)) &&
+        JSON.stringify(this.#message(t, subject, deviceId)) === JSON.stringify(m));
     const answer = await this.#out(
-      ...[found.to, id, isReminder ? { ...found.m, once: true } : found.m],
-      {
-        ...{ level: isLate ? 'passive' : level, expiresAt: Number(row['expires_at']) },
-        replaces: String(row['notice_id']),
-      },
+      to,
+      id,
+      isReminder ? { ...m, once: true } : m,
+      { level: isLate ? 'passive' : level, expiresAt, replaces: String(row['notice_id']) },
       subject,
       () => this.#begins(id, current),
     );
@@ -741,8 +744,15 @@ export class Sender implements PushSender, NotifyPort {
     else if (answer.was === 'gone' || answer.was === 'refused')
       this.#settle(id, 'refused', answer.was === 'gone' ? 'gone' : answer.reason);
     else {
-      const wait = Math.min(MOST_BACKOFF_MS, BACKOFF_MS * 2 ** Math.min(Number(row['tries']), 10));
-      this.#later(id, Math.max(answer.after ?? 0, wait), answer.reason, true);
+      // A reminder on its last try must not get another if the next answer is unclear.
+      const reason =
+        answer.reason === ADDRESS_CHANGED && row['reason'] === 'unclear' ? 'unclear' : answer.reason;
+      // Give a new address one immediate try, even for an alert close to expiry. Further changes back off.
+      const wait =
+        reason === ADDRESS_CHANGED && row['reason'] !== ADDRESS_CHANGED
+          ? 0
+          : Math.min(MOST_BACKOFF_MS, BACKOFF_MS * 2 ** Math.min(Number(row['tries']), 10));
+      this.#later(id, Math.max(answer.after ?? 0, wait), reason, true);
       // It ended meanwhile, and the Mac may show it all the same. It hears of the end when it listens again.
       if (answer.reason === UNHEARD)
         this.#h().store.tx((t) =>
@@ -890,22 +900,17 @@ export class Sender implements PushSender, NotifyPort {
   }
 
   /** A resend can claim an existing row under a different APNs id. Look up the claim by device and subject. */
-  #retryMessage(to: Address, subject: string): PushMessage | null {
+  #retryMessage(to: Address, subject: string): PushMessage | typeof ADDRESS_CHANGED | null {
     return this.#h().store.readTx((r) => {
       const sending = r
         .prepare("SELECT 1 FROM pushes WHERE device_id = ? AND subject = ? AND state = 'sending'")
         .get([to.deviceId, subject]);
       if (sending === undefined) return null;
       const current = addressOf(r, to.deviceId);
-      if (
-        current === null ||
-        current.token !== to.token ||
-        current.pushKey !== to.pushKey ||
-        current.environment !== to.environment ||
-        current.topic !== to.topic
-      )
-        return null;
-      return this.#message(r, subject, to.deviceId);
+      if (current === null) return null;
+      const message = this.#message(r, subject, to.deviceId);
+      if (message === null) return null;
+      return sameAddress(to, current) ? message : ADDRESS_CHANGED;
     });
   }
 
@@ -941,6 +946,7 @@ export class Sender implements PushSender, NotifyPort {
       try {
         const current = this.#retryMessage(to, subject);
         if (current === null) return { was: 'cancelled' };
+        if (current === ADDRESS_CHANGED) return { was: 'again', reason: ADDRESS_CHANGED };
         const badge = store.inbox(to.deviceId).badge;
         const fresh = { ...current, badge, ...(m.once ? { once: true } : {}) };
         return { payload: payloadOf(to, id, fresh, o.level) };
@@ -1194,6 +1200,16 @@ function isReplaced(r: Reader, id: string, isLikely: boolean): boolean {
     )
     .all([id]);
   return newer.some((n) => isLikely || (n['state'] === 'sent' && n['reason'] === null));
+}
+
+function sameAddress(to: Address, current: Address | null): boolean {
+  return (
+    current !== null &&
+    current.token === to.token &&
+    current.pushKey === to.pushKey &&
+    current.environment === to.environment &&
+    current.topic === to.topic
+  );
 }
 
 /** The newest address of the app on this phone. */

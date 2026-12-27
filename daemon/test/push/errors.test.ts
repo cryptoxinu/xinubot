@@ -45,6 +45,66 @@ test('PushErrors: a token that Apple no longer takes is made anew once', async (
   assert.match(JSON.stringify(await x.phone.call('GET', '/health')), /Apple does not accept the push key/);
 });
 
+for (const change of ['token', 'key', 'revoked', 'unregistered', 'private', 'expired', 'refused again'])
+  test(`PushRegistration: the phone registers during a provider refresh (${change})`, async (t) => {
+    const x = await pushLab(t);
+    const other = await x.add('cli');
+    await x.told(1);
+    const source = x.g.host.port('secretSource');
+    const get = source.get.bind(source);
+    const wait = Promise.withResolvers<void>();
+    const refresh = t.mock.method(source, 'get', async (name: string) => {
+      if (name === 'push.apns') await wait.promise;
+      return get(name);
+    });
+    const refused = { status: 403, reason: 'ExpiredProviderToken' };
+    x.apple.next.push(refused);
+    const thread = x.g.thread();
+    const expiresAt = x.g.clock.now() + (change === 'refused again' ? 60 : 1) * SECOND;
+    const body = { ...sample<ApprovalCard>('ApprovalCard'), expiresAt };
+    const card = putCard(x.g, thread, { kind: 'approval', body });
+    const row = () => x.g.rows('SELECT id, state, tries FROM pushes WHERE subject = ?', `card:${card}`)[0];
+    const id = row()?.['id'];
+    const original = `token-of-${x.phone.id}`;
+    const token = change === 'key' ? original : 'replacement-token';
+    try {
+      await until(() => refresh.mock.calls.some((c) => c.arguments[0] === 'push.apns'), 'provider refresh');
+      assert.equal(row()?.['state'], 'sending');
+      if (change === 'key') x.boxes.delete(x.phone.id);
+      await x.register(x.phone, token);
+      x.g.host.store.tx((tx) => {
+        tx.updateCard(card, { body: { ...body, summary: 'The current request' } });
+        if (change === 'revoked')
+          tx.prepare("UPDATE devices SET state = 'revoked' WHERE id = ?").run([x.phone.id]);
+        if (change === 'unregistered')
+          tx.prepare('DELETE FROM push_tokens WHERE device_id = ?').run([x.phone.id]);
+        if (change === 'private')
+          tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([other.id, thread]);
+      });
+      if (change === 'expired') await x.g.clock.advance(SECOND);
+      if (change === 'refused again') x.apple.next.push(refused);
+    } finally {
+      wait.resolve();
+    }
+    if (change === 'refused again') {
+      await until(() => row()?.['state'] === 'waiting' && row()?.['tries'] === 2);
+      assert.equal(x.apple.alerts.length, 3);
+      await x.g.clock.advance(10 * SECOND);
+    }
+    const sent = change === 'token' || change === 'key' || change === 'refused again';
+    await until(() => row()?.['state'] === (sent ? 'sent' : 'ended'));
+    await x.calm();
+    const requests = x.apple.alerts.slice(1);
+    const tokens =
+      change === 'refused again' ? [original, token, token] : sent ? [original, token] : [original];
+    assert.deepEqual(
+      requests.map((p) => [p.token, p.headers['apns-id'], p.headers['apns-collapse-id']]),
+      tokens.map((address) => [address, id, card]),
+    );
+    if (sent) assert.equal((await x.open(requests.at(-1) ?? assert.fail())).body, 'The current request');
+    else assert.equal(row()?.['tries'], 0);
+  });
+
 test('PushErrors: it is tried again after the time Apple names, or later each time, until its end', async (t) => {
   const x = await pushLab(t);
   const thread = x.g.thread();
