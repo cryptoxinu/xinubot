@@ -39,6 +39,8 @@ public final class Workspace {
   public let outbox: any Outbox
   public let live: LiveTexts
   public let connection: Connection
+  /// The owner's own numbers of Apple Health, and the switch for them.
+  public let healthDays: HealthDays
   public let news: News
   /// What the stream says of the house.
   public let house: HouseFeed
@@ -187,6 +189,8 @@ public final class Workspace {
       ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
+    healthDays = HealthDays(
+      engine: engine, store: store, outbox: outbox, reader: platform.health, now: now)
   }
 
   /// Not in front: the app was woken for a moment, and nobody looks at it.
@@ -227,6 +231,7 @@ public final class Workspace {
       noticePermission = await notices.permission()
     }
     await connection.open()
+    await healthDays.open()
     if let earlier {
       // Apart from the connection, which must not wait for a Mac that is gone.
       await engine.whenLive { [weak earlier] in
@@ -338,6 +343,7 @@ public final class Workspace {
     isClosed = true
     for task in watching { task.cancel() }
     connection.close()
+    healthDays.close()
     idling?.cancel()
     earlier?.close()
     registering?.cancel()
@@ -1167,6 +1173,7 @@ public final class Workspace {
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
     case .linkRelay: ("PUT /link/relay", [:])
+    case .healthKinds: ("PUT /health-days/kinds", [:])
     case .export(let export):
       (
         "POST /exports",

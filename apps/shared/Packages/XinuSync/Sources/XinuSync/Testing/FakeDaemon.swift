@@ -2,6 +2,7 @@
   import CryptoKit
   import Foundation
   import Synchronization
+  import XinuPlatform
   import XinuProtocol
   import XinuSigning
   import XinuStore
@@ -213,6 +214,8 @@
     public var bots: [BotRecord] = []
     /// The relays and the owner's choice. Nil: it knows no such route.
     public private(set) var link: LinkView?
+    /// The owner's numbers of Apple Health. Nil: it knows no such route.
+    public private(set) var health: FakeHealthDays?
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
     public private(set) var blobs: [Sha256: Data] = [:]
@@ -627,6 +630,18 @@
 
     /// No device hears of it.
     public func quietly(link: LinkView) { self.link = link }
+    public func quietly(health: FakeHealthDays?) { self.health = health }
+
+    /// What another device of the owner's does, or the purge.
+    public func turnHealthOff() {
+      if let state = health?.turnOff() { tell(state) }
+    }
+    public func purgeHealth(before first: OwnDay) {
+      if let state = health?.purge(before: first) { tell(state) }
+    }
+    private func tell(_ state: HealthState) {
+      append(.numbersChanged(NumbersChanged(state: state)), in: nil)
+    }
 
     public func run(
       _ id: RunId, _ state: RunState, needs: Needs? = nil, reason: String? = nil,
@@ -866,6 +881,10 @@
       case ("GET", "link", 1):
         guard let link else { throw refusal(.notFound) }
         return try json(link)
+      case ("GET", "health-days", 1):
+        guard let health else { throw refusal(.notFound) }
+        let today = CalendarDay.last(1, until: now(), in: .current)
+        return try json(health.answer(today: today.first?.name ?? ""))
       case ("GET", "update", _): return try json(update)
       case ("GET", "features", 1): return try json(FeaturesAnswer(features: features))
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
@@ -1248,6 +1267,7 @@
           if mandate.terms.isEmpty { (mandate.state, mandate.why) = (.suspended, "no_terms") }
         }
       case ("link", _): return try json(changeLink(words[1], fields, body, device))
+      case ("health-days", _): return try json(changeHealth(words, fields, body, device))
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       case ("bots", _): if let done = try change(bot: words, fields) { return done }
       case ("models", "choice"): return try choose(model: fields)
@@ -1360,6 +1380,24 @@
       try change(&mandates[index])
       mandates[index].revision += 1
       tell(mandates[index])
+    }
+
+    private func changeHealth(
+      _ words: [String], _ fields: JSONObject, _ body: Data, _ device: String
+    ) throws -> HealthState {
+      let new: HealthState?
+      switch words.last {
+      case "kinds":
+        guard case .healthKinds(let signed) = try owner(fields, [.healthKinds], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        new = health?.turnOn(signed)
+      case "off": new = health?.turnOff()
+      default: new = health?.take(try read(HealthDaysReport.self, body))
+      }
+      guard let new else { throw refusal(health == nil ? .notFound : .conflict) }
+      tell(new)
+      return new
     }
 
     /// As `daemon/src/link/choice.ts`.
