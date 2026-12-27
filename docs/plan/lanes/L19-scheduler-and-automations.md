@@ -336,7 +336,7 @@ state route without opening the app (L09b's notification category `reminder`).
 | Rule | |
 |---|---|
 | 33 | **A source's new position and its firings are written in one transaction**, by `fire`. A crash leaves both or neither. `poll` runs outside the transaction, and its answer is dropped if the stored state has changed since. |
-| 34 | Events are untrusted input with the labels of their source. An account, tracker or folder of another space than `delivery.space` is refused when the automation is saved, and again at firing. |
+| 34 | Events are untrusted input with the labels of their source. A message whose source names its conversation brings that conversation and not its whole account, so its answer there is not held for the rest of the mailbox (CHANGES 1408); any other event of an account brings the account. An account, tracker or folder of another space than `delivery.space` is refused when the automation is saved, and again at firing. |
 | 35 | **Group.** Any member may fire. The first firing starts at once. Those within the group window of section 11 are folded into one follow-up, due when the window and the run have both ended. |
 | 36 | **`message` and `calendar`.** The source is a connector lane's. Without one, enabling answers `unsupported`. An account that needs sign-in or is paused gives the hold `account:<id>` and is not a failure. |
 | 37 | **`tracker`** fires on `record.changed` rows that match `when`. The run gets the current rows that match when it starts, at most 200 and the count, so a folded or late firing hides nothing. Its own changes are ignored. |
