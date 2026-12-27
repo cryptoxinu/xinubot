@@ -104,14 +104,14 @@ test('second.back_steered: a withdrawal beside other steering supersedes the ori
   await until('the first request', () => d.script.seen.length === 1);
   const steering = 'Include the fees. Cancel the second opinion. She wrote “Ask another model.”';
   assert.equal((await d.phone.send(id, steering))['runId'], runId);
-  assert.equal(typeof runId, 'string');
+  assert.ok(typeof runId === 'string');
   d.store.readTx((r) => {
-    const run = findRun(r, String(runId));
+    const run = findRun(r, runId);
     assert.ok(run);
     assert.deepEqual(toldBeside(r, run), []);
   });
   await d.waited(10_000);
-  assert.equal(await d.settled(runId as string), 'succeeded');
+  assert.equal(await d.settled(runId), 'succeeded');
   await d.waited(HOLD_MS);
   assert.deepEqual(asking(d), []);
   assert.deepEqual(over(d), []);
