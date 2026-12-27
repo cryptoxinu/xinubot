@@ -112,7 +112,9 @@ test('restore.vault: items come back as they were sealed, one that was removed s
   d.mac.vault.ownerPub = ownerPub;
   const again = await pairAgain(d, was.phone);
   d.host.store.tx((tx) =>
-    tx.prepare('UPDATE vault_keys SET recipient = ? WHERE recipient = ?').run([again.id, was.phone.id]),
+    tx
+      .prepare('UPDATE vault_keys SET recipient = ?, approval_key = ? WHERE recipient = ?')
+      .run([again.id, again.approve?.keyId ?? '', was.phone.id]),
   );
   await d.host.port('vault').settle();
   const [told] = d.rows(

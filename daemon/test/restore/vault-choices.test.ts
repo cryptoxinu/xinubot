@@ -101,10 +101,17 @@ test('daemon.vault_restore: on another Mac nothing is released without the devic
   const shut = await listed(phone);
   assert.deepEqual([shut.opens, shut.setUp], [false, true]);
   await assert.rejects(vaultOwner(phone, vault, old).setUp(), { code: 'needs_device' });
-  // The device keeps its id once it is paired again with the key that it had (L88a).
-  d.host.store.tx((tx) =>
-    tx.prepare('UPDATE vault_keys SET recipient = ? WHERE recipient = ?').run([phone.id, was.phone.id]),
-  );
+  // As if the paper key had let it in: a wrap is for one device and for the approval key that it has now (VR-9), and
+  // pairing again makes a new one.
+  const letIn = (approvalKey: string | undefined): void =>
+    d.host.store.tx((tx) =>
+      tx
+        .prepare('UPDATE vault_keys SET recipient = ?1, approval_key = ?2 WHERE recipient IN (?1, ?3)')
+        .run([phone.id, approvalKey ?? '', was.phone.id]),
+    );
+  letIn(was.phone.approve?.keyId);
+  assert.equal((await listed(phone)).opens, false, 'the wrap of its former approval key counts for nothing');
+  letIn(phone.approve?.keyId);
   const owner = vaultOwner(phone, vault, old);
   const before = await listed(phone);
   assert.deepEqual(
