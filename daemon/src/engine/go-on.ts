@@ -520,8 +520,9 @@ function asksTooLittle(e: Engine, t: Tx, run: Run): boolean {
 function drawAnew(e: Engine, t: Tx, run: Run, why: HoldReason): void {
   const card = openHold(t, run.id);
   if (card === null) return;
-  const { raise: _, ...rest } = card.body;
-  const now: NoticeCard = { ...rest, ...holdBody(e, t, run, why, refusalOf(e, t, run, why)) };
+  const said = holdBody(e, t, run, why, refusalOf(e, t, run, why));
+  const now: NoticeCard = { ...card.body, ...said };
+  if (said.raise === undefined) delete now.raise;
   const figures = ({ text, actions, raise }: NoticeCard): Json =>
     [text.slice(text.lastIndexOf(WAITS)).replace(/^.*?\. /, ''), actions, raise ?? null] as unknown as Json;
   if (!sameJson(figures(now), figures(card.body))) t.updateCard(card.id, { body: now });
