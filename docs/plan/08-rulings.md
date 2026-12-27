@@ -4465,7 +4465,9 @@ products of this kind. A task run is therefore held by a plan that lives outside
    says in one sentence why, lists what is missing, and offers how to go on: "Go on", "Sign in", "Without it". A
    budget, a deadline, a limit and a block end as `partly`, never as an answer that looks whole. A run that has reached
    none of the task's places is never `done`, whatever it says and however short it was; each place that was not reached
-   is named in his words. Work that others still have in hand is reported when they are ready.
+   is named in his words. Work that others still have in hand is reported when they are ready. An answer that came
+   without any work on a task that was meant has one line under it: nothing was done for it. Talk of a task, as a
+   question that the bot answers by itself, has none.
 8. **Long plans** run in the legs of R-338. The plan row is the checkpoint, so a kill or a restart goes on at the
    step it was at.
 9. **Gate:** a plan of 300 steps with 12 rules, six compactions, two kills and four children: the rules stand byte

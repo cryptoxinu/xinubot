@@ -19,6 +19,7 @@ import {
   endOf,
   hasOpenStep,
   missingLines,
+  nothingDone,
   wordsAtEnd,
 } from './closing.ts';
 import { offerToGoOn } from './offer.ts';
@@ -83,6 +84,14 @@ function isAskedFor(r: Reader, runId: string, { row, task }: AtWork): boolean {
   const said = [...meant(words.join(' '))];
   return all.length > 0 && said.every((w) => known.has(w));
 }
+/**
+ * Whether the task was meant at all, where more was said than its name: the bot took it up, or the owner's words name it
+ * and are no question. "How much was the van hire?" is talk of it.
+ */
+const isMeant = (r: Reader, runId: string): boolean =>
+  r
+    .prepare("SELECT 1 FROM steps WHERE run_id = ? AND tool = 'skill' AND operation = 'load' LIMIT 1")
+    .get([runId]) !== undefined || wordsThatBegan(r, runId)?.endsWith('?') === false;
 /** Whether others still work on what a run of this work has given away, but for the run that is just ending. */
 const isWithOthers = (r: Reader, { rootId }: Pick<Run, 'rootId'>, ending: string): boolean =>
   r
@@ -135,6 +144,8 @@ interface Said {
   canLeaveOut: boolean;
   /** Another run of this talk had left it to others, so this one is not the one to go on. */
   wasLeft?: boolean;
+  /** One word beside an answer. Nobody is asked whether to go on. */
+  isAside?: true;
 }
 const hasReason = ({ row }: AtWork, { sources }: Closing): boolean =>
   [...(row.reached?.steps ?? []), ...sources].some((x) => x.why !== undefined);
@@ -214,7 +225,15 @@ export function closeRunOf(t: Tx, view: View, runId: string, over: RunIsOver, no
     if (waits || wasLeft) writeNote(t, x.row, { waits: waits ? true : undefined });
     if (waits || isUnmeant(t, x.row.runId, x.task)) continue;
     // One that was not begun says something only when it broke off without a word of anybody.
-    if (!isWorked && (isStopped || isWell || hasSpoken(t, runId))) continue;
+    if (!isWorked && (isStopped || isWell || hasSpoken(t, runId))) {
+      // An answer about a task that was meant could be taken for its result.
+      if (end !== 'done' && isOrder && hasAnswered && !isPart && isMeant(t, runId))
+        all.push({
+          ...{ row: x.row, words: nothingDone(x.task) },
+          ...{ isDone: false, canLeaveOut: false, isAside: true },
+        });
+      continue;
+    }
     if (isPart || !run.attended) {
       // Nobody waits here for a word that all is well, and whoever stopped it knows.
       if (end === 'done' || isStopped) continue;
@@ -254,7 +273,7 @@ export function closeRunOf(t: Tx, view: View, runId: string, over: RunIsOver, no
     run,
     all.map((x) => x.words),
   );
-  const open = all.find((x) => !x.isDone && x.wasLeft !== true);
+  const open = all.find((x) => !x.isDone && x.wasLeft !== true && x.isAside !== true);
   if (open !== undefined)
     offerToGoOn(t, run, over, { row: open.row, canLeaveOut: all.some((x) => x.canLeaveOut) });
 }
