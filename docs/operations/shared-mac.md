@@ -20,7 +20,7 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
   the moment" then, and the work goes on later.
 - **Disk.** The data has a volume of its own. macOS keeps 20 GB for it even when everything else is full, and lets it grow to
   40 GB at most. The bot's own computer gets a second one, of 64 GB, if 204 GB are free at the setup. macOS keeps all of it, because a
-  write that finds no room would harm that computer's disk; so the Mac shows 64 GB less as free from then on. With less than 204 the setup says
+  write that finds no room would harm that computer's disk; so 64 GB less are shown as free from then on. With less than 204 the setup says
   in one line that this computer comes later. Everything else works without it. When there is room, run the same command again;
   it says how much is needed. It asks for your password again, because only an administrator can make a volume. macOS sets no limit for the rest of its account. Only the settings of the app and what macOS itself writes for
   an account lie there; what Xinu Bot makes, loads and stores goes to the volume.
