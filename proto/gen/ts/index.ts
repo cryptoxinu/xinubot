@@ -5415,6 +5415,7 @@ export interface SystemView {
   inputs: string[];
   steps: SystemStep[];
   book?: SystemBook;
+  closedBooks?: SystemBook[];
   canRollBack: boolean;
   threadId?: ThreadId;
   removedAt?: Millis;
@@ -5442,6 +5443,7 @@ export interface SystemAnswer {
 export interface SystemStateRequest {
   clientOpId: ClientOpId;
   state: "pause" | "resume" | "stop" | "rollback" | "remove" | "restore";
+  evenSo?: boolean;
 }
 
 export interface SystemStateAnswer {

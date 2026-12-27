@@ -5292,11 +5292,12 @@ public struct SystemView: Codable, Sendable, Equatable {
   public var inputs: [String]
   public var steps: [SystemStep]
   public var book: SystemBook?
+  public var closedBooks: [SystemBook]?
   public var canRollBack: Bool
   public var threadId: ThreadId?
   public var removedAt: Millis?
 
-  public init(bot: Slug, slug: Slug, name: String, purpose: String, space: Slug, version: Int, digest: String, state: State, health: Health, healthWords: String? = nil, since: Millis, why: Why, inputs: [String], steps: [SystemStep], book: SystemBook? = nil, canRollBack: Bool, threadId: ThreadId? = nil, removedAt: Millis? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, purpose: String, space: Slug, version: Int, digest: String, state: State, health: Health, healthWords: String? = nil, since: Millis, why: Why, inputs: [String], steps: [SystemStep], book: SystemBook? = nil, closedBooks: [SystemBook]? = nil, canRollBack: Bool, threadId: ThreadId? = nil, removedAt: Millis? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
@@ -5312,6 +5313,7 @@ public struct SystemView: Codable, Sendable, Equatable {
     self.inputs = inputs
     self.steps = steps
     self.book = book
+    self.closedBooks = closedBooks
     self.canRollBack = canRollBack
     self.threadId = threadId
     self.removedAt = removedAt
@@ -5478,10 +5480,12 @@ public struct SystemAnswer: Codable, Sendable, Equatable {
 public struct SystemStateRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var state: State
+  public var evenSo: Bool?
 
-  public init(clientOpId: ClientOpId, state: State) {
+  public init(clientOpId: ClientOpId, state: State, evenSo: Bool? = nil) {
     self.clientOpId = clientOpId
     self.state = state
+    self.evenSo = evenSo
   }
 
   public enum State: OpenEnum {

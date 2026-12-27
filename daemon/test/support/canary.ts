@@ -101,7 +101,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
     ...{ bot: 'primary', slug: 'planted', side: 'buy', state: 'open' },
     ...{ quantity: 1, limit_micro: 1, fill_micro: 1, cost_micro: 1 },
   },
-  system_marks: { bot: 'primary', slug: 'planted', kind: 'mark', micro: 1 },
+  system_marks: { bot: 'primary', slug: 'planted', kind: 'mark', micro: 1, per: 1 },
   contact_times: { kind: 'mail' },
   extracted_items: { kind: 'mail', state: 'done' },
   doc_files: { kind: 'xlsx' },
