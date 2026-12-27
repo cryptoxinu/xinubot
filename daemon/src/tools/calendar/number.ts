@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ActionState } from '@xinu/proto';
+import type { Account } from '../../connections/types.ts';
 import type { EventDraft, EventTime } from '../../connectors/calendar/index.ts';
 import { plainText } from '../../connectors/calendar/like.ts';
 import { utcOf } from '../../connectors/calendar/time.ts';
@@ -39,15 +40,16 @@ export interface Try {
   /** When it went out, or was wanted. */
   at: number;
 }
+type Owner = Pick<Account, 'id' | 'binding'>;
 const MOST_TRIES = 50;
-export const triesOf = (r: Reader, account: string, kind: string): Try[] =>
+export const triesOf = (r: Reader, { id, binding }: Owner, kind: string): Try[] =>
   r
     .prepare(
       `SELECT id, state, json_extract(target, '$.mark') AS mark, ifnull(dispatched_at, created_at) AS at FROM actions
-       WHERE tool = 'calendar' AND operation = 'create' AND account = ?
+       WHERE tool = 'calendar' AND operation = 'create' AND account = ? AND binding = ?
          AND substr(json_extract(target, '$.mark'), 1, ?) = ? ORDER BY rowid DESC LIMIT ?`,
     )
-    .all([account, kind.length, kind, MOST_TRIES])
+    .all([id, binding, kind.length, kind, MOST_TRIES])
     .map((x) => ({
       ...{ id: String(x['id']), state: String(x['state']) as ActionState },
       ...{ mark: String(x['mark']), at: Number(x['at']) },
@@ -61,31 +63,39 @@ export const isOpen = ({ state }: Pick<Try, 'state'>): boolean =>
 
 // -- Numbers that are used up: the event was made and deleted, and the service takes them for no other one
 
-const stream = (mark: string): string => `spent:${mark}`;
+const stream = (binding: number, mark: string): string => `spent:${binding}:${mark}`;
 /** So long this is kept. After that the service says it once more. */
 const KEPT_MS = 60 * 24 * 60 * 60_000;
 
-export function noteSpent(t: Tx, account: string, mark: string, by: string, now: number): void {
+/** Keep the binding of the write even when its answer comes after another sign-in. */
+export function noteSpent(t: Tx, owner: Owner, mark: string, by: string, now: number): void {
   t.prepare(
     'INSERT OR IGNORE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
-  ).run([account, stream(mark), JSON.stringify({ by }), now]);
+  ).run([owner.id, stream(owner.binding, mark), JSON.stringify({ by }), now]);
 }
 /** By which try it was found out, and when. */
-function spentAt(r: Reader, account: string, mark: string): { by: string; at: number } | null {
+function spentAt(r: Reader, { id, binding }: Owner, mark: string): { by: string; at: number } | null {
+  // Older cursors name only the action that learned of the deletion. It still names the binding.
   const row = r
-    .prepare('SELECT position, created_at FROM cursors WHERE account_id = ? AND stream = ?')
-    .get([account, stream(mark)]);
+    .prepare(
+      `SELECT position, created_at FROM cursors WHERE account_id = ?1 AND stream = ?2
+       UNION ALL
+       SELECT c.position, c.created_at FROM cursors c JOIN actions a ON a.id = (c.position ->> '$.by')
+       WHERE c.account_id = ?1 AND c.stream = ?3 AND a.account = ?1 AND a.binding = ?4
+         AND a.tool = 'calendar' AND a.operation = 'create' LIMIT 1`,
+    )
+    .get([id, stream(binding, mark), `spent:${mark}`, binding]);
   if (row === undefined) return null;
   return { ...(JSON.parse(String(row['position'])) as { by: string }), at: Number(row['created_at']) };
 }
 /** The number that holds for this one now. */
-export function numberNow(r: Reader, account: string, mark: string): string {
+export function numberNow(r: Reader, account: Owner, mark: string): string {
   let now = mark;
   while (spentAt(r, account, now) !== null) now = nextNumber(now);
   return now;
 }
 /** Every number that a try with this one can have gone out with. */
-export function numbersOf(r: Reader, account: string, mark: string): string[] {
+export function numbersOf(r: Reader, account: Owner, mark: string): string[] {
   const all = [mark];
   for (let now = mark; spentAt(r, account, now) !== null;) all.push((now = nextNumber(now)));
   return all;
@@ -93,7 +103,7 @@ export function numbersOf(r: Reader, account: string, mark: string): string[] {
 /** Whether what this try has made was deleted before a later one of the same found that out. */
 export function isSpentBefore(
   r: Reader,
-  account: string,
+  account: Owner,
   mark: string,
   a: { id: string; at: number },
 ): boolean {
