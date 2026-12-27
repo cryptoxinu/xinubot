@@ -33,12 +33,21 @@ function forget(t: Tx, chats: readonly string[], imports: string): void {
   for (const chat of chats) gone.run([imports, chat]);
 }
 
-/** What goes with an import, also while the module that reads such folders is off. The keys stay: nothing comes back. */
+/**
+ * What goes with an import, also while the module that reads such folders is off. The keys stay: nothing comes back. The
+ * list from which its conversations were kept remembers that they are gone, and does not offer them once more.
+ */
 export function purgeImports(t: Tx, imports: string[]): void {
   const mark = t.prepare(
     `UPDATE imports SET source_blob = NULL, report = '{}', state = iif(state = 'reading', 'failed', state) WHERE id = ?`,
   );
-  for (const id of imports) mark.run([id]);
+  const isGone = t.prepare(
+    `UPDATE imports SET report = json_set(report, '$.chatsGone', json('true')) WHERE report ->> '$.chatsBy' = ?`,
+  );
+  for (const id of imports) {
+    isGone.run([id]);
+    mark.run([id]);
+  }
   const refs = JSON.stringify(imports);
   forget(t, chatsWhere(t, OF_IMPORTS, refs), refs);
 }

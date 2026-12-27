@@ -19,7 +19,10 @@ function foundIn(items: readonly ReportItem[], chats?: ChatSum): FoundCounts {
 /** The whole account of an import: every file that was found, with what became of it (rule 19). */
 export function reportOf(
   items: readonly ReportItem[],
-  o: Pick<ImportReport, 'importId' | 'startedAt' | 'dryRun' | 'partial' | 'space' | 'chats'>,
+  o: Pick<
+    ImportReport,
+    'importId' | 'startedAt' | 'dryRun' | 'partial' | 'space' | 'chats' | 'error' | 'message'
+  >,
 ): ImportReport {
   const totals: Record<Outcome, number> = { proposed: 0, unchanged: 0, skipped: 0 };
   const bySkip: Partial<Record<SkipReason, number>> = {};

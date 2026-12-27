@@ -9,6 +9,7 @@ import type { ProposalDraft, Proposals } from '../proposals.ts';
 import { hasOddCharacters } from './convert/memory.ts';
 import { Keys } from './keys.ts';
 import type { Clean, Sealing } from './sealing.ts';
+import type { Told } from './told.ts';
 import type { ReportItem, SkipReason } from './types.ts';
 
 /** An entry of the report before it is known what became of it. */
@@ -30,6 +31,7 @@ export interface AskingParts {
   proposals: () => Proposals;
   clock: Clock;
   sealing: Sealing;
+  told: Told;
   importId: string;
   space: string;
   isDry: boolean;
@@ -71,20 +73,22 @@ export class Asking {
       'proposalId' in before && before.proposalId !== undefined ? { proposalId: before.proposalId } : {};
     if (before.was === 'new') return key;
     if (before.was === 'gone') return { ...skip(item, before.reason), ...id };
-    return { ...item, outcome: before.was === 'asked' ? 'proposed' : 'unchanged', ...id };
+    if (before.was === 'there') return { ...item, outcome: 'unchanged', ...id };
+    return this.#o.told.before(item, before.proposalId) ?? { ...item, outcome: 'proposed', ...id };
   }
 
   /**
    * Asks for one thing. `texts`: what of it goes through the vault first; `make` gets them clean, in the transaction that
-   * also keeps the key.
+   * also keeps the key. `whole`: all that the report says with it, as of the other files of a bot.
    */
   async one(
     item: About,
     what: Identity,
     texts: readonly { path: string; text: string }[],
     make: (t: Tx, texts: string[]) => Asked,
+    whole: (item: ReportItem) => readonly ReportItem[] = (one) => [one],
   ): Promise<ReportItem> {
-    const { store, sealing, isDry } = this.#o;
+    const { store, sealing, told, isDry } = this.#o;
     const odd = texts.some((x) => hasOddCharacters(x.text)) ? [ODD] : [];
     const said = { ...item, notes: [...item.notes, ...odd] };
     const key = store().readTx((r) => this.known(r, said, what));
@@ -94,7 +98,7 @@ export class Asking {
       for (const { path, text } of texts) clean.push(await sealing.of(path, text));
       const notes = [...said.notes, ...new Set(clean.flatMap((c) => c.notes))];
       if (isDry) return { ...said, notes, outcome: 'proposed' };
-      return store().tx((t) => {
+      return told.tx((t): ReportItem => {
         // Home validation and proposal validation both inspect the same note. Share only this synchronous reading.
         const made = reading(() =>
           make(
@@ -108,7 +112,7 @@ export class Asking {
           ...{ ...said, outcome: 'proposed', proposalId: made.id, notes: [...notes, ...(made.notes ?? [])] },
           ...(made.target === undefined ? {} : { target: made.target }),
         };
-      });
+      }, whole);
     } catch (e) {
       await sealing.undo(clean);
       return refused(said, e);
@@ -129,33 +133,6 @@ export class Asking {
     });
   }
 
-  /**
-   * What this import had asked for before the program stopped, without those in `told`. One that ends before it is there
-   * again would otherwise leave them on no list. `name`: of what was handed over, for a thing that names no file.
-   */
-  askedBefore(name: string, told: readonly ReportItem[]): ReportItem[] {
-    const { store, importId } = this.#o;
-    const there = new Set(told.map((i) => i.proposalId));
-    return store()
-      .readTx((r) =>
-        r
-          .prepare(
-            `SELECT p.id, p.kind, p.target, p.source ->> '$.path' AS path
-             FROM import_items i JOIN proposals p ON p.id = i.proposal_id
-             WHERE i.import_id = ? AND p.state = 'open' ORDER BY p.id`,
-          )
-          .all([importId]),
-      )
-      .flatMap((x): ReportItem[] => {
-        const as = ASKED_AS[String(x['kind'])];
-        const proposalId = String(x['id']);
-        if (as === undefined || there.has(proposalId)) return [];
-        const source = typeof x['path'] === 'string' ? x['path'] : name;
-        const target = String(x['target']);
-        return [{ source, ...as, outcome: 'proposed', target, proposalId, notes: [] }];
-      });
-  }
-
   /** Those that wait on a path or below it, with the file that each came from. */
   waitingOn(r: Reader, target: string): { id: string; source: string | null }[] {
     return r
@@ -169,16 +146,6 @@ export class Asking {
       .map((x) => ({ id: String(x['id']), source: typeof x['path'] === 'string' ? x['path'] : null }));
   }
 }
-/** What a proposal of an import is on its list. */
-const ASKED_AS: Readonly<Partial<Record<string, Pick<ReportItem, 'kind' | 'as'>>>> = {
-  bot: { kind: 'identity', as: 'bot' },
-  soul: { kind: 'identity', as: 'bot' },
-  fact: { kind: 'core_memory', as: 'fact' },
-  memory_file: { kind: 'note', as: 'note' },
-  skill: { kind: 'skill', as: 'task' },
-  automation: { kind: 'schedule', as: 'routine' },
-  audience: { kind: 'people', as: 'person' },
-};
 const ODD = 'it holds characters that nobody sees or that turn the line around; read it with care';
 
 /** What a text that cannot be taken says in the report. What stops the whole import goes on. */

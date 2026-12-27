@@ -5,7 +5,7 @@ import { type About, skip } from '../asking.ts';
 import type { Sorted } from '../classify.ts';
 import type { Clean, Sealing } from '../sealing.ts';
 import { LIMITS } from '../sorting.ts';
-import type { ChatSum, ReportItem } from '../types.ts';
+import { type ChatSum, type ReportItem, whyEnded } from '../types.ts';
 import type { KeptMessage } from './index.ts';
 import { type OldChat, type OldMessage, chatsIn } from './recognise.ts';
 import type { ChatStore } from './store.ts';
@@ -25,6 +25,8 @@ export interface OldChatsParts {
   turn: () => void;
   /** Whether an error is a fault in one file alone, which the log keeps. Any other ends the import. */
   isFault: (e: unknown) => boolean;
+  /** Whether the import that has counted the conversations could not read this file either. */
+  wasUnread: (path: string) => boolean;
   space: string;
   zone: string;
   /** What the bots of the old assistant were called. */
@@ -40,6 +42,13 @@ export class OldChats {
   #batch: { message: KeptMessage; clean: Clean }[] = [];
   #size = 0;
   readonly #met = new Set<string>();
+  /** They are being kept, and not only counted. */
+  #keeps = false;
+  /** The conversations of the file that is being kept now. */
+  #open: readonly Named[] = [];
+  /** The reader of a form is at work. What it breaks on, it breaks on every time. */
+  #isShaping = false;
+  #isPartial = false;
 
   constructor(p: OldChatsParts) {
     this.#p = p;
@@ -61,9 +70,16 @@ export class OldChats {
     });
   }
 
+  /** A file that was counted did not come over as a whole, so it is worth another tap. */
+  get isPartial(): boolean {
+    return this.#isPartial;
+  }
+
   async keep(files: readonly Sorted[]): Promise<void> {
+    this.#keeps = true;
     await this.#each(files, async (f, chats) => {
       this.#count(chats);
+      this.#open = chats;
       const became = new Set<'kept' | 'there' | 'forgotten' | 'secret'>();
       for (const chat of chats) became.add(await this.#keepOne(chat));
       // Finish the file before checking room for the next one. A stop must not lose its pending vault writes.
@@ -93,40 +109,77 @@ export class OldChats {
     take: (f: Sorted, chats: Named[]) => Promise<ReportItem>,
   ): Promise<void> {
     let bytes = 0;
-    for (const f of newestFirst(files)) {
-      this.#p.turn();
-      bytes += f.entry.size;
-      if (bytes > LIMITS.chats || this.#met.size >= LIMITS.chatCount) {
-        this.sum.leftOut++;
-        this.#items.push(
-          skip(aboutOf(f), 'over_limit', 'the newest ones come first, and there was no more room'),
-        );
-        continue;
+    const all = newestFirst(files);
+    const { store, chats } = this.#p;
+    const isAgain = this.#keeps && store().readTx((r) => chats.kept(r)).chats > 0;
+    for (const [n, f] of all.entries())
+      try {
+        this.#open = [];
+        this.#p.turn();
+        bytes += f.entry.size;
+        if (bytes > LIMITS.chats || this.#met.size >= LIMITS.chatCount) {
+          this.sum.leftOut++;
+          this.#items.push(
+            skip(aboutOf(f), 'over_limit', 'the newest ones come first, and there was no more room'),
+          );
+          continue;
+        }
+        this.#items.push(await this.#safely(f, take));
+        await othersFirst();
+      } catch (e) {
+        // Each file that it did not come to is named, and of the one that it was in how much is here.
+        const some = isAgain ? ['what came of it before the program stopped is here'] : [];
+        for (const [i, x] of all.slice(n).entries()) {
+          const about = aboutOf(x);
+          const notes = [...about.notes, ...(i === 0 && this.#open.length > 0 ? this.#partNow() : some)];
+          this.#items.push(skip({ ...about, notes }, 'not_reached', whyEnded(e)));
+        }
+        throw e;
       }
-      this.#items.push(await this.#safely(f, take));
-      await othersFirst();
-    }
+  }
+  /** How much there is of a file that has ended in the middle. */
+  #partNow(): string[] {
+    const { store, chats } = this.#p;
+    const next = store().readTx((r) => this.#open.map((c) => chats.nextOf(r, c.key) ?? 0));
+    const here = this.#open.reduce((n, c, i) => n + Math.min(next[i] ?? 0, c.said.length), 0);
+    const all = this.#open.reduce((n, c) => n + c.said.length, 0);
+    return here === 0 ? [] : [`${here} of its ${all} messages are here`];
   }
 
-  /** A file that cannot be taken apart is told as that, and the others go on. */
+  /**
+   * A file that cannot be taken apart is told as that, and the others go on. One that was counted and could only not be
+   * kept makes the import partial, so that it can come with the next tap.
+   */
   async #safely(f: Sorted, take: (f: Sorted, chats: Named[]) => Promise<ReportItem>): Promise<ReportItem> {
     try {
       return await this.#file(f, take);
     } catch (e) {
+      const isBroken = this.#isShaping || !this.#keeps;
+      this.#isShaping = false;
       // What the vault holds for messages that nobody writes any more goes again.
       const left = this.#batch.map((b) => b.clean);
       [this.#batch, this.#size] = [[], 0];
       await this.#p.sealing.undo(left);
       if (!this.#p.isFault(e)) throw e;
-      return skip(aboutOf(f), 'invalid', 'it could not be taken apart');
+      if (isBroken) return skip(aboutOf(f), 'invalid', 'it could not be taken apart');
+      this.#isPartial = true;
+      const about = aboutOf(f);
+      const notes = [...about.notes, ...this.#partNow()];
+      return skip({ ...about, notes }, 'unreadable', 'it could not be kept this time');
     }
   }
 
   async #file(f: Sorted, take: (f: Sorted, chats: Named[]) => Promise<ReportItem>): Promise<ReportItem> {
     const text = await this.#p.read(f);
-    if (typeof text !== 'string') return text;
     const { entry } = f;
+    if (typeof text !== 'string') {
+      if (this.#keeps && text.reason === 'unreadable' && !this.#p.wasUnread(entry.path))
+        this.#isPartial = true;
+      return text;
+    }
+    this.#isShaping = true;
     const all = await chatsIn(entry.path, text, this.#p.names);
+    this.#isShaping = false;
     if (all === null) return skip(aboutOf(f), 'unsupported_format', 'no conversation that can be read here');
     this.sum.dropped += all.reduce((n, c) => n + c.dropped, 0);
     const room = LIMITS.chatCount - this.#met.size;

@@ -4,8 +4,10 @@ import type { idMaker } from '../../ids.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import { Registry } from '../../registry.ts';
+import { SWEEP_AGE_MS } from '../../store/blobs.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import type { Reader } from '../../engine/rows.ts';
+import type { ReportItem } from './types.ts';
 
 export type ImportState = 'reading' | 'ready' | 'failed';
 export interface ImportJob {
@@ -37,6 +39,8 @@ export interface Importers {
   again(kind: ImportKind): Promise<void>;
   /** Before a stop: those that take long end at the next file, and go on at the next start. */
   close(): Promise<void>;
+  /** Forgets what names the folder or the archive of an import that has been over for a day, whoever still wants it. */
+  tidy(kind: ImportKind): void;
 }
 /** The reason of a signal that a stop of the program has aborted, and not the owner. */
 export const CLOSING = 'closing';
@@ -51,6 +55,42 @@ const importers = new Registry<ImportKind, Importer>('importer');
 /** Whether an import still goes on. A purge ends one from outside, also while it is read. */
 export const isReading = (r: Reader, id: string): boolean =>
   r.prepare("SELECT 1 AS n FROM imports WHERE id = ? AND state = 'reading'").get([id]) !== undefined;
+/** Whether the owner has had it purged. One that was read for a moment has at least an empty list. */
+export const isPurged = (r: Reader, id: string): boolean =>
+  r.prepare("SELECT 1 AS n FROM imports WHERE id = ? AND state <> 'reading' AND report = '{}'").get([id]) !==
+  undefined;
+/** Whether something else than a purge has ended it while it was read, as a value does that is taken back. Its list stays. */
+export const isCutOff = (r: Reader, id: string): boolean =>
+  r
+    .prepare(
+      "SELECT 1 AS n FROM imports WHERE id = ? AND state = 'failed' AND json_type(report, '$.items') = 'array'",
+    )
+    .get([id]) !== undefined;
+
+/** What was handed over for it, with the name of the folder and of the device, goes. */
+export function forgetInput(t: Tx, blobs: BlobStore, id: string): void {
+  const blob = t.prepare('SELECT source_blob FROM imports WHERE id = ?').get([id])?.['source_blob'];
+  if (typeof blob !== 'string') return;
+  t.prepare('UPDATE imports SET source_blob = NULL WHERE id = ?').run([id]);
+  blobs.dropNow(t, blob);
+}
+/** What an import has said while it was read, and the files that it was in the middle of. */
+export function savedOf(r: Reader, id: string): { items: ReportItem[]; inside: string[] } {
+  const report = r.prepare('SELECT report FROM imports WHERE id = ?').get([id])?.['report'];
+  const { items = [], inside = [] } = JSON.parse(String(report ?? '{}')) as {
+    items?: ReportItem[];
+    inside?: string[];
+  };
+  return { items, inside };
+}
+/** What a report says of an error that has ended the import. */
+export const faultOf = (e: unknown): { error: string; message: string; details?: JsonObject } =>
+  e instanceof XinuError
+    ? {
+        ...{ error: e.code, message: e.message },
+        ...(e.details === undefined ? {} : { details: e.details }),
+      }
+    : { error: 'internal', message: 'the import failed' };
 
 export interface ImportParts {
   store: () => Store;
@@ -102,7 +142,13 @@ export class Imports implements Importers {
   }
 
   read(r: Reader, id: string): { id: string; kind: ImportKind; state: ImportState; report: Json } {
-    const row = r.prepare('SELECT id, kind, state, report FROM imports WHERE id = ?').get([id]);
+    // While it is read, what it has said so far is its own. Whoever asks meanwhile only wants to know whether it is over.
+    const row = r
+      .prepare(
+        `SELECT id, kind, state, iif(state = 'reading', json_remove(report, '$.items', '$.inside'), report) AS report
+         FROM imports WHERE id = ?`,
+      )
+      .get([id]);
     if (row === undefined) throw new XinuError('not_found', 'no such import');
     return {
       ...{ id, kind: row['kind'] as ImportKind, state: row['state'] as ImportState },
@@ -152,6 +198,23 @@ export class Imports implements Importers {
     await Promise.all(long.map((x) => x.done));
   }
 
+  tidy(kind: ImportKind): void {
+    if (importers.get(kind)?.readOnce !== true) return;
+    const { store, clock, blobs } = this.#o;
+    const old = store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT id FROM imports WHERE kind = ? AND state <> 'reading' AND source_blob IS NOT NULL
+             AND created_at <= ?`,
+        )
+        .all([kind, clock.now() - SWEEP_AGE_MS]),
+    );
+    if (old.length > 0)
+      store().tx((t) => {
+        for (const { id } of old) forgetInput(t, blobs(), String(id));
+      });
+  }
+
   /** Reads it, unless that is done or under way. It never throws: what went wrong stands in the report. */
   go(id: string): Promise<void> {
     const there = this.#running.get(id);
@@ -180,7 +243,9 @@ export class Imports implements Importers {
     this.#running.get(id)?.stop.abort();
     const isOpen = this.#o.store().tx((t) => {
       if (!isReading(t, id)) return false;
-      t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([JSON.stringify({ stopped: true }), id]);
+      t.prepare("UPDATE imports SET report = json_set(report, '$.stopped', json('true')) WHERE id = ?").run([
+        id,
+      ]);
       return true;
     });
     if (isOpen) void this.go(id);
@@ -194,18 +259,15 @@ export class Imports implements Importers {
     const importer = importers.get(row['kind'] as ImportKind);
     const report: ImportJob['report'] = (r, state, { also, keepsInput } = {}) =>
       this.#o.store().tx((t) => {
-        // It was purged meanwhile, and nothing of it is told any more.
-        if (!isReading(t, id)) return;
+        // Of one that was purged meanwhile nothing is told any more.
+        if (!isReading(t, id) && !isCutOff(t, id)) return;
         also?.(t);
         const { value } = this.#o.redactor().redactJson(r, 'store', { thread: null });
         t.prepare('UPDATE imports SET report = ?, state = ? WHERE id = ?').run([
           ...[JSON.stringify(value), state, id],
         ]);
         if (importer?.readOnce !== true || state === 'reading' || keepsInput === true) return;
-        const blob = t.prepare('SELECT source_blob FROM imports WHERE id = ?').get([id])?.['source_blob'];
-        if (typeof blob !== 'string') return;
-        t.prepare('UPDATE imports SET source_blob = NULL WHERE id = ?').run([id]);
-        this.#o.blobs().dropNow(t, blob);
+        forgetInput(t, this.#o.blobs(), id);
       });
     try {
       if (importer === undefined)
@@ -218,15 +280,9 @@ export class Imports implements Importers {
     } catch (e) {
       if (signal.reason === CLOSING) return;
       if (!(e instanceof XinuError)) this.#o.log().error('bots.import', e, { importId: id });
-      const known = e instanceof XinuError;
-      report(
-        {
-          error: known ? e.code : 'internal',
-          message: known ? e.message : 'the import failed',
-          ...(known && e.details !== undefined ? { details: e.details } : {}),
-        },
-        'failed',
-      );
+      // What it has asked for waits all the same, so its list stays.
+      const items = this.#o.store().readTx((r) => savedOf(r, id).items);
+      report({ ...faultOf(e), ...(items.length === 0 ? {} : { items: items as unknown as Json }) }, 'failed');
     }
   }
 }

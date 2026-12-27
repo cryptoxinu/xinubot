@@ -82,6 +82,9 @@ export interface ImportReport {
   bySkip: Partial<Record<SkipReason, number>>;
   found: FoundCounts;
   chats?: ChatSum;
+  /** Why an import that had asked for something could not go on. */
+  error?: string;
+  message?: string;
 }
 export const asJson = (r: ImportReport): JsonObject => r as unknown as JsonObject;
 
@@ -106,6 +109,8 @@ export interface Source {
 }
 /** Stops the import where it is, with what it has done so far. */
 export class Ended extends Error {}
+export const whyEnded = (e: unknown): string =>
+  e instanceof Ended ? 'you stopped the import' : 'the disk has too little room';
 export class Unread extends Error {
   readonly reason: SkipReason;
   constructor(reason: SkipReason, why: string) {

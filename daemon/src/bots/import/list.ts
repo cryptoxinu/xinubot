@@ -130,8 +130,12 @@ export class ImportLists {
   }
   /** Begins the import that keeps the conversations, once: a second tap finds it under way or done. */
   keepChats(t: Tx, id: string, folder: Folder): string {
-    const { read, by } = this.#chatsBy(t, id);
+    const { read, by, isGone } = this.#chatsBy(t, id);
     if (read === undefined) throw new XinuError('not_found', 'this import has found no conversations');
+    if (isGone)
+      throw new XinuError('conflict', 'these conversations were removed', {
+        reason: 'conversations_removed',
+      });
     if (by !== null && by.state !== 'failed') return by.id;
     if (folder === null) throw gone();
     const input = Object.fromEntries(Object.entries(folder.input).filter(([k]) => OF_THE_FOLDER.includes(k)));
@@ -153,23 +157,29 @@ export class ImportLists {
   ): {
     read?: ChatSum;
     by: { id: string; state: ImportedChats['state']; report: Partial<ImportReport> } | null;
+    /** The owner has had them purged, also while they were still coming in. */
+    isGone: boolean;
   } {
-    const { chats, chatsBy } = this.#o.imports.read(r, id).report as Partial<ImportReport> & {
+    const {
+      chats,
+      chatsBy,
+      chatsGone: isGone = false,
+    } = this.#o.imports.read(r, id).report as Partial<ImportReport> & {
       chatsBy?: string;
+      chatsGone?: boolean;
     };
-    if (chats === undefined) return { by: null };
-    if (chatsBy === undefined) return { read: chats, by: null };
+    if (chats === undefined) return { by: null, isGone };
+    if (chatsBy === undefined) return { read: chats, by: null, isGone };
     const { state, report } = this.#o.imports.read(r, chatsBy);
     const of = report as unknown as Partial<ImportReport>;
     const became =
       state === 'reading' ? 'reading' : state === 'failed' || of.partial === true ? 'failed' : 'kept';
-    return { read: chats, by: { id: chatsBy, state: became, report: of } };
+    return { read: chats, by: { id: chatsBy, state: became, report: of }, isGone };
   }
   #chats(r: Reader, id: string): ImportedChats | null {
-    const { read, by } = this.#chatsBy(r, id);
-    if (read === undefined) return null;
-    // Of an import that was purged nothing is told.
-    if (by !== null && by.state === 'kept' && by.report.chats === undefined) return null;
+    const { read, by, isGone } = this.#chatsBy(r, id);
+    // Of those that were purged nothing is told, and they are not offered again.
+    if (read === undefined || isGone) return null;
     const { count, from, to } = read;
     const { kept = 0, leftOut = 0 } = by?.report.chats ?? {};
     return {

@@ -3,15 +3,16 @@ import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import { Files } from '../../gateway/files.ts';
-import type { BlobStore } from '../../store/index.ts';
+import type { BlobStore, Tx } from '../../store/index.ts';
 import { isBotSlug, isSpace } from '../names.ts';
 import { MAX_ARCHIVE, openArchive } from './archive.ts';
-import type { Importer } from './registry.ts';
+import { CLOSING, type Importer, faultOf, forgetInput, isCutOff, isPurged } from './registry.ts';
 import { putReport } from './report-card.ts';
 import { reportOf } from './report.ts';
 import { Run, type RunParts } from './run.ts';
 import { rootOf, scanFolder } from './scan.ts';
-import { type Source, asJson } from './types.ts';
+import { Told } from './told.ts';
+import { type ImportReport, type ReportItem, type Source, asJson } from './types.ts';
 
 /** One thing that the owner has pointed at, and the space of the chat in which they did. */
 interface FolderInput {
@@ -76,6 +77,16 @@ export interface FolderParts extends RunParts {
   blobs: () => BlobStore;
 }
 
+/** What came of one import, before it is counted. */
+type Made = Pick<ImportReport, 'partial' | 'chats' | 'error' | 'message'> & { items: ReportItem[] };
+const hasAsked = (items: readonly ReportItem[]): boolean => items.some((i) => i.proposalId !== undefined);
+
+/** The list whose conversations this import has kept, or that were purged, has no more use for the name of the folder. */
+function forgetFolder(t: Tx, blobs: BlobStore, importId: string): void {
+  const lists = t.prepare("SELECT id FROM imports WHERE report ->> '$.chatsBy' = ?").all([importId]);
+  for (const { id } of lists) forgetInput(t, blobs, String(id));
+}
+
 /** The bots, the memory, the tasks and the routines of an earlier assistant (L15). All of it only asks. */
 export const folderImporter = (o: FolderParts): Importer => ({
   kind: 'folder',
@@ -95,44 +106,78 @@ export const folderImporter = (o: FolderParts): Importer => ({
   },
   async start(body, job) {
     const input = inputOf(body);
-    const { space, archive, text, targetBot, dryRun } = input;
+    const { importId, signal } = job;
+    const { space, archive, dryRun, conversations } = input;
     const startedAt = o.clock.now();
-    const source = await sourceOf(o, input);
-    const run = new Run(
-      o,
-      {
-        ...{ importId: job.importId, space, isDry: dryRun, zone: input.defaultZone ?? 'owner' },
-        ownerZone: o.store().readTx((r) => ownerZone(r)),
-        ...(targetBot === undefined ? {} : { targetBot }),
-      },
-      source,
-      job.signal,
-    );
-    const { items, partial, chats } =
-      text !== undefined
-        ? await run.pasted(text)
-        : input.conversations
-          ? await run.conversations()
-          : await run.all();
-    const about = { importId: job.importId, startedAt, dryRun, partial, space };
-    const report = reportOf(items, { ...about, ...(chats === undefined ? {} : { chats }) });
-    // The list says what became of the conversations. They are no news for a chat.
-    const isTold = !dryRun && !input.conversations;
-    // The tap that keeps the conversations begins with the same folder once more.
-    const comesAgain = isTold && chats !== undefined;
-    job.report(asJson(report), 'ready', {
-      ...(isTold ? { also: (t) => putReport(t, o.blobs(), report) } : {}),
-      ...(comesAgain ? { keepsInput: true } : {}),
+    const told = new Told({
+      ...{ store: o.store, redactor: o.redactor, importId, isDry: dryRun, stop: signal },
     });
+    told.begin();
+    let made: Made;
+    try {
+      made = await madeOf(o, input, importId, signal, told);
+    } catch (e) {
+      // What it has said so far is there for the next run, or for the list when there can be none.
+      told.flush();
+      const items = told.inRow();
+      if (signal.reason === CLOSING || !hasAsked(items)) throw e;
+      o.log().error('importer.ended', e, { importId });
+      const { error, message } = faultOf(e);
+      made = { items, partial: true, error, message };
+    }
+    const { wasPurged, wasCutOff } = o.store().readTx((r) => ({
+      ...{ wasPurged: isPurged(r, importId), wasCutOff: isCutOff(r, importId) },
+    }));
+    // A value that was taken back has ended it. The row holds that no more, and what this run remembers may.
+    if (wasCutOff) made = { items: told.inRow(), partial: true };
+    const { items, ...rest } = made;
+    const report = reportOf(items, { ...{ importId, startedAt, dryRun, space }, ...rest });
+    // The list says what became of the conversations. They are no news for a chat.
+    const isTold = !dryRun && !conversations;
+    // The tap that keeps the conversations begins with the same folder once more.
+    const comesAgain = !wasPurged && isTold && rest.chats !== undefined;
+    if (!wasPurged && (!wasCutOff || hasAsked(items)))
+      job.report(asJson(report), 'ready', {
+        also(t) {
+          if (isTold) putReport(t, o.blobs(), report);
+          if (conversations && !rest.partial) forgetFolder(t, o.blobs(), importId);
+        },
+        ...(comesAgain ? { keepsInput: true } : {}),
+      });
+    if (wasPurged) o.store().tx((t) => forgetFolder(t, o.blobs(), importId));
     // An archive may hold secrets. After a dry run, and while its conversations wait for the tap or were not all read, it
-    // stays a day at most, as any upload does.
-    if (archive !== undefined && !dryRun && !comesAgain && !(input.conversations && partial))
+    // stays a day at most, as any upload does. After a purge nobody waits for anything in it.
+    const isWanted = dryRun || comesAgain || (conversations && rest.partial);
+    if (archive !== undefined && (wasPurged || !isWanted))
       o.store().tx((t) => {
         o.blobs().addRef(t, archive);
         o.blobs().dropNow(t, archive);
       });
   },
 });
+
+async function madeOf(
+  o: FolderParts,
+  input: FolderInput,
+  importId: string,
+  signal: AbortSignal,
+  told: Told,
+): Promise<Made> {
+  const { space, text, targetBot, dryRun, defaultZone, conversations } = input;
+  const run = new Run(
+    o,
+    {
+      ...{ importId, space, isDry: dryRun, zone: defaultZone ?? 'owner' },
+      ownerZone: o.store().readTx((r) => ownerZone(r)),
+      ...(targetBot === undefined ? {} : { targetBot }),
+    },
+    await sourceOf(o, input),
+    signal,
+    told,
+  );
+  if (text !== undefined) return await run.pasted(text);
+  return conversations ? await run.conversations() : await run.all();
+}
 
 async function sourceOf(o: FolderParts, { root, archive }: FolderInput): Promise<Source> {
   if (root !== undefined) return await scanFolder(await rootOf(root, o.own), o.own);
