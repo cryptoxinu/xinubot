@@ -180,8 +180,8 @@ export class OnlineSheets {
   }
 
   /**
-   * Its table, if the owner alone can open it, or nobody but `readers` beside them. That is asked before the reading and once more after it, right before
-   * something is written. An answer that does not come then counts as a no (R-629).
+   * Its table, if the owner alone can open it, or nobody but `readers` beside them. That is asked before the reading and once
+   * more after it, right before something is written. An answer that does not come then counts as a no (R-629).
    */
   async take(
     space: string,
