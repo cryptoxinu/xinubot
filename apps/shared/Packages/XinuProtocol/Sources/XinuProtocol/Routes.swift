@@ -348,9 +348,21 @@ public struct TryStart: Codable, Sendable, Equatable {
   }
 }
 
-/// at to spentMicro: while there is a copy. version: also while it is being made. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped.
+/// id: the copy that is meant. When another one is there by now, nothing happens.
+public struct TryEnd: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var id: String?
+
+  public init(clientOpId: ClientOpId, id: String? = nil) {
+    self.clientOpId = clientOpId
+    self.id = id
+  }
+}
+
+/// state: off: this version makes none. removing: it is ended, and something of it still lies on the Mac. id: which copy it is; each one has another. at to spentMicro: while there is a copy. version: also while it is being made. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped.
 public struct TryStatus: Codable, Sendable, Equatable {
   public var state: State
+  public var id: String?
   public var limitMicro: Int
   public var at: Millis?
   public var endsAt: Millis?
@@ -359,8 +371,9 @@ public struct TryStatus: Codable, Sendable, Equatable {
   public var spentMicro: Int?
   public var fault: TryFault?
 
-  public init(state: State, limitMicro: Int, at: Millis? = nil, endsAt: Millis? = nil, version: String? = nil, model: Bool? = nil, spentMicro: Int? = nil, fault: TryFault? = nil) {
+  public init(state: State, id: String? = nil, limitMicro: Int, at: Millis? = nil, endsAt: Millis? = nil, version: String? = nil, model: Bool? = nil, spentMicro: Int? = nil, fault: TryFault? = nil) {
     self.state = state
+    self.id = id
     self.limitMicro = limitMicro
     self.at = at
     self.endsAt = endsAt
@@ -371,30 +384,36 @@ public struct TryStatus: Codable, Sendable, Equatable {
   }
 
   public enum State: OpenEnum {
+    case off
     case none
     case making
     case on
     case stopped
+    case removing
     case unknown(String)
 
-    public static let known: [Self] = [.none, .making, .on, .stopped]
+    public static let known: [Self] = [.off, .none, .making, .on, .stopped, .removing]
 
     public init(rawValue: String) {
       switch rawValue {
+      case "off": self = .off
       case "none": self = .none
       case "making": self = .making
       case "on": self = .on
       case "stopped": self = .stopped
+      case "removing": self = .removing
       default: self = .unknown(rawValue)
       }
     }
 
     public var rawValue: String {
       switch self {
+      case .off: "off"
       case .none: "none"
       case .making: "making"
       case .on: "on"
       case .stopped: "stopped"
+      case .removing: "removing"
       case .unknown(let value): value
       }
     }

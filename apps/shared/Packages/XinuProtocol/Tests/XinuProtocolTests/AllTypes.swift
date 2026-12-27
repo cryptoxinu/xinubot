@@ -479,6 +479,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "UpdateUndoAnswer": UpdateUndoAnswer.self,
   "TryFault": TryFault.self,
   "TryStart": TryStart.self,
+  "TryEnd": TryEnd.self,
   "TryStatus": TryStatus.self,
   "FeatureState": FeatureState.self,
   "FeatureOfBot": FeatureOfBot.self,

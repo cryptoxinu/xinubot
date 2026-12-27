@@ -3491,9 +3491,16 @@ export interface TryStart {
   version?: string;
 }
 
-/** at to spentMicro: while there is a copy. version: also while it is being made. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped. */
+/** id: the copy that is meant. When another one is there by now, nothing happens. */
+export interface TryEnd {
+  clientOpId: ClientOpId;
+  id?: string;
+}
+
+/** state: off: this version makes none. removing: it is ended, and something of it still lies on the Mac. id: which copy it is; each one has another. at to spentMicro: while there is a copy. version: also while it is being made. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped. */
 export interface TryStatus {
-  state: "none" | "making" | "on" | "stopped";
+  state: "off" | "none" | "making" | "on" | "stopped" | "removing";
+  id?: string;
   limitMicro: number;
   at?: Millis;
   endsAt?: Millis;
