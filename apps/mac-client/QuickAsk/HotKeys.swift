@@ -59,8 +59,9 @@ final class HotKeys {
       }, 1, &kind, me, &handler)
   }
 
-  static func flags(_ held: EventModifiers) -> UInt32 {
-    let all: [(EventModifiers, Int)] = [
+  /// Carbon has a type of the same name, so the module is named with it.
+  static func flags(_ held: SwiftUI.EventModifiers) -> UInt32 {
+    let all: [(SwiftUI.EventModifiers, Int)] = [
       (.command, cmdKey), (.control, controlKey), (.option, optionKey), (.shift, shiftKey),
     ]
     return all.reduce(0) { held.contains($1.0) ? $0 | UInt32($1.1) : $0 }
@@ -119,10 +120,10 @@ final class KeyRecorder {
   }
 
   static func key(of event: NSEvent) -> HotKey {
-    let pairs: [(NSEvent.ModifierFlags, EventModifiers)] = [
+    let pairs: [(NSEvent.ModifierFlags, SwiftUI.EventModifiers)] = [
       (.command, .command), (.control, .control), (.option, .option), (.shift, .shift),
     ]
-    let held = pairs.reduce(into: EventModifiers()) {
+    let held = pairs.reduce(into: SwiftUI.EventModifiers()) {
       if event.modifierFlags.contains($1.0) { $0.insert($1.1) }
     }
     return HotKey(code: UInt32(event.keyCode), held: held, name: name(of: event))

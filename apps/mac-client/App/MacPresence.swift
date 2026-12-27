@@ -9,20 +9,22 @@ import XinuSync
 final class MacPresence {
   let around: MacAround
   let kept = KeptWindows()
-  private(set) lazy var own = OwnWindows(around: around) { [weak self] in self?.showMain() }
-  private(set) lazy var menuBar = MenuBar(around: around) { [weak self] _ in
+  private(set) lazy var own: OwnWindows = OwnWindows(around: around) { [weak self] in
+    self?.showMain()
+  }
+  private(set) lazy var menuBar: MenuBar = MenuBar(around: around) { [weak self] _ in
     MenuActs(
       showMain: { self?.showMain() }, ask: { self?.quick.toggle() }, quit: { NSApp.terminate(nil) },
       close: { self?.menuBar.close() })
   }
-  private(set) lazy var quick = QuickPanel(around: around) { [weak self] in
+  private(set) lazy var quick: QuickPanel = QuickPanel(around: around) { [weak self] in
     self?.showMain()
   } said: { [weak self] in
     self?.said($0)
   }
-  private lazy var hotKeys = HotKeys { [weak self] in self?.quick.toggle() }
+  private lazy var hotKeys: HotKeys = HotKeys { [weak self] in self?.quick.toggle() }
   private let recorder = KeyRecorder()
-  private lazy var service = AskService { [weak self] arrival in
+  private lazy var service: AskService = AskService { [weak self] arrival in
     guard let self else { return }
     Task { await self.quick.open(with: arrival) }
   }
