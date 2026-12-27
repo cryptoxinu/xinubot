@@ -25,8 +25,8 @@ const TOLD = 12;
 
 export interface ComparisonParts {
   clock: Clock;
-  store(): Store;
-  blobs(): BlobStore;
+  store: () => Store;
+  blobs: () => BlobStore;
   view(r: Reader): HomeView | null;
   /** Null: this daemon has no views, and then the comparison is in words alone. */
   cards(): ViewCards | null;

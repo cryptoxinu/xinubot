@@ -5,7 +5,7 @@ import type { Offer } from './offer.ts';
 
 const read = (x: Record<string, unknown>): Offer => {
   const json = <K extends string, T>(name: K): { [P in K]?: T } =>
-    (typeof x[name] === 'string' ? { [name]: JSON.parse(x[name]) } : {}) as { [P in K]?: T };
+    (typeof x[name] === 'string' ? { [name]: JSON.parse(x[name]) as T } : {}) as { [P in K]?: T };
   const text = (name: string): string | undefined => (typeof x[name] === 'string' ? x[name] : undefined);
   const [link, capture, code] = [text('link'), text('capture'), text('code')];
   return {

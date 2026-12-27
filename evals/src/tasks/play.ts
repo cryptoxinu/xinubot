@@ -160,7 +160,7 @@ export async function runTaught(
         .rows('SELECT source, fields, code, capture FROM task_offers WHERE run_id = ? ORDER BY rowid', runId)
         .map((x) => ({
           ...{ source: String(x['source']), fields: parsed(x['fields']) as Record<string, string> },
-          ...{ code: x['code'] === null ? null : String(x['code']), isProven: x['capture'] !== null },
+          ...{ code: typeof x['code'] === 'string' ? x['code'] : null, isProven: x['capture'] !== null },
         })),
       view: d
         .rows('SELECT v.body FROM views v JOIN cards c ON c.id = v.card_id WHERE c.run_id = ?', runId)

@@ -1,3 +1,4 @@
+import { parseOutline, pruned, shown } from '../../../src/browser/page/outline.ts';
 import type { InputValue } from '../../../src/tasks/inputs/resolve.ts';
 import { type Comparison, type ToCompare, comparisonOf } from '../../../src/tasks/compare/compare.ts';
 import { type Offer, freshFor, offerOf } from '../../../src/tasks/compare/offer.ts';
@@ -27,16 +28,20 @@ export const CELLS: Record<string, CellAt> = {
   cash: { label: 'Cash' },
 };
 export const ITEM: RowAt = { role: 'listitem' };
-/** A page of results in the form in which a snapshot tells it. */
+/** A page of results as the browser tells it: what the library makes of a page, in the lines of a snapshot. */
 export const outlineOf = (rows: readonly (readonly string[])[], ...around: string[]): string =>
+  pruned(parseOutline(libraryOutline(rows, around)))
+    .map(shown)
+    .join('\n');
+const libraryOutline = (rows: readonly (readonly string[])[], around: readonly string[]): string =>
   [
     ...['- main', '  - heading "Results" [level=1]'],
-    ...around.map((s) => `  - text: ${s}`),
+    ...around.map((s) => `  - text: ${JSON.stringify(s)}`),
     '  - list',
     ...rows.flatMap((lines, i) => [
-      ...['    - listitem', `      - heading "Offer ${i + 1}" [level=3]`],
-      ...lines.map((s) => `      - text: ${s}`),
-      `      - link "Details" [ref=e${i + 1}] </offer/${i + 1}>`,
+      ...['    - listitem:', `      - heading "Offer ${i + 1}" [level=3]`],
+      ...lines.map((s) => `      - text: ${JSON.stringify(s)}`),
+      ...[`      - link "Details" [ref=e${i + 1}]:`, `        - /url: /offer/${i + 1}`],
     ]),
   ].join('\n');
 

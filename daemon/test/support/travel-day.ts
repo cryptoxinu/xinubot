@@ -213,7 +213,9 @@ export async function travelDay(
   }
   const bodyOf = (kind: string, run: string): JsonObject =>
     JSON.parse(
-      String(d.rows('SELECT body FROM cards WHERE kind = ? AND run_id = ?', kind, run)[0]?.['body'] ?? '{}'),
+      d
+        .rows('SELECT body FROM cards WHERE kind = ? AND run_id = ?', kind, run)
+        .map((x) => String(x['body']))[0] ?? '{}',
     ) as JsonObject;
   return {
     ...{ ...d, web, sites, connections, heard },

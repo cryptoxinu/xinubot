@@ -104,13 +104,14 @@ test(
 
     // A day earlier: only what asks for the day is read again.
     d.later(60_000);
-    const hits = Object.fromEntries(TRAVEL_HOSTS.map((h) => [h, d.hitsAt(h).length]));
+    const hits = new Map(TRAVEL_HOSTS.map((h) => [h, d.hitsAt(h).length]));
     const next = await d.asks(
       ...[thread, 'And a day earlier?', opens(LARKWING), ...awards(), ...fares()],
       ...[...CARS.map((x) => opens(x)), compares(), says('The cheapest fare is 251 EUR a day earlier.')],
     );
     assert.equal(next.state, 'succeeded', d.heard.at(-1)?.slice(-3000));
-    for (const host of [RONDO, KESTREL, WAYLINE]) assert.equal(d.hitsAt(host).length, hits[host], host);
+    for (const host of [RONDO, KESTREL, WAYLINE] as const)
+      assert.equal(d.hitsAt(host).length, hits.get(host), host);
     assert.equal(results(FAREFINCH).at(-1), '/results?place=Lisbon&from=2027-03-11&to=2027-03-18');
     assert.equal(results(LARKWING).at(-1), '/results?place=Lisbon&from=2027-03-11&to=2027-03-18');
     const times = (run: string, source: string): unknown[] =>

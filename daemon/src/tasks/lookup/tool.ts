@@ -661,7 +661,7 @@ export function lookupTool(p: LookupParts): Tool {
     summary: (op, args) =>
       op === 'compare'
         ? 'Comparing'
-        : `Looking at ${String((args as { source?: unknown }).source ?? 'a place')}`.slice(0, 80),
+        : `Looking at ${(args as { source?: string }).source ?? 'a place'}`.slice(0, 80),
     async facts(op, args, ctx): Promise<ActionFacts> {
       const payload = new TextEncoder().encode(`${op} a place of a task`);
       const none = { subject: null, risks: [], machine: 'host' as const, account: null, payload };
@@ -710,21 +710,12 @@ export function lookupTool(p: LookupParts): Tool {
   };
 }
 
+const REASONS: Partial<Record<XinuError['code'], NotChecked>> = {
+  ...{ policy_blocked: 'blocked', challenge: 'blocked', needs_sign_in: 'sign_in' },
+  ...{ timeout: 'timed_out', lease_limit: 'busy', host_busy: 'busy' },
+};
 /** Why a place has no rows, by what went wrong on the way there. */
 function reasonOf(e: unknown): NotChecked {
   if (!(e instanceof XinuError)) return 'no_answer';
-  switch (e.code) {
-    case 'policy_blocked':
-    case 'challenge':
-      return 'blocked';
-    case 'needs_sign_in':
-      return 'sign_in';
-    case 'timeout':
-      return 'timed_out';
-    case 'lease_limit':
-    case 'host_busy':
-      return 'busy';
-    default:
-      return 'no_answer';
-  }
+  return REASONS[e.code] ?? 'no_answer';
 }

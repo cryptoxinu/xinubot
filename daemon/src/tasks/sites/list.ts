@@ -18,7 +18,7 @@ export interface SiteEntry {
   /** The owner looks there themselves. */
   byHand?: true;
 }
-export const SITES: readonly SiteEntry[] = list.sites as SiteEntry[];
+export const SITES: readonly SiteEntry[] = list.sites;
 
 const plain = (s: string): string =>
   s

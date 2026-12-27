@@ -248,7 +248,7 @@ export class Rows {
     )) {
       const swaps = this.#reach.at(String(x['thread']), Number(x['seen_at']));
       const isIn = (c: Json): boolean => !isSame(swapped(c, swaps, { whole: 'all' }), c);
-      const of = (c: string): Json => parsed(x[c] ?? 'null') as Json;
+      const of = (c: string): Json => parsed(x[c] ?? 'null');
       const [kind, link] = [String(x['kind']), String(x['link'] ?? '')];
       if (![of('fields'), of('total'), of('cash'), kind, link].some(isIn)) continue;
       // A sum is whole or not there: half of one would be compared as another.

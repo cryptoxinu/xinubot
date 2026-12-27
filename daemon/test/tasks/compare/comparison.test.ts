@@ -26,7 +26,7 @@ test('numbers-from-page: of 500 offers and a model that lies, no figure is told 
   const random = randomFrom(7);
   const sites = ['Farefinch', 'Mistral', 'Quillair', 'Larkwing', 'Harbour'].map((s) => site(s));
   const task = taskWith(sites);
-  const pages = sites.map((s) =>
+  const pages = sites.map(() =>
     Array.from({ length: 100 }, () => [
       `Total ${100 + random(900)}.${10 + random(90)} EUR`,
       'Cabin: Economy',
