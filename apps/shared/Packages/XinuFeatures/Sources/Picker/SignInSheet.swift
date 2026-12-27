@@ -270,7 +270,7 @@ struct SignInParts {
       ForEach(flow.allSpaces, id: \.self) { space in
         AnswerRow(
           Text(verbatim: Words.space(space)).exactly(), isPicked: flow.spaces.contains(space),
-          id: "sign_in.space.\(space)"
+          prominentCheck: true, id: "sign_in.space.\(space)"
         ) { if flow.spaces.remove(space) == nil { flow.spaces.insert(space) } }
       }
     }
@@ -278,6 +278,7 @@ struct SignInParts {
     if flow.turnsOff {
       Say("Your Mac keeps the sign-in.")
     } else {
+      Hairline()
       questions(signIn)
     }
   }
@@ -287,12 +288,14 @@ struct SignInParts {
       AnswerRow(
         Text(address: Self.trainingAsk(signIn)),
         line: Text(verbatim: underTraining(signIn)).exactly(),
-        isPicked: flow.doesNotTrain, id: "sign_in.trains"
+        isPicked: flow.doesNotTrain, prominentCheck: true, id: "sign_in.trains"
       ) { flow.doesNotTrain.toggle() }
       if let ask = signIn.extraUseAsk {
+        let billing = PickerWords.billing(ask)
         AnswerRow(
-          Text(verbatim: PickerWords.billing(ask)).exactly(), isPicked: flow.hasNoExtraUse,
-          id: "sign_in.extra"
+          Text(verbatim: billing.title).exactly(),
+          line: billing.line.map { Text(verbatim: $0).exactly() },
+          isPicked: flow.hasNoExtraUse, prominentCheck: true, id: "sign_in.extra"
         ) { flow.hasNoExtraUse.toggle() }
       }
     }

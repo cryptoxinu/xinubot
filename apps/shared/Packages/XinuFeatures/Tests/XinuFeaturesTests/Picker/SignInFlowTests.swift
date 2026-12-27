@@ -152,9 +152,18 @@ import XinuSync
     #expect(flow.accessAction == "Allow bots in Personal")
     let ask = try #require(plan.extraUseAsk)
     let shown = PickerWords.billing(ask)
-    #expect(shown.contains("\nand no balance of bought credits"))
-    #expect(shown.replacingOccurrences(of: "\n", with: " ") == ask)
-    #expect(PickerWords.billing("A different plan’s terms") == "A different plan’s terms")
+    #expect(shown.title == "Credit auto-reload is off and I have no paid credits left.")
+    #expect(shown.line == "I pay only the plan price. Check Settings, then Usage.")
+  }
+
+  @Test func newOrDifferentBillingTermsStayIntact() async throws {
+    let flow = try await PickerScene().signIn("acc_openai")
+    let current = try #require(flow.signIn?.extraUseAsk)
+    for ask in [current + ", and I have checked my team’s account", "A different plan’s terms"] {
+      let shown = PickerWords.billing(ask)
+      #expect(shown.title == ask)
+      #expect(shown.line == nil)
+    }
   }
 
   @Test func aPlanIsSignedInElsewhereAndThenAllowed() async throws {
@@ -536,13 +545,35 @@ import XinuSync
 
   // MARK: The end
 
+  @Test func removalNamesOnlyAffectedBotsAndDistinguishesKeysFromOtherSignIns() async throws {
+    let flow = try await PickerScene().signIn("acc_claude")
+    var key = try #require(flow.signIn)
+    key.usedBy = []
+    #expect(PickerWords.removal(key) == "Your Mac deletes the key.")
+    key.usedBy = ["Mara", "Poppy"]
+    #expect(
+      PickerWords.removal(key)
+        == "Your Mac deletes the key. Mara and Poppy use this key and will switch to another allowed model if available. Without one, they can’t answer."
+    )
+    key.keyName = nil
+    #expect(PickerWords.removal(key).contains("Mara and Poppy use this sign-in"))
+    #expect(!PickerWords.removal(key).contains("key"))
+    var plan = try #require(flow.model.signIn("acc_openai"))
+    plan.usedBy = ["Poppy"]
+    let text = PickerWords.removal(plan)
+    #expect(text.contains("tries for a day"))
+    #expect(text.contains("Poppy uses this plan"))
+    #expect(!text.contains("key"))
+  }
+
   @Test func aSignInIsTakenAway() async throws {
     let scene = try await PickerScene()
     let flow = await scene.signIn("acc_claude")
     let signIn = try #require(flow.signIn)
     #expect(
       PickerWords.removal(signIn)
-        == "Your Mac deletes the key. Mara has chosen a model of it and goes on with another one.")
+        == "Your Mac deletes the key. Mara uses this key and will switch to another allowed model if available. Without one, the bot can’t answer."
+    )
     // Of a plan no more is promised than is known: its company may not answer.
     let plan = try #require(flow.model.signIn("acc_openai"))
     #expect(

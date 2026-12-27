@@ -127,10 +127,17 @@ enum PickerWords {
     return "Where can bots use \(name)?"
   }
 
-  /// Keep the company's whole statement under one tick. Only the line breaks change.
-  static func billing(_ ask: String) -> String {
-    ask.replacingOccurrences(of: ", and ", with: ",\nand ")
-      .replacingOccurrences(of: ", so ", with: ",\nso ")
+  /// Only shorten the known declaration. A change in the company's terms must reach the owner intact.
+  static func billing(_ ask: String) -> (title: String, line: String?) {
+    let credits = """
+      The automatic reload of credits is off in my account (Settings, then Usage), and no balance of bought credits is \
+      left in it, so this plan never costs more than its price
+      """
+    guard ask == credits else { return (ask, nil) }
+    return (
+      "Credit auto-reload is off and I have no paid credits left.",
+      "I pay only the plan price. Check Settings, then Usage."
+    )
   }
 
   static func opens(_ count: Int) -> String {
@@ -144,8 +151,12 @@ enum PickerWords {
       : signIn.keyName == nil ? "It is not used any more." : "Your Mac deletes the key."
     guard let bots = signIn.usedBy, !bots.isEmpty else { return after }
     let names = bots.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))
-    return bots.count == 1
-      ? "\(after) \(names) has chosen a model of it and goes on with another one."
-      : "\(after) \(names) have chosen a model of it and go on with another one."
+    let what = signIn.paid == .plan ? "plan" : signIn.keyName == nil ? "sign-in" : "key"
+    let use = bots.count == 1 ? "uses" : "use"
+    let who = bots.count == 1 ? "the bot" : "they"
+    return """
+      \(after) \(names) \(use) this \(what) and will switch to another allowed model if available. \
+      Without one, \(who) can’t answer.
+      """
   }
 }
