@@ -141,7 +141,7 @@ export class PlanLeaves {
       if (had === undefined)
         t.prepare(
           `INSERT INTO plan_turns
-             (id, leave_id, account_id, work, day, run_id, root_id, step_id, attempt, automation, state, marked_at, at)
+             (id, leave_id, account_id, work, day, run_id, root_id, step_id, attempt, automation, state, marked_at, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', NULL, ?)`,
         ).run([
           ...[
@@ -161,7 +161,7 @@ export class PlanLeaves {
       else
         t.prepare(
           `UPDATE plan_turns SET id = ?, leave_id = ?, account_id = ?, work = ?, day = ?, root_id = ?,
-             automation = ?, state = 'held', marked_at = NULL, at = ?
+             automation = ?, state = 'held', marked_at = NULL, created_at = ?
            WHERE run_id = ? AND step_id = ? AND attempt = ?`,
         ).run([
           ...[id, leave.id, input.account, work, day.name, o.rootId, automation, at],
@@ -222,7 +222,9 @@ export class PlanLeaves {
     return this.#store().readTx(
       (r) =>
         r
-          .prepare('SELECT marked_at AS m FROM plan_turns WHERE run_id = ? ORDER BY at DESC, id DESC LIMIT 1')
+          .prepare(
+            'SELECT marked_at AS m FROM plan_turns WHERE run_id = ? ORDER BY created_at DESC, id DESC LIMIT 1',
+          )
           .get([runId])?.['m'] != null,
     );
   }

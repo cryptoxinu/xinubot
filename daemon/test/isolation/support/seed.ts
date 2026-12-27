@@ -50,6 +50,9 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   sheet_links: { account_id: 'acc_none' },
   // The ledger is made from them at the start, so they name something as every real one does.
   tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}' },
+  // A leave already taken back, and a turn already given back: each a thing of the past the daemon acts on no more.
+  plan_leaves: { ended_by: 'owner' },
+  plan_turns: { state: 'released' },
   // One row for an installation; a name belongs to a part or to a group; and without a home nothing is within reach.
   house: { id: 1 },
   house_names: { group_id: null },

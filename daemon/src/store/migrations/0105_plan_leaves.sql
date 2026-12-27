@@ -40,7 +40,7 @@ CREATE TABLE plan_turns (
   automation TEXT,
   state TEXT NOT NULL CHECK (state IN ('held', 'used', 'released')),
   marked_at INTEGER,
-  at INTEGER NOT NULL
+  created_at INTEGER NOT NULL
 ) STRICT;
 CREATE UNIQUE INDEX plan_turns_identity ON plan_turns (run_id, step_id, attempt);
 -- Counting the day's held-or-used turns for a scope, and finding what is in flight on a sign-in (held and marked).
