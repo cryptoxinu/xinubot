@@ -131,8 +131,8 @@ test('hooks.never_run: nobody opens a hook once it is copied, wherever it lies a
       ...{ path, sha256: 'a'.repeat(64), bytes: 9, runs: path.endsWith('.sh') },
     }));
     const { report, found } = await inspect({
-      ...{ root, id: 'one', digest: 'a'.repeat(64), files: copied, name: 'one', left: [] },
-      ...{ source: { kind: 'previous', id: 'one' }, clean: (text) => text },
+      ...{ root, id: 'one', digest: 'a'.repeat(64), files: copied, name: 'one', left: [], notes: [] },
+      ...{ source: { kind: 'previous', id: 'one' }, git: null, clean: (text) => text },
     });
     assert.deepEqual(
       report.unsupported.filter((u) => u.kind === 'hook').map((u) => u.path),

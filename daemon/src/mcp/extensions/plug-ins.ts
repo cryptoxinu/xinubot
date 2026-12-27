@@ -232,7 +232,8 @@ export class PlugIns {
   }
   async #offerStaged(staged: Staged, source: ImportSource, job: ImportJob, got?: Fetched): Promise<void> {
     const isCatalogue = CATALOGUES.some(hasIn(staged.root)) && !(await this.#holdsParts(staged.root));
-    if (source.kind !== 'catalogue' && isCatalogue)
+    // An entry can be the folder of its own catalogue, and never another catalogue on the web.
+    if (isCatalogue && (source.kind !== 'catalogue' || got !== undefined))
       throw new XinuError(
         'invalid_argument',
         got === undefined
