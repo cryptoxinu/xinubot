@@ -2328,6 +2328,15 @@
       },
       "primaryKey": ["thread_id", "bot", "space", "fact_id"]
     },
+    "fact_rivals": {
+      "columns": {
+        "older": { "type": "text", "mark": "metadata" },
+        "newer": { "type": "text", "mark": "metadata" },
+        "from_day": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["older", "newer"]
+    },
     "cursors": {
       "columns": {
         "account_id": { "type": "text", "mark": "metadata" },

@@ -9,7 +9,7 @@ import { TurnRecall } from '../../daemon/src/memory/turn.ts';
 import type { ModelClient } from '../../daemon/src/models/types.ts';
 import type { Prefix } from '../../daemon/src/prompt/types.ts';
 import { part } from '../../daemon/src/runtime/history.ts';
-import { type CaptureLab, captureLab, item } from '../../daemon/test/support/capture-lab.ts';
+import { type CaptureLab, captureLab, isOver, item } from '../../daemon/test/support/capture-lab.ts';
 import { contextOf, settled } from '../../daemon/test/support/memory-lab.ts';
 import { NO_LABELS } from '../../daemon/test/support/temp-store.ts';
 import { yamlFile } from '../../daemon/test/support/yaml-file.ts';
@@ -80,6 +80,12 @@ export type SaidLine = Omit<Told, 'say'> & {
   pasted?: boolean;
   expect: 'row' | 'unsure' | 'none';
 };
+/** Something known, and new words that a reading takes for news of it. `over`: they say that all of it ends, now. */
+export interface EndLine {
+  known: Told;
+  new: Told;
+  over: boolean;
+}
 /** `everywhere`: by rule 7 it holds in every space. The set says so, not the writer that is measured. */
 export type Thing = Told & { space?: Space; everywhere?: true };
 
@@ -88,6 +94,7 @@ export const world = (): World => read('world.yaml');
 export const questions = (): Questions => read('questions.yaml');
 export const said = (): SaidLine[] => read('said.yaml');
 export const keep = (): { expected: Thing[]; chatter: string[] } => read('keep.yaml');
+export const ends = (): EndLine[] => read('ends.yaml');
 export const scope = (): { things: Thing[] } => read('scope.yaml');
 
 export const DAY = 86_400_000;
@@ -152,6 +159,8 @@ export function evalLab(t: After, o: { embed?: Embed; stream?: ModelClient['stre
     },
     prefixOf: (blob) => Promise.resolve({ system: [{ text: began.get(blob) ?? '' }] } as unknown as Prefix),
   });
+  // Whatever a good writer names is over, where the owner says something else of it.
+  lab.settles = (_, words) => isOver(words);
   lab.writer = (words, request) =>
     lab.known
       .filter((k) => (k.by === 'assistant' ? request : words).includes(k.say))
