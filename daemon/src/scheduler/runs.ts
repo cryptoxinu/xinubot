@@ -1,11 +1,12 @@
-import type { Json, RunState } from '@xinu/proto';
+import type { Json, Labels, RunState } from '@xinu/proto';
 import { writeOrigin } from '../engine/origin.ts';
 import { openPeriods } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
 import { type Automation, type AutomationId, runsADay, runsWithoutTools } from './automation.ts';
 import { threadFor } from './delivery.ts';
-import { move, stateAccount } from './occurrences.ts';
+import { labelsOfAll, move, stateAccount } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { causeOf } from './registries.ts';
 import type { Occurrence, Stored } from './rows.ts';
@@ -58,10 +59,25 @@ export function queueRun(
     });
   say(`${isPlain ? PLAIN : ALONE}\n\n“${a.name}”: ${w.task}`, 'system');
   if (w.context !== undefined) say(`${FOUND}\n${w.context}`, 'untrusted');
+  if (w.context !== undefined) readThere(p, t, id, labelsOfAll(all, NONE));
   if (s.mandateId !== null) p.mandates().bind(t, { runId: id }, s.mandateId);
   move(p, t, o.id, 'running', { runId: id });
   if (w.state !== undefined) keepPending(p, t, s, o.id, w.state);
   return id;
+}
+
+/**
+ * What started a run stands in its first message. A step says by itself from which accounts it has something, and this run
+ * may never take one. Then the message has to go all the same when the owner wants everything gone that came from there.
+ */
+function readThere(p: Parts, t: Tx, runId: string, { privateSources }: Labels): void {
+  const put = t.prepare(
+    'INSERT OR IGNORE INTO run_accounts (run_id, account_id, created_at) VALUES (?, ?, ?)',
+  );
+  for (const source of privateSources) {
+    const [account] = /^acc_[0-9A-Z]{26}/.exec(source) ?? [];
+    if (account !== undefined) put.run([runId, account, p.clock.now()]);
+  }
 }
 
 /** Whether this run could do nothing but answer, so that its words are all that there is of it. */
