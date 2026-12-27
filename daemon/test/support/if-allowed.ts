@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { Json } from '@xinu/proto';
+import { sourceRef } from '../../src/connections/registry.ts';
 import { epochOf } from '../../src/engine/rows.ts';
 import { registerSendFacts } from '../../src/outbound/facts.ts';
 import { type SentOrNot, sendIfAllowed } from '../../src/voices/ports.ts';
@@ -18,8 +19,8 @@ export const IF_ALLOWED = {
   ...{ channel: 'mail', brief: 'the plan comes tomorrow', subject: 'plan', intent: 'send_if_allowed' },
   recipients: [{ handle: MIRA, kind: 'to' }],
 };
-/** What the owner has signed counts for a talk with somebody else's words in it as well. */
-export const COVERS = { coversTainted: true, coversDisclosure: true };
+/** What the owner has signed counts for a talk with somebody else's words in it. What is private elsewhere still asks. */
+export const COVERS = { coversTainted: true };
 
 export const uses = (x: OutboundTest): number => x.count('SELECT ifnull(sum(uses), 0) AS n FROM grants');
 export const actions = (x: OutboundTest): number => x.count('SELECT count(*) AS n FROM actions');
@@ -54,7 +55,12 @@ export const account = (x: OutboundTest, set: string): void =>
 
 /** A daemon that knows who is in a thread. */
 export const knowsThreads = (t: Parameters<typeof outboundStart>[0]): Promise<OutboundTest> => {
-  const wire = (): void => registerSendFacts('mail', () => Promise.resolve({ threadPeople: [MIRA] }));
+  const wire = (): void =>
+    registerSendFacts('mail', (target) => {
+      const talk = target.channel === 'mail' ? target.replyTo?.threadId : undefined;
+      const destination = talk === undefined ? null : sourceRef(target.account, talk);
+      return Promise.resolve({ threadPeople: [MIRA], destination });
+    });
   return outboundStart(t, { modules: [fakeModule('mail-facts', { wire })] });
 };
 /** The same with a thread with Mira, and the owner's grant to answer there. */
