@@ -84,7 +84,7 @@ struct SignInsList: View {
           )
           .padding(.vertical, Space.xl)
         } else {
-          GroupLabel("Signed in")
+          GroupLabel("Saved sign-ins")
           ForEach(answer.signIns, id: \.id) { signIn in
             SignInRow(signIn: signIn) { open(SignInsSurface.route(to: signIn.id)) }
           }

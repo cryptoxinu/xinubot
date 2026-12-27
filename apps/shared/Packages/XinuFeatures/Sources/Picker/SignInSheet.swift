@@ -62,8 +62,9 @@ struct SignInParts {
     } else if let door = flow.door {
       opening(door)
     } else if flow.isGone {
-      Avatar(.app, state: .asleep, size: Size.Avatar.sheet)
-      Say("This sign-in is not there any more.", colour: Tint.ink)
+      Image(systemName: "exclamationmark.triangle").font(Letters.title)
+        .foregroundStyle(Tint.ink).accessibilityHidden(true)
+      Say("This sign-in is no longer available.", colour: Tint.ink)
         .accessibilityIdentifier("sign_in.gone")
     } else {
       Avatar(.app, state: flow.model.problem == nil ? .working : .asleep, size: Size.Avatar.sheet)
@@ -79,7 +80,7 @@ struct SignInParts {
         handOver { await flow.handOver() }
         WordButton("Back", id: "sign_in.back") { flow.show(.start) }
       case .allow:
-        BigPill(flow.turnsOff ? "Turn it off for all" : "Let them use it", id: "sign_in.allow") {
+        BigPill(flow.accessAction, id: "sign_in.allow") {
           await flow.allow()
         }
         .disabled(!flow.canAllow)
@@ -100,7 +101,7 @@ struct SignInParts {
         handOver { await flow.open() }.disabled(!flow.canOpen)
       }
     } else if flow.isGone {
-      BigPill("OK", id: "sign_in.ok") { flow.close() }
+      BigPill("Close", id: "sign_in.ok") { flow.close() }
     }
   }
 
@@ -183,13 +184,19 @@ struct SignInParts {
     let name: String
     let value: String
   }
-  private func facts(_ signIn: ModelSignIn) -> [Fact] {
-    let spaces = (signIn.spaces ?? []).map { Words.space($0) }
-    let isUsed = signIn.state == .works || signIn.state == .limit || signIn.state == .paused
-    return [
+
+  private func identity(_ signIn: ModelSignIn) -> [Fact] {
+    [
       address(signIn),
       signIn.email.map { Fact(name: "Account", value: $0) },
       signIn.plan.map { Fact(name: "Plan", value: $0) },
+    ].compactMap(\.self)
+  }
+
+  private func facts(_ signIn: ModelSignIn) -> [Fact] {
+    let spaces = (signIn.spaces ?? []).map { Words.space($0) }
+    let isUsed = signIn.state == .works || signIn.state == .limit || signIn.state == .paused
+    let usage = [
       signIn.models.map { Fact(name: "Models", value: "\($0)") },
       isUsed
         ? Fact(name: "For", value: signIn.mayBeUsed ? spaces.joined(separator: ", ") : "Nobody yet")
@@ -197,6 +204,7 @@ struct SignInParts {
       signIn.usedBy?.isEmpty == false
         ? Fact(name: "Chosen by", value: (signIn.usedBy ?? []).joined(separator: ", ")) : nil,
     ].compactMap(\.self)
+    return identity(signIn) + usage
   }
 
   /// Where it leads, when that is no company that the Mac knows. Its name is only what the owner calls it.
@@ -248,20 +256,27 @@ struct SignInParts {
   @ViewBuilder private func allowing(_ signIn: ModelSignIn) -> some View {
     VaultFace(of: signIn)
     HeroWords(
-      title: Text("Who may use it?"),
+      title: Text(address: PickerWords.accessTitle(signIn)),
       line: signIn.models.map { Text(verbatim: PickerWords.opens($0)) })
-    if let address = address(signIn) {
-      Facts { FactRow(Text(verbatim: address.name)) { Text(address: address.value) } }
+    Facts {
+      if signIn.paid == .plan, !signIn.label.hasPrefix(signIn.vendorName) {
+        FactRow(Text("Provider")) { Text(address: signIn.vendorName) }
+      }
+      ForEach(identity(signIn), id: \.name) { fact in
+        FactRow(Text(verbatim: fact.name)) { Text(address: fact.value) }
+      }
     }
-    Sentence(alignment: .center) {
+    VStack(spacing: 0) {
       ForEach(flow.allSpaces, id: \.self) { space in
-        PartPill(
-          name: Words.space(space), isOn: flow.spaces.contains(space), id: "sign_in.space.\(space)"
+        AnswerRow(
+          Text(verbatim: Words.space(space)).exactly(), isPicked: flow.spaces.contains(space),
+          id: "sign_in.space.\(space)"
         ) { if flow.spaces.remove(space) == nil { flow.spaces.insert(space) } }
       }
     }
+    if let losingAccess = flow.losingAccess { Say(losingAccess, colour: Tint.ink) }
     if flow.turnsOff {
-      Say("You sign that none of your bots uses it any more. The sign-in itself stays.")
+      Say("Your Mac keeps the sign-in.")
     } else {
       questions(signIn)
     }
@@ -275,8 +290,10 @@ struct SignInParts {
         isPicked: flow.doesNotTrain, id: "sign_in.trains"
       ) { flow.doesNotTrain.toggle() }
       if let ask = signIn.extraUseAsk {
-        AnswerRow(Text(verbatim: ask).exactly(), isPicked: flow.hasNoExtraUse, id: "sign_in.extra")
-        { flow.hasNoExtraUse.toggle() }
+        AnswerRow(
+          Text(verbatim: PickerWords.billing(ask)).exactly(), isPicked: flow.hasNoExtraUse,
+          id: "sign_in.extra"
+        ) { flow.hasNoExtraUse.toggle() }
       }
     }
     Say(

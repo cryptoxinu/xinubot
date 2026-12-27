@@ -126,6 +126,7 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     let scene = try await PickerScene()
     let picker = await scene.picker(Self.talk, .bot("poppy"), .everyone)
     #expect(picker.place == Self.talk && picker.answer?.automatic.isChosen == true)
+    #expect(picker.title(.everyone) == "Default")
 
     await picker.choose(try model("Opus 5.6", of: picker))
     #expect(picker.isDone && picker.problem == nil)
@@ -198,14 +199,44 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     #expect(picker.page == .everyone && !picker.isDone)
     #expect(await scene.asked("/models/everyone/apply").isEmpty)
     #expect(picker.preview?.lines.map(\.keeps) == [nil, "bot"])
+    #expect(picker.canResetBots && picker.preview?.talks == 3)
 
     await picker.keepOwn(false)
     #expect(picker.preview?.lines.map(\.keeps) == [nil, nil])
+    #expect(!picker.canResetBots && picker.preview?.talks == 3)
 
     await picker.applyToEveryone()
     #expect(picker.isDone)
-    #expect(scene.stage.done?.words == "Everyone uses Opus 5.6 from now on.")
+    #expect(scene.stage.done?.words == "Opus 5.6 is now the default. Bot choices were reset.")
     #expect(scene.stage.done?.undo != nil)
+  }
+
+  @Test func aSpaceChoiceCannotBeResetByChangingTheDefault() async throws {
+    let scene = try await PickerScene()
+    scene.demo.models.turn {
+      $0.lines = [
+        .object([
+          "bot": .string("mara"), "name": .string("Mara"), "space": .string("work"),
+          "keeps": .string("space"), "from": .string("A"), "to": .string("A"),
+        ])
+      ]
+    }
+    let picker = await scene.picker(.everyone)
+    await picker.choose(nil)
+    #expect(!picker.canResetBots)
+    await picker.applyToEveryone()
+    #expect(scene.stage.done?.words == "Automatic is now the default.")
+  }
+
+  @Test func aFailedPreviewKeepsTheScopeOfTheVisibleChange() async throws {
+    let scene = try await PickerScene()
+    let picker = await scene.picker(.everyone)
+    await picker.choose(try model("Opus 5.6", of: picker))
+    let first = try #require(picker.preview)
+    await scene.demo.daemon.turn { $0.beside = { _, _, _ in throw Refusal(.timeout) } }
+    await picker.keepOwn(false)
+    #expect(picker.problem != nil && picker.preview == first)
+    #expect(picker.keepsOwn && picker.canResetBots)
   }
 
   /// Another device was faster. What holds is what the owner sees, so they see it first.
@@ -386,6 +417,22 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
   }
 
   // MARK: Under an answer
+
+  @Test func theOfferUnderAnAnswerOnlyChangesToday() async throws {
+    let scene = try await PickerScene("models_careful")
+    let line = AnsweredLine(
+      answered: AnsweredBy(
+        provider: "claude", model: "haiku-5.5", name: "Haiku 5.5", line: "Haiku 5.5",
+        offer: .strongToday),
+      opens: PickerSurface.route(thread: "thr_1"), stage: scene.stage)
+    await line.strongToday()
+    let done = try #require(scene.stage.done)
+    #expect(done.words == "Strong models are back for today.")
+    #expect(await scene.asked("/models/choice").isEmpty)
+    #expect(scene.demo.models.turn { $0.automatic.strongToday })
+    await scene.stage.perform(.now(try #require(done.undo)), card: nil)
+    #expect(!scene.demo.models.turn { $0.automatic.strongToday })
+  }
 
   private func message(
     _ id: MessageId, _ role: MessageRecord.Role = .bot, run: RunId?, _ line: String?
