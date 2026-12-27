@@ -11,8 +11,9 @@ import { type ScriptedDevice, until } from '../support/scripted-client.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
-/** Where the phone is. Its digits stand nowhere else in these tests. */
-const HERE = { lat: 51.537_391, lon: -0.141_827 };
+/** Where the phone is, as it says it for a place near by. Its digits stand nowhere else in these tests. */
+const HERE = { lat: 51.54, lon: -0.14 };
+const TRACE = /51\.54(?![\d.])|-0\.14(?![\d.])/;
 const nearMe: Turn = {
   events: [
     {
@@ -40,6 +41,9 @@ async function lab(t: TestContext) {
     await phone.connect();
     phone.presence('active');
     await until(() => isInFront(phone), 'the phone is in front');
+    await phone.change('PUT', '/owner-place', {
+      authority: phone.own({ kind: 'owner_place' }) as unknown as JsonObject,
+    });
   };
   const send = async (): Promise<string> =>
     (await d.phone.send(await d.thread(), 'Coffee near me'))['runId'] as string;
@@ -65,19 +69,18 @@ test('lookups.near_me: the phone in front says where it is, once, and nothing ke
   await assert.rejects(say(d.phone, { askId, place: HERE }), { code: 'not_found' }, 'only once');
 
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'question'"), [], 'the owner is asked nothing');
-  // Close by first, and then in a wider area.
-  assert.ok(web.hits(PLACES) > 0);
+  assert.equal(web.hits(PLACES), 1, 'the place goes out once');
   for (const { path } of web.asked.filter((a) => a.host.startsWith('nominatim'))) {
     const box = new URL(path, 'https://x.test').searchParams.get('viewbox') ?? '';
     assert.match(box, /^-0\.\d\d?,51\.\d\d?,-0\.\d\d?,51\.\d\d?$/, 'the area around it, and not the spot');
   }
 
-  assert.doesNotMatch(log(), /51\.537|0\.1418/);
+  assert.doesNotMatch(log(), TRACE);
   await d.stop();
   const files = readdirSync(d.root, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
   for (const f of files) {
-    const bytes = readFileSync(join(f.parentPath, f.name));
-    assert.ok(!bytes.includes('51.5373') && !bytes.includes('0.14182'), `${f.name} holds the place`);
+    const text = readFileSync(join(f.parentPath, f.name), 'latin1');
+    assert.ok(!TRACE.test(text), `${f.name} holds the place`);
   }
 });
 
