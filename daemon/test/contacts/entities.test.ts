@@ -47,7 +47,7 @@ test('entities.list: the people of one space by name, and beside them the firms 
     { kind: 'phone', value: '+447700900123' },
   ]);
   assert.deepEqual(others, [
-    { entityId: 'ent_0000000000000000000000F1RM', kind: 'org', name: 'Lind and Sons' },
+    { entityId: 'ent_0000000000000000000000F1RM', kind: 'org', name: 'Lind and Sons', nameFrom: 'owner' },
   ]);
   assert.deepEqual(await names('otto'), []);
 });
@@ -116,6 +116,71 @@ test('entities.merge: of somebody of the other space nothing is told, whatever w
     const text = JSON.stringify((e as Error & { details?: unknown }).details);
     return text.includes('Anna') && !text.includes('Otto');
   });
+});
+
+const ORIGINS = {
+  ...{ owner: 'owner', imported: 'address_book', agent: 'bot', untrusted: 'message', system: undefined },
+};
+
+test('entities.names: each name says where it comes from, and one of whom nothing is written down says nothing', async (t) => {
+  const { x, make, list } = await entitiesStart(t);
+  for (const origin of Object.keys(ORIGINS)) {
+    const id = make(`From ${origin}`, [`${origin}@post.example`]);
+    x.tx((tx) => tx.prepare('UPDATE entities SET origin = ? WHERE id = ?').run([origin, id]));
+  }
+  const people = (await list())['people'] as JsonObject[];
+  assert.deepEqual(
+    Object.fromEntries(people.map((p) => [p['name'], p['nameFrom']])),
+    Object.fromEntries(Object.entries(ORIGINS).map(([origin, from]) => [`From ${origin}`, from])),
+  );
+  assert.ok(people.every((p) => !('joined' in p)));
+});
+
+test('entities.names: the name that is said to stand is the one after the merge, whatever the two sources', async (t) => {
+  const { x, make, list } = await entitiesStart(t);
+  const reasons = new Set<unknown>();
+  let n = 0;
+  for (const isAddress of [false, true])
+    for (const mine of Object.keys(ORIGINS))
+      for (const theirs of Object.keys(ORIGINS)) {
+        n += 1;
+        const a = make(isAddress ? `a${n}@post.example` : `First ${n}`, [`a${n}@post.example`]);
+        const b = make(`Second ${n}`, [`b${n}@post.example`]);
+        x.tx((tx) => {
+          tx.prepare('UPDATE entities SET origin = ? WHERE id = ?').run([mine, a]);
+          tx.prepare('UPDATE entities SET origin = ? WHERE id = ?').run([theirs, b]);
+        });
+        const [other] = (await list({ q: b, into: a }))['people'] as JsonObject[];
+        const said = other?.['joined'] as JsonObject;
+        const one = await post(x, 'merge', a, { from: b });
+        assert.equal(said['name'], one['name'], `${mine} and ${theirs}: ${JSON.stringify(said)}`);
+        const same = mine === theirs ? 'first' : 'source';
+        assert.equal(said['because'], isAddress ? 'address' : same);
+        reasons.add(said['because']);
+      }
+  assert.equal(reasons.size, 3);
+});
+
+test('entities.names: beside somebody of another space no name is said to stand', async (t) => {
+  const { make, list } = await entitiesStart(t);
+  make('Anna Lee', ['anna@post.example']);
+  const far = make('Otto Kern', ['otto@post.example'], 'personal');
+  const answer = await list({ into: far });
+  assert.equal((answer['people'] as JsonObject[])[0]?.['joined'], undefined);
+  assert.ok(!JSON.stringify(answer).includes('Otto'));
+});
+
+test('entities.others: a firm or a place is nobody to join, to part or to have a voice', async (t) => {
+  const { x, make } = await entitiesStart(t);
+  const a = make('Anna Lee', ['anna@post.example']);
+  for (const kind of ['org', 'place']) {
+    const id = make(`A ${kind}`, [`one@${kind}.example`, `two@${kind}.example`]);
+    x.tx((tx) => tx.prepare('UPDATE entities SET kind = ? WHERE id = ?').run([kind, id]));
+    await assert.rejects(post(x, 'merge', a, { from: id }), codeIs('not_found'));
+    await assert.rejects(post(x, 'merge', id, { from: a }), codeIs('not_found'));
+    await assert.rejects(post(x, 'split', id, { handles: [`two@${kind}.example`] }), codeIs('not_found'));
+    await assert.rejects(post(x, 'voice', id, { voice: null }), codeIs('not_found'));
+  }
 });
 
 test('entities.voice: only a voice that there is, and without the voices none', async (t) => {

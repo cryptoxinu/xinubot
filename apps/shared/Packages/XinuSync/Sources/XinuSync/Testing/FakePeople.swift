@@ -26,11 +26,15 @@
       public var handles: [Handle]
       /// Only in what is sent.
       fileprivate(set) public var state: String?
+      public var nameFrom: EntityNameSource?
+      fileprivate(set) var joined: EntityJoined?
 
       public init(
-        _ entityId: EntityId, _ name: String, _ handles: [String], audience: Slug? = nil,
-        isConfirmed: Bool = false, voicePin: Slug? = nil
+        _ entityId: EntityId, _ name: String, _ handles: [String],
+        nameFrom: EntityNameSource? = nil, audience: Slug? = nil, isConfirmed: Bool = false,
+        voicePin: Slug? = nil
       ) {
+        self.nameFrom = nameFrom
         (self.entityId, self.name, self.handles) = (entityId, name, handles.map(Handle.init))
         (self.audience, audienceConfirmed, self.voicePin) = (audience, isConfirmed, voicePin)
       }
@@ -44,10 +48,37 @@
 
     /// By space.
     public var persons: [Slug: [Person]] = [:]
+    public var others: [Slug: [EntityOther]] = [:]
     private var joins: [Join] = []
     private var count = 0
 
-    fileprivate func found(in space: Slug, _ words: String) -> [Person] {
+    /// Whose word on a name counts more.
+    private static let ranks: [EntityNameSource?] = [.message, nil, .bot, .addressBook, .owner]
+
+    /// As `nameOfBoth` of `daemon/src/memory/people-names.ts`.
+    private static func names(_ into: Person, _ from: Person) -> EntityJoined {
+      if into.name.contains("@") { return EntityJoined(name: from.name, because: .address) }
+      let rank = { (person: Person) in Self.ranks.firstIndex(of: person.nameFrom) ?? 1 }
+      let isTheirs = rank(from) > rank(into)
+      return EntityJoined(
+        name: isTheirs ? from.name : into.name,
+        because: rank(from) == rank(into) ? .first : .source)
+    }
+
+    /// `into`: each of the others says which name stands if the two are one.
+    fileprivate func asked(in space: Slug, _ words: String, into: EntityId?) -> [Person] {
+      let first = into.map(standsFor).flatMap { id in
+        persons[space]?.first { $0.entityId == id }
+      }
+      return found(in: space, words).map(shown).map { person in
+        guard let first, first.entityId != person.entityId else { return person }
+        var person = person
+        person.joined = Self.names(first, person)
+        return person
+      }
+    }
+
+    private func found(in space: Slug, _ words: String) -> [Person] {
       let all = persons[space] ?? []
       if words.hasPrefix("ent_") {
         let id = standsFor(words)
@@ -98,7 +129,8 @@
       let pins = [into, from].compactMap(\.voicePin)
       let isDivided = Set(said).count > 1 || Set(pins).count > 1
       var now = into
-      if into.name.contains("@") { now.name = from.name }
+      now.name = Self.names(into, from).name
+      if now.name == from.name, now.name != into.name { now.nameFrom = from.nameFrom }
       now.handles += from.handles.filter { !into.handles.contains($0) }
       now.audience = isDivided ? nil : said.first ?? into.audience ?? from.audience
       now.audienceConfirmed = !isDivided && !said.isEmpty
@@ -137,7 +169,8 @@
         halves.goes.handles = isTurned ? rest : picked
         return halves
       }
-      var halves = Halves(stays: now, goes: Person("ent_new\(count + 1)", now.name, []))
+      var halves = Halves(
+        stays: now, goes: Person("ent_new\(count + 1)", now.name, [], nameFrom: now.nameFrom))
       (halves.stays.handles, halves.goes.handles) = (rest, picked)
       return halves
     }
@@ -161,13 +194,18 @@
   extension FakeDaemon {
     private struct People: Encodable {
       let people: [FakePeople.Person]
-      let others: [JSONObject]
+      let others: [EntityOther]
     }
 
     func knownPeople(_ query: (String) -> String?) throws -> Data {
       guard let space = query("space") else { throw refusal(.invalidArgument) }
-      let found = people.found(in: space, query("q") ?? "").map(people.shown)
-      return try json(People(people: found, others: []))
+      let words = query("q") ?? ""
+      return try json(
+        People(
+          people: people.asked(in: space, words, into: query("into")),
+          others: (people.others[space] ?? []).filter {
+            words.isEmpty || $0.name.localizedStandardContains(words)
+          }))
     }
 
     /// What a split of these addresses would make. `list`: their texts, as JSON.

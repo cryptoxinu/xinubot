@@ -901,18 +901,27 @@
     public static let people: [Slug: [FakePeople.Person]] = [
       "personal": [
         FakePeople.Person(
-          "ent_orla", "Orla Quist", ["orla@quist.example", "+442079460101"], audience: "friend",
-          isConfirmed: true),
-        FakePeople.Person("ent_studio", "studio@quist.example", ["studio@quist.example"]),
+          "ent_orla", "Orla Quist", ["orla@quist.example", "+442079460101"],
+          nameFrom: .addressBook, audience: "friend", isConfirmed: true),
+        FakePeople.Person(
+          "ent_studio", "studio@quist.example", ["studio@quist.example"], nameFrom: .message),
         FakePeople.Person(
           "ent_mara", "Mara Lind", ["mara@example.com", "mara.lind@north.example"],
-          audience: "family", isConfirmed: true, voicePin: "personal-friend"),
+          nameFrom: .owner, audience: "family", isConfirmed: true, voicePin: "personal-friend"),
         FakePeople.Person("ent_kim", "Kim", ["+12025550143"], audience: "friend"),
       ],
       "work": [
         FakePeople.Person(
-          "ent_tom", "Tom Barr", ["tom@barr.example"], audience: "colleague", isConfirmed: true)
+          "ent_tom", "Tom Barr", ["tom@barr.example"], nameFrom: .addressBook,
+          audience: "colleague", isConfirmed: true)
       ],
+    ]
+
+    public static let others: [Slug: [EntityOther]] = [
+      "personal": [
+        EntityOther(entityId: "ent_market", kind: .place, name: "Harbour Market"),
+        EntityOther(entityId: "ent_pottery", kind: .org, name: "Quist Pottery", nameFrom: .owner),
+      ]
     ]
 
     public static func notice(

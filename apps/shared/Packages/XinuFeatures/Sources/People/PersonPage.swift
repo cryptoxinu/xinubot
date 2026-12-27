@@ -23,7 +23,7 @@ struct PersonPage: View {
     self.stage = stage
     self.go = go
     _model = State(initialValue: PersonModel(id, in: space, workspace))
-    _others = State(initialValue: PeopleModel(workspace, space: space))
+    _others = State(initialValue: PeopleModel(workspace, space: space, into: id))
     _voices = State(initialValue: VoicesModel(workspace))
   }
 
@@ -141,7 +141,12 @@ struct PersonPage: View {
   private func turn(to step: PersonModel.Step) {
     isTyping = false
     withAnimation(Motion.unless(reduceMotion, Motion.settle)) { model.step = step }
-    if step == .picking { Task { await others.read() } }
+    switch step {
+    case .picking: Task { await others.read() }
+    // The list may be older than the person of this page.
+    case .joining: Task { await model.read() }
+    case .looking, .splitting: break
+    }
   }
 
   private func run(_ work: @escaping @MainActor () async throws -> Void) {
@@ -196,6 +201,7 @@ struct PersonRecord: View {
       VStack(alignment: .leading, spacing: Space.xs) {
         Text(address: MarkedText.attributed(PersonWords.name(person)))
           .font(Letters.title).foregroundStyle(Tint.ink).accessibilityAddTraits(.isHeader)
+        Text(verbatim: PersonWords.source(person)).font(Letters.second).foregroundStyle(Tint.text2)
         Text(verbatim: PersonWords.kind(person)).font(Letters.second).foregroundStyle(Tint.text2)
       }
       .fixedSize(horizontal: false, vertical: true)
@@ -292,6 +298,7 @@ struct JoinWords: View {
         Text(address: MarkedText.attributed(PersonWords.address(handle)))
       }
       if person.handles.isEmpty { Text("No address yet") }
+      Text(verbatim: PersonWords.source(person))
       Text(verbatim: PersonWords.kind(person))
       if let pin = person.voicePin { Text(verbatim: "Voice: \(voice(pin))") }
     }

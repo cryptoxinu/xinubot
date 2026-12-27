@@ -11,6 +11,8 @@ final class PeopleModel {
   struct Asked: Equatable, Sendable {
     var space: Slug
     var words = ""
+    /// Whom the owner looks at: each of the others then says which name stands if the two are one.
+    var into: EntityId?
 
     fileprivate var search: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -19,6 +21,7 @@ final class PeopleModel {
       parts.path = "/entities"
       parts.queryItems = [URLQueryItem(name: "space", value: space)]
       if !search.isEmpty { parts.queryItems?.append(URLQueryItem(name: "q", value: search)) }
+      if let into { parts.queryItems?.append(URLQueryItem(name: "into", value: into)) }
       // The daemon reads a plus as a space, and a telephone number begins with one.
       return (parts.string ?? parts.path).replacing("+", with: "%2B")
     }
@@ -26,14 +29,15 @@ final class PeopleModel {
 
   var asked: Asked
   private(set) var people: [KnownPerson] = []
+  private(set) var others: [KnownOther] = []
   /// Why there is nothing to show.
   private(set) var problem: String?
   private var answered: Asked?
   private let workspace: Workspace
 
-  init(_ workspace: Workspace, space: Slug) {
+  init(_ workspace: Workspace, space: Slug, into: EntityId? = nil) {
     self.workspace = workspace
-    asked = Asked(space: space)
+    asked = Asked(space: space, into: into)
   }
 
   /// Nobody of one space is ever shown under the name of another.
@@ -47,7 +51,8 @@ final class PeopleModel {
       let answer: PeopleAnswer = try await workspace.load(asked.path)
       // The owner has asked for something else in the meantime.
       guard asked == self.asked else { return }
-      (people, answered, problem) = (answer.people, asked, nil)
+      (people, others) = (answer.people, answer.others)
+      (answered, problem) = (asked, nil)
     } catch is CancellationError {} catch {
       if asked == self.asked { problem = Words.problem(error) }
     }
@@ -55,9 +60,10 @@ final class PeopleModel {
 
   /// Whoever this id stands for now: somebody who was joined to another is that other one.
   static func person(
-    _ id: EntityId, in space: Slug, _ workspace: Workspace
+    _ id: EntityId, in space: Slug, into: EntityId? = nil, _ workspace: Workspace
   ) async throws -> KnownPerson? {
-    let answer: PeopleAnswer = try await workspace.load(Asked(space: space, words: id).path)
+    let asked = Asked(space: space, words: id, into: into)
+    let answer: PeopleAnswer = try await workspace.load(asked.path)
     return answer.people.first
   }
 }
@@ -137,7 +143,8 @@ final class PersonModel {
     switch step {
     case .looking, .picking: break
     case .joining(let other):
-      let theirs = try await PeopleModel.person(other.entityId, in: space, workspace)
+      let theirs = try await PeopleModel.person(
+        other.entityId, in: space, into: now.entityId, workspace)
       guard step == .joining(other) else { return }
       if let theirs {
         // They are one already when the answer to the act did not come through.

@@ -4067,10 +4067,175 @@ public struct TombstoneAnswer: Codable, Sendable, Equatable {
 public struct EntitiesQuery: Codable, Sendable, Equatable {
   public var space: Slug
   public var q: String?
+  public var into: EntityId?
 
-  public init(space: Slug, q: String? = nil) {
+  public init(space: Slug, q: String? = nil, into: EntityId? = nil) {
     self.space = space
     self.q = q
+    self.into = into
+  }
+}
+
+/// Where the name of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. A name whose row does not say it has none.
+public enum EntityNameSource: OpenEnum {
+  case owner
+  case addressBook
+  case bot
+  case message
+  case unknown(String)
+
+  public static let known: [Self] = [.owner, .addressBook, .bot, .message]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "owner": self = .owner
+    case "address_book": self = .addressBook
+    case "bot": self = .bot
+    case "message": self = .message
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .owner: "owner"
+    case .addressBook: "address_book"
+    case .bot: "bot"
+    case .message: "message"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays.
+public struct EntityJoined: Codable, Sendable, Equatable {
+  public var name: String
+  public var because: Because
+
+  public init(name: String, because: Because) {
+    self.name = name
+    self.because = because
+  }
+
+  public enum Because: OpenEnum {
+    case address
+    case source
+    case first
+    case unknown(String)
+
+    public static let known: [Self] = [.address, .source, .first]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "address": self = .address
+      case "source": self = .source
+      case "first": self = .first
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .address: "address"
+      case .source: "source"
+      case .first: "first"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct EntityPerson: Codable, Sendable, Equatable {
+  public var entityId: EntityId
+  public let kind: String
+  public var name: String
+  public var nameFrom: EntityNameSource?
+  public var audience: Nullable<Slug>
+  public var audienceConfirmed: Bool
+  public var voicePin: Nullable<Slug>
+  public var handles: [EntityHandle]
+  public var state: String
+  public var joined: EntityJoined?
+
+  public init(entityId: EntityId, name: String, nameFrom: EntityNameSource? = nil, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle], state: String, joined: EntityJoined? = nil) {
+    self.entityId = entityId
+    self.kind = "person"
+    self.name = name
+    self.nameFrom = nameFrom
+    self.audience = audience
+    self.audienceConfirmed = audienceConfirmed
+    self.voicePin = voicePin
+    self.handles = handles
+    self.state = state
+    self.joined = joined
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case entityId, kind, name, nameFrom, audience, audienceConfirmed, voicePin, handles, state, joined
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.entityId = try values.decode(EntityId.self, forKey: .entityId)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "person", "kind")
+    self.name = try values.decode(String.self, forKey: .name)
+    self.nameFrom = try values.decodeIfPresent(EntityNameSource.self, forKey: .nameFrom)
+    self.audience = try values.decode(Nullable<Slug>.self, forKey: .audience)
+    self.audienceConfirmed = try values.decode(Bool.self, forKey: .audienceConfirmed)
+    self.voicePin = try values.decode(Nullable<Slug>.self, forKey: .voicePin)
+    self.handles = try values.decode([EntityHandle].self, forKey: .handles)
+    self.state = try values.decode(String.self, forKey: .state)
+    self.joined = try values.decodeIfPresent(EntityJoined.self, forKey: .joined)
+  }
+}
+
+/// An organisation or a place. It has a name and nothing to join, to split or to write to.
+public struct EntityOther: Codable, Sendable, Equatable {
+  public var entityId: EntityId
+  public var kind: Kind
+  public var name: String
+  public var nameFrom: EntityNameSource?
+
+  public init(entityId: EntityId, kind: Kind, name: String, nameFrom: EntityNameSource? = nil) {
+    self.entityId = entityId
+    self.kind = kind
+    self.name = name
+    self.nameFrom = nameFrom
+  }
+
+  public enum Kind: OpenEnum {
+    case org
+    case place
+    case unknown(String)
+
+    public static let known: [Self] = [.org, .place]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "org": self = .org
+      case "place": self = .place
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .org: "org"
+      case .place: "place"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct EntitiesAnswer: Codable, Sendable, Equatable {
+  public var people: [EntityPerson]
+  public var others: [EntityOther]
+
+  public init(people: [EntityPerson], others: [EntityOther]) {
+    self.people = people
+    self.others = others
   }
 }
 

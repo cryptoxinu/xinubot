@@ -82,6 +82,7 @@
       await daemon.turn { [now] daemon in
         daemon.memory.things = Samples.known(now: now)
         daemon.people.persons = Samples.people
+        daemon.people.others = Samples.others
         guard let trip = daemon.threads.first(where: { $0.bot == "atlas" }),
           let said = daemon.messages.first(where: { $0.threadId == trip.id && $0.role == .owner })
         else { return }

@@ -13,25 +13,37 @@ import XinuSync
 @MainActor @Suite struct PeopleTests {
   private func person(
     _ id: String, _ name: String, _ addresses: [String], _ audience: Slug? = nil,
-    isConfirmed: Bool = true, pin: Slug? = nil
+    isConfirmed: Bool = true, pin: Slug? = nil, from: EntityNameSource? = nil
   ) -> KnownPerson {
     KnownPerson(
       entityId: id, name: name, audience: audience,
       audienceConfirmed: isConfirmed && audience != nil,
       voicePin: pin,
-      handles: addresses.map { .init(kind: $0.contains("@") ? "email" : "phone", value: $0) })
+      handles: addresses.map { .init(kind: $0.contains("@") ? "email" : "phone", value: $0) },
+      nameFrom: from)
   }
 
   private var orla: KnownPerson {
-    person("ent_orla", "Orla Quist", ["orla@quist.example", "+442079460101"], "friend")
+    person(
+      "ent_orla", "Orla Quist", ["orla@quist.example", "+442079460101"], "friend",
+      from: .addressBook)
   }
   private var studio: KnownPerson {
-    person("ent_studio", "studio@quist.example", ["studio@quist.example"])
+    person("ent_studio", "studio@quist.example", ["studio@quist.example"], from: .message)
   }
   private var mara: KnownPerson {
     person(
       "ent_mara", "Mara Lind", ["mara@example.com", "mara.lind@north.example"], "family",
-      pin: "personal-friend")
+      pin: "personal-friend", from: .owner)
+  }
+
+  /// `from` as the daemon sends them to whoever looks at somebody else.
+  private func beside(
+    _ from: KnownPerson, _ name: String, _ because: EntityJoined.Because
+  ) -> KnownPerson {
+    var from = from
+    from.joined = EntityJoined(name: name, because: because)
+    return from
   }
 
   private func joined(_ into: KnownPerson, _ from: KnownPerson) -> [String] {
@@ -56,16 +68,68 @@ import XinuSync
     #expect(PersonWords.kind(studio) == "You have not said who they are to you.")
   }
 
+  @Test func aNameSaysWhereItComesFrom() {
+    let said: [(EntityNameSource?, String)] = [
+      (.owner, "You gave this name."), (.addressBook, "The name comes from your address book."),
+      (.bot, "A bot has read this name."), (.message, "The name comes from a message."),
+      (nil, "Where the name comes from is not known."),
+      (.unknown("later"), "Where the name comes from is not known."),
+    ]
+    for (from, words) in said {
+      #expect(PersonWords.source(person("ent_1", "Kim", [], from: from)) == words)
+    }
+    #expect(PersonWords.source(studio) == "There is no name yet, only an address.")
+    #expect(
+      PersonWords.line(KnownOther(entityId: "ent_2", kind: "org", name: "Quist", nameFrom: .owner))
+        == "Organisation. You gave this name.")
+    #expect(
+      PersonWords.line(KnownOther(entityId: "ent_3", kind: "place", name: "Market"))
+        == "Place. Where the name comes from is not known.")
+  }
+
+  /// The daemon decides which name stands. The page says it, and why.
+  @Test func joiningSaysWhichNameStandsAndWhy() {
+    func first(_ into: KnownPerson, _ from: KnownPerson) -> String? { joined(into, from).first }
+    #expect(
+      first(orla, beside(mara, "Mara Lind", .source))
+        == "They are called Mara Lind. This name comes from your own word, and that counts for more than your address book."
+    )
+    #expect(
+      first(mara, beside(orla, "Mara Lind", .source))
+        == "They are called Mara Lind. This name comes from your own word, and that counts for more than your address book."
+    )
+    #expect(
+      first(studio, beside(orla, "Orla Quist", .address))
+        == "They are called Orla Quist. The other name is only an address.")
+    let kim = person("ent_1", "Kim", [])
+    let lee = person("ent_2", "Kim Lee", [])
+    #expect(
+      first(kim, beside(lee, "Kim", .first))
+        == "They are called Kim. Where the two names come from is not known, so the first one stays."
+    )
+    #expect(
+      first(kim, beside(orla, "Orla Quist", .source))
+        == "They are called Orla Quist. This name comes from your address book, and where the other one comes from is not known."
+    )
+    let anna = person("ent_3", "Anna", [], from: .addressBook)
+    #expect(
+      first(orla, beside(anna, "Orla Quist", .first))
+        == "They are called Orla Quist. Both names come from your address book, so the first one stays."
+    )
+    // An older daemon says nothing of it, and one of the names has changed since the other answer came.
+    #expect(first(orla, mara) == "Which of the two names stays is not known.")
+    #expect(
+      first(orla, beside(mara, "Orla", .first)) == "Which of the two names stays is not known.")
+  }
+
   @Test func joiningNamesWhatWillChange() {
     #expect(
-      joined(orla, studio) == [
-        "They are called Orla Quist. If the name studio@quist.example comes from a better source, such as your address book, it is that one.",
+      joined(orla, beside(studio, "Orla Quist", .source)) == [
+        "They are called Orla Quist. This name comes from your address book, and that counts for more than a message.",
         "All 3 addresses are theirs.",
         "They are a friend, as you said.",
         "You can make them two again later.",
       ])
-    // An address is no name when there is one.
-    #expect(joined(studio, orla).first == "They are called Orla Quist.")
     let guess = person("ent_1", "Orla Quist", [], "customer", isConfirmed: false)
     #expect(joined(studio, guess).contains("They seem to be a customer."))
     #expect(joined(guess, orla).first == "All 2 addresses are theirs.", "one name needs no word")
@@ -129,10 +193,42 @@ import XinuSync
     await model.read()
     #expect(model.people.map(\.name) == ["Kim", "Mara Lind", "Orla Quist", "studio@quist.example"])
     model.asked.space = "work"
+    #expect(model.others.map(\.name) == ["Harbour Market", "Quist Pottery"])
     // Until the answer is here, nobody of the one space stands under the name of the other.
     #expect(!model.isKnown)
     await model.read()
-    #expect(model.isKnown && model.people.map(\.name) == ["Tom Barr"])
+    #expect(model.isKnown && model.people.map(\.name) == ["Tom Barr"] && model.others.isEmpty)
+  }
+
+  @Test func aSearchFindsOrganisationsAndPlacesToo() async throws {
+    let (_, workspace) = try await XinuFeaturesTests.open()
+    let model = PeopleModel(workspace, space: "personal")
+    model.asked.words = "quist"
+    await model.read()
+    #expect(model.people.map(\.entityId) == ["ent_orla", "ent_studio"])
+    #expect(model.others.map(\.entityId) == ["ent_pottery"])
+    #expect(model.others.first?.kind == "org" && model.others.first?.nameFrom == .owner)
+  }
+
+  /// Whoever is picked says already which name stands, and the merge then keeps that one.
+  @Test func theNameThatWasSaidIsTheNameAfterIt() async throws {
+    let (_, model) = try await opened("ent_orla")
+    let (_, workspace) = try await XinuFeaturesTests.open()
+    let others = PeopleModel(workspace, space: "personal", into: "ent_orla")
+    await others.read()
+    #expect(others.people.first { $0.entityId == "ent_orla" }?.joined == nil)
+    let mara = try #require(others.people.first { $0.entityId == "ent_mara" })
+    #expect(mara.joined == EntityJoined(name: "Mara Lind", because: .source))
+    model.step = .joining(self.mara)
+    await model.read()
+    // What was picked without it is read anew before the yes.
+    guard case .joining(let read) = model.step else {
+      Issue.record("the question is gone")
+      return
+    }
+    #expect(read.joined == mara.joined)
+    try await model.join()
+    #expect(model.person?.name == "Mara Lind" && model.person?.nameFrom == .owner)
   }
 
   @Test func aSearchFindsNamesAndNumbers() async throws {
@@ -366,13 +462,23 @@ import XinuSync
     looks(PeopleRows(people: [mara, orla, studio]) { _ in }, "persons-list", size)
   }
 
+  @Test(arguments: Self.sizes) func organisationsAndPlacesLookAsDrawn(size: DynamicTypeSize) {
+    let others = [
+      KnownOther(entityId: "ent_market", kind: "place", name: "Harbour Market"),
+      KnownOther(entityId: "ent_pottery", kind: "org", name: "Quist Pottery", nameFrom: .owner),
+    ]
+    looks(OtherRows(others: others), "persons-others", size)
+  }
+
   @Test(arguments: Self.sizes) func aPersonLooksAsDrawn(size: DynamicTypeSize) {
     let record = PersonRecord(person: mara, voice: "To friends", offered: [], isIdle: true) { _ in }
     looks(record, "persons-one", size, hasMenu: true)
   }
 
   @Test(arguments: Self.sizes) func joiningLooksAsDrawn(size: DynamicTypeSize) {
-    looks(JoinWords(into: orla, from: mara) { _ in "To friends" }, "persons-join", size)
+    looks(
+      JoinWords(into: orla, from: beside(mara, "Mara Lind", .source)) { _ in "To friends" },
+      "persons-join", size)
   }
 
   @Test(arguments: Self.sizes) func splittingLooksAsDrawn(size: DynamicTypeSize) {

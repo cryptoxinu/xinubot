@@ -376,6 +376,76 @@ test('daemon.people_given_back: a split gives both what they had, whichever of t
   );
 });
 
+test('daemon.calendar_names: the phone reads where a name comes from and which one will stand, and firms beside the people', async (t) => {
+  const x = await played(t);
+  const { d, calendars, next } = x;
+  await x.book('google', alex);
+  calendars
+    .book(alex)
+    .people.push(
+      { name: 'Kim Vale', mails: ['kim@firm.example'] },
+      { name: 'K. Vale', phones: ['+12125550101'] },
+    );
+  next.push(
+    () => use('contacts', 'search', { query: 'vale' }),
+    () => says('Kim is at kim@firm.example.'),
+  );
+  assert.equal(await d.ask(await d.thread(), 'How do I reach Kim?'), 'succeeded', d.lines.slice(-8).join(''));
+  const read = async (more = ''): Promise<{ people: JsonObject[]; others: JsonObject[] }> =>
+    (await d.phone.call('GET', `/entities?space=personal${more}`)) as unknown as {
+      people: JsonObject[];
+      others: JsonObject[];
+    };
+  const { people } = await read();
+  assert.deepEqual(
+    people.map((p) => [p['name'], p['nameFrom'], p['joined']]),
+    [
+      ['K. Vale', 'address_book', undefined],
+      ['Kim Vale', 'address_book', undefined],
+    ],
+  );
+  const [other, kim] = people.map((p) => p['entityId']) as [string, string];
+  const beside = async (): Promise<unknown[]> =>
+    (await read(`&into=${kim}`)).people.map((p) => [p['name'], p['nameFrom'], p['joined']]);
+  assert.deepEqual(await beside(), [
+    ['K. Vale', 'address_book', { name: 'Kim Vale', because: 'first' }],
+    ['Kim Vale', 'address_book', undefined],
+  ]);
+
+  // No way of the owner makes such rows yet: a name of their own, a firm, and a place of which nothing is written down.
+  const [firm, place] = ['1', '2'].map((n) => `ent_${n.padStart(26, '0')}`) as [string, string];
+  d.store.tx((tx) => {
+    tx.prepare("UPDATE entities SET origin = 'owner' WHERE id = ?").run([other]);
+    const add = tx.prepare(
+      `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
+       VALUES (?, 'personal', ?, ?, '[]', 0, ?, '{}', 1)`,
+    );
+    add.run([firm, 'org', 'Vale and Sons', 'imported']);
+    add.run([place, 'place', 'The old mill', 'system']);
+  });
+  assert.deepEqual((await read()).others, [
+    { entityId: place, kind: 'place', name: 'The old mill' },
+    { entityId: firm, kind: 'org', name: 'Vale and Sons', nameFrom: 'address_book' },
+  ]);
+  assert.deepEqual(
+    (await read('&q=sons')).others.map((o) => o['entityId']),
+    [firm],
+  );
+  await assert.rejects(d.phone.change('POST', `/entities/${kim}/merge`, { from: firm }), {
+    code: 'not_found',
+  });
+  await assert.rejects(d.phone.change('POST', `/entities/${firm}/voice`, { voice: null }), {
+    code: 'not_found',
+  });
+
+  assert.deepEqual((await beside())[0], ['K. Vale', 'owner', { name: 'K. Vale', because: 'source' }]);
+  await d.phone.change('POST', `/entities/${kim}/merge`, { from: other });
+  assert.deepEqual(
+    (await read()).people.map((p) => [p['name'], p['nameFrom']]),
+    [['K. Vale', 'owner']],
+  );
+});
+
 test('daemon.calendar_audience: a bot suggests who somebody is, and it holds once the owner says yes', async (t) => {
   const x = await played(t);
   const { d, calendars, next } = x;

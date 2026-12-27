@@ -1,4 +1,4 @@
-import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
+import type { EntityOther, Json, Labels, Origin } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { type Handle, partOf } from '../connectors/shared/handles.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -31,15 +31,14 @@ import {
   textOfEntries,
   without,
 } from './people-handles.ts';
+import { nameOfBoth, rank, sourceOf } from './people-names.ts';
 import {
   type JoinedRow,
   type Kept,
   type Parts,
   type Side,
   type Step,
-  isTheirName,
   partsOf,
-  rank,
   saidOfAll,
 } from './people-parts.ts';
 
@@ -131,6 +130,7 @@ declare module '../host.ts' {
 
 const RECENT_MS = 90 * 24 * 60 * 60_000;
 const SELECT = "SELECT * FROM entities WHERE kind = 'person'";
+
 export const personOf = (row: Row): Person => ({
   ...{ entityId: String(row['id']), name: String(row['name']) },
   handles: entriesIn(row['handles']).map(knownIn),
@@ -449,7 +449,7 @@ export class StoredPeople implements People {
     const [mine, theirs] = [entriesIn(a['handles']), entriesIn(b['handles'])];
     const gained = without(theirs, mine);
     const { isDivided, answers, ...both } = saidOfAll([into, from]);
-    const isTheirs = isTheirName(
+    const { isTheirs } = nameOfBoth(
       { name: into.name, origin: a['origin'] as Origin },
       { origin: b['origin'] as Origin },
     );
@@ -807,11 +807,15 @@ export function narrowed<P>(
 }
 
 /** The other rows of a space that have a name: organisations and places. */
-export const othersOf = (r: Reader, space: string): JsonObject[] =>
+export const othersOf = (r: Reader, space: string): EntityOther[] =>
   r
     .prepare(
-      `SELECT id, kind, name FROM entities WHERE space = ? AND kind IN ('org', 'place') AND merged_into IS NULL
+      `SELECT id, kind, name, origin FROM entities WHERE space = ? AND kind IN ('org', 'place') AND merged_into IS NULL
        ORDER BY name, id`,
     )
     .all([space])
-    .map((x) => ({ entityId: String(x['id']), kind: String(x['kind']), name: String(x['name']) }));
+    .map((x) => ({
+      ...{ entityId: String(x['id']), name: String(x['name']) },
+      kind: x['kind'] === 'org' ? 'org' : 'place',
+      ...sourceOf(x),
+    }));

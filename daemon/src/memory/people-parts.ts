@@ -1,12 +1,9 @@
 import type { Json, Origin } from '@xinu/proto';
 import type { Handle } from '../connectors/shared/handles.ts';
 import { type Entry, entriesIn, isAmong, without } from './people-handles.ts';
+import { nameOfBoth } from './people-names.ts';
 
 /** Two who are one and one who is two, worked out before anything is written: the owner reads it, and then it is done. */
-
-/** Whose word on a name counts more. */
-const RANK: readonly Origin[] = ['untrusted', 'system', 'agent', 'imported', 'owner'];
-export const rank = (o: Origin): number => RANK.indexOf(o);
 
 /** What the owner, or a bot, has said of somebody. */
 export interface Said {
@@ -43,10 +40,6 @@ export function saidOfAll(all: readonly Said[]): Said & { isDivided: boolean; an
     voicePin: isDivided ? null : ([...pins][0] ?? null),
   };
 }
-/** Whether whoever joins `into` brings the name that both have then. */
-export const isTheirName = (into: { name: string; origin: Origin }, from: { origin: Origin }): boolean =>
-  into.name.includes('@') || rank(from.origin) > rank(into.origin);
-
 /** A record that was joined to the one at hand, as it stood then. */
 export interface JoinedRow extends Kept {
   id: string;
@@ -166,6 +159,9 @@ function nameOf(first: Kept, others: readonly JoinedRow[]): Named | null {
   const { origin } = first;
   if (origin === undefined) return null;
   return called(
-    others.reduce<Named & { origin: Origin }>((a, b) => (isTheirName(a, b) ? b : a), { ...first, origin }),
+    others.reduce<Named & { origin: Origin }>((a, b) => (nameOfBoth(a, b).isTheirs ? b : a), {
+      ...first,
+      origin,
+    }),
   );
 }

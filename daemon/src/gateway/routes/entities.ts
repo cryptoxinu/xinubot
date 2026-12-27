@@ -1,17 +1,19 @@
 import type {
+  EntitiesAnswer,
   EntitiesQuery,
   EntityMergeRequest,
   EntityPart,
   EntityParts,
   EntityPartsQuery,
+  EntityPerson,
   EntitySeen,
   EntitySplitRequest,
   EntityVoiceRequest,
   Json,
-  JsonObject,
 } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import { namesOf } from '../../memory/people-names.ts';
 import { type People, type Person, type PersonPart, handleFrom, othersOf } from '../../memory/people.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
@@ -31,11 +33,15 @@ const fieldsOf = (p: PersonPart): Omit<EntityPart, 'entityId'> => ({
   })),
 });
 /** `state`: what the owner sees of them, to be named when they say something of it. */
-const shown = (r: Reader, people: People, all: readonly Person[]): JsonObject[] => {
+const shown = (r: Reader, people: People, all: readonly Person[], into?: string): EntityPerson[] => {
   const states = people.states(r, all);
+  const ids = all.map((p) => p.entityId);
+  const names = namesOf(r, ids, into);
   return all.map((p) => ({
-    ...{ entityId: p.entityId, kind: 'person', state: states.get(p.entityId) ?? '' },
-    ...(fieldsOf(p) as unknown as JsonObject),
+    kind: 'person',
+    ...{ entityId: p.entityId, state: states.get(p.entityId) ?? '' },
+    ...fieldsOf(p),
+    ...names(p.entityId),
   }));
 };
 const partFrom = (p: PersonPart): EntityPart => ({
@@ -61,7 +67,7 @@ function asSeen(t: Tx, people: People, ids: readonly string[], seen?: readonly E
   if (isAsSeen) return;
   const each = [...new Map(now.map((p) => [p.entityId, p])).values()];
   throw new XinuError('conflict', 'these people have changed since they were shown', {
-    people: shown(t, people, each),
+    people: shown(t, people, each) as unknown as Json,
   });
 }
 
@@ -79,17 +85,23 @@ function handlesIn(text: string): string[] {
 
 /** The people, organisations and places of a space, and what only the owner may say of them (rules 19 to 22). */
 export function mountEntities(o: EntityRoutes): void {
-  const one = (t: Tx, p: Person): JsonObject => shown(t, o.people(), [p])[0] ?? {};
-  mount<RouteInput<unknown, EntitiesQuery>, JsonObject>('GET /entities', {
-    handle(t, { query: { space, q = '' } }) {
+  const one = (t: Tx, p: Person): EntityPerson => {
+    const [now] = shown(t, o.people(), [p]);
+    if (now === undefined) throw new XinuError('not_found', 'there is no such person');
+    return now;
+  };
+  mount<RouteInput<unknown, EntitiesQuery>, EntitiesAnswer>('GET /entities', {
+    handle(t, { query: { space, q = '', into } }) {
       const found = o.people().find(t, { space }, q);
       const people = q.trim() === '' ? o.people().all(t, { space }) : found;
       const words = q.trim().toLowerCase();
-      const others = othersOf(t, space).filter((x) => (x['name'] as string).toLowerCase().includes(words));
-      return ok({ people: shown(t, o.people(), people), others });
+      const others = othersOf(t, space).filter((x) => x.name.toLowerCase().includes(words));
+      // Whoever is not of this space is as nobody.
+      const first = into === undefined ? null : o.people().get(t, { space }, into);
+      return ok({ people: shown(t, o.people(), people, first?.entityId), others });
     },
   });
-  mount<RouteInput<EntityMergeRequest>, JsonObject>('POST /entities/{id}/merge', {
+  mount<RouteInput<EntityMergeRequest>, EntityPerson>('POST /entities/{id}/merge', {
     handle(t, q) {
       if (idOf(q) === q.body.from)
         throw new XinuError('invalid_argument', 'these are the same already', { field: 'from' });
@@ -103,13 +115,13 @@ export function mountEntities(o: EntityRoutes): void {
       return ok({ picked: partFrom(picked), rest: partFrom(rest) });
     },
   });
-  mount<RouteInput<EntitySplitRequest>, JsonObject>('POST /entities/{id}/split', {
+  mount<RouteInput<EntitySplitRequest>, EntityPerson>('POST /entities/{id}/split', {
     handle(t, q) {
       asSeen(t, o.people(), [idOf(q)], q.body.seen);
       return ok(one(t, o.people().split(t, idOf(q), q.body.handles.map(handleFrom))));
     },
   });
-  mount<RouteInput<EntityVoiceRequest>, JsonObject>('POST /entities/{id}/voice', {
+  mount<RouteInput<EntityVoiceRequest>, EntityPerson>('POST /entities/{id}/voice', {
     handle(t, q) {
       const { voice } = q.body;
       const space = o.people().spaceOf(t, idOf(q));

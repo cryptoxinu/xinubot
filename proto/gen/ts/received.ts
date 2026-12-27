@@ -4169,6 +4169,42 @@ export interface TombstoneAnswer {
 export interface EntitiesQuery {
   space: Slug;
   q?: string;
+  into?: EntityId;
+}
+
+/** Where the name of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. A name whose row does not say it has none. */
+export type EntityNameSource = "owner" | "address_book" | "bot" | "message" | "unknown";
+
+/** The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays. */
+export interface EntityJoined {
+  name: string;
+  because: "address" | "source" | "first" | "unknown";
+}
+
+export interface EntityPerson {
+  entityId: EntityId;
+  kind: "person";
+  name: string;
+  nameFrom?: EntityNameSource;
+  audience: Slug | null;
+  audienceConfirmed: boolean;
+  voicePin: Slug | null;
+  handles: EntityHandle[];
+  state: string;
+  joined?: EntityJoined;
+}
+
+/** An organisation or a place. It has a name and nothing to join, to split or to write to. */
+export interface EntityOther {
+  entityId: EntityId;
+  kind: "org" | "place" | "unknown";
+  name: string;
+  nameFrom?: EntityNameSource;
+}
+
+export interface EntitiesAnswer {
+  people: EntityPerson[];
+  others: EntityOther[];
 }
 
 /** A record as the owner saw it when they decided: its id, and the `state` that came with it. */
@@ -7941,6 +7977,11 @@ export interface ReceivedTypes {
   "PurgeRequest": PurgeRequest;
   "TombstoneAnswer": TombstoneAnswer;
   "EntitiesQuery": EntitiesQuery;
+  "EntityNameSource": EntityNameSource;
+  "EntityJoined": EntityJoined;
+  "EntityPerson": EntityPerson;
+  "EntityOther": EntityOther;
+  "EntitiesAnswer": EntitiesAnswer;
   "EntitySeen": EntitySeen;
   "EntitiesSeen": EntitiesSeen;
   "EntityHandle": EntityHandle;
