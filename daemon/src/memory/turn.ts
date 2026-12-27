@@ -23,7 +23,7 @@ import { ASKED_IN_TALK } from './retrieve/unsettled.ts';
 import { staysInside } from './rounds.ts';
 import { masked } from './secrets.ts';
 import { holds, plain } from './tombstones.ts';
-import type { Embedder, Reader, RecallItem, RecallQuery, SpaceContext } from './types.ts';
+import type { Embedder, Fact, Reader, RecallItem, RecallQuery, SpaceContext } from './types.ts';
 import { markWanted } from './wanted.ts';
 
 /** How long a turn waits for what the owner asked to be kept, so that the bot can say what became of it. */
@@ -215,10 +215,13 @@ export class TurnRecall {
     );
     const next = changedSince(t, startedAt, q.ctx.space).flatMap((f) => {
       const old = plain(f.value);
-      const kept = f.kind !== 'fact' && f.thread === q.ctx.threadId && f.validFrom < startedAt;
+      const isHere = f.thread === q.ctx.threadId;
+      const kept = f.kind !== 'fact' && isHere && f.validFrom < startedAt;
       const seen = read.has(f.id) || kept || (old.length >= 3 && holds(prefix, old));
-      const now = seen ? ledger.current(t, f.beside ?? f.id) : null;
+      const now = seen || isHere ? ledger.current(t, f.beside ?? f.id) : null;
       if (now === null || read.has(now.id)) return [];
+      // Of two things that were both said in this talk nothing is news to it.
+      if (!seen && threadOf(t, now) === q.ctx.threadId) return [];
       if (f.beside === null) return [now.id];
       // This bot may not know the other side. Then its own one comes again, once, and says that there is a doubt.
       return (read.get(f.id) ?? 0) > f.at ? [] : [now.id, f.id];
@@ -251,6 +254,9 @@ const SAYS: Readonly<Record<Result['status'], string>> = {
   asked: 'not saved yet, the owner is asked on a card:',
   waiting: 'waits for the owner:',
 };
+
+const threadOf = (r: Reader, f: Fact): unknown =>
+  r.prepare('SELECT thread_id FROM messages WHERE id = ?').get([f.source ?? ''])?.['thread_id'];
 
 interface AboutRun {
   labels: Labels;

@@ -101,7 +101,8 @@ test('now.later: what holds only from a day to come is not taken before it', asy
   );
   assert.deepEqual(airport(s), taken('Porto'));
   s.clock.set(Date.parse('2027-05-02T12:00:00Z') - s.clock.now());
-  assert.deepEqual(airport(s), taken('Lisbon'));
+  // As in recall: from that day on it is the first of the two, and the owner has not said that the other is over.
+  assert.deepEqual(airport(s), taken('Lisbon', { isOpen: true }));
 });
 
 test('now.lesser: what somebody else says is measured by what the owner said last, not by the older row', async (t) => {
@@ -272,7 +273,7 @@ test('settled.undo_own: the value that stood beside another comes back about wha
       .sort();
   const both = open();
   assert.deepEqual(both, [
-    ['Quokkaril', '10 mg'],
+    ['Quokkaril', 'The dose of Quokkaril is 10 mg now'],
     ['owner', '5 mg Quokkaril every day'],
   ]);
   const [card] = s.cards();
