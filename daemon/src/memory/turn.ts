@@ -300,7 +300,8 @@ const changedSince = (r: Reader, since: number, space: string): Changed[] =>
     .prepare(
       `SELECT f.id, c.beside, f.kind, f.scope, f.subject, f.predicate, f.value, f.valid_from, m.thread_id FROM (
          SELECT target AS id, NULL AS beside, created_at FROM memory_audit WHERE op = 'replace' AND created_at >= $since
-         UNION ALL SELECT older, newer, created_at FROM fact_rivals WHERE created_at >= $since) c
+         UNION ALL SELECT older, newer, created_at FROM fact_rivals WHERE created_at >= $since
+         UNION ALL SELECT newer, older, created_at FROM fact_rivals WHERE created_at >= $since) c
          JOIN facts f ON f.id = c.id LEFT JOIN messages m ON m.id = f.source_msg
        WHERE f.space IS NULL OR f.space = $space ORDER BY c.created_at DESC, f.n DESC LIMIT 200`,
     )
