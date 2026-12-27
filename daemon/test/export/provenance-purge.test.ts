@@ -35,7 +35,8 @@ async function purgeFromWork(x: MemoryTest, ref: string, at: number): Promise<vo
   await purger.written(x.tx((tx) => purger.begin(tx, gathered, false)));
   await purger.idle();
   const notice = x.openCards('notice').find((c) => c.body['code'] === 'purge_done');
-  const text = textAt(notice?.body ?? {}, 'text');
+  assert.ok(notice, 'the purge produced a notice in the shared conversation');
+  const text = textAt(notice.body, 'text');
   const day = dayInWords(work, x.store.readTx(ownerZone));
   assert.deepEqual(text.match(/An export of [^.]+\./g), [`An export of ${day} may still have this.`]);
 }
@@ -43,6 +44,7 @@ async function purgeFromWork(x: MemoryTest, ref: string, at: number): Promise<vo
 for (const kind of ['message', 'conversation', 'import'] as const) {
   test(`export.purge: an earlier ${kind} goes by when it was imported, not when it was said`, async (t) => {
     const x = await memoryStart(t);
+    x.chat({ space: 'work' });
     const at = x.clock.now() - 3 * DAY;
     const id = x.e.newId('och');
     const chat = 'harbour';

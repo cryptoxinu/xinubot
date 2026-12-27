@@ -11,6 +11,7 @@ import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
 
 test('export.purge: a wiki line goes with a warning only for saved copies that could hold it', async (t) => {
   const x = await memoryStart(t);
+  x.chat({ space: 'work' });
   const page = x.e.newId('wkp');
   const line = x.e.newId('wkl');
   const now = x.clock.now();
@@ -49,7 +50,8 @@ test('export.purge: a wiki line goes with a warning only for saved copies that c
   await purger.idle();
   assert.equal(x.count('SELECT count(*) FROM wiki_lines WHERE id = ?', line), 0);
   const notice = x.openCards('notice').find((c) => c.body['code'] === 'purge_done');
-  const text = textAt(notice?.body ?? {}, 'text');
+  assert.ok(notice, 'the purge produced a notice in the shared conversation');
+  const text = textAt(notice.body, 'text');
   const day = dayInWords(lineAt, x.store.readTx(ownerZone));
   assert.deepEqual(text.match(/An export of [^.]+\./g), [`An export of ${day} may still have this.`]);
 });
