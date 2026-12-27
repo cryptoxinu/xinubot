@@ -29,6 +29,12 @@ public struct FiringNotice: Sendable, Equatable {
 
   public var id: String { Self.id(of: firing) }
 
+  /// With the notices that stand behind an alarm: the Mac does not know that a phone has one, and it is over with its
+  /// reminder (R-641).
+  static func whole(_ notices: [String]) -> [String] {
+    notices + notices.filter { $0.hasPrefix(prefix) }.map(AlarmRecord.net(behind:))
+  }
+
   /// The firing that this one says again, or its own: `rem:atlas/r-water:g:<key>:2` says `rem:atlas/r-water:<key>` for the
   /// second time. Whoever answers one of them has answered all.
   public static func root(of firing: String) -> String {
@@ -73,7 +79,12 @@ public struct FiringNotice: Sendable, Equatable {
 extension Notifier {
   /// What this device says by itself and the daemon knows better.
   func withdraw(_ held: [HeldGone]) async {
-    for old in held { await withdraw(old.ids, setBefore: old.before) }
+    for old in held { await withdraw(FiringNotice.whole(old.ids), setBefore: old.before) }
+  }
+
+  /// What was answered on another device.
+  func withdraw(answered ids: [String]) async {
+    if !ids.isEmpty { await withdraw(FiringNotice.whole(ids)) }
   }
 }
 
