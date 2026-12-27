@@ -49,9 +49,11 @@ public struct FileSearch: Sendable {
   private let below: Below
   private let places = Places(free: FileSearch.most)
   public init(ask: @escaping Index = Self.askSpotlight) {
-    self.init(ask: ask) { millis, work in
-      Self.clock.asyncAfter(deadline: .now() + .milliseconds(millis), execute: work)
-    }
+    self.init(
+      ask: ask,
+      later: { millis, work in
+        Self.clock.asyncAfter(deadline: .now() + .milliseconds(millis), execute: work)
+      })
   }
   /// A test says itself when the time is over.
   init(ask: @escaping Index, below: @escaping Below = Self.folders, later: @escaping Later) {
