@@ -80,6 +80,8 @@ export type DocFileId = string;
 
 export type PictureId = string;
 
+export type MadePictureId = string;
+
 export type ExportId = string;
 
 /** A lock of the kind X25519 of the format age: the public half of a key. It opens nothing. */
@@ -7871,6 +7873,7 @@ export interface ReceivedTypes {
   "FolderId": FolderId;
   "DocFileId": DocFileId;
   "PictureId": PictureId;
+  "MadePictureId": MadePictureId;
   "ExportId": ExportId;
   "AgeRecipient": AgeRecipient;
   "ExportLocks": ExportLocks;

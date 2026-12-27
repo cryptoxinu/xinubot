@@ -38,6 +38,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "FolderId": FolderId.self,
   "DocFileId": DocFileId.self,
   "PictureId": PictureId.self,
+  "MadePictureId": MadePictureId.self,
   "ExportId": ExportId.self,
   "AgeRecipient": AgeRecipient.self,
   "ExportLocks": ExportLocks.self,

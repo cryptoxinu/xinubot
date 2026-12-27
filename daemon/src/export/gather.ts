@@ -4,6 +4,7 @@ import type { CardRecord, MessageBlock } from '@xinu/proto';
 import { type Finder, finderOf } from '../memory/purge/texts.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { ownerZone } from '../engine/zone.ts';
+import { promptOf } from '../pictures/make/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Row } from '../store/driver.ts';
 import { type CardWords, wordsOf } from './cards.ts';
@@ -290,6 +291,9 @@ export class Content {
           this.#skip('other_spaces', id);
           return [];
         }
+        // A picture that a model has made says with what words, beside its file.
+        const prompt = card.kind === 'file' ? promptOf(this.#r, id) : null;
+        if (prompt !== null) words.lines.push(`Made by a model: ${prompt}`);
         const { title, lines, table } = words;
         const name = card.kind === 'file' ? card.body.name : '';
         const all = [title, name, ...lines, ...(table?.columns ?? []), ...(table?.rows.flat() ?? [])].join(

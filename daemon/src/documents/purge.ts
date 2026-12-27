@@ -42,7 +42,7 @@ const NEAR = `(m.thread_id = e.thread_id OR NOT EXISTS (SELECT 1 FROM messages o
  * The rows of this table that go with these messages and conversations: those of their runs. A run without any message, as one that a
  * schedule has started, goes with the last message of its conversation, and with the last one of all where that has none.
  */
-export const ofRunsThatGo = (table: 'doc_edits' | 'file_jobs'): string => `
+export const ofRunsThatGo = (table: 'doc_edits' | 'file_jobs' | 'made_pictures'): string => `
   SELECT id AS ref FROM ${table} WHERE thread_id IN ${REFS}
     OR run_id IN (SELECT run_id FROM messages WHERE (id IN ${REFS} AND NOT ${IS_CHECKPOINT}) OR thread_id IN ${REFS})
   UNION SELECT e.id FROM ${table} e
