@@ -54,8 +54,11 @@ export const TRIP: JsonObject = proposal({
   result: { form: 'comparison', fields: [] },
 });
 export const ASKS = 'Lisbon, 12 to 19 March.';
-/** 11 January 2027: from every day on which this runs, those days in March are the same ones. */
-export const fromJanuary = (): number => Date.UTC(2027, 0, 11, 9) - Date.now();
+/**
+ * 12 January 2026, so that those days in March are the same ones on whichever day this runs. It lies in the past, for a
+ * daemon whose clock is ahead of the Mac's does not know its own Chrome: that one would have begun before its start.
+ */
+export const fromJanuary = (): number => Date.UTC(2026, 0, 12, 9) - Date.now();
 
 /** What a request says, as one reads it. */
 export const plainly = (said: string): string => said.replaceAll('\\"', '"').replaceAll('\\n', '\n');

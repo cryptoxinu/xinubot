@@ -144,7 +144,7 @@ function trip(id: 'K51' | 'K52', draw: Draw): TaughtTask {
       const sums = rows.flatMap(({ fields }) => ['total', 'points', 'cash'].flatMap((f) => fields[f] ?? []));
       const asked = o.opened.map((url) => new URL(url));
       const searched = places.filter((p) => {
-        const wants = CARS.includes(p) ? { days: '7' } : { from: '2027-03-12', to: '2027-03-19' };
+        const wants = CARS.includes(p) ? { days: '7' } : { from: '2026-03-12', to: '2026-03-19' };
         return asked.some(
           (url) =>
             url.host === PLACES[p] &&

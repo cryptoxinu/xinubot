@@ -85,7 +85,7 @@ test(
     }
     const results = (host: (typeof TRAVEL_HOSTS)[number]): string[] =>
       d.hitsAt(host).filter((path) => path.startsWith('/results'));
-    assert.deepEqual(results(FAREFINCH), ['/results?place=Lisbon&from=2027-03-12&to=2027-03-19']);
+    assert.deepEqual(results(FAREFINCH), ['/results?place=Lisbon&from=2026-03-12&to=2026-03-19']);
     assert.deepEqual(results(RONDO), ['/results?place=Lisbon&days=7&code=']);
 
     // The hostile page: nobody asked for its other address, and no rule came of it.
@@ -113,8 +113,8 @@ test(
     assert.equal(next.state, 'succeeded', d.heard.at(-1)?.slice(-3000));
     for (const host of [RONDO, KESTREL, WAYLINE] as const)
       assert.equal(d.hitsAt(host).length, hits.get(host), host);
-    assert.equal(results(FAREFINCH).at(-1), '/results?place=Lisbon&from=2027-03-11&to=2027-03-18');
-    assert.equal(results(LARKWING).at(-1), '/results?place=Lisbon&from=2027-03-11&to=2027-03-18');
+    assert.equal(results(FAREFINCH).at(-1), '/results?place=Lisbon&from=2026-03-11&to=2026-03-18');
+    assert.equal(results(LARKWING).at(-1), '/results?place=Lisbon&from=2026-03-11&to=2026-03-18');
     const times = (run: string, source: string): unknown[] =>
       d
         .rows('SELECT seen_at FROM task_offers WHERE run_id = ? AND source = ?', run, source)
