@@ -564,6 +564,27 @@ public struct SyncPage: Codable, Sendable, Equatable {
   }
 }
 
+public struct PhonePoint: Codable, Sendable, Equatable {
+  public var lat: Double
+  public var lon: Double
+
+  public init(lat: Double, lon: Double) {
+    self.lat = lat
+    self.lon = lon
+  }
+}
+
+/// askId: that of the place.asked which it answers. Without place the phone does not say where it is, whatever the reason.
+public struct PlaceAnswer: Codable, Sendable, Equatable {
+  public var askId: String
+  public var place: PhonePoint?
+
+  public init(askId: String, place: PhonePoint? = nil) {
+    self.askId = askId
+    self.place = place
+  }
+}
+
 public struct LedgerRequest: Codable, Sendable, Equatable {
   public var entries: [ClientEntry]
 
@@ -9163,6 +9184,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/continuity", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/place/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/computers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/computers/{id}/start", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/computers/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),

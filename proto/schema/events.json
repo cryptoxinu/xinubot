@@ -513,6 +513,13 @@
         "again": { "type": "boolean" }
       }
     },
+    "PlaceAsked": {
+      "description": "A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId"],
+      "properties": { "askId": { "type": "string", "maxLength": 64 } }
+    },
     "HousePartNow": {
       "type": "object",
       "additionalProperties": false,
@@ -607,6 +614,7 @@
     "computer.changed": { "payload": { "$ref": "#/$defs/ComputerChanged" } },
     "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },
     "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },
+    "place.asked": { "payload": { "$ref": "#/$defs/PlaceAsked" }, "live": true },
     "vault.saved": { "payload": { "$ref": "#/$defs/VaultSaved" } },
     "vault.changed": { "payload": { "$ref": "#/$defs/VaultChanged" } },
     "vault.removed": { "payload": { "$ref": "#/$defs/VaultRemoved" } }

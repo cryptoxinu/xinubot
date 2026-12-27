@@ -368,6 +368,25 @@
         "nextExpectedAt": { "$ref": "common.json#/$defs/Millis", "x-nullable": true }
       }
     },
+    "PhonePoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lat", "lon"],
+      "properties": {
+        "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "lon": { "type": "number", "minimum": -180, "maximum": 180 }
+      }
+    },
+    "PlaceAnswer": {
+      "description": "askId: that of the place.asked which it answers. Without place the phone does not say where it is, whatever the reason.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "place": { "$ref": "#/$defs/PhonePoint" }
+      }
+    },
     "LedgerRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -5847,6 +5866,12 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/PushRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /place/answers": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/PlaceAnswer" },
       "response": { "x-json": true }
     },
     "GET /computers": {

@@ -809,6 +809,15 @@ public struct HouseNow: Codable, Sendable, Equatable {
   }
 }
 
+/// A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers.
+public struct PlaceAsked: Codable, Sendable, Equatable {
+  public var askId: String
+
+  public init(askId: String) {
+    self.askId = askId
+  }
+}
+
 public struct HousePartNow: Codable, Sendable, Equatable {
   public var id: PartId
   public var reach: HouseReach
@@ -1128,6 +1137,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case messageDelta(MessageDelta)
     case stateChanged(OwnerStateEntry)
     case houseNow(HouseNow)
+    case placeAsked(PlaceAsked)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1135,6 +1145,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
       case .messageDelta: "message.delta"
       case .stateChanged: "state.changed"
       case .houseNow: "house.now"
+      case .placeAsked: "place.asked"
       case .unknown(let tag, _): tag
       }
     }
@@ -1159,6 +1170,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case "message.delta": self.payload = .messageDelta(try values.decode(MessageDelta.self, forKey: .payload))
     case "state.changed": self.payload = .stateChanged(try values.decode(OwnerStateEntry.self, forKey: .payload))
     case "house.now": self.payload = .houseNow(try values.decode(HouseNow.self, forKey: .payload))
+    case "place.asked": self.payload = .placeAsked(try values.decode(PlaceAsked.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
   }
@@ -1172,6 +1184,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case .messageDelta(let value): try values.encode(value, forKey: .payload)
     case .stateChanged(let value): try values.encode(value, forKey: .payload)
     case .houseNow(let value): try values.encode(value, forKey: .payload)
+    case .placeAsked(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }
   }

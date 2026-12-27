@@ -2453,6 +2453,11 @@ export interface HouseNow {
   again?: boolean;
 }
 
+/** A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers. */
+export interface PlaceAsked {
+  askId: string;
+}
+
 export interface HousePartNow {
   id: PartId;
   reach: HouseReach;
@@ -3596,6 +3601,17 @@ export interface SyncPage {
   next: number;
   more: boolean;
   nextExpectedAt: Millis | null;
+}
+
+export interface PhonePoint {
+  lat: number;
+  lon: number;
+}
+
+/** askId: that of the place.asked which it answers. Without place the phone does not say where it is, whatever the reason. */
+export interface PlaceAnswer {
+  askId: string;
+  place?: PhonePoint;
 }
 
 export interface LedgerRequest {
@@ -7727,7 +7743,8 @@ export type EventFrame =
 export type LiveFrame =
   | (LiveFields & { type: "message.delta"; payload: MessageDelta })
   | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry })
-  | (LiveFields & { type: "house.now"; payload: HouseNow });
+  | (LiveFields & { type: "house.now"; payload: HouseNow })
+  | (LiveFields & { type: "place.asked"; payload: PlaceAsked });
 
 export type CardRecord =
   | (CardFields & { kind: "text"; body: TextCard })
@@ -7814,6 +7831,7 @@ export interface LiveEventPayloads {
   "message.delta": MessageDelta;
   "state.changed": OwnerStateEntry;
   "house.now": HouseNow;
+  "place.asked": PlaceAsked;
 }
 
 export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
@@ -8023,6 +8041,7 @@ export const ROUTES = {
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /place/answers": {"method":"POST","path":"/place/answers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /computers": {"method":"GET","path":"/computers","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /computers/{id}/start": {"method":"POST","path":"/computers/{id}/start","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /computers/{id}/stop": {"method":"POST","path":"/computers/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

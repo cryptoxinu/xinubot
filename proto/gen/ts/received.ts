@@ -1819,6 +1819,11 @@ export interface HouseNow {
   again?: boolean;
 }
 
+/** A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers. */
+export interface PlaceAsked {
+  askId: string;
+}
+
 export interface HousePartNow {
   id: PartId;
   reach: HouseReach;
@@ -2962,6 +2967,17 @@ export interface SyncPage {
   next: number;
   more: boolean;
   nextExpectedAt: Millis | null;
+}
+
+export interface PhonePoint {
+  lat: number;
+  lon: number;
+}
+
+/** askId: that of the place.asked which it answers. Without place the phone does not say where it is, whatever the reason. */
+export interface PlaceAnswer {
+  askId: string;
+  place?: PhonePoint;
 }
 
 export interface LedgerRequest {
@@ -7095,6 +7111,7 @@ export type LiveFrame =
   | (LiveFields & { type: "message.delta"; payload: MessageDelta })
   | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry })
   | (LiveFields & { type: "house.now"; payload: HouseNow })
+  | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
   | (LiveFields & { type: 'unknown'; raw: JsonObject });
 
 export type CardRecord =
@@ -7458,6 +7475,7 @@ export interface ReceivedTypes {
   "Withheld": Withheld;
   "MandateChanged": MandateChanged;
   "HouseNow": HouseNow;
+  "PlaceAsked": PlaceAsked;
   "HousePartNow": HousePartNow;
   "ComputerChanged": ComputerChanged;
   "HouseChanged": HouseChanged;
@@ -7610,6 +7628,8 @@ export interface ReceivedTypes {
   "Snapshot": Snapshot;
   "SyncQuery": SyncQuery;
   "SyncPage": SyncPage;
+  "PhonePoint": PhonePoint;
+  "PlaceAnswer": PlaceAnswer;
   "LedgerRequest": LedgerRequest;
   "LedgerAnswer": LedgerAnswer;
   "StateQuery": StateQuery;
