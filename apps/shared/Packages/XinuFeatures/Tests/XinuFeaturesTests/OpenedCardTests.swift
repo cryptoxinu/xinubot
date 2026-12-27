@@ -49,6 +49,13 @@
       try await eventually("Undo is available without reopening") {
         heard.words.contains { $0.contains("Undo") }
       }
+      // Asking again meanwhile only says why nobody else is asked. It stands before the comparison.
+      let duplicate = await demo.daemon.id("crd")
+      await demo.daemon.add(
+        card: CardRecord(
+          id: duplicate, threadId: thread, runId: run, state: .open, createdBy: .engine,
+          body: Samples.notice(
+            "A second opinion is being asked for already.", code: "second_opinion_over", [.ack])))
       await demo.daemon.update(id) {
         $0.state = .resolved
         $0.body = Samples.notice("Finished.", code: "second_opinion_over", [])
@@ -75,6 +82,20 @@
       #expect(stage.opened == nil && stage.page == result)
       #expect(host.tries == 1 && host.queued.isEmpty)
 
+      // The same answer is asked about twice more. The comparison of the first of these is gone.
+      let (lost, again) = (await demo.daemon.id("crd"), await demo.daemon.id("crd"))
+      for finished in [lost, again] {
+        await demo.daemon.add(
+          card: CardRecord(
+            id: finished, threadId: thread, runId: run, state: .resolved, createdBy: .engine,
+            body: Samples.notice("Finished.", code: "second_opinion_over", [])))
+      }
+      let (another, anotherView) = (await demo.daemon.id("crd"), await demo.daemon.id("vw"))
+      await demo.daemon.add(
+        card: CardRecord(
+          id: another, threadId: thread, runId: run, state: .open, createdBy: .engine,
+          body: .view(ViewCard(viewId: anotherView, rev: 1))))
+
       // Reopening a notice outside the current page must bring its own comparison with it.
       for n in 0..<61 {
         let next = await demo.daemon.id("msg")
@@ -88,10 +109,18 @@
         try await workspace.store.link().lastSeq >= head
       }
       let recent = try await workspace.store.thread(thread, limit: 60)
-      #expect(recent.more && !recent.cards.contains { $0.id == result })
-      var reopened = workspace.store.observeThread(thread, limit: 60, card: id).makeAsyncIterator()
-      let page = try #require(await reopened.next())
-      #expect(SecondOpinion.comparison(for: notice, in: page.cards)?.id == result)
+      let older = [id, duplicate, result, lost, again, another]
+      #expect(recent.more && !recent.cards.contains { older.contains($0.id) })
+      let pairs: [(CardId, CardId?)] = [
+        (id, result), (duplicate, nil), (lost, nil), (again, another),
+      ]
+      for (opened, own) in pairs {
+        var pages = workspace.store.observeThread(thread, limit: 60, card: opened)
+          .makeAsyncIterator()
+        let page = try #require(await pages.next())
+        let pinned = try #require(page.cards.first { $0.id == opened })
+        #expect(SecondOpinion.comparison(for: pinned, in: page.cards)?.id == own)
+      }
     }
 
     /// A question that waits, and more said after it than a page of the talk holds.

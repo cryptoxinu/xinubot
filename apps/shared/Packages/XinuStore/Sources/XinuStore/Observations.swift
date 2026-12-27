@@ -458,10 +458,11 @@ private func content(
     "SELECT id, opened(json) AS json FROM cards WHERE \(onPage) ORDER BY position", page)
   // A finished notice can be opened long after both cards left the current page.
   // Include just the next comparison or request boundary, even when the same run was asked twice.
+  // A notice of why nobody was asked, or of a request that a tap took back, is no boundary.
   if let card, let pinned = content.cards.first, pinned.id == card, position(card) < from,
     pinned.threadId == id, pinned.createdBy == .engine, pinned.state == .resolved,
-    case .notice(let notice) = pinned.body, notice.code == "second_opinion_over",
-    notice.actions.isEmpty, let run = pinned.runId
+    pinned.resolvedBy == nil, case .notice(let notice) = pinned.body,
+    notice.code == "second_opinion_over", notice.actions.isEmpty, let run = pinned.runId
   {
     let following: [CardRecord] = try rows(
       """
@@ -469,7 +470,10 @@ private func content(
       WHERE thread_id = ? AND position > ? AND position < ?
         AND kind IN ('view', 'notice') AND opened(json) ->> '$.runId' = ?
         AND opened(json) ->> '$.createdBy' = 'engine'
-        AND (kind = 'view' OR opened(json) ->> '$.body.code' IN ('second_opinion', 'second_opinion_over'))
+        AND (kind = 'view' OR opened(json) ->> '$.body.code' = 'second_opinion'
+          OR (opened(json) ->> '$.body.code' = 'second_opinion_over'
+            AND opened(json) ->> '$.state' = 'resolved' AND opened(json) ->> '$.resolvedBy' IS NULL
+            AND json_array_length(opened(json), '$.body.actions') = 0))
       ORDER BY position LIMIT 1
       """, [id, position(card), from, run])
     content.cards.insert(contentsOf: following, at: 1)
