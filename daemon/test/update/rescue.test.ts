@@ -147,10 +147,12 @@ test('R-542: the list follows each pairing and each removal at once', async (t) 
 test('R-542: a device that is removed before the update has its turn to work is not on the list either', async (t) => {
   const root = tempRoot(t);
   // The modules begin one after another, and the vault stands before the update.
-  const never = Promise.withResolvers<void>().promise;
+  // It is not ready before the stop, which it hears of like every module.
+  const never = (_: unknown, { signal }: { signal: AbortSignal }): Promise<void> =>
+    new Promise((resolve) => signal.addEventListener('abort', () => resolve()));
   const d = await wholeDaemon(t, [], {
     ...{ root, isNew: true },
-    swap: (m) => (m.name === 'vault' ? { ...m, work: () => never } : m),
+    swap: (m) => (m.name === 'vault' ? { ...m, work: never } : m),
   });
   await d.mac.call('daemon.device_revoke', { deviceId: d.phone.id });
   await d.stop();
