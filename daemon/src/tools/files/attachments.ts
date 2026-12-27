@@ -28,9 +28,11 @@ export function whereabouts(b: Attached): string {
   const at = `at in/${placedName(b)}`;
   const kind = unreadKind(b.name, b.mediaType);
   if (kind === null) return at;
-  if (kind === 'sound')
-    return `${at}, not read: nothing here can watch a film or listen to a recording yet. Say so, and ask for a still picture of it or for its words`;
   const by = readerOf(extname(b.name));
+  if (kind === 'sound')
+    return by === undefined
+      ? `${at}, not read: nothing here can watch a film or listen to a recording yet. Say so, and ask for a still picture of it or for its words`
+      : `${at}, not read; ${by} writes down what is said in it. Nothing here sees the pictures of a film`;
   return `${at}, not read${by === undefined ? ': no tool here can read this kind yet' : `; ${by} reads it`}`;
 }
 
