@@ -9,6 +9,8 @@ import type {
 } from '@xinu/proto';
 import type { RunContext } from '../../../src/engine/types.ts';
 import { Visibility } from '../../../src/gateway/private.ts';
+import { endLeft } from '../../../src/scheduler/left-behind.ts';
+import type { Versions } from '../../../src/scheduler/versions.ts';
 import type { OpenedStore } from '../../../src/store/index.ts';
 import { DAY, type MandateLab, mandateLab, reserve } from '../../support/mandate-lab.ts';
 import type { Signer } from '../../support/signer.ts';
@@ -207,4 +209,27 @@ test('mandate.private: a shared one that a private talk changes is of that talk,
   const wish = { purpose: 'Buys flowers.', add: [lab.thread('th-7')] };
   const [there, here] = [ask(w, wish), ask(talk, wish)];
   assert.notEqual(there.cardId, here.cardId, 'the same wish has a sheet for each audience');
+});
+
+test('mandate.private: the end of what a removed device had left ends its mandates, and no shared one', async (t) => {
+  const { lab, p, mac, made } = await start(t);
+  const [id, shared] = [await made(), await lab.made({ purpose: 'Files the news.' })];
+  const stands = (): unknown[] =>
+    [id, shared].map((m) =>
+      p.read((r) => r.prepare('SELECT state FROM mandates WHERE id = ?').get([m])?.['state']),
+    );
+  const end = (): void =>
+    p.tx((x) => {
+      const none = (): never => assert.fail('no automation is there');
+      endLeft(
+        x,
+        { versions: { remove: none } as unknown as Versions, mandates: () => lab.m, cancel: none },
+        mac.deviceId,
+      );
+    });
+  end();
+  assert.deepEqual(stands(), ['in_force', 'in_force'], 'its device is there');
+  p.tx((x) => x.prepare("UPDATE devices SET state = 'revoked' WHERE id = ?").run([p.phone.deviceId]));
+  end();
+  assert.deepEqual(stands(), ['stopped', 'in_force']);
 });
