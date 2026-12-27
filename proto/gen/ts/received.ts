@@ -1672,6 +1672,12 @@ export interface ActionStateChanged {
   state: ActionState;
   receipt?: Receipt;
   receiptLevel?: ReceiptLevel;
+  ordered?: OrderedBy;
+}
+
+export interface OrderedBy {
+  messageId: MessageId;
+  text: string;
 }
 
 export interface ApprovalRequested {
@@ -8199,6 +8205,7 @@ export interface ReceivedTypes {
   "CardSeen": CardSeen;
   "DraftChanged": DraftChanged;
   "ActionStateChanged": ActionStateChanged;
+  "OrderedBy": OrderedBy;
   "ApprovalRequested": ApprovalRequested;
   "ApprovalResolved": ApprovalResolved;
   "GrantChanged": GrantChanged;
