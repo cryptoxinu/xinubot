@@ -634,6 +634,13 @@ export interface PauseSwitch {
   /** Before the transaction of a pause: from here on nothing goes out. A resume has no need of it. */
   begin(): void;
   /**
+   * The pause that the disk did not take. It stands in memory, is written as soon as there is room, and a mark in a file
+   * makes the next start begin paused. Only a resume of the owner ends it before that.
+   */
+  hold(by: string): void;
+  /** Whether such a pause stands, of which the store does not know. */
+  readonly isHeld: boolean;
+  /**
    * In the caller's transaction: the switch, what a pause holds back, the audit row and the event. It does nothing when
    * the switch stands so already. The barrier falls after the commit of a resume, or when a pause is rolled back.
    * `expectedBackAt`, of a pause before a planned stop, goes to every device as `nextExpectedAt`. It also counts when it
@@ -668,12 +675,14 @@ export interface HostProbe {
 }
 /**
  * `freeDiskBytes`: where the data lies, within the limit of its volume. `freeOutsideBytes`: what the whole start disk has
- * free, when the data shares it from a volume of its own.
+ * free, when the data shares it from a volume of its own. `diskBytes`: how much the disk holds that the last of the two speaks
+ * of, or the first where there is no second. Without it nobody is told early that the disk fills up.
  */
 export interface HostSample {
   loadPerCore: number;
   freeDiskBytes: number;
   freeOutsideBytes?: number;
+  diskBytes?: number;
   memory?: HostMemory;
 }
 /** `freeBytes`: free pages with the file cache. `pressure`: the system's own sign; 1 is normal. `swappedOutBytes`: since its start. */

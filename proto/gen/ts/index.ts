@@ -6974,6 +6974,7 @@ export interface HealthResult {
   loadPerCore: Json;
   freeDiskBytes: number;
   freeOutsideBytes?: number;
+  diskBytes?: number;
   volume?: "open" | "locked" | "missing" | "wrong";
   memory?: HostMemory;
 }

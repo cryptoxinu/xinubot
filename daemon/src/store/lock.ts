@@ -7,8 +7,11 @@ import { openDatabase } from './driver-node-sqlite.ts';
 
 /** Two that start in the same moment can disturb each other. Each try takes far less than a millisecond. */
 const TRIES = 1000;
-/** With less than this free SQLite cannot make the files that it works with. */
-const NO_ROOM = 16 * 1024 ** 2;
+/**
+ * Below this nothing on this disk works. A full volume of APFS still speaks of 34 MB, of which nobody gets any, and SQLite
+ * cannot make the files that it works with.
+ */
+export const NO_ROOM = 50 * 1000 ** 2;
 
 /**
  * Makes this process the only writer until it ends or lets go. The lock is a transaction held open on an empty SQLite

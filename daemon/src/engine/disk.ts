@@ -1,6 +1,7 @@
 import type { HealthComponent } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import type { Tx } from '../store/index.ts';
+import { DiskWatch } from './disk-watch.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
 import type { HostSample } from './types.ts';
@@ -18,6 +19,9 @@ const EVERY_MS = 60_000;
 const HURRY_MS = 10_000;
 /** The owner's question does not wait longer than this for what the host has free. */
 const ANSWER_MS = 2000;
+const DAY_MS = 24 * 60 * EVERY_MS;
+/** That the disk fills up is said once a week, also by one that was started again. */
+const SAID_MS = 7 * DAY_MS;
 /** The load of each core from which on nothing new begins that can wait. */
 export const MAX_LOAD = 1.5;
 
@@ -35,6 +39,9 @@ export class HostRoom {
   /** The owner has heard that nothing is answered now. Once is enough until there is room again. */
   #saidNone = false;
   #isClearing = false;
+  readonly #watch = new DiskWatch();
+  /** When it is looked again whether the owner has to hear that the disk fills up. */
+  #warnsAt = 0;
 
   constructor(e: Engine) {
     this.#e = e;
@@ -45,7 +52,9 @@ export class HostRoom {
   }
   /** Read here and not from the event, which cannot be written once the disk is full. */
   health(): HealthComponent[] {
-    if (this.#room === 'enough') return [];
+    const early = this.#watch.says;
+    if (this.#room === 'enough')
+      return early === null ? [] : [{ component: 'disk', state: 'degraded', detail: early }];
     return [{ component: 'disk', state: STATES[this.#room], detail: WORDS[this.#room] }];
   }
   get tooBusy(): boolean {
@@ -99,6 +108,25 @@ export class HostRoom {
     const floor = before === 'enough' ? DISK_FLOOR : DISK_KEEPS;
     this.#room = freeDiskBytes < LAST ? 'none' : freeDiskBytes < floor ? 'low' : 'enough';
     if (this.#room !== before) this.#tell(before);
+    const at = this.#e.clock.elapsed();
+    this.#watch.saw(sample, at);
+    if (this.#room !== 'enough' || this.#watch.says === null || at < this.#warnsAt) return;
+    this.#warnsAt = at + DAY_MS;
+    void this.#warn(this.#watch.says);
+  }
+
+  /** Long before anything stops, with what of ours takes the most. What others hold macOS shows only to its owner. */
+  async #warn(says: string): Promise<void> {
+    const e = this.#e;
+    const now = e.clock.now();
+    try {
+      if (e.store.readTx((r) => wasSaid(r, now - SAID_MS, now))) return;
+      const largest = (await e.h.optional('makesRoom')?.largest()) ?? [];
+      const text = [says, ...(largest.length > 0 ? [OURS, ...largest] : []), OTHERS].join('\n');
+      e.store.tx((t) => putNotice(t, { code: FILLING, text }));
+    } catch (error) {
+      e.log.error('engine.disk', error);
+    }
   }
 
   #tell(before: Room): void {
@@ -150,6 +178,16 @@ const WORDS: Readonly<Record<Room, string>> = {
   none: 'The disk is full. Xinu Bot starts nothing new until there is room.',
 };
 
+const FILLING = 'disk_filling';
+const OURS = "Of Xinu Bot's own files, these take the most room:";
+const OTHERS =
+  'What else takes room you see at that Mac, in System Settings under General, Storage. Some of it macOS shows to an administrator only.';
+const wasSaid = (r: Pick<Tx, 'prepare'>, since: number, now: number): boolean =>
+  r
+    .prepare(
+      `SELECT 1 FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ? AND created_at BETWEEN ? AND ? LIMIT 1`,
+    )
+    .get([FILLING, since, now]) !== undefined;
 const MOST = 'What was not needed any more is gone already. This takes the most room:';
 
 /** The one line about the disk in the answer to the owner, written by code (rule 25). */

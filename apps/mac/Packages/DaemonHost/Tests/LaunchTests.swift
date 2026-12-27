@@ -155,6 +155,22 @@ import Testing
     #expect(exit.failure == .init(step: "a", message: "b", reason: "port_taken"))
   }
 
+  /// Of a fault that the daemon does not know its log has the code and no message.
+  @Test(arguments: [
+    (
+      #"{"event":"start.failed","step":"restore","error":"disk_low","message":"the disk is full"}"#,
+      DaemonExit.Failure(step: "restore", message: "the disk is full", error: "disk_low")
+    ),
+    (
+      #"{"event":"start.failed","step":"restore","error":"ERR_SQLITE_ERROR"}"#,
+      DaemonExit.Failure(
+        step: "restore", message: "It failed with ERR_SQLITE_ERROR.", error: "ERR_SQLITE_ERROR")
+    ),
+  ]) func theFaultOfAFailedStartIsRead(line: String, failure: DaemonExit.Failure) async throws {
+    let daemon = try shell("echo '\(line)' >&2; exit 1").launch()
+    #expect(await daemon.ended() == DaemonExit(code: 1, failure: failure))
+  }
+
   @Test func whatIsNotThereIsNotStarted() throws {
     let scratch = try Scratch()
     let plan = LaunchPlan(program: "/no/such/program", arguments: [], data: scratch.url)

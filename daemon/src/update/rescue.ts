@@ -15,6 +15,7 @@ import { type RouteInput, mount } from '../routes.ts';
 import { type DataDir, dataDir, openDataDir } from '../store/datadir.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
 import type { OpenedStore, SqlDriver } from '../store/index.ts';
+import { NO_ROOM } from '../store/lock.ts';
 import { UpdateFiles } from './journal.ts';
 import type { Why } from './release.ts';
 import { isReadable, snapshotNote } from './snapshot.ts';
@@ -32,11 +33,9 @@ export const inRescue = (): XinuError =>
     reason: 'update_waits',
   });
 
-/** Below this nothing on this disk works. */
-const NO_ROOM = 50 * 1000 ** 2;
 /** Bytes for nothing, which are given up here: enough for the small database on a full disk. */
 const SPARE_BYTES = 8 * 1024 * 1024;
-const spareOf = (root: string): string => join(root, 'run', 'spare');
+const spareOf = (root: string): string => dataDir(root).spare;
 const doorOf = (root: string): string => join(root, 'run', 'door.json');
 
 type Row = Record<string, string | number | null>;

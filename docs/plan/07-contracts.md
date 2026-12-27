@@ -1592,6 +1592,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Large parts beside others' work (R-560): what stays free beside one when it starts; the level `tight`; the level `short`; back to `calm` | 8 GB for a bot's Mac and a local reading model, 7 GB for the browser and the embedder; under 7 GB for 1 minute or 200 MB written to swap in 10 minutes; under 5 GB for 1 minute, 1 GB written to swap in 10 minutes or a pressure level other than normal; after 10 minutes without a sign |
 | Disk beside others' work (R-560): free on the whole start disk before a bot's Mac starts, after all that its disk may still grow by; it goes under | 110 GB; 100 GB |
 | A daemon that runs and does not work (R-562) | no answer to 4 questions in 2 minutes, or more than 1 GB of memory: replaced; more than 400 MB for 5 minutes: replaced when no run is at work; at most 6 times in 24 hours |
+| The disk fills up (told, nothing stops) | under a tenth of the disk, 200 GB at most and 10 GiB at least; full within 5 days by the last day; under 10 GiB on the data's own volume; one notice a week (CHANGES 1416) |
 | Free disk floor; workspace sweep | 5 GB, except that a question of the owner is answered while 500 MB are free, without new files or browser; 7 days after the run ends |
 | Backup retention | 14 daily and 8 weekly sets; sets older than a purge go within 7 days unless the owner keeps them |
 | Restore drill | within 7 days of the first real account, then every 90 days; from day 8 no further account until one drill has passed |

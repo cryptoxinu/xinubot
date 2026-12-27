@@ -30,6 +30,7 @@ struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, Ow
   func loadPerCore() -> Double { 0 }
   func freeDiskBytes() -> Int { 1 }
   func freeOutsideBytes() -> Int? { nil }
+  func diskBytes() -> Int? { nil }
   func volume() -> DataVolume.State? { dataVolume }
   func memory() -> XinuProtocol.HostMemory? { nil }
   func block(_ name: String, seconds: Int) -> UInt32? { 1 }

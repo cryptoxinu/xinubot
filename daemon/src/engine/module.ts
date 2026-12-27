@@ -124,7 +124,7 @@ export function engineModule(o: { folder: string }): DaemonModule {
     core: true,
     requires: ['gate', 'audit', 'worker', 'blobs'],
     wire(h) {
-      const e = new Engine(h, systemProbe(o.folder), dataDir(o.folder).startPaused);
+      const e = new Engine(h, systemProbe(o.folder), dataDir(o.folder));
       own = e;
       current = e;
       h.provide('engine', e);

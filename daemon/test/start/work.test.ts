@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { XinuError } from '../../src/errors.ts';
 import type { DaemonModule, Try } from '../../src/host.ts';
 import { settle } from '../support/fake-clock.ts';
 import { fakeModule, fakeStart } from '../support/fake-start.ts';
@@ -9,9 +10,11 @@ const MINUTE = 60_000;
 const hang = (): Promise<never> => new Promise(() => undefined);
 
 test('start.isolated: a module that throws or hangs is off with its reason, and is tried after 1, 5 and 30 minutes', async (t) => {
-  for (const [work, why] of [
-    [() => Promise.reject(new Error('the words of the owner')), 'broken is off: it failed with Error.'],
-    [hang, 'broken is off: it did not start within 10 seconds.'],
+  const full = (): Promise<never> => Promise.reject(new XinuError('disk_low', 'the disk is full'));
+  for (const [work, why, code] of [
+    [() => Promise.reject(new Error('the words of the owner')), 'broken is off: it failed with Error.', null],
+    [hang, 'broken is off: it did not start within 10 seconds.', 'timeout'],
+    [full, 'broken is off: the disk is full.', 'disk_low'],
   ] as const) {
     const f = fakeStart(t);
     const tries: number[] = [];
@@ -33,7 +36,7 @@ test('start.isolated: a module that throws or hangs is off with its reason, and 
     ]);
     await f.clock.advance(MINUTE - 1);
     assert.deepEqual(daemon.health().slice(1), [
-      { module: 'broken', state: 'degraded', reason: why },
+      { module: 'broken', state: 'degraded', reason: why, ...(code === null ? {} : { code }) },
       { module: 'fine', state: 'ready' },
     ]);
     assert.ok(!f.lines.join('').includes('words of the owner'));

@@ -122,6 +122,8 @@ export class FakeHelper {
   freeDisk = 100_000_000_000;
   /** What is free on the whole start disk, where the data has a volume of its own. Undefined: it has none. */
   freeOutside: number | undefined;
+  /** What the disk holds that both speak of. Undefined: it is not said, and nobody is told early that it fills up. */
+  diskSize: number | undefined;
   /** How the volume of the data is, on a Mac where the setup made one. */
   volume: 'open' | 'locked' | 'missing' | 'wrong' | undefined;
   /** How the Mac is set. As a rule everything is as it has to be, on a Mac without a battery. */
@@ -509,6 +511,7 @@ export class FakeHelper {
       ...{ posture: [], dates: [], loadPerCore: 0.1, freeDiskBytes: this.freeDisk },
       ...(this.macMemory === undefined ? {} : { memory: { ...this.macMemory } }),
       ...(this.freeOutside === undefined ? {} : { freeOutsideBytes: this.freeOutside }),
+      ...(this.diskSize === undefined ? {} : { diskBytes: this.diskSize }),
       ...(this.volume === undefined ? {} : { volume: this.volume }),
     };
   }

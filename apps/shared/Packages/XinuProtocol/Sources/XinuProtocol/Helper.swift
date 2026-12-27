@@ -114,10 +114,11 @@ public struct HealthResult: Codable, Sendable, Equatable {
   public var loadPerCore: JSONValue
   public var freeDiskBytes: Int
   public var freeOutsideBytes: Int?
+  public var diskBytes: Int?
   public var volume: Volume?
   public var memory: HostMemory?
 
-  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, freeOutsideBytes: Int? = nil, volume: Volume? = nil, memory: HostMemory? = nil) {
+  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, freeOutsideBytes: Int? = nil, diskBytes: Int? = nil, volume: Volume? = nil, memory: HostMemory? = nil) {
     self.schemaVersion = schemaVersion
     self.appVersion = appVersion
     self.macosBuild = macosBuild
@@ -129,6 +130,7 @@ public struct HealthResult: Codable, Sendable, Equatable {
     self.loadPerCore = loadPerCore
     self.freeDiskBytes = freeDiskBytes
     self.freeOutsideBytes = freeOutsideBytes
+    self.diskBytes = diskBytes
     self.volume = volume
     self.memory = memory
   }

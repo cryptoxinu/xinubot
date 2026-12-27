@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { XinuError } from '../../src/errors.ts';
 import type { Running } from '../../src/host.ts';
 import type { CallContext } from '../../src/ports.ts';
 import { Mutations, type RouteHandler, mount } from '../../src/routes.ts';
@@ -40,6 +41,24 @@ async function withRoute(
   const all = new Mutations({ store, clock: f.clock, need: (m) => daemon.need(m) });
   return { f, daemon, send: (change = {}) => all.answer({ ...OP, ...change }, {}, CALLER) };
 }
+
+test('ops.unstored: what stands without the store is answered, and what does not keeps its error', async (t) => {
+  let stands = true;
+  let undone = 0;
+  const { f, send } = await withRoute(t, {
+    handle: () => {
+      throw new XinuError('disk_low', 'the disk is full');
+    },
+    undo: () => void (undone += 1),
+    unstored: () => (stands ? { status: 200, response: { paused: true } } : null),
+  });
+  const answer = await send();
+  assert.deepEqual([answer.status, answer.response, answer.repeated], [200, { paused: true }, false]);
+  assert.deepEqual([f.store?.head().seq, undone], [0, 1]);
+  // Nothing remembers that answer, so the same operation is tried anew.
+  stands = false;
+  await assert.rejects(send(), codeIs('disk_low'));
+});
 
 test('ops.repeat: many at once write once, and none is answered before the work after the commit has ended', async (t) => {
   let runs = 0;

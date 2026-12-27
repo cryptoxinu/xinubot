@@ -85,10 +85,13 @@ public struct DaemonExit: Sendable, Equatable {
     public let message: String
     /// `port_taken` or `writer_taken` when another program holds something.
     public let reason: String?
-    public init(step: String, message: String, reason: String? = nil) {
+    /// The code of the fault, as `disk_low`.
+    public let error: String?
+    public init(step: String, message: String, reason: String? = nil, error: String? = nil) {
       self.step = step
       self.message = message
       self.reason = reason
+      self.error = error
     }
   }
   /// Nil when a signal ended it.
@@ -332,8 +335,10 @@ final class SpawnedDaemon: RunningDaemon {
   private struct FailedStart: Decodable {
     let event: String
     let step: String
-    let message: String
+    /// Only of a fault that the daemon knows. Of any other the log has the code alone.
+    let message: String?
     let reason: String?
+    let error: String?
   }
 
   private func read(_ line: Data) {
@@ -342,7 +347,9 @@ final class SpawnedDaemon: RunningDaemon {
     else { return }
     state.withLock {
       $0.failure = .init(
-        step: line.step, message: String(line.message.prefix(300)), reason: line.reason)
+        step: line.step,
+        message: String((line.message ?? "It failed with \(line.error ?? "no word").").prefix(300)),
+        reason: line.reason, error: line.error)
     }
   }
 }

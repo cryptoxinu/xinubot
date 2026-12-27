@@ -96,7 +96,7 @@ export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: 
         }),
         admission: roomFrom(() => h.port('bigPieces')),
         kept: keptIn(store, h.clock),
-        isPaused: () => store().readTx(isPaused),
+        isPaused: () => h.optional('pauseSwitch')?.isHeld === true || store().readTx(isPaused),
         isEnabled,
         keeper: () => ready,
         onFacts(facts, changed) {
@@ -120,7 +120,7 @@ export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: 
       ready = new MacReady({
         ...{ clock: h.clock, log: h.log, life: () => life },
         word: (space) => store().readTx((r) => readyWord(r, space)),
-        isPaused: () => store().readTx(isPaused),
+        isPaused: () => h.optional('pauseSwitch')?.isHeld === true || store().readTx(isPaused),
         memory: () => h.port('bigPieces'),
         localTime: (at) => localTime(at, store().readTx(ownerZone)),
         onShortInside: () => store().tx((t) => shortInside(t, h.clock, ready.wish, h.port('bigPieces'))),

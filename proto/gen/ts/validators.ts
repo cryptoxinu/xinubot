@@ -134670,7 +134670,7 @@ return errors === 0;
 }
 
 const checkHealthResult = validate3271;
-const schema1133 = {"type":"object","additionalProperties":false,"required":["schemaVersion","appVersion","macosBuild","bootTime","epoch","namespaces","posture","dates","loadPerCore","freeDiskBytes"],"properties":{"schemaVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"appVersion":{"type":"string"},"macosBuild":{"type":"string"},"bootTime":{"$ref":"#/$defs/Millis"},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"namespaces":{"type":"array","items":{"$ref":"#/$defs/HelperNamespace"}},"posture":{"type":"array","items":{"$ref":"#/$defs/PostureCheck"}},"dates":{"type":"array","items":{"$ref":"#/$defs/DateRow"}},"loadPerCore":{},"freeDiskBytes":{"type":"integer","minimum":0,"maximum":9007199254740991},"freeOutsideBytes":{"type":"integer","minimum":0,"maximum":9007199254740991},"volume":{"type":"string","enum":["open","locked","missing","wrong"]},"memory":{"$ref":"#/$defs/HostMemory"}}};
+const schema1133 = {"type":"object","additionalProperties":false,"required":["schemaVersion","appVersion","macosBuild","bootTime","epoch","namespaces","posture","dates","loadPerCore","freeDiskBytes"],"properties":{"schemaVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"appVersion":{"type":"string"},"macosBuild":{"type":"string"},"bootTime":{"$ref":"#/$defs/Millis"},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"namespaces":{"type":"array","items":{"$ref":"#/$defs/HelperNamespace"}},"posture":{"type":"array","items":{"$ref":"#/$defs/PostureCheck"}},"dates":{"type":"array","items":{"$ref":"#/$defs/DateRow"}},"loadPerCore":{},"freeDiskBytes":{"type":"integer","minimum":0,"maximum":9007199254740991},"freeOutsideBytes":{"type":"integer","minimum":0,"maximum":9007199254740991},"diskBytes":{"type":"integer","minimum":0,"maximum":9007199254740991},"volume":{"type":"string","enum":["open","locked","missing","wrong"]},"memory":{"$ref":"#/$defs/HostMemory"}}};
 const schema1134 = {"type":"object","additionalProperties":false,"required":["freeBytes","pressure","swappedOutBytes"],"properties":{"freeBytes":{"type":"integer","minimum":0,"maximum":9007199254740991},"pressure":{"type":"integer","minimum":0,"maximum":9007199254740991},"swappedOutBytes":{"type":"integer","minimum":0,"maximum":9007199254740991}}};
 
 function validate3276(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -135042,16 +135042,26 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.volume !== undefined){
-let data13 = data.volume;
+if(data.diskBytes !== undefined){
+let data13 = data.diskBytes;
 const _errs24 = errors;
-if(typeof data13 !== "string"){
-validate3271.errors = [{instancePath:instancePath+"/volume",schemaPath:"#/properties/volume/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(!(((typeof data13 == "number") && (!(data13 % 1) && !isNaN(data13))) && (isFinite(data13)))){
+validate3271.errors = [{instancePath:instancePath+"/diskBytes",schemaPath:"#/properties/diskBytes/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
-if(!((((data13 === "open") || (data13 === "locked")) || (data13 === "missing")) || (data13 === "wrong"))){
-validate3271.errors = [{instancePath:instancePath+"/volume",schemaPath:"#/properties/volume/enum",keyword:"enum",params:{allowedValues: schema1133.properties.volume.enum},message:"must be equal to one of the allowed values"}];
+if(errors === _errs24){
+if((typeof data13 == "number") && (isFinite(data13))){
+if(data13 > 9007199254740991 || isNaN(data13)){
+validate3271.errors = [{instancePath:instancePath+"/diskBytes",schemaPath:"#/properties/diskBytes/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
 return false;
+}
+else {
+if(data13 < 0 || isNaN(data13)){
+validate3271.errors = [{instancePath:instancePath+"/diskBytes",schemaPath:"#/properties/diskBytes/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
+}
 }
 var valid0 = _errs24 === errors;
 }
@@ -135059,16 +135069,34 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.memory !== undefined){
+if(data.volume !== undefined){
+let data14 = data.volume;
 const _errs26 = errors;
-if(!(validate3276(data.memory, {instancePath:instancePath+"/memory",parentData:data,parentDataProperty:"memory",rootData}))){
-vErrors = vErrors === null ? validate3276.errors : vErrors.concat(validate3276.errors);
-errors = vErrors.length;
+if(typeof data14 !== "string"){
+validate3271.errors = [{instancePath:instancePath+"/volume",schemaPath:"#/properties/volume/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!((((data14 === "open") || (data14 === "locked")) || (data14 === "missing")) || (data14 === "wrong"))){
+validate3271.errors = [{instancePath:instancePath+"/volume",schemaPath:"#/properties/volume/enum",keyword:"enum",params:{allowedValues: schema1133.properties.volume.enum},message:"must be equal to one of the allowed values"}];
+return false;
 }
 var valid0 = _errs26 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.memory !== undefined){
+const _errs28 = errors;
+if(!(validate3276(data.memory, {instancePath:instancePath+"/memory",parentData:data,parentDataProperty:"memory",rootData}))){
+vErrors = vErrors === null ? validate3276.errors : vErrors.concat(validate3276.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs28 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

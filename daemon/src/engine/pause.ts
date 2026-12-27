@@ -50,6 +50,8 @@ export class PauseSwitch implements PauseParts {
   /** When the pause was asked for: its two seconds run from there. */
   #began: number | null = null;
   #calls = 0;
+  /** Who asked for the pause that the disk did not take. */
+  #held: string | null = null;
 
   constructor(e: Engine) {
     this.#e = e;
@@ -65,6 +67,18 @@ export class PauseSwitch implements PauseParts {
     this.#later();
   }
 
+  get isHeld(): boolean {
+    return this.#held !== null;
+  }
+
+  hold(by: string): void {
+    const e = this.#e;
+    e.paused = true;
+    if (this.#held === null) e.markPaused();
+    this.#held = by;
+    this.#later();
+  }
+
   write(t: Tx, on: boolean, by: string, expectedBackAt?: number): void {
     const e = this.#e;
     const now = e.clock.now();
@@ -73,13 +87,14 @@ export class PauseSwitch implements PauseParts {
     const back = known ? Number(expectedBackAt) : null;
     const { afterCommit, afterRollback } = openOf(t);
     const agree = (): void => this.#agree();
+    // An update, or the host itself, pauses a system that may stand already: that pause stays the owner's.
+    const isOwners = !OF_AN_UPDATE.has(by) && !OF_THE_HOST.has(by);
+    if (isOwners) afterCommit.push(() => this.#letGo());
     afterCommit.push(agree);
     afterRollback.push(agree);
     if (on) e.paused = true;
     const turns = isPaused(t) !== on;
     if (turns && !on) requireResumable(t);
-    // An update, or the host itself, pauses a system that may stand already: that pause stays the owner's.
-    const isOwners = !OF_AN_UPDATE.has(by) && !OF_THE_HOST.has(by);
     if (turns || (on && isOwners)) setPausedBy(t, on ? by : null, now);
     // In the moment of the commit, as a run that went on would read that Xinu Bot is paused, and say so to the owner.
     if (on && isParking(t)) afterCommit.push(() => void e.workers.parkAll());
@@ -121,11 +136,14 @@ export class PauseSwitch implements PauseParts {
     }
     const key = `pause:${++this.#calls}`;
     const parks = e.store.readTx(isParking);
-    const stopped = parks ? e.workers.parkAll() : cancelActive(e, 'pause');
+    // A full disk takes no word of who is stopped either. What else ends with them ends when the pause is written.
+    const stops = (): Promise<unknown> =>
+      this.isHeld ? e.workers.stopAll({ state: 'cancelled', reason: 'pause' }) : cancelActive(e, 'pause');
+    const stopped = parks ? e.workers.parkAll() : stops();
     const ended = Promise.all([stopped, e.effects.waitForEngines()]);
     await Promise.race([ended, e.sleep(key, from + (parks ? PARK_MS : GRACE_MS) - e.clock.now())]);
     e.wakes.clear(key);
-    if (!this.#stands()) return;
+    if (!this.#stands() || this.isHeld) return;
     if (parks) e.workers.leaveParked();
     leaveInFlight(e, 'pause');
     e.store.tx((t) => e.leases.endAll(t));
@@ -138,7 +156,27 @@ export class PauseSwitch implements PauseParts {
   }
 
   #stands(): boolean {
-    return this.#e.store.readTx(isPaused);
+    return this.isHeld || this.#e.store.readTx(isPaused);
+  }
+
+  /** It is written now, or the owner has ended it. */
+  #letGo(): void {
+    if (this.#held === null) return;
+    this.#held = null;
+    this.#e.forgetMark();
+  }
+
+  /** What was held is tried again until the disk takes it. */
+  #retry(): void {
+    const [e, by] = [this.#e, this.#held];
+    if (by === null) return this.#agree();
+    try {
+      e.store.tx((t) => this.write(t, true, by));
+    } catch (error) {
+      e.log.error('engine.pause', error);
+      return this.#later();
+    }
+    this.after().catch((error: unknown) => e.log.error('engine.pause', error));
   }
 
   /** The barrier is what the store says. While that cannot be read it stays up. */
@@ -146,7 +184,8 @@ export class PauseSwitch implements PauseParts {
     const e = this.#e;
     try {
       e.paused = this.#stands();
-      e.wakes.clear(UNWRITTEN);
+      if (this.isHeld) this.#later();
+      else e.wakes.clear(UNWRITTEN);
     } catch (error) {
       e.paused = true;
       e.log.error('engine.pause', error);
@@ -156,7 +195,7 @@ export class PauseSwitch implements PauseParts {
   }
 
   #later(): void {
-    this.#e.wakes.set(UNWRITTEN, this.#e.clock.now() + UNWRITTEN_MS, () => this.#agree());
+    this.#e.wakes.set(UNWRITTEN, this.#e.clock.now() + UNWRITTEN_MS, () => this.#retry());
   }
 }
 const UNWRITTEN = 'pause.unwritten';

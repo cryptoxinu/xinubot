@@ -312,6 +312,12 @@ private struct Spy: NamespaceHandling {
     let outside = { (path: String) in ThisMac(dataFolder: URL(filePath: path)).freeOutsideBytes() }
     #expect(outside("/System/Volumes/Data") == nil)
     #expect(try #require(outside("/System/Volumes/Preboot")) > 0)
+    // The size is of the disk that all of them share, and never less than what is free of it.
+    let start = ThisMac(dataFolder: URL(filePath: "/System/Volumes/Data"))
+    let own = ThisMac(dataFolder: URL(filePath: "/System/Volumes/Preboot"))
+    let size = try #require(start.diskBytes())
+    #expect(size > start.freeDiskBytes())
+    #expect(own.diskBytes() == size)
   }
 }
 

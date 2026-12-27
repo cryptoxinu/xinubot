@@ -11,11 +11,14 @@ export interface Health {
   module: string;
   state: 'starting' | 'ready' | 'degraded';
   reason?: string;
+  /** Of what switched it off. */
+  code?: XinuError['code'];
 }
 
 interface Part extends ModuleEntry {
   state: Health['state'];
   reason?: string;
+  code?: XinuError['code'];
   gen: number;
   failures: number;
   abort: AbortController | null;
@@ -106,9 +109,10 @@ export class Works {
   }
 
   health(): Health[] {
-    return [...this.#parts.values()].map(({ module, state, reason }) => ({
+    return [...this.#parts.values()].map(({ module, state, reason, code }) => ({
       ...{ module: module.name, state },
       ...(reason === undefined ? {} : { reason }),
+      ...(code === undefined ? {} : { code }),
     }));
   }
 
@@ -139,6 +143,7 @@ export class Works {
       if (this.#closed) return 'off';
       p.state = 'ready';
       delete p.reason;
+      delete p.code;
       p.failures = 0;
       result = 'ready';
       log.info('module.ready', { module: module.name, gen });
@@ -146,6 +151,7 @@ export class Works {
       abort.abort();
       p.state = 'degraded';
       p.reason = `${module.name} is off: ${sentence(e)}.`;
+      if (e instanceof XinuError) p.code = e.code;
       result = 'off';
       log.error('module.off', e, { module: module.name, gen });
       if (!this.#closed) {
