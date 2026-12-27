@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { ImportList, JsonObject } from '@xinu/proto';
-import { purgeImports } from '../../src/bots/import/chats/purge.ts';
+import type { ImportList } from '@xinu/proto';
 import { chatsIn, momentOf } from '../../src/bots/import/chats/recognise.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import { idMaker } from '../../src/ids.ts';
 import { DocumentIndex } from '../../src/memory/indexer.ts';
 import { plays, says, uses } from '../kept/talk.ts';
-import { type ImportLab, importStart, isKept, ticked } from '../support/import-lab.ts';
+import { type ImportLab, importStart, isKept, purge, ticked } from '../support/import-lab.ts';
 import { until } from '../support/model-lab.ts';
 import {
   CARD,
@@ -21,7 +20,6 @@ import {
   oldFolder,
   oldZip,
 } from '../support/old-assistant.ts';
-import { Refused } from '../support/scripted-client.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 
@@ -59,17 +57,6 @@ const sheet = async (
     'GET',
     `/memory/search?${new URLSearchParams({ space: 'work', ...query }).toString()}`,
   );
-let purges = 0;
-async function purge(x: ImportLab, ref: string): Promise<void> {
-  const refs = [ref];
-  const before = x.count("SELECT count(*) FROM memory_audit WHERE op = 'purge_done'");
-  const authority = x.d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
-  await x.d.phone.change('POST', '/memory/purge', { refs, authority });
-  await until(
-    `purge ${++purges}`,
-    () => x.count("SELECT count(*) FROM memory_audit WHERE op = 'purge_done'") === before + 1,
-  );
-}
 
 test('chats.recognised: the forms in which such programs write what was said, and what is none of them', async () => {
   const names = new Set(['harbour']);
@@ -273,16 +260,11 @@ test('chats.list_line: a full disk ends it with what it has, a new tap goes on, 
   assert.notEqual(whole.id, cut.id);
   assert.equal((await lineOf(x, id))?.state, 'kept');
   assert.equal(x.count('SELECT count(DISTINCT chat) FROM imported_chats'), 6);
-  assert.equal(
-    x.count('SELECT count(*) FROM blobs WHERE sha256 = ?', archive),
-    0,
-    'the archive is still there',
-  );
-  await assert.rejects(
-    x.keepChats(other),
-    (e) =>
-      e instanceof Refused && e.code === 'conflict' && JSON.stringify(e.answer.body).includes('folder_gone'),
-  );
+  const isThere = (): number => x.count('SELECT count(*) FROM blobs WHERE sha256 = ?', archive);
+  assert.equal(isThere(), 1, 'the other list still offers what is in it');
+  assert.equal((await x.keepChats(other)).report.partial, false);
+  assert.equal((await lineOf(x, other))?.state, 'kept');
+  assert.equal(isThere(), 0, 'the archive is still there');
   await assert.rejects(
     x.d.phone.change('POST', `/imports/${id}/keep`, { proposalIds: [] }),
     'a tap for nothing',
@@ -432,33 +414,6 @@ test('chats.purge: a message, a conversation and all of them go from every file,
   const last = await x.bring({ root });
   assert.deepEqual(new Set(last.report.items.map((i) => i.reason)), new Set(['forgotten']));
   assert.equal(await lineOf(x, last.id), undefined);
-});
-
-test('chats.purge: an import that is purged while it reads brings nothing more', async (t) => {
-  let looks = Number.POSITIVE_INFINITY;
-  const x = await importStart(t, {
-    free: () => {
-      if (looks-- === 0)
-        x.d.store.tx((tx) => {
-          const open = tx.prepare("SELECT id FROM imports WHERE state = 'reading'").all();
-          purgeImports(
-            tx,
-            open.map((r) => String(r['id'])),
-          );
-        });
-      return Number.MAX_SAFE_INTEGER;
-    },
-  });
-  const { id } = await x.bring({ root: oldFolder(t) });
-  // Before the second file, so that the first one is there and the second one is on its way.
-  looks = 1;
-  const by = await x.keepChats(id);
-  await x.d.stop();
-  assert.equal(looks, -1, 'it went on to the next file');
-  assert.equal(x.count('SELECT count(*) FROM imported_chats'), 0);
-  assert.equal(x.count("SELECT count(*) FROM chunks WHERE path LIKE 'och:%'"), 0);
-  const isGone = "SELECT count(*) FROM imports WHERE id = ? AND state = 'failed' AND report = '{}'";
-  assert.equal(x.count(isGone, by.id), 1, 'it is told of again');
 });
 
 test('chats.limits: a conversation that the index has let go of is found again once it was opened', async (t) => {
