@@ -12,7 +12,7 @@ import {
 } from '../models/types.ts';
 
 /** What a try-out may ask a model: all of a request but the gate of its cost, which stands on the other side of the door. */
-export type Asked = Omit<ModelRequest, 'attempts' | 'left' | 'repeatsBroken'>;
+export type Asked = Omit<ModelRequest, 'attempts' | 'left' | 'repeatsBroken' | 'aside'>;
 
 export const MAX_ASKED = 8 * 1024 * 1024;
 const NO_PICTURE = '[A picture. A try-out does not send it.]';

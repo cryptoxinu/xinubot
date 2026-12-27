@@ -1,5 +1,8 @@
 import { randomBytes } from 'node:crypto';
+import { type CopyFacts, readFacts } from '../backup/snapshot.ts';
 import type { SqlDriver } from '../store/driver.ts';
+import { openDatabase } from '../store/driver-node-sqlite.ts';
+import { TRY_WANTED, forgottenIn } from './wanted.ts';
 
 /**
  * What the copy of a try-out loses before anything starts on it: whatever opens a door, or could open one, somewhere else
@@ -16,6 +19,9 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   vault_versions: { why: 'what is in the vault, sealed', blob: 'blob' },
   vault_items: { why: 'what is in the vault' },
   cache: { why: 'fetched again, and here nothing is', blob: 'blob' },
+  sign_ins: { why: 'sign-ins under way at the real daemon' },
+  exports: { why: 'files of the real daemon, and who may open them' },
+  house_doing: { why: 'what the program of the real house has not answered yet' },
   cursors: { why: 'places in the streams of accounts that are signed out here' },
   kept_files: { why: 'earlier versions of files that are not in the copy', blob: 'old_blob' },
   folders: { why: 'folders of the owner, which are not in the copy' },
@@ -28,6 +34,9 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
 const META = [
   ...['host_calls', 'former_identity_keys', 'update_offer', 'update_night', 'update_state'],
   ...['ledger_synced', 'ledger_n', 'ledger_last', 'ledger_switches'],
+  // A try-out has no pause of its own: only a signature of the owner ends one, and none goes in.
+  ...['paused_by', 'expected_back_at'],
+  TRY_WANTED,
 ];
 
 /** The keys of the devices are nobody's afterwards. `speaksAs` puts the one of a start in their place. */
@@ -54,6 +63,13 @@ export function strip(db: SqlDriver): void {
     for (const { sql } of guards) db.exec(String(sql));
     db.prepare('DELETE FROM blobs WHERE refs = 0').run();
     db.prepare('DELETE FROM meta WHERE key IN (SELECT value FROM json_each(?))').run([JSON.stringify(META)]);
+    db.prepare("UPDATE meta SET value = '0' WHERE key = 'paused'").run();
+    // What the real bots are doing now is theirs. Here it would be done, and paid, a second time.
+    db.prepare(
+      `UPDATE runs SET state = 'cancelled', state_reason = 'try_out', needs = NULL, wait_ref = NULL,
+         wait_until = NULL, lease_owner = NULL, lease_until = NULL, ended_at = created_at
+       WHERE state IN ('queued', 'running', 'needs_owner')`,
+    ).run();
     const nobody = randomBytes(32).toString('hex');
     db.prepare('UPDATE devices SET sign_pub = ?1, sign_key_id = ?1, link_pub = NULL, host_tag = NULL').run([
       nobody,
@@ -68,4 +84,20 @@ export function strip(db: SqlDriver): void {
     ).run();
   });
   db.exec('VACUUM');
+}
+
+export interface Stripped {
+  facts: CopyFacts;
+  forgotten: number;
+}
+/** Of a copy that nobody has open. It takes a while, so a thread of its own does it. */
+export function stripCopy(database: string): Stripped {
+  const db = openDatabase(database, { waitMs: 0 });
+  try {
+    strip(db);
+    db.exec('PRAGMA journal_mode = DELETE');
+    return { facts: readFacts(db), forgotten: forgottenIn(db) };
+  } finally {
+    db.close();
+  }
 }

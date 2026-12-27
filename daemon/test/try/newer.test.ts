@@ -7,13 +7,14 @@ import { type TestContext, test } from 'node:test';
 import type { TryStatus } from '@xinu/proto';
 import { buildBundles } from '../../../tools/src/build.ts';
 import { onMac } from '../../../tools/src/skips.ts';
+import { systemClock } from '../../src/clock.ts';
 import { TryChild, programOf } from '../../src/try/child.ts';
 import { TryFolder } from '../../src/try/folder.ts';
 import { ownRuntime } from '../../src/tools/shell/runtime.ts';
 import { until } from '../support/model-lab.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
-import { TRIES, refused, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
+import { TRIES, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
 import { type Updating, takesPhone, updating } from '../support/updating.ts';
 import { says } from '../support/used-daemon.ts';
 
@@ -34,17 +35,18 @@ const left = (u: Updating): string[] => {
   const folder = join(u.d.root, 'try');
   return existsSync(folder) ? readdirSync(folder) : [];
 };
+const ID = '0a1b2c3d';
 /** The versions as which programs run on the copy of this daemon. */
 const running = (u: Updating, program = ''): string[] =>
   execFileSync('ps', ['-axww', '-o', 'args='], { encoding: 'utf8' })
     .split('\n')
     .filter(
       (line) =>
-        line.includes(join(u.d.root, 'try', 'data')) &&
+        line.includes(join(u.d.root, 'try/')) &&
         line.trim().startsWith(program) &&
         !/^\/bin\/sh |sandbox-exec/.test(line),
     )
-    .flatMap((line) => / --as (\S+) --try$/.exec(line.trim())?.[1] ?? []);
+    .flatMap((line) => / --key \S+ --as (\S+) --try$/.exec(line.trim())?.[1] ?? []);
 /** Until the one that was begun has ended in one way or the other. */
 async function fell(u: Updating): Promise<TryStatus> {
   let now = await tryStatus(u.d.phone);
@@ -152,9 +154,11 @@ test('try.newer: "Delete" while the build is being checked leaves nothing, and s
   await phone.change('POST', '/try', { model: false, version: '1.1.0' });
   await until('the build is being checked', () => u.asked.includes('lay 1.1.0'));
   await phone.change('DELETE', '/try');
-  assert.equal((await tryStatus(phone)).state, 'none');
+  // Xinu Host still lays it there. Until that is over nobody is told that nothing is left.
+  assert.equal((await tryStatus(phone)).state, 'removing');
   goesOn();
-  await until('it is gone', () => left(u).length === 0);
+  await tryIsGone(u.d);
+  assert.deepEqual(left(u), []);
   assert.deepEqual(laid, []);
   assert.equal(new TryFolder(u.d.root).note(), null);
 });
@@ -165,17 +169,16 @@ test('try.newer: "Delete" while the build is being checked leaves nothing, and s
  */
 test('try.newer: an older Xinu Bot starts a newer one with these words, for ever', async (t) => {
   const folder = new TryFolder(tempRoot(t));
-  folder.begin();
+  const data = realpathSync(folder.begin(ID));
   const support = join(import.meta.dirname, '..', 'support');
   const child = new TryChild({
-    ...{ data: folder.data, door: folder.door, version: '9.9.9' },
+    ...{ data, door: folder.door, key: 'ab12', version: '9.9.9', clock: systemClock },
     program: { main: join(support, 'says-words.ts'), folder: support, bare: true },
   });
   await child.ended;
-  const data = realpathSync(folder.data);
   assert.deepEqual(JSON.parse(readFileSync(join(data, 'words.json'), 'utf8')), [
     ...['--data', data, '--door', join(data, '..', 'model.sock')],
-    ...['--as', '9.9.9', '--try'],
+    ...['--key', 'ab12', '--as', '9.9.9', '--try'],
   ]);
   const daemon = '/a/staged.app/Contents/Resources/daemon';
   assert.deepEqual(programOf('/a/staged.app'), {

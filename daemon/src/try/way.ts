@@ -1,10 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { type IncomingMessage, request } from 'node:http';
+import { lstatSync } from 'node:fs';
 import { type Socket, connect } from 'node:net';
-import { type JsonObject, type ProtocolRange, ROUTES, type RouteId } from '@xinu/proto';
+import { dirname } from 'node:path';
+import type { JsonObject, ProtocolRange } from '@xinu/proto';
 import type { SigningKey } from '@xinu/proto/keys';
 import { sha256Hex } from '@xinu/proto/signing';
-import { BASE, HEADERS, requestText, streamText } from '@xinu/proto/wire';
+import { BASE, HEADERS, PROTOCOL, requestText, streamText } from '@xinu/proto/wire';
 import { WebSocket } from 'ws';
 import { XinuError } from '../errors.ts';
 import { LINK_NAME } from '../gateway/link.ts';
@@ -16,14 +18,11 @@ export const MAX_FILE = 32 * 1024 * 1024;
 const MAX_ANSWER = 64 * 1024 * 1024;
 const ANSWER_MS = 60_000;
 const TOO_SLOW = 4 * 1024 * 1024;
+/** A new build that is busy with its first start has so long to answer once. */
+const UNDERSTANDS_MS = 30_000;
+/** The first frame of a stream is this small, whatever build sends it. */
+const MAX_CHALLENGE = 1024;
 
-/**
- * What a try-out has no part in: who may speak to Xinu Bot, other programs too, what is secret, and the real installation. A value that the
- * owner types must not reach it, and an answer about a device could end the real pairing of an app.
- */
-const NOT_THERE =
-  /^\w+ \/(?:accounts|backup|computer|devices|folders|hooks|house|link|node|notices|pair|push|restore|runtime|secrets|sync\/ledger|try|update|vault|automations\/\{bot\}\/\{slug\}\/hooks)(?:\/|$)/;
-export const isInTry = (id: RouteId): boolean => ROUTES[id].auth === 'device' && !NOT_THERE.test(id);
 /** What the try-out says of the device that asks is said of the key that is made for it, and never of the app. */
 const OF_THE_KEY: readonly unknown[] = ['device_revoked', 'unauthenticated', 'bad_signature'];
 
@@ -59,6 +58,15 @@ export function refuseSigned(body: JsonObject): void {
     throw new XinuError('policy_blocked', 'nothing is approved in a try-out', { reason: 'in_try' });
 }
 
+/**
+ * What runs there writes in the folder of this socket. It may open none but its own, and no link leads us to the one of
+ * another program.
+ */
+function mustBeSocket(path: string): void {
+  if (lstatSync(dirname(path), { throwIfNoEntry: false })?.isDirectory() !== true) throw noTry();
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSocket() !== true) throw noTry();
+}
+
 export const noTry = (): XinuError => new XinuError('not_found', 'there is no try-out', { reason: 'no_try' });
 
 /**
@@ -91,6 +99,7 @@ export class Way {
 
   async ask(o: TryAsk): Promise<TryAnswer> {
     const { method, path, body, type } = o;
+    mustBeSocket(this.#socket);
     const res = await new Promise<IncomingMessage>((resolve, reject) => {
       const req = request(
         {
@@ -125,16 +134,84 @@ export class Way {
     return answer;
   }
 
-  /** Joins the stream of an app with the one of the try-out, frame by frame, until either ends. */
-  join(app: WebSocket, hello: TryHello): void {
-    const path = `${BASE}/stream`;
-    const { epoch, after, protocol, deviceId } = hello;
+  #stream(deviceId: string, path: string): WebSocket {
+    mustBeSocket(this.#socket);
     const there = new WebSocket(`ws://${LINK_NAME}${path}`, {
       ...{ perMessageDeflate: false, handshakeTimeout: ANSWER_MS },
       headers: this.#headers({ deviceId, method: 'GET', path, epoch: '' }, ''),
       createConnection: (): Socket => connect(this.#socket),
     });
     this.#open.add(there);
+    return there;
+  }
+  /** The first word of the app on a stream, signed anew. Null: what the try-out has said first is not what we know. */
+  #answerTo(first: string, o: Omit<TryHello, 'deviceId'>): string | null {
+    if (first.length > MAX_CHALLENGE) return null;
+    let said: unknown;
+    try {
+      said = JSON.parse(first);
+    } catch {
+      return null;
+    }
+    const challenge = (said as { challenge?: unknown } | null)?.challenge;
+    if (typeof challenge !== 'string') return null;
+    const { epoch, after, protocol } = o;
+    const signature = this.#key.sign(streamText({ challenge, epoch, after, protocol }));
+    return JSON.stringify({ epoch, after, protocol, signature });
+  }
+
+  /**
+   * One question and one stream, as an app has them, before anybody is told that the try-out is there. It throws when the
+   * build on the other side answers in a way that this one does not know.
+   */
+  async understands({ deviceId, epoch }: { deviceId: string; epoch: number }): Promise<void> {
+    const no = (what: string): XinuError =>
+      new XinuError('tool_failed', `the try-out speaks otherwise: ${what}`, { reason: 'not_up' });
+    let head: { epoch?: unknown; seq?: unknown } | null = null;
+    try {
+      const path = `${BASE}/snapshot`;
+      const { status, body } = await this.ask({
+        ...{ deviceId, method: 'GET', path, epoch: String(epoch), body: new Uint8Array() },
+      });
+      head = status === 200 ? (JSON.parse(body.toString()) as typeof head) : null;
+    } catch {
+      throw no('a question has no answer');
+    }
+    const { epoch: its, seq } = head ?? {};
+    if (!Number.isSafeInteger(its) || !Number.isSafeInteger(seq)) throw no('the answer has another form');
+    const hello = { epoch: Number(its), after: Number(seq), protocol: { ...PROTOCOL } };
+    const there = this.#stream(deviceId, `${BASE}/stream`);
+    const end = new AbortController();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const late = this.#clock.setTimer(UNDERSTANDS_MS, () => reject(no('the stream is silent')));
+        end.signal.addEventListener('abort', () => late.cancel());
+        let greeted = false;
+        there.on('message', (data) => {
+          if (greeted) return;
+          const answer = this.#answerTo(textOf(data), hello);
+          if (answer === null) return reject(no('the stream begins with another word'));
+          greeted = true;
+          there.send(answer);
+          // It closes a stream whose first word it does not take, and answers a ping on one that it has taken.
+          there.ping();
+        });
+        there.on('pong', () => (greeted ? resolve() : undefined));
+        there.on('error', () => undefined);
+        there.on('close', () => reject(no('the stream was closed')));
+      });
+    } finally {
+      end.abort();
+      this.#open.delete(there);
+      there.terminate();
+    }
+  }
+
+  /** Joins the stream of an app with the one of the try-out, frame by frame, until either ends. */
+  join(app: WebSocket, hello: TryHello): void {
+    const path = `${BASE}/stream`;
+    const { epoch, after, protocol, deviceId } = hello;
+    const there = this.#stream(deviceId, path);
     const end = (code: number): void => {
       this.#open.delete(there);
       app.close(code);
@@ -148,10 +225,11 @@ export class Way {
         else app.send(text);
         return;
       }
+      const answer = this.#answerTo(text, { epoch, after, protocol });
+      // It may be a build that speaks otherwise. That ends this stream, and nothing else.
+      if (answer === null) return there.terminate();
       greeted = true;
-      const { challenge } = JSON.parse(text) as { challenge: string };
-      const signature = this.#key.sign(streamText({ challenge, epoch, after, protocol }));
-      there.send(JSON.stringify({ epoch, after, protocol, signature }));
+      there.send(answer);
     });
     app.on('message', (data, isBinary) => {
       if (!isBinary && greeted && there.readyState === WebSocket.OPEN) there.send(textOf(data));

@@ -12,6 +12,7 @@ import { dataDir, openDataDir } from '../store/datadir.ts';
 import { openStore } from '../store/index.ts';
 import { takeWriterLock } from '../store/lock.ts';
 import { emptyTemp, useOwnTemp } from '../store/temp.ts';
+import { speaksAs } from './copy.ts';
 import { tryModules } from './modules.ts';
 import { noHost } from './no-host.ts';
 
@@ -20,6 +21,8 @@ const MOST_LOG = 8 * 1024 * 1024;
 export interface TryArgs {
   data?: string | undefined;
   door?: string | undefined;
+  /** The public half of the key by which the real daemon speaks to it, made for this one start. */
+  key?: string | undefined;
   /** The version that it is, as no Xinu Host says it. */
   as?: string | undefined;
 }
@@ -40,8 +43,8 @@ function writesTo(path: string): (line: string) => void {
 
 /** The daemon of a try-out: this program on a copy of the data, with no Xinu Host behind it (R-569). */
 export async function runTry(o: TryArgs): Promise<void> {
-  const { data = '', door = '', as: version = '' } = o;
-  if (!isAbsolute(data) || !isAbsolute(door) || version === '')
+  const { data = '', door = '', key = '', as: version = '' } = o;
+  if (!isAbsolute(data) || !isAbsolute(door) || key === '' || version === '')
     throw new XinuError('invalid_argument', 'only Xinu Bot starts a try-out');
   const dir = dataDir(data);
   const clock = systemClock;
@@ -62,7 +65,7 @@ export async function runTry(o: TryArgs): Promise<void> {
         // Its arguments are ours: `child.ts` writes them, and Xinu Host starts no try-out.
         if (BUILD_KIND === 'release')
           checkRuntime({ env: process.env, execArgv: process.execArgv, argv: [] });
-        openDataDir(dir.root);
+        openDataDir(dir.root, { isCopy: true });
         useOwnTemp(dir);
       },
       helper: () => undefined,
@@ -72,8 +75,11 @@ export async function runTry(o: TryArgs): Promise<void> {
         return () => lock.release();
       },
       // Nobody can tell it which rule is the newest. What a rule could open is not here, and behind the door the real one
-      // goes by its own.
-      store: () => withoutHost(openStore({ dir, clock, redactor, log })),
+      // goes by its own. The key is written in here, in the walls: outside of them nobody opens what a try-out has written.
+      store: () => {
+        speaksAs(dir.database, key);
+        return withoutHost(openStore({ dir, clock, redactor, log }));
+      },
       serve: (host) => host.port('gateway').listen(),
     },
   });

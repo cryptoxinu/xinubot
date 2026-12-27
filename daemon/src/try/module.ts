@@ -1,16 +1,18 @@
-import type { Operation, ReleaseEntry, TryStart, TryStatus } from '@xinu/proto';
+import type { ReleaseEntry, TryEnd, TryStart, TryStatus } from '@xinu/proto';
 import { registerSystemJob } from '../engine/registry.ts';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import { stateIn } from '../update/state.ts';
 import { TryOut, type TryOutParts } from './out.ts';
+import { wantedIn, wants, wantsNone } from './wanted.ts';
 
 const NAME = 'try';
 
 /** A place to try things: a second daemon on a copy of the data, which can reach nobody (R-569). */
 export function tryModule(o: Omit<TryOutParts, 'host'>): DaemonModule {
   let tryOut: TryOut;
+  let unfollow: (() => void) | undefined;
   return {
     name: NAME,
     core: false,
@@ -38,33 +40,50 @@ export function tryModule(o: Omit<TryOutParts, 'host'>): DaemonModule {
       });
       mount<RouteInput<TryStart>, TryStatus>('POST /try', {
         async prepare({ body: { version } }) {
-          if (tryOut.status().state !== 'none') return;
+          if (!tryOut.isOpen) throw new XinuError('unsupported', 'this version makes no try-out yet');
+          if (h.store.readTx(wantedIn) !== null) return;
           await tryOut.mayBegin(version === undefined ? undefined : offered(version));
         },
         handle(t, { body: { model, version } }) {
           if (stateIn(t)?.state === 'installing')
             throw new XinuError('conflict', 'an update is being put in place', { reason: 'update_running' });
-          const { state, limitMicro, version: its } = tryOut.status();
-          if (state !== 'none' && version !== undefined && version !== its)
+          const there = wantedIn(t);
+          if (there !== null && version !== undefined && version !== there.version)
             throw new XinuError('conflict', 'there is a try-out already. Delete it first', {
               reason: 'try_there',
             });
-          const next = state === 'none' || state === 'stopped' ? 'making' : state;
-          const tried = version === undefined ? {} : { version };
-          return { status: 200, response: { state: next, limitMicro, model, ...tried } };
+          const wanted =
+            there ?? wants(t, { model, ...(version === undefined ? {} : { version }) }, h.clock.now());
+          const now = tryOut.status();
+          const state = now.state === 'on' && now.id === wanted.id ? 'on' : 'making';
+          return { status: 200, response: { state, limitMicro: now.limitMicro, ...wanted } };
         },
-        after: ({ model = false, version }) => tryOut.begin(model, version),
+        // By what stands in the store: this can be a late repeat, and the copy it asked for long gone.
+        after: () => void tryOut.settle().catch(() => undefined),
       });
-      mount<RouteInput<Operation>, { deleted: true }>('DELETE /try', {
-        handle: () => ({ status: 200, response: { deleted: true } }),
-        after: () => tryOut.leave(),
+      mount<RouteInput<TryEnd>, { deleted: boolean }>('DELETE /try', {
+        handle(t, { body: { id } }) {
+          const there = wantedIn(t);
+          const isIt = id === undefined || there === null || there.id === id;
+          if (isIt) wantsNone(t, h.clock.now());
+          return { status: 200, response: { deleted: isIt } };
+        },
+        after: () => tryOut.left(),
       });
     },
     // Nobody waits for it: it takes a while, and the real bots come first.
     work(h) {
+      // A word that goes into the vault leaves the messages in one transaction, and tells no purge of it.
+      unfollow ??= h.store.onCommit((events) => {
+        if (events.some((e) => e.type === 'purge.applied')) tryOut.forgot();
+        if (events.some((e) => e.type === 'system.paused')) tryOut.paused();
+      });
       tryOut.resume().catch((e: unknown) => h.log.error('try.resume', e));
       return Promise.resolve();
     },
-    stop: () => tryOut.stop(),
+    stop() {
+      unfollow?.();
+      return tryOut.stop();
+    },
   };
 }

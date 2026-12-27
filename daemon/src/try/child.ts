@@ -15,6 +15,9 @@ export const TRY_WORD = '--try';
 const LOOK_MS = 250;
 /** A new build may have to change a large database first. */
 const START_MS = 5 * 60_000;
+/** After a SIGKILL what is left of a group is gone in a moment. */
+const GONE_MS = 10_000;
+const GONE_LOOK_MS = 10;
 
 export interface TryProgram {
   /** The file that the runtime starts: the one of this daemon. */
@@ -51,18 +54,30 @@ const opens = (socket: string): Promise<boolean> =>
     });
     line.once('error', () => resolve(false));
   });
+const codeOf = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
 
-/** The second daemon, on the copy (R-569). It ends with this one, whatever ends it. */
+/** The second daemon, on the copy (R-569). It ends with this one, whatever ends it, and so does all that it started. */
 export class TryChild {
   readonly #child: ChildProcess;
   readonly #socket: string;
+  readonly #clock: Clock;
   #hasEnded = false;
-  /** Settles when it is gone, for whatever reason. */
+  #isGone = false;
+  /** Settles when it has ended, for whatever reason. */
   readonly ended: Promise<void>;
 
-  constructor(o: { data: string; door: string; version: string; program?: TryProgram }) {
+  /** `data`: the folder of the copy by its real name, looked at just now. `key`: by which the real daemon speaks to it. */
+  constructor(o: {
+    data: string;
+    door: string;
+    key: string;
+    version: string;
+    clock: Clock;
+    program?: TryProgram;
+  }) {
     const p = o.program ?? own();
-    const data = realpathSync(o.data);
+    const { data } = o;
+    this.#clock = o.clock;
     const door = join(realpathSync(dirname(o.door)), basename(o.door));
     this.#socket = join(data, 'run', 'gateway.sock');
     const runtime = p.starts === undefined ? ownRuntime() : { program: p.starts, libraries: [] };
@@ -71,15 +86,9 @@ export class TryChild {
     const args = [
       ...options,
       realpathSync(p.main),
-      '--data',
-      data,
-      '--door',
-      door,
-      '--as',
-      o.version,
-      TRY_WORD,
+      ...['--data', data, '--door', door, '--key', o.key, '--as', o.version, TRY_WORD],
     ];
-    if (p.bare === true) this.#child = tied(program, args);
+    if (p.bare === true) this.#child = tied(program, args, { group: true });
     else {
       if (process.platform !== 'darwin')
         throw new XinuError('unsupported', 'a try-out runs in the sandbox of macOS alone');
@@ -89,11 +98,13 @@ export class TryChild {
         data,
         door,
       });
-      this.#child = tied('/usr/bin/sandbox-exec', ['-p', profile, program, ...args]);
+      this.#child = tied('/usr/bin/sandbox-exec', ['-p', profile, program, ...args], { group: true });
     }
     this.ended = new Promise((resolve) => {
       const over = (): void => {
         this.#hasEnded = true;
+        // Also when it fell: what it had started goes with it.
+        this.#kill();
         resolve();
       };
       this.#child.once('exit', over);
@@ -102,12 +113,12 @@ export class TryChild {
   }
 
   /** Waits until it answers. It throws when it ends before that, or takes too long. */
-  async isUp(clock: Clock): Promise<void> {
-    const until = clock.elapsed() + START_MS;
+  async isUp(): Promise<void> {
+    const until = this.#clock.elapsed() + START_MS;
     while (!(await opens(this.#socket))) {
-      if (this.#hasEnded || clock.elapsed() > until)
+      if (this.#hasEnded || this.#clock.elapsed() > until)
         throw new XinuError('tool_failed', 'the try-out did not start', { reason: 'not_up' });
-      await new Promise<void>((resolve) => void clock.setTimer(LOOK_MS, resolve));
+      await this.#rest(LOOK_MS);
     }
   }
 
@@ -120,9 +131,36 @@ export class TryChild {
     }
   }
 
+  /** Nothing of it runs any more when this resolves: not the program, and nothing that it has started. */
   async end(): Promise<void> {
     // Nothing in the copy is worth a slow end: it goes with it.
-    if (!this.#hasEnded) this.#child.kill('SIGKILL');
+    this.#kill();
     await this.ended;
+    const until = performance.now() + GONE_MS;
+    while (this.#kill()) {
+      if (performance.now() > until)
+        throw new XinuError('tool_failed', 'a program of the try-out does not end');
+      // In real time: the system needs it, whatever the clock of the daemon says.
+      await new Promise((resolve) => setTimeout(resolve, GONE_LOOK_MS));
+    }
+  }
+
+  /** Ends its whole group. False: nobody is in it any more. */
+  #kill(): boolean {
+    const { pid } = this.#child;
+    // The number of a group that is empty can belong to somebody else later.
+    if (this.#isGone || pid === undefined) return false;
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch (e) {
+      // While its last ones are only waiting to be cleared away macOS refuses; then it is looked again.
+      if (codeOf(e) !== 'ESRCH') return true;
+      this.#isGone = this.#hasEnded;
+      return !this.#hasEnded;
+    }
+    return true;
+  }
+  #rest(ms: number): Promise<void> {
+    return new Promise<void>((resolve) => void this.#clock.setTimer(ms, resolve));
   }
 }

@@ -9,7 +9,7 @@ import { XinuError, errorFields } from '../errors.ts';
 import { readBody } from '../gateway/body.ts';
 import { serveAt } from '../gateway/link.ts';
 import type { Logger } from '../log.ts';
-import type { AttemptGate, Bill, ModelClient, ModelEvent } from '../models/types.ts';
+import type { AttemptGate, Bill, ContextPolicy, ModelClient, ModelEvent } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import { type Asked, MAX_ASKED, comesBack, rebuilt } from './asked.ts';
 
@@ -18,7 +18,15 @@ export const LIMIT_MICRO = 1_000_000;
 /** So many questions are open at once. */
 const MOST = 4;
 const QUIET_MS = 10_000;
+/** After a model has said that it is asked too much, or that nothing is left, the try-out leaves it alone for so long. */
+const REST_MS = 60_000;
+const TIRED: readonly unknown[] = ['provider_capacity', 'provider_quota', 'provider_auth'];
 
+/** What a try-out has cost, and what the questions under way may still cost at most. */
+export interface Spent {
+  spentMicro: number;
+  heldMicro: number;
+}
 export interface DoorParts {
   /** Its socket, which is all that the try-out can open. */
   path: string;
@@ -27,39 +35,67 @@ export interface DoorParts {
   client: () => ModelClient;
   /** Why no model is asked now, in words for the owner; null when one is. */
   shut: () => string | null;
-  /** What this try-out has cost so far, and where the new sum is kept. */
-  spent: { read: () => number; write: (micro: number) => void };
+  /** The spaces whose rules every question is held to, whatever it says of itself. */
+  spaces: () => readonly string[];
+  /** Kept on the disk when `write` returns. */
+  spent: { read: () => Spent; write: (s: Spent) => void };
 }
 
-/** Holds each request to what is left of the limit. */
+/** Holds each request to what is left of the limit. What it may cost is written down before it goes out. */
 class DoorGate implements AttemptGate {
-  readonly #spent: DoorParts['spent'];
+  readonly #p: DoorParts;
   readonly #held = new Map<string, number>();
   #next = 0;
 
-  constructor(spent: DoorParts['spent']) {
-    this.#spent = spent;
+  constructor(p: DoorParts) {
+    this.#p = p;
   }
   ratio(): number | null {
     return null;
   }
-  before({ worstCaseMicro }: { worstCaseMicro: number }): Promise<string> {
-    const held = [...this.#held.values()].reduce((a, b) => a + b, 0);
-    if (this.#spent.read() + held + worstCaseMicro > LIMIT_MICRO)
-      return Promise.reject(
-        new XinuError('out_of_budget', 'what the models of a try-out may cost is used up, which is 1 dollar'),
+  /** Asked before every attempt, so a pause also ends the way to the next model. */
+  async before({ worstCaseMicro }: { worstCaseMicro: number }): Promise<string> {
+    mustBeOpen(this.#p.shut());
+    const { spentMicro } = this.#p.spent.read();
+    if (spentMicro + this.#sum() + worstCaseMicro > LIMIT_MICRO)
+      throw new XinuError(
+        'out_of_budget',
+        'what the models of a try-out may cost is used up, which is 1 dollar',
       );
     const ticket = String((this.#next += 1));
     this.#held.set(ticket, worstCaseMicro);
-    return Promise.resolve(ticket);
+    try {
+      this.#p.spent.write({ spentMicro, heldMicro: this.#sum() });
+    } catch (e) {
+      this.#held.delete(ticket);
+      throw e;
+    }
+    return ticket;
   }
-  after(ticket: string, bill: Bill | null): Promise<void> {
-    this.#held.delete(ticket);
-    const cost = bill?.costMicro ?? 0;
-    if (cost > 0) this.#spent.write(this.#spent.read() + cost);
-    return Promise.resolve();
+  async after(ticket: string, bill: Bill | null): Promise<void> {
+    // Null: it never went out. The cost of one that broke off is in its bill, in full.
+    if (!this.#held.delete(ticket)) return;
+    const { spentMicro } = this.#p.spent.read();
+    this.#p.spent.write({ spentMicro: spentMicro + (bill?.costMicro ?? 0), heldMicro: this.#sum() });
+  }
+  #sum(): number {
+    return [...this.#held.values()].reduce((a, b) => a + b, 0);
   }
 }
+
+function mustBeOpen(why: string | null): void {
+  if (why !== null) throw new XinuError('provider_not_allowed', why);
+}
+
+/**
+ * What a question may say of itself makes it stricter and never looser: the build that asks may be one that nobody knows yet.
+ * So it is always private, never for everybody, and held to the rules of every space that has something in the copy.
+ */
+export const strictest = (said: ContextPolicy, spaces: readonly string[]): ContextPolicy => ({
+  spaces: [...new Set([...said.spaces, ...spaces])],
+  dataClass: said.dataClass === 'public' ? 'personal' : said.dataClass,
+  private: true,
+});
 
 const failed = (e: unknown): ModelEvent => {
   const known = e instanceof XinuError;
@@ -79,10 +115,11 @@ export class Door {
   readonly #http: HttpServer;
   readonly #open = new Set<AbortController>();
   #server: Server | null = null;
+  #restsUntil = 0;
 
   constructor(p: DoorParts) {
     this.#p = p;
-    this.#gate = new DoorGate(p.spent);
+    this.#gate = new DoorGate(p);
     this.#http = createServer((req, res) => {
       this.#take(req, res).catch((e: unknown) => {
         p.log().error('try.door', e);
@@ -98,10 +135,14 @@ export class Door {
       (e) => this.#p.log().error('try.door', e),
     );
   }
+  /** Ends every question under way, such as when the owner pauses everything. The next ones are asked by `shut`. */
+  quiet(): void {
+    for (const one of this.#open) one.abort();
+  }
   close(): void {
     this.#server?.close();
     this.#server = null;
-    for (const one of this.#open) one.abort();
+    this.quiet();
     this.#http.closeAllConnections();
   }
 
@@ -112,12 +153,21 @@ export class Door {
     try {
       const asked = await this.#read(req);
       res.writeHead(200, { 'content-type': 'application/x-ndjson' });
-      const why = this.#p.shut();
-      if (why !== null) throw new XinuError('provider_not_allowed', why);
+      mustBeOpen(this.#p.shut());
       if (this.#open.size >= MOST) throw new XinuError('provider_capacity', 'too many questions at once');
+      if (this.#p.clock.elapsed() < this.#restsUntil)
+        throw new XinuError(
+          'provider_capacity',
+          'the model needs a rest, and the try-out waits for a minute',
+        );
       this.#open.add(stop);
-      for await (const e of this.#p.client().stream({ ...asked, attempts: this.#gate }, stop.signal))
+      const policy = strictest(asked.policy, this.#p.spaces());
+      const wants = { ...asked, policy, attempts: this.#gate, aside: true } as const;
+      for await (const e of this.#p.client().stream(wants, stop.signal)) {
+        if (e.type === 'error' && TIRED.includes(e.code))
+          this.#restsUntil = this.#p.clock.elapsed() + REST_MS;
         if (comesBack(e)) say(e);
+      }
     } catch (e) {
       if (stop.signal.aborted) return;
       this.#p.log().info('try.not_asked', { error: errorFields(e).error });

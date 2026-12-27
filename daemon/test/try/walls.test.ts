@@ -16,6 +16,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { systemClock } from '../../src/clock.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { TryChild } from '../../src/try/child.ts';
@@ -60,7 +61,7 @@ async function probe(
   };
   writeFileSync(join(data, 'ask.json'), JSON.stringify(ask));
   const child = new TryChild({
-    ...{ data, door, version: '1.0.0' },
+    ...{ data, door, key: 'ab12', version: '1.0.0', clock: systemClock },
     program: {
       ...{ main: join(REPO, 'daemon', 'test', 'support', 'try-probe.ts'), folder: REPO },
       ...(bare ? { bare: true } : {}),
@@ -123,7 +124,7 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       link: () => noHost({ version: '1.0.0', now: 1 }),
     }),
   );
-  const all = names(shipped({ dir, redactor }));
+  const all = names(shipped({ dir, redactor, importer: true }));
   assert.deepEqual(
     inTry.filter((name) => !all.includes(name)),
     [],
@@ -136,6 +137,8 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       ...['sheet-links', 'pictures', 'find', 'outbound', 'calendar-contacts', 'credentials', 'errands'],
       // They start programs.
       ...['core-shell', 'documents', 'file-jobs', 'claude-plan', 'codex-plan', 'mac'],
+      // They open files of the owner, hand some out, or ask somebody else.
+      ...['importer', 'export', 'second-opinion', 'computers'],
       // They are about the real installation.
       ...['up', 'restore', 'backup', 'update', 'shipped', 'try'],
     ].sort(),

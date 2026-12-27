@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import type { TryStatus } from '@xinu/proto';
 import type { TryProgram } from '../../src/try/child.ts';
+import { TryFolder } from '../../src/try/folder.ts';
 import { until } from './model-lab.ts';
 import { Refused, type ScriptedDevice } from './scripted-client.ts';
 import type { WholeDaemon } from './whole-daemon.ts';
@@ -20,6 +21,7 @@ const PROGRAM: TryProgram = {
 };
 /** `laid`: a build that Xinu Host has laid is this checkout too. */
 export const TRIES = {
+  open: true as const,
   program: PROGRAM,
   laid: (): TryProgram => PROGRAM,
   free: (): Promise<number> => Promise.resolve(200 * GB),
@@ -28,9 +30,16 @@ export const TRIES = {
 export const tryStatus = async (phone: ScriptedDevice): Promise<TryStatus> =>
   (await phone.call('GET', '/try')) as unknown as TryStatus;
 
+/** The folder of the copy that is there. */
+export function copyOf(root: string): string {
+  const folder = new TryFolder(root);
+  const note = folder.note();
+  assert.ok(note !== null, 'there is no copy');
+  return folder.data(note.id);
+}
 export const logOf = (d: WholeDaemon): string => {
   try {
-    return readFileSync(join(d.root, 'try', 'data', 'logs', 'try.log'), 'utf8').slice(-4000);
+    return readFileSync(join(copyOf(d.root), 'logs', 'try.log'), 'utf8').slice(-4000);
   } catch {
     return 'it wrote no log';
   }
@@ -53,6 +62,17 @@ export async function tryOut(d: WholeDaemon, model = false, version?: string): P
   const said = (await d.phone.change('POST', '/try', { model, ...more })) as unknown as TryStatus;
   assert.equal(said.state, 'making');
   return tryIsOn(d);
+}
+
+/** Until nobody is told of one any more, also not that it is being removed. */
+export async function tryIsGone(d: WholeDaemon, phone = d.phone): Promise<TryStatus> {
+  const end = performance.now() + 30_000;
+  for (;;) {
+    const now = await tryStatus(phone);
+    if (now.state === 'none') return now;
+    if (performance.now() > end) throw new Error(`${JSON.stringify(now)}\n${d.lines.slice(-10).join('')}`);
+    await setTimeout(20);
+  }
 }
 
 /** That this is refused with this code, and for this reason. */

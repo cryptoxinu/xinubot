@@ -58,6 +58,7 @@ const { values } = parseArgs({
     rescue: { type: 'boolean' },
     // The daemon itself starts its second one with these, for a try-out (L95).
     door: { type: 'string' },
+    key: { type: 'string' },
     as: { type: 'string' },
     try: { type: 'boolean' },
   },

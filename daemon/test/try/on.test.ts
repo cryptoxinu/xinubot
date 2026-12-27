@@ -4,7 +4,7 @@ import type { JsonObject, Snapshot } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { until } from '../support/model-lab.ts';
 import { typed } from '../support/temp-store.ts';
-import { TRIES, logOf, refused, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
+import { TRIES, logOf, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
 import { says } from '../support/used-daemon.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -12,6 +12,12 @@ import { wholeDaemon } from '../support/whole-daemon.ts';
 const CLOSED: readonly (readonly [string, string])[] = [
   ...['/devices', '/accounts', '/backup', '/restore', '/try', '/update', '/link', '/house'].map(
     (path) => ['GET', path] as const,
+  ),
+  ...['/exports', '/imports/imp_1', '/computers', '/models/doors', '/errands', '/runtime/status'].map(
+    (path) => ['GET', path] as const,
+  ),
+  ...['/exports', '/imports', '/models/sign-ins/x', '/models/doors/x', '/pause', '/limits/raise'].map(
+    (path) => ['POST', path] as const,
   ),
   ...['/hello', '/pair/complete', '/push/register', '/secrets/provider.fake', '/accounts', '/try'].map(
     (path) => ['POST', path] as const,
@@ -85,17 +91,17 @@ test('try.on: an app talks to the bots of a try-out over the real daemon, and th
 
   // What the owner signs is for the real bots, so a signature goes no further than to the real daemon.
   const authority = phone.own({ kind: 'resume' }) as unknown as JsonObject;
-  await refused(phone.change('POST', '/try/on/resume', { authority }), 'policy_blocked', 'in_try');
+  await refused(phone.change('POST', '/try/on/policy/confirm', { authority }), 'policy_blocked', 'in_try');
 
   // A device that came later is not in the copy. That must not sound as if it had been removed: an app wipes itself then.
   const later = await d.device('phone').pair(d.host.port('pairing').begin().qr);
   await refused(later.call('GET', '/try/on/snapshot'), 'conflict', 'not_in_try');
 
   // With its end the stream of the app ends, in a way that it can try again.
-  await phone.change('DELETE', '/try');
+  await phone.change('DELETE', '/try', { id: on.id ?? '' });
   await until('the stream ends', () => phone.closed !== null);
   assert.equal(phone.closed?.code, 1001);
-  assert.equal((await tryStatus(phone)).state, 'none');
+  assert.equal((await tryIsGone(d)).state, 'none');
 });
 
 test('try.on: with "No model" the bot answers that none does, and the owner pays nothing', async (t) => {

@@ -33,7 +33,8 @@ import type { CallContext } from '../ports.ts';
 import { type RouteInput, routes } from '../routes.ts';
 import { PART_TYPE } from '../store/blob-rows.ts';
 import type { OpAnswer, Tx } from '../store/index.ts';
-import { MAX_FILE, isInTry, noTry, refuseSigned } from '../try/way.ts';
+import { isInTry } from '../try/routes.ts';
+import { MAX_FILE, noTry, refuseSigned } from '../try/way.ts';
 import { type Claims, checkSignature, readClaims } from './auth.ts';
 import {
   CutOff,
