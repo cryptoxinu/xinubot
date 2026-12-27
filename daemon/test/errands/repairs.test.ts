@@ -158,6 +158,35 @@ test('sheet.button: of two buttons one is named before the sheet, stands on it, 
   );
 });
 
+test('sheet.recipients: what a page changes at the press stands on one new sheet, with where it goes now', async (t) => {
+  const OTHER = 'https://shop.example.net';
+  const first = { text: FREE, fields: [NAME], controls: [sends('e3', 'Send application', '/sent')] };
+  const now = { ...sends('e3', 'Send application', ''), to: `POST ${OTHER}/take` };
+  const d = await dayOf(
+    t,
+    {
+      pages: [first, { ...first, controls: [now] }, THANKED],
+      press: (_ref, at) => (at === 0 ? { page: 1, wanted: [OTHER] } : { page: 2, status: 200 }),
+    },
+    [open, goes('ask'), goes('fill'), press('submit'), goes('ask'), goes('fill'), press('submit'), ends],
+  );
+  assert.equal(await d.ask(d.talk, asksFor(AT)), 'needs_owner', story(d));
+  const id = await fillsForm(d, d.talk, { 'Full name': 'Robin Lark' });
+  await signsForm(d, d.talk);
+  const isAsked = (): boolean =>
+    d.rows("SELECT 1 FROM errands WHERE state = 'waiting_owner' AND step = 'more'").length === 1;
+  await until('the sheet that names them', isAsked).catch(() => assert.fail(story(d)));
+  assert.deepEqual(d.forms.sent, []);
+  const { record } = formCard(d, d.talk).body;
+  assert.deepEqual(record?.carries?.to, [`POST ${OTHER}/take`]);
+  assert.ok(record?.receives.includes(OTHER));
+  await signsForm(d, d.talk);
+  await until('it is sent', () => formState(d, id) === 'accepted').catch(() =>
+    assert.fail(`it is ${formState(d, id)}\n${story(d)}`),
+  );
+  assert.equal(d.forms.sent.length, 1);
+});
+
 test('errands.key: the key of the digests is a secret of this Mac, and nothing in the store makes them anew', async (t) => {
   const d = await dayOf(t, null, goesThrough(`${FORMS}/one`));
   await d.ask(d.talk, asksFor(`${FORMS}/one`));

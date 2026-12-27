@@ -47,8 +47,11 @@ export interface PlayedPage {
 }
 export interface PlayedSite {
   pages: readonly PlayedPage[];
-  /** Which page the press of this control leads to, and how the site answered it. Without a status nobody saw an answer. */
-  press(ref: string, page: number): { page: number; status?: number };
+  /**
+   * Which page the press of this control leads to, and how the site answered it. Without a status nobody saw an answer.
+   * `wanted`: whom the page wanted to send it to instead. It was not let, and the site got nothing.
+   */
+  press(ref: string, page: number): { page: number; status?: number; wanted?: readonly string[] };
   /** What becomes of each file, by how many there were before it. */
   upload?(n: number): Sent;
 }
@@ -69,7 +72,7 @@ interface Page {
   url: string;
   /** Of a site that a test made up: the page that is open, and the answer to the last press. */
   at: number;
-  answer: 'none' | 'unseen' | number;
+  answer: 'none' | 'unseen' | number | readonly string[];
   look: number;
   typed: Map<string, string>;
   /** Whatever the button did. */
@@ -105,12 +108,14 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
     ...{ ref, key: `${FORMS}//${name}//0`, frameOrigin: FORMS, label, tag: 'input', inputType: 'text' },
     ...{ required: true, visible: true, value },
   });
-  const pressedIn = ({ answer }: Page): Pick<FormFacts, 'pressed' | 'lastRequest'> =>
+  const pressedIn = ({ answer }: Page): Pick<FormFacts, 'pressed' | 'lastRequest' | 'strayed' | 'wanted'> =>
     answer === 'none'
       ? { pressed: 'nothing' }
       : answer === 'unseen'
         ? { pressed: 'unsure' }
-        : { pressed: 'seen', lastRequest: { status: answer, method: 'POST' } };
+        : typeof answer !== 'number'
+          ? { pressed: 'held', strayed: URL.parse(answer[0] ?? '')?.host ?? '', wanted: [...answer] }
+          : { pressed: 'seen', lastRequest: { status: answer, method: 'POST' } };
   const madeUp = (p: Page, site: PlayedSite): FormFacts => {
     const { text, ...page } = site.pages[p.at] ?? { text: '' };
     const controls = page.controls ?? [sends(SEND, 'Send application', '/sent')];
@@ -123,9 +128,10 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
       ...field(ref, label, label, shows(p.typed.get(ref) ?? '')),
       inputType: type,
     }));
+    const to = controls.map((c) => URL.parse(c.to?.replace('POST ', '') ?? '')?.origin ?? FORMS);
     return {
       ...{ snapshotId: `snp_${p.lease.id}_${p.look}`, url: p.url, origin: FORMS, fields, controls },
-      ...{ sendsTo: [FORMS], sendsAt: controls.flatMap((c) => c.to ?? []), documents: [FORMS], scripts: [] },
+      ...{ sendsTo: [...new Set([FORMS, ...to])].sort(), sendsAt: controls.flatMap((c) => c.to ?? []), documents: [FORMS], scripts: [] },
       ...{ along: [], loose: [], unread: 0, count: fields.length, text, said: [{ origin: FORMS, text }] },
       ...{ payment: FREE, money: moneyLines([text]), ...pressedIn(p) },
     };
@@ -166,12 +172,13 @@ export function playedForms(sites: Readonly<Record<string, PlayedSite>> = {}): P
       files.push({ ref: act.ref, sha256: act.files[0] ?? '' });
       return { sent: site?.upload?.(files.length - 1) ?? { is: 'nothing' } };
     } else if (act.kind === 'click' && (act.ref === SEND || site !== undefined)) {
-      sent.push({ url: p.url, values: [...p.typed.values()], ref: act.ref });
-      if (site === undefined) p.isSent = true;
+      const led = site?.press(act.ref, p.at);
+      if (led?.wanted === undefined)
+        sent.push({ url: p.url, values: [...p.typed.values()], ref: act.ref });
+      if (led === undefined) p.isSent = true;
       else {
-        const { page, status } = site.press(act.ref, p.at);
-        if (page !== p.at) p.typed = new Map();
-        Object.assign(p, { at: page, answer: status ?? 'unseen' });
+        if (led.page !== p.at) p.typed = new Map();
+        Object.assign(p, { at: led.page, answer: led.wanted ?? led.status ?? 'unseen' });
       }
     } else throw new Error(`nobody plays ${act.kind}`);
     return {};

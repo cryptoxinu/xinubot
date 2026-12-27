@@ -3,14 +3,14 @@ import { Quoted, XinuError } from '../errors.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isProvedUndone } from './fill.ts';
-import { end, requireFirst } from './flow.ts';
+import { end, requireFirst, sourcesIn } from './flow.ts';
 import { type Said, outcomeOf, wentOn } from './outcome.ts';
-import { withPage } from './pages.ts';
+import { withNew, withPage } from './pages.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
 import { change, endRelease, readErrand, releasesOf } from './store.ts';
 import type { Tx } from '../store/index.ts';
 import { type ErrandTabs, type Look, click } from './tab.ts';
-import { signedLines } from './typed.ts';
+import { linesNow, signedLines } from './typed.ts';
 import type { Control, Errand, KeptPage } from './types.ts';
 import { requireAsSigned } from './verify.ts';
 
@@ -64,7 +64,8 @@ async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder, was: L
 }
 /**
  * The page wanted to send it to somebody who is not on the sheet, and all of it was held back: nothing has gone out. They
- * go on the next sheet by name. A form that is sent through another window is the owner's.
+ * go on the next sheet by name, with all that the page has changed at the press, such as where its button sends it now:
+ * one signature is enough for both. A form that is sent through another window is the owner's.
  */
 function requireLetOut(p: ErrandParts, e: Errand, look: Look | null): void {
   if (look?.facts.pressed !== 'held') return;
@@ -82,7 +83,9 @@ function requireLetOut(p: ErrandParts, e: Errand, look: Look | null): void {
       });
     const add = (k: KeptPage): KeptPage =>
       k.page === now.plan.at ? { ...k, receives: [...new Set([...k.receives, ...wanted])].sort() } : k;
-    const plan = { ...now.plan, pages: now.plan.pages.map(add), more: now.plan.more.map(add) };
+    const values = linesNow(p, t, now).map((l) => l.value);
+    const as = withNew(sourcesIn(p, t, now), now, look.map, values)?.plan ?? now.plan;
+    const plan = { ...as, pages: as.pages.map(add), more: as.more.map(add) };
     change(t, e.id, p.clock.now(), { plan });
   });
   const names = wanted.length === 0 ? '' : ` (${wanted.join(', ')})`;
