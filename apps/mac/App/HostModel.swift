@@ -42,7 +42,9 @@ final class HostModel {
   @ObservationIgnored var leaveForNewStart: @MainActor () async -> Void = {}
   @ObservationIgnored private let looks = OneAtATime()
 
-  init(core: HostCore, watch: DaemonWatch, backup: BackupModel, exports: ExportFlow, mac: OwnMacModel) {
+  init(
+    core: HostCore, watch: DaemonWatch, backup: BackupModel, exports: ExportFlow, mac: OwnMacModel
+  ) {
     self.core = core
     self.watch = watch
     self.backup = backup

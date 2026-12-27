@@ -118,7 +118,9 @@ struct PillStyle: ButtonStyle {
       .foregroundStyle(kind.words(isOn: isEnabled || isBehind))
       .padding(.horizontal, size.side).padding(.vertical, Space.tight)
       .frame(maxWidth: size == .large ? .infinity : nil, minHeight: size.height)
-      .background(kind.ground(isOn: isEnabled || isBehind), in: .rect(cornerRadius: size.height / 2))
+      .background(
+        kind.ground(isOn: isEnabled || isBehind), in: .rect(cornerRadius: size.height / 2)
+      )
       .opacity(configuration.isPressed ? Fade.pressed : 1)
       .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
       .room()

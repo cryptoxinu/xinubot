@@ -616,11 +616,12 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
   }
 
   /// The item can still be discarded when its answer is missing or only part of it is readable.
-  @Test(arguments: [
-    [:],
-    ["answer": .object(["option": .string("First"), "text": .string("Second")])],
-    ["answer": .object(["text": .string("Private"), "action": .string("edit")])],
-  ] as [JSONObject])
+  @Test(
+    arguments: [
+      [:],
+      ["answer": .object(["option": .string("First"), "text": .string("Second")])],
+      ["answer": .object(["text": .string("Private"), "action": .string("edit")])],
+    ] as [JSONObject])
   func aHeldAnswerThatCannotBeReviewedCanOnlyBeDiscarded(_ body: JSONObject) async throws {
     let (_, workspace) = try await open()
     let id = try #require(try await first("poppy", workspace))

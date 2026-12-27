@@ -251,7 +251,8 @@
       state: DraftState = .open, flags: [DraftFlag] = [.firstContact], canSend: CanSend? = nil,
       earlier: [EarlierCopy] = [], action: ActionId? = nil, undoUntil: Millis? = nil,
       held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, byHand: ByHand? = nil,
-      signature: String? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil
+      signature: String? = nil, notSent: String? = nil, mayHaveGone: String? = nil,
+      warnings: [String]? = nil
     ) -> CardRecord.Body {
       var lint: JSONObject = ["failures": .array([])]
       if let signature { lint["signature"] = .string(signature) }
