@@ -1,0 +1,256 @@
+import type { SendTarget } from '@xinu/proto';
+import type { Account, Credentials } from '../../connections/types.ts';
+import { XinuError } from '../../errors.ts';
+import type { SampleSource, TargetBuilder, ThreadSource } from '../../voices/ports.ts';
+import type { Account as VoiceAccount, Excerpt, Recipient, ThreadRef } from '../../voices/types.ts';
+import { objectIn, listIn, textIn } from '../shared/api-reader.ts';
+import { confirmedAudience, sourceRef } from '../shared/handles.ts';
+import { cutText } from '../mail/message.ts';
+import { type RecordParts, noteAudience } from './audience-record.ts';
+import { SlackBusy } from './api.ts';
+import { type SlackConnector, configOf, reasonIn, slackRow } from './index.ts';
+import { readersOf } from './members.ts';
+import { type Conversation, type Read, type SlackRef, atOf, isConversation, isTs, isUser } from './types.ts';
+
+// What the writer of drafts asks of a channel, answered for Slack (rules 16 to 19 and 27).
+
+export interface VoiceParts extends RecordParts {
+  slack: SlackConnector;
+}
+/** Fewer than any language has on average, so that the text never takes more than it was given. */
+const CHARS_A_TOKEN = 3;
+/** Of a direct message that is in no thread: so many of the newest are the talk that it belongs to. */
+const TALK = 10;
+const LOOKED_AT = 100;
+const MOST_OWN = 2;
+const MOST_CHARS = 4000;
+/** Of one request of the owner. */
+const MOST_SAMPLES = 500;
+const SEARCH_PAGE = 100;
+
+const refOf = (thread: ThreadRef): SlackRef => {
+  const { channel, account, conversation = '', threadTs = '', ts = threadTs } = thread;
+  if (channel !== 'slack' || !isConversation(conversation) || !isTs(threadTs) || !isTs(ts))
+    throw new XinuError('invalid_argument', 'a thread of Slack is named by its whole ref', { field: 'thread' });
+  return { channel, account, conversation, threadTs, ts };
+};
+const rowOf = (p: Pick<VoiceParts, 'store'>, id: string): Account => p.store().readTx((r) => slackRow(r, id));
+
+/** The thread that is meant, or, of a direct message without one, the talk around it. */
+async function talkOf(
+  { slack }: VoiceParts,
+  c: Credentials,
+  a: Account,
+  ref: SlackRef,
+): Promise<{ of: Conversation; all: Read[] }> {
+  const of = await slack.open(c, a, ref.conversation);
+  const thread = await slack.threadOf(c, a, of, ref.threadTs);
+  // The message that is named must be of this thread, and of no other one.
+  if (!thread.some((m) => m.ts === ref.ts) && (await slack.message(c, a, of, ref.ts)) === null)
+    throw new XinuError('not_found', 'there is no such message in this conversation');
+  if (thread.length > 1 || of.kind !== 'dm') return { of, all: thread };
+  const page = await slack.api.read(c, a.id, 'conversations.history', { channel: of.id, limit: TALK });
+  const newest = await slack.read(c, a, of, listIn(page, 'messages'));
+  return { of, all: newest.some((m) => m.ts === ref.ts) ? newest : [...thread, ...newest] };
+}
+export const slackThreads = (p: VoiceParts): ThreadSource => ({
+  async excerpt(thread: ThreadRef, maxTokens: number): Promise<Excerpt> {
+    const ref = refOf(thread);
+    const a = rowOf(p, ref.account);
+    const { all } = await p.slack.at(a, (c) => talkOf(p, c, a, ref));
+    const newest = all.at(-1);
+    if (newest === undefined) throw new XinuError('not_found', 'there is no such thread in this conversation');
+    return {
+      text: within(
+        all.map((m) => `${headLine(m)}\n${m.text}`),
+        maxTokens * CHARS_A_TOKEN,
+      ),
+      origin: 'untrusted',
+      labels: {
+        ...{ spaces: [a.space], private: true, untrusted: true },
+        privateSources: [sourceRef(a.id, ref.conversation)],
+      },
+      conversation: ref.conversation,
+      newest: { id: newest.ts, own: newest.isOwn, at: newest.at, text: newest.text },
+      people: [ref.conversation],
+      newestIncomingId: all.findLast((m) => !m.isOwn)?.ts ?? null,
+    };
+  },
+  /** What the owner wrote last in this thread, and else in this conversation. */
+  async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
+    const a = rowOf(p, account.id);
+    const ref = thread === undefined ? null : refOf(thread);
+    const id = ref?.conversation ?? to.find(isConversation);
+    if (id === undefined) return [];
+    try {
+      return await p.slack.at(a, async (c) => {
+        const of = await p.slack.open(c, a, id);
+        const own = (all: readonly Read[]): Read[] => all.filter((m) => m.isOwn && m.text !== '').toReversed();
+        const found = ref === null ? [] : own(await p.slack.threadOf(c, a, of, ref.threadTs));
+        if (found.length < MOST_OWN) {
+          const page = await p.slack.api.read(c, a.id, 'conversations.history', {
+            ...{ channel: id, limit: LOOKED_AT },
+          });
+          const before = own(await p.slack.read(c, a, of, listIn(page, 'messages')));
+          found.push(...before.filter((m) => !found.some((x) => x.ts === m.ts)));
+        }
+        return found.slice(0, MOST_OWN).map((m) => cutText(withoutIds(m.text), MOST_CHARS));
+      });
+    } catch (e) {
+      // They only make a draft sound more like the owner. A service that is busy must not keep it from being written.
+      const isBusy = e instanceof SlackBusy || (e instanceof XinuError && e.code === 'timeout');
+      if (isBusy || reasonIn(e) === 'server_unreachable') return [];
+      throw e;
+    }
+  },
+});
+const headLine = (m: Read): string => {
+  const day = new Date(m.at).toISOString().slice(0, 'YYYY-MM-DD HH:MM'.length).replace('T', ' ');
+  return `[${day}, ${m.isOwn ? 'the owner' : m.authorName}]`;
+};
+/** The newest whole, and of the older ones what still fits, in the order in which they came. */
+function within(texts: readonly string[], most: number): string {
+  const out: string[] = [];
+  let left = most;
+  for (const text of texts.toReversed()) {
+    if (left <= 0) break;
+    out.unshift(cutText(text, left));
+    left -= text.length;
+  }
+  const older = texts.length - out.length;
+  return [...(older > 0 ? [`[${older} older messages are left out]`] : []), ...out].join('\n\n');
+}
+/** Nobody writes the id of a person beside their name, so a voice does not learn it. */
+const withoutIds = (text: string): string => text.replaceAll(/([@#][^\n()@#]{1,80}) \([A-Z][A-Z0-9]{2,30}\)/g, '$1');
+
+/** `team <C0TEAM>` */
+const idIn = (handle: string): string => /<([^<>\s]+)>\s*$/.exec(handle)?.[1] ?? handle.trim();
+
+/** Makes the target of a post: one conversation, with who reads it now (rule 20). Nothing here can post it. */
+export const slackTargets = (p: VoiceParts): TargetBuilder => ({
+  channel: 'slack',
+  fits: (handle: string): boolean => {
+    const id = idIn(handle);
+    return isConversation(id) || isUser(id) || /^#[^\s#]{1,80}$/u.test(id);
+  },
+  async build(
+    account: VoiceAccount,
+    to: Recipient[],
+    _subject?: string,
+    thread?: ThreadRef,
+    attachments = [],
+  ): Promise<SendTarget> {
+    if (attachments.length > 0)
+      throw new XinuError('unsupported', 'a file cannot be posted in Slack yet; say in the message where it is');
+    const a = rowOf(p, account.id);
+    const ref = thread === undefined ? null : refOf(thread);
+    if (ref !== null && ref.account !== a.id)
+      throw new XinuError('invalid_argument', 'a reply goes out from the account that got the message');
+    const [one, ...more] = [...new Set(to.map((r) => idIn(r.handle)))];
+    if (one === undefined || more.length > 0)
+      throw new XinuError('invalid_argument', 'a post goes to one conversation; draft one for each', {
+        field: 'recipients',
+      });
+    return p.slack.at(a, async (c) => {
+      const conversation = await conversationFor(p.slack, c, a, one, ref);
+      const now = await readersOf(p.slack, c, a, conversation);
+      return {
+        ...{ channel: 'slack', account: a.id, conversation },
+        ...(ref === null || (now.of.kind === 'dm' && !(await isThread(p.slack, c, a, now.of, ref)))
+          ? {}
+          : { threadTs: ref.threadTs }),
+        ...{ audienceDigest: noteAudience(p, a, now), attachments: [] },
+      };
+    });
+  },
+});
+/** Between two people one goes on in the talk itself, and in a thread only where there is one. */
+const isThread = async (
+  slack: SlackConnector,
+  c: Credentials,
+  a: Account,
+  of: Conversation,
+  ref: SlackRef,
+): Promise<boolean> => (await slack.threadOf(c, a, of, ref.threadTs)).length > 1;
+
+/** A reply goes to where the thread is, whoever is named beside it as long as they are in that very place. */
+async function conversationFor(
+  slack: SlackConnector,
+  c: Credentials,
+  a: Account,
+  handle: string,
+  ref: SlackRef | null,
+): Promise<string> {
+  const { all } = await slack.joined(c, a);
+  const name = handle.replace(/^#/, '').toLowerCase();
+  const found = isConversation(handle)
+    ? [handle]
+    : isUser(handle)
+      ? all.filter((x) => x.user === handle).map((x) => x.id)
+      : all.filter((x) => !x.kind.endsWith('dm') && x.name.toLowerCase() === name).map((x) => x.id);
+  if (ref !== null) {
+    const isThere = found.includes(ref.conversation) || (isUser(handle) && !ref.conversation.startsWith('D'));
+    if (isThere) return ref.conversation;
+    throw new XinuError('invalid_argument', 'this thread is in another conversation than the recipient', {
+      field: 'recipients',
+    });
+  }
+  const [id, ...more] = found;
+  if (id !== undefined && more.length === 0) return id;
+  throw new XinuError(
+    'not_found',
+    isUser(handle)
+      ? 'the owner has no direct messages with this person yet; they can begin one in Slack'
+      : 'the owner is in no such conversation; name it by its id from the operation channels',
+    { field: 'recipients' },
+  );
+}
+
+/** The owner's own messages of a time, by the audience that they have confirmed. What comes of them are proposals (rule 27). */
+export const slackSamples =
+  (p: VoiceParts): SampleSource =>
+  async (account, o) => {
+    const a = rowOf(p, account.id);
+    const owner = configOf(a).ownerUserId ?? '';
+    const most = Math.min(o.limit, MOST_SAMPLES);
+    if (owner === '') return [];
+    const found = await p.slack.at(a, async (c) => {
+      const { all } = await p.slack.joined(c, a);
+      const mine = new Map(all.map((x) => [x.id, x]));
+      const out: { of: Conversation; m: Read }[] = [];
+      for (let page = 1; out.length < most; page += 1) {
+        const said = await p.slack.api.read(c, a.id, 'search.messages', {
+          ...{ query: `from:<@${owner}>`, sort: 'timestamp', sort_dir: 'desc', count: SEARCH_PAGE, page },
+        });
+        const hits = listIn(objectIn(said, 'messages'), 'matches');
+        for (const raw of hits) {
+          const of = mine.get(textIn(objectIn(raw, 'channel'), 'id'));
+          if (of === undefined || !isTs(textIn(raw, 'ts')) || atOf(textIn(raw, 'ts')) < o.since) continue;
+          // One that the owner has closed is not read for this either.
+          if (p.slack.channel(a, of).access === 'none') continue;
+          const [m] = await p.slack.read(c, a, of, [raw]);
+          if (m?.isOwn === true && m.text !== '') out.push({ of, m });
+        }
+        const last = hits.at(-1);
+        if (hits.length < SEARCH_PAGE || last === undefined || atOf(textIn(last, 'ts')) < o.since) break;
+      }
+      return out.slice(0, most);
+    });
+    const groups = Map.groupBy(found, ({ of }) =>
+      p.store().readTx((r) => confirmedAudience(r, a.space, of.user ?? of.id)),
+    );
+    return [...groups].flatMap(([audience, items]) =>
+      // Of whom the owner has said nothing, their messages teach nothing.
+      audience === null
+        ? []
+        : [
+            {
+              ...{ space: a.space, channel: 'slack', audience },
+              items: items.map(({ of, m }) => ({
+                ...{ text: withoutIds(m.text), at: m.at, conversation: `${of.id}/${m.threadTs ?? m.ts}` },
+                reply: m.threadTs !== null,
+              })),
+            },
+          ],
+    );
+  };
