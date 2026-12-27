@@ -26,6 +26,8 @@ const MOST_ITEMS = 5000;
 const SAID_ITEMS = 20;
 /** Recent identities, including entries from the first read and those that did not pass the filter. */
 const KNOWN_ITEMS = 2000;
+/** Only names learned later. Ordinary page turnover must not displace these. */
+const LEARNED_NAMES = 2000;
 type History = () => Pick<Store, 'readTx'>;
 
 /** What was read at the place. */
@@ -50,6 +52,8 @@ interface Was {
   holds?: boolean;
   /** `new_items`: short digests, those that are there now first. */
   known?: string[];
+  /** Names learned from later sightings, including those absent from the original firing. */
+  aliases?: string[];
 }
 
 const unread = (what: string): XinuError => new XinuError('tool_failed', what, { reason: 'page_unread' });
@@ -164,40 +168,91 @@ function firedBefore(store: History, w: Watch, prefix: string, names: string[]):
   });
 }
 
+interface Entries {
+  known: string[];
+  aliases?: string[];
+  fresh: Item[];
+  key?: string;
+}
+
 function newItems(
   w: Watch<EventTrigger>,
   was: Was | null,
   items: Item[],
   inFilter: (item: Item) => boolean,
   store: History,
-): { known: string[]; fresh: Item[]; key?: string } {
+  cooling: boolean,
+): Entries {
   const { source, extract } = w.trigger;
-  const prefix = extract.type === 'feed' && source.type === 'web' ? `e:feed:${shortOf(source.url)}:` : null;
+  if (extract.type === 'feed' && source.type === 'web')
+    return newFeedItems(w, was, items, inFilter, store, cooling, `e:feed:${shortOf(source.url)}:`);
   const previous = new Set(was?.known);
   const recent = new Set<string>();
-  const candidates: { item: Item; save: string[]; match: string[] }[] = [];
+  const fresh: Item[] = [];
   const page = items.slice(0, MOST_ITEMS);
   for (const item of page) {
-    const names = prefix === null ? null : feedNames(item);
-    const save = names === null ? [shortOf(nameIn(item))] : names.save.map(shortOf);
-    const match = names === null ? save : names.match.map(shortOf);
-    const seen = match.some((name) => previous.has(name) || recent.has(name));
-    for (const name of save) recent.add(name);
-    if (was !== null && !seen && inFilter(item)) candidates.push({ item, save, match });
+    const name = shortOf(nameIn(item));
+    if (was !== null && !previous.has(name) && !recent.has(name) && inFilter(item)) fresh.push(item);
+    recent.add(name);
   }
   const known = [...new Set([...recent, ...previous])].slice(0, Math.max(KNOWN_ITEMS, page.length));
-  if (prefix === null || candidates.length === 0) return { known, fresh: candidates.map((c) => c.item) };
-  const before = firedBefore(
-    store,
-    w,
-    prefix,
-    candidates.flatMap((c) => c.match),
-  );
-  const fresh = candidates.filter((c) => !c.match.some((name) => before.has(name)));
+  return { known, fresh };
+}
+
+function newFeedItems(
+  w: Watch,
+  was: Was | null,
+  items: Item[],
+  inFilter: (item: Item) => boolean,
+  store: History,
+  cooling: boolean,
+  prefix: string,
+): Entries {
+  const settled = new Set([...(was?.known ?? []), ...(was?.aliases ?? [])]);
+  const page = items.map((item) => {
+    const names = feedNames(item);
+    return { item, save: names.save.map(shortOf), match: names.match.map(shortOf) };
+  });
+  // A match in history can teach another name even when the entry no longer passes the filter.
+  const missing = new Set<string>();
+  for (const { save, match } of page) {
+    if (save.every((name) => settled.has(name))) continue;
+    for (const name of [...save, ...match]) if (!settled.has(name)) missing.add(name);
+  }
+  if (was !== null && missing.size > 0) {
+    for (const name of firedBefore(store, w, prefix, [...missing])) settled.add(name);
+  }
+
+  const recent = new Set<string>();
+  const learned = new Set<string>();
+  const fresh: Item[] = [];
+  const counted: string[] = [];
+  for (const { item, save, match } of page) {
+    // Once a link has been paired, another explicit ID at that link stands for itself.
+    const [, paired] = save;
+    const names =
+      paired !== undefined && (settled.has(paired) || recent.has(paired)) ? match.slice(0, 1) : match;
+    const seen = names.some((name) => settled.has(name));
+    if (seen && paired !== undefined) {
+      for (const name of save) {
+        if (!settled.has(name)) learned.add(name);
+        settled.add(name);
+      }
+    } else if (!seen && was !== null && !names.some((name) => recent.has(name)) && inFilter(item)) {
+      fresh.push(item);
+      counted.push(...save);
+      // A duplicate on this page can teach an alias only if this entry fires now.
+      if (!cooling) {
+        for (const name of save) settled.add(name);
+      }
+    }
+    for (const name of save) recent.add(name);
+  }
   return {
-    known,
-    fresh: fresh.map((c) => c.item),
-    key: prefix + JSON.stringify(fresh.flatMap((c) => c.save)),
+    known: [...new Set([...recent, ...(was?.known ?? [])])].slice(0, KNOWN_ITEMS),
+    aliases: [...new Set([...learned, ...(was?.aliases ?? [])])].slice(0, LEARNED_NAMES),
+    fresh,
+    key: prefix + JSON.stringify(counted),
   };
 }
 
@@ -215,11 +270,14 @@ function compared(w: Watch<EventTrigger>, was: Was | null, seen: Seen, now: numb
     if (asks.length > 0 && !seen.items.some(isNumber)) throw unread('no number stands there');
     return seen.items.some(inFilter) || inFilter(seen.one ?? { text: seen.text });
   };
-  const entries = kind === 'new_items' ? newItems(w, was, seen.items, inFilter, store) : null;
+  const firedAt = was?.firedAt;
+  const cooling = firedAt !== undefined && now < firedAt + cooldown * MINUTE;
+  const entries = kind === 'new_items' ? newItems(w, was, seen.items, inFilter, store, cooling) : null;
   const next = (n: number): Was => {
     if (kind === 'crossed') return { n, holds: isCrossed() };
     if (kind === 'changed') return { n, digest: digestOf(seen.text), text: cut(seen.text, KEPT_CHARS) };
-    return { n, known: entries?.known ?? [] };
+    const aliases = entries?.aliases;
+    return { n, known: entries?.known ?? [], ...(aliases === undefined ? {} : { aliases }) };
   };
   if (was === null) return { firings: [], state: next(0) as unknown as Json };
 
@@ -234,10 +292,10 @@ function compared(w: Watch<EventTrigger>, was: Was | null, seen: Seen, now: numb
         : newest.digest !== was.digest && inFilter(seen.one ?? { text: seen.text })
           ? difference(was.text ?? '', newest.text ?? '')
           : null;
-  const { firedAt } = was;
-  if (firedAt !== undefined && now < firedAt + cooldown * MINUTE) {
-    // Keep pending entries fresh until the end. A quiet feed can still teach us a missing ID or link.
+  if (cooling) {
+    // Pending entries stay fresh until expiry. Only aliases of settled entries are safe on a mixed poll.
     const rest: Was = { ...was };
+    if (entries?.aliases !== undefined) rest.aliases = entries.aliases;
     if (found === null) {
       delete rest.waits;
       if (w.trigger.extract.type === 'feed' && entries !== null) rest.known = entries.known;

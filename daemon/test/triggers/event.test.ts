@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { sha256Hex } from '@xinu/proto/signing';
 import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
 import { rest } from '../support/engine-start.ts';
 import { FakePages } from '../support/fake-pages.ts';
@@ -195,6 +196,78 @@ test('event_source.feed: a quiet poll during cooldown can teach the watch a GUID
   await says(rss('<item><guid>one</guid><link>/one</link></item>'));
   await says(rss('<item><guid>one</guid></item>', '<item><guid>two</guid></item>'));
   assert.deepEqual(events('news')[1]?.['items'], [{ id: 'two' }]);
+});
+
+test('event_source.feed: cooldown learns a GUID beside a pending entry without counting its duplicates', async (t) => {
+  const { make, says, pages, events, x } = await lab(t);
+  const pending = '<item><guid>b</guid></item>';
+  pages.set(SHOP, rss());
+  await make('news', { ...feed, cooldown: 120 });
+  await says(rss('<item><link>/a</link></item>'));
+  const original = x.all('news')[0]?.key;
+  await says(
+    rss(
+      pending,
+      '<item><guid>a</guid><link>/a</link></item>',
+      '<item><guid>b</guid><link>/b</link></item>',
+      pending,
+    ),
+  );
+  assert.equal(x.all('news').length, 1);
+  await x.b.crash();
+  await rest();
+  await says(rss('<item><guid>a</guid></item>', pending));
+  assert.deepEqual(events('news')[1]?.['items'], [{ id: 'b' }]);
+  const digest = (name: string) => sha256Hex(name).slice(0, 16);
+  assert.deepEqual(
+    x.all('news').map((o) => o.key),
+    [original, `e:feed:${digest(SHOP)}:${JSON.stringify([digest('id:b')])}`],
+  );
+});
+
+test('event_source.feed: learned GUIDs and links survive turnover without changing the original key', async (t) => {
+  const { make, says, pages, events, x } = await lab(t);
+  pages.set(SHOP, rss());
+  await make('news', feed);
+  await says(rss('<item><link>/a</link></item>', '<item><guid>b</guid></item>'));
+  const original = x.all('news')[0]?.key;
+  await says(rss('<item><guid>a</guid><link>/a</link></item>', '<item><guid>b</guid><link>/b</link></item>'));
+  for (let start = 0; start < 2000; start += 500) {
+    await says(rss(...Array.from({ length: 500 }, (_, i) => `<item><guid>${start + i}</guid></item>`)));
+  }
+  await x.b.crash();
+  await rest();
+  await says(
+    rss('<item><guid>a</guid></item>', '<item><link>/b</link></item>', '<item><guid>c</guid></item>'),
+  );
+  assert.equal(x.all('news')[0]?.key, original);
+  assert.equal(events('news').length, 6);
+  assert.deepEqual(events('news')[5]?.['items'], [{ id: 'c' }]);
+  await says(rss('<item><guid>other</guid><link>/a</link></item>'));
+  assert.deepEqual(events('news')[6]?.['items'], [{ id: 'other', url: 'https://example.com/a' }]);
+});
+
+test('event_source.feed: a changing permalink cannot grow the alias list without bound', async (t) => {
+  const { make, says, pages, x } = await lab(t);
+  pages.set(SHOP, rss());
+  await make('news', feed);
+  await says(rss('<item><guid>a</guid></item>'));
+  for (let start = 0; start < 2500; start += 500) {
+    await says(
+      rss(...Array.from({ length: 500 }, (_, i) => `<item><guid>a</guid><link>/${start + i}</link></item>`)),
+    );
+  }
+  const sizes = x.b.read((r) =>
+    r
+      .prepare(
+        `SELECT json_array_length(state, '$.known') AS known, json_array_length(state, '$.aliases') AS aliases
+       FROM watches WHERE automation = ?`,
+      )
+      .get(['news']),
+  );
+  assert.equal(sizes?.['known'], 2000);
+  assert.equal(sizes?.['aliases'], 2000);
+  assert.equal(x.all('news').length, 1);
 });
 
 test('event_source.feed: delivered entries stay quiet beyond the watch window and a restart', async (t) => {
