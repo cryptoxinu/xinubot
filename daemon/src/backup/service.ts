@@ -14,7 +14,7 @@ import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { BlobStore } from '../store/blobs.ts';
 import type { DataDir } from '../store/datadir.ts';
-import type { Store } from '../store/index.ts';
+import type { Store, Tx } from '../store/index.ts';
 import { claimPlace, installIdIn, metaOf, noteLedger, noteTwin, putMeta } from './claim.ts';
 import { type Destination, reasonOf, trouble } from './destination.ts';
 import { DUE_MS, tellOnce } from './health.ts';
@@ -744,8 +744,10 @@ export class BackupRunner {
         letGoFiles(t).filter((f) => !again.includes(f) && !gone.includes(f)),
         clock.now(),
       );
-      if (again.length > 0)
+      if (again.length > 0) {
+        libraryChanged(t);
         this.#p.audit().append(t, { kind: 'backup', body: { did: 'found_again', files: again } });
+      }
     });
   }
 
@@ -786,6 +788,7 @@ export class BackupRunner {
         this.#p.audit().append(t, { kind: 'backup', body });
       }
       noteLetGo(t, [...new Set([...letGoFiles(t), ...files])], clock.now());
+      if (files.length > 0) libraryChanged(t);
     });
     if (this.#here !== null) this.#here = { ...this.#here, lost: [] };
   }
@@ -1476,6 +1479,11 @@ function checksOf(
       ...(lost === 0 ? {} : { detail: `${lost} of ${m.blobs.length} are missing` }),
     },
   ];
+}
+
+/** One signal for the batch, even if a reference could not be rewritten. No file details or health fault. */
+function libraryChanged(t: Tx): void {
+  t.append({ type: 'health.changed', payload: { component: 'library_files', state: 'ok' } });
 }
 
 async function isOpen(data: AsyncIterable<Uint8Array>): Promise<boolean> {

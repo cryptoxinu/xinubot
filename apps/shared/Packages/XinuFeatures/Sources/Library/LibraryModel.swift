@@ -21,6 +21,7 @@ final class LibraryModel {
   @ObservationIgnored private var generation = 0
   @ObservationIgnored private var requests: [Part: Int] = [:]
   @ObservationIgnored private var cursors: [Part: Set<String>] = [:]
+  @ObservationIgnored private var filePages = 1
   private(set) var search: LibrarySearch?
   private(set) var files: [LibraryDocument] = []
   private(set) var tasks: [LibraryTask] = []
@@ -57,18 +58,34 @@ final class LibraryModel {
   }
 
   /// A purge can remove or reword any of the four kinds of result. Other events leave unrelated pages intact.
-  func refresh(from before: News.Library, to now: News.Library) async {
+  func refresh(
+    from before: News.Library, to now: News.Library,
+    thread: (ThreadId) -> ThreadRecord? = { _ in nil }
+  ) async {
     guard let search, !Task.isCancelled else { return }
     if before.purges != now.purges { return await read(search) }
     var changed: Set<Part> = []
-    if before.files != now.files { changed.insert(.files) }
-    if before.tasks != now.tasks { changed.insert(.tasks) }
-    if before.abilities != now.abilities { changed.insert(.abilities) }
+    let filesChanged = now.filesChanged(since: before) { id in
+      guard let talk = thread(id) else { return true }
+      return search.bot == talk.bot || search.space == talk.space
+    }
+    if filesChanged { changed.insert(.files) }
+    switch search.scope {
+    case .bot(let bot):
+      if before.tasksByBot[bot] != now.tasksByBot[bot] { changed.insert(.tasks) }
+    case .space(let space, _):
+      if before.tasksBySpace[space] != now.tasksBySpace[space] { changed.insert(.tasks) }
+    }
+    if search.bots.contains(where: { before.abilitiesByBot[$0] != now.abilitiesByBot[$0] }) {
+      changed.insert(.abilities)
+    }
     guard !changed.isEmpty else { return }
-    await start(changed, search)
+    await start(changed, search, keepingFilePages: true)
   }
 
-  private func start(_ parts: Set<Part>, _ question: LibrarySearch) async {
+  private func start(_ parts: Set<Part>, _ question: LibrarySearch, keepingFilePages: Bool = false)
+    async
+  {
     generation += 1
     let request = generation
     for part in parts {
@@ -78,7 +95,11 @@ final class LibraryModel {
       cursors[part] = nil
       problems[part] = nil
       switch part {
-      case .files: files = []
+      case .files:
+        if !keepingFilePages {
+          files = []
+          filePages = 1
+        }
       case .tasks: tasks = []
       case .abilities: abilities = []
       case .notes: notes = []
@@ -97,6 +118,7 @@ final class LibraryModel {
     else {
       return
     }
+    if part == .files, problems[part] == nil { filePages += 1 }
     reading.insert(part)
     problems[part] = nil
     await load(part, search, request)
@@ -115,17 +137,7 @@ final class LibraryModel {
     do {
       try check(part, request)
       switch part {
-      case .files:
-        let page = try await host.load(question.files(after: next[part]), as: LibraryFilesPage.self)
-        try check(part, request)
-        try advance(part, to: page.next)
-        var seen = Set(files.map(\.id))
-        for row in page.files {
-          if let bot = question.bot, row.bot != bot { continue }
-          if let space = question.space, row.space != space { continue }
-          let item = LibraryDocument(record: row)
-          if seen.insert(item.id).inserted { files.append(item) }
-        }
+      case .files: try await readFiles(question, request)
       case .tasks:
         // This route has no text filter. Keep going past pages with no matches.
         let before = tasks.count
@@ -144,8 +156,36 @@ final class LibraryModel {
       }
     } catch {
       guard request == requests[part], !Task.isCancelled else { return }
+      // A failed revalidation cannot vouch for files the owner may have let go.
+      if part == .files, next[part] == nil { files = [] }
       problems[part] = Words.problem(error)
     }
+  }
+
+  /// File events need not identify the bot or space. Revalidate the requested depth from the
+  /// top, keeping the current rows visible until all replacement pages are ready.
+  private func readFiles(_ question: LibrarySearch, _ request: Int) async throws {
+    var after = next[.files]
+    var pages = cursors[.files] ?? []
+    var rows = after == nil ? [] : files
+    var seen = Set(rows.map(\.id))
+    repeat {
+      let page = try await host.load(question.files(after: after), as: LibraryFilesPage.self)
+      try check(.files, request)
+      for row in page.files {
+        if let bot = question.bot, row.bot != bot { continue }
+        if let space = question.space, row.space != space { continue }
+        let item = LibraryDocument(record: row)
+        if seen.insert(item.id).inserted { rows.append(item) }
+      }
+      after = page.next
+      guard let after else { break }
+      guard pages.insert(after).inserted else { throw DaemonError.unreadable }
+    } while pages.count < filePages
+    filePages = pages.count + (after == nil ? 1 : 0)
+    cursors[.files] = pages
+    next[.files] = after
+    files = rows
   }
 
   private func advance(_ part: Part, to cursor: String?) throws {

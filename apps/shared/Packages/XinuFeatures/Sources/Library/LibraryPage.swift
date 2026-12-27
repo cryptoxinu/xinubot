@@ -98,7 +98,7 @@ struct LibraryPage: View {
       await model.read(request.search)
     }
     .onChange(of: workspace.news.library) { before, now in
-      Task { await model.refresh(from: before, to: now) }
+      Task { await model.refresh(from: before, to: now) { roster.threads[$0]?.thread } }
     }
     .onDisappear { model.clear() }
     .refreshable { await model.refresh() }
