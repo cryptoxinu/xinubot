@@ -2,6 +2,7 @@ import Foundation
 import Look
 import SwiftUI
 import Testing
+import XinuCardsTesting
 import XinuDemo
 import XinuProtocol
 import XinuSync
@@ -260,7 +261,8 @@ import XinuSync
   }
 
   private func known(_ id: String, _ workspace: Workspace) async throws -> KnownPerson {
-    try #require(try await PeopleModel.person(id, in: "personal", workspace))
+    let read = try await PeopleModel.person(id, in: "personal", workspace)
+    return try #require(read.list.people.first)
   }
 
   private func sent(_ act: String, _ demo: Demo) async throws -> JSONObject {
@@ -442,6 +444,158 @@ import XinuSync
     #expect(model.person?.handles.count == 2 && model.done == nil && !model.isBusy)
     #expect(model.step == .joining(studio))
     #expect(await demo.daemon.people.persons["personal"]?.count == 4)
+  }
+
+  // MARK: Removals
+
+  @MainActor private struct Page {
+    let host = HarnessHost()
+    let asked: PeopleModel.Asked
+
+    init(_ words: String = "", into: EntityId? = nil) {
+      asked = PeopleModel.Asked(space: "personal", words: words, into: into)
+    }
+
+    func has(_ people: [KnownPerson], for other: PeopleModel.Asked? = nil) throws {
+      host.answers[(other ?? asked).path] = try JSONEncoder().encode(
+        PeopleAnswer(people: people, others: []))
+    }
+  }
+
+  private func called(_ name: String) -> KnownPerson {
+    var person = orla
+    (person.name, person.state) = (name, name)
+    return person
+  }
+
+  /// The answer left the Mac before the removal, and it is here after it.
+  @Test func anAnswerOfBeforeARemovalIsNotShown() async throws {
+    let page = Page()
+    try page.has([called("Orla of before")])
+    let new = try JSONEncoder().encode(PeopleAnswer(people: [called("Orla")], others: []))
+    let model = PeopleModel(page.host, space: "personal")
+    page.host.whenRead = { [host = page.host] path in
+      guard host.purges == 0 else { return }
+      (host.purges, host.answers[path]) = (1, new)
+    }
+    await model.read()
+    #expect(model.people.map(\.name) == ["Orla"])
+
+    model.asked.words = "Orl"
+    page.host.purges = 2
+    #expect(!model.isKnown && model.people.isEmpty, "what was read before goes at once")
+    model.letGo()
+    #expect(model.asked.words.isEmpty, "and so does what was half typed")
+  }
+
+  @Test func whatTheOwnerWasAboutToDoGoesWithARemoval() async throws {
+    let page = Page("ent_orla")
+    let other = PeopleModel.Asked(space: "personal", words: "ent_studio", into: "ent_orla")
+    try page.has([called("Orla")])
+    try page.has([studio], for: other)
+    let model = PersonModel("ent_orla", in: "personal", page.host)
+    await model.read()
+    model.step = .joining(studio)
+    page.host.whenRead = { [host = page.host] path in
+      if path == other.path, host.purges == 0 { host.purges = 1 }
+    }
+    await model.read()
+    #expect(model.step == .looking && model.person == nil && !model.hasChanged)
+    await model.read()
+    #expect(model.person?.name == "Orla")
+    model.step = .splitting([orla.handles[1]])
+    page.host.purges = 2
+    #expect(model.person == nil && !model.canChange && model.question == nil)
+    await model.read()
+    #expect(model.step == .looking && model.person?.name == "Orla")
+  }
+
+  /// It is done all the same, and the page says how things are after it.
+  @Test func theAnswerToAnActCanBeOfBeforeARemovalToo() async throws {
+    let page = Page("ent_orla")
+    try page.has([called("Orla")])
+    let model = PersonModel("ent_orla", in: "personal", page.host)
+    await model.read()
+    page.host.answer = try JSONDecoder().decode(
+      JSONValue.self, from: JSONEncoder().encode(called("Orla of before")))
+    page.host.whenAsked = { [host = page.host] in host.purges = 1 }
+    await #expect(throws: CancellationError.self) { try await model.pin("personal-neutral") }
+    #expect(page.host.sentNow.count == 1)
+    #expect(model.person?.name == "Orla" && !model.isBusy)
+  }
+
+  @Test func whileNobodyKnowsOfARemovalNobodyIsShown() async throws {
+    let page = Page()
+    try page.has([orla])
+    let model = PeopleModel(page.host, space: "personal")
+    await model.read()
+    let before = page.host.readings()
+    page.host.isUnsure = true
+    #expect(!model.isKnown && model.people.isEmpty)
+    let unsure = page.host.readings()
+    // There was none, but the log was jumped over, so the page reads again.
+    (page.host.isUnsure, page.host.jumps) = (false, 1)
+    #expect(model.people.map(\.entityId) == ["ent_orla"])
+    #expect(Set([before, unsure, page.host.readings()]).count == 3)
+  }
+
+  @Test func theVoicesGoWithARemovalAndComeAnew() async throws {
+    let (demo, workspace) = try await XinuFeaturesTests.open()
+    let model = VoicesModel(workspace)
+    await model.read()
+    #expect(model.voices?.isEmpty == false && model.audiences != nil)
+    let before = workspace.purges
+    let purge = PurgeApplied(
+      n: 1, tombstoneId: "tmb_1", refs: ["rec_1"], seqs: [], proof: Proof(keyId: "k", sig: "s"))
+    await demo.daemon.append(.purgeApplied(purge), in: nil)
+    try await eventually("told") { workspace.purges == before + 1 }
+    #expect(model.voices == nil && model.audiences == nil)
+    #expect(model.name(of: "personal-friend") != "To friends")
+    await model.read()
+    #expect(model.name(of: "personal-friend") == "To friends")
+    withExtendedLifetime(demo) {}
+  }
+
+  // MARK: Copies
+
+  /// Until the Mac answers the page shows how it was last, and changes nothing by it.
+  @Test func nothingIsChangedByACopy() async throws {
+    let page = Page("ent_orla")
+    try page.has([called("Orla")])
+    await PersonModel("ent_orla", in: "personal", page.host).read()
+    let model = PersonModel("ent_orla", in: "personal", page.host)
+    await model.showCopy()
+    #expect(model.person?.name == "Orla" && !model.canChange)
+    try await model.pin("personal-neutral")
+    model.step = .joining(studio)
+    try await model.join()
+    model.step = .splitting([orla.handles[1]])
+    await model.readPreview()
+    try await model.split()
+    #expect(page.host.sentNow.isEmpty)
+    model.step = .looking
+    await model.read()
+    #expect(model.canChange)
+  }
+
+  @Test func theWholeListIsKeptAndNoSearch() async throws {
+    let page = Page()
+    let search = PeopleModel.Asked(space: "personal", words: "stu")
+    try page.has([orla, studio])
+    try page.has([studio], for: search)
+    let first = PeopleModel(page.host, space: "personal")
+    await first.read()
+    first.asked.words = "stu"
+    await first.read()
+    #expect(first.people.map(\.entityId) == ["ent_studio"])
+
+    let next = PeopleModel(page.host, space: "personal")
+    await next.showCopy()
+    #expect(next.people.map(\.entityId) == ["ent_orla", "ent_studio"])
+    #expect(next.isKnown && !next.isAnswered, "a copy is no answer")
+    let other = PeopleModel(page.host, space: "work")
+    await other.showCopy()
+    #expect(!other.isKnown)
   }
 
   // MARK: Pictures

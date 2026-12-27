@@ -43,7 +43,9 @@ struct PeoplePage: View {
       }
       .padding(.top, Space.l)
     }
-    .rereads(workspace, stage) { await model.read() }
+    .task(id: model.asked.space) { await model.showCopy() }
+    .rereads(workspace, stage, on: workspace.readings()) { await model.read() }
+    .onChange(of: workspace.purges) { model.letGo() }
   }
 }
 

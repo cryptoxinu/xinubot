@@ -5,7 +5,14 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-/// The people of one space, read while a page is there and kept nowhere on this device.
+extension StageHost {
+  /// Another number whenever a page has to read again what it keeps: after `news` of its own, after a removal, and after a
+  /// jump over the log, of which no event tells.
+  func readings(_ news: Int = 0) -> Int { 2 * (news + purges + jumps) + (isUnsure ? 1 : 0) }
+}
+
+/// The people of one space, and its organisations and places. Until the first answer the page shows them as this device read
+/// them last.
 @MainActor @Observable
 final class PeopleModel {
   struct Asked: Equatable, Sendable {
@@ -15,8 +22,9 @@ final class PeopleModel {
     var into: EntityId?
 
     fileprivate var search: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
+    fileprivate var isWhole: Bool { search.isEmpty && into == nil }
 
-    fileprivate var path: String {
+    var path: String {
       var parts = URLComponents()
       parts.path = "/entities"
       parts.queryItems = [URLQueryItem(name: "space", value: space)]
@@ -25,46 +33,82 @@ final class PeopleModel {
       // The daemon reads a plus as a space, and a telephone number begins with one.
       return (parts.string ?? parts.path).replacing("+", with: "%2B")
     }
+
+    /// Of all that is searched for only the last answer stays, and nobody reads it again.
+    fileprivate var name: String { isWhole ? "people/\(space)" : "people.found" }
+  }
+
+  private struct Held {
+    let asked: Asked
+    let read: ListRead<PeopleAnswer>
+    var isCopy = false
   }
 
   var asked: Asked
-  private(set) var people: [KnownPerson] = []
-  private(set) var others: [KnownOther] = []
   /// Why there is nothing to show.
   private(set) var problem: String?
-  private var answered: Asked?
-  private let workspace: Workspace
+  private var held: Held?
+  private var purges: Int
+  private let host: any StageHost
 
-  init(_ workspace: Workspace, space: Slug, into: EntityId? = nil) {
-    self.workspace = workspace
+  init(_ host: any StageHost, space: Slug, into: EntityId? = nil) {
+    self.host = host
+    purges = host.purges
     asked = Asked(space: space, into: into)
   }
 
+  /// Nothing of before a removal.
+  private var shown: Held? { held.flatMap { host.isClean($0.read.purges) ? $0 : nil } }
+  var people: [KnownPerson] { shown?.read.list.people ?? [] }
+  var others: [KnownOther] { shown?.read.list.others ?? [] }
   /// Nobody of one space is ever shown under the name of another.
-  var isKnown: Bool { answered?.space == asked.space }
-  var isAnswered: Bool { answered == asked }
-  var isSearch: Bool { answered?.search.isEmpty == false }
+  var isKnown: Bool { shown?.asked.space == asked.space }
+  var isAnswered: Bool { shown.map { $0.asked == asked && !$0.isCopy } ?? false }
+  var isSearch: Bool { shown?.asked.search.isEmpty == false }
+
+  /// Something was removed: what was read before goes, and with it a name that the owner has begun to write.
+  func letGo() {
+    guard purges != host.purges else { return }
+    (purges, held, asked.words) = (host.purges, nil, "")
+  }
+
+  func showCopy() async {
+    let asked = asked
+    guard !isKnown, asked.isWhole,
+      let copy = await host.copy(of: asked.name, as: PeopleAnswer.self),
+      asked == self.asked, !isKnown
+    else { return }
+    held = Held(asked: asked, read: copy, isCopy: true)
+  }
 
   func read() async {
+    letGo()
     let asked = asked
     do {
-      let answer: PeopleAnswer = try await workspace.load(asked.path)
+      let read = try await Self.answer(asked, asked.name, host)
+      letGo()
       // The owner has asked for something else in the meantime.
       guard asked == self.asked else { return }
-      (people, others) = (answer.people, answer.others)
-      (answered, problem) = (asked, nil)
+      (held, problem) = (Held(asked: asked, read: read), nil)
     } catch is CancellationError {} catch {
       if asked == self.asked { problem = Words.problem(error) }
     }
   }
 
+  private static func answer(
+    _ asked: Asked, _ name: String, _ host: any StageHost
+  ) async throws -> ListRead<PeopleAnswer> {
+    try await host.readList(name, at: Date.now.millis) {
+      try PersonModel.decoded(await host.read(asked.path))
+    }
+  }
+
   /// Whoever this id stands for now: somebody who was joined to another is that other one.
   static func person(
-    _ id: EntityId, in space: Slug, into: EntityId? = nil, _ workspace: Workspace
-  ) async throws -> KnownPerson? {
-    let asked = Asked(space: space, words: id, into: into)
-    let answer: PeopleAnswer = try await workspace.load(asked.path)
-    return answer.people.first
+    _ id: EntityId, in space: Slug, into: EntityId? = nil, keptAs name: String = "people.found",
+    _ host: any StageHost
+  ) async throws -> ListRead<PeopleAnswer> {
+    try await answer(Asked(space: space, words: id, into: into), name, host)
   }
 }
 
@@ -105,55 +149,96 @@ final class PersonModel {
     let parts: EntityParts?
   }
 
+  private struct Held {
+    let person: KnownPerson
+    /// The count of removals at which they were asked for.
+    let purges: Int
+    /// As this device read them last. Nothing is changed by it.
+    var isCopy = false
+  }
+
   let space: Slug
   var step = Step.looking { didSet { if step != oldValue { hasChanged = false } } }
   /// What the owner was deciding on is something else by now, and the page shows how it is.
   private(set) var hasChanged = false
   private(set) var previewProblem: String?
   private var lastPreview: Preview?
-  private(set) var person: KnownPerson?
+  private var held: Held?
   private(set) var isGone = false
   private(set) var problem: String?
   private(set) var isBusy = false
   private(set) var done: Done?
   private var id: EntityId
-  private let workspace: Workspace
+  private var purges: Int
+  private let host: any StageHost
 
-  init(_ id: EntityId, in space: Slug, _ workspace: Workspace) {
-    (self.id, self.space, self.workspace) = (id, space, workspace)
+  init(_ id: EntityId, in space: Slug, _ host: any StageHost) {
+    (self.id, self.space, self.host) = (id, space, host)
+    purges = host.purges
   }
+
+  private var shown: Held? { held.flatMap { host.isClean($0.purges) ? $0 : nil } }
+  /// Nobody of before a removal.
+  var person: KnownPerson? { shown?.person }
+  /// As the Mac has said it. Only on that anything is changed.
+  private var fresh: KnownPerson? { shown.flatMap { $0.isCopy ? nil : $0.person } }
+  var canChange: Bool { fresh != nil }
 
   // MARK: Reading
 
+  private var name: String { "person/\(id)" }
+
+  /// Something was removed: what was read before goes, and with it what the owner was about to do.
+  func letGo() {
+    guard purges != host.purges else { return }
+    (purges, held, step, done) = (host.purges, nil, .looking, nil)
+    (lastPreview, previewProblem, isGone) = (nil, nil, false)
+  }
+
+  func showCopy() async {
+    guard shown == nil, let copy = await host.copy(of: name, as: PeopleAnswer.self),
+      shown == nil, let person = copy.list.people.first
+    else { return }
+    held = Held(person: person, purges: copy.purges, isCopy: true)
+  }
+
   func read() async {
+    letGo()
     do {
-      guard let now = try await PeopleModel.person(id, in: space, workspace) else {
-        (person, step, isGone, problem) = (nil, .looking, true, nil)
+      let read = try await PeopleModel.person(id, in: space, keptAs: name, host)
+      letGo()
+      guard let now = read.list.people.first else {
+        (held, step, isGone, problem) = (nil, .looking, true, nil)
         return
       }
       let was = person
-      (person, id, isGone, problem) = (now, now.entityId, false, nil)
-      try await readStep(now, was)
+      take(now, read.purges)
+      try await readStep(now, isOther: was != nil && was?.state != now.state)
     } catch is CancellationError {} catch { problem = Words.problem(error) }
   }
 
+  private func take(_ now: KnownPerson, _ purges: Int) {
+    held = Held(person: now, purges: purges)
+    (id, isGone, problem) = (now.entityId, false, nil)
+  }
+
   /// What the owner is about to say yes to is what the Mac knows now.
-  private func readStep(_ now: KnownPerson, _ was: KnownPerson?) async throws {
-    let isOther = was != nil && was != now
+  private func readStep(_ now: KnownPerson, isOther: Bool) async throws {
     switch step {
     case .looking, .picking: break
     case .joining(let other):
-      let theirs = try await PeopleModel.person(
-        other.entityId, in: space, into: now.entityId, workspace)
+      let read = try await PeopleModel.person(
+        other.entityId, in: space, into: now.entityId, host)
+      letGo()
       guard step == .joining(other) else { return }
-      if let theirs {
+      if let theirs = read.list.people.first {
         // They are one already when the answer to the act did not come through.
         guard theirs.entityId != now.entityId else {
           step = .looking
           return
         }
         step = .joining(theirs)
-        if isOther || theirs != other { hasChanged = true }
+        if isOther || theirs.state != other.state { hasChanged = true }
       } else {
         step = .picking
       }
@@ -169,16 +254,20 @@ final class PersonModel {
   }
 
   /// The Mac has done nothing, for these are not the records that the owner saw. The person of this page is the first of them.
-  private func show(_ present: [KnownPerson]) async {
+  private func show(_ present: [KnownPerson], _ purges: Int) async {
     guard let now = present.first else { return await read() }
-    (person, id) = (now, now.entityId)
+    take(now, purges)
     switch step {
     case .looking, .picking: break
-    case .joining: step = present.dropFirst().first.map(Step.joining) ?? .looking
-    case .splitting(let picked): step = Self.splitting(now, picked)
+    case .joining:
+      step = present.dropFirst().first.map(Step.joining) ?? .looking
+      // Which name stands is told only of whom the page asks for.
+      await read()
+    case .splitting(let picked):
+      step = Self.splitting(now, picked)
+      await readPreview()
     }
-    hasChanged = true
-    await readPreview()
+    if person != nil { hasChanged = true }
   }
 
   // MARK: What a split would make
@@ -203,8 +292,12 @@ final class PersonModel {
       return
     }
     do {
-      let parts: EntityParts = try await workspace.load(question.path(id))
-      if question == self.question { lastPreview = Preview(of: question, parts: parts) }
+      let path = try question.path(id)
+      let read: ListRead<EntityParts> = try await host.readList(
+        "person.parts", at: Date.now.millis
+      ) { try Self.decoded(await host.read(path)) }
+      letGo()
+      if question == self.question { lastPreview = Preview(of: question, parts: read.list) }
     } catch is CancellationError {} catch {
       if question == self.question { previewProblem = Words.problem(error) }
     }
@@ -221,16 +314,17 @@ final class PersonModel {
   }
 
   func join() async throws {
-    guard case .joining(let other) = step, let person else { return }
+    guard case .joining(let other) = step, let person = fresh else { return }
     try await change {
       let now = try await say(
         "merge", ["from": .string(other.entityId)], of: [person, other])
-      (self.person, step, done) = (now, .looking, .joined)
+      take(now, purges)
+      (step, done) = (.looking, .joined)
     }
   }
 
   func split() async throws {
-    guard canSplit, let question, let person else { return }
+    guard canSplit, let question, let person = fresh else { return }
     let values = question.picked.map(JSONValue.string)
     try await change {
       let other = try await say("split", ["handles": .array(values)], of: [person])
@@ -241,10 +335,11 @@ final class PersonModel {
 
   /// Nil: the voice of whoever they are to the owner.
   func pin(_ voice: Slug?) async throws {
-    guard let person else { return }
+    guard let person = fresh else { return }
     try await change {
-      self.person = try await say(
+      let now = try await say(
         "voice", ["voice": voice.map(JSONValue.string) ?? .null], of: [person])
+      take(now, purges)
     }
   }
 
@@ -258,19 +353,23 @@ final class PersonModel {
     }
     // A Mac of before sends no states, and does not know the word.
     if states.count == seen.count { body["seen"] = .array(states) }
-    return try await workspace.now(
-      Mutation(kind: .other, route: "POST /entities/\(id)/\(act)", body: body),
-      reading: KnownPerson.self)
+    let asked = host.purges
+    let answer = try await host.now(
+      Mutation(kind: .other, route: "POST /entities/\(id)/\(act)", body: body))
+    // It is done, and what it says can be of before a removal. So the page reads anew.
+    guard host.purges == asked else { throw CancellationError() }
+    return try Self.decoded(JSONEncoder().encode(answer))
   }
 
   private func change(_ work: @MainActor () async throws -> Void) async throws {
     guard !isBusy else { return }
     (isBusy, done, hasChanged) = (true, nil, false)
     defer { isBusy = false }
+    let asked = host.purges
     do { try await work() } catch DaemonError.refused(let body)
-      where body.code == .conflict && body.details?["people"] != nil
+      where body.code == .conflict && body.details?["people"] != nil && host.purges == asked
     {
-      await show(Self.people(in: body))
+      await show(Self.people(in: body), asked)
     } catch {
       // It may have happened all the same, so the page shows what is there.
       await read()
@@ -278,9 +377,19 @@ final class PersonModel {
     }
   }
 
+  static func decoded<Value: Decodable>(_ data: Data) throws -> Value {
+    guard let value = try? JSONDecoder().decode(Value.self, from: data) else {
+      throw DaemonError.unreadable
+    }
+    return value
+  }
+
   private static func people(in body: ErrorBody) -> [KnownPerson] {
-    guard let data = try? JSONEncoder().encode(body.details) else { return [] }
-    return (try? JSONDecoder().decode(PeopleAnswer.self, from: data))?.people ?? []
+    guard let present = body.details?["people"], let data = try? JSONEncoder().encode(present)
+    else {
+      return []
+    }
+    return (try? decoded(data)) ?? []
   }
 
   /// The voices that can be theirs: those of the space, and those that nobody hears yet. One never stands in two spaces.

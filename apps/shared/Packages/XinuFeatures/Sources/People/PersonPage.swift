@@ -53,7 +53,7 @@ struct PersonPage: View {
       }
       .padding(.top, Space.l)
     } buttons: {
-      switch model.step {
+      switch model.person == nil ? .looking : model.step {
       case .looking: EmptyView()
       case .picking: cancel
       case .joining:
@@ -66,14 +66,19 @@ struct PersonPage: View {
         cancel
       }
     }
-    .rereads(workspace, stage) {
+    .task { await model.showCopy() }
+    .onChange(of: workspace.purges) {
+      model.letGo()
+      others.letGo()
+    }
+    .rereads(workspace, stage, on: workspace.readings()) {
       await model.read()
       await voices.read()
       if model.step == .picking { await others.read() }
     }
   }
 
-  private var isIdle: Bool { workspace.link.isLive && !model.isBusy }
+  private var isIdle: Bool { workspace.link.isLive && !model.isBusy && model.canChange }
 
   private var cancel: some View {
     WordButton("Cancel", id: "person.cancel") { turn(to: .looking) }.disabled(model.isBusy)

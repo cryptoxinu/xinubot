@@ -3,8 +3,8 @@ import XinuCards
 import XinuProtocol
 
 /// Somebody the bots know in one space, as `GET /entities` sends them.
-struct KnownPerson: Decodable, Equatable, Identifiable, Sendable {
-  struct Handle: Decodable, Hashable, Sendable {
+struct KnownPerson: Codable, Equatable, Identifiable, Sendable {
+  struct Handle: Codable, Hashable, Sendable {
     let kind: String
     let value: String
     var accountId: String?
@@ -32,7 +32,7 @@ struct KnownPerson: Decodable, Equatable, Identifiable, Sendable {
 }
 
 /// An organisation or a place. The daemon joins and splits people alone, and only people are written to in a voice.
-struct KnownOther: Decodable, Equatable, Identifiable, Sendable {
+struct KnownOther: Codable, Equatable, Identifiable, Sendable {
   let entityId: EntityId
   let kind: String
   let name: String
@@ -40,7 +40,7 @@ struct KnownOther: Decodable, Equatable, Identifiable, Sendable {
   var id: EntityId { entityId }
 }
 
-struct PeopleAnswer: Decodable, Sendable {
+struct PeopleAnswer: Codable, Sendable {
   let people: [KnownPerson]
   let others: [KnownOther]
 }
