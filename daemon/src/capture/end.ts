@@ -49,6 +49,8 @@ export class TrackerEnds {
     // Those that the owner has answered and nobody has carried out yet, as after a stop.
     const answered = new Set(settled(t));
     for (const c of collectionsIn(t)) {
+      // Those of money that ship end with no silence: their rows come from files of the bank and from sheets as well, an
+      // old figure is told with its age, and one that was put away would write down no payment any more.
       if (isShipped(c.slug) || atRest(t, c.space).has(c.slug)) continue;
       const { at, card } = askedOf(t, c);
       if (card !== null) {

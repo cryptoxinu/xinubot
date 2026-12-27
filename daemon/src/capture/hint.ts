@@ -35,7 +35,8 @@ const fieldsOf = ({ schema }: Collection): string =>
     .filter((f) => f.name !== MARK)
     .map((f) => `${f.name} ${f.type}`)
     .join(', ');
-const HOW = `If the owner tells here of something that happened (a number, an amount, a state), write it down now with one call and ask nothing that their words answer. A new log: tool_call {"op":"call","name":"tracker","operation":"define","args":{"collection":"runs","fields":[{"name":"distance","type":"number"}],"row":{"distance":5},"capture":[{"words":["ran|run|jogged"],"slots":[{"field":"distance","type":"number","unit":"km"}]}]}}. The words of capture are those the owner used, so that the next one needs no model. The date is added. One that is there: operation "upsert" with collection, values and capture. The owner then reads a line with Undo, so say nothing of it. If the message is something else, leave this out.`;
+/** What it shows is what code takes: `capture.hint` tries each pattern that stands in it. */
+export const HOW = `If the owner tells here of something that happened (a number, an amount, a state), write it down now with one call and ask nothing that their words answer. A new log: tool_call {"op":"call","name":"tracker","operation":"define","args":{"collection":"runs","fields":[{"name":"distance","type":"number"}],"row":{"distance":5},"capture":[{"words":["ran|jogged"],"slots":[{"field":"distance","type":"number","unit":"km"}]}]}}. The words of capture are those the owner used, so that the next one needs no model. The date is added. One that is there: operation "upsert" with collection, values and capture. The owner then reads a line with Undo, so say nothing of it. If the message is something else, leave this out.`;
 
 /** How to write down what the owner tells, beside a message that no pattern has read. Empty for every other one. */
 export function captureHint(

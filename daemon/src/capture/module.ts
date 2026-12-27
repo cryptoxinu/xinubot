@@ -7,7 +7,7 @@ import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
 import { ownWords } from '../skills/hints.ts';
 import { NONE } from '../tools/labels.ts';
-import { settled } from './behind.ts';
+import { due } from './behind.ts';
 import { TrackerEnds } from './end.ts';
 import { captureHint } from './hint.ts';
 import { type Eyes, PhotoEntries } from './photo.ts';
@@ -74,24 +74,33 @@ export function captureModule(o: CaptureOptions = {}): DaemonModule {
       registerSystemJob('capture.ends', 'daily@06:40', () =>
         Promise.try(() => h.store.tx((t) => ends.look(t))),
       );
-      const answered = (ids: readonly string[]): void => {
-        for (const id of ids)
+      const answered = (): void => {
+        for (const id of h.store.readTx((r) => due(r, h.clock.now())))
           try {
             h.store.tx((t) => talk.answered(t, id));
           } catch (e) {
-            // The row was not written, and the question is not asked again by itself.
             h.log.error('capture.answered', e, { card: id });
+            putOff(id);
           }
       };
+      const putOff = (id: string): void => {
+        try {
+          h.store.tx((t) => talk.failed(t, id));
+        } catch (e) {
+          // Nothing can be written at all now. It is still remembered, and the next minute tries both again.
+          h.log.error('capture.put_off', e, { card: id });
+        }
+      };
+      registerSystemJob('capture.answered', 'every@1m', () => Promise.try(answered));
       begin = () => {
         unfollow ??= h.store.onCommit((events) => {
           const isOurs = events.some((e) => {
             const { card } = e.payload as { card?: { kind: string; state: string } };
             return e.type === 'card.updated' && card?.kind === 'question' && card.state !== 'open';
           });
-          if (isOurs) answered(h.store.readTx(settled));
+          if (isOurs) answered();
         });
-        answered(h.store.readTx(settled));
+        answered();
       };
     },
     async work(h) {

@@ -88,6 +88,7 @@ async function dealsLab(t: TestContext): Promise<DealsLab> {
   const store = new RecordStore({
     ...{ clock: b.clock, newId: b.newId, saidOn: nobody, givenOn: nobody },
     ...{ keeperOf: nobody, fromTemplate: nobody },
+    guarded: (_, c) => c,
     blobs: () => b.port('blobs'),
     proposals: () => b.port('proposals'),
   });
