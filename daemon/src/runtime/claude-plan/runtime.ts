@@ -17,6 +17,7 @@
 import { mkdir, rm } from 'node:fs/promises';
 import type { ErrorBody, Json, Labels } from '@xinu/proto';
 import { takesUp } from '../../engine/again.ts';
+import { isOwnersTurn } from '../../engine/rows.ts';
 import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engine/types.ts';
 import { localWhen } from '../../engine/zone.ts';
 import { XinuError, errorFields } from '../../errors.ts';
@@ -514,9 +515,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const chosen = spec.chain[0];
     if (chosen === undefined) throw new XinuError('invalid_argument', 'claude-plan turn with an empty chain');
     const base: TurnFacts = {
-      attended: ctx.run.attended,
-      parentId: ctx.run.parentId ?? null,
-      origin: ctx.run.origin,
+      // The one `isOwnersTurn` the planner reads, so admission can never disagree with it (R-637 point 12).
+      ownersTurn: isOwnersTurn(ctx.run),
       // The provider the resolver chose for this turn; admission checks it against the one this lane serves.
       provider: chosen.provider,
       refs: spec.chain,
@@ -539,11 +539,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
   /** Reserves the plan turn for a non-exempt run. Null to go on; a done event when no leave covers it now. */
   #reservePlan(ctx: RunContext, turn: Turn): RuntimeEvent | null {
     const leaves = this.#deps.planLeaves;
-    const exempt = !needsLeave({
-      attended: ctx.run.attended,
-      parentId: ctx.run.parentId ?? null,
-      origin: ctx.run.origin,
-    });
+    const exempt = isOwnersTurn(ctx.run);
     if (leaves === undefined || exempt) return null;
     const res = leaves.reserve({
       runId: ctx.run.id,
