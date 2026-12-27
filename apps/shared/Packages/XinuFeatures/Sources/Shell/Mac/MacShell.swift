@@ -91,6 +91,11 @@ struct MacShell: View {
       stage.page = nil
       desk.go(to: .card(card))
     }
+    .onChange(of: stage.pageView, initial: true) { _, view in
+      guard let view else { return }
+      stage.pageView = nil
+      desk.go(to: .view(view))
+    }
     .onChange(of: stage.pageSurface, initial: true) { _, route in
       guard let route else { return }
       stage.pageSurface = nil

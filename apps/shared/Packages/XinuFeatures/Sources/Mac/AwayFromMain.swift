@@ -37,6 +37,6 @@ struct AwayFromMain: ViewModifier {
   private var needsMain: Bool {
     stage.signing != nil || stage.link != nil || stage.problem != nil || stage.surface != nil
       || stage.opened != nil || stage.page != nil || stage.pageSurface != nil
-      || stage.rule != nil || stage.talk != nil
+      || stage.pageView != nil || stage.rule != nil || stage.talk != nil
   }
 }
