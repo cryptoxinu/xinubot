@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { XinuError } from '../../src/errors.ts';
-import { linksIn } from '../../src/sheet-links/link.ts';
+import { sheetKey } from '../../src/policy/sheet-items.ts';
+import { linksIn, putLink } from '../../src/sheet-links/link.ts';
 import { endLink } from '../../src/sheet-links/purge.ts';
+import { signed } from '../support/engine-start.ts';
 import type { Answer } from '../support/fixture-web.ts';
 import type { Other } from '../support/fake-cloud.ts';
 import { FILE, type OnlineSheetLab, type Question, TURN, onlineSheetLab, questionOf } from './online-lab.ts';
@@ -582,6 +584,87 @@ for (const what of ['a row', 'the tracker', 'the account'] as const)
     await x.turns();
     assert.deepEqual(x.since(), []);
   });
+
+/** One more version, of the moment in which the sheet was written last. */
+const writtenBy = (x: OnlineSheetLab, by: string): void => {
+  const { file } = x.online;
+  file.versions = [...(file.versions ?? []), { id: `v${file.rev}`, at: file.changed, by }];
+};
+
+test('sheet.let_in_between: what somebody wrote who was let in and out again between two looks waits for a yes', async (t) => {
+  for (const by of ['dana@example.com', '']) {
+    const x = await onlineSheetLab(t);
+    x.types(list());
+    // They wrote in it before it was followed, and the owner has filled the tracker from that.
+    writtenBy(x, 'dana@example.com');
+    await x.goesOnline(list());
+    x.types(but({ Elm: line('Elm', 'diligence') }));
+    writtenBy(x, x.drive.person.email);
+    await x.turns();
+    assert.deepEqual([stage(x, 'Elm'), state(x)], ['diligence', ['on', null]], 'the versions of the owner');
+
+    const rows = x.now();
+    const theirs = but({ Alder: line('Alder', 'passed'), Elm: line('Elm', 'diligence') });
+    x.types(theirs);
+    writtenBy(x, by);
+    x.types(theirs);
+    writtenBy(x, x.drive.person.email);
+    await x.turns();
+    assert.deepEqual([x.now(), state(x)], [rows, ['held', 'shared']]);
+    const held = x.card('sheet_held');
+    assert.match(
+      held.text,
+      /Somebody else has written in the sheet, and what they write in it is not yours\./,
+    );
+    await x.taps(held.id, 'go_on');
+    await x.look();
+    assert.deepEqual([x.now(), state(x)], [rows, ['held', 'review']]);
+    assert.match(x.card('sheet_review').text, /Alder, Someone at Alder: stage from “lead” to “passed”/);
+    await x.taps(x.card('sheet_review').id, 'use_now');
+    await x.look();
+    assert.deepEqual([stage(x, 'Alder'), state(x)], ['passed', ['on', null]]);
+    // It is settled, so the next version of the owner is an ordinary one.
+    x.types(but({ Alder: line('Alder', 'meeting'), Elm: line('Elm', 'diligence') }));
+    writtenBy(x, x.drive.person.email);
+    await x.turns();
+    assert.deepEqual([stage(x, 'Alder'), state(x)], ['meeting', ['on', null]]);
+  }
+});
+
+test('sheet.versions_unanswered: without an answer on who wrote it nothing is taken, and the next look asks again', async (t) => {
+  const x = await onlineSheetLab(t);
+  await x.goesOnline(list());
+  const rows = x.now();
+  let asked = 0;
+  x.drive.instead = (_, r) => (r.path.includes('lastModifyingUser') ? (asked++, says(500)) : null);
+  await x.turns(but({ Alder: line('Alder', 'passed') }));
+  assert.deepEqual([asked > 0, x.now(), state(x)], [true, rows, ['on', null]]);
+  x.drive.instead = () => null;
+  await x.look(2 * TURN);
+  assert.deepEqual([stage(x, 'Alder'), x.notices('sheet_held')], ['passed', []]);
+});
+
+test('sheet.purged: what was signed for a sheet goes with the last tracker that names it', async (t) => {
+  for (const isElse of [false, true]) {
+    const x = await onlineSheetLab(t);
+    await x.goesOnline(list());
+    const key = sheetKey({ account: x.account, fileId: FILE });
+    const link = x.link() ?? assert.fail('nothing is followed');
+    x.tx((tx) => {
+      if (isElse) putLink(tx, { ...link, collection: 'deals', state: 'known', fills: [] }, x.clock.now());
+      signed(tx, { kind: 'thing_setting', key, value: ['dana@example.com'], at: x.clock.now() });
+    });
+    await purges(x, 'col:work/pipeline');
+    assert.equal(x.link(), null);
+    const rules = x.store.readTx((r) =>
+      r.prepare("SELECT key FROM policy_items WHERE key LIKE 'sheet:%' AND state = 'in_force'").all(),
+    );
+    assert.deepEqual(
+      rules.map((p) => p['key']),
+      isElse ? [key] : [],
+    );
+  }
+});
 
 test('step.online: a list that nobody follows is forgotten with the account that it was from', async (t) => {
   const x = await onlineSheetLab(t);

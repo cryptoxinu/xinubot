@@ -100,6 +100,7 @@ test('daemon.sheet_shared: a sheet that the owner shares is followed once they s
   );
   assert.match(signed, /A tracker may follow a sheet that these people can open too: "dana@example\.com"\./);
   assert.match(signed, /Pipeline may follow the sheet “Orchard pipeline”/);
+  assert.match(signed, /let in and out again in between is noticed only at Google/);
   assert.deepEqual([state(), rules()], [['on', null], 1]);
   assert.match(d.notice('sheet_follows').text, /marked as from others/);
   await until('the first look', () => d.rows('SELECT 1 FROM sheet_base').length === 6, SOON_MS);

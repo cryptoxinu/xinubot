@@ -1,5 +1,5 @@
 import type { Labels, NoticeAction, NoticeCard } from '@xinu/proto';
-import type { NamedReaders, WhoCanOpen } from '../connections/files/types.ts';
+import type { NamedReaders } from '../connections/files/types.ts';
 import { plain } from '../connections/identity.ts';
 import type { OneCell } from '../documents/edits.ts';
 import type { FolderPlace, Looked } from '../documents/files.ts';
@@ -43,7 +43,7 @@ import {
 import { GONE, dropGone, removeGone, tellGone } from './gone.ts';
 import { beginNow, marksOf, wantTold } from './marks.ts';
 import { isOpen, openOf, resolve, tell } from './notices.ts';
-import type { OnlineSheets } from './online.ts';
+import type { OnlineSheets, Opened } from './online.ts';
 import { type Out, type Stay, cellsFor, differencesOf, digestOfOuts, isTold } from './out.ts';
 import { endReaders, linksWith, orphansIn, readersOf } from './readers.ts';
 import { digestOf, reviewOf, wouldOf } from './review.ts';
@@ -202,6 +202,7 @@ const factsOf = ({ size, writtenAt }: Facts): string => `${size}:${writtenAt}`;
 const isYoung = ({ writtenAt }: Facts, now: number): boolean =>
   now >= writtenAt && now - writtenAt < SETTLES_MS;
 
+const dropOrphans = (t: Tx): void => dropSettings(t, orphansIn(t));
 /** Links that have ended, of which the owner has yet to hear or that nothing can go on from. */
 const untold = (r: Reader): Link[] => linksIn(r, 'ended').filter((l) => l.why !== null || !canGoOn(l));
 
@@ -577,7 +578,7 @@ export class Follower implements SheetLinks {
   tellNow(): void {
     const store = this.#p.store();
     if (store.readTx(untold).length > 0) store.tx((t) => this.tellEnded(t));
-    if (store.readTx(orphansIn).length > 0) store.tx((t) => dropSettings(t, orphansIn(t)));
+    if (store.readTx(orphansIn).length > 0) store.tx(dropOrphans);
   }
   /** Links that have ended: the owner is told once, as the sheet would have brought back what they deleted. */
   tellEnded(t: Tx): void {
@@ -600,6 +601,7 @@ export class Follower implements SheetLinks {
       });
       if (!isOver) this.#put(t, { ...link, why: null, cardId });
     }
+    dropOrphans(t);
   }
   /** What the open cards of the lists say of the link, and whether they offer to keep the tracker in step. */
   #listsSay(t: Tx, { fills }: Pick<Link, 'fills'>, says: string, more: NoticeAction[]): void {
@@ -905,7 +907,7 @@ export class Follower implements SheetLinks {
       return;
     }
     const readers = this.#p.store().readTx((r) => readersOf(r, at));
-    const how = { ask: askOf(link), books, readers, signal };
+    const how = { ask: askOf(link), books, readers, signal, ...(seen === null ? {} : { since: seen }) };
     const taken = await online.take(space, at, { ...how, file: sight.file });
     if (taken.is === 'later') return;
     if (taken.is === 'refused') return this.#hold(link, { why: 'unreadable', seen, says: taken.says });
@@ -1094,17 +1096,18 @@ export class Follower implements SheetLinks {
     );
   }
 
-  #holdOpen(link: Link, seen: string | null, access: Exclude<WhoCanOpen, 'only_owner'>): void {
+  #holdOpen(link: Link, seen: string | null, access: Opened): void {
     this.#store(link, (t, now) => {
       const { file } = now;
       // The yes was one to those people. That nobody can say it now ends nothing.
-      const isOver = access === 'shared' && isOnline(file) && readersOf(t, file) !== null;
+      const isOver = access !== 'unknown' && isOnline(file) && readersOf(t, file) !== null;
       if (isOver) endReaders(t, file);
+      const did = access === 'written' ? 'has written in' : 'can open';
       const says = isOver
-        ? 'Somebody whom you have not signed for can open the sheet, so your yes is over. Say in the chat that it is to follow the sheet, and you are asked anew'
-        : access === 'shared'
-          ? 'Somebody else can open the sheet, and what they write in it is not yours'
-          : 'Nobody can say who else can open the sheet';
+        ? `Somebody whom you have not signed for ${did} the sheet, so your yes is over. Say in the chat that it is to follow the sheet, and you are asked anew`
+        : access === 'unknown'
+          ? 'Nobody can say who else can open the sheet'
+          : `Somebody else ${did} the sheet, and what they write in it is not yours`;
       this.#holdIn(t, now, { why: 'shared', seen, says, isWhole: true });
     });
   }

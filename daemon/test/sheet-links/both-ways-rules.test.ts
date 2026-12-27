@@ -4,6 +4,7 @@ import type { ErrorCode } from '@xinu/proto';
 import type { OneCell, SetCells } from '../../src/documents/edits.ts';
 import { XinuError } from '../../src/errors.ts';
 import { idMaker } from '../../src/ids.ts';
+import { sheetKey } from '../../src/policy/sheet-items.ts';
 import type { Follower } from '../../src/sheet-links/follow.ts';
 import { cellsFor, differencesOf } from '../../src/sheet-links/out.ts';
 import { SheetWrites, type SheetWritesParts, type Written } from '../../src/sheet-links/writer.ts';
@@ -353,7 +354,8 @@ test('sheet.account_gone: what was signed for a sheet goes with its account', as
   const x = await onlineSheetLab(t);
   await x.goesOnline(list());
   const other = x.connects();
-  const key = (account: string): string => `sheet:${account}:${'0'.repeat(64)}`;
+  // The one that is followed, and one of another account.
+  const key = (account: string): string => sheetKey({ account, fileId: FILE });
   const inForce = (): string[] =>
     x.store.readTx((r) =>
       r
