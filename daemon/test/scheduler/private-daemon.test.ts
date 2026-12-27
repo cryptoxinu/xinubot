@@ -216,7 +216,7 @@ test('daemon.private_opened: a shared talk does not know it, until its owner nam
   assert.equal(await x.says(x.open, 'Change it, please.'), 'succeeded', x.log());
   assert.match(x.back(), /no such automation/);
   assert.equal(await x.says(x.open, 'Then plan another.'), 'succeeded', x.log());
-  assert.match(x.back(), /"status":"on"/);
+  assert.match(x.back(), /\\"status\\":\\"on\\"/);
   assert.equal(x.row('gifts')?.['origin_thread'], x.own, 'nothing is written over');
   const [beside] = d.rows("SELECT slug, origin_thread FROM automations WHERE slug LIKE 'gifts-%'");
   assert.equal(beside?.['origin_thread'], x.open);

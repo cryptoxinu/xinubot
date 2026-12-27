@@ -12,7 +12,7 @@ import { Visibility } from '../../../src/gateway/private.ts';
 import { endLeft } from '../../../src/scheduler/left-behind.ts';
 import type { Versions } from '../../../src/scheduler/versions.ts';
 import type { OpenedStore } from '../../../src/store/index.ts';
-import { DAY, type MandateLab, mandateLab, reserve } from '../../support/mandate-lab.ts';
+import { DAY, mandateLab, reserve } from '../../support/mandate-lab.ts';
 import type { Signer } from '../../support/signer.ts';
 
 const DOLLAR = 1_000_000;
@@ -49,7 +49,7 @@ async function start(t: TestContext) {
   return {
     ...{ lab, p, mac, open, own, ask, all, waits },
     /** One that the private talk has asked for and the phone has signed. */
-    async made(draft: Partial<MandateDraft> = {}): Promise<string> {
+    made: async (draft: Partial<MandateDraft> = {}): Promise<string> => {
       const w = await p.atWork({ thread: own });
       const { pendingId } = ask(w, { purpose: 'Finds the ring.', add: [lab.thread('th-1')], ...draft });
       const [done] = await lab.confirm(lab.sign(await waits(pendingId)));
@@ -116,7 +116,7 @@ test('mandate.private: what a private talk has asked for is seen, changed and en
     [1, undefined],
     'it can end the term, and reads nothing',
   );
-  assert.match(String(theirs[0]?.['words']), /only on another device/);
+  assert.match(JSON.stringify(theirs[0]?.['words']), /only on another device/);
   assert.match(heard(p.phone), new RegExp(id));
   assert.doesNotMatch(heard(mac), new RegExp(`${id}|the ring`));
   assert.equal((await p.route<MandateChangeAnswer>('POST /mandates/{id}/stop', end)).state, 'stopped');
@@ -182,13 +182,14 @@ test('mandate.private: a shared one that a private talk changes is of that talk,
   });
   upkeep();
   assert.deepEqual(cards('mandate'), [null], 'it is due for a new signature');
+  // It waits, so that the engine does not take it for the next one at work.
   const choose = (threadId: string) =>
     p.tx((x) => {
       const run = p.newId('run');
       x.prepare(
         `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
            spent_micro, generation, created_at)
-         VALUES (?1, ?1, ?2, 'primary', 'work', 'owner', 'ask', 1, 'queued', '', 'native', 0, 0, 0, 0)`,
+         VALUES (?1, ?1, ?2, 'primary', 'work', 'owner', 'ask', 1, 'needs_owner', '', 'native', 0, 0, 0, 0)`,
       ).run([run, threadId]);
       return lab.m.choose(x, { runId: run }, { bot: 'primary', space: 'work', job: 'news', threadId });
     });

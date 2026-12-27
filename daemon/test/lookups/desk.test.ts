@@ -109,7 +109,7 @@ test('desk.audience: each audience asks for itself, and one that nobody knows le
   const askedBy = async (...audiences: Audience[]): Promise<number> => {
     const before = x.asked.length;
     const all = Promise.all(audiences.map((a) => finder.find({ name: 'pharmacy' }, o('personal', a))));
-    for (const _ of audiences) await x.clock.advance(1100);
+    for (let n = 0; n < audiences.length; n++) await x.clock.advance(1100);
     await all;
     return x.asked.length - before;
   };
