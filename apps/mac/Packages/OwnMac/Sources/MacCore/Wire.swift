@@ -7,7 +7,8 @@ public enum LinkPort {
   public static let relay: UInt32 = 3128
   /// In the guest: its helper.
   public static let helper: UInt32 = 3129
-  /// In the guest: its helper, for what the view and the one folder ask. A helper without it refuses the connection.
+  /// In the guest: its helper, for what the view and the one folder ask. Any program there could listen in its place, so
+  /// nobody connects before the helper has said at `helper` that it does, and shows the `DeskValue` of that (`InsideHello`).
   public static let desk: UInt32 = 3130
 }
 

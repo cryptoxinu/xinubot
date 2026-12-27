@@ -36,8 +36,9 @@ private final class HiddenWindow: NSWindow {
     window.hasShadow = false
     window.animationBehavior = .none
     window.collectionBehavior = [.stationary, .ignoresCycle, .fullScreenNone]
-    // Command and Tab are for the guest.
-    view.capturesSystemKeys = true
+    // With it the view would take the system's own shortcuts from whoever sits at this Mac. What is for the guest is passed to
+    // the view by itself below, Command and Tab too.
+    view.capturesSystemKeys = false
     view.frame = NSRect(origin: .zero, size: size)
     window.contentView = view
     window.orderFrontRegardless()

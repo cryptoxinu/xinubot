@@ -189,7 +189,8 @@ struct Hands {
     return [.key(code, isDown: isDown, text: letter.map(String.init) ?? "", modifiers)]
   }
 
-  private mutating func liftModifiers() -> [ScreenStep] {
+  /// Before a text, and before anything else that a held Command would make an order of.
+  mutating func liftModifiers() -> [ScreenStep] {
     var steps: [ScreenStep] = []
     while let last = held.popLast() { steps.append(.modifier(last.code, modifiers)) }
     return steps

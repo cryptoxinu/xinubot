@@ -26,16 +26,19 @@ struct MachineSandbox: Sendable, Equatable {
   /// The framework reaches its own process under this name, and nothing else is asked for by a guest that runs.
   private static let framework = "com.apple.Virtualization.VirtualMachine"
   private static let notices = ["com.apple.system.logger", "com.apple.system.notification_center"]
-  /// For the one window that nobody sees (L60, rule 26): the services that draw it. Not among them are the clipboard, other
-  /// programs, the keys and pictures of this Mac, and whoever grants those. No guest has run with this list yet: the trial
-  /// `view_in_sandbox` shows whether it is long enough, and until then the view may be missing, but nothing more is open.
-  private static let window = [
+  /// For the one window that nobody sees (L60, rule 26), and open for as long as a guest runs: a sandbox is set when the
+  /// program starts, and nothing that is ours can open more of it later, when somebody looks, or close it again. This is no
+  /// small thing. Whoever breaks out of the guest can ask the window server which windows there are, and draw some of their
+  /// own. That it gives them no picture of another program, no key that is pressed and no way to press one is up to the
+  /// permissions of macOS, which `xinu-vm` never has, and not to this list. The clipboard is not open, and neither is whoever
+  /// gives those permissions. No guest has run with it yet: what `view_in_sandbox` shows to be missing is added then.
+  static let window = [
     "com.apple.windowserver.active", "com.apple.CARenderServer", "com.apple.window_proxies",
     "com.apple.coreservices.launchservicesd", "com.apple.lsd.mapdb", "com.apple.fonts",
     "com.apple.FontObjectsServer",
   ]
   /// Pictures in the memory that the window and the view share, and the graphics of the Mac.
-  private static let surfaces = ["IOSurfaceRootUserClient", "AGXDeviceUserClient"]
+  static let surfaces = ["IOSurfaceRootUserClient", "AGXDeviceUserClient"]
   /// Whoever may ask these gets at the Keychain.
   private static let keychain = [
     "com.apple.SecurityServer", "com.apple.secd", "com.apple.securityd.xpc",
