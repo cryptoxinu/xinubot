@@ -337,7 +337,9 @@
     private func asked(_ method: String, _ path: String, _ body: Data, _ device: String)
       async throws -> Data
     {
-      seen.append(Seen(method: method, path: path, nonce: "", body: body, device: device))
+      seen.append(
+        Seen(
+          method: method, path: path, nonce: "", body: body, device: device, greeting: greetings))
       guard devices[device] != nil else {
         throw refusal(.conflict, ["reason": .string("not_in_try")])
       }
