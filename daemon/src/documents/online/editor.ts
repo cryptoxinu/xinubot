@@ -228,7 +228,8 @@ export class OnlineEditor {
     const at = await cloud.locate(ctx.space, 'given' in ask ? ask.given : (back?.named ?? NOWHERE), signal);
     if (!cloud.mayWrite(at.account)) throw notSwitched();
     const file = await contentOf(cloud, at.account, at.file, ctx);
-    const context = this.#p.files().labels(threadId);
+    const context =
+      (ask.op === 'online' ? ask.byCode?.labels : undefined) ?? this.#p.files().labels(threadId);
     const known = await file.knownOf(file.tag);
     // An answer names what stands in the file, so the conversation must have it already.
     if (!context.private || !context.untrusted || (isFromOutside(known.labels) && !isFromOutside(context)))
