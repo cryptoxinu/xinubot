@@ -110,6 +110,33 @@ export function takenBy(
 }
 
 /**
+ * What each leg of this run has cost, with all runs below it and with the turn that wrote its checkpoint: the bills, and
+ * for a request without one what is held, as long as it is. So a late bill, or none, sets right what a leg has cost.
+ */
+export function costOfLegs(r: Reader, runId: string): Map<number, number> {
+  const tree = ofTree(runId);
+  const rows = r
+    .prepare(
+      `SELECT u.leg AS leg, sum(ifnull(c.cost_micro, iif(u.state = 'held', u.amount_micro, 0))) AS cost
+       FROM reservations u ${FROM} LEFT JOIN usage c ON c.reservation_id = u.id
+       WHERE ${tree.where} AND u.leg IS NOT NULL GROUP BY u.leg`,
+    )
+    .all([...tree.params]);
+  return new Map(rows.map((x) => [Number(x['leg']), Number(x['cost'])]));
+}
+/** The most that a leg of this run has cost, which the next one may cost as well. */
+export function worstLeg(r: Reader, runId: string): number {
+  const costs = costOfLegs(r, runId);
+  return r
+    .prepare('SELECT leg, spent_micro FROM run_legs WHERE run_id = ? AND ended_at IS NOT NULL')
+    .all([runId])
+    .reduce((most, l) => Math.max(most, legCost(costs, l)), 0);
+}
+/** Of a leg from before 0113, which wrote down whose a request is, only the sum at its end is known. */
+export const legCost = (costs: ReadonlyMap<number, number>, row: Record<string, unknown>): number =>
+  costs.get(Number(row['leg'])) ?? Number(row['spent_micro'] ?? 0);
+
+/**
  * What a leg may still cost: as much as the dearest one before it (`most`), less what it has cost. A request that is still
  * out counts in the day and the month in which it began, and nobody knows its bill yet, so only one since `since` is taken
  * off. When the bill of an older one comes, the leg has less left for it, and never more.
@@ -125,8 +152,7 @@ export function restOf(r: Reader, leg: { runId: string; leg: number; most: numbe
 export function kept(r: Reader, s: Scope, but: readonly string[] = []): number {
   return r
     .prepare(
-      `SELECT u.run_id AS id, u.leg AS leg, u.created_at AS since,
-         (SELECT ifnull(max(w.spent_micro), 0) FROM run_legs w WHERE w.run_id = u.run_id) AS most
+      `SELECT u.run_id AS id, u.leg AS leg, u.created_at AS since
        FROM (SELECT run_id, leg, reserved_from AS created_at, '' AS step_id FROM run_legs
          WHERE ended_at IS NULL AND leg > 1 AND reserved_from IS NOT NULL) u ${from(s)}
        WHERE ${s.where}${during(s.period)}`,
@@ -134,8 +160,8 @@ export function kept(r: Reader, s: Scope, but: readonly string[] = []): number {
     .all([...s.params, ...times(s.period)])
     .filter((x) => !but.includes(String(x['id'])))
     .reduce((n, x) => {
-      const [leg, most, since] = [Number(x['leg']), Number(x['most']), Number(x['since'])];
-      return n + restOf(r, { runId: String(x['id']), leg, most, since });
+      const [runId, leg, since] = [String(x['id']), Number(x['leg']), Number(x['since'])];
+      return n + restOf(r, { runId, leg, most: worstLeg(r, runId), since });
     }, 0);
 }
 

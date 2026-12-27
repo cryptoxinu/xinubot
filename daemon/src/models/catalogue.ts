@@ -19,6 +19,7 @@ import {
   type VendorList,
   ageOfLimits,
   knownModels,
+  makersAt,
   publishedPrices,
   vendorAt,
 } from './vendor-list.ts';
@@ -75,6 +76,14 @@ function configured(p: Profile, list: VendorList): Offered[] {
     };
   });
 }
+
+/**
+ * What a request for one picture is held to: some words and one picture go in, and what is held for the answer is more
+ * than a picture of the size takes that is asked for here.
+ */
+const MAKER: Pick<ModelEntry, 'contextTokens' | 'maxOutputTokens' | 'capabilities'> = {
+  ...{ contextTokens: 32_000, maxOutputTokens: 2_500, capabilities: ['images'] },
+};
 
 interface Listed {
   models: Map<string, FoundModel>;
@@ -390,13 +399,23 @@ export class Catalogue {
   }
 
   lookup(p: Profile, id: string): Lookup {
-    const listed = this.#lists(p, id);
+    const makes = makersAt(this.#o.list, p).some((m) => m.id === id);
+    // Not every list of a vendor has its models for pictures. One that is gone says so when it is asked.
+    const listed = makes ? null : this.#lists(p, id);
     if (listed === false) return { state: 'retired', detail: unlisted(p, id) };
     const denied = this.denial(p, id);
     if (denied !== null && this.#o.clock.now() - denied.at < DENIED_MS)
       return { state: 'retired', detail: `${p.provider} says it has no model ${id}.` };
-    const entry = this.#entry(p, id, listed === true);
+    const entry = makes ? this.#maker(p, id) : this.#entry(p, id, listed === true);
     return entry === null ? { state: 'unknown' } : { state: 'ok', entry };
+  }
+
+  #maker(p: Profile, id: string): ModelEntry {
+    return {
+      ...{ provider: p.provider, model: id, ...MAKER, efforts: [], verified: true, structured: false },
+      priced: this.#o.prices.priced({ provider: p.provider, model: id }),
+      makes: 'pictures',
+    };
   }
 
   /** From the owner's settings first, then the provider's catalogue, then the published list. */
@@ -458,7 +477,7 @@ export class Catalogue {
     const ids = new Set([...configured(p, list).map((m) => m.id), ...(listed?.keys() ?? shipped)]);
     return [...ids].flatMap((id): ModelInfo[] => {
       const found = this.lookup(p, id);
-      if (found.state !== 'ok') return [];
+      if (found.state !== 'ok' || found.entry.makes !== undefined) return [];
       const { provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts } = found.entry;
       const { assumed, notInPlan } = found.entry;
       return [

@@ -221,7 +221,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
         size = reported > 0 ? { estimate, reported } : undefined;
         yield { type: 'usage', ref, usage, costMicro };
       } else if (e.type === 'stop') end = { ref: e.ref, reason: e.reason, passed: e.skipped ?? [] };
-      else {
+      else if (e.type === 'error') {
         const { code, detail, retryable, hadOutput, ref, skipped, lost, paid } = e;
         const limit = code === 'out_of_budget' ? gate.refusal?.limit : undefined;
         const nobody = skipped === undefined ? {} : { nobody: true as const };

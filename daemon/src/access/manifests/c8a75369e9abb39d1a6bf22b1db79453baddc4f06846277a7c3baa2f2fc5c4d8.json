@@ -254,6 +254,24 @@
       "lane": "L48b"
     },
     {
+      "rowId": "pictures.make",
+      "kind": "operation",
+      "tool": "picture",
+      "operation": "make",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L48"
+    },
+    {
+      "rowId": "pictures.change",
+      "kind": "operation",
+      "tool": "picture",
+      "operation": "change",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L48"
+    },
+    {
       "rowId": "docs.edit_online",
       "kind": "operation",
       "tool": "doc",

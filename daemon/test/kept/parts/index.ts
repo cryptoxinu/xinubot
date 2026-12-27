@@ -17,6 +17,7 @@ import { house } from './house.ts';
 import { imports } from './imports.ts';
 import { limits } from './limits.ts';
 import { longWork } from './long-work.ts';
+import { madePictures } from './made-pictures.ts';
 import { mail } from './mail.ts';
 import { memory, rivals } from './memory.ts';
 import { onlineSheets } from './online-sheets.ts';
@@ -51,6 +52,7 @@ export const PARTS: readonly Part[] = [
     files,
     found,
     pictures,
+    madePictures,
     sheets,
     onlineSheets,
     views,

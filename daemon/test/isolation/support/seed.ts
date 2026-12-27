@@ -45,6 +45,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   doc_edits: { state: 'undone', not_after: 8e15 },
   // One that is still open would be ended at the start.
   file_jobs: { state: 'done', ended_at: 8e15 },
+  made_pictures: { op: 'make', shape: 'wide', state: 'made' },
   // A file that was handed over long ago.
   find_picks: { used_at: 1, is_no: 0 },
   // One online: a link has a folder or an account with a file there, and never both.

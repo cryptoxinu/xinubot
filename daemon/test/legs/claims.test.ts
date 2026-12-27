@@ -215,8 +215,16 @@ test('legs.late_bill: one that takes the month before past its mark warns once, 
   costs(w, late[0] ?? '', 0.2);
   // What is still out counts with it, as at any other time.
   assert.deepEqual(warned(), [['month:2027-01', 8.7, 10]]);
+  const words = () =>
+    x
+      .cards('notice')
+      .filter((c) => c.body['code'] === 'budget_warning')
+      .map((c) => c.body['text']);
+  const january = 'The monthly spending limit of January is nearly used up: $8.70 of $10.00.';
+  assert.deepEqual(words(), [january]);
   costs(w, late[1] ?? '', 0.8);
   assert.equal(warned().length, 1);
+  assert.deepEqual(words(), [january]);
   assert.deepEqual(stands(x, 'month'), [0, 0, 10]);
 });
 
@@ -256,6 +264,229 @@ test('legs.card: the figures on the card of waiting work are those of now, and i
   x.limit('day', 2.5);
   await rest();
   assert.equal(x.events('card.updated').length, updates);
+});
+
+/** The only card with which this run waits, and what its button signs. */
+const waitsWith = (x: LegsTest, id: string): { id: string; body: NoticeCard; of: number } => {
+  const all = x.holds(id);
+  const [one, ...more] = all.filter((c) => c.state === 'open');
+  assert.ok(one !== undefined && more.length === 0, 'one card is open');
+  return { id: one.id, body: one.body as unknown as NoticeCard, of: all.length };
+};
+/** The button `raise` of that card: each amount is signed and stored, and the engine hears of the tap with each. */
+function raises(x: LegsTest, id: string, parts = 3): void {
+  const card = x.holds(id).find((c) => c.state === 'open');
+  const { raise } = card?.body as unknown as NoticeCard;
+  assert.ok(card !== undefined && raise !== undefined, 'the card has no such button');
+  for (const { limit, runId, ceilingMicro } of [raise, ...(raise.also ?? [])].slice(0, parts)) {
+    x.limit(runId === undefined ? limit : `run:${runId}`, ceilingMicro / DOLLAR);
+    x.tx((tx) => x.e.signals.raiseTapped(tx, card));
+    x.e.signals.limitChanged();
+  }
+}
+/** Its first leg has cost so much, and it waits for the owner. */
+async function atRest(x: LegsTest, dollars: number, words?: string): Promise<AtWork> {
+  const w = await atWork(x, words === undefined ? undefined : () => x.say(x.thread(), words));
+  const outcome = x.leg(w.ctx, { micro: dollars * DOLLAR });
+  assert.ok(outcome !== null, 'it goes on');
+  await w.end(outcome);
+  return w;
+}
+
+test('legs.card: with every worker at work the card still says how the money stands now', async (t) => {
+  const x = await legsLab(t, { stepLimit: 3 });
+  x.limit('day', 3);
+  const w = await atRest(x, 2);
+  const first = waitsWith(x, w.run.id);
+  assert.deepEqual(first.body.raise, { limit: 'day', ceilingMicro: 6 * DOLLAR });
+  const others = [await atWork(x), await atWork(x), await atWork(x), await atWork(x)];
+
+  // The owner gives more than the card had asked for. It says so at once and offers nothing less.
+  x.limit('day', 10);
+  await rest();
+  assert.equal(x.run(w.run.id).state, 'needs_owner');
+  const given = waitsWith(x, w.run.id);
+  assert.deepEqual([given.id, given.body.raise, given.body.actions], [first.id, undefined, ['stop_here']]);
+  assert.match(given.body.text, /It goes on by itself as soon as another task has made room for it\.$/);
+
+  // The others spend it before one of them has ended.
+  for (const o of others) x.spend(o.ctx, 1.9 * DOLLAR);
+  await rest();
+  const again = waitsWith(x, w.run.id);
+  assert.notEqual(again.id, first.id, 'the owner is asked anew, for they had given what was asked');
+  assert.match(again.body.text, /: \$9\.60 of \$10\.00\.$/);
+  assert.deepEqual(again.body.raise, { limit: 'day', ceilingMicro: 14 * DOLLAR });
+  x.limit('day', 9.9);
+  await rest();
+  assert.deepEqual(
+    [waitsWith(x, w.run.id).id, waitsWith(x, w.run.id).of],
+    [again.id, 2],
+    'what changes a figure is no new card',
+  );
+
+  // A free place alone is not enough, and with the money it goes on.
+  await others[0]?.end();
+  assert.equal(x.run(w.run.id).state, 'needs_owner');
+  const goes = await atWork(x, () => raises(x, w.run.id));
+  assert.equal(goes.run.id, w.run.id);
+});
+
+test('legs.cost_of: what a leg has cost is its bills, and what is out counts only while it is out', async (t) => {
+  await t.test('a small bill after its end', async (t) => {
+    const x = await legsLab(t, { stepLimit: 3 });
+    const w = await atWork(x);
+    x.spend(w.ctx, 0.1 * DOLLAR);
+    const open = out(w, 2);
+    assert.equal(x.leg(w.ctx), null);
+    assert.equal(keeps(x), 2.1);
+    costs(w, open, 0.05);
+    assert.equal(keeps(x), 0.15);
+    assert.deepEqual(
+      x.legs(w.run.id).map((l) => cents(l.spentMicro)),
+      [0.15, 0],
+    );
+  });
+  await t.test('nothing was sent after all', async (t) => {
+    const x = await legsLab(t, { stepLimit: 3 });
+    const w = await atWork(x);
+    x.spend(w.ctx, 0.1 * DOLLAR);
+    const open = out(w, 2);
+    assert.equal(x.leg(w.ctx), null);
+    w.ctx.budget.settle(open, null);
+    assert.equal(keeps(x), 0.1);
+  });
+  await t.test('the turn that writes its checkpoint is part of it', async (t) => {
+    const x = await legsLab(t, { stepLimit: 3 });
+    const w = await atWork(x);
+    for (const leg of [1, 2]) {
+      x.spend(w.ctx, DOLLAR);
+      x.toEnd(w.ctx);
+      x.spend(w.ctx, 0.5 * DOLLAR);
+      x.write(w.ctx);
+      if (leg === 1) opens(w);
+    }
+    // Five dollars are its limit, so there is room for a third one of the same size.
+    opens(w);
+    assert.deepEqual(
+      x.legs(w.run.id).map((l) => cents(l.spentMicro)),
+      [1.5, 1.5, 0],
+    );
+    assert.equal(keeps(x), 1.5);
+  });
+});
+
+test('legs.wakes: money that was held and not spent wakes the work that waits for it', async (t) => {
+  await t.test('a request that never went out', async (t) => {
+    const x = await legsLab(t, { stepLimit: 3 });
+    x.limit('day', 3);
+    const other = await atWork(x);
+    const open = out(other, 1.5);
+    const w = await atRest(x, 1);
+    const again = await atWork(x, () => other.ctx.budget.settle(open, null));
+    assert.equal(again.run.id, w.run.id);
+  });
+  await t.test('one that was counted in full before anybody knew', async (t) => {
+    const x = await legsLab(t, { stepLimit: 3 });
+    x.limit('day', 3);
+    const other = await atWork(x);
+    const open = out(other, 1.5);
+    await other.end();
+    const w = await atRest(x, 1);
+    const again = await atWork(x, () => x.e.budget.settle(open, null));
+    assert.equal(again.run.id, w.run.id);
+  });
+});
+
+test('legs.one_tap: the button does what the card says, also when two things stand in the way', async (t) => {
+  /** Its time is over, and it has spent so much. */
+  const late = async (x: LegsTest, dollars: number): Promise<AtWork> => {
+    const w = await atWork(x);
+    x.spend(w.ctx, dollars * DOLLAR);
+    await x.clock.advance(8 * HOUR);
+    const outcome = x.leg(w.ctx);
+    assert.ok(outcome !== null);
+    await w.end(outcome);
+    return w;
+  };
+  await t.test('its time is over and the day has no money: one signature gives both', async (t) => {
+    const x = await legsLab(t, { stepLimit: 3 });
+    x.limit('day', 1.5);
+    const w = await late(x, 1);
+    const { body } = waitsWith(x, w.run.id);
+    assert.match(body.text, /Its time is over\. The daily spending limit has too little left .*: \$1\.00 of/);
+    assert.match(body.text, / “Raise” gives it the money and 8 hours more\.$/);
+    assert.deepEqual(
+      [body.actions, body.raise],
+      [['raise', 'stop_here'], { limit: 'day', ceilingMicro: 3 * DOLLAR }],
+    );
+    const again = await atWork(x, () => raises(x, w.run.id));
+    assert.equal(again.run.id, w.run.id);
+    assert.equal(x.run(w.run.id).deadlineAt, x.clock.now() + 8 * HOUR);
+    opens(again);
+  });
+  await t.test('the limit alone gives no time: then the card offers that', async (t) => {
+    const x = await legsLab(t, { stepLimit: 3 });
+    x.limit('day', 1.5);
+    const w = await late(x, 1);
+    x.limit('day', 3);
+    await rest();
+    const { body, of } = waitsWith(x, w.run.id);
+    assert.deepEqual([x.run(w.run.id).state, body.raise], ['needs_owner', undefined]);
+    assert.deepEqual(body.actions, ['go_on', 'stop_here']);
+    assert.match(body.text, /Its time is over\. “Go on” gives it 8 hours more\.$/);
+    assert.ok(of <= 2);
+    assert.equal((await atWork(x, () => x.tap(w.run.id, 'go_on'))).run.id, w.run.id);
+  });
+  await t.test('no signature on this card would do: the second step has its name', async (t) => {
+    const x = await legsLab(t, { stepLimit: 3 });
+    x.limit('bot_day:primary', 1.5);
+    const w = await late(x, 1);
+    const { body } = waitsWith(x, w.run.id);
+    assert.match(
+      body.text,
+      /The daily limit of this bot has too little left .*: \$1\.00 of \$1\.50\. “Go on”/,
+    );
+    assert.match(body.text, / “Go on” gives it 8 hours more, and then it waits for the money\.$/);
+    x.tap(w.run.id, 'go_on');
+    await rest();
+    const next = waitsWith(x, w.run.id);
+    assert.equal(x.run(w.run.id).waitRef, 'budget');
+    assert.doesNotMatch(next.body.text, /Its time is over/);
+  });
+  await t.test('the day and the month are both narrow: one card names both', async (t) => {
+    const x = await legsLab(t, { stepLimit: 3 });
+    x.limit('day', 3);
+    x.limit('month', 3);
+    const w = await atRest(x, 2);
+    const { id, body } = waitsWith(x, w.run.id);
+    assert.match(
+      body.text,
+      /The daily spending limit has too little left for one more stretch: \$2\.00 of \$3\.00\./,
+    );
+    assert.match(body.text, /The monthly spending limit has too little left as well: \$2\.00 of \$3\.00\.$/);
+    assert.deepEqual(body.raise, {
+      ...{ limit: 'day', ceilingMicro: 6 * DOLLAR },
+      also: [{ limit: 'month', ceilingMicro: 6 * DOLLAR }],
+    });
+    // Half of it frees nothing, and the same card asks for the rest.
+    raises(x, w.run.id, 1);
+    await rest();
+    const half = waitsWith(x, w.run.id);
+    assert.deepEqual([half.id, half.body.raise], [id, { limit: 'month', ceilingMicro: 6 * DOLLAR }]);
+    assert.equal((await atWork(x, () => raises(x, w.run.id))).run.id, w.run.id);
+  });
+  await t.test('a limit that this card cannot raise stands beside one that it can', async (t) => {
+    const x = await legsLab(t, { stepLimit: 3 });
+    x.limit('day', 3);
+    x.limit('bot_day:primary', 3);
+    const w = await atRest(x, 2);
+    const { body } = waitsWith(x, w.run.id);
+    assert.deepEqual([body.actions, body.raise], [['stop_here'], undefined], 'it would free nothing');
+    assert.match(
+      body.text,
+      /The daily limit of this bot .* The daily spending limit has too little left as well/,
+    );
+  });
 });
 
 test('legs.uncut: a limit that was cut before 0139 is taken from the signed one again, where there is one', async (t) => {

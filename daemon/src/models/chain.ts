@@ -49,6 +49,9 @@ const hasImage = (content: ContentBlock[]): boolean =>
 
 /** What this request needs and the model does not have; null when nothing. */
 function lacking(p: EndpointProfile, entry: ModelEntry, req: ModelRequest): string | null {
+  if (entry.makes === 'pictures' && req.picture === undefined)
+    return `${entry.model} makes pictures and answers nothing`;
+  if (entry.makes !== 'pictures' && req.picture !== undefined) return `${entry.model} makes no pictures`;
   if (!entry.capabilities.includes('images') && req.messages.some((m) => hasImage(m.content)))
     return `${entry.model} reads no pictures`;
   const vendorTools = req.tools.flatMap((t) => (t.vendorTool === undefined ? [] : [t.vendorTool]));

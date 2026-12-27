@@ -95,6 +95,7 @@ export class Rows {
     this.#files();
     this.#jobs();
     this.#found();
+    this.#made();
     return { seqs, reworded: [...this.#reworded] };
   }
 
@@ -321,6 +322,18 @@ export class Rows {
       const said = [f['request'], ...['words', 'candidates', 'picked'].map((c) => parsed(f[c] ?? 'null'))];
       if (!isSame(swapped(said as Json, swaps, { whole: 'all' }), said))
         this.#t.prepare('DELETE FROM find_picks WHERE id = ?').run([String(f['id'])]);
+    }
+  }
+
+  /** The words that a picture was made with. The picture itself stays. */
+  #made(): void {
+    for (const m of this.#rows(
+      `SELECT id, thread_id, prompt, created_at FROM made_pictures WHERE thread_id ${inThreads}`,
+    )) {
+      const prompt = String(m['prompt']);
+      const next = swapped(prompt, this.#reach.at(String(m['thread_id']), Number(m['created_at'])));
+      if (next !== prompt)
+        this.#t.prepare('UPDATE made_pictures SET prompt = ? WHERE id = ?').run([next, String(m['id'])]);
     }
   }
 
