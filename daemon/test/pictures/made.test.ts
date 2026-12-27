@@ -6,6 +6,7 @@ import { NONE } from '../../src/tools/labels.ts';
 import { calls, then } from '../documents/support/talk.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { signed } from '../support/engine-start.ts';
+import { until } from '../support/model-lab.ts';
 import { fake } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 import { copied } from './support/eyes.ts';
@@ -148,7 +149,10 @@ test('made.spaces: a space that has not allowed the provider keeps its words to 
   const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
   await d.shows((thread as { id: string }).id, 'Make me a picture of a red boat.');
   assert.deepEqual(p.orders, []);
-  assert.match(told(d), /policy_blocked: the rules of work let OpenAI have no \w+ ?content of this chat/);
+  assert.match(
+    told(d),
+    /policy_blocked: the rules of work let OpenAI have no (?:private )?content of this chat/,
+  );
 });
 
 test('made.refused: the reason in plain words and one other way, nothing is paid, and nobody else is asked by itself', async (t) => {
@@ -272,18 +276,26 @@ test('made.purge: with its card the words go, and with them the picture', async 
   const thread = await d.thread();
   await d.shows(thread, 'Make me a picture of a red boat.');
   const blob = shaOf(p.pictures[0] ?? Buffer.alloc(0));
-  const refs = [thread];
+  // The picture stands in the talk by itself, so whoever wants all of it gone names its card too.
+  const refs = d
+    .rows(
+      "SELECT id FROM messages WHERE thread_id = ?1 AND role = 'owner' UNION SELECT id FROM cards WHERE kind = 'file'",
+      thread,
+    )
+    .map((x) => String(x['id']));
+  assert.equal(refs.length, 2);
   await d.phone.change('POST', '/memory/purge', {
     refs,
     authority: d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject,
   });
+  await until('the purge', () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'").length === 1);
   assert.deepEqual([made(d), cards(d)], [[], []]);
   assert.deepEqual(d.rows('SELECT sha256 FROM blobs WHERE sha256 = ?', blob), []);
 });
 
 test('made.not_offered: no list of the models that bots think with has one that makes pictures', async (t) => {
   const { d } = await studio(t, [], ['openai', 'google']);
-  const all = d.host.port('modelClient').catalogue();
+  const all = await d.host.port('modelClient').catalogue();
   assert.ok(all.length > 0);
   assert.deepEqual(
     all.filter((m) => /image|banana/.test(m.model)),

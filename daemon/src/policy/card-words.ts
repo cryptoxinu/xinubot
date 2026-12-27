@@ -86,8 +86,14 @@ function toolIn(r: Reader, tool: string): string {
   return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
 }
 
-/** What a file would do that no word given before answers. The card says that, and what the run has read beside it. */
-const OF_THE_FILE = new Set(['full_access.asks.starts', 'full_access.asks.sends', 'full_access.asks.rows']);
+/**
+ * What a file would do, or what a picture costs, that no word given before answers. The card says that, and what the run
+ * has read beside it.
+ */
+const OF_ITSELF = new Set([
+  ...['full_access.asks.starts', 'full_access.asks.sends', 'full_access.asks.rows'],
+  'picture.unasked',
+]);
 
 /** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
 export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
@@ -100,7 +106,7 @@ export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[
       ...shared,
     ];
   const first =
-    rules.find((r) => OF_THE_FILE.has(r.ruleId)) ??
+    rules.find((r) => OF_ITSELF.has(r.ruleId)) ??
     rules.find((r) => r.step === 7) ??
     rules.find((r) => r.ruleId === 'grant.limit') ??
     rules.find((r) => r.step === 5);

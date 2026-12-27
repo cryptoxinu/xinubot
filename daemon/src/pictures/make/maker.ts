@@ -196,9 +196,13 @@ export class PictureMaking {
     }
     if (fault.refusal !== undefined) {
       end('refused', fault.refusal.about.join(' ') || fault.refusal.stage);
-      const other = o.able.find(
-        (m) => m.ref.provider !== asked.provider && o.chain.some((r) => sameModel(r, m.ref)),
+      // Also when the owner named this vendor, for the other one is only spoken of.
+      const others = this.able({ op: order.op, by: null }).filter((m) => m.ref.provider !== asked.provider);
+      const may = this.#p.allowed()(
+        others.map((m) => m.ref),
+        policy,
       );
+      const other = others.find((m) => may.some((r) => sameModel(r, m.ref)));
       return said({
         error: refusalWords(vendor, fault.refusal),
         ...paid(costMicro),

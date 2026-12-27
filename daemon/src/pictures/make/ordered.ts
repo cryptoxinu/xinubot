@@ -40,6 +40,9 @@ const CHANGE = word(
   'recolou?r|styli[sz]e|move|ändere|änder|bearbeite|verwandle|entferne|ersetze|füge|schneide|mach|mache',
   'modifie|change|transforme|enlève|ajoute|remplace|mets|cambia|modifica|edita|convierte|quita|añade|pon|muda|troca|tira',
 );
+/** What the bot reads would decide then whether it is made. "If you can" is only kind. */
+const IF =
+  /^\s*(?:(?:and|but|so|then|und|et|y)[\s,]+)*(?:if(?!\s+(?:you (?:can|could|don['’]t mind|have time|like)|possible)(?!\p{L}))|in case|provided|wenn(?!\s+(?:du (?:kannst|magst|zeit hast)|möglich|es geht)(?!\p{L}))|falls|si(?!\s*,)|se)(?!\p{L})/iu;
 const MAY_I = /^\s*(?:(?:please|hey|ok|okay)[\s,]+)*(?:(?:can|could|may) i|how about)(?!\p{L})/iu;
 
 /** Where the order for a picture begins in a sentence, or -1. */
@@ -74,7 +77,7 @@ export function asksForPicture(said: string, op: PictureOp, hasOne: boolean): bo
     if (at < 0) return false;
     // "A poster that says …" and "without people" are of the picture. What stands before the order is of the order.
     const before = s.slice(0, at);
-    if (NOT.test(before) || isUnsaid(before)) return false;
+    if (NOT.test(before) || isUnsaid(before) || IF.test(before)) return false;
     return !/\?\s*$/.test(s) || ASKED_KINDLY.test(s) || MAY_I.test(s);
   });
 }

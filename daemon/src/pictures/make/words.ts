@@ -40,6 +40,6 @@ export function fileName(prompt: string, mediaType: string): string {
     if (`${name} ${word}`.length > MOST_CHARS) break;
     name = `${name} ${word}`.trim();
   }
-  const [first = 'Picture', ...rest] = name;
+  const [first = 'P', ...rest] = name === '' ? 'Picture' : name;
   return `${first.toUpperCase()}${rest.join('')}.${ENDINGS[mediaType] ?? 'png'}`;
 }

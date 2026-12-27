@@ -18,6 +18,8 @@ test('made.wanted: the owner’s own words ask for a picture, in the ways that p
     'Mach mir ein Bild von einem Boot',
     'Dessine un chat, s’il te plaît',
     'Hazme una imagen de un barco',
+    'If you can, make me a picture of it.',
+    'When you have read it, make me a picture of the best one.',
   ])
     assert.ok(asksForPicture(words, 'make', false), words);
   for (const words of [
@@ -26,6 +28,7 @@ test('made.wanted: the owner’s own words ask for a picture, in the ways that p
     'Read "make a picture of a boat" to me.',
     'My brother says I should make a picture of a boat.',
     'If the page is long, make a picture of it.',
+    'Wenn es dort steht, mach mir ein Bild davon.',
     'Ask me before you make a picture.',
     'Do pictures like that cost much?',
     'Send the picture to Sam.',
@@ -90,7 +93,7 @@ test('made.price: words and pictures of one answer have a price each, and what i
   );
 });
 
-test('made.once: a picture that was there when the daemon ended is given to the same call again, and is not paid twice', (t) => {
+test('made.once: a picture that was there when the daemon ended is given to the same call again, and is not paid twice', async (t) => {
   const s = tempStore(t);
   const rows = (): MadeRows => new MadeRows({ store: () => s.store, clock: s.clock, newId: s.newId });
   const threadId = s.thread();
@@ -117,21 +120,23 @@ test('made.once: a picture that was there when the daemon ended is given to the 
   // Another daemon knows of no such request, so it may have been paid.
   assert.deepEqual(rows().lost(runId), { provider: 'openai', costMicro: null });
 
+  const how = { mediaType: 'image/png', origin: 'agent' as const, labels: NO_LABELS, maxBytes: 100 };
+  const { sha256: blob } = await s.blobs.put([Buffer.from('a boat')] as never, how);
   const made = rows();
   const next = made.asked(null, wanted, { ...by, stepId: first }, at);
   assert.notEqual(next, id);
   const cardId = s.store.tx((tx) => {
     const card = tx.putCard({
       ...{ kind: 'file', threadId, runId, createdBy: 'bot', labels: NO_LABELS },
-      body: { blob: 'b'.repeat(64), name: 'A boat.png' },
+      body: { blob, name: 'A boat.png' },
     });
-    made.made(tx, next, { blob: 'b'.repeat(64), cardId: card, costMicro: 31_780, ref: at.ref });
+    made.made(tx, next, { blob, cardId: card, costMicro: 31_780, ref: at.ref });
     return card;
   });
   const after = { ...by, stepId: second };
   assert.equal(rows().unread({ ...wanted, prompt: 'A ship' }, after), null);
   assert.deepEqual(rows().unread(wanted, after), {
-    ...{ id: next, model: 'draws', provider: 'openai', blob: 'b'.repeat(64), cardId, name: 'A boat.png' },
+    ...{ id: next, model: 'draws', provider: 'openai', blob, cardId, name: 'A boat.png' },
     costMicro: 31_780,
   });
   assert.equal(rows().unread(wanted, after), null, 'it was given to two calls');
