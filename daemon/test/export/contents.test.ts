@@ -248,7 +248,10 @@ test('export.every_fact: the exports of all spaces together hold every fact, and
 
 test('export.unsettled: two things that may not both hold name each other, and none that is not in the export', async (t) => {
   const lab = await exportLab(t);
-  const [old, now] = [lab.fact({ value: 'the grey door', space: 'work' }), lab.fact({ value: 'the red door', space: 'work' })];
+  const [old, now] = [
+    lab.fact({ value: 'the grey door', space: 'work' }),
+    lab.fact({ value: 'the red door', space: 'work' }),
+  ];
   const gone = lab.fact({ value: 'the oak door', space: 'work' });
   insert(lab.store, 'fact_rivals', [
     { older: old, newer: now, created_at: 1 },

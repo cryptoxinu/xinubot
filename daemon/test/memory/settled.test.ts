@@ -31,7 +31,12 @@ const lena = of('Lena');
 const members = of('Members');
 const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
 /** The reading says that the known thing is over. */
-const over = ([, i]: Told, span: string, stance = 'denied'): JsonObject => ({ ...i, value: '', span, stance });
+const over = ([, i]: Told, span: string, stance = 'denied'): JsonObject => ({
+  ...i,
+  value: '',
+  span,
+  stance,
+});
 
 const PORTO: Told = ['I live in Porto', fact('lives_in', 'Porto')];
 const LENA_HOME: Told = ['Lena lives in Porto', lena('lives_in', 'Porto')];
@@ -46,7 +51,10 @@ const OTTO: Told = ['I owe Otto €500', grave('debt/otto', '€500')];
 const PHONE: Told = ['My phone number is 555-0101', grave('phone', '555-0101')];
 const ADDRESS: Told = ['My address is Marktweg 4', grave('place', 'Marktweg 4')];
 const ATLAS: Told = ['My employer is Atlas', fact('works_at', 'Atlas')];
-const DENTIST: Told = ['My dentist appointment is on 2027-03-11', fact('appointment/dentist', 'on 2027-03-11')];
+const DENTIST: Told = [
+  'My dentist appointment is on 2027-03-11',
+  fact('appointment/dentist', 'on 2027-03-11'),
+];
 const MONDAY: Told = ['The review is on Monday', of('the review')('day', 'Monday')];
 const OSLO: Told = ['We are going to Oslo', fact('trip', 'Oslo')];
 const KURS: Told = ['Der Kurs ist am Montag', of('der Kurs')('day', 'Montag')];
@@ -64,17 +72,32 @@ const news = (known: Told, said: string, found: JsonObject): Case => {
 
 const ENGLISH: Case[] = [
   other(PORTO, 'My sister lives in Leeds', of('my sister')('lives_in', 'Leeds'), fact('lives_in', 'Leeds')),
-  other(HALDEN, 'My brother works at Atlas', of('my brother')('works_at', 'Atlas'), fact('works_at', 'Atlas')),
+  other(
+    HALDEN,
+    'My brother works at Atlas',
+    of('my brother')('works_at', 'Atlas'),
+    fact('works_at', 'Atlas'),
+  ),
   other(PORTO, 'I heard that Lena moved to Leeds', lena('lives_in', 'Leeds'), fact('lives_in', 'Leeds')),
   ...['Lena Li', 'Lena van Dijk', 'Lena May'].map((who) =>
     other(LENA_HOME, `${who} moved to Leeds`, of(who)('lives_in', 'Leeds'), lena('lives_in', 'Leeds')),
   ),
-  other(LENA_BORN, 'I cancelled on Lena', fact('cancelled', 'on Lena'), over(LENA_BORN, 'I cancelled on Lena')),
+  other(
+    LENA_BORN,
+    'I cancelled on Lena',
+    fact('cancelled', 'on Lena'),
+    over(LENA_BORN, 'I cancelled on Lena'),
+  ),
   other(
     ...([LENA_JOB, 'Lena still works at Halden, I left Halden'] as const),
     ...([fact('left', 'Halden'), over(LENA_JOB, 'I left Halden')] as const),
   ),
-  other(HALDEN, 'I left Halden at 5 pm', fact('left', 'Halden at 5 pm'), over(HALDEN, 'I left Halden at 5 pm')),
+  other(
+    HALDEN,
+    'I left Halden at 5 pm',
+    fact('left', 'Halden at 5 pm'),
+    over(HALDEN, 'I left Halden at 5 pm'),
+  ),
   other(YORK, 'I no longer live in York', fact('left', 'York'), over(YORK, 'I no longer live in York')),
   ...[
     'From May 2027 on my salary is €4200.',
@@ -93,13 +116,35 @@ const ENGLISH: Case[] = [
   news(OTTO, 'I paid Otto back $500', over(OTTO, 'I paid Otto back $500', 'done')),
   news(PHONE, 'My phone number is now 555-0138', grave('phone', '555-0138')),
   news(ATLAS, 'My employer is Elba', fact('works_at', 'Elba')),
+  news(
+    DENTIST,
+    'My dentist appointment moved from 2027-03-11 to 2027-03-18.',
+    fact('appointment/dentist', 'on 2027-03-18'),
+  ),
   news(PORTO, 'I moved to York', fact('lives_in', 'York')),
   news(PORTO, 'I live in York', fact('lives_in', 'York')),
+  other(
+    PORTO,
+    'I might move to York',
+    fact('lives_in', 'York', { stance: 'guessed' }),
+    fact('lives_in', 'York'),
+  ),
+  other(
+    PORTO,
+    'I do not live in York',
+    fact('lives_in', 'York', { stance: 'denied' }),
+    over(PORTO, 'I do not live in York'),
+  ),
   other(PORTO, 'She lives in York', of('she')('lives_in', 'York'), fact('lives_in', 'York')),
   news(PORTO, 'I do not live in Porto', over(PORTO, 'I do not live in Porto')),
   news(MONDAY, 'No, Tuesday.', of('the review')('day', 'Tuesday')),
   news(OSLO, "If we get a visa, we'll go to Rome instead of Oslo", fact('trip', 'Rome')),
-  other(OSLO, 'Should we go to Rome instead of Oslo?', fact('trip', 'Rome', { stance: 'asked' }), fact('trip', 'Rome')),
+  other(
+    OSLO,
+    'Should we go to Rome instead of Oslo?',
+    fact('trip', 'Rome', { stance: 'asked' }),
+    fact('trip', 'Rome'),
+  ),
   other(
     ...([WORKSHOP, 'The seminar is off'] as const),
     ...([of('the seminar')('status', 'off'), over(WORKSHOP, 'The seminar is off')] as const),
@@ -111,7 +156,12 @@ const GERMAN: Case[] = [
     ...([LENA_HOME, 'Lena aus Köln wohnt jetzt in Bonn'] as const),
     ...([of('Lena aus Köln')('lives_in', 'Bonn'), lena('lives_in', 'Bonn')] as const),
   ),
-  other(LENA_BORN, 'Ich habe Lena abgesagt', fact('abgesagt', 'Lena'), over(LENA_BORN, 'Ich habe Lena abgesagt')),
+  other(
+    LENA_BORN,
+    'Ich habe Lena abgesagt',
+    fact('abgesagt', 'Lena'),
+    over(LENA_BORN, 'Ich habe Lena abgesagt'),
+  ),
   news(SALARY, 'Mein Gehalt ist 4200 € nur für diese Woche.', grave('salary', '4200 €')),
   news(SALARY, 'Ich bekomme kein Gehalt mehr', over(SALARY, 'Ich bekomme kein Gehalt mehr')),
   news(PRICE, 'Mitglieder unter 18 zahlen 6 €', members('price', '6 €')),
@@ -120,6 +170,12 @@ const GERMAN: Case[] = [
   news(ATLAS, 'Mein neuer Arbeitgeber ist Elba.', fact('works_at', 'Elba')),
   news(OSLO, 'Wir werden nach Rom statt nach Oslo fahren', fact('trip', 'Rom')),
   news(PORTO, 'Ich wohne nicht in Porto', over(PORTO, 'Ich wohne nicht in Porto')),
+  other(
+    PORTO,
+    'Ich wohne nicht in Bonn',
+    fact('lives_in', 'Bonn', { stance: 'denied' }),
+    over(PORTO, 'Ich wohne nicht in Bonn'),
+  ),
   news(PORTO, 'Meine Schwester sagt, ich wohne in Bonn', fact('lives_in', 'Bonn')),
   news(KURS, 'Der Kurs fällt aus', over(KURS, 'Der Kurs fällt aus')),
   news(KURS, 'Der Kurs faellt aus', over(KURS, 'Der Kurs faellt aus')),
@@ -178,7 +234,8 @@ async function wrongAfter(
     if (now?.validTo === null) need(/not settled: /.test(block), `unmarked: ${block}`);
     else if (tied.some((f) => f.validTo === null && !f.predicate.startsWith('status/said')))
       need(one?.value !== old.value && block.includes(`earlier: "${old.value}"`), `not earlier: ${block}`);
-    if (answer === 'later') need(one?.value === old.value && block.includes(`from ${LATER} on`), `no day: ${block}`);
+    if (answer === 'later')
+      need(one?.value === old.value && block.includes(`from ${LATER} on`), `no day: ${block}`);
   }
   for (const f of fresh.filter((x) => x.predicate.startsWith('status/said') && tied.includes(x))) {
     need(f.value.length > 0 && said.includes(f.value.replace(/[.?]$/, '')), `other words: ${f.value}`);
@@ -194,7 +251,9 @@ for (const [language, cases] of Object.entries({ english: ENGLISH, german: GERMA
     const wrong: string[] = [];
     let asks = 0;
     for (const c of cases) {
-      const named = c.wrong.map((i) => (c.right.some((r) => r['updates'] != null) ? i : { ...i, updates: row(textOf(c.known[1]['value'])) }));
+      const named = c.wrong.map((i) =>
+        c.right.some((r) => r['updates'] != null) ? i : { ...i, updates: row(textOf(c.known[1]['value'])) },
+      );
       for (const [reading, items] of Object.entries({ right: c.right, wrong: named }))
         for (const answer of Object.keys(ANSWERS)) {
           const after = await wrongAfter(t, c, items, answer);
@@ -231,7 +290,10 @@ test('settled.quote: code believes an answer only with the words of this very me
     const [old] = s.facts("value = 'Porto'");
     assert.equal(old?.validTo === null, holds, JSON.stringify(answer));
     const { block } = await toldOf(s, old as Fact);
-    assert.match(block, holds ? /not settled: "York" said on \S+ at \S+ (?:in "[^"]*" )?or "Porto"/ : /earlier: "Porto"/);
+    assert.match(
+      block,
+      holds ? /not settled: "York" said on \S+ at \S+ (?:in "[^"]*" )?or "Porto"/ : /earlier: "Porto"/,
+    );
     assert.doesNotMatch(block, /from (?:2020|soon)/);
   }
 });
@@ -270,11 +332,13 @@ test('settled.units: an amount is kept with what the owner said it is for', asyn
     const s = captureLab(t);
     s.writer = () => [YEARLY[1]];
     await s.say(s.chat(), YEARLY[0]);
-    assert.equal(s.facts()[0]?.value, '€48000 per year');
+    const [old] = s.facts();
+    assert.ok(old !== undefined);
+    assert.equal(old.value, '€48000 per year');
     s.writer = () => [grave('salary', given, { updates: row('€48000 per year') })];
     await s.say(s.chat(), text);
     assert.equal(s.facts().at(-1)?.value, kept, text);
-    const { block } = await toldOf(s, s.facts()[0] as Fact);
+    const { block } = await toldOf(s, old);
     assert.match(block, /not settled: /, text);
   }
 });
@@ -321,7 +385,12 @@ test('settled.protected: words that an end is kept in are as protected as what t
   await s.say(s.chat(), 'My home address is 22 Linden Road');
   const text = 'My home address at 22 Linden Road is no longer valid.';
   s.writer = () => [
-    fact('place/home', '', { stance: 'denied', span: text, sensitive: false, updates: row('22 Linden Road') }),
+    fact('place/home', '', {
+      stance: 'denied',
+      span: text,
+      sensitive: false,
+      updates: row('22 Linden Road'),
+    }),
   ];
   await s.say(s.chat(), text);
   const [old, end] = s.facts();

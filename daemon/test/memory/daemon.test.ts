@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { NOT_SAID, type Settles, forget, isOver, item, namedIn, row, settledIn } from '../support/capture-lab.ts';
+import {
+  NOT_SAID,
+  type Settles,
+  forget,
+  isOver,
+  item,
+  namedIn,
+  row,
+  settledIn,
+} from '../support/capture-lab.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';

@@ -34,7 +34,13 @@ const BOTH = /not settled: "red" said on [^|]* or "grey" said on /;
 test('rivals.told: both sides are told in one line, over a start and from a backup', async (t) => {
   const { x } = await lab(t);
   assert.match(await told(x), BOTH);
-  assert.equal(x.recalled().split('\n').filter((l) => /grey|red/.test(l)).length, 1);
+  assert.equal(
+    x
+      .recalled()
+      .split('\n')
+      .filter((l) => /grey|red/.test(l)).length,
+    1,
+  );
   const older = x.copy();
   await x.crash();
   assert.match(await told(x), BOTH);
@@ -47,10 +53,14 @@ test('rivals.told: both sides are told in one line, over a start and from a back
 test('rivals.by_hand: what the owner corrects by hand ends that row, and the sheet says what stands beside another', async (t) => {
   const { x, grey, red } = await lab(t);
   const look = async (): Promise<JsonObject[]> => {
-    const found = (await x.route('GET /memory/search', {}, {}, { query: { space: 'work' } })) as Record<string, JsonObject[]>;
+    const found = (await x.route('GET /memory/search', {}, {}, { query: { space: 'work' } })) as Record<
+      string,
+      JsonObject[]
+    >;
     return found['items'] ?? [];
   };
-  const beside = async (id: string): Promise<unknown> => (await look()).find((i) => i['ref'] === id)?.['unsettledWith'];
+  const beside = async (id: string): Promise<unknown> =>
+    (await look()).find((i) => i['ref'] === id)?.['unsettledWith'];
   assert.deepEqual(await beside(grey), [{ ref: red, value: 'red' }]);
   assert.deepEqual(await beside(red), [{ ref: grey, value: 'grey' }]);
   // The older one is right after all, in better words.
@@ -97,10 +107,13 @@ test('rivals.gone: a side that is forgotten or purged is named nowhere, and the 
 test('rivals.settled: a side that ended is told as earlier, and gone from there once it is forgotten', async (t) => {
   const { x, grey } = await lab(t);
   x.settles = (_, words) => isOver(words);
-  x.writer = (said) => (said.includes("is blue") ? [kitchen("blue", { updates: row("red") })] : []);
+  x.writer = (said) => (said.includes('is blue') ? [kitchen('blue', { updates: row('red') })] : []);
   await x.tell(x.chat(), 'The kitchen is blue now.');
   const block = await told(x);
-  assert.match(block, /not settled: "blue" said on [^|]* or "grey" said on [^|]*\|.* earlier: "red" said on /);
+  assert.match(
+    block,
+    /not settled: "blue" said on [^|]* or "grey" said on [^|]*\|.* earlier: "red" said on /,
+  );
   await post(x, 'forget', { refs: [grey], reason: '' });
   assert.match(await told(x), /\| "blue" \|.* earlier: "red" said on /);
 });

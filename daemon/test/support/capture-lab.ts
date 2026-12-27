@@ -33,7 +33,10 @@ export const namedIn = (request: string, items: JsonObject[]): JsonObject[] =>
   });
 
 /** What the model says when it is asked whether the owner's words end a row; without a word of it: "not_said". */
-export type Settles = (note: { subject: string; value: string; line: string }, words: string) => JsonObject | Error;
+export type Settles = (
+  note: { subject: string; value: string; line: string },
+  words: string,
+) => JsonObject | Error;
 export const isOver = (quote: string): JsonObject => ({ answer: 'settled', from: null, quote });
 /** Its whole answer to such a request, or null for any other request. */
 export function settledIn(request: string, settles: Settles): JsonObject | Error | null {
@@ -97,7 +100,14 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
   const redactor = new PatternRedactor();
   let sent = 0;
   Object.assign(s, {
-    ...{ overs: [], settles: NOT_SAID, requests: [], writer: () => [], chain: [{ provider: 'fake', model: 'background' }], why: [] },
+    ...{
+      overs: [],
+      settles: NOT_SAID,
+      requests: [],
+      writer: () => [],
+      chain: [{ provider: 'fake', model: 'background' }],
+      why: [],
+    },
     ...{ taught: [], heard: [], forgotten: [], sharedKinds: new Set(), taken: new Map() },
   });
   const client = {
@@ -116,7 +126,11 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
       if (over !== null) {
         s.overs.push(text);
         yield { type: 'text' as const, index: 0, text: JSON.stringify(over), done: true };
-        yield { type: 'stop' as const, ref: s.chain[0] ?? { provider: '', model: '' }, reason: 'end' as const };
+        yield {
+          type: 'stop' as const,
+          ref: s.chain[0] ?? { provider: '', model: '' },
+          reason: 'end' as const,
+        };
         return;
       }
       s.requests.push(text);

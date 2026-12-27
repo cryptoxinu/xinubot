@@ -45,7 +45,11 @@ test('over.no_longer: a medicine or an allergy that is over in the words of the 
       const yes = options.find((o) => o.endsWith(what)) ?? assert.fail(about);
       if (named === right) assert.deepEqual(options, [`Yes, ${what}`, 'No, it still holds']);
       await s.tap(card.id, yes);
-      assert.deepEqual(open(s), all.filter((v) => v !== right), about);
+      assert.deepEqual(
+        open(s),
+        all.filter((v) => v !== right),
+        about,
+      );
     }
 });
 
