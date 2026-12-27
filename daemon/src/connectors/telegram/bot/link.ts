@@ -84,7 +84,7 @@ export class Linker {
   has(account: string): boolean {
     return this.#sessions.has(account);
   }
-  /** A new link. It ends the one before. */
+  /** The link that is open and that nobody has used, so that two devices show the same one, or a new one. */
   open(account: string, token: string, me: Me): string {
     const known = this.#sessions.get(account);
     const isSame = known?.token === token;
@@ -96,16 +96,18 @@ export class Linker {
           ...{ until: 0, next: null, trouble: null, asks: null },
         };
     this.#sessions.set(account, s);
-    // The user is fixed by the link that is open now, and by none before it.
+    // The user is fixed by the link that is open now, and by none that was used before.
     [s.user, s.other, s.trouble] = [null, null, null];
     const link = this.#linkOf(s);
     this.#ask(account, s);
     return link;
   }
   #linkOf(s: Session): string {
-    const value = randomBytes(32).toString('base64url');
-    s.nonce = { value, until: this.#p.clock.elapsed() + LINK_MS };
-    return `https://t.me/${s.me.username}?start=${value}`;
+    const now = this.#p.clock.elapsed();
+    // One that is over soon is not worth opening any more.
+    if (s.nonce === null || s.nonce.until - now < LINK_MS / 2)
+      s.nonce = { value: randomBytes(32).toString('base64url'), until: now + LINK_MS };
+    return `https://t.me/${s.me.username}?start=${s.nonce.value}`;
   }
 
   /** What is missing, in one sentence for the owner, or null. `withLink`: nobody has seen the link that is open. */

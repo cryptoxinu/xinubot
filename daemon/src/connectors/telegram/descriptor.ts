@@ -131,10 +131,11 @@ export function telegramDescriptor(p: DescriptorParts): ConnectionDescriptor {
       if (bot?.botId === me.id) return { service: TELEGRAM, principal: bot.userId, shown: bot.displayName };
       const linked = linker.linked(a.id, me.id);
       if (linked === null) {
-        // Another bot, or one whose user nobody has fixed: the guide goes on at the link (rule 14).
+        // Another bot, or one whose user nobody has fixed: the guide goes on right before the link, which it then shows
+        // for the token that was pasted (rule 14).
         store().tx((t) => {
           if (findRow(t, a.id) !== null)
-            changeRow(t, clock, a.id, { connection: { guide: TELEGRAM_BOT, setupStep: LINK_STEP } });
+            changeRow(t, clock, a.id, { connection: { guide: TELEGRAM_BOT, setupStep: SIGN_STEP } });
         });
         throw new ConnectionError('setup_incomplete');
       }

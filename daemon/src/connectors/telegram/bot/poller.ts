@@ -209,13 +209,17 @@ export class Poller {
     });
     if (isOver) return 'over';
     let hasNews = false;
-    for (const u of all) {
-      if (signal.aborted) return 'over';
-      const came = await this.#one(under, u, signal);
-      if (came === 'over') return 'over';
-      if (came === 'news') hasNews = true;
+    try {
+      for (const u of all) {
+        if (signal.aborted) return 'over';
+        const came = await this.#one(under, u, signal);
+        if (came === 'over') return 'over';
+        if (came === 'news') hasNews = true;
+      }
+    } finally {
+      // Also when a later one has to be asked for again: these are kept, and come no second time.
+      if (hasNews) this.#p.changed();
     }
-    if (hasNews) this.#p.changed();
     if (all.length > 0) this.#p.connections().noteSync(under.id);
     return 'went_on';
   }
