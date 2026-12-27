@@ -757,7 +757,9 @@ apart, and a test holds their words against what goes out (CHANGES 1404). Sends 
 another person exists only as a draft, and its send is the action `tool: draft_message`, `operation: send`. A rewrite
 carries `replaces: {draftId, rev}` and is dropped when the draft has moved (R-112). A rental request carries the
 tracker's `desk` key and requires `review`. Saving the draft and its card completes that request in the same
-transaction.
+transaction. In a chat that a tap on "Draft a reply" opened, `send_if_allowed` behaves as `review`, and a recipient or
+place outside that conversation that the owner has not named answers `invalid_argument` (`recipients`);
+`draft_message.conversation` returns the `people` in it.
 
 **Registered floors** (R-104). Each lane states its floors in code with `registerFloor` (section 7):
 
