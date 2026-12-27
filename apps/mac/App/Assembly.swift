@@ -147,6 +147,7 @@ struct Assembly {
         bundleId: config.hostId, repository: config.repository,
         staging: data.appending(path: "update/staging"), tryBuild: tryBuild, layer: layer,
         startsAtLogin: outside.startsAtLogin))
+    let readiness = Readiness(commands: commands, lidClosed: { mac.session().lidClosed })
     let service = HelperService(
       .init(
         state: state, secrets: secrets, mac: mac, sleep: SystemSleepBlock(),
@@ -155,7 +156,8 @@ struct Assembly {
         dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
         updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
         dial: { try await link.dial($0) },
-        signer: EnclaveHostSigner(vault: outside.vault), network: { network.seen() }))
+        signer: EnclaveHostSigner(vault: outside.vault), network: { network.seen() },
+        readiness: { await readiness.read() }, power: SystemPower()))
     let plan = { @Sendable rescues in
       LaunchPlan(
         files: files, data: data,
