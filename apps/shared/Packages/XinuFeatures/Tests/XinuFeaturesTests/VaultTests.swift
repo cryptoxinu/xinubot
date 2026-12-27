@@ -386,7 +386,9 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     let (demo, workspace) = try await open()
     let desk = try #require(workspace.secrets)
     await demo.daemon.turn { daemon in
-      guard let index = daemon.room.kept.firstIndex(where: { $0.item.kind == .card }) else { return }
+      guard let index = daemon.room.kept.firstIndex(where: { $0.item.kind == .card }) else {
+        return
+      }
       daemon.room.kept[index].item.choice = .ask
       daemon.room.kept[index].item.limit = nil
       daemon.room.kept[index].item.places = []

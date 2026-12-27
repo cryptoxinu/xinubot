@@ -496,10 +496,12 @@
       }
       let time = now().millis
       let user = values.first { $0.name == "user" }?.value
-      if let user, let site, let index = room.kept.firstIndex(where: {
-        $0.item.kind == kind && $0.item.places == site
-          && $0.values.contains { $0.name == "user" && $0.value == user }
-      }) {
+      if let user, let site,
+        let index = room.kept.firstIndex(where: {
+          $0.item.kind == kind && $0.item.places == site
+            && $0.values.contains { $0.name == "user" && $0.value == user }
+        })
+      {
         try room.renew(index, values, at: time)
         let (chip, version) = (Self.chip(room.kept[index].item), room.kept[index].item.version)
         append(.vaultChanged(VaultChanged(chip: chip, version: version)), in: nil)

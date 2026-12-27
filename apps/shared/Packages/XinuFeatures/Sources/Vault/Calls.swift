@@ -127,7 +127,8 @@ enum VaultCall: Equatable, Identifiable {
     let goes =
       "\(isOne ? "It goes" : "They go") once a newer backup is made and checked, not before \(day(backups.goBy))."
     guard backups.isAway == true else { return "\(holds) \(goes)" }
-    return "\(holds) \(goes) Your backup disk is away. Until it is connected, \(isOne ? "it stays" : "they stay")."
+    return
+      "\(holds) \(goes) Your backup disk is away. Until it is connected, \(isOne ? "it stays" : "they stay")."
   }
 
   private static func help(_ byDevice: Bool, _ byPaper: Bool) -> String {

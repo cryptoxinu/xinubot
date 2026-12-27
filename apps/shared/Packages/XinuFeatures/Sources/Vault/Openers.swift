@@ -150,7 +150,9 @@ private struct OpenersSheet: View {
     (isBusy, problem) = (true, nil)
     Task {
       defer { isBusy = false }
-      do { try await work(desk) } catch WorkspaceError.notSigned {} catch { problem = Words.problem(error) }
+      do { try await work(desk) } catch WorkspaceError.notSigned {} catch {
+        problem = Words.problem(error)
+      }
     }
   }
 }

@@ -380,12 +380,21 @@ struct VaultItemView: View {
     let picked = chooser.shown.limit?.shops
     return Menu("Shops") {
       Toggle(
-        "Any shop it can be used at", isOn: Binding { picked == nil } set: { _ in chooser.anyShop() }
+        "Any shop it can be used at",
+        isOn: Binding {
+          picked == nil
+        } set: { _ in
+          chooser.anyShop()
+        }
       )
       Divider()
       ForEach(chooser.shops, id: \.self) { shop in
         Toggle(
-          isOn: Binding { picked?.contains(shop) == true } set: { _ in chooser.tick(shop: shop) }
+          isOn: Binding {
+            picked?.contains(shop) == true
+          } set: { _ in
+            chooser.tick(shop: shop)
+          }
         ) { Text(verbatim: VaultWords.name(.site(SitePlace(origin: shop)))) }
       }
     }

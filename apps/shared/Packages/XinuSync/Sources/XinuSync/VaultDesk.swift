@@ -268,7 +268,6 @@ public final class VaultDesk {
   public func show(_ item: VaultItem, for seconds: Int = usualTime) async throws {
     hide()
     let before = leaves
-    let isLive = workspace?.link.isLive == true
     let (fields, version, at) = try await opened(
       item, .open, takesEarlier: true, reason: "Show \(item.title)"
     ) { owner, sealed, _ in
@@ -279,8 +278,7 @@ public final class VaultDesk {
     let until = workspace.now().addingTimeInterval(Double(seconds))
     shown = ShownItem(
       id: item.id, fields: fields, until: until, seconds: seconds,
-      earlier: isLive || version == item.version
-        ? nil : ShownItem.Earlier(since: at.map { Date(millis: $0) }))
+      earlier: version < item.version ? ShownItem.Earlier(since: at.map { Date(millis: $0) }) : nil)
     hiding = Task { [weak self, clock] in
       try? await clock.sleep(for: .seconds(seconds))
       if !Task.isCancelled { self?.hide() }

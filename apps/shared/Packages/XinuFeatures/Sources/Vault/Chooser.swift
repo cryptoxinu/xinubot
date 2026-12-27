@@ -95,7 +95,8 @@ final class Chooser {
   private var usedAt: [String] = []
   func used(_ log: [VaultUse]) {
     guard item?.kind == .card else { return }
-    usedAt = log.filter { $0.end == .done || $0.end == .pending }
+    usedAt =
+      log.filter { $0.end == .done || $0.end == .pending }
       .compactMap { VaultWords.origin($0.place) }.withoutRepeats
   }
   /// The shops that the owner can pick from for the limit of a card.
@@ -109,7 +110,11 @@ final class Chooser {
     var next = shown
     var limit = next.limit ?? CardLimit(currency: VaultWords.firstLimit().currency)
     var shops = limit.shops ?? []
-    if let index = shops.firstIndex(of: shop) { shops.remove(at: index) } else { shops.append(shop) }
+    if let index = shops.firstIndex(of: shop) {
+      shops.remove(at: index)
+    } else {
+      shops.append(shop)
+    }
     guard !shops.isEmpty else { return pick(.ask) }
     limit.shops = shops
     next.limit = limit

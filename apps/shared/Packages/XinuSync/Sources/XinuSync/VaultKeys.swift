@@ -242,7 +242,8 @@ extension VaultDesk {
       .vaultRekey(
         OwnerVaultRekey(
           expiresAt: 0, epoch: 0, deviceId: "", nonce: "", ownerPub: next.pub, wraps: wraps,
-          items: 0, former: said?.ownerPub ?? list.ownerPub ?? "", digest: VaultNewLock.digest([]))), with: gesture)
+          items: 0, former: said?.ownerPub ?? list.ownerPub ?? "", digest: VaultNewLock.digest([]))),
+      with: gesture)
     await read()
   }
 
