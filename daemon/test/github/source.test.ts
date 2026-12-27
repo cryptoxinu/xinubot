@@ -331,8 +331,9 @@ test('github.source: a withdrawn request drops out at confirmation using the raw
   assert.equal(keys.length, 1);
   commit(next.state);
   assert.deepEqual(await source.confirm(w, keys, signal), { keys });
-  const { learned, ...found } = await source.confirm(w, keys, signal);
-  assert.deepEqual(found, { keys: [] });
+  const found = await source.confirm(w, keys, signal);
+  assert.deepEqual(found.keys, []);
+  assert.equal(typeof found.learned, 'function', 'the withdrawal goes into the checkpoint');
   assert.ok(sent.every((q) => !q.signal.aborted));
 });
 
