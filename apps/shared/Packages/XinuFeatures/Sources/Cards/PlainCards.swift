@@ -24,13 +24,25 @@ public enum TextModule: CardModule {
       nothing
     } else {
       MarkdownView(model, limit: blocksInThread, more: context.open)
+        .contextMenu { menu(model) }
     }
   }
 
   @ViewBuilder
   public static func detail(_ model: String, _ context: CardContext) -> some View {
-    if model.allSatisfy(\.isWhitespace) { nothing } else { MarkdownView(model) }
+    if model.allSatisfy(\.isWhitespace) {
+      nothing
+    } else {
+      VStack(alignment: .leading, spacing: Space.m) {
+        MarkdownView(model)
+        SaveInNotes(words: model, isInMenu: false)
+          .buttonStyle(RowStyle()).font(Letters.small.medium).foregroundStyle(Tint.ink)
+      }
+    }
   }
+
+  /// The words are the bot's, as in a message, so the same way out is there.
+  @MainActor static func menu(_ model: String) -> some View { SaveInNotes(words: model) }
 
   private static var nothing: some View { Text("Nothing in it").foregroundStyle(Tint.text2) }
 }
