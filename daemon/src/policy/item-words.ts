@@ -57,6 +57,7 @@ const ACTS: Readonly<Record<string, string>> = {
   'shell.run': 'run commands on your Mac',
   'sign_in.*': 'sign in to your accounts',
   'slack.react': 'react in Slack',
+  'system.propose': 'put code to work that then runs by itself',
   'web_fetch.*': 'open web addresses',
   'web_fetch.fetch': 'open web addresses',
   'web_search.*': 'search the web',
