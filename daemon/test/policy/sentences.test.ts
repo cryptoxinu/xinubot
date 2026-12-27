@@ -9,7 +9,7 @@ import { NO_LABELS } from '../support/temp-store.ts';
 
 /**
  * What the app says of a signed permission, held against what the policy decides. The app reads the same file in
- * `PermissionWordsTests`, so a sentence cannot say one thing while the policy does another.
+ * `SharesTests`, so a sentence cannot say one thing while the policy does another.
  */
 interface Said {
   kind: 'act' | 'send' | 'disclose';
