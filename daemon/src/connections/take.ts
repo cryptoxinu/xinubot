@@ -108,6 +108,7 @@ export class Taking {
     };
     changeRow(t, clock, root.id, {
       ...{ ends: true, identityKey: x.key, ...(space === undefined ? {} : { space }) },
+      ...(x.identity?.ownerId === undefined ? {} : { config: { ownerId: x.identity.ownerId } }),
       ...(unsure ? { binding: root.binding + 1 } : {}),
       ...(shown === undefined || c.named === true ? {} : { label: shown }),
       connection: {

@@ -380,7 +380,7 @@ export class Flow {
         throw new ConnectionError('more_access_needed', { part: missing.d.id, kept: 'yes' });
       const good = asked.find((x) => allowed.get(x.row.id) === 'yes');
       if (good === undefined) throw new ConnectionError('denied_by_owner');
-      const proof = await good.d.proof(good.row, c);
+      const proof = await good.d.proof(good.row, c, identity);
       FAULT: fault('proved');
       const passed: Passed = {
         ...{

@@ -137,6 +137,8 @@ export interface Identity {
   /** What stays the same for one person at this service, whatever they rename. */
   principal: string;
   shown: string;
+  /** A numeric id needed to recognise the owner in later reads. Kept only on the account that takes this sign-in. */
+  ownerId?: number;
   /** Of an organisation, if the service says so. */
   managed?: boolean;
   organisation?: string;
@@ -192,7 +194,8 @@ export interface ConnectionDescriptor {
   /** `use`: what was asked for. With `read_write` the answer is `yes` only when the part may write too. */
   granted?(a: Account, c: Credentials, scopes: string[] | null, use: Use): Promise<Allowed>;
   identity?(a: Account, c: Credentials): Promise<Identity | null>;
-  proof(a: Account, c: Credentials): Promise<Proved>;
+  /** During sign-in, the identity just read with these credentials. A later check asks for a fresh proof. */
+  proof(a: Account, c: Credentials, identity?: Identity | null): Promise<Proved>;
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
   catchUp?(a: Account): Promise<void>;
   /**
