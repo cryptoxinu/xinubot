@@ -1940,7 +1940,8 @@
         "places": { "type": "json", "mark": "metadata" },
         "shared_with": { "type": "json", "mark": "metadata" },
         "removed_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "created_by": { "type": "text", "values": ["bot", "engine"], "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
