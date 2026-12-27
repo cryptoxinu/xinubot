@@ -199,6 +199,8 @@ test('mandate.private: a shared one that a private talk changes is of that talk,
   const { pendingId } = ask(w, { mandateId: id, purpose: 'Files the news of the ring.' });
   await lab.confirm(lab.sign(await waits(pendingId)));
   assert.deepEqual([(await all(mac)).mandates, (await all(mac)).waiting], [[], []]);
+  assert.deepEqual(cards('mandate', '', 'open'), [], 'the shared talk offers it no more');
+  upkeep();
   assert.deepEqual(cards('mandate', '', 'open'), [p.phone.deviceId], 'it is due in its own talk now');
   assert.equal(choose(open), null, 'a shared talk does not take it');
   assert.deepEqual(choose(own), { mandateId: id });
