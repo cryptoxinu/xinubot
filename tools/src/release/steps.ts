@@ -221,11 +221,25 @@ function afterTag(f: Facts, now: UnderWay, answer: Says): Answer {
     );
   if (build.state === 'waits')
     return answer({ does: 'wait' }, `It waits for your approval: ${build.url}`, ...beside);
-  return answer(
-    { does: 'wait' },
-    build.state === 'green'
-      ? `Everything was built, and it is not offered: ${build.url}. Look at the job "offer".`
-      : `GitHub works on it: ${build.url}`,
-    ...beside,
-  );
+  if (build.state !== 'green')
+    return answer({ does: 'wait' }, `GitHub works on it: ${build.url}`, ...beside);
+  return answer({ does: 'wait' }, ...offerLines(version, now.offer), ...beside);
+}
+
+/** Both apps are signed and lie at a draft. The rest is the owner's: the trials by hand, and the word. */
+function offerLines(version: string, offer: Run | undefined): string[] {
+  const finish = `scripts/owner-setup.sh ${tagOf(version)} finish <owner/name> ${tagOf(version)}`;
+  if (offer === undefined)
+    return [
+      'Everything is signed. It waits for the trials by hand: docs/operations/drills.md, drill 5.',
+      `Then hand them in: ${finish}`,
+    ];
+  if (offer.state === 'waits') return [`Every check passed. It waits for your word: ${offer.url}`];
+  if (offer.state === 'running') return [`GitHub checks it with the trials by hand: ${offer.url}`];
+  if (offer.state === 'red')
+    return [
+      `It was not offered: ${offer.failed.join(', ') || 'no job says why'}. The log says what is missing: ${offer.url}`,
+      `If a service was away, start the failed jobs again. Else hand the trials in once more: ${finish}`,
+    ];
+  return [`It was offered, and GitHub does not show it as the newest release yet: ${offer.url}`];
 }

@@ -87,7 +87,7 @@ const good: [string, string, Parts][] = [
     'release-mac.yml',
     { on: MANUAL, job: env('release', TAG), steps: SECRET },
   ],
-  ['the room that only waits for a word', 'release-mac.yml', { on: MANUAL, job: env('offer', TAG) }],
+  ['the room that only waits for a word', 'release-offer.yml', { on: MANUAL, job: env('offer', TAG) }],
 ];
 
 const uses = (v: string): Parts => ({ steps: `\n      - uses: ${v}` });
@@ -130,7 +130,7 @@ const bad: [string, string, Parts, string][] = [
   ],
   ['the head branch in a script', 'ci.yml', run('echo ${{ github.head_ref }}'), 'expression-in-script'],
   ['an event field by way of env', 'ci.yml', run('echo ${{ env.TITLE }}'), 'expression-in-script'],
-  ...['ci.yml', 'mac.yml', 'live.yml', 'testflight.yml', 'release-mac.yml'].map(
+  ...['ci.yml', 'mac.yml', 'live.yml', 'testflight.yml', 'release-mac.yml', 'release-offer.yml'].map(
     (f): [string, string, Parts, string] => [
       `a schedule in ${f}`,
       f,
@@ -194,14 +194,20 @@ const bad: [string, string, Parts, string][] = [
   ],
   [
     'a secret in the room that only waits for a word',
-    'release-mac.yml',
+    'release-offer.yml',
     { on: MANUAL, job: env('offer', TAG), steps: SECRET },
     'secret-not-allowed',
   ],
   [
     'that room without its tag',
-    'release-mac.yml',
+    'release-offer.yml',
     { on: MANUAL, job: env('offer', MAIN) },
+    'secret-not-allowed',
+  ],
+  [
+    'that room in the workflow that signs',
+    'release-mac.yml',
+    { on: MANUAL, job: env('offer', TAG) },
     'secret-not-allowed',
   ],
   [

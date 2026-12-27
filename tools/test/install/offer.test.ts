@@ -10,7 +10,7 @@ import { scratchDir } from '../helpers.ts';
 interface Flow {
   jobs: Record<string, { steps: { run?: string }[] }>;
 }
-const flow = parse(readFileSync(join(ROOT, '.github/workflows/release-mac.yml'), 'utf8')) as Flow;
+const flow = parse(readFileSync(join(ROOT, '.github/workflows/release-offer.yml'), 'utf8')) as Flow;
 const script = flow.jobs['offer']?.steps.at(-1)?.run ?? '';
 
 const REPOSITORY = 'example/xinubot';
@@ -125,8 +125,8 @@ test('release.draft: it fails when a Mac that asks for the newest release gets a
 test('release.draft: another file at the draft, or a newer release, and nothing is published', (t) => {
   const answers = [SIGNED['release.json']];
   const wrong: [Partial<GitHub>, RegExp][] = [
-    [{ draft: { 'Xinu-Host.dmg': 'another image' } }, /does not hold the files that this run has signed/],
-    [{ draft: { 'more.dmg': 'one more' } }, /does not hold the files that this run has signed/],
+    [{ draft: { 'Xinu-Host.dmg': 'another image' } }, /does not hold the files that the release workflow has signed/],
+    [{ draft: { 'more.dmg': 'one more' } }, /does not hold the files that the release workflow has signed/],
     [{ latest: 'mac-v1.11.0' }, /mac-v1\.11\.0 is offered already, and it is newer/],
   ];
   for (const [change, why] of wrong) {
