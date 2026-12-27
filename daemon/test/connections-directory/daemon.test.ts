@@ -21,12 +21,12 @@ const use = turn('tool_call', { op: 'call', name: TOOL, operation: 'call', args:
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
 /** As `until`, for what only the daemon can answer. */
-async function soon(what: string, done: () => Promise<boolean>, said = () => ''): Promise<void> {
-  for (let i = 0; i < 1200; i += 1) {
+async function soon(what: string, done: () => Promise<boolean>): Promise<void> {
+  for (let i = 0; i < 400; i += 1) {
     if (await done()) return;
     await new Promise((r) => setTimeout(r, 25));
   }
-  assert.fail(`waited in vain for ${what}: ${said()}`);
+  assert.fail(`waited in vain for ${what}`);
 }
 
 const offer = turn('tool_call', {
@@ -120,17 +120,9 @@ test('daemon.directory: a daemon that stops while the sheet waits ends the acces
   d.phone.drop();
   const next = await d.asProcess();
   assert.equal(desk.auth.alive(sam).length, 0);
-  t.diagnostic(JSON.stringify(await owner.accounts()));
-  await soon(
-    'the end of the row',
-    async () => (await owner.accounts()).length === 0,
-    () =>
-      next
-        .lines()
-        .filter((l) => !l.includes('gateway.request'))
-        .slice(-40)
-        .join('\n'),
-  );
+  // The modules of a real daemon begin one after the other, and the connectors are among the last.
+  await next.logged('module.ready', { module: 'mcp' });
+  await soon('the end of the row', async () => (await owner.accounts()).length === 0);
   assert.equal(next.helper.secrets.has(`connector.${id}`), false);
   // While it runs, it keeps its database to itself.
   d.phone.drop();
