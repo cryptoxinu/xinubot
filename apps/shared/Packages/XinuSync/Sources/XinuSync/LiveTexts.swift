@@ -60,9 +60,13 @@ public final class LiveText: Identifiable {
 @MainActor @Observable
 public final class LiveTexts {
   public private(set) var byThread: [ThreadId: LiveText] = [:]
+  /// The run that came of each message that went from here since the app began. The record of the message does not say.
+  public private(set) var runs: [ClientOpId: RunId] = [:]
   @ObservationIgnored private let frame: Duration
 
   public init(frame: Duration = .milliseconds(33)) { self.frame = frame }
+
+  func began(_ run: RunId, by message: ClientOpId) { runs[message] = run }
 
   func add(_ delta: MessageDelta, thread: ThreadId) {
     if delta.restart == true {
