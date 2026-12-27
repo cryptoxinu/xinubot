@@ -83,6 +83,10 @@ export const filesOf = (d: TeachDay): Map<string, string | null> => {
 /** Nothing had to be typed, filled in or allowed, and nothing broke. */
 export function neededNothing(d: TeachDay): void {
   assert.deepEqual(d.rows("SELECT kind, body FROM cards WHERE kind <> 'notice'"), []);
+  brokeNothing(d);
+}
+
+export function brokeNothing(d: TeachDay): void {
   assert.deepEqual(
     d.lines.filter((l) => l.includes('"level":"error"') && !l.includes('claude-plan')),
     [],
