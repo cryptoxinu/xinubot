@@ -447,8 +447,8 @@ export class RecordStore {
       throw new XinuError('policy_blocked', 'the owner has written in this row, so only they remove it', {
         reason: 'owner_values',
       });
-    if (!isOwner(w.origin) && fromOutside && c.slug === TRIPS)
-      throw new XinuError('policy_blocked', 'after a text from outside only the owner removes a booking', {
+    if (c.slug === TRIPS && (!isOwner(w.origin) || w.deviceId === undefined))
+      throw new XinuError('policy_blocked', 'only the owner removes a booking from their device', {
         reason: 'booking',
       });
     const { rev } = this.revise(t, {

@@ -5,6 +5,7 @@ import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { keyFieldsOf } from './receipts.ts';
+import { TRIPS } from './domains.ts';
 import {
   type Revision,
   countRows,
@@ -17,7 +18,8 @@ import {
   revisionsOf,
 } from './rows.ts';
 import { type By, type Keys, type RecordStore, inTheWay, withValues } from './store.ts';
-import type { Collection, Evidence, RowOf, Written } from './types.ts';
+import { restoreTripCards } from './trip-card.ts';
+import { type Collection, type Evidence, type RowOf, type Written, textOf } from './types.ts';
 
 /** The newest that is neither undone nor an Undo itself: what Undo would take back now. */
 export function nextToUndo(revisions: readonly Revision[]): Revision | null {
@@ -159,6 +161,7 @@ export class Undo {
       ...{ changeId: w.changeId, deviceId: w.deviceId },
     });
     t.prepare('UPDATE record_history SET undone_by = ? WHERE id = ?').run([revision, last.id]);
+    if (last.after === null && c?.slug === TRIPS) restoreTripCards(t, c, textOf(data['trip']), row.id);
     return { id: row.id, rev, change: wasThere ? (last.after === null ? 'added' : 'changed') : 'removed' };
   }
 

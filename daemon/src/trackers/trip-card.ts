@@ -6,6 +6,7 @@ import { type Gap, gapsOf } from './gaps.ts';
 import { labelsOfRows } from './query.ts';
 import { findCollection, liveRows, maySee } from './rows.ts';
 import { type Segment, type When, dayOfWhen, hourOfWhen, ofTrip, segmentOf } from './segments.ts';
+import type { Collection } from './types.ts';
 import { folded } from './values.ts';
 
 /** A journey as its card shows it, by code (rule 27). */
@@ -25,7 +26,7 @@ function shownWhen(s: Segment, when: When | null): Json {
 }
 const partOf = (s: Segment): TripSegment => ({
   ...{
-    recordId: s.id as TripSegment['recordId'],
+    recordId: s.id,
     kind: s.kind,
     provider: s.provider,
     reference: s.reference,
@@ -74,6 +75,35 @@ export function putTrip(t: Tx, { threadId, runId }: { threadId: string; runId: s
   for (const id of openCards(t, threadId, trip.card.trip)) t.updateCard(id, { state: 'superseded' });
   return t.putCard({ threadId, runId, kind: 'trip', body: trip.card, createdBy: 'bot', labels: trip.labels });
 }
+
+/** Undo of a removal. A superseded card is final, so replace it only where it last showed this segment alone. */
+export function restoreTripCards(t: Tx, c: Collection, name: string, recordId: string): void {
+  if (name === '') return;
+  const cards = t
+    .prepare(
+      `SELECT c.thread_id, h.bot, c.state, c.body ->> 'trip' AS name,
+              json_array_length(c.body, '$.segments') AS parts, c.body ->> '$.segments[0].recordId' AS segment
+       FROM cards c JOIN threads h ON h.id = c.thread_id
+       WHERE h.space = ? AND c.kind = 'trip' ORDER BY c.rowid DESC`,
+    )
+    .all([c.space]);
+  const seen = new Set<string>();
+  const threads: string[] = [];
+  for (const row of cards) {
+    const thread = String(row['thread_id']);
+    if (seen.has(thread) || folded(String(row['name'])) !== folded(name)) continue;
+    // A newer open or dismissed card takes precedence over every older copy in this chat.
+    seen.add(thread);
+    if (row['state'] !== 'superseded' || row['parts'] !== 1 || row['segment'] !== recordId) continue;
+    if (maySee(t, c, String(row['bot']))) threads.push(thread);
+  }
+  if (threads.length === 0) return;
+  const trip = tripOf(t, c.space, name);
+  if (trip === null) return;
+  for (const threadId of threads)
+    t.putCard({ threadId, kind: 'trip', body: trip.card, createdBy: 'bot', labels: trip.labels });
+}
+
 /** An edit, a decision or an Undo has no chat of its own. Refresh only cards already shown in this space. */
 export function refreshTrips(t: Tx, space: string, before: string, after: string): void {
   const names = new Set([before, after].filter(Boolean).map(folded));
