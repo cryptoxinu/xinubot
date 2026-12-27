@@ -22,6 +22,7 @@ import { ClaudePlanRuntime } from '../claude-plan/runtime.ts';
 import { signedTrains } from '../claude-plan/trains.ts';
 import { Contexts } from '../context.ts';
 import { PictureReader } from '../picture-reader.ts';
+import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane } from '../runtimes.ts';
 import type { AgentRuntime } from '../types.ts';
@@ -63,6 +64,10 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
     wire(h: Host) {
       const { clock } = h;
       const store = (): Host['store'] => h.store;
+      // The same leave engine as the Claude plan (R-637): one engine, no rule of its own for Codex. On start a marked
+      // held turn counts as used and one without the mark is given back (point 9).
+      const planLeaves = new PlanLeaves({ store: () => h.store, clock });
+      h.store.tx((t) => planLeaves.recover(t));
       const files = new Installer({
         ...{ name: 'codex_plan', dataDir: o.folder, pins, platform, log: () => h.log },
         fetch: o.fetchTarball ?? guardedFetch(h, 'runtime:codex-install'),
@@ -159,6 +164,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
             allowed: (chain, policy) => h.port('allowedChain')(chain, policy),
             billing,
           },
+          planLeaves,
           loginDir: (account) => logins.folder(account),
           begins: (account, end) => logins.begins(account, end),
           // The start of the program makes the folder that it works in. This one stays empty, and goes with the session.

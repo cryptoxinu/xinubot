@@ -23,6 +23,7 @@ import { planSignInOf } from '../../models/profiles.ts';
 import type { AllowedChain, ModelRef } from '../../models/types.ts';
 import { Contexts } from '../context.ts';
 import { PictureReader } from '../picture-reader.ts';
+import { PlanLeaves } from '../plan-leaves.ts';
 import { PlanLogins } from '../plan-logins.ts';
 import { registerPlanLane, registerRuntime } from '../runtimes.ts';
 import type { AgentRuntime } from '../types.ts';
@@ -146,6 +147,10 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         // signed statement it stays unproven and admission refuses, so the lane never spends real dollars by surprise.
         billing: o.billing ?? signedBilling(() => h.store),
       };
+      // The one engine both plans share (R-637). On start, a held turn with its mark counts as used, one without is
+      // given back (point 9), so a kill between the mark and the answer neither loses a turn nor sends it twice.
+      const planLeaves = new PlanLeaves({ store: () => h.store, clock: h.clock });
+      h.store.tx((t) => planLeaves.recover(t));
 
       /**
        * Every plan is billed under a slug of its own, and a key of the vendor can hold the slug `anthropic`. So the slug
@@ -182,6 +187,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
             first === undefined
               ? admit
               : { ...admit, subscriptionProvider: providerOf(first.profile ?? first.provider) },
+          planLeaves,
           loginDir: (profile) => signIns.folder(profile),
           begins: (profile, end) => signIns.begins(profile, end),
           workDir,

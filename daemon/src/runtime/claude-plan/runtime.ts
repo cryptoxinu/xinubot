@@ -54,7 +54,8 @@ import type { PictureReader } from '../picture-reader.ts';
 import { noteReader, picturesIn, readAs } from '../pictures.ts';
 import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
-import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
+import { type AdmitDeps, type LeaveDecision, type TurnFacts, admit, needsLeave } from './admission.ts';
+import type { LeaveRefusal, PlanLeaves, ReservedTurn } from '../plan-leaves.ts';
 import { accountDiffers } from './billing.ts';
 import { HANDOVER_MAX_CHARS, buildHandover, systemPromptOf } from './handover.ts';
 import { toolGate } from './gate.ts';
@@ -137,6 +138,12 @@ export interface RuntimeDeps {
   startupMs?: number | undefined;
   /** What makes a turn admissible on the subscription: provider, space policy and live billing (A4, A7). */
   admit: AdmitDeps;
+  /**
+   * The owner's signed leaves (R-637). Present for both plans, so the one engine decides for Claude and Codex alike. A
+   * turn that needs a leave (not an attended root owner turn) is reserved before the prompt and marked right before it
+   * leaves; without this the lane runs attended owner turns alone, as it did before R-637. Absent in older tests.
+   */
+  planLeaves?: PlanLeaves | undefined;
   /**
    * Says that a run is about to work with this sign-in, and how it is ended when the owner takes the sign-in away. It
    * gives back what is to be called once the run is over, and throws when the sign-in is on its way out (LN-42).
@@ -265,6 +272,22 @@ interface Turn {
   cost: number;
 }
 
+/** Why no plan turn is available, in the owner's words, for the `provider_not_allowed` the run falls back on. */
+function leaveRefusal(refused: LeaveRefusal): string {
+  switch (refused) {
+    case 'foreign_origin':
+      return 'only the owner’s own work runs on a plan by a leave';
+    case 'share_used':
+      return 'the leave’s turns for the day are used up';
+    case 'account_changed':
+      return 'the plan sign-in is another account now';
+    case 'waits':
+      return 'the owner is being answered on this sign-in';
+    default:
+      return 'no signed leave covers this run';
+  }
+}
+
 export class ClaudePlanRuntime implements AgentRuntime {
   readonly #deps: RuntimeDeps;
   readonly #log: string;
@@ -301,6 +324,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #toolParts: Part[] = [];
   /** The turn in flight, so each tool call can be written into its open step as it finishes (LN-8), not only at close. */
   #current: Turn | null = null;
+  /** The plan-leave turn reserved for this send, and whether its prompt was marked as sent (R-637 points 5, 6, 9). */
+  #planTurn: ReservedTurn | null = null;
+  #planSent = false;
   /** The idle deadline: it fires if the child sends no frame for `idleMs`, failing the turn as stalled (N8). */
   #idle: { cancel(): void } | null = null;
   /** The grace timer that force-closes a child that did not stop on its own after an owner interrupt (N8). */
@@ -484,17 +510,52 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
   /** The facts admission reads for this turn, from the spec chain and the live run. */
   #factsFor(ctx: RunContext): TurnFacts {
-    const { spec } = this.#here();
+    const { spec, plan } = this.#here();
     const chosen = spec.chain[0];
     if (chosen === undefined) throw new XinuError('invalid_argument', 'claude-plan turn with an empty chain');
-    return {
+    const base: TurnFacts = {
       attended: ctx.run.attended,
       parentId: ctx.run.parentId ?? null,
+      origin: ctx.run.origin,
       // The provider the resolver chose for this turn; admission checks it against the one this lane serves.
       provider: chosen.provider,
       refs: spec.chain,
       policy: this.#policy(ctx),
     };
+    // An attended root owner turn needs no leave (R-637 point 1); every other turn carries the `look` decision, or the
+    // standing reservation once this turn has one, so re-checking admission after the reservation takes no second turn.
+    return needsLeave(base) ? { ...base, turn: this.#leaveDecision(ctx, plan.profile) } : base;
+  }
+
+  /** Whether a leave covers this non-exempt turn: the live reservation if held, else a read-only `look` (point 5). */
+  #leaveDecision(ctx: RunContext, account: string): LeaveDecision {
+    if (this.#planTurn !== null) return { ok: true };
+    if (ctx.run.origin !== 'owner') return { refused: 'foreign_origin' };
+    const covers = this.#deps.planLeaves?.probe({ id: ctx.run.id, attended: ctx.run.attended }, account) ?? false;
+    return covers ? { ok: true } : { refused: 'no_leave' };
+  }
+
+  /** Reserves the plan turn for a non-exempt run. Null to go on; a done event when no leave covers it now. */
+  #reservePlan(ctx: RunContext, turn: Turn): RuntimeEvent | null {
+    const leaves = this.#deps.planLeaves;
+    const exempt = !needsLeave({
+      attended: ctx.run.attended,
+      parentId: ctx.run.parentId ?? null,
+      origin: ctx.run.origin,
+    });
+    if (leaves === undefined || exempt) return null;
+    const res = leaves.reserve({
+      runId: ctx.run.id,
+      stepId: turn.stepId,
+      attempt: 0,
+      account: this.#here().plan.profile,
+      attended: ctx.run.attended,
+    });
+    if ('turn' in res) {
+      this.#planTurn = res.turn;
+      return null;
+    }
+    return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', leaveRefusal(res.refused)) };
   }
 
   #policy(ctx: RunContext): ContextPolicy {
@@ -580,6 +641,15 @@ export class ClaudePlanRuntime implements AgentRuntime {
     let promotion: { record: Entry[]; live: Entry[] } | null = null;
     const tail = await this.#deps.contexts.tail(spec.threadId);
     if (tail !== null && tail.runId === ctx.run.id) {
+      // A plan turn whose prompt was marked as sent is not taken up again after a restart (R-637 point 9): not under
+      // this step, not under a new one. Its prompt reached the vendor, so re-sending it would spend a second turn and
+      // ask the owner twice. What its tools did stays; the run ends interrupted, and the owner's "Run it again" starts a
+      // fresh run by their own tap. `recover` has already counted that turn as used. Owner-attended turns are untouched
+      // (this path is reached only for a run that needed a leave).
+      if (!isAnswered(tail.step) && (this.#deps.planLeaves?.lastSent(ctx.run.id) ?? false)) {
+        yield { type: 'done', reason: 'interrupted' };
+        return;
+      }
       if (!isAnswered(tail.step))
         promotion = splitAsked(spec.history, ctx.run.id, await this.#deps.contexts.open(ctx.run.id));
       else if (input.input.length === 0 && this.#steered.length === 0 && resumed.length === 0) {
@@ -601,6 +671,15 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // the step's own input is what is new alone — the promoted words are pushed below but not re-stored (EN-18).
     const turn = this.#begin(input, ctx, resumed);
     this.#current = turn;
+    // A turn that needs a leave is reserved now, by its identity (run, step, attempt), before the prompt (R-637 point
+    // 5). A refusal hands the run to its next model. Done here, the standing reservation makes the admission re-check
+    // below take no second turn.
+    const noLeave = this.#reservePlan(ctx, turn);
+    if (noLeave !== null) {
+      this.#close(turn, 'failed', null);
+      yield noLeave;
+      return;
+    }
     // The new input carries its own labels; a space it widened to may forbid this provider, so admission runs once
     // more now that those labels are known, before any prompt leaves (audit N6).
     const after = admit(this.#factsFor(ctx), this.#deps.admit);
@@ -721,12 +800,25 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #heldBack(ctx: RunContext, signal: AbortSignal): Extract<RuntimeEvent, { type: 'done' }> | null {
     if (signal.aborted) return { type: 'done', reason: 'interrupted' };
     const decision = admit(this.#factsFor(ctx), this.#deps.admit);
-    if (decision.ok) return null;
-    return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', decision.reason) };
+    if (!decision.ok) return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', decision.reason) };
+    // The durable mark, right before the prompt leaves (R-637 point 6): it looks once more and only then may the prompt
+    // go out. A leave taken back, narrowed below what is used, or a sign-in that is another account by now sends nothing.
+    if (this.#planTurn !== null) {
+      const marked = this.#deps.planLeaves?.send(this.#planTurn.id, this.#here().plan.profile) ?? { ok: true };
+      if ('refused' in marked) {
+        if (marked.refused === 'waits') this.#deps.planLeaves?.release(this.#planTurn.id);
+        this.#planTurn = null;
+        return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', leaveRefusal(marked.refused)) };
+      }
+      this.#planSent = true;
+    }
+    return null;
   }
 
   #resetTurn(): void {
     this.#queue = new EventQueue();
+    this.#planTurn = null;
+    this.#planSent = false;
     this.#textIndex = 0;
     this.#toolParts = [];
     this.#pendingWait = null;
@@ -1788,6 +1880,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
     hold?: Pick<Held, 'by' | 'shows'>,
   ): Held | null {
     this.#current = null;
+    // The plan-leave turn: used once its prompt was marked as sent (R-637 point 6), given back when nothing left (point
+    // 9's live counterpart). A kill before this leaves it held, which a restart settles by the same rule (`recover`).
+    if (this.#planTurn !== null) {
+      if (this.#planSent) this.#deps.planLeaves?.settle(this.#planTurn.id);
+      else this.#deps.planLeaves?.release(this.#planTurn.id);
+      this.#planTurn = null;
+    }
     const { ctx, stepId } = turn;
     if (turn.ticket !== null) {
       const usage: NewUsage | null =
