@@ -421,6 +421,25 @@ test('files.late: what Xinu Host still writes for one that was cut off does not 
   assert.deepEqual([written, x.hands], [1, []]);
 });
 
+test('files.tidy: what an earlier daemon left goes, and what is on its way by then stays', async (t) => {
+  const x = await begin(t);
+  const { ORDER, guest } = x;
+  const { gen } = await x.files.list(ORDER);
+  let tidied: Promise<void> | null = null;
+  guest.carrying = async () => {
+    tidied = x.files.tidy();
+    for (let i = 0; i < 500 && x.hands.length > 0; i += 1) await new Promise(setImmediate);
+  };
+  await x.files.put(ORDER, gen, { name: 'b.txt', data: TEXT, sha256: wholeOf(TEXT).sha256 });
+  assert.ok(guest.folder.has('b.txt'));
+  await tidied;
+  writeFileSync(join(x.lab.x.dir.root, 'run', HANDS, '00000000-0000-4000-8000-000000000007'), 'half');
+  assert.equal(x.hands.length, 1);
+  await x.files.tidy();
+  assert.deepEqual(x.hands, []);
+  assert.equal((await x.files.list(ORDER)).files.length, 1, 'and whose each file is stays known');
+});
+
 test('files.limit_below: Xinu Host is told how much may come', async (t) => {
   const x = await begin(t);
   const { ORDER, guest } = x;

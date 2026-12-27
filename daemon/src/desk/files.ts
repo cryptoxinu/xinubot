@@ -14,12 +14,14 @@ import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import type { GuestNode } from './guest-node.ts';
 import type { MacLife } from './lifecycle.ts';
-import { type Holder, NAMES, Names } from './names.ts';
+import { type Holder, Names } from './names.ts';
 import { macId } from './source.ts';
 
 /** Where a file lies on its way, below `run/`. Xinu Host knows the place by itself, and a message only names the file. */
 export const HANDS = 'mac-files';
 const RUN = /^run_[0-9A-Z]{26}$/;
+/** What `randomUUID` gives: the name of a file on its way. */
+const HAND = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const NAME_BYTES = 255;
 const PIECE = 1024 * 1024;
 /** Beginning of a file, for its kind. */
@@ -109,11 +111,14 @@ export class GuestFiles {
   cut(by: 'owner' | 'away'): void {
     for (const cut of this.#cuts) cut(by);
   }
-  /** What an earlier process has left on its way. */
-  async tidy(): Promise<void> {
+  /** What an earlier process has left on its way. The first file may be on its way before it is asked for this. */
+  tidy(): Promise<void> {
+    return this.#next(() => this.#clear());
+  }
+  async #clear(): Promise<void> {
     const left = await readdir(this.#hands).catch(() => []);
     for (const name of left)
-      if (name !== NAMES) await rm(join(this.#hands, name), { recursive: true, force: true });
+      if (HAND.test(name)) await rm(join(this.#hands, name), { recursive: true, force: true });
   }
 
   list(o: GuestOrder): Promise<GuestFolder> {
@@ -287,7 +292,7 @@ export class GuestFiles {
       return call;
     };
     // Only one is on its way at a time.
-    await this.tidy();
+    await this.#clear();
     await mkdir(this.#hands, { recursive: true, mode: 0o700 });
     try {
       return await work({ hand, path, sent });

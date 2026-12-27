@@ -6,7 +6,7 @@ import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
 
 /** Beside the files on their way, so a purge searches it with them. */
-export const NAMES = 'names.json';
+const NAMES = 'names.json';
 
 /** A run that holds the bot's own Mac, and by which lease. */
 export interface Holder {
