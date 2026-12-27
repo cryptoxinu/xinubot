@@ -51,9 +51,10 @@ const filesIn = (folder: string): Buffer[] =>
     .map((path) => readFileSync(path));
 
 test('try.stripped: every column that can hold a key is in a table that goes, or is known to open nothing', () => {
-  // The names of things, and signatures of the owner, which prove a rule and open nothing without their key.
+  // The names of things, digests such as `app_key`, and signatures of the owner, which prove a rule and open nothing
+  // without their key.
   const HARMLESS =
-    /^(?:key|key_id|sign_key_id|target_key|idempotency_key|title_key|next_key|trigger_key|dedupe_key|signature|with_signature|tokens|most_tokens_a_byte)$/;
+    /^(?:key|key_id|sign_key_id|target_key|idempotency_key|title_key|next_key|trigger_key|dedupe_key|app_key|signature|with_signature|tokens|most_tokens_a_byte)$/;
   // `strip` writes these anew.
   const ANEW = ['devices.sign_pub', 'devices.link_pub', 'accounts.identity_key'];
   // The half that everybody may know. It proves what the owner has signed, and signs nothing.
@@ -179,8 +180,11 @@ test('try.copy: a file that is swept away meanwhile makes the copy begin again, 
   await d.phone.call('POST', '/blobs', bytes);
   const { blobs } = dataDir(d.root);
   await until('its place', () => existsSync(join(blobs, sha)));
+  // The store alone counts what refers to a file, so this is written beside it.
+  const beside = new DatabaseSync(dataDir(d.root).database, { timeout: 5_000 });
+  t.after(() => beside.close());
   const isKept = (refs: number): void =>
-    d.store.tx((tx) => void tx.prepare('UPDATE blobs SET refs = ? WHERE sha256 = ?').run([refs, sha]));
+    void beside.prepare('UPDATE blobs SET refs = ? WHERE sha256 = ?').run(refs, sha);
   isKept(1);
   renameSync(join(blobs, sha), join(blobs, 'away'));
 
@@ -207,16 +211,16 @@ test('try.copy: at each step it is looked whether somebody still wants it, and w
   const d = await wholeDaemon(t, []);
   await hasBots(d);
   let steps = 0;
-  await copied(t, d, { room: async () => void (steps += 1) });
+  await copied(t, d, { room: () => Promise.resolve(void (steps += 1)) });
   assert.ok(steps >= 3, String(steps));
   for (let last = 1; last <= steps; last += 1) {
     let n = 0;
-    const room = async (): Promise<void> => {
-      if ((n += 1) === last) throw noRoom();
-    };
+    const room = (): Promise<void> => ((n += 1) === last ? Promise.reject(noRoom()) : Promise.resolve());
+    // As the real daemon does before it makes the next one.
+    await new TryFolder(d.root).remove();
     await assert.rejects(copied(t, d, { room }), { details: { reason: 'no_room' } });
     let left = last;
-    const ends = async (): Promise<void> => void (left -= 1);
+    const ends = (): Promise<void> => Promise.resolve(void (left -= 1));
     await assert.rejects(copied(t, d, { room: ends, goesOn: () => left > 0 }), {
       details: { reason: 'ended' },
     });

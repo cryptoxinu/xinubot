@@ -240,7 +240,10 @@ test('try.door: a pause ends the question under way, and no other model is asked
 test('try.door: a model that is asked too much is left alone for a minute', async (t) => {
   let isTired = true;
   const { seen, clock, ask } = await door(t, async function* (req) {
-    if (!isTired) return yield* costs(1)(req);
+    if (!isTired) {
+      yield* costs(1)(req);
+      return;
+    }
     yield {
       type: 'error',
       code: 'provider_capacity',

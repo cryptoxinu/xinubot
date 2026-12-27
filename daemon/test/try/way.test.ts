@@ -8,6 +8,7 @@ import { newKey } from '@xinu/proto/keys';
 import { PROTOCOL } from '@xinu/proto/wire';
 import { WebSocket, WebSocketServer } from 'ws';
 import { systemClock } from '../../src/clock.ts';
+import { textOf } from '../../src/gateway/stream.ts';
 import { Way } from '../../src/try/way.ts';
 import { until } from '../support/model-lab.ts';
 import { onEnd } from '../support/on-end.ts';
@@ -26,7 +27,7 @@ async function other(
   const http = createServer((_, res) => res.end(snapshot));
   const streams = new WebSocketServer({ server: http });
   streams.on('connection', (ws) => {
-    ws.on('message', (data) => heard.push(String(data as Buffer)));
+    ws.on('message', (data) => heard.push(textOf(data)));
     ws.on('error', () => undefined);
     ws.send(first);
   });

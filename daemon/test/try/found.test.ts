@@ -135,7 +135,7 @@ async function halfMade(
 for (const at of [3, 4, 5])
   test(`try.found: "Delete" while the copy is made ends it at the next step, and the bots answer meanwhile (${at})`, async (t) => {
     const { d, goesOn, told } = await halfMade(t, at);
-    assert.equal(await d.ask(await d.thread(), 'Are you there?'), 'done');
+    assert.equal(await d.ask(await d.thread(), 'Are you there?'), 'succeeded');
     await deleted(d);
     assert.equal((await tryStatus(d.phone)).state, 'removing');
     goesOn();
@@ -216,7 +216,7 @@ test('try.found: a limit of the model that a try-out runs into holds back no que
   await until('the try-out has asked', () => asked.some((text) => text.includes('And by bus?')), 30_000);
   await until('it was told', () => noteOf(d).heldMicro === 0);
   const before = asked.length;
-  assert.equal(await d.ask(thread, 'And by boat?'), 'done');
+  assert.equal(await d.ask(thread, 'And by boat?'), 'succeeded');
   assert.ok(asked.slice(before).some((text) => text.includes('And by boat?')));
   assert.deepEqual(d.rows("SELECT count(*) AS n FROM events WHERE type = 'health.changed'"), health);
 });

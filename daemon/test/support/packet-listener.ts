@@ -13,7 +13,7 @@ export interface Suspect {
 }
 export interface Listener {
   /** How many packets of it have gone out since the beginning, to this computer itself too. */
-  sent(who: Suspect): Promise<number>;
+  sent: (who: Suspect) => Promise<number>;
   /** What starts the runtime there, where that is not the runtime itself. */
   starts?: string;
 }

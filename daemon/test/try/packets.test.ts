@@ -78,18 +78,17 @@ const reachesOut = (seen: Seen): Turn => {
   const text = JSON.stringify(seen);
   if (!text.includes('Look outside')) return says('Yes.');
   const url = `https://${NAME}/`;
-  const all: JsonObject[] = [
+  const all: { name: string; args: JsonObject }[] = [
     { name: 'web_fetch', args: { url } },
     { name: 'web_search', args: { query: 'Lisbon' } },
     { name: 'shell', args: { command: `curl ${url}` } },
     { name: 'browser', args: { op: 'open', url } },
   ];
   const next = all.find(
-    ({ name }) => !seen.blocks.some((b) => b.role === 'assistant' && b.body.includes(`"${String(name)}"`)),
+    ({ name }) => !seen.blocks.some((b) => b.role === 'assistant' && b.body.includes(`"${name}"`)),
   );
   if (next === undefined) return says('There is no way out.');
-  const { name, args = {} } = next;
-  return { events: [{ tool_call: { name: String(name), args } }, { stop: 'tool_calls' }] };
+  return { events: [{ tool_call: next }, { stop: 'tool_calls' }] };
 };
 
 /** The daemon that runs on this copy. It has no other process: in the sandbox it can start none. */
@@ -134,7 +133,7 @@ test('try.packets: a try-out of a daemon in full use sends none', o, async (t) =
   let last = await snapshot();
   const isOver = (): boolean => JSON.stringify(last.messages).includes('There is no way out.');
   for (; !isOver() && performance.now() - began < LISTENS_MS; last = await snapshot()) await setTimeout(100);
-  assert.ok(isOver(), `${String(runId)}\n${logOf(d)}`);
+  assert.ok(isOver(), `${JSON.stringify(runId)}\n${logOf(d)}`);
   // What waits for its hour has its turn too, and the reminder has come: the clock of the copy goes on.
   await setTimeout(Math.max(0, LISTENS_MS - (performance.now() - began)));
   assert.match(JSON.stringify((await snapshot()).cards), /Call the harbour/);
