@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { format, parse } from '../documents/decimal.ts';
 import type { StoredResult } from '../tools/stored.ts';
 import { refuse } from './refuse.ts';
 import { type Values, textOf } from './types.ts';
@@ -48,21 +49,26 @@ export function requireMailFigure(body: string, ref: string, values: Values): vo
   const metric = folded(textOf(values['metric']));
   const period = folded(textOf(values['period']));
   const unit = folded(textOf(values['unit']));
-  const value = values['value'];
+  const raw = typeof values['value'] === 'number' ? String(values['value']) : '';
+  const decimal = parse(raw);
   if (
     !metric ||
     !period ||
     !unit ||
-    typeof value !== 'number' ||
+    decimal === null ||
     (values['source'] !== undefined && values['source'] !== ref)
   )
     return refuse('source', 'must identify a mail with the metric, period, value and unit');
-  const amounts = [`${value} ${unit}`, `${unit} ${value}`];
-  if (unit === '%') amounts.push(`${value}%`);
+  const amounts: string[] = [];
   const money = /^(eur|usd|gbp)(?: ([kmb]))?$/u.exec(unit);
-  if (money !== null) {
-    const sign = money[1] === 'eur' ? '€' : money[1] === 'gbp' ? '£' : 'USD ';
-    amounts.push(folded(`${sign}${value}${money[2] ?? ''}`));
+  // Mail may spell out the digits that JavaScript writes with an exponent.
+  for (const digits of new Set([raw, format(decimal)])) {
+    amounts.push(`${digits} ${unit}`, `${unit} ${digits}`);
+    if (unit === '%') amounts.push(`${digits}%`);
+    if (money !== null) {
+      const sign = money[1] === 'eur' ? '€' : money[1] === 'gbp' ? '£' : 'USD ';
+      amounts.push(folded(`${sign}${digits}${money[2] ?? ''}`));
+    }
   }
   const statements = new Set(
     amounts.flatMap((amount) => [

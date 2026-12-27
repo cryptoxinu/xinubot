@@ -166,3 +166,43 @@ test('daemon.metrics: a mail correction waits for the owner on both devices and 
   assert.match(quotes, /"quote":"0\.0000000000000001%, as of 31 December 2024"/);
   d.script.check();
 });
+
+test('daemon.metrics: a plain decimal in mail survives approval and the model query', async (t) => {
+  const x = await mailDaemon(t, [], { spaces: ['personal', 'work'] });
+  const { d } = x;
+  const { phone } = d;
+  for (const name of ['bots', 'trackers']) assert.equal(await d.host.need(name), 'ready');
+  const { mail: account } = await x.connect('google', samAtWork, 'work');
+  const source = 'books-margin';
+  const as_of = '2024-12-31';
+  x.mails.box(samAtWork).put({
+    id: source,
+    at: Date.parse('2024-12-31T12:00:00Z'),
+    subject: 'Year-end margin',
+    text: 'Margin in December 2024 was 0.0000000000000001%.',
+  });
+  const ref = { account, threadId: source, messageId: source };
+  const margin = { metric: 'margin', period: key.period };
+  const values = { value: 1e-16, unit: '%' };
+  d.script.add(
+    calls('mail', { op: 'read', ref }),
+    calls('tracker', { op: 'upsert', collection, key: margin, values, source }),
+    says('The margin is ready for review.'),
+  );
+  assert.equal(await d.ask(await threadOf(d, 'primary', 'work'), 'Track the margin from mail.'), 'succeeded');
+
+  const { id, rev } = await rowOn(phone);
+  const fields = { ...margin, ...values, source };
+  const proposed = await review(phone, id, rev, { ...fields, as_of: null });
+  await decide(phone, { ...proposed, decision: 'change', values: { as_of } });
+  const draft = await rowOn(phone);
+  const history = (await phone.call('GET', `/records/${id}/history`)) as unknown as RecordHistoryAnswer;
+  assert.ok(
+    history.revisions[0]?.evidence.some((e) => e.field === 'value' && e.kind === 'mail' && e.ref === source),
+  );
+  const dated = await review(phone, id, draft.rev, { ...fields, as_of });
+  await decide(phone, { ...dated, decision: 'approve' });
+  assert.deepEqual((await rowOn(phone)).data, { ...fields, as_of, status: 'approved' });
+  assert.match(await query(d), /"quote":"0\.0000000000000001%, as of 31 December 2024"/);
+  d.script.check();
+});
