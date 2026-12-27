@@ -5,6 +5,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { Json, MessageBlock } from '@xinu/proto';
 import type { PicturePlace } from '../../../src/pictures/index.ts';
+import { type ModelsOptions, modelsModule } from '../../../src/models/module.ts';
 import { documentsModule } from '../../../src/documents/module.ts';
 import { dataDir } from '../../../src/store/datadir.ts';
 import { picturesModule } from '../../../src/pictures/module.ts';
@@ -17,6 +18,7 @@ import { ON_MAC } from '../../support/sandbox-lab.ts';
 import { textOf } from '../../support/loop-lab.ts';
 import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
 import type { SignIn } from '../../support/sign-in.ts';
+import { STANDS_FOR_VENDORS } from '../../support/stands-for-vendors.ts';
 import { typed } from '../../support/temp-store.ts';
 import { SEES } from '../../support/two-models.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
@@ -76,9 +78,11 @@ export async function pictureDaemon(
     folders?: true;
     /** What macOS marked as brought from outside. With it the owner can open folders too. */
     quarantined?: Quarantined;
+    /** The vendors that are known, and where they are. */
+    models?: ModelsOptions;
   } = {},
 ): Promise<PictureTest> {
-  const { blind, joined, folders, quarantined, ...more } = o;
+  const { blind, joined, folders, quarantined, models, ...more } = o;
   const eyes = new Eyes();
   const index = new IndexDouble();
   let place: PicturePlace | undefined;
@@ -86,15 +90,17 @@ export async function pictureDaemon(
     ...(blind === true ? {} : { sees: true }),
     ...{ ...more, fixtures: eyes.fixtures },
     swap: (m, folder) =>
-      m.name === 'core-tools' && quarantined !== undefined
-        ? coreToolsModule({ folder, volumes: oneDisk(), quarantined, toTrash: trashIn(folder) })
-        : m.name === 'documents' && ON_MAC.skip
-          ? documentsModule({ folder, sandbox: new PlainRunner() })
-          : m.name === 'pictures' && joined !== true
-            ? picturesModule({ folder, search: () => index, places: (_, p) => (place = p) })
-            : folders === true
-              ? onOneDisk(m, folder)
-              : m,
+      m.name === 'models' && models !== undefined
+        ? modelsModule({ ...STANDS_FOR_VENDORS, ...models })
+        : m.name === 'core-tools' && quarantined !== undefined
+          ? coreToolsModule({ folder, volumes: oneDisk(), quarantined, toTrash: trashIn(folder) })
+          : m.name === 'documents' && ON_MAC.skip
+            ? documentsModule({ folder, sandbox: new PlainRunner() })
+            : m.name === 'pictures' && joined !== true
+              ? picturesModule({ folder, search: () => index, places: (_, p) => (place = p) })
+              : folders === true
+                ? onOneDisk(m, folder)
+                : m,
   });
   eyes.folder = dataDir(d.root).blobs;
   watch(d.script);
