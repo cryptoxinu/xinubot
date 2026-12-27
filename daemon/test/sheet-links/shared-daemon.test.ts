@@ -146,6 +146,11 @@ test('daemon.sheet_shared: a sheet that the owner shares is followed once they s
     d.notice('sheet_review').text,
     /Firm 6, Person 6: next step from “Call” to “Written by a stranger”/,
   );
+  // The people are still there, so it says no word of nobody else.
+  assert.match(
+    d.notice('sheet_review').text,
+    /^Somebody whom you had not signed for could open Orchard pipeline\. If/,
+  );
   assert.equal(await valueOf('Firm 6', 'next_step'), 'Call');
   await d.taps(d.notice('sheet_review').id, 'use_now');
   await isIn('Written by a stranger');

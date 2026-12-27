@@ -822,9 +822,12 @@ export class Follower implements SheetLinks {
     if (would.length === 0 || link.agreed === digest) return true;
     const [name, file] = [nameOf(c.slug), fileOf(link)];
     resolve(t, link.cardId);
+    const was = w.isShared
+      ? `Somebody whom you had not signed for could open ${file}`
+      : `Somebody else could open ${file} for a while, and now nobody else can`;
     const cardId = tell(t, link, {
       ...{ code: REVIEW, isFromOutside: true, actions: ['use_now', 'unfollow'] },
-      text: `Somebody else could open ${file} for a while, and now nobody else can. If ${name} goes on, this changes in it:\n${reviewOf(c, would)}\nSay yes only if all of it is right. Nothing was changed yet.`,
+      text: `${was}. If ${name} goes on, this changes in it:\n${reviewOf(c, would)}\nSay yes only if all of it is right. Nothing was changed yet.`,
     });
     // The version stays unseen, so that a yes finds it again.
     this.#put(t, { ...link, state: 'held', why: 'review', cardId, agreed: `?${digest}` });
