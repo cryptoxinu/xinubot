@@ -8,7 +8,8 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { ConnectionError } from '../../src/connections/oauth.ts';
 import { descriptorNow } from '../../src/connections/registry.ts';
 import { findRow, insertRow } from '../../src/connections/rows.ts';
-import type { ServiceAsk } from '../../src/connections/types.ts';
+import type { Connections } from '../../src/connections/service.ts';
+import type { ServiceAsk, ServiceSaid } from '../../src/connections/types.ts';
 import { XinuError } from '../../src/errors.ts';
 import { type NearAsk, driverOf } from '../../src/house/accounts.ts';
 import { adoptFrom } from '../../src/house/adopting.ts';
@@ -221,6 +222,10 @@ async function lampUnderWay(t: TestContext) {
     Promise.resolve({ result: 'sent' as const, also: [], at: h.clock.now() }),
   );
   const looks = t.mock.method(accounts, 'lookAnew', () => undefined).mock;
+  return { ...(await tappedLamp(h)), looks };
+}
+/** Puts the lamp into the house, with its connector and its account, and taps on it. */
+async function tappedLamp(h: Awaited<ReturnType<typeof fakeHouse>>) {
   const newId = idMaker(h.clock);
   const account = newId('acc');
   const part = h.store.tx((x) => {
@@ -229,7 +234,8 @@ async function lampUnderWay(t: TestContext) {
     keepOwn(x, d, { action: newId('act'), now, said: 'Lamp' });
     insertRow(x, h.clock, {
       ...{ id: account, space: 'personal', kind: 'house_maker', label: 'Lamp' },
-      ...{ state: 'ok', connection: null, config: {} },
+      ...{ state: 'ok', config: {} },
+      connection: { service: 'house_maker.own_desk_lamp', inForce: 1, since: now, deadlines: [] },
     });
     const { added } = adoptFrom(
       x,
@@ -246,7 +252,7 @@ async function lampUnderWay(t: TestContext) {
   await h.clock.advance(0);
   const isAsked = (): boolean => h.house.acts.isAsked(part.id, 'power');
   assert.equal(isAsked(), true);
-  return { h, part, account, looks, tap, isAsked };
+  return { h, part, account, tap, isAsked };
 }
 
 test('house.lifecycle.away: a pending connector act survives program loss but ends on leaving home', async (t) => {
@@ -272,6 +278,77 @@ test('house.lifecycle.unsure: home again after nobody knew the network, an act o
     looks.calls.map((c) => c.arguments as unknown[]),
     [[[account]]],
   );
+});
+
+/** Connections as far as an act and a look need it. `key`: waited for before anybody has the key of the account. */
+function played(key: { ready: Promise<void> }) {
+  const c = { entry: () => KEY };
+  return {
+    async use(_: string, __: string, fn: (c: unknown, s: AbortSignal) => Promise<unknown>) {
+      await key.ready;
+      return fn(c, new AbortController().signal);
+    },
+    noteSync: () => undefined,
+    reportFailure: () => undefined,
+  } as unknown as Connections;
+}
+
+test('house.lifecycle.key: an act whose key is still being fetched does not go out after leaving home and coming back', async (t) => {
+  const sign: Sign = {
+    type: 'wled',
+    name: 'lamp',
+    host: 'lamp',
+    address: '192.0.2.20',
+    port: 80,
+    text: { mac: MAC },
+  };
+  let starts = 0;
+  const near: NearSide = {
+    start: () => {
+      starts += 1;
+      return Promise.reject(new Error('no program in this test'));
+    },
+    stop: () => Promise.resolve(),
+  };
+  const fetched = Promise.withResolvers<void>();
+  const key = { ready: Promise.resolve() };
+  const h = await fakeHouse(t, { near, connections: () => played(key) });
+  h.isThere.push(sign);
+  key.ready = fetched.promise;
+  const { tap, isAsked } = await tappedLamp(h);
+  // The look that comes with the return is of now, and would start a program too. Its key never comes.
+  key.ready = new Promise(() => undefined);
+  h.host.moves('unknown');
+  h.host.moves('home');
+  assert.equal(isAsked(), false);
+  assert.equal((await h.house.ended(tap))[0]?.result, 'no_answer');
+  fetched.resolve();
+  for (let i = 0; i < 20; i++) await h.clock.advance(250);
+  assert.equal(starts, 0, 'nobody waits for this act any more');
+});
+
+test('house.lifecycle.look: home again the lamp is really asked, also when a look of before has not ended', async (t) => {
+  const looks: PromiseWithResolvers<ServiceSaid>[] = [];
+  t.mock.method(ByNear.prototype, 'ask', (_: string, __: ServiceAsk, what: NearAsk) => {
+    if (what === 'act') return new Promise(() => undefined);
+    const look = Promise.withResolvers<ServiceSaid>();
+    looks.push(look);
+    return look.promise;
+  });
+  const h = await fakeHouse(t, { near: NOBODY, connections: () => played({ ready: Promise.resolve() }) });
+  const { part, account } = await tappedLamp(h);
+  const reach = () => h.store.readTx((r) => readPart(r, part.id))?.reach;
+  h.house.accounts?.refresh([account]);
+  await until('the first look asks', () => looks.length === 1);
+  h.host.moves('unknown');
+  h.host.moves('home');
+  await until('it is asked again', () => looks.length === 2);
+  looks[1]?.resolve({ status: 200, body: { mac: MAC, name: 'Lamp', on: true } });
+  await until('it is there again', () => reach() === 'ok');
+  // The end of the look of before says nothing of now.
+  looks[0]?.reject(givenUp());
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reach(), 'ok');
 });
 
 test('house.near.may: no connector is for a hub, a lock, a thing of others or one that is not there alone', async (t) => {
@@ -385,7 +462,7 @@ function way(t: TestContext) {
     until = clock.elapsed() + 60_000,
   ) => {
     const q = { url: 'http://home.invalid/json/info', headers: { 'x-lamp-key': KEY }, ...more };
-    return by.ask(THING, q, what, until);
+    return by.ask(THING, q, what, until, home());
   };
   /** The cards that ask the owner, with their state. */
   const cards = () =>
@@ -595,6 +672,58 @@ test('house.near.moves: an address counts as its own once it was given the key, 
   assert.equal(cards().at(-1)?.state, 'superseded');
 });
 
+test('house.near.moves: each of many refused addresses is known for all of its day', async (t) => {
+  const { s, clock, ask, cards, says } = way(t);
+  const isAt = async (n: number): Promise<number> => {
+    s.places = [here(`192.0.2.${n}`)];
+    await assert.rejects(ask(), isRefused);
+    return cards().length;
+  };
+  await ask();
+  for (let n = 1; n <= 23; n++) {
+    assert.equal(await isAt(100 + n), n);
+    says(false);
+    await clock.advance(HOUR);
+  }
+  for (let n = 1; n <= 23; n++) assert.equal(await isAt(100 + n), 23, `address ${n} was refused today`);
+  await clock.advance(HOUR);
+  assert.equal(await isAt(101), 24, 'its day is over');
+});
+
+test('house.near.moves: what is kept of an address and cannot be read stops nothing, and the owner is asked anew', async (t) => {
+  const row = { is: sha256Hex('192.0.2.20'), ask: null, no: [] };
+  for (const kept of [
+    ...[JSON.stringify(row), '{"homes":', 'null', '[]', '{"homes":[]}'],
+    JSON.stringify({ homes: { [sha256Hex('home').slice(0, 16)]: row } }),
+  ])
+    await t.test(kept.slice(0, 24), async (own) => {
+      const { at, ask, by, store, cards, says } = way(own);
+      const put = (): void =>
+        store.tx((x) =>
+          x
+            .prepare('INSERT OR REPLACE INTO meta (key, value, created_at) VALUES (?, ?, 1)')
+            .run([`house_near:${THING}`, kept]),
+        );
+      put();
+      // Nobody can say where it was, so its key goes nowhere before a yes.
+      await assert.rejects(ask(), isRefused);
+      assert.deepEqual([at(), cards().length], [[], 1]);
+      says(true);
+      await ask();
+      assert.deepEqual(at(), ['192.0.2.20']);
+      put();
+      assert.equal(
+        store.tx((x) => by.answered(x, 'crd_other', true)),
+        null,
+      );
+      store.tx((x) => by.leave(x, THING));
+      const rest = store.readTx((r) =>
+        r.prepare("SELECT key FROM meta WHERE key GLOB 'house_near:*'").all([]),
+      );
+      assert.deepEqual(rest, []);
+    });
+});
+
 test('house.near.moves: of two first requests that heard two addresses only one gives the key away', async (t) => {
   const { s, at, ask, cards } = way(t);
   s.places = [here('192.0.2.20'), here('192.0.2.30')];
@@ -717,8 +846,8 @@ async function lampAtHome(t: TestContext) {
     ...{ on: false, asked: [] as { line: string; headers: IncomingHttpHeaders }[], port: 0 },
     /** Another one stands at its address when this is another. */
     mac: MAC,
-    /** It has power again, and its own page is all that it gives yet. */
-    isStarting: false,
+    /** It has power again, and this is all that it gives yet. */
+    starting: null as string | null,
   };
   const server = createServer((q, r) => {
     let body = '';
@@ -726,7 +855,7 @@ async function lampAtHome(t: TestContext) {
     q.on('end', () => {
       lamp.asked.push({ line: `${q.method} ${q.url}`, headers: q.headers });
       if (q.headers['x-lamp-key'] !== KEY) return void r.writeHead(401).end();
-      if (lamp.isStarting) return void r.writeHead(200).end('one moment');
+      if (lamp.starting !== null) return void r.writeHead(200).end(lamp.starting);
       if (q.method === 'PUT') lamp.on = (JSON.parse(body) as { on: boolean }).on;
       const said = q.method === 'PUT' ? { success: true } : { mac: lamp.mac, name: 'Desk lamp', on: lamp.on };
       r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(said));
@@ -907,23 +1036,29 @@ test('daemon.house_near: away from home its program ends, and back at home it is
   await until('it is there again', () => reach() === 'ok', 30_000);
 });
 
-test('daemon.house_near: after a loss of power it comes back by itself, and nobody is asked to sign in', async (t) => {
-  const { d, a, id, lamp, reach, reads } = await connectedLamp(t);
-  const cards = (): unknown[] => d.rows('SELECT id FROM cards ORDER BY id');
-  const before = cards();
-  lamp.isStarting = true;
-  await reads();
-  assert.equal(reach(), 'no_answer');
-  // It is asked again after a minute, and says as little.
-  const asked = lamp.asked.length;
-  await d.waited(61_000);
-  await until('it is asked again', () => lamp.asked.length > asked);
-  assert.equal((await a.view(id))?.words, 'working');
-  lamp.isStarting = false;
-  await d.waited(5 * 60_000 + 1_000);
-  await until('it is there again', () => reach() === 'ok');
-  assert.deepEqual(cards(), before);
-});
+for (const [what, starting] of [
+  ['its own page', 'one moment'],
+  ['a state without its name', '{"name":"Desk lamp","on":false}'],
+] as const)
+  test(`daemon.house_near: after a loss of power, with ${what} at first, it comes back by itself, and nobody is asked to sign in`, async (t) => {
+    const { d, a, id, lamp, part, reach, reads } = await connectedLamp(t);
+    const isMissed = () => now(d).parts.find((p) => p.id === part)?.limits.missed;
+    const cards = (): unknown[] => d.rows('SELECT id FROM cards ORDER BY id');
+    const before = cards();
+    lamp.starting = starting;
+    await reads();
+    assert.deepEqual([reach(), isMissed()], ['no_answer', undefined]);
+    // It is asked again after a minute, and says as little.
+    const asked = lamp.asked.length;
+    await d.waited(61_000);
+    await until('it is asked again', () => lamp.asked.length > asked);
+    assert.equal((await a.view(id))?.words, 'working');
+    assert.equal(isMissed(), undefined);
+    lamp.starting = null;
+    await d.waited(5 * 60_000 + 1_000);
+    await until('it is there again', () => reach() === 'ok');
+    assert.deepEqual(cards(), before);
+  });
 
 test('daemon.house_near: another thing in its place is not switched with its tile, and the one that comes back is', async (t) => {
   const { d, lamp, part, reads, tap } = await connectedLamp(t);
