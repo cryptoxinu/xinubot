@@ -71,7 +71,8 @@ import XinuProtocol
     let next = place.move(Self.grown, twice, oldest: "m1", isAtEnd: false) {
       KeptPlace.Row(id: "far above", at: 700)
     }
-    #expect(next == 690 + 6910)
+    let both: CGFloat = 690 + 6910
+    #expect(next == both)
     _ = place.move(
       twice, KeptPlace.Look(y: 7600, length: 10_900), oldest: "m1", isAtEnd: false)
     #expect(place.correct(KeptPlace.Row(id: "read", at: 800 + 6910 + 30)) == 30)
