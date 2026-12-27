@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import { documentsModule } from '../../src/documents/module.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
 import type { Typed } from '../support/fake-sheets.ts';
@@ -159,7 +158,11 @@ const edits = (fileId: string, baseTag: string): Turn =>
 async function atWork(
   t: TestContext,
   says: (seen: Seen) => Turn,
-): Promise<{ d: WholeDaemon; world: SheetsWorld; add: (id: string, rows: Typed[][]) => ReturnType<SheetsWorld['sheets']['add']> }> {
+): Promise<{
+  d: WholeDaemon;
+  world: SheetsWorld;
+  add: (id: string, rows: Typed[][]) => ReturnType<SheetsWorld['sheets']['add']>;
+}> {
   const web = await startFixtureWeb(t);
   const world = sheetsWorld(web);
   const d = await wholeDaemon(t, says, {
@@ -209,7 +212,7 @@ test('online.unseen: a sheet is changed only by a conversation that has read tha
   assert.deepEqual([two.batches.length, two.at('B2')], [1, 5], told.join('\n'));
 });
 
-test('online.unseen: a yes for a shared sheet is none once other people can open it, more or fewer', async (t) => {
+test('online.unseen: a yes for a shared sheet is none once other people can open it, also when they are fewer', async (t) => {
   let told: string[] = [];
   const x = await atWork(t, (seen) => {
     told = resultsIn(seen);

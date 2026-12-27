@@ -177,7 +177,15 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       });
       const online = new OnlineEditor({
         ...{ cloud: () => h.optional('cloudFiles'), files: parts, clock: h.clock },
-        ...{ parser, journal, reads, seen, stopping: stopping.signal, store: () => h.store, documents: editor },
+        ...{
+          parser,
+          journal,
+          reads,
+          seen,
+          stopping: stopping.signal,
+          store: () => h.store,
+          documents: editor,
+        },
         wantsProof: (account) => besides(h, 'documents.excel_proof', (signal) => proof.find(account, signal)),
       });
       reader = made;

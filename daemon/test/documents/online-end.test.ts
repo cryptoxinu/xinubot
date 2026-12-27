@@ -199,8 +199,9 @@ test('online.end: matching groceries without every carried balance do not belong
     if (first !== null) x.s.type('C7', first);
     x.s.type('A8', 'Jam');
     x.s.type('B8', 8);
-    // The counts settle the lookup, but the rows somebody typed must stay.
-    assert.equal(await lookedUp(x, actionId), 'applied');
+    // The counts settle the lookup. They stand below the rows above which they were to come, so it says no more than a
+    // part, and what somebody typed must stay.
+    assert.equal(await lookedUp(x, actionId), 'in_part');
     await nextRun(x);
     refusedWith(await x.undo(x.w, { editId }), 'conflict', /changed these rows since/);
     assert.deepEqual([x.sent(), x.s.batches.length, x.s.at('C6')], [1, 0, '=C5+B6']);

@@ -420,12 +420,7 @@ export class OnlineEditor {
     return texts.every((text) => addsOnlyGiven('', text, { given, isTable: false }));
   }
 
-  async #ask(
-    now: OnlineFile,
-    base: Base | null,
-    ask: OnlineAsk,
-    signal: AbortSignal,
-  ): Promise<OnlineAnswer> {
+  async #ask(now: OnlineFile, base: Base | null, ask: OnlineAsk, signal: AbortSignal): Promise<OnlineAnswer> {
     const files = { input: now, ...(base === null ? {} : { other: base }) };
     const { answer } = await this.#p.parser
       .work(files, { work: { is: 'online', ask }, signal })

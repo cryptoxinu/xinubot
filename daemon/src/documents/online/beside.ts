@@ -18,7 +18,12 @@ import type { OnlineReads } from './reads.ts';
 import { type OnlineFile, contentOf } from './source.ts';
 import { type Sight, untilSure } from './waiting.ts';
 
-const POINTS = ['online_copy_after_row', 'online_copy_sent', 'online_copy_taken', 'online_copy_ended'] as const;
+const POINTS = [
+  'online_copy_after_row',
+  'online_copy_sent',
+  'online_copy_taken',
+  'online_copy_ended',
+] as const;
 FAULT: defineFaultPoints('L45c', POINTS);
 
 /** A changed copy of a file at a service, worked out and checked. Nothing has gone out. */
@@ -152,7 +157,13 @@ export class Beside {
       ...(isPart ? ['what lies there now is not what was sent, so somebody has saved it since'] : []),
     ].join('; ');
     const answer: JsonObject = {
-      ...{ editId: id, state: isSame === true ? 'copy' : 'partial', name: made.name, account, fileId: made.fileId },
+      ...{
+        editId: id,
+        state: isSame === true ? 'copy' : 'partial',
+        name: made.name,
+        account,
+        fileId: made.fileId,
+      },
       ...(read === null ? {} : { tag: read.tag }),
       ...{ unchanged: file.name, why },
       ...(journal.hasCopyLike(copy.name, ctx.threadId, id) ? {} : { first: true }),

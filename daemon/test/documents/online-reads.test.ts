@@ -16,14 +16,16 @@ test('online.reads: what a conversation has read is known for thirty days, and g
   const clock = { now: () => x.p.clock.now() + ahead };
   const reads = new OnlineReads({ clock, store: () => store as Store });
   const { threadId } = x.w.ctx.run;
-  const account = String(x.source['account']);
-  const place = { account, fileId: String(x.source['fileId']) };
-  const nights = (): void =>
-    x.p.tx((tx) =>
-      tx
-        .prepare('INSERT OR REPLACE INTO meta (key, value, created_at) VALUES (?, ?, 0)')
-        .run([COUNTED, String(clock.now())]),
-    );
+  const place = { account: x.source['account'] as string, fileId: x.source['fileId'] as string };
+  const theirs = { ...place, account: 'acc_of_another' };
+  const nights = (): void => {
+    x.p.tx((tx) => {
+      tx.prepare('INSERT OR REPLACE INTO meta (key, value, created_at) VALUES (?, ?, 0)').run([
+        COUNTED,
+        String(clock.now()),
+      ]);
+    });
+  };
   assert.deepEqual(reads.of(threadId, place), [tag]);
   assert.deepEqual(reads.of(threadId, { ...place, fileId: 'another' }), []);
 
@@ -45,8 +47,8 @@ test('online.reads: what a conversation has read is known for thirty days, and g
   reads.tidy();
   assert.deepEqual(reads.of(threadId, place), []);
 
-  for (const of of [account, 'acc_of_another']) reads.note(threadId, { ...place, account: of }, tag);
-  x.p.tx((tx) => letGoOfInvitations(tx, [account]));
+  for (const at of [place, theirs]) reads.note(threadId, at, tag);
+  x.p.tx((tx) => letGoOfInvitations(tx, [place.account]));
   assert.deepEqual(reads.of(threadId, place), []);
-  assert.deepEqual(reads.of(threadId, { ...place, account: 'acc_of_another' }), [tag]);
+  assert.deepEqual(reads.of(threadId, theirs), [tag]);
 });

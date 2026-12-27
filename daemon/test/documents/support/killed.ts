@@ -37,7 +37,8 @@ export const DONE = /^done: (read_back|submitted)\. Now tell the owner that /;
 export const NO_UNDO =
   /undo is not possible here, and that the history of versions at the service has the file as it was$/;
 export const BESIDE = /a new file beside the old one, which is as it was, so there is nothing to undo$/;
-export const PART = /^only a part of it is there: .* tell the owner what is missing\. Now tell the owner that /;
+export const PART =
+  /^only a part of it is there: .* tell the owner what is missing\. Now tell the owner that /;
 export const NOT_DONE = 'tool_failed: it was not done';
 /** The run may go on before the look at the service is over. Then it says so, and claims nothing. */
 export const LOOKED_FOR = /^this has gone out, or was about to, and what came of it is being looked up\./;
