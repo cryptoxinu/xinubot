@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { DraftCard } from '@xinu/proto';
 import { EffectNotApplied, epochChanged } from '../../src/engine/module.ts';
-import { LeaseLost } from '../../src/engine/types.ts';
+import { LeaseLost, type LookedUp } from '../../src/engine/types.ts';
 import { Quoted, XinuError, errorFields, withMore } from '../../src/errors.ts';
 import { unread } from '../../src/runtime/input.ts';
 import { readOnce } from '../../src/tools/files/reading.ts';
 import { resultsFor } from '../../src/runtime/results.ts';
 import type { StoredStep } from '../../src/runtime/context.ts';
 import { provably } from '../../src/tools/files/parts.ts';
+import { Tools } from '../../src/tools/registry.ts';
+import { Gate } from '../../src/gateway/push/gate.ts';
+import { itemOfCard } from '../../src/gateway/push/words.ts';
+import { cardRecord } from '../../src/store/index.ts';
 import type { Tool, ToolContext, ToolResult } from '../../src/tools/types.ts';
 import { atWork, draftSend, rest, until } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
@@ -29,7 +33,7 @@ async function approved(
   does: Does,
   lookup?: Tool['lookup'],
 ) {
-  const more = lookup === undefined ? {} : { lookup };
+  const more = lookup === undefined ? {} : { lookup, about: 'your desk' };
   const x = await toolStart(t, [fakeTool('desk', { go: { effect, does } }, more)]);
   const w = await atWork(x);
   const asked = await x.call(w.ctx, 'desk', { op: 'go' });
@@ -580,7 +584,8 @@ test('executor.under_way: a run that goes on after a crash looks first, and is t
   ] as const) {
     // It takes its time, so the run is there before the answer.
     const lookup: Tool['lookup'] = () => rest(40).then(() => mode);
-    const x = await toolStart(t, [fakeTool('desk', { go: { effect: 'external_effect' } }, { lookup })]);
+    const more = { lookup, about: 'your desk' };
+    const x = await toolStart(t, [fakeTool('desk', { go: { effect: 'external_effect' } }, more)]);
     const w = await atWork(x);
     await x.call(w.ctx, 'desk', { op: 'go' });
     const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
@@ -594,54 +599,112 @@ test('executor.under_way: a run that goes on after a crash looks first, and is t
   }
 });
 
-test('executor.found: a look-up that lasts longer than the run waits for it is told to the run, and after that by a card', async (t) => {
+/** The action of a run whose call has said that it is still looked up. `found`: how that ends. */
+async function lookedUp<T extends LookedUp>(t: TestContext) {
+  const found = Promise.withResolvers<T>();
   const sleeper = { effect: 'external_effect', timeoutMs: 300_000 } as const;
+  const more = { about: 'your desk', lookup: () => found.promise };
+  const x = await toolStart(t, [fakeTool('desk', { go: sleeper }, more)]);
+  const w = await atWork(x);
+  await x.call(w.ctx, 'desk', { op: 'go' });
+  const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
+  x.approve(id);
+  x.tx((tx) => tx.prepare("UPDATE actions SET state = 'unconfirmed', state_reason = 'crash'").run([]));
+  const going = x.executor.resume({ ...w.ctx, resumed: { ref: '', by: 'crash' } });
+  await rest();
+  await x.clock.advance(61_000);
+  const [mine] = await going;
+  assert.match(textIn(mine?.result ?? words('')), LOOKED_UP);
+  return {
+    ...{ x, w },
+    async ends(how: T): Promise<void> {
+      found.resolve(how);
+      await until('it is known', () => states(x)[0] !== 'unconfirmed');
+    },
+    codes: (): unknown[] => x.cards('notice').map((c) => c.body['code']),
+    /** What the run has to read. */
+    newsOf: (runId: string): string =>
+      JSON.stringify(x.store.readTx((r) => unread(r, x.run(runId), undefined)).at(-1)?.parts ?? null),
+    /** How the first card of it speaks before anybody says less. */
+    channel: (): string =>
+      x.store.readTx((r) => {
+        const row = r.prepare("SELECT * FROM cards WHERE kind = 'notice'").get();
+        assert.ok(row !== undefined);
+        return new Gate(() => x.clock.now()).offer(itemOfCard(r, cardRecord(row))).channel;
+      }),
+  };
+}
+
+test('executor.found: a look-up that lasts longer than the run waits for it is told to the run, and after that by a card', async (t) => {
   for (const [mode, says, code, text] of [
     [
       'applied',
       /of which its result was not known yet, is over: done: read_back/,
       'outcome_done',
-      /done after all/,
+      /"A change to your desk was done after all\./,
     ],
-    ['in_part', /is over: only a part of it is there/, 'outcome_not_done', /Only a part of this was done/],
-    ['not_applied', /is over: .*it was not done/, 'outcome_not_done', /This was not done/],
+    [
+      'in_part',
+      /is over: only a part of it is there/,
+      'outcome_not_done',
+      /"A change to your desk was done only in part\./,
+    ],
+    [
+      'not_applied',
+      /is over: .*it was not done/,
+      'outcome_not_done',
+      /"A change to your desk was not done\./,
+    ],
   ] as const)
-    for (const when of ['at work', 'over', 'stopped before it read that'] as const) {
-      const found = Promise.withResolvers<typeof mode>();
-      const x = await toolStart(t, [fakeTool('desk', { go: sleeper }, { lookup: () => found.promise })]);
-      const w = await atWork(x);
-      await x.call(w.ctx, 'desk', { op: 'go' });
-      const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
-      x.approve(id);
-      x.tx((tx) => tx.prepare("UPDATE actions SET state = 'unconfirmed', state_reason = 'crash'").run([]));
-      const going = x.executor.resume({ ...w.ctx, resumed: { ref: '', by: 'crash' } });
-      await rest();
-      await x.clock.advance(61_000);
-      const [mine] = await going;
-      assert.match(textIn(mine?.result ?? words('')), LOOKED_UP);
+    for (const when of ['at work', 'over', 'stopped before it read that', 'waits for the owner'] as const) {
+      const { x, w, ends, codes, newsOf, channel } = await lookedUp<typeof mode>(t);
       if (when === 'over') await w.end();
-      found.resolve(mode);
-      await until('it is known', () => states(x)[0] !== 'unconfirmed');
+      if (when === 'waits for the owner')
+        await w.end({ state: 'needs_owner', needs: 'question', ref: 'stp_1', until: x.clock.now() + 1e9 });
+      await ends(mode);
       const label = `${mode}, ${when}`;
-      const codes = (): unknown[] => x.cards('notice').map((c) => c.body['code']);
-      if (when !== 'over') {
-        assert.deepEqual(codes(), [], label);
-        const news = x.store.readTx((r) => unread(r, x.run(w.run.id), undefined));
-        assert.match(JSON.stringify(news.at(-1)?.parts), says, label);
-      }
+      const isTold = when === 'over' || when === 'waits for the owner';
+      assert.deepEqual(codes(), isTold ? [code] : [], label);
+      if (when !== 'over') assert.match(newsOf(w.run.id), says, label);
+      // Only what was not done speaks, and not to whoever has stopped it.
+      if (isTold) assert.equal(channel(), mode === 'applied' ? 'card' : 'notify', label);
       if (when === 'at work') {
         w.ctx.commit((tx) => void w.ctx.takeInputs(tx));
         await w.end();
         assert.deepEqual(codes(), [], label);
         continue;
       }
-      if (when === 'stopped before it read that') {
+      if (when !== 'over') {
         x.e.cancel(w.run.id, DEVICE);
         await w.end();
+        assert.equal(channel(), 'card', label);
       }
       assert.deepEqual(codes(), [code], label);
       assert.match(JSON.stringify(x.cards('notice')[0]?.body), text);
     }
+});
+
+test('executor.found: another run at work in the thread hears it as well, and the owner has one card', async (t) => {
+  const { x, w, ends, codes, newsOf } = await lookedUp<'not_applied'>(t);
+  await w.end();
+  const next = await atWork(x, () => x.say(w.run.threadId, 'Go on'));
+  assert.notEqual(next.run.id, w.run.id);
+  await ends('not_applied');
+  assert.match(newsOf(next.run.id), /is over: .*it was not done/);
+  assert.deepEqual(codes(), ['outcome_not_done']);
+  // It ends without having read that. The card is there already.
+  await next.end();
+  assert.deepEqual(codes(), ['outcome_not_done']);
+  assert.equal(x.cards('notice')[0]?.runId, w.run.id);
+});
+
+test('executor.found: a tool that looks up what came of a change says what it changes', () => {
+  for (const about of [{}, { about: '  ' }]) {
+    const desk = fakeTool('desk', { go: {} }, { ...about, lookup: () => Promise.resolve('unknown') });
+    assert.throws(() => {
+      new Tools().register(desk);
+    }, /does not say what it changes/);
+  }
 });
 
 const TO = {

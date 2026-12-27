@@ -214,6 +214,8 @@ export interface EffectSpec {
   lookup?(a: Action): Promise<LookedUp>;
   /** Its look-up may say `not_yet`. Then one whose card is out is looked at again after a start and after a pause too. */
   comesLate?: true;
+  /** What the outcome card calls the subject of the change, e.g. `your mail`. */
+  about?: string;
   costMicro?(a: Action): number;
 }
 

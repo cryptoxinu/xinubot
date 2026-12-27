@@ -35,6 +35,10 @@ const STOPS =
 export const wasStopped = (r: { state: unknown; reason: unknown }): boolean =>
   (r.state === 'cancelled' && r.reason !== DEADLINE && r.reason !== ANSWER_NOW) ||
   (r.state === 'outcome_unknown' && STOPS.test(String(r.reason)));
+/** Why it was stopped, when that was the owner's own word for it or for the work above it. */
+const OWNERS = /^(owner|parent|stop_word|dev_.*)$/;
+export const ownerStopped = (r: { state: unknown; reason: unknown }): boolean =>
+  wasStopped(r) && OWNERS.test(String(r.reason));
 /**
  * Why a run is over that could not be ended as it should. How far it came is not known, so nothing of it begins again by
  * itself: it might be done twice.

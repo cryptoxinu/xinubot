@@ -74,17 +74,27 @@ function blockState(page: Page, w: Block, { isDone, isSure }: Known): State {
   return isThere ? 'after' : 'other';
 }
 
-function stateOf(pages: Pages, w: Watched, known: Known): State {
+/** `either`: beside a row that looks the same, a formula reads as if it had moved already. */
+function stateOf(pages: Pages, w: Watched, known: Known): State | 'either' {
   const page = pages.get(w.is === 'cell' ? w.spot.sheetId : w.is === 'sorted' ? w.step.sheetId : w.sheetId);
   if (page === undefined) return 'gone';
   switch (w.is) {
     case 'cell': {
-      const row = rowOf(page, w.spot);
+      const { spot, was } = w;
+      const row = rowOf(page, spot);
+      const is = row === null ? null : page.at(row, spot.column);
+      // As long as the rows above it have not come or gone, a total still stands where it did.
+      const isOld =
+        was !== undefined &&
+        rowOf(page, { ...spot, row: was }) === was &&
+        page.at(was, spot.column) === w.before;
+      if (is === w.after) return isOld ? 'either' : 'after';
+      if (isOld) return 'before';
       if (row === null) return 'gone';
-      const is = page.at(row, w.spot.column);
-      if (is === w.after) return 'after';
+      // An old formula at the destination alone does not show that the original row stayed put.
+      if (was !== undefined) return 'other';
       // Its row has moved, and what was written may have come to where that stood before.
-      const isBeside = row !== w.spot.row && page.at(w.spot.row, w.spot.column) === w.after;
+      const isBeside = row !== spot.row && page.at(spot.row, spot.column) === w.after;
       return is === w.before && !isBeside ? 'before' : 'other';
     }
     case 'rows': {
@@ -119,12 +129,32 @@ export async function lookAt(
   known: Known = NOT_HEARD,
 ): Promise<Looked[]> {
   const pages = await pagesOf(now);
-  return all.map((w) => ({ name: w.name, state: stateOf(pages, w, known) }));
+  const states = all.map((w) => stateOf(pages, w, known));
+  // A structural change occupies a plan of its own. Only its rows can settle a tie between two balances.
+  const at = all.findIndex((w) => w.is === 'rows' || w.is === 'block');
+  const rows = all[at];
+  const evidence = states[at];
+  return all.map((w, i): Looked => {
+    const state = states[i] ?? 'other';
+    if (state !== 'either') return { name: w.name, state };
+    const sameSheet =
+      w.is === 'cell' && (rows?.is === 'rows' || rows?.is === 'block') && rows.sheetId === w.spot.sheetId;
+    return {
+      name: w.name,
+      state: sameSheet && (evidence === 'before' || evidence === 'after') ? evidence : 'other',
+    };
+  });
 }
 
 /** What an edit wrote goes back to what stood there before, wherever nobody has changed it since (rule 32). */
 export async function planBack(now: Book, all: readonly Watched[], tried?: Tried): Promise<OnlinePlan> {
   const pages = await pagesOf(now);
+  // After a lost answer a matching neighbour alone is no reason to rewrite its balance or remove its row.
+  if (tried !== undefined) {
+    const added = all.find((w) => w.is === 'rows');
+    if (added !== undefined && stateOf(pages, added, NOT_HEARD) !== 'after')
+      throw new DocFault('conflict', 'cannot tell which rows were added, so nothing was taken back');
+  }
   const cells = all.flatMap((w) => (w.is === 'cell' && w.follows !== true ? [w] : []));
   const { left, ...out } = await cellsBack(now, pages, cells);
   // Whoever wants the edit again after its undo could not have such a formula: it would have to be written after the rows.
@@ -311,7 +341,7 @@ function blockBack(
     const row = on === page ? downBy(rest, at) : at;
     beside.push({
       ...{ is: 'cell', name: nameOf(on, row, spot.column), spot: { ...spot, row } },
-      ...{ before: holds, after: before, follows: true },
+      ...{ before: holds, after: before, follows: true, ...(row === at ? {} : { was: at }) },
     });
     longer.push({ step: 'put', sheetId: spot.sheetId, row, column: spot.column, holds: before });
     diff.push({

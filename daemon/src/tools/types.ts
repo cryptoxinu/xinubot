@@ -106,6 +106,8 @@ export interface Tool {
   lookup?(op: string, action: Action): Promise<LookedUp>;
   /** `lookup` may say `not_yet`, see `EffectSpec`. */
   comesLate?: true;
+  /** Required with `lookup`. Fixed words for the outcome card, e.g. `your mail`. */
+  about?: string;
   /** The operations that `lookup` can say something of. Without it: each of them. */
   looksUp?: readonly string[];
   /** The progress line, written by code. */

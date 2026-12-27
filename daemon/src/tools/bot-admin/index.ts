@@ -466,6 +466,7 @@ export function botAdmin(o: BotAdminParts): Tool {
         if (op === 'propose_edit') return proposeEdit(args as EditArgs, ctx);
         return exported(args as { bot: string; includeNotes?: boolean }, ctx);
       }),
+    about: 'your bots',
     lookup: (_, action) =>
       Promise.try(() => (o.store().readTx((r) => wasMade(r, action)) ? 'applied' : 'not_applied')),
     summary: (op) => SUMMARY[op] ?? 'Proposing a change',

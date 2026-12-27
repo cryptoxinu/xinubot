@@ -21,7 +21,8 @@ const SAFETY = new Set([
 ]);
 /** Worth one quiet notice: bots stand still, or money runs out. Every other notice waits in the inbox. */
 const WORTH_KNOWING = new Set([
-  // Of something the bot had said last that nobody knows it yet, and it was not done, or not all of it.
+  // Of something the bot had said last that nobody knows it yet, and it was not done, or not all of it. Whoever has
+  // stopped that work themself waits for nothing of it.
   'outcome_not_done',
   ...['approval_lapsed', 'budget_reached', 'credit_low', 'disk_low', 'overage_on', 'quota_full'],
   // Work of hours waits for the owner, and for nothing that is in a hurry.
@@ -36,11 +37,12 @@ const WORTH_KNOWING = new Set([
 ]);
 
 /** The level that a thing asks for by its kind; null: it stays a card, or a row. */
-export function levelOf(i: Pick<AttentionItem, 'kind' | 'class'>): PushLevel | null {
+export function levelOf(i: Pick<AttentionItem, 'kind' | 'class' | 'isStopped'>): PushLevel | null {
   if (NEEDS_OWNER.has(i.kind) || i.kind === 'device') return 'time_sensitive';
   if (i.kind === 'answer' || i.kind === 'result') return 'active';
   if (i.kind !== 'notice') return null;
   if (SAFETY.has(i.class ?? '')) return 'time_sensitive';
+  if (i.class === 'outcome_not_done' && i.isStopped === true) return null;
   return WORTH_KNOWING.has(i.class ?? '') ? 'active' : null;
 }
 

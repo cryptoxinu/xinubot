@@ -5,6 +5,7 @@ import type { LookedUp } from '../../src/engine/types.ts';
 import type { SheetMade } from '../fixtures/workbooks/book.ts';
 import { refusedWith, words } from '../support/core-tools.ts';
 import type { Typed } from '../support/fake-sheets.ts';
+import type { Called } from '../../src/tools/types.ts';
 import type { OnlineLab } from './support/online.ts';
 import { type Lab, ORDERS, PIECES, allowed, done, lab } from './support/orders.ts';
 import { type ExcelLab, STOCK, excelLab } from './support/workbooks-online.ts';
@@ -66,6 +67,103 @@ test('online.end: rows that were added last are taken back only when they are go
   answers(x);
   assert.equal(done(await x.undo(x.w, more))['state'], 'done');
   assert.deepEqual(orders(x), ALL);
+});
+
+test('online.end: above a total, rows that never came are told so, and nothing goes out twice', async (t) => {
+  const x = await lab(t, { rows: [...ORDERS, ['Total', null, '=SUM(C2:C4)']] });
+  x.waits = () => undefined;
+  const total = (row: number): unknown[] => [x.s.at(`A${row}`), x.s.at(`C${row}`)];
+  /** It goes out once and never arrives, and asked for again it is done. */
+  const twice = async (what: string, act: () => Promise<Called>): Promise<JsonObject> => {
+    const [sent, before, edits] = [x.sent(), x.s.column('C'), x.edits().length];
+    refuses(x);
+    refusedWith(await act(), 'tool_failed', /nothing was changed/);
+    assert.deepEqual([x.sent() - sent, x.s.column('C'), x.edits().length], [1, before, edits], what);
+    answers(x);
+    const answer = done(await act());
+    assert.equal(answer['state'], 'done', `${what} ${JSON.stringify(answer)}`);
+    return answer;
+  };
+  const more = await twice('an added row', () => x.edit(x.w, x.source, append));
+  assert.deepEqual(total(6), ['Total', '=SUM(C2:C5)']);
+  await twice('its undo', () => x.undo(x.w, more));
+  assert.deepEqual(total(5), ['Total', '=SUM(C2:C4)']);
+  const less = await allowed(x, await x.edit(x.w, x.source, gone('4')));
+  assert.deepEqual(total(4), ['Total', '=SUM(C2:C3)'], JSON.stringify(less));
+  await twice('the undo of a deletion', () => x.undo(x.w, less));
+  assert.deepEqual([...total(5), x.s.at('A4')], ['Total', '=SUM(C2:C4)', 'A-3']);
+});
+
+test('online.end: a balance below a row that never came is no sign that it did, also among rows that look alike', async (t) => {
+  for (const last of ['Milk', 'Rice']) {
+    const rows: Typed[][] = [
+      ['Item', 'Paid', 'Balance'],
+      ['Tea', 3, 3],
+      ['Salt', 5, '=C2+B3'],
+      ['Rice', 2, '=C3+B4'],
+      [last, 2, '=C4+B5'],
+    ];
+    const x = await lab(t, { rows });
+    x.waits = () => undefined;
+    const change = {
+      ...{ op: 'append', table: { sheet: 'Data', range: 'A1:C5', headerRows: 1 }, after: 3 },
+      rows: [{ Item: 'Bread', Paid: { n: '7' } }],
+    };
+    refuses(x);
+    refusedWith(await x.edit(x.w, x.source, change), 'tool_failed', /nothing was changed/);
+    answers(x);
+    const more = done(await x.edit(x.w, x.source, change));
+    assert.equal(more['state'], 'done', JSON.stringify(more));
+    refuses(x);
+    refusedWith(await x.undo(x.w, more), 'tool_failed', /nothing was changed/);
+    answers(x);
+    assert.equal(done(await x.undo(x.w, more))['state'], 'done', last);
+    assert.deepEqual([x.s.column('C').slice(3), x.sent()], [['=C3+B4', '=C4+B5'], 4]);
+  }
+});
+
+test('online.end: matching balances cannot settle an ambiguous append after a stop', async (t) => {
+  const rows: Typed[][] = [
+    ['Item', 'Paid', 'Balance'],
+    ['Tea', 3, 3],
+    ['Salt', 5, '=C2+B3'],
+    ['Rice', 2, '=C3+B4'],
+    ['Rice', 2, '=C4+B5'],
+    ['Rice', 2, '=C5+B6'],
+  ];
+  const x = await lab(t, { rows });
+  x.waits = () => undefined;
+  x.sheets.instead = (r, when) => {
+    if (r.method !== 'POST' || when !== 'before') return null;
+    x.runner.isOpen = false;
+    return { status: 500, body: '' };
+  };
+  const change = {
+    ...{ op: 'append', table: { sheet: 'Data', range: 'A1:C6', headerRows: 1 }, after: 3 },
+    rows: [
+      { Item: 'Bread', Paid: { n: '7' } },
+      { Item: 'Jam', Paid: { n: '8' } },
+    ],
+  };
+  await x.unsure(x.edit(x.w, x.source, change));
+  x.runner.isOpen = true;
+  answers(x);
+  // Only one of the two rows can be found. Both the old and the new balance already fit.
+  x.s.type('A7', 'Bread');
+  x.s.type('B7', 7);
+  const [edit] = x.edits();
+  assert.ok(edit);
+  assert.equal(edit['state'], 'staged');
+  const id = String(edit['action_id']);
+  assert.equal(await lookedUp(x, id), 'unknown');
+  assert.equal(await lookedUp(x, id), 'unknown');
+  await nextRun(x);
+  refusedWith(
+    await x.undo(x.w, { editId: String(edit['id']) }),
+    'conflict',
+    /cannot tell which rows were added/,
+  );
+  assert.deepEqual([x.sent(), x.edits()[0]?.['state']], [1, 'staged']);
 });
 
 test('online.end: a deletion of the last row that never came puts no row in twice when it is taken back', async (t) => {

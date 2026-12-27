@@ -130,22 +130,34 @@ export function noteUnknown(t: Tx, a: Action, code: UnknownCode): void {
 const UNKNOWN_ACTIONS: NoticeAction[] = ['open', 'ack'];
 
 const FOUND = {
-  whole: 'This was done after all. Xinu Bot was not sure at first and has looked it up.',
-  part: 'Only a part of this was done. Xinu Bot was not sure at first and has looked it up. It does not do the rest by itself, so look at it before you go on.',
-  none: 'This was not done. Xinu Bot was not sure at first and has looked it up. It does not do it again by itself.',
+  whole: 'was done after all. Xinu Bot was not sure at first and has looked it up.',
+  part: 'was done only in part. Xinu Bot was not sure at first and has looked it up. It does not do the rest by itself, so look at it before you go on.',
+  none: 'was not done. Xinu Bot was not sure at first and has looked it up. It does not do it again by itself.',
 } as const;
-/** How a look-up ended for a run that is over: the last word of its bot was that nobody knows it yet (rule 15). */
+/** Whether a card tells already what came of it: this one, or that of the tool itself, which names what was changed. */
+const isTold = (t: Tx, a: Action): boolean =>
+  t
+    .prepare(
+      `SELECT 1 AS n FROM cards WHERE action_id = ? AND kind = 'notice' AND NOT (${isOfUnknown}) LIMIT 1`,
+    )
+    .get([a.id]) !== undefined;
+/**
+ * How a look-up ended for a run that is over, or waits for the owner: the last word of its bot was that nobody knows it
+ * yet (rule 15). There is one such card for an action.
+ */
 export function noteFound(t: Tx, a: Action): void {
-  if (isBlanked(a)) return;
+  if (isBlanked(a) || isTold(t, a)) return;
   const { online, name } = a.target;
   const isPart = (a.receipt?.ref as { part?: unknown } | undefined)?.part === true;
   const how = a.state !== 'confirmed' ? 'none' : isPart ? 'part' : 'whole';
   const run = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([a.runId]);
   // The name of a file is text of whoever gave it.
   const isNamed = online === true && typeof name === 'string' && name !== '';
+  const about = isNamed ? `"${name.slice(0, 120)}"` : findSpec(a.tool, a.operation)?.about;
+  const what = about === undefined ? 'This' : `A change to ${about}`;
   putNotice(t, {
     ...{ code: how === 'whole' ? 'outcome_done' : 'outcome_not_done', actionId: a.id, runId: a.runId },
-    ...{ text: `${isNamed ? `"${name.slice(0, 120)}": ` : ''}${FOUND[how]}`, actions: UNKNOWN_ACTIONS },
+    ...{ text: `${what} ${FOUND[how]}`, actions: UNKNOWN_ACTIONS },
     ...(isNamed ? { labels: a.labels } : {}),
     ...(run === undefined ? {} : { threadId: String(run['thread_id']) }),
   });
@@ -156,10 +168,10 @@ export function noteUnchecked(t: Tx): void {
   for (const a of unknownActions(t)) noteUnknown(t, a, 'outcome_unchecked');
 }
 
-/** Settles the card of an action whose result is known after all. */
+/** Settles the card that said of an action that nobody knows its result. */
 export function dropUnknown(t: Tx, actionId: string): void {
   const open = t
-    .prepare("SELECT id FROM cards WHERE action_id = ? AND kind = 'notice' AND state = 'open'")
+    .prepare(`SELECT id FROM cards WHERE action_id = ? AND ${isOfUnknown} AND state = 'open'`)
     .all([actionId]);
   for (const c of open) t.updateCard(String(c['id']), { state: 'resolved', resolvedBy: null });
 }

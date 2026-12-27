@@ -67,8 +67,9 @@ export class Lookups {
       // The owner was first, and what the owner said stands.
       if (now.state !== 'unconfirmed') return now;
       const to = state === 'not_applied' ? 'failed' : 'confirmed';
+      // Resolution announces the outcome. Give the tool's own card precedence in the same transaction.
+      if (!isBlanked(now)) keep?.(t);
       e.states.resolve(t, id, to, 'lookup', state === 'in_part' ? { part: true } : ref);
-      keep?.(t);
       e.effects.noteReceipt(t, id);
       return readAction(t, id);
     });

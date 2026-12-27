@@ -129,6 +129,7 @@ export function mailTool(p: MailToolParts): Tool {
       });
     },
     summary: (op) => DOING[op] ?? 'Reading a mail',
+    about: 'your mail',
     lookup: (op, action) =>
       isChange(op) ? changeLookup(p, op, action) : Promise.resolve('unknown' as const),
     // Nowhere can it be read whether a list has heard that somebody leaves it.

@@ -78,7 +78,7 @@ export class CalendarUndo {
     t: Tx,
     aim: Aim,
     { eventId, version }: Made,
-    o: { action: string; binding: number; threadId?: string; runId: string; labels: Labels },
+    o: { action: string; binding: number; threadId?: string; runId: string; labels: Labels; isLate?: true },
   ): boolean {
     if (!aim.canUndo || aim.act === 'respond') return false;
     if (isOffered(t, o.action)) return true;
@@ -86,6 +86,7 @@ export class CalendarUndo {
     const card = putNotice(t, {
       ...{ code: CALENDAR_CHANGED, text },
       ...{ actions: ['undo', 'ack'], runId: o.runId, labels: o.labels },
+      ...(o.isLate === true ? { actionId: o.action } : {}),
       ...(o.threadId === undefined ? {} : { threadId: o.threadId }),
     });
     if (card === null) return false;

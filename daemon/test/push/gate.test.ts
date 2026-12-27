@@ -25,9 +25,13 @@ test('attention: what waits for the owner is urgent, news is not, and the rest i
     [
       ...['audit_broken', 'budget_reached', 'long_work_waits', 'held_summary', 'away_report'],
       ...['connection_broke', 'update_safety', 'update_rest_waits', 'date_near', 'connect_offer'],
+      ...['outcome_not_done', 'outcome_done'],
     ].map((c) => of('notice', c)),
-    ['urgent', ...Array.from({ length: 7 }, () => 'notify'), 'card', 'card'],
+    ['urgent', ...Array.from({ length: 7 }, () => 'notify'), 'card', 'card', 'notify', 'card'],
   );
+  const stopped = item('notice', { class: 'outcome_not_done', isStopped: true });
+  assert.equal(gate.offer(stopped).channel, 'card');
+  assert.equal(gate.offer({ ...stopped, class: 'audit_broken' }).channel, 'urgent');
 });
 
 test('attention: what the owner said is asked first, and can only take the sound away', () => {
