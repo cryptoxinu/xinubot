@@ -19,6 +19,11 @@ final class FloatingPanel: NSObject, NSWindowDelegate {
     super.init()
   }
 
+  #if DEBUG
+    /// In a test nothing shows up on the screen of whoever runs it.
+    static var isUnseen = false
+  #endif
+
   var isShown: Bool { panel?.isVisible == true }
   var hasKeyboard: Bool { panel?.isKeyWindow == true }
   func takeKeyboard() { panel?.makeKeyAndOrderFront(nil) }
@@ -51,6 +56,9 @@ final class FloatingPanel: NSObject, NSWindowDelegate {
       frame.origin.x = min(max(frame.minX, room.minX), room.maxX - frame.width)
     }
     panel.setFrame(frame, display: true)
+    #if DEBUG
+      if Self.isUnseen { (panel.alphaValue, panel.ignoresMouseEvents) = (0, true) }
+    #endif
     self.panel = panel
     self.top = frame.maxY
     panel.delegate = self
