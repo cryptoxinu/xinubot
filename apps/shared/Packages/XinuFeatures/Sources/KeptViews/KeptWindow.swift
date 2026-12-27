@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuKit
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 extension EnvironmentValues {
@@ -22,8 +23,9 @@ public struct KeptWindowContent: View {
   private let workspace: Workspace
   private let desk: Desk
   private let showMain: @MainActor () -> Void
-  @State private var stage: Stage
+  let stage: Stage
   @State private var note: String?
+  @State private var feedback: TapFeedback?
 
   public init(
     _ view: KeptView, client: Client, workspace: Workspace, desk: Desk,
@@ -34,8 +36,7 @@ public struct KeptWindowContent: View {
     self.workspace = workspace
     self.desk = desk
     self.showMain = showMain
-    let shared = desk.stage.flatMap { $0.host === workspace ? $0 : nil }
-    _stage = State(initialValue: shared ?? Stage(host: workspace, catalog: Catalog(registrations)))
+    stage = desk.sharedStage(for: workspace)
   }
 
   public var body: some View {
@@ -43,17 +44,30 @@ public struct KeptWindowContent: View {
       client.pairing == nil, client.offering == nil, view.removedAt == nil
     {
       let bot = face
-      KitWindow(view.name, bot: bot, note: note) {
-        ShownView(
-          body: ViewCard(viewId: view.id, rev: view.rev),
-          context: CardContext(
-            card: view.card,
-            status: CardStatus(
-              state: .open, link: workspace.link,
-              canApprove: false, now: workspace.now()), bot: bot, stage: stage, isInTalk: false),
-          place: .page
-        )
-        .onPreferenceChange(PageTitle.self) { note = $0?.note }
+      VStack(spacing: 0) {
+        KitWindow(view.name, bot: bot, note: note) {
+          ShownView(
+            body: ViewCard(viewId: view.id, rev: view.rev),
+            context: CardContext(
+              card: view.card,
+              status: CardStatus(
+                state: .open, link: workspace.link,
+                canApprove: false, now: workspace.now()), bot: bot, stage: stage, isInTalk: false),
+            place: .page
+          )
+          .onPreferenceChange(PageTitle.self) { note = $0?.note }
+        }
+        if let feedback {
+          NoteLine(symbol: feedback.symbol, text: Text(verbatim: feedback.words))
+            .padding(.horizontal, Space.page).padding(.vertical, Space.s)
+            .accessibilityIdentifier("view.window.status")
+        }
+      }
+      .background(Tint.canvas)
+      .task(id: view.id) {
+        // Any Ask or Step on this view, including one queued before the window opened.
+        let tap = Mutation(kind: .other, route: "POST /views/\(view.id)/act")
+        for await item in workspace.waiting(tap) { feedback = TapFeedback(item) }
       }
       .tint(Tint.ink)
       .environment(\.avatarsHoldStill, true)
@@ -71,34 +85,34 @@ public struct KeptWindowContent: View {
         }
       )
       .outOfReach(desk.isSigning || stage.signing != nil)
-      .onChange(of: stage.link) { if stage.link != nil { bringForward() } }
-      .onChange(of: stage.problem) { if stage.problem != nil { bringForward() } }
-      .onChange(of: desk.roster.map(ObjectIdentifier.init)) { handOver() }
+      .onChange(of: stage.link) { if stage.link != nil { showMain() } }
+      .onChange(of: stage.problem) { if stage.problem != nil { showMain() } }
     } else {
       Cover()
-    }
-  }
-
-  /// A link still needs the app's confirmation, even if this is the only window left.
-  private func bringForward() {
-    showMain()
-    handOver()
-  }
-
-  private func handOver() {
-    guard let main = desk.stage, main !== stage, main.host === workspace else { return }
-    if let link = stage.link {
-      stage.link = nil
-      main.follow(link.url)
-    }
-    if let problem = stage.problem {
-      stage.problem = nil
-      main.problem = problem
     }
   }
 
   private var face: BotFace {
     if let roster = desk.roster, roster.workspace === workspace { return roster.face(of: view) }
     return BotFace(slug: view.bot, name: Words.space(view.bot))
+  }
+}
+
+/// Outside the scrolling page, so the result of a tap is visible even on a long view.
+private struct TapFeedback {
+  let symbol: String
+  let words: String
+
+  init?(_ item: OutboxItem?) {
+    guard let item else { return nil }
+    symbol = item.isOnItsWay ? "wifi.slash" : "exclamationmark.triangle"
+    switch item.state {
+    case .queued, .sending: words = String(localized: "Waiting to send")
+    case .expired: words = String(localized: "Your answer was not sent in time. Nothing was done.")
+    case .refused: words = Words.refusal(item.lastError ?? .unknown(""))
+    case .held:
+      words = String(localized: "Your answer is from before you paired again, so it was not sent.")
+    case .accepted, .kept: return nil
+    }
   }
 }

@@ -12,7 +12,6 @@ public struct AppView: View {
   private let client: Client
   private let scanner: CodeScanner
   private let desk: Desk
-  private let extras: [Registration]
 
   /// `desk` is what the window of the Mac shows, for its menus. `extras` are the screens that only a demo has.
   public init(
@@ -21,7 +20,7 @@ public struct AppView: View {
     self.client = client
     self.scanner = scanner
     self.desk = desk
-    self.extras = extras
+    desk.extras = extras
   }
 
   public var body: some View {
@@ -89,7 +88,7 @@ public struct AppView: View {
       }
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
-      WorkspaceView(workspace: workspace, scanner: scanner, desk: desk, extras: extras)
+      WorkspaceView(workspace: workspace, scanner: scanner, desk: desk)
         .environment(client)
         .id(ObjectIdentifier(workspace))
     case .broken:
@@ -149,7 +148,7 @@ struct LockScreen: View {
 struct WorkspaceView: View {
   let workspace: Workspace
   private let scanner: CodeScanner
-  @State private var stage: Stage
+  @State private(set) var stage: Stage
   @State private var roster: RosterModel
   @State private var noticeFaces = NoticeFaces()
   @State private var rooms: RoomsModel
@@ -159,13 +158,11 @@ struct WorkspaceView: View {
   @Environment(Client.self) private var client
   @Environment(\.avatarsHoldStill) private var holdsStill
 
-  init(workspace: Workspace, scanner: CodeScanner, desk: Desk, extras: [Registration]) {
+  init(workspace: Workspace, scanner: CodeScanner, desk: Desk) {
     self.workspace = workspace
     self.scanner = scanner
     self.desk = desk
-    let catalog = Catalog(registrations + extras)
-    catalog.check()
-    let stage = Stage(host: workspace, catalog: catalog)
+    let stage = desk.sharedStage(for: workspace)
     _stage = State(initialValue: stage)
     _kept = State(initialValue: KeptViewsModel(stage: stage))
     _roster = State(initialValue: RosterModel(workspace: workspace))

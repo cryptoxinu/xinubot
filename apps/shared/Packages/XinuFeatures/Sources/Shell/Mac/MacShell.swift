@@ -64,7 +64,6 @@ struct MacShell: View {
     .ignoresSafeArea()
     .environment(desk)
     .task {
-      desk.stage = stage
       desk.roster = roster
       desk.rooms = rooms
       // Back from the lock, the keyboard is where it was.
@@ -111,7 +110,6 @@ struct MacShell: View {
       jump = nil
       // Whoever follows a link has put the signature away.
       desk.isSigning = stage.signing != nil
-      desk.stage = stage
       desk.go(to: place)
     }
     .onChange(of: firstWithTalk?.id, initial: true) { openFirst() }
@@ -126,7 +124,6 @@ struct MacShell: View {
   /// The window opens on the talk that is on top of the list. On a new device the bots come after an empty first load.
   private func openFirst() {
     guard desk.spot == nil, let first = firstWithTalk else { return }
-    desk.stage = stage
     desk.roster = roster
     desk.openByItself(first)
   }

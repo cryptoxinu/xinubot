@@ -4,6 +4,7 @@ import Observation
 import XinuCards
 import XinuProtocol
 import XinuRooms
+import XinuSync
 
 /// What the window of the Mac shows, for the window itself and for the menus of the app.
 @MainActor @Observable
@@ -44,6 +45,8 @@ public final class Desk {
   private(set) var library: LibrarySelection?
   /// Nobody has gone anywhere yet, so the window may choose what it shows.
   private(set) var isAsOpened = true
+  /// Demo screens belong to the app, even when a kept window comes back before the main one.
+  @ObservationIgnored var extras: [Registration] = []
   @ObservationIgnored weak var stage: Stage?
   var roster: RosterModel?
   package var rooms: RoomsModel?
@@ -54,6 +57,16 @@ public final class Desk {
   private(set) var showsItem = false
 
   public init() {}
+
+  /// Either window can open first. The windows keep the stage alive, never the menus behind the lock.
+  func sharedStage(for workspace: Workspace) -> Stage {
+    if let stage, stage.host === workspace { return stage }
+    let catalog = Catalog(registrations + extras)
+    catalog.check()
+    let shared = Stage(host: workspace, catalog: catalog)
+    stage = shared
+    return shared
+  }
 
   // MARK: Behind the lock
 

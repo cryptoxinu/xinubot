@@ -3,7 +3,10 @@ import Look
 import SwiftUI
 import Testing
 import XinuCardsTesting
+import XinuDemo
+import XinuKit
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 @testable import XinuCards
@@ -167,6 +170,73 @@ import XinuSync
 
   #if os(macOS)
     private let bot = BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato)
+
+    @Test func theMainWindowRejoinsTheKeptWindow() async throws {
+      let (demo, workspace) = try await open()
+      let desk = Desk()
+      desk.extras = demo.screens
+      desk.stage = stage
+      func main() -> WorkspaceView {
+        WorkspaceView(workspace: workspace, scanner: demo.scanner, desk: desk)
+      }
+      let kept = view()
+      let window = KeptWindowContent(
+        kept, client: demo.client, workspace: workspace, desk: desk
+      ) {}
+      #expect(window.stage.host === workspace, "a previous workspace cannot supply the stage")
+      #expect(window.stage.catalog.hasSurface(Desk.comparison))
+      let reader = ViewReader.of(kept, bot: bot, window.stage)
+      let timers = window.stage.timers
+      #expect(main().stage === window.stage, "the kept window can be restored first")
+      let reopened = main()
+      #expect(ViewReader.of(kept, bot: bot, reopened.stage) === reader)
+      #expect(reopened.stage.timers === timers)
+
+      desk.rest()
+      #expect(desk.stage == nil)
+      let next = main()
+      #expect(next.stage !== window.stage)
+      let another = KeptWindowContent(
+        kept, client: demo.client, workspace: workspace, desk: desk
+      ) {}
+      #expect(another.stage === next.stage)
+    }
+
+    @Test func theWindowSaysWhenItsOwnTapWaitsAndWhenItExpires() async throws {
+      let (demo, workspace) = try await open()
+      await demo.daemon.turn {
+        $0.unreachable = .noInternet
+        $0.cut()
+      }
+      try await eventually("offline") { workspace.link == .noInternet }
+      let kept = view()
+      try await workspace.store.keepView(Samples.shown(rev: kept.rev), of: kept.threadId)
+      let window = KeptWindowContent(
+        kept, client: demo.client, workspace: workspace, desk: Desk()
+      ) {}
+      let heard = Heard(window)
+      let reader = ViewReader.of(kept, bot: bot, window.stage)
+      let act = KitAct(view: kept.id, rev: kept.rev, action: "cheaper", values: [:])
+      func waits() -> Bool { heard.words.contains { $0.contains("Waiting to send") } }
+
+      reader.take(.ask(act))
+      try await eventually("the ask waits") { waits() }
+      let ask = try #require(try await workspace.store.outbox().first { $0.mutation.isTapOnView })
+      try await workspace.store.enqueue(
+        Mutation(kind: .other, route: "POST /views/\(view(2).id)/act"), id: UUID(),
+        at: Date.now.millis)
+      try await workspace.store.settle(ask.id, .accepted)
+      try await eventually("only another view is waiting") { !waits() }
+
+      reader.take(.step(act))
+      try await eventually("the step waits") { waits() }
+      let step = try #require(
+        try await workspace.store.outbox().last { $0.mutation.cardId == kept.cardId })
+      try await workspace.store.settle(step.id, .expired)
+      try await eventually("the step did not go") {
+        !waits() && heard.words.contains { $0.contains("Nothing was done.") }
+      }
+    }
 
     /// A Mac from before this says no list, and then the word "Keep" would lead nowhere.
     @Test(arguments: [false, true]) func keepStandsOnlyWhereItWorks(isKnown: Bool) async {
