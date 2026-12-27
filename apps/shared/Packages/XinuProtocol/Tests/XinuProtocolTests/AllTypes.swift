@@ -971,6 +971,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "HouseRulePatch": HouseRulePatch.self,
   "HouseLookRequest": HouseLookRequest.self,
   "HouseLookAnswer": HouseLookAnswer.self,
+  "HouseRuleTry": HouseRuleTry.self,
   "HouseSceneRequest": HouseSceneRequest.self,
   "HouseSceneAnswer": HouseSceneAnswer.self,
   "HouseGoneAnswer": HouseGoneAnswer.self,

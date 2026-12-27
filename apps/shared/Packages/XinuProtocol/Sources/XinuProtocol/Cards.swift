@@ -993,10 +993,11 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   }
 }
 
-/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature.
+/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither.
 public struct ProposedRule: Codable, Sendable, Equatable {
   public var bot: Slug
   public var slug: Slug
+  public var version: Int?
   public var name: String
   public var spans: [RuleSpan]
   public var tested: String
@@ -1004,9 +1005,10 @@ public struct ProposedRule: Codable, Sendable, Equatable {
   public var overlaps: [String]
   public var isTapEnough: Bool
 
-  public init(bot: Slug, slug: Slug, name: String, spans: [RuleSpan], tested: String, changes: String, overlaps: [String], isTapEnough: Bool) {
+  public init(bot: Slug, slug: Slug, version: Int? = nil, name: String, spans: [RuleSpan], tested: String, changes: String, overlaps: [String], isTapEnough: Bool) {
     self.bot = bot
     self.slug = slug
+    self.version = version
     self.name = name
     self.spans = spans
     self.tested = tested

@@ -91,6 +91,8 @@ export interface ConnectionState {
    * this process and nowhere else (L36 rule 34). `at`: when it was shown to work. `ended`: it was given back since.
    */
   staged?: { at: number; ended?: true };
+  /** So many accesses that waited so and were given up: the service has not ended them yet. */
+  ending?: number;
 }
 
 /** What is being tried, or what is in force. A descriptor never picks a bundle itself. */

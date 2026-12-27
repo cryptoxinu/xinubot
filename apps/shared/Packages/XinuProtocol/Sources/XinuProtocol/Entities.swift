@@ -2586,7 +2586,7 @@ public struct HouseState: Codable, Sendable, Equatable {
   }
 }
 
-/// min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it.
+/// min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50.
 public struct HouseLimits: Codable, Sendable, Equatable {
   public var min: Int?
   public var max: Int?
@@ -2595,8 +2595,10 @@ public struct HouseLimits: Codable, Sendable, Equatable {
   public var tellsOnly: [HouseAbility]?
   public var unsaid: Bool?
   public var missed: Bool?
+  public var plays: [Plays]?
+  public var loudest: Int?
 
-  public init(min: Int? = nil, max: Int? = nil, heats: Bool? = nil, modes: [String]? = nil, tellsOnly: [HouseAbility]? = nil, unsaid: Bool? = nil, missed: Bool? = nil) {
+  public init(min: Int? = nil, max: Int? = nil, heats: Bool? = nil, modes: [String]? = nil, tellsOnly: [HouseAbility]? = nil, unsaid: Bool? = nil, missed: Bool? = nil, plays: [Plays]? = nil, loudest: Int? = nil) {
     self.min = min
     self.max = max
     self.heats = heats
@@ -2604,6 +2606,38 @@ public struct HouseLimits: Codable, Sendable, Equatable {
     self.tellsOnly = tellsOnly
     self.unsaid = unsaid
     self.missed = missed
+    self.plays = plays
+    self.loudest = loudest
+  }
+
+  public enum Plays: OpenEnum {
+    case next
+    case radio
+    case together
+    case step
+    case unknown(String)
+
+    public static let known: [Self] = [.next, .radio, .together, .step]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "next": self = .next
+      case "radio": self = .radio
+      case "together": self = .together
+      case "step": self = .step
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .next: "next"
+      case .radio: "radio"
+      case .together: "together"
+      case .step: "step"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

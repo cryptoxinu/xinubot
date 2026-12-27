@@ -43,7 +43,10 @@ export function tightenersOf(
   // It stays with the owner and can be taken back, so (a) and (c) add nothing (R-155). Addresses and typed text do.
   const isOwn = access?.goes === 'own';
   const isFree = freeRule(c) !== null || (isOwn && access.asks === undefined && staysOwn(c) && isOfFew(c));
-  const disclosure = disclosureOf(c);
+  // Whatever private leaves is written down, also where nobody is asked about it.
+  const takes = takesPrivate(c);
+  const found = disclosureOf(c);
+  const disclosure = found === 'none' && takes ? 'logged' : found;
   // Whether the owner's yes for this task is there is asked in one place, before any grant is looked for (R-540).
   if (errand !== null) {
     const outward = [address.outward, text === null ? null : { ...text, how: 'chosen' as const }];
@@ -61,7 +64,7 @@ export function tightenersOf(
     untrusted: labels.untrusted && c.external && !isFree,
     address: address.answer,
     disclosure: (isFree || isOwn) && disclosure === 'ask' ? 'logged' : disclosure,
-    carries: !isFree && !isOwn && takesPrivate(c),
+    carries: !isFree && !isOwn && takes,
     typed:
       planned && marked ? 'logged' : !over ? 'none' : answerFor(c, text.origin) === 'no' ? 'refused' : 'ask',
     control: risks.includes('unclassified_control'),

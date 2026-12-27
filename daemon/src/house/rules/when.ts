@@ -27,6 +27,8 @@ export interface News {
   at: number;
   /** Its row in the log, if it has one. */
   row: number | null;
+  /** The first word after a silence that began then: it may have turned at any time since. */
+  since?: number;
 }
 /** The house at one moment, for the conditions. */
 export interface Moment {

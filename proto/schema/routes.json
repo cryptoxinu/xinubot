@@ -1957,7 +1957,15 @@
         "state": { "type": "string", "enum": ["open", "reading", "kept", "failed"] },
         "importId": { "type": "string" },
         "kept": { "type": "integer" },
-        "leftOut": { "type": "integer" }
+        "leftOut": { "type": "integer" },
+        "pickAgain": {
+          "type": "boolean",
+          "description": "No tap brings them any more: the folder has to be picked once more. It has neither a tick nor a second try."
+        },
+        "since": {
+          "type": "integer",
+          "description": "So many have changed, gone on or come since they were counted, and stayed out as far as they did. A new import of the folder brings them."
+        }
       }
     },
     "ImportList": {
@@ -4420,7 +4428,7 @@
       }
     },
     "ModelAllowRequest": {
-      "description": "Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.",
+      "description": "Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "profile", "spaces"],
@@ -4433,6 +4441,7 @@
         "models": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 100 },
         "automatic": { "type": "boolean" },
         "trainsNot": { "type": "boolean" },
+        "trainsNotIn": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 20 },
         "noExtraUse": { "type": "boolean" }
       }
     },
@@ -5637,6 +5646,12 @@
           "type": "string",
           "maxLength": 40
         },
+        "loudest": {
+          "description": "Of a speaker: the volume above which nothing here sets it.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
         "leaveAlone": { "type": "boolean" },
         "order": { "type": "integer", "minimum": 0 }
       }
@@ -5677,12 +5692,13 @@
       }
     },
     "HouseRulePatch": {
-      "description": "One pill of the sentence of a rule: its field, and the value of the choice.",
+      "description": "One pill of the sentence of a rule: its field, and the value of the choice. version: of the rule as it is shown. When another one is there by now, the answer is `conflict` with the reason `changed`.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "field", "value"],
+      "required": ["clientOpId", "version", "field", "value"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "version": { "type": "integer", "minimum": 1 },
         "field": { "type": "string", "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$", "maxLength": 40, "examples": ["do.0"] },
         "value": { "x-json": true, "x-maxSize": 8000 }
       }
@@ -5711,6 +5727,16 @@
         "refused": { "type": "string", "enum": ["conflict", "stale", "replayed"] }
       },
       "x-exactlyOne": ["id", "refused"]
+    },
+    "HouseRuleTry": {
+      "description": "Try it now: the first acts of a rule once. version: as in HouseRulePatch.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "version"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
     },
     "HouseSceneRequest": {
       "description": "Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.",
@@ -7139,7 +7165,7 @@
     "POST /house/rules/{bot}/{slug}/try": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
+      "request": { "$ref": "#/$defs/HouseRuleTry" },
       "response": { "x-json": true }
     },
     "POST /house/remove": {
