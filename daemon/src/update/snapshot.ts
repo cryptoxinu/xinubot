@@ -11,6 +11,7 @@ import {
 import { dirname, join } from 'node:path';
 import type { UpdateAdded } from '@xinu/proto';
 import { type CopyFacts, readFacts } from '../backup/snapshot.ts';
+import { withoutHealth } from '../backup/without-health.ts';
 import { flushFolder } from '../bots/git/objects.ts';
 import { appliedOf, headOf } from '../bots/home-log.ts';
 import { XinuError, diskError } from '../errors.ts';
@@ -168,11 +169,14 @@ async function copyRules(from: string, to: string): Promise<void> {
   flushFolder(to);
 }
 
+/** What this copy holds, without anything of Apple Health: that is in no copy (R-642, point 6). */
 function factsOf(database: string): CopyFacts {
   const db = openDatabase(database, { waitMs: 0 });
   try {
     // One file, without a log beside it that would have to be copied along.
     db.exec('PRAGMA journal_mode = DELETE');
+    db.exec('PRAGMA secure_delete = ON');
+    withoutHealth(db);
     return readFacts(db);
   } finally {
     db.close();

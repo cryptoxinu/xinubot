@@ -107,7 +107,7 @@ export class Consult {
       this.#told.note(t, { from: run, runId, bot: a.bot, space: run.space, said, labels });
       return {
         content: facts({ status: 'waiting', runId }),
-        ...{ origin: 'system', labels: labelsOfRun(t, { threadId: run.threadId, space: run.space }) },
+        ...{ origin: 'system', labels: labelsOfRun(t, run) },
         wait: { needs: 'child', expiresAt: deadlineAt + GRACE_MS },
       };
     });
@@ -136,7 +136,10 @@ export class Consult {
           'The owner wrote meanwhile. The other bot goes on, and its answer comes by itself: do not ask again.';
         return {
           content: facts({ status: 'still_working', runId: now.id, ...more, note }),
-          ...{ origin: 'system', labels: labelsOfRun(t, { threadId: ctx.threadId, space: ctx.space }) },
+          ...{
+            origin: 'system',
+            labels: labelsOfRun(t, { id: ctx.runId, threadId: ctx.threadId, space: ctx.space }),
+          },
         };
       }
       stopped = true;

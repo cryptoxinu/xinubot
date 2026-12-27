@@ -109,9 +109,28 @@ function refusal(
   return null;
 }
 
+/**
+ * Whether the weights of this model are here: the installation's own process on its own socket (R-273). A server of that
+ * kind may pass a model on to its maker, and says so at the end of the name.
+ */
+const isOwnModel = (p: Profile | null, model: string): boolean =>
+  p?.kind === 'endpoint' && p.socket !== undefined && !/[:-]cloud$/iu.test(model);
+const NO_CLOUD =
+  'numbers from Apple Health go only to a model that runs on this host itself, and to none while they are off';
+
 const openPort = (provider: string): string =>
   `${provider} listens on a port of this Mac, which every account here can reach, so it gets public data only. ` +
   'To use it for more, let it listen on a socket in a folder that only this account can open, and name that socket in its settings and in its entry';
+
+/** The models that run here, for a context that no other may see. The filter still says of each whether it may. */
+export const ownModelsOf = (profiles: Pick<Profiles, 'read'>): ModelRef[] =>
+  profiles
+    .read()
+    .profiles.flatMap((p) =>
+      p.kind === 'endpoint' && p.socket !== undefined && !p.paused
+        ? p.models.map(({ id }) => ({ provider: p.provider, model: id, profile: p.profile }))
+        : [],
+    );
 
 /** The one filter (R-114). It reads the policy each time, so a change counts from the next attempt. */
 export class PolicyFilter {
@@ -120,6 +139,7 @@ export class PolicyFilter {
   readonly #profiles: Pick<Profiles, 'find'>;
   readonly #vendorHere: (address: string) => boolean;
   readonly #covering: Pick<Covering, 'why'>;
+  readonly #isHealthOn: (r: Reader) => boolean;
 
   constructor(
     store: () => Store,
@@ -127,11 +147,14 @@ export class PolicyFilter {
     vendorHere: (address: string) => boolean = () => false,
     /** Without it a yes for every model of a sign-in covers none. */
     covering: Pick<Covering, 'why'> = { why: () => 'no_yes' },
+    /** Whether the owner's signature for the numbers from Apple Health counts now. Without it no model gets one. */
+    isHealthOn: (r: Reader) => boolean = () => false,
   ) {
     this.#store = store;
     this.#profiles = profiles;
     this.#covering = covering;
     this.#vendorHere = vendorHere;
+    this.#isHealthOn = isHealthOn;
   }
 
   /**
@@ -149,9 +172,12 @@ export class PolicyFilter {
     const profiles = chain.map((ref) => this.#profiles.find(ref));
     return this.#store().readTx((r) => {
       const entries = readEntries(r);
+      const isClosed = p.health && !this.#isHealthOn(r);
       return chain.map((ref, i) => {
         const found = profiles[i] ?? null;
         const { provider, model } = ref;
+        // Before any entry is read: no signature, promise, mode or access opens another way (R-642).
+        if (isClosed || (p.health && !isOwnModel(found, model))) return NO_CLOUD;
         if (!isPublic(p) && this.#isOpenPort(found)) return openPort(provider);
         const profile = ref.profile ?? found?.profile;
         const at = found === null ? null : { socket: (found.kind === 'endpoint' && found.socket) || null };

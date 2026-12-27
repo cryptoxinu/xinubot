@@ -29,6 +29,7 @@ const KINDS: Readonly<Record<string, string>> = {
   page: 'A page about somebody or something',
   import: 'Something you brought in',
   account: 'An account',
+  health: 'Your numbers from Apple Health',
   device: 'A device of yours',
   copy: 'A copy of a page',
   house: 'Something of the house',

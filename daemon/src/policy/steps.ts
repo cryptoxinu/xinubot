@@ -15,6 +15,7 @@ import { hardBlock } from './hard-blocks.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { bareSubject } from './readers.ts';
+import { holdsHealth, ofHealthRun } from '../tools/labels.ts';
 import { isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
 import { refusalFor } from './untold.ts';
@@ -26,6 +27,8 @@ const fired = (step: Fired['step'], ruleId: string): Fired => ({ step, ruleId })
 const TO_OWNER = new Set(['ask_owner', 'send_card', 'vault_catch']);
 /** Looking for a tool gives none. */
 const ALWAYS_THERE = new Set([...TO_OWNER, 'tool_search']);
+/** A run below takes the label along, and what it answers has it too. */
+const BELOW = new Set(['consult_bot', 'spawn_task']);
 
 /** A refusal of an action that has no subject names its exact target. */
 export const exactTarget = (target: JsonObject): JsonObject => ({
@@ -64,6 +67,7 @@ function settingBlock(c: Case): Fired | null {
   const { a, t, run, external } = c;
   const { tool, operation } = a;
   const sink = sinkOf(c)?.kind;
+  if (isOfHealth(c) && !staysWithNumbers(c)) return fired(3, 'health.stays');
   if ((sink === 'listed_search' || sink === 'listed_reader') && staysHere(c))
     return fired(3, 'setting.local_only');
   if (settingOf(t, { bot: run.bot, space: run.space, tool, operation }) === 'block')
@@ -83,6 +87,19 @@ function settingBlock(c: Case): Fired | null {
   }
   return null;
 }
+
+/** Whether this run has a number from Apple Health before it, or something that was made with one (R-642). */
+const isOfHealth = ({ a, t, run }: Case): boolean =>
+  holdsHealth(a.labels) || holdsHealth(ofHealthRun(t, run.id));
+/** Such a run looks things up in here and speaks to the owner. It saves nothing and asks nobody outside. */
+const staysWithNumbers = (c: Case): boolean =>
+  ALWAYS_THERE.has(c.a.tool) ||
+  BELOW.has(c.a.tool) ||
+  (!c.external &&
+    c.a.effect === 'read' &&
+    c.account === null &&
+    sinkOf(c) === null &&
+    mcpServer(c.a.tool) === null);
 
 /** Whether anything in this context belongs to a space whose text goes to no search and no page reader (R-266). */
 const staysHere = (c: Case): boolean =>

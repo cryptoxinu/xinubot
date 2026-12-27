@@ -1,6 +1,7 @@
 import { XinuError, errorFields } from '../errors.ts';
 import { readMandate } from '../policy/mandates/rows.ts';
 import type { Tx } from '../store/index.ts';
+import { letGoOfHealth } from '../tools/labels.ts';
 import { isAskedToGoOn, laneAfterBreak, wordToGoOn } from './after-break.ts';
 import { cancelTree, finishStops } from './cancel.ts';
 import type { Engine } from './engine.ts';
@@ -140,6 +141,7 @@ export class Workers {
           return null;
         }
       }
+      letGoOfHealth(t, queued);
       const plan = e.planner.planFor(t, queued);
       const inLegs = plan.inLegs === true;
       const time = inLegs
