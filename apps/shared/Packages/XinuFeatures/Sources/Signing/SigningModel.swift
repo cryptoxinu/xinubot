@@ -313,7 +313,11 @@ final class SigningModel {
     case .limits(let limits): show(.limits(limits))
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
     case .owner(.policy), .owner(.automation): break
-    case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .owner(let body):
+      let change = change(of: body)
+      // A mirror update must not replace a pending picture check or a refusal with plain text.
+      if let change, NewBotText.begins(change) { break }
+      show(.owner(body, change: change))
     case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate:
@@ -515,24 +519,30 @@ final class SigningModel {
 
   /// A proposal opened from a talk and one opened by the maker show the same verified bytes.
   private func showOwner(_ body: OwnerBody, change: String?) async {
-    if case .proposal = body, let change, Self.needsPicture(change) {
-      guard let digest = NewBotText(change)?.picture else {
+    if case .proposal = body, let change, NewBotText.begins(change) {
+      let bot = NewBotText(change)
+      guard bot != nil || NewBotText.isJobOnlyImport(change) else {
         return refuse("The bot’s picture could not be verified.")
       }
-      do {
-        botPicture = try await BotPicture.image(digest, in: workspace)
-      } catch {
-        return refuse("The bot’s picture is unavailable. Try opening this again.")
+      if let digest = bot?.picture {
+        let wasLive = workspace.link.isLive
+        do {
+          let picture = try await BotPicture.image(digest, in: workspace)
+          guard case .loading = content else { return }
+          botPicture = picture
+        } catch {
+          guard case .loading = content else { return }
+          if await wasNotRead(
+            error, wasLive: wasLive,
+            message: "The bot’s picture is unavailable. Try opening this again.")
+          {
+            await showOwner(body, change: change)
+          }
+          return
+        }
       }
     }
     show(.owner(body, change: change))
-  }
-
-  /// Older imports show their entire change as plain text. A picture in a new bot needs a verified preview.
-  private static func needsPicture(_ change: String) -> Bool {
-    guard NewBotText.begins(change) else { return false }
-    if let bot = NewBotText(change) { return bot.picture != nil }
-    return change.contains("\n+  picture:")
   }
 
   /// Everything that each version does, as the Mac says it. Only the number of exactly that version is signed.
@@ -560,13 +570,13 @@ final class SigningModel {
   }
 
   /// Whether to ask again at once. Without a way to the Mac it is asked when there is one.
-  private func wasNotRead(_ error: any Error, wasLive: Bool) async -> Bool {
+  private func wasNotRead(_ error: any Error, wasLive: Bool, message: String? = nil) async -> Bool {
     guard workspace.link.isLive else {
       waitsForLink = true
       return false
     }
     // The way came while it was asked, and nobody will say so again.
-    if wasLive { refuse(Words.problem(error)) }
+    if wasLive { refuse(message ?? Words.problem(error)) }
     return !wasLive
   }
 
@@ -766,7 +776,9 @@ final class SigningModel {
       switch body {
       case .proposal:
         guard let change else { return false }
-        return botPicture != nil || !Self.needsPicture(change)
+        guard NewBotText.begins(change) else { return true }
+        guard let bot = newBot else { return NewBotText.isJobOnlyImport(change) }
+        return bot.picture == nil || botPicture != nil
       case .policy: return change != nil
       default: return true
       }

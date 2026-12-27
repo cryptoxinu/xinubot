@@ -79,6 +79,12 @@ struct NewBotFacts: View {
   let bot: NewBotText
   var picture: Image?
   @State private var missing = false
+  @ScaledMetric(relativeTo: .body) private var grown = Size.Avatar.sheet
+
+  private var pictureStatus: Text {
+    if picture != nil { return Text("Verified") }
+    return missing ? Text("Unavailable") : Text("Preview")
+  }
 
   var body: some View {
     let face = BotFace(
@@ -88,14 +94,17 @@ struct NewBotFacts: View {
       if bot.picture != nil {
         FactRow(Text("Picture")) {
           if let picture {
+            let side = min(grown, Size.Avatar.sheet * 1.5)
             AvatarFigure(face, state: .idle, picture: picture)
-              .frame(width: Size.Avatar.sheet, height: Size.Avatar.sheet)
+              .frame(width: side, height: side)
               .accessibilityHidden(true)
           } else {
             Avatar(face, size: Size.Avatar.sheet, pictureMissing: $missing)
             if missing { Text("Picture unavailable") }
           }
         }
+        .accessibilityLabel("Picture")
+        .accessibilityValue(pictureStatus)
         .accessibilityIdentifier("new_bot.picture")
       }
       if let role = bot.role { SignedFact("What it is", role) }

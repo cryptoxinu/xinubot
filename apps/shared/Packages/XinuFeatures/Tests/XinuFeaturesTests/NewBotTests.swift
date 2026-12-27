@@ -210,6 +210,140 @@ import XinuSync
     #expect(NewBotText(text.replacing("+other:", with: "+look:")) == nil)
   }
 
+  private static func text(look: [String]) -> String {
+    text().replacing("+1,4", with: "+1,\(1 + look.count)")
+      .replacing(
+        "+look:\n+  shape: gem\n+  colour: teal",
+        with: look.map { "+\($0)" }.joined(separator: "\n"))
+  }
+
+  private func cardSheet(_ text: String, in workspace: Workspace) -> SigningModel {
+    let card = Samples().card(.proposal(ProposalCard(proposalId: "prp_1", diff: text)))
+    let request = OwnerProposal(
+      expiresAt: 0, epoch: 1, deviceId: "", nonce: "", proposalId: "prp_1",
+      diffDigest: sha256Hex(text), confirmReplace: false)
+    return SigningModel(
+      SigningItem(request: .owner(.proposal(request)), card: card), workspace: workspace
+    ) {}
+  }
+
+  @Test func alternateLookSpellingsStillRequireTheSignedPicture() async throws {
+    let (demo, workspace) = try await open()
+    let jpeg = DemoPictures.photo(4, width: 64, height: 64)
+    let digest = sha256Hex(jpeg)
+    let looks = [
+      [
+        "look:", "    shape: gem", "# Colour follows", "    colour: teal", "    picture: \(digest)",
+      ],
+      ["'look' :", "  \"picture\" : '\(digest)'"],
+      ["look: {shape: gem, colour: teal, 'picture': \"\(digest)\"}"],
+    ]
+    for look in looks {
+      let model = cardSheet(Self.text(look: look), in: workspace)
+      await model.load()
+      model.end(of: model.reading, isVisible: true)
+      #expect(model.botPicture == nil && !model.canSign)
+    }
+    await demo.daemon.keep(jpeg)
+    for look in looks {
+      let text = Self.text(look: look)
+      let model = cardSheet(text, in: workspace)
+      await model.load()
+      model.end(of: model.reading, isVisible: true)
+      guard case .owner(.proposal(let request), let shown?, _, _) = model.content else {
+        Issue.record("The signed change is missing")
+        return
+      }
+      #expect(shown.utf8.elementsEqual(text.utf8) && request.diffDigest == sha256Hex(text))
+      #expect(model.newBot?.picture == digest && model.botPicture != nil && model.canSign)
+    }
+  }
+
+  @Test func anUncertainPictureCannotFallBackToSigningPlainText() async throws {
+    let (_, workspace) = try await open()
+    let digest = sha256Hex("photo")
+    for text in [
+      Self.text(look: ["look:", "  picture: \(digest)", "  'picture': \(digest)"]),
+      Self.text(look: ["\"lo\\u006fk\":", "    picture: \(digest)"]),
+      Self.text(look: ["look: {picture: wrong}"]),
+      Self.text(look: ["look: {shape: gem,", "  picture: \(digest)}"]),
+      Self.text(look: ["look:", "    picture: \(digest)"]).replacing("+1,3", with: "+1,2"),
+      Self.text().replacing("+1,4", with: "+1,-1"),
+    ] {
+      let model = cardSheet(text, in: workspace)
+      await model.load()
+      model.end(of: model.reading, isVisible: true)
+      #expect(!model.canSign && model.botPicture == nil)
+      guard case .refused = model.content else {
+        Issue.record("An unreadable new bot was offered for signing")
+        return
+      }
+    }
+  }
+
+  @Test func theOpenSheetWaitsForItsPictureAcrossReconnect() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let jpeg = DemoPictures.photo(5, width: 64, height: 64)
+    let digest = sha256Hex(jpeg)
+    let text = Self.text(look: ["look:", "  picture: \(digest)"])
+    let model = cardSheet(text, in: workspace)
+    // The mirror can already have a new summary of the same signed change.
+    let card = Samples().card(
+      .proposal(ProposalCard(proposalId: "prp_1", diff: text, oneLine: "Pantry")))
+    await demo.daemon.add(card: card)
+    try await eventually("the card is here") { try await workspace.store.card(card.id) == card }
+    await demo.daemon.turn {
+      $0.keep(jpeg)
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("the link is gone") { !workspace.link.isLive }
+    let watching = Task { await model.run() }
+    defer { watching.cancel() }
+    try await eventually("the sheet has seen the mirror") { model.card == card }
+    model.end(of: model.reading, isVisible: true)
+    #expect(!model.canSign && model.botPicture == nil)
+    guard case .loading = model.content else {
+      Issue.record("The sheet stopped waiting for the picture")
+      return
+    }
+    await demo.daemon.turn { $0.unreachable = nil }
+    try await eventually("the link is back") { workspace.link.isLive }
+    #expect(!model.canSign)
+    await model.linkChanged()
+    #expect(model.newBot?.picture == digest && model.botPicture != nil && !model.canSign)
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
+  }
+
+  @Test func thePictureRowKeepsTheAvatarSizeAndSaysWhatWasVerified() async throws {
+    let (demo, workspace) = try await open()
+    let jpeg = DemoPictures.photo(6, width: 64, height: 64)
+    await demo.daemon.keep(jpeg)
+    let model = cardSheet(
+      Self.text(look: ["look:", "  picture: \(sha256Hex(jpeg))"]), in: workspace)
+    await model.load()
+    let bot = try #require(model.newBot)
+    let picture = try #require(model.botPicture)
+    let verified = NewBotFacts(bot: bot, picture: picture)
+    let ordinary = NewBotFacts(bot: bot)
+    #if os(macOS)
+      let heard = Heard(verified)
+      #expect(heard.words.contains { $0.contains("Picture") && $0.contains("Verified") })
+      let missing = Heard(ordinary)
+      #expect(missing.words.contains { $0.contains("Picture") && $0.contains("Unavailable") })
+    #else
+      func height(_ view: some View) throws -> Int {
+        let renderer = ImageRenderer(
+          content: view.frame(width: 360).fixedSize(horizontal: false, vertical: true)
+            .dynamicTypeSize(.accessibility5))
+        return try #require(renderer.cgImage).height
+      }
+      let expected = try height(ordinary)
+      #expect(try height(verified) == expected)
+    #endif
+  }
+
   @Test func aFileThatOnlyClaimsToBeAPictureNeverLeaves() async throws {
     let (demo, workspace) = try await open()
     let item = PickedItem(PickedFile(data: Data("not a photo".utf8), name: "Mine.jpg", type: .jpeg))

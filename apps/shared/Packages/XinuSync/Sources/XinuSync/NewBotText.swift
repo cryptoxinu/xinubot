@@ -35,11 +35,25 @@ public struct NewBotText: Equatable, Sendable {
   /// Cheap, for a list. Only `init` says that the text is whole.
   public static func begins(_ text: String) -> Bool { text.hasPrefix(first) }
 
+  private static func lines(of text: String) -> [String] {
+    // By scalars: for a `Character` a line that ends in a carriage return would go on.
+    text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false)
+      .map { String(Substring($0)) }
+  }
+
+  /// Older imports can be shown as plain text only when their entire folder is just the job.
+  public static func isJobOnlyImport(_ text: String) -> Bool {
+    let lines = Self.lines(of: text)
+    guard lines.count > 4, let slug = rest(lines[0], after: first),
+      lines[1].hasPrefix("Its name: "), list(lines[2], "\(slug).spaces") != nil, lines[3].isEmpty,
+      let files = Self.files(lines[4...]), files.count == 1
+    else { return false }
+    return files[0].path == "bots/\(slug)/SOUL.md"
+  }
+
   /// Nil for any other text, and for one that is too long to stand in the change itself.
   public init?(_ text: String) {
-    // By scalars: for a `Character` a line that ends in a carriage return would go on.
-    let lines = text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false)
-      .map { String(Substring($0)) }
+    let lines = Self.lines(of: text)
     guard lines.count > 4, let slug = Self.rest(lines[0], after: Self.first),
       let name = Self.rest(lines[1], after: "Its name: "),
       let spaces = Self.list(lines[2], "\(slug).spaces"),
@@ -148,6 +162,7 @@ public struct NewBotText: Equatable, Sendable {
         files.append(File(path: path, lines: []))
         continue
       }
+      guard count >= 0 else { return nil }
       let body = left.dropFirst().prefix(count)
       guard body.count == count, body.allSatisfy({ $0.hasPrefix("+") }) else { return nil }
       files.append(File(path: path, lines: body.map { String($0.dropFirst()) }))
@@ -162,23 +177,67 @@ public struct NewBotText: Equatable, Sendable {
     return Int(rest.dropLast(3))
   }
 
+  /// Only simple names, optionally quoted. Escapes, tags and compound keys need a full YAML reader.
+  private static func word(_ text: String) -> String? {
+    var value = text.trimmingCharacters(in: .whitespaces)
+    if value.count >= 2, value.first == value.last, value.first == "'" || value.first == "\"" {
+      value = String(value.dropFirst().dropLast())
+    }
+    return value.wholeMatch(of: /[a-zA-Z0-9_-]+/) == nil ? nil : value
+  }
+
+  private static func field(_ line: String) -> (String, String)? {
+    guard let colon = line.firstIndex(of: ":"), let key = word(String(line[..<colon])) else {
+      return nil
+    }
+    let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+    return (key, value)
+  }
+
+  /// Account for every top-level key and every field of look. Never infer absence from a spelling
+  /// we cannot read. Only a flat mapping of simple words can be split at commas.
   private static func look(_ lines: [String]) -> (String?, String?, Sha256?)? {
-    let heads = lines.indices.filter { lines[$0].hasPrefix("look:") }
-    guard let head = heads.first else { return (nil, nil, nil) }
-    guard heads.count == 1, lines[head] == "look:" else { return nil }
-    let fields = lines.dropFirst(head + 1).prefix { $0.isEmpty || $0.hasPrefix(" ") }
-    func value(_ name: String) -> String? {
-      fields.lazy.compactMap { rest($0, after: "  \(name): ") }.first
-    }
-    var picture: Sha256?
-    for line in fields where line.hasPrefix("  picture:") {
-      guard picture == nil, var digest = rest(line, after: "  picture: ") else { return nil }
-      if digest.first == digest.last, digest.first == "'" || digest.first == "\"" {
-        digest = String(digest.dropFirst().dropLast())
+    var head: String?
+    var sawLook = false
+    var inline = false
+    var indent: Int?
+    var fields: [String] = []
+    for raw in lines {
+      let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
+      guard !line.contains("\r") else { return nil }
+      let content = line.drop(while: { $0 == " " })
+      if content.isEmpty || content.hasPrefix("#") { continue }
+      if content.startIndex == line.startIndex {
+        guard let (key, value) = field(line) else { return nil }
+        head = key
+        guard key == "look" else { continue }
+        guard !sawLook else { return nil }
+        sawLook = true
+        if value.isEmpty || value.hasPrefix("#") { continue }
+        guard value.hasPrefix("{"), value.hasSuffix("}") else { return nil }
+        inline = true
+        fields = value.dropFirst().dropLast().split(
+          separator: ",", omittingEmptySubsequences: false
+        )
+        .map(String.init)
+      } else {
+        guard let head else { return nil }
+        guard head == "look" else { continue }
+        let depth = line.distance(from: line.startIndex, to: content.startIndex)
+        guard !inline, indent == nil || indent == depth else { return nil }
+        indent = depth
+        fields.append(String(content))
       }
-      guard digest.wholeMatch(of: /[a-f0-9]{64}/) != nil else { return nil }
-      picture = digest
     }
-    return (value("shape"), value("colour"), picture)
+    guard head != nil else { return nil }
+    var values: [String: String] = [:]
+    for entry in fields {
+      guard let (key, raw) = field(entry), ["shape", "colour", "picture"].contains(key),
+        values[key] == nil, let value = word(raw)
+      else { return nil }
+      values[key] = value
+    }
+    if let digest = values["picture"], digest.wholeMatch(of: /[a-f0-9]{64}/) == nil { return nil }
+    return (values["shape"], values["colour"], values["picture"])
   }
 }
