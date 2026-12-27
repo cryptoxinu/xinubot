@@ -10,8 +10,11 @@ import { says } from '../vault/catch-lab.ts';
 const bot = () => says('Here I am.');
 /** Without these no model is asked: the owner's words are kept, and the run says that nobody can answer it now. */
 const ANSWERS: ReadonlySet<string> = new Set(['models']);
-/** How a part can be away: it fails while it is wired, it fails when it begins, or it is not there at all. */
-export const WAYS = ['unwired', 'broken', 'missing'] as const;
+/**
+ * How a part can be away: it fails while it is wired, it fails after that, when the others have all that it gives them, it
+ * fails when it begins, or it is not there at all.
+ */
+export const WAYS = ['unwired', 'torn', 'broken', 'missing'] as const;
 type Way = (typeof WAYS)[number];
 
 /** The parts of this file of the table: the n-th of `of`, so that each file ends soon. */
@@ -25,12 +28,17 @@ const rowOf = async (d: WholeDaemon, part: string): Promise<HealthComponent | un
 };
 
 /** The same data and the same phone in the next start. */
-async function next(t: TestContext, old: WholeDaemon, o: Partial<Record<Way, string>>): Promise<WholeDaemon> {
+export async function next(
+  t: TestContext,
+  old: WholeDaemon,
+  o: Parameters<typeof wholeDaemon>[2] = {},
+  turns: Parameters<typeof wholeDaemon>[1] = bot,
+): Promise<WholeDaemon> {
   await old.phone.sync();
   await old.stop();
   old.phone.cursor = Number(old.rows('SELECT max(seq) AS n FROM events')[0]?.['n']);
   const memory = HostMemory.from(old.mac.memory.kept());
-  const d = await wholeDaemon(t, bot, {
+  const d = await wholeDaemon(t, turns, {
     again: {
       ...{ root: old.root, secrets: Object.fromEntries(old.mac.secrets) },
       mac: { memory, vault: old.mac.vault },
