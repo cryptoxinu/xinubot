@@ -84,7 +84,7 @@ import XinuProtocol
       #expect(words.contains("\(service.minutes ?? 0) minutes"))
       #expect(words.contains(service.place ?? "-"))
     }
-    #expect(withSetup == 2)
+    #expect(withSetup == 3)
   }
 
   /// From the card: one tap, and the page of the service.

@@ -32,6 +32,12 @@
       /// Where a sign-in leads.
       public var signInPage = "https://signin.example.com/authorize"
       public var steps = 0
+      /// The chats that are kept of a connection.
+      public var chats: [AccountId: [ConnectionChoice]] = [:]
+      /// What the owner has done in Telegram so far.
+      public var telegram = Telegram.nothing
+      /// The owner does there what each step asks for, before the Mac looks.
+      public var telegramGoesOn = false
       public fileprivate(set) var entered: [AccountId: [String: String]] = [:]
       /// The rules in force and what waits for a signature.
       public var rules = PolicyNow(policyVersion: 3, items: [], pending: [])
@@ -103,6 +109,8 @@
             "An unfinished sign-in may still be listed at Google. Ending it there can end this connection too."
           state.rows[0].noteWhere =
             "Open myaccount.google.com, then Security, then your connections, and choose Xinu Bot."
+        case "connections_telegram": Self.withTelegram(&state, now: Date())
+        case "connections_telegram_new": state.telegramGoesOn = true
         case "connections_choice":
           state.rows = rows
           state.outcome = .choice(.otherAccount, shown: "alex@example.com", takenIn: nil)
@@ -158,7 +166,12 @@
       let result: (any Encodable, AccountId?)? = try state.withLock { state in
         switch (method, words.first, words.count) {
         case ("GET", "accounts", 1):
-          return (AccountsAnswer(accounts: state.rows, services: Self.shown(state)), nil)
+          let asked = path.split(separator: "?").dropFirst().first?.split(separator: "=").last
+          return (
+            AccountsAnswer(
+              accounts: state.rows, services: Self.shown(state),
+              choices: asked.map { state.chats[String($0)] ?? [] }), nil
+          )
         case ("POST", "accounts", 1): return try Self.create(&state, body, text)
         case ("DELETE", "accounts", 2): return Self.remove(&state, words[1])
         case ("POST", "accounts", 3) where words[2] == "pause":
@@ -214,7 +227,7 @@
       Refusal(.conflict, nil, more.merging(["reason": .string(reason)]) { $1 })
     }
 
-    private static func change(
+    static func change(
       _ state: inout State, _ id: AccountId, _ work: (inout ConnectionView) -> Void
     ) {
       guard
@@ -362,6 +375,12 @@
         pause(&state, id, false)
         return id
       }
+      if item.key.hasPrefix("telegram.") {
+        let id = String(item.key.split(separator: ".")[1])
+        state.rules.items.append(item)
+        change(&state, id) { ($0.pendingId, $0.next) = (nil, .guide) }
+        return id
+      }
       state.rules.items.removeAll { $0.key == item.key }
       state.rules.items.append(item)
       guard
@@ -398,18 +417,21 @@
       return (AccountAnswer(accounts: [made]), made.id)
     }
 
-    private struct Step: Encodable {
+    struct Step: Encodable {
       var status = "step"
-      let step: ConnectionStep
+      var step: ConnectionStep
       var missing: String?
+      var found: String?
+      var url: String?
     }
-    private struct Ready: Encodable { let status = "ready" }
+    struct Ready: Encodable { let status = "ready" }
 
     private static func look(_ state: inout State, _ id: AccountId) throws -> any Encodable {
       let row = try row(state, id)
       guard let service = state.services.first(where: { $0.id == row.service }) else {
         throw refusal("not_supported")
       }
+      if row.service == telegram.id, row.step != nil { return lookAtBot(&state, row) }
       if let at = row.step, let guide = service.guide {
         var n = at.n
         let entered = state.entered[row.id] ?? [:]
@@ -589,6 +611,7 @@
         available: true, signIn: .key,
         can: ConnectionCan(reads: ["your lists"], asks: ["adds to a list"]),
         keyPage: "https://lists.example.com/keys"),
+      telegram,
       address,
       ServiceView(
         id: "imap", name: "Other mail", aliases: ["imap"], group: "mail", route: "built_in",
