@@ -1628,6 +1628,7 @@
         },
         "checkpoint_digest": { "type": "text", "optional": true, "mark": "metadata" },
         "spent_micro": { "type": "integer", "optional": true, "mark": "metadata" },
+        "reserved_to_micro": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["run_id", "leg"]
