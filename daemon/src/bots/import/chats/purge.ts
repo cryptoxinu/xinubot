@@ -8,6 +8,7 @@ import { purgeArchives } from '../archives.ts';
 import { dropParts } from '../parts.ts';
 import { type Gone, digestsOf, goneBy, goneIn, isDigest, isShort, putGone, shortOf } from './gone.ts';
 import { dropFromIndex, indexAgain } from './index.ts';
+import { forgetNames } from './names.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
 /** So many conversations go in one transaction. */
@@ -54,6 +55,15 @@ function endReading(t: Tx, imports: readonly string[]): void {
   for (const { id } of ended) dropParts(t, String(id));
 }
 
+/** Of a conversation of which nothing is here any more nobody has to know how it went. */
+const forgetMarks = (t: Tx): void =>
+  void t
+    .prepare(
+      `UPDATE import_items SET said_count = NULL, said_digest = NULL WHERE said_digest IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM imported_chats x WHERE x.chat = import_items.key)`,
+    )
+    .run();
+
 /** What goes with an import, also while the module that reads such folders is off. The keys stay: nothing comes back. */
 export function purgeImports(t: Tx, imports: string[]): void {
   const mark = t.prepare(
@@ -66,6 +76,7 @@ export function purgeImports(t: Tx, imports: string[]): void {
     dropParts(t, id);
   }
   forget(t, chatsWhere(t, OF_IMPORTS, refs), refs);
+  forgetMarks(t);
 }
 
 /**
@@ -136,7 +147,7 @@ function removeBarred(t: Tx, indexer: Pick<Indexer, 'put'>, tombstoneId: string)
 /** A message, a conversation, or all that came with one import, as a place of the purge and of a forget. */
 export function chatPlace(o: {
   store: () => Store;
-  blobs: () => Pick<BlobStore, 'addRef' | 'dropNow' | 'readNow'>;
+  blobs: () => Pick<BlobStore, 'addRef' | 'dropNow' | 'putIn' | 'readNow'>;
   now: () => number;
   indexer: () => Pick<Indexer, 'put'>;
 }): PurgePlace {
@@ -202,6 +213,10 @@ export function chatPlace(o: {
         await othersFirst();
       }
       while (store().tx((t) => removeBarred(t, indexer(), tombstoneId))) await othersFirst();
+      store().tx((t) => {
+        forgetNames(t, blobs());
+        forgetMarks(t);
+      });
     },
     hide(t, given) {
       const refs = JSON.stringify(given);

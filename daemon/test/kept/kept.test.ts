@@ -53,6 +53,18 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   // The row lives beside the message, so no answer of the vault shows that it is gone.
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
   { letter: 'b', part: 'exports', does: 'DELETE FROM exports' },
+  // By these two nobody brings back an old conversation that the owner has had removed.
+  {
+    letter: 'b',
+    part: 'earlier',
+    does: ({ d }) =>
+      Promise.resolve(
+        d.store.tx((tx) => {
+          for (const table of ['imported_chats_gone', 'import_items'])
+            tx.prepare(`DELETE FROM ${table}`).run([]);
+        }),
+      ),
+  },
   // What an edit online has left is known here alone, so without it nothing can be put back.
   { letter: 'b', part: 'online-sheets', does: 'UPDATE doc_edits SET online = NULL WHERE online IS NOT NULL' },
   // By these two alone it is known which sheet a tracker can be kept in step with.

@@ -1,9 +1,9 @@
-import type { JsonObject } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { OLD_CHAT } from '../../memory/old-chats.ts';
 import { digests } from '../../memory/tombstones.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
 import { countedIn, keysIn } from './chats/counted.ts';
+import { forgetInput, handedIn } from './handed.ts';
 import type { ImportReport, ReportItem } from './types.ts';
 
 /*
@@ -13,14 +13,6 @@ import type { ImportReport, ReportItem } from './types.ts';
 
 type Blobs = Pick<BlobStore, 'addRef' | 'dropNow' | 'readNow'>;
 const REFS = '(SELECT value FROM json_each(?1))';
-
-/** What was handed over for it, with the name of the folder and of the device, goes. */
-export function forgetInput(t: Tx, blobs: Pick<BlobStore, 'dropNow'>, id: string): void {
-  const blob = t.prepare('SELECT source_blob FROM imports WHERE id = ?').get([id])?.['source_blob'];
-  if (typeof blob !== 'string') return;
-  t.prepare('UPDATE imports SET source_blob = NULL WHERE id = ?').run([id]);
-  blobs.dropNow(t, blob);
-}
 
 /** Deletes an archive now, unless another import waits for it or somebody has the same file elsewhere, as in a chat. */
 function dropArchive(t: Tx, blobs: Blobs, sha256: string): void {
@@ -57,17 +49,6 @@ export function settleArchives(t: Tx, blobs: Blobs): void {
   );
 }
 
-/** What was handed over for an import, with what stands beside it. Null: it cannot be read any more. */
-function handedIn(blobs: Blobs, sha256: string): { input: JsonObject; more?: JsonObject } | null {
-  try {
-    const bytes = blobs.readNow(sha256);
-    return bytes === null
-      ? null
-      : (JSON.parse(Buffer.from(bytes).toString('utf8')) as { input: JsonObject; more?: JsonObject });
-  } catch {
-    return null;
-  }
-}
 /** What names the archive of an import from before that column. Null: it cannot be read any more. */
 function archiveIn(blobs: Blobs, sha256: string): string | null | undefined {
   const handed = handedIn(blobs, sha256);

@@ -1,6 +1,6 @@
 import type { TestContext } from 'node:test';
 import type { HouseCard, HouseView, ProposedRule } from '@xinu/proto';
-import type { DaemonModule } from '../../../src/host.ts';
+import type { DaemonModule, Host } from '../../../src/host.ts';
 import type { UpRecord } from '../../../src/host/up.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import type { Ability, Value } from '../../../src/house/model.ts';
@@ -26,6 +26,8 @@ export async function rulesLab(
   has: (d: FakeDriver) => void,
   /** What the record of being up says. Without it nobody knows how long the server was away. */
   up?: Pick<UpRecord, 'known'>,
+  /** What a test registers beside. */
+  wire?: (h: Host) => void,
 ) {
   let driver = null as FakeDriver | null;
   let host = null as FakeHost | null;
@@ -58,6 +60,7 @@ export async function rulesLab(
       wire(h) {
         h.provide('connections', { inSpace: () => [] } as never);
         if (up !== undefined) h.provide('upRecord', up);
+        wire?.(h);
       },
     },
   );

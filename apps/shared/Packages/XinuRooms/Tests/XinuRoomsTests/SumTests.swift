@@ -45,14 +45,15 @@ import XinuProtocol
     var house = SampleHouse.design()
     house.change("Big lamp") { $0.untried = true }
     let lamp = house.view.parts.first { $0.name == "Big lamp" }
-    #expect(lamp.map(HouseWords.state) == "On · try it")
+    #expect(lamp.map { HouseWords.state($0) } == "On · try it")
     house.change("Big lamp") { $0.untried = nil }
-    #expect(house.view.parts.first { $0.name == "Big lamp" }.map(HouseWords.state) == "On · 62%")
+    let big = house.view.parts.first { $0.name == "Big lamp" }
+    #expect(big.map { HouseWords.state($0) } == "On · 62%")
     house.change("Big lamp") {
       ($0.limits.unsaid, $0.class, $0.untried) = (true, .guarded, true)
     }
     let unsaid = house.view.parts.first { $0.name == "Big lamp" }
-    #expect(unsaid.map(HouseWords.state) == "On · say what it moves")
+    #expect(unsaid.map { HouseWords.state($0) } == "On · say what it moves")
     #expect(unsaid?.flip == nil && unsaid?.safer == nil)
   }
 

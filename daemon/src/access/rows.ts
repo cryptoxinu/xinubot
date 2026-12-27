@@ -155,6 +155,10 @@ const ON: OnRow[] = [
   op('house.group', 'house.group', 'internal_write', 'L92a'),
   op('house.runs', 'house.runs', 'internal_write', 'L92a'),
   op('house.save', 'house.save', 'internal_write', 'L92a'),
+  // It writes a card and starts nothing: a rule for the home runs only after the owner's own tap (R-479).
+  op('house.rule', 'house.rule', 'internal_write', 'L92b'),
+  // A town that the owner has said in that chat, and never where somebody is (R-480).
+  op('house.place', 'house.place', 'internal_write', 'L92b'),
   op('schedule.list', 'schedule.list', 'read', 'L19a'),
   op('schedule.guide', 'schedule.guide', 'read', 'L19a'),
   op('schedule.try', 'schedule.test_gate', 'read', 'L19a'),

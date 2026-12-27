@@ -135,6 +135,10 @@ enum ImportWords {
     return several(bot.brings, "task or routine waits for it", "tasks and routines wait for it")
   }
   static func waits(for bot: String) -> String { "After \(bot) is here" }
+  /// Where a line comes from, and all that the Mac remarks on it.
+  static func below(_ line: ImportedLine) -> String {
+    ([line.source] + line.notes).filter { !$0.isEmpty }.joined(separator: "\n")
+  }
   static func against(_ text: String) -> String { "Now known: \(text)" }
 }
 
