@@ -1,6 +1,6 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
-import { XinuError } from '../../errors.ts';
+import { Unlogged, XinuError } from '../../errors.ts';
 import type { Action, LookedUp } from '../../engine/types.ts';
 import type { LabelChange } from '../../connectors/mail/change/index.ts';
 import { holds } from '../../connectors/mail/change/types.ts';
@@ -37,7 +37,7 @@ export async function changeFacts(
     p.changes.check(account, wantedIn(a));
   }
   if (!p.changes.isAllowed(account))
-    throw new XinuError(
+    throw new Unlogged(
       'needs_sign_in',
       `more_access_needed: ${account.label} may only be read so far. The owner has been asked to allow labels and archiving. Go on without it, and say so`,
       { reason: 'more_access_needed' },
@@ -67,7 +67,7 @@ async function standingOf(
   } catch (e) {
     if (ctx.signal.aborted || (e instanceof XinuError && e.code === 'not_found')) throw e;
     const code = e instanceof XinuError ? e.code : 'tool_failed';
-    throw new XinuError(code, `${whyOf(p, account, e)}. Go on without it, and say so`);
+    throw new Unlogged(code, `${whyOf(p, account, e)}. Go on without it, and say so`);
   }
 }
 

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { Quoted, errorFields, withMore } from '../../src/errors.ts';
+import { Ambiguous } from '../../src/voices/who.ts';
 import { idMaker } from '../../src/ids.ts';
 import { StoredPeople } from '../../src/memory/people.ts';
 import { accountId } from '../fakes/fixture-channel.ts';
@@ -106,7 +108,9 @@ test('voice.unknown_audience: a colleague by the address, and a name that two pe
   const d = await x.draft(mail(['ann@acorn.example']));
   assert.deepEqual([d.voice, d.voiceReason], ['work-team', 'colleague in Work mail, by the address']);
   const name = { ...mail([]), recipients: [{ entity: 'Tom', kind: 'to' }] };
-  assert.match(await x.call(name), /no address is known for/);
+  const start = x.f.lines.length;
+  assert.match(await x.call(name), /no address is known for .*Tom/);
+  assert.doesNotMatch(x.f.lines.slice(start).join(''), /Tom/);
   x.person({ name: 'Tom Reed', handles: ['tom@reed.example'], audience: 'customer' });
   x.person({ name: 'Tom Hale', handles: ['tom@hale.example'], audience: 'investor' });
   const before = x.drafts().length;
@@ -114,6 +118,24 @@ test('voice.unknown_audience: a colleague by the address, and a name that two pe
   const [card] = x.openCards('question');
   assert.deepEqual(card?.body['options'], ['Tom Reed (tom@reed.example)', 'Tom Hale (tom@hale.example)']);
   assert.equal(x.drafts().length, before);
+});
+
+test('voice.people: a saved name with no mail address reaches the caller alone', async (t) => {
+  const x = await voicesStart(t);
+  const id = x.person({ name: 'Mira Holt', handles: ['+12125550101'] });
+  const start = x.f.lines.length;
+  const told = await x.call({ ...mail([]), recipients: [{ entity: id, kind: 'to' }] });
+  assert.match(told, /no address is known for .*Mira Holt/);
+  assert.doesNotMatch(x.f.lines.slice(start).join(''), /Mira Holt/);
+});
+
+test('voice.people: adding details keeps the name for the caller alone', () => {
+  const e = new Ambiguous('Tom', { entity: 'Tom' }, [{ label: 'Tom Reed', handle: 'tom@reed.example' }]);
+  const more = withMore(e, { applied: false });
+  assert.match(more.message, /Tom/);
+  assert.equal(more.details?.['name'], 'Tom');
+  assert.ok(!(more instanceof Quoted));
+  for (const refusal of [e, more]) assert.deepEqual(errorFields(refusal), { error: 'ambiguous_target' });
 });
 
 const IDA = ['ida@first.example', 'ida@second.example', 'ida@third.example', 'ida@fourth.example'] as const;

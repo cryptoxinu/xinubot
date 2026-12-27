@@ -2,7 +2,7 @@ import type { ErrorCode, Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { Budget } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
-import { XinuError } from '../errors.ts';
+import { Unlogged, XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -116,7 +116,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     owner: ownerName(r, p.home().view(r)?.read('owner/PROFILE.md') ?? null),
   }));
   const voice = set.voices.get(q.resolved.voice);
-  if (voice === undefined) throw new XinuError('not_found', `there is no voice "${q.resolved.voice}"`);
+  if (voice === undefined) throw new Unlogged('not_found', `there is no voice "${q.resolved.voice}"`);
   const lessons = lessonsFrom(
     await p.styles.corrections(q.space, voice.slug),
     recipients.map((r) => r.handle),

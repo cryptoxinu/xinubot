@@ -1,7 +1,7 @@
 import type { Connections } from '../../../connections/service.ts';
 import type { Account, Credentials } from '../../../connections/types.ts';
 import { EffectNotApplied } from '../../../engine/types.ts';
-import { XinuError } from '../../../errors.ts';
+import { Unlogged, XinuError } from '../../../errors.ts';
 import { type MailConnector, type Under, configOf, reasonIn } from '../index.ts';
 import type { Imap } from '../imap/index.ts';
 import { maySend } from '../send.ts';
@@ -56,7 +56,10 @@ export class MailChanges {
     for (const name of [...add, ...remove]) {
       if (name.trim() !== name || name === '') refuse('a label begins and ends with no space');
       if (this.#changer(a).isTaken(name))
-        refuse(`${name} is no label of the owner but one of the service itself`);
+        throw new Unlogged(
+          'invalid_argument',
+          `${name} is no label of the owner but one of the service itself`,
+        );
     }
     if (add.some((name) => holds(remove, name))) refuse('one label cannot be both added and removed');
   }

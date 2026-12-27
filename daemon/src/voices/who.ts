@@ -1,4 +1,4 @@
-import { XinuError } from '../errors.ts';
+import { Unlogged, XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import { areTwo, narrowed, retiredAmong, writtenLately } from '../memory/people.ts';
 import { isKnown, writtenLast } from '../policy/correspondents.ts';
@@ -28,7 +28,7 @@ export interface Option {
   isOld?: true;
 }
 /** A name that more than one person, or more than one address of one, answers to. `of`: the recipient as they were given. */
-export class Ambiguous extends XinuError {
+export class Ambiguous extends Unlogged {
   readonly asked: string;
   readonly of: Pick<Named, 'entity' | 'handle'>;
   readonly options: Option[];
@@ -157,7 +157,7 @@ export function whoGets(
     const left = namedLike(people, name).flatMap((p) => p.old.filter(q.fits).map((h) => leftOf(p, h)));
     if (person === undefined && left.length > 0) throw new Ambiguous(name, n, left);
     if (person === undefined)
-      throw new XinuError(
+      throw new Unlogged(
         'not_found',
         `no address is known for "${name}" there. Look it up, or ask the owner`,
         {
@@ -242,7 +242,7 @@ function oneHandle(
       left.map((h) => leftOf(person, h)),
     );
   if (first === undefined)
-    throw new XinuError('not_found', `no address is known for "${person.name}" there`, { name: person.name });
+    throw new Unlogged('not_found', `no address is known for "${person.name}" there`, { name: person.name });
   if (fit.length === 1) return first;
   const last = writtenLast(r, q.account.id, fit);
   if (last !== null) return last;

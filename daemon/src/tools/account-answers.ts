@@ -4,7 +4,7 @@ import { findRow, rootOf, stateOf } from '../connections/rows.ts';
 import type { Account } from '../connections/types.ts';
 import { waitsWith } from '../connections/words.ts';
 import { bindingIn, needsOwner, reasonIn } from '../connectors/shared/account-work.ts';
-import { XinuError } from '../errors.ts';
+import { Unlogged, XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
 import type { ToolContext, ToolResult } from './types.ts';
 
@@ -96,7 +96,8 @@ export function notGiven(p: Parts, { account, error }: Unread, ctx: ToolContext)
   if (waiting !== undefined)
     return untilSignedIn(p, account, ctx, waitsWith(account.label, stateOf(waiting).reason ?? null));
   if (reasonIn(error) === null) throw error;
-  throw new XinuError('tool_failed', `${whyNot(p, account, error)}. Go on without it, and say so`);
+  // An account is called by its address until the owner gives it a name.
+  throw new Unlogged('tool_failed', `${whyNot(p, account, error)}. Go on without it, and say so`);
 }
 /** In words for the model. */
 export function whyNot(p: Parts, a: Account, error: unknown): string {

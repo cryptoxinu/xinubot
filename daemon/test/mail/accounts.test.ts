@@ -268,11 +268,13 @@ test('mail.sign_in_expired: a service that is down for a while makes no run wait
   const x = await mailStart(t);
   const id = await x.link('google', sam);
   x.box(sam).put({ id: 'm-1' });
+  const start = x.f.lines.length;
   x.auth.google.down = true;
   x.auth.google.expire();
   const r = await x.tool(await x.atWork(), 'read', { ref: refOf(id, 'm-1') });
   assert.deepEqual([r.isError, r.wait], [true, undefined], textOf(r));
   assert.match(textOf(r), /does not answer|busy|not reached/);
+  assert.ok(!x.f.lines.slice(start).join('').includes(x.account(id).label));
 });
 
 both('mail.labels: each result names its threads, and marks the thread of the chat', async (x, p) => {

@@ -123,9 +123,11 @@ both(
       ['archive', {}],
     ];
     for (const [op, more] of asks) {
+      const start = x.f.lines.length;
       const c = await x.alone(op, { ref: refOf(id, m), ...more });
       assert.equal(c.code, 'needs_sign_in');
       assert.match(textOf(c), /more_access_needed/);
+      assert.ok(!x.f.lines.slice(start).join('').includes(x.account(id).label));
       assert.equal(c.wait, undefined, 'the run goes on without it');
     }
     assert.deepEqual([x.mails.writes(), actions(x), m.folder], [[], [], 'inbox']);
