@@ -328,9 +328,9 @@ test('legs.cost_of: what a leg has cost is its bills, and what is out counts onl
     const x = await legsLab(t, { stepLimit: 3 });
     const w = await atWork(x);
     x.spend(w.ctx, 0.1 * DOLLAR);
-    const open = out(w, 2.5);
+    const open = out(w, 2);
     assert.equal(x.leg(w.ctx), null);
-    assert.equal(keeps(x), 2.6);
+    assert.equal(keeps(x), 2.1);
     costs(w, open, 0.05);
     assert.equal(keeps(x), 0.15);
     assert.deepEqual(
@@ -342,7 +342,7 @@ test('legs.cost_of: what a leg has cost is its bills, and what is out counts onl
     const x = await legsLab(t, { stepLimit: 3 });
     const w = await atWork(x);
     x.spend(w.ctx, 0.1 * DOLLAR);
-    const open = out(w, 2.5);
+    const open = out(w, 2);
     assert.equal(x.leg(w.ctx), null);
     w.ctx.budget.settle(open, null);
     assert.equal(keeps(x), 0.1);

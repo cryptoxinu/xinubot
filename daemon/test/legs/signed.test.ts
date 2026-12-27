@@ -150,6 +150,7 @@ test('signed_limit.card: the button of a card only raises, whatever the figure o
   await assert.rejects(x.signs('day', 9, { card: 'crd_01JZ0000000000000000000000' }), codeIs('not_found'));
   const again = await next(x, () => others[0]?.end());
   assert.equal(again.run.id, w.run.id);
+  await rest();
 });
 
 test('signed_limit.goes_on: one tap gives the money and the word that work without progress waits for', async (t) => {
@@ -183,6 +184,9 @@ test('signed_limit.first_answer: a limit that was cut before 0139 is taken anew 
     ),
   );
   const cut = () => x.p.read((r) => runsWhere(r, 'id = ?', [run])[0]);
+  // The daemon asks at its start, and gets no answer.
+  await x.ask();
+  await rest();
   assert.deepEqual(
     [cut()?.budgetMicro, cut()?.limitSeq],
     [DOLLAR, undefined],
