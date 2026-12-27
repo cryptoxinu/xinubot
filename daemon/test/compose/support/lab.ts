@@ -55,6 +55,8 @@ export interface DocLab extends CoreTools {
   /** The contract with every value from the tracker. Gives its id. */
   contract(w: AtWork): Promise<string>;
   rows(sql: string): Record<string, unknown>[];
+  /** The next run of the same conversation, as a run ends in which too much was refused in a row. */
+  goesOn(w: AtWork): Promise<AtWork>;
 }
 
 /** The tool as the daemon runs it: real store, engine, policy and documents, with a plain child in place of the sandbox. */
@@ -96,7 +98,11 @@ export async function docLab(t: TestContext): Promise<DocLab> {
       said(await lab.doc(w, 'write', { docId, base: 0, tree: begun['tree'] as Json, fields: FIELDS }));
       return docId;
     },
-    rows: (sql) => x.p.read((r) => r.prepare(sql).all()),
+    async goesOn(w) {
+      await w.end();
+      return x.p.atWork({ thread: w.run.threadId, words: 'Go on' });
+    },
+    rows: (sql) => x.p.read((r) => r.prepare(sql).all()).map((row) => ({ ...row })),
   };
   return Object.assign(x, lab);
 }

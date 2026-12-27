@@ -240,7 +240,7 @@ describe('redact.review_bound', () => {
       { action: 'all' },
       { action: 'all', digest: 'f'.repeat(64) },
     ])
-      assert.throws(() => x.replies('redact_review', wrong), undefined, JSON.stringify(wrong));
+      assert.throws(() => x.replies('redact_review', wrong), Error, JSON.stringify(wrong));
     x.replies('redact_review', missing);
     assert.equal(x.asked('redact_review').state, 'open');
     assert.deepEqual(

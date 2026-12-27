@@ -71,7 +71,7 @@ describe('artifact.contract', () => {
 describe('fields.from_source', () => {
   it('takes a value from a tracker, a file and the words of the owner, and none that does not stand there', async (t) => {
     const x = await docLab(t);
-    const w = await x.p.atWork({ words: 'Offer them 1500 EUR, please' });
+    let w = await x.p.atWork({ words: 'Offer them 1500 EUR, please' });
     x.row(w.run.space);
     await x.placed(w, 'mail.pdf', await textPdf(['We are Heron Works', 'Signed 13 March 2027']));
     const { docId } = said(await x.doc(w, 'start', { kind: 'letter', title: 'Offer' })) as { docId: string };
@@ -94,8 +94,10 @@ describe('fields.from_source', () => {
       [cell('start', 7), 'conflict', /at revision 1/],
       [cell('nothing'), 'invalid_argument', /no field nothing/],
       [{ ...cell('start'), quote: 'x' }, 'invalid_argument', /a source is/],
-    ] as const)
+    ] as const) {
       refusedWith(await write(source), code, why);
+      w = await x.goesOn(w);
+    }
     assert.deepEqual(x.rows('SELECT * FROM doc_versions'), []);
 
     const made = await write({ file, quote: '13 March 2027' });
@@ -127,7 +129,7 @@ describe('fields.from_source', () => {
 describe('set_field.only_that', () => {
   it('refuses a date that can be read in two ways, and words that fit two fields', async (t) => {
     const x = await docLab(t);
-    const w = await x.p.atWork();
+    let w = await x.p.atWork();
     const docId = await x.contract(w);
     const set = (field: string, quote: string): ReturnType<typeof x.doc> =>
       x.doc(w, 'set_field', { docId, base: 1, field, source: { ownerWords: { quote } } });
@@ -135,12 +137,14 @@ describe('set_field.only_that', () => {
     refusedWith(await set('start_date', '03/04/2027'), 'ambiguous_target', /two ways/);
     x.p.say(w.run.threadId, 'Change the date to 5 March 2027');
     refusedWith(await set('start_date', '5 March 2027'), 'ambiguous_target', /more than one field/);
+    w = await x.goesOn(w);
     x.p.say(w.run.threadId, 'The fee is 1.500 EUR');
     refusedWith(await set('fee', '1.500 EUR'), 'ambiguous_target', /two ways/);
     x.p.say(w.run.threadId, 'The start date is 6 March 2027 and the end date is 7 May 2027');
     refusedWith(await set('start_date', '7 May 2027'), 'ambiguous_target', /more than one field/);
     refusedWith(await set('nobody', '7 May 2027'), 'invalid_argument', /no field nobody/);
     assert.equal(x.rows('SELECT * FROM doc_versions').length, 1);
+    w = await x.goesOn(w);
     const c = await set('end_date', '7 May 2027');
     assert.deepEqual(said(c)['changed'], ['end_date'], words(c));
   });

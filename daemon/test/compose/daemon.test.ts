@@ -93,6 +93,7 @@ test('daemon.document: a letter takes its date from the tracker, one word change
   assert.deepEqual(
     [two?.version, two?.finished, two?.fields.map((f) => f.value)],
     [2, true, ['3 March 2027']],
+    `asked ${again.script.seen.length} times: ${seen().slice(-3000)}`,
   );
   const trees = again.rows('SELECT DISTINCT tree FROM doc_versions');
   assert.equal(trees.length, 1, 'nothing but the field is another one');
