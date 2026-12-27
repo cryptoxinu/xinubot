@@ -162,8 +162,11 @@ function unpacked(data: Buffer, size: number): Buffer {
   throw damaged('a pack of the history');
 }
 
-/** Applies a difference: pieces copied from `base`, and pieces that it brings itself. */
-function patched(base: Buffer, delta: Buffer): Buffer {
+/**
+ * Applies a difference: pieces copied from `base`, and pieces that it brings itself. What comes out is never larger than the
+ * difference says, nor than `most`.
+ */
+export function patched(base: Buffer, delta: Buffer, most = MAX_OBJECT_BYTES): Buffer {
   let at = 0;
   const next = (): number => {
     const byte = delta[at++];
@@ -179,17 +182,23 @@ function patched(base: Buffer, delta: Buffer): Buffer {
   };
   if (size() !== base.length) throw damaged('a pack of the history');
   const length = size();
-  if (length > MAX_OBJECT_BYTES) throw damaged('a pack of the history');
+  if (length > most) throw damaged('a pack of the history');
   const parts: Buffer[] = [];
+  let sum = 0;
+  const add = (part: Buffer): void => {
+    // A few bytes can ask for the same piece again and again.
+    if ((sum += part.length) > length) throw damaged('a pack of the history');
+    parts.push(part);
+  };
   while (at < delta.length) {
     const code = next();
     if (code & 0x80) {
       let [from, count] = [0, 0];
       for (let i = 0; i < 4; i++) if (code & (1 << i)) from += next() * 256 ** i;
       for (let i = 0; i < 3; i++) if (code & (16 << i)) count += next() * 256 ** i;
-      parts.push(base.subarray(from, from + (count === 0 ? 0x10000 : count)));
+      add(base.subarray(from, from + (count === 0 ? 0x10000 : count)));
     } else {
-      parts.push(delta.subarray(at, at + code));
+      add(delta.subarray(at, at + code));
       at += code;
     }
   }
