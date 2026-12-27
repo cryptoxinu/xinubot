@@ -15,9 +15,34 @@ import { refuse } from './refuse.ts';
 import { deciders, findRow, revisionsOf } from './rows.ts';
 import type { RecordStore } from './store.ts';
 import type { Ask, Collection, Evidence, RowOf, Values, Written } from './types.ts';
-import { isDay, same, shown } from './values.ts';
+import { isDay, same, sameKey, shown } from './values.ts';
 
 const fields = ['metric', 'period', 'value', 'unit', 'source', 'as_of'];
+
+/** Rule 12 follows the statement in the mail, even after removing its row. Check before allocating a new one. */
+export function rejectedMailFigure(
+  t: Tx,
+  c: Collection,
+  threadId: string,
+  ref: string,
+  values: Values,
+): boolean {
+  const rejected = t
+    .prepare(
+      `SELECT p.source -> '$.metric.values' AS figure FROM proposals p
+       JOIN threads original ON original.id = p.source ->> '$.threadId'
+       JOIN threads here ON here.id = ? AND here.space = original.space
+       WHERE p.kind = 'tracker_field' AND p.state = 'rejected' AND p.target = ?
+         AND (original.private_to IS NULL OR original.private_to = here.private_to)
+         AND p.source ->> '$.metric.values.source' = ?
+         AND EXISTS (SELECT 1 FROM json_each(p.source, '$.evidence') WHERE value = ?)`,
+    )
+    .all([threadId, `${c.space}/${c.slug}`, ref, ref]);
+  return rejected.some(({ figure }) => {
+    const previous = JSON.parse(String(figure)) as Values;
+    return ['metric', 'period', 'unit', 'value'].every((f) => sameKey(previous[f], values[f]));
+  });
+}
 
 /** The card holds a complete snapshot. Only the fields waiting for permission are absent from the row. */
 function snapshot(row: RowOf, asks: readonly Ask[]): { recordId: string; rev: number; values: Values } {
@@ -45,7 +70,7 @@ export function offerFigure(
   c: Collection,
   row: RowOf,
   asks: readonly Ask[],
-  from: { runId?: string; threadId?: string },
+  from: { runId?: string; threadId?: string; correction?: boolean; restored?: boolean },
 ): string[] {
   if (isApproved(row.data) && asks.length === 0) return [];
   const metric = snapshot(row, asks);
@@ -81,15 +106,45 @@ export function offerFigure(
         recordId: row.id,
         metricRev: row.rev,
         diff: diff.join('\n'),
-        change: { space: c.space, collection: c.slug, metricRev: row.rev, asks } as unknown as JsonObject,
+        change: {
+          space: c.space,
+          collection: c.slug,
+          metricRev: row.rev,
+          asks,
+          correction: from.correction === true,
+        } as unknown as JsonObject,
         // The queue's canonical form only takes whole numbers. The ordered snapshot preserves every decimal.
-        same: { recordId: row.id, values: JSON.stringify(values), from: source.evidence.toSorted() },
+        same: {
+          recordId: row.id,
+          values: JSON.stringify(values),
+          from: source.evidence.toSorted(),
+          ...(from.restored === true ? { restored: row.rev } : {}),
+        },
       }),
     ];
   } catch (e) {
     if (e instanceof XinuError && e.details?.['reason'] === 'rejected_before') return [];
     throw e;
   }
+}
+
+/** Undo restores the draft's own review, including any protected values still held only on its card. */
+export function restoreFigure(t: Tx, queue: Proposals, c: Collection, id: string, priorRev: number): void {
+  const row = findRow(t, id);
+  if (row === null || row.deletedAt !== null || isApproved(row.data)) return;
+  const prior = t
+    .prepare(
+      `SELECT id FROM proposals WHERE kind = 'tracker_field' AND source ->> '$.metric.recordId' = ?
+       AND change ->> 'metricRev' = ? AND coalesce(change ->> 'correction', 0) = 0 ORDER BY id LIMIT 1`,
+    )
+    .get([id, priorRev]);
+  const p = prior === undefined ? null : queue.find(t, String(prior['id']));
+  const threadId = p !== null && isObject(p.source) ? p.source['threadId'] : undefined;
+  const asks = p !== null && isObject(p.change) && Array.isArray(p.change['asks']) ? p.change['asks'] : [];
+  offerFigure(t, queue, c, row, asks as unknown as Ask[], {
+    restored: true,
+    ...(typeof threadId === 'string' ? { threadId } : {}),
+  });
 }
 
 function complete(values: Values): void {
@@ -158,9 +213,29 @@ export function decideFigure(
   const edits = op.values ?? {};
   if (decision !== 'change' && op.values !== undefined) refuse('values', 'are only for Change');
   const by = { recordId, rev, deviceId, origin: 'owner' } as const;
+  // Older cards have no marker. A first mail draft already held its source, but neither amount nor date.
+  const correction =
+    p.change['correction'] ??
+    (asks.length > 0 &&
+      (row.origin === 'owner' ||
+        row.data['value'] !== undefined ||
+        row.data['as_of'] !== undefined ||
+        !same(row.data['source'], proposed['source'])));
+  if (decision === 'reject' && (isApproved(row.data) || correction === true)) {
+    queue.rejected(t, proposalId, deviceId);
+    return { id: recordId, rev, change: 'unchanged' };
+  }
+  // Corrections arrive without a revision. Settle competing evidence before any write can lapse it.
+  const pending = t
+    .prepare(
+      `SELECT 1 FROM proposals WHERE kind = 'tracker_field' AND state = 'open'
+       AND source ->> '$.metric.recordId' = ? AND change ->> 'metricRev' = ? AND id <> ?
+       AND coalesce(change ->> 'correction', id > ?) LIMIT 1`,
+    )
+    .get([recordId, rev, proposalId, proposalId]);
+  if (pending !== undefined) throw conflict;
   if (decision === 'reject') {
     queue.rejected(t, proposalId, deviceId);
-    if (isApproved(row.data)) return { id: recordId, rev, change: 'unchanged' };
     return store.remove(t, c, { ...by, evidence: [owner], labels: NONE });
   }
   if (decision === 'change') {

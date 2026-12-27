@@ -161,6 +161,7 @@ export class Undo {
       ...{ changeId: w.changeId, deviceId: w.deviceId },
     });
     t.prepare('UPDATE record_history SET undone_by = ? WHERE id = ?').run([revision, last.id]);
+    if (wasThere && c !== null) this.#store.restoreReview(t, c, row.id, last.rev - 1);
     if (last.after === null && c?.slug === TRIPS) restoreTripCards(t, c, textOf(data['trip']), row.id);
     return { id: row.id, rev, change: wasThere ? (last.after === null ? 'added' : 'changed') : 'removed' };
   }

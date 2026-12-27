@@ -11,13 +11,19 @@ const key = { metric: 'revenue', period: 'December 2026' };
 const fields = { ...key, value: 3.9, unit: 'EUR m', source: 'Books', as_of: '2026-12-31' };
 const approved = { ...fields, status: 'approved' };
 
+function idOf(value: JsonObject, field = 'id'): string {
+  const id = value[field];
+  assert.ok(typeof id === 'string');
+  return id;
+}
+
 async function review(x: TrackerLab, id: string, rev: number, values: JsonObject): Promise<string> {
   const [card, ...others] = x.openCards('proposal').filter((c) => c.body['recordId'] === id);
   assert.ok(card);
   assert.deepEqual(others, []);
   assert.equal(card.body['metricRev'], rev);
   assert.equal(card.body['items'], undefined);
-  const proposalId = String(card.body['proposalId']);
+  const proposalId = idOf(card.body, 'proposalId');
   const page = await x.route('GET /proposals', {}, {}, { query: { state: 'open' } });
   const proposal = (page['proposals'] as JsonObject[]).find((p) => p['id'] === proposalId);
   assert.equal(proposal?.['target'], path);
@@ -68,7 +74,7 @@ test('metrics.review: one replacement card merges the proposed fields and leaves
   x.put(shippedTracker('work', collection));
   const thread = x.chat();
   await x.tell(thread, 'Double check the books.');
-  const id = String((await x.edit(byHand(approved), path))['id']);
+  const id = idOf(await x.edit(byHand(approved), path));
   const values = { value: 4.1, source: 'Revised books' };
   const { value } = await x.use(thread, 'upsert', { collection, key, values });
   const proposalId = await review(x, id, 1, { ...fields, ...values, as_of: null });
@@ -85,8 +91,8 @@ test('metrics.review: rejecting a draft removes only that revision, on an owner 
   const x = await trackerLab(t);
   x.put(shippedTracker('work', collection));
   x.chat();
-  const id = String((await x.edit(byHand(fields), path))['id']);
-  const other = String((await x.edit(byHand({ ...fields, period: '2025' }), path))['id']);
+  const id = idOf(await x.edit(byHand(fields), path));
+  const other = idOf(await x.edit(byHand({ ...fields, period: '2025' }), path));
   const proposalId = await review(x, id, 1, fields);
   const op = { type: 'metric', recordId: id, rev: 1, proposalId, decision: 'reject' };
   await assert.rejects(x.edit({ ...op, recordId: other }, path), codeIs('conflict'));
@@ -103,11 +109,30 @@ test('metrics.review: rejecting a draft removes only that revision, on an owner 
   await review(x, other, 1, { ...fields, period: '2025' });
 });
 
+test('metrics.review: undoing approval offers the restored draft once at its new revision', async (t) => {
+  const x = await trackerLab(t);
+  x.put(shippedTracker('work', collection));
+  x.chat();
+  const recordId = idOf(await x.edit(byHand(fields), path));
+  const proposalId = await review(x, recordId, 1, fields);
+  const op = { type: 'metric', recordId, rev: 1, proposalId, decision: 'approve' };
+  await x.edit(op, path);
+  assert.deepEqual(await x.undo(recordId, 2), { id: recordId, rev: 3, change: 'changed' });
+  assert.deepEqual(x.row(recordId).data, fields);
+  assert.deepEqual(x.port('metricClaims').approved('work'), []);
+  const fresh = await review(x, recordId, 3, fields);
+  assert.notEqual(fresh, proposalId);
+  await assert.rejects(x.edit({ ...op, rev: 3 }, path), codeIs('conflict'));
+  await x.edit({ ...op, rev: 3, proposalId: fresh }, path);
+  assert.deepEqual(x.row(recordId).data, approved);
+  assert.deepEqual(x.openCards('proposal'), []);
+});
+
 test('metrics.review: a legacy field acceptance can only prepare a draft for review', async (t) => {
   const x = await trackerLab(t);
   x.put(shippedTracker('work', collection));
   const threadId = x.chat();
-  const id = String((await x.edit(byHand(approved), path))['id']);
+  const id = idOf(await x.edit(byHand(approved), path));
   const ask = {
     recordId: id,
     field: 'value',

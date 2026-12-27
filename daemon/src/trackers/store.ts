@@ -25,7 +25,7 @@ import { isApproved, keepsDrafts } from './drafts.ts';
 import { originalAccount } from './evidence.ts';
 import type { Keeper, WrittenBy } from './keeper.ts';
 import { type OriginalAccount, keyFieldsOf, mailOf, receiptMail, receiptMails } from './receipts.ts';
-import { lapseFigures, offerFigure } from './metric-review.ts';
+import { lapseFigures, offerFigure, restoreFigure } from './metric-review.ts';
 import { askOwner } from './proposals.ts';
 import { checkedValues, fieldIn, refuse } from './schema.ts';
 import { refreshTrips } from './trip-card.ts';
@@ -349,6 +349,7 @@ export class RecordStore {
       if (current === null) throw new XinuError('not_found', 'there is no such figure');
       const proposals = offerFigure(t, this.#p.proposals(), c, current, waiting, {
         ...from,
+        correction: record.change === 'unchanged',
         ...(way.reviewThread === undefined ? {} : { threadId: way.reviewThread }),
       });
       return { record, proposals, empty };
@@ -445,6 +446,11 @@ export class RecordStore {
     });
     FAULT: fault('tracker_after_event');
     return { rev, revision };
+  }
+
+  /** Reopen the review that belonged to the revision restored by Undo. */
+  restoreReview(t: Tx, c: Collection, id: string, priorRev: number): void {
+    if (c.slug === FIGURES && keepsDrafts(c)) restoreFigure(t, this.#p.proposals(), c, id, priorRev);
   }
 
   /** Rule 5: the row stays with its history, and Undo brings it back. */

@@ -77,6 +77,99 @@ test('metrics.mail: only the named message supports a draft, and its protected f
   assert.equal(x.port('metricClaims').approved('work')[0]?.value, 4.1);
 });
 
+test('metrics.mail: a newer correction blocks the original card until rejected, leaving the owner draft intact', async (t) => {
+  const x = await trackerLab(t, { tools: [mail('2027-01-02T12:00:00Z')] });
+  x.put(shippedTracker('work', collection));
+  const thread = x.chat();
+  const draft = { ...figure, status: 'draft', source: 'Books' };
+  await x.edit(byHand(draft), path);
+  const [row] = x.records(collection);
+  const [original] = x.proposals();
+  assert.ok(row && original);
+  const cards = x.openCards('proposal');
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0]?.body['proposalId'], original.id);
+  const op = { type: 'metric', recordId: row.id, rev: row.rev, proposalId: original.id };
+  await x.does(thread, 'Check the books.', ['mail', { op: 'thread' }]);
+  const { value } = await x.use(thread, 'upsert', upsert);
+  const correction = value.proposals?.[0] ?? assert.fail();
+  assert.notEqual(correction, original.id);
+  const approve = { ...op, decision: 'approve' };
+  await assert.rejects(x.edit(approve, path), codeIs('conflict'));
+  assert.deepEqual(x.port('metricClaims').approved('work'), []);
+  assert.deepEqual(
+    x.proposals().map((p) => p.id),
+    [original.id, correction],
+  );
+  assert.deepEqual(await x.edit({ ...op, proposalId: correction, decision: 'reject' }, path), {
+    id: row.id,
+    rev: row.rev,
+    change: 'unchanged',
+  });
+  assert.deepEqual(x.row(row.id), row);
+  assert.deepEqual(x.proposals(), [original]);
+  assert.deepEqual(x.openCards('proposal'), cards);
+  assert.deepEqual((await x.use(thread, 'upsert', upsert)).value.proposals, []);
+  await x.edit(approve, path);
+  assert.deepEqual(x.row(row.id).data, { ...draft, status: 'approved' });
+});
+
+test('metrics.mail: replaying a rejected message in another run creates neither a row nor a card', async (t) => {
+  const x = await trackerLab(t, { tools: [mail('2027-01-02T12:00:00Z')] });
+  const first = x.chat();
+  await x.does(first, 'Check the books.', ['mail', { op: 'thread' }]);
+  const { value } = await x.use(first, 'upsert', upsert);
+  const row = value.records?.[0] ?? assert.fail();
+  const proposalId = value.proposals?.[0] ?? assert.fail();
+  const op = { type: 'metric', recordId: row.id, rev: row.rev, proposalId, decision: 'reject' };
+  await x.edit(op, path);
+  const removed = x.row(row.id);
+  assert.ok(removed.deletedAt !== null);
+  const next = x.chat();
+  await x.does(next, 'Read the books again.', ['mail', { op: 'thread' }]);
+  const replay = await x.use(next, 'upsert', upsert);
+  assert.deepEqual(replay.value.records, []);
+  assert.deepEqual(replay.value.proposals, []);
+  assert.deepEqual(x.records(collection), [removed]);
+  assert.deepEqual(x.openCards('proposal'), []);
+  const other = await x.use(next, 'upsert', {
+    collection,
+    key,
+    source: 'msg-472',
+    values: { value: 5.2, unit: 'USD m' },
+  });
+  assert.equal(other.value.proposals?.length, 1);
+  assert.equal(x.records(collection).filter((r) => r.deletedAt === null).length, 1);
+});
+
+test('metrics.mail: undo of rejection restores the protected fields from the original card', async (t) => {
+  const x = await trackerLab(t, { tools: [mail('2027-01-02T12:00:00Z')] });
+  const thread = x.chat();
+  await x.does(thread, 'Check the books.', ['mail', { op: 'thread' }]);
+  const { value } = await x.use(thread, 'upsert', upsert);
+  const row = value.records?.[0] ?? assert.fail();
+  const proposalId = value.proposals?.[0] ?? assert.fail();
+  const op = { type: 'metric', recordId: row.id, rev: row.rev, proposalId };
+  await x.edit({ ...op, decision: 'reject' }, path);
+  await x.undo(row.id, 2);
+  const [fresh, ...others] = x.proposals();
+  assert.ok(fresh);
+  assert.deepEqual(others, []);
+  assert.notEqual(fresh.id, proposalId);
+  assert.equal(fresh.body['metricRev'], 3);
+  await x.edit(
+    { ...op, proposalId: fresh.id, rev: 3, decision: 'change', values: { as_of: figure.as_of } },
+    path,
+  );
+  assert.deepEqual(x.row(row.id).data, {
+    ...key,
+    ...upsert.values,
+    source,
+    as_of: figure.as_of,
+    status: 'draft',
+  });
+});
+
 for (const newer of [true, false])
   test(`metrics.mail: a ${newer ? 'newer' : 'backfilled'} conflicting mail leaves the approved row intact`, async (t) => {
     const x = await trackerLab(t, { tools: [mail(newer ? '2027-01-02T12:00:00Z' : '2026-12-20T12:00:00Z')] });

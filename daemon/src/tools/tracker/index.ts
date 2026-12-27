@@ -39,6 +39,7 @@ import {
   separatorOf,
 } from '../../trackers/fill.ts';
 import { AskFirst, type Keepers } from '../../trackers/keeper.ts';
+import { rejectedMailFigure } from '../../trackers/metric-review.ts';
 import { staleFigures, usableFigure } from '../../trackers/metrics.ts';
 import { askOwner } from '../../trackers/proposals.ts';
 import { quoteOf } from '../../trackers/claims.ts';
@@ -385,7 +386,14 @@ export function trackerTool(o: TrackerToolParts): Tool {
     if (mail) {
       if (c.schema.key.some((f) => !same(key[f], all[f])))
         refuse('key', 'must be the same metric and period as the mail');
-      if (source !== undefined) said['source'] = source;
+      if (source !== undefined) {
+        if (rejectedMailFigure(t, c, ctx.threadId, source, all))
+          return answer(
+            { records: [], proposals: [], empty: [] },
+            unionLabels(labelsOfRows(t, c, []), labels),
+          );
+        said['source'] = source;
+      }
     }
     // A row that is all of their sentence is the owner's own, whoever wrote it down.
     const isTheirs = told !== null && isWhole(t, c, { told, row: all, at: now });
