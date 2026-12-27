@@ -1,3 +1,5 @@
+import type { PageMedia } from './media.ts';
+
 /** Text of a page that is longer than this is of no use to anybody here, and would fill the cache. */
 export const MOST_TEXT = 2_000_000;
 
@@ -46,6 +48,8 @@ export interface Read {
   parts?: string[];
   /** The addresses of feeds that the page names, those in its head first. */
   feeds?: string[];
+  /** The captions and recordings that it offers. */
+  media?: PageMedia[];
 }
 export type Unreadable = 'broken' | 'too_large' | 'too_slow' | 'no_reader' | 'no_selector';
 export type ExtractAnswer = { read: Read } | { failed: Unreadable };

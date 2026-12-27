@@ -15,6 +15,7 @@ import {
   type PageJob,
   type Read,
 } from './extract-job.ts';
+import { MOST_MEDIA, type PageMedia } from './media.ts';
 
 /** Rule 21. */
 const HEAP_MB = 256;
@@ -89,7 +90,17 @@ function answerIn(line: string, id: string): ExtractAnswer | null {
       ...only(read, ['pagesLeft', 'hidden', 'beside'], 'number'),
       ...(Array.isArray(read.parts) ? { parts: read.parts.slice(0, MOST_PARTS).map(text) } : {}),
       ...(Array.isArray(read.feeds) ? { feeds: read.feeds.slice(0, MOST_FEEDS).map(text) } : {}),
+      ...(Array.isArray(read.media) ? { media: read.media.slice(0, MOST_MEDIA).map(mediaIn) } : {}),
     },
+  };
+}
+
+function mediaIn(m: Partial<PageMedia> | null): PageMedia {
+  const language = text(m?.language).slice(0, 40);
+  return {
+    ...{ is: m?.is === 'words' ? 'words' : 'sound', url: text(m?.url) },
+    ...(language === '' ? {} : { language }),
+    ...(m?.byProgram === true ? { byProgram: true } : {}),
   };
 }
 

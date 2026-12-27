@@ -21,7 +21,7 @@ export function refusedBy(status: number): Unread | null {
 
 export type Kind = 'html' | 'pdf' | 'text';
 const TEXTS =
-  /^(?:text\/(?:plain|markdown|x-markdown|csv|xml|tab-separated-values|vtt|x-rst)|application\/(?:json|xml|csv|yaml|x-ndjson|ld\+json)|[\w.-]+\/[\w.-]+\+(?:json|xml))$/;
+  /^(?:text\/(?:plain|markdown|x-markdown|csv|xml|tab-separated-values|vtt|srt|x-srt|x-rst)|application\/(?:json|x-subrip|srt|xml|csv|yaml|x-ndjson|ld\+json)|[\w.-]+\/[\w.-]+\+(?:json|xml))$/;
 /** Many sites send their feed as a page. */
 const FEED =
   /^(?:\xef\xbb\xbf)?\s*(?:(?:<\?xml[^>]*>\s*)?(?:<\?[^>]*>\s*|<!--[\s\S]*?-->\s*)*<(?:rss|feed|rdf:RDF)[\s>]|\{[^{}[\]]*"https?:(?:\\?\/){2}(?:www\.)?jsonfeed\.org\\?\/version\\?\/)/i;

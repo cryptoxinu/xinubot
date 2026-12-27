@@ -1,6 +1,7 @@
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import { MOST_FEEDS, MOST_PARTS, MOST_TEXT, type Read } from './extract-job.ts';
+import { mediaOf } from './media.ts';
 import { hides } from './hides.ts';
 import { MOST_DEPTH, Markdown } from './markdown.ts';
 import { tagsIn } from './tags.ts';
@@ -140,6 +141,7 @@ export function readHtml(html: string, url: string, select?: string): Read {
   const named = [meta('author', 'article:author', 'parsely-author'), ...about.map((a) => a.author)];
   const author = named.find((a) => a !== '' && !/^https?:/i.test(a))?.slice(0, AUTHOR);
   const feeds = feedsOf(all, at);
+  const media = mediaOf(all, at);
   const facts = {
     ...{ title, site: meta('og:site_name').slice(0, TITLE), scripts, payers },
     ...(publishedAt === undefined ? {} : { publishedAt }),
@@ -148,6 +150,7 @@ export function readHtml(html: string, url: string, select?: string): Read {
     ...(icon === undefined ? {} : { icon }),
     ...(picture === undefined ? {} : { picture }),
     ...(feeds.length === 0 ? {} : { feeds }),
+    ...(media.length === 0 ? {} : { media }),
   };
 
   const sheets = all('style').map((s) => s.textContent ?? '');

@@ -2,6 +2,7 @@ import type { Json, JsonObject } from '@xinu/proto';
 import { sax } from '../documents/sax.ts';
 import { XinuError } from '../errors.ts';
 import { linkBase } from '../scheduler/triggers/feed.ts';
+import { type PageMedia, mediaByName } from '../web/fetch/media.ts';
 import { visible } from '../web/fetch/visible.ts';
 
 /** So many entries of one feed are read. Some have all that they ever told in them, and the newest at the end. */
@@ -10,6 +11,7 @@ const MOST_ELEMENTS = 300_000;
 const MOST_DEPTH = 256;
 const MOST_FAULTS = 1000;
 const MOST_FIELD = 20_000;
+const MOST_MEDIA = 12;
 const MOST_URL = 2048;
 const TITLE = 300;
 const SUMMARY = 600;
@@ -22,6 +24,8 @@ export interface FeedEntry {
   /** Missing when the feed gives none that can be read. */
   at?: number;
   summary: string;
+  /** The transcripts and the recording of an episode, the transcripts first. */
+  media?: PageMedia[];
 }
 export interface ReadFeed {
   title: string;
@@ -36,6 +40,7 @@ interface Raw {
   base: string | undefined;
   /** The `guid` of RSS is an address, unless it says that it is none. */
   isLink: boolean;
+  media: PageMedia[];
 }
 type Field = 'id' | 'title' | 'url' | 'date' | 'summary';
 
@@ -98,6 +103,18 @@ function addressOf(given: string, base: string | undefined): string | undefined 
   return u.href.length <= MOST_URL ? u.href : undefined;
 }
 
+/** `type` is what the feed calls it. An attachment that is neither is left out. */
+function mediaIn(raw: Raw, href: unknown, type: unknown, isWords = false): void {
+  const url = typeof href === 'string' ? addressOf(href, raw.base) : undefined;
+  if (url === undefined || raw.media.length >= MOST_MEDIA) return;
+  const isSound =
+    (typeof type === 'string' && /^(?:audio|video)\//i.test(type)) || mediaByName(url) === 'sound';
+  if (isWords) raw.media.push({ is: 'words', url });
+  else if (isSound) raw.media.push({ is: 'sound', url });
+}
+const wordsFirst = (media: readonly PageMedia[]): PageMedia[] =>
+  media.toSorted((a, b) => Number(a.is === 'sound') - Number(b.is === 'sound'));
+
 /** Null: nothing in it can be told or known again. */
 function entryOf(raw: Raw): FeedEntry | null {
   const id = visible(raw.id).trim();
@@ -112,6 +129,7 @@ function entryOf(raw: Raw): FeedEntry | null {
     ...(id === '' ? {} : { id }),
     ...(url === undefined ? {} : { url }),
     ...(at === undefined ? {} : { at }),
+    ...(raw.media.length === 0 ? {} : { media: wordsFirst(raw.media) }),
   };
 }
 
@@ -133,11 +151,14 @@ function fromJson(body: string, base: string): ReadFeed | null {
   const entries = (Array.isArray(items) ? items.slice(0, MOST_ENTRIES) : []).flatMap((x) => {
     if (!isObject(x)) return [];
     const raw: Raw = {
-      ...{ id: string(x['id']), title: string(x['title']), base, isLink: true },
+      ...{ id: string(x['id']), title: string(x['title']), base, isLink: true, media: [] },
       url: string(x['url']) || string(x['external_url']),
       date: string(x['date_published']) || string(x['date_modified']),
       summary: string(x['summary']) || string(x['content_text']) || string(x['content_html']),
     };
+    const { attachments } = x;
+    for (const a of Array.isArray(attachments) ? attachments : [])
+      if (isObject(a)) mediaIn(raw, a['url'], a['mime_type']);
     return entryOf(raw) ?? [];
   });
   return { title: wordsOf(string(feed['title']), TITLE), entries };
@@ -198,6 +219,7 @@ function fromXml(body: string, base: string): ReadFeed | null {
         summary: '',
         base: linkBase(parser.tags, base),
         isLink: true,
+        media: [],
       };
       taken.clear();
       return;
@@ -205,6 +227,10 @@ function fromXml(body: string, base: string): ReadFeed | null {
     const isOfFeed = entry === null && depth === (kind === 'atom' ? 2 : 3) && local === 'title';
     if (isOfFeed && title === '') into = { field: 'feed', depth, text: '', from: local };
     if (entry === null || depth !== level + 1) return;
+    if (local === 'enclosure') return mediaIn(entry, attributes['url'], attributes['type']);
+    if (local === 'podcast:transcript') return mediaIn(entry, attributes['url'], attributes['type'], true);
+    if (kind === 'atom' && local === 'link' && attributes['rel'] === 'enclosure')
+      return mediaIn(entry, attributes['href'], attributes['type']);
     if (kind === 'atom' && local === 'link') {
       const isPage = (attributes['rel'] ?? 'alternate') === 'alternate';
       if (!isPage || entry.url !== '') return;

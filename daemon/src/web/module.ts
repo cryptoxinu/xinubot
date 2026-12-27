@@ -15,6 +15,7 @@ import type {} from '../tools/ports.ts';
 import { CHECK_TOOL, checkTool } from '../tools/web/check-tool.ts';
 import { FEEDS_TOOL, feedLinks, feedsTool } from '../tools/web/feeds-tool.ts';
 import { FETCH_TOOL, type FetchPage, fetchTool, pageForOwner } from '../tools/web/fetch-tool.ts';
+import type { OpeningParts } from '../tools/web/opening.ts';
 import { searchTool } from '../tools/web/search-tool.ts';
 import { type AddressRecord, StoredAddresses, registerLinks } from './address-record.ts';
 import { Breaker, type CircuitBreaker } from './breaker.ts';
@@ -65,6 +66,8 @@ declare module '../host.ts' {
     reviewedSources: ReviewedSources;
     /** The one way for a package from its source to a job (CHANGES 423). */
     packageFetcher: PackageFetcher;
+    /** What a tool of another module asks before it opens an address, and what opens it. */
+    webOpening: OpeningParts;
     /** What was read of the web lately, for a part that asks those places by itself. */
     webCache: WebCache;
   }
@@ -188,6 +191,7 @@ export function webModule(o: WebOptions): DaemonModule {
                 askReader({ ...parts, breaker }, url, { signal, ...(runId === undefined ? {} : { runId }) }),
         hasBrowser: () => ladder.hasBrowser(),
       };
+      h.provide('webOpening', fetching);
       h.provide('fetchPage', pageForOwner(fetching));
       h.provide('robots', robotsReader(pages, clock));
       h.provide(
