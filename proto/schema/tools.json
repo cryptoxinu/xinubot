@@ -92,6 +92,12 @@
       "labels": ["untrusted"],
       "operations": { "find": { "effect": "read" } }
     },
+    "transcript": {
+      "load": "deferred",
+      "lane": "W37",
+      "labels": ["per_result", "untrusted"],
+      "operations": { "link": { "effect": "read" }, "file": { "effect": "read" } }
+    },
     "browser": {
       "load": "always",
       "lane": "L17",

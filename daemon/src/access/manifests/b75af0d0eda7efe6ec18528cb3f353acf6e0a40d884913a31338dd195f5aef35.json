@@ -254,6 +254,15 @@
       "lane": "L48b"
     },
     {
+      "rowId": "files.transcript",
+      "kind": "operation",
+      "tool": "transcript",
+      "operation": "file",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "W37"
+    },
+    {
       "rowId": "docs.edit_online",
       "kind": "operation",
       "tool": "doc",
@@ -432,6 +441,15 @@
       "reach": "own",
       "effect": "read",
       "lane": "W41"
+    },
+    {
+      "rowId": "web.transcript",
+      "kind": "operation",
+      "tool": "transcript",
+      "operation": "link",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W37"
     },
     {
       "rowId": "browse.open",
