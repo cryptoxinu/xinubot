@@ -185,8 +185,7 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
 
   /** Asks the channel and the rules about the message as it would go out. No transaction is open, and nothing is kept. */
   async function judged({ d, account, epoch }: Noted, text: string, by: ToSend): Promise<Judged> {
-    if (account.state !== 'ok')
-      return { refused: not('needs_sign_in', 'this account needs the owner to sign in again') };
+    if (account.why !== null) return { refused: not(account.why.code, account.why.message) };
     const target = d.target as unknown as SendTarget;
     const payload = bytesIn(text, d);
     const ways = waysOf(account.kind);
