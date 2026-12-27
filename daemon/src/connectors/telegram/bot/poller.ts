@@ -93,9 +93,7 @@ export class Poller {
     }
   }
   async start(a: Pick<Account, 'id' | 'space'>): Promise<void> {
-    const token = await this.#p
-      .connections()
-      .use(a.id, a.space, (c) => Promise.resolve(tokenOf(c)));
+    const token = await this.#p.connections().use(a.id, a.space, (c) => Promise.resolve(tokenOf(c)));
     this.begin(a.id, token);
   }
   /** With the token of the sign-in that is in force. Nothing happens when that is asked with already. */
@@ -131,7 +129,11 @@ export class Poller {
         const a = mayPoll(r, id);
         return a === null
           ? null
-          : { generation: a.generation, slot: stateOf(a).inForce, next: askedFrom(placeOf(r, id), clock.now()) };
+          : {
+              generation: a.generation,
+              slot: stateOf(a).inForce,
+              next: askedFrom(placeOf(r, id), clock.now()),
+            };
       });
       if (at === null) return;
       try {
@@ -255,7 +257,9 @@ export class Poller {
         case 'deleted':
           if (u.connectionId === bot.connectionId) dropMessages(t, id, u.chat, u.messageIds);
           return 'went_on';
-        default:
+        case 'membership':
+        case 'to_bot':
+        case 'other':
           return 'went_on';
       }
     });

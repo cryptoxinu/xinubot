@@ -98,7 +98,12 @@ export function keepMessage(
  * The new words take the place of the old ones. One that was never kept stays unknown: it is from before. One whose words
  * went, by a purge or by its age, gets none again.
  */
-export function editMessage(t: Tx, account: string, m: BotMessage, o: { mask: MaskSecrets; now: number }): void {
+export function editMessage(
+  t: Tx,
+  account: string,
+  m: BotMessage,
+  o: { mask: MaskSecrets; now: number },
+): void {
   const row = t
     .prepare(
       `SELECT seq FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ? AND chat_title <> ''`,
@@ -157,7 +162,9 @@ export function dropDeleted(t: Tx, e: Pick<ServiceDeleteEntry, 'account' | 'dige
   drop(
     t,
     rows
-      .filter((x) => gone.has(digest(`telegram ${e.account} ${String(x['chat_id'])} ${String(x['message_id'])}`)))
+      .filter((x) =>
+        gone.has(digest(`telegram ${e.account} ${String(x['chat_id'])} ${String(x['message_id'])}`)),
+      )
       .map((x) => Number(x['seq'])),
   );
 }
@@ -167,8 +174,9 @@ export const withholdAll = (t: Tx, account: string): void =>
 export const giveBackAll = (t: Tx, account: string): void =>
   void t.prepare('UPDATE telegram_messages SET withheld = 0 WHERE account_id = ?').run([account]);
 export const hasWithheld = (r: Reader, account: string): boolean =>
-  r.prepare('SELECT 1 AS n FROM telegram_messages WHERE account_id = ? AND withheld = 1 LIMIT 1').get([account]) !==
-  undefined;
+  r
+    .prepare('SELECT 1 AS n FROM telegram_messages WHERE account_id = ? AND withheld = 1 LIMIT 1')
+    .get([account]) !== undefined;
 
 // -- What may be read: nothing that is withheld
 
@@ -207,7 +215,9 @@ export function messagesIn(
     before === null
       ? null
       : r
-          .prepare('SELECT at, seq FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ?')
+          .prepare(
+            'SELECT at, seq FROM telegram_messages WHERE account_id = ? AND chat_id = ? AND message_id = ?',
+          )
           .get([account, chat, before]);
   if (place === undefined) return [];
   return r

@@ -1,7 +1,13 @@
 import type { SendTarget } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import type { TargetBuilder, ThreadSource } from '../../voices/ports.ts';
-import type { Account as VoiceAccount, Attachment, Excerpt, Recipient, ThreadRef } from '../../voices/types.ts';
+import type {
+  Account as VoiceAccount,
+  Attachment,
+  Excerpt,
+  Recipient,
+  ThreadRef,
+} from '../../voices/types.ts';
 import { sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import type { TelegramMessage } from './backend.ts';

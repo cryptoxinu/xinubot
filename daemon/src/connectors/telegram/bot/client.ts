@@ -92,7 +92,12 @@ export class BotClient {
   /** Null where there is no such connection any more. */
   async connection(token: string, id: string, signal: AbortSignal): Promise<Connection | null> {
     try {
-      const got = await this.#call('getBusinessConnection', token, { business_connection_id: id }, { signal });
+      const got = await this.#call(
+        'getBusinessConnection',
+        token,
+        { business_connection_id: id },
+        { signal },
+      );
       return connectionIn(got) ?? unreadable('getBusinessConnection');
     } catch (e) {
       if (e instanceof BotRefused && !(e instanceof ToldToWait)) return null;
@@ -122,7 +127,8 @@ export class BotClient {
   }
   async file(token: string, fileId: string, signal: AbortSignal): Promise<Buffer> {
     const found = await this.#call('getFile', token, { file_id: fileId }, { signal });
-    const path = typeof found === 'object' && found !== null && !Array.isArray(found) ? found['file_path'] : null;
+    const path =
+      typeof found === 'object' && found !== null && !Array.isArray(found) ? found['file_path'] : null;
     // It is put into an address, so only the plain path that the service describes will do.
     if (typeof path !== 'string' || !/^\w[\w./-]{0,500}$/.test(path) || path.includes('..'))
       return unreadable('getFile');
@@ -157,7 +163,8 @@ function resultIn(method: Method, { status, body }: Got): Json {
   if (status === 409) throw new TokenInUse();
   if (status === 429) {
     const about = said['parameters'];
-    const asked = typeof about === 'object' && about !== null && !Array.isArray(about) ? about['retry_after'] : 0;
+    const asked =
+      typeof about === 'object' && about !== null && !Array.isArray(about) ? about['retry_after'] : 0;
     throw new ToldToWait(method, typeof asked === 'number' && asked > 0 ? asked : 1);
   }
   throw new BotRefused(method, status);

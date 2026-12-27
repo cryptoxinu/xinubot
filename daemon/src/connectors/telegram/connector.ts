@@ -11,7 +11,10 @@ export class TelegramConnector {
   readonly #store: () => Store;
   readonly #backends: Partial<Record<TelegramBackend['kind'], TelegramBackend>>;
 
-  constructor(o: { store: () => Store; backends: Partial<Record<TelegramBackend['kind'], TelegramBackend>> }) {
+  constructor(o: {
+    store: () => Store;
+    backends: Partial<Record<TelegramBackend['kind'], TelegramBackend>>;
+  }) {
     [this.#store, this.#backends] = [o.store, o.backends];
   }
 

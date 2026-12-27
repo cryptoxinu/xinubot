@@ -199,7 +199,8 @@ export class BotBackend implements TelegramBackend {
       (c) => this.#p.client.file(tokenOf(c), fileId, c.signal ?? signal),
       { signal },
     );
-    const name = attachment.name ?? (attachment.kind === 'photo' ? `photo-${messageId}.jpg` : `file-${messageId}`);
+    const name =
+      attachment.name ?? (attachment.kind === 'photo' ? `photo-${messageId}.jpg` : `file-${messageId}`);
     return { data, name, mediaType: attachment.mediaType ?? 'application/octet-stream' };
   }
 }

@@ -12,7 +12,8 @@ export const TOO_MANY_RIGHTS =
   'Telegram gave the bot more rights than Xinu Bot needs. Leave only replying switched on.';
 export const SOMEONE_ELSE = 'Someone else tried to connect your bot. Xinu Bot ignored them.';
 export const IN_USE = "Another program is using this bot's token. Make a new token and paste it.";
-export const UNKNOWN_TOKEN = 'Telegram does not know this token. Copy it once more from BotFather and paste it.';
+export const UNKNOWN_TOKEN =
+  'Telegram does not know this token. Copy it once more from BotFather and paste it.';
 export const TAKEN = 'This bot serves another connection already. Make a new bot and paste its token.';
 export const SIGN_FIRST = 'Allow this first. Nothing is read before that.';
 export const ENDED = 'The bot was disconnected in Telegram. Connect it again there to carry on.';

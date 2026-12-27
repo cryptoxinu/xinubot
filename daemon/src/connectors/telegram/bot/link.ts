@@ -59,7 +59,12 @@ export interface LinkerParts {
   store: () => Store;
   client: BotClient;
   /** Takes the bot out of a group. */
-  leave: (account: string, token: string, chat: { id: string; title: string }, signal: AbortSignal) => Promise<void>;
+  leave: (
+    account: string,
+    token: string,
+    chat: { id: string; title: string },
+    signal: AbortSignal,
+  ) => Promise<void>;
   log: () => Logger;
 }
 
@@ -174,7 +179,8 @@ export class Linker {
       } catch (e) {
         if (signal.aborted) return;
         if (e instanceof TokenInUse) return void (s.trouble = IN_USE);
-        if (e instanceof ConnectionError && e.reason === 'key_rejected') return void (s.trouble = UNKNOWN_TOKEN);
+        if (e instanceof ConnectionError && e.reason === 'key_rejected')
+          return void (s.trouble = UNKNOWN_TOKEN);
         await pause(clock, e instanceof ToldToWait ? e.ms : AGAIN_MS, signal);
       }
     }
@@ -201,7 +207,9 @@ export class Linker {
       case 'membership':
         if (u.isIn) await this.#p.leave(account, s.token, u.chat, signal);
         return;
-      default:
+      case 'edited':
+      case 'deleted':
+      case 'other':
         return;
     }
   }

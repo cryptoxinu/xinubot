@@ -27,7 +27,12 @@ export function note(t: Tx, account: string, stream: string, value: object, now:
 }
 
 /** In a talk of the space of this account, and in no other. Null while there is none. */
-export function tell(t: Tx, a: Account, text: string, o: { code?: string; isFromOutside?: true } = {}): string | null {
+export function tell(
+  t: Tx,
+  a: Account,
+  text: string,
+  o: { code?: string; isFromOutside?: true } = {},
+): string | null {
   const threadId = noticeThread(t, [a.space]);
   if (threadId === null) return null;
   const labels: Labels = {

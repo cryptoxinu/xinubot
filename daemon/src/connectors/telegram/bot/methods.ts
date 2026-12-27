@@ -136,13 +136,20 @@ function attachedIn(m: JsonObject): Attached | undefined {
 function messageIn(v: unknown): BotMessage | null {
   const m = objectIn(v);
   const [chat, from] = [objectIn(m['chat']), objectIn(m['from'])];
-  const [id, chatId, connectionId] = [idIn(m['message_id']), idIn(chat['id']), text(m['business_connection_id'])];
+  const [id, chatId, connectionId] = [
+    idIn(m['message_id']),
+    idIn(chat['id']),
+    text(m['business_connection_id']),
+  ];
   if (id === '' || chatId === '' || connectionId === '' || !isId(m['date'])) return null;
   const replyTo = idIn(objectIn(m['reply_to_message'])['message_id']);
   const attachment = attachedIn(m);
   return {
     ...{ id, connectionId, chat: { id: chatId, type: text(chat['type']), title: nameOf(chat) } },
-    ...{ from: { id: idIn(from['id']), name: nameOf(from) }, isByBot: m['sender_business_bot'] !== undefined },
+    ...{
+      from: { id: idIn(from['id']), name: nameOf(from) },
+      isByBot: m['sender_business_bot'] !== undefined,
+    },
     at: m['date'] * 1000,
     ...(isId(m['edit_date']) ? { editedAt: m['edit_date'] * 1000 } : {}),
     text: text(m['text']) || text(m['caption']),
@@ -197,6 +204,8 @@ function whatOf(u: JsonObject): What {
 export function updatesIn(v: Json): Update[] | null {
   if (!Array.isArray(v)) return null;
   return v
-    .flatMap((x): Update[] => (isObject(x) && isId(x['update_id']) ? [{ id: x['update_id'], ...whatOf(x) }] : []))
+    .flatMap((x): Update[] =>
+      isObject(x) && isId(x['update_id']) ? [{ id: x['update_id'], ...whatOf(x) }] : [],
+    )
     .sort((a, b) => a.id - b.id);
 }

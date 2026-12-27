@@ -145,8 +145,7 @@ export function telegramTool(p: TelegramToolParts): Tool {
     overAll(
       a.account,
       ctx,
-      async (x) =>
-        (await telegram.of(x).chats(x, a.query, a.limit ?? 20)).map((c) => ({ account: x.id, c })),
+      async (x) => (await telegram.of(x).chats(x, a.query, a.limit ?? 20)).map((c) => ({ account: x.id, c })),
       (found, accounts, rest) => {
         const all = found.toSorted((x, y) => y.c.lastAt - x.c.lastAt).slice(0, a.limit ?? 20);
         return readAnswer(
@@ -259,7 +258,10 @@ export function telegramTool(p: TelegramToolParts): Tool {
       },
       save_attachment: {
         ...{ effect: 'internal_write', labels: { readsPrivate: true, returnsUntrusted: true } },
-        ...{ timeoutMs: TIMEOUT_MS, schema: object({ account: id, chat: id, messageId: id }, ['account', 'chat', 'messageId']) },
+        ...{
+          timeoutMs: TIMEOUT_MS,
+          schema: object({ account: id, chat: id, messageId: id }, ['account', 'chat', 'messageId']),
+        },
       },
     },
     notYet: {
