@@ -20,7 +20,7 @@ public final class Desk {
 
   /// The screens of other lanes that this window has a button for. What else lies beside the talk or in its place says so
   /// itself, with `Surface.place`.
-  public nonisolated static let computer = "computer"
+  public nonisolated static let computer = ComputerSurface.id
   public nonisolated static let comparison = "comparison"
   public nonisolated static let vault = "vault"
   public nonisolated static let routines = "routines"

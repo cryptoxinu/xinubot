@@ -6,7 +6,7 @@ import XinuSync
 
 /// One computer: `id` names it, and `at` one of its tabs. A page of the phone; on the Mac beside the talk.
 enum ComputerSurface: Surface {
-  static let id = Desk.computer
+  static let id = "computer"
   static let opensAsPage = true
   static var place: SurfacePlace { .beside(width: Size.panel, least: Size.Mac.computer) }
 
