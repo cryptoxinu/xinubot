@@ -182,6 +182,7 @@ export class CalendarConnector {
           ...{ events: [], failed: [], partly, names, notWhole, ofNobody },
           ...{ isListed: isAll, isWhole: isAll, vouches: b.vouches, rest: new Map(), isClean: isAll },
         };
+        let denied: ConnectionError | undefined;
         for (let n = 0; n < wanted.length; n += AT_ONCE)
           await Promise.all(
             wanted.slice(n, n + AT_ONCE).map(async (cal) => {
@@ -197,13 +198,16 @@ export class CalendarConnector {
                 const isIn = o.isExact === true ? isOnTime : touches;
                 look.events.push(...events.filter((e) => isIn(e, r, zone)).map((e) => this.shown(a, cal, e)));
               } catch (e) {
-                if (!isOneCalendars(e, c)) throw e;
+                if (isAccessRefusal(e, c)) denied = e;
+                else if (!isOneCalendars(e, c)) throw e;
                 notWhole.add(cal.id);
                 look.failed.push(nameOf(cal));
                 look.isClean = false;
               }
             }),
           );
+        // Even an empty event list answers for a calendar. The calendar directory alone does not.
+        if (denied !== undefined && look.failed.length === wanted.length) throw denied;
         look.isWhole &&= notWhole.size === 0;
         look.events.sort((x, y) => x.startUtc - y.startUtc || x.endUtc - y.endUtc);
         return look;
@@ -243,8 +247,7 @@ export class CalendarConnector {
           if (cal === undefined) return all ? 'gone' : 'unsure';
           if (!isOwners(cal)) return cal.ofNobodySaid === true ? 'unsure' : 'gone';
           const found = await shownBy(() => b.get(c, cal, ownId({ id }), zone)).catch((e: unknown): Shown => {
-            if (e instanceof ConnectionError && e.reason === 'more_access_needed' && c.signal?.aborted !== true)
-              denied = e;
+            if (isAccessRefusal(e, c)) denied = e;
             else if (!isOneCalendars(e, c)) throw e;
             return { is: 'unreadable' };
           });
@@ -573,6 +576,8 @@ export class CalendarConnector {
   }
 }
 
+const isAccessRefusal = (e: unknown, c: Credentials): e is ConnectionError =>
+  e instanceof ConnectionError && e.reason === 'more_access_needed' && c.signal?.aborted !== true;
 /** A calendar that is gone meanwhile, or that this account may not read any more, stops no other. */
 const isOneCalendars = (e: unknown, c: Credentials): boolean =>
   e instanceof XinuError && ['not_found', 'provider_error'].includes(e.code) && c.signal?.aborted !== true;

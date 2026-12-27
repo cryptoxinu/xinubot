@@ -97,6 +97,36 @@ for (const p of SERVICES) {
       else assert.deepEqual(await still(key), { keys: is === 'still' ? [key] : [] });
     });
 
+  test(`rounds.poll, a shut calendar waits while another starts its work: ${p}`, async (t) => {
+    const s = await sideOf(t, p);
+    const { look } = watched(s);
+    const first = await look(null);
+    s.put('Far');
+    s.move('Far');
+    s.put('Near');
+    s.shutTeam();
+    const titles = (found: Look) => found.firings.map((f) => (f.event?.['event'] as { title: string }).title);
+    const partial = await look(first.state);
+    assert.deepEqual(titles(partial), ['Near']);
+    assert.equal(fromOf(partial.state), fromOf(first.state));
+    const again = await look(partial.state);
+    assert.deepEqual(again.firings, []);
+    s.mend();
+    const recovered = await look(again.state);
+    assert.deepEqual(titles(recovered), ['Far']);
+    assert.ok(fromOf(recovered.state) > fromOf(first.state));
+    assert.deepEqual((await look(recovered.state)).firings, []);
+  });
+
+  if (p !== 'dav')
+    test(`rounds.poll, no calendar can be read without more access: ${p}`, async (t) => {
+      const s = await sideOf(t, p);
+      const { look } = watched(s);
+      const { state } = await look(null);
+      s.x.calendars.refuse({ status: 403, body: '{}' }, { times: 10, when: /\/(?:events|calendarView)$/ });
+      await assert.rejects(look(state), { reason: 'more_access_needed' });
+    });
+
   test(`rounds.right_before, a calendar that is shut keeps no event of another one from its work: ${p}`, async (t) => {
     const s = await sideOf(t, p);
     const { look, still } = watched(s);
