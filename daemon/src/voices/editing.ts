@@ -67,8 +67,8 @@ export function draftEditor(o: EditorParts): Editor {
       ['claim_open', open.length > 0, open.join('. ')] as const,
       ['other_language', !known] as const,
     ].reduce((c, [flag, on, note]) => flagged(c, flag, on, note), {
-      ...without(moved.context, 'notSent', 'canSend'),
-      ...{ missing, untouched: text === modelText },
+      ...without(moved.context, 'notSent', 'canSend', 'copies'),
+      ...{ missing, untouched: text === modelText, touched: true as const },
       ...(typeof target['subject'] === 'string' ? { subject: target['subject'] } : {}),
     });
     const { d: saved } = drafts.save(
