@@ -107,7 +107,11 @@ export class FakeBotApi {
 
   // -- What people do in their own Telegram
 
-  connect(bot: FakeBot, user: Somebody, o: { id?: string; rights?: string[]; isEnabled?: boolean } = {}): string {
+  connect(
+    bot: FakeBot,
+    user: Somebody,
+    o: { id?: string; rights?: string[]; isEnabled?: boolean } = {},
+  ): string {
     const { id = `con-${user.id}`, rights = ['can_reply'], isEnabled = true } = o;
     const connection: JsonObject = {
       ...{ id, user: { ...user, is_bot: false }, user_chat_id: user.id, date: seconds() },
@@ -209,19 +213,19 @@ export class FakeBotApi {
       case 'getWebhookInfo':
         return ok({ url: bot.webhook, pending_update_count: 0 });
       case 'getBusinessConnection': {
-        const found = bot.connections.get(String(params['business_connection_id']));
+        const found = bot.connections.get(textIn(params, 'business_connection_id'));
         return found === undefined ? refuses(400, 'Bad Request: connection not found') : ok(found);
       }
       case 'getUpdates':
         return this.#updates(bot, params);
       case 'sendMessage': {
-        const connection = bot.connections.get(String(params['business_connection_id']));
+        const connection = bot.connections.get(textIn(params, 'business_connection_id'));
         if (connection?.['is_enabled'] !== true) return refuses(400, 'Bad Request: connection is off');
         this.taken.push(params);
         return ok({ message_id: this.#message++, date: seconds(), text: params['text'] ?? '' });
       }
       case 'getFile':
-        return ok({ file_id: params['file_id'] ?? '', file_path: `documents/${String(params['file_id'])}` });
+        return ok({ file_id: params['file_id'] ?? '', file_path: `documents/${textIn(params, 'file_id')}` });
       case 'leaveChat':
         return ok(true);
       default:
@@ -242,6 +246,10 @@ export class FakeBotApi {
   }
 }
 
+const textIn = (params: JsonObject, name: string): string => {
+  const v = params[name];
+  return typeof v === 'string' ? v : '';
+};
 const seconds = (at = Date.now()): number => Math.floor(at / 1000);
 const messageOf = (
   id: number,

@@ -43,8 +43,9 @@ test('daemon.telegram: connected along the guide, a friend starts work once, is 
   if (!made.free) await app.enable(made.ref);
   const states = (): unknown[] =>
     d.rows("SELECT state FROM occurrences WHERE automation = 'lee' ORDER BY id").map((o) => o['state']);
-  await until('it knows its place', () =>
-    d.rows("SELECT 1 FROM watches WHERE source = 'message:telegram' AND state IS NOT NULL").length > 0,
+  await until(
+    'it knows its place',
+    () => d.rows("SELECT 1 FROM watches WHERE source = 'message:telegram' AND state IS NOT NULL").length > 0,
   );
 
   await hears(x, link, KIM, 'The lamp is green.');

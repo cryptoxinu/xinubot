@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { METHODS } from '../../src/connectors/telegram/bot/methods.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import { refuses } from '../support/fake-telegram/bot-api.ts';
 import {
   HOUR,
@@ -39,7 +42,10 @@ test('tg.gap: after a day offline the owner hears it once, and only the chat tha
   await hears(x, link, LEE, 'Back again.', { at: d.host.clock.now() });
   const [told, ...more] = notices(d);
   assert.deepEqual([more, told?.code], [[], 'telegram_set_aside']);
-  assert.match(told?.text ?? '', /^Xinu Bot was offline for 25 hours\..*Open Telegram to see what arrived\.$/);
+  assert.match(
+    told?.text ?? '',
+    /^Xinu Bot was offline for 25 hours\..*Open Telegram to see what arrived\.$/,
+  );
   assert.match(await history(x, link.id, LEE), /Canary of Lee/);
   const chats = await given(x, 'chats', {});
   assert.match(chats, /Lee Moss/);
@@ -114,12 +120,15 @@ test('tg.service_delete: what is deleted in Telegram goes here too, and the line
     d.rows("SELECT rowid FROM telegram_messages_fts WHERE telegram_messages_fts MATCH 'canary OR stays'"),
     [],
   );
-  assert.notEqual(d.host.port('revocationLedger').proof(`tgd:${link.id}:${n}`).n, null);
+  const ledger = (): string =>
+    readFileSync(join(dataDir(d.root).root, 'ledger', 'revocations.jsonl'), 'utf8');
+  assert.ok(ledger().includes(`tgd:${link.id}:${n}`));
+  assert.doesNotMatch(ledger(), new RegExp(`canary|${idOf(LEE)}`, 'i'));
   // A deletion in a chat of a connection that is not this one, or of what was never here, writes nothing.
   const other = api.delete(bot, 'con-other', LEE, stays);
   await quiet(x, bot);
   assert.deepEqual(texts(d), ['It was changed.']);
-  assert.equal(d.host.port('revocationLedger').proof(`tgd:${link.id}:${other}`).n, null);
+  assert.ok(!ledger().includes(`tgd:${link.id}:${other}`));
 });
 
 test('tg.scope: another connection, a group, the service itself and the owner’s own notes make no row; codes and links to sign in are masked', async (t) => {
@@ -130,7 +139,12 @@ test('tg.scope: another connection, a group, the service itself and the owner’
   api.write(bot, { chat: LEE, connection: 'con-other', text: 'Canary of another.' });
   api.write(bot, { chat: { id: 777_000, first_name: 'Telegram' }, connection, text: 'Login code: 48213' });
   api.write(bot, { chat: SAM, connection, text: 'Canary of my notes.' });
-  api.write(bot, { chat: LEE, connection, text: 'Canary', more: { chat: { id: -55, type: 'group', title: 'x' } } });
+  api.write(bot, {
+    chat: LEE,
+    connection,
+    text: 'Canary',
+    more: { chat: { id: -55, type: 'group', title: 'x' } },
+  });
   api.write(bot, { chat: LEE, from: SAM, connection, text: 'What the owner wrote.' });
   await hears(x, link, LEE, 'Your verification code is 482913.');
   const rows = d.rows('SELECT chat_id, own, sender, labels FROM telegram_messages ORDER BY seq');
@@ -164,7 +178,10 @@ test('tg.connection_changes: an approval of before a new connection sends nothin
   await quiet(x, bot);
   await d.waited(UNDO_MS + 500);
   const state = (): unknown => d.rows('SELECT state FROM actions WHERE id = ?', actionId)[0]?.['state'];
-  await until('it is over', () => !['approved', 'pending', 'prepared', 'dispatched'].includes(String(state())));
+  await until(
+    'it is over',
+    () => !['approved', 'pending', 'prepared', 'dispatched'].includes(String(state())),
+  );
   assert.deepEqual([state(), api.taken], ['superseded', []]);
   assert.match(notices(d).at(-1)?.text ?? '', /^What your bot may see in Telegram has changed/);
 
@@ -194,8 +211,9 @@ test('tg.group_leave: a group is left at once, with a line in the audit log befo
   const { bot } = await connectTelegram(x);
   const written: number[] = [];
   const said = (): number =>
-    d.rows("SELECT body FROM audit_log WHERE kind = 'access'").filter((r) => String(r['body']).includes('leave_group'))
-      .length;
+    d
+      .rows("SELECT body FROM audit_log WHERE kind = 'access'")
+      .filter((r) => String(r['body']).includes('leave_group')).length;
   api.onAsked = (q) => {
     if (q.method === 'leaveChat') written.push(said());
   };

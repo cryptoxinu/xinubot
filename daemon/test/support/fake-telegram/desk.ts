@@ -71,8 +71,7 @@ export interface Guided {
   missing?: string;
   url?: string;
 }
-export const look = async ({ phone }: Pick<TelegramDesk, 'phone'>, id: string): Promise<Guided> =>
-  (await phone.check(id)) as Guided;
+export const look = ({ phone }: Pick<TelegramDesk, 'phone'>, id: string): Promise<Guided> => phone.check(id);
 
 /** The guide up to the check of the token, which is pasted. Gives what that check says. */
 export async function pasteToken(x: TelegramDesk, id: string, token: string): Promise<Guided> {

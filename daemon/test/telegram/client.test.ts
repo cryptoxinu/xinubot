@@ -15,7 +15,11 @@ import { fake } from '../support/temp-store.ts';
 
 const TOKEN = `123456789:${fake('', 35)}`;
 const { signal } = new AbortController();
-const got = (body: unknown, status = 200): Got => ({ status, headers: {}, body: Buffer.from(JSON.stringify(body)) });
+const got = (body: unknown, status = 200): Got => ({
+  status,
+  headers: {},
+  body: Buffer.from(JSON.stringify(body)),
+});
 /** A client whose questions are kept, and that is given these answers in turn. */
 function client(...answers: Got[]) {
   const urls: URL[] = [];
@@ -30,13 +34,10 @@ function client(...answers: Got[]) {
 }
 
 test('tg.methods_closed: the list is that of the rule, each question goes to one place, and what is asked for is no more than it needs', async () => {
-  assert.deepEqual(
-    [...METHODS].sort(),
-    [
-      ...['getBusinessConnection', 'getFile', 'getMe', 'getUpdates', 'getWebhookInfo', 'leaveChat'],
-      'sendMessage',
-    ],
-  );
+  assert.deepEqual([...METHODS].sort(), [
+    ...['getBusinessConnection', 'getFile', 'getMe', 'getUpdates', 'getWebhookInfo', 'leaveChat'],
+    'sendMessage',
+  ]);
   assert.deepEqual(
     [...WANTED],
     [
@@ -92,8 +93,14 @@ test('tg.updates_read: one update in a form that nobody knows holds up no other'
     { update_id: 3, business_message: { message_id: 'x' } },
     null,
     { update_id: 'x' },
-    { update_id: 1, deleted_business_messages: { business_connection_id: 'c', chat: { id: 5 }, message_ids: [1, 'x', 2] } },
-    { update_id: 2, my_chat_member: { chat: { id: 5, type: 'private' }, new_chat_member: { status: 'member' } } },
+    {
+      update_id: 1,
+      deleted_business_messages: { business_connection_id: 'c', chat: { id: 5 }, message_ids: [1, 'x', 2] },
+    },
+    {
+      update_id: 2,
+      my_chat_member: { chat: { id: 5, type: 'private' }, new_chat_member: { status: 'member' } },
+    },
   ]);
   assert.deepEqual(read, [
     { id: 1, kind: 'deleted', connectionId: 'c', chat: '5', messageIds: ['1', '2'] },

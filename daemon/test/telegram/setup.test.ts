@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { sha256Hex } from '@xinu/proto/signing';
+import { SETUP_WORDS, setupKey } from '../../src/policy/telegram-items.ts';
 import {
   KIM,
   LEE,
@@ -53,6 +55,12 @@ test('tg.token_check: each setting that is missing has its sentence, and nothing
   assert.deepEqual([step?.n, missing], [6, 'Allow this first. Nothing is read before that.']);
   assert.equal((await look(x, id)).step?.n, 6);
   assert.deepEqual(new Set(api.asked.map((q) => q.method)), new Set(['getMe', 'getWebhookInfo']));
+  // The sheet says all of it in words, and which connection it is for.
+  const { pending } = (await x.d.phone.call('GET', '/policy')) as unknown as { pending: { diff: string }[] };
+  const [asks, ...others] = pending;
+  assert.deepEqual(others, []);
+  assert.ok(asks?.diff.includes(SETUP_WORDS) === true, asks?.diff);
+  assert.match(asks.diff, /This is for the Telegram connection ".+" in Personal\./);
   await allow(x, id);
   assert.equal((await look(x, id)).step?.n, 7);
   const [, secret = ''] = bot.token.split(':');
@@ -151,7 +159,10 @@ test('tg.flow_cases: more rights than it needs stop it until they are gone, and 
   await hears(x, linked, LEE, 'The first.');
 
   const second = await x.phone.add('telegram', 'personal');
-  assert.match((await pasteToken(x, second.id, bot.token)).missing ?? '', /^This bot serves another connection/);
+  assert.match(
+    (await pasteToken(x, second.id, bot.token)).missing ?? '',
+    /^This bot serves another connection/,
+  );
 
   // Later the owner gives more: tools stop, and it goes on listening.
   api.connect(bot, SAM, { rights: ['can_reply', 'can_delete_sent_messages'] });
@@ -173,14 +184,40 @@ test('tg.remove: with the connection goes all that was kept of it, and what was 
   const { d } = x;
   const link = await connectTelegram(x);
   await hears(x, link, LEE, 'Canary of the chat.');
-  assert.equal(d.rows("SELECT 1 FROM policy_items WHERE key GLOB 'telegram.*' AND state = 'in_force'").length, 1);
+  assert.equal(
+    d.rows("SELECT 1 FROM policy_items WHERE key GLOB 'telegram.*' AND state = 'in_force'").length,
+    1,
+  );
   await d.phone.change('DELETE', `/accounts/${link.id}`);
   await shows(x, link.id, 'that it is gone', (v) => v === undefined);
   assert.deepEqual(texts(d), []);
-  assert.deepEqual(d.rows("SELECT rowid FROM telegram_messages_fts WHERE telegram_messages_fts MATCH 'canary'"), []);
+  assert.deepEqual(
+    d.rows("SELECT rowid FROM telegram_messages_fts WHERE telegram_messages_fts MATCH 'canary'"),
+    [],
+  );
   assert.deepEqual(d.rows('SELECT stream FROM cursors WHERE account_id = ?', link.id), []);
-  assert.deepEqual(d.rows("SELECT 1 FROM policy_items WHERE key GLOB 'telegram.*' AND state = 'in_force'"), []);
+  assert.deepEqual(
+    d.rows("SELECT 1 FROM policy_items WHERE key GLOB 'telegram.*' AND state = 'in_force'"),
+    [],
+  );
   const asked = x.api.count('getUpdates');
   await d.waited(10 * 60_000);
   assert.equal(x.api.count('getUpdates'), asked, 'nothing is asked for it any more');
+});
+
+test('tg.setup_taken_back: once the owner takes back what they signed nothing is asked any more', async (t) => {
+  const x = await telegramDesk(t);
+  const { d, api } = x;
+  const { bot, id, connection } = await connectTelegram(x);
+  const items = [{ kind: 'thing_setting', key: setupKey(id), value: null }];
+  const { pendingId, diff, policyVersion } = (await d.phone.change('POST', '/policy/pending', {
+    items,
+  })) as { pendingId: string; diff: string; policyVersion: number };
+  assert.match(diff, /Nothing more is read from the Telegram connection/);
+  const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest: sha256Hex(diff), policyVersion });
+  await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
+  api.write(bot, { chat: LEE, connection, text: 'Canary.' });
+  await d.waited(10 * 60_000);
+  assert.deepEqual(texts(d), []);
+  assert.equal(api.isQuiet(bot), false, 'it went on asking');
 });
