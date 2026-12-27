@@ -131,6 +131,18 @@ CREATE INDEX x_holds_by_post ON x_holds (post_id) WHERE post_id IS NOT NULL;
 CREATE TRIGGER x_holds_end_once BEFORE UPDATE OF state, ended ON x_holds WHEN OLD.state = 'ended'
 BEGIN SELECT RAISE (ABORT, 'what became of a post is said once'); END;
 
+-- The sends of one draft that goes out as several, in their order. One yes of the owner names all of them, and each is used
+-- up by itself.
+CREATE TABLE send_series (
+  series_id TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  action_id TEXT NOT NULL UNIQUE,
+  draft_id TEXT NOT NULL,
+  approval_id TEXT,
+  used_at INTEGER,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (series_id, n)
+) STRICT;
 -- After a restore, and after an update that was taken back, the data can be older than the newest post. Nothing goes out on
 -- X until the owner has said once, in the epoch that then began, that the newest posts are right. `who`: an account, or
 -- `browser` where none is connected.

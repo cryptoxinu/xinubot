@@ -1545,6 +1545,18 @@
       },
       "primaryKey": ["id"]
     },
+    "send_series": {
+      "columns": {
+        "series_id": { "type": "text", "mark": "metadata" },
+        "n": { "type": "integer", "mark": "metadata" },
+        "action_id": { "type": "text", "mark": "metadata" },
+        "draft_id": { "type": "text", "mark": "metadata" },
+        "approval_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "used_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["series_id", "n"]
+    },
     "x_looks": {
       "columns": {
         "who": { "type": "text", "mark": "metadata" },

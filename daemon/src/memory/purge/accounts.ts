@@ -81,7 +81,7 @@ export const WITHOUT_WORDS = [
   ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records', 'sign_ins'],
   ...['invited_starts', 'open_invitations'],
   // Which posts may stand on X, without a word of them: without it one could go out twice (L44).
-  ...['x_holds', 'x_looks'],
+  ...['x_holds', 'x_looks', 'send_series'],
 ];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 

@@ -2164,16 +2164,84 @@ public struct CardNotifyAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name.
+/// What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this, or, with `url`, X's own page at that address. `id` is the hand-off that `reported_sent` and `not_sent` name.
 public struct HandoffAnswer: Codable, Sendable, Equatable {
   public var id: String
   public var participants: [String]
   public var text: String
+  public var url: String?
 
-  public init(id: String, participants: [String], text: String) {
+  public init(id: String, participants: [String], text: String, url: String? = nil) {
     self.id = id
     self.participants = participants
     self.text = text
+    self.url = url
+  }
+}
+
+/// Without `right` it only brings what is to be looked at. `right` is the owner's one word for the epoch that they saw; `there` names the drafts of it that stand on X already.
+public struct XLookedRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var right: XLookedRight?
+
+  public init(clientOpId: ClientOpId, right: XLookedRight? = nil) {
+    self.clientOpId = clientOpId
+    self.right = right
+  }
+}
+
+public struct XLookedRight: Codable, Sendable, Equatable {
+  public var epoch: Int
+  public var there: [DraftId]
+
+  public init(epoch: Int, there: [DraftId]) {
+    self.epoch = epoch
+    self.there = there
+  }
+}
+
+public struct XNewestPost: Codable, Sendable, Equatable {
+  public var postId: String
+  public var text: String
+  public var at: Millis?
+  public var url: String
+
+  public init(postId: String, text: String, at: Millis? = nil, url: String) {
+    self.postId = postId
+    self.text = text
+    self.at = at
+    self.url = url
+  }
+}
+
+public struct XOpenDraft: Codable, Sendable, Equatable {
+  public var draftId: DraftId
+  public var text: String
+  public var at: Millis
+
+  public init(draftId: DraftId, text: String, at: Millis) {
+    self.draftId = draftId
+    self.text = text
+    self.at = at
+  }
+}
+
+/// `posts` are the newest of the account, as X gives them. Without them `why` says why they could not be read, and the owner looks at X themself at `url`.
+public struct XLookedAnswer: Codable, Sendable, Equatable {
+  public var epoch: Int
+  public var looked: Bool
+  public var posts: [XNewestPost]?
+  public var why: String?
+  public var drafts: [XOpenDraft]
+  public var url: String
+
+  public init(epoch: Int, looked: Bool, posts: [XNewestPost]? = nil, why: String? = nil, drafts: [XOpenDraft], url: String) {
+    self.epoch = epoch
+    self.looked = looked
+    self.posts = posts
+    self.why = why
+    self.drafts = drafts
+    self.url = url
   }
 }
 
@@ -2211,8 +2279,9 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
   public var mayHaveGone: String?
   public var warnings: [String]?
   public var grant: GrantBody?
+  public var series: PreparedSeries?
 
-  public init(actionId: ActionId, content: ActionContent, text: String, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], notes: [DraftNote]? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, grant: GrantBody? = nil) {
+  public init(actionId: ActionId, content: ActionContent, text: String, digest: String, expiresAt: Millis, epoch: Int, policyVersion: Int, floor: Bool, rules: JSONValue, choices: [ApprovalDecision], covers: [GrantSwitch], earlier: [EarlierCopy], flags: [DraftFlag], notes: [DraftNote]? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil, grant: GrantBody? = nil, series: PreparedSeries? = nil) {
     self.actionId = actionId
     self.content = content
     self.text = text
@@ -2230,6 +2299,32 @@ public struct PrepareAnswer: Codable, Sendable, Equatable {
     self.mayHaveGone = mayHaveGone
     self.warnings = warnings
     self.grant = grant
+    self.series = series
+  }
+}
+
+public struct PreparedPart: Codable, Sendable, Equatable {
+  public var actionId: ActionId
+  public var content: ActionContent
+  public var text: String
+  public var digest: String
+
+  public init(actionId: ActionId, content: ActionContent, text: String, digest: String) {
+    self.actionId = actionId
+    self.content = content
+    self.text = text
+    self.digest = digest
+  }
+}
+
+/// Of a draft that goes out as several sends: all of them in their order, the first being `actionId` itself. The owner signs a `SeriesApprovalBody` of exactly these, and the decision goes to the first.
+public struct PreparedSeries: Codable, Sendable, Equatable {
+  public var seriesId: String
+  public var members: [PreparedPart]
+
+  public init(seriesId: String, members: [PreparedPart]) {
+    self.seriesId = seriesId
+    self.members = members
   }
 }
 
@@ -9113,6 +9208,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/accounts/{id}/oauth/finish", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "POST", path: "/accounts/{id}/reauth", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "POST", path: "/accounts/{id}/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/accounts/{id}/x-looked", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "GET", path: "/usage", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/models", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/prices", auth: .device, approvalKey: nil, mutation: false, transient: false),
