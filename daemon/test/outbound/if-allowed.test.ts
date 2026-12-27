@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { grantLimit } from '../../src/connectors/shared/send-guard.ts';
 import { setUnattendedGate } from '../../src/policy/registries.ts';
 import type { Claim, MetricClaims } from '../../src/voices/claims.ts';
+import type { Draft } from '../../src/voices/types.ts';
 import type { FixtureThread } from '../fakes/fixture-channel.ts';
 import { rest } from '../support/engine-start.ts';
 import { fakeModule } from '../support/fake-start.ts';
@@ -53,6 +54,27 @@ test('sia.table: allowed by the mode that the owner signed it goes with no grant
   assert.deepEqual([...x.states(d), x.service.done.length], ['sent', 'confirmed', 'resolved', 1]);
   assert.deepEqual(x.channel.given, [null]);
   assert.equal(x.count("SELECT count(*) AS n FROM actions WHERE authorised_by = 'policy'"), 1);
+});
+
+const staysHome = (x: OutboundTest, d: Draft): void => {
+  assert.deepEqual([...x.states(d), actions(x)], ['open', null, 'open', 0]);
+  assert.deepEqual([x.service.texts(), waiting(x, d)], [[], ['needs_owner', 'draft_review']]);
+};
+test('sia.mode: by the mode alone nothing goes with nobody there', async (t) => {
+  const x = await outboundStart(t);
+  x.hasVoice();
+  everything(x);
+  x.writes(() => {
+    x.tx((tx) => tx.prepare("UPDATE runs SET attended = 0 WHERE state = 'running'").run());
+    return WORDS;
+  });
+  staysHome(x, await x.mail(IF_ALLOWED));
+});
+test('sia.mode: by the mode alone nothing goes once a message from outside was read', async (t) => {
+  const { x, thread } = await withThread(t);
+  x.tx((tx) => tx.prepare('DELETE FROM grants').run());
+  everything(x);
+  staysHome(x, await answer(x, thread));
 });
 
 const KEPT: [what: string, before: (x: OutboundTest) => void, code: string][] = [
