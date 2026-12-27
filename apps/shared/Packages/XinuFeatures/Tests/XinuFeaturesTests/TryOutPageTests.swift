@@ -211,7 +211,7 @@ import XinuVerify
     let there: [XinuFeatures.Place] = [
       .thread("thr_1"), .bot("poppy"), .inbox, .you, .memory(nil), .limits,
     ]
-    #expect(!there.contains(where: \.isRealOnly))
+    #expect(!there.contains { $0.isRealOnly })
     let surface = { (id: String) in XinuFeatures.Place.surface(SurfaceRoute(surface: id)).isRealOnly
     }
     #expect([UpdateSurface.id, ConnectionsSurface.id, PutBackSurface.id].allSatisfy(surface))
