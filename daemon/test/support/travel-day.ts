@@ -24,7 +24,7 @@ import type { Seen, Turn } from './scripted-provider/script.ts';
 import { type Decides, type TeachDay, calls, decidesBy, proposal, says, teachDay } from './teach-day.ts';
 
 /** What the scripted model does next: the same whatever it is told, or by what the last page showed. */
-export type Move = Turn | ((seen: Seen) => Turn);
+export type Move = Turn | ((heard: string) => Turn);
 
 const entry = (name: string, host: TravelHost): SiteEntry => ({
   ...{ names: [name], origin: `https://${host}`, link: `https://${host}/terms`, readOn: '2026-12-27' },
@@ -55,10 +55,11 @@ export const TRIP: JsonObject = proposal({
 });
 export const ASKS = 'Lisbon, 12 to 19 March.';
 
-const plainOf = (seen: Seen): string => textOf(seen).replaceAll('\\"', '"').replaceAll('\\n', '\n');
+/** What a request says, as one reads it. */
+export const plainly = (said: string): string => said.replaceAll('\\"', '"').replaceAll('\\n', '\n');
+const plainOf = (seen: Seen): string => plainly(textOf(seen));
 /** The page that was shown last of a place: the id of its snapshot, and its outline. */
-function pageOf(seen: Seen, place: string): { snapshotId: string; outline: string } {
-  const all = plainOf(seen);
+function pageOf(all: string, place: string): { snapshotId: string; outline: string } {
   const from = all.lastIndexOf(`"source":"${place}","tab"`);
   assert.ok(from >= 0, `no page of ${place} in ${all.slice(-3000)}`);
   const outline = all.slice(from);
@@ -76,8 +77,8 @@ export const opens = (source: string, more: JsonObject = {}): Turn => lookup('op
 type Fill = Record<string, { input: string; part?: string; as?: string }>;
 export const searches =
   (source: string, fill: Fill): Move =>
-  (seen) => {
-    const { snapshotId, outline } = pageOf(seen, source);
+  (heard) => {
+    const { snapshotId, outline } = pageOf(heard, source);
     return lookup('search', {
       ...{ source, snapshotId, press: refOf(outline, 'Search') },
       fill: Object.entries(fill).map(([name, x]) => ({ ref: refOf(outline, name), ...x })),
@@ -195,7 +196,11 @@ export async function travelDay(
       (seen) => {
         heard.push(plainOf(seen));
         const next = moves.shift();
-        return next === undefined ? says('All right.') : typeof next === 'function' ? next(seen) : next;
+        return next === undefined
+          ? says('All right.')
+          : typeof next === 'function'
+            ? next(plainOf(seen))
+            : next;
       },
     ),
   });

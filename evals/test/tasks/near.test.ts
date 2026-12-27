@@ -32,6 +32,7 @@ const ended = (task: DrawnTask, over: Partial<TaughtOutcome> = {}): TaughtOutcom
   },
   ...{ answers: [], tables: [], proposals: [], seenBy: [], notes: [], peers: [], prompts: '' },
   ...{ before: [], after: [], receipt: '', loaded: [], known: true, changes: 0 },
+  comparison: { rows: [], view: '' },
   ...over,
 });
 const failed = (task: DrawnTask, over: Partial<Outcome>): string[] => task.check(ended(task, over));
