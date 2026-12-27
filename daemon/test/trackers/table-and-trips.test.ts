@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Json, JsonObject, RecordHistoryAnswer, TrackerPage } from '@xinu/proto';
 import { Refused } from '../support/scripted-client.ts';
 import { type TrackerDay, trackerDay } from './support/day.ts';
-import { shippedTracker } from './support/lab.ts';
+import { PIPELINE, shippedTracker } from './support/lab.ts';
 
 // What the table and the trips of the apps stand on (L25, rules 29 to 32), as a paired phone gets it over HTTP.
 
@@ -68,6 +68,25 @@ test('daemon.table: a stale edit changes nothing and brings the other value, and
   assert.deepEqual(views, ['overdue']);
   const view = await pageOf(d, `${TABLE}?view=overdue`);
   assert.deepEqual([view.columns, view.rows.map((r) => r.id)], [['firm', 'next_step_due'], [alder]]);
+});
+
+test('daemon.table: the amounts of each currency stand together, in both directions', async (t) => {
+  const d = await trackerDay(t, []);
+  const by = (name: string, dir: string): string =>
+    `  - { name: ${name}, columns: [firm], sort: [{ field: amount, dir: ${dir} }] }\n`;
+  d.tracker('pipeline', PIPELINE.replace('views:\n', `views:\n${by('up', 'asc')}${by('down', 'desc')}`));
+  // By the figure alone 95 USD would stand before 96 EUR, and by its text after 100 EUR.
+  const amounts: [string, number, string][] = [
+    ['Old Mill', 9500, 'USD'],
+    ['Alder Partners', 10_000, 'EUR'],
+    ['Lantern Fund', 9600, 'EUR'],
+  ];
+  for (const [firm, minor, currency] of amounts) await add(d, TABLE, { firm, amount: { minor, currency } });
+  await add(d, TABLE, { firm: 'Without one' });
+  const firms = async (view: string): Promise<unknown[]> =>
+    (await pageOf(d, `${TABLE}?view=${view}`)).rows.map((r) => r.data['firm']);
+  assert.deepEqual(await firms('up'), ['Lantern Fund', 'Alder Partners', 'Old Mill', 'Without one']);
+  assert.deepEqual(await firms('down'), ['Old Mill', 'Alder Partners', 'Lantern Fund', 'Without one']);
 });
 
 test('daemon.trip_zones: a trip over a change of the clocks comes in its true order, each time with its own zone', async (t) => {
