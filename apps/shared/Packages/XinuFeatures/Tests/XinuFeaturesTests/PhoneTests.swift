@@ -309,8 +309,12 @@ import XinuVerify
       return
     }
     #expect(folder.copiedBy == "iCloud" && folder.editsCopied == nil)
-    let fields = OwnerWords.fields(body).suffix(2).map { [$0.name, $0.value] }
-    #expect(fields == [["Copied by", "iCloud"], ["Before a change", "Your bots ask each time"]])
+    let fields = OwnerWords.fields(body).suffix(3).map { [$0.name, $0.value] }
+    #expect(
+      fields == [
+        ["Copied by", "iCloud"], ["Before a change", "Your bots ask each time"],
+        ["Folders inside", "One that you took back stays closed until you share it itself"],
+      ])
     #expect(OwnerWords.lines(copied).last == "iCloud copies it, so they ask before each change")
     let shared = OwnerWords.lines(try change("write", #","place":"shared""#))
     #expect(shared.last == "Others can read it, so they ask before each change")
