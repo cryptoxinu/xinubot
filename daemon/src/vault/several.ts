@@ -13,7 +13,8 @@ const OF_SOMETHING_ELSE = wordSet(
   'http exit response return colour color fault key tax telefon dialling dialing calling area country airport sku hs class reason lot',
   'postales postal descuento barras error errore erreur sconto',
 );
-const FIGURES = /^\d{2,8}[.,;!?)]*$/;
+/** In one piece, or in two with a dash as a site prints its backup codes. Two years are none. */
+const FIGURES = /^(?:\d{2,8}|(?!(?:19|20)\d\d-(?:19|20)?\d\d(?!\d))\d{3,6}-\d{3,6})[.,;!?)]*$/;
 const JOINS = /^(?:and|und|y|et|e|&|\+)$/;
 const ENDS =
   /^(?:are|sind|son|sont|sono|those|these|das|esos|estos|ce|ecco|for|für|para|pour|per|please|thanks|bitte|gracias|thx)$/;

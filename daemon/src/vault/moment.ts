@@ -36,6 +36,9 @@ const MONTH_AND_YEAR = new RegExp(
   'iu',
 );
 
+/** "1983-04-25" */
+export const isDay = (value: string): boolean =>
+  /^(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/.test(value);
 /** `value` says when or how long, in the words of `said`. */
 export const isMoment = (value: string, said: string): boolean =>
   (LEADS.test(value) && !hasDigit(value)) ||

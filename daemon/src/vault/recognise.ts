@@ -14,7 +14,7 @@ import { type Found, type FoundBy, isSecretField } from './kinds.ts';
 import { isListed } from './listed.ts';
 export type { Before, Found };
 export { contextOf };
-import { isMoment } from './moment.ts';
+import { isDay, isMoment } from './moment.ts';
 import { nextSentence } from './next-sentence.ts';
 import { isPhone } from './phone.ts';
 import { MOST_FINDS, limited } from './limit.ts';
@@ -255,6 +255,7 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
   const signed = byWord
     .filter((f) => f.kind !== 'code' || !isPhone(said, list, f))
     .filter((f) => !isMoment(text.slice(f.start, f.end), text))
+    .filter((f) => f.kind !== 'bank' || !isDay(text.slice(f.start, f.end)))
     .map((f) => withSigns(list, f))
     .map((f) => endOfWords(text, f));
   // The number of a parcel or of a line in a list is none.

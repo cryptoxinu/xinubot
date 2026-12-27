@@ -238,6 +238,11 @@ function oneOf(list: readonly Token[]): Cut | null {
   const isLast = next === undefined || GOES_ON.has(bare(next.text)) || /[.,;:]$/.test(list[at]!.text);
   return { from: at, to: at, isOpen: !(isLed && isLast) };
 }
+/** "A saying: …", "ein Spruch: …": what kind of words it is, and then the words. */
+const saysWhat = (list: readonly Token[]): boolean =>
+  (list.length === 2 || list.length === 3) &&
+  /^(?:an?|the|eine?|der|die|das|una?|une|el|la|le|il)$/.test(bare(list[0]?.text ?? '')) &&
+  list.every((t) => isPlain(t.text.replace(/:$/, '')));
 /** Behind "the password of the cabin is", when all of that was taken with the value. */
 function behindName(list: readonly Token[], f: Found): number {
   if (f.field === 'codes') {
@@ -250,7 +255,9 @@ function behindName(list: readonly Token[], f: Found): number {
   const colon = list.findLastIndex((t, i) => i < list.length - 1 && /\p{L}:$/u.test(t.text));
   const name = list.findLastIndex((t, i) => i < list.length - 1 && isPasswordWord(bare(t.text)));
   if (name < 0)
-    return colon >= 0 && list.slice(0, colon + 1).some((t) => cueOf(bare(t.text)) !== undefined)
+    return colon >= 0 &&
+      (saysWhat(list.slice(0, colon + 1)) ||
+        list.slice(0, colon + 1).some((t) => cueOf(bare(t.text)) !== undefined))
       ? colon + 1
       : 0;
   const is = list.findIndex((t, i) => i > name && i <= name + 6 && i < list.length - 1 && isLink(t));

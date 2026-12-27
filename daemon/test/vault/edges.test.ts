@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { isTwofold, shorter } from '../../src/vault/edges.ts';
+import { recognise, withReader } from '../../src/vault/recognise.ts';
+import type { Found } from '../../src/vault/kinds.ts';
+
+/*
+ * Where a value begins and ends, sign for sign (L80b, rule 27d). A value with two readings is written `whole ~ shorter`.
+ * The measured sets are in `evals/vault-intake/edges`; here is one sentence for each shape. All of it is made up.
+ */
+
+const said = (text: string, found: readonly Found[]): string[] =>
+  found.map((f) => {
+    const whole = text.slice(f.start, f.end);
+    return isTwofold(f.doubt) ? `${whole} ~ ${shorter(whole, f.doubt ?? {})}` : whole;
+  });
+type Case = readonly [text: string, ...values: string[]];
+const holds = (cases: readonly Case[]): void => {
+  const wrong = cases.flatMap(([text, ...values]) => {
+    const is = said(text, recognise(text));
+    return JSON.stringify(is) === JSON.stringify(values) ? [] : [{ text, is, values }];
+  });
+  assert.deepEqual(wrong, []);
+};
+
+describe('edges: code alone', () => {
+  test('edges.stop: a stop is of the sentence when the sentence ends or goes on, and else it is open', () => {
+    holds([
+      ['my forum password is Willow-Tern-8. Did they reply?', 'Willow-Tern-8'],
+      ['Mein Passwort fürs Forum ist Weide-Specht-8. Hat jemand geantwortet?', 'Weide-Specht-8'],
+      ['La contraseña del foro es Sauce-Tero-8. ¿Han contestado?', 'Sauce-Tero-8'],
+      ['the forum password is “Willow-Tern-8!”, keep the mark', 'Willow-Tern-8!'],
+      ['my password for the forum is Willow-Tern-8.', 'Willow-Tern-8. ~ Willow-Tern-8'],
+      ['my forum password is Willow-Tern-8!', 'Willow-Tern-8! ~ Willow-Tern-8'],
+    ]);
+  });
+  test('edges.twice: the same value once more says which of two readings it is', () => {
+    holds([
+      [
+        'my forum password is Willow-Tern-8! so type Willow-Tern-8! there',
+        'Willow-Tern-8!',
+        'Willow-Tern-8!',
+      ],
+    ]);
+  });
+  test('edges.behind: the words of the sentence behind a value are not kept with it', () => {
+    holds([
+      ['reset the forum password to WillowTern_8 this morning', 'WillowTern_8'],
+      ['das Passwort fürs Forum ist WeideSpecht_8 seit gestern', 'WeideSpecht_8'],
+      ['la contraseña del foro es SauceTero_8 desde ayer', 'SauceTero_8'],
+    ]);
+  });
+  test('edges.front: nor the words in front of it', () => {
+    holds([
+      ['la password di Vinted è Salice8Merlo', 'Salice8Merlo'],
+      ['das Passwort bei Vinted ist Weide8Specht', 'Weide8Specht'],
+      ['the ferry wants a password, ours is Willow8Tern', 'Willow8Tern'],
+      ['my password is a saying: early birds get cold toast', 'early birds get cold toast'],
+    ]);
+  });
+  test('edges.codes: a code keeps each of its signs and its letter', () => {
+    holds([
+      ['the shed code is #Willow!Tern8', '#Willow!Tern8'],
+      ['the safe code is Willow-88)', 'Willow-88)'],
+      ['the door code is P 3361', 'P 3361'],
+      ['the alarm code is 61428827 K', '61428827 K'],
+    ]);
+  });
+  test('edges.several: each code of a list is taken, also one of two figures or one in two parts', () => {
+    holds([
+      ['codes: front door 5582, garage 3361, cellar 94', '5582', '3361', '94'],
+      ['Backup-Codes: 5932-8841, 6629-3105, 7713-2298', '5932-8841', '6629-3105', '7713-2298'],
+      ['the codes for the seasons 2024-2025, 2025-2026 are lost'],
+      [
+        'recovery phrase of the Wallet - kettle ribbon canyon walnut lantern saddle pepper violin harbor mitten cradle falcon',
+        'kettle ribbon canyon walnut lantern saddle pepper violin harbor mitten cradle falcon',
+      ],
+    ]);
+  });
+  test('edges.bank: a sort code beside its account needs no word for it, and a day is no account', () => {
+    holds([
+      ['bank details: Alder Studio, 20-31-82, 55667782', '20-31-82', '55667782'],
+      ['account of the choir trip 1984-05-26, 512 photos'],
+    ]);
+  });
+  test('edges.none: what has a number of its own and opens nothing stays', () => {
+    holds([
+      ['our flight leaves from gate B27'],
+      ['the hall is painted in RAL 7035'],
+      ['the wifi is called Alder Loft 31'],
+      ['the insurance number to ring is 0800 555 0134'],
+      ['the passport expires in June 2031'],
+    ]);
+  });
+});
+
+test('edges.reader: where the reader names less than code took, both readings are kept', () => {
+  const text = 'the forum password is walnut tern by the lake';
+  const at = (words: string, by: Found['by']): Found => {
+    const start = text.indexOf(words);
+    return { start, end: start + words.length, kind: 'login', field: 'password', by };
+  };
+  assert.deepEqual(
+    said(text, withReader(text, [at('walnut tern by the lake', 'word')], [at('walnut tern', 'reader')])),
+    ['walnut tern by the lake ~ walnut tern'],
+  );
+});
