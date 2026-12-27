@@ -2231,6 +2231,81 @@ public struct RestoreAnswer: Codable, Sendable, Equatable {
   }
 }
 
+public struct ExportQuery: Codable, Sendable, Equatable {
+  public var space: Slug
+
+  public init(space: Slug) {
+    self.space = space
+  }
+}
+
+/// What an export of the space would hold now. size: in bytes, and rather more than less. short: how many bytes are missing on this Mac for it. recovery: the lock of the recovery key, which goes along with the request.
+public struct ExportPreview: Codable, Sendable, Equatable {
+  public var threads: Int
+  public var messages: Int
+  public var files: Int
+  public var facts: Int
+  public var notes: Int
+  public var size: Int
+  public var short: Int?
+  public var leftOut: [LeftOut]
+  public var recovery: AgeRecipient?
+
+  public init(threads: Int, messages: Int, files: Int, facts: Int, notes: Int, size: Int, short: Int? = nil, leftOut: [LeftOut], recovery: AgeRecipient? = nil) {
+    self.threads = threads
+    self.messages = messages
+    self.files = files
+    self.facts = facts
+    self.notes = notes
+    self.size = size
+    self.short = short
+    self.leftOut = leftOut
+    self.recovery = recovery
+  }
+}
+
+public struct ExportRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var space: Slug
+  public var recipients: ExportLocks
+  public var authority: OwnerSigned
+
+  public init(clientOpId: ClientOpId, space: Slug, recipients: ExportLocks, authority: OwnerSigned) {
+    self.clientOpId = clientOpId
+    self.space = space
+    self.recipients = recipients
+    self.authority = authority
+  }
+}
+
+public struct ExportAnswer: Codable, Sendable, Equatable {
+  public var exportId: ExportId
+
+  public init(exportId: ExportId) {
+    self.exportId = exportId
+  }
+}
+
+/// The exports that this device has asked for, the newest first and a few of them.
+public struct ExportList: Codable, Sendable, Equatable {
+  public var exports: [ExportState]
+
+  public init(exports: [ExportState]) {
+    self.exports = exports
+  }
+}
+
+/// sha256: of the file as the device has read it back.
+public struct ExportSavedRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var sha256: Sha256
+
+  public init(clientOpId: ClientOpId, sha256: Sha256) {
+    self.clientOpId = clientOpId
+    self.sha256 = sha256
+  }
+}
+
 /// restore: the id of the one that was read. Another one that came after it stays unread.
 public struct RestoreSeenRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -8509,6 +8584,13 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
     Route(method: "GET", path: "/restore", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/restore/seen", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/exports/preview", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/exports", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/exports", auth: .device, approvalKey: ["export"], mutation: true, transient: false),
+    Route(method: "GET", path: "/exports/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/exports/{id}/file", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/exports/{id}/saved", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "DELETE", path: "/exports/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/update", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/update/start", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
     Route(method: "POST", path: "/update/back", auth: .device, approvalKey: ["rollback"], mutation: true, transient: false),

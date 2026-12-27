@@ -1613,6 +1613,77 @@ public struct OwnerTakeover: Codable, Sendable, Equatable {
   }
 }
 
+/// One export of this space, sealed for these locks and no others.
+public struct OwnerExport: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var space: String
+  public var recipients: SignedExportLocks
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, space: String, recipients: SignedExportLocks) {
+    self.v = 1
+    self.kind = "export"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.space = space
+    self.recipients = recipients
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, space, recipients
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "space", "recipients"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "export", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.space = try values.decode(String.self, forKey: .space)
+    try decoder.require(self.space.utf16.count <= 64, "space")
+    self.recipients = try values.decode(SignedExportLocks.self, forKey: .recipients)
+  }
+}
+
+/// ExportLocks inside a signed body.
+public struct SignedExportLocks: Codable, Sendable, Equatable {
+  public var key: String
+  public var recovery: String?
+
+  public init(key: String, recovery: String? = nil) {
+    self.key = key
+    self.recovery = recovery
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key, recovery
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["key", "recovery"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try values.decode(String.self, forKey: .key)
+    try decoder.require(self.key.utf16.count <= 128, "key")
+    self.recovery = try values.decodeIfPresent(String.self, forKey: .recovery)
+    try decoder.require(self.recovery == nil || (self.recovery!.utf16.count <= 128), "recovery")
+  }
+}
+
 public struct OwnerResume: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -2225,6 +2296,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case linkRelay(OwnerLinkRelay)
   case siteFill(OwnerSiteFill)
   case takeover(OwnerTakeover)
+  case export(OwnerExport)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -2246,6 +2318,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "link_relay": self = .linkRelay(try OwnerLinkRelay(from: decoder))
     case "site_fill": self = .siteFill(try OwnerSiteFill(from: decoder))
     case "takeover": self = .takeover(try OwnerTakeover(from: decoder))
+    case "export": self = .export(try OwnerExport(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -2269,6 +2342,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .linkRelay(let value): try value.encode(to: encoder)
     case .siteFill(let value): try value.encode(to: encoder)
     case .takeover(let value): try value.encode(to: encoder)
+    case .export(let value): try value.encode(to: encoder)
     }
   }
 }

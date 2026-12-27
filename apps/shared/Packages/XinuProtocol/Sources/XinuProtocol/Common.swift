@@ -73,6 +73,183 @@ public typealias DocFileId = String
 
 public typealias PictureId = String
 
+public typealias ExportId = String
+
+/// A lock of the kind X25519 of the format age: the public half of a key. It opens nothing.
+public typealias AgeRecipient = String
+
+/// What an export of the owner is sealed for (R-532): key belongs to the key that the device has made for this one, recovery follows from the recovery key and is missing only where there is none.
+public struct ExportLocks: Codable, Sendable, Equatable {
+  public var key: AgeRecipient
+  public var recovery: AgeRecipient?
+
+  public init(key: AgeRecipient, recovery: AgeRecipient? = nil) {
+    self.key = key
+    self.recovery = recovery
+  }
+}
+
+/// What an export says that it does not hold, by its kind. n: how many, where that can be counted. Never a name or a word of it.
+public struct LeftOut: Codable, Sendable, Equatable {
+  public var what: What
+  public var n: Int?
+
+  public init(what: What, n: Int? = nil) {
+    self.what = what
+    self.n = n
+  }
+
+  public enum What: OpenEnum {
+    case vaultValues
+    case otherSpaces
+    case notKnownOfWhich
+    case privateChats
+    case forgotten
+    case lostFiles
+    case signIns
+    case permissions
+    case log
+    case workingCopies
+    case unknown(String)
+
+    public static let known: [Self] = [.vaultValues, .otherSpaces, .notKnownOfWhich, .privateChats, .forgotten, .lostFiles, .signIns, .permissions, .log, .workingCopies]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "vault_values": self = .vaultValues
+      case "other_spaces": self = .otherSpaces
+      case "not_known_of_which": self = .notKnownOfWhich
+      case "private_chats": self = .privateChats
+      case "forgotten": self = .forgotten
+      case "lost_files": self = .lostFiles
+      case "sign_ins": self = .signIns
+      case "permissions": self = .permissions
+      case "log": self = .log
+      case "working_copies": self = .workingCopies
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .vaultValues: "vault_values"
+      case .otherSpaces: "other_spaces"
+      case .notKnownOfWhich: "not_known_of_which"
+      case .privateChats: "private_chats"
+      case .forgotten: "forgotten"
+      case .lostFiles: "lost_files"
+      case .signIns: "sign_ins"
+      case .permissions: "permissions"
+      case .log: "log"
+      case .workingCopies: "working_copies"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// An export of the owner. at: when it was asked for. done: of a hundred. size and sha256: of the sealed file, once it is ready. why: for stopped and failed. short: with disk_full, how many bytes are missing.
+public struct ExportState: Codable, Sendable, Equatable {
+  public var id: ExportId
+  public var space: Slug
+  public var at: Millis
+  public var state: State
+  public var done: Int?
+  public var size: Int?
+  public var sha256: Sha256?
+  public var why: Why?
+  public var short: Int?
+  public var leftOut: [LeftOut]
+
+  public init(id: ExportId, space: Slug, at: Millis, state: State, done: Int? = nil, size: Int? = nil, sha256: Sha256? = nil, why: Why? = nil, short: Int? = nil, leftOut: [LeftOut]) {
+    self.id = id
+    self.space = space
+    self.at = at
+    self.state = state
+    self.done = done
+    self.size = size
+    self.sha256 = sha256
+    self.why = why
+    self.short = short
+    self.leftOut = leftOut
+  }
+
+  public enum State: OpenEnum {
+    case waiting
+    case making
+    case ready
+    case saved
+    case stopped
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.waiting, .making, .ready, .saved, .stopped, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "waiting": self = .waiting
+      case "making": self = .making
+      case "ready": self = .ready
+      case "saved": self = .saved
+      case "stopped": self = .stopped
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .waiting: "waiting"
+      case .making: "making"
+      case .ready: "ready"
+      case .saved: "saved"
+      case .stopped: "stopped"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Why: OpenEnum {
+    case diskFull
+    case purged
+    case expired
+    case owner
+    case damaged
+    case restored
+    case error
+    case unknown(String)
+
+    public static let known: [Self] = [.diskFull, .purged, .expired, .owner, .damaged, .restored, .error]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "disk_full": self = .diskFull
+      case "purged": self = .purged
+      case "expired": self = .expired
+      case "owner": self = .owner
+      case "damaged": self = .damaged
+      case "restored": self = .restored
+      case "error": self = .error
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .diskFull: "disk_full"
+      case .purged: "purged"
+      case .expired: "expired"
+      case .owner: "owner"
+      case .damaged: "damaged"
+      case .restored: "restored"
+      case .error: "error"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public typealias DocEditId = String
 
 public typealias FileJobId = String
