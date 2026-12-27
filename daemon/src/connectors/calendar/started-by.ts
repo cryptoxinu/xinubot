@@ -85,7 +85,7 @@ function oursOf(r: Reader, accountId: string): Ours {
     `binding, target ->> '$.eventId' AS event, target ->> '$.calendarId' AS calendar FROM actions
        WHERE tool = 'calendar' AND operation = 'respond' AND account = ? AND state = 'confirmed'`,
   ))
-    put(ours.answered, `${x['binding']}:${x['event']}`, tagOf(String(x['calendar'])));
+    put(ours.answered, `${String(x['binding'])}:${String(x['event'])}`, tagOf(String(x['calendar'])));
   all.set(accountId, ours);
   return ours;
 }
