@@ -59,6 +59,7 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
     operations: {
       ask: {
         effect: 'internal_write',
+        deletes: false,
         labels: { readsPrivate: false, returnsUntrusted: false },
         schema: {
           type: 'object',
