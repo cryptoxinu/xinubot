@@ -5,6 +5,8 @@ import { systemClock } from '../../src/clock.ts';
 import { noteUpload } from '../../src/gateway/files.ts';
 import { idMaker } from '../../src/ids.ts';
 import { askedBy, markTaught, taughtOf } from '../../src/tasks/teach/taught.ts';
+import { importStart } from '../support/import-lab.ts';
+import { oldFolder } from '../support/old-assistant.ts';
 import { finds } from '../support/spellings.ts';
 import { until } from '../support/model-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -159,6 +161,53 @@ test('another conversation, a result there and what memory made of it lose it, a
   const before = d.server.calls().length;
   await d.ask(await d.thread(), 'what is my name at the club?');
   assert.doesNotMatch(requests(d, before), /Heron/);
+});
+
+test('an imported conversation loses the value in both voices and in search, in its space alone (R-545)', async (t) => {
+  const turns = [catches(VALUE), says('Kept.'), catches('sunshine'), says('Kept.')];
+  const x = await importStart(t, { answers: () => turns.shift() });
+  const { d } = x;
+  const owner = `The boathouse is called ${VALUE}.`;
+  const reply = `Meet at ${VALUE} on Friday. Expect sunshine.`;
+  const root = oldFolder(t, {
+    'sessions/club.json': JSON.stringify([
+      { role: 'user', content: owner },
+      { role: 'assistant', content: reply },
+    ]),
+  });
+  for (const space of ['personal', 'work']) {
+    const { id } = await x.bring({ root, space });
+    await x.keepChats(id);
+  }
+  const said = (space: string): string[] =>
+    d
+      .rows('SELECT text FROM imported_chats WHERE space = ? ORDER BY position', space)
+      .map((r) => String(r['text']));
+  const hits = (space: string, word: string): string[] =>
+    d
+      .rows(
+        `SELECT c.text FROM recall_fts JOIN chunks c ON recall_fts.rowid = c.n * 2 + 1
+         WHERE recall_fts MATCH ? AND c.space = ? AND c.path LIKE 'och:%'`,
+        word,
+        space,
+      )
+      .map((r) => String(r['text']));
+  assert.deepEqual(said('personal'), [owner, reply]);
+  const before = [`Owner: ${owner}\nAssistant: ${reply}`];
+  assert.deepEqual(hits('personal', 'heron'), before);
+
+  assert.equal(await d.ask(await d.thread(), `they know me as ${VALUE} over there`), 'succeeded');
+  const [first, second] = said('personal');
+  assert.match(first ?? '', /^The boathouse is called \[vault: [^\]]+\]\.$/);
+  assert.match(second ?? '', /^Meet at \[vault: [^\]]+\] on Friday\. Expect sunshine\.$/);
+  assert.deepEqual(hits('personal', 'heron'), []);
+  assert.deepEqual(hits('personal', 'boathouse'), [`Owner: ${first}\nAssistant: ${second}`]);
+  assert.deepEqual(said('work'), [owner, reply]);
+  assert.deepEqual(hits('work', 'heron'), before);
+
+  assert.equal(await d.ask(await d.thread(), 'they know me as sunshine over there'), 'succeeded');
+  assert.deepEqual(said('personal'), [first, second]);
+  assert.equal(leftBy(d), 1, 'ordinary words count once, without the index or the other space');
 });
 
 test('a waiting question of memory about it is gone, and an answer to it writes nothing (LC-24)', async (t) => {

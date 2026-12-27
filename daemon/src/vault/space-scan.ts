@@ -1,5 +1,6 @@
 import { othersFirst } from '../clock.ts';
 import { XinuError } from '../errors.ts';
+import { SEEN } from '../memory/old-chats.ts';
 import { type Finds, isSaid } from '../redact/withheld.ts';
 import type { BlobStore, Row, SqlDriver, Store } from '../store/index.ts';
 import { heldBy, readBlob } from '../tools/stored.ts';
@@ -272,9 +273,20 @@ export function leftIn(r: Reader, space: string, reach: Reach): number {
          FROM cards c JOIN threads th ON th.id = c.thread_id WHERE th.space = ?1 AND c.kind = 'question'`,
     )
     .all([space]);
+  const count = (text: string): number => finds(text.replace(STAND_IN, (m) => '.'.repeat(m.length))).length;
   let n = 0;
   for (const x of rows)
     for (const { text } of JSON.parse(String(x['said'])) as { text?: string | null }[])
-      if (typeof text === 'string') n += finds(text.replace(STAND_IN, (m) => '.'.repeat(m.length))).length;
-  return n;
+      if (typeof text === 'string') n += count(text);
+  // Count only visible messages, once each even if the index has them in several pieces.
+  const page = r.prepare(
+    `SELECT x.rowid AS n, x.text FROM imported_chats x WHERE x.space = ? AND x.rowid > ? AND ${SEEN}
+     ORDER BY x.rowid LIMIT ${PAGE}`,
+  );
+  for (let after = -1; ;) {
+    const chats = page.all([space, after]);
+    for (const x of chats) n += count(String(x['text']));
+    if (chats.length < PAGE) return n;
+    after = Number(chats.at(-1)?.['n']);
+  }
 }

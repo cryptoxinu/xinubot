@@ -3,6 +3,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
 import type { ActionPurge } from '../engine/types.ts';
 import { idMaker } from '../ids.ts';
+import type { Indexer } from '../memory/indexer.ts';
 import type { DataPurger, Gathered } from '../memory/purge/purger.ts';
 import { exactTarget } from '../policy/steps.ts';
 import { type Finds, type Swap, findsOf, inTheirs, isSaid, swapped } from '../redact/withheld.ts';
@@ -91,6 +92,7 @@ export interface WithdrawParts {
   blobs: () => BlobStore;
   actions: () => ActionPurge;
   redactor: () => Redactor;
+  indexer: () => Pick<Indexer, 'put'> | null;
   clock: () => Clock;
   purger: () => Pick<DataPurger, 'gather' | 'begin' | 'resume'>;
 }
@@ -519,7 +521,7 @@ export class Withdrawals {
     ).run([JSON.stringify(stands.searches)]);
     const { space, threadId } = o;
     const parts = { t, blobs: blobs(), clock: clock(), space, threadId, tombstone, threads: w.threads };
-    rewriteSpace(parts, stands.rows, reach);
+    rewriteSpace({ ...parts, indexer: this.#p.indexer() }, stands.rows, reach);
     if (memory !== null && memory.named.length > 0) purger().begin(t, memory, false);
     return { seqs, reworded, threads: w.threads, from: w.from, tombstone, left: leftIn(t, o.space, reach) };
   }
