@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export interface ProfilesParts {
@@ -40,8 +40,8 @@ export class Profiles {
   }
 
   async #putInOrder(): Promise<void> {
-    const { folder, clear, installation, isThere } = this.#p;
-    const now = installation();
+    const { folder } = this.#p;
+    const now = this.#p.installation();
     const mark = join(folder, MARK);
     const before = await textOf(mark);
     for (const space of await foldersIn(folder)) {
@@ -50,12 +50,12 @@ export class Profiles {
       const accounts = within.filter((name) => ACCOUNT.test(name));
       // After a restore the rows are of another time than these sessions.
       if (before !== null && before !== now) {
-        await clear(space);
+        await this.#p.clear(space);
         continue;
       }
       // Before change 1340 the first account of a site shared the folder of its space.
-      if (before === null) await clear(space, { shared: true });
-      for (const id of accounts) if (!isThere(id)) await clear(`${space}/${id}`);
+      if (before === null) await this.#p.clear(space, { shared: true });
+      for (const id of accounts) if (!this.#p.isThere(id)) await this.#p.clear(`${space}/${id}`);
     }
     if (before === now) return;
     await mkdir(folder, { recursive: true, mode: 0o700 });

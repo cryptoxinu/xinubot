@@ -26,7 +26,8 @@ export async function lab(
   const add = () => x.add(SERVICE, { space: 'work' });
   const signIn = async (id: string): Promise<void> => {
     const said = await x.signIn(id, desk.auth, sam);
-    if (said.status !== 'connected') throw new Error(`the sign-in asks for ${said.why}`);
+    if (said.status !== 'connected')
+      throw new Error(`the sign-in asks for ${'why' in said ? said.why : said.status}`);
     await x.rest();
   };
   /** Found, signed in and signed. */

@@ -497,7 +497,7 @@ test(
       assert.deepEqual(site, {
         ...{ label, address: addressOf(account), computer: 'cmp_browser_personal', tab, until: end },
       });
-      assert.equal(d.host.port('browserComputers').shown(site.computer, tab)?.tab, tab);
+      assert.equal(d.host.port('browserComputers').shown('cmp_browser_personal', tab)?.tab, tab);
       await done(card);
       const run = String(d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1')[0]?.['id']);
       assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
