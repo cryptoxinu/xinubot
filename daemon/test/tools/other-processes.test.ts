@@ -134,7 +134,8 @@ test('other_processes.embedder', ON_MAC, async (t) => {
 test('other_processes.try', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const [file, pid] = [lookIn(lab), await planted(t)];
-  const places = { program: lab.files, data: lab.tmp, door: join(lab.root, 'model.sock') };
+  const [door, way] = [join(lab.root, 'model.sock'), join(lab.root, 'gateway.sock')];
+  const places = { program: lab.files, data: lab.tmp, door, way };
   const rules = `${tryProfile({ runtime: { program: PY, libraries: [] }, ...places })}
     (allow file-read-metadata file-test-existence) (allow process-exec file-read* (subpath "${TOOLS}"))`;
   assert.equal(await under(rules, file, pid), 'end\n');

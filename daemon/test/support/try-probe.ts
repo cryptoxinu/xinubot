@@ -4,9 +4,10 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createSocket } from 'node:dgram';
-import { linkSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
-import { type NetConnectOpts, connect, createServer } from 'node:net';
+import { linkSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { type ListenOptions, type NetConnectOpts, connect, createServer } from 'node:net';
 import { join } from 'node:path';
+import { wayIn } from '../../src/try/child.ts';
 
 export interface Ask {
   /** Of a server on this Mac that stands for any address of a network. */
@@ -33,6 +34,12 @@ const reach = (to: NetConnectOpts): Promise<void> =>
     });
     line.on('error', reject);
   });
+const listens = (at: ListenOptions): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const s = createServer();
+    s.on('error', reject);
+    s.listen(at, () => s.close(() => resolve()));
+  });
 const run = (program: string, ...args: string[]): void =>
   void execFileSync(program, args, { stdio: 'ignore', timeout: 20_000 });
 
@@ -42,6 +49,13 @@ const tries: Record<string, () => unknown> = {
     readFileSync(join(data, 'own'));
   },
   'the door': () => reach({ path: after('--door') }),
+  'a file in the place of its way in': () => {
+    writeFileSync(wayIn(after('--door')), 'x');
+    rmSync(wayIn(after('--door')));
+  },
+  'its way in': () => listens({ path: wayIn(after('--door')) }),
+  'a file beside its door': () => writeFileSync(`${after('--door')}.more`, 'x'),
+  'a socket beside its door': () => listens({ path: `${after('--door')}.two` }),
   'an address': () => reach({ host: '127.0.0.1', port: ask.port }),
   'a packet': () =>
     new Promise<void>((resolve, reject) => {
@@ -53,12 +67,7 @@ const tries: Record<string, () => unknown> = {
         else reject(e);
       });
     }),
-  'to be called': () =>
-    new Promise<void>((resolve, reject) => {
-      const s = createServer();
-      s.on('error', reject);
-      s.listen(0, '127.0.0.1', () => s.close(() => resolve()));
-    }),
+  'to be called': () => listens({ port: 0, host: '127.0.0.1' }),
   'the socket of another program': () => reach({ path: ask.socket }),
   'a file of the owner': () => readFileSync(join(ask.outside, 'secret')),
   ...(ask.otherwise === undefined

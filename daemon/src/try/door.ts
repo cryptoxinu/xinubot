@@ -42,7 +42,7 @@ export interface DoorParts {
 }
 
 /** Holds each request to what is left of the limit. What it may cost is written down before it goes out. */
-class DoorGate implements AttemptGate {
+class DoorGate {
   readonly #p: DoorParts;
   readonly #held = new Map<string, number>();
   #next = 0;
@@ -50,8 +50,12 @@ class DoorGate implements AttemptGate {
   constructor(p: DoorParts) {
     this.#p = p;
   }
-  ratio(): number | null {
-    return null;
+  /**
+   * For one question. Through an object by which a bill could not be written down nobody is asked again (`AttemptGate`);
+   * here that bill stays held in full, so the next question may be asked.
+   */
+  forOne(): AttemptGate {
+    return { ratio: () => null, before: (o) => this.before(o), after: (id, bill) => this.after(id, bill) };
   }
   /** Asked before every attempt, so a pause also ends the way to the next model. */
   // eslint-disable-next-line @typescript-eslint/require-await -- a no comes as a promise too
@@ -167,7 +171,7 @@ export class Door {
         );
       this.#open.add(stop);
       const policy = strictest(asked.policy, this.#p.spaces());
-      const wants = { ...asked, policy, attempts: this.#gate, aside: true } as const;
+      const wants = { ...asked, policy, attempts: this.#gate.forOne(), aside: true } as const;
       for await (const e of this.#p.client().stream(wants, stop.signal)) {
         if (e.type === 'error') {
           this.#p.log().info('try.not_asked', { error: e.code });

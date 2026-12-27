@@ -4,6 +4,7 @@ import fs, { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeF
 import fsp from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import type { JsonObject, Snapshot } from '@xinu/proto';
 import type { Engine } from '../../src/engine/engine.ts';
 import type { HostMemory } from '../../src/engine/types.ts';
@@ -145,8 +146,10 @@ test('try.ends: "Forget" for good does not wait for a copy that will not go, and
   await d.waited(5000);
   assert.ok(existsSync(stuck));
   letsGo();
-  for (const end = performance.now() + 20_000; left(d).length > 0; await d.waited(5000))
+  for (const end = performance.now() + 20_000; left(d).length > 0; await setTimeout(20)) {
     if (performance.now() > end) assert.fail('nobody tries it again');
+    await d.waited(5000);
+  }
   await gone(d);
   await tryIsGone(d);
 });
@@ -176,7 +179,7 @@ test('try.ends: when only its note cannot go it is still being removed, and that
   await tryIsGone(d);
 });
 
-test('try.ends: a bill that could not be written down stays held, and counts at the next start', async (t) => {
+test('try.ends: a bill that could not be written down stays held, holds up no other question, and counts at the next start', async (t) => {
   const d = await wholeDaemon(t, () => says('By train then.'), { tries: TRIES });
   const thread = await d.thread();
   await d.ask(thread, 'How do I get to Lisbon?');
@@ -253,7 +256,11 @@ test('try.ends: "Start it again" for a copy that another device has deleted make
 test('try.ends: no folder of the owner is measured, and none is taken away, while the real bots wait', async (t) => {
   const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES });
   const waits: string[] = [];
-  const ours = (): boolean => /src\/(?:try\/|update\/folders\.ts)/.test(new Error().stack ?? '');
+  // Whoever reads or removes itself: a part of the real bots that is asked for something works as it always does.
+  const ours = (): boolean => {
+    const by = (new Error().stack ?? '').split('\n').find((line) => line.includes('/daemon/src/')) ?? '';
+    return /src\/(?:try\/|update\/folders\.ts)/.test(by);
+  };
   const reads =
     (real: typeof fs.readdirSync): unknown =>
     (path: string, ...more: []): unknown => {
@@ -300,6 +307,8 @@ test('try.ends: it runs in no memory that others need, and the copy stays for la
   assert.equal(noteOf(d).id, id);
   d.later(20 * 60_000);
   await sees(calm);
+  // The copy goes by the time of day of this computer, and would not believe a request from later on.
+  d.setClock(-20 * 60_000);
   await d.phone.change('POST', '/try', { model: false, id });
   assert.equal((await tryIsOn(d)).id, id);
 });

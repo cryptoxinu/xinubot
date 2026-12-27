@@ -306,9 +306,7 @@ void test('memory.give_up: the parts go in their order, the owner is answered, a
   x.host.memory = memory(4);
   await x.clock.advance(3 * MINUTE);
   // One that fails to close holds up no other.
-  assert.deepEqual(x.gone.slice(2), [
-    ...['try short', 'machine short', 'browser short', 'reader short', 'embedder short'],
-  ]);
+  assert.deepEqual(x.gone.slice(2), ['machine short', 'browser short', 'reader short', 'embedder short']);
   const asked = x.say(x.thread(), 'And tomorrow?');
   await rest();
   assert.equal(x.run(asked).state, 'succeeded');
@@ -316,7 +314,7 @@ void test('memory.give_up: the parts go in their order, the owner is answered, a
   x.host.memory = memory(16);
   await x.clock.advance(12 * MINUTE);
   assert.equal(x.run(background).state, 'succeeded');
-  assert.equal(x.gone.length, 7);
+  assert.equal(x.gone.length, 6);
   assert.deepEqual(
     x.events('health.changed').map((e) => [e['component'], e['state']]),
     [

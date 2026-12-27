@@ -11,7 +11,7 @@ import { isLocalOnly } from '../policy/settings.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { freeBytes } from '../update/fetch.ts';
 import { FORGED, type Why, whyOf } from '../update/release.ts';
-import { TryChild, type TryProgram, programOf } from './child.ts';
+import { TryChild, type TryProgram, programOf, wayIn } from './child.ts';
 import { copyForTry, ended } from './copy.ts';
 import { Door, LIMIT_MICRO } from './door.ts';
 import { TryFolder, type TryNote } from './folder.ts';
@@ -477,7 +477,7 @@ export class TryOut {
       throw e;
     }
     void child.ended.then(givesBack);
-    const way = new Way({ socket: join(data, 'run', 'gateway.sock'), key, clock });
+    const way = new Way({ socket: wayIn(path), key, clock });
     const running: Running = { id, child, door, way, isUp: false };
     this.#now = running;
     child.isLast(setPriority, LAST_IN_LINE);

@@ -94,10 +94,6 @@ const CLOSED: readonly string[] = [
     'DELETE /extensions/{id}',
     // Its list says what was taken over from elsewhere, with the folders of the owner, and the copy holds none of it.
     'GET /extensions',
-    // Its cards come from the part that reads the web, and that part is not in a try-out.
-    'GET /messages/{id}/links',
-    // Where the owner is, is told to the real bots alone.
-    'POST /place/answers',
     'POST /prices',
     'POST /models/everyone/preview',
     'POST /models/everyone/apply',

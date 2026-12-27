@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { existsSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject, Snapshot } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { until } from '../support/model-lab.ts';
-import { typed } from '../support/temp-store.ts';
+import { tempRoot, typed } from '../support/temp-store.ts';
 import { TRIES, inTry, logOf, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
 import { says } from '../support/used-daemon.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -102,6 +104,18 @@ test('try.on: an app talks to the bots of a try-out over the real daemon, and th
   await until('the stream ends', () => phone.closed !== null);
   assert.equal(phone.closed?.code, 1001);
   assert.equal((await tryIsGone(d)).state, 'none');
+});
+
+test('try.on: it comes up wherever the real one does, also where the path of the data has no byte to spare', async (t) => {
+  const parent = join(tempRoot(t), '..');
+  const way = (root: string): number => Buffer.byteLength(join(root, 'run', 'gateway.sock'));
+  // The longest that a socket may have on a Mac, and the real daemon has one there.
+  const root = join(realpathSync(parent), 'd'.padEnd(103 - way(realpathSync(parent)) - 1, 'd'));
+  assert.equal(way(root), 103);
+  const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES, root, isNew: true });
+  await tryOut(d);
+  await d.phone.call('GET', inTry(d, '/snapshot'));
+  assert.ok(existsSync(join(root, 'try', 'gateway.sock')));
 });
 
 test('try.on: with "No model" the bot answers that none does, and the owner pays nothing', async (t) => {

@@ -20,7 +20,7 @@ import { type TestContext, test } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir } from '../../src/store/datadir.ts';
-import { TryChild } from '../../src/try/child.ts';
+import { TryChild, wayIn } from '../../src/try/child.ts';
 import { tryProfile } from '../../src/try/profile.ts';
 import { tryModules } from '../../src/try/modules.ts';
 import { noHost } from '../../src/try/no-host.ts';
@@ -94,7 +94,7 @@ test(
     const { could, reached } = await probe(t, false);
     assert.deepEqual(
       Object.entries(could).flatMap(([name, did]) => (did ? [name] : [])),
-      ['own folder', 'the door'],
+      ['own folder', 'the door', 'its way in'],
     );
     assert.equal(reached, 0);
   },
@@ -121,6 +121,7 @@ test(
     const rules = tryProfile({
       runtime: { program: mac.python, libraries: [mac.library] },
       ...{ program: join(mac.root, 'program'), data, door: join(mac.root, 'model.sock') },
+      way: wayIn(join(mac.root, 'model.sock')),
     });
     assert.deepEqual(mac.inside(rules, data), ['end']);
   },

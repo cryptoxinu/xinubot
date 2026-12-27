@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { dirname } from 'node:path';
 import { accessModule } from '../access/module.ts';
 import { attentionModule } from '../attention/module.ts';
 import { delegationModule } from '../bots/delegation/module.ts';
@@ -90,7 +90,8 @@ export const tryModules = (o: {
     { module: featuresModule({ root: folder }), ...always },
     {
       module: gatewayModule({
-        listener: waysIn({ run: join(folder, 'run'), address: null }),
+        // Its socket is beside the door (`wayIn`). One for a code cannot be opened there, and no device is paired here.
+        listener: waysIn({ run: dirname(o.door), address: null }),
         release: BUILD_KIND === 'release',
       }),
       ...always,

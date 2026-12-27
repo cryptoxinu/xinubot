@@ -8,7 +8,7 @@ import type { TryStatus } from '@xinu/proto';
 import { buildBundles } from '../../../tools/src/build.ts';
 import { onMac } from '../../../tools/src/skips.ts';
 import { systemClock } from '../../src/clock.ts';
-import { TryChild, programOf } from '../../src/try/child.ts';
+import { TryChild, programOf, wayIn } from '../../src/try/child.ts';
 import { TryFolder } from '../../src/try/folder.ts';
 import { ownRuntime } from '../../src/tools/shell/runtime.ts';
 import { until } from '../support/model-lab.ts';
@@ -97,8 +97,9 @@ const ALONE = {
 };
 
 test('try.newer: the program in the app of a release comes up in its walls', ALONE, async (t) => {
-  const { program, free } = TRIES;
-  const u = await updating(t, [says('Yes.')], { tries: { program, free } });
+  // Without `laid`: it is started as each one is that ships.
+  const { open, program, free, reserve } = TRIES;
+  const u = await updating(t, [says('Yes.')], { tries: { open, program, free, reserve } });
   u.check.lays = async (folder) => {
     const { starts = '' } = programOf(folder);
     await buildBundles({ kind: 'release', outDir: folder });
@@ -197,6 +198,7 @@ test('try.newer: an older Xinu Bot starts a newer one with these words, for ever
     ...['--data', data, '--door', join(data, '..', 'model.sock')],
     ...['--key', 'ab12', '--as', '9.9.9', '--try'],
   ]);
+  assert.equal(wayIn('/a/try/model.sock'), '/a/try/gateway.sock');
   const daemon = '/a/build/daemon';
   assert.deepEqual(programOf(daemon), {
     ...{ folder: daemon, main: `${daemon}/xinud.mjs`, starts: `${daemon}/xinud` },

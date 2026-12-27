@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { realpathSync, rmSync } from 'node:fs';
 import { connect } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { BUILD_KIND } from '../build-info.ts';
@@ -31,6 +31,12 @@ export interface TryProgram {
   /** Only a test on a system without this sandbox gives it. */
   bare?: true;
 }
+
+/**
+ * Where a try-out is spoken to: beside its door, and never in its copy. There the path would be longer than that of the
+ * real daemon, and too long for a socket on some Macs; and what runs there could put something else in this place.
+ */
+export const wayIn = (door: string): string => join(dirname(door), 'gateway.sock');
 
 const own = (): TryProgram => {
   const main = realpathSync(process.argv[1] ?? '');
@@ -77,7 +83,9 @@ export class TryChild {
     const { data } = o;
     this.#clock = o.clock;
     const door = join(realpathSync(dirname(o.door)), basename(o.door));
-    this.#socket = join(data, 'run', 'gateway.sock');
+    this.#socket = wayIn(door);
+    // That of the last one, which nothing in the walls could take away.
+    rmSync(this.#socket, { force: true });
     const runtime = p.starts === undefined ? ownRuntime() : { program: p.starts, libraries: [] };
     const program = realpathSync(runtime.program);
     const options = p.runtime ?? (BUILD_KIND === 'release' ? RUNTIME_OPTIONS : []);
@@ -93,8 +101,7 @@ export class TryChild {
       const profile = tryProfile({
         runtime: { ...runtime, program },
         program: realpathSync(p.folder),
-        data,
-        door,
+        ...{ data, door, way: this.#socket },
       });
       this.#child = tied('/usr/bin/sandbox-exec', ['-p', profile, program, ...args], { group: true });
     }

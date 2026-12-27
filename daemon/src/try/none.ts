@@ -13,7 +13,8 @@ export function noTryModule({ root }: { root: string }): DaemonModule {
   let hasStopped = false;
   return {
     name: 'try',
-    core: false,
+    // Its turn is first: the other parts begin over a minute, and what is private does not wait for them.
+    core: true,
     requires: [],
     wire: () => undefined,
     // Nobody waits for it: this start is there to say what is wrong.
