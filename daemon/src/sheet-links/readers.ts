@@ -30,12 +30,12 @@ function check(r: Reader, { key, value }: ChangedItem): void {
   if (linksWith(r, key).length === 0)
     throw new XinuError('invalid_argument', 'no tracker was filled from such a sheet');
 }
-/** What the owner signs, beside the line with the addresses. */
+/** What the owner signs, beside the sentence with the addresses. */
 function words(r: Reader, { key, value }: ChangedItem): string[] {
-  if (value === null) return ['A tracker follows this sheet only while nobody else can open it.'];
+  if (value === null) return [];
   return [
     ...linksWith(r, key).map((l) => `${nameOf(l.collection)} may follow the sheet “${fileOf(l)}”.`),
-    'What these people write in it comes into the tracker, marked as from others. It ends by itself when anybody else can open the sheet.',
+    'What these people write in it comes into the tracker, marked as from others.',
   ];
 }
 

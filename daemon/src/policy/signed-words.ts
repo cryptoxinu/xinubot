@@ -9,6 +9,7 @@ import { type MailSwitch, mailSwitchIn } from './mail-items.ts';
 import { calledIn } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { visible } from './odd-characters.ts';
+import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
 
 /** Accepted risk 20 in words. The sheet shows them before the owner signs. */
@@ -102,6 +103,17 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
   }
   const mail = mailSwitchIn(key);
   if (mail !== null) return ofMail(r, mail, value);
+  if (key.startsWith(SHEET_KEYS)) {
+    if (value === null) return ['A tracker follows this sheet only while nobody else can open it.'];
+    // Its own lane says which sheet, and which tracker.
+    const people = readersIn(value);
+    return people === null
+      ? null
+      : [
+          `A tracker may follow a sheet that these people can open too: ${listed(people)}.`,
+          'It ends by itself when anybody else can open the sheet.',
+        ];
+  }
   // What one is that comes or stays, only its own lane can say.
   if (mcpServer(key) !== null)
     return value === null ? [`Nothing that was signed of ${quote(key)} counts any more.`] : null;
