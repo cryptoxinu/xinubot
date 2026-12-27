@@ -25,6 +25,19 @@ const A_DAY = SLOTS.reduce((n, s) => n + s.things, 0);
 /** The Mac wakes so long after something was due, and stays awake for longer than what was missed waits then. */
 const LATE = 2 * MINUTE;
 const AWAKE = 3 * MINUTE;
+/** What tells the owner something. */
+const PARTS = ['scheduler', 'push', 'attention'];
+/**
+ * Minutes pass at one stroke here, so whatever asks Xinu Host or starts in that moment runs out of time. That is said of
+ * other parts than these three, and of nothing that they do.
+ */
+const isOfTheClock = (line: string): boolean => {
+  // Nobody has signed in to it here.
+  if (line.includes('claude-plan')) return true;
+  const { event, module } = JSON.parse(line) as { event: string; module?: string };
+  if (event === 'module.off') return !PARTS.includes(module ?? '');
+  return ['helper.health', 'desk.look', 'engine.host_probe', 'dates.source'].includes(event);
+};
 /** Each thing is a run of the scheduler, a card and perhaps a push, and the other tests share the machine. */
 const PATIENCE = 60_000;
 
@@ -39,8 +52,7 @@ test('attention.budget_month: a month at four times the normal day never rings m
         effectOf: () => 'free',
       }),
   });
-  for (const part of ['scheduler', 'push', 'attention'])
-    assert.equal(await d.host.need(part), 'ready', d.lines.slice(-8).join(''));
+  for (const part of PARTS) assert.equal(await d.host.need(part), 'ready', d.lines.slice(-8).join(''));
   d.store.tx((tx) => tx.prepare("UPDATE devices SET time_zone = 'UTC' WHERE kind = 'phone'").run([]));
   await d.phone.change('POST', '/push/register', {
     ...{ kind: 'alert', token: 'the-phone', environment: 'production', topic: 'bot.xinu.test' },
@@ -93,6 +105,19 @@ test('attention.budget_month: a month at four times the normal day never rings m
     return rows;
   };
 
+  /**
+   * No time passes at one stroke while a push is on its way: its key would come too late, and it would go out a minute
+   * after that.
+   */
+  const atRest = (): Promise<void> =>
+    until(
+      'nothing is on its way',
+      () =>
+        apple.busy === 0 &&
+        count("SELECT count(*) AS n FROM pushes WHERE state IN ('waiting', 'sending')") === 0,
+      PATIENCE,
+    );
+
   let due = 0;
   for (let day = 0; day < DAYS; day++) {
     perDay.push(0);
@@ -100,12 +125,14 @@ test('attention.budget_month: a month at four times the normal day never rings m
       due += things;
       const at = start + day * DAY + hour * HOUR;
       const wanted = due;
+      await atRest();
       await d.waited(at + LATE - now());
       await until(
         'it is due',
         () => count(`SELECT count(*) AS n FROM occurrences WHERE due_at >= ${at}`) >= things,
         PATIENCE,
       );
+      await atRest();
       await d.waited(AWAKE);
       await until(
         `all is told of day ${day + 1} at ${hour}`,
@@ -121,13 +148,7 @@ test('attention.budget_month: a month at four times the normal day never rings m
           ) === wanted,
         PATIENCE,
       );
-      await until(
-        'nothing is on its way',
-        () =>
-          apple.busy === 0 &&
-          count("SELECT count(*) AS n FROM pushes WHERE state IN ('waiting', 'sending')") === 0,
-        PATIENCE,
-      );
+      await atRest();
       // The line about the night can come while these are opened. Then it is one of the next.
       const came = apple.alerts.slice(opened);
       opened += came.length;
@@ -179,8 +200,9 @@ test('attention.budget_month: a month at four times the normal day never rings m
     `I held back ${rows.length} things in the last 7 days: ${by('quiet_hours')} came while it was quiet and ${by('budget')} came after the last notification of a day. Everything is in the inbox and in its talk.`,
   );
   assert.equal(d.script.seen.length, 0);
+  for (const part of PARTS) assert.equal(await d.host.need(part), 'ready', part);
   assert.deepEqual(
-    d.lines.filter((l) => l.includes('"level":"error"') && !l.includes('claude-plan')),
+    d.lines.filter((l) => l.includes('"level":"error"') && !isOfTheClock(l)),
     [],
   );
 });
