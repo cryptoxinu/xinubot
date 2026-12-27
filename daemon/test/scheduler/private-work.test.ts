@@ -141,7 +141,7 @@ test('private.opened: only the signature on a version of a shared talk opens it,
   assert.deepEqual(cards('text', 'secret find'), [b.phone.deviceId, b.phone.deviceId]);
   const newest = lab.all('gift').at(-1)?.id ?? '';
   const last = (state: string): void =>
-    b.tx((x) => x.prepare('UPDATE occurrences SET state = ? WHERE id = ?').run([state, newest]));
+    b.tx((x) => void x.prepare('UPDATE occurrences SET state = ? WHERE id = ?').run([state, newest]));
   last('running');
   await assert.rejects(lab.sign(waits), codeIs('conflict'), 'nor while a run is at it');
   last('done');
