@@ -21,6 +21,7 @@ import {
   readImport,
   refusal,
   rights,
+  said,
   settingOf,
   shown,
   skill,
@@ -327,7 +328,7 @@ test('digest.checked: a file that is swapped between the look and the use is use
   const next = await installed(x, 'garden', TWO);
   await turnOn(d, next, 'sowing', 'watering');
   assert.deepEqual(await skillsOn(d), ['garden-helper:sowing', 'garden-helper:watering']);
-  const real = Reflect.get(PinnedCopies.prototype, 'files') as PinnedCopies['files'];
+  const real = Reflect.get(PinnedCopies.prototype, 'files');
   const swap = t.mock.method(
     PinnedCopies.prototype,
     'files',
@@ -368,8 +369,8 @@ test('install.signed: a signature that was used, and one of a phone that was rev
   // The same files once more are another question, and the one before has its answer.
   const next = await asks();
   for (const id of [first.id, next.id]) {
-    const said = await refusal(d.phone.change('POST', `/proposals/${id}/resolve`, used));
-    assert.ok(['conflict', 'approval_mismatch'].includes(String(said['code'])), JSON.stringify(said));
+    const no = await refusal(d.phone.change('POST', `/proposals/${id}/resolve`, used));
+    assert.ok(['conflict', 'approval_mismatch'].includes(said(no, 'code')), JSON.stringify(no));
   }
   assert.deepEqual(await state(), ['offered']);
 

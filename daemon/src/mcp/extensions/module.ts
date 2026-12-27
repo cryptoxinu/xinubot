@@ -12,12 +12,13 @@ import { scriptIn } from '../../skills/scripts.ts';
 import { SKILL_KEY, settingIn } from '../../skills/settings.ts';
 import { InstalledSkills } from '../../skills/sources/installed.ts';
 import type { Store } from '../../store/index.ts';
+import type { Folders } from '../../tools/paths/folders.ts';
 import { ServerIds } from '../begin.ts';
 import { PinnedCopies } from '../pinned-copy.ts';
 import { PlugIns } from './plug-ins.ts';
 import { currentOf, reportOf, versionsOf } from './rows.ts';
 import { filesOfSource, inputOf } from './source.ts';
-import { CONTAINERS } from './types.ts';
+import { CONTAINERS, notNow } from './types.ts';
 
 /** The key of a part that runs code, which nobody can sign yet: `extension:<id>:<part>`. */
 const PARTS = 'extension:';
@@ -76,19 +77,11 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
   return {
     name: 'extensions',
     core: false,
-    requires: [
-      'importers',
-      'proposals',
-      'skills',
-      'folders',
-      'policy',
-      'audit',
-      'quotas',
-      'redactor',
-      'blobs',
-    ],
+    // Only what is always there. The others can be off, and Xinu Bot starts without them: what needs one says so.
+    requires: ['policy', 'audit', 'quotas', 'redactor', 'blobs'],
     wire(h) {
       const store = (): Store => h.store;
+      const folders = (): Folders => h.optional('folders') ?? notNow('folders');
       const copies = new PinnedCopies({
         folder: join(o.folder, 'extensions'),
         room: () => h.port('quotas').assertRoom('files'),
@@ -96,8 +89,8 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
       const made = new PlugIns({
         ...{ store, clock: h.clock, log: () => h.log, copies },
         ids: new ServerIds(store, (id) => copies.isOfOther(id, 'plugIn')),
-        ...{ blobs: () => h.port('blobs'), folders: () => h.port('folders') },
-        ...{ proposals: () => h.port('proposals'), audit: () => h.port('audit') },
+        ...{ blobs: () => h.port('blobs'), folders },
+        ...{ proposals: () => h.optional('proposals'), audit: () => h.port('audit') },
         clean: (text) => h.port('redactor').redact(text, 'store', { thread: null }).text,
         scratch: join(o.folder, 'workspaces', '.plug-ins'),
       });
@@ -119,8 +112,7 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
           }
           if (
             files?.kind === 'folder' &&
-            !h
-              .port('folders')
+            !folders()
               .list(space)
               .some((f) => f.id === files.place.folderId)
           )
@@ -142,11 +134,18 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
         }),
       );
       h.extend('skills', (s) => s.addSource(new InstalledSkills(made)));
-      onPolicyChange('thing_setting', { check: checkSkill, words: wordsOf }, SKILL_KEY);
+      const check = (r: Reader, item: ChangedItem): void => {
+        // Without the skills nobody would hold the setting against the files, and no bot could use it.
+        const isOn =
+          item.value !== null && skillOf(r, item.key) !== null && settingIn(item.value)?.enabled !== false;
+        if (isOn && h.optional('skills') === null) return notNow('skills');
+        checkSkill(r, item);
+      };
+      onPolicyChange('thing_setting', { check, words: wordsOf }, SKILL_KEY);
       // Nothing with such a key is ever in force: whoever asks for it hears why.
       onPolicyChange('thing_setting', { check: notBuilt }, PARTS);
       onPolicyConfirm('thing_setting', PARTS, notBuilt);
-      mountExtensions({ plugIns: made, proposals: () => h.port('proposals') });
+      mountExtensions({ plugIns: made, proposals: () => h.optional('proposals') });
     },
     async work(h) {
       unhook ??= h.store.onCommit((events) => {

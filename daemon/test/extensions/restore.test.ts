@@ -123,7 +123,7 @@ test('restore.offered_again: after a restore from a real set every plug-in is of
   // It lies there as a plug-in and as nothing else: no other reader of that folder has it.
   const all = await d.host.port('skills').states('primary', 'personal');
   assert.deepEqual(
-    all.filter((s) => s.qualifiedName.startsWith('busy:')).map((s) => s.origin),
+    all.map((s) => s.qualifiedName).filter((name) => name.startsWith('busy:')),
     [],
   );
 
@@ -147,7 +147,7 @@ test('restore.offered_again: a purge after a restore finds the copy that was bro
   await until('it is offered', () => targets(d).length === 1);
   await until('its copy is there', () => copies(d).length === 1);
   const seen = await d.host.port('skills').states('primary', 'personal');
-  assert.ok(!seen.some((s) => s.origin === 'external'), JSON.stringify(seen));
+  assert.ok(!seen.some((s) => s.qualifiedName.startsWith('one:')), JSON.stringify(seen));
 
   const refs = d.rows("SELECT id FROM imports WHERE kind = 'extension'").map((r) => String(r['id']));
   await purge(d, ...refs);

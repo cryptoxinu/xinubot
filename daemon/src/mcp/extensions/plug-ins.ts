@@ -46,7 +46,7 @@ import {
 } from './source.ts';
 import { type Version, changesOf, installText } from './text.ts';
 import { inspect, nameIn } from './trust.ts';
-import type { Clean, ImportSource, TrustReport } from './types.ts';
+import { type Clean, type ImportSource, type TrustReport, notNow } from './types.ts';
 
 FAULT: defineFaultPoints('plug-ins', ['plug_in_unpacked', 'plug_in_copied', 'plug_in_told']);
 
@@ -65,7 +65,8 @@ export interface PlugInParts extends SourceParts {
   clock: Clock;
   log: () => Logger;
   copies: PinnedCopies;
-  proposals: () => Proposals;
+  /** Null while the part of Xinu Bot that asks the owner is off. */
+  proposals: () => Proposals | null;
   audit: () => AuditSink;
   ids: Pick<ServerIds, 'isTaken' | 'isBegun' | 'hold'>;
   clean: Clean;
@@ -134,6 +135,7 @@ export class PlugIns {
       this.#soon(() => this.#offerAll());
   }
   async #offerAll(): Promise<void> {
+    if (this.#p.proposals() === null) return;
     for (const p of this.#read(allPlugIns))
       if (p.state === 'files_changed' && !this.#isClosed) await this.#offerAgain(p);
   }
@@ -144,14 +146,18 @@ export class PlugIns {
   async #tidy(): Promise<void> {
     const { store, copies, proposals } = this.#p;
     const marked = await copies.claimed('plugIn');
+    const asks = proposals();
     store().tx((t) => {
-      const open = proposals().open(t, 'extension').map(changeOf);
-      for (const p of allPlugIns(t))
-        if (p.state === 'offered' && !open.some((c) => c.id === p.id && c.digest === p.digest))
-          t.prepare('DELETE FROM extensions WHERE id = ? AND digest = ?').run([p.id, p.digest]);
-      for (const p of proposals().open(t, 'extension')) {
-        const { id, digest } = changeOf(p);
-        if (!versionsOf(t, id).some((v) => v.digest === digest)) proposals().lapse(t, p.id);
+      // What waits for the owner is judged only where somebody can say what waits.
+      if (asks !== null) {
+        const open = asks.open(t, 'extension').map(changeOf);
+        for (const p of allPlugIns(t))
+          if (p.state === 'offered' && !open.some((c) => c.id === p.id && c.digest === p.digest))
+            t.prepare('DELETE FROM extensions WHERE id = ? AND digest = ?').run([p.id, p.digest]);
+        for (const p of asks.open(t, 'extension')) {
+          const { id, digest } = changeOf(p);
+          if (!versionsOf(t, id).some((v) => v.digest === digest)) asks.lapse(t, p.id);
+        }
       }
       for (const id of marked) if (currentOf(t, id) === null) dropSettings(t, skillKeys(t, id));
     });
@@ -159,17 +165,15 @@ export class PlugIns {
   }
   /** Deletes the copies that no row knows, and that of a plug-in which is off and waits for no answer of the owner. */
   async #sweep(id: string): Promise<void> {
+    const isKnown = this.#p.proposals() !== null;
     const keep = this.#read((r) =>
-      versionsOf(r, id).filter((v) => v.state !== 'files_changed' || this.#isAsked(r, v)),
+      versionsOf(r, id).filter((v) => v.state !== 'files_changed' || !isKnown || this.#isAsked(r, v)),
     );
     await this.#p.copies.remove(id, 'plugIn', ...keep.map((v) => v.digest));
   }
   #isAsked(r: Reader, { id, digest }: Pick<PlugIn, 'id' | 'digest'>): boolean {
-    return this.#p
-      .proposals()
-      .open(r, 'extension')
-      .map(changeOf)
-      .some((c) => c.id === id && c.digest === digest);
+    const open = this.#p.proposals()?.open(r, 'extension') ?? [];
+    return open.map(changeOf).some((c) => c.id === id && c.digest === digest);
   }
 
   /** Copies, hashes and reads what the owner handed over, and asks for the signature. It installs nothing. */
@@ -223,6 +227,8 @@ export class PlugIns {
     const id = this.#read((r) => this.#idFor(r, name));
     // From here on until its row is there, no server gets this id.
     const release = ids.hold(id);
+    // What this is held against is what was installed when it began: a Remove meanwhile ends it.
+    const current = this.#read((r) => currentOf(r, id));
     try {
       await copies.claim(id, 'plugIn');
       const left = new Set(staged.left);
@@ -245,7 +251,6 @@ export class PlugIns {
         left: [...left],
         clean,
       });
-      const current = this.#read((r) => currentOf(r, id));
       const whole = await this.#against(current, { root, files, hooks }, report);
       requireGoing(job);
       // What was read is what the digest says.
@@ -324,7 +329,7 @@ export class PlugIns {
     this.#lapse(t, id);
     dropOffered(t, id, digest);
     const change: Change = { id, digest, importId, base: base?.digest ?? null };
-    return this.#p.proposals().queue(t, {
+    return (this.#p.proposals() ?? notNow('proposals')).queue(t, {
       ...{ kind: 'extension', target: `extensions/${id}`, origin: 'imported', tainted: true, labels: LABELS },
       // Each part was cleaned by itself. Side by side two of them can look like a secret.
       ...{ diff: clean(installText(report, why, whole)), short: clean(installText(report, why, '')) },
@@ -336,8 +341,8 @@ export class PlugIns {
     });
   }
   #lapse(t: Tx, id: string): void {
-    for (const p of this.#p.proposals().open(t, 'extension'))
-      if (changeOf(p).id === id) this.#p.proposals().lapse(t, p.id);
+    const asks = this.#p.proposals();
+    for (const p of asks?.open(t, 'extension') ?? []) if (changeOf(p).id === id) asks?.lapse(t, p.id);
   }
 
   async #goBack(id: string, job: ImportJob): Promise<void> {
@@ -397,7 +402,7 @@ export class PlugIns {
         const row = this.#read((r) => r.prepare('SELECT path FROM folders WHERE id = ?').get([id]));
         return row === undefined ? null : String(row['path']);
       };
-      const now = sourceNow(source, this.#p.folders().list(space), pathOf);
+      const now = sourceNow(source, () => this.#p.folders().list(space), pathOf);
       const staged = await this.#stage({ source: now, space });
       try {
         // Marked first, as every copy is: whoever cleans up knows it by that, and no other reader takes it for its own.

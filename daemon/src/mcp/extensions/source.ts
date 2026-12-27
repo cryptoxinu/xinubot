@@ -77,11 +77,14 @@ export const filesOfSource = (s: ImportSource): FileSource | null =>
  */
 export function sourceNow(
   s: ImportSource,
-  open: readonly Folder[],
+  /** Asked only of a source that is a folder: the part that knows them can be off. */
+  opened: () => readonly Folder[],
   pathOf: (folderId: string) => string | null,
 ): ImportSource {
   const files = filesOfSource(s);
-  if (files?.kind !== 'folder' || open.some((f) => f.id === files.place.folderId)) return s;
+  if (files?.kind !== 'folder') return s;
+  const open = opened();
+  if (open.some((f) => f.id === files.place.folderId)) return s;
   const was = pathOf(files.place.folderId);
   const now = was === null || was === '' ? undefined : open.find((f) => isIn(was, f.path));
   if (was === null || now === undefined) return s;

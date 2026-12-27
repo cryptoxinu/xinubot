@@ -105,6 +105,15 @@ export interface CatalogueEntry {
   text: string;
 }
 
+/** Another part of Xinu Bot is off or could not start. What needs it says so, and everything else goes on. */
+export function notNow(needs: string): never {
+  throw new XinuError(
+    'unsupported',
+    'Not available now: a part of Xinu Bot that this needs is off. The health page says which',
+    { reason: 'part_off', needs },
+  );
+}
+
 /** Takes out what must not be kept, such as a key. */
 export type Clean = (text: string) => string;
 export const MAX_WORDS = 200;

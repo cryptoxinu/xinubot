@@ -6,11 +6,11 @@ import { type PlugIn, allPlugIns, isCurrent, reportOf } from './rows.ts';
 import { CONTAINERS } from './types.ts';
 
 /** `GET /extensions`: each plug-in once, as it is installed, or as it waits for the owner. */
-export function shownPlugIns(r: Reader, proposals: Proposals): JsonObject[] {
+export function shownPlugIns(r: Reader, proposals: Proposals | null): JsonObject[] {
   const all = allPlugIns(r);
   const settings = settingsOf(r);
   const open = new Map(
-    proposals.open(r, 'extension').map((p) => [(p.change as { id: string }).id, p] as const),
+    (proposals?.open(r, 'extension') ?? []).map((p) => [(p.change as { id: string }).id, p] as const),
   );
   return [...new Set(all.map((p) => p.id))].flatMap((id) => {
     const mine = all.filter((p) => p.id === id);

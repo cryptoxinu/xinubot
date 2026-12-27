@@ -88,7 +88,7 @@ test('names.apart: a plug-in that is imported while a server of the same name is
   const { d } = x;
   const [there, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   onEnd(t, () => go.resolve());
-  const real = Reflect.get(PinnedCopies.prototype, 'copy') as PinnedCopies['copy'];
+  const real = Reflect.get(PinnedCopies.prototype, 'copy');
   t.mock.method(
     PinnedCopies.prototype,
     'copy',
