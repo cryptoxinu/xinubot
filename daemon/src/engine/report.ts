@@ -1,7 +1,7 @@
 import type { UsageQuery } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
-import { showsAutomation } from './automation-visibility.ts';
+import { showsAutomationLimit, visibleOrigin } from './automation-visibility.ts';
 import { type Limit, credit, systemLimits } from './budget.ts';
 import { ceilingOf, narrowLimits } from '../policy/signed-items.ts';
 import type { UsageReport, UsageSelection } from './types.ts';
@@ -36,12 +36,9 @@ export function usageReport(
   const inMonth = { ...ALL, period: month };
   const lines = { ...(deviceId === undefined ? ALL : shownTo(deviceId)), period: month };
   // A hand-off can work in a shared thread even when the automation began in a private one.
-  const originVisible =
-    deviceId === undefined
-      ? '1'
-      : 'o.thread_id IN (SELECT id FROM threads WHERE private_to IS NULL OR private_to = ?)';
+  const originVisible = deviceId === undefined ? '1' : visibleOrigin;
   const shows = (bot: string, slug: string): boolean =>
-    deviceId === undefined || showsAutomation(r, bot, slug, deviceId);
+    deviceId === undefined || showsAutomationLimit(r, bot, slug, deviceId);
   const byDay = Array.from({ length: DAYS_SHOWN }, (_, i) =>
     dayOf(dayStart(now, zone, i - DAYS_SHOWN + 1), zone),
   );
@@ -55,13 +52,11 @@ export function usageReport(
     byAutomation: costBy(r, 'o.bot AS bot, o.automation AS automation', {
       ...lines,
       where: `o.automation IS NOT NULL AND ${lines.where} AND ${originVisible}`,
-      params: deviceId === undefined ? lines.params : [...lines.params, deviceId],
+      params: deviceId === undefined ? lines.params : [...lines.params, deviceId, deviceId],
       byOrigin: true,
-    })
-      .filter((c) => shows(String(c['bot']), String(c['automation'])))
-      .map((c) => ({
-        ...{ bot: String(c['bot']), automation: String(c['automation']), costMicro: Number(c['cost']) },
-      })),
+    }).map((c) => ({
+      ...{ bot: String(c['bot']), automation: String(c['automation']), costMicro: Number(c['cost']) },
+    })),
     byProvider: costBy(r, 'u.provider AS provider', lines).map((c) => ({
       ...{ provider: String(c['provider']), costMicro: Number(c['cost']) },
     })),

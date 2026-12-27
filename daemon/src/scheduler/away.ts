@@ -1,5 +1,5 @@
 import type { DigestItem, Labels } from '@xinu/proto';
-import { showsAutomation } from '../engine/automation-visibility.ts';
+import { awayAudience } from '../engine/automation-visibility.ts';
 import { putNotice } from '../engine/health.ts';
 import { type Reader, meta } from '../engine/rows.ts';
 import { ORIGIN } from '../engine/usage.ts';
@@ -39,23 +39,23 @@ export function ownerBack(p: Parts, t: Tx, from: number): void {
 function lineOf(p: Parts, r: Reader, from: number, to: number): Line | null {
   const rows = r
     .prepare(
-      `SELECT o.bot, o.automation AS slug, o.source, count(DISTINCT u.run_id) AS runs, sum(u.cost_micro) AS cost
+      `SELECT o.bot, o.automation AS slug, o.source, ${awayAudience} AS audience,
+              count(DISTINCT u.run_id) AS runs, sum(u.cost_micro) AS cost
        FROM usage u JOIN runs r ON r.id = u.run_id JOIN runs a ON a.id = r.root_id ${ORIGIN}
-       WHERE u.created_at > ? AND u.created_at < ? GROUP BY 1, 2, 3 ORDER BY cost DESC, runs DESC`,
+       WHERE u.created_at > ? AND u.created_at < ? GROUP BY 1, 2, 3, 4 ORDER BY cost DESC, runs DESC`,
     )
-    .all([from, to]);
+    .all([null, null, from, to]);
   if (rows.length === 0) return null;
   let labels = NONE;
   const named = rows.slice(0, CAUSES).map((x) => {
     const id = { bot: String(x['bot']), slug: String(x['slug'] ?? '') };
-    const s = findAutomation(r, id);
-    if (s !== null) labels = unionLabels(labels, s.labels);
     let name = 'what you had asked for';
-    if (x['slug'] !== null) {
-      name = showsAutomation(r, id.bot, id.slug, null)
-        ? `“${inForce(p, r, id)?.name ?? id.slug}”`
-        : 'a private automation';
-    }
+    if (x['audience'] === 'current' || x['audience'] === 'current_private') {
+      const s = findAutomation(r, id);
+      if (s !== null) labels = unionLabels(labels, s.labels);
+      name = x['audience'] === 'current' ? `“${inForce(p, r, id)?.name ?? id.slug}”` : 'a private automation';
+    } else if (x['audience'] === 'removed') name = `“${id.slug}”`;
+    else if (x['audience'] === 'private') name = 'a private automation';
     return `${name} (${dollars(Number(x['cost']))})`;
   });
   const total = (key: string): number => rows.reduce((sum, x) => sum + Number(x[key]), 0);

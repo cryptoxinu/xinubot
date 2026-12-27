@@ -154,3 +154,30 @@ test('idle.away: the shared cost line leaves out the name from a private talk', 
   assert.equal(away?.match(/a private automation \(0\.02 dollars\)/g)?.length, 2);
   assert.doesNotMatch(away ?? '', /ring|gift/);
 });
+
+test('idle.away: a shared replacement names only its own cost', async (t) => {
+  const lab = await schedulerLab(t);
+  const { b } = lab;
+  const act = (): void => b.tx((x) => ownerActed(x, b.phone.deviceId, b.clock.now()));
+  act();
+  const threadId = b.thread('personal');
+  b.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([b.phone.deviceId, threadId]));
+  lab.scripts.answer = () => ({ wake: true, context: 'New.' });
+  const gate = { language: 'sh', source: 'gate' } as const;
+  const daily = (name: string) =>
+    automation({ slug: 'gift', name, gate, prompt: 'Look.', trigger: every('0 12 * * *') });
+  await lab.make(daily('Secret gift'), { by: 'bot', provenance: 'user', threadId });
+  b.worker.usual = billed(0.01);
+  await lab.pass(DAY, HOUR);
+  const stored = lab.stored('gift');
+  b.tx((x) => lab.versions.remove(x, stored, { bot: 'primary', by: 'owner', labels: NO_LABELS }));
+  await lab.make(daily('Shared list'));
+  b.worker.usual = billed(0.02);
+  await lab.pass(DAY, HOUR);
+  act();
+  await rest();
+  const [away] = lab.notices('away_report');
+  assert.match(away ?? '', /a private automation \(0\.01 dollars\)/);
+  assert.match(away ?? '', /“Shared list” \(0\.02 dollars\)/);
+  assert.doesNotMatch(away ?? '', /gift/);
+});
