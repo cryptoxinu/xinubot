@@ -436,7 +436,7 @@ function waitingIn(r: Reader, { host, space, call }: SourceContext): { kind: str
     .prepare(
       `SELECT cards.*, threads.bot AS of_bot FROM cards JOIN threads ON threads.id = cards.thread_id
        WHERE cards.state = 'open' AND threads.archived_at IS NULL AND threads.space = ?
-       ORDER BY cards.created_at, cards.id`,
+       ORDER BY cards.rowid`,
     )
     .all([space])
     .flatMap((row) => {
