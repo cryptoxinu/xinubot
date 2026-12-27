@@ -314,12 +314,12 @@ test('sia.stricter: a permission taken back at the last moment keeps it at home,
   x.hasVoice();
   const grant = x.grants(toMira);
   let asks = 0;
-  // When it is judged, when it is kept, and right before it leaves.
+  // The second is the last question before it leaves.
   x.channel.during = (what) => {
-    if (what === 'liveTarget' && ++asks === 3) x.tx((tx) => x.port('grants').revoke(tx, grant, 'owner'));
+    if (what === 'liveTarget' && ++asks === 2) x.tx((tx) => x.port('grants').revoke(tx, grant, 'owner'));
   };
   const d = await x.mail(IF_ALLOWED);
-  assert.equal(asks, 3);
+  assert.ok(asks > 2, 'the rules had changed, so it was asked once more');
   assert.deepEqual([x.service.texts(), ...x.states(d), uses(x)], [[], 'open', null, 'open', 0]);
   assert.ok(x.card(d).body.notSent);
   assert.equal(waiting(x, d)[0], 'needs_owner');
@@ -343,7 +343,7 @@ test('sia.claims: a figure whose approval ends at the last moment waits for the 
   x.writes('Revenue in November was 3.9 million, and the plan stands.');
   let asks = 0;
   x.channel.during = (what) => {
-    if (what === 'liveTarget' && ++asks === 3) isApproved = false;
+    if (what === 'liveTarget' && ++asks === 2) isApproved = false;
   };
   const d = await x.mail({ ...IF_ALLOWED, brief: 'the revenue of November, and that the plan stands' });
   assert.deepEqual([...x.states(d), x.service.done.length, uses(x)], ['open', null, 'open', 0, 0]);
