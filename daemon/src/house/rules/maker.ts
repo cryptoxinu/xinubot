@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { audienceOfThreads, mayHear } from '../../engine/automation-visibility.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
@@ -7,7 +8,7 @@ import { inForce, tellIn } from '../../scheduler/holds.ts';
 import type { TriggerHost } from '../../scheduler/module.ts';
 import { firstOf } from '../../scheduler/occurrences.ts';
 import { isByHand } from '../../scheduler/registries.ts';
-import { findAutomation, readStored } from '../../scheduler/rows.ts';
+import { type Stored, audienceOf, findAutomation, placeFor, readStored } from '../../scheduler/rows.ts';
 import type { SourceChanged } from '../../scheduler/triggers/port.ts';
 import type { Asked, Automations } from '../../scheduler/versions.ts';
 import type { Tx } from '../../store/index.ts';
@@ -80,7 +81,7 @@ export class RuleMaker {
         ],
       };
     const { space, ...asked } = from;
-    const slug = this.#slugFor(t, asked.bot, w.name);
+    const slug = this.#slugFor(t, asked, w.name);
     const a: Automation = {
       ...{ name: w.name, slug, ...formOf(rule, w.trigger) },
       ...{ delivery: { space, notify: 'log' }, tools: [], budget: { perRunMicro: 0, perDayMicro: 0 } },
@@ -89,15 +90,20 @@ export class RuleMaker {
     this.#p.automations().propose(t, a, { ...asked, by: 'bot', given: [] });
     return { slug };
   }
-  /** A rule of the same name is made anew. The name of another automation stays with that. */
-  #slugFor(t: Tx, bot: string, name: string): string {
+  /**
+   * A rule of the same name is made anew. The name of another automation stays with that, and one of a private talk is not
+   * there for any other talk: its rule gets a place of its own.
+   */
+  #slugFor(t: Tx, { bot, threadId }: Pick<Asked, 'bot' | 'threadId'>, name: string): string {
+    const there = audienceOfThreads(t, [threadId ?? null]);
+    const isHeard = (s: Stored): boolean => mayHear(there, audienceOf(t, s));
     const words = asWords(name)
       .normalize('NFKD')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '');
     const base = `home-${words === '' ? 'rule' : words}`.slice(0, LONGEST_SLUG).replace(/-+$/, '');
     for (let n = 1; ; n++) {
-      const slug = n === 1 ? base : `${base}-${n}`;
+      const { slug } = placeFor(t, { bot, slug: n === 1 ? base : `${base}-${n}` }, isHeard);
       if (findAutomation(t, { bot, slug }) === null) return slug;
       const a = this.#p.automations().latest(t, { bot, slug });
       if (ruleIn(a) !== null && a !== null && asWords(a.name) === asWords(name)) return slug;

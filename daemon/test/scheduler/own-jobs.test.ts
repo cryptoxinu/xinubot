@@ -221,7 +221,15 @@ test('own_job.export: a bot that is handed on takes none of them along, and noth
     const bot = b.port('roster').find(r, 'primary') ?? assert.fail();
     const view = b.port('homeRepo').view(r) ?? assert.fail();
     const redactor = new PatternRedactor();
-    return recipeOf(r, { bot, space: 'personal', view, includeNotes: false, now: b.clock.now(), redactor });
+    return recipeOf(r, {
+      mayHear: () => true,
+      bot,
+      space: 'personal',
+      view,
+      includeNotes: false,
+      now: b.clock.now(),
+      redactor,
+    });
   });
   assert.deepEqual([recipe.automations, removed.filter((x) => x.kind === 'unreadable')], [[], []]);
 });

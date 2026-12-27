@@ -20,6 +20,7 @@ import { MAX_RECIPE_BYTES, RECIPE_FORM, folderOf, readRecipe } from '../../bots/
 import type { Bot, Roster } from '../../bots/roster.ts';
 import { rightAt } from '../../bots/rights.ts';
 import { starter, starters } from '../../bots/starters.ts';
+import { audienceOfRun, mayHearFile } from '../../engine/automation-visibility.ts';
 import { actionContent } from '../../engine/freeze.ts';
 import { type Reader, readAction } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
@@ -302,7 +303,10 @@ export function botAdmin(o: BotAdminParts): Tool {
       const isAll = isOwn || o.roster.find(r, ctx.bot)?.rights.primary === true;
       const view = o.repo.view(r);
       const root = `bots/${slug}/`;
+      const there = audienceOfRun(r, ctx.runId);
       const textIn = (path: string): string | null => {
+        // Work of another talk that is private is not there for this one, not even by its name.
+        if (!mayHearFile(r, there, path)) return null;
         const kind = kindOf(path);
         const now = view?.read(path) ?? '';
         if (kind === null || (!isAll && !OF_ANOTHER.includes(kind))) return null;
@@ -408,7 +412,9 @@ export function botAdmin(o: BotAdminParts): Tool {
       if (args.bot !== ctx.bot && !forOthers(r, ctx.bot, 'export')) blocked('a bot gives only itself away');
       const view = o.repo.view(r);
       if (view === null) throw new XinuError('conflict', 'there is nothing to export yet');
+      const there = audienceOfRun(r, ctx.runId);
       return recipeOf(r, {
+        mayHear: (path) => mayHearFile(r, there, path),
         ...{ bot, space: ctx.space, view, includeNotes: args.includeNotes === true },
         ...{ now: o.clock.now(), redactor: o.redactor() },
       });

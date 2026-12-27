@@ -47,16 +47,16 @@ export function mountBots(o: BotRoutes): void {
       const bot = o.roster.find(t, slug);
       if (bot === null) throw new XinuError('not_found', 'no such bot');
       const view = o.home().view(t);
-      const files = (view?.list(`bots/${slug}`) ?? []).map((path) => ({
-        path,
-        commit: o.home().lastChange(t, path)?.commit ?? '',
-      }));
+      const seen = new Visibility(t, c.deviceId);
+      const files = (view?.list(`bots/${slug}`) ?? [])
+        .filter((path) => seen.file(path))
+        .map((path) => ({ path, commit: o.home().lastChange(t, path)?.commit ?? '' }));
       const { rights, file } = bot;
       const models = Object.fromEntries(rights.spaces.map((s) => [s, o.models.of(slug, s)]));
       return ok({
         ...{ bot: recordOf(bot), role: file?.role ?? '', rights, models, files },
         text: view?.read(`bots/${slug}/BOT.yaml`) ?? '',
-        pending: pendingOf(t, slug, new Visibility(t, c.deviceId)),
+        pending: pendingOf(t, slug, seen),
         counts: countsOf(t, slug, c.deviceId),
       } as unknown as Json);
     },

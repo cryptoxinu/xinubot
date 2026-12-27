@@ -109,13 +109,10 @@ export function audienceOfAutomation(r: Reader, a: { bot: string; slug: string }
 }
 
 const FILE = /^bots\/([^/]+)\/automations\/([^/]+)(?:\/|$)/;
-/**
- * Whether this device may read what `home/` holds of an automation. `before`: also as it was, for one that is shared now
- * can have been private, and one that was removed stays with whom it was for. Any other file is no automation's.
- */
-export function showsFileOf(r: Reader, path: string, deviceId: string, { before = false } = {}): boolean {
+/** The owners of the automation that a file belongs to, as it is now and, where it is gone or `before`, as it was. */
+function ownersOfFile(r: Reader, path: string, before: boolean): unknown[] {
   const [, bot, slug] = FILE.exec(path) ?? [];
-  if (bot === undefined || slug === undefined) return true;
+  if (bot === undefined || slug === undefined) return [];
   const now = r
     .prepare(`SELECT ${audience} AS owners FROM automations a ${threads} WHERE a.bot = ? AND a.slug = ?`)
     .get([bot, slug]);
@@ -123,10 +120,17 @@ export function showsFileOf(r: Reader, path: string, deviceId: string, { before 
   return [
     ...(now === undefined ? [] : [now['owners']]),
     ...(before || now === undefined ? [kept?.['value']] : []),
-  ]
-    .flatMap((x) => (x === undefined ? [] : listed(x)))
-    .every((owner) => owner === null || owner === deviceId);
+  ].flatMap((x) => (x === undefined ? [] : listed(x)));
 }
+/**
+ * Whether this device may read what `home/` holds of an automation. `before`: also as it was, for one that is shared now
+ * can have been private, and one that was removed stays with whom it was for. Any other file is no automation's.
+ */
+export const showsFileOf = (r: Reader, path: string, deviceId: string, { before = false } = {}): boolean =>
+  ownersOfFile(r, path, before).every((owner) => owner === null || owner === deviceId);
+/** Whether whoever reads along there may hear of this file of `home/`, by the automation that it belongs to. */
+export const mayHearFile = (r: Reader, there: Audience, path: string): boolean =>
+  mayHear(there, audienceOf(ownersOfFile(r, path, false)));
 
 /** For whom these talks are together. Null is none; one that is gone is nobody's. */
 export function audienceOfThreads(r: Reader, ids: readonly (string | null)[]): Audience {
@@ -145,6 +149,16 @@ export const isSameAudience = (x: Audience, y: Audience): boolean =>
 /** Whether whoever reads along there may hear of something that is for `of`. */
 export const mayHear = (there: Audience, of: Audience): boolean =>
   of === 'space' || isSameAudience(there, of);
+
+/** The reason of what ends with a device, as a hold of an automation has it too. */
+export const DEVICE_GONE = 'device_removed';
+/** Whether this is for a device alone that is no longer one of the owner's. One that was never there is no removed one. */
+export const isOfRemoved = (r: Reader, its: Audience): boolean =>
+  typeof its === 'object' &&
+  r.prepare("SELECT 1 AS n FROM devices WHERE id = ? AND state <> 'enrolled'").get([its.device]) !==
+    undefined;
+/** Whether a run works for such a device: nobody could read what it says, answer it or stop it. */
+export const isLeftRun = (r: Reader, runId: string): boolean => isOfRemoved(r, audienceOfRun(r, runId));
 
 /** Only a current run carries current labels. Only shared work may use a name. */
 export const awayAudience = `CASE WHEN o.automation IS NULL THEN 'other'
