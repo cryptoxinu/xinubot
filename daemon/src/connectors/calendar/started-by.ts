@@ -55,14 +55,18 @@ function oursOf(r: Reader, accountId: string): Ours {
   if (there !== undefined) return there;
   const ours: Ours = { made: new Map(), numbered: new Map(), moved: new Map(), answered: new Map() };
   const from = (what: string): Record<string, unknown>[] => r.prepare(`SELECT ${what}`).all([accountId]);
-  for (const x of from(
+  const account = findRow(r, accountId);
+  const binding = account === null ? null : rootOf(r, account).binding;
+  const creates = (what: string): Record<string, unknown>[] =>
+    r.prepare(`SELECT ${what} AND binding = ?2`).all([accountId, binding]);
+  for (const x of creates(
     `run_id, receipt ->> '$.ref.event' AS event FROM actions
-       WHERE tool = 'calendar' AND operation = 'create' AND receipt ->> '$.ref.account' = ?`,
+       WHERE tool = 'calendar' AND operation = 'create' AND account = ?1 AND receipt ->> '$.ref.account' = ?1`,
   ))
     if (typeof x['event'] === 'string') put(ours.made, x['event'], runIn(x));
-  for (const x of from(
+  for (const x of creates(
     `run_id, ifnull(target ->> '$.mark', id) AS mark FROM actions
-       WHERE tool = 'calendar' AND operation = 'create' AND account = ? AND dispatched_at IS NOT NULL
+       WHERE tool = 'calendar' AND operation = 'create' AND account = ?1 AND dispatched_at IS NOT NULL
        AND receipt ->> '$.ref.event' IS NULL`,
   ))
     for (const name of new Set(numbersOf(r, accountId, String(x['mark'])).flatMap(namesOf)))
@@ -213,17 +217,21 @@ export function countStart(
   const isYes = standing === 'answered' || (standing === 'says_answered' && isAnswered(t, e, by, space));
   const start = digest(t, 'start', bot, slug, String(member), key);
   if (t.prepare('SELECT 1 AS n FROM invited_starts WHERE start = ?').get([start]) !== undefined) return null;
-  const event = digest(t, nameOf(t, e), bot, slug, String(member), side);
+  // Keep the two stored keys so starts from before the shared limit still count.
+  const name = nameOf(t, e);
+  const event = (when: Side): string => digest(t, name, bot, slug, String(member), when);
+  const before = event('before');
+  const after = event('after');
   // One that says it is the owner's names no sender, so it is one of all of them and of nobody.
   const sender = standing === 'says_own' ? null : digest(t, 'sender', handleOf(e.organiser ?? ''));
   // Migration 75 cannot assign old starts to a space or sender. Each uses one place for all of them.
   const said = t
     .prepare(
-      `SELECT count(iif(event = ?1, 1, NULL)) AS same, count(iif(account_id = '', 1, NULL)) AS legacy,
-         count(iif(is_open = 1 AND space = ?2, 1, NULL)) AS n,
-         count(iif(is_open = 1 AND space = ?2 AND sender = ?3, 1, NULL)) AS own FROM invited_starts WHERE day = ?4`,
+      `SELECT count(iif(event IN (?1, ?2), 1, NULL)) AS same, count(iif(account_id = '', 1, NULL)) AS legacy,
+         count(iif(is_open = 1 AND space = ?3, 1, NULL)) AS n,
+         count(iif(is_open = 1 AND space = ?3 AND sender = ?4, 1, NULL)) AS own FROM invited_starts WHERE day = ?5`,
     )
-    .get([event, space, sender, day]);
+    .get([before, after, space, sender, day]);
   const has = (what: string): number => Number(said?.[what]);
   if (has('same') >= OF_ONE_EVENT) return 'too_many';
   if (!isYes && (has('own') + has('legacy') >= OF_ONE_SENDER || has('n') + has('legacy') >= OF_ALL_SENDERS))
@@ -231,7 +239,7 @@ export function countStart(
   t.prepare(
     `INSERT INTO invited_starts (start, account_id, space, event, sender, is_open, day, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run([start, e.accountId, space, event, sender, isYes ? 0 : 1, day, now]);
+  ).run([start, e.accountId, space, side === 'before' ? before : after, sender, isYes ? 0 : 1, day, now]);
   return null;
 }
 /** What no day asks about any more. */

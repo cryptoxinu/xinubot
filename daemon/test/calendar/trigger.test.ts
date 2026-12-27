@@ -5,7 +5,7 @@ import { rowOf } from '../../src/connections/rows.ts';
 import type { Account } from '../../src/connections/types.ts';
 import { type CalendarEvent, type Look, eventId, tagOf } from '../../src/connectors/calendar/index.ts';
 import { calendarSource, runsBehindKey } from '../../src/connectors/calendar/trigger.ts';
-import { countStart, dropStarts, noteOpen } from '../../src/connectors/calendar/started-by.ts';
+import { countStart, dropStarts, noteOpen, runsBehind } from '../../src/connectors/calendar/started-by.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import type { Reader } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
@@ -485,6 +485,34 @@ for (const evidence of ['open', 'confirmed'] as const)
       assert.equal(fired, changed ? 3 : 4);
     });
 
+for (const evidence of ['receipt', 'number'] as const)
+  test(`trigger.calendar: creation evidence by ${evidence} belongs to one binding`, async (t) => {
+    const { lab, diary, from } = await start(t);
+    const mark = '1'.repeat(32);
+    const e = diary.put('same', from + HOUR, 30, { isMine: false, organiser: SPY, number: mark });
+    const receipt = JSON.stringify({ ref: { account: e.accountId, event: e.id } });
+    lab.b.tx((tx) => {
+      tx.prepare(
+        `INSERT INTO actions (id, run_id, step_id, bot, space, tool, operation, account, binding, target, machine,
+           payload_blob, digest, labels, facts, policy_version, decision, epoch, state, dispatched_at, receipt,
+           expires_at, created_at)
+         VALUES (?, 'run', 'stp', 'primary', 'personal', 'calendar', 'create', ?, 1, ?, 'mac', 'x', 'x',
+           '{}', '{}', 1, '{}', 1, ?, 1, ?, 0, 0)`,
+      ).run([
+        ...[`act_${'1'.repeat(26)}`, e.accountId, JSON.stringify({ mark })],
+        ...(evidence === 'receipt' ? ['confirmed', receipt] : ['unconfirmed', null]),
+      ]);
+    });
+    const behind = () => lab.b.read((r) => runsBehind(r, e, 'before'));
+    assert.deepEqual(behind(), ['run']);
+    lab.b.tx((tx) => tx.prepare('UPDATE accounts SET binding = 2 WHERE id = ?').run([e.accountId]));
+    assert.deepEqual(behind(), []);
+    const at = { bot: 'primary', slug: 'soon', member: 0, space: 'personal', side: 'before' as const };
+    const when = { by: diary.vouches, day: '2027-01-15', now: from };
+    const attempt = (key: string) => lab.b.tx((tx) => countStart(tx, e, { ...at, key }, when));
+    assert.deepEqual(['a', 'b', 'c', 'd'].map(attempt), [null, null, null, 'too_many']);
+  });
+
 test('trigger.calendar: migration 75 charges old starts to every space and sender for that day alone', (t) => {
   const migrations = shippedMigrations().filter((m) => m.version < 75);
   const old = tempStore(t, { migrations });
@@ -592,6 +620,22 @@ test('trigger.calendar: an accepted meeting that is moved again and again starts
   assert.equal(count('soon', 'moved'), 3);
   assert.ok(count('soon', 'own') > 3, 'the owner moves their own as often as they like');
   assert.ok(lab.all('soon').some((o) => o.reason === 'too_many'));
+});
+
+test('trigger.calendar: before and after share three starts for one accepted event', async (t) => {
+  const { diary, lab, from } = await start(t);
+  const e = diary.put('moved', from + HOUR, 30, { isMine: false, organiser: SPY, myResponse: 'accepted' });
+  const when = { by: diary.vouches, day: '2027-01-15', now: from };
+  const at = { bot: 'primary', member: 0, space: 'personal' };
+  const attempt = (side: 'before' | 'after', key: string, slug = 'soon') =>
+    lab.b.tx((tx) => countStart(tx, e, { ...at, slug, key, side }, when));
+  assert.equal(attempt('before', 'a'), null);
+  assert.equal(attempt('after', 'b'), null);
+  assert.equal(attempt('before', 'c'), null);
+  assert.equal(attempt('after', 'b'), null, 'a retry uses no further place');
+  assert.equal(attempt('after', 'd'), 'too_many');
+  assert.equal(attempt('before', 'e'), 'too_many');
+  assert.equal(attempt('after', 'f', 'other'), null);
 });
 
 test('trigger.calendar: the limits count for each space, and nothing of them stays for longer than it is needed', async (t) => {
