@@ -1,3 +1,4 @@
+import type { Json } from '@xinu/proto';
 import { diffOf } from '../../bots/git/lines.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import type { PinnedFile } from '../pinned-copy.ts';
@@ -64,6 +65,10 @@ const FROM: Readonly<Record<ImportSource['kind'], string>> = {
   previous: 'The version that was installed before; its copy is still here.',
 };
 
+/** One of several in a line, so that nobody takes a space or a comma in it for the end of it. */
+const quoted = (x: string): string => (/^[\w@%+=:./*~$<>-]+$/.test(x) ? x : JSON.stringify(x));
+const said = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
+
 /** What the owner signs to have a plug-in installed. All words of its author stand behind a mark of ours. */
 export function installText(
   r: TrustReport,
@@ -78,12 +83,27 @@ export function installText(
   }[why];
   const list = (head: string, all: readonly string[]): string[] =>
     all.length === 0 ? [] : ['', head, ...all.map((x) => `  - ${x}`)];
+  const asks = (what: string, all: readonly string[]): string =>
+    all.length === 0 ? '' : `\n      ${what}: ${all.map(quoted).join(', ')}`;
   const of = (kind: string): string[] =>
     r.items.flatMap((i) => {
       if (i.kind !== kind) return [];
       if (i.kind === 'script') return [`${i.path} (${i.sha256})`];
-      if (i.kind === 'local_server') return [`${i.name}: ${i.commandLine.join(' ')}`];
-      if (i.kind === 'remote_server') return [`${i.name}: ${i.origin}`];
+      if (i.kind === 'local_server')
+        return [
+          [
+            `${i.name}: ${i.commandLine.map(quoted).join(' ')}`,
+            asks('wants to reach', i.hosts),
+            asks('wants to read', i.readPaths),
+            asks('wants to write', i.writePaths),
+            asks('sets or wants the variables', i.secrets),
+            asks('also names, which nobody here reads', i.more),
+          ].join(''),
+        ];
+      if (i.kind === 'remote_server')
+        return [
+          `${i.name}: ${i.origin}${asks('wants the headers', i.secrets)}${asks('also names, which nobody here reads', i.more)}`,
+        ];
       return [`${i.name}${i.command === true ? ', which only you start' : ''}: ${i.description}`];
     });
   return [
@@ -101,6 +121,10 @@ export function installText(
     ...list('Programs of its skills. They do not run before Xinu Bot has containers:', of('script')),
     ...list('Programs with tools. They do not run before Xinu Bot has containers:', of('local_server')),
     ...list('Servers on the web. This connects none of them:', of('remote_server')),
+    ...list(
+      'Values that you would fill in. Nothing asks for them yet:',
+      Object.entries(r.variables ?? {}).map(([name, what]) => `${name}: ${said(what)}`),
+    ),
     ...list(
       'Not supported. It will never run:',
       r.unsupported.map((u) => `${u.kind}: ${u.path}`),

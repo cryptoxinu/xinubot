@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { deriveBundle } from '../../src/backup/recovery-key.ts';
+import { until } from '../support/model-lab.ts';
+import { newMac } from '../support/new-mac.ts';
+import { onOneDisk, openFolder } from '../support/open-folder.ts';
+import { tempRoot } from '../support/temp-store.ts';
+import { pairAgain, rested, resume } from '../support/used-daemon.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import {
+  type Lab,
+  type Tree,
+  accept,
+  copies,
+  fromFolder,
+  importFolder,
+  installed,
+  lab,
+  openNotices,
+  purge,
+  readImport,
+  rights,
+  shown,
+  skill,
+  skillsOn,
+  touch,
+  turnOn,
+  waiting,
+} from './support.ts';
+
+const named = (name: string, more: Tree = {}): Tree => ({
+  'plugin.json': JSON.stringify({ name }),
+  [`skills/${name}/SKILL.md`]: skill(name),
+  ...more,
+});
+
+/** Does something with plug-ins, makes a real set of it, and starts the daemon of a new Mac from that set. */
+async function onNewMac(t: TestContext, uses: (x: Lab) => Promise<void>): Promise<Lab> {
+  const disk = join(dirname(tempRoot(t)), 'disk');
+  mkdirSync(disk);
+  const key = await deriveBundle(randomBytes(32));
+  const options = { backup: { root: disk, key: JSON.stringify(key) }, appVersion: '1.2.0' };
+  const old = await lab(t, [], options);
+  await uses(old);
+  await old.d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
+  const [set = ''] = (await rested(old.d)).sets.map((s) => s.name);
+  await old.d.host.port('backupService').idle();
+  await old.d.stop();
+  const mac = newMac(t, { disk, key, set });
+  const next = await wholeDaemon(t, [], {
+    ...{ backup: { root: mac.backup.root, key: mac.secrets['backup.key'] ?? '' }, swap: onOneDisk },
+    again: { root: mac.root, secrets: mac.secrets },
+  });
+  assert.equal(await next.host.need('extensions'), 'ready', next.lines.slice(-8).join(''));
+  const phone = await pairAgain(next, old.d.phone);
+  return { ...old, d: { ...next, phone } };
+}
+const states = async (d: WholeDaemon): Promise<string[]> =>
+  (await shown(d)).map((p) => `${p.id} ${p.state}${p['proposalId'] === undefined ? '' : ' asked'}`);
+const targets = (d: WholeDaemon): string[] =>
+  d
+    .rows("SELECT target FROM proposals WHERE kind = 'extension' AND state = 'open' ORDER BY target")
+    .map((r) => String(r['target']));
+
+test('restore.offered_again: after a restore from a real set every plug-in is off, none is half there, and one notice says so', async (t) => {
+  const digests = new Map<string, string>();
+  const x = await onNewMac(t, async (x) => {
+    for (const name of ['calm', 'busy', 'known', 'secret', 'moved']) {
+      const report = await installed(x, name, named(name));
+      digests.set(name, report.digest);
+      if (name !== 'calm') await turnOn(x.d, report, name);
+    }
+    const changed = (id: string): void =>
+      touch(x.d, { id, digest: digests.get(id) ?? '' }, `skills/${id}/SKILL.md`);
+    // One change was found before the set was made, and of another nobody knew.
+    changed('known');
+    assert.deepEqual((await skillsOn(x.d)).length, 3);
+    assert.equal(openNotices(x.d).length, 1);
+    // One has a version before and an update that waits, and another waits for the first time.
+    await accept(x.d, (await importFolder(x, 'calm', named('calm', { 'a.md': 'A' }))).report.proposalId);
+    digests.set(
+      'calm',
+      String(
+        x.d.rows("SELECT digest FROM extensions WHERE id = 'calm' AND state = 'installed'")[0]?.['digest'],
+      ),
+    );
+    await importFolder(x, 'busy', named('busy', { 'b.md': 'B' }));
+    await importFolder(x, 'new', named('new'));
+    // The folder of this one holds something else since, so that nobody can bring back what was signed.
+    rmSync(join(x.papers, 'busy/b.md'));
+    await importFolder(x, 'moved', named('moved', { 'c.md': 'C' }));
+    changed('secret');
+  });
+  const { d } = x;
+  const off = ['busy', 'calm', 'known', 'moved', 'secret'];
+  assert.deepEqual(
+    await states(d),
+    off.map((id) => `${id} files_changed`),
+  );
+  assert.deepEqual([copies(d), targets(d), rights(d, ''), await skillsOn(d)], [[], [], [], []]);
+  const [notice = '', ...more] = openNotices(d);
+  assert.equal(more.length, 0, 'one notice in all');
+  assert.match(notice, /^5 plug-ins are off: "busy", "calm", "known", "moved" and "secret"\./);
+
+  // Once the owner has opened the folder anew, each whose files are still there is asked for once more.
+  await resume(d.phone);
+  await openFolder(d, x.papers);
+  const again = ['busy', 'calm', 'known', 'secret'];
+  await until('they are offered', () => targets(d).length === again.length);
+  assert.deepEqual(
+    targets(d),
+    again.map((id) => `extensions/${id}`),
+  );
+  await until('nothing half is left', () => copies(d).length === again.length);
+  assert.deepEqual(
+    copies(d).sort(),
+    again.map((id) => `${id}/${digests.get(id) ?? ''}`),
+  );
+  assert.equal(openNotices(d).length, 1);
+  // It lies there as a plug-in and as nothing else: no other reader of that folder has it.
+  const all = await d.host.port('skills').states('primary', 'personal');
+  assert.deepEqual(
+    all.filter((s) => s.qualifiedName.startsWith('busy:')).map((s) => s.origin),
+    [],
+  );
+
+  for (const p of await waiting(d)) if (p.kind === 'extension') await accept(d, p.id);
+  assert.deepEqual(
+    await states(d),
+    off.map((id) => `${id} ${id === 'moved' ? 'files_changed' : 'installed'}`),
+  );
+  assert.deepEqual([await skillsOn(d), rights(d, '')], [[], []]);
+  await d.phone.change('DELETE', '/extensions/moved', {});
+  assert.deepEqual(openNotices(d), [], 'none is off any more');
+});
+
+test('restore.offered_again: a purge after a restore finds the copy that was brought back, and a skill at its top is its own', async (t) => {
+  const x = await onNewMac(t, async (x) => {
+    await installed(x, 'one', { 'SKILL.md': skill('one') });
+  });
+  const { d } = x;
+  await resume(d.phone);
+  await openFolder(d, x.papers);
+  await until('it is offered', () => targets(d).length === 1);
+  await until('its copy is there', () => copies(d).length === 1);
+  const seen = await d.host.port('skills').states('primary', 'personal');
+  assert.ok(!seen.some((s) => s.origin === 'external'), JSON.stringify(seen));
+
+  const refs = d.rows("SELECT id FROM imports WHERE kind = 'extension'").map((r) => String(r['id']));
+  await purge(d, ...refs);
+  await until('its files are gone', () => copies(d).length === 0);
+  assert.deepEqual([await shown(d), targets(d)], [[], []]);
+});
+
+test('restore.offered_again: a no is the last word, and leaves no copy', async (t) => {
+  const x = await lab(t);
+  const report = await installed(x, 'one', named('one'));
+  await x.d.stop();
+  touch(x.d, report, 'plugin.json');
+  const again = async (): Promise<WholeDaemon> => {
+    const d = await wholeDaemon(t, [], { root: x.d.root, swap: onOneDisk });
+    assert.equal(await d.host.need('extensions'), 'ready');
+    return d;
+  };
+  const d = await again();
+  const [asked] = await waiting(d);
+  assert.deepEqual(copies(d), [`one/${report.digest}`]);
+  await d.phone.change('POST', `/proposals/${asked?.id ?? ''}/resolve`, { decision: 'reject' });
+  await until('its copy is gone', () => copies(d).length === 0);
+  assert.deepEqual(await states(d), ['one files_changed']);
+  await d.stop();
+  const next = await again();
+  assert.deepEqual([await waiting(next), copies(next), await states(next)], [[], [], ['one files_changed']]);
+  assert.equal(openNotices(next).length, 1);
+  // The owner can still have it by asking for it.
+  const { state } = await readImport(next, fromFolder(x, 'one'));
+  assert.equal(state, 'ready');
+});

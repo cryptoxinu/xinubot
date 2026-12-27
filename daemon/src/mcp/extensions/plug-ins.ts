@@ -14,7 +14,7 @@ import { TAKEN } from '../../skills/disk-source.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import type { ServerIds } from '../begin.ts';
 import { slugOf } from '../config.ts';
-import type { PinnedCopies } from '../pinned-copy.ts';
+import type { PinnedCopies, PinnedFile } from '../pinned-copy.ts';
 import { CATALOGUES, readCatalogue } from './catalogue.ts';
 import { layoutOf, readManifest } from './manifest.ts';
 import {
@@ -23,6 +23,7 @@ import {
   currentOf,
   dropOffered,
   dropPlugIn,
+  dropVersion,
   installPlugIn,
   isCurrent,
   offerPlugIn,
@@ -39,6 +40,7 @@ import {
   hasIn,
   inputOf,
   leaving,
+  sourceNow,
   stage,
   stageEntry,
 } from './source.ts';
@@ -65,7 +67,7 @@ export interface PlugInParts extends SourceParts {
   copies: PinnedCopies;
   proposals: () => Proposals;
   audit: () => AuditSink;
-  ids: Pick<ServerIds, 'isTaken'>;
+  ids: Pick<ServerIds, 'isTaken' | 'isBegun' | 'hold'>;
   clean: Clean;
 }
 const LABELS: Labels = { spaces: [], private: false, untrusted: true, privateSources: [] };
@@ -81,6 +83,10 @@ export class PlugIns {
   /** What writes files does so one after another. */
   #last: Promise<unknown> = Promise.resolve();
   #isClosed = false;
+  /** What the disk said of each copy when its bytes were last those that the owner signed. */
+  readonly #whole = new Map<string, string>();
+  /** Plug-ins that are off and whose source was looked at since: it holds other files now, or the owner said no. */
+  readonly #tried = new Set<string>();
 
   constructor(p: PlugInParts) {
     this.#p = p;
@@ -105,17 +111,31 @@ export class PlugIns {
     return this.#p.store().readTx(fn);
   }
 
-  /** At the start: ends what a crash left, and holds every plug-in against its digest. */
+  /**
+   * At the start: ends what a crash left, and holds every version against its digest. After a restore no copy is there, so
+   * all of them go off together, with one notice, and each is offered again as soon as its source can be reached.
+   */
   begin(): Promise<void> {
     return this.#turn(async () => {
       await rm(this.#p.scratch, { recursive: true, force: true });
       await this.#tidy();
+      const bad: PlugIn[] = [];
       for (const p of this.#read(allPlugIns)) {
         if (this.#isClosed) return;
-        if (p.state === 'installed') await this.#whole(p);
+        if (p.state !== 'files_changed' && (await this.#filesOf(p)) === null) bad.push(p);
       }
-      for (const p of this.#read(allPlugIns)) if (p.state === 'files_changed') await this.#offerAgain(p);
+      if (bad.length > 0) this.#p.store().tx((t) => this.#putOff(t, bad));
+      await this.#offerAll();
     });
+  }
+  /** A folder was opened, or Xinu Bot goes on: what is off may be there to be offered again. */
+  offerSoon(): void {
+    if (this.#read(allPlugIns).some((p) => p.state === 'files_changed' && !this.#tried.has(nameOfTry(p))))
+      this.#soon(() => this.#offerAll());
+  }
+  async #offerAll(): Promise<void> {
+    for (const p of this.#read(allPlugIns))
+      if (p.state === 'files_changed' && !this.#isClosed) await this.#offerAgain(p);
   }
   /** A purge may have taken the import of one. */
   tidySoon(): void {
@@ -137,10 +157,19 @@ export class PlugIns {
     });
     for (const id of marked) await this.#sweep(id);
   }
-  /** Deletes the copies that no row knows. */
+  /** Deletes the copies that no row knows, and that of a plug-in which is off and waits for no answer of the owner. */
   async #sweep(id: string): Promise<void> {
-    const keep = this.#read((r) => versionsOf(r, id)).map((v) => v.digest);
-    await this.#p.copies.remove(id, ...keep);
+    const keep = this.#read((r) =>
+      versionsOf(r, id).filter((v) => v.state !== 'files_changed' || this.#isAsked(r, v)),
+    );
+    await this.#p.copies.remove(id, 'plugIn', ...keep.map((v) => v.digest));
+  }
+  #isAsked(r: Reader, { id, digest }: Pick<PlugIn, 'id' | 'digest'>): boolean {
+    return this.#p
+      .proposals()
+      .open(r, 'extension')
+      .map(changeOf)
+      .some((c) => c.id === id && c.digest === digest);
   }
 
   /** Copies, hashes and reads what the owner handed over, and asks for the signature. It installs nothing. */
@@ -181,7 +210,7 @@ export class PlugIns {
     const all = await stage(this.#p, files, space);
     if (source.kind !== 'catalogue' || source.entry === undefined) return all;
     try {
-      return await stageEntry(all, source.entry);
+      return await stageEntry(all, source.entry, this.#p.clean);
     } catch (e) {
       await all.done();
       throw e;
@@ -189,16 +218,19 @@ export class PlugIns {
   }
 
   async #offerNew(staged: Staged, source: ImportSource, job: ImportJob): Promise<void> {
-    const { copies, clean } = this.#p;
+    const { copies, clean, ids } = this.#p;
     const name = await nameIn(staged.root, hasIn(staged.root), { folder: staged.name, clean });
     const id = this.#read((r) => this.#idFor(r, name));
+    // From here on until its row is there, no server gets this id.
+    const release = ids.hold(id);
     try {
       await copies.claim(id, 'plugIn');
       const left = new Set(staged.left);
       const { digest } = await copies.copy(staged.root, id, null, leaving(left));
       FAULT: await faultAt('plug_in_copied');
+      const state = copies.stateOf(id, digest);
       const files = await copies.files(id, digest, null);
-      if (files === null) throw changedMeanwhile();
+      if (state === null || files === null) throw changedMeanwhile();
       const root = copies.pathOf(id, digest);
       const paths = new Set(files.map((f) => f.path));
       if ((await nameIn(root, (p) => paths.has(p), { folder: staged.name, clean })) !== name)
@@ -216,18 +248,20 @@ export class PlugIns {
       const current = this.#read((r) => currentOf(r, id));
       const whole = await this.#against(current, { root, files, hooks }, report);
       requireGoing(job);
+      // What was read is what the digest says.
+      if (copies.stateOf(id, digest) !== state) throw changedMeanwhile();
       const why = current === null ? 'install' : current.digest === digest ? 'again' : 'update';
       const skills = Object.fromEntries(found.map((f) => [f.skill.name, f.skill.digest]));
       job.report(report as unknown as JsonObject, 'ready', {
         also: (t) => {
-          if (current === null && this.#idFor(t, name) !== id) throw changedMeanwhile();
+          if (current === null && this.#idFor(t, name, id) !== id) throw changedMeanwhile();
           offerPlugIn(t, { id, digest, importId: job.importId, skills }, this.#p.clock.now());
           report.proposalId = this.#ask(t, { report, importId: job.importId, why, whole, base: current });
         },
       });
       FAULT: await faultAt('plug_in_told');
     } finally {
-      await this.#sweep(id);
+      await this.#sweep(id).finally(release);
     }
   }
   /** What is new against the version that is installed; an empty text where there is none, or its files are gone. */
@@ -251,8 +285,8 @@ export class PlugIns {
     report.previous = { digest: current.digest, diff: short };
     return whole;
   }
-  /** The plug-in of this name that is here already, or an id that nothing else has. */
-  #idFor(r: Reader, name: string): string {
+  /** The plug-in of this name that is here already, or an id that nothing else has. `held`: by whoever asks. */
+  #idFor(r: Reader, name: string, held?: string): string {
     const slug = /[a-z0-9]/i.test(name.normalize('NFKD')) ? slugOf(name) : 'plug-in';
     for (let n = 1; ; n++) {
       const end = n === 1 ? '' : `-${n}`;
@@ -263,7 +297,8 @@ export class PlugIns {
         if (reportOf(r, known.importId)?.name === name) return id;
         continue;
       }
-      if (!TAKEN.includes(id) && !this.#p.ids.isTaken(r, id)) return id;
+      const { ids } = this.#p;
+      if (!TAKEN.includes(id) && (id === held || !ids.isBegun(id)) && !ids.isTaken(r, id)) return id;
     }
   }
 
@@ -281,6 +316,7 @@ export class PlugIns {
   ): string {
     const { report, importId, why, whole, base } = o;
     const { id, digest, name } = report;
+    const { clean } = this.#p;
     const now = currentOf(t, id);
     if (now?.digest !== base?.digest || now?.state !== base?.state) throw changedMeanwhile();
     if (now?.digest === digest && now.state === 'installed')
@@ -290,7 +326,8 @@ export class PlugIns {
     const change: Change = { id, digest, importId, base: base?.digest ?? null };
     return this.#p.proposals().queue(t, {
       ...{ kind: 'extension', target: `extensions/${id}`, origin: 'imported', tainted: true, labels: LABELS },
-      ...{ diff: installText(report, why, whole), short: installText(report, why, '') },
+      // Each part was cleaned by itself. Side by side two of them can look like a secret.
+      ...{ diff: clean(installText(report, why, whole)), short: clean(installText(report, why, '')) },
       source: { import: 'extension', importId, plugIn: id },
       change: change as unknown as Json,
       // A new import of the same files is a new question.
@@ -310,6 +347,7 @@ export class PlugIns {
       versionsOf(r, id).find((v) => v.state === 'previous') ?? null,
     ]);
     const kept = before === null ? null : this.#read((r) => reportOf(r, before.importId));
+    const state = before === null ? null : copies.stateOf(id, before.digest);
     const files = before === null ? null : await copies.files(id, before.digest, null);
     if (before === null || kept === null || files === null)
       throw new XinuError('not_found', 'there is no version before of this plug-in', { field: 'id' });
@@ -322,6 +360,7 @@ export class PlugIns {
       files.map((f) => f.path),
     );
     const whole = await this.#against(current, { root, files, hooks }, report);
+    if (state === null || copies.stateOf(id, before.digest) !== state) throw changedMeanwhile();
     job.report(report as unknown as JsonObject, 'ready', {
       also: (t) => {
         report.proposalId = this.#ask(t, {
@@ -334,40 +373,57 @@ export class PlugIns {
 
   /**
    * After a restore, or when somebody changed the files: takes them anew from where they came from. Only when they are, byte
-   * by byte, those that the owner signed before, is the plug-in offered again.
+   * by byte, those that the owner signed before, is the plug-in offered again. A source that cannot be reached yet, such as
+   * a folder that is not open, is tried again.
    */
   async #offerAgain(p: PlugIn): Promise<void> {
-    const { copies, blobs, store } = this.#p;
-    const known = this.#read((r) => ({
-      isAsked: this.#p
-        .proposals()
-        .open(r, 'extension')
-        .some((x) => changeOf(x).id === p.id),
+    const { copies, blobs, store, log } = this.#p;
+    const isAsked = this.#read((r) => this.#isAsked(r, p));
+    if (this.#tried.has(nameOfTry(p))) return;
+    if (isAsked && (await copies.check(p.id, p.digest, null))) {
+      this.#tried.add(nameOfTry(p));
+      return;
+    }
+    const { report, blob } = this.#read((r) => ({
       report: reportOf(r, p.importId),
       blob: r.prepare('SELECT source_blob FROM imports WHERE id = ?').get([p.importId])?.['source_blob'],
     }));
-    const { report } = known;
-    if (known.isAsked || report === null || typeof known.blob !== 'string') return;
+    let isOffered = false;
     try {
-      const { input } = JSON.parse(await textOf(blobs(), known.blob)) as { input: JsonObject };
-      const staged = await this.#stage(inputOf(input));
+      if (report === null || typeof blob !== 'string') return;
+      const { input } = JSON.parse(await textOf(blobs(), blob)) as { input: JsonObject };
+      const { source, space } = inputOf(input);
+      const pathOf = (id: string): string | null => {
+        const row = this.#read((r) => r.prepare('SELECT path FROM folders WHERE id = ?').get([id]));
+        return row === undefined ? null : String(row['path']);
+      };
+      const now = sourceNow(source, this.#p.folders().list(space), pathOf);
+      const staged = await this.#stage({ source: now, space });
       try {
+        // Marked first, as every copy is: whoever cleans up knows it by that, and no other reader takes it for its own.
+        await copies.claim(p.id, 'plugIn');
         const { digest } = await copies.copy(staged.root, p.id, null, leaving(new Set()));
+        this.#tried.add(nameOfTry(p));
         if (digest !== p.digest) return;
-        store().tx((t) =>
-          this.#ask(t, {
-            ...{ report, importId: p.importId, why: 'again', whole: '', base: p },
-            again: p.changedAt ?? 0,
-          }),
-        );
+        if (!isAsked)
+          store().tx((t) =>
+            this.#ask(t, {
+              ...{ report, importId: p.importId, why: 'again', whole: '', base: p },
+              again: p.changedAt ?? 0,
+            }),
+          );
+        isOffered = true;
       } finally {
         await staged.done();
       }
     } catch (e) {
-      // The folder is gone, or the owner has said no already. The notice has told them that it is off.
-      if (!(e instanceof XinuError)) throw e;
-      this.#p.log().info('plug_ins.not_offered', { id: p.id, code: e.code });
+      // The notice has told the owner that it is off. One that cannot be offered keeps no other from it.
+      if (e instanceof XinuError) log().info('plug_ins.not_offered', { id: p.id, code: e.code });
+      else log().error('plug_ins.not_offered', e, { id: p.id });
+      if (!(e instanceof XinuError) || e.code !== 'not_found') this.#tried.add(nameOfTry(p));
     } finally {
+      // A question whose files are gone could be signed for nothing.
+      if (isAsked && !isOffered) store().tx((t) => this.#lapse(t, p.id));
       await this.#sweep(p.id);
     }
   }
@@ -379,6 +435,7 @@ export class PlugIns {
     const current = currentOf(t, id);
     const next = versionsOf(t, id).find((v) => v.digest === digest);
     if (next === undefined || (current?.digest ?? null) !== base) throw changedMeanwhile();
+    if (this.#p.copies.stateOf(id, digest) === null) throw changedMeanwhile();
     installPlugIn(t, { id, digest, importId });
     // What is the same, byte by byte, keeps what the owner signed of it. What was off for changed files stays off.
     const stays = (key: string): boolean => {
@@ -394,7 +451,12 @@ export class PlugIns {
       skillKeys(t, id).filter((key) => !stays(key)),
     );
     this.#note(t, id, 'installed', { digest, deviceId });
-    this.#soon(() => this.#sweep(id));
+    this.#settle(t);
+    // Its files lay here while the owner read. What is no longer what they signed goes off at once.
+    this.#soon(async () => {
+      await this.#sweep(id);
+      await this.look();
+    });
   }
   refuse(t: Tx, p: Proposal): void {
     const { id, digest } = changeOf(p);
@@ -409,6 +471,7 @@ export class PlugIns {
     dropSettings(t, skillKeys(t, id));
     this.#lapse(t, id);
     dropPlugIn(t, id);
+    this.#settle(t);
     this.#note(t, id, 'removed', { deviceId });
   }
   removed(id: string): Promise<void> {
@@ -423,20 +486,28 @@ export class PlugIns {
   installed(): PlugIn[] {
     return this.#read(allPlugIns).filter((p) => p.state === 'installed');
   }
-  pathOf(p: Pick<PlugIn, 'id' | 'digest'>): string {
-    return this.#p.copies.pathOf(p.id, p.digest);
+  stateOf({ id, digest }: Pick<PlugIn, 'id' | 'digest'>): string | null {
+    return this.#p.copies.stateOf(id, digest);
+  }
+  /** Reads those again of which a file was touched since they were last whole, and puts off what is another one now. */
+  async look(): Promise<void> {
+    for (const p of this.installed()) {
+      const state = this.stateOf(p);
+      if (state === null || this.#whole.get(keyOf(p)) !== state) await this.#signed(p);
+    }
   }
   /** The skills of one, read just now out of files that are held against the digest. Null: it is off, or was just put off. */
   async open(id: string): Promise<FoundSkill[] | null> {
     const p = this.#read((r) => currentOf(r, id));
     if (p?.state !== 'installed') return null;
-    const files = await this.#whole(p);
+    const files = await this.#signed(p);
     if (files === null) return null;
     const paths = files.map((f) => f.path);
-    const root = this.pathOf(p);
+    const root = this.#p.copies.pathOf(p.id, p.digest);
     try {
       const layout = layoutOf(paths, await readManifest(root, (x) => paths.includes(x)));
       const { found } = await skillsIn(root, id, paths, layout);
+      // What was changed since the files were held against the digest is not what the owner signed.
       return found.filter(({ skill }) => p.skills[skill.name] === skill.digest);
     } catch (e) {
       // The owner has removed it while it was read.
@@ -444,26 +515,79 @@ export class PlugIns {
       throw e;
     }
   }
-  /** The files of a version that is installed. When one byte is another than was signed, the whole plug-in is off. */
-  async #whole(p: PlugIn) {
-    const { copies, store, clock } = this.#p;
-    const files = await copies.files(p.id, p.digest, null);
-    if (files !== null) return files;
-    store().tx((t) => {
-      if (!spoilPlugIn(t, p, clock.now())) return;
-      const name = reportOf(t, p.importId)?.name ?? p.id;
+  /** The files of a copy, or null when one byte of it is another than its digest says. */
+  async #filesOf(p: PlugIn): Promise<PinnedFile[] | null> {
+    // Before they are read, so that a change while they are is seen by the next look.
+    const state = this.stateOf(p);
+    const files = await this.#p.copies.files(p.id, p.digest, null);
+    if (state === null || files === null) this.#whole.delete(keyOf(p));
+    else this.#whole.set(keyOf(p), state);
+    return files;
+  }
+  /** The files of a version that is installed. When they are not those that were signed, the whole plug-in is off. */
+  async #signed(p: PlugIn): Promise<PinnedFile[] | null> {
+    const files = await this.#filesOf(p);
+    if (files === null) this.#p.store().tx((t) => this.#putOff(t, [p]));
+    return files;
+  }
+
+  /** Everything whose files are not whole any more ends in one transaction, and the owner reads one notice of it. */
+  #putOff(t: Tx, bad: readonly PlugIn[]): void {
+    let isNews = false;
+    for (const p of bad) {
+      if (p.state !== 'installed') {
+        // Nobody can install a version whose files are gone, whether it waits for the first time or is the one before.
+        if (this.#isAsked(t, p)) this.#lapse(t, p.id);
+        dropVersion(t, p);
+        continue;
+      }
+      if (!spoilPlugIn(t, p, this.#p.clock.now())) continue;
+      isNews = true;
       dropSettings(t, skillKeys(t, p.id));
       this.#lapse(t, p.id);
+      dropOffered(t, p.id);
       this.#note(t, p.id, 'files_changed', { digest: p.digest });
-      putNotice(t, {
-        code: 'plug_in_changed',
-        text: `The plug-in "${name}" is off: its files on this Mac are gone or are not those that you signed. Install it again to use it.`,
-        labels: LABELS,
-      });
-    });
-    return null;
+    }
+    if (isNews) this.#tell(t);
+  }
+  /** One notice for all that are off, in the place of the one before. */
+  #tell(t: Tx): void {
+    closeNotices(t);
+    const names = allPlugIns(t)
+      .filter((p) => p.state === 'files_changed')
+      .map((p) => `"${reportOf(t, p.importId)?.name ?? p.id}"`);
+    putNotice(t, { code: CHANGED, text: offText(names), labels: LABELS });
+  }
+  /** Once none is off any more, the notice has nothing to say. */
+  #settle(t: Tx): void {
+    if (!allPlugIns(t).some((p) => p.state === 'files_changed')) closeNotices(t);
   }
 }
+
+const CHANGED = 'plug_in_changed';
+function closeNotices(t: Tx): void {
+  const open = t
+    .prepare(
+      "SELECT id FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?",
+    )
+    .all([CHANGED]);
+  for (const { id } of open) t.updateCard(String(id), { state: 'resolved', resolvedBy: null });
+}
+/** So many are named. The page of the plug-ins shows each. */
+const MOST_NAMED = 20;
+function offText(names: readonly string[]): string {
+  const [first = '', ...others] = names;
+  if (others.length === 0)
+    return `The plug-in ${first} is off: its files on this Mac are gone or are not those that you signed. Install it again to use it.`;
+  const more = names.length - MOST_NAMED;
+  const named = more > 0 ? [...names.slice(0, MOST_NAMED), `${more} more`] : names;
+  const all = `${named.slice(0, -1).join(', ')} and ${named.at(-1) ?? ''}`;
+  return `${names.length} plug-ins are off: ${all}. Their files on this Mac are gone or are not those that you signed. Install them again to use them.`;
+}
+
+const keyOf = (p: Pick<PlugIn, 'id' | 'digest'>): string => `${p.id}/${p.digest}`;
+/** One that goes off once more is tried once more. */
+const nameOfTry = (p: PlugIn): string => `${keyOf(p)} ${p.changedAt ?? 0}`;
 
 async function hooksIn(root: string, paths: string[]): Promise<ReadonlySet<string>> {
   return new Set(layoutOf(paths, await readManifest(root, (p) => paths.includes(p))).hooks);

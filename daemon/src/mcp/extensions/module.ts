@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import type { JsonObject } from '@xinu/proto';
 import type { Importer } from '../../bots/import/registry.ts';
 import { XinuError } from '../../errors.ts';
 import { Files } from '../../gateway/files.ts';
@@ -62,6 +63,12 @@ function wordsOf(r: Reader, { key }: ChangedItem): string[] {
   ];
 }
 
+/** The archive that an import reads, also one that holds a catalogue. */
+function blobOf(body: JsonObject): string | null {
+  const files = filesOfSource(inputOf(body).source);
+  return files?.kind === 'archive' ? files.blob : null;
+}
+
 /** Plug-ins of somebody else (L28b): imported as data, installed and turned on by two signatures, and never run. */
 export function extensionsModule(o: { /** The data folder. */ folder: string }): DaemonModule {
   let plugIns: PlugIns | null = null;
@@ -82,26 +89,32 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
     ],
     wire(h) {
       const store = (): Store => h.store;
+      const copies = new PinnedCopies({
+        folder: join(o.folder, 'extensions'),
+        room: () => h.port('quotas').assertRoom('files'),
+      });
       const made = new PlugIns({
-        ...{ store, clock: h.clock, log: () => h.log, ids: new ServerIds(store) },
+        ...{ store, clock: h.clock, log: () => h.log, copies },
+        ids: new ServerIds(store, (id) => copies.isOfOther(id, 'plugIn')),
         ...{ blobs: () => h.port('blobs'), folders: () => h.port('folders') },
         ...{ proposals: () => h.port('proposals'), audit: () => h.port('audit') },
-        copies: new PinnedCopies({
-          folder: join(o.folder, 'extensions'),
-          room: () => h.port('quotas').assertRoom('files'),
-        }),
         clean: (text) => h.port('redactor').redact(text, 'store', { thread: null }).text,
         scratch: join(o.folder, 'workspaces', '.plug-ins'),
       });
       plugIns = made;
       const importer: Importer = {
         kind: 'extension',
+        archiveOf: (body) => blobOf(body),
         check(r, body, deviceId) {
           const { source, space } = inputOf(body);
           const files = filesOfSource(source);
           if (files?.kind === 'archive') {
             const seen = new Files({ store: h.store, r, deviceId, now: h.clock.now() });
-            if (seen.held(files.blob) === null)
+            // A purge of an earlier import can have taken the file before the record of its upload ends.
+            if (
+              seen.held(files.blob) === null ||
+              r.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([files.blob]) === undefined
+            )
               throw new XinuError('not_found', 'no such file', { field: 'blob' });
           }
           if (
@@ -138,6 +151,9 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
     async work(h) {
       unhook ??= h.store.onCommit((events) => {
         if (events.some((e) => e.type === 'purge.applied')) plugIns?.tidySoon();
+        // The owner has signed a sheet, which may have opened a folder, or lets everything go on after a restore.
+        if (events.some((e) => e.type === 'system.resumed' || e.type === 'proposal.resolved'))
+          plugIns?.offerSoon();
       });
       await h.need('bots');
       await plugIns?.begin();

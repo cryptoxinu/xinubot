@@ -7,6 +7,8 @@ import { type CatalogueEntry, type CatalogueReport, type Clean, isObject, line }
 /** A list of plug-ins that the owner has on the disk. Reading it fetches nothing. */
 export const CATALOGUES = ['marketplace.json', '.claude-plugin/marketplace.json'];
 const MOST_ENTRIES = 500;
+/** As long as what `entry` of an import takes. */
+export const MOST_OF_NAME = 200;
 const COMMIT = /^[0-9a-f]{40}$/;
 
 type Where = { state: 'can_import'; path: string } | { state: 'later' | 'not_pinned' };
@@ -39,7 +41,7 @@ async function entriesIn(root: string, has: (path: string) => boolean, clean: Cl
       {
         ...{ name: v['name'], where },
         shown: {
-          ...{ name: line(clean, v['name'], 60), description: line(clean, v['description']) },
+          ...{ name: line(clean, v['name'], MOST_OF_NAME), description: line(clean, v['description']) },
           ...(version === '' ? {} : { version }),
           ...{ state: where.state, text: SAYS[where.state] },
         },
@@ -70,10 +72,12 @@ export async function readCatalogue(
 export async function entryIn(
   root: string,
   has: (path: string) => boolean,
+  /** The name as the list shows it, or as it stands in the file. */
   wanted: string,
+  clean: Clean,
 ): Promise<{ path: string; name: string }> {
-  const { entries } = await entriesIn(root, has, (text) => text);
-  const hits = entries.filter((e) => e.name === wanted);
+  const { entries } = await entriesIn(root, has, clean);
+  const hits = entries.filter((e) => e.shown.name === wanted || e.name === wanted);
   const [hit] = hits;
   if (hit === undefined)
     throw new XinuError('not_found', 'the catalogue has no such entry', { field: 'entry' });

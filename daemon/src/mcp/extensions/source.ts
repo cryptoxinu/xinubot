@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readdir, rm } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
 import { MAX_ARCHIVE } from '../../bots/import/archive.ts';
 import { XinuError } from '../../errors.ts';
 import type { BlobStore } from '../../store/index.ts';
-import type { Folders } from '../../tools/paths/folders.ts';
+import type { Folder, Folders } from '../../tools/paths/folders.ts';
 import { isIn } from '../../tools/paths/guard.ts';
 import { pathOf } from '../begin.ts';
 import { checkPlace } from '../config.ts';
 import { leftOut, unpackInto } from './archive.ts';
-import { entryIn } from './catalogue.ts';
-import { type FileSource, type ImportSource, isObject } from './types.ts';
+import { MOST_OF_NAME, entryIn } from './catalogue.ts';
+import { type Clean, type FileSource, type ImportSource, isObject } from './types.ts';
 
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const BLOB = /^[0-9a-f]{64}$/;
@@ -50,7 +50,7 @@ function sourceOf(v: Json | undefined): ImportSource {
   only(v, 'kind', 'in', 'entry');
   const inside = isObject(v['in']) ? fileSourceOf(v['in']) : wrong('in', 'in says where the catalogue is');
   if (entry === undefined) return { kind, in: inside };
-  if (typeof entry !== 'string' || entry === '' || entry.length > 200)
+  if (typeof entry !== 'string' || entry === '' || [...entry].length > MOST_OF_NAME)
     return wrong('entry', 'entry is a name in the catalogue');
   return { kind, in: inside, entry };
 }
@@ -70,6 +70,26 @@ function fileSourceOf(v: JsonObject): FileSource {
 /** The file or the folder behind a source, or null for one that is here already. */
 export const filesOfSource = (s: ImportSource): FileSource | null =>
   s.kind === 'previous' ? null : s.kind === 'catalogue' ? s.in : s;
+
+/**
+ * The same source once the owner has opened its folder anew, as after a restore: that folder has another id now, or lies in
+ * a wider one. `pathOf`: where the folder of an id was.
+ */
+export function sourceNow(
+  s: ImportSource,
+  open: readonly Folder[],
+  pathOf: (folderId: string) => string | null,
+): ImportSource {
+  const files = filesOfSource(s);
+  if (files?.kind !== 'folder' || open.some((f) => f.id === files.place.folderId)) return s;
+  const was = pathOf(files.place.folderId);
+  const now = was === null || was === '' ? undefined : open.find((f) => isIn(was, f.path));
+  if (was === null || now === undefined) return s;
+  const relPath = join(relative(now.path, was), files.place.relPath);
+  const place = { folderId: now.id, relPath: relPath === '.' ? '' : relPath };
+  const next: FileSource = { kind: 'folder', place };
+  return s.kind === 'catalogue' ? { ...s, in: next } : next;
+}
 
 export interface Staged {
   /** A real folder, which is still the owner's own when it is a source of the kind `folder`. */
@@ -107,8 +127,8 @@ export async function stage(p: SourceParts, source: FileSource, space: string): 
   }
 }
 /** The folder of one entry of a catalogue, in the place of the whole. */
-export async function stageEntry(all: Staged, entry: string): Promise<Staged> {
-  const { path, name } = await entryIn(all.root, hasIn(all.root), entry);
+export async function stageEntry(all: Staged, entry: string, clean: Clean): Promise<Staged> {
+  const { path, name } = await entryIn(all.root, hasIn(all.root), entry, clean);
   const left = all.left.flatMap((p) =>
     path === '' ? [p] : p.startsWith(`${path}/`) ? [p.slice(path.length + 1)] : [],
   );

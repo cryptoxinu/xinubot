@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { PinnedCopies } from '../../src/mcp/pinned-copy.ts';
 import { until } from '../support/model-lab.ts';
+import { zipOf } from '../support/old-assistant.ts';
 import {
   TWO,
   accept,
@@ -13,6 +16,7 @@ import {
   installed,
   lab,
   notices,
+  purge,
   put,
   readImport,
   refusal,
@@ -23,6 +27,7 @@ import {
   skillsOn,
   touch,
   turnOn,
+  upload,
   waiting,
 } from './support.ts';
 
@@ -215,9 +220,7 @@ test('remove.complete: a purge of the import takes the plug-in, its files and it
   const { id, report } = await importFolder(x, 'garden', TWO);
   await accept(d, report.proposalId);
   await turnOn(d, report, 'sowing');
-  const refs = [id];
-  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
-  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await purge(d, id);
   await until('the files are gone', () => !existsSync(join(d.root, 'extensions/garden-helper')));
   assert.deepEqual([await shown(d), await skillsOn(d)], [[], []]);
   assert.deepEqual(rights(d), []);
@@ -244,4 +247,139 @@ test('import: what the owner says no to is not asked again, and names that other
   // The folder of the owner is as it was.
   writeFileSync(join(x.papers, 'a/SKILL.md'), 'changed');
   assert.match(readFileSync(join(d.root, 'extensions/same-name', a.digest, 'SKILL.md'), 'utf8'), /name: a/);
+});
+
+test('remove.complete: a purge deletes the archive that was sent, also one that holds a catalogue', async (t) => {
+  const x = await lab(t);
+  const { d } = x;
+  const list = JSON.stringify({ name: 'List', plugins: [{ name: 'near', source: './near' }] });
+  const plain = Object.entries(TWO).map(([name, data]) => ({ name, data }));
+  const whole = [
+    { name: 'marketplace.json', data: list },
+    { name: 'near/SKILL.md', data: skill('near') },
+  ];
+  for (const [files, sourceOf] of [
+    [plain, (blob: string): JsonObject => ({ kind: 'archive', blob })],
+    [
+      whole,
+      (blob: string): JsonObject => ({ kind: 'catalogue', in: { kind: 'archive', blob }, entry: 'near' }),
+    ],
+  ] as const) {
+    const blob = await upload(d, zipOf(files));
+    const { id, state, report } = await readImport(d, sourceOf(blob));
+    assert.equal(state, 'ready', JSON.stringify(report));
+    await accept(d, report.proposalId);
+    const file = join(d.root, 'blobs', blob);
+    const isKnown = (): boolean => d.rows('SELECT 1 FROM blobs WHERE sha256 = ?', blob).length > 0;
+    assert.deepEqual([existsSync(file), isKnown()], [true, true]);
+    await purge(d, id);
+    await until('the archive is gone', () => !existsSync(file) && !isKnown());
+    await until('the copy is gone', () => copies(d).length === 0);
+    // The record of the upload is still there, and what it names is not.
+    const again = await refusal(
+      d.phone.change('POST', '/imports', { kind: 'extension', input: { source: sourceOf(blob) } }),
+    );
+    assert.equal(again['code'], 'not_found');
+  }
+});
+
+test('digest.checked: a change that no skill shows is seen by the list of plug-ins and by that of skills', async (t) => {
+  const x = await lab(t);
+  const { d } = x;
+  const files = { ...TWO, 'docs/deep/notes.md': 'Notes.' };
+  for (const path of ['hooks/hooks.json', 'docs/deep/notes.md']) {
+    const report = await installed(x, 'garden', files);
+    await turnOn(d, report, 'sowing');
+    assert.deepEqual(await skillsOn(d), ['garden-helper:sowing']);
+    assert.deepEqual(
+      (await shown(d)).map((p) => p.state),
+      ['installed'],
+    );
+    touch(d, report, path);
+    const [one] = await shown(d);
+    assert.deepEqual(
+      [one?.state, one?.items.filter((i) => i['enabled'] === true)],
+      ['files_changed', []],
+      path,
+    );
+    assert.deepEqual(await skillsOn(d), []);
+    await d.phone.change('DELETE', '/extensions/garden-helper', {});
+  }
+  // The list of the skills sees it by itself, too.
+  const report = await installed(x, 'garden', files);
+  await turnOn(d, report, 'sowing');
+  assert.deepEqual(await skillsOn(d), ['garden-helper:sowing']);
+  touch(d, report, 'docs/deep/notes.md');
+  assert.deepEqual(await skillsOn(d), []);
+});
+
+test('digest.checked: a file that is swapped between the look and the use is used by nobody', async (t) => {
+  const x = await lab(t);
+  const { d } = x;
+  // While the owner reads what waits for them.
+  const { report } = await importFolder(x, 'garden', TWO);
+  touch(d, report, 'skills/sowing/SKILL.md');
+  await accept(d, report.proposalId);
+  await until('it is off', () => d.rows("SELECT 1 FROM extensions WHERE state = 'installed'").length === 0);
+  assert.deepEqual([(await shown(d))[0]?.state, await skillsOn(d)], ['files_changed', []]);
+
+  // Right after the files were held against the digest, and before the skill is read.
+  const next = await installed(x, 'garden', TWO);
+  await turnOn(d, next, 'sowing', 'watering');
+  assert.deepEqual(await skillsOn(d), ['garden-helper:sowing', 'garden-helper:watering']);
+  const real = Reflect.get(PinnedCopies.prototype, 'files') as PinnedCopies['files'];
+  const swap = t.mock.method(
+    PinnedCopies.prototype,
+    'files',
+    async function (this: PinnedCopies, ...given: Parameters<PinnedCopies['files']>) {
+      const files = await real.apply(this, given);
+      swap.mock.restore();
+      touch(d, next, 'skills/sowing/SKILL.md');
+      return files;
+    },
+  );
+  const old = join(d.root, 'extensions/garden-helper', next.digest, 'skills/watering/SKILL.md');
+  utimesSync(old, 1, 1);
+  assert.deepEqual(await skillsOn(d), ['garden-helper:watering']);
+  assert.deepEqual([await skillsOn(d), (await shown(d))[0]?.state], [[], 'files_changed']);
+});
+
+test('install.signed: a signature that was used, and one of a phone that was revoked, install nothing', async (t) => {
+  const x = await lab(t);
+  const { d } = x;
+  const second = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
+  const signedBy = (by: typeof second, p: { id: string; diff: string }): JsonObject => ({
+    decision: 'accept',
+    authority: by.own({
+      ...{ kind: 'proposal', proposalId: p.id, diffDigest: sha256Hex(p.diff), confirmReplace: false },
+    }) as unknown as JsonObject,
+  });
+  const asks = async (): Promise<{ id: string; diff: string }> => {
+    const { report } = await importFolder(x, 'garden', TWO);
+    return (await waiting(d)).find((p) => p.id === report.proposalId) ?? assert.fail('it does not wait');
+  };
+  const state = async (): Promise<string[]> => (await shown(d)).map((p) => p.state);
+
+  const first = await asks();
+  const used = signedBy(d.phone, first);
+  await d.phone.change('POST', `/proposals/${first.id}/resolve`, used);
+  assert.deepEqual(await state(), ['installed']);
+  await d.phone.change('DELETE', '/extensions/garden-helper', {});
+  // The same files once more are another question, and the one before has its answer.
+  const next = await asks();
+  for (const id of [first.id, next.id]) {
+    const said = await refusal(d.phone.change('POST', `/proposals/${id}/resolve`, used));
+    assert.ok(['conflict', 'approval_mismatch'].includes(String(said['code'])), JSON.stringify(said));
+  }
+  assert.deepEqual(await state(), ['offered']);
+
+  const late = signedBy(second, next);
+  await d.phone.change('POST', `/devices/${second.id}/revoke`);
+  await assert.rejects(second.change('POST', `/proposals/${next.id}/resolve`, late));
+  await refusal(d.phone.change('POST', `/proposals/${next.id}/resolve`, late));
+  assert.deepEqual(
+    [await state(), await waiting(d)].map((v) => v.length),
+    [1, 1],
+  );
+  assert.deepEqual(await state(), ['offered']);
 });

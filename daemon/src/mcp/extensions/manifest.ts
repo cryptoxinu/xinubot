@@ -62,7 +62,9 @@ export function layoutOf(paths: readonly string[], { path: manifest, said }: Man
   );
   // A folder that is one skill by itself.
   if (skills.length === 0 && all.has('SKILL.md')) skills.push('');
-  const inSkill = (p: string): boolean => skills.some((at) => at !== '' && p.startsWith(`${at}/`));
+  /** The innermost skill around a file. */
+  const skillOf = (p: string): string | undefined =>
+    skills.filter((at) => at !== '' && p.startsWith(`${at}/`)).sort((a, b) => b.length - a.length)[0];
 
   const hooked = said['hooks'];
   // Those that stand in the manifest itself name no path.
@@ -71,20 +73,29 @@ export function layoutOf(paths: readonly string[], { path: manifest, said }: Man
     ...(isInline ? [manifest] : named('hooks', []).filter((at) => at !== '')).flatMap((at) =>
       paths.filter((p) => p === at || p.startsWith(`${at}/`)),
     ),
-    ...paths.filter((p) => HOOK.test(p) && !inSkill(p)),
+    // Also one in a skill. What counts there is the way from the top of the skill, which can itself be called `hooks`.
+    ...paths.filter((p) => HOOK.test(p.slice(below(skillOf(p) ?? '').length))),
   ]);
   const mds = (at: string): string[] =>
     all.has(at) ? [at] : paths.filter((p) => p.startsWith(below(at)) && /\.md$/i.test(p));
   const commands = named('commands', ['commands']).flatMap(mds);
   const given = said['mcpServers'];
   const servers = isObject(given) ? [given] : named('mcpServers', all.has('.mcp.json') ? ['.mcp.json'] : []);
+  for (const at of servers)
+    if (typeof at === 'string' && hooks.has(at))
+      skipped.push({ path: at, reason: 'a hook, which nobody reads' });
   return {
     skills: [...new Set(skills)],
-    commands: [...new Set(commands)].filter((p) => !hooks.has(p) && !inSkill(p)),
-    ...{ servers, hooks: [...hooks], agents: paths.filter((p) => p.startsWith('agents/')) },
+    commands: [...new Set(commands)].filter((p) => !hooks.has(p) && skillOf(p) === undefined),
+    servers: servers.filter((at) => typeof at !== 'string' || !hooks.has(at)),
+    ...{ hooks: [...hooks], agents: paths.filter((p) => p.startsWith('agents/')) },
     skipped,
   };
 }
+
+/** Whether the manifest calls this file a hook. */
+export const isNamedHook = ({ said }: Manifest, path: string): boolean =>
+  [said['hooks']].flat().some((v) => typeof v === 'string' && insideOf(v) === path);
 
 /** A path from the top of the plug-in, or null for one that leads anywhere else. */
 export function insideOf(given: string): string | null {

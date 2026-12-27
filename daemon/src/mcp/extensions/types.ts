@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import type { Place } from '../config.ts';
 
@@ -46,11 +47,22 @@ export type TrustItem =
       name: string;
       commandLine: string[];
       hosts: string[];
-      paths: string[];
-      /** The names of what it wants to be given, never a value. */
+      readPaths: string[];
+      writePaths: string[];
+      /** The names of the variables that it sets or wants to be given, never a value. */
       secrets: string[];
+      /** What else its set-up names, which nobody here reads. */
+      more: string[];
     })
-  | (Item & { kind: 'remote_server'; state: 'by_address'; name: string; origin: string; secrets: string[] });
+  | (Item & {
+      kind: 'remote_server';
+      state: 'by_address';
+      name: string;
+      origin: string;
+      /** The names of its headers. */
+      secrets: string[];
+      more: string[];
+    });
 
 export interface Unsupported {
   kind: 'hook' | 'agent' | 'program' | 'other';
@@ -108,6 +120,20 @@ export function line(clean: Clean, v: unknown, max = MAX_WORDS): string {
     .trim();
   const all = [...visible(plain)];
   return all.length <= max ? all.join('') : `${all.slice(0, max - 1).join('')}…`;
+}
+/** Longer than any host, path or argument that somebody reads before they sign it. */
+const MOST_OF_A_RIGHT = 1000;
+/**
+ * Something that a part asks for, whole and as it stands there. One that is too long to be read is refused with all that
+ * belongs to it, since the end that is cut off could be the one that matters.
+ */
+export function told(clean: Clean, v: unknown, what: string): string {
+  if (typeof v !== 'string')
+    throw new XinuError('invalid_argument', `${what} holds something that is no text`);
+  const text = visible(clean(v.toWellFormed()));
+  if (v.length > MOST_OF_A_RIGHT || text.length > MOST_OF_A_RIGHT)
+    throw new XinuError('invalid_argument', `${what} is too long to be shown`);
+  return text;
 }
 /** The same for a path, of which more is needed. */
 export const pathLine = (clean: Clean, path: string): string => line(clean, path, 300);
