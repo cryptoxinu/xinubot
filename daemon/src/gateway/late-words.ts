@@ -250,14 +250,18 @@ export class LateWords {
   #reworded(t: Tx, source: Source): void {
     if ('messageId' in source) this.#h().optional('signals')?.reworded(t, source.messageId);
   }
-  /** Writes down that a value went out of what is kept, for the apps, the ledger and the audit. */
+  /** The audit also records ordinary words left alone. Only a removal goes to the apps and the ledger. */
   #tell(
     t: Tx,
-    { seqs, reworded, threads, from, tombstone, left }: Withdrawn,
+    done: Withdrawn,
     s: { source: Source; by: By; values: readonly Swap[]; sealed: readonly SealedItem[] },
   ): void {
     const { clock } = this.#h();
     const items = [...new Set(s.values.map((x) => x.item))];
+    const audit = this.#h().port('audit');
+    const body = { source: sourceId(s.source), items, by: s.by, left: done.left };
+    if (done.tombstone === null) return audit.append(t, { kind: 'purge', body });
+    const { seqs, reworded, threads, from, tombstone } = done;
     noteSeen(
       t,
       s.sealed.filter((x) => items.includes(x.item)),
@@ -273,12 +277,7 @@ export class LateWords {
     const line = this.#h().optional('ledgerPort')?.purged(t, tombstone, []) ?? { n: 0 };
     const what = { refs: [], seqs, ...(reworded.length === 0 ? {} : { reworded }) };
     t.append({ type: 'purge.applied', payload: { ...line, tombstoneId: tombstone, ...what } });
-    this.#h()
-      .port('audit')
-      .append(t, {
-        kind: 'purge',
-        body: { source: sourceId(s.source), items, tombstoneId: tombstone, by: s.by, left },
-      });
+    audit.append(t, { kind: 'purge', body: { ...body, tombstoneId: tombstone } });
   }
 
   /** The words that came back into a message are read by a run, unless that would begin what the owner ended or forgot. */
