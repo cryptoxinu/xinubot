@@ -21,6 +21,7 @@ for both apps, works in light and dark, with large text and VoiceOver, and says 
 | L25a, inbox and editors | 5 | L09b, L12, L13a, L19a | 1 to 28, 54 | group A | table A | list A |
 | L25b, work views | 5 | L14, L17, L19b, L93, L25a | 29 to 43 | group B | table B | list B |
 | L25c, optional surfaces | 5 | L24, L25a | 44 to 53 | group C | table C | list C |
+| L25d, the real alarm; L25e, four health numbers; L25f, the phone's place for one question | 5 | `05-build-plan.md` | R-641; R-642; R-589 | `W18-plans-to-calls.md`, sections 3, 4 and 2 | in those rulings | in that brief |
 
 L25c is built as every other slice (R-523): it is no longer left to a later wish, since L84a's share sheet is its
 share extension and nothing of the plan is skipped. Its share extension is built first. Rules 1 to 5 describe all

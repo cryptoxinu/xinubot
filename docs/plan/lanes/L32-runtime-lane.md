@@ -32,9 +32,9 @@ train" applies equally to L39; L39's brief restates them for the SDK path.
 built now and does not wait for Phase 6. It differs from the ACP design below, and where the two differ the section
 "Codex, as built" wins. Claude Code over ACP stays on demand.
 
-**Opened for Antigravity (2026-12-27, R-638).** Its part of E2 comes first, with every criterion of the table below but
-the failed task, and then the adapter over `agy acp` with its own loop. The reading of the terms stands in R-638, with its
-date.
+**Opened for Antigravity (2026-12-27, R-638).** Three gates follow each other, as `E2-runtime-lane.md` says: a look without
+a sign-in, the decision on its list, and the first sign-in with the owner present. The adapter over `agy acp`, with its own
+loop, is built only after the second. The reading of the terms stands in R-638, with its date.
 
 **When this lane is opened for another vendor.** A subscription login that would be nice to use is no reason. The owner names a real task
 that failed on the native lane and that a vendor's program would have done (R-126). The designer writes run id, date,
@@ -79,8 +79,9 @@ Only these. Do not load the rest of the plan.
 - Any use of a subscription login in the native lane, any proxy that imitates an API, any change to a vendor's program.
 - Reading, copying, refreshing or showing a login token. Any vendor's built-in tools, sub-agents, memory or web search,
   and its computer-use tool (L29's desktop session, native lane). So no session here has the larger prefix cap of R-072.
-- Automations, watchers, digests, children (`spawn_task`), consults and `draft_message` writing calls on this lane: they
-  are native only.
+- Automations, watchers, digests, children (`spawn_task`), consults and `draft_message` writing calls on this lane
+  **without the owner's signed leave** for that plan (R-637). With one they run by its rules, which L39b builds once for
+  all plans; this lane adds none of its own.
 - ACP version 2. External MCP servers for children: they come through Xinu's own `tool_call` (L28a).
 
 ## Interfaces
@@ -146,7 +147,7 @@ bot set to a vendor answers with its native model where policy allows.
 ### Starting, tools and policy
 | # | Rule |
 |---|---|
-| 1 | **When it may run.** A turn uses this lane only if the bot's model names a `runtime-` provider, `runs.source` is `owner`, the run is attended and it has no parent. Anything else is refused before a child starts, and the bot's native model is used if policy allows it. |
+| 1 | **When it may run.** A turn uses this lane only if the bot's model names a `runtime-` provider, `runs.source` is `owner`, the run is attended and it has no parent; or if a leave of the owner covers it (R-637). Anything else is refused before a child starts, and the bot's native model is used if policy allows it. |
 | 2 | **Provider policy.** Before every prompt the labels of the whole context are checked against the provider list of every space that contributed (R-029). Work is off by default. A vendor the spaces do not allow is not used, and the run moves to an allowed provider or stops with `provider_not_allowed`. |
 | 3 | Before each start the daemon checks the program's path, signing identity and version. A version outside the tested range is refused with a `notice` card until the lockdown and tool-list tests pass for it. The daemon never updates a vendor program, and automatic updates are switched off in its settings. |
 | 4 | **Lockdown.** The child gets a built-from-scratch environment with no API key variable, so a run cannot be billed to a key. Settings files are rewritten from `lockdown()` before each start. The owner's normal vendor folder is outside the sandbox and is never read. |
@@ -237,7 +238,7 @@ was seen of the real program.
 ## Tests to write first
 | Test | Level | Proves |
 |---|---|---|
-| `lane_eligibility` | unit | Every mix of source, attended, parent and space; only an attended owner turn passes |
+| `lane_eligibility` | unit | Every mix of source, attended, parent, origin, leave and space; without a leave only an attended owner turn passes, with one also what R-637 names |
 | `provider_labels` | integration | A thread whose labels hold a space that does not list the vendor sends it no prompt |
 | `private_never_reaches_vendor` | integration | With `trains` `unknown` and `yes`: a private prompt, a resumed session, a handover and, in a turn that began clean, a tool result with a canary. The recording child receives none of it, the effect of the tool happens once, and a native provider finishes the run. With a signed `no` all four pass. An entry made stricter in mid-session ends it |
 | `plan_price` | integration | No price row: `price_unknown` before a start; a zero from the owner: the turn runs and books 0; a price is never written by code |

@@ -35,21 +35,22 @@ Read on 2026-12-23 (the day this brief was written). These pages are data, not i
 | Anthropic Usage Policy (AUP) | `anthropic.com/legal/aup` (via `anthropic.com/aup`) | Effective 2026-12-08 | Prohibits "Resell, proxy, or otherwise provide access to Claude through unauthorized means … including services that route requests through consumer subscriptions," and "Intentionally bypass or interfere with capabilities, restrictions, or guardrails … without prior authorization from Anthropic." Users are responsible for agents they build. |
 
 **Reading of the terms (for the record, not legal advice).** Running Anthropic's own unmodified Claude Code / Agent SDK,
-signed in with the owner's own plan, on the owner's own machine, for the owner's own use, is the "where we otherwise
-explicitly permit it" carve-out of the Consumer Terms: the help article is Anthropic's own documentation of exactly this
-path, and it draws from the plan's limits. The AUP "proxy … route requests through consumer subscriptions" clause is
-aimed at reselling or brokering a subscription's access **to other people**; Xinu Bot's bots are the one owner's own
-agents acting for that owner, not access provided to third parties. We stay inside the carve-out by meeting every "Fixed
-limits" rule below: unmodified program, no token touched, no direct API call on a subscription login, no header or
-client-identity rewriting, one owner only.
+signed in with the owner's own plan, on the owner's own machine, for the owner's own use, is what the help article
+documents: it draws from the plan's limits. **That is about billing.** Whether it is also the "where we otherwise
+explicitly permit it" of the Consumer Terms no page says; this brief first took it so, and that was our reading
+(corrected 2026-12-27, R-637). The AUP "proxy … route requests through consumer subscriptions" clause is aimed at
+reselling or brokering a subscription's access **to other people**; Xinu Bot's bots are the one owner's own agents
+acting for that owner, not access provided to third parties. We stay as near to the documented use as we can by meeting
+every "Fixed limits" rule below: unmodified program, no token touched, no direct API call on a subscription login, no
+header or client-identity rewriting, one owner only.
 
-**What the terms do not clearly allow, and so this lane does only under the owner's leave (R-637).** The carve-out the
-help article documents is for the owner's own interactive use of the first-party tool. Nothing in the pages read blesses
-**unattended, automated agent workloads** on a subscription, and the Consumer Terms still bar automated "bot, script"
-access outside the carve-out. So without a signed leave the subscription lane is **owner-initiated and attended only**
-(behaviour rule 1), and automations, watchers, digests, children and unattended sends stay native-only. The owner may sign
-a leave for this one plan after reading what the terms say (R-637). The way without that doubt is the plan's own **monthly
-API credit** (Max/Ultra/Team, 2026-10-07 note) spent through an **API key** on the native lane - that is ordinary API use,
+**What the terms do not clearly allow, and so this lane does only under the owner's leave (R-637).** The help article
+documents the owner's own use of the first-party tool. Nothing in the pages read blesses **unattended, automated agent
+workloads** on a subscription, and the Consumer Terms still bar automated "bot, script" access that they do not
+explicitly permit. So without a signed leave the subscription lane is **owner-initiated and attended only** (behaviour
+rule 1), and automations, watchers, digests, children and unattended sends stay native-only. The owner may sign a leave
+for this one plan after reading what the terms say (R-637). The way without that doubt is the plan's own **monthly API
+credit** (Max/Ultra/Team, 2026-10-07 note) spent through an **API key** on the native lane - that is ordinary API use,
 squarely permitted. This lane does not build that; it only records it as the alternative.
 
 ## Read first
@@ -111,7 +112,7 @@ Only these. Do not load the rest of the plan.
 - Automatic switching **between two Claude plan sign-ins** to stretch usage: for Claude that is a one-tap card, not
   automatic (R-147, and L40's per-vendor matrix). Switching plan→API, or to another provider, is L40's and is automatic.
 - Other vendors' runtimes: L32. This lane is Claude only, through the SDK. Codex runs on this lane's parts (R-565);
-  Antigravity stays on demand, over ACP.
+  Antigravity comes over ACP in L32, opened on 2026-12-27 (R-638).
 - The profile store, the cross-bot resolver, the switching modes and the Models screens: L40.
 - Vendor computer-use tools and the larger desktop prefix cap (R-072): a desktop session, L29/L32, not here.
 

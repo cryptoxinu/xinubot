@@ -180,7 +180,7 @@ the owner's go-ahead for each step.
 | `apple.calendar` | `list`, `get`, `create`, `update`, `delete`, `changes_since` | an empty calendar made for the spike |
 | `apple.reminders` | `list`, `get`, `create`, `update`, `changes_since` | a list made for the spike |
 | `apple.contacts` | `search`, `get` | counts only |
-| `apple.notes` | `list`, `get`, `create`, `append` | one note made for the spike |
+| `apple.notes` | `list`, `get`, `create` | one note made for the spike. For the record of the spike alone: nothing is added to a note, and the way of the product is the owner's own Mac (R-640) |
 | `system` | `health`, `session_state`, `secret_get` | a dummy secret |
 
 ## Files

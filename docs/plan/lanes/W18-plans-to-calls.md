@@ -16,11 +16,11 @@
 | 2 | R-589, points 1 to 6 (W36) | L25f | `owner_place`: the signature, rounding on the phone, the port `ownerPlace` | nothing | **Yes** | The signature; one look on a real phone |
 | 3 | R-641 (W42) | L25d | The real alarm: the row, one speaker, the phone's side | nothing | **Yes**; how it sounds needs a real phone | One alarm in silent mode |
 | 4 | R-642 (W46) | L25e | Four health numbers, the label that keeps cloud models out, off and purge apart | nothing | **Yes**, with made-up days | The switch, and Apple's question on the phone |
-| 5 | R-638 (W15) | E2 for Antigravity, then L32 | First the look at the program's tools without a sign-in; then the adapter over ACP | nothing | **The look, yes.** The adapter only on its yes | The sign-in, and the word that data use is off |
-| 6 | L44, with R-108 and R-130 | L44 | The X account against a fake X; the hand-off | L42c joined | **Yes**, against the fake | The account at X, credit and a limit; one post and one reply |
+| 5 | R-638 (W15) | E2 for Antigravity, then L32 | First the look at the program's tools without a sign-in; then the adapter over ACP | nothing | **The look, yes.** The adapter only when all of it was seen and is good | The first sign-in with the owner there, and the word that data use is off |
+| 6 | L44, with R-108 and R-130 | L44 | The X account against a fake X; the hand-off | L42c joined | **Yes**, against the fake | The account at X, credit and a limit. A first post and answer are the owner's to try, no gate |
 | 7 | R-640 (W31) | A trial on a runner; L23 for the tool; L91b for the way | Whether the sandboxed Mac app may read Notes; then the connection and three operations | The trial; the way of L91b to the owner's Mac | **The trial, yes.** The rest waits for L91b | The connection and macOS's question |
 | 8 | R-639 (W30) | L92k | A look at a fake camera; later one maker's way | The fake: nothing. A maker's way: L92d | **The fake, yes** | The signature for each camera; which cameras there are |
-| 9 | R-643 (W53) | L96 | The sheet, the proofs and one dialling on a fake line; then the voice | The first half: nothing. The voice: L26 | **The first half, yes** | A phone service and its limit, a lawyer's look, each call |
+| 9 | R-643 (W53) | L97 | The sheet, the proofs and one dialling on a fake line; then the voice | The first half: nothing. The voice: L26 | **The first half, yes** | A phone service and its limit, a lawyer's look, each call |
 | 10 | R-589, W48 | L25a | Nothing new: the picture of a bot is built. Its line in L25 is corrected | | done | |
 | | R-589, W51 | nobody | The watch waits for a ruling on what it can do, its pairing and key, what it shows and what it may approve | | **No** | Whether there is a watch |
 
@@ -37,41 +37,47 @@ after the other.
   `daemon/src/model-control/automatic-facts.ts`. With one of them left out every test of admission passes and no planned
   work ever reaches a plan. `isOwnersTurn` itself stays as it is: the turn handlers, the second opinion and what Automatic
   reads of the owner's words use it for other questions.
-- **Build.** `plan_leaves` and `plan_turns`. `PlanLeaves` is the only place that decides. `look` for the choice; `reserve`
-  after the step of the turn is kept, as its id is a part of the identity; `send` in `#heldBack`, the last thing before
-  `session.push`. `admit()` runs four times in a turn today, and none of them may take a second turn. The look-up starts at
-  the root of the run and follows a hand-over to the automation that began it, by the same way as `budget.handed_on`. An
-  attended root turn of the owner needs none and is not counted.
+- **Build.** `plan_leaves` and `plan_turns`. `PlanLeaves` is the only place that decides. `look` for the choice;
+  `reserve` after the step of the turn is kept, as its id is a part of the identity; `send` in `#heldBack`, the last
+  thing before `session.push`. `admit()` runs four times in a turn today, and none of them may take a second turn. The
+  look-up starts at the root of the run and follows a hand-over to the automation that began it, by the same way as
+  `budget.handed_on`. An attended root turn of the owner needs none and is not counted.
 - **Do not** change R-584, the checks of space, billing and overage, or their order. `for-bots.ts` stays: it guards who
   may open the picker.
-- **Done when** `plan.entry` passes on the built daemon with both stand-ins, every other test of R-637 passes with a kill at
-  each step between `reserve`, `send` and `settle`, and `idle.still_day` is at 0 with a leave in place.
+- **Done when** `plan.entry` passes on the built daemon with both stand-ins, every other test of R-637 passes with a
+  kill at each step between `reserve`, `send` and `settle`, and `idle.still_day` is at 0 with a leave in place.
 
 ## 2. L25f: where the phone is, for one question (R-589)
 
-- **Files.** The port `ownerPlace` in `daemon/src/lookups/parts.ts` exists and nobody provides it; its two callers, `phone`
-  in `lookups/weather/tool.ts` and in `lookups/places/tool.ts`; `lookups/desk.ts`; the phone's location part beside
-  `PhoneNotifier.swift`.
-- **Build.** The signed permission. The port takes `purpose`, which each tool sets as a constant, since today both ask the
-  same. The question to the phone with its id, run, purpose, revision and deadline; the phone rounds and answers, or says
-  no; null after 5 seconds. Only the run of an owner's message whose device is that phone is asked for. The switches for the
-  weather and for places, and full access, leave it off.
+- **Files.** The port `ownerPlace` in `daemon/src/lookups/parts.ts` exists and nobody provides it; its two callers,
+  `phone` in `lookups/weather/tool.ts` and in `lookups/places/tool.ts`; `lookups/desk.ts`; the phone's location part
+  beside `PhoneNotifier.swift`.
+- **Build.** The signed permission. The port takes `purpose`, which each tool sets as a constant, since today both ask
+  the same. The question to the phone with its id, run, purpose, revision and deadline; the phone rounds and answers, or
+  says no; null after 5 seconds. Only the run of an owner's message whose device is that phone is asked for. The
+  switches for the weather and for places, and full access, leave it off.
 - **The cache.** `LookupDesk.ask` puts every answer into the table `cache`, under a digest of the values asked for. For a
   place of the phone it reads and writes none: `isKept: false` in the question, set by the two tools.
 - **Keep** the usual town: when the phone says nothing the weather is for it, as today.
-- **Done when** every test of R-589 passes. `place.not_kept` looks for the coordinates of the test at both roundings in the
-  whole data folder, and for an entry of the cache that came of them, and finds neither.
+- **Done when** every test of R-589 passes. `place.not_kept` looks for the coordinates of the test at both roundings in
+  the whole data folder, and for an entry of the cache that came of them, and finds neither.
 
 ## 3. L25d: the real alarm (R-641)
 
 - **Files.** `apps/shared/Packages/XinuReminders`, the phone's notifier, `held_firings` and the push of R-612 in the
   daemon.
-- **Build.** The table `alarms`, one row a firing. The daemon asks one phone; the phone schedules, then reports the firing
-  and the revision; only then is it "set" and every other device silent. A new revision takes the old alarm away first.
-  The push that makes up for a loss asks the phone's own record before it makes a sound.
+- **Build.** The table `alarms`, one row a firing, written before anything is asked of a device. Then the other holders
+  give up their notice and say so (`notice.gone`); then the daemon asks the one phone; the phone writes its record,
+  schedules, writes again, and reports the firing and the revision; only then is it "set". No answer is `unknown`: ask
+  what stands there, never set it a second time. A new revision takes the old alarm away first.
+- **The push that makes up for a loss** comes through `apps/ios/NotificationService/NoticeService.swift`, which today
+  takes away the phone's own notice and lets the push sound. It reads the record, which therefore lies where the
+  extension can read it while the phone is locked. The trial shows whether the extension may read the system's list of
+  alarms.
 - **Do not** offer it for an item for which Apple's Reminders speaks, and never set one from a run that holds text from
   outside.
-- **Done when** `alarm.one_speaker` holds with two phones and a Mac over a lost line, a late push and a restart.
+- **Done when** `alarm.one_speaker` holds with two phones and a Mac over a lost line, a late push and a restart, and
+  `alarm.lost_answer` with a kill at each step.
 
 ## 4. L25e: health numbers (R-642)
 
@@ -79,12 +85,13 @@ after the other.
   `health_days` in the daemon. The answer by code where there is no model of the owner's own.
 - **The restriction.** `contextPolicy()` in `daemon/src/runtime/provider-check.ts` keeps `private` and drops
   `privateSources` today, so no filter could see the label. It sets `ContextPolicy.health`; `PolicyFilter` in
-  `daemon/src/models/policy-filter.ts` asks it first and lets only an endpoint pass whose socket is the installation's own.
-  `daemon/src/runtime/claude-plan/tool-server.ts`, which both plans use, holds a result back before it goes to a running
-  session, as it does for `train` and `space`; the turn then ends there and the run goes on with the own model or with code.
-  Nobody but `contextPolicy()` makes a `ContextPolicy`, and `health.every_asker` keeps it so.
-- **The talk goes on.** The label stays with its parts. `threads.labels` would hold it for the whole talk, so the context for
-  a cloud model is built without those parts and with the one line in their place, before its policy is worked out.
+  `daemon/src/models/policy-filter.ts` asks it first and lets only an endpoint pass whose socket is the installation's
+  own. `daemon/src/runtime/claude-plan/tool-server.ts`, which both plans use, holds a result back before it goes to a
+  running session, as it does for `train` and `space`; the turn then ends there and the run goes on with the own model
+  or with code. Nobody but `contextPolicy()` makes a `ContextPolicy`, and `health.every_asker` keeps it so.
+- **The talk goes on.** The label stays with its parts. `threads.labels` would hold it for the whole talk, so the
+  context for a cloud model is built without those parts and with the one line in their place, before its policy is
+  worked out.
 - **Backups.** Leaving out `health_days` is not enough: `daemon/src/backup/snapshot.ts` copies messages, events, steps and
   every file that has a reference. In the copy, what the runs of `health_runs` made is emptied at the places that a purge
   knows (`rowPlaces` in `daemon/src/memory/purge/rows.ts`), before `readFacts` lists the files. The phone's mirror is out
@@ -96,20 +103,25 @@ after the other.
 
 ## 5. E2 and L32: Antigravity (R-638)
 
-- **First,** on a runner and without a sign-in, as was done for Codex: which version, how it is pinned, what tools `agy
-  acp` offers a model at a stand-in of ours, and what becomes of a call that was not offered. The result goes into
-  `spike-results/E2.md`.
-- **Only on a yes:** the adapter of L32 with its own loop, Xinu's tools as the one MCP server, two folders, its vendor's
-  hosts alone.
+- **Gate 1, the look,** on a runner and without a sign-in, as was done for Codex. The list of what has to be seen stands
+  in `E2-runtime-lane.md`, "Antigravity: three gates"; the result goes into `spike-results/E2.md`. It needs nothing of
+  the owner.
+- **Gate 2, the decision.** Only when every line was seen and is good is the adapter of L32 built: its own loop, Xinu's
+  tools as the one MCP server, two folders, its vendor's hosts alone, against a stand-in, switched off. "Not seen" is no
+  pass.
+- **Gate 3, with the owner present:** the sign-in, the word that data use is off, the live tests.
 - **Do not** make it an entry of a native chain, read its login, or send one model request at a time.
-- **Done when** the tests of R-638 pass against a stand-in that can lie.
+- **Done when** the tests of R-638 pass against a stand-in that can lie. That is the gate for merging; gate 3 is the
+  owner's.
 
 ## 6. L44: the X account
 
 - The brief is `L44-owners-x-account.md`, on `spike-results/L44.md`. **Begin with** the prices and reservations
-  (`x.reserved`), then reading, then posting with `x.post_once`, then the hand-off, then the correction.
+  (`x.reserved`), then reading, then posting with `x.post_once`, `x.hold` and `x.series_crash`, then the hand-off, then
+  the correction. The gate for merging is the fake X alone; what the owner tries later is no condition.
 - **Shared with L23:** `handed_off` and the table `handoffs`. Whoever comes first writes the state for both kinds; X has
-  no match in a store.
+  no match in a store. `daemon/src/outbound/handoff.ts` refuses every account but `apple_messages` and lets a second copy
+  through when it is named in `despite`: for `x` the first is opened and the second is not, ever.
 - **Do not** send a post twice to learn something, in a test at X least of all.
 
 ## 7. L23 and L91b: Notes (R-640)
@@ -126,21 +138,17 @@ after the other.
 
 ## 8. L92k: a look at a camera (R-639)
 
-- **Build first with a fake camera:** `house_camera`, `POST /house/look`, the frames to one device, the end by the clock
-  of the house process and by the view, the lock and the phone. `classes.ts` keeps `guarded` for all else of a camera.
-  ST-312 is written before the first frame passes.
+- **Build first with a fake camera:** `house_camera`, `house_camera_sound`, `POST /house/look` with an id good for one
+  use, the revision of the camera and the open view; the frames to one device, each with the id of its look; the end by
+  the clock of the house process, by the 5 seconds without a sign of the view, and by the lock, the background, the
+  device's removal and the switch. `classes.ts` keeps `guarded` for all else of a camera. ST-312 is written before the
+  first frame passes.
 - **Then one maker's way,** when a house needs it and the maker documents it. Whether the pinned Matter library carries
-  cameras is looked up then, not assumed.
+  cameras is looked up then, not assumed. Ring has a documented way for developers now (R-463); whether an owner may use
+  it for a house of their own is looked up then.
 - **HomeKit on the phone** is a trial of its own, last.
 - **Do not** write a frame anywhere, not in a test's log either.
 
-## 9. L96: calls to businesses (R-643)
+## 9. L97: calls to businesses (R-643)
 
-- **First half, on a fake line:** the signed body `call`; the two proofs (the number on the business's own page, the kind
-  of line from a look-up behind a port); the reservation; one dialling for one signature, with a kill at each step; the
-  list of numbers that do not want to be called; the note.
-- **Second half, after L26:** the talk itself, with the first sentence spoken by code and the limits of what was signed
-  held outside the model.
-- **Do not** add a repeat, a mandate, an automation or a recording, and do not choose a phone service: that is a purchase
-  of the owner.
-- **Not before the lawyer's look:** the first call to a real number.
+The brief is `L97-calls-to-businesses.md`.
